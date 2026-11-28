@@ -62,7 +62,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-11-25T20:40:02.357Z'
-updated_at: '2026-11-28T23:43:10.016Z'
+updated_at: '2026-11-28T23:43:24.285Z'
 force_advanced:
   phase: phase_12
   iteration: 3
@@ -117,4 +117,6 @@ pr_history:
     pr_number: 2007
     branch: builder/spir-1967
     created_at: '2026-11-27T14:21:51.744Z'
+    merged: true
+    merged_at: '2026-11-28T23:43:24.284Z'
 pr_ready_for_human: false
