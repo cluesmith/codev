@@ -124,18 +124,24 @@ change.
   searches are cheaper inside the bundle than as separate calls because the per-call minimum of 1
   point no longer applies to each of them. `user-identity` keeps its own 1 call/h on the REST
   budget on both paths.
+- **Net, at the 180 s window.** Calls fall 62 %, from 52 to 20 per hour. That is the issue's
+  acceptance, and #1645's measure: each call is a `gh` process Tower spawns. GraphQL points fall
+  only 11–17 %: 72 → 60 per hour for a repo with ≤ 100 open issues, and 112 → 100 above that.
+  The points saving is modest because today the two searches refresh every 600 s, and the bundle
+  refreshes them every 180 s. The refresh window is the lever for points (Decision 4).
 - **Rates and counts.** Every figure in this spec is a rate in calls per hour. A test that counts
   fetches over an interval also sees the initial fetch. Under constant invalidation it counts one
   initial fetch plus at most one per 60 s: at most 1 + 5 over 300 s, which is a rate of 60/h.
 - **A spend projection module** owns the overview refresh constants (the TTLs and the
   invalidation debounce) that `OverviewCache` uses, so the projection cannot drift from what
-  Tower does. Its `projectHourlyForgeCalls` gives, for the path in effect, the calls per hour per
-  watched workspace as a steady-state floor and an under-churn ceiling, broken down by the
-  backend that pays for them.
+  Tower does. Its `projectHourlyForgeCalls` covers every forge call the overview makes,
+  `user-identity` included, for the path in effect. It gives calls per hour per watched workspace,
+  as a steady-state floor and an under-churn ceiling, for each budget the calls spend: `gh`
+  GraphQL, `gh` REST, `glab`, `linear` and so on.
 - **`codev doctor`** lists `overview-bundle` in its concept table (as it does every concept) and
   adds one informational line for the workspace. The line names the overview path in effect, the
   reason when it is the four-call path, and the projected calls per hour (floor–ceiling, per
-  backend). It never warns (Decision 7).
+  budget). It never warns (Decision 7).
 
 ### The `overview-bundle` contract
 
@@ -154,7 +160,7 @@ An adopter who writes their own bundle needs exactly this.
 |---|---|---|
 | `prs` | `PrListItem[]` | open PRs, newest first |
 | `issues` | `IssueListItem[]` | open issues, newest first, no duplicates |
-| `openIssueCount` | non-negative integer | the total number of open issues on the forge; it may exceed `issues.length` |
+| `openIssueCount` | non-negative integer | the total number of open issues on the forge; it may exceed `issues.length`. A forge that cannot know the total reports `issues.length`. |
 | `recentlyClosed` | `IssueListItem[]`, each with `closedAt` | issues closed after `CODEV_SINCE_DATE` |
 | `recentlyMerged` | `MergedPrItem[]` | PRs merged after `CODEV_SINCE_DATE` |
 
@@ -218,15 +224,26 @@ What users see change:
       the four-call path: its workspace disables `overview-bundle` explicitly, since a config-less
       workspace now takes the bundle path. A separate bundle-path suite pins each invariant once
       more. There is no parameterized double run.
-- [ ] `projectHourlyForgeCalls` returns 20 / 60 calls per hour (floor / ceiling) for the bundle
-      path and 52 / 132 for the four-call path with all four concepts enabled, each attributed to
-      the backend that pays it. A disabled constituent drops out of the four-call figure. The
-      cache reads its TTLs from the same constants the projection uses.
+- [ ] `projectHourlyForgeCalls` returns calls per hour (floor / ceiling) per budget:
+      - bundle path on GitHub: `gh` GraphQL 20 / 60 and `gh` REST (`user-identity`) 1 / 1;
+      - four-call path with all four enabled: `gh` GraphQL 52 / 132 and `gh` REST 1 / 1.
+
+      A disabled constituent drops out of the four-call figure. The cache reads its TTLs from the
+      same constants the projection uses.
 - [ ] `codev doctor` shows `overview-bundle` in the concept table (default `gh` on GitHub;
       `disabled` on the other presets). It also prints the overview path, the reason for a
       four-call path, and the projection. It never adds a warning.
 - [ ] The forge concept reference, the repo's forge skill (both twins) and `arch.md`'s concept
       list document the new concept and its contract.
+- [ ] Checked once against real GitHub, with the results recorded in the review:
+      - the shipped script, run on `cluesmith/codev` both with and without the oldest slice,
+        returns output that satisfies the contract;
+      - `getOverview` run on the bundle path and on the four-call path against that repo, within
+        the same minute, yields the same `pendingPRs` and `recentlyClosed`, and the same `backlog`
+        apart from the documented difference above 200 open issues.
+
+      After merge, the Verify phase checks the Work view in a browser against the installed
+      Tower.
 - [ ] `npm run build` and the unit suite (`npm test -- --exclude='**/e2e/**'`) pass in
       `packages/codev`.
 
@@ -257,7 +274,8 @@ What users see change:
 - The overview's needs stay as today's concept contracts describe. The bundle carries exactly the
   fields those contracts name, no more.
 - GitHub Enterprise Server supports the GraphQL fields used. The bundle uses the long-standing
-  `ISSUE` search type, not the newer `ISSUE_ADVANCED`.
+  `ISSUE` search type, not the newer `ISSUE_ADVANCED`. Neither is deprecated on github.com: the
+  live schema was introspected on 2026-11-29 (`SearchType.ISSUE.isDeprecated: false`).
 
 ## Solution Approaches
 
@@ -327,9 +345,15 @@ the repo has that many issues, so a repo with ≤ 100 open issues would pay 5 po
 buy. That would make its points/h *rise* from 72 to 100 while its calls fell. So the bundle
 reports the total open-issue count, and Tower requests the oldest slice only when the previous
 bundle for that workspace reported more than 100 open issues. It always requests the slice on a
-workspace's first fetch, and whenever the count is unknown. The cost: when a repo's open count
-first rises above 100, it shows the newest 100 for at most one refresh window. Alternative: always
-request the slice (simpler; 100 points/h for every repo).
+workspace's first fetch, while no count is remembered yet.
+
+The remembered count describes the repository, not the fetch. So only a successful bundle updates
+it; a failed bundle neither clears nor changes it. A forge that cannot know its total reports the
+number of issues it returned. The toggle only matters to a script that honours it, and the
+shipped GitHub script always knows the total.
+
+The cost: when a repo's open count first rises above 100, it shows the newest 100 for at most one
+refresh window. Alternative: always request the slice (simpler; 100 points/h for every repo).
 
 **Decision 2: when the bundle path applies.** A workspace uses the bundle when `overview-bundle`
 resolves to a command and either:
@@ -352,13 +376,30 @@ the four calls. Trying them would double spend in exactly the conditions (rate l
 `gh`) where spend matters most, and it would hide a broken bundle behind working sections.
 Alternative: fall back to the four calls on a non-rate-limit failure.
 
-**Decision 4: one refresh window for the whole bundle.** The bundle is cached at the open-list TTL
-(180 s) and follows the open lists' invalidation rule (stale on invalidation, at most once per
-60 s per workspace). The 24 h windows come with it. Alternatives:
-- Keep the windows on 600 s with a separate call. That is two calls per window, which misses the
-  acceptance.
-- A longer bundle window. Fewer calls, but staler PR and issue lists. That is a freshness decision
-  this issue does not ask for.
+**Decision 4: one refresh window for the whole bundle, at 180 s.** The bundle follows the open
+lists' invalidation rule: it goes stale on invalidation, at most once per 60 s per workspace. The
+24 h windows come with it.
+
+The window is the largest lever on spend, so it is costed here for the owner to rule on. The table
+gives per-workspace figures in steady state:
+
+| window | calls/h | points/h, ≤ 100 / > 100 open | calls/h at 13 workspaces | worst staleness for changes made outside Codev |
+|---|---|---|---|---|
+| **180 s (chosen)** | 20 | 60 / 100 | 260 | 3 min |
+| 300 s | 12 | 36 / 60 | 156 | 5 min |
+| 780 s | ≈ 4.6 | ≈ 14 / 23 | 60 (meets #1647's target) | 13 min |
+
+Two things hold at every window:
+- Changes Codev itself makes (porch, cleanup, the VS Code review queue) invalidate the lists, so
+  they still show within 60 s.
+- The ceiling under constant invalidation stays at 60 calls/h.
+
+So a longer window costs freshness only for what people do directly on github.com: a PR opened in
+the browser, or an issue filed by someone else. 180 s keeps today's freshness for the open lists.
+#2017 asks for the call collapse, not a freshness change.
+
+Other alternative: keep the 24 h windows on 600 s with a separate call. That is two calls per
+window, which misses the acceptance.
 
 **Decision 5: PR slice parity.** The newest 30 open PRs, matching gh's `pr list` default today.
 Alternative: 100 PRs, for +1 point per call.
@@ -389,10 +430,9 @@ Alternatives:
 
 **Important:**
 - #1645 assigned to #1647 a target of **≤ 60 Tower `gh` spawns per hour across 13 workspaces**.
-  This issue's acceptance does not repeat it, and at the 180 s window it is not reachable: 13
-  watched workspaces × 20 = 260/h. Meeting it would need a bundle window of about 13 minutes
-  (Decision 4). This spec treats #2017's acceptance as governing and keeps 180 s. If the owner
-  wants the #1647 number, the window is the one knob to turn.
+  This issue's acceptance does not repeat it, and at 180 s it is not reachable: 260/h. Decision 4
+  costs the window that would meet it, which is about 13 minutes. This spec treats #2017's
+  acceptance as governing and keeps 180 s; the owner rules at the gate.
 - Whether #1647 closes along with #2017. The two issues ask for the same change.
 
 **Nice-to-know:**

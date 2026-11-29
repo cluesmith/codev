@@ -44,3 +44,15 @@ Artifact name: `2017-overview-bundle`.
   - New risk row for the 24 h windows truncating from 1,000 to 100, including the lost `prUrl`.
   - Decision 1 now says plainly that above 200 the oldest slice is a different truncation, not a
     better one.
+- 2026-11-29T16:05Z — Spec round 2: codex APPROVE; claude REQUEST_CHANGES with new points,
+  all addressed:
+  - a live check against real GitHub (script output against the contract, and `getOverview`
+    bundle vs four-call compared in the same minute) is now a success criterion; the Work view
+    browser check happens in Verify;
+  - the net saving is stated in both currencies (calls −62 %, points −11 to −17 %);
+  - the refresh window is now a costed Decision 4 (180 / 300 / 780 s), with #1647's
+    ≤60/13-workspaces target shown as the 780 s row;
+  - the projection covers `user-identity` per budget;
+  - `openIssueCount` is updated only by a successful bundle, and a forge that cannot know the
+    total reports `issues.length`;
+  - `SearchType.ISSUE` was introspected: not deprecated.
