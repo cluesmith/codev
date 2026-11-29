@@ -18,7 +18,7 @@ Add to `.codev/config.json`:
 
 Available providers: `github` (default), `gitlab` (uses `glab` CLI), `gitea` (uses `tea` CLI), `linear` (uses the Linear API), `jira` (Jira Cloud, uses Atlassian's `acli` CLI).
 
-`linear` and `jira` are **hybrid** providers: they serve the issue concepts, and every PR concept deliberately falls through to the `gh` default, because the repository itself still lives on GitHub. Only `team-activity` and `on-it-timestamps` are disabled. A hybrid workspace therefore needs two logins, the tracker's and `gh`'s; `codev doctor` reports both.
+`linear` and `jira` are **hybrid** providers: they serve the issue concepts, and every PR concept deliberately falls through to the `gh` default, because the repository itself still lives on GitHub. Only `team-activity`, `on-it-timestamps` and `overview-bundle` are disabled (the GitHub bundle would read the wrong issues; Tower's overview makes [four calls](#tower-overview) instead). A hybrid workspace therefore needs two logins, the tracker's and `gh`'s; `codev doctor` reports both.
 
 > **Note:** Non-GitHub presets are best-effort. Their CLI tools may produce output schemas that differ from GitHub's JSON contracts. Codev handles this gracefully — concepts that return non-conforming JSON are treated as unavailable (null). If a preset command doesn't work correctly for your setup, override the individual concept with a command that produces the expected output.
 
@@ -159,7 +159,8 @@ it makes four separate calls: `pr-list`, `issue-list`, `recently-closed` and `re
 
 Tower validates every item against its concept's required fields. Any other output is a failed
 bundle, never partial data, and the overview shows the four sections as unavailable. That
-includes a non-zero exit, a missing key, a malformed item and an invalid `openIssueCount`. A
+includes a non-zero exit, a missing key, a malformed item and an invalid `openIssueCount`.
+Leave an optional field out when it has no value; `null` counts as malformed. A
 forge that cannot know its total open-issue count reports `issues.length`, and must then
 ignore `CODEV_INCLUDE_OLDEST_ISSUES`.
 
@@ -194,7 +195,7 @@ the contract above.
 }
 ```
 
-This maps all concepts to `glab` equivalents. Concepts without a GitLab equivalent (`team-activity`, `on-it-timestamps`) are automatically disabled, as are `commit-checks` and `workflow-runs`, which could not be verified against GitLab.
+This maps all concepts to `glab` equivalents. Concepts without a GitLab equivalent (`team-activity`, `on-it-timestamps`) are automatically disabled, as are `commit-checks` and `workflow-runs`, which could not be verified against GitLab, and `overview-bundle`, which is GitHub-only (Tower's overview makes four calls).
 
 To customize specific concepts:
 
@@ -217,7 +218,7 @@ To customize specific concepts:
 }
 ```
 
-Some Gitea concepts (`pr-search`, `pr-diff`) are disabled by default since `tea` doesn't support them directly; `commit-checks` and `workflow-runs` are disabled because they could not be verified against a Gitea server. You can provide custom scripts:
+Some Gitea concepts (`pr-search`, `pr-diff`) are disabled by default since `tea` doesn't support them directly; `commit-checks` and `workflow-runs` are disabled because they could not be verified against a Gitea server, and `overview-bundle` because it is GitHub-only. You can provide custom scripts:
 
 ```json
 {

@@ -9,12 +9,12 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fetchForOverview } from '../lib/github.js';
+import { fetchForOverview, overviewPath } from '../lib/github.js';
+import type { OverviewBundleResult } from '../lib/forge-contracts.js';
 
 const HOUR = 60 * 60 * 1000;
 
 let ws: string;
-let envLog: string;
 
 /** Point the workspace's `overview-bundle` at a stub script with this body. */
 function useStub(body: string): void {
@@ -25,42 +25,42 @@ function useStub(body: string): void {
   fs.writeFileSync(path.join(ws, '.codev', 'config.json'), JSON.stringify({ forge: { 'overview-bundle': stub } }));
 }
 
-const VALID_OUTPUT = JSON.stringify({ prs: [], issues: [], openIssueCount: 0, recentlyClosed: [], recentlyMerged: [] });
+/**
+ * A valid bundle whose one issue's title echoes the two inputs the stub received, so the test
+ * reads them from the fetch result itself, with no side file.
+ */
+const ECHO_STUB = `printf '{"prs":[],"issues":[{"number":1,"title":"%s|%s","url":"u","labels":[]}],"openIssueCount":1,"recentlyClosed":[],"recentlyMerged":[]}' "$CODEV_SINCE_DATE" "$CODEV_INCLUDE_OLDEST_ISSUES"`;
 
 beforeEach(() => {
   ws = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2017-fetch-'));
-  envLog = path.join(ws, 'env.log');
-  useStub(`printf '%s\\n%s\\n' "$CODEV_SINCE_DATE" "$CODEV_INCLUDE_OLDEST_ISSUES" > '${envLog}'\necho '${VALID_OUTPUT}'`);
+  useStub(ECHO_STUB);
 });
 
 afterEach(() => {
   fs.rmSync(ws, { recursive: true, force: true });
 });
 
-function loggedEnv(): { since: string; includeOldest: string } {
-  const [since, includeOldest] = fs.readFileSync(envLog, 'utf-8').split('\n');
+async function fetchEcho(options?: { includeOldestIssues?: boolean }): Promise<{ since: string; includeOldest: string }> {
+  const r = await fetchForOverview('overview-bundle', ws, options);
+  expect(r.error).toBeNull();
+  const [since, includeOldest] = (r.data as OverviewBundleResult).issues[0].title.split('|');
   return { since, includeOldest };
 }
 
 describe("fetchForOverview('overview-bundle') (Spec 2017)", () => {
   it('passes a since date about 24 hours ago and asks for the oldest slice by default', async () => {
-    const r = await fetchForOverview('overview-bundle', ws);
-    expect(r.error).toBeNull();
-    expect(r.data).toEqual(JSON.parse(VALID_OUTPUT));
-    const { since, includeOldest } = loggedEnv();
+    const { since, includeOldest } = await fetchEcho();
     expect(since).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     expect(Math.abs(Date.now() - 24 * HOUR - new Date(since).getTime())).toBeLessThan(60_000);
     expect(includeOldest).toBe('true');
   });
 
   it('passes CODEV_INCLUDE_OLDEST_ISSUES=false when told the slice is not needed', async () => {
-    await fetchForOverview('overview-bundle', ws, { includeOldestIssues: false });
-    expect(loggedEnv().includeOldest).toBe('false');
+    expect((await fetchEcho({ includeOldestIssues: false })).includeOldest).toBe('false');
   });
 
   it('passes CODEV_INCLUDE_OLDEST_ISSUES=true when told it is needed', async () => {
-    await fetchForOverview('overview-bundle', ws, { includeOldestIssues: true });
-    expect(loggedEnv().includeOldest).toBe('true');
+    expect((await fetchEcho({ includeOldestIssues: true })).includeOldest).toBe('true');
   });
 
   it("returns the command's stderr when it exits non-zero", async () => {
@@ -77,5 +77,27 @@ describe("fetchForOverview('overview-bundle') (Spec 2017)", () => {
     expect(r.data).toBeNull();
     expect(r.error?.kind).toBe('contract');
     expect(r.error?.message).toContain('recentlyClosed is missing');
+  });
+});
+
+describe('overviewPath (Spec 2017)', () => {
+  const writeConfig = (text: string) => {
+    fs.mkdirSync(path.join(ws, '.codev'), { recursive: true });
+    fs.writeFileSync(path.join(ws, '.codev', 'config.json'), text);
+  };
+
+  it('takes the bundle for a workspace with no forge config', () => {
+    writeConfig('{}');
+    expect(overviewPath(ws)).toEqual({ mode: 'bundle' });
+  });
+
+  it("reads the workspace's forge config", () => {
+    writeConfig(JSON.stringify({ forge: { provider: 'gitlab' } }));
+    expect(overviewPath(ws)).toEqual({ mode: 'four-calls', reason: 'overview-bundle not implemented by provider gitlab', calls: 4 });
+  });
+
+  it('treats a config that fails to load as absent, as resolveForgeBackend does', () => {
+    writeConfig('{ not json');
+    expect(overviewPath(ws)).toEqual({ mode: 'bundle' });
   });
 });

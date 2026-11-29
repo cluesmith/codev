@@ -237,7 +237,9 @@ export interface PrViewResult {
  *
  * Every key is required. Tower treats any other output as a failed bundle, never as partial
  * data. That covers a missing key, a section that is not an array, an item missing a required
- * field, and an invalid `openIssueCount`.
+ * field, and an invalid `openIssueCount`. An optional item field (`author`, `assignees`, …)
+ * is omitted when it has no value, never `null`: `null` fails the bundle like any other
+ * mistyped field.
  *
  * A forge that cannot know its total open-issue count reports `issues.length` as
  * `openIssueCount`, and must then ignore `CODEV_INCLUDE_OLDEST_ISSUES`. Otherwise a count of

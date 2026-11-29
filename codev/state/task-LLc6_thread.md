@@ -150,3 +150,19 @@ Artifact name: `2017-overview-bundle`.
   Checks: build OK. Full suite: 11,076 passed and 1 failed. The failure was check-pr-forge.test.ts
   "Scenario 12b": a 5 s pr-view stub timeout at load average ~65. Rerun alone, 34/34 passed.
   It is load-induced flakiness unrelated to this change, and goes under Flaky Tests in the review.
+- 2026-11-29T17:26Z — Phase 1 review round 1: codex COMMENT, claude COMMENT. Changes:
+  - forge.md's three "disabled concepts" passages (hybrid, GitLab, Gitea) now include
+    overview-bundle (codex);
+  - the fetch test reads the inputs from the bundle the stub prints, with no side file, which
+    is less fragile on Windows (claude);
+  - overviewPath gets tests: no config, a gitlab config, and malformed JSON → treated as absent.
+    The catch is reachable (claude).
+
+  Declined: accepting `null` on optional item fields. The owner's rule is fail fast, the
+  shipped script never emits null, and the error names the exact path. The contract doc and
+  forge.md now say optional fields are omitted, never null. `"overview-bundle": ""` needs
+  nothing new: validateForgeConfig already reports `empty_command`.
+
+  Carried to Phase 2: derive the launcher test's concept list from getKnownConcepts(); use
+  Date.now()-relative fixtures where the 24 h filter matters; read the live wall-clock against
+  the 30 s command timeout.
