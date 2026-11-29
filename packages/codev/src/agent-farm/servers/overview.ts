@@ -1374,8 +1374,10 @@ export class OverviewCache {
    * Mark the open lists (PRs, issues) stale. Porch, cleanup and the VS Code
    * review queue call this after every mutation, so it is not a human signal
    * (#1645): it never clears a suspension or a cached failure, never touches
-   * the search or identity caches, and a list is refetched for it at most once
-   * per `INVALIDATE_DEBOUNCE_MS` per workspace.
+   * the identity cache, and a list is refetched for it at most once per
+   * `INVALIDATE_DEBOUNCE_MS` per workspace. On the four-call path it never
+   * touches the search caches either; on the bundle path (#2017) the two 24 h
+   * windows come with the one bundle, so they refresh with it.
    */
   invalidate(): void {
     this.invalidatedAt = this.now();

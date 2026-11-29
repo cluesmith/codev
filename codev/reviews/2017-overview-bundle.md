@@ -145,6 +145,17 @@ Two lanes ran each round: Codex (`gpt-5.6-sol`) and Claude. Gemini was not used.
 - **Phase 3:** codex APPROVE, claude APPROVE (the reason in the error, the slice-count pin, deltas;
   the latency carried to Verify).
 - **Phase 4:** codex APPROVE, claude APPROVE. Folded in from the claude review: rates printed to one decimal, a plain sort for budget keys, and a no-warning test that fails on a bare `warnings++` (revert-checked). The concept-table row from the live runs was added to the record.
+- **PR, whole branch.**
+  - Round 1: codex REQUEST_CHANGES, claude COMMENT, both about the record: the Windows run not
+    yet recorded, the thread not committed, the Phase 1 id, the revert-check count. All fixed in
+    5df6b7a28.
+  - Round 2: codex APPROVE, claude APPROVE. Two of claude's non-blocking notes were fixed in
+    place (typecheck and the four affected suites, 295 tests, green):
+    - `invalidate()`'s comment now says the bundle path's 24 h windows refresh with the bundle;
+    - the projection's concept list derives from `OVERVIEW_BUNDLE_CONSTITUENTS`.
+
+    Declined: tightening the bundle validator to reject `mergedAt` on open PRs. It mirrors
+    `PrListItem`, so both paths validate a PR the same way.
 
 ## Test Results
 

@@ -6,7 +6,7 @@
  * projection and the cache cannot drift apart.
  */
 
-import { resolveForgeBackend, type OverviewPath } from '../../lib/forge.js';
+import { OVERVIEW_BUNDLE_CONSTITUENTS, resolveForgeBackend, type OverviewPath } from '../../lib/forge.js';
 import { budgetKeyFor } from '../../lib/forge-rate-limit.js';
 import { overviewPath } from '../../lib/github.js';
 
@@ -38,7 +38,7 @@ export interface HourlySpendRow {
   ceiling: number;
 }
 
-type FourCallConcept = 'pr-list' | 'issue-list' | 'recently-closed' | 'recently-merged' | 'user-identity';
+type FourCallConcept = (typeof OVERVIEW_BUNDLE_CONSTITUENTS)[number] | 'user-identity';
 
 /**
  * What the overview fetches for a workspace, with each fetch's budget (`null` = disabled).
@@ -93,13 +93,9 @@ export function overviewSpendFor(workspaceRoot: string): { path: OverviewPath; r
     ? { mode: 'bundle', bundleBudget: budget('overview-bundle'), identityBudget: budget('user-identity') }
     : {
         mode: 'four-calls',
-        budgets: {
-          'pr-list': budget('pr-list'),
-          'issue-list': budget('issue-list'),
-          'recently-closed': budget('recently-closed'),
-          'recently-merged': budget('recently-merged'),
-          'user-identity': budget('user-identity'),
-        },
+        budgets: Object.fromEntries(
+          [...OVERVIEW_BUNDLE_CONSTITUENTS, 'user-identity' as const].map((c) => [c, budget(c)]),
+        ) as Record<FourCallConcept, string | null>,
       };
   return { path, rows: projectHourlyForgeCalls(plan) };
 }

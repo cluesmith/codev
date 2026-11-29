@@ -326,3 +326,11 @@ Artifact name: `2017-overview-bundle`.
   - the Windows run 46293812468 is green (unit 11m25s, CLI, install, both probes) and is now
     recorded in the review and the PR body. Every new suite ran there, including the #1645
     bundle path through the shipped script; the script-mapping suite skips on win32 by design.
+- 2026-11-29T18:31Z — PR review round 2: codex APPROVE, claude APPROVE. Fixed two non-blocking notes in place
+  (typecheck and 4 affected suites, 295 tests, green):
+  - `invalidate()`'s stale comment;
+  - FourCallConcept and the overviewSpendFor list now derive from OVERVIEW_BUNDLE_CONSTITUENTS.
+
+  Declined: rejecting `mergedAt` on open PRs, since it mirrors PrListItem.
+- 2026-11-29T18:31Z — PR GATE requested for DRAFT PR #2020. STOPPED: waiting for a human decision relayed by the
+  architect. No merge until then.
