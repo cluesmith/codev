@@ -1,7 +1,7 @@
 id: '1647'
 title: tower-collapse-the-four-per-wo
 protocol: spir
-phase: review
+phase: verify
 plan_phases:
   - id: phase_1
     title: overview-bundle concept and GitHub script
@@ -35,7 +35,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-11-26T01:28:11.587Z'
-updated_at: '2026-11-29T15:17:31.989Z'
+updated_at: '2026-11-29T15:17:39.426Z'
 force_advanced:
   phase: review
   iteration: 3
