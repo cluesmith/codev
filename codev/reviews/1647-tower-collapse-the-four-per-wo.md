@@ -113,8 +113,12 @@ else:
       when the half is dropped from the key; the searches entry being invalidatable or on the
       list TTL is caught as well). `origin/main` merged. The CI and Windows runs on the final
       head are linked in the PR body, not here: recording them here would move the head.
-- [ ] Verify-phase item, still open by design: a browser check of the Work view on the
-      architect's install.
+- [x] Verify (2026-11-29; verify-approval approved on the owner's ruling at 15:44 UTC). PR #2004
+      was merged as 75a2ed413. A real-`gh` smoke on the merged build returned both halves with
+      exactly their two sections, and the items matched the four per-section concepts by number.
+      The architect's browser check of the Work view, on the build installed at 15:32 on the
+      owner's word, found no console error and forge ok. The open PRs, the recently closed items
+      with their PR links, and the backlog all matched GitHub.
 
 ## Deviations from Plan
 

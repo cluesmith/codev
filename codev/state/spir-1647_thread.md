@@ -297,3 +297,42 @@ The pr gate is still not approved; this is a fix round on PR #2004, not approval
   import walk reaches Tower, the CLIs and the extension host" timed out at 5,141 ms (default 5 s)
   on 8192cde74's Unit Tests. Its sibling was sized to 20 s by #1944; this one was not. Named in
   the review, left running, architect told; not fixed (the fix-round list is closed).
+
+## pr gate approved (2026-11-29)
+
+The owner ruled at 14:26 UTC ("soft with a fix round it is. Decision made."). Main read the fix
+round on 1d6799d68 and confirmed the ruling covers merging that head, and the architect relayed
+the approval at 15:11 UTC. I ran `porch approve 1647 pr` (acece2622). The PR body now says
+`Closes #1647`; the architect closes the copy #1995. All 8 checks were green on acece2622.
+
+A plain `gh pr merge 2004 --merge` was refused: `main` requires one approving review, and the
+PR's author is the same account `gh` uses here. On the architect's word, I merged with
+`--merge --admin --match-head-commit acece2622`, at 15:17:18 UTC. Merge commit 75a2ed413, with
+parents 10436d07a (`main`) and acece2622 (the PR head). #1647 closed on merge. The branch and
+worktree are kept. Recorded with `porch done 1647 --merged 2004`; the project is now in verify.
+The verify gate is separate and not approved.
+
+## Verify: real-gh smoke (2026-11-29, ~15:25 UTC)
+
+This ran on the architect's terms: no install and no Tower restart. It used the worktree's built
+dist; the merge commit's tree is identical to acece2622. All calls were read-only `gh`. The plan
+resolved to bundled with nothing bypassed, projected at 26/66. Results:
+
+- `open`: exactly `{prs, issues}`, 5 PRs and 200 issues, in 2.2 s.
+- `recent`: exactly `{recentlyClosed, recentlyMerged}`, 4 closed and 2 merged (#2004 among
+  them), in 0.9 s.
+- With no section, the call is refused.
+- By item number, all four sections match `pr-list`, `issue-list`, `recently-closed` and
+  `recently-merged`.
+
+The browser check of the Work view waits for the owner's word, because it needs a Tower restart.
+
+## Verified, protocol complete (2026-11-29, 15:45 UTC)
+
+The owner approved verify-approval at 15:44 UTC, relayed by the architect. Verify rested on my
+real-`gh` smoke and on the architect's browser check of the Work view, run 15:34–15:36 on the
+build installed at 15:32 on the owner's word. That check found no console error and forge ok.
+The 4 open PRs, the 5 recently closed items with their PR links, and the backlog all matched
+GitHub. I ran `porch done 1647`, then `porch approve 1647 verify-approval`, and porch reports
+the protocol complete (ec69752df). The branch and worktree are kept, and nothing is removed.
+These post-merge notes live on `builder/spir-1647`, not on `main`.
