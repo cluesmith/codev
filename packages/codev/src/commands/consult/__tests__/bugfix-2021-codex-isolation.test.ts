@@ -271,23 +271,26 @@ describe('parseCodexMcpList', () => {
 });
 
 describe('buildCodexReviewConfig', () => {
+  // An opaque path: buildCodexReviewConfig only passes it through.
+  const ROLE_FILE = 'role-file.md';
+
   it('turns apps and plugins off and disables each server', () => {
-    expect(buildCodexReviewConfig('/tmp/role.md', ['a', '__proto__'])).toEqual({
-      model_instructions_file: '/tmp/role.md',
+    expect(buildCodexReviewConfig(ROLE_FILE, ['a', '__proto__'])).toEqual({
+      model_instructions_file: ROLE_FILE,
       features: { apps: false, plugins: false },
       mcp_servers: Object.fromEntries([['a', { enabled: false }], ['__proto__', { enabled: false }]]),
     });
   });
 
   it('adds no mcp_servers table when there are no servers', () => {
-    expect(buildCodexReviewConfig('/tmp/role.md', [])).toEqual({
-      model_instructions_file: '/tmp/role.md',
+    expect(buildCodexReviewConfig(ROLE_FILE, [])).toEqual({
+      model_instructions_file: ROLE_FILE,
       features: { apps: false, plugins: false },
     });
   });
 
   it('refuses a name that would address another key', () => {
-    expect(() => buildCodexReviewConfig('/tmp/role.md', ['x.command'])).toThrow(/cannot disable the MCP server "x.command"/);
+    expect(() => buildCodexReviewConfig(ROLE_FILE, ['x.command'])).toThrow(/cannot disable the MCP server "x.command"/);
   });
 });
 
