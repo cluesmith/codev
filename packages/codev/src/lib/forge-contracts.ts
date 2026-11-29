@@ -219,6 +219,44 @@ export interface PrViewResult {
 }
 
 // =============================================================================
+// Overview bundle (#2017)
+// =============================================================================
+
+/**
+ * Output of the `overview-bundle` concept command: everything Tower's overview reads from the
+ * forge for one workspace, in one call. Each section has the item shape of the concept it
+ * replaces.
+ *
+ * Inputs (environment variables):
+ * - `CODEV_SINCE_DATE` (required): ISO-8601 instant. `recentlyClosed` and `recentlyMerged`
+ *   hold what was closed or merged after it. A script run without it exits non-zero.
+ * - `CODEV_INCLUDE_OLDEST_ISSUES` (optional, `true` | `false`, default `true`): `false` permits
+ *   the script to return only the newest slice of open issues. Tower sends `false` once the
+ *   previous bundle reported 100 or fewer open issues. Returning everything is always correct,
+ *   so a script may ignore it.
+ *
+ * Every key is required. Tower treats any other output as a failed bundle, never as partial
+ * data. That covers a missing key, a section that is not an array, an item missing a required
+ * field, and an invalid `openIssueCount`.
+ *
+ * A forge that cannot know its total open-issue count reports `issues.length` as
+ * `openIssueCount`, and must then ignore `CODEV_INCLUDE_OLDEST_ISSUES`. Otherwise a count of
+ * 100 or fewer would latch it onto a newest-only slice.
+ */
+export interface OverviewBundleResult {
+  /** Open PRs, newest first (the `pr-list` contract). */
+  prs: PrListItem[];
+  /** Open issues, newest first, no duplicates (the `issue-list` contract). */
+  issues: IssueListItem[];
+  /** Total open issues on the forge. It may exceed `issues.length`. */
+  openIssueCount: number;
+  /** Issues closed after `CODEV_SINCE_DATE`, each with `closedAt` (the `recently-closed` contract). */
+  recentlyClosed: IssueListItem[];
+  /** PRs merged after `CODEV_SINCE_DATE` (the `recently-merged` contract). */
+  recentlyMerged: MergedPrItem[];
+}
+
+// =============================================================================
 // Commit and workflow concepts (Spec 1951)
 // =============================================================================
 

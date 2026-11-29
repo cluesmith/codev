@@ -127,3 +127,26 @@ Artifact name: `2017-overview-bundle`.
   15:55Z/16:03Z. Because of the wrong times I told the architect that their 16:30Z read of the
   plan predated my last two revisions. It did not: 3c84cbc34 was committed at 16:10Z. Corrected
   with the architect. From now on, timestamps come from `date -u`.
+- 2026-11-29T17:17Z — Phase 1 `bundle_concept` built:
+  - `overview-bundle` is registered (21 concepts) and disabled on the gitlab/gitea/linear/jira
+    presets;
+  - added `OVERVIEW_BUNDLE_CONSTITUENTS` and `resolveOverviewPath` (bundle | four-calls with a
+    reason and a call count);
+  - `OverviewBundleResult`;
+  - `ForgeCommandError.kind = 'contract'`;
+  - `parseOverviewBundle` validates item by item, with structural-only messages;
+  - `fetchForOverview('overview-bundle', cwd, {includeOldestIssues})` passes both inputs;
+  - `overviewPath(cwd)`;
+  - docs: forge.md subsection, both skill twins, arch.md list (21, now including
+    commit-checks/workflow-runs).
+
+  Deviations from the plan:
+  1. forge-windows-launcher.test.ts's concept list gains overview-bundle in Phase 2, not
+     Phase 1. That test executes each concept's github script, and a path that does not exist
+     yet is run as `sh -c`. The plan's claim that "nothing reads it" before Phase 2 was wrong.
+  2. The linear and jira hybrid-model guards in forge.test.ts now list overview-bundle among the
+     disabled concepts, with the reason.
+
+  Checks: build OK. Full suite: 11,076 passed and 1 failed. The failure was check-pr-forge.test.ts
+  "Scenario 12b": a 5 s pr-view stub timeout at load average ~65. Rerun alone, 34/34 passed.
+  It is load-induced flakiness unrelated to this change, and goes under Flaky Tests in the review.

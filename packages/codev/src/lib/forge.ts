@@ -68,7 +68,7 @@ const KNOWN_CONCEPTS = [
   'issue-view', 'pr-list', 'issue-list', 'issue-search', 'issue-comment', 'pr-exists',
   'recently-closed', 'recently-merged', 'user-identity', 'team-activity',
   'on-it-timestamps', 'pr-create', 'pr-merge', 'pr-search', 'pr-view', 'pr-diff',
-  'auth-status', 'repo-archive', 'commit-checks', 'workflow-runs',
+  'auth-status', 'repo-archive', 'commit-checks', 'workflow-runs', 'overview-bundle',
 ] as const;
 
 // =============================================================================
@@ -132,17 +132,21 @@ function getProviderPresets(): Record<string, Record<string, string | null>> {
     // concept falls through to the github default and would run `gh` on a GitLab or
     // Gitea workspace. Neither could be verified against a real glab or Gitea server, so
     // `codev check` reports them as "not run" by name until a project supplies an override.
-    gitlab: buildPresetFromScripts('gitlab', ['team-activity', 'on-it-timestamps', 'commit-checks', 'workflow-runs']),
-    gitea: buildPresetFromScripts('gitea', ['team-activity', 'on-it-timestamps', 'pr-search', 'pr-diff', 'commit-checks', 'workflow-runs']),
+    //
+    // overview-bundle (#2017) is disabled on every non-GitHub preset for the same reason: it
+    // is implemented only for GitHub, and an omitted concept would run the GitHub script. The
+    // overview then makes its four separate calls, each through the preset's own scripts.
+    gitlab: buildPresetFromScripts('gitlab', ['team-activity', 'on-it-timestamps', 'commit-checks', 'workflow-runs', 'overview-bundle']),
+    gitea: buildPresetFromScripts('gitea', ['team-activity', 'on-it-timestamps', 'pr-search', 'pr-diff', 'commit-checks', 'workflow-runs', 'overview-bundle']),
     // Linear is a hybrid forge (spec 719): it owns *issues*, while every PR
     // concept — pr-create included — deliberately falls through to the github
     // default. Disabling pr-create here would leave Linear the one provider
     // that can merge a PR but not open one.
-    linear: buildPresetFromScripts('linear', ['team-activity', 'on-it-timestamps']),
+    linear: buildPresetFromScripts('linear', ['team-activity', 'on-it-timestamps', 'overview-bundle']),
     // Jira Cloud via Atlassian's `acli` (#1740) is hybrid on the Linear model:
     // issue concepts only, every PR concept (pr-create included) on the github
     // default.
-    jira: buildPresetFromScripts('jira', ['team-activity', 'on-it-timestamps']),
+    jira: buildPresetFromScripts('jira', ['team-activity', 'on-it-timestamps', 'overview-bundle']),
   };
   return _providerPresets;
 }
@@ -353,6 +357,45 @@ export function isConceptDisabled(
 }
 
 // =============================================================================
+// Overview path (#2017)
+// =============================================================================
+
+/** The four concepts the `overview-bundle` concept replaces in Tower's overview. */
+export const OVERVIEW_BUNDLE_CONSTITUENTS = ['pr-list', 'issue-list', 'recently-closed', 'recently-merged'] as const;
+
+/**
+ * How Tower's overview fetches its forge sections for a workspace: one `overview-bundle` call,
+ * or the four separate concepts. `calls` counts the constituents that are not disabled.
+ */
+export type OverviewPath =
+  | { mode: 'bundle' }
+  | { mode: 'four-calls'; reason: string; calls: number };
+
+/**
+ * Decide the overview path from a workspace's forge config (#2017, spec Decision 2).
+ *
+ * A project that configures `overview-bundle` itself gets the bundle on any provider: it has
+ * taken responsibility for the composite. Otherwise the bundle is used only when it resolves
+ * (GitHub, or the default) and the project has not customised any of the four constituents,
+ * whose overrides the bundle would otherwise silently bypass.
+ */
+export function resolveOverviewPath(forgeConfig?: ForgeConfig | null): OverviewPath {
+  if (typeof forgeConfig?.['overview-bundle'] === 'string') return { mode: 'bundle' };
+  const calls = OVERVIEW_BUNDLE_CONSTITUENTS.filter((c) => getForgeCommand(c, forgeConfig) !== null).length;
+  if (getForgeCommand('overview-bundle', forgeConfig) === null) {
+    const reason = forgeConfig && 'overview-bundle' in forgeConfig
+      ? 'overview-bundle disabled in project config'
+      : `overview-bundle not implemented by provider ${forgeConfig?.provider ?? 'github'}`;
+    return { mode: 'four-calls', reason, calls };
+  }
+  const customised = forgeConfig ? OVERVIEW_BUNDLE_CONSTITUENTS.find((c) => c in forgeConfig) : undefined;
+  if (customised) {
+    return { mode: 'four-calls', reason: `${customised} customised in project config`, calls };
+  }
+  return { mode: 'bundle' };
+}
+
+// =============================================================================
 // Execution
 // =============================================================================
 
@@ -383,6 +426,11 @@ export interface ForgeCommandError {
   exitCode: number | null;
   /** True when the command was killed for running past its time limit. */
   timedOut: boolean;
+  /**
+   * `'contract'` when the command ran but its output does not match the concept's contract
+   * (#2017). A structured marker, so callers never infer it from the message text.
+   */
+  kind?: 'contract';
 }
 
 export interface ForgeCommandResult {

@@ -130,6 +130,52 @@ call. Supply an override to enable them, e.g. `"commit-checks": "./scripts/my-ci
 | `team-activity` | `CODEV_GRAPHQL_QUERY` | JSON | Batched team activity query |
 | `user-identity` | — | plain text | Current user's handle |
 
+### Tower Overview
+
+| Concept | Env Vars | Output | Description |
+|---------|----------|--------|-------------|
+| `overview-bundle` | `CODEV_SINCE_DATE`, `CODEV_INCLUDE_OLDEST_ISSUES` | JSON object (below) | Everything Tower's overview reads from the forge, in one call |
+
+Tower's Work view needs open PRs, open issues, and issues closed and PRs merged in the last 24
+hours. Where `overview-bundle` applies, Tower fetches all four with this one concept. Elsewhere
+it makes four separate calls: `pr-list`, `issue-list`, `recently-closed` and `recently-merged`.
+
+**Inputs.**
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `CODEV_SINCE_DATE` | yes | ISO-8601 instant. The two windows hold what was closed or merged after it. Exit non-zero without it. |
+| `CODEV_INCLUDE_OLDEST_ISSUES` | no (`true` \| `false`, default `true`) | `false` permits returning only the newest open issues. Tower sends `false` once the previous bundle reported 100 or fewer open issues. Returning everything is always correct, so a script may ignore it. |
+
+**Output.** One JSON object. Every key is required.
+
+| Key | Type | Contents |
+|---|---|---|
+| `prs` | `pr-list` items | Open PRs, newest first |
+| `issues` | `issue-list` items | Open issues, newest first, no duplicates |
+| `openIssueCount` | non-negative integer | Total open issues on the forge; may exceed `issues.length` |
+| `recentlyClosed` | `issue-list` items, each with `closedAt` | Issues closed after `CODEV_SINCE_DATE` |
+| `recentlyMerged` | `recently-merged` items | PRs merged after `CODEV_SINCE_DATE` |
+
+Tower validates every item against its concept's required fields. Any other output is a failed
+bundle, never partial data, and the overview shows the four sections as unavailable. That
+includes a non-zero exit, a missing key, a malformed item and an invalid `openIssueCount`. A
+forge that cannot know its total open-issue count reports `issues.length`, and must then
+ignore `CODEV_INCLUDE_OLDEST_ISSUES`.
+
+**When Tower uses it.**
+
+| Workspace forge config | Overview path |
+|---|---|
+| none, or `provider: github` | bundle |
+| `provider: gitlab`, `gitea`, `linear` or `jira` (the presets disable it) | four calls, each through the preset's scripts |
+| `"overview-bundle": null` | four calls |
+| any of the four constituents overridden or disabled | four calls, so the override is honoured |
+| `"overview-bundle": "<command>"`, on any provider | bundle (the project owns the composite) |
+
+To disable it, set `"overview-bundle": null`. To replace it, point it at a script that meets
+the contract above.
+
 ### System
 
 | Concept | Env Vars | Output | Description |

@@ -11,10 +11,19 @@
 
 import { execFile } from 'node:child_process';
 import { UNCATEGORIZED_AREA } from '@cluesmith/codev-sdk/constants';
-import { executeForgeCommand, executeForgeCommandDetailed, resolveForgeBackend, type ForgeConfig, type ForgeCommandResult } from './forge.js';
+import {
+  executeForgeCommand,
+  executeForgeCommandDetailed,
+  loadForgeConfig,
+  resolveForgeBackend,
+  resolveOverviewPath,
+  type ForgeConfig,
+  type ForgeCommandResult,
+  type OverviewPath,
+} from './forge.js';
 import type { RateLimitProbeResult } from './forge-rate-limit.js';
 import { getRepoInfo } from './team-github.js';
-import type { IssueViewResult, PrListItem, PrViewResult, IssueListItem } from './forge-contracts.js';
+import type { IssueViewResult, PrListItem, PrViewResult, IssueListItem, OverviewBundleResult } from './forge-contracts.js';
 import { ISSUE_KEY_SOURCE, canonicalIssueId } from './issue-id.js';
 
 // =============================================================================
@@ -254,16 +263,48 @@ export async function fetchRecentMergedPRs(
 // limit from a missing CLI, and know which backend each concept spends on.
 // =============================================================================
 
-export type OverviewConcept = 'pr-list' | 'issue-list' | 'recently-closed' | 'recently-merged' | 'user-identity';
+export type OverviewConcept = 'pr-list' | 'issue-list' | 'recently-closed' | 'recently-merged' | 'user-identity' | 'overview-bundle';
+
+/** Options for an overview fetch. Only `overview-bundle` reads them. */
+export interface OverviewFetchOptions {
+  /** False once the workspace is known to have 100 or fewer open issues (#2017). Default true. */
+  includeOldestIssues?: boolean;
+}
 
 /** Resolved backend key for an overview concept in `cwd` (see `resolveForgeBackend`). */
 export function overviewBackend(concept: OverviewConcept, cwd: string): string | null {
   return resolveForgeBackend(concept, { cwd });
 }
 
+/**
+ * Which overview path the workspace at `cwd` takes (#2017). A config that fails to load is
+ * treated as absent, as `resolveForgeBackend` treats it: the bundle command then fails at
+ * execution with the real error, which the overview caches as a failure.
+ */
+export function overviewPath(cwd: string): OverviewPath {
+  let forgeConfig: ForgeConfig | null;
+  try {
+    forgeConfig = loadForgeConfig(cwd);
+  } catch {
+    forgeConfig = null;
+  }
+  return resolveOverviewPath(forgeConfig);
+}
+
 /** Run one overview concept, post-processed exactly like its `fetch*` counterpart. */
-export async function fetchForOverview(concept: OverviewConcept, cwd: string): Promise<ForgeCommandResult> {
+export async function fetchForOverview(
+  concept: OverviewConcept,
+  cwd: string,
+  options?: OverviewFetchOptions,
+): Promise<ForgeCommandResult> {
   switch (concept) {
+    case 'overview-bundle': {
+      const r = await executeForgeCommandDetailed(concept, {
+        CODEV_SINCE_DATE: sinceTimestamp24h(),
+        CODEV_INCLUDE_OLDEST_ISSUES: options?.includeOldestIssues === false ? 'false' : 'true',
+      }, { cwd });
+      return r.error ? r : parseOverviewBundle(r.data);
+    }
     case 'user-identity': {
       const r = await executeForgeCommandDetailed(concept, {}, { cwd, raw: true });
       return { ...r, data: typeof r.data === 'string' && r.data.trim() ? r.data.trim() : null };
@@ -275,6 +316,102 @@ export async function fetchForOverview(concept: OverviewConcept, cwd: string): P
     }
     default:
       return executeForgeCommandDetailed(concept, {}, { cwd });
+  }
+}
+
+// -----------------------------------------------------------------------------
+// overview-bundle contract validation (#2017)
+// -----------------------------------------------------------------------------
+
+/** A contract violation: the JSON path of the offending value and what is wrong with it. */
+class ContractViolation extends Error {}
+
+type FieldCheck = (value: unknown, path: string) => void;
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function fail(path: string, problem: string): never {
+  throw new ContractViolation(`${path} ${problem}`);
+}
+
+const str: FieldCheck = (v, p) => { if (typeof v !== 'string') fail(p, 'is not a string'); };
+const num: FieldCheck = (v, p) => { if (typeof v !== 'number' || !Number.isFinite(v)) fail(p, 'is not a number'); };
+const bool: FieldCheck = (v, p) => { if (typeof v !== 'boolean') fail(p, 'is not a boolean'); };
+const numOrStr: FieldCheck = (v, p) => {
+  if (typeof v !== 'string' && (typeof v !== 'number' || !Number.isFinite(v))) fail(p, 'is not a number or string');
+};
+const arrayOf = (item: FieldCheck): FieldCheck => (v, p) => {
+  if (!Array.isArray(v)) fail(p, 'is not an array');
+  v.forEach((el, i) => item(el, `${p}[${i}]`));
+};
+const shape = (required: Record<string, FieldCheck>, optional: Record<string, FieldCheck> = {}): FieldCheck => (v, p) => {
+  if (!isObject(v)) fail(p, 'is not an object');
+  for (const [key, check] of Object.entries(required)) {
+    if (!(key in v)) fail(`${p}.${key}`, 'is missing');
+    check(v[key], `${p}.${key}`);
+  }
+  for (const [key, check] of Object.entries(optional)) {
+    if (key in v && v[key] !== undefined) check(v[key], `${p}.${key}`);
+  }
+};
+
+const login = shape({ login: str });
+const ISSUE_OPTIONAL = { createdAt: str, closedAt: str, author: login, assignees: arrayOf(login), body: str };
+const ISSUE_REQUIRED = { number: numOrStr, title: str, url: str, labels: arrayOf(shape({ name: str })) };
+
+const BUNDLE_SECTIONS: Record<keyof Omit<OverviewBundleResult, 'openIssueCount'>, FieldCheck> = {
+  prs: arrayOf(shape(
+    { number: num, title: str, url: str, reviewDecision: str, body: str, createdAt: str, reviewRequests: arrayOf(str), isDraft: bool },
+    { mergedAt: str, author: login },
+  )),
+  issues: arrayOf(shape(ISSUE_REQUIRED, ISSUE_OPTIONAL)),
+  recentlyClosed: arrayOf(shape({ ...ISSUE_REQUIRED, closedAt: str }, ISSUE_OPTIONAL)),
+  recentlyMerged: arrayOf(shape(
+    { number: num, title: str, body: str, createdAt: str, mergedAt: str, headRefName: str },
+    { url: str },
+  )),
+};
+
+/**
+ * Validate `overview-bundle` output against its contract (`OverviewBundleResult`) and apply
+ * the 24-hour filter to its two windows, as the search concepts' fetches do.
+ *
+ * Fail-fast: any violation fails the whole bundle, never yielding partial data. The error
+ * message is structural only (a JSON path and the problem). It never echoes a payload value,
+ * so text in an issue title cannot reach the rate-limit detector. The error carries
+ * `kind: 'contract'`.
+ */
+export function parseOverviewBundle(data: unknown): ForgeCommandResult {
+  try {
+    if (!isObject(data)) fail('output', 'is not an object');
+    for (const [key, check] of Object.entries(BUNDLE_SECTIONS)) {
+      if (!(key in data)) fail(key, 'is missing');
+      check(data[key], key);
+    }
+    if (!('openIssueCount' in data)) fail('openIssueCount', 'is missing');
+    const count = data.openIssueCount;
+    if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) fail('openIssueCount', 'is not a non-negative integer');
+    const bundle = data as unknown as OverviewBundleResult;
+    const result: OverviewBundleResult = {
+      prs: bundle.prs,
+      issues: bundle.issues,
+      openIssueCount: count,
+      recentlyClosed: withinLast24h(bundle.recentlyClosed, 'closedAt') as IssueListItem[],
+      recentlyMerged: withinLast24h(bundle.recentlyMerged, 'mergedAt') as OverviewBundleResult['recentlyMerged'],
+    };
+    return { data: result, error: null };
+  } catch (err) {
+    if (!(err instanceof ContractViolation)) throw err;
+    return {
+      data: null,
+      error: {
+        message: `overview-bundle output does not match its contract: ${err.message}`,
+        stderr: '',
+        exitCode: null,
+        timedOut: false,
+        kind: 'contract',
+      },
+    };
   }
 }
 

@@ -14,6 +14,7 @@ Forge concept commands decouple codev from direct `gh` CLI calls. Each GitHub op
 | `recently-closed` | `CODEV_SINCE_DATE` (optional) | List recently closed issues |
 | `recently-merged` | `CODEV_SINCE_DATE` (optional) | List recently merged PRs |
 | `user-identity` | — | Get current user's handle (plain text) |
+| `overview-bundle` | `CODEV_SINCE_DATE` (required), `CODEV_INCLUDE_OLDEST_ISSUES` (optional, default `true`) | Tower's overview in one call: a JSON object `{prs, issues, openIssueCount, recentlyClosed, recentlyMerged}`. GitHub only; the gitlab, gitea, linear and jira presets disable it, and the overview then makes four calls. A project override enables it on any provider |
 | `team-activity` | `CODEV_GRAPHQL_QUERY` | Run a batched GraphQL query |
 | `on-it-timestamps` | `CODEV_ISSUE_NUMBERS`, `CODEV_GRAPHQL_QUERY`, `CODEV_REPO_OWNER`, `CODEV_REPO_NAME` | Get "on it" comment timestamps |
 | `pr-create` | `CODEV_PR_TITLE`, `CODEV_PR_BODY`, `CODEV_PR_BASE` (optional), `CODEV_PR_HEAD` (optional), `CODEV_PR_REPO` (optional), `CODEV_PR_DRAFT` (optional) | Open a PR; prints `{"number", "url"}` |

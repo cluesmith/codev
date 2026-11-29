@@ -24,6 +24,8 @@ import {
   resolveForgeBackend,
   isHybridProvider,
   resolveIssueIdKind,
+  resolveOverviewPath,
+  OVERVIEW_BUNDLE_CONSTITUENTS,
 } from '../lib/forge.js';
 
 // =============================================================================
@@ -324,7 +326,7 @@ describe('executeForgeCommandSync', () => {
 // =============================================================================
 
 describe('getKnownConcepts', () => {
-  it('returns all 20 known concept names', () => {
+  it('returns all 21 known concept names', () => {
     const concepts = getKnownConcepts();
     expect(concepts).toContain('issue-view');
     expect(concepts).toContain('pr-list');
@@ -346,7 +348,8 @@ describe('getKnownConcepts', () => {
     expect(concepts).toContain('repo-archive');
     expect(concepts).toContain('commit-checks');
     expect(concepts).toContain('workflow-runs');
-    expect(concepts.length).toBe(20);
+    expect(concepts).toContain('overview-bundle');
+    expect(concepts.length).toBe(21);
   });
 });
 
@@ -544,12 +547,14 @@ describe('provider presets', () => {
   it('linear provider leaves no concept unresolvable (hybrid model guard)', () => {
     // Class-level guard for spec 719: issue concepts resolve to linear scripts,
     // every other concept falls through to gh. Only the two concepts linear
-    // genuinely cannot serve are disabled. This fails loudly if anyone disables
-    // a PR concept again, rather than only catching pr-create by name.
+    // genuinely cannot serve are disabled, plus overview-bundle (#2017). The
+    // GitHub bundle would read issues from GitHub, so a Linear workspace's
+    // overview makes its four calls instead. This fails loudly if anyone
+    // disables a PR concept again, rather than only catching pr-create by name.
     const resolutions = resolveAllConcepts({ provider: 'linear' });
     const disabled = resolutions.filter(r => r.source === 'disabled').map(r => r.concept);
-    expect(disabled.sort()).toEqual(['on-it-timestamps', 'team-activity']);
-    expect(resolutions.every(r => r.command !== null)).toBe(false); // the two above
+    expect(disabled.sort()).toEqual(['on-it-timestamps', 'overview-bundle', 'team-activity']);
+    expect(resolutions.every(r => r.command !== null)).toBe(false); // the three above
     expect(resolutions.filter(r => r.source !== 'disabled').every(r => r.executable !== null)).toBe(true);
   });
 
@@ -591,7 +596,8 @@ describe('provider presets', () => {
   it('jira provider leaves no concept unresolvable (hybrid model guard)', () => {
     const resolutions = resolveAllConcepts({ provider: 'jira' });
     const disabled = resolutions.filter(r => r.source === 'disabled').map(r => r.concept);
-    expect(disabled.sort()).toEqual(['on-it-timestamps', 'team-activity']);
+    // overview-bundle (#2017): as on linear, the GitHub bundle would read the wrong issues.
+    expect(disabled.sort()).toEqual(['on-it-timestamps', 'overview-bundle', 'team-activity']);
     const preset = resolutions.filter(r => r.source === 'preset').map(r => r.concept);
     expect(preset.sort()).toEqual([...JIRA_ISSUE_CONCEPTS].sort());
   });
@@ -676,9 +682,9 @@ describe('graceful degradation when command not found', () => {
 // =============================================================================
 
 describe('resolveAllConcepts', () => {
-  it('returns all 20 concepts with default source when no config', () => {
+  it('returns all 21 concepts with default source when no config', () => {
     const resolutions = resolveAllConcepts();
-    expect(resolutions).toHaveLength(20);
+    expect(resolutions).toHaveLength(21);
     expect(resolutions.every(r => r.source === 'default')).toBe(true);
     expect(resolutions.every(r => r.executable !== null)).toBe(true);
   });
@@ -868,5 +874,80 @@ describe('validateForgeConfig provider settings (#1740)', () => {
   it('still flags a typo as an unknown concept', () => {
     const r = validateForgeConfig({ provider: 'jira', 'jira-sitee': 'x' }).find(x => x.concept === 'jira-sitee');
     expect(r?.message).toContain('is not a known forge concept');
+  });
+});
+
+// =============================================================================
+// overview-bundle concept and the overview path decision (#2017)
+// =============================================================================
+
+describe('overview-bundle concept (#2017)', () => {
+  it('defaults to the github script on github and on a config-less workspace', () => {
+    const script = join('scripts', 'forge', 'github', 'overview-bundle.sh');
+    expect(getDefaultCommand('overview-bundle')).toContain(script);
+    expect(getForgeCommand('overview-bundle', null)).toContain(script);
+    expect(getForgeCommand('overview-bundle', { provider: 'github' })).toContain(script);
+  });
+
+  it.each(['gitlab', 'gitea', 'linear', 'jira'])('is disabled on the %s preset, never falling through to gh', (provider) => {
+    expect(getForgeCommand('overview-bundle', { provider })).toBeNull();
+    const row = resolveAllConcepts({ provider }).find((r) => r.concept === 'overview-bundle');
+    expect(row?.source).toBe('disabled');
+  });
+
+  it('honours a project override on any provider', () => {
+    expect(getForgeCommand('overview-bundle', { provider: 'gitlab', 'overview-bundle': './my-bundle.sh' })).toBe('./my-bundle.sh');
+  });
+});
+
+describe('resolveOverviewPath (#2017, spec Decision 2)', () => {
+  it('names the four constituents', () => {
+    expect([...OVERVIEW_BUNDLE_CONSTITUENTS]).toEqual(['pr-list', 'issue-list', 'recently-closed', 'recently-merged']);
+  });
+
+  it.each([
+    ['no forge config', null],
+    ['an empty forge config', {}],
+    ['provider github', { provider: 'github' }],
+    ['an unrelated setting', { 'team-activity': null }],
+  ])('takes the bundle with %s', (_label, config) => {
+    expect(resolveOverviewPath(config as Record<string, string | null> | null)).toEqual({ mode: 'bundle' });
+  });
+
+  it.each(['gitlab', 'gitea', 'linear', 'jira'])('takes four calls on the %s preset', (provider) => {
+    expect(resolveOverviewPath({ provider })).toEqual({
+      mode: 'four-calls',
+      reason: `overview-bundle not implemented by provider ${provider}`,
+      calls: 4,
+    });
+  });
+
+  it('takes four calls when the project disables overview-bundle', () => {
+    expect(resolveOverviewPath({ 'overview-bundle': null })).toEqual({
+      mode: 'four-calls',
+      reason: 'overview-bundle disabled in project config',
+      calls: 4,
+    });
+  });
+
+  it('takes four calls when a constituent is overridden, naming it', () => {
+    expect(resolveOverviewPath({ 'issue-list': 'my-issues' })).toEqual({
+      mode: 'four-calls',
+      reason: 'issue-list customised in project config',
+      calls: 4,
+    });
+  });
+
+  it('counts only the constituents still enabled when one is disabled', () => {
+    expect(resolveOverviewPath({ 'recently-merged': null })).toEqual({
+      mode: 'four-calls',
+      reason: 'recently-merged customised in project config',
+      calls: 3,
+    });
+  });
+
+  it('takes the bundle when the project supplies its own, whatever else it customises', () => {
+    expect(resolveOverviewPath({ 'overview-bundle': './b.sh', 'issue-list': 'my-issues' })).toEqual({ mode: 'bundle' });
+    expect(resolveOverviewPath({ provider: 'gitlab', 'overview-bundle': './b.sh' })).toEqual({ mode: 'bundle' });
   });
 });
