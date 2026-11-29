@@ -95,3 +95,9 @@ the same commit. So the floor has to rise to 2.1.323.
   `8f56c2e19` and at `a17cbc2b4`.
 - Normal reviews with all confinement on: claude returned a verdict (COMMENT, a content point it
   read and cited) with no denial line; codex APPROVE.
+- CI miss (my error): the PR's Tests workflow failed on every head from `297a694c0` to
+  `03e1f8008`, in 13s at "Check /tmp residue" (Spec 1658), so the unit suite never ran in CI.
+  The cause was a new test passing `'/tmp/role.md'` as an opaque path. I had reported the PR
+  ready on the local suite and the Windows workflow without waiting for the PR's own checks.
+  Fixed in `c52033759` by using a plain relative name, no allowlist entry. `node
+  scripts/tmp-residue-check.mjs` passes, and all 8 PR checks are green on that head.
