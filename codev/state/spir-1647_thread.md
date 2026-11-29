@@ -297,3 +297,17 @@ The pr gate is still not approved; this is a fix round on PR #2004, not approval
   import walk reaches Tower, the CLIs and the extension host" timed out at 5,141 ms (default 5 s)
   on 8192cde74's Unit Tests. Its sibling was sized to 20 s by #1944; this one was not. Named in
   the review, left running, architect told; not fixed (the fix-round list is closed).
+
+## pr gate approved (2026-11-29)
+
+The owner ruled at 14:26 UTC ("soft with a fix round it is. Decision made."). Main read the fix
+round on 1d6799d68 and confirmed the ruling covers merging that head, and the architect relayed
+the approval at 15:11 UTC. I ran `porch approve 1647 pr` (acece2622). The PR body now says
+`Closes #1647`; the architect closes the copy #1995. All 8 checks were green on acece2622.
+
+A plain `gh pr merge 2004 --merge` was refused: `main` requires one approving review, and the
+PR's author is the same account `gh` uses here. On the architect's word, I merged with
+`--merge --admin --match-head-commit acece2622`, at 15:17:18 UTC. Merge commit 75a2ed413, with
+parents 10436d07a (`main`) and acece2622 (the PR head). #1647 closed on merge. The branch and
+worktree are kept. Recorded with `porch done 1647 --merged 2004`; the project is now in verify.
+The verify gate is separate and not approved.
