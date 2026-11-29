@@ -19,7 +19,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...actual, ...childProcess };
 });
 
-import { executeForgeCommand, executeForgeCommandSync, getForgeCommand, getKnownProviders } from '../lib/forge.js';
+import { executeForgeCommand, executeForgeCommandSync, getForgeCommand, getKnownConcepts, getKnownProviders } from '../lib/forge.js';
 import { setGitBashForTests } from '../lib/platform/windows/git-bash-launch.js';
 import { toMsysPath } from '../lib/platform/windows/msys-path.js';
 import { forceHostPlatform } from './helpers/host-platform.js';
@@ -31,12 +31,8 @@ const GIT_BASH = {
   source: 'install' as const,
 };
 
-const CONCEPTS = [
-  'issue-view', 'pr-list', 'issue-list', 'issue-search', 'issue-comment', 'pr-exists',
-  'recently-closed', 'recently-merged', 'user-identity', 'team-activity',
-  'on-it-timestamps', 'pr-create', 'pr-merge', 'pr-search', 'pr-view', 'pr-diff',
-  'auth-status', 'repo-archive', 'commit-checks', 'workflow-runs',
-];
+// Every known concept, derived so a new concept is covered without editing this list (#2017).
+const CONCEPTS = getKnownConcepts();
 
 const CWD = 'C:\\Users\\dev\\repo';
 

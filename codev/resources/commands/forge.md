@@ -177,6 +177,21 @@ ignore `CODEV_INCLUDE_OLDEST_ISSUES`.
 To disable it, set `"overview-bundle": null`. To replace it, point it at a script that meets
 the contract above.
 
+**The GitHub implementation** (`scripts/forge/github/overview-bundle.sh`) makes one
+`gh api graphql` request:
+
+- `prs`: the 30 newest open PRs, the same page `gh pr list` returns.
+- `issues`: the newest 100 and the oldest 100 open issues, deduplicated. A GraphQL connection
+  returns at most 100 nodes, so a repository with more than 200 open issues does not show the
+  middle of its backlog. Up to 200 the two slices cover everything. At 100 or fewer the newest
+  slice alone does, and Tower stops asking for the oldest one.
+- `recentlyClosed` and `recentlyMerged`: up to 100 each, from `search(type: ISSUE)` sorted by
+  update time.
+
+The request costs 5 GraphQL points with the oldest slice and 3 without. The four separate calls
+cost 3 points per list refresh (1 for PRs, 2 per `issue-list` page, so 5 with a second page),
+plus 2 when the searches refetch.
+
 ### System
 
 | Concept | Env Vars | Output | Description |

@@ -166,3 +166,23 @@ Artifact name: `2017-overview-bundle`.
   Carried to Phase 2: derive the launcher test's concept list from getKnownConcepts(); use
   Date.now()-relative fixtures where the 24 h filter matters; read the live wall-clock against
   the 30 s command timeout.
+- 2026-11-29T17:27Z — Phase 2 `github_bundle_script`:
+  - scripts/forge/github/overview-bundle.sh (0755) carries the exact plan query, plus
+    `sort:updated-desc` on both searches, and maps with jq;
+  - spec-2017-overview-bundle-script.test.ts: 6 tests, fake gh, gated on jq; fixtures are
+    anchored to now, so the 24 h filter is exercised;
+  - forge-windows-launcher.test.ts now derives its concept list from getKnownConcepts();
+  - forge.md gains GitHub implementation notes. While writing them I corrected the four-call
+    figure to 3 points per list refresh (5 with a second issue-list page), plus 2 when the
+    searches refetch.
+
+  LIVE CHECK PART 1 (real GitHub, this checkout; counts only):
+  - bundle tail=true: 2,045 ms, contract valid, prs=4, issues=200 (200 unique, newest first),
+    openIssueCount=432, recentlyClosed=5, recentlyMerged=4;
+  - bundle tail=false: 1,257 ms, contract valid, issues=100, the rest identical;
+  - the four existing scripts, run serially: pr-list 790 ms (4), issue-list 1,984 ms (200),
+    recently-closed 731 ms (5), recently-merged 701 ms (4).
+
+  Both bundle runs are far inside the 30 s command timeout. GraphQL remaining went
+  4,966 → 4,957 across all six runs.
+  Phase 2 checks (2026-11-29T17:35Z): build OK; full suite 11,086 passed, 0 failed.
