@@ -68,3 +68,11 @@ Artifact name: `2017-overview-bundle`.
   acceptance items and all six "what is left to do" items are covered. Added the explicit
   contract-type wording.
 - 2026-11-29T15:22Z — GATE spec-approval requested.
+- 2026-11-29T15:44Z — GATE spec-approval approved by the human (the owner ruled at 15:44 UTC),
+  relayed by the architect (porchless, via the main architect). The spec is approved as written at
+  857bb4260, decisions as they stand. The plan gate is a separate decision.
+- Standing rule from the architect: stay on base 10436d07a until the project ends. No fetch, pull,
+  merge, rebase or viewing of origin/main or later commits. No --all/--remotes refs. No gh
+  listing or viewing of PRs or other branches. Ask first if anything seems to need main.
+  Acknowledged. Disclosed: an early `git log --all --grep=1645` printed two other-attempt commit
+  titles; neither was opened.
