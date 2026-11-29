@@ -31,11 +31,12 @@ gates:
     approved_at: '2026-11-29T15:11:50.856Z'
   verify-approval:
     status: pending
+    requested_at: '2026-11-29T15:44:55.660Z'
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-11-26T01:28:11.587Z'
-updated_at: '2026-11-29T15:17:39.426Z'
+updated_at: '2026-11-29T15:44:55.661Z'
 force_advanced:
   phase: review
   iteration: 3
