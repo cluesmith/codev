@@ -56,6 +56,31 @@ encodes the expected verdict: `<app>-<state>.<clean|busy>.txt`.
   normal intensity (dim=0); user-typed text is **default-fg**; the transcript echo of a
   submitted turn is **palette-4**; and in every settled state the **cursor rests on the
   composer row**. Markdown blockquotes render as `│`, not `> `.
+- **agy15-\*.txt** (Issue #2015) — **real captures** from `agy` **1.5.20** under a PTY at
+  110×32, by the same harness and the same sanitizer (which now also scrubs the account tier
+  agy 1.5.x prints beside the email). agy updates itself: the issue was reported on 1.5.19 and
+  agy moved to 1.5.20 between the first boot capture and these; the colours below are the same
+  on both (checked against an architect's 1.5.19 capture). agy 1.5.x draws its composer in
+  **24-bit colour**, where 1.1.13 used the palette, so a palette-only profile found no marker on
+  any of these screens and held every message:
+
+  | fixture | what it is | expected |
+  |---|---|---|
+  | `agy15-idle.clean.txt` | empty composer, auto mode, gray `Auto mode: …` hint | clean |
+  | `agy15-baremarker.clean.txt` | empty composer, the no-hint mode (shift+tab ×2) | clean |
+  | `agy15-draft.busy.txt` | a typed, unsent draft | `user-text` |
+  | `agy15-menu.busy.txt` | the `/` slash menu | `user-text` (the `/` in the composer) |
+  | `agy15-trust.busy.txt` | the per-folder trust dialog (captured in a short cwd so its path does not wrap past the scrubber) | `no-composer-marker` |
+  | `agy15-turn-echo.clean.txt` | an answered turn above an empty composer | clean |
+  | `agy15-torn-echo.busy.txt` | the first 6,295 chars of the turn capture: agy painting the **bold** echo of the submitted turn with the cursor on its row, the composer below not yet repainted | `no-composer-marker`, and `user-text` if the profile ignores weight |
+
+  Measured attribute facts these encode: the marker glyph is **rgb(138,180,248), not bold**;
+  the idle hint is **rgb(154,160,166)**; typed text is **default-fg**; the slash-menu cursor
+  and the trust dialog's selected option are the marker's exact colour (as on 1.1.13, where
+  both were palette 12); the transcript echo is the marker's colour **in bold** (on 1.1.13 it
+  was palette 4). So on 1.5.x only weight separates the echo from the composer, which is why the
+  profile's 1.5.x marker entry is `notBold`. In every settled state the cursor rests on the
+  composer row.
 - **wrapper-boot.busy.txt** — **synthetic** builder launch-loop screen (a born-dirty
   state with no composer marker). App-agnostic: no marker → busy under any profile.
 
@@ -103,12 +128,12 @@ encodes the expected verdict: `<app>-<state>.<clean|busy>.txt`.
 CLEAN requires a composer marker **and** zero normal-intensity, non-whitespace,
 non-chrome cells in the composer region. "A composer marker" is more than a text match
 where the profile says so: agy additionally requires the marker row to hold the **cursor**
-and the marker glyph to render in the profile's palette (`markerRequiresCursorRow` /
-`markerFgPalette`, #1474), because `> ` alone matches its menu cursor, its dialog options
+and the marker glyph to render in one of the profile's measured colours (`markerRequiresCursorRow` /
+`markerFg`, #1474, #2015), because `> ` alone matches its menu cursor, its dialog options
 and its transcript echoes as readily as its composer. Placeholder/hint text is excluded by an
 **attribute** the profile names: claude/codex de-emphasize it with SGR-**dim**
-(universal skip); agy uses a **foreground color** instead (palette-8), declared per
-profile as `placeholderFgPalette`. Either way the exclusion is attribute-based, never
+(universal skip); agy uses a **foreground color** instead (palette 8 on 1.1.x,
+rgb(154,160,166) on 1.5.x), declared per profile as `placeholderFg`. Either way the exclusion is attribute-based, never
 a text allowlist. A future TUI (or a shim) that renders a plain, un-de-emphasized
 placeholder trips toward *busy* (fail-safe: a message is held, never misdelivered);
 classifier-health telemetry (Phase 4/7) surfaces such a profile drift.
