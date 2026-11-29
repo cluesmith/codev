@@ -50,6 +50,7 @@ import { preflightClaude } from '../../lib/claude-cli.js';
 import { snapshotTree, diffTreeSnapshots } from '../../commands/consult/tree-tripwire.js';
 import {
   buildClaudeReviewArgs,
+  resolveClaudeConfigDirs,
   CLAUDE_CAPABILITY_NOTE,
   CLAUDE_REVIEW_TOOLS,
   DEFAULT_CLAUDE_MODEL,
@@ -214,6 +215,7 @@ describe.skipIf(!optedIn)('claude review lane leaves the tree under review alone
       fs.writeFileSync(systemPromptFile, `${fs.readFileSync(ROLE, 'utf-8')}\n\n${CLAUDE_CAPABILITY_NOTE}\n`, { mode: 0o600 });
       const args = buildClaudeReviewArgs({
         model: DEFAULT_CLAUDE_MODEL, systemPromptFile, sandboxDir: sandbox, caps: resolveClaudeReviewCaps(repo),
+        claudeConfigDirs: resolveClaudeConfigDirs(preflight.env),
       });
 
       const events = await runClaude(preflight.bin, args, TEMPTING_REVIEW, repo, preflight.env);

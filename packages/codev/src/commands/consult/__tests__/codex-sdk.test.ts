@@ -26,6 +26,14 @@ let mockStartThreadFn: ReturnType<typeof vi.fn>;
 let mockConstructorArgs: unknown;
 let mockStartThreadArgs: unknown;
 
+// The lane lists the reviewer's MCP servers with a real codex before the thread (#2021). These
+// tests are about the SDK call, so the listing reports no servers; bugfix-2021-codex-isolation
+// pins the listing itself.
+vi.mock('../codex-isolation.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../codex-isolation.js')>()),
+  listCodexMcpServers: () => [],
+}));
+
 // Mock the @openai/codex-sdk module with a proper class
 vi.mock('@openai/codex-sdk', () => {
   class MockCodex {
