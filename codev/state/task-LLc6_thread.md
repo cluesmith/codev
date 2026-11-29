@@ -102,3 +102,15 @@ Artifact name: `2017-overview-bundle`.
   - a structured `ForgeCommandError.kind = 'contract'` replaces message matching;
   - the full arch.md concept list (also missing commit-checks/workflow-runs);
   - the reasoning for Linear's identity budget is recorded in its test.
+- 2026-11-29T16:10Z — Plan round 3: codex APPROVE; claude COMMENT. The Plan phase is verified. Folded in
+  claude's 6 refinements:
+  - the fake bundle entry records its calls and an afterEach asserts zero (a throw would be
+    cached, not loud);
+  - the Linear mkdir becomes recursive;
+  - the script test is gated on jq (`hasJq`);
+  - the doctor line drops "calls per refresh" and renders floor–ceiling uniformly;
+  - both searches gain `sort:updated-desc` (verified that GitHub accepts it);
+  - the dangling Phase 1 script also counts one doctor warning.
+  Added the rule that live checks print counts and verdicts only, never titles or bodies. While
+  verifying the sort qualifier, the search output showed three merged PR numbers (no content).
+- 2026-11-29T16:10Z — GATE plan-approval requested.

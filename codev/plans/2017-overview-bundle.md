@@ -56,7 +56,8 @@ success criterion over the scenario's arithmetic, and says so here.
 `overview-bundle` becomes a known concept, resolving correctly on every provider. The path
 decision exists. `fetchForOverview` can run any bundle command and accepts its output only when it
 matches the contract exactly. Tower does not use it yet, and the GitHub default script does not
-exist yet: on GitHub the concept resolves to a path that Phase 2 fills. Between the two commits, `codev doctor` would list that script as missing; nothing else reads it.
+exist yet: on GitHub the concept resolves to a path that Phase 2 fills. Between the two commits, `codev doctor` would list that script as missing and count one
+executable warning (`extractExecutable` returns the absolute path); nothing else reads it.
 
 #### Files to Create / Modify
 
@@ -179,8 +180,13 @@ fake `gh`, and once against real GitHub, before Tower depends on it.
     - `-F owner='{owner}' -F name='{repo}'`;
     - `-F tail=<true|false>` from `CODEV_INCLUDE_OLDEST_ISSUES` (default `true`; any value but
       `false` means `true`);
-    - `-F closedQuery="repo:{owner}/{repo} is:issue is:closed closed:>$CODEV_SINCE_DATE"`;
-    - `-F mergedQuery="repo:{owner}/{repo} is:pr is:merged merged:>$CODEV_SINCE_DATE"`;
+    - `-F closedQuery="repo:{owner}/{repo} is:issue is:closed closed:>$CODEV_SINCE_DATE sort:updated-desc"`;
+    - `-F mergedQuery="repo:{owner}/{repo} is:pr is:merged merged:>$CODEV_SINCE_DATE sort:updated-desc"`.
+
+    Search returns relevance order by default. With the 100-item cap, `sort:updated-desc` keeps
+    the most recently closed or merged items when a window overflows: closing or merging updates
+    an item, and issue search has no `closed` sort key. Tower re-sorts by `closedAt` anyway. The
+    live check confirms GitHub accepts the qualifier;
     - `-f query=…`.
 
     `-F` is needed so gh fills the placeholders, which it does only in typed fields.
@@ -237,7 +243,10 @@ fake `gh`, and once against real GitHub, before Tower depends on it.
     - `openIssueCount` = `.newest.totalCount`.
     - `recentlyClosed` and `recentlyMerged` are the search nodes, reshaped the same way. Empty
       nodes (a non-matching union member) are dropped.
-- Tests: new `src/__tests__/spec-2017-overview-bundle-script.test.ts`. It runs the real script
+- Tests: new `src/__tests__/spec-2017-overview-bundle-script.test.ts`, gated like
+  `bugfix-1137-gitea-tea-api.test.ts` with `describe.skipIf(!jqAvailable)` (the same `hasJq()`
+  probe), since it is a script test that needs the real `jq` on the run path. It runs the real
+  script
   through `executeForgeCommandDetailed('overview-bundle', …)` with a fake `gh` on PATH, which
   records its argv and prints a canned GraphQL response per case. It asserts:
   - the argv: `api graphql`; `tail=false` when told and `tail=true` by default; the placeholder
@@ -329,13 +338,16 @@ hold on both paths, and the TTLs live in one place.
       test's `tmpDir/a` and `tmpDir/b`. Forge config does not inherit from parent directories,
       so each needs its own;
     - the Linear test's config disables the bundle through the preset;
-    - the fake behaviour map gains a default `overview-bundle` entry that **throws**
-      `bundle path not expected in this suite`, so a missed pin fails loudly instead of hitting
-      an undefined entry;
+    - the fake behaviour map gains a default `overview-bundle` entry that **records** the call
+      (and returns an ok bundle). A suite-wide `afterEach` asserts zero `overview-bundle` calls.
+      A throw would not fail loudly: `dispatch` catches it and caches it as a failure;
+    - the Linear test's `fs.mkdirSync(tmpDir/.codev)` becomes `{ recursive: true }`, since the
+      pin has already created it;
     - assertions are unchanged.
   - `src/agent-farm/__tests__/bugfix-1645-gh-quota.test.ts`:
     - the existing test's workspace gets the `overview-bundle: null` config, and its absolute
-      counts (5, then 9) are untouched;
+      counts (5, then 9) are untouched. It also asserts that no `api graphql` line appears in
+      its spawns, so a missed pin cannot pass;
     - the new bundle-path test is in its own `describe`, after it, with its own config-less
       workspace, and counts by **delta** from the log length at its start: 2 (one
       `api graphql`, one `api user`), then +1 after the 15 min fallback. It cannot disturb the
@@ -427,11 +439,15 @@ effect, never as a warning.
     (`resolveForgeBackend` + `budgetKeyFor`), and returns `{ path, rows }`.
 - `packages/codev/src/commands/doctor.ts`
   - In the Forge Concepts section, after the concept table, one informational (`○`) line:
-    - `overview  bundle path, 1 call per refresh (overview-bundle) · per watched workspace: gh 20–60/h, gh REST 1/h`;
-    - or `overview  four-call path, <N> calls per refresh (<reason>) · per watched workspace: …`,
-      where `N` = `path.calls`, so a disabled constituent is never counted.
+    - `overview  bundle path (overview-bundle) · per watched workspace: gh 20–60/h, gh REST 1–1/h`;
+    - or `overview  four-call path, <N> concepts (<reason>) · per watched workspace: …`, where
+      `N` = `path.calls`, so a disabled constituent is never counted.
 
-    Budget labels: `gh:rest` → `gh REST`, others as-is. No change to `warnings` or
+    It never says "calls per refresh": on the four-call path the two searches do not refetch on
+    every list refresh, so that phrasing would overstate spend (#1645 pitfalls 33–36). The
+    projection's floor–ceiling rates are the only spend figure shown, and every budget renders
+    uniformly as `floor–ceiling/h`, even when equal. Budget labels: `gh:rest` → `gh REST`, others
+    as-is. No change to `warnings` or
     `warningDetails`.
   - Fix the two stale "all 18 concepts" comments (lines ~1695 and ~1713).
 - Tests:
@@ -475,6 +491,14 @@ effect, never as a warning.
 - Unit: the projection matrix.
 - Doctor rendering through the existing harness, with the budget module mocked.
 - Manual doctor runs.
+
+## Live checks and the base-only rule
+
+The architect's standing rule forbids viewing other pull requests or branches. Live checks parts 1
+and 2 necessarily fetch this repo's open and recently merged PRs, and one of those may be another
+attempt at this issue. So both checks compare results **in code** and print only counts,
+`openIssueCount`, equality verdicts and wall-clock times. They never print titles, bodies or
+branch names. A mismatch is reported by item number and field name.
 
 ## Review phase notes (not a plan phase)
 
