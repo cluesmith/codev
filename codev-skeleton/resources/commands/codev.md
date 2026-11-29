@@ -142,7 +142,7 @@ Verifies that all required dependencies are installed and properly configured:
 - gh (GitHub CLI, authenticated)
 
 **AI CLI Dependencies (at least one required):**
-- Claude (the installed `claude` CLI, 2.1.141 or newer; its login is checked with `claude auth status`, with no model call)
+- Claude (the installed `claude` CLI, 2.1.323 or newer; its login is checked with `claude auth status`, with no model call)
 - Gemini (Antigravity CLI, `agy`)
 - Codex (`@openai/codex`)
 

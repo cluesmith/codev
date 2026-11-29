@@ -42,7 +42,7 @@ consult -m codex --model-id gpt-5.6-sol --prompt "Review this design"
 | Model | Alias | Backend | Shipped default model id | Notes |
 |-------|-------|---------|--------------------------|-------|
 | `gemini` | `pro` | Antigravity CLI (`agy`) | *(agy's own default — no pinned id)* | Agentic file access (`--sandbox --add-dir`), OAuth/subscription login. Skips non-blockingly if `agy` is missing/unauthed. |
-| `codex` | `gpt` | @openai/codex | `gpt-5.6-sol` (medium reasoning effort) | Read-only sandbox, thorough |
+| `codex` | `gpt` | @openai/codex | `gpt-5.6-sol` (medium reasoning effort) | Read-only sandbox, no apps, plugins or MCP servers, thorough |
 | `claude` | `opus` | Your installed `claude` CLI (`claude -p`) | `claude-opus-5` | Read-only (Read/Glob/Grep); your `claude` login by default ([auth](#claude-auth-subscription-vs-metered-api)) |
 | `hermes` | - | hermes CLI (`hermes chat -q`) | *(hermes' own default)* | Uses Hermes agent as consult backend |
 
@@ -414,7 +414,7 @@ consult -m hermes --protocol spir --type spec
 Install the model CLIs you plan to use:
 
 ```bash
-# Claude: the installed claude CLI, 2.1.141 or newer
+# Claude: the installed claude CLI, 2.1.323 or newer
 curl -fsSL https://claude.ai/install.sh | bash
 claude auth login   # sign in once (your Claude subscription)
 
@@ -479,6 +479,7 @@ pins through the environment.
 | `CODEV_ALLOW_REAL_AGY` | unset | `1` opts a test run into the REAL agy binary — the guarded integration smoke and real-AI e2e runs. Expect a browser window if agy's login has lapsed. |
 | `CODEV_CLAUDE_BIN` | `claude` on `PATH` | Pin the claude binary the claude lane and `codev doctor` run. Must be an executable file; a bad pin fails, with no fallback to `PATH`. The harness sets this to a fake for every test. A value in `<workspace>/.env` counts for consult and `codev doctor` alike; the shell wins. |
 | `CODEV_ALLOW_REAL_CLAUDE` | unset | `1` opts a test run into the REAL `claude` on `PATH`: the opt-in read-only review e2e. It spends tokens on your login. (Renamed from `CODEV_ALLOW_REAL_CLAUDE_SDK`.) |
+| `CODEV_ALLOW_REAL_CODEX` | unset | `1` opts a test run into the REAL bundled Codex CLI: the opt-in codex isolation e2e (a project-layer MCP server is not started). It spends one short turn on your login. |
 | `CODEV_METRICS_DB` | `~/.codev/metrics.db` | Redirect the consult metrics database. Required under a test runner; the harness points it at a temp dir so suite runs stop skewing `consult stats`. |
 | `CODEV_TEST_ISOLATION` | unset | `1` applies the same guards to a harness that is not vitest. |
 
@@ -544,7 +545,8 @@ That one config line is the fix.
 |---|---|
 | `claude` is not on `PATH` | Install it (`curl -fsSL https://claude.ai/install.sh \| bash`, or `npm install -g @anthropic-ai/claude-code` where the native installer cannot run), or set `CODEV_CLAUDE_BIN` |
 | `CODEV_CLAUDE_BIN` is not an executable file | Fix the path. Codev does not fall back to `PATH` |
-| Older than 2.1.141, or a version it cannot parse | `claude update`, or `npm install -g @anthropic-ai/claude-code@latest` for an npm install |
+| Older than 2.1.323, or a version it cannot parse | `claude update`, or `npm install -g @anthropic-ai/claude-code@latest` for an npm install |
+| The Claude config directory's path holds one of `* ? [ ] \ ! #` (no deny rule can name it) | Set `CLAUDE_CONFIG_DIR` to a path without them |
 | `claude auth status` reports no login | `claude auth login`; in `api-key` mode, check the key, or remove `consult.claudeAuth` |
 | `api-key` mode with neither key set | Set one, or remove `consult.claudeAuth` |
 
@@ -566,16 +568,43 @@ The claude lane ran /Users/you/.local/bin/claude, 2.1.326 (from PATH).
 ```
 
 **Read-only, isolated, and safe to nest.** The reviewer session has only Read, Glob and Grep: no
-edit, shell, web or MCP tools. Consult checks the tool list the session reports when it starts,
+edit, shell, web or MCP tools. Those three reach only the workspace and consult's own sandbox
+directory (which holds the PR diff). A read anywhere else is refused, and so is any read in the
+Claude config directory (`CLAUDE_CONFIG_DIR`, else `~/.claude`). The reviewer gets a private temp
+directory inside the sandbox directory and starts with auto-memory off. `claude` 2.1.323 is the
+first release that can enforce the read limit, which is why it is the lane's minimum. Consult checks the tool list the session reports when it starts,
 and stops the review unless it is exactly those three (a tool listed twice is fine). If a `claude`
 release changes the session's tools, every review stops; pin a known-good `claude` with
 `CODEV_CLAUDE_BIN` until Codev catches up. It has a 200-turn cap and a $25 budget cap, both
 configurable ([`consult.claudeMaxTurns` and `consult.claudeMaxBudgetUsd`](#consultclaudemaxturns-and-consultclaudemaxbudgetusd)). It loads none of your
-settings files, hooks, plugins, MCP servers or CLAUDE.md, and its sessions are not saved, so
+settings files, hooks, plugins, MCP servers, CLAUDE.md or auto-memory, and its sessions are not saved, so
 reviews do not fill `claude --resume`. Claude Code's session markers (`CLAUDECODE` and related
 variables) are removed from the child's environment, so consult works from inside a Claude Code
-session. If the CLI denies any of the reviewer's tool calls, consult says so:
+session. If the CLI denies any of the reviewer's tool calls, such as a read outside those two
+directories, consult says so:
 `[CLAUDE] warning: claude denied 1 tool call (Read "/etc/hosts"). The review did not see what those calls asked for.`
+
+### Codex lane: read-only and isolated
+
+The reviewer runs in Codex's read-only sandbox. It also starts without the tools that sandbox does
+not cover: the signed-in account's apps (`features.apps` off), plugins (`features.plugins` off), and
+every MCP server your Codex config defines, from any config layer, the project layer included.
+These are `--config` overrides for that run only, and your Codex config files are not changed. Web
+search is left as your Codex config sets it.
+
+Codex has no single switch for MCP servers, so the lane disables each one by name. Before the
+review it runs `codex mcp list --json` with the same binary, in the workspace. The listing starts
+no server, though it may ask a configured HTTP server for its login status. It took about a tenth
+of a second in testing. Every run then prints what the reviewer starts without:
+
+```
+[CODEX] isolation: apps off, plugins off, 2 user MCP servers disabled
+```
+
+If the listing times out (30s), exits non-zero or prints something consult cannot read, the review
+does not start, and the message gives the command to run by hand. A server whose name has
+characters other than letters, digits and `- _ : @ /` also stops the review, because it cannot be
+disabled by name. Rename that server in your Codex config to run codex reviews.
 
 ## The Consultant Role
 

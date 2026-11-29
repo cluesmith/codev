@@ -27,6 +27,12 @@ import {
 import type { ModelReasoningEffort } from '@openai/codex-sdk';
 import { getResolver, GitRefResolver, type ArtifactResolver } from '../porch/artifacts.js';
 import { MetricsDB } from './metrics.js';
+import {
+  buildCodexReviewConfig,
+  describeCodexIsolation,
+  listCodexMcpServers,
+  type CodexLaunch,
+} from './codex-isolation.js';
 import { extractUsage, extractReviewText, type ClaudeResultLike, type UsageData } from './usage-extractor.js';
 import { executeForgeCommandSync } from '../../lib/forge.js';
 import { preflightAgyAuth, recordAgyAuthState, type AgyAuthState } from './agy-auth-cache.js';
@@ -621,6 +627,8 @@ export interface CodexBinary {
   pathOverride?: string;
   /** Which binary, which version, and where that choice came from. */
   description: string;
+  /** The same binary as a command line, for `codex mcp list` before the review (#2021). */
+  launch: CodexLaunch;
 }
 
 /**
@@ -630,6 +638,11 @@ export interface CodexBinary {
  * own version, so upgrading the user's `codex` changes nothing (#1880). Resolved the same way here.
  */
 export function bundledCodexVersion(): string {
+  return JSON.parse(fs.readFileSync(bundledCodexPackageJson(), 'utf-8')).version;
+}
+
+/** The `package.json` of the `@openai/codex` package the SDK resolves its CLI from. */
+function bundledCodexPackageJson(): string {
   // Walk the lookup paths rather than `require.resolve('@openai/codex-sdk')`: the SDK exports only
   // an `import` condition, so require-resolution throws ERR_PACKAGE_PATH_NOT_EXPORTED.
   const localRequire = createRequire(import.meta.url);
@@ -638,10 +651,24 @@ export function bundledCodexVersion(): string {
     if (!fs.existsSync(sdkPackageJson)) continue;
     // realpath: under pnpm the SDK is a symlink, and its `@openai/codex` sits beside the real path.
     const sdkRequire = createRequire(fs.realpathSync(sdkPackageJson));
-    const codexPackageJson = sdkRequire.resolve('@openai/codex/package.json');
-    return JSON.parse(fs.readFileSync(codexPackageJson, 'utf-8')).version;
+    return sdkRequire.resolve('@openai/codex/package.json');
   }
-  throw new Error('Cannot locate @openai/codex-sdk to read the version of its bundled Codex CLI.');
+  throw new Error('Cannot locate @openai/codex-sdk to find its bundled Codex CLI.');
+}
+
+/**
+ * The bundled CLI as a command line: node running the package's own `codex` launcher. The launcher
+ * starts the platform binary of the same `@openai/codex` package the SDK resolves, so it is the
+ * binary the review thread runs.
+ */
+function bundledCodexLaunch(): CodexLaunch {
+  const packageJson = bundledCodexPackageJson();
+  const { bin } = JSON.parse(fs.readFileSync(packageJson, 'utf-8')) as { bin?: unknown };
+  const launcher = typeof bin === 'string' ? bin : (bin as { codex?: unknown } | undefined)?.codex;
+  if (typeof launcher !== 'string') {
+    throw new Error(`${packageJson} names no \`codex\` launcher in its \`bin\`, so the codex lane cannot run the bundled CLI.`);
+  }
+  return { command: process.execPath, args: [path.join(path.dirname(packageJson), launcher)] };
 }
 
 /**
@@ -657,6 +684,7 @@ export function resolveCodexBinary(workspaceRoot: string): CodexBinary {
     return {
       description: `Codex CLI ${bundledCodexVersion()} bundled with codev ` +
         `(set \`consult.codexPath\` to run your own codex)`,
+      launch: bundledCodexLaunch(),
     };
   }
 
@@ -677,7 +705,7 @@ export function resolveCodexBinary(workspaceRoot: string): CodexBinary {
       `Codev does not fall back to the bundled CLI.`
     );
   }
-  return { pathOverride: codexPath, description: `${codexPath}, ${version} (${from})` };
+  return { pathOverride: codexPath, description: `${codexPath}, ${version} (${from})`, launch: { command: codexPath, args: [] } };
 }
 
 /**
@@ -712,19 +740,22 @@ export async function runCodexConsultation(
   fs.writeFileSync(tempFile, role);
 
   let binary: CodexBinary | undefined;
+  let threadStarted = false;
   try {
     // Inside the guarded lifecycle: a binary that fails its preflight must still discard a stale
     // review file and record the failure, like any other failed consultation.
     binary = resolveCodexBinary(workspaceRoot);
     console.error(`[CODEX] binary: ${binary.description}`);
 
+    // The reviewer starts without the account's apps, plugins or configured MCP servers (#2021).
+    const mcpServers = listCodexMcpServers(binary.launch, workspaceRoot);
+    console.error(describeCodexIsolation(mcpServers.length));
+
     // Never pass `apiKey`: the SDK would export it as CODEX_API_KEY and move the lane off the
     // stored ChatGPT login onto metered API billing.
     const codex = new Codex({
       codexPathOverride: binary.pathOverride,
-      config: {
-        model_instructions_file: tempFile,
-      },
+      config: buildCodexReviewConfig(tempFile, mcpServers),
     });
 
     const thread = codex.startThread({
@@ -734,6 +765,7 @@ export async function runCodexConsultation(
       workingDirectory: workspaceRoot,
     });
 
+    threadStarted = true;
     const { events } = await thread.runStreamed(queryText);
 
     for await (const event of events) {
@@ -778,8 +810,8 @@ export async function runCodexConsultation(
       exitCode = 1;
     }
     discardStaleOutput(outputPath);
-    // A binary that never started cannot have rejected the model, so there is nothing to annotate.
-    throw binary ? annotateModelError(err, 'codex', choice, binary.description) : err;
+    // A thread that never started cannot have rejected the model, so there is nothing to annotate.
+    throw binary && threadStarted ? annotateModelError(err, 'codex', choice, binary.description) : err;
   } finally {
     // Clean up temp file
     if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
@@ -869,6 +901,85 @@ export const CLAUDE_CAPABILITY_NOTE = [
 ].join('\n');
 
 /**
+ * The Claude config directory the reviewer's CLI uses, as the CLI finds it: `CLAUDE_CONFIG_DIR`,
+ * else `~/.claude`. Its real path is listed too when a link leads elsewhere, so a deny rule
+ * covers both spellings.
+ */
+export function resolveClaudeConfigDirs(env: Record<string, string | undefined>): string[] {
+  const dir = path.resolve(env.CLAUDE_CONFIG_DIR || path.join(homedir(), '.claude'));
+  let real = dir;
+  try {
+    real = fs.realpathSync(dir);
+  } catch {
+    // Not there yet: the path as written is the only spelling.
+  }
+  return real === dir ? [dir] : [dir, real];
+}
+
+/** Characters a gitignore pattern reads as syntax. A rule path holding one would not match as written. */
+const GITIGNORE_SYNTAX = /[*?[\]\\!#]/;
+
+/**
+ * `Read` deny rules for `dir` and everything below it. Rule paths are gitignore patterns: `//`
+ * starts an absolute path, and on Windows the path is written in POSIX form (`C:\x` is `//c/x`).
+ * A Read deny rule binds Glob and Grep as well.
+ */
+export function claudeReadDenyRules(dir: string, platform: NodeJS.Platform = process.platform): string[] {
+  const posix = platform === 'win32'
+    ? dir.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`)
+    : dir;
+  if (!/^\/(?!\/)/.test(posix) || GITIGNORE_SYNTAX.test(posix)) {
+    throw new Error(
+      `The claude review lane cannot keep the reviewer out of ${dir}: a deny rule can only name an ` +
+      `absolute path with none of the characters * ? [ ] \\ ! # in it. Set CLAUDE_CONFIG_DIR to a ` +
+      `path without them to run claude reviews.`
+    );
+  }
+  const root = posix.replace(/\/+$/, '');
+  return [`Read(/${root})`, `Read(/${root}/**)`];
+}
+
+/**
+ * Settings passed inline with `--settings`. The CLI honours them although `--setting-sources ""`
+ * loads no settings file.
+ * - The read block refuses any Read, Glob or Grep outside the working directories (the workspace
+ *   and `--add-dir`), and the refusal is listed in `permission_denials`.
+ * - The block still lets the file tools reach the files Claude Code keeps for the session. The
+ *   lane gives the reviewer a private temp directory for its share of those, and the deny rules
+ *   keep the file tools out of the Claude config directory, which holds the rest (#2021). Deny
+ *   rules are checked before anything else.
+ */
+export function buildClaudeReviewSettings(claudeConfigDirs: readonly string[]) {
+  return {
+    permissions: {
+      blockFileToolReadsOutsideWorkingDirectories: true,
+      deny: claudeConfigDirs.flatMap((dir) => claudeReadDenyRules(dir)),
+    },
+  };
+}
+
+/**
+ * The reviewer's environment: the lane's child env plus two variables (#2021).
+ * - `CLAUDE_CODE_TMPDIR`: a private temp directory inside the sandbox dir. The read block still
+ *   lets the file tools reach the files Claude Code keeps for the session, and the temp directory
+ *   holds some of them, so it must hold this run's files only.
+ * - `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`: no auto-memory. Otherwise the CLI puts the workspace's
+ *   memory into the reviewer's context with no tool call at all. The variable outranks the
+ *   `autoMemoryEnabled` setting, and a `0` inherited from the shell would turn memory on.
+ *
+ * It also drops the variables the CLI names as moving a memory folder of its own outside the
+ * Claude config directory, where the deny rules from `buildClaudeReviewSettings` would not reach.
+ */
+export function buildClaudeReviewEnv(childEnv: Record<string, string>, claudeTmpDir: string): Record<string, string> {
+  const env: Record<string, string> = { ...childEnv, CLAUDE_CODE_TMPDIR: claudeTmpDir, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
+  for (const key of CLAUDE_MEMORY_FOLDER_VARS) delete env[key];
+  return env;
+}
+
+/** Variables that move one of Claude Code's own memory folders, as the CLI lists them. */
+export const CLAUDE_MEMORY_FOLDER_VARS = ['CLAUDE_COWORK_MEMORY_PATH_OVERRIDE', 'CLAUDE_CODE_REMOTE_MEMORY_DIR'] as const;
+
+/**
  * The argv for one review: `claude <these args>`, with the prompt on stdin.
  *
  * - `--tools` is the hard read-only guarantee (see `CLAUDE_REVIEW_TOOLS`).
@@ -880,21 +991,27 @@ export const CLAUDE_CAPABILITY_NOTE = [
  *   left behind for `claude --resume`.
  * - `--add-dir <sandboxDir>` grants consult's private temp dir, where the PR diff and the system
  *   prompt file live. The workspace is the cwd and needs no grant.
+ * - `--settings` with `buildClaudeReviewSettings` confines Read, Glob and Grep to those two
+ *   directories and keeps them out of the Claude config directory. `--allowedTools` approves the
+ *   tools by name with no path limit, so without it a reviewer could read any file on the machine
+ *   (#2021).
  *
  * `--tools`, `--allowedTools` and `--add-dir` are variadic. Each takes one comma-joined value and is
  * followed by another flag or the end of argv; nothing positional follows, because the prompt
  * arrives on stdin.
  *
- * Floor discipline: every flag here is present in CLI 2.1.105, below `CLAUDE_MIN_VERSION`. Presence
- * is all that was checked there: this exact argv, including the empty `--setting-sources` value,
- * was run live only on 2.1.326. A flag added later must be verified at the floor, or the floor
- * raised in the same commit.
+ * Floor discipline: every flag here, and each variable `buildClaudeReviewEnv` sets, is present at
+ * `CLAUDE_MIN_VERSION`. The `blockFileToolReadsOutsideWorkingDirectories` setting is what sets that
+ * floor (2.1.323, #2021); the flags themselves were already present at 2.1.105. A flag, setting or
+ * variable added later must be verified at the floor, or the floor raised in the same commit.
  */
 export function buildClaudeReviewArgs(opts: {
   model: string;
   systemPromptFile: string;
   sandboxDir: string;
   caps: ClaudeReviewCaps;
+  /** From `resolveClaudeConfigDirs`. */
+  claudeConfigDirs: readonly string[];
 }): string[] {
   const tools = CLAUDE_REVIEW_TOOLS.join(',');
   return [
@@ -914,6 +1031,7 @@ export function buildClaudeReviewArgs(opts: {
     '--model', opts.model,
     '--system-prompt-file', opts.systemPromptFile,
     '--add-dir', opts.sandboxDir,
+    '--settings', JSON.stringify(buildClaudeReviewSettings(opts.claudeConfigDirs)),
   ];
 }
 
@@ -933,8 +1051,9 @@ const PERMISSION_DENIALS_LISTED = 5;
  *
  * Under `--permission-mode dontAsk` a denial is silent: the reviewer is told no and carries on, so a
  * denied read of the PR diff would leave the review blind with nothing to show for it. Naming the
- * denials on every run makes that visible. A denial is not a failure: a reviewer that reaches for a
- * file outside the workspace and the sandbox dir is meant to be refused.
+ * denials on every run makes that visible. A denial is not a failure: the settings from
+ * `buildClaudeReviewSettings` refuse a Read, Glob or Grep outside the workspace and the sandbox
+ * dir, or in the Claude config directory, and this line is where that refusal shows.
  */
 export function describeClaudePermissionDenials(denials: unknown): string | null {
   if (!Array.isArray(denials) || denials.length === 0) return null;
@@ -1251,6 +1370,16 @@ export async function runClaudeConsultation(
   let systemPromptFile: string | undefined;
   let child: ChildProcess | undefined;
 
+  let claudeTmpDir: string | undefined;
+  // `claudeTmpDir` is a path `mkdtempSync` returned, never empty: removing it touches nothing else.
+  const removeClaudeTmpDir = () => {
+    if (!claudeTmpDir) return;
+    try {
+      fs.rmSync(claudeTmpDir, { recursive: true, force: true });
+    } catch (err) {
+      console.error(`[warning] could not remove ${claudeTmpDir}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
   const removeSystemPromptFile = () => {
     if (!systemPromptFile) return;
     try {
@@ -1301,13 +1430,19 @@ export async function runClaudeConsultation(
     systemPromptFile = path.join(sandboxDir, `claude-system-prompt-${process.pid}-${Date.now()}.md`);
     fs.writeFileSync(systemPromptFile, `${role}\n\n${CLAUDE_CAPABILITY_NOTE}\n`, { mode: 0o600, flag: 'wx' });
 
+    // The reviewer's private temp directory (see buildClaudeReviewEnv).
+    claudeTmpDir = fs.mkdtempSync(path.join(sandboxDir, 'claude-tmp-'));
+
     const caps = resolveClaudeReviewCaps(workspaceRoot);
     const review = startClaudeReview({
       bin: preflight.bin,
-      args: buildClaudeReviewArgs({ model: choice.id, systemPromptFile, sandboxDir, caps }),
+      args: buildClaudeReviewArgs({
+        model: choice.id, systemPromptFile, sandboxDir, caps,
+        claudeConfigDirs: resolveClaudeConfigDirs(preflight.env),
+      }),
       prompt: queryText,
       cwd: workspaceRoot,
-      env: preflight.env,
+      env: buildClaudeReviewEnv(preflight.env, claudeTmpDir),
       onText: (text) => {
         process.stdout.write(text);
         chunks.push(text);
@@ -1343,6 +1478,7 @@ export async function runClaudeConsultation(
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
     removeSystemPromptFile();
+    removeClaudeTmpDir();
 
     // Record metrics (always, even on error)
     if (metricsCtx) {

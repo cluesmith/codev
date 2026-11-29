@@ -2192,12 +2192,18 @@ consult -m gemini spec 42
   → spawns: agy --print --sandbox --add-dir <workspace> "<role + query>"
 
 consult -m codex spec 42
-  → spawns: codex exec -c experimental_instructions_file=<tmpfile> --full-auto "<query>"
+  → runs:   codex mcp list --json  (same binary, cwd = workspace; names only, #2021)
+  → spawns (via @openai/codex-sdk): codex exec --experimental-json --model gpt-5.6-sol --sandbox read-only
+            --cd <workspace> --config model_instructions_file=<tmpfile> --config features.apps=false
+            --config features.plugins=false --config mcp_servers.<each listed>.enabled=false  (prompt on stdin)
 
 consult -m claude spec 42
   → spawns: claude -p --output-format stream-json --verbose --tools Read,Glob,Grep
             --permission-mode dontAsk --setting-sources "" --strict-mcp-config
-            --no-session-persistence --system-prompt-file <0600 role file> --add-dir <sandbox>  (prompt on stdin)
+            --no-session-persistence --system-prompt-file <0600 role file> --add-dir <sandbox>
+            --settings '{"permissions":{"blockFileToolReadsOutsideWorkingDirectories":true,
+                         "deny":["Read(//<claude config dir>)","Read(//<claude config dir>/**)"]}}'
+            env: CLAUDE_CODE_TMPDIR=<sandbox>/claude-tmp-*, CLAUDE_CODE_DISABLE_AUTO_MEMORY=1  (prompt on stdin, #2021)
 ```
 
 **Model configuration** (top of `index.ts`):
@@ -2205,8 +2211,8 @@ consult -m claude spec 42
 | Model | CLI Binary | Role Injection | Key Env Var |
 |-------|-----------|----------------|-------------|
 | gemini | `agy` (Antigravity CLI; resolved real bin, not the IDE symlink) | Folded into the prompt (role + query) | OAuth / subscription (no API key) |
-| codex | `codex` | Temp file via `-c experimental_instructions_file=` flag | `OPENAI_API_KEY` |
-| claude | the installed `claude` CLI (`CODEV_CLAUDE_BIN` pin, else `PATH`; floor 2.1.141, Spec 1912) | Role + claude-lane capability note via `--system-prompt-file` | The CLI's own login (subscription for most). `ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN` are withheld unless `consult.claudeAuth: "api-key"`: a billing guarantee, not secrecy (the reviewer can still Read the workspace `.env`). Caps: `consult.claudeMaxTurns` (200) and `consult.claudeMaxBudgetUsd` ($25) |
+| codex | the Codex CLI bundled in `@openai/codex-sdk`, or `consult.codexPath` | Temp file via `model_instructions_file`. Apps, plugins and every listed MCP server are off for the run (#2021) | The stored `codex login`, or `CODEX_API_KEY`; `OPENAI_API_KEY` is ignored. No `apiKey` is passed to the SDK |
+| claude | the installed `claude` CLI (`CODEV_CLAUDE_BIN` pin, else `PATH`; floor 2.1.323, the first with the read block that keeps Read/Glob/Grep inside the workspace and sandbox dir, #2021) | Role + claude-lane capability note via `--system-prompt-file` | The CLI's own login (subscription for most). `ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN` are withheld unless `consult.claudeAuth: "api-key"`: a billing guarantee, not secrecy (the reviewer can still Read the workspace `.env`). Caps: `consult.claudeMaxTurns` (200) and `consult.claudeMaxBudgetUsd` ($25) |
 
 **Query building**: Five subcommands (`pr`, `spec`, `plan`, `impl`, `general`) each build a prompt that includes the spec/plan/diff content plus a verdict template (`VERDICT: [APPROVE | REQUEST_CHANGES | COMMENT]`). PR diffs truncated to 50k chars, impl diffs to 80k chars.
 
