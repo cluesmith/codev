@@ -4,6 +4,18 @@
 
 ## Executive Summary
 
+> **Amended 2026-11-29 (fix round, on the owner's ruling): D2 is reversed by the spec's D2′.**
+> `overview-bundle` takes a required `CODEV_OVERVIEW_SECTIONS` input (`open` → `{prs, issues}`,
+> `recent` → `{recentlyClosed, recentlyMerged}`), and the cache holds two plain `cachedFetch`
+> entries per workspace instead of one: `open` at `LIST_TTL_MS` with `listCache: true`, and
+> `recent` at `SEARCH_TTL_MS` with `listCache: false`. The half joins the single-flight key, and
+> the contract check requires exactly the half's two sections. The projection for bundled mode
+> becomes list plus search: 26 idle, 66 under churn. Changes: the script (one first request per
+> half), `forge-contracts.ts` (`OverviewBundleOpen`, `OverviewBundleRecent`), `github.ts`
+> (`fetchForOverview` takes the half), `overview.ts` (two caches; `cachedFetch` takes an optional
+> half), `overview-budget.ts`, the tests of phases 1–3 per half, and the docs. Passages below
+> describe the plan as approved under D2.
+
 The spec chose **Approach 1 (decision D2)**: one new forge concept, `overview-bundle`, returning
 all four overview sections. On GitHub, its script issues one `gh api graphql` request and pages
 inside the same invocation up to today's caps. The overview cache holds one bundle entry per
@@ -335,7 +347,7 @@ use the bundle.
   line built from `resolveOverviewPlan` and `projectHourlyForgeCalls`. It reads, for example:
 
   ```
-  overview  bundled: 20 forge calls/h idle, 60 under constant invalidation
+  overview  bundled: 20 forge calls/h idle, 60 under constant invalidation   (26 and 66 under D2′)
   ```
 
   The reason texts:
@@ -437,6 +449,9 @@ the `/api/overview` payload is unchanged, and the failure semantics follow Desir
     - a valid result has both search sections passed through the existing 24 h post-filter,
       skipping `null`s.
 - `packages/codev/src/agent-farm/servers/overview.ts`:
+  - **The bundle cache entries (D2′).** Two entries per workspace, `bundleOpenCache` and
+    `bundleRecentCache`, fetched through the same `cachedFetch` with the half as its last
+    argument; under D2, as approved:
   - **The bundle cache entry.** There is one `bundleCache` entry per workspace, fetched through
     the existing `cachedFetch` with `'overview-bundle'`, `LIST_TTL_MS` and `listCache: true`.
     Single-flight, debounced invalidation, the negative cache with an escalating window,
@@ -637,7 +652,7 @@ mirror there.
 | Temp files leak, or the trap misbehaves under Git Bash | Medium | Low | Temp-cleanup tests on all four exit paths, timeout included; the Windows workflow run; a leak on a native-Windows kill is accepted and documented |
 | Search qualifiers are wrong and nothing notices, because a fake `gh` cannot filter | Medium | Medium | Exact-string argument test; a recording by real GitHub that contains the excluded cases; the live check |
 | A 60 s timeout test makes the suite slow | — | Low | Two-part test (argument plus the existing kill test), no real 60 s wait |
-| A whole-bundle failure blanks all four sections (accepted residual, D2) | Low | High | As in the spec: no runtime fallback; first retry after 60 s; the doctor line makes the mode visible |
+| A whole-bundle failure blanks all four sections (accepted residual, D2) | Low | High | As in the spec: no runtime fallback; first retry after 60 s; the doctor line makes the mode visible. Under D2′ a failure blanks only its half's two sections |
 | The live check spends shared GraphQL quota | Certain | Negligible | A few refreshes, a few points each |
 
 ## Documentation Updates

@@ -16,22 +16,44 @@ on a repository with more than 100 open issues, and to 20 on a smaller one. HTTP
 72 to 40 and points from 112 to 100. The live check on this repository measured 5 points per
 refresh against 7 for the four calls.
 
+**Fix round (2026-11-29, on the owner's ruling "soft with a fix round").** Four items, nothing
+else:
+
+1. `mergeConfigLayer` in `config.ts`, ported from PR #2005, keeps a forge concept's `null` across
+   config layers. Before it, a project's `"overview-bundle": null` was deleted by `deepMerge`
+   whenever a lower layer (framework cache, `~/.codev/config.json`) also had a `forge` section,
+   so the opt-out silently failed. (2d62e9acf)
+2. Doctor's Forge Concepts section and `overview` line documented in both `codev.md` trees.
+   (63b3d5b38)
+3. **D2 reversed (D2′).** `overview-bundle` takes a required `CODEV_OVERVIEW_SECTIONS`: `open`
+   returns `{prs, issues}`, `recent` returns `{recentlyClosed, recentlyMerged}`. Tower caches them
+   as two plain `cachedFetch` entries: `open` every 180 s and on invalidation, `recent` every
+   600 s, never invalidated. The half is in the single-flight key, and the contract check needs
+   exactly the half's two sections. Measured live with `rateLimit { cost }`: `open` 2 points,
+   `recent` 1, the D2 combined query 3. Bundled projection: 26 calls/h idle (46 points) and 66
+   under churn (126 points), from 20/60 and 60/180. `overview.ts` changed by +32/−26 lines.
+   (cd1d4f3c2)
+4. `origin/main` merged (no rebase, no force-push); the `lessons-learned.md` conflict kept both
+   sides. (02a887559)
+
 ## Spec Compliance
 
 - [x] One forge invocation per refresh window on default GitHub config, plus the unchanged hourly
       `user-identity`, with one more after the TTL. One `gh` process per invocation with 100 or
       fewer open issues, two with more. (Phase 1 script tests; Phase 3 cache process-count tests;
       Phase 3 live check: 1 invocation = 2 `gh` processes on this repository)
-- [x] `projectHourlyForgeCalls`: bundled 20/60, four-call 52/132, 46/126 with `recently-merged`
+- [x] `projectHourlyForgeCalls`: bundled 26/66 since the fix round (20/60 under D2), four-call 52/132, 46/126 with `recently-merged`
       disabled, 32/72 with `issue-list` disabled. It reads the same constants the cache uses, and
       tests pin the cache refetching at exactly those constants. (Phase 2, plus bundled
       counterparts in Phase 3)
 - [x] `codev doctor` lists `overview-bundle` with its source and executable (`gh`). It prints the
       mode, the reason (including the bundle-override bypass disclosure) and the projection, e.g.
-      `- overview  bundled — 20 forge calls/h idle, 60 under constant invalidation`. (Phases 1–2)
+      `- overview  bundled — 26 forge calls/h idle, 66 under constant invalidation` (20 and 60
+      under D2). (Phases 1–2; fix round)
 - [x] `OverviewBundleResult` is a named contract type in `forge-contracts.ts`, documented with its
-      input and four keys. Malformed output (not JSON, not an object, missing key, wrong section
-      type) is a whole-bundle failure. It is negatively cached, and its reason is named on every
+      input and keys; since the fix round it is `OverviewBundleOpen | OverviewBundleRecent`.
+      Malformed output (not JSON, not an object, a missing key of the half, a key of the other
+      half, wrong section type) fails that half. It is negatively cached, and its reason is named on every
       poll of the failure window. (Phase 1 type; Phase 3 enforcement)
 - [x] Section parity with the four sibling concepts on a recorded state: bot author (`app/…`), no
       review decision, team reviewers dropped, labels, multiple assignees, plus an end-to-end
@@ -84,6 +106,13 @@ refresh against 7 for the four calls.
       signalled the shell, not the script (fixed in acd756ad3). It also caught a harness flake:
       Ubuntu 26.04's uutils `mkdir` is not exclusive under a race (fixed in b45518125). Unit Tests
       on b45518125 passed 8 of 8 attempts (run 45970788650); before, about 1 in 3 failed. (Review)
+- [x] Fix round (owner's ruling, 2026-11-29). Config layering ported with 10 tests, 7 of which
+      fail against plain `deepMerge`. Doctor docs in both trees. D2′ with its two required
+      conditions: the exact-sections contract check (11 malformed cases, plus end to end an
+      override that ignores its input) and the half in the single-flight key (a test that fails
+      when the half is dropped from the key; the searches entry being invalidatable or on the
+      list TTL is caught as well). `origin/main` merged. The CI and Windows runs on the final
+      head are linked in the PR body, not here: recording them here would move the head.
 - [ ] Verify-phase item, still open by design: a browser check of the Work view on the
       architect's install.
 
@@ -142,6 +171,18 @@ refresh against 7 for the four calls.
     noclobber (`O_EXCL`, done by the shell itself). A guard `gh` after the fake on PATH and
     `CODEV_DEBUG` stay as diagnostics. A regression test with an always-succeeding `mkdir`
     first on PATH fails against the `mkdir` claim.
+
+- **Fix round (2026-11-29).** D2 is reversed on the owner's word; the spec's D2′ records the new
+  decision and keeps D2's text, marked superseded. The plan carries an amendment note. The
+  shape (one concept, a required section input) was proposed with the live costs and approved
+  by the architect before coding. Details:
+  - The `open` half needs no `CODEV_SINCE_DATE`; Tower passes it only to `recent`.
+  - A failure now blanks only its half's two sections, which narrows D2's accepted residual.
+  - The fake `gh`'s `route()` now replaces every part of an earlier route: re-routing a key in
+    one test left the first route's exit code behind (found while writing the per-half tests).
+  - `.claude/skills/forge/SKILL.md` and its `.codex` twin carry the new input and numbers.
+  - The recorded fixture is one combined response from before the split; the tests answer each
+    half with its part of it, and the fixture README says so. No fixture was trimmed.
 
 ## Consultation Feedback
 
@@ -394,13 +435,11 @@ the job was re-run repeatedly (see Deviations and Spec Compliance).
 
 ## Follow-up Items
 
-- #1650 (scope overview invalidation to forge-visible events). Under constant invalidation the
-  bundle refreshes the searches 60 times an hour instead of 6, so the points saving disappears
-  until #1650 lands. Invocations, processes and requests still fall.
-- If points ever matter more than contract simplicity, Approach 2 (a sections input that keeps
-  the searches on 600 s) adds onto the same concept. If blanking all four sections on a
-  whole-bundle failure proves too costly, Approach 3 or stale-if-error are the named remedies.
-  Neither is needed now.
+- #1650 (scope overview invalidation to forge-visible events). Since D2′ the searches are never
+  invalidated, so under constant invalidation only the `open` half refreshes 60 times an hour.
+  #1650 would cut that further.
+- D2′ took the sections-input path. If blanking a half's two sections on its failure proves too
+  costly, stale-if-error is the remaining named remedy. Not needed now.
 - If GitHub ever retires `search(type: ISSUE)`, the enum error carries no `path`, so the bundle
   fails whole and all four sections blank, not only the two searches. `gh` itself already sends
   `ISSUE_ADVANCED`. Worth an issue so that day is diagnosable; the fixture README records the

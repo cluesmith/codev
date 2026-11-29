@@ -134,47 +134,54 @@ call. Supply an override to enable them, e.g. `"commit-checks": "./scripts/my-ci
 
 | Concept | Env Vars | Output | Description |
 |---------|----------|--------|-------------|
-| `overview-bundle` | `CODEV_SINCE_DATE` | JSON object `{prs, issues, recentlyClosed, recentlyMerged}` | All four overview sections from one call |
+| `overview-bundle` | `CODEV_OVERVIEW_SECTIONS` (`open` or `recent`); `CODEV_SINCE_DATE` for `recent` | JSON object: `{prs, issues}` for `open`, `{recentlyClosed, recentlyMerged}` for `recent` | The four overview sections, in two halves |
 
 Tower's overview (the dashboard's Work view, and VS Code's) shows four forge-backed sections. On
-GitHub it fetches them by default with one `overview-bundle` call per workspace per refresh, in
-place of four calls to `pr-list`, `issue-list`, `recently-closed` and `recently-merged`. The
-github script sends one `gh api graphql` request. It sends a follow-up request only when a
-section overflows its first page: more than 100 open issues, or more than 100 results in a 24 h
-window.
+GitHub it fetches them by default with `overview-bundle`, in place of four calls to `pr-list`,
+`issue-list`, `recently-closed` and `recently-merged`. Tower calls it once per half: `open` for
+the two open lists, and `recent` for the two 24 h searches, each half on its own cadence (see
+**Cadence**). The github script sends one `gh api graphql` request per half, which costs 2
+GraphQL points for `open` and 1 for `recent`. It sends a follow-up request only when a section
+overflows its first page: more than 100 open issues, or more than 100 results in a 24 h window.
 
-**Input.** `CODEV_SINCE_DATE`, always set by Tower: the start of the two 24 h windows, as
-`YYYY-MM-DDTHH:MM:SSZ` (UTC, seconds precision). The github script exits 2 without sending a
-request when it is missing or malformed.
+**Input.**
 
-**Output.** On exit 0, one JSON object with exactly these four required keys:
+- `CODEV_OVERVIEW_SECTIONS`, always set by Tower: `open` or `recent`, the half to fetch.
+- `CODEV_SINCE_DATE`, set by Tower for `recent`: the start of the two 24 h windows, as
+  `YYYY-MM-DDTHH:MM:SSZ` (UTC, seconds precision).
 
-| Key | Holds what this concept emits | github cap |
-|-----|-------------------------------|------------|
-| `prs` | `pr-list` | 30 |
-| `issues` | `issue-list` | 200, newest first |
-| `recentlyClosed` | `recently-closed` | 1,000 |
-| `recentlyMerged` | `recently-merged` | 1,000 |
+The github script exits 2 without sending a request when `CODEV_OVERVIEW_SECTIONS` is missing or
+anything else, or, for `recent`, when `CODEV_SINCE_DATE` is missing or malformed.
+
+**Output.** On exit 0, one JSON object with exactly the two keys of the half asked for:
+
+| Half | Key | Holds what this concept emits | github cap |
+|------|-----|-------------------------------|------------|
+| `open` | `prs` | `pr-list` | 30 |
+| `open` | `issues` | `issue-list` | 200, newest first |
+| `recent` | `recentlyClosed` | `recently-closed` | 1,000 |
+| `recent` | `recentlyMerged` | `recently-merged` | 1,000 |
 
 Each key holds an array under that concept's contract, or `null`, which means that section alone
-could not be fetched. Extra top-level keys are ignored. Tower still filters both searches to the
-last 24 hours.
+could not be fetched. Other top-level keys are ignored, but a key of the other half is not: an
+override that answers with all four sections whatever it is asked is malformed. Tower still
+filters both searches to the last 24 hours.
 
-- **A `null` section is a successful fetch.** It is cached with the rest and tried again on the
-  next refresh. A `null` list shows `overview-bundle returned no PRs` (or `issues`). A `null`
-  search leaves the recently-closed list empty, or drops the links from merged PRs to their
-  issues. Any `null` section makes the overview report `forgeStatus: unavailable`. The github
-  script returns `null` only for a 24 h search that failed on its own.
-- **A non-zero exit fails the whole bundle.** The reason goes on stderr, where the rate limiter
-  reads it. Malformed output is a whole-bundle failure too: not JSON, not an object, a key
-  missing, or a section that is neither an array nor `null`. All four sections are then blank
-  until the failure window passes or, after a rate limit, until the suspension lifts. A failed
-  bundle is never retried as four calls.
-- **Limits.** The call runs with a 60 s time limit and a 40 MiB output limit, twice and four
+- **A `null` section is a successful fetch.** It is cached with the rest of its half and tried
+  again when that half next refreshes. A `null` list shows `overview-bundle returned no PRs` (or
+  `issues`). A `null` search leaves the recently-closed list empty, or drops the links from
+  merged PRs to their issues. Any `null` section makes the overview report `forgeStatus:
+  unavailable`. The github script returns `null` only for a 24 h search that failed on its own.
+- **A non-zero exit fails that half.** The reason goes on stderr, where the rate limiter reads
+  it. Malformed output fails the half too: not JSON, not an object, a key of the half missing, a
+  key of the other half present, or a section that is neither an array nor `null`. The half's
+  two sections are then blank until the failure window passes or, after a rate limit, until the
+  suspension lifts. A failed half is never retried as separate calls.
+- **Limits.** Each call runs with a 60 s time limit and a 40 MiB output limit, twice and four
   times a single concept's 30 s and 10 MiB.
-- **Cadence.** The bundle is one cache entry per workspace. Like the open lists, it refreshes
-  every 180 s and on invalidation, at most once a minute. The two 24 h lists therefore refresh
-  every 180 s, not every 600 s.
+- **Cadence.** Each half is its own cache entry per workspace. `open` refreshes like the open
+  lists, every 180 s and on invalidation, at most once a minute. `recent` refreshes like the
+  searches, every 600 s, and invalidation never touches it.
 
 **When the bundle is used.** Configuration decides, never a runtime fallback. The overview uses
 the bundle when both hold:
@@ -202,7 +209,7 @@ recently-closed list, with PRs intact, and `forgeStatus: ok`.
 how this workspace's overview fetches, why, and the projected forge calls per hour per watched
 workspace, idle and under constant invalidation. The reasons it gives are:
 
-- `bundled`: 20 calls an hour idle, 60 under churn;
+- `bundled`: 26 calls an hour idle (46 GraphQL points on GitHub), 66 under churn (126 points);
 - `bundled (overview-bundle override; bypasses the issue-list override)`;
 - `four calls: issue-list overridden` (or `disabled`): 52 and 132 when all four constituents run;
 - `four calls: overview-bundle disabled`;
@@ -210,11 +217,11 @@ workspace, idle and under constant invalidation. The reasons it gives are:
 
 Constituent causes combine, e.g. `four calls: issue-list overridden, recently-merged disabled`.
 
-**Overriding it on another forge.** An override pays off when your forge can answer all four
-sections in fewer requests than four calls, typically with one GraphQL query. The sketch below
-shows the contract using the commands the gitlab preset's four concepts already run. It is one
-invocation but still four `glab` processes, and its searches refresh every 180 s instead of
-600 s, so replace those commands with a single request where your forge allows one.
+**Overriding it on another forge.** An override pays off when your forge can answer each half in
+fewer requests than the two calls it replaces, typically with one GraphQL query per half. The
+sketch below shows the contract using the commands the gitlab preset's four concepts already
+run. It still runs two `glab` processes per half, so replace them with a single request where
+your forge allows one.
 
 ```json
 {
@@ -228,7 +235,8 @@ invocation but still four `glab` processes, and its searches refresh every 180 s
 ```sh
 #!/bin/sh
 # forge-executable: glab
-# Exit non-zero only when the whole overview failed. A 24 h search that fails on its own
+# Answer only the half Tower asks for in CODEV_OVERVIEW_SECTIONS, with exactly its two keys.
+# Exit non-zero only when the whole half failed. A 24 h search that fails on its own
 # becomes null. Output is staged to files: POSIX sh has no pipefail, so `glab … | jq` would
 # turn a failed call into an empty success. The two searches below ignore CODEV_SINCE_DATE,
 # as the gitlab preset's own do, and Tower filters them to the last 24 h; where your forge can
@@ -236,21 +244,31 @@ invocation but still four `glab` processes, and its searches refresh every 180 s
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
-glab mr list --output json > "$tmp/prs" || exit $?
-glab issue list --per-page 200 --output json > "$tmp/issues" || exit $?
-glab issue list --state closed --per-page 1000 --output json > "$tmp/closed" || echo null > "$tmp/closed"
-glab mr list --state merged --per-page 1000 --output json > "$tmp/merged" || echo null > "$tmp/merged"
-
-jq -n --slurpfile prs "$tmp/prs" --slurpfile issues "$tmp/issues" \
-  --slurpfile closed "$tmp/closed" --slurpfile merged "$tmp/merged" '{
-    prs: ($prs[0] | map(. + {reviewRequests: [.reviewers[]?.username], isDraft: (.draft // false)})),
-    issues: $issues[0],
-    recentlyClosed: $closed[0],
-    recentlyMerged: $merged[0]
-  }'
+case "${CODEV_OVERVIEW_SECTIONS-}" in
+  open)
+    glab mr list --output json > "$tmp/prs" || exit $?
+    glab issue list --per-page 200 --output json > "$tmp/issues" || exit $?
+    jq -n --slurpfile prs "$tmp/prs" --slurpfile issues "$tmp/issues" '{
+      prs: ($prs[0] | map(. + {reviewRequests: [.reviewers[]?.username], isDraft: (.draft // false)})),
+      issues: $issues[0]
+    }'
+    ;;
+  recent)
+    glab issue list --state closed --per-page 1000 --output json > "$tmp/closed" || echo null > "$tmp/closed"
+    glab mr list --state merged --per-page 1000 --output json > "$tmp/merged" || echo null > "$tmp/merged"
+    jq -n --slurpfile closed "$tmp/closed" --slurpfile merged "$tmp/merged" '{
+      recentlyClosed: $closed[0],
+      recentlyMerged: $merged[0]
+    }'
+    ;;
+  *)
+    echo "CODEV_OVERVIEW_SECTIONS must be open or recent" >&2
+    exit 2
+    ;;
+esac
 ```
 
-`codev doctor` then reports `bundled — 20 forge calls/h idle, 60 under constant invalidation`.
+`codev doctor` then reports `bundled — 26 forge calls/h idle, 66 under constant invalidation`.
 
 ### System
 

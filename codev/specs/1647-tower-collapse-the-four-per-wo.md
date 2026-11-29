@@ -1,5 +1,10 @@
 # Specification: Collapse the four per-workspace overview forge calls into one bundled call
 
+> **Amended 2026-11-29 (fix round, on the owner's ruling): decision D2 is reversed.** The bundle
+> is fetched in two halves, the open lists every 180 s and the two 24 h searches every 600 s,
+> through one concept with a required `CODEV_OVERVIEW_SECTIONS` input. See **D2′** under Open
+> Questions. Passages written for D2 are kept for the record and marked where superseded.
+
 ## Problem Statement
 
 Tower's overview cache refreshes four forge-backed lists for every watched workspace: open PRs,
@@ -126,7 +131,26 @@ render. A failed list sets its own `errors.prs` or `errors.issues` text.
    - **Malformed output** is a whole-bundle failure: not JSON, not an object, a required key
      missing, or a section that is neither an array nor `null`.
 
-3. **One cadence** (decision D2). The bundle is cached as one entry per workspace at the list TTL
+3. **Two cadences** (decision D2′, 2026-11-29). `overview-bundle` takes a required input,
+   `CODEV_OVERVIEW_SECTIONS`: `open` returns `{prs, issues}`, and `recent` returns
+   `{recentlyClosed, recentlyMerged}` and alone takes `CODEV_SINCE_DATE`. The output must hold
+   exactly the two sections of the half asked for; a section of the other half makes it
+   malformed. Tower caches the halves as two plain entries on the existing `cachedFetch` path:
+   `open` at the list TTL (180 s), invalidatable as the open lists are, and `recent` at the
+   search TTL (600 s), which `invalidate()` never touches. The half is part of the single-flight
+   key, so the two entries never share a flight. No ride-along, no second single-flight map, no
+   separate failure rules: each half follows items 5 and 6 on its own.
+
+   Hourly spend per watched workspace (points measured 2026-11-29 with `rateLimit { cost }`:
+   `open` 2, `recent` 1, an issue page 2):
+
+   | | invocations | `gh` processes | HTTP requests | GraphQL points |
+   |---|---|---|---|---|
+   | idle, repo with more than 100 open issues | 26 (from 52) | 46 (from 52) | 46 (from 72) | 86 (from 112) |
+   | idle, repo with 100 or fewer open issues | 26 (from 52) | 26 (from 52) | 26 (from 52) | 46 (from 72) |
+   | constant invalidation churn, large repo | 66 (from 132) | 126 (from 132) | 126 (from 192) | 246 (from 312) |
+
+   *Superseded, D2 as approved:* **One cadence** (decision D2). The bundle is cached as one entry per workspace at the list TTL
    (180 s). It honours invalidation (debounced) exactly as the open lists do today. The two
    searches travel in the same request, so they refresh every 180 s instead of every 600 s. They
    are fresher and cost one extra point per bundle instead of separate calls.
@@ -218,6 +242,10 @@ render. A failed list sets its own `errors.prs` or `errors.issues` text.
      supplies accurate text for this case, e.g. `overview-bundle returned no PRs`, never
      `describeMissing`'s "CLI unavailable", because the CLI ran fine. Any `null` section
      sets `forgeStatus: 'unavailable'`.
+   - **Under D2′ a failure blanks only its half:** a failed `open` call blanks PRs and backlog,
+     and a failed `recent` call blanks the recently-closed list and its PR links, each until its
+     own failure window elapses or the suspension lifts. The other half's sections keep showing.
+     The paragraph below is the risk as it stood under D2.
    - **Residual risk, accepted under D2 (blank on failure):** any whole-bundle failure blanks
      all four of the failing workspace's sections until the failure window elapses, or for a
      rate limit until the suspension lifts (up to 15 minutes). Causes include a rate limit, a
@@ -262,7 +290,8 @@ render. A failed list sets its own `errors.prs` or `errors.issues` text.
    of constituents that are actually runnable. "Forge calls" means concept invocations
    (the unit the issue's acceptance names). `gh` processes, requests and points depend on
    repository size and are not projected.
-   - Bundled: 20 idle, 60 under churn.
+   - Bundled: 26 idle, 66 under churn (D2′: the `open` half as a list plus the `recent` half as
+     a search; it was 20 and 60 under D2).
    - Four-call: each runnable open list adds 20 idle and 60 under churn; each runnable search
      adds 6 in both. All four runnable gives 52 and 132; with `recently-merged` disabled, 46
      and 126.
@@ -460,7 +489,10 @@ No new concept; trade freshness for spend.
   budget.
 - **Rejected.**
 
-**Chosen: Approach 1** (decision D2 below). It meets the acceptance literally with the least
+**Reversed 2026-11-29 (D2′):** the owner chose Approach 2's contract, a sections input on the one
+concept, in its simplest form: two plain cache entries instead of one entry with two clocks.
+
+**Chosen at approval: Approach 1** (decision D2 below). It meets the acceptance literally with the least
 adopter-facing surface. Approach 2's extra saving is real but small (14 points/h per workspace)
 and costs contract complexity that every override inherits. Approach 3's stronger isolation
 costs a second concept. If the owner prefers maximum points savings, Approach 2 is the upgrade
@@ -476,7 +508,20 @@ path, additive to the same concept. If they prefer complete search isolation, Ap
   line for the resolved overview mode (Desired State item 9).
   *Alternative not taken:* drop the issue's "`projectHourlyForgeCalls` … `codev doctor` reports
   it" acceptance item and ship only the bundle, leaving doctor with the concept row alone.
-- **D2. One bundle at the 180 s list TTL, searches folded in** (Approach 1). Measured basis, from
+- **D2′. Two halves on their own cadences (2026-11-29, the owner's ruling in the fix round;
+  reverses D2).** One concept, `overview-bundle`, with a required section-selecting input
+  `CODEV_OVERVIEW_SECTIONS=open|recent`, cached as two plain `cachedFetch` entries: `open` every
+  180 s and on invalidation, `recent` as one call every 600 s that `invalidate()` never touches.
+  The contract check requires exactly the two sections of the half asked for, and the half is
+  part of the single-flight key (both conditions set by the architect with the shape). Chosen
+  over two concepts (Approach 3) as the smaller contract: one script, one opt-out key, one
+  override, and unchanged plan and doctor logic. Measured 2026-11-29 on `cluesmith/codev` with
+  `rateLimit { cost }`: `open` costs 2 points, `recent` 1, the D2 combined query 3. Per watched
+  workspace-hour on a repo with 100 or fewer open issues: idle 26 invocations and 46 points
+  (20 and 60 under D2), constant invalidation 66 and 126 (60 and 180). The trade: "one forge
+  call per refresh window" now holds per half, and the 24 h lists refresh every 600 s again;
+  in return points fall further, and one half failing no longer blanks the other's sections.
+- **D2 (approved 2026-11-26; reversed by D2′). One bundle at the 180 s list TTL, searches folded in** (Approach 1). Measured basis, from
   Current State and Desired State item 3: per watched workspace-hour, on a repo with more than
   100 open issues, concept invocations go 52 → 20, `gh` processes 52 → 40, requests 72 → 40 and
   points 112 → 100. On smaller repos: invocations and `gh` processes 52 → 20, points 72 → 60.

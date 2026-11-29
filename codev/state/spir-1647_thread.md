@@ -271,3 +271,25 @@ SPIR, soft mode. Spawned by architect `porchless`.
   numbers by creating files under noclobber (O_EXCL), with no external binary involved. A
   regression test puts an always-succeeding `mkdir` first on PATH; it fails against the
   mkdir claim and passes now. The guard gh and CODEV_DEBUG diagnostics stay.
+
+## Fix round (2026-11-29, owner's ruling "soft with a fix round", relayed by the architect)
+
+The pr gate is still not approved; this is a fix round on PR #2004, not approval. Four items:
+
+- Item 1, config layering (2d62e9acf): ported PR #2005's `mergeConfigLayer`. Only that, as
+  instructed. A project's `"overview-bundle": null` used to be deleted by `deepMerge` whenever
+  the framework cache or `~/.codev/config.json` also had a `forge` section. 10 tests across the
+  global, project and local layers; 7 fail against plain `deepMerge`.
+- Item 2, doctor docs (63b3d5b38): the Forge Concepts section and `overview` line in both
+  `codev.md` trees.
+- Item 4, merge (02a887559): `origin/main` merged; the `lessons-learned.md` conflict kept both.
+- Item 3, D2 reversed (cd1d4f3c2). Measured first, live, with `rateLimit { cost }`: open lists 2,
+  searches 1, combined 3. I proposed one concept with a required `CODEV_OVERVIEW_SECTIONS=open|recent`.
+  The architect approved it and added two conditions: the contract check needs exactly the
+  half's two sections, and the half goes into the single-flight key. `overview.ts` came to
+  +32/−26, under the 60-line stop. Bundled projection: 26/66 calls/h (46/126 points), from 20/60.
+  Found while rewriting the tests: the fake gh's `route()` left a stale exit code behind when a
+  test re-routed a key. Fixed in place.
+- Spec (D2′, D2 kept and marked superseded), plan (amendment note), review, forge.md, arch.md
+  and both forge skills updated. The final head's CI and Windows runs go in the PR body, because
+  recording them in a commit would move the head.

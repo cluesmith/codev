@@ -188,7 +188,7 @@ Forge Concepts (provider: github)
   ✓ issue-view           default  gh
   …
   ✓ overview-bundle      default  gh
-  - overview             bundled — 20 forge calls/h idle, 60 under constant invalidation
+  - overview             bundled — 26 forge calls/h idle, 66 under constant invalidation
 
 ============================================
 ALL OK - Your environment is ready for Codev!
