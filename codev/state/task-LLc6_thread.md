@@ -304,3 +304,10 @@ Artifact name: `2017-overview-bundle`.
   The live doctor runs also show the concept-table row: `✓ overview-bundle  default  gh` on
   this repo, and `○ overview-bundle  disabled` on gitlab.
 - 2026-11-29T18:05Z — ENTER review phase.
+- 2026-11-29T18:11Z — Final checks on the finished branch: build OK; full suite 11,130 passed, 0 failed.
+  The review is written (codev/reviews/2017-overview-bundle.md). Routed:
+  - arch.md (cold): a paragraph on the overview's two paths, the fail-fast contract, and
+    overview-budget.ts as the home of its timings;
+  - lessons-learned.md (cold): Testing (a fixed-epoch clock vs real-clock filters; a guard test
+    only its guard can block) and Process (`date -u` for thread timestamps);
+  - hot files: unchanged, both at their cap.

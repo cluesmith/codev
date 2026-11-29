@@ -329,6 +329,8 @@ Generalizable wisdom extracted from review documents, ordered by impact. Updated
 - [From #1940] **GitHub runs no checks on a pull request that conflicts with its base.** A draft PR opened so that CI can stand in for a local run needs the base branch merged in first, or nothing starts and nothing says why. Before each push, run the job's own first step locally (here `node scripts/tmp-residue-check.mjs`): a failure there means no test runs at all.
 
 - [From 1951] **When a plan revision changes a premise, re-read every spec criterion that rested on it.** Spec 1951 said config is validated "before any subprocess runs". The plan's review then moved config to the main checkout, which only git can find from a worktree, and that made the criterion false. The test was retitled "before any forge call" instead of the gap being recorded as a deviation, and the PR-phase reviewer found it. Name the conflict at the time, as a deviation or a question to the architect; a renamed test hides it.
+- [From 2017] **A builder's thread-log timestamps come from `date -u`, never from an estimate.** Guessed times in a thread log led the builder to tell the architect, wrongly, that the architect's review predated a revision; the times had to be rebuilt from commit times and the statement corrected.
+
 
 ## Testing
 
@@ -593,6 +595,9 @@ Generalizable wisdom extracted from review documents, ordered by impact. Updated
 
 - [From 1967] **A command printed for an agent to run is tested as a round trip: take it out of the real producer's output as printed, and hand it to the real consumer as the agent that would run it.** Each half of the builder reply footer had its own tests against hand-written expectations (the frame's footer text; the sender's builder rule), and no test joined them until the review's scenario-to-test table found the gap. The joined test is table-driven over every footer row, and a mutation of either half fails it. Companion to the #1940 lesson in Architecture (compute such lines from the real resolver).
 - [From 1967] **On the Windows runner, count SQLite commits before raising a time limit.** A test file that drains 50-message backlogs through two Towers ran about 75 times slower there than on macOS (145 s against 1.9 s). Temporary timing put the cost in commits waiting on a sync to disk: about 0.25 s a message across both test databases, which use SQLite's default rollback journal where production's `global.db` runs WAL. The fix was a Windows-only per-test limit with the measured cause in its comment, and the timing removed afterwards; the product path was under the one-second line set for a product concern.
+- [From 2017] **A test clock pinned to a fixed epoch silently empties data that passes through a real-clock filter.** The overview bundle's validator keeps only items closed or merged in the last 24 h by the real clock, so a fixture dated 2023 came out empty and the equivalence test compared nothing with nothing until it failed for the wrong reason. Base the fake clock on `Date.now()` when a real-time filter sits on the path.
+- [From 2017] **A guard test must be built so that only the guard under test can block the outcome.** The test for "`invalidate()` never clears a cached failure" polled inside the 60 s invalidation debounce, so the debounce alone kept it green, and removing the guard it named changed nothing. A revert-check caught it: the test now polls past the debounce, inside an escalated failure window. Run each new guard test once with its guard removed.
+
 
 ## UI/UX
 
