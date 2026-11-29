@@ -237,3 +237,19 @@ Artifact name: `2017-overview-bundle`.
     validator's 24 h filter uses the real clock.
 
   Checks: build OK; full suite 11,112 passed, 0 failed.
+- 2026-11-29T17:46Z — Phase 3 revert-checks, run on a clean pushed tree (002742845). Each guard was
+  removed, its tests were run, and the file was restored with `git show HEAD:<path>`. The tree
+  was verified clean after every check. All 11 guards are pinned (each removal fails tests):
+  - bundle single-flight;
+  - invalidation debounce;
+  - REST budget split;
+  - suspension check;
+  - invalidation never clears a failure;
+  - validation gate;
+  - adaptive-slice condition;
+  - path decision;
+  - contract-failure text;
+  - the four-call pin in the #1645 suite (test-of-test: unpinned, its afterEach fires);
+  - the script's `# forge-executable: gh` line.
+
+  The script is tmp/2017-research/revert-checks.py.
