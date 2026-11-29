@@ -293,3 +293,7 @@ The pr gate is still not approved; this is a fix round on PR #2004, not approval
 - Spec (D2′, D2 kept and marked superseded), plan (amendment note), review, forge.md, arch.md
   and both forge skills updated. The final head's CI and Windows runs go in the PR body, because
   recording them in a commit would move the head.
+- Flaky, pre-existing (from main, #1919/#1944): `windows-console-spawn-guard.test.ts` > "the
+  import walk reaches Tower, the CLIs and the extension host" timed out at 5,141 ms (default 5 s)
+  on 8192cde74's Unit Tests. Its sibling was sized to 20 s by #1944; this one was not. Named in
+  the review, left running, architect told; not fixed (the fix-round list is closed).

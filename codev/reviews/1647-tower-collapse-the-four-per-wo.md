@@ -428,7 +428,15 @@ re-reviewed. The owner approved the spec as written.
 
 ## Flaky Tests
 
-No pre-existing flaky tests encountered. This PR's own end-to-end tests failed intermittently
+- `windows-console-spawn-guard.test.ts` > "the import walk reaches Tower, the CLIs and the
+  extension host" (`packages/codev/src/__tests__/`, from `main`, #1919/#1944). On the fix
+  round's head 8192cde74 the PR's Unit Tests job (run 46274869142) failed on it alone: `Test
+  timed out in 5000ms` at 5,141 ms. It walks and parses every reachable module, uncached, like
+  its sibling test, which #1944 sized to 20 s after measuring 4.1–6.3 s on Node 22 CI under
+  coverage; this one kept the 5 s default. Unrelated to this PR. Left running, not skipped, and
+  not fixed here because the fix round's list was closed; the job was re-run.
+
+Before the fix round, no pre-existing flaky tests were encountered. This PR's own end-to-end tests failed intermittently
 on Linux CI, a different one each run. The cause was the fake `gh`'s use of `mkdir` for
 exclusion, which Ubuntu 26.04's uutils `mkdir` does not provide under a race. It is fixed, and
 the job was re-run repeatedly (see Deviations and Spec Compliance).
