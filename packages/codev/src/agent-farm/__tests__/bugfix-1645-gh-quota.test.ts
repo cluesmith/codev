@@ -64,7 +64,7 @@ function workspace(name: string, forge?: Record<string, string | null>): string 
 }
 
 describe('Tower gh spawns under a rate-limited gh (#1645)', () => {
-  it('40 dashboard polls at 2.5 s spawn the bundle's two halves and one identity call, then nothing until the suspension lifts', async () => {
+  it('40 dashboard polls at 2.5 s spawn both bundle halves and one identity call, then nothing until the suspension lifts', async () => {
     const ws = workspace('bundled');
     let clock = Date.now();
     const cache = new OverviewCache({ now: () => clock });
