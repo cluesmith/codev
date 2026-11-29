@@ -311,3 +311,18 @@ PR's author is the same account `gh` uses here. On the architect's word, I merge
 parents 10436d07a (`main`) and acece2622 (the PR head). #1647 closed on merge. The branch and
 worktree are kept. Recorded with `porch done 1647 --merged 2004`; the project is now in verify.
 The verify gate is separate and not approved.
+
+## Verify: real-gh smoke (2026-11-29, ~15:25 UTC)
+
+This ran on the architect's terms: no install and no Tower restart. It used the worktree's built
+dist; the merge commit's tree is identical to acece2622. All calls were read-only `gh`. The plan
+resolved to bundled with nothing bypassed, projected at 26/66. Results:
+
+- `open`: exactly `{prs, issues}`, 5 PRs and 200 issues, in 2.2 s.
+- `recent`: exactly `{recentlyClosed, recentlyMerged}`, 4 closed and 2 merged (#2004 among
+  them), in 0.9 s.
+- With no section, the call is refused.
+- By item number, all four sections match `pr-list`, `issue-list`, `recently-closed` and
+  `recently-merged`.
+
+The browser check of the Work view waits for the owner's word, because it needs a Tower restart.
