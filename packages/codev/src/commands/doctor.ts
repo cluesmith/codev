@@ -10,6 +10,7 @@ import { dirname, isAbsolute, relative, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import chalk from 'chalk';
 import { executeForgeCommandSync, loadForgeConfig, validateForgeConfig, resolveAllConcepts, isHybridProvider, type ConceptResolution } from '../lib/forge.js';
+import { overviewSpendFor } from '../agent-farm/servers/overview-budget.js';
 import { detectHarnessFromCommand, getRetirement } from '../agent-farm/utils/harness.js';
 import { auditPrGates, formatPrGateWarning } from '../lib/pr-gate-audit.js';
 import { auditStateFileIgnore } from '../lib/gitignore.js';
@@ -1692,7 +1693,7 @@ export async function doctor(): Promise<number> {
       console.log('');
     }
 
-    // Full forge concept reporting: all 18 concepts with resolution source and executable check
+    // Full forge concept reporting: every known concept with resolution source and executable check
     const forgeConfig = loadForgeConfig(workspaceRoot);
     const provider = forgeConfig?.provider ?? 'github';
     console.log(chalk.bold('Forge Concepts') + ` (provider: ${provider})`);
@@ -1710,7 +1711,7 @@ export async function doctor(): Promise<number> {
       }
     }
 
-    // Report all 18 concepts with source and executable availability
+    // Report every concept with source and executable availability
     const resolutions = resolveAllConcepts(forgeConfig);
     const missingExecs = new Set<string>();
 
@@ -1740,6 +1741,18 @@ export async function doctor(): Promise<number> {
         recommendation: `Install missing tools or adjust forge config`,
       });
     }
+
+    // Tower overview spend (#2017): the path in effect, and the overview's projected forge calls
+    // per hour for one watched workspace, per budget (steady state–ceiling). Informational only:
+    // never a warning, and no threshold.
+    const spend = overviewSpendFor(workspaceRoot);
+    const overviewRoute = spend.path.mode === 'bundle'
+      ? 'bundle path (overview-bundle)'
+      : `four-call path, ${spend.path.calls} concepts (${spend.path.reason})`;
+    const hourly = spend.rows
+      .map((r) => `${r.budget.replace(/:rest$/, ' REST')} ${r.floor}–${r.ceiling}/h`)
+      .join(', ');
+    console.log(`  ${chalk.dim('○')} ${'overview'.padEnd(20)} ${overviewRoute} · per watched workspace: ${hourly || 'no forge calls'}`);
 
     // Tracker auth for hybrid providers (spec 719, #1740): they hold the issues,
     // so report their own login. Skipped when the tracker's CLI is missing (the

@@ -54,6 +54,18 @@ vi.mock('../lib/forge.js', () => ({
   isHybridProvider: (provider?: string) => provider === 'linear' || provider === 'jira',
 }));
 
+// The overview spend line (#2017) reads a projection built on forge internals that the forge
+// mock above does not carry, so the projection module is mocked whole.
+// Defaults to the bundle path's figures; a test that needs the four-call line overrides it once.
+const overviewSpendForMock = vi.hoisted(() => vi.fn((_workspaceRoot: string): {
+  path: { mode: 'bundle' } | { mode: 'four-calls'; reason: string; calls: number };
+  rows: Array<{ budget: string; floor: number; ceiling: number }>;
+} => ({
+  path: { mode: 'bundle' },
+  rows: [{ budget: 'gh', floor: 20, ceiling: 60 }, { budget: 'gh:rest', floor: 1, ceiling: 1 }],
+})));
+vi.mock('../agent-farm/servers/overview-budget.js', () => ({ overviewSpendFor: overviewSpendForMock }));
+
 // A minimal fake child process for the async `spawn`-based agy auth probe.
 // verifyAgy streams stdout/stderr and kills on the OAuth marker.
 const makeFakeChild = vi.hoisted(() => (opts: { stdout?: string; stderr?: string; code?: number | null }) => {
@@ -546,6 +558,56 @@ describe('doctor command', () => {
         expect(out.some(l => / auth\s/.test(l) && /authenticated/.test(l)), provider).toBe(false);
         expect(executeForgeCommandSyncMock.mock.calls.some(c => c[0] === 'auth-status'), provider).toBe(false);
       }
+    });
+  });
+
+  describe('overview spend line (#2017)', () => {
+    async function runDoctor(): Promise<string[]> {
+      vi.mocked(execSync).mockImplementation((cmd: string) => (cmd.includes('which') ? Buffer.from('/usr/bin/command') : Buffer.from('')));
+      vi.mocked(spawnSync).mockImplementation((cmd: string) => {
+        const responses: Record<string, string> = { node: 'v22.0.0', git: 'git version 2.40.0' };
+        return {
+          status: 0, stdout: responses[cmd] || 'working', stderr: '', signal: null,
+          output: [null, responses[cmd] || 'working', ''], pid: 0,
+        };
+      });
+      vi.resetModules();
+      const logOutput: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...args) => { logOutput.push(args.join(' ')); });
+      const { doctor } = await import('../commands/doctor.js');
+      await doctor();
+      return logOutput;
+    }
+    const overviewLine = (out: string[]) => out.filter(l => l.includes('overview') && l.includes('per watched workspace'));
+    const summaryLine = (out: string[]) => out.filter(l => /issues? detected|All checks passed|OK with warnings/.test(l));
+
+    it('reports the bundle path and its hourly calls per budget, as information', async () => {
+      const out = await runDoctor();
+      const lines = overviewLine(out);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('○');
+      expect(lines[0]).not.toContain('⚠');
+      expect(lines[0]).toContain('bundle path (overview-bundle) · per watched workspace: gh 20–60/h, gh REST 1–1/h');
+    });
+
+    it('reports the four-call path with its concept count and reason', async () => {
+      overviewSpendForMock.mockReturnValueOnce({
+        path: { mode: 'four-calls', reason: 'recently-merged customised in project config', calls: 3 },
+        rows: [{ budget: 'gh', floor: 46, ceiling: 126 }, { budget: 'gh:rest', floor: 1, ceiling: 1 }],
+      });
+      const [line] = overviewLine(await runDoctor());
+      expect(line).toContain('four-call path, 3 concepts (recently-merged customised in project config) · per watched workspace: gh 46–126/h, gh REST 1–1/h');
+    });
+
+    it('never adds a warning, whatever the projection says', async () => {
+      const bundle = summaryLine(await runDoctor());
+      overviewSpendForMock.mockReturnValueOnce({
+        path: { mode: 'four-calls', reason: 'overview-bundle not implemented by provider gitlab', calls: 4 },
+        rows: [{ budget: 'glab', floor: 5_000, ceiling: 9_000 }],
+      });
+      const fourCalls = summaryLine(await runDoctor());
+      expect(bundle).toHaveLength(1);
+      expect(fourCalls).toEqual(bundle);
     });
   });
 

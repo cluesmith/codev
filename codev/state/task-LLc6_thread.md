@@ -253,3 +253,43 @@ Artifact name: `2017-overview-bundle`.
   - the script's `# forge-executable: gh` line.
 
   The script is tmp/2017-research/revert-checks.py.
+- 2026-11-29T17:52Z — Phase 3 review round 1: codex APPROVE, claude APPROVE. Phase 3 is verified. Folded in
+  three of claude's notes as in-place fixes (3a5b1e9d9):
+  - describeMissing now shows the validator's structural reason, e.g. "overview-bundle output
+    does not match its contract: issues[0] is not an object — PRs unavailable", so an
+    adopter can debug their own bundle script. It is safe because the reason is paths and
+    fixed phrases, never payload text. This deviates slightly from the plan's wording, which
+    had a generic line;
+  - the failed-bundle slice test now remembers 150, so a weakened `?? 0` guard fails it. A
+    second test keeps the 80 case;
+  - the #1645 four-call test counts by delta too.
+
+  Re-ran the two affected revert-checks on the clean tree: both are pinned.
+
+  Carried to Verify: the bundle's dispatching poll (~2.5–2.9 s) exceeds the 2.5 s dashboard
+  poll interval. Single-flight makes this safe, but watch it in the browser check.
+- 2026-11-29T17:52Z — ENTER phase 4 `budget_projection_doctor`.
+- 2026-11-29T17:54Z — Phase 4 built:
+  - overview-budget.ts gains projectHourlyForgeCalls (rows merged per budget and sorted,
+    disabled fetches omitted, derived from the TTL constants) and overviewSpendFor (the path,
+    plus per-concept budgets from resolveForgeBackend and budgetKeyFor);
+  - doctor prints one ○ line after the concept table and never adds a warning;
+  - the two stale "all 18 concepts" comments are fixed;
+  - forge.md gains a spend paragraph.
+
+  Tests:
+  - spec-2017-overview-budget.test.ts covers bundle 20/60 + REST 1; four-call 52/132 + 1;
+    recently-merged null 46/126; Linear gh 26/66 and linear 27/67, with the curl →
+    generic-transport → provider rationale in a comment; derivation from the constants; and
+    overviewSpendFor on github, linear, gitlab (glab 53/133) and a disabled constituent;
+  - doctor.test.ts mocks overview-budget.js and checks the bundle line, the four-call line
+    (N and reason), and an unchanged summary.
+
+  ACCEPTANCE, the built `codev doctor`:
+  - this repo: "○ overview  bundle path (overview-bundle) · per watched workspace: gh 20–60/h,
+    gh REST 1–1/h". None of the 5 warnings comes from the forge section (backups, a framework
+    ref, session logs);
+  - a temp gitlab repo: "○ overview  four-call path, 4 concepts (overview-bundle not
+    implemented by provider gitlab) · per watched workspace: glab 53–133/h". All 7 warnings
+    come from the bare temp repo (no remote, glab missing, …), none from the overview line.
+  Phase 4 checks (2026-11-29T18:00Z): build OK; full suite 11,129 passed, 0 failed.

@@ -192,6 +192,19 @@ The request costs 5 GraphQL points with the oldest slice and 3 without. The four
 cost 3 points per list refresh (1 for PRs, 2 per `issue-list` page, so 5 with a second page),
 plus 2 when the searches refetch.
 
+**Spend.** `codev doctor` reports which path a workspace takes, and how many forge calls per hour
+Tower's overview makes for it, per rate-limit budget. Each figure is a range: the steady state
+(every section refetched on its cache TTL), then the ceiling (open lists refetched once a minute
+under constant invalidation). The line is informational and never raises a warning:
+
+```
+○ overview             bundle path (overview-bundle) · per watched workspace: gh 20–60/h, gh REST 1–1/h
+○ overview             four-call path, 4 concepts (overview-bundle not implemented by provider gitlab) · per watched workspace: glab 53–133/h
+```
+
+Multiply by the number of workspaces Tower watches to compare against a budget. On GitHub the
+four-call path would be `gh 52–132/h`.
+
 ### System
 
 | Concept | Env Vars | Output | Description |
