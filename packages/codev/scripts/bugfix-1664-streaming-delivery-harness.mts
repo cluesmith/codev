@@ -64,6 +64,9 @@ function arg(name: string, fallback: string): string {
 }
 
 const SCENARIO = arg('scenario', 'streaming');
+if (!['streaming', 'draft', 'idle', 'turn-end'].includes(SCENARIO)) {
+  throw new Error(`unknown --scenario ${SCENARIO} (streaming | draft | idle | turn-end)`);
+}
 const TRIALS = Number(arg('trials', '20'));
 const BODY_BYTES = Number(arg('body-bytes', '1000'));
 const LABEL = arg('label', 'current');

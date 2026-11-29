@@ -448,6 +448,10 @@ function fnv1a(h: number, byte: number): number {
  *
  * Empty cells are skipped: they carry no visible attribute, and their SGR state is whatever the
  * app last left set, which drifts without anything on screen changing.
+ *
+ * Weight (bold) is left out on purpose, although agy 1.5.x's marker anchor reads it (#2015): the
+ * only weight flip that changes a verdict is the marker glyph turning bold, and that row then
+ * stops qualifying as the marker, so the fingerprint is `null` (moved) before any digest is taken.
  */
 function regionAttributeDigest(
   buf: HeadlessTerminal['buffer']['active'],
