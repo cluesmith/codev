@@ -368,16 +368,23 @@ export interface HeldOwnerNoticeInfo {
 }
 
 /**
- * A sustained `no-profile` hold streak for an agent — carried to the liveness-telemetry
- * binding (Spec 1313, Phase 7). Metadata only (no body): the diagnostic names the agent
- * and how many consecutive checks failed to classify, so a broken/unknown classifier is
- * discoverable rather than silent.
+ * A sustained classifier-stuck hold streak for an agent — carried to the liveness-telemetry
+ * binding (Spec 1313, Phase 7). Metadata only (no body): the diagnostic names the agent,
+ * how many consecutive checks failed to classify, and the verdict at the crossing, so a
+ * broken/unknown classifier is discoverable rather than silent.
  */
 export interface LivenessInfo {
   workspacePath: string;
   toAgent: string;
-  /** Consecutive not-clean (`no-profile`) checks at the moment the streak crossed the threshold. */
+  /** Consecutive not-clean checks at the moment the streak crossed the threshold. */
   streak: number;
+  /**
+   * The held verdict at the crossing (Issue #2015): `no-profile` (no profile matches the app)
+   * or `busy` with a can't-verify gate `detail` (a profile matched, but its composer is not on
+   * the screen). The warning names whichever it was; they point at different fixes.
+   */
+  reason: MailboxReason | null;
+  detail?: DeliveryDetail;
 }
 
 /**
@@ -1381,10 +1388,10 @@ const DEFAULT_PRUNE_RETENTION_DAYS = 30;
 // Default 60s (matches today's max-age); `startMailboxDrainer` overrides from config.
 const DEFAULT_ESCALATION_MS = 60_000;
 // Spec 1313 (Phase 7): after this many consecutive not-clean gate verdicts for an agent
-// whose reason is `no-profile`, the drainer logs a loud liveness warning — a sustained
-// no-profile streak means the session's app is unrecognized (broken/unknown classifier),
-// so its mail will never deliver. The threshold filters transient boot/relaunch screens,
-// which resolve well before it.
+// whose verdict is classifier-stuck (`isClassifierStuck`), the drainer logs a loud liveness
+// warning — an unrecognized app (`no-profile`) or a recognized one whose composer is not on
+// the screen (a drifted profile), so its mail will never deliver. The threshold filters
+// transient boot/relaunch screens, which resolve well before it.
 const LIVENESS_STREAK_THRESHOLD = 10;
 // Spec 1313 round 3 (change 3): the owner-notice threshold is a small MULTIPLE of the
 // escalation age — a row must be deliverable-but-stuck for this much longer than the basic
@@ -1845,7 +1852,7 @@ export class MailboxDrainer {
     // does the loud log + broadcast, so an idle unknown session does not false-alarm.
     if (isClassifierStuck(outcome.reason, outcome.detail) && next === LIVENESS_STREAK_THRESHOLD) {
       const [ws, agent] = key.split('\0');
-      this.ports?.onLiveness({ workspacePath: ws, toAgent: agent, streak: next });
+      this.ports?.onLiveness({ workspacePath: ws, toAgent: agent, streak: next, reason: outcome.reason, detail: outcome.detail });
     }
   }
 
