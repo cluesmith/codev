@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { writeFileSync, mkdirSync, rmSync, chmodSync } from 'node:fs';
+import { writeFileSync, mkdirSync, rmSync, chmodSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -897,6 +897,16 @@ describe('overview-bundle concept (#2017)', () => {
 
   it('honours a project override on any provider', () => {
     expect(getForgeCommand('overview-bundle', { provider: 'gitlab', 'overview-bundle': './my-bundle.sh' })).toBe('./my-bundle.sh');
+  });
+
+  it('the github script declares gh as its executable', () => {
+    // Without the `# forge-executable: gh` line, doctor's heuristic would report `echo`.
+    const row = resolveAllConcepts({ provider: 'github' }).find((r) => r.concept === 'overview-bundle');
+    expect(row?.executable).toBe('gh');
+  });
+
+  it.skipIf(process.platform === 'win32')('the github script is committed executable', () => {
+    expect(statSync(getDefaultCommand('overview-bundle') as string).mode & 0o111).not.toBe(0);
   });
 });
 

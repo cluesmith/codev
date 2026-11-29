@@ -248,11 +248,26 @@ describe.skipIf(!jqAvailable)('Spec 2017: the github overview-bundle script', ()
 
   it('exits non-zero without CODEV_SINCE_DATE and never calls gh', async () => {
     respond(graphqlResponse({ tail: true }));
-    const r = await run({});
+    // Explicitly empty: the executor inherits process.env, which might carry a value.
+    const r = await run({ CODEV_SINCE_DATE: '' });
     expect(r.data).toBeNull();
     expect(r.error?.exitCode).toBe(2);
     expect(r.error?.stderr).toContain('CODEV_SINCE_DATE is required');
     expect(ghCalls()).toHaveLength(0);
+  });
+
+  it('maps an empty repository into a valid, empty bundle', async () => {
+    respond({
+      data: {
+        repository: { pullRequests: { nodes: [] }, newest: { totalCount: 0, nodes: [] }, oldest: { nodes: [] } },
+        closed: { nodes: [] },
+        merged: { nodes: [] },
+      },
+    });
+    const r = await run({ CODEV_SINCE_DATE: SINCE });
+    expect(r.error).toBeNull();
+    expect(r.data).toEqual({ prs: [], issues: [], openIssueCount: 0, recentlyClosed: [], recentlyMerged: [] });
+    expect(parseOverviewBundle(r.data).error).toBeNull();
   });
 
   it('fails when gh exits non-zero, even with partial data on stdout', async () => {
