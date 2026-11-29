@@ -78,3 +78,20 @@ the same commit. So the floor has to rise to 2.1.323.
   the `[CLAUDE] warning:` line. A fixture workspace with a token in its Claude memory folder:
   Read, Grep and Glob there are refused and named, and no memory reaches the reviewer. The
   fixture folder was created for that run only and removed after.
+
+## PR (2026-11-29)
+
+- PR #2022 opened. Full suite before the CMAP fixes: 1 failure from my own change (the consult
+  SKILL.md edits needed `generate-skill-hashes`), fixed in the fix commit.
+- CMAP round 1: claude APPROVE with minor notes; codex REQUEST_CHANGES. The listing's "To see
+  why, run:" line double-quoted its paths, so a shell would expand `$(...)` in one when pasted.
+  Fixed: single quotes on POSIX, a PowerShell line on Windows, and a test that runs the line under
+  `/bin/sh` and checks nothing was expanded. From claude's notes: the listing failure no longer
+  quotes codex's stderr (a config error can echo a config line), and the Windows config-dir
+  refusal asks for a path on a drive letter.
+- CMAP round 2, codex: REQUEST_CHANGES with no defect found. It named porch's own
+  `chore(porch)` commits (left as they are) and asked for a Windows run at the current head.
+- Full suite after the fixes: 490 files, 11272 tests passed. Windows workflow passed at
+  `8f56c2e19` and at `a17cbc2b4`.
+- Normal reviews with all confinement on: claude returned a verdict (COMMENT, a content point it
+  read and cited) with no denial line; codex APPROVE.
