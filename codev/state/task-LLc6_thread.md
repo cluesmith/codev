@@ -114,3 +114,10 @@ Artifact name: `2017-overview-bundle`.
   Added the rule that live checks print counts and verdicts only, never titles or bodies. While
   verifying the sort qualifier, the search output showed three merged PR numbers (no content).
 - 2026-11-29T16:10Z — GATE plan-approval requested.
+- 2026-11-29T16:59Z — GATE plan-approval approved by the human (the owner ruled at 16:59 UTC),
+  relayed by the architect (porchless, via the main architect) at 17:00Z. The plan is approved as
+  written at 3c84cbc34, including the Linear 27/67 figure. The stay-on-base rule continues; it
+  also covers gh search queries that return PRs (live checks print counts and verdicts only).
+  The PR is to be opened as a DRAFT; the pr gate is separate. Machine load ~30: run the suite
+  once per phase, serially, and rerun a timeout-only failure before believing it.
+- 2026-11-29T17:01Z — ENTER implement, phase 1 `bundle_concept`.
