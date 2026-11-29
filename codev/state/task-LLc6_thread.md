@@ -23,3 +23,24 @@ Artifact name: `2017-overview-bundle`.
   overrule them at the gate. The spec must say plainly what changes above 200 open issues.
   #1647 (same title, still open) is the original issue. The ≤60 gh/h across 13 workspaces
   figure from #1645 was assigned to it; the spec records that figure as an open question.
+- 2026-11-29T15:20Z — Spec draft committed (a54769c62). New fact from measuring: GraphQL charges
+  the oldest-100 slice even when the repo has ≤100 open issues. An always-on tail would therefore
+  raise a small repo's points/h from 72 to 100. Charged cost is 5 with the tail and 3 with it
+  skipped through `@include(if:false)`. The spec adds an adaptive tail: the oldest slice is
+  requested only when the previous bundle saw more than 100 open issues. codev boundaries on
+  2026-11-29: today it shows #1542–#2017; under option (a) it shows #1752–#2017 plus
+  #457–#1080. Spec consultation round 1 started (codex, claude).
+- 2026-11-29T15:45Z — Spec round 1: codex REQUEST_CHANGES, claude REQUEST_CHANGES. Every point
+  was addressed:
+  - Added an explicit contract block. It names both inputs (`CODEV_SINCE_DATE`, and
+    `CODEV_INCLUDE_OLDEST_ISSUES`, the toggle the first draft omitted) and all five output keys.
+    `openIssueCount` is mandatory: missing or invalid means a failed bundle.
+  - Non-GitHub presets take the four calls unless the project supplies its own bundle.
+  - Rates per hour are separated from test counts: initial fetch + at most one per 60 s.
+  - The cost arithmetic is shown: the oldest slice is 1 + 100 + 100 requests ≈ 2 points, which
+    reconciles the 3-vs-5 points claude doubted.
+  - The test migration is stated: the #1645 suite is pinned to four calls with
+    `"overview-bundle": null`, and a separate bundle suite is added.
+  - New risk row for the 24 h windows truncating from 1,000 to 100, including the lost `prUrl`.
+  - Decision 1 now says plainly that above 200 the oldest slice is a different truncation, not a
+    better one.

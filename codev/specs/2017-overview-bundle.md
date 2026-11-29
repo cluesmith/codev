@@ -42,7 +42,17 @@ draw on the GitHub GraphQL budget:
 
 The points were measured on 2026-11-29 against `cluesmith/codev` (434 open issues, 7 open PRs),
 both with `rateLimit(dryRun: true)` on gh's own queries (captured with `GH_DEBUG=api`) and from the
-charged `rateLimit.cost` of real requests.
+charged `rateLimit.cost` of real requests. They follow GitHub's published cost model:
+- every connection counts one request per parent node it can return;
+- a request's total is divided by 100 and rounded;
+- the minimum is 1 point per request.
+
+| query | requests counted | points |
+|---|---|---|
+| `pr-list`: 30 PRs, each with `reviewRequests` | 1 + 30 = 31 | 1 (minimum) |
+| `issue-list` page: 100 issues, each with `labels` and `assignees` | 1 + 100 + 100 = 201 | 2 |
+| `recently-closed` page: 100 issues, each with `labels` | 1 + 100 = 101 | 1 |
+| `recently-merged` page: 100 PRs, no nested connection | 1 | 1 (minimum) |
 
 Spend for one watched GitHub workspace today, from those TTLs. The two open lists refetch at most
 once per 60 s under invalidation; the searches never do.
@@ -88,14 +98,14 @@ returns open PRs, open issues, and both 24-hour windows. The overview payload ke
 `forgeStatus` and degraded-mode text included. Consumers (dashboard, cloud UI, VS Code) need no
 change.
 
-- **A new forge concept, `overview-bundle`**, whose output is a composite contract: the four
-  sections, each in the item shape its own concept already promises (`PrListItem`,
-  `IssueListItem`, `IssueListItem` with `closedAt`, `MergedPrItem`), plus the total number of
-  open issues. It takes the 24-hour lower bound as input, like the two search concepts do. The
-  GitHub preset implements it; gitlab, gitea, linear and jira disable it explicitly.
-- **The four-call path stays as it is** and is used whenever the bundle does not apply: a
-  non-GitHub provider, a project that disables `overview-bundle`, or a project that has customised
-  any of the four constituent concepts (Decision 2).
+- **A new forge concept, `overview-bundle`**, with the composite contract below. The GitHub preset
+  implements it; the gitlab, gitea, linear and jira presets disable it explicitly.
+- **The four-call path stays as it is**, and is used whenever the bundle does not apply:
+  - a provider whose preset does not implement the bundle (gitlab, gitea, linear, jira), unless
+    the project supplies its own `overview-bundle` command;
+  - a project that disables `overview-bundle`;
+  - a project that has customised any of the four constituent concepts without supplying its own
+    bundle (Decision 2).
 - **Spend on the bundle path**, per watched workspace:
 
   | | calls/h | points/h, ≤ 100 open issues | points/h, > 100 open issues |
@@ -104,9 +114,19 @@ change.
   | ceiling (invalidated every minute) | 60 (was 132) | 180 (was 192) | 300 (was 312) |
 
   At 13 watched workspaces the steady state is 260 calls/h and 780–1,300 points/h (16–26 %).
-  The bundle costs 3 points without the oldest-issues slice and 5 with it, measured. GraphQL cost
-  depends only on the query's shape, never on the data returned, so these figures are fixed per
-  query. `user-identity` keeps its own 1 call/h on the REST budget on both paths.
+  GraphQL cost depends only on the query's shape, never on the data returned, so these figures
+  are fixed per query. The bundle's costs, in the same model as the Current State table:
+  - 30 PRs (31 requests), plus the newest 100 issues (201), plus the closed window (101), plus the
+    merged window (1): 334 requests, **3 points**;
+  - adding the oldest 100 issues (another 201): 535 requests, **5 points**.
+
+  Both figures were confirmed as the charged `rateLimit.cost` of real requests on 2026-11-29. The
+  searches are cheaper inside the bundle than as separate calls because the per-call minimum of 1
+  point no longer applies to each of them. `user-identity` keeps its own 1 call/h on the REST
+  budget on both paths.
+- **Rates and counts.** Every figure in this spec is a rate in calls per hour. A test that counts
+  fetches over an interval also sees the initial fetch. Under constant invalidation it counts one
+  initial fetch plus at most one per 60 s: at most 1 + 5 over 300 s, which is a rate of 60/h.
 - **A spend projection module** owns the overview refresh constants (the TTLs and the
   invalidation debounce) that `OverviewCache` uses, so the projection cannot drift from what
   Tower does. Its `projectHourlyForgeCalls` gives, for the path in effect, the calls per hour per
@@ -116,6 +136,32 @@ change.
   adds one informational line for the workspace. The line names the overview path in effect, the
   reason when it is the four-call path, and the projected calls per hour (floor–ceiling, per
   backend). It never warns (Decision 7).
+
+### The `overview-bundle` contract
+
+An adopter who writes their own bundle needs exactly this.
+
+**Inputs** (environment variables, as for every concept):
+
+| variable | required | meaning |
+|---|---|---|
+| `CODEV_SINCE_DATE` | yes | ISO-8601 instant. `recentlyClosed` and `recentlyMerged` hold what was closed or merged after it. A script run without it exits non-zero. |
+| `CODEV_INCLUDE_OLDEST_ISSUES` | no; `true` or `false`, default `true` | `false` permits the script to return only the newest slice of open issues (Decision 1). A script may ignore it, since returning everything is always correct. |
+
+**Output**: one JSON object on stdout. Every key is required.
+
+| key | type | meaning |
+|---|---|---|
+| `prs` | `PrListItem[]` | open PRs, newest first |
+| `issues` | `IssueListItem[]` | open issues, newest first, no duplicates |
+| `openIssueCount` | non-negative integer | the total number of open issues on the forge; it may exceed `issues.length` |
+| `recentlyClosed` | `IssueListItem[]`, each with `closedAt` | issues closed after `CODEV_SINCE_DATE` |
+| `recentlyMerged` | `MergedPrItem[]` | PRs merged after `CODEV_SINCE_DATE` |
+
+Tower treats any other output as a failed bundle, never as partial data. That covers a non-zero
+exit, output that is not a JSON object, a missing key, a section that is not an array, and an
+`openIssueCount` that is not a non-negative integer. Tower applies its 24-hour filter to the two
+windows, as it does for the search concepts today.
 
 What users see change:
 
@@ -146,9 +192,9 @@ What users see change:
 - [ ] 40 polls 2.5 s apart against a permanently rate-limited `gh` spawn exactly one bundle (plus
       the one REST identity call), then zero until the suspension lifts. The real cache, real forge
       layer and shipped script run against a fake `gh` on PATH.
-- [ ] Over one simulated hour with no invalidation, a watched GitHub workspace issues 20 bundle
-      calls. With an invalidation every second, it issues at most 60 (plus the initial one), and
-      one workspace's invalidation never suppresses another's refresh.
+- [ ] With no invalidation, a watched GitHub workspace issues one bundle per 180 s (20/h). With an
+      invalidation every second, it issues the initial bundle plus at most one per 60 s (60/h):
+      at most 1 + 5 over 300 s. One workspace's refresh never suppresses another's.
 - [ ] The bundle's mapped output for a fixture GraphQL response equals, item for item, what the
       four concepts' contracts specify. Covered: reviewer logins flattened and team reviewers
       dropped; a null `reviewDecision` emitted as `""` as gh does; the newest and oldest slices
@@ -161,13 +207,17 @@ What users see change:
 - [ ] `"overview-bundle": null` in a project's forge config gives the four-call path. Overriding
       or disabling any of `pr-list`, `issue-list`, `recently-closed`, `recently-merged` gives the
       four-call path. An explicit `overview-bundle` override is used as the bundle.
-- [ ] A bundle that fails is a single cached failure with the #1645 escalating window. This covers
-      a non-zero exit, a GraphQL `errors` array (partial data included), and output missing any
-      of the four section arrays. All four sections read as unavailable (`forgeStatus:
-      'unavailable'`) and Tower does not retry through the four-call path. A rate-limit error
+- [ ] A bundle that fails is a single cached failure with the #1645 escalating window. Failure
+      means any output the contract does not allow: a non-zero exit, a GraphQL `errors` array
+      (partial data included), a missing key, a section that is not an array, or a missing or
+      invalid `openIssueCount`. All four sections then read as unavailable (`forgeStatus:
+      'unavailable'`), and Tower does not retry through the four-call path. A rate-limit error
       suspends the `gh` budget exactly as a list concept's does.
 - [ ] Every #1645 invariant listed under Current State holds on both paths, each pinned by a test
-      that fails with its guard removed.
+      that fails with its guard removed. The existing #1645 suite keeps its assertions and runs on
+      the four-call path: its workspace disables `overview-bundle` explicitly, since a config-less
+      workspace now takes the bundle path. A separate bundle-path suite pins each invariant once
+      more. There is no parameterized double run.
 - [ ] `projectHourlyForgeCalls` returns 20 / 60 calls per hour (floor / ceiling) for the bundle
       path and 52 / 132 for the four-call path with all four concepts enabled, each attributed to
       the backend that pays it. A disabled constituent drops out of the four-call figure. The
@@ -265,6 +315,13 @@ ordering), deduplicated and in newest-first order.
 - (c) a second call when more than 100 are open. Keeps today's exact result, but a large repo
   (this one) costs 2 calls per window, which misses the acceptance.
 
+What the oldest slice buys, stated plainly for the owner's ruling. Its real value is exact parity
+for repos with 101–200 open issues. That is the range where (b) would silently drop up to 100
+issues from the backlog and from builder-title enrichment. Above 200 it is a different truncation,
+not a better one: it gives up the 101st–200th newest issues for the 100 oldest. For a dashboard
+backlog, the oldest open issues are the least likely to be in active work. So for a repo like
+this one, (a) shows a less useful 200 than today's newest 200, at the same count.
+
 Refinement within (a), added after measuring. GraphQL charges the oldest-100 slice whether or not
 the repo has that many issues, so a repo with ≤ 100 open issues would pay 5 points for what 3
 buy. That would make its points/h *rise* from 72 to 100 while its calls fell. So the bundle
@@ -276,12 +333,15 @@ request the slice (simpler; 100 points/h for every repo).
 
 **Decision 2: when the bundle path applies.** A workspace uses the bundle when `overview-bundle`
 resolves to a command and either:
-- the project configured `overview-bundle` itself, which takes responsibility for the composite;
+- the project configured `overview-bundle` itself, on any provider. The project then takes
+  responsibility for the composite, and its constituent overrides do not matter to the overview;
   or
-- the project's forge config neither overrides nor disables any of `pr-list`, `issue-list`,
-  `recently-closed`, `recently-merged`.
+- the bundle comes from the default or the preset (only GitHub has one), and the project's forge
+  config neither overrides nor disables any of `pr-list`, `issue-list`, `recently-closed`,
+  `recently-merged`.
 
-Otherwise it uses the four-call path, with each concept resolved as today. Alternatives:
+Otherwise it uses the four-call path, with each concept resolved as today. Tower and doctor use
+the same decision. Alternatives:
 - (i) use the bundle whenever it resolves. This silently ignores a project's override of a
   constituent concept.
 - (ii) use the bundle only when the project has no forge config at all. Any unrelated setting
@@ -349,9 +409,11 @@ Alternatives:
    `gh`. 40 polls 2.5 s apart produce one bundle and one identity call, then nothing until the
    fallback suspension ends, then exactly one more bundle. Payload: `forgeStatus:
    'rate-limited'`, `forgeResetAt` set, and errors that name `gh`.
-3. **Steady and churn spend.** Over one simulated hour: 20 bundle calls with no invalidation. With
-   an invalidation every second across two workspaces: at most 60 + 1 bundle calls per
-   workspace, and A's refreshes never suppress B's.
+3. **Steady and churn spend.**
+   - Over one simulated hour with no invalidation, one bundle per 180 s.
+   - With an invalidation every second for 300 s across two workspaces, at most 1 + 5 bundle calls
+     per workspace.
+   - A's refreshes never suppress B's.
 4. **Single-flight.** Two pollers plus an invalidation while the bundle is in flight produce one
    bundle call.
 5. **REST independence.** An identity success inside a bundle suspension does not lift it. An
@@ -368,8 +430,12 @@ Alternatives:
    - a GraphQL `errors` response fails.
 8. **Adaptive tail.** The first fetch requests the oldest slice. After a bundle that reports 80
    open issues, the next request omits it. After one that reports 150, the next includes it.
-9. **Malformed bundle.** Output missing `recentlyMerged`, or not an object, is a cached failure:
-   `forgeStatus: 'unavailable'`, and no four-call retry.
+9. **Malformed bundle.** Each of the following is a cached failure, with `forgeStatus:
+   'unavailable'` and no four-call retry:
+   - output missing `recentlyMerged`;
+   - an `issues` that is not an array;
+   - a missing or negative `openIssueCount`;
+   - output that is not a JSON object.
 10. **Path choice.**
     - No config, or `provider: github`: bundle.
     - `provider: gitlab | gitea | linear | jira`: four calls, with the existing backends (the
@@ -377,8 +443,10 @@ Alternatives:
     - `"overview-bundle": null`: four calls.
     - `"issue-list": "<cmd>"` or `"recently-merged": null`: four calls.
     - `"overview-bundle": "<cmd>"` together with a constituent override: bundle.
-11. **Existing four-call tests.** The #1645 spend-control suite still passes when pinned to the
-    four-call path.
+    - `provider: gitlab` with `"overview-bundle": "<cmd>"`: bundle, running the project's command.
+11. **Existing four-call tests.** The #1645 spend-control suite and its real-`gh` harness keep
+    their assertions, with their workspace pinned to the four-call path by
+    `"overview-bundle": null`.
 12. **Projection.** Bundle 20/60. Four calls 52/132. Linear splits 26/66 to `gh` and 26/66 to
     `linear`. A disabled constituent drops out.
 13. **Doctor.** The concept table includes `overview-bundle` (as `disabled` on gitlab). The
@@ -392,6 +460,7 @@ Alternatives:
 | A preset forgets to disable the concept and runs `gh` on a non-GitHub workspace | Medium | High | Every non-GitHub preset disables it explicitly; a test asserts the bundle resolves to `null` on each |
 | A spend invariant from #1645 regresses on the new path | Medium | High | Each invariant re-tested on the bundle path; every new test confirmed to fail with its guard removed |
 | Backlog content changes on repos with > 200 open issues | Certain (on such repos) | Low–Medium | Stated plainly in this spec for the owner's ruling (Decision 1); identical below 200 |
+| A 24 h window holds more than 100 items (today's limit is 1,000) and is truncated. A truncated `recentlyMerged` also costs some `recentlyClosed` items their `prUrl` link. | Low: needs more than 100 merges or closures in a day | Low | The dashboard list is short. The truncation is documented in the contract. If it ever matters, the closed and merged search counts are one field away in the same query (follow-up). |
 | GHES lacks a field or search type used | Low | Medium | Uses `ISSUE` search type and long-standing fields; a failure surfaces as `unavailable`, and `"overview-bundle": null` restores the four calls |
 | Doctor's projection misleads, as it did three times in #1646 | Medium | Low | Calls only, floor and ceiling together, no threshold, constants shared with the cache, unit-tested values |
 
