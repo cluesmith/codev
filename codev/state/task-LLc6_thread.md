@@ -82,3 +82,15 @@ Artifact name: `2017-overview-bundle`.
   - `bundle_cache_path`: OverviewCache bundle path, adaptive slice, TTLs in overview-budget;
     existing suites pinned to four calls; new bundle suite; revert-checks; live check part 2;
   - `budget_projection_doctor`: projectHourlyForgeCalls + doctor line.
+- 2026-11-29T16:35Z — Plan round 1: codex REQUEST_CHANGES (item-level validation; the doctor
+  text claimed 4 calls); claude COMMENT (8 points). All addressed in a rewrite:
+  - split into 4 phases (plumbing / GitHub script / cache path / projection + doctor);
+  - validation is item-level and fail-fast, with structural messages that never echo a payload
+    and so cannot false-trigger `isRateLimitError`;
+  - the doctor line says "four-call path, N calls"; contract failures get their own degraded
+    text (cached too);
+  - the new test in bugfix-1645 uses delta counts; doctor.test mocks overview-budget instead of
+    forge internals;
+  - forge-windows-launcher's concept list is updated; GraphQL shapes are spelled out (union
+    fragments, reviewer union, headRefName); the stale "18 concepts" comments are fixed;
+  - the Linear 27/67 vs spec scenario 12's 26/66 deviation is flagged for the architect.
