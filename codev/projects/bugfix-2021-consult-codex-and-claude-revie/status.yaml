@@ -1,7 +1,7 @@
 id: bugfix-2021
 title: consult-codex-and-claude-revie
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -13,5 +13,5 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-11-29T18:58:32.277Z'
-updated_at: '2026-11-29T22:13:40.960Z'
+updated_at: '2026-11-29T22:13:48.459Z'
 pr_ready_for_human: false
