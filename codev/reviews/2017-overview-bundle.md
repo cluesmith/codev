@@ -49,7 +49,7 @@ constants the cache uses (`agent-farm/servers/overview-budget.ts`).
 | gitlab/gitea/linear/jira take four calls, and the GitHub script never runs | `forge.test.ts` preset matrix, `resolveOverviewPath` table, path-selection tests through `getOverview` with real configs |
 | `overview-bundle: null`, constituent override or disable → four calls; explicit bundle → bundle | same tables (including gitlab + explicit bundle → bundle) |
 | A failed bundle is one cached failure with the escalating window; every non-contract output fails; all four sections unavailable; no four-call retry; a rate limit suspends `gh` | `spec-2017-overview-bundle-parse.test.ts` (each violation), the fetch test, and the bundle-path "outside the contract" and "rate-limited" tests |
-| Every #1645 invariant holds on both paths, each pinned by a test that fails without its guard; the existing suite stays on four calls | The existing suites are pinned (the `afterEach` asserts zero bundle calls). **14 revert-checks** (11 in Phase 3, three more after review), each failing with its guard removed (below) |
+| Every #1645 invariant holds on both paths, each pinned by a test that fails without its guard; the existing suite stays on four calls | The existing suites are pinned (the `afterEach` asserts zero bundle calls). **13 guards revert-checked in 14 runs** (11 in Phase 3, two new ones after review, and one re-run), each failing with its guard removed (below) |
 | `projectHourlyForgeCalls`: bundle 20/60 + REST 1/1; four-call 52/132 + 1/1; a disabled constituent drops out | `spec-2017-overview-budget.test.ts` (also Linear gh 26/66 and linear 27/67; see Deviations) |
 | Doctor: the concept in the table; the path, reason and projection printed; never a warning | `doctor.test.ts` "overview spend line (#2017)" (including a revert-check: a bare `warnings++` beside the line fails it). The built `codev doctor` was run on this repo (`✓ overview-bundle  default  gh`; `○ overview  bundle path (overview-bundle) · per watched workspace: gh 20–60/h, gh REST 1–1/h`) and on a temp gitlab repo (`○ overview-bundle  disabled`; `○ overview  four-call path, 4 concepts (overview-bundle not implemented by provider gitlab) · per watched workspace: glab 53–133/h`). None of either run's warnings came from the forge section's new lines |
 | Docs: forge.md, both skill twins, arch.md list | `codev/resources/commands/forge.md` "Tower Overview"; `.claude`/`.codex` `skills/forge/SKILL.md` (byte-identical); `arch.md` |
@@ -96,7 +96,8 @@ clean after every check. Every guard is pinned: each removal fails at least one 
 - the contract-failure text;
 - the four-call pin in the #1645 suite;
 - the script's `# forge-executable: gh` line;
-- after review: the slice-count guard weakened to `?? 0`, the reworded contract text, and a bare `warnings++` beside the doctor line.
+- after review, two new guards: the slice-count guard (`outcome.data !== null`) weakened to `?? 0`, and a bare `warnings++` beside the doctor line;
+- after review, one re-run: the contract-failure text, once its wording changed.
 
 ## Deviations from Plan
 
@@ -156,10 +157,24 @@ about 30:
 
 | Phase | Full suite |
 |---|---|
-| 1 `concept_and_contract` | 11,076 passed, 1 failed: Scenario 12b timed out at load ~65 and passed 34/34 when its file was rerun alone (see *Flaky Tests*) |
+| 1 `bundle_concept` | 11,076 passed, 1 failed: Scenario 12b timed out at load ~65 and passed 34/34 when its file was rerun alone (see *Flaky Tests*) |
 | 2 `github_bundle_script` | 11,086 passed, 0 failed |
 | 3 `bundle_cache_path` | 11,112 passed, 0 failed |
 | 4 `budget_projection_doctor` | 11,129 passed, 0 failed |
+
+**Windows.** The on-demand workflow with suites ran on this branch:
+[run 46293812468](https://github.com/cluesmith/codev/actions/runs/46293812468), all green.
+- Jobs: unit tests (11m25s), CLI tests, install verification, and the windows-latest and
+  windows-11-arm probes. The install guard and targeted jobs were not requested.
+- In its unit job, every new or changed suite ran and passed:
+  - `spec-2017-overview-bundle-path` (26);
+  - `spec-2017-overview-bundle-parse` (25);
+  - `spec-2017-overview-bundle-fetch` (8; its `sh` stubs run there);
+  - `spec-2017-overview-budget` (10);
+  - `forge-windows-launcher` (14, now including `overview-bundle`);
+  - `bugfix-1645-gh-quota` (3, including the bundle path through the shipped script).
+- `spec-2017-overview-bundle-script` (7) skips on win32 by design, as Spec 1951's script suites
+  do: it needs a POSIX shell and `jq`.
 
 ## Architecture Updates
 

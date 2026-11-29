@@ -311,3 +311,18 @@ Artifact name: `2017-overview-bundle`.
   - lessons-learned.md (cold): Testing (a fixed-epoch clock vs real-clock filters; a guard test
     only its guard can block) and Process (`date -u` for thread timestamps);
   - hot files: unchanged, both at their cap.
+- 2026-11-29T18:12Z — Opened DRAFT PR #2020 (Closes #2017, mentions #1647). Dispatched the Windows workflow
+  with suites on this branch: run 46293812468. PR consultation round 1 is running (codex +
+  claude).
+- 2026-11-29T18:23Z — PR review round 1:
+  - codex REQUEST_CHANGES: record the Windows run; commit the thread; the Phase 1 id;
+  - claude COMMENT: the revert-check count, the Phase 1 id, record the Windows run, commit the
+    thread.
+
+  Fixes:
+  - Phase 1 is `bundle_concept` in the review;
+  - the revert-checks are reworded as "13 guards in 14 runs". The slice-count guard is new, not a
+    re-run, so claude's 12 was one short;
+  - the Windows run 46293812468 is green (unit 11m25s, CLI, install, both probes) and is now
+    recorded in the review and the PR body. Every new suite ran there, including the #1645
+    bundle path through the shipped script; the script-mapping suite skips on win32 by design.
