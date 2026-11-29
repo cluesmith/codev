@@ -326,3 +326,13 @@ resolved to bundled with nothing bypassed, projected at 26/66. Results:
   `recently-merged`.
 
 The browser check of the Work view waits for the owner's word, because it needs a Tower restart.
+
+## Verified, protocol complete (2026-11-29, 15:45 UTC)
+
+The owner approved verify-approval at 15:44 UTC, relayed by the architect. Verify rested on my
+real-`gh` smoke and on the architect's browser check of the Work view, run 15:34–15:36 on the
+build installed at 15:32 on the owner's word. That check found no console error and forge ok.
+The 4 open PRs, the 5 recently closed items with their PR links, and the backlog all matched
+GitHub. I ran `porch done 1647`, then `porch approve 1647 verify-approval`, and porch reports
+the protocol complete (ec69752df). The branch and worktree are kept, and nothing is removed.
+These post-merge notes live on `builder/spir-1647`, not on `main`.
