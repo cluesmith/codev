@@ -929,10 +929,12 @@ export function claudeReadDenyRules(dir: string, platform: NodeJS.Platform = pro
     ? dir.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`)
     : dir;
   if (!/^\/(?!\/)/.test(posix) || GITIGNORE_SYNTAX.test(posix)) {
+    const nameable = platform === 'win32'
+      ? 'a path on a drive letter with none of the characters * ? [ ] ! # in it'
+      : 'an absolute path with none of the characters * ? [ ] \\ ! # in it';
     throw new Error(
-      `The claude review lane cannot keep the reviewer out of ${dir}: a deny rule can only name an ` +
-      `absolute path with none of the characters * ? [ ] \\ ! # in it. Set CLAUDE_CONFIG_DIR to a ` +
-      `path without them to run claude reviews.`
+      `The claude review lane cannot keep the reviewer out of ${dir}: a deny rule can only name ` +
+      `${nameable}. Set CLAUDE_CONFIG_DIR to such a path to run claude reviews.`
     );
   }
   const root = posix.replace(/\/+$/, '');

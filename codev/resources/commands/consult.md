@@ -546,7 +546,7 @@ That one config line is the fix.
 | `claude` is not on `PATH` | Install it (`curl -fsSL https://claude.ai/install.sh \| bash`, or `npm install -g @anthropic-ai/claude-code` where the native installer cannot run), or set `CODEV_CLAUDE_BIN` |
 | `CODEV_CLAUDE_BIN` is not an executable file | Fix the path. Codev does not fall back to `PATH` |
 | Older than 2.1.323, or a version it cannot parse | `claude update`, or `npm install -g @anthropic-ai/claude-code@latest` for an npm install |
-| The Claude config directory's path holds one of `* ? [ ] \ ! #` (no deny rule can name it) | Set `CLAUDE_CONFIG_DIR` to a path without them |
+| The Claude config directory's path holds one of `* ? [ ] \ ! #`, or on Windows is not on a drive letter (no deny rule can name it) | Set `CLAUDE_CONFIG_DIR` to a path a rule can name |
 | `claude auth status` reports no login | `claude auth login`; in `api-key` mode, check the key, or remove `consult.claudeAuth` |
 | `api-key` mode with neither key set | Set one, or remove `consult.claudeAuth` |
 
@@ -602,7 +602,8 @@ of a second in testing. Every run then prints what the reviewer starts without:
 ```
 
 If the listing times out (30s), exits non-zero or prints something consult cannot read, the review
-does not start, and the message gives the command to run by hand. A server whose name has
+does not start, and the message gives the command to run by hand. It does not quote what the
+listing printed, which can include values from your Codex config. A server whose name has
 characters other than letters, digits and `- _ : @ /` also stops the review, because it cannot be
 disabled by name. Rename that server in your Codex config to run codex reviews.
 

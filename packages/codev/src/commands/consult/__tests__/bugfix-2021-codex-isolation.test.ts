@@ -36,6 +36,7 @@ const { runCodexConsultation, resolveCodexBinary, bundledCodexVersion } = await 
 const {
   buildCodexReviewConfig,
   codexMcpListArgs,
+  codexMcpListByHand,
   describeCodexIsolation,
   listCodexMcpServers,
   parseCodexMcpList,
@@ -158,14 +159,16 @@ describe.skipIf(process.platform === 'win32')('the codex reviewer starts without
   });
 
   it('fails the lane, with the command to run by hand, when the listing exits non-zero', async () => {
-    writeFakeCodex({ stdout: '', stderr: 'config error', exitCode: 2 });
+    // A config error can echo a line of the user's Codex config: it is not quoted back.
+    writeFakeCodex({ stdout: '', stderr: 'config error near env = { TOKEN = "s3cret" }', exitCode: 2 });
     const outputPath = join(tmpDir, 'review.md');
     writeFileSync(outputPath, 'VERDICT: APPROVE (from an earlier run)');
 
     const err = await runCodexConsultation('q', 'role', workspace, outputPath).catch((e: unknown) => e as Error);
 
     expect(err).toBeInstanceOf(Error);
-    expect((err as Error).message).toMatch(/^Cannot list the MCP servers a codex review would start \(exit 2: "config error"\)/);
+    expect((err as Error).message).toMatch(/^Cannot list the MCP servers a codex review would start \(exit 2\), /);
+    expect((err as Error).message).not.toContain('s3cret');
     expect((err as Error).message).toContain('does not start the review');
     expect((err as Error).message).toContain(`To see why, run: cd ${workspace} && `);
     expect((err as Error).message).toContain('mcp list --json');
@@ -208,6 +211,40 @@ describe('listCodexMcpServers', () => {
     expect(launch.command).toBe(process.execPath);
     const version = execFileSync(launch.command, [...launch.args, '--version'], { encoding: 'utf-8' }).trim();
     expect(version).toBe(`codex-cli ${bundledCodexVersion()}`);
+  });
+});
+
+describe('the command to run by hand', () => {
+  // A POSIX shell runs the pasted line here; Windows gets the PowerShell form, pinned below.
+  it.skipIf(process.platform === 'win32')('runs literally when pasted: nothing in a path is expanded', () => {
+    const odd = `ws $(touch PWNED-dollar) \`touch PWNED-backtick\` $HOME 'quoted' "double"`;
+    const dir = join(tmpDir, odd);
+    mkdirSync(dir);
+    const out = join(tmpDir, 'argv.txt');
+    const command = join(tmpDir, `codex $(touch PWNED-command)`);
+    writeFileSync(command, `#!/bin/sh\nprintf '%s\\n' "$PWD" "$@" > ${JSON.stringify(out)}\n`);
+    chmodSync(command, 0o755);
+
+    const line = codexMcpListByHand({ command, args: [] }, dir, 'linux');
+    execFileSync('/bin/sh', ['-c', line], { cwd: tmpDir });
+
+    expect(readFileSync(out, 'utf-8').split('\n').slice(0, 8)).toEqual([
+      dir, '-c', 'features.apps=false', '-c', 'features.plugins=false', 'mcp', 'list', '--json',
+    ]);
+    for (const marker of ['PWNED-dollar', 'PWNED-backtick', 'PWNED-command']) {
+      expect(existsSync(join(tmpDir, marker))).toBe(false);
+    }
+  });
+
+  it('writes a PowerShell line on Windows, single-quoted so nothing is expanded', () => {
+    expect(codexMcpListByHand(
+      { command: 'C:\\Program Files\\nodejs\\node.exe', args: ["C:\\it's $here\\codex.js"] },
+      'C:\\work\\a,b',
+      'win32',
+    )).toBe(
+      "Set-Location -LiteralPath 'C:\\work\\a,b'; & 'C:\\Program Files\\nodejs\\node.exe' " +
+      "'C:\\it''s $here\\codex.js' -c features.apps=false -c features.plugins=false mcp list --json",
+    );
   });
 });
 

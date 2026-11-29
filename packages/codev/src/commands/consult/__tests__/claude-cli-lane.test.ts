@@ -999,6 +999,13 @@ describe('the reviewer is kept out of the Claude config directory (#2021)', () =
     expect(() => claudeReadDenyRules(dir, platform)).toThrow(/cannot keep the reviewer out of/);
   });
 
+  it('asks a Windows user for a path on a drive letter, not one without backslashes', () => {
+    expect(() => claudeReadDenyRules('\\\\server\\share\\.claude', 'win32'))
+      .toThrow(/can only name a path on a drive letter with none of the characters \* \? \[ \] ! # in it\./);
+    expect(() => claudeReadDenyRules('/home/a\\b/.claude', 'linux'))
+      .toThrow(/can only name an absolute path with none of the characters \* \? \[ \] \\ ! # in it\./);
+  });
+
   it('finds the directory the CLI uses: CLAUDE_CONFIG_DIR, else ~/.claude', () => {
     expect(resolveClaudeConfigDirs({})).toEqual([path.join(os.homedir(), '.claude')]);
     expect(resolveClaudeConfigDirs({ CLAUDE_CONFIG_DIR: '' })).toEqual([path.join(os.homedir(), '.claude')]);

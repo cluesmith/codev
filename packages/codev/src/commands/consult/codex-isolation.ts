@@ -22,6 +22,7 @@
 import { execFileSync } from 'node:child_process';
 import type { CodexOptions } from '@openai/codex-sdk';
 import { excerpt } from '../../lib/claude-cli.js';
+import { shellEscapeSingleQuote } from '../../lib/shell-quote.js';
 
 type CodexConfig = NonNullable<CodexOptions['config']>;
 
@@ -60,18 +61,41 @@ export function codexMcpListArgs(launch: CodexLaunch): string[] {
   return [...launch.args, ...features, 'mcp', 'list', '--json'];
 }
 
-function quoteForShell(arg: string): string {
-  return /^[\w@%+=:,./-]+$/.test(arg) ? arg : JSON.stringify(arg);
+/**
+ * `arg` as a pasted command passes it, literally: in POSIX single quotes, or on Windows in
+ * PowerShell's, where nothing inside is expanded either. A plain argument stays bare.
+ */
+function quoteForShell(arg: string, platform: NodeJS.Platform): string {
+  if (platform === 'win32') return /^[\w%+=:./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, "''")}'`;
+  return /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${shellEscapeSingleQuote(arg)}'`;
 }
 
+/**
+ * The listing as a command to run by hand in `workspaceRoot`: a POSIX shell line, or a PowerShell
+ * one on Windows. Every path is quoted so that nothing in it is expanded when it is pasted.
+ */
+export function codexMcpListByHand(
+  launch: CodexLaunch,
+  workspaceRoot: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const command = [launch.command, ...codexMcpListArgs(launch)].map((arg) => quoteForShell(arg, platform)).join(' ');
+  const dir = quoteForShell(workspaceRoot, platform);
+  return platform === 'win32' ? `Set-Location -LiteralPath ${dir}; & ${command}` : `cd ${dir} && ${command}`;
+}
+
+/**
+ * Why the listing failed, never quoting what it printed: a config error can echo a line of the
+ * user's Codex config, as the listing itself carries each server's env. The command to run by hand
+ * shows the rest.
+ */
 function describeListFailure(err: unknown): string {
-  const e = err as { code?: unknown; signal?: unknown; status?: unknown; stderr?: unknown };
+  const e = err as { code?: unknown; signal?: unknown; status?: unknown };
   if (e.code === 'ETIMEDOUT') return `no answer within ${CODEX_MCP_LIST_TIMEOUT_MS / 1000}s`;
   if (typeof e.code === 'string') return e.code;
   if (typeof e.signal === 'string') return `killed by ${e.signal}`;
-  const stderr = typeof e.stderr === 'string' && e.stderr.trim() ? `: ${excerpt(e.stderr)}` : '';
-  if (typeof e.status === 'number') return `exit ${e.status}${stderr}`;
-  return err instanceof Error ? err.message : String(err);
+  if (typeof e.status === 'number') return `exit ${e.status}`;
+  return 'the command did not run';
 }
 
 /**
@@ -105,8 +129,7 @@ export function parseCodexMcpList(stdout: string): string[] {
  */
 export function listCodexMcpServers(launch: CodexLaunch, workspaceRoot: string): string[] {
   const args = codexMcpListArgs(launch);
-  const byHand = `To see why, run: cd ${quoteForShell(workspaceRoot)} && ` +
-    [launch.command, ...args].map(quoteForShell).join(' ');
+  const byHand = `To see why, run: ${codexMcpListByHand(launch, workspaceRoot)}`;
   const refusal = 'so the codex lane cannot disable them and does not start the review.';
   let stdout: string;
   try {
