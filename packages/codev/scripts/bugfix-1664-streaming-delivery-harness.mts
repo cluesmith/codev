@@ -20,6 +20,10 @@
  *                         Expect: every trial HELD as `busy:user-text` — the one hold the
  *                         owner's ruling keeps. Nothing is ever written onto the draft.
  *
+ *   --scenario idle       The recipient is NOT working (Issue #2015): the plain `afx send` to an
+ *                         idle agent, which every agy 1.5.x send held on. Expect: every trial
+ *                         DELIVERS, its body lands intact, and the TUI submits it.
+ *
  *   --scenario turn-end   The delivery is attempted continuously across the end of a turn, so
  *                         some attempts land while the composer is being REDRAWN — #1521's
  *                         window, which is why the settle exists. Expect: those attempts are
@@ -47,7 +51,7 @@ import { submitMessagePaced, writeStrategyForApp } from '../dist/agent-farm/serv
 import { formatArchitectToBuilderMessage } from '../dist/agent-farm/utils/message-format.js';
 import { SessionScreen } from '../dist/terminal/session-screen.js';
 import { classifyBuffer, composerRegionFingerprint, bufferLines } from '../dist/agent-farm/servers/render-gate.js';
-import { CLAUDE_PROFILE, CODEX_PROFILE } from '../dist/agent-farm/servers/gate-profiles.js';
+import { CLAUDE_PROFILE, CODEX_PROFILE, AGY_PROFILE } from '../dist/agent-farm/servers/gate-profiles.js';
 import { deliverAgentMail, SETTLE_BEFORE_WRITE_MS } from '../dist/agent-farm/servers/mailbox-delivery.js';
 import { GLOBAL_SCHEMA } from '../dist/agent-farm/db/schema.js';
 import { enqueue, getById, dismiss } from '../dist/agent-farm/db/mailbox.js';
@@ -131,7 +135,10 @@ env.TERM = 'xterm-256color';
  * nothing, and the whole point of the flag is that the profile value has to be earned.
  */
 const ASSUME_QUEUES_INPUT = process.argv.includes('--assume-queues-input');
-const BASE_PROFILE = HARNESS === 'codex' ? CODEX_PROFILE : CLAUDE_PROFILE;
+// `--harness agy` classified with claude's profile before #2015, so an agy run measured the wrong gate.
+const PROFILES: Record<string, typeof CLAUDE_PROFILE> = { claude: CLAUDE_PROFILE, codex: CODEX_PROFILE, agy: AGY_PROFILE };
+const BASE_PROFILE = PROFILES[HARNESS];
+if (!BASE_PROFILE) throw new Error(`no gate profile for --harness ${HARNESS} (claude | codex | agy)`);
 const PROFILE = ASSUME_QUEUES_INPUT ? { ...BASE_PROFILE, queuesInputMidTurn: true } : BASE_PROFILE;
 /**
  * "The recipient is producing output, so the RETIRED whole-screen settle would refuse to write
@@ -152,11 +159,14 @@ const wouldLegacyGateHold = () => Date.now() - lastDataAt < SETTLE_BEFORE_WRITE_
  *     working agent as idle, which makes a harness race ahead and stack every prompt into the
  *     TUI's queue without a single turn ever running.
  *
- * One alternation covers both, and it is deliberately a UNION rather than a per-app table: a
+ *   - **agy 1.5.20** renders `esc to cancel` beside its spinner (#2015). Its slash menu says the
+ *     same, which this harness never opens.
+ *
+ * One alternation covers all three, and it is deliberately a UNION rather than a per-app table: a
  * detector that silently matches nothing is the failure mode here, so the cheap breadth is worth
  * more than the precision.
  */
-const WORKING_RE = /esc to interrupt|\((?:\d+m\s+)?\d+s\s+[·•]/i;
+const WORKING_RE = /esc to interrupt|esc to cancel|\((?:\d+m\s+)?\d+s\s+[·•]/i;
 /**
  * Claude's composer hint while messages wait for the current turn to finish. codex has no known
  * equivalent, so this is extra safety where it exists rather than a required signal.
@@ -375,7 +385,9 @@ async function runTrial(t: Trial): Promise<Result> {
 
   // Put the recipient to work: from here it is streaming and repainting continuously.
   let turnRunning = false;
-  if (SCENARIO !== 'turn-end') {
+  if (SCENARIO === 'idle') {
+    // #2015: no turn. The message is delivered onto the idle recipient waitIdle just confirmed.
+  } else if (SCENARIO !== 'turn-end') {
     // The `draft` scenario only needs SOME turn running, and its 20 trials otherwise fill the
     // TUI's context with twenty long answers — measured, that is what starts making turns fail
     // to begin at all. Give it a small one.

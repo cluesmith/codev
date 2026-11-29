@@ -39,7 +39,7 @@
  *       #1920) — a text match, plus whatever further
  *       positive evidence the profile demands that the row is the LIVE composer and not
  *       just a row the app prefixes alike (agy anchors on the cursor row and the marker's
- *       own palette color; see `markerRequiresCursorRow` / `markerFgPalette`), AND
+ *       own colour and weight; see `markerRequiresCursorRow` / `markerFg`), AND
  *   (b) a positively-bounded composer region (a rule/status line BELOW the
  *       marker — never a scan to the screen bottom), AND
  *   (c) zero normal-intensity (non-dim), non-whitespace, non-chrome cells in that
@@ -95,6 +95,20 @@ export interface RingSnapshot {
 }
 
 /**
+ * One foreground colour a profile accepts: a palette index (`ESC[38;5;Nm` and the 16-colour
+ * SGRs) or a 24-bit RGB value (`ESC[38;2;R;G;Bm`). An app may change between the two across
+ * versions — agy drew its composer in palette colours on 1.1.x and in 24-bit colour on 1.5.x
+ * (Issue #2015) — so a profile lists every measured entry rather than a single value.
+ *
+ * `notBold` additionally rejects a cell rendered bold. It exists for one measured case: on agy
+ * 1.5.x the composer glyph and the transcript echo of a submitted turn are the SAME RGB colour,
+ * and only the echo is bold (see `AGY_PROFILE`).
+ */
+export type FgColor =
+  | { palette: number; notBold?: boolean }
+  | { rgb: readonly [number, number, number]; notBold?: boolean };
+
+/**
  * A per-app classifier profile (instances + `resolveProfile` live in
  * `gate-profiles.ts`). Marker + region bounds are per-app data by design
  * (spike constraint 9): a TUI layout change is a profile drift, never a silent
@@ -124,13 +138,13 @@ export interface GateProfile {
    */
   markerRequiresCursorRow?: boolean;
   /**
-   * Optional per-app marker anchor: the 16-color palette index the marker GLYPH cell must
-   * render in. The color-attribute analogue of {@link markerRequiresCursorRow}, and the
-   * signal that separates agy's composer marker (palette 12, bright blue) from its
-   * transcript echo of a submitted turn (palette 4 — measured, #1474). Left unset, the
-   * marker cell's color is not examined.
+   * Optional per-app marker anchor: the foreground colours the marker GLYPH cell may render
+   * in — it must match at least one entry. The colour-attribute analogue of
+   * {@link markerRequiresCursorRow}, and the signal that separates agy's composer marker from
+   * its transcript echo of a submitted turn (#1474, #2015; the measured entries and what each
+   * separates are on `AGY_PROFILE`). Left unset, the marker cell's colour is not examined.
    */
-  markerFgPalette?: number;
+  markerFg?: readonly FgColor[];
   /**
    * Does this app ACCEPT input while a turn is running, and queue it for the next one
    * (Issue #1664)?
@@ -150,15 +164,15 @@ export interface GateProfile {
    */
   queuesInputMidTurn?: boolean;
   /**
-   * Optional per-app placeholder signal: a 16-color palette index whose cells are
-   * treated as placeholder/hint chrome (ignored), NOT user text. This is the
-   * color-attribute analogue of the universal dim-placeholder skip. claude/codex
-   * de-emphasize their placeholder with SGR-dim (handled universally); agy instead
-   * renders its idle mode-hint in palette-8 (gray) while user-typed text is
-   * default-fg — measured, Spec 1313 Phase 3 — so agy sets this to 8. Left unset,
-   * only the dim rule applies (claude/codex behavior is unchanged).
+   * Optional per-app placeholder signal: foreground colours whose cells are treated as
+   * placeholder/hint chrome (ignored), NOT user text. This is the color-attribute analogue
+   * of the universal dim-placeholder skip. claude/codex de-emphasize their placeholder with
+   * SGR-dim (handled universally); agy instead renders its idle mode-hint in gray at normal
+   * intensity while user-typed text is default-fg — measured, Spec 1313 Phase 3 and #2015 —
+   * so agy lists its gray here. Left unset, only the dim rule applies (claude/codex behavior
+   * is unchanged).
    */
-  placeholderFgPalette?: number;
+  placeholderFg?: readonly FgColor[];
 }
 
 /** The gate's verdict. `reason` is the mailbox why-held reason when not clean. */
@@ -226,7 +240,7 @@ export function bufferLines(term: HeadlessTerminal): string[] {
  *
  * The text match (`markerPattern`) is the necessary condition; a profile may demand
  * further POSITIVE evidence that the row is the live composer and not merely a row the
- * app prefixes the same way (`markerRequiresCursorRow`, `markerFgPalette` — both measured
+ * app prefixes the same way (`markerRequiresCursorRow`, `markerFg` — both measured
  * per app, see their docs on {@link GateProfile}). Last-match-wins is retained: with the
  * anchors applied, the qualifying rows are the composer, and the lowest one is it.
  *
@@ -253,15 +267,25 @@ function findMarkerRow(
   for (let i = 0; i < lines.length; i++) {
     if (!profile.markerPattern.test(lines[i])) continue;
     if (profile.markerRequiresCursorRow && i !== cursorRow) continue;
-    if (profile.markerFgPalette !== undefined) {
+    if (profile.markerFg !== undefined) {
       const line = buf.getLine(top + i);
       if (!line) continue;
       line.getCell(0, cell);
-      if (!cell.isFgPalette() || cell.getFgColor() !== profile.markerFgPalette) continue;
+      if (!fgMatches(cell, profile.markerFg)) continue;
     }
     markerRow = i;
   }
   return markerRow;
+}
+
+/** Whether a cell's foreground (and, where an entry demands it, its weight) matches any entry. */
+function fgMatches(cell: BufferCell, accepted: readonly FgColor[]): boolean {
+  return accepted.some((c) => {
+    if (c.notBold && cell.isBold()) return false;
+    if ('palette' in c) return cell.isFgPalette() && cell.getFgColor() === c.palette;
+    const [r, g, b] = c.rgb;
+    return cell.isFgRGB() && cell.getFgColor() === ((r << 16) | (g << 8) | b);
+  });
 }
 
 /**
@@ -551,12 +575,8 @@ export function classifyBuffer(
       if (!ch || WHITESPACE.test(ch) || IGNORE_CHARS.has(ch)) continue;
       if (row === markerRow && col === 0) continue; // the marker glyph itself
       if (cell.isDim()) continue; // placeholder / hint chrome renders dim (claude/codex)
-      if (
-        profile.placeholderFgPalette !== undefined &&
-        cell.isFgPalette() &&
-        cell.getFgColor() === profile.placeholderFgPalette
-      ) {
-        continue; // per-app placeholder color: agy renders its idle hint in palette-8 (gray)
+      if (profile.placeholderFg !== undefined && fgMatches(cell, profile.placeholderFg)) {
+        continue; // per-app placeholder color: agy renders its idle hint in gray
       }
       if (isGhostCursorCell(line, row, col, cols, cursorRow, cursorCol, markerRow, cell, probe)) {
         continue; // claude's suggested-command ghost cursor cell (see isGhostCursorCell)
