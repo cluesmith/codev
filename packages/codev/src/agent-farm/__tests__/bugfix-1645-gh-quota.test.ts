@@ -48,11 +48,16 @@ afterAll(() => {
 });
 
 const spawns = () => (fs.existsSync(callLog) ? fs.readFileSync(callLog, 'utf-8').trim().split('\n').filter(Boolean) : []);
+// The bundle's GraphQL query spans lines in the log, so count calls by their first line.
+const graphqlSpawns = () => spawns().filter(l => l.startsWith('api graphql')).length;
+const identitySpawns = () => spawns().filter(l => l.startsWith('api user')).length;
 
 describe('Tower gh spawns under a rate-limited gh (#1645)', () => {
   it('40 dashboard polls at 2.5 s spawn one batch, then nothing until the suspension lifts', async () => {
     const workspace = path.join(tmpDir, 'workspace');
-    fs.mkdirSync(workspace);
+    // #2017: this test pins the four-call path; the bundle path has its own test below.
+    fs.mkdirSync(path.join(workspace, '.codev'), { recursive: true });
+    fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify({ forge: { 'overview-bundle': null } }));
     let clock = Date.now();
     const cache = new OverviewCache({ now: () => clock });
 
@@ -64,6 +69,7 @@ describe('Tower gh spawns under a rate-limited gh (#1645)', () => {
     const batch = spawns();
     expect(batch).toHaveLength(5);
     expect(batch.filter(l => l.startsWith('api user'))).toHaveLength(1);
+    expect(graphqlSpawns()).toBe(0);
     expect(data.forgeStatus).toBe('rate-limited');
     expect(data.forgeResetAt).toBeDefined();
     expect(data.pendingPRs).toEqual([]);
@@ -80,5 +86,34 @@ describe('Tower gh spawns under a rate-limited gh (#1645)', () => {
     expect(result.data).toBeNull();
     expect(result.error?.exitCode).toBe(1);
     expect(result.error?.stderr).toContain('rate limit already exceeded');
+  });
+});
+
+describe('Tower gh spawns under a rate-limited gh, bundle path (#2017)', () => {
+  it('40 dashboard polls at 2.5 s spawn one bundle and one identity call, then nothing until the suspension lifts', async () => {
+    // A config-less workspace takes the bundle path. Counted as deltas from this test's start,
+    // so the four-call test above (which shares the gh log) cannot affect it, whatever the order.
+    const workspace = path.join(tmpDir, 'bundle-workspace');
+    fs.mkdirSync(workspace);
+    const graphqlBefore = graphqlSpawns();
+    const identityBefore = identitySpawns();
+    let clock = Date.now();
+    const cache = new OverviewCache({ now: () => clock });
+
+    let data = await cache.getOverview(workspace);
+    for (let i = 1; i < 40; i++) {
+      clock += 2_500;
+      data = await cache.getOverview(workspace);
+    }
+    expect(graphqlSpawns() - graphqlBefore).toBe(1);
+    expect(identitySpawns() - identityBefore).toBe(1);
+    expect(data.forgeStatus).toBe('rate-limited');
+    expect(data.errors?.prs).toMatch(/^gh rate limited until/);
+
+    // Suspension over (15 min fallback): exactly one more bundle.
+    clock += 15 * 60_000 + 1_000;
+    await cache.getOverview(workspace);
+    expect(graphqlSpawns() - graphqlBefore).toBe(2);
+    expect(identitySpawns() - identityBefore).toBe(1);
   });
 });

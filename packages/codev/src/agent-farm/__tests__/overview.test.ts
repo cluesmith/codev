@@ -64,6 +64,9 @@ vi.mock('../../lib/github.js', async (importOriginal) => {
     fetchRecentMergedPRs: mockFetchMergedPRs,
     fetchCurrentUser: mockFetchCurrentUser,
     overviewBackend: () => 'gh',
+    // #2017: these tests drive the per-concept mocks above, so they stay on the four-call
+    // path; spec-2017-overview-bundle-path.test.ts covers the bundle path.
+    overviewPath: () => ({ mode: 'four-calls', reason: 'test', calls: 4 }),
     fetchForOverview: async (concept: string, cwd: string) => {
       const data = await byConcept[concept](cwd);
       return data === null

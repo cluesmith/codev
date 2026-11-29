@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { resolveForgeBackend, type ForgeCommandResult } from '../../lib/forge.js';
 
-type Concept = 'pr-list' | 'issue-list' | 'recently-closed' | 'recently-merged' | 'user-identity';
+type Concept = 'pr-list' | 'issue-list' | 'recently-closed' | 'recently-merged' | 'user-identity' | 'overview-bundle';
 const LISTS: Concept[] = ['pr-list', 'issue-list', 'recently-closed', 'recently-merged'];
 const RATE_LIMITED = 'gh: API rate limit already exceeded for user ID 12345';
 
@@ -46,7 +46,18 @@ const realOverviewBackend = (concept: string, cwd: string) => resolveForgeBacken
 
 const ok = (data: unknown = []): ForgeCommandResult => ({ data, error: null });
 const fail = (stderr: string): ForgeCommandResult => ({ data: null, error: { message: `Command failed: ${stderr}`, stderr, exitCode: 1 } });
-const succeedAll = () => { for (const c of [...LISTS, 'user-identity']) fake.behaviour[c] = async () => ok(c === 'user-identity' ? 'octocat' : []); };
+const succeedAll = () => {
+  for (const c of [...LISTS, 'user-identity']) fake.behaviour[c] = async () => ok(c === 'user-identity' ? 'octocat' : []);
+  // #2017: this suite covers the four-call path. Every workspace it polls is pinned there
+  // (pinFourCalls), and afterEach asserts the bundle was never fetched. A throw here would not
+  // fail loudly: dispatch catches it and caches it as a failure.
+  fake.behaviour['overview-bundle'] = async () => ok({ prs: [], issues: [], openIssueCount: 0, recentlyClosed: [], recentlyMerged: [] });
+};
+/** Keep a workspace on the four-call path. Forge config does not inherit from parent directories. */
+const pinFourCalls = (dir: string) => {
+  fs.mkdirSync(path.join(dir, '.codev'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.codev', 'config.json'), JSON.stringify({ forge: { 'overview-bundle': null } }));
+};
 const rateLimitLists = () => { for (const c of LISTS) fake.behaviour[c] = async () => fail(RATE_LIMITED); };
 const count = (concept: Concept, cwd?: string) => fake.calls.filter(c => c.concept === concept && (cwd === undefined || c.cwd === cwd)).length;
 const listCalls = (cwd?: string) => LISTS.reduce((n, c) => n + count(c, cwd), 0);
@@ -63,8 +74,12 @@ describe('OverviewCache spend controls (#1645)', () => {
     fake.calls.length = 0;
     fake.backend = () => 'gh';
     succeedAll();
+    pinFourCalls(tmpDir);
   });
-  afterEach(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  afterEach(() => {
+    expect(count('overview-bundle'), 'a polled workspace took the bundle path; pin it with pinFourCalls').toBe(0);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
 
   it('40 polls at 2.5 s against a rate-limited gh: one batch, then zero until reset', async () => {
     rateLimitLists();
@@ -155,8 +170,8 @@ describe('OverviewCache spend controls (#1645)', () => {
   });
 
   it('sustained invalidation (1/s for 5 min, two workspaces) stays under the debounced ceiling per workspace', async () => {
-    const wsA = path.join(tmpDir, 'a'); fs.mkdirSync(wsA);
-    const wsB = path.join(tmpDir, 'b'); fs.mkdirSync(wsB);
+    const wsA = path.join(tmpDir, 'a'); fs.mkdirSync(wsA); pinFourCalls(wsA);
+    const wsB = path.join(tmpDir, 'b'); fs.mkdirSync(wsB); pinFourCalls(wsB);
     const cache = new OverviewCache({ now });
     await cache.getOverview(wsA);
     await cache.getOverview(wsB);
@@ -200,7 +215,8 @@ describe('OverviewCache spend controls (#1645)', () => {
   });
 
   it("a Linear workspace's pr-list (falls through to gh) suspends gh, not linear", async () => {
-    fs.mkdirSync(path.join(tmpDir, '.codev'));
+    // The linear preset disables overview-bundle, so this config keeps the four-call path.
+    fs.mkdirSync(path.join(tmpDir, '.codev'), { recursive: true });
     fs.writeFileSync(path.join(tmpDir, '.codev', 'config.json'), JSON.stringify({ forge: { provider: 'linear' } }));
     fake.backend = realOverviewBackend;
     expect(realOverviewBackend('pr-list', tmpDir)).toBe('gh');

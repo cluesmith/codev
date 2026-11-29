@@ -186,3 +186,54 @@ Artifact name: `2017-overview-bundle`.
   Both bundle runs are far inside the 30 s command timeout. GraphQL remaining went
   4,966 → 4,957 across all six runs.
   Phase 2 checks (2026-11-29T17:35Z): build OK; full suite 11,086 passed, 0 failed.
+- 2026-11-29T17:38Z — Phase 2 review round 1: codex APPROVE (claude pending). Phase 3 `bundle_cache_path`
+  is in progress.
+
+  LIVE CHECK PART 2 (real GitHub, one-off tsx, never a Tower; counts and verdicts only). Two
+  throwaway git dirs share this repo's origin: one has no forge config (bundle path), the other
+  `overview-bundle: null` (four-call path). Run twice, 4–5 s apart, in both orders:
+  - pendingPRs equal (4) and recentlyClosed equal (5) on both runs;
+  - backlog: the 100 shared items are identical and in the same order. The bundle's other 100
+    are all older than the oldest the four-call path shows: the documented >200 difference
+    (432 open);
+  - backlog 200 vs 199: one open PR links an issue that is among the 101st–200th newest,
+    hidden on the four-call path and absent from the bundle's slices;
+  - forgeStatus ok and no errors on both paths;
+  - wall-clock of getOverview: bundle first, 2,892 ms bundle / 1,611 ms four-call; four-call
+    first, 2,493 ms bundle / 1,781 ms four-call. The bundle is ~0.7–1.3 s slower per refresh:
+    one heavier request instead of four in parallel. Only the dispatching poll waits for it,
+    and it is far inside the 30 s command timeout. To be stated in the review.
+- 2026-11-29T17:42Z — Phase 2 review round 1 complete: codex APPROVE, claude APPROVE. Phase 2 is verified.
+  Latency, read as the spec's risk row asks (the bundle vs the four calls' parallel slowest):
+  - script level: bundle 2,045 ms vs issue-list 1,984 ms, about level;
+  - getOverview level: +0.7–1.3 s (part 2, above).
+
+  Claude's hardening items go in a follow-up commit after the Phase 3 suite run finishes:
+  - assert the script's executable is gh;
+  - set CODEV_SINCE_DATE='' explicitly in the missing-date test;
+  - an empty-repo fixture;
+  - check the 0755 mode.
+
+  Skipped: renaming the `tail` variable. In sh, variables do not shadow commands.
+- 2026-11-29T17:44Z — Phase 3 `bundle_cache_path` built:
+  - overview-budget.ts now holds the TTL constants (moved, values unchanged) and the new
+    OLDEST_SLICE_THRESHOLD;
+  - OverviewCache takes the bundle path through cachedFetch on a bundleCache (list cache,
+    single-flight per `<cwd>:overview-bundle`), and splitBundle fans one outcome into the four
+    section outcomes;
+  - the adaptive slice is driven by openIssueCounts, set only from a non-null bundle;
+  - fetchOptions are threaded through cachedFetch and dispatch;
+  - CacheEntry and FetchOutcome carry contractError (from ForgeCommandError.kind), and
+    describeMissing reports "overview-bundle output did not match its contract".
+
+  Tests:
+  - overview.test.ts is pinned via its mock;
+  - overview-rate-limit.test.ts: pinFourCalls on every polled workspace, a recording bundle
+    entry, an afterEach asserting zero bundle calls, and a recursive mkdir for Linear;
+  - bugfix-1645: the four-call test is pinned and asserts no `api graphql`; the new
+    bundle-path test uses deltas;
+  - new spec-2017-overview-bundle-path.test.ts, 25 tests. It includes a bundle-vs-four-call
+    equivalence test of the processed sections. Its clock is real time, because the
+    validator's 24 h filter uses the real clock.
+
+  Checks: build OK; full suite 11,112 passed, 0 failed.

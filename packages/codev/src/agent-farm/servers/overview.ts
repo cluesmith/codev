@@ -13,11 +13,20 @@ import { UNCATEGORIZED_AREA } from '@cluesmith/codev-sdk/constants';
 import {
   fetchForOverview,
   overviewBackend,
+  overviewPath,
   parseLinkedIssue,
   parseLabelDefaults,
   parseArea,
 } from '../../lib/github.js';
-import type { ForgePR, ForgeIssueListItem, OverviewConcept } from '../../lib/github.js';
+import type { ForgePR, ForgeIssueListItem, OverviewConcept, OverviewFetchOptions } from '../../lib/github.js';
+import type { OverviewBundleResult } from '../../lib/forge-contracts.js';
+import {
+  INVALIDATE_DEBOUNCE_MS,
+  LIST_TTL_MS,
+  OLDEST_SLICE_THRESHOLD,
+  SEARCH_TTL_MS,
+  USER_TTL_MS,
+} from './overview-budget.js';
 import { ForgeRateLimiter, budgetKeyFor, type RateLimitProbe } from '../../lib/forge-rate-limit.js';
 import { loadProtocol } from '../../commands/porch/protocol.js';
 import { ResolvedEnrichmentCache } from './resolved-enrichment-cache.js';
@@ -1032,13 +1041,21 @@ export function deriveBacklog(
 // =============================================================================
 
 /** One cached concept result per workspace. `data: null` is a cached failure (#1645). */
-interface CacheEntry<T> { data: T | null; fetchedAt: number; expiresAt: number }
+interface CacheEntry<T> {
+  data: T | null;
+  fetchedAt: number;
+  expiresAt: number;
+  /** The cached failure is output outside the concept's contract, not a failed command (#2017). */
+  contractError?: boolean;
+}
 
 interface FetchOutcome<T> {
   data: T | null;
   /** Set when the concept's budget was suspended at read time (data, if any, is stale). */
   rateLimitedUntil: number | null;
   backend: string | null;
+  /** The failure is output outside the concept's contract, not a failed command (#2017). */
+  contractError?: boolean;
 }
 
 export interface OverviewCacheOptions {
@@ -1048,14 +1065,8 @@ export interface OverviewCacheOptions {
   probe?: RateLimitProbe;
 }
 
-/** Open lists: what porch/VS Code invalidation refreshes. */
-const LIST_TTL_MS = 180_000;
-/** The two 24 h searches: invalidation never touches these. */
-const SEARCH_TTL_MS = 600_000;
-/** GitHub identity is session-stable. */
-const USER_TTL_MS = 3_600_000;
-/** A list refetches at most once per minute per workspace because of invalidation. */
-const INVALIDATE_DEBOUNCE_MS = 60_000;
+// The refresh timings (LIST_TTL_MS, SEARCH_TTL_MS, USER_TTL_MS, INVALIDATE_DEBOUNCE_MS) live in
+// overview-budget.ts, next to the spend projection derived from them (#2017).
 /** Failure window: 60 s, doubling per window (not per failed command) to 15 min. */
 const FAILURE_WINDOW_MIN_MS = 60_000;
 const FAILURE_WINDOW_MAX_MS = 15 * 60_000;
@@ -1066,6 +1077,10 @@ export class OverviewCache {
   private closedCache = new Map<string, CacheEntry<ForgeIssueListItem[]>>();
   private mergedPRCache = new Map<string, CacheEntry<ForgePR[]>>();
   private currentUserCache = new Map<string, CacheEntry<string>>();
+  /** The four sections in one `overview-bundle` result, on the bundle path (#2017). */
+  private bundleCache = new Map<string, CacheEntry<OverviewBundleResult>>();
+  /** Open-issue count from each workspace's last successful bundle; drives the oldest slice. */
+  private openIssueCounts = new Map<string, number>();
   /** Single-flight per `<workspace>:<concept>` (#1645). */
   private inflight = new Map<string, Promise<FetchOutcome<unknown>>>();
   /** Escalating failure window per `<workspace>:<budget>`. */
@@ -1166,14 +1181,29 @@ export class OverviewCache {
     );
 
     // 2. Fetch PRs, issues, recently closed, merged PRs, and current user in
-    //    parallel (each is independently cached)
-    const [prsOutcome, issuesOutcome, closedOutcome, mergedOutcome, userOutcome] = await Promise.all([
-      this.cachedFetch<ForgePR[]>(this.prCache, workspaceRoot, 'pr-list', LIST_TTL_MS, true),
-      this.cachedFetch<ForgeIssueListItem[]>(this.issueCache, workspaceRoot, 'issue-list', LIST_TTL_MS, true),
-      this.cachedFetch<ForgeIssueListItem[]>(this.closedCache, workspaceRoot, 'recently-closed', SEARCH_TTL_MS, false),
-      this.cachedFetch<ForgePR[]>(this.mergedPRCache, workspaceRoot, 'recently-merged', SEARCH_TTL_MS, false),
-      this.cachedFetch<string>(this.currentUserCache, workspaceRoot, 'user-identity', USER_TTL_MS, false),
-    ]);
+    //    parallel (each is independently cached). Where the overview-bundle concept applies
+    //    (GitHub), one bundle call carries all four forge sections; elsewhere, four calls (#2017).
+    let prsOutcome: FetchOutcome<ForgePR[]>;
+    let issuesOutcome: FetchOutcome<ForgeIssueListItem[]>;
+    let closedOutcome: FetchOutcome<ForgeIssueListItem[]>;
+    let mergedOutcome: FetchOutcome<ForgePR[]>;
+    let userOutcome: FetchOutcome<string>;
+    if (overviewPath(workspaceRoot).mode === 'bundle') {
+      let bundleOutcome: FetchOutcome<OverviewBundleResult>;
+      [bundleOutcome, userOutcome] = await Promise.all([
+        this.fetchBundle(workspaceRoot),
+        this.cachedFetch<string>(this.currentUserCache, workspaceRoot, 'user-identity', USER_TTL_MS, false),
+      ]);
+      ({ prsOutcome, issuesOutcome, closedOutcome, mergedOutcome } = splitBundle(bundleOutcome));
+    } else {
+      [prsOutcome, issuesOutcome, closedOutcome, mergedOutcome, userOutcome] = await Promise.all([
+        this.cachedFetch<ForgePR[]>(this.prCache, workspaceRoot, 'pr-list', LIST_TTL_MS, true),
+        this.cachedFetch<ForgeIssueListItem[]>(this.issueCache, workspaceRoot, 'issue-list', LIST_TTL_MS, true),
+        this.cachedFetch<ForgeIssueListItem[]>(this.closedCache, workspaceRoot, 'recently-closed', SEARCH_TTL_MS, false),
+        this.cachedFetch<ForgePR[]>(this.mergedPRCache, workspaceRoot, 'recently-merged', SEARCH_TTL_MS, false),
+        this.cachedFetch<string>(this.currentUserCache, workspaceRoot, 'user-identity', USER_TTL_MS, false),
+      ]);
+    }
     const prs = prsOutcome.data;
     const issues = issuesOutcome.data;
     const closed = closedOutcome.data;
@@ -1356,6 +1386,21 @@ export class OverviewCache {
   // ===========================================================================
 
   /**
+   * The bundle, through the same cache machinery as any list (#2017). It asks for the oldest
+   * open-issue slice unless the last successful bundle for this workspace reported
+   * `OLDEST_SLICE_THRESHOLD` open issues or fewer. A failure leaves the remembered count alone.
+   */
+  private async fetchBundle(cwd: string): Promise<FetchOutcome<OverviewBundleResult>> {
+    const known = this.openIssueCounts.get(cwd);
+    const includeOldestIssues = known === undefined || known > OLDEST_SLICE_THRESHOLD;
+    const outcome = await this.cachedFetch<OverviewBundleResult>(
+      this.bundleCache, cwd, 'overview-bundle', LIST_TTL_MS, true, { includeOldestIssues },
+    );
+    if (outcome.data !== null) this.openIssueCounts.set(cwd, outcome.data.openIssueCount);
+    return outcome;
+  }
+
+  /**
    * Serve `concept` for `cwd` from cache, or dispatch exactly one fetch.
    * `listCache` entries additionally honour invalidate() (debounced).
    */
@@ -1365,6 +1410,7 @@ export class OverviewCache {
     concept: OverviewConcept,
     ttl: number,
     listCache: boolean,
+    fetchOptions?: OverviewFetchOptions,
   ): Promise<FetchOutcome<T>> {
     const now = this.now();
     const backend = overviewBackend(concept, cwd);
@@ -1378,7 +1424,7 @@ export class OverviewCache {
     const rateLimitedUntil = budget === null ? null : this.limiter.resetAt(budget, now);
 
     if (withinTtl && !invalidated) {
-      return Promise.resolve({ data: entry.data, rateLimitedUntil, backend });
+      return Promise.resolve({ data: entry.data, rateLimitedUntil, backend, contractError: entry.contractError });
     }
     if (rateLimitedUntil !== null) {
       // Suspended: a list still inside its TTL is served stale; an expired one is empty.
@@ -1391,7 +1437,7 @@ export class OverviewCache {
     const key = `${cwd}:${concept}`;
     const existing = this.inflight.get(key);
     if (existing) return existing as Promise<FetchOutcome<T>>;
-    const flight = this.dispatch(cache, cwd, concept, ttl, backend, budget).finally(() => {
+    const flight = this.dispatch(cache, cwd, concept, ttl, backend, budget, fetchOptions).finally(() => {
       // Identity check: a settling flight must never unregister a newer one.
       if (this.inflight.get(key) === flight) this.inflight.delete(key);
     });
@@ -1407,23 +1453,28 @@ export class OverviewCache {
     ttl: number,
     backend: string,
     budget: string,
+    fetchOptions?: OverviewFetchOptions,
   ): Promise<FetchOutcome<T>> {
     const dispatchedAt = this.now();
     let data: T | null = null;
     let errorText: string | null = null;
+    let contractError = false;
     try {
-      const result = await fetchForOverview(concept, cwd);
+      const result = await fetchForOverview(concept, cwd, fetchOptions);
       data = result.data as T | null;
-      if (result.error) errorText = `${result.error.stderr}\n${result.error.message}`;
-      else if (data === null) errorText = '';
+      if (result.error) {
+        errorText = `${result.error.stderr}\n${result.error.message}`;
+        contractError = result.error.kind === 'contract';
+      } else if (data === null) errorText = '';
     } catch (err) {
       errorText = err instanceof Error ? err.message : String(err);
     }
     const now = this.now();
     if (errorText !== null) {
       const suspended = this.limiter.noteFailure(budget, backend, cwd, errorText, now);
-      cache.set(cwd, { data: null, fetchedAt: dispatchedAt, expiresAt: now + this.failureWindow(`${cwd}:${budget}`, now) });
-      return { data: null, rateLimitedUntil: suspended ? this.limiter.resetAt(budget, now) : null, backend };
+      const expiresAt = now + this.failureWindow(`${cwd}:${budget}`, now);
+      cache.set(cwd, { data: null, fetchedAt: dispatchedAt, expiresAt, contractError });
+      return { data: null, rateLimitedUntil: suspended ? this.limiter.resetAt(budget, now) : null, backend, contractError };
     }
     this.limiter.noteSuccess(budget, dispatchedAt);
     this.failureWindows.delete(`${cwd}:${budget}`);
@@ -1442,11 +1493,35 @@ export class OverviewCache {
   }
 }
 
+/**
+ * Fan one bundle outcome out into the four section outcomes the overview processes (#2017).
+ * Each shares the bundle's backend, suspension and failure, so `forgeStatus`, `forgeResetAt`
+ * and the error text come out as they would from four calls failing together.
+ */
+function splitBundle(outcome: FetchOutcome<OverviewBundleResult>): {
+  prsOutcome: FetchOutcome<ForgePR[]>;
+  issuesOutcome: FetchOutcome<ForgeIssueListItem[]>;
+  closedOutcome: FetchOutcome<ForgeIssueListItem[]>;
+  mergedOutcome: FetchOutcome<ForgePR[]>;
+} {
+  const bundle = outcome.data;
+  const section = <T>(data: T | null): FetchOutcome<T> => ({ ...outcome, data });
+  return {
+    prsOutcome: section(bundle && bundle.prs),
+    issuesOutcome: section(bundle && bundle.issues),
+    closedOutcome: section(bundle && bundle.recentlyClosed),
+    // Merged items keep the four-call path's typing (mergedPRCache holds them as ForgePR[]).
+    mergedOutcome: section(bundle && (bundle.recentlyMerged as unknown as ForgePR[])),
+  };
+}
+
 /** Degraded-mode text naming the real reason and the real backend (never "GitHub" on GitLab). */
 function describeMissing(outcome: FetchOutcome<unknown>, what: string): string {
   if (outcome.rateLimitedUntil !== null) {
     return `${outcome.backend} rate limited until ${new Date(outcome.rateLimitedUntil).toISOString()} — ${what} unavailable`;
   }
   if (outcome.backend === null) return `forge concept disabled — ${what} unavailable`;
+  // Only overview-bundle output is validated against its contract (#2017).
+  if (outcome.contractError) return `overview-bundle output did not match its contract — ${what} unavailable`;
   return `${outcome.backend} CLI unavailable — could not fetch ${what}`;
 }
