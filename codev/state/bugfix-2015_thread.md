@@ -68,3 +68,15 @@ entry may require not-bold; only the 1.5.x RGB entry does. Built:
 - Harness (`bugfix-1664-streaming-delivery-harness.mts`): `--harness agy` used CLAUDE_PROFILE
   (adjacent bug, fixed); added agy's `esc to cancel` to WORKING_RE and an `idle` scenario.
 - 19 of the new tests fail against HEAD's source; all pass with the fix.
+
+## Real path (2026-11-29)
+
+`bugfix-1664-streaming-delivery-harness.mts --harness agy` in my own PTY (agy 1.5.20, 110x32,
+a scratch cwd I had trusted during the captures), through the production `deliverAgentMail`,
+`classifyBuffer` + `composerRegionFingerprint` over a `SessionScreen`, and `submitMessagePaced`:
+- `--scenario idle --trials 3`: 3/3 `delivered-intact` (110–116 ms), head and tail rendered,
+  composer clean afterwards (submitted, not stranded), no turn running.
+- `--scenario draft --trials 3`: 3/3 held `busy:user-text`, a turn running each time; nothing
+  written onto the draft (head/tail never rendered).
+Only my own agy PIDs were spawned and killed; pids 660 and 48703 untouched throughout.
+Full suite: 483 files / 11,056 tests passed. Porch checks: build + tests green.
