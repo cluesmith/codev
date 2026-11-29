@@ -278,6 +278,9 @@ describe('claude version', () => {
   it.each([
     ['2.1.326', true],
     [CLAUDE_MIN_VERSION, true],
+    // 2.1.322 is the last build without the read block the reviewer's confinement needs (#2021).
+    ['2.1.322', false],
+    ['2.1.141', false],
     ['2.1.140', false],
     ['2.1.100', false],
     ['2.0.999', false],
@@ -285,11 +288,11 @@ describe('claude version', () => {
     ['2.2.0', true],
     ['2.10.0', true],
     ['3.0.0', true],
-  ])('version %s meets the 2.1.141 floor: %s', (version, ok) => {
+  ])('version %s meets the 2.1.323 floor: %s', (version, ok) => {
     if (ok) {
       expect(() => assertClaudeVersion(version)).not.toThrow();
     } else {
-      expect(() => assertClaudeVersion(version)).toThrow(`claude ${version} is older than 2.1.141`);
+      expect(() => assertClaudeVersion(version)).toThrow(`claude ${version} is older than 2.1.323`);
       expect(() => assertClaudeVersion(version)).toThrow(CLAUDE_UPDATE_HINT);
     }
   });
@@ -747,8 +750,8 @@ describe('preflightClaude', () => {
     const { processEnv, fromDotenv } = consultEnv({});
     const err = preflightError(() => preflightClaude({ workspaceRoot: workspace, processEnv, fromDotenv }));
     expect(err.message).toBe(
-      'claude 2.1.100 is older than 2.1.141, the oldest version the claude review lane supports. ' +
-      'Update claude: `claude update` for the native install, or ' +
+      'claude 2.1.100 is older than 2.1.323, the oldest version the claude review lane supports: ' +
+      'older versions cannot keep the reviewer\'s reads inside the workspace. Update claude: `claude update` for the native install, or ' +
       '`npm install -g @anthropic-ai/claude-code@latest` for an npm install.'
     );
     expect(err.binaryLine).toBe(`${old.bin}, 2.1.100 (from CODEV_CLAUDE_BIN)`);

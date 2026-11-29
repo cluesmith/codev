@@ -40,6 +40,8 @@ vi.mock('../metrics.js', () => ({
 const {
   runClaudeConsultation,
   buildClaudeReviewArgs,
+  claudeReadDenyRules,
+  resolveClaudeConfigDirs,
   describeClaudePermissionDenials,
   resolveLaneModelChoice,
   CLAUDE_CAPABILITY_NOTE,
@@ -96,7 +98,8 @@ const SAVED_ENV_KEYS = [
   'CODEV_CLAUDE_BIN', 'CODEV_ALLOW_REAL_CLAUDE', 'HOME',
   'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN',
   'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_ANTHROPIC_AWS',
-  'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_VERTEX',
+  'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_TMPDIR', 'CLAUDE_CONFIG_DIR',
+  'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_COWORK_MEMORY_PATH_OVERRIDE', 'CLAUDE_CODE_REMOTE_MEMORY_DIR',
   ...Object.keys(SESSION_MARKERS),
 ];
 
@@ -276,6 +279,11 @@ describe('a default successful review', () => {
     ctx = setUp();
     Object.assign(process.env, SESSION_MARKERS);
     process.env.ANTHROPIC_API_KEY = 'sk-from-the-shell';
+    process.env.CLAUDE_CODE_TMPDIR = path.join(ctx.tmpDir, 'temp-dir-from-the-shell');
+    // A 0 from the shell would force auto-memory on; the lane's 1 must win.
+    process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '0';
+    process.env.CLAUDE_COWORK_MEMORY_PATH_OVERRIDE = path.join(ctx.tmpDir, 'memory-elsewhere');
+    process.env.CLAUDE_CODE_REMOTE_MEMORY_DIR = path.join(ctx.tmpDir, 'remote-memory');
     pinnedStub(ctx, { print: { stdout: STREAM } });
     envBefore = { ...process.env };
     run = await runLane(ctx, { prompt: PROMPT, role: ROLE });
@@ -294,6 +302,7 @@ describe('a default successful review', () => {
   it('runs exactly the documented argv (scenario 1)', () => {
     const systemPromptFile = flagValue(review.argv, '--system-prompt-file');
     const sandboxDir = flagValue(review.argv, '--add-dir');
+    const claudeConfigDir = path.join(os.homedir(), '.claude');
     expect(review.argv).toEqual([
       '-p',
       '--output-format', 'stream-json',
@@ -310,10 +319,23 @@ describe('a default successful review', () => {
       '--model', 'claude-opus-5',
       '--system-prompt-file', systemPromptFile,
       '--add-dir', sandboxDir,
+      '--settings', JSON.stringify({
+        permissions: {
+          blockFileToolReadsOutsideWorkingDirectories: true,
+          deny: claudeReadDenyRules(claudeConfigDir),
+        },
+      }),
     ]);
+    if (process.platform !== 'win32') {
+      expect(flagValue(review.argv, '--settings')).toBe(
+        '{"permissions":{"blockFileToolReadsOutsideWorkingDirectories":true,' +
+        `"deny":["Read(/${claudeConfigDir})","Read(/${claudeConfigDir}/**)"]}}`,
+      );
+    }
     expect(review.argv).toEqual(buildClaudeReviewArgs({
       model: DEFAULT_CLAUDE_MODEL, systemPromptFile, sandboxDir,
       caps: { maxTurns: DEFAULT_CLAUDE_MAX_TURNS, maxBudgetUsd: DEFAULT_CLAUDE_MAX_BUDGET_USD },
+      claudeConfigDirs: [claudeConfigDir],
     }));
     expect(review.argv).not.toContain('--mcp-config');
     expect(review.argv).not.toContain('--dangerously-skip-permissions');
@@ -345,6 +367,21 @@ describe('a default successful review', () => {
     expect(path.basename(sandboxDir)).toMatch(/^codev-consult-/);
     expect(sandboxDir.startsWith(os.tmpdir())).toBe(true);
     expect(fs.existsSync(file.path)).toBe(false);
+  });
+
+  it('gives the reviewer a private temp directory inside the sandbox dir, and removes it after (#2021)', () => {
+    const reviewerTmpDir = review.env.CLAUDE_CODE_TMPDIR;
+    expect(reviewerTmpDir).toBeDefined();
+    expect(reviewerTmpDir).not.toBe(process.env.CLAUDE_CODE_TMPDIR);
+    expect(path.dirname(reviewerTmpDir)).toBe(flagValue(review.argv, '--add-dir'));
+    expect(path.basename(reviewerTmpDir)).toMatch(/^claude-tmp-/);
+    expect(fs.existsSync(reviewerTmpDir)).toBe(false);
+  });
+
+  it('starts the reviewer with no auto-memory and no moved memory folder, whatever the shell says (#2021)', () => {
+    expect(review.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1');
+    expect(review.env).not.toHaveProperty('CLAUDE_COWORK_MEMORY_PATH_OVERRIDE');
+    expect(review.env).not.toHaveProperty('CLAUDE_CODE_REMOTE_MEMORY_DIR');
   });
 
   it('withholds the shell API key and every session marker from the child, and says so', () => {
@@ -506,7 +543,7 @@ describe('a preflight failure fails the lane before any review is spawned', () =
     {
       name: 'a version below the floor (scenario 15)',
       arrange: (c) => { pinnedStub(c, { version: { stdout: '2.1.100 (Claude Code)\n' } }); },
-      message: [/claude 2\.1\.100 is older than 2\.1\.141/, /claude update/],
+      message: [/claude 2\.1\.100 is older than 2\.1\.323/, /claude update/],
       binaryLine: true,
       authLine: false,
     },
@@ -934,4 +971,52 @@ describe('SIGTERM while the review runs (scenario 23a)', () => {
       consult.kill('SIGKILL');
     }
   }, 60_000);
+});
+
+describe('the reviewer is kept out of the Claude config directory (#2021)', () => {
+  it('denies Read, and with it Glob and Grep, for the directory and everything below it', () => {
+    expect(claudeReadDenyRules('/Users/alice/.claude', 'darwin'))
+      .toEqual(['Read(//Users/alice/.claude)', 'Read(//Users/alice/.claude/**)']);
+    expect(claudeReadDenyRules('/home/alice/.claude/', 'linux'))
+      .toEqual(['Read(//home/alice/.claude)', 'Read(//home/alice/.claude/**)']);
+  });
+
+  it('writes a Windows path in the POSIX form the CLI matches against', () => {
+    expect(claudeReadDenyRules('C:\\Users\\alice\\.claude', 'win32'))
+      .toEqual(['Read(//c/Users/alice/.claude)', 'Read(//c/Users/alice/.claude/**)']);
+  });
+
+  it.each([
+    ['relative/.claude', 'linux'],
+    ['/home/a*b/.claude', 'linux'],
+    ['/home/a?b/.claude', 'linux'],
+    ['/home/[ab]/.claude', 'linux'],
+    ['/home/!ab/.claude', 'linux'],
+    ['/home/#ab/.claude', 'linux'],
+    ['/home/a\\b/.claude', 'linux'],
+    ['\\\\server\\share\\.claude', 'win32'],
+  ] as const)('refuses %s, which no rule can name as written', (dir, platform) => {
+    expect(() => claudeReadDenyRules(dir, platform)).toThrow(/cannot keep the reviewer out of/);
+  });
+
+  it('finds the directory the CLI uses: CLAUDE_CONFIG_DIR, else ~/.claude', () => {
+    expect(resolveClaudeConfigDirs({})).toEqual([path.join(os.homedir(), '.claude')]);
+    expect(resolveClaudeConfigDirs({ CLAUDE_CONFIG_DIR: '' })).toEqual([path.join(os.homedir(), '.claude')]);
+    const configured = path.join(os.tmpdir(), 'no-such-claude-config-dir-2021');
+    expect(resolveClaudeConfigDirs({ CLAUDE_CONFIG_DIR: configured })).toEqual([configured]);
+  });
+
+  // Spec 1658 platform skip: creating a directory symlink on Windows needs a privilege CI lacks.
+  it.skipIf(process.platform === 'win32')('names both spellings when the directory is a link', () => {
+    const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'claude-config-link-')));
+    try {
+      const real = path.join(tmp, 'real');
+      const link = path.join(tmp, 'link');
+      fs.mkdirSync(real);
+      fs.symlinkSync(real, link);
+      expect(resolveClaudeConfigDirs({ CLAUDE_CONFIG_DIR: link })).toEqual([link, real]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

@@ -131,6 +131,17 @@ export function realClaudeOptIn(): boolean {
 }
 
 /**
+ * Explicit opt-in for a test that drives the REAL bundled Codex CLI on the developer's own login
+ * (#2021). It spends one short turn, so it runs on request and its evidence goes in the PR:
+ *
+ *   CODEV_ALLOW_REAL_CODEX=1 pnpm --filter @cluesmith/codev test:e2e:cli
+ */
+export function realCodexOptIn(): boolean {
+  const raw = process.env.CODEV_ALLOW_REAL_CODEX;
+  return raw === '1' || raw === 'true';
+}
+
+/**
  * Guard the claude lane against reaching the real `claude` from a test (#1912),
  * mirroring `assertAgyLaneAllowedUnderTest`.
  *
