@@ -99,7 +99,8 @@ exist yet: on GitHub the concept resolves to a path that Phase 2 fills. Between 
     - optional fields (`author`, `assignees`, `createdAt` on issues, `url` on merged PRs) are
       type-checked when present.
 
-    Any violation returns `{ data: null, error }` with `error.message` =
+    Any violation returns `{ data: null, error }`. `error.kind = 'contract'` is a new optional
+    structured field on `ForgeCommandError`, and `error.message` =
     `overview-bundle output does not match its contract: <path> <problem>`, for example
     `issues[3].number is not a number`. The message is **structural only**: it never echoes a
     payload value, so an issue titled "rate limit exceeded" cannot reach `isRateLimitError`.
@@ -113,7 +114,9 @@ exist yet: on GitHub the concept resolves to a path that Phase 2 fills. Between 
     (contract tables, provider matrix, how to disable or replace it).
   - `.claude/skills/forge/SKILL.md` and `.codex/skills/forge/SKILL.md`: the concept row (twins
     byte-identical).
-  - `codev/resources/arch.md`: the concept list, correcting the stale "18" to 21.
+  - `codev/resources/arch.md` (line ~2289): the concept list. It is stale in two ways: it says
+    "18", and it is missing `commit-checks` and `workflow-runs` (Spec 1951). It is rewritten as
+    the full 21, `overview-bundle` included.
 - Tests:
   - `src/__tests__/forge.test.ts`:
     - the concept counts 20 → 21;
@@ -121,7 +124,8 @@ exist yet: on GitHub the concept resolves to a path that Phase 2 fills. Between 
       github and default);
     - the full `resolveOverviewPath` table, with reasons and `calls`, including gitlab plus an
       explicit bundle → bundle, and `recently-merged: null` → four calls with `calls: 3`.
-  - `src/__tests__/doctor.test.ts`: add `overview-bundle` to the mocked concept list.
+  - `src/__tests__/doctor.test.ts`: add `overview-bundle` to the mocked concept list, and change
+    its "All 20 concepts" comment to 21.
   - New `src/__tests__/spec-2017-overview-bundle-parse.test.ts`:
     - a valid bundle passes, with the 24 h filter applied;
     - each violation is rejected with a structural message: not an object, a missing key, a
@@ -180,17 +184,44 @@ fake `gh`, and once against real GitHub, before Tower depends on it.
     - `-f query=…`.
 
     `-F` is needed so gh fills the placeholders, which it does only in typed fields.
-  - **Query** (variables `$owner`, `$name`, `$tail: Boolean!`, `$closedQuery`, `$mergedQuery`):
-    - `repository(owner, name)` with:
-      - `pullRequests(states: OPEN, first: 30, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number title url reviewDecision body createdAt isDraft author { login } reviewRequests(first: 100) { nodes { requestedReviewer { __typename ... on User { login } ... on Bot { login } ... on Mannequin { login } } } } } }`.
-        Team reviewers carry no login, so they are dropped, as `pr-list.sh` drops them.
-      - `newest: issues(states: OPEN, first: 100, orderBy: CREATED_AT DESC) { totalCount nodes { …issue } }`;
-      - `oldest: issues(states: OPEN, last: 100, orderBy: CREATED_AT DESC) @include(if: $tail) { nodes { …issue } }`.
+  - **Query**: exactly this. It was validated against GitHub's schema on 2026-11-29 with a
+    `rateLimit(dryRun: true)` probe, which costs 5 points with `tail=true` and 3 with `false`.
+    The search connections are unions, so every field sits inside an inline fragment. Team
+    reviewers carry no `login`, so they drop out, as `pr-list.sh` drops them.
 
-      Here `issue` = `number title url createdAt author { login } labels(first: 100) { nodes { name } } assignees(first: 100) { nodes { login } }`.
-    - `closed: search(type: ISSUE, query: $closedQuery, first: 100) { nodes { ... on Issue { number title url createdAt closedAt labels(first: 100) { nodes { name } } } } }`.
-      The search connection is a union, so every field sits inside the inline fragment.
-    - `merged: search(type: ISSUE, query: $mergedQuery, first: 100) { nodes { ... on PullRequest { number title url body createdAt mergedAt headRefName } } }`.
+    ```graphql
+    query OverviewBundle($owner: String!, $name: String!, $tail: Boolean!, $closedQuery: String!, $mergedQuery: String!) {
+      repository(owner: $owner, name: $name) {
+        pullRequests(states: OPEN, first: 30, orderBy: {field: CREATED_AT, direction: DESC}) {
+          nodes {
+            number title url reviewDecision body createdAt isDraft
+            author { login }
+            reviewRequests(first: 100) { nodes { requestedReviewer { __typename ... on User { login } ... on Bot { login } ... on Mannequin { login } } } }
+          }
+        }
+        newest: issues(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
+          totalCount
+          nodes { ...OverviewIssue }
+        }
+        oldest: issues(states: OPEN, last: 100, orderBy: {field: CREATED_AT, direction: DESC}) @include(if: $tail) {
+          nodes { ...OverviewIssue }
+        }
+      }
+      closed: search(type: ISSUE, query: $closedQuery, first: 100) {
+        nodes { ... on Issue { number title url createdAt closedAt labels(first: 100) { nodes { name } } } }
+      }
+      merged: search(type: ISSUE, query: $mergedQuery, first: 100) {
+        nodes { ... on PullRequest { number title url body createdAt mergedAt headRefName } }
+      }
+    }
+    fragment OverviewIssue on Issue {
+      number title url createdAt
+      author { login }
+      labels(first: 100) { nodes { name } }
+      assignees(first: 100) { nodes { login } }
+    }
+    ```
+
   - **Mapping**: `out="$(gh …)" || exit 1` (gh's stderr passes through; no `gh | jq` pipe, #1645
     A4), then `printf '%s' "$out" | jq '<map>'`:
     - `prs`:
@@ -200,6 +231,8 @@ fake `gh`, and once against real GitHub, before Tower depends on it.
     - `issues`:
       - newest, then the oldest nodes whose `number` is not among the newest. `last:` on a
         DESC ordering returns DESC, so the result stays newest-first;
+      - with `tail=false` the `oldest` key is **absent** from the response, not empty. The
+        mapping reads `(.repository.oldest.nodes // [])`;
       - `labels` → `[{name}]`, `assignees` → `[{login}]`, author as above.
     - `openIssueCount` = `.newest.totalCount`.
     - `recentlyClosed` and `recentlyMerged` are the search nodes, reshaped the same way. Empty
@@ -212,7 +245,8 @@ fake `gh`, and once against real GitHub, before Tower depends on it.
   - the mapping (spec scenario 7): reviewer logins flattened and a team dropped; a null
     `reviewDecision` → `""`; a null author → no `author` key; 150 open issues with overlapping
     slices → 150 unique, newest-first; `openIssueCount`;
-  - the mapped output passes `parseOverviewBundle`, which keeps the script and validator
+  - the mapped output passes `parseOverviewBundle`, both for a `tail=true` response and for a
+    `tail=false` response with no `oldest` key, which keeps the script and validator
     consistent;
   - a missing `CODEV_SINCE_DATE` → non-zero exit, and the fake `gh` is never called;
   - a fake `gh` that prints partial data plus `errors` and exits 1 → non-zero exit, with its
@@ -276,8 +310,9 @@ hold on both paths, and the TTLs live in one place.
     - `cachedFetch`/`dispatch` gain an optional `fetchOptions` argument passed through to
       `fetchForOverview`.
   - **Failure description**:
-    - `CacheEntry` gains an optional `contractError` flag, set when the fetch failed with the
-      validator's message;
+    - `CacheEntry` gains an optional `contractError` flag, set from the structured
+      `error.kind === 'contract'`, never by matching message text, so rewording the message
+      cannot silently restore "gh CLI unavailable";
     - `FetchOutcome` carries it;
     - `describeMissing` reports `overview-bundle output did not match its contract — <what>
       unavailable`, never "gh CLI unavailable", for that case, on the dispatching poll and on
@@ -288,10 +323,16 @@ hold on both paths, and the TTLs live in one place.
   - `src/agent-farm/__tests__/overview.test.ts`: its `github.js` mock adds
     `overviewPath: () => ({ mode: 'four-calls', reason: 'test', calls: 4 })`, keeping its 62
     tests on the per-concept mocks they were written for.
-  - `src/agent-farm/__tests__/overview-rate-limit.test.ts`: `beforeEach` writes
-    `{"forge":{"overview-bundle":null}}` to the workspace, so the real `overviewPath` pins four
-    calls. The Linear test's config disables the bundle through the preset. Assertions are
-    unchanged.
+  - `src/agent-farm/__tests__/overview-rate-limit.test.ts`:
+    - a `pinFourCalls(dir)` helper writes `{"forge":{"overview-bundle":null}}` into **every
+      workspace the suite polls**: `tmpDir` in `beforeEach`, and the sustained-invalidation
+      test's `tmpDir/a` and `tmpDir/b`. Forge config does not inherit from parent directories,
+      so each needs its own;
+    - the Linear test's config disables the bundle through the preset;
+    - the fake behaviour map gains a default `overview-bundle` entry that **throws**
+      `bundle path not expected in this suite`, so a missed pin fails loudly instead of hitting
+      an undefined entry;
+    - assertions are unchanged.
   - `src/agent-farm/__tests__/bugfix-1645-gh-quota.test.ts`:
     - the existing test's workspace gets the `overview-bundle: null` config, and its absolute
       counts (5, then 9) are untouched;
@@ -398,7 +439,11 @@ effect, never as a warning.
     - bundle: `gh` 20/60 and `gh:rest` 1/1;
     - four calls: `gh` 52/132 and `gh:rest` 1/1;
     - `recently-merged: null`: `gh` 46/126;
-    - Linear: `gh` 26/66 and `linear` 27/67 (see the deviation note above);
+    - Linear: `gh` 26/66 and `linear` 27/67 (see the deviation note above). The test carries a
+      comment explaining why identity lands on `linear`: `linear/user-identity.sh` declares
+      `# forge-executable: curl`, `curl` is in `GENERIC_TRANSPORTS`, and a generic transport keys
+      to the provider. This keeps the figure from being "corrected" back to scenario 12's
+      26/66;
     - `overviewSpendFor` against real config files for github, linear and gitlab;
     - a check that the projection reads the exported constants.
   - `src/__tests__/doctor.test.ts`: `vi.mock('../agent-farm/servers/overview-budget.js')` with a
@@ -460,5 +505,6 @@ effect, never as a warning.
   providers, disabling or replacing, the GitHub implementation, spend).
 - `.claude/skills/forge/SKILL.md` and `.codex/skills/forge/SKILL.md`: the concept row (twins kept
   identical).
-- `codev/resources/arch.md`: the concept list (21), plus a short note on the overview's two paths
-  and where the TTLs live. Routed at Review per the hot/cold rules.
+- `codev/resources/arch.md`: the full concept list (21, adding the missing `commit-checks` and
+  `workflow-runs`), plus a short note on the overview's two paths and where the TTLs live.
+  Routed at Review per the hot/cold rules.

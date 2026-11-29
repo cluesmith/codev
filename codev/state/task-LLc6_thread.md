@@ -94,3 +94,11 @@ Artifact name: `2017-overview-bundle`.
   - forge-windows-launcher's concept list is updated; GraphQL shapes are spelled out (union
     fragments, reviewer union, headRefName); the stale "18 concepts" comments are fixed;
   - the Linear 27/67 vs spec scenario 12's 26/66 deviation is flagged for the architect.
+- 2026-11-29T16:55Z — Plan round 2: codex REQUEST_CHANGES (the query shorthand did not parse:
+  `orderBy` and the variable types); claude COMMENT (5 points). All addressed:
+  - the plan now carries the exact query, validated with a dryRun against GitHub (5 / 3 points);
+  - the `tail=false` mapping reads `(.oldest.nodes // [])` and is tested contract-valid;
+  - the four-call pin covers every polled workspace, and the fake bundle entry throws if hit;
+  - a structured `ForgeCommandError.kind = 'contract'` replaces message matching;
+  - the full arch.md concept list (also missing commit-checks/workflow-runs);
+  - the reasoning for Linear's identity budget is recorded in its test.
