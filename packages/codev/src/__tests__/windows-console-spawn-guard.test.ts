@@ -199,13 +199,14 @@ export function findUnhiddenSpawns(source: ts.SourceFile, label: string): string
 }
 
 describe('Issue #1919: spawns reachable from a console-less process are hidden', () => {
+  // Sized like the next test, for the same walk under coverage: see the #1944 note below it.
   it('the import walk reaches Tower, the CLIs and the extension host', () => {
     const modules = reachableModules().map((file) => path.relative(REPO_ROOT, file).split(path.sep).join('/'));
     expect(modules).toContain('packages/codev/src/lib/team-github.ts');
     expect(modules).toContain('packages/codev/src/agent-farm/servers/tower-cron.ts');
     expect(modules).toContain('packages/codev/src/agent-farm/commands/spawn-worktree.ts');
     expect(modules).toContain('apps/vscode/src/commands/view-diff.ts');
-  });
+  }, 20_000);
 
   // Sized, not a hang guard (#1944): this parses every reachable module. CI runs it under V8
   // coverage (`--coverage`), which costs about 3x more on Node 22 than on Node 20. Measured on

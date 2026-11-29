@@ -4,9 +4,10 @@
 Usage: python3 sanitize.py <raw-capture> <fixture-out>
        python3 sanitize.py --selftest
 
-agy's banner embeds the authenticated account email and the session cwd. Both are replaced
-with **same-length** placeholders so column alignment — and therefore the rendered screen —
-stays byte-for-byte equivalent to the real capture. Nothing else is touched: no SGR attribute
+agy's banner embeds the authenticated account email, its subscription tier (1.5.x:
+`(Google AI <tier>)`) and the session cwd. All three are replaced with **same-length**
+placeholders so column alignment — and therefore the rendered screen — stays byte-for-byte
+equivalent to the real capture. Nothing else is touched: no SGR attribute
 is retouched, because the attributes ARE the measurement.
 
 `newline=""` on both handles is load-bearing. Python's universal-newline translation would
@@ -23,9 +24,20 @@ depends on cleanup running is weaker than one that never creates the file.
 import re
 import sys
 
-# Set to the account the capture was taken under.
-EMAIL = "your-account@example.com"
+# Any email-shaped string, not one configured address: the earlier version scrubbed only an
+# `EMAIL` constant the operator had to set by hand, and its leak check looked for that same
+# constant, so a capture taken without setting it passed the check with the real address in it.
+# Matched only in the text BETWEEN escape sequences (`outside_csi`): agy writes the address
+# straight after an SGR (`ESC[38;2;154;160;166m<email>`), and the local-part class would
+# otherwise absorb the SGR's last parameter and final byte (`166m<email>`), so the redaction
+# would retouch the attribute — the measurement this tool must never change.
+EMAIL_RE = r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
 PLACEHOLDER_EMAIL = "builder@example.invalid"
+CSI_RE = r"\x1b\[[0-?]*[ -/]*[@-~]"
+
+# agy 1.5.x prints the account's subscription tier beside the email (`(Google AI <tier>)`).
+TIER_RE = r"\(Google AI [^)\x1b\r\n]*\)"
+PLACEHOLDER_TIER = "(account tier)"
 
 PLACEHOLDER_PATH = "/home/agent/project"
 # Absolute cwd paths, stopping at ESC / CR / LF / space so the trailing SGR reset survives.
@@ -36,14 +48,21 @@ PLACEHOLDER_PATH = "/home/agent/project"
 PATH_RE = r"/tmp/[^\x1b\r\n ]*|/home/[^\x1b\r\n ]*|/Users/[^\x1b\r\n ]*"
 
 
-def path_sub(m: "re.Match[str]") -> str:
-    return PLACEHOLDER_PATH.ljust(len(m.group(0)))[: len(m.group(0))]
+def same_length(placeholder: str):
+    return lambda m: placeholder.ljust(len(m.group(0)))[: len(m.group(0))]
+
+
+def outside_csi(data: str, fn) -> str:
+    """Apply `fn` to each run of text between CSI escape sequences, leaving every sequence intact."""
+    parts = re.split(f"({CSI_RE})", data)
+    return "".join(part if i % 2 else fn(part) for i, part in enumerate(parts))
 
 
 def scrub(data: str) -> str:
     """The redaction itself — same-length replacements, no attribute retouching."""
-    data = data.replace(EMAIL, PLACEHOLDER_EMAIL.ljust(len(EMAIL))[: len(EMAIL)])
-    return re.sub(PATH_RE, path_sub, data)
+    data = outside_csi(data, lambda text: re.sub(EMAIL_RE, same_length(PLACEHOLDER_EMAIL), text))
+    data = re.sub(TIER_RE, same_length(PLACEHOLDER_TIER), data)
+    return re.sub(PATH_RE, same_length(PLACEHOLDER_PATH), data)
 
 
 def is_placeholder(path: str) -> bool:
@@ -58,6 +77,11 @@ def is_placeholder(path: str) -> bool:
     return path.startswith(PLACEHOLDER_PATH) or PLACEHOLDER_PATH.startswith(path)
 
 
+def is_placeholder_email(email: str) -> bool:
+    """True for the placeholder and any same-length truncation of it (`builder@example.i`)."""
+    return PLACEHOLDER_EMAIL.startswith(email)
+
+
 def find_leaks(data: str) -> "list[str]":
     """Identifiers that survived the scrub.
 
@@ -66,7 +90,9 @@ def find_leaks(data: str) -> "list[str]":
     `/home/` and would make a prefix check fire on every run (a check that always fires
     checks nothing).
     """
-    leaks = [EMAIL] if EMAIL in data else []
+    text = re.sub(CSI_RE, "\x1b", data)  # the same text runs the scrub saw
+    leaks = [e for e in re.findall(EMAIL_RE, text) if not is_placeholder_email(e)]
+    leaks += re.findall(TIER_RE, data)
     leaks += [p for p in re.findall(PATH_RE, data) if not is_placeholder(p)]
     return leaks
 
@@ -98,7 +124,12 @@ def selftest() -> None:
     assert find_leaks("cwd /home/agent/p ok") == [], "a TRUNCATED placeholder is not a leak"
     assert find_leaks("cwd /home/realuser/thing") == ["/home/realuser/thing"]
     assert find_leaks("cwd /Users/realuser/thing") == ["/Users/realuser/thing"], "macOS paths"
-    assert find_leaks(f"account {EMAIL}") == [EMAIL]
+    assert find_leaks("account someone@example.com") == ["someone@example.com"], "any address, not one constant"
+    assert find_leaks("account builder@example.i ok") == [], "a TRUNCATED placeholder email is not a leak"
+    assert find_leaks("tier (Google AI Pro)") == ["(Google AI Pro)"]
+    # agy's banner: the address directly after an SGR. The SGR must survive byte-for-byte.
+    sgr = "\x1b[38;2;154;160;166m"
+    assert find_leaks(f"{sgr}someone@example.com\x1b[m") == ["someone@example.com"]
 
     d = tempfile.mkdtemp()
     src, dst = os.path.join(d, "raw"), os.path.join(d, "fixture.txt")
@@ -120,12 +151,15 @@ def selftest() -> None:
     assert not os.path.exists(dst), f"leaking capture left {dst} on disk"
 
     # And the clean path still writes, same-length and identifier-free.
-    raw = f"account {EMAIL}\r\ncwd /home/realuser/some-project\r\n"
+    raw = "account someone@example.com (Google AI Pro)\r\ncwd /home/realuser/some-project\r\n"
     open(src, "w", encoding="utf-8", newline="").write(raw)
     sanitize_file(src, dst)
     out = open(dst, encoding="utf-8", newline="").read()
-    assert EMAIL not in out and "realuser" not in out, out
+    assert "someone" not in out and "Google AI" not in out and "realuser" not in out, out
     assert len(out) == len(raw), "same-length redaction keeps column alignment"
+    # The scrub keeps the SGR in front of an address byte-for-byte (the attribute is the measurement).
+    sgr = "\x1b[38;2;154;160;166m"
+    assert scrub(f"{sgr}someone@example.com\x1b[m") == f"{sgr}builder@example.inv\x1b[m", "SGR retouched"
     print("selftest: ok")
 
 

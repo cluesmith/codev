@@ -92,6 +92,14 @@ describe('render-gate — real captured fixtures (Spec 1313)', () => {
       'agy-baremarker.clean',
       'agy-turn-echo.clean',
       'agy-torn-echo.busy',
+      // #2015 — agy 1.5.x, which draws its composer in 24-bit colour (all real captures).
+      'agy15-idle.clean',
+      'agy15-baremarker.clean',
+      'agy15-draft.busy',
+      'agy15-menu.busy',
+      'agy15-trust.busy',
+      'agy15-turn-echo.clean',
+      'agy15-torn-echo.busy',
       'wrapper-boot.busy',
     ]) {
       expect(fixtures.some((f) => f.startsWith(required))).toBe(true);
@@ -202,6 +210,63 @@ describe('render-gate — real captured fixtures (Spec 1313)', () => {
     });
   });
 
+  /**
+   * Issue #2015 — REAL agy 1.5.20 captures. agy 1.5.x draws its composer glyph and idle hint in
+   * 24-bit colour (`rgb(138,180,248)` / `rgb(154,160,166)`), where 1.1.13 used palette 12 / 8, so
+   * a palette-only profile found no marker on any of these screens and held every message to an
+   * agy 1.5.x agent forever. Each assertion pins the REASON, as the #1474 block above does.
+   */
+  describe('agy 1.5.x 24-bit colours (#2015)', () => {
+    const verdictFor = async (name: string, profile: GateProfile = AGY_PROFILE) =>
+      classifyScreen(snapshotFromRaw(readFileSync(`${FIXTURE_DIR}/${name}`, 'utf8')), profile);
+
+    it('an idle composer, a bare-marker composer and an empty composer after a turn are clean', async () => {
+      for (const name of ['agy15-idle.clean.txt', 'agy15-baremarker.clean.txt', 'agy15-turn-echo.clean.txt']) {
+        expect(await verdictFor(name), name).toMatchObject({ clean: true, detail: 'empty' });
+      }
+    });
+
+    it('the pre-#2015 palette-only anchors find no composer on those screens (the reported hold)', async () => {
+      const paletteOnly: GateProfile = { ...AGY_PROFILE, markerFg: [{ palette: 12 }], placeholderFg: [{ palette: 8 }] };
+      for (const name of ['agy15-idle.clean.txt', 'agy15-baremarker.clean.txt', 'agy15-turn-echo.clean.txt']) {
+        expect(await verdictFor(name, paletteOnly), name).toMatchObject({ clean: false, detail: 'no-composer-marker' });
+      }
+    });
+
+    it('the gray hint is placeholder only because the profile lists its RGB value', async () => {
+      // With the marker found but the hint's colour unlisted, `Auto mode: …` counts as typed text.
+      const markerOnly: GateProfile = { ...AGY_PROFILE, placeholderFg: [{ palette: 8 }] };
+      expect(await verdictFor('agy15-idle.clean.txt', markerOnly)).toMatchObject({ clean: false, detail: 'user-text' });
+    });
+
+    it('a draft and the slash menu are busy, judged on the composer row', async () => {
+      // The menu's selection cursor `> /add-dir` is the marker's exact colour and weight, and sits
+      // below the composer; only the cursor-row anchor separates it, as on 1.1.13. `user-text` is
+      // the `/` typed into the composer.
+      expect(await verdictFor('agy15-draft.busy.txt')).toMatchObject({ clean: false, detail: 'user-text' });
+      expect(await verdictFor('agy15-menu.busy.txt')).toMatchObject({ clean: false, detail: 'user-text' });
+    });
+
+    it('the trust dialog has no composer', async () => {
+      expect(await verdictFor('agy15-trust.busy.txt')).toMatchObject({ clean: false, detail: 'no-composer-marker' });
+    });
+
+    it('a BOLD turn echo under the cursor is not the marker, and the weight is what rules it out', async () => {
+      // agy mid-paint: the echo of the submitted turn is drawn with the cursor on its row and the
+      // composer below not yet repainted. The echo glyph is the composer's colour on 1.5.x, so
+      // colour cannot separate them (on 1.1.13 the echo was palette 4); it is bold, the composer
+      // glyph is not. Strip `notBold` and the echo becomes the marker. The verdict is busy either
+      // way here, because the echo's own text counts, but that is the occupancy layer, not the
+      // anchor. This pins that the anchor itself is load-bearing.
+      expect(await verdictFor('agy15-torn-echo.busy.txt')).toMatchObject({ clean: false, detail: 'no-composer-marker' });
+      const weightBlind: GateProfile = {
+        ...AGY_PROFILE,
+        markerFg: [{ palette: 12 }, { rgb: [138, 180, 248] }],
+      };
+      expect(await verdictFor('agy15-torn-echo.busy.txt', weightBlind)).toMatchObject({ detail: 'user-text' });
+    });
+  });
+
   it('a marker-less screen is busy under BOTH profiles (wrapper/boot is app-agnostic)', async () => {
     const raw = readFileSync(`${FIXTURE_DIR}/wrapper-boot.busy.txt`, 'utf8');
     const snap = snapshotFromRaw(raw);
@@ -261,7 +326,7 @@ describe('render-gate — synthetic branch coverage (Spec 1313)', () => {
 
   it('agy: `> ` marker + palette-8 (gray) hint → clean; default-fg draft → busy', async () => {
     // agy de-emphasizes its idle hint with a FOREGROUND COLOR (palette-8), not
-    // SGR-dim — so the placeholder rule is color-keyed for agy (placeholderFgPalette).
+    // SGR-dim — so the placeholder rule is color-keyed for agy (placeholderFg).
     // The cursor sits on the composer row, as the real TUI leaves it (#1474).
     const idle = snapshotFromRaw(
       screen(`${PAL12}>${FG} ${PAL8}Accept-edits mode: file edits auto-approved${FG}`, '──────') + cursorAt(1, 3)
@@ -287,6 +352,13 @@ describe('render-gate — synthetic branch coverage (Spec 1313)', () => {
     // Even with the cursor on that row, the marker's own color rules it out.
     const echo = snapshotFromRaw(screen(`${PAL4}> deploy the hotfix${FG}`, '──────') + cursorAt(1, 3));
     expect(await classifyScreen(echo, AGY_PROFILE)).toMatchObject({ clean: false, detail: 'no-composer-marker' });
+  });
+
+  it('agy: a palette entry and an RGB entry never stand in for each other (#2015)', async () => {
+    // xterm reports palette 12 and rgb(0,0,12) with the same getFgColor() value (12); only the
+    // colour MODE tells them apart. A glyph in rgb(0,0,12) is neither of AGY_PROFILE's entries.
+    const rgbTwelve = snapshotFromRaw(screen(`\x1b[38;2;0;0;12m>${FG} ${PAL8}Auto mode${FG}`, '──────') + cursorAt(1, 3));
+    expect(await classifyScreen(rgbTwelve, AGY_PROFILE)).toMatchObject({ clean: false, detail: 'no-composer-marker' });
   });
 
   it('agy: a bare `>` composer (no-hint mode) is a marker — the separator is `\\s|$`, not a literal space (#1474)', async () => {

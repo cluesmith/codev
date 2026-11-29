@@ -986,7 +986,23 @@ describe('MailboxDrainer escalation + liveness telemetry (Spec 1313, Phase 7)', 
     await drainer.tick(); // still exactly one (fires only at the crossing, not per tick)
     // The pure module only REPORTS the crossing (metadata, no body); the "recent output"
     // gate + loud log + broadcast live in the wiring binding.
-    expect(h.livenessCalls).toEqual([{ workspacePath: '/ws/a', toAgent: 'spir-1', streak: 10 }]);
+    expect(h.livenessCalls).toEqual([{ workspacePath: '/ws/a', toAgent: 'spir-1', streak: 10, reason: 'no-profile' }]);
+    drainer.stop();
+  });
+
+  it('liveness: a recognized app whose composer is not found reports its own verdict, not no-profile (#2015)', async () => {
+    // agy 1.5.x: the profile matched, the composer did not. The report carries the verdict so the
+    // warning can say "drifted profile" rather than "unrecognized app".
+    const h = harness();
+    h.setSession('spir-1', fakeSession());
+    h.setVerdict({ clean: false, reason: 'busy', detail: 'no-composer-marker' });
+    enqueue();
+    const drainer = new MailboxDrainer({ intervalMs: 999999, escalationMs: 999999 });
+    drainer.start(h.ports, db);
+    for (let i = 0; i < 10; i++) await drainer.tick();
+    expect(h.livenessCalls).toEqual([
+      { workspacePath: '/ws/a', toAgent: 'spir-1', streak: 10, reason: 'busy', detail: 'no-composer-marker' },
+    ]);
     drainer.stop();
   });
 

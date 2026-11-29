@@ -58,7 +58,7 @@ import type { MailboxEscalationPayload } from '@cluesmith/codev-types';
 
 /**
  * "Recent output" window for the liveness diagnostic (Spec 1313, Phase 7 — spec line
- * 91). A `no-profile` streak only raises the loud log/broadcast when the session emitted
+ * 91). A classifier-stuck streak only raises the loud log/broadcast when the session emitted
  * output within this window: that distinguishes a genuinely broken/unknown classifier on
  * a LIVE, producing app (worth alarming) from a dormant unknown session (still visible in
  * `afx inbox`, but no loud alarm). Sized well above the streak's own duration
@@ -582,18 +582,40 @@ function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
   const session = resolveLiveSessionForAgent(info.workspacePath, info.toAgent);
   const hasRecentOutput = session != null && Date.now() - session.lastDataAt <= LIVENESS_RECENT_OUTPUT_MS;
   if (!hasRecentOutput) return; // dormant unknown session → no loud alarm (still in `afx inbox`)
+  const warning = formatLivenessWarning(info);
+  log('WARN', warning.log);
+  mailboxBroadcaster?.({ type: 'notification', title: warning.title, body: warning.body, workspace: info.workspacePath });
+}
+
+/**
+ * The liveness warning's wording, chosen by the verdict that crossed the threshold (Issue #2015).
+ *
+ * Two different defects reach this one alarm. `no-profile` means no classifier profile matches
+ * the app: an unrecognized app. `busy:no-composer-marker` / `busy:no-region-end` means a profile
+ * DID match, but the composer it describes is not on the screen: a recognized app whose profile
+ * has drifted, as agy 1.5.x's switch to 24-bit colour did. The warning used to say `no-profile`
+ * and "unrecognized app" for both, which sent the reader looking for a missing profile when the
+ * profile was there and only out of date.
+ */
+export function formatLivenessWarning(info: LivenessInfo): { log: string; title: string; body: string } {
   const where = `${info.toAgent} @ ${path.basename(info.workspacePath)}`;
-  log(
-    'WARN',
-    `[mailbox] LIVENESS: ${where} held no-profile for ${info.streak} consecutive checks with recent output — ` +
-      `unrecognized app; its mail will not deliver until a classifier profile matches (check for a TUI update)`
-  );
-  mailboxBroadcaster?.({
-    type: 'notification',
-    title: 'Mailbox: delivery blocked (unrecognized app)',
-    body: `${where} — its screen never classifies as a ready prompt, so held messages will not deliver. A classifier profile may need updating.`,
-    workspace: info.workspacePath,
-  });
+  const held = `[mailbox] LIVENESS: ${where} held ${formatVerdict(info.reason, info.detail)} for ${info.streak} consecutive checks with recent output — `;
+  if (info.reason === 'no-profile') {
+    return {
+      log: `${held}unrecognized app; its mail will not deliver until a classifier profile matches (check for a TUI update)`,
+      title: 'Mailbox: delivery blocked (unrecognized app)',
+      body: `${where} — its screen never classifies as a ready prompt, so held messages will not deliver. A classifier profile may need updating.`,
+    };
+  }
+  const missing =
+    info.detail === 'no-region-end'
+      ? 'its composer has no rule or status line beneath it'
+      : 'its composer was not found on screen';
+  return {
+    log: `${held}recognized app, but ${missing}; its classifier profile has likely drifted (check for a TUI update)`,
+    title: 'Mailbox: delivery blocked (composer not found)',
+    body: `${where} — the app is recognized, but ${missing}, so held messages will not deliver. Its classifier profile has likely drifted after a TUI update.`,
+  };
 }
 
 /**
