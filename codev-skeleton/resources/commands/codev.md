@@ -151,6 +151,10 @@ Verifies that all required dependencies are installed and properly configured:
 - Nothing reaps these automatically, so doctor surfaces each one together with the exact `rm -rf` command and leaves the decision to you. It never deletes anything.
 - Backups younger than 7 days are listed but not counted as warnings; the section is omitted entirely when there are none.
 
+**Forge Concepts (in a Codev project):**
+- Every forge concept, with where its command comes from (`default`, `preset` or `override`) and the executable it needs. A missing executable is a warning; a concept set to `null` is listed as disabled.
+- One `overview` line, informational and never a warning: whether Tower's overview fetches with the single `overview-bundle` concept (`bundled`) or with the four per-section concepts (`four calls`), the reason, and the forge calls per hour it projects for one watched workspace, both idle and under constant invalidation. `forge.md` (Tower Overview) explains each reason and how to switch modes.
+
 **Exit Codes:**
 - `0` - All OK or warnings only
 - `1` - Required dependencies missing
@@ -178,6 +182,13 @@ AI CLI Dependencies (at least one required)
   ✓ Claude       2.1.326
   ✓ Gemini       working
   ○ Codex        not installed (npm i -g @openai/codex)
+
+Forge Concepts (provider: github)
+
+  ✓ issue-view           default  gh
+  …
+  ✓ overview-bundle      default  gh
+  - overview             bundled — 20 forge calls/h idle, 60 under constant invalidation
 
 ============================================
 ALL OK - Your environment is ready for Codev!
