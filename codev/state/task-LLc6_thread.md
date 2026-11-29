@@ -76,3 +76,9 @@ Artifact name: `2017-overview-bundle`.
   listing or viewing of PRs or other branches. Ask first if anything seems to need main.
   Acknowledged. Disclosed: an early `git log --all --grep=1645` printed two other-attempt commit
   titles; neither was opened.
+- 2026-11-29T16:05Z — ENTER plan. Plan has 3 phases:
+  - `bundle_concept`: concept, contract, presets, GitHub script, validated fetch, path
+    decision, docs, live check part 1;
+  - `bundle_cache_path`: OverviewCache bundle path, adaptive slice, TTLs in overview-budget;
+    existing suites pinned to four calls; new bundle suite; revert-checks; live check part 2;
+  - `budget_projection_doctor`: projectHourlyForgeCalls + doctor line.
