@@ -79,7 +79,7 @@ export function projectHourlyForgeCalls(plan: OverviewSpendPlan): HourlySpendRow
     row.ceiling += rate.ceiling;
     rows.set(budget, row);
   }
-  return [...rows.values()].sort((a, b) => a.budget.localeCompare(b.budget));
+  return [...rows.values()].sort((a, b) => (a.budget < b.budget ? -1 : a.budget > b.budget ? 1 : 0));
 }
 
 /** The overview path a workspace takes, and its projected forge calls per hour per budget. */

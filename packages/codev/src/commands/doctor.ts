@@ -1749,8 +1749,10 @@ export async function doctor(): Promise<number> {
     const overviewRoute = spend.path.mode === 'bundle'
       ? 'bundle path (overview-bundle)'
       : `four-call path, ${spend.path.calls} concepts (${spend.path.reason})`;
+    // A TTL that does not divide the hour gives a fractional rate: one decimal is enough.
+    const rate = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
     const hourly = spend.rows
-      .map((r) => `${r.budget.replace(/:rest$/, ' REST')} ${r.floor}–${r.ceiling}/h`)
+      .map((r) => `${r.budget.replace(/:rest$/, ' REST')} ${rate(r.floor)}–${rate(r.ceiling)}/h`)
       .join(', ');
     console.log(`  ${chalk.dim('○')} ${'overview'.padEnd(20)} ${overviewRoute} · per watched workspace: ${hourly || 'no forge calls'}`);
 

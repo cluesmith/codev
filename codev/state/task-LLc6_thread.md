@@ -293,3 +293,14 @@ Artifact name: `2017-overview-bundle`.
     implemented by provider gitlab) · per watched workspace: glab 53–133/h". All 7 warnings
     come from the bare temp repo (no remote, glab missing, …), none from the overview line.
   Phase 4 checks (2026-11-29T18:00Z): build OK; full suite 11,129 passed, 0 failed.
+- 2026-11-29T18:05Z — Phase 4 review round 1: codex APPROVE, claude APPROVE. Phase 4 is verified. Folded in
+  claude's notes:
+  - doctor prints a fractional rate to one decimal;
+  - budgets sort by plain comparison, not `localeCompare`;
+  - the no-warning test also requires the summary count to equal the ⚠ detail lines, with none
+    about the overview. A revert-check with a bare `warnings++` beside the line now fails it;
+  - the summary matcher knows `ALL OK`.
+
+  The live doctor runs also show the concept-table row: `✓ overview-bundle  default  gh` on
+  this repo, and `○ overview-bundle  disabled` on gitlab.
+- 2026-11-29T18:05Z — ENTER review phase.

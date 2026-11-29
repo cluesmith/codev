@@ -579,7 +579,13 @@ describe('doctor command', () => {
       return logOutput;
     }
     const overviewLine = (out: string[]) => out.filter(l => l.includes('overview') && l.includes('per watched workspace'));
-    const summaryLine = (out: string[]) => out.filter(l => /issues? detected|All checks passed|OK with warnings/.test(l));
+    const summaryLine = (out: string[]) => out.filter(l => /issues? detected|OK with warnings|ALL OK/.test(l));
+    // The summary's count, and the ⚠ detail lines printed under it (one per counted warning).
+    const warningsOf = (out: string[]) => {
+      const at = out.findIndex(l => /OK with warnings/.test(l));
+      if (at === -1) return { count: 0, details: [] as string[] };
+      return { count: Number(/(\d+) issues? detected/.exec(out[at])![1]), details: out.slice(at + 1).filter(l => l.includes('⚠')) };
+    };
 
     it('reports the bundle path and its hourly calls per budget, as information', async () => {
       const out = await runDoctor();
@@ -599,15 +605,30 @@ describe('doctor command', () => {
       expect(line).toContain('four-call path, 3 concepts (recently-merged customised in project config) · per watched workspace: gh 46–126/h, gh REST 1–1/h');
     });
 
+    it('prints a fractional rate to one decimal', async () => {
+      overviewSpendForMock.mockReturnValueOnce({
+        path: { mode: 'bundle' },
+        rows: [{ budget: 'gh', floor: 3_600 / 780, ceiling: 60 }],
+      });
+      const [line] = overviewLine(await runDoctor());
+      expect(line).toContain('per watched workspace: gh 4.6–60/h');
+    });
+
     it('never adds a warning, whatever the projection says', async () => {
       const bundle = summaryLine(await runDoctor());
       overviewSpendForMock.mockReturnValueOnce({
         path: { mode: 'four-calls', reason: 'overview-bundle not implemented by provider gitlab', calls: 4 },
         rows: [{ budget: 'glab', floor: 5_000, ceiling: 9_000 }],
       });
-      const fourCalls = summaryLine(await runDoctor());
+      const fourCallsOut = await runDoctor();
+      const fourCalls = summaryLine(fourCallsOut);
       expect(bundle).toHaveLength(1);
       expect(fourCalls).toEqual(bundle);
+      // Every counted warning has its own detail line, so a bare `warnings++` beside the
+      // overview line would break the equality; and no detail is about the overview.
+      const { count, details } = warningsOf(fourCallsOut);
+      expect(details).toHaveLength(count);
+      expect(details.filter(l => /overview|glab|per watched workspace/i.test(l))).toEqual([]);
     });
   });
 
