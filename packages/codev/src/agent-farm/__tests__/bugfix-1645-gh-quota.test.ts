@@ -58,6 +58,8 @@ describe('Tower gh spawns under a rate-limited gh (#1645)', () => {
     // #2017: this test pins the four-call path; the bundle path has its own test below.
     fs.mkdirSync(path.join(workspace, '.codev'), { recursive: true });
     fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify({ forge: { 'overview-bundle': null } }));
+    // Counted from this test's start, like the bundle test below: the two share the gh log.
+    const before = spawns().length;
     let clock = Date.now();
     const cache = new OverviewCache({ now: () => clock });
 
@@ -66,10 +68,10 @@ describe('Tower gh spawns under a rate-limited gh (#1645)', () => {
       clock += 2_500;
       data = await cache.getOverview(workspace);
     }
-    const batch = spawns();
+    const batch = spawns().slice(before);
     expect(batch).toHaveLength(5);
     expect(batch.filter(l => l.startsWith('api user'))).toHaveLength(1);
-    expect(graphqlSpawns()).toBe(0);
+    expect(batch.filter(l => l.startsWith('api graphql'))).toHaveLength(0);
     expect(data.forgeStatus).toBe('rate-limited');
     expect(data.forgeResetAt).toBeDefined();
     expect(data.pendingPRs).toEqual([]);
@@ -78,7 +80,7 @@ describe('Tower gh spawns under a rate-limited gh (#1645)', () => {
     // Suspension over (no probe here → 15 min fallback): exactly one more batch.
     clock += 15 * 60_000 + 1_000;
     await cache.getOverview(workspace);
-    expect(spawns()).toHaveLength(9);
+    expect(spawns().length - before).toBe(9);
   });
 
   it("github/pr-list propagates gh's exit status instead of jq's (POSIX sh has no pipefail)", async () => {

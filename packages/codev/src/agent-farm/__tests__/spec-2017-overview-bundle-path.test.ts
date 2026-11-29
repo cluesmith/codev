@@ -293,8 +293,8 @@ describe('OverviewCache bundle path (Spec 2017)', () => {
     const first = await cache.getOverview(ws);
     expect(first.forgeStatus).toBe('unavailable');
     expect(first.errors).toEqual({
-      prs: 'overview-bundle output did not match its contract — PRs unavailable',
-      issues: 'overview-bundle output did not match its contract — issues unavailable',
+      prs: 'overview-bundle output does not match its contract: issues[0] is not an object — PRs unavailable',
+      issues: 'overview-bundle output does not match its contract: issues[0] is not an object — issues unavailable',
     });
     expect(first.pendingPRs).toEqual([]);
     expect(first.recentlyClosed).toEqual([]);
@@ -354,6 +354,22 @@ describe('adaptive oldest-issue slice (Spec 2017)', () => {
   });
 
   it('a failed bundle leaves the remembered count alone', async () => {
+    // 150 remembered: were a failure to record anything (0, say), the third fetch would drop
+    // the oldest slice.
+    const ws = workspace('ws');
+    succeedAll(() => fixture(150));
+    const cache = new OverviewCache({ now });
+    await cache.getOverview(ws);
+    fake.behaviour['overview-bundle'] = async () => fail('no git remotes found');
+    clock += 181_000;
+    await cache.getOverview(ws);
+    succeedAll(() => fixture(150));
+    clock += 61_000;
+    await cache.getOverview(ws);
+    expect(sliceRequests()).toEqual([true, true, true]);
+  });
+
+  it('a failed bundle does not forget a small count either', async () => {
     const ws = workspace('ws');
     succeedAll(() => fixture(80));
     const cache = new OverviewCache({ now });

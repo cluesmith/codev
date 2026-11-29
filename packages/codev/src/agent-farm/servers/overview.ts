@@ -1045,8 +1045,12 @@ interface CacheEntry<T> {
   data: T | null;
   fetchedAt: number;
   expiresAt: number;
-  /** The cached failure is output outside the concept's contract, not a failed command (#2017). */
-  contractError?: boolean;
+  /**
+   * Set when the cached failure is output outside the concept's contract, not a failed
+   * command (#2017): the validator's structural reason (a JSON path and the problem, never
+   * payload text).
+   */
+  contractError?: string;
 }
 
 interface FetchOutcome<T> {
@@ -1054,8 +1058,8 @@ interface FetchOutcome<T> {
   /** Set when the concept's budget was suspended at read time (data, if any, is stale). */
   rateLimitedUntil: number | null;
   backend: string | null;
-  /** The failure is output outside the concept's contract, not a failed command (#2017). */
-  contractError?: boolean;
+  /** The validator's structural reason when the output broke the concept's contract (#2017). */
+  contractError?: string;
 }
 
 export interface OverviewCacheOptions {
@@ -1458,13 +1462,13 @@ export class OverviewCache {
     const dispatchedAt = this.now();
     let data: T | null = null;
     let errorText: string | null = null;
-    let contractError = false;
+    let contractError: string | undefined;
     try {
       const result = await fetchForOverview(concept, cwd, fetchOptions);
       data = result.data as T | null;
       if (result.error) {
         errorText = `${result.error.stderr}\n${result.error.message}`;
-        contractError = result.error.kind === 'contract';
+        if (result.error.kind === 'contract') contractError = result.error.message;
       } else if (data === null) errorText = '';
     } catch (err) {
       errorText = err instanceof Error ? err.message : String(err);
@@ -1521,7 +1525,8 @@ function describeMissing(outcome: FetchOutcome<unknown>, what: string): string {
     return `${outcome.backend} rate limited until ${new Date(outcome.rateLimitedUntil).toISOString()} — ${what} unavailable`;
   }
   if (outcome.backend === null) return `forge concept disabled — ${what} unavailable`;
-  // Only overview-bundle output is validated against its contract (#2017).
-  if (outcome.contractError) return `overview-bundle output did not match its contract — ${what} unavailable`;
+  // Only overview-bundle output is validated against its contract (#2017). The reason names
+  // the offending field, so an adopter's own bundle script can be fixed from the dashboard.
+  if (outcome.contractError) return `${outcome.contractError} — ${what} unavailable`;
   return `${outcome.backend} CLI unavailable — could not fetch ${what}`;
 }
