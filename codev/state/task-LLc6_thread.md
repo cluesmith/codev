@@ -56,3 +56,15 @@ Artifact name: `2017-overview-bundle`.
   - `openIssueCount` is updated only by a successful bundle, and a forge that cannot know the
     total reports `issues.length`;
   - `SearchType.ISSUE` was introspected: not deprecated.
+- 2026-11-29T15:22Z — Spec round 3: codex APPROVE; claude COMMENT. The Specify phase is verified (no
+  REQUEST_CHANGES). Folded in claude's four refinements:
+  - a forge that cannot know its total must ignore the oldest-slice toggle (latch);
+  - new risk row for the wider blast radius of one bundle failure, with the bundle's wall-clock
+    time recorded in the live check;
+  - Decision 4 table now states its basis: #1647's ≤60 counts all gh spawns, so with
+    user-identity it needs ≈1,000 s, not 780 s;
+  - the live check allows the 24 h 100-cap as a second documented difference.
+  Checked the spec against the issue's acceptance myself, since claude had no `gh`. All three
+  acceptance items and all six "what is left to do" items are covered. Added the explicit
+  contract-type wording.
+- 2026-11-29T15:22Z — GATE spec-approval requested.

@@ -98,7 +98,7 @@ returns open PRs, open issues, and both 24-hour windows. The overview payload ke
 `forgeStatus` and degraded-mode text included. Consumers (dashboard, cloud UI, VS Code) need no
 change.
 
-- **A new forge concept, `overview-bundle`**, with the composite contract below. The GitHub preset
+- **A new forge concept, `overview-bundle`**, with the composite contract below. The contract is declared as a contract type beside the existing concept contracts. The GitHub preset
   implements it; the gitlab, gitea, linear and jira presets disable it explicitly.
 - **The four-call path stays as it is**, and is used whenever the bundle does not apply:
   - a provider whose preset does not implement the bundle (gitlab, gitea, linear, jira), unless
@@ -160,7 +160,7 @@ An adopter who writes their own bundle needs exactly this.
 |---|---|---|
 | `prs` | `PrListItem[]` | open PRs, newest first |
 | `issues` | `IssueListItem[]` | open issues, newest first, no duplicates |
-| `openIssueCount` | non-negative integer | the total number of open issues on the forge; it may exceed `issues.length`. A forge that cannot know the total reports `issues.length`. |
+| `openIssueCount` | non-negative integer | the total number of open issues on the forge; it may exceed `issues.length`. A forge that cannot know the total reports `issues.length` and must ignore `CODEV_INCLUDE_OLDEST_ISSUES`. |
 | `recentlyClosed` | `IssueListItem[]`, each with `closedAt` | issues closed after `CODEV_SINCE_DATE` |
 | `recentlyMerged` | `MergedPrItem[]` | PRs merged after `CODEV_SINCE_DATE` |
 
@@ -239,8 +239,10 @@ What users see change:
       - the shipped script, run on `cluesmith/codev` both with and without the oldest slice,
         returns output that satisfies the contract;
       - `getOverview` run on the bundle path and on the four-call path against that repo, within
-        the same minute, yields the same `pendingPRs` and `recentlyClosed`, and the same `backlog`
-        apart from the documented difference above 200 open issues.
+        the same minute, yields the same `pendingPRs`, `recentlyClosed` and `backlog`. Two
+        documented differences are allowed: the backlog above 200 open issues, and the 100-item
+        cap on each 24 h window;
+      - the bundle request's wall-clock time is recorded next to the four calls' times.
 
       After merge, the Verify phase checks the Work view in a browser against the installed
       Tower.
@@ -348,9 +350,11 @@ bundle for that workspace reported more than 100 open issues. It always requests
 workspace's first fetch, while no count is remembered yet.
 
 The remembered count describes the repository, not the fetch. So only a successful bundle updates
-it; a failed bundle neither clears nor changes it. A forge that cannot know its total reports the
-number of issues it returned. The toggle only matters to a script that honours it, and the
-shipped GitHub script always knows the total.
+it; a failed bundle neither clears nor changes it.
+
+A forge that cannot know its total reports the number of issues it returned, and it **must
+ignore the toggle** and always return everything it has. Otherwise a total of 100 or fewer would
+latch it onto a newest-only slice for good. The shipped GitHub script always knows the total.
 
 The cost: when a repo's open count first rises above 100, it shows the newest 100 for at most one
 refresh window. Alternative: always request the slice (simpler; 100 points/h for every repo).
@@ -383,11 +387,15 @@ lists' invalidation rule: it goes stale on invalidation, at most once per 60 s p
 The window is the largest lever on spend, so it is costed here for the owner to rule on. The table
 gives per-workspace figures in steady state:
 
-| window | calls/h | points/h, ≤ 100 / > 100 open | calls/h at 13 workspaces | worst staleness for changes made outside Codev |
-|---|---|---|---|---|
-| **180 s (chosen)** | 20 | 60 / 100 | 260 | 3 min |
-| 300 s | 12 | 36 / 60 | 156 | 5 min |
-| 780 s | ≈ 4.6 | ≈ 14 / 23 | 60 (meets #1647's target) | 13 min |
+| window | GraphQL calls/h | points/h, ≤ 100 / > 100 open | at 13 workspaces: GraphQL calls/h | at 13 workspaces: all `gh` spawns/h (+ `user-identity`) | worst staleness for changes made outside Codev |
+|---|---|---|---|---|---|
+| **180 s (chosen)** | 20 | 60 / 100 | 260 | 273 | 3 min |
+| 300 s | 12 | 36 / 60 | 156 | 169 | 5 min |
+| 780 s | ≈ 4.6 | ≈ 14 / 23 | 60 | 73 | 13 min |
+| 1,000 s | 3.6 | ≈ 11 / 18 | ≈ 47 | ≈ 60 (meets #1647's target) | ≈ 17 min |
+
+#1647's target counts `gh` processes, so it is read on the all-spawns basis. On that basis it needs
+a window of about 1,000 s, not 780 s.
 
 Two things hold at every window:
 - Changes Codev itself makes (porch, cleanup, the VS Code review queue) invalidate the lists, so
@@ -430,9 +438,10 @@ Alternatives:
 
 **Important:**
 - #1645 assigned to #1647 a target of **≤ 60 Tower `gh` spawns per hour across 13 workspaces**.
-  This issue's acceptance does not repeat it, and at 180 s it is not reachable: 260/h. Decision 4
-  costs the window that would meet it, which is about 13 minutes. This spec treats #2017's
-  acceptance as governing and keeps 180 s; the owner rules at the gate.
+  This issue's acceptance does not repeat it, and at 180 s it is not reachable: 273 `gh`
+  spawns/h, `user-identity` included. Decision 4 costs the window that would meet it, which is
+  about 17 minutes. This spec treats #2017's acceptance as governing and keeps 180 s; the owner
+  rules at the gate.
 - Whether #1647 closes along with #2017. The two issues ask for the same change.
 
 **Nice-to-know:**
@@ -500,6 +509,7 @@ Alternatives:
 | A preset forgets to disable the concept and runs `gh` on a non-GitHub workspace | Medium | High | Every non-GitHub preset disables it explicitly; a test asserts the bundle resolves to `null` on each |
 | A spend invariant from #1645 regresses on the new path | Medium | High | Each invariant re-tested on the bundle path; every new test confirmed to fail with its guard removed |
 | Backlog content changes on repos with > 200 open issues | Certain (on such repos) | Low–Medium | Stated plainly in this spec for the owner's ruling (Decision 1); identical below 200 |
+| Wider blast radius of one failure (Decision 3): a failed bundle makes all four sections unavailable for its failure window (60 s escalating to 15 min). Today a failure of a single call degrades only its own section, though a broken or rate-limited `gh` already takes all four. | Medium | Low–Medium | The cached failure keeps the existing escalating window, and `forgeStatus` and the error text name the cause. A persistently failing bundle can be switched off with `"overview-bundle": null`. The live check records the bundle's wall-clock time so a slow combined request is caught before merge. |
 | A 24 h window holds more than 100 items (today's limit is 1,000) and is truncated. A truncated `recentlyMerged` also costs some `recentlyClosed` items their `prUrl` link. | Low: needs more than 100 merges or closures in a day | Low | The dashboard list is short. The truncation is documented in the contract. If it ever matters, the closed and merged search counts are one field away in the same query (follow-up). |
 | GHES lacks a field or search type used | Low | Medium | Uses `ISSUE` search type and long-standing fields; a failure surfaces as `unavailable`, and `"overview-bundle": null` restores the four calls |
 | Doctor's projection misleads, as it did three times in #1646 | Medium | Low | Calls only, floor and ceiling together, no threshold, constants shared with the cache, unit-tested values |
