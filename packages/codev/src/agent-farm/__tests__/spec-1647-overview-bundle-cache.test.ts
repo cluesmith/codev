@@ -1,6 +1,10 @@
 /**
  * Spec 1647 — OverviewCache's bundle path: cache semantics and mode selection.
  *
+ * The bundle is two cache entries: its open-lists half (`overview-bundle:open` below) on
+ * the list TTL, invalidatable, and its searches half (`overview-bundle:recent`) on the
+ * search TTL, never invalidated.
+ *
  * `fetchForOverview` is faked; `overviewPlan` and `overviewBackend` are real, so each
  * workspace's mode and budget come from a real `.codev/config.json`. The four-call path's
  * #1645 behaviour is pinned by overview.test.ts and overview-rate-limit.test.ts.
@@ -11,9 +15,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { OverviewFetchResult } from '../../lib/github.js';
-import type { OverviewBundleResult } from '../../lib/forge-contracts.js';
+import type { OverviewBundleOpen, OverviewBundleRecent } from '../../lib/forge-contracts.js';
 import { ForgeRateLimiter } from '../../lib/forge-rate-limit.js';
-import { INVALIDATE_DEBOUNCE_MS, LIST_TTL_MS, OVERVIEW_CONSTITUENTS } from '../../lib/overview-budget.js';
+import { INVALIDATE_DEBOUNCE_MS, LIST_TTL_MS, OVERVIEW_CONSTITUENTS, SEARCH_TTL_MS } from '../../lib/overview-budget.js';
 
 const { fake, dbState } = vi.hoisted(() => ({
   fake: {
@@ -27,9 +31,11 @@ vi.mock('../../lib/github.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/github.js')>();
   return {
     ...actual,
-    fetchForOverview: (concept: string, cwd: string) => {
-      fake.calls.push({ concept, cwd });
-      return fake.behaviour[concept](cwd);
+    // The bundle's halves are named `overview-bundle:open` and `overview-bundle:recent`.
+    fetchForOverview: (concept: string, cwd: string, sections?: string) => {
+      const name = sections === undefined ? concept : `${concept}:${sections}`;
+      fake.calls.push({ concept: name, cwd });
+      return fake.behaviour[name](cwd);
     },
   };
 });
@@ -61,9 +67,19 @@ const MERGED = {
   createdAt: '2026-11-25T00:00:00Z', mergedAt: '2026-11-26T10:00:00Z', headRefName: 'fix-41',
 };
 
-const bundle = (over: Partial<OverviewBundleResult> = {}): OverviewBundleResult => ({
-  prs: [PR], issues: [ISSUE], recentlyClosed: [CLOSED], recentlyMerged: [MERGED], ...over,
+const openHalf = (over: Partial<OverviewBundleOpen> = {}): OverviewBundleOpen => ({
+  prs: [PR], issues: [ISSUE], ...over,
 });
+const recentHalf = (over: Partial<OverviewBundleRecent> = {}): OverviewBundleRecent => ({
+  recentlyClosed: [CLOSED], recentlyMerged: [MERGED], ...over,
+});
+const OPEN = 'overview-bundle:open';
+const RECENT = 'overview-bundle:recent';
+/** Both halves behave alike: a failure, say. */
+function bothHalves(behaviour: (cwd: string) => Promise<OverviewFetchResult>): void {
+  fake.behaviour[OPEN] = behaviour;
+  fake.behaviour[RECENT] = behaviour;
+}
 const ok = (data: unknown): OverviewFetchResult => ({ data, error: null });
 const fail = (stderr: string, extra: Partial<OverviewFetchResult['error'] & object> = {}): OverviewFetchResult => ({
   data: null,
@@ -73,7 +89,8 @@ const fail = (stderr: string, extra: Partial<OverviewFetchResult['error'] & obje
 /** Every concept succeeds with the fixture data, in either mode. */
 function succeedAll(): void {
   fake.behaviour = {
-    'overview-bundle': async () => ok(bundle()),
+    [OPEN]: async () => ok(openHalf()),
+    [RECENT]: async () => ok(recentHalf()),
     'pr-list': async () => ok([PR]),
     'issue-list': async () => ok([ISSUE]),
     'recently-closed': async () => ok([CLOSED]),
@@ -82,8 +99,10 @@ function succeedAll(): void {
   };
 }
 
+/** Calls of `concept`; `overview-bundle` counts both halves. */
 const count = (concept: string, cwd?: string) =>
-  fake.calls.filter(c => c.concept === concept && (cwd === undefined || c.cwd === cwd)).length;
+  fake.calls.filter(c => (c.concept === concept || c.concept.startsWith(`${concept}:`))
+    && (cwd === undefined || c.cwd === cwd)).length;
 const constituentCalls = () => fake.calls.filter(c => CONSTITUENTS.includes(c.concept)).length;
 
 let tmpDir: string;
@@ -112,7 +131,7 @@ afterEach(() => {
 
 // ---------------------------------------------------------------------------------------------
 describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
-  it('one bundle invocation per TTL, plus the identity call, and no constituent', async () => {
+  it('the open lists once per list TTL, the searches once per search TTL, plus identity, and no constituent', async () => {
     const ws = workspace('a');
     const cache = new OverviewCache({ now });
     const start = clock;
@@ -121,7 +140,8 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
       clock += 2_500;
       await cache.getOverview(ws);
     }
-    expect(count('overview-bundle')).toBe(1);
+    expect(count(OPEN)).toBe(1);
+    expect(count(RECENT)).toBe(1);
     expect(count('user-identity')).toBe(1);
     expect(constituentCalls()).toBe(0);
     expect(data.forgeStatus).toBe('ok');
@@ -132,10 +152,18 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
 
     clock = start + LIST_TTL_MS;
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(2);
+    expect(count(OPEN)).toBe(2);
+    expect(count(RECENT)).toBe(1);
+
+    clock = start + SEARCH_TTL_MS - 1;
+    await cache.getOverview(ws);
+    expect(count(RECENT)).toBe(1);
+    clock = start + SEARCH_TTL_MS;
+    await cache.getOverview(ws);
+    expect(count(RECENT)).toBe(2);
   });
 
-  it('invalidation refetches the bundle at most once per debounce window', async () => {
+  it('invalidation refetches the open lists at most once per debounce window, and never the searches', async () => {
     const ws = workspace('a');
     const cache = new OverviewCache({ now });
     const start = clock;
@@ -145,26 +173,28 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
       cache.invalidate();
       await cache.getOverview(ws);
     }
-    expect(count('overview-bundle')).toBe(1);
+    expect(count(OPEN)).toBe(1);
     clock = start + INVALIDATE_DEBOUNCE_MS;
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(2);
+    expect(count(OPEN)).toBe(2);
 
     // Invalidated again at once: the new entry waits out its own debounce window.
     clock += 1;
     cache.invalidate();
     clock = start + 2 * INVALIDATE_DEBOUNCE_MS - 1;
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(2);
+    expect(count(OPEN)).toBe(2);
     clock = start + 2 * INVALIDATE_DEBOUNCE_MS;
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(3);
+    expect(count(OPEN)).toBe(3);
+    expect(count(RECENT)).toBe(1);
   });
 
-  it('two pollers plus an invalidation mid-flight share one invocation', async () => {
+  it('two pollers plus an invalidation mid-flight share one invocation of each half', async () => {
     const ws = workspace('a');
-    let release!: () => void;
-    fake.behaviour['overview-bundle'] = () => new Promise(resolve => { release = () => resolve(ok(bundle())); });
+    const release: Array<() => void> = [];
+    fake.behaviour[OPEN] = () => new Promise(resolve => { release.push(() => resolve(ok(openHalf()))); });
+    fake.behaviour[RECENT] = () => new Promise(resolve => { release.push(() => resolve(ok(recentHalf()))); });
     const cache = new OverviewCache({ now });
     const first = cache.getOverview(ws);
     const second = cache.getOverview(ws);
@@ -172,55 +202,78 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
     cache.invalidate();
     const third = cache.getOverview(ws);
     await Promise.resolve();
-    release();
+    for (const r of release) r();
     const results = await Promise.all([first, second, third]);
-    expect(count('overview-bundle')).toBe(1);
-    for (const data of results) expect(data.pendingPRs.map(p => p.id)).toEqual(['7']);
+    expect(count(OPEN)).toBe(1);
+    expect(count(RECENT)).toBe(1);
+    for (const data of results) {
+      expect(data.pendingPRs.map(p => p.id)).toEqual(['7']);
+      expect(data.recentlyClosed.map(r => r.id)).toEqual(['41']);
+    }
   });
 
-  it('a bundle with recentlyClosed: null is a success, positively cached for the full TTL', async () => {
+  it('the two halves never share a flight: each dispatches while the other is in flight', async () => {
     const ws = workspace('a');
-    const noteSuccess = vi.spyOn(ForgeRateLimiter.prototype, 'noteSuccess');
-    fake.behaviour['overview-bundle'] = async () => ok(bundle({ recentlyClosed: null }));
+    let releaseOpen!: () => void;
+    fake.behaviour[OPEN] = () => new Promise(resolve => { releaseOpen = () => resolve(ok(openHalf())); });
+    const cache = new OverviewCache({ now });
+    const pending = cache.getOverview(ws);
+    await Promise.resolve();
+    expect(count(OPEN)).toBe(1);
+    expect(count(RECENT)).toBe(1);
+    releaseOpen();
+    const data = await pending;
+    expect(data.pendingPRs.map(p => p.id)).toEqual(['7']);
+    expect(data.recentlyClosed).toEqual([expect.objectContaining({ id: '41', prUrl: MERGED.url })]);
+    expect(data.forgeStatus).toBe('ok');
+  });
+
+  it('a half with a null section is a success, positively cached for its full TTL', async () => {
+    const ws = workspace('a');
+    fake.behaviour[OPEN] = async () => ok(openHalf({ prs: null }));
+    fake.behaviour[RECENT] = async () => ok(recentHalf({ recentlyClosed: null }));
     const cache = new OverviewCache({ now });
     const start = clock;
     const data = await cache.getOverview(ws);
-    expect(noteSuccess).toHaveBeenCalledWith('gh', start);
     expect(data.forgeStatus).toBe('unavailable');
-    expect(data.errors).toBeUndefined();
+    expect(data.errors).toEqual({ prs: 'overview-bundle returned no PRs' });
     expect(data.recentlyClosed).toEqual([]);
-    expect(data.pendingPRs.map(p => p.id)).toEqual(['7']);
     expect(data.backlog.map(b => b.id)).toEqual(['42']);
 
     clock = start + LIST_TTL_MS - 1;
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(1);
+    expect(count(OPEN)).toBe(1);
     clock = start + LIST_TTL_MS;
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(2);
+    expect(count(OPEN)).toBe(2);
+    clock = start + SEARCH_TTL_MS - 1;
+    await cache.getOverview(ws);
+    expect(count(RECENT)).toBe(1);
+    clock = start + SEARCH_TTL_MS;
+    await cache.getOverview(ws);
+    expect(count(RECENT)).toBe(2);
   });
 
-  it('a successful bundle with a null section resets the failure window', async () => {
+  it('a successful half with a null section resets the failure window', async () => {
     const ws = workspace('a');
     const cache = new OverviewCache({ now });
     const start = clock;
-    fake.behaviour['overview-bundle'] = async () => fail('no git remotes found');
+    bothHalves(async () => fail('no git remotes found'));
     await cache.getOverview(ws); // window 1: 60 s
     clock = start + 60_000;
-    fake.behaviour['overview-bundle'] = async () => ok(bundle({ recentlyMerged: null }));
-    await cache.getOverview(ws); // success: TTL 180 s
-    expect(count('overview-bundle')).toBe(2);
-    clock = start + 60_000 + LIST_TTL_MS;
-    fake.behaviour['overview-bundle'] = async () => fail('no git remotes found');
-    await cache.getOverview(ws); // fails again: window back to 60 s, not escalated to 120 s
-    clock += 60_000;
+    // The open half settles first: its success clears the window, so the searches' failure
+    // that follows opens a fresh 60 s window. Counted as a failure, it would escalate to 120 s.
+    fake.behaviour[OPEN] = async () => ok(openHalf({ issues: null }));
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(4);
+    expect(count(RECENT)).toBe(2);
+    clock = start + 120_000;
+    await cache.getOverview(ws);
+    expect(count(RECENT)).toBe(3);
   });
 
   it('a null list from an override reads "overview-bundle returned no …", never "CLI unavailable"', async () => {
     const ws = workspace('a', { 'overview-bundle': 'my-bundle' });
-    fake.behaviour['overview-bundle'] = async () => ok(bundle({ prs: null, issues: null }));
+    fake.behaviour[OPEN] = async () => ok(openHalf({ prs: null, issues: null }));
     const data = await new OverviewCache({ now }).getOverview(ws);
     expect(data.errors).toEqual({
       prs: 'overview-bundle returned no PRs',
@@ -230,13 +283,14 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
     expect(data.recentlyClosed.map(r => r.id)).toEqual(['41']);
   });
 
-  it('malformed output: a whole failure whose reason is named on every poll of an escalating window', async () => {
+  it('malformed output: a failure of that half whose reason is named on every poll of an escalating window', async () => {
     const ws = workspace('a');
-    fake.behaviour['overview-bundle'] = async () => ({
+    fake.behaviour[OPEN] = async () => ({
       data: null,
       error: { message: 'overview-bundle output malformed: missing issues', stderr: '', exitCode: 0, timedOut: false },
       malformed: 'missing issues',
     });
+    fake.behaviour[RECENT] = async () => fail('no git remotes found');
     const cache = new OverviewCache({ now });
     const start = clock;
     const expected = {
@@ -253,23 +307,24 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
 
     clock = start + 30_000; // inside window 1 (60 s): served from the negative entry
     expect((await cache.getOverview(ws)).errors).toEqual(expected);
-    expect(count('overview-bundle')).toBe(1);
+    expect(count(OPEN)).toBe(1);
 
     clock = start + 60_000; // window 1 elapsed: one retry, still malformed → window 2 (120 s)
     expect((await cache.getOverview(ws)).errors).toEqual(expected);
-    expect(count('overview-bundle')).toBe(2);
+    expect(count(OPEN)).toBe(2);
     clock = start + 60_000 + 119_999;
     expect((await cache.getOverview(ws)).errors).toEqual(expected);
-    expect(count('overview-bundle')).toBe(2);
+    expect(count(OPEN)).toBe(2);
     clock = start + 60_000 + 120_000;
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(3);
+    expect(count(OPEN)).toBe(3);
     expect(constituentCalls()).toBe(0);
   });
 
   it('issues disabled (empty issues and recentlyClosed, PRs present): empty backlog, no error, ok', async () => {
     const ws = workspace('a');
-    fake.behaviour['overview-bundle'] = async () => ok(bundle({ issues: [], recentlyClosed: [] }));
+    fake.behaviour[OPEN] = async () => ok(openHalf({ issues: [] }));
+    fake.behaviour[RECENT] = async () => ok(recentHalf({ recentlyClosed: [] }));
     const data = await new OverviewCache({ now }).getOverview(ws);
     expect(data.backlog).toEqual([]);
     expect(data.recentlyClosed).toEqual([]);
@@ -278,9 +333,9 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
     expect(data.forgeStatus).toBe('ok');
   });
 
-  it('workspace A rate-limited: negative entry, blank sections, suspended budget, no constituent', async () => {
+  it('workspace A rate-limited: negative entries, blank sections, suspended budget, no constituent', async () => {
     const a = workspace('a');
-    fake.behaviour['overview-bundle'] = async () => fail(RATE_LIMITED);
+    bothHalves(async () => fail(RATE_LIMITED));
     const cache = new OverviewCache({ now });
     const data = await cache.getOverview(a);
     expect(data.forgeStatus).toBe('rate-limited');
@@ -296,14 +351,16 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
       clock += 2_500;
       await cache.getOverview(a);
     }
-    expect(count('overview-bundle')).toBe(1);
+    expect(count(OPEN)).toBe(1);
+    expect(count(RECENT)).toBe(1);
     expect(constituentCalls()).toBe(0);
   });
 
-  it("during A's suspension, B's bundle inside its TTL (plain or invalidated) is served without a fetch", async () => {
+  it("during A's suspension, B's halves inside their TTL (plain or invalidated) are served without a fetch", async () => {
     const a = workspace('a');
     const b = workspace('b');
-    fake.behaviour['overview-bundle'] = async (cwd) => (cwd === a ? fail(RATE_LIMITED) : ok(bundle()));
+    fake.behaviour[OPEN] = async (cwd) => (cwd === a ? fail(RATE_LIMITED) : ok(openHalf()));
+    fake.behaviour[RECENT] = async (cwd) => (cwd === a ? fail(RATE_LIMITED) : ok(recentHalf()));
     const cache = new OverviewCache({ now });
     const start = clock;
     await cache.getOverview(b);
@@ -322,13 +379,14 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
     const invalidated = await cache.getOverview(b);
     expect(invalidated.forgeStatus).toBe('rate-limited');
     expect(invalidated.pendingPRs.map(p => p.id)).toEqual(['7']);
-    expect(count('overview-bundle', b)).toBe(1);
+    expect(count('overview-bundle', b)).toBe(2);
   });
 
-  it("during A's suspension, B's expired bundle reads empty, without a fetch", async () => {
+  it("during A's suspension, B's expired open lists read empty, without a fetch; its searches are still served", async () => {
     const a = workspace('a');
     const b = workspace('b');
-    fake.behaviour['overview-bundle'] = async (cwd) => (cwd === a ? fail(RATE_LIMITED) : ok(bundle()));
+    fake.behaviour[OPEN] = async (cwd) => (cwd === a ? fail(RATE_LIMITED) : ok(openHalf()));
+    fake.behaviour[RECENT] = async (cwd) => (cwd === a ? fail(RATE_LIMITED) : ok(recentHalf()));
     const cache = new OverviewCache({ now });
     const start = clock;
     await cache.getOverview(b);
@@ -340,15 +398,15 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
     expect(data.forgeStatus).toBe('rate-limited');
     expect(data.pendingPRs).toEqual([]);
     expect(data.backlog).toEqual([]);
-    expect(data.recentlyClosed).toEqual([]);
+    expect(data.recentlyClosed.map(r => r.id)).toEqual(['41']);
     expect(data.errors?.prs).toMatch(/^gh rate limited until/);
-    expect(count('overview-bundle', b)).toBe(1);
+    expect(count('overview-bundle', b)).toBe(2);
     expect(constituentCalls()).toBe(0);
   });
 
-  it('a non-rate-limit failure (exit 1): negative entry, escalating window, text naming gh', async () => {
+  it('a non-rate-limit failure (exit 1): negative entries, escalating window, text naming gh', async () => {
     const ws = workspace('a');
-    fake.behaviour['overview-bundle'] = async () => fail('no git remotes found');
+    bothHalves(async () => fail('no git remotes found'));
     const cache = new OverviewCache({ now });
     const start = clock;
     const data = await cache.getOverview(ws);
@@ -359,21 +417,22 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
     });
     clock = start + 59_999;
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(1);
+    expect(count(OPEN)).toBe(1);
     clock = start + 60_000; // window 1 over → retry, fails → window 2 (120 s)
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(2);
+    expect(count(OPEN)).toBe(2);
     clock = start + 60_000 + 119_999;
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(2);
+    expect(count(OPEN)).toBe(2);
     clock = start + 180_000;
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(3);
+    expect(count(OPEN)).toBe(3);
+    expect(count(RECENT)).toBe(3);
   });
 
-  it('a timed-out bundle is a whole failure, negatively cached, with no constituent spawned', async () => {
+  it('a timed-out half is a failure, negatively cached, with no constituent spawned', async () => {
     const ws = workspace('a');
-    fake.behaviour['overview-bundle'] = async () => fail('', { exitCode: null, timedOut: true, message: 'Command timed out' });
+    bothHalves(async () => fail('', { exitCode: null, timedOut: true, message: 'Command timed out' }));
     const cache = new OverviewCache({ now });
     const data = await cache.getOverview(ws);
     expect(data.forgeStatus).toBe('unavailable');
@@ -382,7 +441,8 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
     expect(data.errors?.prs).toBe('gh CLI unavailable — could not fetch PRs');
     clock += 30_000;
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(1);
+    expect(count(OPEN)).toBe(1);
+    expect(count(RECENT)).toBe(1);
     expect(constituentCalls()).toBe(0);
   });
 });
@@ -439,14 +499,15 @@ describe('OverviewCache mode selection from .codev/config.json (Spec 1647)', () 
     for (const concept of CONSTITUENTS) expect(count(concept), concept).toBe(1);
   });
 
-  it('an overview-bundle override on gitlab runs once per window and feeds all four sections', async () => {
+  it('an overview-bundle override on gitlab runs each half once per window and feeds all four sections', async () => {
     const ws = workspace('a', { provider: 'gitlab', 'overview-bundle': 'my-bundle' });
     const cache = new OverviewCache({ now });
     const start = clock;
     const data = await cache.getOverview(ws);
     clock += 2_500;
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(1);
+    expect(count(OPEN)).toBe(1);
+    expect(count(RECENT)).toBe(1);
     expect(constituentCalls()).toBe(0);
     expect(data.pendingPRs.map(p => p.id)).toEqual(['7']);
     expect(data.backlog.map(b => b.id)).toEqual(['42']);
@@ -454,12 +515,13 @@ describe('OverviewCache mode selection from .codev/config.json (Spec 1647)', () 
     expect(data.forgeStatus).toBe('ok');
     clock = start + LIST_TTL_MS;
     await cache.getOverview(ws);
-    expect(count('overview-bundle')).toBe(2);
+    expect(count(OPEN)).toBe(2);
+    expect(count(RECENT)).toBe(1);
   });
 
   it('a merged PR without a url (optional on its contract) links nothing, in either mode', async () => {
     const { url: _url, ...mergedWithoutUrl } = MERGED;
-    fake.behaviour['overview-bundle'] = async () => ok(bundle({ recentlyMerged: [mergedWithoutUrl] }));
+    fake.behaviour[RECENT] = async () => ok(recentHalf({ recentlyMerged: [mergedWithoutUrl] }));
     fake.behaviour['recently-merged'] = async () => ok([mergedWithoutUrl]);
     for (const ws of [workspace('bundled'), workspace('four-call', { 'overview-bundle': null })]) {
       const data = await new OverviewCache({ now }).getOverview(ws);
@@ -471,7 +533,8 @@ describe('OverviewCache mode selection from .codev/config.json (Spec 1647)', () 
   it('the payload is the same in both modes for the same data, key set included', async () => {
     const bundled = await new OverviewCache({ now }).getOverview(workspace('bundled'));
     const fourCall = await new OverviewCache({ now }).getOverview(workspace('four-call', { 'overview-bundle': null }));
-    expect(count('overview-bundle')).toBe(1);
+    expect(count(OPEN)).toBe(1);
+    expect(count(RECENT)).toBe(1);
     expect(Object.keys(fourCall).sort()).toEqual(Object.keys(bundled).sort());
     expect(fourCall).toEqual(bundled);
   });

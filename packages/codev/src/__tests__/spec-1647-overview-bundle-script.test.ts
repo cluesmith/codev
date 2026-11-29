@@ -6,15 +6,20 @@
  * test in `afterEach`, so a request the script should never send (a third issue page, an
  * eleventh search page) fails loudly.
  *
+ * The script fetches one half per run, chosen by CODEV_OVERVIEW_SECTIONS: `open` (the open
+ * lists) or `recent` (the two 24 h searches). The recorded state was one combined response;
+ * the tests split it into the two halves' responses.
+ *
  * Pins:
  *   1. Parity: for a state recorded from real gh (fixtures/spec-1647-overview-bundle), each
  *      section equals its sibling script's output on that concept's contract fields. This is
  *      not byte parity: the bundle emits only the contract fields, so its items are narrower
  *      than `gh --json`'s (no `is_bot`, no label `color`).
  *   2. Search qualifiers: the exact search strings, and real GitHub's exclusions as recorded.
- *   3. Process counts and paging caps.
+ *   3. Process counts and paging caps, per half; a half never sends the other half's request.
  *   4. Argument guards: `-F` only where gh must expand {owner}/{repo}; fixed query text.
- *   5. A malformed CODEV_SINCE_DATE spawns no gh.
+ *   5. A missing or unknown CODEV_OVERVIEW_SECTIONS, or a malformed CODEV_SINCE_DATE for
+ *      `recent`, spawns no gh.
  *   6. Failure classification (spec Desired State item 6).
  *   7. Hostile strings round-trip byte-identical and are never evaluated.
  *   8. The temp directory is gone on every path; a timeout settles, kills gh, leaves nothing.
@@ -30,7 +35,9 @@ import { isRateLimitError, RATE_LIMIT_PATTERN } from '../lib/forge-rate-limit.js
 import type {
   IssueListItem,
   MergedPrItem,
-  OverviewBundleResult,
+  OverviewBundleOpen,
+  OverviewBundleRecent,
+  OverviewBundleSections,
   PrListItem,
 } from '../lib/forge-contracts.js';
 import { FakeGh, graphqlKey, operation, fields, scriptTestTimeoutMs, withJq } from './helpers/spec-1647-fake-gh.js';
@@ -77,18 +84,39 @@ interface BundleShape {
   mergedNext?: string;
 }
 
-function bundleBody(o: BundleShape = {}) {
+/** The `open` half's first response. */
+function openBody(o: BundleShape = {}) {
   return {
     data: {
       repository: {
         pullRequests: { nodes: o.prs ?? [PR_NODE] },
         issues: connection(o.issues ?? [ISSUE_NODE], o.issuesNext),
       },
+    },
+  };
+}
+
+/** The `recent` half's first response. */
+function recentBody(o: BundleShape = {}) {
+  return {
+    data: {
       closed: connection(o.closed ?? [CLOSED_NODE], o.closedNext),
       merged: connection(o.merged ?? [MERGED_NODE], o.mergedNext),
     },
   };
 }
+
+/** The recorded combined response, split into the two halves' first responses. */
+function recordedHalves(): { open: unknown; recent: unknown } {
+  const recorded = readFixture('graphql-bundle.json');
+  return {
+    open: { data: { repository: recorded.data.repository } },
+    recent: { data: { closed: recorded.data.closed, merged: recorded.data.merged } },
+  };
+}
+
+/** Both halves together: what Tower's overview assembles from the two entries. */
+type BundleSections = OverviewBundleOpen & OverviewBundleRecent;
 
 const issuesPage = (pageNodes: unknown[], next?: string) => ({ data: { repository: { issues: connection(pageNodes, next) } } });
 const searchPage = (pageNodes: unknown[], next?: string) => ({ data: { search: connection(pageNodes, next) } });
@@ -167,20 +195,41 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  const env = (since: string = SINCE): Record<string, string> => ({
+  const env = (since: string = SINCE, sections?: OverviewBundleSections): Record<string, string> => ({
+    ...(sections === undefined ? {} : { CODEV_OVERVIEW_SECTIONS: sections }),
     CODEV_SINCE_DATE: since,
     PATH: `${pathPrefix}${fake.pathEntries}${path.delimiter}${process.env.PATH ?? ''}`,
     TMPDIR: scratchTmp,
   });
 
   /** Through the real dispatcher, as Tower runs it. */
-  const runConcept = (concept: string, since?: string, timeoutMs?: number): Promise<ForgeCommandResult> =>
-    executeForgeCommandDetailed(concept, env(since), { forgeConfig: { provider: 'github' }, cwd: work, timeoutMs });
+  const runConcept = (concept: string, since?: string, timeoutMs?: number, sections?: OverviewBundleSections): Promise<ForgeCommandResult> =>
+    executeForgeCommandDetailed(concept, env(since, sections), { forgeConfig: { provider: 'github' }, cwd: work, timeoutMs });
 
-  const runBundle = async (since?: string): Promise<OverviewBundleResult> => {
-    const result = await runConcept('overview-bundle', since);
+  /** One half of the bundle through the real dispatcher. */
+  const runHalf = (sections: OverviewBundleSections, since?: string, timeoutMs?: number): Promise<ForgeCommandResult> =>
+    runConcept('overview-bundle', since, timeoutMs, sections);
+
+  async function runOk(sections: 'open', since?: string): Promise<OverviewBundleOpen>;
+  async function runOk(sections: 'recent', since?: string): Promise<OverviewBundleRecent>;
+  async function runOk(sections: OverviewBundleSections, since?: string): Promise<OverviewBundleOpen | OverviewBundleRecent> {
+    const result = await runHalf(sections, since);
     expect(result.error, result.error?.stderr).toBeNull();
-    return result.data as OverviewBundleResult;
+    expect(Object.keys(result.data as object).sort(), `exactly the ${sections} sections`)
+      .toEqual(sections === 'open' ? ['issues', 'prs'] : ['recentlyClosed', 'recentlyMerged']);
+    return result.data as OverviewBundleOpen | OverviewBundleRecent;
+  }
+
+  /** `open`, then `recent`: the four sections, as the overview assembles them. */
+  const runBoth = async (since?: string): Promise<BundleSections> => ({
+    ...(await runOk('open', since)),
+    ...(await runOk('recent', since)),
+  });
+
+  /** Route both halves' first responses. */
+  const routeBoth = (o: BundleShape = {}) => {
+    fake.route('OverviewOpen', { body: openBody(o) });
+    fake.route('OverviewRecent', { body: recentBody(o) });
   };
 
   /** Directly, to read stderr on a successful run (the dispatcher drops it). */
@@ -221,7 +270,9 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
     const recording = readFixture<{ sinceDate: string; issuesPage2Cursor: string; mergedPage2Cursor: string }>('recording.json');
 
     const routeRecording = () => {
-      fake.route('OverviewBundle', { body: readFixture('graphql-bundle.json') });
+      const halves = recordedHalves();
+      fake.route('OverviewOpen', { body: halves.open });
+      fake.route('OverviewRecent', { body: halves.recent });
       fake.route(graphqlKey('OverviewIssuesPage', { cursor: recording.issuesPage2Cursor }), { body: readFixture('graphql-issues-page-2.json') });
       fake.route(graphqlKey('OverviewSearchPage', { section: 'merged', cursor: recording.mergedPage2Cursor }), { body: readFixture('graphql-merged-page-2.json') });
       fake.route('pr-list', { body: readFixture('gh-pr-list.json') });
@@ -232,7 +283,7 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
 
     it('each section equals its sibling script on the contract fields', async () => {
       routeRecording();
-      const bundle = await runBundle(recording.sinceDate);
+      const bundle = await runBoth(recording.sinceDate);
       const sibling = async <T>(concept: string): Promise<T> => {
         const result = await runConcept(concept, recording.sinceDate);
         expect(result.error, concept).toBeNull();
@@ -251,7 +302,7 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
 
     it('covers the named cases, so the parity above is not vacuous', async () => {
       routeRecording();
-      const bundle = await runBundle(recording.sinceDate);
+      const bundle = await runBoth(recording.sinceDate);
       const pr = (n: number) => bundle.prs!.find(p => p.number === n)!;
       expect(pr(139061).author).toEqual({ login: 'app/renovate-sh-app' }); // bot author, gh's spelling
       expect(pr(139079).reviewDecision).toBe(''); // no review decision
@@ -270,17 +321,17 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
       expect(bundle.recentlyMerged!.length).toBeGreaterThan(100);
     });
 
-    it('sends the first request, one issue page and one merged-search page; never a third issue page', async () => {
+    it('open sends its first request and one issue page; recent its first request and one merged-search page', async () => {
       routeRecording();
-      await runBundle(recording.sinceDate);
-      expect(ops()).toEqual(['OverviewBundle', 'OverviewIssuesPage', 'OverviewSearchPage.merged']);
+      await runBoth(recording.sinceDate);
+      expect(ops()).toEqual(['OverviewOpen', 'OverviewIssuesPage', 'OverviewRecent', 'OverviewSearchPage.merged']);
       // The recorded second issue page says there is more, so stopping there is the cap.
       expect(readFixture('graphql-issues-page-2.json').data.repository.issues.pageInfo.hasNextPage).toBe(true);
     });
 
     it('real GitHub applied the search qualifiers: no closed PR in recentlyClosed, no unmerged PR in recentlyMerged', async () => {
       routeRecording();
-      const bundle = await runBundle(recording.sinceDate);
+      const bundle = await runOk('recent', recording.sinceDate);
       // Every PR closed inside the recorded window, merged or not, as real GitHub listed them.
       const windowPrs = readFixture<Array<{ number: number; state: string }>>('window-closed-prs.json');
       const mergedPrs = new Set(windowPrs.filter(p => p.state === 'MERGED').map(p => p.number));
@@ -295,73 +346,84 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
 
   // -------------------------------------------------------------------------------------------
   describe('process counts and paging', () => {
-    it('100 or fewer open issues: one gh process', async () => {
-      fake.route('OverviewBundle', { body: bundleBody({ issues: nodes(ISSUE_NODE, 100, 500) }) });
-      const bundle = await runBundle();
-      expect(ops()).toEqual(['OverviewBundle']);
+    it('open, 100 or fewer open issues: one gh process, and no search', async () => {
+      fake.route('OverviewOpen', { body: openBody({ issues: nodes(ISSUE_NODE, 100, 500) }) });
+      const bundle = await runOk('open');
+      expect(ops()).toEqual(['OverviewOpen']);
       expect(bundle.issues).toHaveLength(100);
     });
 
+    it('recent, no overflow: one gh process, and no open list', async () => {
+      fake.route('OverviewRecent', { body: recentBody() });
+      const bundle = await runOk('recent');
+      expect(ops()).toEqual(['OverviewRecent']);
+      expect(bundle.recentlyClosed).toHaveLength(1);
+      expect(bundle.recentlyMerged).toHaveLength(1);
+    });
+
     it('more than 100 open issues: two gh processes, 200 issues newest first, never a third page', async () => {
-      fake.route('OverviewBundle', { body: bundleBody({ issues: nodes(ISSUE_NODE, 100, 500), issuesNext: 'i2' }) });
+      fake.route('OverviewOpen', { body: openBody({ issues: nodes(ISSUE_NODE, 100, 500), issuesNext: 'i2' }) });
       // Page 2 says there is more; the fake has no route for i3, so a third request would fail the test.
       fake.route(graphqlKey('OverviewIssuesPage', { cursor: 'i2' }), { body: issuesPage(nodes(ISSUE_NODE, 100, 400), 'i3') });
-      const bundle = await runBundle();
-      expect(ops()).toEqual(['OverviewBundle', 'OverviewIssuesPage']);
+      const bundle = await runOk('open');
+      expect(ops()).toEqual(['OverviewOpen', 'OverviewIssuesPage']);
       expect(bundle.issues!.map(i => i.number)).toEqual(Array.from({ length: 200 }, (_, i) => 500 - i));
     });
 
     it.each(['closed', 'merged'] as const)('an overflowing %s search pages up to 1,000 from an 11-page chain', async (section) => {
       const template = section === 'closed' ? CLOSED_NODE : MERGED_NODE;
-      fake.route('OverviewBundle', {
-        body: bundleBody({ [section]: nodes(template, 100, 5000), [`${section}Next`]: 'p2' }),
+      fake.route('OverviewRecent', {
+        body: recentBody({ [section]: nodes(template, 100, 5000), [`${section}Next`]: 'p2' }),
       });
       for (let page = 2; page <= 11; page++) {
         fake.route(graphqlKey('OverviewSearchPage', { section, cursor: `p${page}` }), {
           body: searchPage(nodes(template, 100, 5000 - (page - 1) * 100), `p${page + 1}`),
         });
       }
-      const bundle = await runBundle();
+      const bundle = await runOk('recent');
       const items = section === 'closed' ? bundle.recentlyClosed! : bundle.recentlyMerged!;
       expect(items).toHaveLength(1000);
       expect(items.map(i => i.number)).toEqual(Array.from({ length: 1000 }, (_, i) => 5000 - i));
       // The first request plus pages 2–10; page 11 is never requested.
-      expect(ops()).toEqual(['OverviewBundle', ...Array(9).fill(`OverviewSearchPage.${section}`)]);
+      expect(ops()).toEqual(['OverviewRecent', ...Array(9).fill(`OverviewSearchPage.${section}`)]);
       const cursors = fake.calls().flatMap(argv => fields(argv).filter(([, n]) => n === 'cursor').map(([, , v]) => v));
       expect(cursors).toEqual(['p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10']);
     });
 
     it('a degenerate search chain (next page, no results) stops at page 10', async () => {
-      fake.route('OverviewBundle', { body: bundleBody({ merged: [MERGED_NODE], mergedNext: 'p2' }) });
+      fake.route('OverviewRecent', { body: recentBody({ merged: [MERGED_NODE], mergedNext: 'p2' }) });
       for (let page = 2; page <= 11; page++) {
         fake.route(graphqlKey('OverviewSearchPage', { section: 'merged', cursor: `p${page}` }), {
           body: searchPage([], `p${page + 1}`),
         });
       }
-      const bundle = await runBundle();
+      const bundle = await runOk('recent');
       expect(bundle.recentlyMerged).toHaveLength(1);
-      expect(ops()).toEqual(['OverviewBundle', ...Array(9).fill('OverviewSearchPage.merged')]);
+      expect(ops()).toEqual(['OverviewRecent', ...Array(9).fill('OverviewSearchPage.merged')]);
     });
 
     it.each([
       ['a null', null],
       ['an empty', ''],
-    ])('a next page with %s cursor fails the bundle rather than truncating it', async (_name, endCursor) => {
-      const body = bundleBody({ issuesNext: 'unused' });
-      (body.data.repository.issues.pageInfo as { endCursor: unknown }).endCursor = endCursor;
-      fake.route('OverviewBundle', { body });
-      const result = await runConcept('overview-bundle');
-      expect(result.data).toBeNull();
-      expect(result.error?.exitCode).toBe(1);
-      expect(result.error?.stderr).toContain('unexpected response shape');
-      expect(ops()).toEqual(['OverviewBundle']);
+    ])('a next page with %s cursor fails the half rather than truncating it', async (_name, endCursor) => {
+      const open = openBody({ issuesNext: 'unused' });
+      (open.data.repository.issues.pageInfo as { endCursor: unknown }).endCursor = endCursor;
+      const recent = recentBody({ closedNext: 'unused' });
+      (recent.data.closed.pageInfo as { endCursor: unknown }).endCursor = endCursor;
+      fake.route('OverviewOpen', { body: open });
+      fake.route('OverviewRecent', { body: recent });
+      for (const sections of ['open', 'recent'] as const) {
+        const result = await runHalf(sections);
+        expect(result.data, sections).toBeNull();
+        expect(result.error?.exitCode, sections).toBe(1);
+        expect(result.error?.stderr, sections).toContain('unexpected response shape');
+      }
+      expect(ops()).toEqual(['OverviewOpen', 'OverviewRecent']);
     });
 
     it('a page after which paging stops anyway (issue page 2, search page 10) may say "next page" without a cursor', async () => {
       const noCursor = <T extends { pageInfo: object }>(c: T) => ({ ...c, pageInfo: { hasNextPage: true, endCursor: null } });
-      fake.route('OverviewBundle', {
-        body: bundleBody({ issues: nodes(ISSUE_NODE, 100, 500), issuesNext: 'i2', merged: [MERGED_NODE], mergedNext: 'p2' }),
-      });
+      routeBoth({ issues: nodes(ISSUE_NODE, 100, 500), issuesNext: 'i2', merged: [MERGED_NODE], mergedNext: 'p2' });
       const page2 = issuesPage(nodes(ISSUE_NODE, 100, 400));
       fake.route(graphqlKey('OverviewIssuesPage', { cursor: 'i2' }), {
         body: { data: { repository: { issues: noCursor(page2.data.repository.issues) } } },
@@ -374,22 +436,22 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
       fake.route(graphqlKey('OverviewSearchPage', { section: 'merged', cursor: 'p10' }), {
         body: { data: { search: noCursor(searchPage([]).data.search) } },
       });
-      const bundle = await runBundle();
+      const bundle = await runBoth();
       expect(bundle.issues).toHaveLength(200);
       expect(bundle.recentlyMerged).toHaveLength(1);
-      expect(ops()).toEqual(['OverviewBundle', 'OverviewIssuesPage', ...Array(9).fill('OverviewSearchPage.merged')]);
+      expect(ops()).toEqual(['OverviewOpen', 'OverviewIssuesPage', 'OverviewRecent', ...Array(9).fill('OverviewSearchPage.merged')]);
     });
 
     it('caps open PRs at 30', async () => {
-      fake.route('OverviewBundle', { body: bundleBody({ prs: nodes(PR_NODE, 35, 900) }) });
-      const bundle = await runBundle();
+      fake.route('OverviewOpen', { body: openBody({ prs: nodes(PR_NODE, 35, 900) }) });
+      const bundle = await runOk('open');
       expect(bundle.prs).toHaveLength(30);
     });
 
     it('a repository with issues disabled gives empty issues and recently-closed, PRs intact', async () => {
       // GraphQL answers an empty issue connection with exit 0; the accepted divergence (spec item 5).
-      fake.route('OverviewBundle', { body: bundleBody({ issues: [], closed: [] }) });
-      const bundle = await runBundle();
+      routeBoth({ issues: [], closed: [] });
+      const bundle = await runBoth();
       expect(bundle.issues).toEqual([]);
       expect(bundle.recentlyClosed).toEqual([]);
       expect(bundle.prs).toHaveLength(1);
@@ -398,29 +460,26 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
 
   // -------------------------------------------------------------------------------------------
   describe('argument guards', () => {
-    it('the first request passes owner, repo and both search strings through -F, the query through -f', async () => {
-      fake.route('OverviewBundle', { body: bundleBody() });
-      await runBundle();
-      const [argv] = fake.calls();
-      expect(argv.slice(0, 2)).toEqual(['api', 'graphql']);
-      const f = fields(argv);
-      expect(f.map(([flag, name]) => `${flag} ${name}`)).toEqual([
-        '-f query', '-F owner', '-F repo', '-F closedQuery', '-F mergedQuery',
-      ]);
-      expect(f.slice(1)).toEqual([
-        ['-F', 'owner', '{owner}'],
-        ['-F', 'repo', '{repo}'],
-        ['-F', 'closedQuery', CLOSED_SEARCH],
-        ['-F', 'mergedQuery', MERGED_SEARCH],
-      ]);
+    it('open passes owner and repo through -F, the query through -f; recent passes both search strings through -F', async () => {
+      routeBoth();
+      await runBoth();
+      const [openArgv, recentArgv] = fake.calls();
+      expect(openArgv.slice(0, 2)).toEqual(['api', 'graphql']);
+      expect(recentArgv.slice(0, 2)).toEqual(['api', 'graphql']);
+      const open = fields(openArgv);
+      expect(open.map(([flag, name]) => `${flag} ${name}`)).toEqual(['-f query', '-F owner', '-F repo']);
+      expect(open.slice(1)).toEqual([['-F', 'owner', '{owner}'], ['-F', 'repo', '{repo}']]);
+      const recent = fields(recentArgv);
+      expect(recent.map(([flag, name]) => `${flag} ${name}`)).toEqual(['-f query', '-F closedQuery', '-F mergedQuery']);
+      expect(recent.slice(1)).toEqual([['-F', 'closedQuery', CLOSED_SEARCH], ['-F', 'mergedQuery', MERGED_SEARCH]]);
     });
 
     it('cursors pass through -f only; follow-up pages carry no other dynamic value', async () => {
-      fake.route('OverviewBundle', { body: bundleBody({ issuesNext: 'i/2+=', mergedNext: 'm2' }) });
+      routeBoth({ issuesNext: 'i/2+=', mergedNext: 'm2' });
       fake.route(graphqlKey('OverviewIssuesPage', { cursor: 'i/2+=' }), { body: issuesPage([ISSUE_NODE]) });
       fake.route(graphqlKey('OverviewSearchPage', { section: 'merged', cursor: 'm2' }), { body: searchPage([MERGED_NODE]) });
-      await runBundle();
-      const [, issuePage, mergedPage] = fake.calls().map(fields);
+      await runBoth();
+      const [, issuePage, , mergedPage] = fake.calls().map(fields);
       expect(issuePage.slice(1)).toEqual([['-F', 'owner', '{owner}'], ['-F', 'repo', '{repo}'], ['-f', 'cursor', 'i/2+=']]);
       expect(mergedPage.slice(1)).toEqual([['-F', 'search', MERGED_SEARCH], ['-f', 'cursor', 'm2']]);
       expect(issuePage[0].slice(0, 2)).toEqual(['-f', 'query']);
@@ -429,14 +488,14 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
 
     it('the query texts are fixed: byte-identical across runs with different data and dates', async () => {
       const queriesOf = () => fake.calls().map(argv => fields(argv).find(([, n]) => n === 'query')![2]);
-      fake.route('OverviewBundle', { body: bundleBody({ mergedNext: 'm2' }) });
+      routeBoth({ mergedNext: 'm2' });
       fake.route(graphqlKey('OverviewSearchPage', { section: 'merged', cursor: 'm2' }), { body: searchPage([MERGED_NODE]) });
-      await runBundle('2026-11-25T12:00:00Z');
+      await runBoth('2026-11-25T12:00:00Z');
       const first = queriesOf();
 
-      fake.route('OverviewBundle', { body: bundleBody({ prs: nodes(PR_NODE, 3, 77), mergedNext: 'zz9' }) });
+      routeBoth({ prs: nodes(PR_NODE, 3, 77), mergedNext: 'zz9' });
       fake.route(graphqlKey('OverviewSearchPage', { section: 'merged', cursor: 'zz9' }), { body: searchPage([]) });
-      await runBundle('2001-01-01T00:00:00Z');
+      await runBoth('2001-01-01T00:00:00Z');
       const second = queriesOf().slice(first.length);
 
       expect(second).toEqual(first);
@@ -448,9 +507,25 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
   });
 
   // -------------------------------------------------------------------------------------------
-  describe('CODEV_SINCE_DATE is validated before any request', () => {
+  describe('the inputs are validated before any request', () => {
     // Run directly through /bin/sh, which Node cannot spawn on native Windows; the
-    // dispatcher case below runs everywhere.
+    // dispatcher cases below run everywhere.
+    it.skipIf(onWindows).each([
+      ['missing', undefined],
+      ['empty', ''],
+      ['all', 'all'],
+      ['both halves', 'open recent'],
+      ['in capitals', 'OPEN'],
+      ['with a trailing newline', 'open\n'],
+    ])('CODEV_OVERVIEW_SECTIONS %s: exits 2 and spawns no gh', (_name, value) => {
+      routeBoth();
+      const r = runDirect({ CODEV_OVERVIEW_SECTIONS: value });
+      expect(r.code).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toContain('CODEV_OVERVIEW_SECTIONS');
+      expect(fake.calls()).toEqual([]);
+    });
+
     it.skipIf(onWindows).each([
       ['missing', undefined],
       ['empty', ''],
@@ -459,19 +534,30 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
       ['with an offset', '2026-11-25T12:00:00+00:00'],
       ['with a trailing qualifier', '2026-11-25T12:00:00Z repo:evil/x'],
       ['with an embedded newline', '2026-11-25T12:00:00Z\nrepo:evil/x'],
-    ])('%s: exits 2 and spawns no gh', (_name, value) => {
-      fake.route('OverviewBundle', { body: bundleBody() });
-      const r = runDirect({ CODEV_SINCE_DATE: value });
+    ])('recent, CODEV_SINCE_DATE %s: exits 2 and spawns no gh', (_name, value) => {
+      routeBoth();
+      const r = runDirect({ CODEV_OVERVIEW_SECTIONS: 'recent', CODEV_SINCE_DATE: value });
       expect(r.code).toBe(2);
       expect(r.stdout).toBe('');
       expect(r.stderr).toContain('CODEV_SINCE_DATE');
       expect(fake.calls()).toEqual([]);
     });
 
+    it.skipIf(onWindows)('open needs no CODEV_SINCE_DATE', () => {
+      fake.route('OverviewOpen', { body: openBody() });
+      const r = runDirect({ CODEV_OVERVIEW_SECTIONS: 'open', CODEV_SINCE_DATE: undefined });
+      expect(r.code).toBe(0);
+      expect(Object.keys(JSON.parse(r.stdout)).sort()).toEqual(['issues', 'prs']);
+      expect(ops()).toEqual(['OverviewOpen']);
+    });
+
     it('through the dispatcher, too', async () => {
-      const result = await runConcept('overview-bundle', '2026-11-25');
-      expect(result.data).toBeNull();
-      expect(result.error?.exitCode).toBe(2);
+      const bad = await runHalf('recent', '2026-11-25');
+      expect(bad.data).toBeNull();
+      expect(bad.error?.exitCode).toBe(2);
+      const none = await runConcept('overview-bundle');
+      expect(none.data).toBeNull();
+      expect(none.error?.exitCode).toBe(2);
       expect(fake.calls()).toEqual([]);
     });
   });
@@ -494,38 +580,38 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
     };
 
     // Reads stderr from a direct /bin/sh run; "errors on both searches" covers this path on Windows.
-    it.skipIf(onWindows)('an error on the closed search alone: recentlyClosed null, the rest populated, exit 0, the reason on stderr', async () => {
-      const body = { data: { repository: lists, closed: null, merged: connection([MERGED_NODE]) }, errors: [error(['closed'])] };
-      fake.route('OverviewBundle', { body, stderr: GH_STDERR, code: 1 });
-      const bundle = await runBundle();
+    it.skipIf(onWindows)('recent, an error on the closed search alone: recentlyClosed null, merged populated, exit 0, the reason on stderr', async () => {
+      const body = { data: { closed: null, merged: connection([MERGED_NODE]) }, errors: [error(['closed'])] };
+      fake.route('OverviewRecent', { body, stderr: GH_STDERR, code: 1 });
+      const bundle = await runOk('recent');
       expect(bundle.recentlyClosed).toBeNull();
       expect(bundle.recentlyMerged).toHaveLength(1);
-      expect(bundle.prs).toHaveLength(1);
-      expect(bundle.issues).toHaveLength(1);
-      const direct = runDirect();
+      const direct = runDirect({ CODEV_OVERVIEW_SECTIONS: 'recent' });
       expect(direct.code).toBe(0);
       expect(direct.stderr).toContain('closed search failed');
     });
 
-    it('errors on both searches: both null, exit 0', async () => {
-      const body = { data: { repository: lists, closed: null, merged: null }, errors: [error(['closed']), error(['merged', 'nodes', 3])] };
-      fake.route('OverviewBundle', { body, stderr: GH_STDERR, code: 1 });
-      const bundle = await runBundle();
+    it('recent, errors on both searches: both null, exit 0', async () => {
+      const body = { data: { closed: null, merged: null }, errors: [error(['closed']), error(['merged', 'nodes', 3])] };
+      fake.route('OverviewRecent', { body, stderr: GH_STDERR, code: 1 });
+      const bundle = await runOk('recent');
       expect(bundle.recentlyClosed).toBeNull();
       expect(bundle.recentlyMerged).toBeNull();
-      expect(bundle.prs).toHaveLength(1);
     });
 
     it.each([
-      ['an error with no path', { data: { repository: lists, closed: connection([]), merged: connection([]) }, errors: [error(undefined)] }],
-      ['an error with an empty path', { data: { repository: lists, closed: connection([]), merged: connection([]) }, errors: [error([])] }],
-      ['an error on the issues path', { data: { repository: { ...lists, issues: null }, closed: connection([]), merged: connection([]) }, errors: [error(['repository', 'issues'])] }],
-      ['one search error plus one list error', { data: { repository: { ...lists, pullRequests: null }, closed: null, merged: connection([]) }, errors: [error(['closed']), error(['repository', 'pullRequests'])] }],
-      ['data: null', { data: null, errors: [error(['closed'])] }],
-      ['non-JSON stdout', 'upstream connect error or disconnect/reset before headers'],
-    ])('%s: whole failure with gh\'s status and stderr', async (_name, body) => {
-      fake.route('OverviewBundle', { body, stderr: GH_STDERR, code: 1 });
-      expectWholeFailure(await runConcept('overview-bundle'), 1, GH_STDERR);
+      ['recent', 'an error with no path', { data: { closed: connection([]), merged: connection([]) }, errors: [error(undefined)] }],
+      ['recent', 'an error with an empty path', { data: { closed: connection([]), merged: connection([]) }, errors: [error([])] }],
+      ['recent', 'an error on another path', { data: { closed: connection([]), merged: connection([]) }, errors: [error(['viewer'])] }],
+      ['recent', 'data: null', { data: null, errors: [error(['closed'])] }],
+      ['recent', 'non-JSON stdout', 'upstream connect error or disconnect/reset before headers'],
+      ['open', 'an error on the issues path', { data: { repository: { ...lists, issues: null } }, errors: [error(['repository', 'issues'])] }],
+      // The open half has no search, so no error of its can be search-local, whatever its path.
+      ['open', 'an error with a search path', { data: { repository: lists }, errors: [error(['closed'])] }],
+      ['open', 'non-JSON stdout', 'upstream connect error or disconnect/reset before headers'],
+    ] as const)('%s, %s: whole failure with gh\'s status and stderr', async (sections, _name, body) => {
+      fake.route(sections === 'open' ? 'OverviewOpen' : 'OverviewRecent', { body, stderr: GH_STDERR, code: 1 });
+      expectWholeFailure(await runHalf(sections), 1, GH_STDERR);
       expect(isRateLimitError(GH_STDERR)).toBe(false);
     });
 
@@ -534,10 +620,10 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
     it.each([
       ['RATE_LIMITED on a search path', error(['closed'], { type: 'RATE_LIMITED' })],
       ['a rate-limit message on a search path', error(['merged'], { message: 'You have exceeded a secondary rate limit.' })],
-    ])('%s: whole failure, gh\'s stderr replayed, and the rate limit named for the limiter', async (_name, err) => {
-      const body = { data: { repository: lists, closed: null, merged: connection([]) }, errors: [err] };
-      fake.route('OverviewBundle', { body, stderr: GH_STDERR, code: 1 });
-      const result = await runConcept('overview-bundle');
+    ])('recent, %s: whole failure, gh\'s stderr replayed, and the rate limit named for the limiter', async (_name, err) => {
+      const body = { data: { closed: null, merged: connection([]) }, errors: [err] };
+      fake.route('OverviewRecent', { body, stderr: GH_STDERR, code: 1 });
+      const result = await runHalf('recent');
       expect(result.data).toBeNull();
       expect(result.error?.exitCode).toBe(1);
       const stderr = result.error?.stderr ?? '';
@@ -547,59 +633,67 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
       expect(isRateLimitError(added)).toBe(true);
     });
 
-    it('a body-only rate limit on a follow-up page is named for the limiter too', async () => {
-      fake.route('OverviewBundle', { body: bundleBody({ issuesNext: 'i2' }) });
+    it('open, a body-only rate limit is named for the limiter too, on the first request and on a follow-up page', async () => {
+      fake.route('OverviewOpen', { body: { data: null, errors: [error(undefined, { type: 'RATE_LIMITED' })] }, stderr: GH_STDERR, code: 1 });
+      const first = await runHalf('open');
+      expect(first.error?.exitCode).toBe(1);
+      expect(isRateLimitError(first.error?.stderr ?? '')).toBe(true);
+
+      fake.route('OverviewOpen', { body: openBody({ issuesNext: 'i2' }) });
       fake.route(graphqlKey('OverviewIssuesPage', { cursor: 'i2' }), {
         body: { data: null, errors: [error(undefined, { type: 'RATE_LIMITED' })] }, stderr: GH_STDERR, code: 1,
       });
-      const result = await runConcept('overview-bundle');
-      expect(result.error?.exitCode).toBe(1);
-      expect(isRateLimitError(result.error?.stderr ?? '')).toBe(true);
+      const page = await runHalf('open');
+      expect(page.error?.exitCode).toBe(1);
+      expect(isRateLimitError(page.error?.stderr ?? '')).toBe(true);
     });
 
-    it('rate-limit text on stderr only: whole failure', async () => {
-      const body = { data: { repository: lists, closed: null, merged: connection([]) }, errors: [error(['closed'])] };
+    it('recent, rate-limit text on stderr only: whole failure', async () => {
+      const body = { data: { closed: null, merged: connection([]) }, errors: [error(['closed'])] };
       const stderr = 'gh: API rate limit exceeded for user ID 1.\n';
-      fake.route('OverviewBundle', { body, stderr, code: 1 });
-      expectWholeFailure(await runConcept('overview-bundle'), 1, stderr);
+      fake.route('OverviewRecent', { body, stderr, code: 1 });
+      expectWholeFailure(await runHalf('recent'), 1, stderr);
     });
 
-    it('a transport failure keeps gh\'s own exit status', async () => {
+    it('a transport failure keeps gh\'s own exit status, in either half', async () => {
       const stderr = 'error connecting to api.github.com\n';
-      fake.route('OverviewBundle', { body: '', stderr, code: 4 });
-      expectWholeFailure(await runConcept('overview-bundle'), 4, stderr);
+      fake.route('OverviewOpen', { body: '', stderr, code: 4 });
+      fake.route('OverviewRecent', { body: '', stderr, code: 4 });
+      expectWholeFailure(await runHalf('open'), 4, stderr);
+      expectWholeFailure(await runHalf('recent'), 4, stderr);
     });
 
-    it('search page 2 fails: that section null, the others intact, exit 0', async () => {
-      fake.route('OverviewBundle', { body: bundleBody({ mergedNext: 'm2' }) });
+    it('recent, search page 2 fails: that section null, the other intact, exit 0', async () => {
+      fake.route('OverviewRecent', { body: recentBody({ mergedNext: 'm2' }) });
       fake.route(graphqlKey('OverviewSearchPage', { section: 'merged', cursor: 'm2' }), { body: '', stderr: 'HTTP 502: Bad Gateway\n', code: 1 });
-      const bundle = await runBundle();
+      const bundle = await runOk('recent');
       expect(bundle.recentlyMerged).toBeNull();
       expect(bundle.recentlyClosed).toHaveLength(1);
-      expect(bundle.prs).toHaveLength(1);
-      expect(bundle.issues).toHaveLength(1);
     });
 
-    it('search page 2 rate-limited: whole failure', async () => {
+    it('recent, search page 2 rate-limited: whole failure', async () => {
       const stderr = 'gh: API rate limit exceeded for user ID 1.\n';
-      fake.route('OverviewBundle', { body: bundleBody({ closedNext: 'c2' }) });
+      fake.route('OverviewRecent', { body: recentBody({ closedNext: 'c2' }) });
       fake.route(graphqlKey('OverviewSearchPage', { section: 'closed', cursor: 'c2' }), { body: '', stderr, code: 1 });
-      expectWholeFailure(await runConcept('overview-bundle'), 1, stderr);
+      expectWholeFailure(await runHalf('recent'), 1, stderr);
     });
 
-    it('issue page 2 fails: whole failure', async () => {
+    it('open, issue page 2 fails: whole failure', async () => {
       const stderr = 'HTTP 502: Bad Gateway\n';
-      fake.route('OverviewBundle', { body: bundleBody({ issuesNext: 'i2' }) });
+      fake.route('OverviewOpen', { body: openBody({ issuesNext: 'i2' }) });
       fake.route(graphqlKey('OverviewIssuesPage', { cursor: 'i2' }), { body: '', stderr, code: 1 });
-      expectWholeFailure(await runConcept('overview-bundle'), 1, stderr);
+      expectWholeFailure(await runHalf('open'), 1, stderr);
     });
 
-    it('a successful response of the wrong shape is a failure, not an empty bundle', async () => {
-      fake.route('OverviewBundle', { body: { data: { repository: null, closed: null, merged: null } } });
-      const result = await runConcept('overview-bundle');
-      expect(result.data).toBeNull();
-      expect(result.error?.exitCode).toBe(1);
-      expect(result.error?.stderr).toContain('unexpected response shape');
+    it('a successful response of the wrong shape is a failure, not an empty half', async () => {
+      fake.route('OverviewOpen', { body: { data: { repository: null } } });
+      fake.route('OverviewRecent', { body: { data: { closed: null, merged: null } } });
+      for (const sections of ['open', 'recent'] as const) {
+        const result = await runHalf(sections);
+        expect(result.data, sections).toBeNull();
+        expect(result.error?.exitCode, sections).toBe(1);
+        expect(result.error?.stderr, sections).toContain('unexpected response shape');
+      }
     });
   });
 
@@ -620,10 +714,10 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
       };
       const closed = { ...CLOSED_NODE, title: HOSTILE, labels: { nodes: [{ name: HOSTILE }] } };
       const merged = { ...MERGED_NODE, title: HOSTILE, body: HOSTILE, headRefName: HOSTILE };
-      fake.route('OverviewBundle', { body: bundleBody({ prs: [pr], issues: [issue], issuesNext: HOSTILE_CURSOR, closed: [closed], merged: [merged] }) });
+      routeBoth({ prs: [pr], issues: [issue], issuesNext: HOSTILE_CURSOR, closed: [closed], merged: [merged] });
       fake.route(graphqlKey('OverviewIssuesPage', { cursor: HOSTILE_CURSOR }), { body: issuesPage([]) });
 
-      const bundle = await runBundle();
+      const bundle = await runBoth();
       expect(bundle.prs![0]).toMatchObject({ title: HOSTILE, body: HOSTILE, author: { login: HOSTILE }, reviewRequests: [HOSTILE] });
       expect(bundle.issues![0]).toMatchObject({ title: HOSTILE, labels: [{ name: HOSTILE }], author: { login: HOSTILE }, assignees: [{ login: HOSTILE }] });
       expect(bundle.recentlyClosed![0]).toMatchObject({ title: HOSTILE, labels: [{ name: HOSTILE }] });
@@ -642,9 +736,9 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
     it('settles promptly, kills the in-flight gh and leaves no temp files', async () => {
       // The limit must fire while gh is in flight. A 3 s limit leaves room for the script to
       // reach its first gh on a loaded machine; a 30 s hang makes "settles promptly" unambiguous.
-      fake.route('OverviewBundle', { sleep: 30 });
+      fake.route('OverviewOpen', { sleep: 30 });
       const started = Date.now();
-      const result = await runConcept('overview-bundle', SINCE, 3000);
+      const result = await runHalf('open', SINCE, 3000);
       expect(Date.now() - started).toBeLessThan(20_000);
       expect(result.data).toBeNull();
       expect(result.error?.timedOut).toBe(true);
@@ -698,32 +792,32 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
       expect(out.toString('latin1')).toBe('"a"\r\n"b"\r\n');
     });
 
-    it('errors on both searches: both null, the lists intact', async () => {
+    it('recent, errors on both searches: both null', async () => {
       const body = {
-        data: { repository: { pullRequests: { nodes: [PR_NODE] }, issues: connection([ISSUE_NODE]) }, closed: null, merged: null },
+        data: { closed: null, merged: null },
         errors: [{ path: ['closed'], message: 'x' }, { path: ['merged'], message: 'y' }],
       };
-      fake.route('OverviewBundle', { body, stderr: 'gh: x\n', code: 1 });
-      const bundle = await runBundle();
+      fake.route('OverviewRecent', { body, stderr: 'gh: x\n', code: 1 });
+      const bundle = await runOk('recent');
       expect(bundle.recentlyClosed).toBeNull();
       expect(bundle.recentlyMerged).toBeNull();
-      expect(bundle.prs).toHaveLength(1);
-      expect(bundle.issues).toHaveLength(1);
     });
 
-    it('paging reads clean cursors: the recorded state gives the same bundle as with a plain jq', async () => {
+    it('paging reads clean cursors: the recorded state gives the same sections as with a plain jq', async () => {
       const recording = readFixture<{ sinceDate: string; issuesPage2Cursor: string; mergedPage2Cursor: string }>('recording.json');
-      fake.route('OverviewBundle', { body: readFixture('graphql-bundle.json') });
+      const halves = recordedHalves();
+      fake.route('OverviewOpen', { body: halves.open });
+      fake.route('OverviewRecent', { body: halves.recent });
       fake.route(graphqlKey('OverviewIssuesPage', { cursor: recording.issuesPage2Cursor }), { body: readFixture('graphql-issues-page-2.json') });
       fake.route(graphqlKey('OverviewSearchPage', { section: 'merged', cursor: recording.mergedPage2Cursor }), { body: readFixture('graphql-merged-page-2.json') });
-      const shimmed = await runBundle(recording.sinceDate);
+      const shimmed = await runBoth(recording.sinceDate);
       const prefix = pathPrefix;
       pathPrefix = '';
-      const plain = await runBundle(recording.sinceDate);
+      const plain = await runBoth(recording.sinceDate);
       pathPrefix = prefix;
       expect(shimmed).toEqual(plain);
-      expect(ops()).toEqual(['OverviewBundle', 'OverviewIssuesPage', 'OverviewSearchPage.merged',
-        'OverviewBundle', 'OverviewIssuesPage', 'OverviewSearchPage.merged']);
+      const once = ['OverviewOpen', 'OverviewIssuesPage', 'OverviewRecent', 'OverviewSearchPage.merged'];
+      expect(ops()).toEqual([...once, ...once]);
     });
   });
 });

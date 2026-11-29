@@ -1,6 +1,7 @@
 /**
  * Spec 1647 — `fetchForOverview('overview-bundle')` with the forge dispatcher spied:
- * the bundle's explicit limits and input, its contract check, and the 24 h post-filter.
+ * the bundle's explicit limits and input for each half, its per-half contract check, and
+ * the 24 h post-filter.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -48,29 +49,50 @@ describe('fetchForOverview(overview-bundle) (Spec 1647)', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('hands the dispatcher the 60 s / 40 MiB limits and a seconds-precision CODEV_SINCE_DATE 24 h back', async () => {
-    dispatcher.mockResolvedValue(ok({ prs: [], issues: [], recentlyClosed: [], recentlyMerged: [] }));
-    await fetchForOverview('overview-bundle', '/ws');
+  it('open: hands the dispatcher the 60 s / 40 MiB limits and the sections, with no date', async () => {
+    dispatcher.mockResolvedValue(ok({ prs: [], issues: [] }));
+    await fetchForOverview('overview-bundle', '/ws', 'open');
     expect(OVERVIEW_BUNDLE_TIMEOUT_MS).toBe(60_000);
     expect(OVERVIEW_BUNDLE_MAX_BUFFER).toBe(40 * 1024 * 1024);
     expect(dispatcher).toHaveBeenCalledTimes(1);
     expect(dispatcher).toHaveBeenCalledWith(
       'overview-bundle',
-      { CODEV_SINCE_DATE: '2026-11-26T12:00:00Z' },
+      { CODEV_OVERVIEW_SECTIONS: 'open' },
       { cwd: '/ws', timeoutMs: 60_000, maxBuffer: 40 * 1024 * 1024 },
     );
   });
 
+  it('recent: hands the dispatcher the same limits and a seconds-precision CODEV_SINCE_DATE 24 h back', async () => {
+    dispatcher.mockResolvedValue(ok({ recentlyClosed: [], recentlyMerged: [] }));
+    await fetchForOverview('overview-bundle', '/ws', 'recent');
+    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(dispatcher).toHaveBeenCalledWith(
+      'overview-bundle',
+      { CODEV_OVERVIEW_SECTIONS: 'recent', CODEV_SINCE_DATE: '2026-11-26T12:00:00Z' },
+      { cwd: '/ws', timeoutMs: 60_000, maxBuffer: 40 * 1024 * 1024 },
+    );
+  });
+
+  it('refuses to run the bundle without its sections', async () => {
+    await expect(fetchForOverview('overview-bundle', '/ws')).rejects.toThrow('overview-bundle needs its sections');
+    expect(dispatcher).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ['non-JSON (the dispatcher parses it to null)', null, 'not JSON'],
-    ['an array', [], 'not an object'],
-    ['a JSON scalar', 3, 'not an object'],
-    ['a missing issues key', { prs: [], recentlyClosed: [], recentlyMerged: [] }, 'missing issues'],
-    ['prs: "x"', { prs: 'x', issues: [], recentlyClosed: [], recentlyMerged: [] }, 'prs is neither an array nor null'],
-    ['recentlyMerged: {}', { prs: [], issues: [], recentlyClosed: [], recentlyMerged: {} }, 'recentlyMerged is neither an array nor null'],
-  ])('malformed output, %s, is a whole failure naming what is wrong', async (_label, output, reason) => {
+    ['open', 'non-JSON (the dispatcher parses it to null)', null, 'not JSON'],
+    ['open', 'an array', [], 'not an object'],
+    ['recent', 'a JSON scalar', 3, 'not an object'],
+    ['open', 'a missing issues key', { prs: [] }, 'missing issues'],
+    ['recent', 'a missing recentlyClosed key', { recentlyMerged: [] }, 'missing recentlyClosed'],
+    ['open', 'prs: "x"', { prs: 'x', issues: [] }, 'prs is neither an array nor null'],
+    ['recent', 'recentlyMerged: {}', { recentlyClosed: [], recentlyMerged: {} }, 'recentlyMerged is neither an array nor null'],
+    ['open', 'all four sections', { prs: [], issues: [], recentlyClosed: [], recentlyMerged: [] }, 'recentlyClosed in the open sections'],
+    ['recent', 'all four sections', { prs: [], issues: [], recentlyClosed: [], recentlyMerged: [] }, 'prs in the recent sections'],
+    ['recent', 'the open half', { prs: [], issues: [] }, 'prs in the recent sections'],
+    ['open', 'one section of the other half', { prs: [], issues: [], recentlyMerged: [] }, 'recentlyMerged in the open sections'],
+  ] as const)('%s: malformed output, %s, is a whole failure naming what is wrong', async (sections, _label, output, reason) => {
     dispatcher.mockResolvedValue(ok(output));
-    const result = await fetchForOverview('overview-bundle', '/ws');
+    const result = await fetchForOverview('overview-bundle', '/ws', sections);
     expect(result.data).toBeNull();
     expect(result.malformed).toBe(reason);
     expect(result.error).toEqual({
@@ -84,37 +106,42 @@ describe('fetchForOverview(overview-bundle) (Spec 1647)', () => {
       error: { message: 'Command failed', stderr: 'gh: API rate limit exceeded', exitCode: 1, timedOut: false },
     };
     dispatcher.mockResolvedValue(failure);
-    const result = await fetchForOverview('overview-bundle', '/ws');
+    const result = await fetchForOverview('overview-bundle', '/ws', 'open');
     expect(result).toEqual(failure);
     expect(result).not.toHaveProperty('malformed');
   });
 
-  it('keeps null sections through the 24 h filter', async () => {
-    dispatcher.mockResolvedValue(ok({ prs: null, issues: [ISSUE], recentlyClosed: null, recentlyMerged: null }));
-    const result = await fetchForOverview('overview-bundle', '/ws');
-    expect(result.error).toBeNull();
-    expect(result.data).toEqual({ prs: null, issues: [ISSUE], recentlyClosed: null, recentlyMerged: null });
+  it('keeps null sections, and the 24 h filter keeps a null search section', async () => {
+    dispatcher.mockResolvedValue(ok({ prs: null, issues: [ISSUE] }));
+    const open = await fetchForOverview('overview-bundle', '/ws', 'open');
+    expect(open.error).toBeNull();
+    expect(open.data).toEqual({ prs: null, issues: [ISSUE] });
+
+    dispatcher.mockResolvedValue(ok({ recentlyClosed: null, recentlyMerged: null }));
+    const recent = await fetchForOverview('overview-bundle', '/ws', 'recent');
+    expect(recent.error).toBeNull();
+    expect(recent.data).toEqual({ recentlyClosed: null, recentlyMerged: null });
   });
 
-  it('drops out-of-window items from both search sections and leaves the open lists alone', async () => {
+  it('drops out-of-window items from both search sections, and never filters the open lists', async () => {
     dispatcher.mockResolvedValue(ok({
-      prs: [PR],
-      issues: [ISSUE],
       recentlyClosed: [closed(1, 1), closed(2, 25), closed(3, 23.9)],
       recentlyMerged: [merged(4, 30), merged(5, 2)],
     }));
-    const result = await fetchForOverview('overview-bundle', '/ws');
-    expect(result.data).toEqual({
-      prs: [PR],
-      issues: [ISSUE],
+    const recent = await fetchForOverview('overview-bundle', '/ws', 'recent');
+    expect(recent.data).toEqual({
       recentlyClosed: [closed(1, 1), closed(3, 23.9)],
       recentlyMerged: [merged(5, 2)],
     });
+
+    dispatcher.mockResolvedValue(ok({ prs: [PR], issues: [ISSUE] }));
+    const open = await fetchForOverview('overview-bundle', '/ws', 'open');
+    expect(open.data).toEqual({ prs: [PR], issues: [ISSUE] });
   });
 
-  it('ignores extra top-level keys', async () => {
-    dispatcher.mockResolvedValue(ok({ prs: [], issues: [], recentlyClosed: [], recentlyMerged: [], viewer: 'x' }));
-    const result = await fetchForOverview('overview-bundle', '/ws');
-    expect(result.data).toEqual({ prs: [], issues: [], recentlyClosed: [], recentlyMerged: [] });
+  it('ignores other top-level keys', async () => {
+    dispatcher.mockResolvedValue(ok({ prs: [], issues: [], viewer: 'x' }));
+    const result = await fetchForOverview('overview-bundle', '/ws', 'open');
+    expect(result.data).toEqual({ prs: [], issues: [] });
   });
 });

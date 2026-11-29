@@ -23,7 +23,7 @@ import {
 import type { RateLimitProbeResult } from './forge-rate-limit.js';
 import type { OverviewPlan } from './overview-budget.js';
 import { getRepoInfo } from './team-github.js';
-import type { IssueViewResult, PrListItem, PrViewResult, IssueListItem, OverviewBundleResult } from './forge-contracts.js';
+import type { IssueViewResult, PrListItem, PrViewResult, IssueListItem, OverviewBundleOpen, OverviewBundleRecent, OverviewBundleSections } from './forge-contracts.js';
 import { ISSUE_KEY_SOURCE, canonicalIssueId } from './issue-id.js';
 
 // =============================================================================
@@ -295,7 +295,11 @@ export function overviewPlan(cwd: string): OverviewPlan {
 export const OVERVIEW_BUNDLE_TIMEOUT_MS = 60_000;
 export const OVERVIEW_BUNDLE_MAX_BUFFER = 40 * 1024 * 1024;
 
-const OVERVIEW_BUNDLE_SECTIONS = ['prs', 'issues', 'recentlyClosed', 'recentlyMerged'] as const;
+/** The section keys of each half of `overview-bundle`'s output. */
+const OVERVIEW_BUNDLE_KEYS: Record<OverviewBundleSections, readonly [string, string]> = {
+  open: ['prs', 'issues'],
+  recent: ['recentlyClosed', 'recentlyMerged'],
+};
 
 export interface OverviewFetchResult extends ForgeCommandResult {
   /**
@@ -305,12 +309,19 @@ export interface OverviewFetchResult extends ForgeCommandResult {
   malformed?: string;
 }
 
-/** What is wrong with an `overview-bundle` output, or null when it meets the contract. */
-function bundleContractViolation(output: unknown): string | null {
+/**
+ * What is wrong with an `overview-bundle` output for the half asked for, or null when it
+ * meets the contract: exactly that half's two sections, each an array or null.
+ */
+function bundleContractViolation(output: unknown, sections: OverviewBundleSections): string | null {
   // The dispatcher turns empty or unparseable stdout into null.
   if (output === null || output === undefined) return 'not JSON';
   if (typeof output !== 'object' || Array.isArray(output)) return 'not an object';
-  for (const key of OVERVIEW_BUNDLE_SECTIONS) {
+  const other = OVERVIEW_BUNDLE_KEYS[sections === 'open' ? 'recent' : 'open'];
+  for (const key of other) {
+    if (key in output) return `${key} in the ${sections} sections`;
+  }
+  for (const key of OVERVIEW_BUNDLE_KEYS[sections]) {
     if (!(key in output)) return `missing ${key}`;
     const section = (output as Record<string, unknown>)[key];
     if (section !== null && !Array.isArray(section)) return `${key} is neither an array nor null`;
@@ -318,8 +329,15 @@ function bundleContractViolation(output: unknown): string | null {
   return null;
 }
 
-/** Run one overview concept, post-processed exactly like its `fetch*` counterpart. */
-export async function fetchForOverview(concept: OverviewConcept, cwd: string): Promise<OverviewFetchResult> {
+/**
+ * Run one overview concept, post-processed exactly like its `fetch*` counterpart.
+ * `sections` selects the half of `overview-bundle` to fetch, and is required for it.
+ */
+export async function fetchForOverview(
+  concept: OverviewConcept,
+  cwd: string,
+  sections?: OverviewBundleSections,
+): Promise<OverviewFetchResult> {
   switch (concept) {
     case 'user-identity': {
       const r = await executeForgeCommandDetailed(concept, {}, { cwd, raw: true });
@@ -331,25 +349,28 @@ export async function fetchForOverview(concept: OverviewConcept, cwd: string): P
       return { ...r, data: withinLast24h(r.data, concept === 'recently-closed' ? 'closedAt' : 'mergedAt') };
     }
     case 'overview-bundle':
-      return fetchOverviewBundle(cwd);
+      if (sections === undefined) throw new Error('overview-bundle needs its sections (open or recent)');
+      return fetchOverviewBundle(cwd, sections);
     default:
       return executeForgeCommandDetailed(concept, {}, { cwd });
   }
 }
 
 /**
- * Run `overview-bundle`, hold its output to the contract, and post-filter both
- * search sections to the last 24 hours as their own concepts are. Malformed
- * output is a whole-bundle failure; extra top-level keys are dropped.
+ * Run one half of `overview-bundle`, hold its output to the contract, and post-filter
+ * both search sections to the last 24 hours as their own concepts are. Malformed
+ * output is a whole-call failure; other top-level keys are dropped.
  */
-async function fetchOverviewBundle(cwd: string): Promise<OverviewFetchResult> {
-  const r = await executeForgeCommandDetailed('overview-bundle', { CODEV_SINCE_DATE: sinceTimestamp24h() }, {
+async function fetchOverviewBundle(cwd: string, sections: OverviewBundleSections): Promise<OverviewFetchResult> {
+  const env: Record<string, string> = { CODEV_OVERVIEW_SECTIONS: sections };
+  if (sections === 'recent') env.CODEV_SINCE_DATE = sinceTimestamp24h();
+  const r = await executeForgeCommandDetailed('overview-bundle', env, {
     cwd,
     timeoutMs: OVERVIEW_BUNDLE_TIMEOUT_MS,
     maxBuffer: OVERVIEW_BUNDLE_MAX_BUFFER,
   });
   if (r.error) return r;
-  const malformed = bundleContractViolation(r.data);
+  const malformed = bundleContractViolation(r.data, sections);
   if (malformed !== null) {
     return {
       data: null,
@@ -357,12 +378,14 @@ async function fetchOverviewBundle(cwd: string): Promise<OverviewFetchResult> {
       malformed,
     };
   }
-  const bundle = r.data as OverviewBundleResult;
-  const data: OverviewBundleResult = {
-    prs: bundle.prs,
-    issues: bundle.issues,
-    recentlyClosed: withinLast24h(bundle.recentlyClosed, 'closedAt') as OverviewBundleResult['recentlyClosed'],
-    recentlyMerged: withinLast24h(bundle.recentlyMerged, 'mergedAt') as OverviewBundleResult['recentlyMerged'],
+  if (sections === 'open') {
+    const { prs, issues } = r.data as OverviewBundleOpen;
+    return { data: { prs, issues } satisfies OverviewBundleOpen, error: null };
+  }
+  const { recentlyClosed, recentlyMerged } = r.data as OverviewBundleRecent;
+  const data: OverviewBundleRecent = {
+    recentlyClosed: withinLast24h(recentlyClosed, 'closedAt') as OverviewBundleRecent['recentlyClosed'],
+    recentlyMerged: withinLast24h(recentlyMerged, 'mergedAt') as OverviewBundleRecent['recentlyMerged'],
   };
   return { data, error: null };
 }

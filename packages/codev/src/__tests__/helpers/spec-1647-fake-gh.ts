@@ -134,13 +134,16 @@ export class FakeGh {
     return JSON.stringify({ ...extra, violations: this.violations(), calls });
   }
 
+  /** Set the answer for `key`, replacing every part of an earlier route for it. */
   route(key: string, r: Route): void {
     const base = path.join(this.dir, 'routes', key);
     const body = r.body === undefined ? '' : typeof r.body === 'string' ? r.body : JSON.stringify(r.body);
     fs.writeFileSync(`${base}.json`, body);
-    if (r.stderr !== undefined) fs.writeFileSync(`${base}.err`, r.stderr);
-    if (r.code !== undefined) fs.writeFileSync(`${base}.code`, String(r.code));
-    if (r.sleep !== undefined) fs.writeFileSync(`${base}.sleep`, String(r.sleep));
+    const parts: Array<[string, string | number | undefined]> = [['err', r.stderr], ['code', r.code], ['sleep', r.sleep]];
+    for (const [ext, value] of parts) {
+      if (value !== undefined) fs.writeFileSync(`${base}.${ext}`, String(value));
+      else fs.rmSync(`${base}.${ext}`, { force: true });
+    }
   }
 
   /** argv of every call, in order. */

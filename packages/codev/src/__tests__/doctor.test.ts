@@ -574,9 +574,9 @@ describe('doctor command', () => {
       loadForgeConfigMock.mockImplementation(() => null);
     });
 
-    it('default github: bundled, 20 idle and 60 under churn', async () => {
+    it('default github: bundled, 26 idle and 66 under churn', async () => {
       expect(overviewLine(await overviewOutput(null)))
-        .toEqual([expect.stringContaining('bundled — 20 forge calls/h idle, 60 under constant invalidation')]);
+        .toEqual([expect.stringContaining('bundled — 26 forge calls/h idle, 66 under constant invalidation')]);
     });
 
     it('an issue-list override: four calls, 52 idle and 132 under churn', async () => {

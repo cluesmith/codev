@@ -3,12 +3,17 @@
  * concept scripts against the fake `gh` in src/__tests__/helpers/spec-1647-fake-gh.ts,
  * answering from the state recorded in src/__tests__/fixtures/spec-1647-overview-bundle.
  *
+ * The recorded state is one combined response; the bundle's two halves (`open`, `recent`)
+ * are answered from its two parts.
+ *
  * Pins:
- *   1. Process counts: one bundle invocation per TTL, one `gh` process per invocation on a
- *      repository with 100 or fewer open issues and two on a larger one, plus the identity call.
+ *   1. Process counts: the open-lists half once per list TTL and the searches half once per
+ *      search TTL, one `gh` process per invocation on a repository with 100 or fewer open
+ *      issues and two for the open half on a larger one, plus the identity call.
  *   2. Parity: for the recorded state, four-call mode's `OverviewData` deep-equals bundle mode's.
  *   3. Configuration really selects the command that runs: a constituent override, and a
- *      malformed bundle override reported with its reason.
+ *      malformed bundle override reported with its reason, including one that ignores
+ *      `CODEV_OVERVIEW_SECTIONS` and answers with all four sections.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -16,7 +21,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { FakeGh, graphqlKey, operation, scriptTestTimeoutMs, withJq } from '../../__tests__/helpers/spec-1647-fake-gh.js';
-import { LIST_TTL_MS } from '../../lib/overview-budget.js';
+import { LIST_TTL_MS, SEARCH_TTL_MS } from '../../lib/overview-budget.js';
 
 const { dbState } = vi.hoisted(() => ({ dbState: { globalDbPath: '' } }));
 vi.mock('../db/index.js', async (importOriginal) => {
@@ -30,12 +35,18 @@ const FIXTURES = path.resolve(import.meta.dirname, '..', '..', '__tests__', 'fix
 const readFixture = <T = any>(name: string): T => JSON.parse(fs.readFileSync(path.join(FIXTURES, name), 'utf-8')) as T;
 const recording = readFixture<{ recordedAt: string; issuesPage2Cursor: string; mergedPage2Cursor: string }>('recording.json');
 
-/** The recorded first response, with each connection's `hasNextPage` set as a test needs. */
-function firstPage(next: { issues: boolean; merged: boolean }) {
+/**
+ * The recorded first response, split into the two halves' first responses, with each
+ * connection's `hasNextPage` set as a test needs (as recorded when omitted).
+ */
+function firstPages(next: { issues?: boolean; merged?: boolean } = {}) {
   const body = readFixture('graphql-bundle.json');
-  body.data.repository.issues.pageInfo.hasNextPage = next.issues;
-  body.data.merged.pageInfo.hasNextPage = next.merged;
-  return body;
+  if (next.issues !== undefined) body.data.repository.issues.pageInfo.hasNextPage = next.issues;
+  if (next.merged !== undefined) body.data.merged.pageInfo.hasNextPage = next.merged;
+  return {
+    open: { data: { repository: body.data.repository } },
+    recent: { data: { closed: body.data.closed, merged: body.data.merged } },
+  };
 }
 
 // The scripts spawn a few dozen short processes per refresh (gh, jq, sh). This runs on native
@@ -81,11 +92,16 @@ describe.skipIf(!withJq)('Spec 1647 — OverviewCache over the real scripts and 
   /** The cache's view of a refresh, for a call-count assertion's failure message. */
   const seen = (data: { forgeStatus?: string; errors?: unknown }) => fake.diagnosis({ forgeStatus: data.forgeStatus, errors: data.errors });
   const tally = () => ops().reduce<Record<string, number>>((t, op) => ({ ...t, [op]: (t[op] ?? 0) + 1 }), {});
+  const routeFirstPages = (next: { issues?: boolean; merged?: boolean } = {}) => {
+    const pages = firstPages(next);
+    fake.route('OverviewOpen', { body: pages.open });
+    fake.route('OverviewRecent', { body: pages.recent });
+  };
 
   // -------------------------------------------------------------------------------------------
   describe('process counts', () => {
-    it('100 or fewer open issues: one gh process per bundle invocation, one invocation per TTL', async () => {
-      fake.route('OverviewBundle', { body: firstPage({ issues: false, merged: false }) });
+    it('100 or fewer open issues: one gh process per invocation; the open lists once per list TTL, the searches once per search TTL', async () => {
+      routeFirstPages({ issues: false, merged: false });
       const ws = workspace('small');
       const cache = new OverviewCache({ now });
       const start = clock;
@@ -94,18 +110,21 @@ describe.skipIf(!withJq)('Spec 1647 — OverviewCache over the real scripts and 
         clock += 2_500;
         await cache.getOverview(ws);
       }
-      expect(tally(), seen(data)).toEqual({ OverviewBundle: 1, 'api user': 1 });
+      expect(tally(), seen(data)).toEqual({ OverviewOpen: 1, OverviewRecent: 1, 'api user': 1 });
       expect(data.forgeStatus).toBe('ok');
       expect(data.pendingPRs).toHaveLength(6);
       expect(data.backlog.length).toBeGreaterThan(0);
 
       clock = start + LIST_TTL_MS;
       await cache.getOverview(ws);
-      expect(tally()).toEqual({ OverviewBundle: 2, 'api user': 1 });
+      expect(tally()).toEqual({ OverviewOpen: 2, OverviewRecent: 1, 'api user': 1 });
+      clock = start + SEARCH_TTL_MS;
+      await cache.getOverview(ws);
+      expect(tally()).toEqual({ OverviewOpen: 3, OverviewRecent: 2, 'api user': 1 });
     });
 
-    it('more than 100 open issues: two gh processes per invocation (first page, then issues only)', async () => {
-      fake.route('OverviewBundle', { body: firstPage({ issues: true, merged: false }) });
+    it('more than 100 open issues: two gh processes for the open half (first page, then issues only)', async () => {
+      routeFirstPages({ issues: true, merged: false });
       fake.route(graphqlKey('OverviewIssuesPage', { cursor: recording.issuesPage2Cursor }), {
         body: readFixture('graphql-issues-page-2.json'),
       });
@@ -115,11 +134,11 @@ describe.skipIf(!withJq)('Spec 1647 — OverviewCache over the real scripts and 
       const data = await cache.getOverview(ws);
       clock += 2_500;
       await cache.getOverview(ws);
-      expect(tally(), seen(data)).toEqual({ OverviewBundle: 1, OverviewIssuesPage: 1, 'api user': 1 });
+      expect(tally(), seen(data)).toEqual({ OverviewOpen: 1, OverviewIssuesPage: 1, OverviewRecent: 1, 'api user': 1 });
 
       clock = start + LIST_TTL_MS;
       await cache.getOverview(ws);
-      expect(tally()).toEqual({ OverviewBundle: 2, OverviewIssuesPage: 2, 'api user': 1 });
+      expect(tally()).toEqual({ OverviewOpen: 2, OverviewIssuesPage: 2, OverviewRecent: 1, 'api user': 1 });
     });
   });
 
@@ -130,7 +149,7 @@ describe.skipIf(!withJq)('Spec 1647 — OverviewCache over the real scripts and 
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.parse(recording.recordedAt));
     clock = Date.now();
-    fake.route('OverviewBundle', { body: readFixture('graphql-bundle.json') });
+    routeFirstPages();
     fake.route(graphqlKey('OverviewIssuesPage', { cursor: recording.issuesPage2Cursor }), { body: readFixture('graphql-issues-page-2.json') });
     fake.route(graphqlKey('OverviewSearchPage', { section: 'merged', cursor: recording.mergedPage2Cursor }), { body: readFixture('graphql-merged-page-2.json') });
     fake.route('pr-list', { body: readFixture('gh-pr-list.json') });
@@ -143,7 +162,7 @@ describe.skipIf(!withJq)('Spec 1647 — OverviewCache over the real scripts and 
     const fourCall = await new OverviewCache({ now }).getOverview(workspace('four-call', { 'overview-bundle': null }));
     const fourCallOps = ops().slice(bundledOps.length);
 
-    expect(bundledOps.sort(), seen(bundled)).toEqual(['OverviewBundle', 'OverviewIssuesPage', 'OverviewSearchPage.merged', 'api user']);
+    expect(bundledOps.sort(), seen(bundled)).toEqual(['OverviewIssuesPage', 'OverviewOpen', 'OverviewRecent', 'OverviewSearchPage.merged', 'api user']);
     expect(fourCallOps.sort(), seen(fourCall)).toEqual(['api user', 'issue list', 'issue list', 'pr list', 'pr list']);
     expect(bundled.forgeStatus).toBe('ok');
     // Not vacuous: every section has content, and the 24 h window both kept and dropped items.
@@ -172,16 +191,52 @@ describe.skipIf(!withJq)('Spec 1647 — OverviewCache over the real scripts and 
       expect(data.forgeStatus).toBe('ok');
     });
 
-    it('a malformed overview-bundle override fails the whole bundle, with the reason in the errors text', async () => {
-      const bundleFile = path.join(root, 'bundle.json');
-      fs.writeFileSync(bundleFile, JSON.stringify({ prs: 'x', issues: [], recentlyClosed: [], recentlyMerged: [] }));
-      const ws = workspace('malformed', { 'overview-bundle': `cat "${bundleFile}"` });
+    /** An override that answers each half from its own file, as the contract asks. */
+    const halvesOverride = (open: unknown, recent: unknown) => {
+      const openFile = path.join(root, 'open.json');
+      const recentFile = path.join(root, 'recent.json');
+      fs.writeFileSync(openFile, JSON.stringify(open));
+      fs.writeFileSync(recentFile, JSON.stringify(recent));
+      return `if [ "$CODEV_OVERVIEW_SECTIONS" = open ]; then cat "${openFile}"; else cat "${recentFile}"; fi`;
+    };
+
+    it('an overview-bundle override that honours its input feeds all four sections', async () => {
+      const issue = {
+        number: 5, title: 'From the override', url: 'https://example.test/issues/5', labels: [],
+        createdAt: '2026-11-01T00:00:00Z', author: { login: 'eve' }, assignees: [],
+      };
+      const ws = workspace('halves', {
+        'overview-bundle': halvesOverride({ prs: [], issues: [issue] }, { recentlyClosed: [], recentlyMerged: [] }),
+      });
+      const data = await new OverviewCache({ now }).getOverview(ws);
+      expect(ops()).toEqual(['api user']);
+      expect(data.backlog.map(b => [b.id, b.title])).toEqual([['5', 'From the override']]);
+      expect(data.forgeStatus).toBe('ok');
+    });
+
+    it('a malformed overview-bundle override fails its half, with the reason in the errors text', async () => {
+      const ws = workspace('malformed', {
+        'overview-bundle': halvesOverride({ prs: 'x', issues: [] }, { recentlyClosed: [], recentlyMerged: [] }),
+      });
       const data = await new OverviewCache({ now }).getOverview(ws);
       expect(ops()).toEqual(['api user']);
       expect(data.forgeStatus).toBe('unavailable');
       expect(data.errors).toEqual({
         prs: 'overview-bundle output malformed (prs is neither an array nor null) — could not fetch PRs',
         issues: 'overview-bundle output malformed (prs is neither an array nor null) — could not fetch issues',
+      });
+    });
+
+    it('an override that ignores CODEV_OVERVIEW_SECTIONS and answers with all four sections is malformed', async () => {
+      const bundleFile = path.join(root, 'bundle.json');
+      fs.writeFileSync(bundleFile, JSON.stringify({ prs: [], issues: [], recentlyClosed: [], recentlyMerged: [] }));
+      const ws = workspace('all-four', { 'overview-bundle': `cat "${bundleFile}"` });
+      const data = await new OverviewCache({ now }).getOverview(ws);
+      expect(ops()).toEqual(['api user']);
+      expect(data.forgeStatus).toBe('unavailable');
+      expect(data.errors).toEqual({
+        prs: 'overview-bundle output malformed (recentlyClosed in the open sections) — could not fetch PRs',
+        issues: 'overview-bundle output malformed (recentlyClosed in the open sections) — could not fetch issues',
       });
     });
   });

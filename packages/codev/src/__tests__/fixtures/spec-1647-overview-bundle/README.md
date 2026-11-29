@@ -19,7 +19,7 @@ Used by `spec-1647-overview-bundle-script.test.ts` to prove that each section of
 
 | file | captured from |
 |---|---|
-| `graphql-bundle.json` | the script's `OverviewBundle` request |
+| `graphql-bundle.json` | the script's first request, when it fetched all four sections in one query (`OverviewBundle`). The script now fetches them in two halves, `OverviewOpen` (`data.repository`) and `OverviewRecent` (`data.closed`, `data.merged`), which select exactly those fields, so the tests answer each half with its part of this response |
 | `graphql-issues-page-2.json` | the script's `OverviewIssuesPage` request (cursor in `recording.json`) |
 | `graphql-merged-page-2.json` | the script's `OverviewSearchPage` request for the merged search (cursor in `recording.json`) |
 | `gh-pr-list.json` | `gh pr list --json number,title,url,reviewDecision,body,createdAt,author,reviewRequests,isDraft` |

@@ -15,7 +15,7 @@ export const USER_TTL_MS = 3_600_000;
 /** A list refetches at most once per minute per workspace because of invalidation. */
 export const INVALIDATE_DEBOUNCE_MS = 60_000;
 
-/** The four concepts one `overview-bundle` call replaces. */
+/** The four concepts `overview-bundle`'s two halves replace. */
 export const OVERVIEW_CONSTITUENTS = ['pr-list', 'issue-list', 'recently-closed', 'recently-merged'] as const;
 export type OverviewConstituent = (typeof OVERVIEW_CONSTITUENTS)[number];
 
@@ -54,11 +54,14 @@ const HOUR_MS = 3_600_000;
 /**
  * Forge calls (concept invocations) per hour for one watched workspace.
  * `user-identity` is excluded: it is hourly and independent of the mode.
+ * Bundled, the open-lists half refreshes as a list and the searches half as a
+ * search: 26 calls idle (46 GraphQL points on GitHub, at 2 and 1 a call), 66
+ * under constant invalidation (126 points).
  */
 export function projectHourlyForgeCalls(plan: OverviewPlan): HourlyForgeCalls {
   const list: HourlyForgeCalls = { idle: HOUR_MS / LIST_TTL_MS, churn: HOUR_MS / INVALIDATE_DEBOUNCE_MS };
-  if (plan.mode === 'bundled') return list;
   const search = HOUR_MS / SEARCH_TTL_MS;
+  if (plan.mode === 'bundled') return { idle: list.idle + search, churn: list.churn + search };
   return plan.runnable.reduce<HourlyForgeCalls>(
     (total, concept) => OPEN_LISTS.has(concept)
       ? { idle: total.idle + list.idle, churn: total.churn + list.churn }

@@ -30,9 +30,13 @@ vi.mock('../lib/github.js', async (importOriginal) => {
   return {
     ...actual,
     overviewBackend: () => 'gh',
-    fetchForOverview: async (concept: string): Promise<ForgeCommandResult> => {
+    // The bundle's halves are recorded as `overview-bundle:open` and `overview-bundle:recent`.
+    fetchForOverview: async (concept: string, _cwd: string, sections?: string): Promise<ForgeCommandResult> => {
+      if (concept === 'overview-bundle') {
+        fake.calls.push(`${concept}:${sections}`);
+        return { data: sections === 'open' ? { prs: [], issues: [] } : { recentlyClosed: [], recentlyMerged: [] }, error: null };
+      }
       fake.calls.push(concept);
-      if (concept === 'overview-bundle') return { data: { prs: [], issues: [], recentlyClosed: [], recentlyMerged: [] }, error: null };
       return { data: concept === 'user-identity' ? 'octocat' : [], error: null };
     },
   };
@@ -120,7 +124,8 @@ describe('resolveOverviewPlan (Spec 1647, Desired State item 7)', () => {
 
 describe('projectHourlyForgeCalls (Spec 1647, Desired State item 9)', () => {
   it.each<[string, ForgeConfig | null, number, number]>([
-    ['bundled', null, 20, 60],
+    // The open-lists half as a list plus the searches half as a search.
+    ['bundled', null, 26, 66],
     ['four-call, all four runnable', { 'pr-list': 'my-prs' }, 52, 132],
     ['four-call, recently-merged disabled', { 'recently-merged': null }, 46, 126],
     ['four-call, issue-list disabled', { 'issue-list': null }, 32, 72],
@@ -131,7 +136,7 @@ describe('projectHourlyForgeCalls (Spec 1647, Desired State item 9)', () => {
   it('is computed from the cache constants', () => {
     const hour = 3_600_000;
     expect(projectHourlyForgeCalls({ mode: 'bundled', bypassed: [] })).toEqual({
-      idle: hour / LIST_TTL_MS, churn: hour / INVALIDATE_DEBOUNCE_MS,
+      idle: hour / LIST_TTL_MS + hour / SEARCH_TTL_MS, churn: hour / INVALIDATE_DEBOUNCE_MS + hour / SEARCH_TTL_MS,
     });
     const searchesOnly: OverviewPlan = {
       mode: 'four-call', cause: { kind: 'constituents', overridden: [], disabled: [] }, runnable: ['recently-closed'],
@@ -168,7 +173,7 @@ describe('doctor overview line text (Spec 1647)', () => {
   });
 
   it('appends the projection to the reason', () => {
-    expect(formatOverviewLine(plan(null))).toBe('bundled — 20 forge calls/h idle, 60 under constant invalidation');
+    expect(formatOverviewLine(plan(null))).toBe('bundled — 26 forge calls/h idle, 66 under constant invalidation');
     expect(formatOverviewLine(plan({ 'issue-list': 'i' })))
       .toBe('four calls: issue-list overridden — 52 forge calls/h idle, 132 under constant invalidation');
   });
@@ -235,30 +240,41 @@ describe('OverviewCache reads the projected TTLs (Spec 1647)', () => {
     expect(INVALIDATE_DEBOUNCE_MS).toBeLessThan(LIST_TTL_MS); // the refetch is invalidation's, not the TTL's
   });
 
-  it('bundled: refetches the bundle at exactly LIST_TTL_MS and, invalidated, at exactly INVALIDATE_DEBOUNCE_MS', async () => {
+  it('bundled: refetches the open half at exactly LIST_TTL_MS and, invalidated, at exactly INVALIDATE_DEBOUNCE_MS; the searches half at exactly SEARCH_TTL_MS', async () => {
+    const open = 'overview-bundle:open';
+    const recent = 'overview-bundle:recent';
     const cache = new OverviewCache({ now: () => clock });
     const start = clock;
     await cache.getOverview(tmpDir);
-    expect(count('overview-bundle')).toBe(1);
+    expect(count(open)).toBe(1);
+    expect(count(recent)).toBe(1);
 
     clock = start + LIST_TTL_MS - 1;
     await cache.getOverview(tmpDir);
-    expect(count('overview-bundle')).toBe(1);
+    expect(count(open)).toBe(1);
 
     clock = start + LIST_TTL_MS;
     await cache.getOverview(tmpDir);
-    expect(count('overview-bundle')).toBe(2);
+    expect(count(open)).toBe(2);
 
     const refetchedAt = clock;
     clock = refetchedAt + 1;
     cache.invalidate();
     clock = refetchedAt + INVALIDATE_DEBOUNCE_MS - 1;
     await cache.getOverview(tmpDir);
-    expect(count('overview-bundle')).toBe(2);
+    expect(count(open)).toBe(2);
 
     clock = refetchedAt + INVALIDATE_DEBOUNCE_MS;
     await cache.getOverview(tmpDir);
-    expect(count('overview-bundle')).toBe(3);
+    expect(count(open)).toBe(3);
+    expect(count(recent)).toBe(1);
+
+    clock = start + SEARCH_TTL_MS - 1;
+    await cache.getOverview(tmpDir);
+    expect(count(recent)).toBe(1);
+    clock = start + SEARCH_TTL_MS;
+    await cache.getOverview(tmpDir);
+    expect(count(recent)).toBe(2);
     // No constituent runs in bundled mode.
     expect(fake.calls.filter((c) => (OVERVIEW_CONSTITUENTS as readonly string[]).includes(c))).toEqual([]);
   });

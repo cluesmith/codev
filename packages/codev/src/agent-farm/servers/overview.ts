@@ -19,7 +19,7 @@ import {
   parseArea,
 } from '../../lib/github.js';
 import type { ForgePR, ForgeIssueListItem, OverviewConcept } from '../../lib/github.js';
-import type { MergedPrItem, OverviewBundleResult } from '../../lib/forge-contracts.js';
+import type { MergedPrItem, OverviewBundleOpen, OverviewBundleRecent, OverviewBundleSections } from '../../lib/forge-contracts.js';
 import { ForgeRateLimiter, budgetKeyFor, type RateLimitProbe } from '../../lib/forge-rate-limit.js';
 import { loadProtocol } from '../../commands/porch/protocol.js';
 import { ResolvedEnrichmentCache } from './resolved-enrichment-cache.js';
@@ -1063,23 +1063,23 @@ type SectionOutcomes = [
 ];
 
 /**
- * Turn one bundle outcome into the four per-section outcomes the rest of
- * `getOverview` consumes (Spec 1647). All four share the bundle's suspension and
- * backend; a failed bundle gives four missing sections carrying its reason; a
- * `null` section of a successful bundle is flagged as such.
+ * Turn the two bundle outcomes, open lists and searches, into the four per-section
+ * outcomes the rest of `getOverview` consumes (Spec 1647). Each section shares its
+ * half's suspension and backend; a failed half gives two missing sections carrying its
+ * reason; a `null` section of a successful half is flagged as such.
  */
-function splitBundle(bundle: FetchOutcome<OverviewBundleResult>): SectionOutcomes {
-  const section = <T>(pick: (b: OverviewBundleResult) => T | null): FetchOutcome<T> => {
-    const shared = { rateLimitedUntil: bundle.rateLimitedUntil, backend: bundle.backend };
-    if (bundle.data === null) return { ...shared, data: null, reason: bundle.reason };
-    const data = pick(bundle.data);
+function splitBundle(open: FetchOutcome<OverviewBundleOpen>, recent: FetchOutcome<OverviewBundleRecent>): SectionOutcomes {
+  const section = <B, T>(half: FetchOutcome<B>, pick: (b: B) => T | null): FetchOutcome<T> => {
+    const shared = { rateLimitedUntil: half.rateLimitedUntil, backend: half.backend };
+    if (half.data === null) return { ...shared, data: null, reason: half.reason };
+    const data = pick(half.data);
     return data === null ? { ...shared, data: null, nullSection: true } : { ...shared, data };
   };
   return [
-    section(b => b.prs),
-    section(b => b.issues),
-    section(b => b.recentlyClosed),
-    section(b => b.recentlyMerged),
+    section(open, b => b.prs),
+    section(open, b => b.issues),
+    section(recent, b => b.recentlyClosed),
+    section(recent, b => b.recentlyMerged),
   ];
 }
 
@@ -1099,10 +1099,11 @@ export class OverviewCache {
   private issueCache = new Map<string, CacheEntry<ForgeIssueListItem[]>>();
   private closedCache = new Map<string, CacheEntry<ForgeIssueListItem[]>>();
   private mergedPRCache = new Map<string, CacheEntry<MergedPrItem[]>>();
-  /** All four sections from one `overview-bundle` call, where configuration selects it (Spec 1647). */
-  private bundleCache = new Map<string, CacheEntry<OverviewBundleResult>>();
+  /** `overview-bundle`'s two halves, where configuration selects it (Spec 1647). */
+  private bundleOpenCache = new Map<string, CacheEntry<OverviewBundleOpen>>();
+  private bundleRecentCache = new Map<string, CacheEntry<OverviewBundleRecent>>();
   private currentUserCache = new Map<string, CacheEntry<string>>();
-  /** Single-flight per `<workspace>:<concept>` (#1645). */
+  /** Single-flight per `<workspace>:<concept>`, plus `:<sections>` for the bundle (#1645). */
   private inflight = new Map<string, Promise<FetchOutcome<unknown>>>();
   /** Escalating failure window per `<workspace>:<budget>`. */
   private failureWindows = new Map<string, { level: number; startedAt: number; ttl: number }>();
@@ -1378,8 +1379,8 @@ export class OverviewCache {
    * review queue call this after every mutation, so it is not a human signal
    * (#1645): it never clears a suspension or a cached failure, never touches
    * the search or identity caches, and a list is refetched for it at most once
-   * per `INVALIDATE_DEBOUNCE_MS` per workspace. In bundled mode the bundle entry
-   * is a list entry, so the two 24 h searches it carries refresh with it (Spec 1647).
+   * per `INVALIDATE_DEBOUNCE_MS` per workspace. In bundled mode only the bundle's
+   * open-lists half is a list entry; its searches half is not (Spec 1647).
    */
   invalidate(): void {
     this.invalidatedAt = this.now();
@@ -1393,11 +1394,13 @@ export class OverviewCache {
   // Private cache helpers (#1645)
   // ===========================================================================
 
-  /** One `overview-bundle` entry, cached and invalidated as the open lists are. */
+  /** `overview-bundle` as two entries: the open lists as a list, the searches as searches. */
   private async fetchBundledSections(cwd: string): Promise<SectionOutcomes> {
-    return splitBundle(
-      await this.cachedFetch<OverviewBundleResult>(this.bundleCache, cwd, 'overview-bundle', LIST_TTL_MS, true),
-    );
+    const [open, recent] = await Promise.all([
+      this.cachedFetch<OverviewBundleOpen>(this.bundleOpenCache, cwd, 'overview-bundle', LIST_TTL_MS, true, 'open'),
+      this.cachedFetch<OverviewBundleRecent>(this.bundleRecentCache, cwd, 'overview-bundle', SEARCH_TTL_MS, false, 'recent'),
+    ]);
+    return splitBundle(open, recent);
   }
 
   /** The four per-section concepts, each cached on its own. */
@@ -1413,6 +1416,7 @@ export class OverviewCache {
   /**
    * Serve `concept` for `cwd` from cache, or dispatch exactly one fetch.
    * `listCache` entries additionally honour invalidate() (debounced).
+   * `sections` selects the half of `overview-bundle`, and keys its own flight.
    */
   private cachedFetch<T>(
     cache: Map<string, CacheEntry<T>>,
@@ -1420,6 +1424,7 @@ export class OverviewCache {
     concept: OverviewConcept,
     ttl: number,
     listCache: boolean,
+    sections?: OverviewBundleSections,
   ): Promise<FetchOutcome<T>> {
     const now = this.now();
     const backend = overviewBackend(concept, cwd);
@@ -1443,10 +1448,10 @@ export class OverviewCache {
       return Promise.resolve({ data: null, rateLimitedUntil: null, backend: null });
     }
 
-    const key = `${cwd}:${concept}`;
+    const key = sections === undefined ? `${cwd}:${concept}` : `${cwd}:${concept}:${sections}`;
     const existing = this.inflight.get(key);
     if (existing) return existing as Promise<FetchOutcome<T>>;
-    const flight = this.dispatch(cache, cwd, concept, ttl, backend, budget).finally(() => {
+    const flight = this.dispatch(cache, cwd, concept, ttl, backend, budget, sections).finally(() => {
       // Identity check: a settling flight must never unregister a newer one.
       if (this.inflight.get(key) === flight) this.inflight.delete(key);
     });
@@ -1462,13 +1467,14 @@ export class OverviewCache {
     ttl: number,
     backend: string,
     budget: string,
+    sections?: OverviewBundleSections,
   ): Promise<FetchOutcome<T>> {
     const dispatchedAt = this.now();
     let data: T | null = null;
     let errorText: string | null = null;
     let reason: string | undefined;
     try {
-      const result = await fetchForOverview(concept, cwd);
+      const result = await fetchForOverview(concept, cwd, sections);
       data = result.data as T | null;
       if (result.error) errorText = `${result.error.stderr}\n${result.error.message}`;
       else if (data === null) errorText = '';

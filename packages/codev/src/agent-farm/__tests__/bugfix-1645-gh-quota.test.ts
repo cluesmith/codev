@@ -64,7 +64,7 @@ function workspace(name: string, forge?: Record<string, string | null>): string 
 }
 
 describe('Tower gh spawns under a rate-limited gh (#1645)', () => {
-  it('40 dashboard polls at 2.5 s spawn one bundle and one identity call, then nothing until the suspension lifts', async () => {
+  it('40 dashboard polls at 2.5 s spawn the bundle's two halves and one identity call, then nothing until the suspension lifts', async () => {
     const ws = workspace('bundled');
     let clock = Date.now();
     const cache = new OverviewCache({ now: () => clock });
@@ -74,20 +74,19 @@ describe('Tower gh spawns under a rate-limited gh (#1645)', () => {
       clock += 2_500;
       data = await cache.getOverview(ws);
     }
-    // The bundle's first request fails, so its invocation is one gh process.
-    expect(spawns()).toEqual(expect.arrayContaining(['api graphql', 'api user']));
-    expect(spawns()).toHaveLength(2);
+    // Each half's first request fails, so each invocation is one gh process.
+    expect([...spawns()].sort()).toEqual(['api graphql', 'api graphql', 'api user']);
     expect(data.forgeStatus).toBe('rate-limited');
     expect(data.forgeResetAt).toBeDefined();
     expect(data.pendingPRs).toEqual([]);
     expect(data.errors?.prs).toMatch(/^gh rate limited until/);
     expect(data.errors?.issues).toMatch(/^gh rate limited until/);
 
-    // Suspension over (no probe here → 15 min fallback): exactly one more bundle.
+    // Suspension over (no probe here → 15 min fallback): exactly one more of each half.
     clock += 15 * 60_000 + 1_000;
     await cache.getOverview(ws);
-    expect(spawns()).toHaveLength(3);
-    expect(spawns()[2]).toBe('api graphql');
+    expect(spawns()).toHaveLength(5);
+    expect(spawns().slice(3)).toEqual(['api graphql', 'api graphql']);
   });
 
   it('four-call twin (overview-bundle: null): one batch of five, then nothing until the suspension lifts', async () => {
