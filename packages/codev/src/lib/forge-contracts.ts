@@ -219,6 +219,61 @@ export interface PrViewResult {
 }
 
 // =============================================================================
+// Overview concepts (Spec 1647)
+// =============================================================================
+
+/**
+ * Which half of the overview one `overview-bundle` call fetches: the value of its required
+ * `CODEV_OVERVIEW_SECTIONS` input.
+ */
+export type OverviewBundleSections = 'open' | 'recent';
+
+/**
+ * Output of the `overview-bundle` concept command: the four forge-backed sections of
+ * Tower's overview, in two halves, in place of `pr-list`, `issue-list`, `recently-closed`
+ * and `recently-merged`. Tower caches the halves apart: the open lists on the list TTL,
+ * refreshed when the overview is invalidated, and the two searches on the longer search TTL.
+ *
+ * **Input.** `CODEV_OVERVIEW_SECTIONS`, always set by the caller: `open` for the open lists
+ * ({@link OverviewBundleOpen}) or `recent` for the two 24 h searches
+ * ({@link OverviewBundleRecent}). For `recent`, also `CODEV_SINCE_DATE`: the start of the two
+ * 24 h windows, an ISO-8601 UTC timestamp at seconds precision (`YYYY-MM-DDTHH:MM:SSZ`), as
+ * the two search concepts receive it. The GitHub script exits non-zero, before sending any
+ * request, on a missing or malformed value.
+ *
+ * **Output on exit 0.** One JSON object with exactly the two section keys of the half asked
+ * for. Each holds what the corresponding concept emits for the same repository state, under
+ * that concept's contract, or `null`, which means that section alone could not be fetched.
+ * Items are held to those contracts, not to any one CLI's full output: the GitHub script
+ * emits only the contract fields, so its items are narrower than `gh --json`'s (no `is_bot`,
+ * no label `color`). Other top-level keys are ignored, as extra item fields are.
+ *
+ * **Non-zero exit.** The whole call failed. stderr carries the reason; the rate limiter
+ * reads it.
+ *
+ * **Malformed output** is a whole-call failure: not JSON, not an object, a section of the
+ * half asked for missing, a section of the other half present, or a section that is
+ * neither an array nor `null`.
+ */
+export type OverviewBundleResult = OverviewBundleOpen | OverviewBundleRecent;
+
+/** `overview-bundle` output for `CODEV_OVERVIEW_SECTIONS=open`. */
+export interface OverviewBundleOpen {
+  /** As `pr-list`: open PRs, newest first, up to 30. */
+  prs: PrListResult | null;
+  /** As `issue-list`: open issues, newest first, up to 200. */
+  issues: IssueListResult | null;
+}
+
+/** `overview-bundle` output for `CODEV_OVERVIEW_SECTIONS=recent`. */
+export interface OverviewBundleRecent {
+  /** As `recently-closed`: issues closed after `CODEV_SINCE_DATE`, up to 1,000. */
+  recentlyClosed: RecentlyClosedResult | null;
+  /** As `recently-merged`: PRs merged after `CODEV_SINCE_DATE`, up to 1,000. */
+  recentlyMerged: RecentlyMergedResult | null;
+}
+
+// =============================================================================
 // Commit and workflow concepts (Spec 1951)
 // =============================================================================
 
