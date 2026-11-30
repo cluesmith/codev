@@ -2017,6 +2017,8 @@ Terminal rows (delivered/superseded/dismissed) are pruned after `mailbox.retenti
 
 **One structured address, one parser (Spec 1940, stage 1).** An address is text only at the edges. `parseAddress` in `packages/sdk/src/address.ts` (exported as `@cluesmith/codev-sdk/address`) is the only parser: the CLI, Tower and the VS Code extension all call it, and a shared table of addresses (`address-conformance.test.ts` in `packages/codev` and in `apps/vscode`, beside the SDK's own tests) holds them to one result. It returns an `AgentAddress` (`codev-types`, `messaging.ts`): where the agent is (`owner?`, `tower?`, `workspace?`) and which agent (`{ kind: 'architect', name? }` or `{ kind: 'id', name }`). `formatAddress` is its inverse. The local forms are:
 
+**One implementation of the `/__tower/` path rules (Spec 1967).** `packages/types/src/peer-path.ts` (exported from `@cluesmith/codev-types`) holds both readings of a request path: `judgeTowerPath`, which Codev Cloud calls for its `/t/` proxy barrier, and `isUnderPeerEntryPath`, which the Tower's tunnel client calls at its peer entry point. Codev Cloud depends on the published package and keeps no copy; `packages/types/fixtures/peer-path-cases.json` is the test table for both, run from `packages/codev`. A change to either reading is made here and reaches the cloud through a release.
+
 | Text | Meaning |
 |---|---|
 | `architect` | From a builder in its own workspace: its spawning architect. Otherwise the front door: `main`, else the first registered |

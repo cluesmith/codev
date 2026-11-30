@@ -32,6 +32,7 @@ import {
   type PeerRequestKind,
   type PeerStatement,
   type PeerSwitchState,
+  isUnderPeerEntryPath,
 } from '@cluesmith/codev-types';
 import {
   PEER_ENTRY_PATH,
@@ -486,33 +487,8 @@ function errorKind(err: unknown): string {
 // The peer entry point (Spec 1967, contract sections 1, 5 and 10)
 // ============================================================================
 
-/**
- * Is this `:path` at or under the peer entry point? Such a request is answered by the
- * entry point and never proxied to Tower's local listener (contract section 10). The test
- * is deliberately generous, so that no spelling of the path reaches the listener: the path
- * as sent and once percent-decoded, with backslashes read as slashes, runs of slashes
- * collapsed and dot segments removed, compared without regard to case; anything that
- * starts with the entry path counts (a query, a further segment, `/__tower/peers`).
- * Exported for unit testing.
- */
-export function isUnderPeerEntryPath(path: string): boolean {
-  const spellings = [path];
-  try {
-    spellings.push(decodeURIComponent(path));
-  } catch {
-    // An invalid escape: the path as sent is still checked.
-  }
-  return spellings.some((spelling) => {
-    const collapsed = spelling.replace(/\\/g, '/').replace(/\/{2,}/g, '/');
-    let pathname: string;
-    try {
-      pathname = new URL(collapsed, 'http://tower.invalid').pathname;
-    } catch {
-      pathname = collapsed;
-    }
-    return pathname.toLowerCase().startsWith(PEER_ENTRY_PATH);
-  });
-}
+// `isUnderPeerEntryPath`, the Tower's reading of a path at or under the entry point, lives in
+// the types package beside the cloud's `judgeTowerPath`, so both halves use one implementation.
 
 /** What a session takes from its `auth_ok`'s relay. */
 export interface TakenRelay {

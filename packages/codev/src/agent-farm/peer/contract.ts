@@ -73,8 +73,8 @@ export const PEER_HEADER = {
   outcome: 'x-codev-peer-outcome',
 } as const;
 
-/** The one path C forwards peer traffic to, down R's tunnel. Exactly this; no query. */
-export const PEER_ENTRY_PATH = '/__tower/peer';
+/** The one path C forwards peer traffic to, down R's tunnel: defined with the path rules, in the types package. */
+export { PEER_ENTRY_PATH } from '@cluesmith/codev-types';
 
 /** The media type of every payload and every answer. */
 const JSON_MEDIA_TYPE = 'application/json';
