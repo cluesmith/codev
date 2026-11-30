@@ -886,9 +886,12 @@ So that both halves can check each other's understanding:
 - The Tower's tunnel client answers `POST /__tower/peer` itself and never proxies any path under
   `/__tower/peer` to Tower's local listener. A request to that path on the local listener reaches no
   handler.
-- The Tower counts a path as under its entry point by the same reading as section 9, a backslash
-  as a slash included, and takes it as a peer request only when the `:path` string as sent is
-  exactly `/__tower/peer`. Every other spelling is answered `not-verified` and stored nowhere.
+- The Tower counts a path as under its entry point by a reading at least as wide as section 9's,
+  a backslash as a slash included, and takes it as a peer request only when the `:path` string as
+  sent is exactly `/__tower/peer`. Every other spelling is answered `not-verified` and stored
+  nowhere. The Tower's reading is wider where a standard URL parser reads further than section 9's
+  rule (a dot segment still written `%2e` after the one decoding, an encoded tab): C may let such
+  a path through `/t/`, and the Tower answers it at the entry point.
 - The session secret lives in the tunnel client's per-session state and nowhere else.
 - The Tower's own name is the slug from `auth_ok` and from the listing's `self`, never `auth_ok.name`.
 
@@ -897,6 +900,11 @@ So that both halves can check each other's understanding:
 - **Where.** `packages/types/fixtures/peer-contract-vectors.json` in the codev repository, beside
   stage 1's `address-cases.json`. The Tower's tests read it unchanged; C's tests use a copy of the
   same file.
+- **Path spellings.** `packages/types/fixtures/peer-path-cases.json`, beside it, is the shared table
+  for sections 9 and 10: for each spelling of a request path, what a `/t/` proxy does with it
+  (`proxy`: `allow`, `refuse`, `bad-escape`), whether section 9's rule puts it at or under
+  `/__tower/peer` (`underPeer`), and whether the Tower takes it at its entry point (`tower`). Both
+  halves run it unchanged. Every `underPeer` path is a `tower` path; the reverse need not hold.
 - **Format.**
 
   ```json
