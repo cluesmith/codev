@@ -11,8 +11,11 @@
  * - `isUnderPeerEntryPath` is the Tower's side (section 10): whether a request that did
  *   arrive is answered by the peer entry point and kept from the local listener.
  *
- * The Tower's reading is deliberately at least as wide as the proxy's, so a spelling the
- * proxy lets through can never be one the Tower hands to its listener as a peer path.
+ * The Tower's reading is deliberately wider than section 9's rule: it parses the
+ * once-decoded path as a URL, so it also takes spellings the rule lets through
+ * (`%252e%252e`, an encoded tab). Those reach the entry point, are answered `not-verified`,
+ * and are never proxied to the local listener. What must never happen is the reverse: a
+ * path the rule puts at or under `/__tower/peer` that the Tower would pass to its listener.
  * `fixtures/peer-path-cases.json` is the table both functions are tested against.
  *
  * Pure and environment-agnostic: no imports, and only `URL` and `decodeURIComponent` from
@@ -78,9 +81,11 @@ function removeDotSegments(path: string): string {
 /**
  * Judge the string a `/t/` proxy is about to send as `:path`.
  *
- * Ask it about the exact string about to be sent, not about the URL the browser used: two
- * proxies build that string differently, and judging the string itself is what gives one
- * rule for both.
+ * CALL IT ON THE REWRITTEN PATH: the exact string about to be sent to the Tower as `:path`,
+ * after the proxy's own prefix (`/t/<tower>`) has been stripped. Called on the URL the
+ * browser used, it lets `/t/<tower>/__tower/peer` through, because that string does not
+ * start with the prefix; the barrier is then not there at all. Two proxies build the sent
+ * string differently, and judging that string itself is what gives one rule for both.
  *
  * The query is dropped, the rest is percent-decoded once, a backslash is read as a slash,
  * dot segments are removed and doubled slashes collapsed. If the result starts with

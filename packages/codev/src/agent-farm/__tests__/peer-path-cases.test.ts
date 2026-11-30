@@ -40,9 +40,15 @@ describe('shared path spellings', () => {
   });
 
   it('never lets through the proxy a path section 9 puts at or under the entry point', () => {
+    const letThrough = table.cases.filter((c) => c.underPeer && judgeTowerPath(c.path) === 'allow').map((c) => c.path);
+    expect(letThrough).toEqual([]);
+  });
+
+  it('judges the string about to be sent: a path still carrying the proxy prefix is not under the barrier', () => {
+    // The trap for a caller: asked about the browser's URL, the rule sees no `/__tower/` prefix.
+    expect(judgeTowerPath('/t/devvm/__tower/peer')).toBe('allow');
+    expect(judgeTowerPath(PEER_ENTRY_PATH)).toBe('refuse');
     expect(PEER_ENTRY_PATH).toBe('/__tower/peer');
-    const let_through = table.cases.filter((c) => c.underPeer && judgeTowerPath(c.path) === 'allow').map((c) => c.path);
-    expect(let_through).toEqual([]);
   });
 
   it('takes at its entry point every path section 9 puts at or under /__tower/peer', () => {
