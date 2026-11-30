@@ -470,6 +470,13 @@ x-codev-peer-request-id: <message id or query id: a UUID chosen by S>
   | 10 | Forward once, and return R's answer | R's answer, `502 tower-error` or `504 no-answer` |
 
   R validates the request id and kind again from the statement.
+- **Within step 2, the version is judged first.** A version C does not relay is
+  `400 unsupported-version` with `supported`, whatever else the call gets wrong, because the other
+  headers' rules belong to a version; an absent, repeated or unreadable `x-codev-peer-version` is
+  the same answer. Then the other headers: an absent, empty or repeated `x-codev-peer-to` is a
+  missing header, `400 malformed`. A value that is present but is no Tower id is not step 2's: it
+  reaches step 5 and is answered `404 unknown-tower`, the same bytes as for a Tower that does not
+  exist, with no lookup needed.
 - **C never retries a forward and never queues one.** One relay call is one forward attempt at
   most.
 - **C waits at most 15 000 ms for R's complete answer** (e). With no complete answer by then, or if

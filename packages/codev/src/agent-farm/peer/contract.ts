@@ -727,16 +727,21 @@ export function readRelayRequestHeaders(
   const kind = singleHeader(headers[PEER_HEADER.kind]);
   const toTowerId = singleHeader(headers[PEER_HEADER.to]);
   const version = singleHeader(headers[PEER_HEADER.version]);
+  // The version first: the other headers' rules belong to a version, so a caller speaking
+  // one C does not relay must hear that, whatever else its call gets wrong.
+  const spoken = PEER_PROTOCOLS_SPOKEN.find((v) => String(v) === version);
+  if (spoken === undefined) return { ok: false, reason: 'unsupported-version' };
   if (
     !isCanonicalUuid(requestId) ||
     (kind !== 'message' && kind !== 'query') ||
+    // Absent, repeated or empty: a missing required header. A value that is present but is
+    // no Tower id is left to step 5, which answers it as an unknown Tower.
     toTowerId === null ||
+    toTowerId === '' ||
     headers['content-encoding'] !== undefined
   ) {
     return { ok: false, reason: 'malformed' };
   }
-  const spoken = PEER_PROTOCOLS_SPOKEN.find((v) => String(v) === version);
-  if (spoken === undefined) return { ok: false, reason: 'unsupported-version' };
   return { ok: true, version: spoken, kind, toTowerId, requestId };
 }
 

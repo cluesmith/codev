@@ -571,10 +571,23 @@ describe("the relay call's headers", () => {
     expect(readRelayRequestHeaders({ ...headers, [PEER_HEADER.kind]: 'answer' })).toEqual({ ok: false, reason: 'malformed' });
     expect(readRelayRequestHeaders({ ...headers, 'content-encoding': 'identity' })).toEqual({ ok: false, reason: 'malformed' });
     expect(readRelayRequestHeaders({ ...headers, [PEER_HEADER.to]: undefined })).toEqual({ ok: false, reason: 'malformed' });
+    expect(readRelayRequestHeaders({ ...headers, [PEER_HEADER.to]: '' })).toEqual({ ok: false, reason: 'malformed' });
+    expect(readRelayRequestHeaders({ ...headers, [PEER_HEADER.to]: [RECEIVER, RECEIVER] })).toEqual({ ok: false, reason: 'malformed' });
     expect(readRelayRequestHeaders({ ...headers, [PEER_HEADER.version]: '2' })).toEqual({
       ok: false,
       reason: 'unsupported-version',
     });
+  });
+
+  it('judges the version before any other header, and leaves a recipient that is no Tower id to step 5', () => {
+    const headers = buildRelayRequestHeaders(request);
+    const unsupported = { ok: false, reason: 'unsupported-version' };
+    expect(readRelayRequestHeaders({ ...headers, [PEER_HEADER.version]: undefined })).toEqual(unsupported);
+    expect(readRelayRequestHeaders({ ...headers, [PEER_HEADER.version]: ['1', '1'] })).toEqual(unsupported);
+    expect(readRelayRequestHeaders({ ...headers, [PEER_HEADER.version]: '2', [PEER_HEADER.kind]: 'answer' })).toEqual(unsupported);
+    expect(readRelayRequestHeaders({ ...headers, [PEER_HEADER.version]: '2', [PEER_HEADER.to]: undefined })).toEqual(unsupported);
+    expect(readRelayRequestHeaders({ ...headers, [PEER_HEADER.version]: '2', 'content-encoding': 'gzip' })).toEqual(unsupported);
+    expect(readRelayRequestHeaders({ ...headers, [PEER_HEADER.to]: 'not a tower id' })).toMatchObject({ ok: true, toTowerId: 'not a tower id' });
   });
 });
 

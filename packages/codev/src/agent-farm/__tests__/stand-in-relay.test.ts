@@ -486,10 +486,19 @@ describe("section 4: C's checks, in order", () => {
         body: { v: 1, outcome: 'refused', reason: 'unsupported-version', supported: [1] },
       });
     }
-    // Both wrong: the stand-in answers the malformed header first (its reading of the order).
-    expect(cloudAnswer(await relayCall(relay, mbp.apiKey, { to: devvm.towerId, kind: 'note', version: '2' })).body.reason).toBe(
-      'malformed',
+    // Both wrong: the version is judged first, whatever else the call gets wrong.
+    for (const request of malformed) {
+      const answer = cloudAnswer(await relayCall(relay, mbp.apiKey, { to: devvm.towerId, ...request, version: '2' }));
+      expect(answer.body.reason, JSON.stringify(request)).toBe('unsupported-version');
+    }
+    expect(cloudAnswer(await relayCall(relay, mbp.apiKey, { to: devvm.towerId, kind: 'note', version: null })).body.reason).toBe(
+      'unsupported-version',
     );
+    // A recipient that is present but is no Tower id is step 5's, not a bad header.
+    expect(cloudAnswer(await relayCall(relay, mbp.apiKey, { to: 'not a tower id' }))).toEqual({
+      status: 404,
+      body: { v: 1, outcome: 'refused', reason: 'unknown-tower' },
+    });
   });
 
   it('step 2 before step 3: malformed headers on an oversized payload', async () => {
