@@ -1536,7 +1536,7 @@
         "codev.buildersFileViewAsTree": {
           "type": "boolean",
           "default": true,
-          "description": "Render a builder's changed-files list as a folder tree (with single-child folder chains compacted, like VSCode's Source Control panel) instead of a flat list. Toggleable via the Agents title-bar button."
+          "description": "Render changed-files lists (a builder's, and a pull request's in the Pull Requests view) as a folder tree (with single-child folder chains compacted, like VSCode's Source Control panel) instead of a flat list. Toggleable via the Agents, Cockpit or Pull Requests title-bar button."
         },
         "codev.buildersAutoReveal": {
           "type": "boolean",

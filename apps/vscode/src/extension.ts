@@ -1682,7 +1682,11 @@ export async function activate(context: vscode.ExtensionContext) {
 		}),
 		// A PR row's click now expands it (#2008); the browser open is this explicit action.
 		reg('codev.openPullRequestInBrowser', async (arg: unknown) => {
-			if (!(arg instanceof PullRequestTreeItem) || !arg.prUrl) { return; }
+			if (!(arg instanceof PullRequestTreeItem)) { return; }
+			if (!arg.prUrl) {
+				vscode.window.setStatusBarMessage(`Codev: no browser URL on record for PR #${arg.prId}`, 4000);
+				return;
+			}
 			await vscode.env.openExternal(vscode.Uri.parse(arg.prUrl));
 		}),
 		// Cross-file navigation in a builder diff review (#1060): walk the

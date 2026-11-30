@@ -79,5 +79,10 @@ export function pullRequestNodeItem(target: PullRequestDiffTarget, node: FilePat
   if (node.children) {
     return new PullRequestFolderTreeItem(target, node);
   }
-  return new PullRequestFileTreeItem(target, node.file!.change, node.file!.plan);
+  // A folder with neither children nor a file never comes from buildFilePathTree,
+  // but the type allows it: show a plain row rather than throw (as the builder twin does).
+  if (!node.file) {
+    return new vscode.TreeItem(node.name);
+  }
+  return new PullRequestFileTreeItem(target, node.file.change, node.file.plan);
 }

@@ -10,8 +10,6 @@ import { BuilderGroupTreeItem, BuilderTreeItem, IdleArchitectsGroupTreeItem } fr
 import { BuilderFileTreeItem } from './builder-file-tree-item.js';
 import { BuilderFolderTreeItem } from './builder-folder-tree-item.js';
 import { buildFilePathTree, findParentNode, type FilePathNode } from './file-path-tree.js';
-
-export { findParentNode };
 import type { BuilderDiffCache } from './builder-diff-cache.js';
 import { architectGrouping, type BuilderGroup, type BuilderGrouping } from './builder-grouping.js';
 import {
@@ -824,7 +822,6 @@ function materialiseNode(
   return new BuilderFileTreeItem(builderId, worktreePath, baseRef, node.file.change, node.file.plan, scope);
 }
 
-
 /**
  * Sync-check whether a builder has committed a review file on disk.
  *
@@ -898,3 +895,5 @@ function placeholder(label: string): vscode.TreeItem {
   item.iconPath = new vscode.ThemeIcon('circle-slash', new vscode.ThemeColor('disabledForeground'));
   return item;
 }
+
+export { findParentNode } from './file-path-tree.js';

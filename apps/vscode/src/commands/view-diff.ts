@@ -235,7 +235,9 @@ function sideUri(spec: SideSpec, ctx: DiffUriContext, resourcePath: string, side
     case 'base':
       return blobUri(ctx.wt, ctx.ref, spec.path!, marker);
     case 'head':
-      return blobUri(ctx.wt, ctx.headRef ?? '', spec.path!, marker);
+      // No head commit → an empty side, never `git show :<path>` (the index).
+      if (!ctx.headRef) { return placeholderUri(resourcePath, 'empty', marker); }
+      return blobUri(ctx.wt, ctx.headRef, spec.path!, marker);
     case 'binary':
       return placeholderUri(resourcePath, 'binary', marker);
     default:
