@@ -30,12 +30,12 @@
  * is any request down its tunnel with any headers, which `tunnelRequest` sends. And calls
  * with a bad key are not rate limited: that number is C's, not the contract's [r16].
  *
- * Readings this stand-in takes where the contract leaves the order open (each is noted at
- * its code): within step 2, a malformed header is answered before an unsupported version;
- * a missing `x-codev-peer-version` is an unsupported version, a missing or empty
+ * Within step 2 the stand-in follows section 4's note on that step: the version is judged
+ * first, and a missing `x-codev-peer-version` is an unsupported version; a missing or empty
  * `x-codev-peer-to` is malformed (not `404 unknown-tower` at step 5: a call that names no
- * recipient has a bad header); on the switch-state report a bad body (400) is answered
- * before the limits, as the relay answers its header checks before its limits.
+ * recipient has a bad header). One reading it takes where the contract leaves the order
+ * open, noted at its code: on the switch-state report a bad body (400) is answered before
+ * the limits, as the relay answers its header checks before its limits.
  *
  * The switch-state report's body has no size limit here: the contract sets none (its sizes
  * are protocol constants, and none is given for that body), and a cap the stand-in invented
@@ -1066,7 +1066,12 @@ export class StandInRelay {
       res.on('close', () => this.inFlightNow.set(flightKey, (this.inFlightNow.get(flightKey) ?? 1) - 1));
     }
 
-    // Step 2. Malformed before an unsupported version: the stand-in's reading of the order.
+    // Step 2. The version first (section 4's note on the step), then the other headers.
+    const version = call.version !== undefined && /^[1-9][0-9]*$/.test(call.version) ? Number(call.version) : null;
+    if (version === null || !RELAYED_VERSIONS.includes(version)) {
+      req.resume();
+      this.cloudAnswer(res, call, 400, { outcome: 'refused', reason: 'unsupported-version', supported: [...RELAYED_VERSIONS] });
+    }
     const kind = call.kind;
     if (
       call.requestId === undefined ||
@@ -1079,11 +1084,6 @@ export class StandInRelay {
     ) {
       req.resume();
       this.cloudAnswer(res, call, 400, { outcome: 'refused', reason: 'malformed' });
-    }
-    const version = call.version !== undefined && /^[1-9][0-9]*$/.test(call.version) ? Number(call.version) : null;
-    if (version === null || !RELAYED_VERSIONS.includes(version)) {
-      req.resume();
-      this.cloudAnswer(res, call, 400, { outcome: 'refused', reason: 'unsupported-version', supported: [...RELAYED_VERSIONS] });
     }
 
     // Step 3: from Content-Length, and again while reading.
