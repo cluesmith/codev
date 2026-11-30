@@ -208,6 +208,7 @@ export {
 
 export {
   PEER_ENTRY_PATH,
+  TOWER_METADATA_PATH,
   judgeTowerPath,
   isUnderPeerEntryPath,
   type TowerPathVerdict,

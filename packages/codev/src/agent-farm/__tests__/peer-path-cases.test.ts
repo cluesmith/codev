@@ -14,7 +14,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { PEER_ENTRY_PATH, isUnderPeerEntryPath, judgeTowerPath } from '@cluesmith/codev-types';
+import { PEER_ENTRY_PATH, TOWER_METADATA_PATH, isUnderPeerEntryPath, judgeTowerPath } from '@cluesmith/codev-types';
 
 interface PathCase {
   path: string;
@@ -49,6 +49,9 @@ describe('shared path spellings', () => {
     expect(judgeTowerPath('/t/devvm/__tower/peer')).toBe('allow');
     expect(judgeTowerPath(PEER_ENTRY_PATH)).toBe('refuse');
     expect(PEER_ENTRY_PATH).toBe('/__tower/peer');
+    // The tunnel client's other route under the prefix: refused by the proxy, and not the peer entry point's.
+    expect(judgeTowerPath(TOWER_METADATA_PATH)).toBe('refuse');
+    expect(isUnderPeerEntryPath(TOWER_METADATA_PATH)).toBe(false);
   });
 
   it('takes at its entry point every path section 9 puts at or under /__tower/peer', () => {

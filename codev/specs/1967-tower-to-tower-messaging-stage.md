@@ -913,7 +913,9 @@ So that both halves can check each other's understanding:
   `/t/` proxy its answer for the string it is about to send, and `isUnderPeerEntryPath`, the
   Tower's reading at its entry point. C calls `judgeTowerPath` from that package at a pinned
   version and keeps no implementation or table of its own; the table above is that code's test,
-  run in the codev repository. A change to either reading is a change to the package.
+  run in the codev repository. The package also carries the fixtures
+  (`@cluesmith/codev-types/fixtures/peer-path-cases.json`), so C can run the table against the
+  version it pins. A change to either reading is a change to the package.
 - **Format.**
 
   ```json

@@ -24,6 +24,8 @@
 
 /** The one path the relay forwards peer traffic to, down a Tower's tunnel. Exactly this; no query. */
 export const PEER_ENTRY_PATH = '/__tower/peer';
+/** The tunnel client's own metadata route: the other path under `/__tower/`, answered by the tunnel client and never by the local listener. */
+export const TOWER_METADATA_PATH = '/__tower/metadata';
 
 // ---------------------------------------------------------------------------
 // The cloud's side: the `/t/` barrier (contract section 9)

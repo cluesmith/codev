@@ -32,6 +32,7 @@ import {
   type PeerRequestKind,
   type PeerStatement,
   type PeerSwitchState,
+  TOWER_METADATA_PATH,
   isUnderPeerEntryPath,
 } from '@cluesmith/codev-types';
 import {
@@ -1268,7 +1269,7 @@ export class TunnelClient {
     }
 
     // Handle metadata requests from the server
-    if (method === 'GET' && path === '/__tower/metadata') {
+    if (method === 'GET' && path === TOWER_METADATA_PATH) {
       if (stream.destroyed) return;
       stream.respond({
         ':status': 200,

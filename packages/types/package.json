@@ -7,19 +7,22 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./fixtures/*": "./fixtures/*"
   },
   "publishConfig": {
     "exports": {
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
-      }
+      },
+      "./fixtures/*": "./fixtures/*"
     }
   },
   "files": [
     "src",
-    "dist"
+    "dist",
+    "fixtures"
   ],
   "scripts": {
     "build": "tsc",
