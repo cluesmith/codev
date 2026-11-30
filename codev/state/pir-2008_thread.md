@@ -25,3 +25,4 @@
 - CMAP: codex REQUEST_CHANGES, claude COMMENT, gemini skipped (agy not signed in). Real defect fixed (b7aefc1ad): PR closed mid-load re-populated cache/decorations and its refs survived the deduped prune. Merged origin/main (120a7d813). Claude nits in b145761e5. Rebuttal in codev/projects/2008-*/.
 - My own stray .consult-gemini.log redirect tripped the reviewers' "working tree changed" warning — write consult logs to the scratchpad, never the worktree.
 - Owner confirmed end-to-end on his refreshed local-install of main: open PRs list files and diffs open.
+- pr gate approved by the owner (2026-11-30T21:34Z, relayed). Merge held for architect vscode's integration findings 1-6: base refetched every load (retarget/force-push), commit on PR placeholders, neutral base-fetch label, prune dedupe restored + re-triggered by closed-PR loads, real-git no-merge-base test, "leaves a successful PR list" wording. Follow-ups #2030 #2031 (and #2029).
