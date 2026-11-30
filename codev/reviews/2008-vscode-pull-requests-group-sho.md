@@ -60,8 +60,10 @@ The builder diff stack (resource planning, cache, rows, decorations, navigation)
 - The Electron `vscode-test` harness couldn't launch locally (VS Code downloaded, then `ENOENT` on the Electron binary). That's an environment problem, not a test failure.
 - **Owner verification at `dev-approval`** (dev host, real open PRs in another workspace):
   - The rows expand, and the author-first label renders.
-  - Every PR showed "Diff unavailable: this forge preset does not report the PR head commit". The cause is version skew, not this code. The installed Tower is v3.3.8, whose GitHub `pr-view` script predates Spec 1951 (#1958) and doesn't request `headRefOid`; any Tower built from current `main` sends it.
-  - The owner approved `dev-approval` at head `accb8185a` with that understanding. End-to-end diffs against a real forge therefore still need a Tower built after #1958.
+  - Every PR showed "Diff unavailable: this forge preset does not report the PR head commit". The globally installed codev package at the time had a GitHub `pr-view` script that predates Spec 1951 (#1958) and didn't request `headRefOid`.
+  - The owner then local-installed current `main` (2026-12-01, 08:11 local). Its `pr-view` returns `headRefOid`: running it for a real PR in that workspace returned a full SHA and `baseRefName`.
+  - A local install from `main` still reports version 3.3.8, so the version string can't tell the two builds apart.
+  - The owner approved `dev-approval` at head `accb8185a`. End-to-end diffs on the refreshed install are being re-checked before the `pr` gate.
 
 ## Change made at the dev-approval gate
 
@@ -108,7 +110,7 @@ Nothing went to the hot tier.
 
 ## How to Test Locally
 
-- **Needs a Tower built from `main` after #1958.** An installed v3.3.8 Tower shows "Diff unavailable" on every PR (see Test Results).
+- **Needs a codev install built from `main` after #1958.** An older one shows "Diff unavailable" on every PR (see Test Results). A local install from `main` still reports version 3.3.8.
 - **Run dev:** `afx dev pir-2008`.
 - **What to verify:**
   - Expand a PR, including a fork PR. Check the file list, status letters, rename `↤` source and binary placeholder against the forge.
