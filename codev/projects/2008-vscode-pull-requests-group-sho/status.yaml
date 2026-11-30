@@ -10,12 +10,13 @@ gates:
     requested_at: '2026-11-27T21:12:40.709Z'
     approved_at: '2026-11-27T21:14:55.869Z'
   dev-approval:
-    status: pending
+    status: approved
     requested_at: '2026-11-27T21:28:19.062Z'
+    approved_at: '2026-11-30T21:18:06.276Z'
   pr:
     status: pending
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-11-27T21:08:33.721Z'
-updated_at: '2026-11-27T21:28:19.063Z'
+updated_at: '2026-11-30T21:18:06.277Z'
