@@ -1,7 +1,7 @@
 id: '2008'
 title: vscode-pull-requests-group-sho
 protocol: pir
-phase: review
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -21,7 +21,7 @@ iteration: 1
 build_complete: true
 history: []
 started_at: '2026-11-27T21:08:33.721Z'
-updated_at: '2026-11-30T22:14:16.818Z'
+updated_at: '2026-11-30T22:14:21.208Z'
 pr_history:
   - phase: review
     pr_number: 2028
