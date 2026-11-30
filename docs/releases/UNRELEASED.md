@@ -67,6 +67,10 @@ Follow-ups since native support landed:
 
 The dashboard's **Open IDE** link now appears when the dashboard is reached through Codev Cloud, not only on a local Tower (#1914, PR #1931). The IDE signal travels with the dashboard's regular status poll, the link opens the workbench relative to the page's own address so a cloud-side Tower rename cannot strand it, and over the cloud the page skips the local-only cookie step and lets the cloud session authorize the request. The forward also scopes the IDE's token cookie to this Tower's cloud prefix so Towers sharing the cloud origin cannot overwrite each other's, and the public prefix follows the cloud relay's stamp rather than a stored name. Locally nothing changes except that the dashboard no longer runs a blocking port probe on load.
 
+## Review pull request changes in the VS Code sidebar
+
+The Pull Requests view in the VS Code extension now expands each pull request into its changed files and opens read-only diffs in the editor (#2008, PR #2028). The diff compares the pull request's head commit with the point where it branched from its base, which is what the forge shows. Codev fetches that commit into a hidden ref in your checkout and removes it once the pull request leaves the open list: nothing is checked out, no branch is created and `git status` is unchanged, so pull requests from forks are safe to open. File-to-file keyboard navigation and sidebar follow work as they do for builder diffs. Commenting from the editor is not part of this change.
+
 ## Other fixes (dashboard, porch, infrastructure)
 
 - **Tower no longer retries a shellper whose pid was reused after a reboot** (#1877, PR #1878). A persisted terminal row whose process id now belongs to an unrelated program was kept and retried every couple of seconds, growing the Tower log without bound (354 MB on one machine). The row is now deleted the first time Tower sees it, with one log line, and the unrelated process is never signalled.

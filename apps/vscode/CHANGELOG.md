@@ -7,6 +7,7 @@
 - **Native Windows.** On Windows 11 without WSL, the extension starts Tower and spawns builders through the Codev command-line tools with no console window flashing up, and the Tower view recognises this window's workspace whatever the drive letter's case. Needs the matching Codev release installed natively; see the project's Windows notes for setup (#1658, PR #1859).
 - **No console windows flash on Windows, and the Team view refreshes less often.** Every process the extension starts on Windows is hidden, and the Team view fetches on Tower events only while it is visible and at most every 30 seconds (#1919, PR #1932).
 - **Node.js 22 is the minimum.** The install walkthrough now asks for Node.js 22 or newer, matching the Codev release it installs (#1944, PR #1962).
+- **Review a pull request's changes without leaving the editor.** Each row in the Pull Requests view now expands into the pull request's changed files, as a list or a folder tree, with the same status letters as the Builders view. Click a file to open a read-only diff of the pull request against the point where it branched, and step through the files with the next and previous file keys. Nothing is checked out and no branch is created, so this is safe for pull requests from forks. A row's Open in Browser action is now a button on the row, since a click expands it. Needs a Codev release that reports the pull request's head commit; on an older one a row explains that the diff is unavailable (#2008, PR #2028).
 
 ### Fixes
 
