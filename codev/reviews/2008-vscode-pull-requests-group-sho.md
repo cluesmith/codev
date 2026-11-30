@@ -48,7 +48,7 @@ The builder diff stack (resource planning, cache, rows, decorations, navigation)
 ## Test Results
 
 - `porch` build and tests checks: ✓ pass at `dev-approval` and again at its approval.
-- `apps/vscode` vitest: ✓ 2028 passed, 1 skipped (47 new across 4 new test files plus a shared real-git fixture). `tsc --noEmit` is clean. eslint shows 0 errors; its 2 warnings are pre-existing in `issue-id.test.ts`.
+- `apps/vscode` vitest: ✓ 2031 passed, 1 skipped (50 new across 4 new test files plus a shared real-git fixture). `tsc --noEmit` is clean. eslint shows 0 errors; its 2 warnings are pre-existing in `issue-id.test.ts`.
 - The real-git tests use a bare upstream whose PR head is reachable only from a hidden ref (`uploadpack.hideRefs`) and which accepts SHA wants. They cover:
   - fetch by SHA under `refs/codev/pr/`, with no new branch and `git status` / `HEAD` unchanged;
   - no refetch while the head is unchanged, and a refetch when it moves;
@@ -89,6 +89,11 @@ Nothing went to the hot tier.
 
 ## Things to Look At During PR Review
 
+- **Consultation (single pass, not independently re-reviewed):** Codex REQUEST_CHANGES, Claude COMMENT, Gemini skipped (`agy` not signed in). Full dispositions are in `codev/projects/2008-vscode-pull-requests-group-sho/2008-review-iter1-rebuttals.md`.
+  - **Real defect, fixed in `b7aefc1ad`:** a PR closing while its load was in flight could leave a cache entry, decorations and hidden refs behind. Loads for PRs outside the last open set are no longer cached, and refs are pruned on every successful PR list. Regression tests were added.
+  - **Branch currency:** `origin/main` was merged in (`120a7d813`) and the checks re-run.
+  - **Claude's smaller items** were fixed in `b145761e5`.
+  - **Still open:** end-to-end diffs on the owner's refreshed install are for the owner to confirm at the `pr` gate.
 - **Contract item:** `PRView.headRefOid?` in `packages/types/src/api.ts`. Architect main confirmed it with four conditions, all honoured:
   - it's optional, with the server type's doc comment;
   - nothing degrades to guessing a commit from the branch name;
