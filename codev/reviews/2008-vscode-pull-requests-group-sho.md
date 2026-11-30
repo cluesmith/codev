@@ -63,7 +63,8 @@ The builder diff stack (resource planning, cache, rows, decorations, navigation)
   - Every PR showed "Diff unavailable: this forge preset does not report the PR head commit". The globally installed codev package at the time had a GitHub `pr-view` script that predates Spec 1951 (#1958) and didn't request `headRefOid`.
   - The owner then local-installed current `main` (2026-12-01, 08:11 local). Its `pr-view` returns `headRefOid`: running it for a real PR in that workspace returned a full SHA and `baseRefName`.
   - A local install from `main` still reports version 3.3.8, so the version string can't tell the two builds apart.
-  - The owner approved `dev-approval` at head `accb8185a`. End-to-end diffs on the refreshed install are being re-checked before the `pr` gate.
+  - The owner approved `dev-approval` at head `accb8185a`.
+  - **End-to-end confirmed by the owner on 2026-12-01.** On the refreshed install, in the dev host, he expanded open PRs, which list their changed files, and the diffs open. This closes the issue's "verified by the owner running the extension in the dev host against real open PRs" criterion.
 
 ## Change made at the dev-approval gate
 
@@ -93,7 +94,7 @@ Nothing went to the hot tier.
   - **Real defect, fixed in `b7aefc1ad`:** a PR closing while its load was in flight could leave a cache entry, decorations and hidden refs behind. Loads for PRs outside the last open set are no longer cached, and refs are pruned on every successful PR list. Regression tests were added.
   - **Branch currency:** `origin/main` was merged in (`120a7d813`) and the checks re-run.
   - **Claude's smaller items** were fixed in `b145761e5`.
-  - **Still open:** end-to-end diffs on the owner's refreshed install are for the owner to confirm at the `pr` gate.
+  - **Codex's "end-to-end verification pending":** closed. The owner confirmed real PR diffs work on 2026-12-01.
 - **Contract item:** `PRView.headRefOid?` in `packages/types/src/api.ts`. Architect main confirmed it with four conditions, all honoured:
   - it's optional, with the server type's doc comment;
   - nothing degrades to guessing a commit from the branch name;

@@ -19,3 +19,9 @@
 
 ## 2026-12-01 — review phase
 - Review written; arch.md entry + two lessons-learned entries (cold tier).
+
+## 2026-12-01 — review phase / pr gate
+- Asked architect to file the local-install same-version sidebar skip: filed as #2029 (area/tower).
+- CMAP: codex REQUEST_CHANGES, claude COMMENT, gemini skipped (agy not signed in). Real defect fixed (b7aefc1ad): PR closed mid-load re-populated cache/decorations and its refs survived the deduped prune. Merged origin/main (120a7d813). Claude nits in b145761e5. Rebuttal in codev/projects/2008-*/.
+- My own stray .consult-gemini.log redirect tripped the reviewers' "working tree changed" warning — write consult logs to the scratchpad, never the worktree.
+- Owner confirmed end-to-end on his refreshed local-install of main: open PRs list files and diffs open.

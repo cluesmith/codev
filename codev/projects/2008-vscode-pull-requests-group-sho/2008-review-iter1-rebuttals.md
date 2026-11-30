@@ -32,7 +32,7 @@ All three files carry a "working tree changed" warning naming `.consult-gemini.l
    - The owner approved `dev-approval` at `accb8185a`.
    - The first dev-host run showed "Diff unavailable" because the installed codev package predated Spec 1951's `headRefOid` in `pr-view`.
    - The owner has since local-installed `main`, and its `pr-view` returns `headRefOid` for a real PR (checked).
-   - Whether diffs now open end to end is for the owner to confirm at the `pr` gate. I'll update the review/PR body with the result once he reports it. I won't claim it before then.
+   - **Update, 2026-12-01: the owner confirmed it works.** On the refreshed install, open PRs list their files and the diffs open. The review and the PR body record it.
 
 ## Claude (COMMENT): what was acted on
 
