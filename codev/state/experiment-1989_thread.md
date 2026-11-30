@@ -63,3 +63,29 @@ Things a future reader would want to know:
   porch tidy prefix, `notifyGateHit` / `notifyBlocked`.
 
 Stopped here as instructed: no PR, no experiment-complete gate, no strict-vs-soft conclusions.
+
+## 2026-11-30: findings so far
+
+The Mac rebooted on 29 Nov and I was resumed on my saved conversation. The architect's brief
+(`tmp/porchless-1989/findings-brief.md` in the main checkout) asked for the findings as they stand.
+There is still no PR and no `experiment-complete` gate, because one design decision is with the
+owner.
+
+Written: `codev/experiments/1989-do-we-still-need-porch/findings.md`, with a one-page summary and
+then sections. `notes.md` now points to it.
+
+How it was checked:
+- I read the run log in full (lines 1 to 2447) and cite a log line for every figure.
+- A script confirmed all 260 line cites are in range, and I printed and reread the doubtful ones.
+- The blind rankings were checked against the reviewer output files.
+- Pair 1's grades, tokens, sessions and hook count were checked against the adapter's `.data/`.
+- The state of PR #2022, issue #2021 and issue #1422 was read with `gh`.
+- I fixed two headlines where my wording ran ahead of the data.
+
+The brief and the log disagree in two places, both noted in `findings.md` section 10:
+- `afx workspace recover` did not revive this builder, although it is a porch builder.
+- The log records one usage-limit hit for the architect, not two.
+
+The log lines after 2447 cover the next design. They are not used, as the brief asked.
+
+Gate probes are described by kind, not quoted, because the log kept the wording off GitHub.

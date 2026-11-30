@@ -2,11 +2,11 @@
 
 **Status**: In Progress · **Date**: 2026-11-27
 
-Issue #1989. This run covers two of the issue's three sources of evidence: **History**
-(`history.md`) and **Consumers** (`consumers.md`). The third, the controlled strict-vs-soft run,
-is the architect's (porchless), runs separately, and is not designed, run or scored here. This file
-reaches no conclusion about strict against soft. The finding and the recommendation are written
-later, from the controlled run's scored results.
+Issue #1989. This builder wrote two of the issue's three sources of evidence: **History**
+(`history.md`) and **Consumers** (`consumers.md`). The third, the controlled runs, was designed,
+run and scored by the architect (porchless), not here. **The findings so far**, from those scored
+runs together with this builder's two documents, are in `findings.md` (30 Nov). They are not final:
+one design decision is still with the owner, so the final finding and recommendation come later.
 
 ## Goal
 
@@ -98,12 +98,16 @@ None. The outputs of this run:
   and what each would need if porch were absent or smaller.
 - `data/`: the verified per-case tables behind `history.md` (threads, reviews, issues), the
   rebuttal sample and the pending-gate check.
+- `findings.md`: the findings so far from the controlled runs (issue pairs, the arm with no porch,
+  the benchmark pilot), with every figure tied to a line of the architect's run log.
+- The benchmark adapter is on its own branch, `builder/task-kRuV`, under `benchmark/` in this
+  directory.
 
 ## Results
 
-History and Consumers are drafted (`history.md`, `consumers.md`). No conclusion is drawn here; see
-the top. `history.md` section 6 checks the expectation above against the counts, as a result of the
-history strand only.
+History and Consumers are drafted (`history.md`, `consumers.md`). `history.md` section 6 checks
+the expectation above against the counts, as a result of the history strand only. The findings so
+far from the controlled runs are in `findings.md`; its summary is the place to start.
 
 ## What Worked / What Didn't
 
@@ -111,5 +115,5 @@ To be written with the finding.
 
 ## Next Steps
 
-The architect supplies the controlled run's scored results; the finding and recommendation are
-written from those together with this file's two documents.
+The owner ruled `own-tasks`: a design for tasks newer than the model goes to him next. The final
+finding and recommendation are written once that is settled.
