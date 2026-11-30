@@ -12,3 +12,10 @@
 - findParentNode moved to file-path-tree.ts (pure) and re-exported from architect-tree.ts so builders.ts/tests keep their import.
 - Tests: real-git fixture (bare upstream with hideRefs + allowAnySHA1InWant = fork-PR simulation) backs pr-refs + cache tests. Two test expectations I wrote were wrong (head == base tip diffs to nothing; uncompacted `src` folder) — code was right.
 - Updated contributes-commands keybinding assertion + contributes-cockpit snapshot (intended package.json changes).
+
+## 2026-11-30 — dev-approval gate
+- Owner asked (in the builder pane, 2026-11-30) for the PR owner's name in the row title: author was at the row's end and truncated away. accb8185a moves it to lead the label. Owner approved dev-approval at accb8185a (relayed by architect vscode, 2026-11-30T21:14Z).
+- Owner saw "Diff unavailable" on every PR: installed Tower v3.3.8 predates Spec 1951's headRefOid in the github pr-view script. Version skew, not a defect; recorded as a lesson.
+
+## 2026-12-01 — review phase
+- Review written; arch.md entry + two lessons-learned entries (cold tier).

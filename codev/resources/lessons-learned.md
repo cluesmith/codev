@@ -243,6 +243,8 @@ Generalizable wisdom extracted from review documents, ordered by impact. Updated
 
 ## Process
 
+- [From #2008] **An extension feature that consumes a newer Tower/forge field can't be verified on a released Tower.** The dev host runs the branch's extension but talks to whatever Tower is installed: #2008's PR diffs read `PRView.headRefOid`, which only Towers built after Spec 1951 send, so on the installed v3.3.8 Tower every PR showed "Diff unavailable". Name the minimum Tower in the plan's test plan and decide up front how the owner gets one at `dev-approval` (a local Tower build, or deferring that check to release).
+
 - [From #1482] **A conditional authorization is only as good as its condition — verify the condition, not the approval.** A reviewer pre-authorized dropping a UI change *if* browser verification was infeasible. It was feasible (Playwright was installed all along); the condition was false, so the authorization never applied. Disclosing the gap prominently and refusing to claim an unperformed verification was right and is what made it reviewable — but disclosure is not verification. Two minutes running the check would have beaten a commit, a caveat, and a retraction. When citing an approval, restate the condition it rested on and confirm that condition still holds.
 
 - [From #1482] Check a tool's availability the way the toolchain resolves it. `ls node_modules/.bin/<tool>` at the root of a **pnpm** monorepo proves nothing (bins live in the package that declares them), and `npx <tool> --version` succeeding may mean npx just fetched it. Grep the relevant `package.json` and look for the cached artifacts instead.
@@ -329,6 +331,8 @@ Generalizable wisdom extracted from review documents, ordered by impact. Updated
 - [From 1951] **When a plan revision changes a premise, re-read every spec criterion that rested on it.** Spec 1951 said config is validated "before any subprocess runs". The plan's review then moved config to the main checkout, which only git can find from a worktree, and that made the criterion false. The test was retitled "before any forge call" instead of the gap being recorded as a deviation, and the PR-phase reviewer found it. Name the conflict at the time, as a deviation or a question to the architect; a renamed test hides it.
 
 ## Testing
+
+- [From #2008] **A fork-PR fetch can be tested with plain git, no forge.** A bare "upstream" with `uploadpack.hideRefs refs/pull` (the PR head is reachable only from a hidden ref, like a fork PR's) and `uploadpack.allowAnySHA1InWant true` (SHA wants accepted, like GitHub/GitLab) reproduces the real fetch-by-SHA path in a temp dir (`apps/vscode/src/__tests__/pr-git-fixture.ts`). Pin the side effects that matter to the user there: no new branch, `git status` and `HEAD` unchanged.
 
 - [From #1963] **An isolated harness against Tower must not run any Tower-contacting CLI.**
   - `afx spawn` (`getTowerClient()` with no port) and porch's dispatcher (`new TowerClient()` for
