@@ -39,16 +39,23 @@ export class PullRequestTreeItem extends vscode.TreeItem {
   }
 }
 
-function prRow(pr: OverviewPR): PullRequestTreeItem {
-  const author = pr.author ? ` @${pr.author}` : '';
+/**
+ * Row label: `#<id> @<author> <title> (draft) (<review status>)`. The author
+ * leads, right after the number, because a long title truncates the row's tail
+ * and the owner is what a reviewer scans the list for.
+ */
+export function pullRequestRowLabel(pr: OverviewPR): string {
+  const author = pr.author ? `@${pr.author} ` : '';
   const draft = pr.isDraft ? ' (draft)' : '';
-  const item = new PullRequestTreeItem(
-    pr.id,
-    pr.title,
-    `#${pr.id} ${pr.title}${draft}${author} (${pr.reviewStatus})`,
-    pr.url,
-  );
-  item.tooltip = pr.url;
+  return `#${pr.id} ${author}${pr.title}${draft} (${pr.reviewStatus})`;
+}
+
+function prRow(pr: OverviewPR): PullRequestTreeItem {
+  const item = new PullRequestTreeItem(pr.id, pr.title, pullRequestRowLabel(pr), pr.url);
+  const tooltipLines = [`#${pr.id} ${pr.title}`];
+  if (pr.author) { tooltipLines.push(`by @${pr.author}`); }
+  tooltipLines.push(pr.url);
+  item.tooltip = tooltipLines.join('\n');
   item.contextValue = 'pull-request';
   item.iconPath = new vscode.ThemeIcon(pr.isDraft ? 'git-pull-request-draft' : 'git-pull-request');
   return item;

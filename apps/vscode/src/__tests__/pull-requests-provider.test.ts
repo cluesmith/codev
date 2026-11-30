@@ -60,7 +60,7 @@ vi.mock('vscode', () => {
 
 vi.mock('../pr-refs.js', () => ({ prunePullRequestRefs: prune }));
 
-const { PullRequestsProvider, PullRequestTreeItem, pullRequestFailureRow } = await import('../views/pull-requests.js');
+const { PullRequestsProvider, PullRequestTreeItem, pullRequestFailureRow, pullRequestRowLabel } = await import('../views/pull-requests.js');
 const { PullRequestFileTreeItem, PullRequestFolderTreeItem } = await import('../views/pull-request-file-tree-item.js');
 
 function mk(relPath: string): BuilderFileChange {
@@ -131,6 +131,14 @@ describe('PR rows', () => {
     expect((row as InstanceType<typeof PullRequestTreeItem>).prUrl).toBe('https://forge.example/pr/7');
     expect(diffCache.getPullRequestDiff).not.toHaveBeenCalled();
     expect(loadPR).not.toHaveBeenCalled();
+  });
+});
+
+describe('PR row label', () => {
+  it('leads with the author so a truncated title never hides the owner', () => {
+    expect(pullRequestRowLabel(pr('7'))).toBe('#7 @someone PR 7 (REVIEW_REQUIRED)');
+    expect(pullRequestRowLabel({ ...pr('8'), isDraft: true })).toBe('#8 @someone PR 8 (draft) (REVIEW_REQUIRED)');
+    expect(pullRequestRowLabel({ ...pr('9'), author: undefined })).toBe('#9 PR 9 (REVIEW_REQUIRED)');
   });
 });
 
