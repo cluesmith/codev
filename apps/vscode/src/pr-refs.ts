@@ -108,15 +108,21 @@ const inFlight = new Map<string, Promise<PullRequestHeadResult>>();
 
 /**
  * Make the PR's head commit and base branch present under the hidden refs and
- * return the merge-base. Fetches only when the head ref is missing or points at
- * a different commit; the base is fetched alongside, because with the head
- * unchanged a newer base tip cannot change `merge-base(base, head)`.
+ * return the merge-base.
+ *
+ * The head is fetched only when its ref is missing or points at a different
+ * commit (a SHA names immutable content). The base is fetched on EVERY call —
+ * each cache reload — because the PR's base can change under an unchanged
+ * head: the PR can be retargeted to another branch (`baseRefName` changes) or
+ * the base branch can be force-pushed. Fetching an up-to-date branch costs a
+ * ref negotiation only. A base fetch that fails is a visible `base-missing`,
+ * never a silent fall back to a stale base.
  */
 export function ensurePullRequestHead(
   repo: string,
   pr: { prId: string; headSha: string; baseRefName: string },
 ): Promise<PullRequestHeadResult> {
-  const key = `${repo}\0${pr.prId}\0${pr.headSha}`;
+  const key = `${repo}\0${pr.prId}\0${pr.headSha}\0${pr.baseRefName}`;
   const pending = inFlight.get(key);
   if (pending) { return pending; }
   const run = runEnsure(repo, pr).finally(() => inFlight.delete(key));
@@ -144,7 +150,6 @@ async function runEnsure(
   const headRef = pullRequestHeadRef(pr.prId);
   const baseRef = pullRequestBaseRef(pr.prId);
   const haveHead = (await resolveRef(repo, headRef)) === pr.headSha;
-  const haveBase = (await resolveRef(repo, baseRef)) !== undefined;
 
   if (!haveHead) {
     try {
@@ -153,12 +158,10 @@ async function runEnsure(
       return { ok: false, kind: 'fetch-failed', detail: errorDetail(error) };
     }
   }
-  if (!haveHead || !haveBase) {
-    try {
-      await git(repo, ['fetch', '--no-tags', '--quiet', PR_REMOTE, `+refs/heads/${pr.baseRefName}:${baseRef}`]);
-    } catch (error) {
-      return { ok: false, kind: 'base-missing', detail: errorDetail(error) };
-    }
+  try {
+    await git(repo, ['fetch', '--no-tags', '--quiet', PR_REMOTE, `+refs/heads/${pr.baseRefName}:${baseRef}`]);
+  } catch (error) {
+    return { ok: false, kind: 'base-missing', detail: errorDetail(error) };
   }
 
   try {
@@ -191,7 +194,7 @@ export async function listPullRequestRefIds(repo: string): Promise<Set<string>> 
 
 /**
  * Delete the hidden refs of every PR not in `openIds` — the cleanup once a PR
- * is no longer open. Returns the ids removed. Only refs under
+ * has left the PR list. Returns the ids removed. Only refs under
  * `refs/codev/pr/` are ever touched.
  */
 export async function prunePullRequestRefs(repo: string, openIds: ReadonlySet<string>): Promise<string[]> {

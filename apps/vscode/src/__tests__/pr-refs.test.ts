@@ -69,25 +69,52 @@ describe('ensurePullRequestHead (real git)', () => {
     const branchesBefore = git(local, 'branch', '--all', '--list');
     const statusBefore = git(local, 'status', '--porcelain');
     const headBefore = git(local, 'rev-parse', 'HEAD');
-    // The PR head isn't in the clone (it was only on a hidden ref).
-    expect(() => git(local, 'cat-file', '-e', `${headSha}^{commit}`)).toThrow();
+    // The PR head isn't in the clone (it is only on a hidden ref).
+    expect(() => git(local, 'cat-file', '-e', `${fx.movedHeadSha}^{commit}`)).toThrow();
 
-    const result = await ensurePullRequestHead(local, { prId: '7', headSha, baseRefName: 'main' });
+    const result = await ensurePullRequestHead(local, { prId: '7', headSha: fx.movedHeadSha, baseRefName: 'main' });
 
     expect(result).toEqual({ ok: true, mergeBase: mainForkPoint });
-    expect(git(local, 'rev-parse', pullRequestHeadRef('7'))).toBe(headSha);
+    expect(git(local, 'rev-parse', pullRequestHeadRef('7'))).toBe(fx.movedHeadSha);
     expect(git(local, 'rev-parse', pullRequestBaseRef('7'))).toBe(git(local, 'rev-parse', 'origin/main'));
     expect(git(local, 'branch', '--all', '--list')).toBe(branchesBefore);
     expect(git(local, 'status', '--porcelain')).toBe(statusBefore);
     expect(git(local, 'rev-parse', 'HEAD')).toBe(headBefore);
   });
 
-  it('does not fetch again while the head is unchanged', async () => {
+  it('does not refetch the head while it is unchanged (the base is still refreshed)', async () => {
     await ensurePullRequestHead(local, { prId: '7', headSha, baseRefName: 'main' });
-    // Point the remote somewhere unreachable: a second fetch would fail.
-    git(local, 'remote', 'set-url', 'origin', join(fx.root, 'does-not-exist.git'));
+    // A remote that has `main` but not the PR head (and refuses SHA wants):
+    // a head refetch would fail, the base refresh succeeds.
+    const mainOnly = join(fx.root, `main-only-${Math.random().toString(36).slice(2)}.git`);
+    git(fx.root, 'clone', '--quiet', '--bare', '--single-branch', '--branch', 'main', fx.upstream, mainOnly);
+    git(local, 'remote', 'set-url', 'origin', mainOnly);
     const again = await ensurePullRequestHead(local, { prId: '7', headSha, baseRefName: 'main' });
     expect(again).toEqual({ ok: true, mergeBase: mainForkPoint });
+  });
+
+  it('follows a retarget to another base branch with the head unchanged (regression)', async () => {
+    const onMain = await ensurePullRequestHead(local, { prId: '7', headSha: fx.movedHeadSha, baseRefName: 'main' });
+    expect(onMain).toEqual({ ok: true, mergeBase: mainForkPoint });
+
+    const retargeted = await ensurePullRequestHead(local, { prId: '7', headSha: fx.movedHeadSha, baseRefName: 'partial' });
+
+    expect(retargeted).toEqual({ ok: true, mergeBase: headSha });
+    expect(git(local, 'rev-parse', pullRequestBaseRef('7'))).toBe(headSha);
+  });
+
+  it('follows a force-pushed base with the head unchanged (regression)', async () => {
+    const before = await ensurePullRequestHead(local, { prId: '7', headSha: fx.movedHeadSha, baseRefName: 'partial' });
+    expect(before).toEqual({ ok: true, mergeBase: headSha });
+    const partialTip = git(fx.upstream, 'rev-parse', 'refs/heads/partial');
+    try {
+      // Rewrite the base branch back to the fork point.
+      git(fx.upstream, 'update-ref', 'refs/heads/partial', mainForkPoint);
+      const after = await ensurePullRequestHead(local, { prId: '7', headSha: fx.movedHeadSha, baseRefName: 'partial' });
+      expect(after).toEqual({ ok: true, mergeBase: mainForkPoint });
+    } finally {
+      git(fx.upstream, 'update-ref', 'refs/heads/partial', partialTip);
+    }
   });
 
   it('reports fetch-failed for a head the remote does not have', async () => {
@@ -112,6 +139,12 @@ describe('ensurePullRequestHead (real git)', () => {
       expect(!result.ok && result.kind).toBe('invalid-input');
     }
     expect(await listPullRequestRefIds(local)).toEqual(new Set());
+  });
+
+  it('reports no-merge-base for a head with unrelated history (real git)', async () => {
+    const result = await ensurePullRequestHead(local, { prId: '9', headSha: fx.unrelatedSha, baseRefName: 'main' });
+    expect(!result.ok && result.kind).toBe('no-merge-base');
+    expect(!result.ok && result.detail).toBe('no common history with main');
   });
 
   it('reports shallow for a shallow clone and fetches nothing', async () => {

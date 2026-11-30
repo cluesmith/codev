@@ -36,6 +36,8 @@ export interface PullRequestGitFixture {
   headSha: string;
   /** The PR's head after a second push (adds `d.txt`). */
   movedHeadSha: string;
+  /** A commit with no history in common with `main`, on hidden ref `refs/pull/9/head`. */
+  unrelatedSha: string;
   /** Where the PR branched from `main` (the expected merge-base). */
   forkPoint: string;
   /** A fresh clone of the upstream; `extra` are extra `git clone` args (e.g. `--depth 1`). */
@@ -72,6 +74,9 @@ export function createPullRequestGitFixture(): PullRequestGitFixture {
   git(author, 'commit', '--quiet', '-m', 'pr');
   const headSha = git(author, 'rev-parse', 'HEAD');
   git(author, 'push', '--quiet', 'origin', 'feature:refs/pull/7/head');
+  // A second base branch whose tip is the PR's first commit: retargeting the
+  // PR onto it moves the merge-base (to `headSha`) with the head unchanged.
+  git(author, 'push', '--quiet', 'origin', 'feature:refs/heads/partial');
 
   // A later push to the same PR (its head "moves"), also on a hidden ref only.
   writeFileSync(join(author, 'd.txt'), 'pushed later\n');
@@ -80,7 +85,17 @@ export function createPullRequestGitFixture(): PullRequestGitFixture {
   const movedHeadSha = git(author, 'rev-parse', 'HEAD');
   git(author, 'push', '--quiet', 'origin', 'feature:refs/pull/7/moved');
 
-  git(author, 'checkout', '--quiet', 'main');
+  // A "PR" with unrelated history (a separate root commit).
+  git(author, 'checkout', '--quiet', '--orphan', 'lonely');
+  git(author, 'rm', '-r', '--quiet', '--cached', '.');
+  writeFileSync(join(author, 'lonely.txt'), 'no shared history\n');
+  git(author, 'add', 'lonely.txt');
+  git(author, 'commit', '--quiet', '-m', 'unrelated root');
+  const unrelatedSha = git(author, 'rev-parse', 'HEAD');
+  git(author, 'push', '--quiet', 'origin', 'lonely:refs/pull/9/head');
+  git(author, 'checkout', '--quiet', '--force', 'main');
+  git(author, 'clean', '--quiet', '-fdx');
+
   writeFileSync(join(author, 'later-on-main.txt'), 'x\n');
   git(author, 'add', '.');
   git(author, 'commit', '--quiet', '-m', 'main moves on');
@@ -92,6 +107,7 @@ export function createPullRequestGitFixture(): PullRequestGitFixture {
     upstream,
     headSha,
     movedHeadSha,
+    unrelatedSha,
     forkPoint,
     clone(extra: string[] = []): string {
       n += 1;
