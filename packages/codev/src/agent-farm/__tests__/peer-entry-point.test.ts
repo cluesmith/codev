@@ -776,6 +776,8 @@ describe('interception', () => {
     ['/__tower%2Fpeer', true],
     ['//__tower//peer', true],
     ['/__tower\\peer', true],
+    ['/x\\..\\__tower/peer', true],
+    ['/x%5c..%5c__tower/peer', true],
     ['/x/../__tower/peer', true],
     ['/%2e%2e/__tower/peer', true],
     ['/__tower/peer%', true],

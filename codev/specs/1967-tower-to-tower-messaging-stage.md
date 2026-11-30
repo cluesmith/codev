@@ -862,8 +862,10 @@ Each party records what it can see, and nothing it cannot vouch for.
 
 - Both of C's `/t/` proxies (HTTP and WebSocket) refuse, with `404`, any request whose `:path`, as
   that proxy actually sends it, starts with `/__tower/` once percent-decoded once, with dot
-  segments removed and doubled slashes collapsed, compared without regard to case. An invalid
-  percent escape is refused with `400`.
+  segments removed and doubled slashes collapsed, compared without regard to case. A backslash is
+  read as a slash, before and after the decoding, because a standard URL parser reads it so
+  (`/x\..\__tower/peer` and `/x%5c..%5c__tower/peer` are both refused). An invalid percent escape
+  is refused with `400`.
 - The HTTP proxy strips every request header whose name starts with `x-codev-peer-`. (The WebSocket
   proxy builds its headers from scratch and sends none.)
 - C delivers peer traffic only to `POST /__tower/peer`, never through `/api/send` or any other path.
@@ -877,6 +879,9 @@ So that both halves can check each other's understanding:
 - The Tower's tunnel client answers `POST /__tower/peer` itself and never proxies any path under
   `/__tower/peer` to Tower's local listener. A request to that path on the local listener reaches no
   handler.
+- The Tower counts a path as under its entry point by the same reading as section 9, a backslash
+  as a slash included, and takes it as a peer request only when the `:path` string as sent is
+  exactly `/__tower/peer`. Every other spelling is answered `not-verified` and stored nowhere.
 - The session secret lives in the tunnel client's per-session state and nowhere else.
 - The Tower's own name is the slug from `auth_ok` and from the listing's `self`, never `auth_ok.name`.
 
