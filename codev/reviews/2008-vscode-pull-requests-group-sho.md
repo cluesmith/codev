@@ -4,7 +4,7 @@ Fixes #2008
 
 ## Summary
 
-Each row in the VS Code **Pull Requests** view now expands into the PR's changed files and opens the same native per-file diff the Builders group uses. The left side is the merge-base of the PR's base branch and its head; the right side is the PR's **head commit**, the diff the forge shows. The head commit is fetched by SHA into the main checkout under a Codev-owned hidden ref namespace (`refs/codev/pr/<id>/{head,base}`). Nothing is checked out, no branch or worktree is created, and the refs are pruned once the PR is no longer open.
+Each row in the VS Code **Pull Requests** view now expands into the PR's changed files and opens the same native per-file diff the Builders group uses. The left side is the merge-base of the PR's base branch and its head; the right side is the PR's **head commit**, the diff the forge shows. The head commit is fetched by SHA into the main checkout under a Codev-owned hidden ref namespace (`refs/codev/pr/<id>/{head,base}`). Nothing is checked out, no branch or worktree is created, and the refs are pruned once the PR leaves a successful PR list (the list is capped, 30 on the GitHub preset, so an open PR beyond the cap is pruned too).
 
 The builder diff stack (resource planning, cache, rows, decorations, navigation) was generalised to a second diff source rather than copied. Builder behaviour is unchanged.
 
@@ -70,6 +70,23 @@ The builder diff stack (resource planning, cache, rows, decorations, navigation)
 
 **The owner (Amr) asked for it on 2026-11-30, in the builder pane while reviewing at `dev-approval`.** He asked for the PR owner's name in the row title. The row already ended with `@author`, but long titles truncated it out of view. Commit `accb8185a` moves the author to lead the row (`#<id> @<author> <title> (draft) (<status>)`) and adds a `by @author` line to the tooltip. It was committed about 14 minutes before the owner's `dev-approval` word, which covered head `accb8185a`.
 
+## Architect integration fixes (after `pr` gate approval, before merge)
+
+Requested by architect vscode on 2026-11-30, after the owner approved the `pr` gate at `7c3135cde`. Merge was held until they landed.
+
+1. **Stale base ref:** a PR retargeted to another base, or a force-pushed base, kept diffing against the old base while the head was unchanged. The base is now refetched on every load (each 60s cache reload or refresh), and the base name is part of the in-flight dedupe key. Real-git regression tests cover a retarget and a force-push.
+2. **Placeholder identity:** empty and binary sides of a PR diff now carry their side's commit (merge-base or head), so every PR document's (PR, commit, path, side) is recoverable for lane 2. Builder placeholders stay byte-identical, and tests assert both.
+3. **Base-fetch label:** the row now reads "Could not fetch base branch `<name>` from origin", which is cause-neutral; git's stderr stays in the tooltip.
+4. **Prune frequency:** the open-set dedupe is restored. Instead of pruning on every update, the cache fires `onDidLoadClosedPullRequest` when a load finishes for a PR that closed mid-load, and the view prunes again on that signal.
+5. **`no-merge-base`** now has a real-git test (an unrelated root commit on a hidden ref).
+6. **Prune wording** in the plan, the review and the PR body now says "leaves a successful PR list".
+
+## Follow-ups (filed, not in this PR)
+
+- **#2030:** a pruned or unlisted PR's diff tab renders empty with no explanation, and an open PR not in the list refetches on every navigation step.
+- **#2031:** source-neutral names for the cache and the shared settings (`BuilderDiffCache`, `codev.builders*`).
+- **#2029:** local-install leaves both editors on a stale same-version sidebar (found during verification).
+
 ## Architecture Updates
 
 COLD `codev/resources/arch.md`, VS Code Extension section: one entry, **"Pull-request diffs: a second diff source on the builder stack (#2008)"**. It covers:
@@ -91,7 +108,7 @@ Nothing went to the hot tier.
 ## Things to Look At During PR Review
 
 - **Consultation (single pass, not independently re-reviewed):** Codex REQUEST_CHANGES, Claude COMMENT, Gemini skipped (`agy` not signed in). Full dispositions are in `codev/projects/2008-vscode-pull-requests-group-sho/2008-review-iter1-rebuttals.md`.
-  - **Real defect, fixed in `b7aefc1ad`:** a PR closing while its load was in flight could leave a cache entry, decorations and hidden refs behind. Loads for PRs outside the last open set are no longer cached, and refs are pruned on every successful PR list. Regression tests were added.
+  - **Real defect, fixed in `b7aefc1ad`:** a PR closing while its load was in flight could leave a cache entry, decorations and hidden refs behind. Loads for PRs outside the last open set are no longer cached; the cache then asks the view to prune again, so the late load's refs are removed. Regression tests were added.
   - **Branch currency:** `origin/main` was merged in (`120a7d813`) and the checks re-run.
   - **Claude's smaller items** were fixed in `b145761e5`.
   - **Codex's "end-to-end verification pending":** closed. The owner confirmed real PR diffs work on 2026-12-01.
@@ -102,7 +119,7 @@ Nothing went to the hot tier.
   - it's a type only.
 - **Forge neutrality:** `src/pr-refs.ts` fetches `+<sha>:refs/codev/pr/<id>/head` and `+refs/heads/<base>:refs/codev/pr/<id>/base` from `origin`. There's no `refs/pull/*` and no `refs/merge-requests/*`. A host that refuses SHA wants (possible on some Gitea configs) shows "Fetch failed" with git's stderr. The optional `headFetchRef` contract item was named in the plan and ruled out of scope.
 - **Input validation before any refspec:** the PR id must be `[A-Za-z0-9_-]+`, the head must be a full hex SHA, and the base must pass `git check-ref-format --branch` and not start with `-`. Git runs through `execFile` with `GIT_TERMINAL_PROMPT=0`.
-- **Pruning** runs only when the overview's PR list succeeded (`errors.prs` absent), and only once per distinct open-PR set. A forge outage never deletes refs.
+- **Pruning** runs only when the overview's PR list succeeded (`errors.prs` absent), and only once per distinct open-PR set, plus once more whenever a load finishes for a PR that closed mid-load. A forge outage never deletes refs. The rule is "the PR left a successful PR list", not "the PR closed": the list is capped (30 on the GitHub preset).
 - **Freshness:** a PR entry lives 60s, and each miss re-reads the PR from the forge through Tower. The view's refresh button invalidates PR entries. An open diff tab embeds its SHAs, so it's never swapped under the reader.
 - **Builder regression surface:**
   - `planResources` defaults to the old right side;

@@ -25,7 +25,8 @@ All three files carry a "working tree changed" warning naming `.consult-gemini.l
    - `PullRequestsProvider.pruneClosed` drops the `lastPrunedKey` dedupe and prunes on every **successful** PR list. It's still never run on a failed list (`errors.prs`). The cost is one `git for-each-ref` per overview update, plus `update-ref -d` only when something is stale. Refs a late fetch writes after one prune are removed by the next.
    - Tests:
      - `pull-request-diff.test.ts`, "does not cache or decorate a PR that closed while its load was in flight": real git, with a gated `loadPR` and `retainPullRequests(new Set())` called mid-load.
-     - `pull-requests-provider.test.ts`, "prunes … on every successful list": the same open set prunes again.
+     - `pull-requests-provider.test.ts`, "prunes again when a load finishes for a PR that closed mid-load".
+   - **Revised at integration review (architect vscode):** pruning on every update was replaced. The open-set dedupe is restored, and the cache's `onDidLoadClosedPullRequest` re-triggers the prune at the source of the leak.
 
 3. **"The PR body says successful end-to-end diff verification is still pending; document completion before merge."**
    **Agreed. It's the owner's step and still open, so it stays documented as pending.**

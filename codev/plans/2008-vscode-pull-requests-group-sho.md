@@ -14,7 +14,7 @@ Lane 1 gives PR rows the same read-only surface without a worktree or checkout:
 - left side = merge-base of the PR's base branch and its head commit;
 - right side = the PR's **head commit** (a git blob, not a working-tree file);
 - the head commit's objects are fetched into the main checkout under a Codev-owned hidden ref
-  namespace (`refs/codev/pr/<id>/…`), removed once the PR is no longer open.
+  namespace (`refs/codev/pr/<id>/…`), removed once the PR leaves a successful PR list (the list is capped, 30 on the GitHub preset, so an open PR beyond the cap is pruned too).
 
 What the builder stack hard-codes that blocks reuse today:
 
@@ -199,7 +199,7 @@ refresh button (`codev.refreshOverview`) also invalidates PR diff entries, for a
   | `no-head-commit` | Diff unavailable: this forge preset does not report the PR head commit |
   | `forge-unavailable` | Forge unavailable: could not load PR details |
   | `fetch-failed` | Fetch failed: could not fetch the PR head commit (tooltip: git stderr) |
-  | `base-missing` | Base branch `<name>` not found on origin |
+  | `base-missing` | Could not fetch base branch `<name>` from origin (label revised at integration review) |
   | `shallow` | Shallow clone: run `git fetch --unshallow` to view PR diffs |
   | `no-merge-base` | No common history with `<base>` |
   | `too-large` | Diff too large to list (N files). Click to open in browser |
