@@ -348,6 +348,9 @@ Tower → C, the first WebSocket message, gains one optional field:
 - `peer` absent means the Tower does not speak the protocol. A malformed `peer` (not an object,
   `protocols` not an array of positive integers, or `remoteMessaging` not `"on"` or `"off"`) is
   treated as absent, and the tunnel still connects [r6].
+- `protocols` is bounded: the array as sent holds at most 16 entries, each an integer from 1 to
+  2147483647. Outside these bounds `peer` is malformed, and so treated as absent. A value sent more
+  than once counts once in what C stores and lists, and the order of the entries carries no meaning.
 - C records the stated protocols and switch state against the live session, **and stores both on
   the Tower's row**, so the listing shows them while the Tower is offline [r17].
 - C uses `remoteMessaging` only for the listing (and, in stage 3, for what other owners see). R's
