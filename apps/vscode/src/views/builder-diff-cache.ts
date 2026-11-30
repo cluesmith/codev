@@ -78,6 +78,12 @@ export class BuilderDiffCache {
   private readonly prCache = new Map<string, { ts: number; result: PullRequestDiffResult }>();
   /** prId → an in-flight load, so concurrent `getChildren` calls share one forge call + fetch. */
   private readonly prInFlight = new Map<string, Promise<PullRequestDiffResult>>();
+  /**
+   * The open-PR set last passed to `retainPullRequests`. A load that finishes
+   * for a PR outside it (the PR closed while its load was in flight) is not
+   * cached and leaves no decorations behind. Undefined until the first list.
+   */
+  private openPullRequestIds: ReadonlySet<string> | undefined;
 
   /** uri.toString() → status for every file currently shown across builders. */
   private readonly decorations = new Map<string, ChangeStatus>();
@@ -145,6 +151,11 @@ export class BuilderDiffCache {
     const pending = this.prInFlight.get(pr.prId);
     if (pending) { return pending; }
     const run = this.loadPullRequestDiff(pr, loadPR).then(result => {
+      if (this.openPullRequestIds && !this.openPullRequestIds.has(pr.prId)) {
+        // Closed mid-load: hand the result to this caller only.
+        this.syncUris(pullRequestKey(pr.prId), []);
+        return result;
+      }
       this.prCache.set(pr.prId, { ts: Date.now(), result });
       this.syncUris(pullRequestKey(pr.prId), result.files.map(f => ({
         uri: pullRequestFileResourceUri(pr.repo, pr.prId, f.change.path),
@@ -169,6 +180,7 @@ export class BuilderDiffCache {
 
   /** Drop every cached PR not in `openIds` (closed or merged). */
   retainPullRequests(openIds: ReadonlySet<string>): void {
+    this.openPullRequestIds = openIds;
     for (const prId of [...this.prCache.keys()]) {
       if (!openIds.has(prId)) { this.invalidatePullRequest(prId); }
     }

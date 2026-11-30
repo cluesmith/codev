@@ -185,6 +185,7 @@ describe('failure rows', () => {
     ['base-missing', 'Base branch main not found on origin'],
     ['shallow', 'Shallow clone: run `git fetch --unshallow` to view PR diffs'],
     ['no-merge-base', 'No common history with main'],
+    ['git-failed', 'Git failed: could not read the PR diff'],
   ];
   for (const [kind, label] of cases) {
     it(`${kind} → a visible row with the detail in its tooltip`, async () => {
@@ -230,14 +231,16 @@ describe('reveal support', () => {
 });
 
 describe('hidden-ref pruning', () => {
-  it('prunes refs for PRs no longer open, once per distinct open set', async () => {
+  it('prunes refs for PRs no longer open, on every successful list', async () => {
     const { ov, diffCache } = provider([pr('7'), pr('8')], okResult([]));
     ov.update([pr('7')]);
     expect(prune).toHaveBeenCalledTimes(1);
     expect(prune).toHaveBeenCalledWith('/repo', new Set(['7']));
     expect(diffCache.retainPullRequests).toHaveBeenCalledWith(new Set(['7']));
+    // Same open set again: still pruned, so refs a closed PR's in-flight fetch
+    // wrote after the previous prune are removed (regression).
     ov.update([pr('7')]);
-    expect(prune).toHaveBeenCalledTimes(1);
+    expect(prune).toHaveBeenCalledTimes(2);
   });
 
   it('never prunes on a failed PR list (a forge outage is not "every PR closed")', async () => {

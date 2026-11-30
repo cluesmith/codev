@@ -124,6 +124,12 @@ describe('PR document identity in the diff URIs', () => {
     expect(decodePullRequestDiffUri(diffUrisForChange(added!, ctx).left)).toMatchObject({ prId: '42', relPath: 'fresh.ts', side: 'base' });
   });
 
+  it('never reads the index when a head side has no head commit', () => {
+    const [plan] = planResources([{ status: 'M', oldPath: null, path: 'x.ts' }], new Set(), 'head');
+    const { right } = diffUrisForChange(plan!, { wt: '/repo', ref: 'b'.repeat(40), prId: '7' });
+    expect(decodeDiffQuery(right.query)).toMatchObject({ empty: true, ref: '', pr: '7', side: 'head' });
+  });
+
   it('keeps builder URIs free of PR fields, and they decode to no PR document', () => {
     const [plan] = planResources([{ status: 'M', oldPath: null, path: 'x.ts' }], new Set());
     const { left, right } = diffUrisForChange(plan!, { wt: '/wt', ref: 'abc' });
@@ -211,6 +217,23 @@ describe('BuilderDiffCache.getPullRequestDiff (real git)', () => {
     expect(first.files.map(f => f.change.path)).not.toContain('d.txt');
     // The first result keeps its own commits, so a diff opened from it is never swapped.
     expect(first.headSha).toBe(fx.headSha);
+  });
+
+  it('does not cache or decorate a PR that closed while its load was in flight (regression)', async () => {
+    const repo = fx.clone();
+    const cache = new BuilderDiffCache();
+    cache.retainPullRequests(new Set(['7']));
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const pending = cache.getPullRequestDiff({ prId: '7', repo }, async () => { await gate; return view(); });
+    // The PR closes (a successful list without it) before the load finishes.
+    cache.retainPullRequests(new Set());
+    release();
+    const result = await pending;
+
+    expect(result.files.length).toBeGreaterThan(0);
+    expect(cache.peekPullRequestDiff('7')).toBeUndefined();
+    expect(cache.decorationFor(pullRequestFileResourceUri(repo, '7', 'c.txt') as never)).toBeUndefined();
   });
 
   it('turns each failure into its own kind', async () => {

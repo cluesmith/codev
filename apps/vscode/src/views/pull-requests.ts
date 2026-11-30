@@ -97,6 +97,8 @@ export function pullRequestFailureRow(result: PullRequestDiffResult, prUrl: stri
       }
       return infoRow(`Diff too large to list (${result.fileCount ?? 0} files). Click to open in browser`, detail, command);
     }
+    case 'git-failed':
+      return infoRow('Git failed: could not read the PR diff', detail);
     default:
       return infoRow('Diff unavailable', detail);
   }
@@ -113,8 +115,6 @@ export interface PullRequestsProviderDeps {
 export class PullRequestsProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
   private readonly changeEmitter = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changeEmitter.event;
-  /** The open-PR set last used to prune hidden refs, so an unchanged poll costs no git. */
-  private lastPrunedKey: string | undefined;
 
   constructor(private cache: OverviewCache, private readonly deps?: PullRequestsProviderDeps) {
     cache.onDidChange(() => {
@@ -227,7 +227,9 @@ export class PullRequestsProvider implements vscode.TreeDataProvider<vscode.Tree
   /**
    * Once a PR is no longer open, drop its cached list and its hidden refs.
    * Runs only on a successful PR list: a forge outage (`errors.prs`) must never
-   * read as "every PR closed".
+   * read as "every PR closed". Runs on every such list, not once per distinct
+   * open set: a fetch still in flight when its PR closed writes its refs after
+   * the prune, and the next list removes them (one `for-each-ref` per update).
    */
   private pruneClosed(): void {
     const data = this.cache.getData();
@@ -235,9 +237,6 @@ export class PullRequestsProvider implements vscode.TreeDataProvider<vscode.Tree
     if (!data || !repo || !this.deps || data.errors?.prs) { return; }
     const openIds = new Set(data.pendingPRs.map(pr => pr.id));
     this.deps.diffCache.retainPullRequests(openIds);
-    const key = `${repo}\0${[...openIds].sort().join(',')}`;
-    if (key === this.lastPrunedKey) { return; }
-    this.lastPrunedKey = key;
     prunePullRequestRefs(repo, openIds).catch(() => {
       // Pruning is best-effort; refs under refs/codev/pr/ are inert if left behind.
     });
