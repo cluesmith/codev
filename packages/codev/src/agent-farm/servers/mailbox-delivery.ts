@@ -46,11 +46,13 @@ import {
   markEscalated,
   markEscalatedDelivered,
   findStarvingAgents,
+  holdForRelease,
 } from '../db/mailbox.js';
+import { PEER_MIN_RETENTION_DAYS, prunePeerStorage } from '../peer/store.js';
 import type { DbMailbox, MailboxGateDetail, MailboxReason } from '../db/types.js';
 import type { GateProfile, GateVerdict } from './render-gate.js';
 import { writeStrategyForApp, type PacedSubmitResult, type WriteStrategy } from './message-write.js';
-import { KeyedSerializer } from './write-queue.js';
+import { KeyedSerializer, type WithinResult } from './write-queue.js';
 import { formatVerdict, isUnverifiableVerdict } from '@cluesmith/codev-sdk/hold-verdict';
 
 /**
@@ -300,6 +302,14 @@ export interface DeliveryPorts {
    */
   watchEcho(session: DeliverySession, needle: string): Promise<EchoWatch>;
   /**
+   * Spec 1967: may this REMOTE row be delivered now? Asked at the delivery instant of every
+   * row from another Tower, because the switch and the grants can change while it is held.
+   * False when the switch is off or no grant admits the delivery any longer (or a grant now
+   * holds it), and the row then moves to held for release instead of being written. Always
+   * true for a row its owner released (`released_at`): that is the owner's decision.
+   */
+  remoteDeliveryAllowed(row: DbMailbox): boolean;
+  /**
    * Raise a human-visible notice for a delivery whose write completed but whose echo never
    * confirmed (Issue #1584). The row is marked `delivered` + `escalated`, and a DELIVERED row
    * is invisible to every held-scoped surface — `afx inbox`, the held-count indicator,
@@ -358,16 +368,23 @@ export interface HeldOwnerNoticeInfo {
 }
 
 /**
- * A sustained `no-profile` hold streak for an agent — carried to the liveness-telemetry
- * binding (Spec 1313, Phase 7). Metadata only (no body): the diagnostic names the agent
- * and how many consecutive checks failed to classify, so a broken/unknown classifier is
- * discoverable rather than silent.
+ * A sustained classifier-stuck hold streak for an agent — carried to the liveness-telemetry
+ * binding (Spec 1313, Phase 7). Metadata only (no body): the diagnostic names the agent,
+ * how many consecutive checks failed to classify, and the verdict at the crossing, so a
+ * broken/unknown classifier is discoverable rather than silent.
  */
 export interface LivenessInfo {
   workspacePath: string;
   toAgent: string;
-  /** Consecutive not-clean (`no-profile`) checks at the moment the streak crossed the threshold. */
+  /** Consecutive not-clean checks at the moment the streak crossed the threshold. */
   streak: number;
+  /**
+   * The held verdict at the crossing (Issue #2015): `no-profile` (no profile matches the app)
+   * or `busy` with a can't-verify gate `detail` (a profile matched, but its composer is not on
+   * the screen). The warning names whichever it was; they point at different fixes.
+   */
+  reason: MailboxReason | null;
+  detail?: DeliveryDetail;
 }
 
 /**
@@ -1001,8 +1018,17 @@ export async function deliverAgentMail(
   // committed up to now; the irreducible residual (a resolve during the paced write
   // itself) is the accepted gate→write race in the spec's Risks table.
   const current = getById(db, row.id);
-  if (!current || current.status !== 'held') {
+  if (!current || current.status !== 'held' || current.release_hold === 1) {
     ports.onHeldStateChange(); // the held set changed under us → refresh the indicator
+    return { delivered: [], reason: null };
+  }
+  // Spec 1967: a row from another Tower is delivered only while the switch and a grant still
+  // allow it, or its owner released it, asked now, at the instant of the write. Otherwise it is
+  // held for release: a human decides what happens to mail whose permission was withdrawn
+  // while it waited.
+  if (current.remote_tower_id !== null && !ports.remoteDeliveryAllowed(current)) {
+    holdForRelease(db, current.id, ports.now());
+    ports.onHeldStateChange();
     return { delivered: [], reason: null };
   }
 
@@ -1333,6 +1359,24 @@ export function deliverAgentMailSerialized(
   );
 }
 
+/**
+ * {@link deliverAgentMailSerialized} with a deadline on the wait for the agent's turn (Spec
+ * 1967, the receiver's 5-second answer). Queued on the same serializer, so the lock order is
+ * unchanged. If the turn has not come within `ms`, it resolves `{ started: false }` and the
+ * pass never runs: the row stays held, and the backstop delivers it once the agent is free.
+ */
+export function deliverAgentMailSerializedWithin(
+  ports: DeliveryPorts,
+  db: Database.Database,
+  workspacePath: string,
+  toAgent: string,
+  ms: number,
+): Promise<WithinResult<DeliveryOutcome>> {
+  return deliverySerializer.runWithin(agentKey(workspacePath, toAgent), ms, () =>
+    deliverAgentMail(ports, db, workspacePath, toAgent)
+  );
+}
+
 const DEFAULT_BACKSTOP_INTERVAL_MS = 1500;
 // Spec 1313 (baked decision 7): terminal rows are pruned after a bounded window,
 // default 30 days, configurable via `.codev/config.json` (mailbox.retentionDays) —
@@ -1344,10 +1388,10 @@ const DEFAULT_PRUNE_RETENTION_DAYS = 30;
 // Default 60s (matches today's max-age); `startMailboxDrainer` overrides from config.
 const DEFAULT_ESCALATION_MS = 60_000;
 // Spec 1313 (Phase 7): after this many consecutive not-clean gate verdicts for an agent
-// whose reason is `no-profile`, the drainer logs a loud liveness warning — a sustained
-// no-profile streak means the session's app is unrecognized (broken/unknown classifier),
-// so its mail will never deliver. The threshold filters transient boot/relaunch screens,
-// which resolve well before it.
+// whose verdict is classifier-stuck (`isClassifierStuck`), the drainer logs a loud liveness
+// warning — an unrecognized app (`no-profile`) or a recognized one whose composer is not on
+// the screen (a drifted profile), so its mail will never deliver. The threshold filters
+// transient boot/relaunch screens, which resolve well before it.
 const LIVENESS_STREAK_THRESHOLD = 10;
 // Spec 1313 round 3 (change 3): the owner-notice threshold is a small MULTIPLE of the
 // escalation age — a row must be deliverable-but-stuck for this much longer than the basic
@@ -1401,6 +1445,9 @@ export class MailboxDrainer {
   private db: Database.Database | undefined;
   private readonly intervalMs: number;
   private readonly retentionDays: number;
+  // Spec 1967: the peer tables' retention (`peer.recordRetentionDays`), pruned in the same pass
+  // as terminal mailbox rows. `prunePeerStorage` raises it to 30 days whatever is passed.
+  private readonly peerRecordRetentionDays: number;
   private readonly escalationMs: number;
   private readonly ownerNoticeMs: number;
   private readonly notCleanStreak = new Map<string, number>();
@@ -1435,9 +1482,18 @@ export class MailboxDrainer {
   // this generation's state.
   private generation = 0;
 
-  constructor(opts: { intervalMs?: number; pruneRetentionDays?: number; escalationMs?: number; ownerNoticeMs?: number } = {}) {
+  constructor(
+    opts: {
+      intervalMs?: number;
+      pruneRetentionDays?: number;
+      peerRecordRetentionDays?: number;
+      escalationMs?: number;
+      ownerNoticeMs?: number;
+    } = {},
+  ) {
     this.intervalMs = opts.intervalMs ?? DEFAULT_BACKSTOP_INTERVAL_MS;
     this.retentionDays = opts.pruneRetentionDays ?? DEFAULT_PRUNE_RETENTION_DAYS;
+    this.peerRecordRetentionDays = opts.peerRecordRetentionDays ?? PEER_MIN_RETENTION_DAYS;
     this.escalationMs = opts.escalationMs ?? DEFAULT_ESCALATION_MS;
     this.ownerNoticeMs = opts.ownerNoticeMs ?? this.escalationMs * DEFAULT_OWNER_NOTICE_MULTIPLE;
   }
@@ -1447,6 +1503,7 @@ export class MailboxDrainer {
     this.ports = ports;
     this.db = db;
     pruneTerminal(db, this.retentionDays, ports.now()); // boot prune
+    prunePeerStorage(db, this.peerRecordRetentionDays, ports.now());
     this.timer = setInterval(() => void this.tick(), this.intervalMs);
     if (typeof this.timer.unref === 'function') this.timer.unref();
   }
@@ -1652,6 +1709,7 @@ export class MailboxDrainer {
       this.escalateOverdue(ports, db);
       this.noticeOverdue(ports, db);
       pruneTerminal(db, this.retentionDays, ports.now());
+      prunePeerStorage(db, this.peerRecordRetentionDays, ports.now());
     } catch (err) {
       // Backstop for escalateOverdue/pruneTerminal (DB ops) or anything the per-agent guard missed:
       // a tick runs under setInterval, so an unhandled throw becomes an unhandledRejection → exit(1)
@@ -1794,7 +1852,7 @@ export class MailboxDrainer {
     // does the loud log + broadcast, so an idle unknown session does not false-alarm.
     if (isClassifierStuck(outcome.reason, outcome.detail) && next === LIVENESS_STREAK_THRESHOLD) {
       const [ws, agent] = key.split('\0');
-      this.ports?.onLiveness({ workspacePath: ws, toAgent: agent, streak: next });
+      this.ports?.onLiveness({ workspacePath: ws, toAgent: agent, streak: next, reason: outcome.reason, detail: outcome.detail });
     }
   }
 

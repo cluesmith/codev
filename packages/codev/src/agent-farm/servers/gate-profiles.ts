@@ -8,7 +8,7 @@
  *
  * Measured apps have a profile: claude, codex (spike g2), and agy (Spec 1313
  * Phase 3 measurement — its own marker `> ` and a color-keyed placeholder rule,
- * because agy renders its idle hint in palette-8 gray, not SGR-dim). Everything
+ * because agy renders its idle hint in gray, not SGR-dim). Everything
  * else — gemini, opencode, an unknown binary, or a launch we can't identify —
  * resolves to `null`, and the caller holds the message with reason `no-profile`.
  * This is the strict app-identity table the spike mandates (constraint 10): we
@@ -73,7 +73,7 @@ const REGION_END_PATTERNS = [/^[─━╌┄]{5,}/, /^\s{2,}(gpt|high:|~\/)/];
  * begin a row with `> `. Codex keeps {@link COMPOSER_MARKER}: it was not measured to fall back.
  *
  * Known boundary: unlike agy (#1474), this profile has no `markerRequiresCursorRow` /
- * `markerFgPalette` anchor. A future claude screen with a single `> `-prefixed item BELOW the
+ * `markerFg` anchor. A future claude screen with a single `> `-prefixed item BELOW the
  * composer and a rule beneath it would win last-match-wins and read as an empty region. No such
  * screen has been observed; if one is, `markerRequiresCursorRow` is the ready answer.
  */
@@ -134,44 +134,56 @@ const AGY_MARKER = /^>(\s|$)/;
 
 /**
  * agy composer profile (Spec 1313 Phase 3 — net-new measurement). agy breaks the
- * dim-placeholder assumption: its idle mode-hint (`Accept-edits mode: …`) renders
- * at NORMAL intensity but in **palette-8 (gray)**, while user-typed text is
- * default-fg — so the placeholder signal is a foreground COLOR, not SGR-dim
- * (`placeholderFgPalette: 8`). Consequences, all measured: idle → clean (the
- * gray hint is ignored), draft → busy (default-fg text counted), and the
- * per-folder trust dialog → busy (its selected `> Yes, I trust this folder`
- * option is palette-12, counted) — so a blind Enter never confirms filesystem
- * trust. Region bounds reuse the shared rule-line/status patterns (agy brackets
- * its composer with `─────` rules, like claude).
+ * dim-placeholder assumption: its idle mode-hint (`Accept-edits mode: …`, `Auto mode: …`)
+ * renders at NORMAL intensity but in **gray**, while user-typed text is default-fg — so
+ * the placeholder signal is a foreground COLOR, not SGR-dim (`placeholderFg`).
+ * Consequences, all measured: idle → clean (the gray hint is ignored), draft → busy
+ * (default-fg text counted), and the per-folder trust dialog → busy (its selected
+ * `> Yes, I trust this folder` option is drawn in the marker's blue, not gray, and is
+ * counted) — so a blind Enter never confirms filesystem trust. Region bounds reuse the
+ * shared rule-line/status patterns (agy brackets its composer with `─────` rules, like
+ * claude).
  *
- * The two marker ANCHORS (#1474) exist because `> ` alone does not identify agy's
- * composer. Measured on real agy 1.1.13 captures (`fixtures/gate/agy-*.txt`), a live
- * screen routinely carries OTHER `> ` rows, and last-match-wins picked them over the
- * composer:
- *   - the slash-menu selection cursor (`> /add-dir …`) — palette-12 like the composer,
- *     and rendered BELOW it, so it won the marker scan outright;
- *   - the transcript echo of every submitted turn (`> <the message you sent>`), palette-4,
- *     one per conversation turn;
- *   - the trust dialog's selected option — palette-12, with no composer on screen at all.
- * Hence `markerRequiresCursorRow: true` (only the live input row holds the cursor — menu
- * and dialog rows never do) and `markerFgPalette: 12` (the marker glyph's own color, which
- * separates the composer from the palette-4 transcript echo). Both were measured stable
- * across agy's modes, including the bare-`>` no-hint mode.
+ * The marker ANCHORS (#1474) exist because `> ` alone does not identify agy's composer. A
+ * live screen routinely carries OTHER `> ` rows, and last-match-wins picked them over the
+ * composer: the slash-menu selection cursor (`> /add-dir …`, rendered BELOW the composer,
+ * so it won the marker scan outright), the transcript echo of every submitted turn
+ * (`> <the message you sent>`), and the trust dialog's selected option (with no composer
+ * on screen at all). Hence `markerRequiresCursorRow: true` — only the live input row holds
+ * the cursor; menu and dialog rows never do — and `markerFg`, the glyph's own colour.
  *
- * Direction of failure, deliberately: an agy re-theme, or a cursor parked off the composer
- * (e.g. a single mid-repaint frame), yields NO marker ⇒ `no-composer-marker` ⇒ the message
- * is held and re-checked, never delivered onto a screen we failed to understand. A
- * sustained hold escalates through the mailbox-delivery liveness telemetry
- * (`recordStreak`) — the same drift path {@link REGION_END_PATTERNS} documents — so widen
- * these anchors ONLY from a real capture.
+ * agy UPDATES ITSELF, and its colours changed between versions, so `markerFg` and
+ * `placeholderFg` list every measured set. Measured values (`fixtures/gate/agy-*.txt` and
+ * `agy15-*.txt`; Issue #2015 went 1.5.18 → 1.5.19 → 1.5.20 while it was being worked):
+ *
+ *   | version          | marker glyph                | idle hint          | menu cursor  | turn echo                  |
+ *   |------------------|-----------------------------|--------------------|--------------|----------------------------|
+ *   | 1.1.13           | palette 12 (bold)           | palette 8          | = marker     | palette 4                  |
+ *   | 1.5.19 / 1.5.20  | rgb(138,180,248), NOT bold  | rgb(154,160,166)   | = marker     | rgb(138,180,248), BOLD     |
+ *
+ * What separates what, per version:
+ *   - the menu cursor and the trust option: the CURSOR-ROW anchor on both versions (they
+ *     render in exactly the marker's colour on both);
+ *   - the turn echo: on 1.1.13 its COLOUR (palette 4 ≠ 12); on 1.5.x its colour is the
+ *     marker's, and only its WEIGHT differs, hence `notBold` on the 1.5.x entry. In a settled
+ *     frame the cursor anchor alone also rules the echo out; `notBold` is what still does
+ *     while agy is painting the echo with the cursor on its row (`agy15-torn-echo.busy.txt`).
+ *
+ * Direction of failure, deliberately: an agy re-theme (a new colour, or a bold composer
+ * glyph on 1.5.x), or a cursor parked off the composer (e.g. a single mid-repaint frame),
+ * yields NO marker ⇒ `no-composer-marker` ⇒ the message is held and re-checked, never
+ * delivered onto a screen we failed to understand. A sustained hold escalates through the
+ * mailbox-delivery liveness telemetry (`recordStreak`) — the same drift path
+ * {@link REGION_END_PATTERNS} documents — so widen these anchors ONLY from a real capture,
+ * and check each new capture's menu and echo rows against the new value before adding it.
  */
 export const AGY_PROFILE: GateProfile = {
   app: 'agy',
   markerPattern: AGY_MARKER,
   regionEndPatterns: REGION_END_PATTERNS,
-  placeholderFgPalette: 8,
+  placeholderFg: [{ palette: 8 }, { rgb: [154, 160, 166] }],
   markerRequiresCursorRow: true,
-  markerFgPalette: 12,
+  markerFg: [{ palette: 12 }, { rgb: [138, 180, 248], notBold: true }],
   // Issue #1664, set by OWNER RULING (2026-09-09) — **UNMEASURED**. Every other value of this
   // field on this page came from driving the real TUI through the acceptance harness; this one
   // did not. The owner's call is that mid-turn delivery is universal and only human input holds

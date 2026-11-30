@@ -18,6 +18,7 @@ import { homedir } from 'node:os';
 import { getFrameworkCacheDir as _getFrameworkCacheDir } from './skeleton.js';
 import { defaultInteractiveShell } from './platform.js';
 import { validateCustomHarnessConfig } from '../agent-farm/utils/harness.js';
+import { PEER_MIN_RETENTION_DAYS } from '../agent-farm/peer/store.js';
 import {
   validateConsultModels,
   validateReasoningEffort,
@@ -184,6 +185,27 @@ export interface CodevConfig {
      */
     escalationSeconds?: number;
   };
+  /**
+   * Tower-to-Tower messaging (Spec 1967). Tower-global, like `mailbox`: read from the
+   * user-global `~/.codev/config.json` layer. {@link resolvePeerSettings} checks it.
+   */
+  peer?: {
+    /** The limits this Tower enforces itself (the approved spec's defaults). */
+    limits?: {
+      /** Remote messages accepted from one peer in a minute. Default 30. */
+      acceptedPerPeerPerMinute?: number;
+      /** Remote messages from one peer accepted and not yet delivered. Default 50. */
+      undeliveredPerPeer?: number;
+      /** Messages waiting on this Tower for one peer. Default 50. */
+      waitingPerPeer?: number;
+    };
+    /**
+     * Days this Tower keeps its record of cross-Tower attempts, and resolved mail it sent.
+     * Default 30; a smaller value is used as 30, since a Tower keeps its record at least
+     * that long.
+     */
+    recordRetentionDays?: number;
+  };
   cleanup?: {
     /**
      * #1950 `afx cleanup --keep-ignored`: globs (git pathspec glob syntax, worktree-relative) of
@@ -237,6 +259,14 @@ const DEFAULT_CONFIG: CodevConfig = {
     retentionDays: 30,
     escalationSeconds: 60,
   },
+  peer: {
+    limits: {
+      acceptedPerPeerPerMinute: 30,
+      undeliveredPerPeer: 50,
+      waitingPerPeer: 50,
+    },
+    recordRetentionDays: PEER_MIN_RETENTION_DAYS,
+  },
   framework: {
     source: 'local',
   },
@@ -253,6 +283,10 @@ const DEFAULT_CONFIG: CodevConfig = {
  *  - Objects: recursively merged.
  *  - Arrays: replaced, not concatenated.
  *  - null value: deletes the key from the result.
+ *
+ * So a section that gives `null` a meaning of its own cannot be layered with
+ * this alone: see `mergeConfigLayer`, which keeps a forge concept's `null`
+ * ("disabled") across config layers.
  */
 export function deepMerge<T extends Record<string, unknown>>(base: T, override: Record<string, unknown>): T {
   const result = { ...base };
@@ -285,6 +319,29 @@ export function deepMerge<T extends Record<string, unknown>>(base: T, override: 
   }
 
   return result;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Merge one config file over the layers below it.
+ *
+ * `deepMerge`, except inside the `forge` section, where `null` is a value — "this concept is
+ * disabled" — rather than a deletion. Plain `deepMerge` would recurse into `forge` whenever a lower
+ * layer has one and delete the null, so the concept would fall through to its default and run.
+ * `ForgeConfig` is flat, so a spread is the whole key-wise merge: the higher layer's string or null
+ * wins, and a key in only one layer is kept. A whole-section `"forge": null` still deletes the
+ * section. When no lower layer has a `forge` object, `deepMerge` assigns the section wholesale and
+ * its nulls already survive.
+ */
+function mergeConfigLayer(base: CodevConfig, layer: Record<string, unknown>): CodevConfig {
+  const merged = deepMerge(base as unknown as Record<string, unknown>, layer) as CodevConfig;
+  if (isPlainObject(base.forge) && isPlainObject(layer.forge)) {
+    merged.forge = { ...base.forge, ...layer.forge } as CodevConfig['forge'];
+  }
+  return merged;
 }
 
 // ---------------------------------------------------------------------------
@@ -371,6 +428,9 @@ export function resolveLocalConfigPath(workspaceRoot: string): string | null {
  * web vs mobile roles) — Layer 3 spans every project so can't express
  * "in *this* repo I want X." Add the file to your project's
  * `.gitignore` so it's never accidentally committed.
+ *
+ * Each layer merges by `deepMerge`, except that a `null` inside `forge` is kept as "concept
+ * disabled" (see `mergeConfigLayer`).
  */
 export function loadConfig(workspaceRoot: string): CodevConfig {
   let merged: CodevConfig = defaultConfigForHost();
@@ -381,7 +441,7 @@ export function loadConfig(workspaceRoot: string): CodevConfig {
     const cacheConfigPath = resolve(cacheDir, 'config.json');
     const cacheConfig = readJsonFile(cacheConfigPath);
     if (cacheConfig) {
-      merged = deepMerge(merged as unknown as Record<string, unknown>, cacheConfig) as CodevConfig;
+      merged = mergeConfigLayer(merged, cacheConfig);
     }
   }
 
@@ -389,7 +449,7 @@ export function loadConfig(workspaceRoot: string): CodevConfig {
   const globalPath = resolve(homedir(), '.codev', 'config.json');
   const globalConfig = readJsonFile(globalPath);
   if (globalConfig) {
-    merged = deepMerge(merged as unknown as Record<string, unknown>, globalConfig) as CodevConfig;
+    merged = mergeConfigLayer(merged, globalConfig);
   }
 
   // Layer 4: project config (also checks for legacy af-config.json)
@@ -397,7 +457,7 @@ export function loadConfig(workspaceRoot: string): CodevConfig {
   if (projectPath) {
     const projectConfig = readJsonFile(projectPath);
     if (projectConfig) {
-      merged = deepMerge(merged as unknown as Record<string, unknown>, projectConfig) as CodevConfig;
+      merged = mergeConfigLayer(merged, projectConfig);
     }
   }
 
@@ -406,7 +466,7 @@ export function loadConfig(workspaceRoot: string): CodevConfig {
   if (localPath) {
     const localConfig = readJsonFile(localPath);
     if (localConfig) {
-      merged = deepMerge(merged as unknown as Record<string, unknown>, localConfig) as CodevConfig;
+      merged = mergeConfigLayer(merged, localConfig);
     }
   }
 
@@ -477,6 +537,45 @@ export function findConfigSource(workspaceRoot: string, keyPath: string[]): stri
     if (defined) found = layer; // later layers win, matching merge precedence
   }
   return found;
+}
+
+/** The peer settings Tower uses, after {@link resolvePeerSettings} has checked them. */
+export interface ResolvedPeerSettings {
+  limits: {
+    acceptedPerPeerPerMinute: number;
+    undeliveredPerPeer: number;
+    waitingPerPeer: number;
+  };
+  /** The configured record retention, raised to 30 days. */
+  recordRetentionDays: number;
+}
+
+/**
+ * The `peer` settings of a loaded config, checked (Spec 1967). Each limit must be a whole
+ * number of at least 1, and the record retention a number of days; anything else throws,
+ * naming the key, so a typo is reported rather than quietly replaced. A retention below 30
+ * days is used as 30.
+ */
+export function resolvePeerSettings(config: CodevConfig): ResolvedPeerSettings {
+  const limits = config.peer?.limits ?? {};
+  const defaults = DEFAULT_CONFIG.peer!.limits!;
+  const limit = (key: keyof NonNullable<NonNullable<CodevConfig['peer']>['limits']>): number => {
+    const value: unknown = limits[key] ?? defaults[key];
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1) return value;
+    throw new Error(`peer.limits.${key} must be a whole number of at least 1, got ${JSON.stringify(value)}`);
+  };
+  const retention: unknown = config.peer?.recordRetentionDays ?? DEFAULT_CONFIG.peer!.recordRetentionDays;
+  if (typeof retention !== 'number' || !Number.isFinite(retention)) {
+    throw new Error(`peer.recordRetentionDays must be a number of days, got ${JSON.stringify(retention)}`);
+  }
+  return {
+    limits: {
+      acceptedPerPeerPerMinute: limit('acceptedPerPeerPerMinute'),
+      undeliveredPerPeer: limit('undeliveredPerPeer'),
+      waitingPerPeer: limit('waitingPerPeer'),
+    },
+    recordRetentionDays: Math.max(PEER_MIN_RETENTION_DAYS, retention),
+  };
 }
 
 /**

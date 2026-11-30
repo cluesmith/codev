@@ -1,0 +1,551 @@
+{
+  "about": "Spellings of a request path for Spec 1967, Wire Contract sections 9 and 10. proxy: what a /t/ proxy of Codev Cloud does with the path by section 9 (allow, refuse with 404, bad-escape with 400). underPeer: by the same rule the path is at or under /__tower/peer. tower: the Tower takes the path at its peer entry point and never passes it to its local listener (section 10); it accepts it as a peer request only when the path is exactly /__tower/peer.",
+  "cases": [
+    {
+      "path": "/__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__TOWER/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__Tower/Peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/%5f%5ftower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/%5F%5Ftower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__tower%2fpeer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__tower%2Fpeer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/%2f__tower%2fpeer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "//__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "///__tower//peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/x/../__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/x/y/../../__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/x/%2e%2e/__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/x/.%2E/__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/x%2f..%2f__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/./__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/%2e/__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/../__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__tower/metadata",
+      "proxy": "refuse",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower/",
+      "proxy": "refuse",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower/.",
+      "proxy": "refuse",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower/x/..",
+      "proxy": "refuse",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower//",
+      "proxy": "refuse",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__%74ower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__tower/peer/",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__tower/peer#fragment",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/x\\..\\__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/x%5c..%5c__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/x%5C..%5C__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/\\__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/%5c__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__tower\\peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__tower%5cpeer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "\\__tower\\peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/x\\%2e%2e/__tower\\peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/x%5c..\\__TOWER%5cpeer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__tower/peer?a=1?b=2",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "__tower/peer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__tower/peer?x=1",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__tower/peer/anything",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__tower/peers",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__TOWER/PEER",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__tower/%70eer",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/api/projects",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/ide/",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/ide/static/out/vs/workbench.js",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/ws/terminal/1",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__towers/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower.json",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/x/__tower/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/api/__tower/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/_tower/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower/..",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower/../api/projects",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower/%2e%2e/api",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower\\..\\api",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower%5c..%5capi",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/api\\__tower\\peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/x%255c..%255c__tower/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/%255f%255ftower/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower%252fpeer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/x/%252e%252e/__tower/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": true
+    },
+    {
+      "path": "/a%ffb",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/a%00b",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/a%20b/c",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/api/projects?next=/__tower/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/?/__tower/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/api/x?a=%zz",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/api/x?a=%",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/x?/../__tower/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower?/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/a%25zz",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/api/state",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/t/devvm/__tower/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/a%",
+      "proxy": "bad-escape",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/a%2",
+      "proxy": "bad-escape",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/a%zz",
+      "proxy": "bad-escape",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/a%2g",
+      "proxy": "bad-escape",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/a%g2",
+      "proxy": "bad-escape",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/%",
+      "proxy": "bad-escape",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower%zz/peer",
+      "proxy": "bad-escape",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/__tower/peer%",
+      "proxy": "bad-escape",
+      "underPeer": false,
+      "tower": true
+    },
+    {
+      "path": "/x/%2e%2/__tower/peer",
+      "proxy": "bad-escape",
+      "underPeer": false,
+      "tower": false
+    },
+    {
+      "path": "/%252e%252e/__tower/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": true
+    },
+    {
+      "path": "/x/.%252e/__tower/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": true
+    },
+    {
+      "path": "/__to%09wer/peer",
+      "proxy": "allow",
+      "underPeer": false,
+      "tower": true
+    },
+    {
+      "path": "/__tower/peer%3fx",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    },
+    {
+      "path": "/__tower/peer%23x",
+      "proxy": "refuse",
+      "underPeer": true,
+      "tower": true
+    }
+  ]
+}

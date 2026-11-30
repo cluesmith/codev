@@ -19,6 +19,14 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createStubClaude, readClaudeFixture, type StubClaude, type StubClaudeOptions } from '../../../__tests__/helpers/stub-claude.js';
 
+// The lane lists the reviewer's MCP servers with a real codex before the thread (#2021). These
+// tests are about the SDK call, so the listing reports no servers; bugfix-2021-codex-isolation
+// pins the listing itself.
+vi.mock('../codex-isolation.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../codex-isolation.js')>()),
+  listCodexMcpServers: () => [],
+}));
+
 vi.mock('@openai/codex-sdk', () => {
   class MockCodex {
     startThread() {

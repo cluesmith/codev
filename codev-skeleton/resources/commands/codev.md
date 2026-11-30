@@ -142,7 +142,7 @@ Verifies that all required dependencies are installed and properly configured:
 - gh (GitHub CLI, authenticated)
 
 **AI CLI Dependencies (at least one required):**
-- Claude (the installed `claude` CLI, 2.1.141 or newer; its login is checked with `claude auth status`, with no model call)
+- Claude (the installed `claude` CLI, 2.1.323 or newer; its login is checked with `claude auth status`, with no model call)
 - Gemini (Antigravity CLI, `agy`)
 - Codex (`@openai/codex`)
 
@@ -150,6 +150,10 @@ Verifies that all required dependencies are installed and properly configured:
 - Leftover copies of pre-migration state — whole-directory `~/.agent-farm.bak-*` / `~/agent-farm-db-backup-*` copies and the `*.pre-merge-<timestamp>` renames left by `afx db consolidate` — listed with age and size on disk.
 - Nothing reaps these automatically, so doctor surfaces each one together with the exact `rm -rf` command and leaves the decision to you. It never deletes anything.
 - Backups younger than 7 days are listed but not counted as warnings; the section is omitted entirely when there are none.
+
+**Forge Concepts (in a Codev project):**
+- Every forge concept, with where its command comes from (`default`, `preset` or `override`) and the executable it needs. A missing executable is a warning; a concept set to `null` is listed as disabled.
+- One `overview` line, informational and never a warning: whether Tower's overview fetches with the single `overview-bundle` concept (`bundled`) or with the four per-section concepts (`four calls`), the reason, and the forge calls per hour it projects for one watched workspace, both idle and under constant invalidation. `forge.md` (Tower Overview) explains each reason and how to switch modes.
 
 **Exit Codes:**
 - `0` - All OK or warnings only
@@ -178,6 +182,13 @@ AI CLI Dependencies (at least one required)
   ✓ Claude       2.1.326
   ✓ Gemini       working
   ○ Codex        not installed (npm i -g @openai/codex)
+
+Forge Concepts (provider: github)
+
+  ✓ issue-view           default  gh
+  …
+  ✓ overview-bundle      default  gh
+  - overview             bundled — 26 forge calls/h idle, 66 under constant invalidation
 
 ============================================
 ALL OK - Your environment is ready for Codev!

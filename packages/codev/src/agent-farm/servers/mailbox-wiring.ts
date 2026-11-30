@@ -13,11 +13,13 @@
  */
 
 import { homedir } from 'node:os';
-import { loadConfig } from '../../lib/config.js';
+import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
+import { PEER_MIN_RETENTION_DAYS } from '../peer/store.js';
 import { terminalDeliverySignals, type PtySession } from '../../terminal/pty-session.js';
 import type { SessionScreen } from '../../terminal/session-screen.js';
 import { getWorkspaceTerminals, getTerminalManager } from './tower-terminals.js';
-import { broadcastMessage, resolveAgentInRegistry, isResolveError } from './tower-messages.js';
+import { broadcastMessage, resolveAgentInRegistry, isResolveError, liveGrantWorld } from './tower-messages.js';
+import { remoteMailAllowed } from '../peer/receiver.js';
 import { submitMessagePaced } from './message-write.js';
 import {
   bufferLines,
@@ -50,12 +52,13 @@ import {
   type EscalationInfo,
   type LivenessInfo,
   type HeldOwnerNoticeInfo,
+  deliverAgentMailSerializedWithin,
 } from './mailbox-delivery.js';
 import type { MailboxEscalationPayload } from '@cluesmith/codev-types';
 
 /**
  * "Recent output" window for the liveness diagnostic (Spec 1313, Phase 7 — spec line
- * 91). A `no-profile` streak only raises the loud log/broadcast when the session emitted
+ * 91). A classifier-stuck streak only raises the loud log/broadcast when the session emitted
  * output within this window: that distinguishes a genuinely broken/unknown classifier on
  * a LIVE, producing app (worth alarming) from a dormant unknown session (still visible in
  * `afx inbox`, but no loud alarm). Sized well above the streak's own duration
@@ -354,6 +357,8 @@ export function makeDeliveryPorts(log: LogFn): DeliveryPorts {
     onUnverifiedDelivery: (info) => surfaceUnverifiedDelivery(info),
     escalateHeldToOwner: (info) => escalateHeldToOwner(info, log),
     clearHeldOwnerNotice: (ws, agent) => clearHeldOwnerNotice(ws, agent),
+    // Spec 1967: the switch and the grants as they are at the instant of the write.
+    remoteDeliveryAllowed: (row) => remoteMailAllowed(getGlobalDb(), liveGrantWorld(), row),
     log: (m, level) => log(level ?? 'INFO', m),
     now: () => Date.now(),
   };
@@ -577,18 +582,40 @@ function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
   const session = resolveLiveSessionForAgent(info.workspacePath, info.toAgent);
   const hasRecentOutput = session != null && Date.now() - session.lastDataAt <= LIVENESS_RECENT_OUTPUT_MS;
   if (!hasRecentOutput) return; // dormant unknown session → no loud alarm (still in `afx inbox`)
+  const warning = formatLivenessWarning(info);
+  log('WARN', warning.log);
+  mailboxBroadcaster?.({ type: 'notification', title: warning.title, body: warning.body, workspace: info.workspacePath });
+}
+
+/**
+ * The liveness warning's wording, chosen by the verdict that crossed the threshold (Issue #2015).
+ *
+ * Two different defects reach this one alarm. `no-profile` means no classifier profile matches
+ * the app: an unrecognized app. `busy:no-composer-marker` / `busy:no-region-end` means a profile
+ * DID match, but the composer it describes is not on the screen: a recognized app whose profile
+ * has drifted, as agy 1.5.x's switch to 24-bit colour did. The warning used to say `no-profile`
+ * and "unrecognized app" for both, which sent the reader looking for a missing profile when the
+ * profile was there and only out of date.
+ */
+export function formatLivenessWarning(info: LivenessInfo): { log: string; title: string; body: string } {
   const where = `${info.toAgent} @ ${path.basename(info.workspacePath)}`;
-  log(
-    'WARN',
-    `[mailbox] LIVENESS: ${where} held no-profile for ${info.streak} consecutive checks with recent output — ` +
-      `unrecognized app; its mail will not deliver until a classifier profile matches (check for a TUI update)`
-  );
-  mailboxBroadcaster?.({
-    type: 'notification',
-    title: 'Mailbox: delivery blocked (unrecognized app)',
-    body: `${where} — its screen never classifies as a ready prompt, so held messages will not deliver. A classifier profile may need updating.`,
-    workspace: info.workspacePath,
-  });
+  const held = `[mailbox] LIVENESS: ${where} held ${formatVerdict(info.reason, info.detail)} for ${info.streak} consecutive checks with recent output — `;
+  if (info.reason === 'no-profile') {
+    return {
+      log: `${held}unrecognized app; its mail will not deliver until a classifier profile matches (check for a TUI update)`,
+      title: 'Mailbox: delivery blocked (unrecognized app)',
+      body: `${where} — its screen never classifies as a ready prompt, so held messages will not deliver. A classifier profile may need updating.`,
+    };
+  }
+  const missing =
+    info.detail === 'no-region-end'
+      ? 'its composer has no rule or status line beneath it'
+      : 'its composer was not found on screen';
+  return {
+    log: `${held}recognized app, but ${missing}; its classifier profile has likely drifted (check for a TUI update)`,
+    title: 'Mailbox: delivery blocked (composer not found)',
+    body: `${where} — the app is recognized, but ${missing}, so held messages will not deliver. Its classifier profile has likely drifted after a TUI update.`,
+  };
 }
 
 /**
@@ -657,10 +684,25 @@ function configuredEscalationMs(): number {
   }
 }
 
+/**
+ * The peer record retention (days) for the same prune pass (Spec 1967): Tower-global, read
+ * from the user-global config layer like `mailbox.retentionDays`, and raised to 30 by
+ * {@link resolvePeerSettings}. A malformed config falls back to 30, as the mailbox's does,
+ * so it never stops the drainer from booting; `afx peer limits` reports the error.
+ */
+function configuredPeerRecordRetentionDays(): number {
+  try {
+    return resolvePeerSettings(loadConfig(homedir())).recordRetentionDays;
+  } catch {
+    return PEER_MIN_RETENTION_DAYS;
+  }
+}
+
 function ensureDrainer(): MailboxDrainer {
   if (!drainer) {
     drainer = new MailboxDrainer({
       pruneRetentionDays: configuredRetentionDays(),
+      peerRecordRetentionDays: configuredPeerRecordRetentionDays(),
       escalationMs: configuredEscalationMs(),
     });
   }
@@ -724,4 +766,25 @@ export function stopMailboxDrainer(): void {
 /** The live drainer (liveness-telemetry streaks; Phase 7 surfaces them). */
 export function getMailboxDrainer(): MailboxDrainer {
   return ensureDrainer();
+}
+
+/** The held set changed outside a delivery pass (Spec 1967: a remote message was stored). */
+export function notifyHeldStateChanged(): void {
+  broadcastHeldStateChange();
+}
+
+/**
+ * One gate attempt for a remote message's agent, as `/api/send` makes for a local one, if
+ * the agent's turn on the per-agent serializer comes within `ms` (Spec 1967). A pass that
+ * ran hands its outcome to the drainer, so a hold on recent input arms the same re-drain.
+ */
+export async function deliverRemoteWithin(
+  log: LogFn,
+  workspacePath: string,
+  toAgent: string,
+  ms: number,
+): Promise<{ started: boolean }> {
+  const result = await deliverAgentMailSerializedWithin(makeDeliveryPorts(log), getGlobalDb(), workspacePath, toAgent, ms);
+  if (result.started) getMailboxDrainer().noteOutcome(workspacePath, toAgent, result.value);
+  return { started: result.started };
 }

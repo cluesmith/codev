@@ -29,13 +29,15 @@ export type { ClaudeAuthMode } from './consult-lanes.js';
 /**
  * The oldest `claude` the lane accepts.
  *
- * 2.1.141 is the oldest CLI verified to run the shipped default `claude-opus-5` on both auth paths
- * (PR #1907's matrix). 2.1.105 got an API 400 on the API-key path only, while a stored login
- * worked. One floor for both modes is simpler than a per-mode floor. Every flag the lane passes is
- * already present at 2.1.105, so model compatibility is what sets this number. Any flag added to
- * the lane later must be verified at this version, or this constant raised in the same commit.
+ * 2.1.323 is the first CLI with the `permissions.blockFileToolReadsOutsideWorkingDirectories`
+ * setting, which confines the reviewer's Read, Glob and Grep to the workspace and consult's sandbox
+ * dir (#2021). Every published build from 2.1.141 to 2.1.322 lacks it, and an older CLI would ignore
+ * the setting silently, so the lane refuses one rather than run a reviewer that can read any file.
+ * The previous floor, 2.1.141, was the oldest CLI verified to run the shipped default
+ * `claude-opus-5` on both auth paths (PR #1907's matrix). Any flag or setting added to the lane
+ * later must be verified at this version, or this constant raised in the same commit.
  */
-export const CLAUDE_MIN_VERSION = '2.1.141';
+export const CLAUDE_MIN_VERSION = '2.1.323';
 
 /** Pins the binary the lane runs. Mirrors `CODEV_AGY_BIN`. */
 export const CLAUDE_BIN_ENV = 'CODEV_CLAUDE_BIN';
@@ -225,7 +227,8 @@ export function assertClaudeVersion(version: string): void {
   if (compareVersions(version, CLAUDE_MIN_VERSION) < 0) {
     throw new Error(
       `claude ${version} is older than ${CLAUDE_MIN_VERSION}, the oldest version the claude review ` +
-      `lane supports. ${CLAUDE_UPDATE_HINT}.`
+      `lane supports: older versions cannot keep the reviewer's reads inside the workspace. ` +
+      `${CLAUDE_UPDATE_HINT}.`
     );
   }
 }
