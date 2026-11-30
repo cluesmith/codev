@@ -85,7 +85,9 @@ export function pullRequestFailureRow(result: PullRequestDiffResult, prUrl: stri
     case 'fetch-failed':
       return infoRow('Fetch failed: could not fetch the PR head commit', detail);
     case 'base-missing':
-      return infoRow(`Base branch ${result.baseRefName} not found on origin`, detail);
+      // Cause-neutral: a missing branch and a network error fail the same fetch;
+      // git's stderr in the tooltip says which.
+      return infoRow(`Could not fetch base branch ${result.baseRefName} from origin`, detail);
     case 'shallow':
       return infoRow('Shallow clone: run `git fetch --unshallow` to view PR diffs', detail);
     case 'no-merge-base':
@@ -115,11 +117,19 @@ export interface PullRequestsProviderDeps {
 export class PullRequestsProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
   private readonly changeEmitter = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changeEmitter.event;
+  /** The repo + open-PR set last pruned for, so an unchanged list costs no git. */
+  private lastPrunedKey: string | undefined;
 
   constructor(private cache: OverviewCache, private readonly deps?: PullRequestsProviderDeps) {
     cache.onDidChange(() => {
       this.pruneClosed();
       this.changeEmitter.fire();
+    });
+    // A load that finished for a PR closed mid-load may have written refs after
+    // the last prune: prune again even though the open set is unchanged.
+    deps?.diffCache.onDidLoadClosedPullRequest?.(() => {
+      this.lastPrunedKey = undefined;
+      this.pruneClosed();
     });
   }
 
@@ -225,11 +235,12 @@ export class PullRequestsProvider implements vscode.TreeDataProvider<vscode.Tree
   }
 
   /**
-   * Once a PR is no longer open, drop its cached list and its hidden refs.
+   * Once a PR leaves a successful PR list (closed, merged, or beyond the list's
+   * cap), drop its cached list and its hidden refs.
    * Runs only on a successful PR list: a forge outage (`errors.prs`) must never
-   * read as "every PR closed". Runs on every such list, not once per distinct
-   * open set: a fetch still in flight when its PR closed writes its refs after
-   * the prune, and the next list removes them (one `for-each-ref` per update).
+   * read as "every PR closed". Runs once per distinct open set; a load that
+   * completes for an already-closed PR re-triggers it (see the constructor),
+   * which removes refs that load wrote after the previous prune.
    */
   private pruneClosed(): void {
     const data = this.cache.getData();
@@ -237,6 +248,9 @@ export class PullRequestsProvider implements vscode.TreeDataProvider<vscode.Tree
     if (!data || !repo || !this.deps || data.errors?.prs) { return; }
     const openIds = new Set(data.pendingPRs.map(pr => pr.id));
     this.deps.diffCache.retainPullRequests(openIds);
+    const key = `${repo}\0${[...openIds].sort().join(',')}`;
+    if (key === this.lastPrunedKey) { return; }
+    this.lastPrunedKey = key;
     prunePullRequestRefs(repo, openIds).catch(() => {
       // Pruning is best-effort; refs under refs/codev/pr/ are inert if left behind.
     });

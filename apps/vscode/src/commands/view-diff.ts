@@ -214,12 +214,19 @@ function blobUri(wt: string, ref: string, repoPath: string, marker: Pick<DiffQue
   });
 }
 
+/**
+ * An empty/binary side. A builder placeholder carries no repo or commit (its
+ * query is unchanged). A PR placeholder carries the commit of its side — the
+ * merge-base for `base`, the head for `head` — so even a deleted or binary
+ * file's document identity (PR, commit, path, side) is recoverable from the URI.
+ */
 function placeholderUri(
   repoPath: string,
   kind: 'empty' | 'binary',
   marker: Pick<DiffQuery, 'pr' | 'side'>,
+  commit = '',
 ): vscode.Uri {
-  const q: DiffQuery = { wt: '', ref: '', path: repoPath, [kind]: true, ...marker };
+  const q: DiffQuery = { wt: '', ref: commit, path: repoPath, [kind]: true, ...marker };
   return vscode.Uri.from({
     scheme: DIFF_SCHEME,
     path: `/${repoPath}`,
@@ -229,6 +236,14 @@ function placeholderUri(
 
 function sideUri(spec: SideSpec, ctx: DiffUriContext, resourcePath: string, side: DiffSide): vscode.Uri {
   const marker = prMarker(ctx, side);
+  let placeholderCommit = '';
+  if (ctx.prId !== undefined) {
+    if (side === 'base') {
+      placeholderCommit = ctx.ref;
+    } else {
+      placeholderCommit = ctx.headRef ?? '';
+    }
+  }
   switch (spec.kind) {
     case 'file':
       return vscode.Uri.file(path.join(ctx.wt, spec.path!));
@@ -236,12 +251,12 @@ function sideUri(spec: SideSpec, ctx: DiffUriContext, resourcePath: string, side
       return blobUri(ctx.wt, ctx.ref, spec.path!, marker);
     case 'head':
       // No head commit → an empty side, never `git show :<path>` (the index).
-      if (!ctx.headRef) { return placeholderUri(resourcePath, 'empty', marker); }
+      if (!ctx.headRef) { return placeholderUri(resourcePath, 'empty', marker, placeholderCommit); }
       return blobUri(ctx.wt, ctx.headRef, spec.path!, marker);
     case 'binary':
-      return placeholderUri(resourcePath, 'binary', marker);
+      return placeholderUri(resourcePath, 'binary', marker, placeholderCommit);
     default:
-      return placeholderUri(resourcePath, 'empty', marker);
+      return placeholderUri(resourcePath, 'empty', marker, placeholderCommit);
   }
 }
 

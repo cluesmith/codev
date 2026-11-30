@@ -62,7 +62,7 @@ vi.mock('vscode', () => {
 
 const { planResources, diffUrisForChange, openPullRequestFileDiff } = await import('../commands/view-diff.js');
 const { decodePullRequestDiffUri, decodeDiffQuery } = await import('../diff-query.js');
-const { BuilderDiffCache, PULL_REQUEST_MAX_FILES } = await import('../views/builder-diff-cache.js');
+const { BuilderDiffCache } = await import('../views/builder-diff-cache.js');
 const { pullRequestFileResourceUri } = await import('../views/pull-request-file-tree-item.js');
 const { getDiffInjectEntry } = await import('../diff-inject-codelens.js');
 
@@ -115,13 +115,31 @@ describe('PR document identity in the diff URIs', () => {
     expect(decodePullRequestDiffUri(right)).toEqual({ prId: '42', relPath: 'new.ts', sha: ctx.headRef, side: 'head' });
   });
 
-  it('marks deleted/added placeholders too, so every PR document is identifiable', () => {
-    const [deleted, added] = planResources([
+  it('marks deleted/added/binary placeholders with the PR, the side and that side\'s commit', () => {
+    const [deleted, added, binary] = planResources([
       { status: 'D', oldPath: null, path: 'gone.ts' },
       { status: 'A', oldPath: null, path: 'fresh.ts' },
-    ], new Set(), 'head');
-    expect(decodePullRequestDiffUri(diffUrisForChange(deleted!, ctx).right)).toMatchObject({ prId: '42', relPath: 'gone.ts', side: 'head' });
-    expect(decodePullRequestDiffUri(diffUrisForChange(added!, ctx).left)).toMatchObject({ prId: '42', relPath: 'fresh.ts', side: 'base' });
+      { status: 'M', oldPath: null, path: 'img.png' },
+    ], new Set(['img.png']), 'head');
+    expect(decodePullRequestDiffUri(diffUrisForChange(deleted!, ctx).right))
+      .toEqual({ prId: '42', relPath: 'gone.ts', sha: ctx.headRef, side: 'head' });
+    expect(decodePullRequestDiffUri(diffUrisForChange(added!, ctx).left))
+      .toEqual({ prId: '42', relPath: 'fresh.ts', sha: ctx.ref, side: 'base' });
+    const bin = diffUrisForChange(binary!, ctx);
+    expect(decodePullRequestDiffUri(bin.left)).toEqual({ prId: '42', relPath: 'img.png', sha: ctx.ref, side: 'base' });
+    expect(decodePullRequestDiffUri(bin.right)).toEqual({ prId: '42', relPath: 'img.png', sha: ctx.headRef, side: 'head' });
+    expect(decodeDiffQuery(bin.right.query).binary).toBe(true);
+  });
+
+  it('keeps builder placeholders byte-identical (no commit, no PR fields)', () => {
+    const [deleted, binary] = planResources([
+      { status: 'D', oldPath: null, path: 'gone.ts' },
+      { status: 'M', oldPath: null, path: 'img.png' },
+    ], new Set(['img.png']));
+    expect(diffUrisForChange(deleted!, { wt: '/wt', ref: 'abc' }).right.query)
+      .toBe(JSON.stringify({ wt: '', ref: '', path: 'gone.ts', empty: true }));
+    expect(diffUrisForChange(binary!, { wt: '/wt', ref: 'abc' }).left.query)
+      .toBe(JSON.stringify({ wt: '', ref: '', path: 'img.png', binary: true }));
   });
 
   it('never reads the index when a head side has no head commit', () => {
@@ -223,6 +241,8 @@ describe('BuilderDiffCache.getPullRequestDiff (real git)', () => {
     const repo = fx.clone();
     const cache = new BuilderDiffCache();
     cache.retainPullRequests(new Set(['7']));
+    const closedLoads: string[] = [];
+    cache.onDidLoadClosedPullRequest(prId => closedLoads.push(prId));
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     const pending = cache.getPullRequestDiff({ prId: '7', repo }, async () => { await gate; return view(); });
@@ -234,6 +254,8 @@ describe('BuilderDiffCache.getPullRequestDiff (real git)', () => {
     expect(result.files.length).toBeGreaterThan(0);
     expect(cache.peekPullRequestDiff('7')).toBeUndefined();
     expect(cache.decorationFor(pullRequestFileResourceUri(repo, '7', 'c.txt') as never)).toBeUndefined();
+    // …and asks for a prune of the refs the late load wrote.
+    expect(closedLoads).toEqual(['7']);
   });
 
   it('turns each failure into its own kind', async () => {
@@ -250,7 +272,6 @@ describe('BuilderDiffCache.getPullRequestDiff (real git)', () => {
     expect(await kind('5', async () => view({ baseRefName: 'no-such-branch' }))).toBe('base-missing');
     expect(await kind('6', async () => view({ headRefOid: '2'.repeat(40) }))).toBe('fetch-failed');
     expect(await kind('8', async () => view())).toBeUndefined();
-    expect(PULL_REQUEST_MAX_FILES).toBe(3000);
   });
 });
 

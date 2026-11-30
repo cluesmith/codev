@@ -90,6 +90,14 @@ export class BuilderDiffCache {
   /** Source key (`builderId`, or `pr:<id>`) → the URIs it contributed, so a recompute can replace them. */
   private readonly builderUris = new Map<string, vscode.Uri[]>();
 
+  private readonly _onDidLoadClosedPullRequest = new vscode.EventEmitter<string>();
+  /**
+   * Fires a PR id when a load finishes for a PR that is no longer open (it
+   * closed while the load was in flight). That load may have written hidden
+   * refs after the last prune, so the listener prunes again.
+   */
+  readonly onDidLoadClosedPullRequest = this._onDidLoadClosedPullRequest.event;
+
   private readonly _onDidChangeDecorations = new vscode.EventEmitter<vscode.Uri[]>();
   /** Fires the affected file URIs whenever the decoration map changes. */
   readonly onDidChangeDecorations = this._onDidChangeDecorations.event;
@@ -152,8 +160,10 @@ export class BuilderDiffCache {
     if (pending) { return pending; }
     const run = this.loadPullRequestDiff(pr, loadPR).then(result => {
       if (this.openPullRequestIds && !this.openPullRequestIds.has(pr.prId)) {
-        // Closed mid-load: hand the result to this caller only.
+        // Closed mid-load: hand the result to this caller only, and ask for a
+        // prune of the refs the load may have written.
         this.syncUris(pullRequestKey(pr.prId), []);
+        this._onDidLoadClosedPullRequest.fire(pr.prId);
         return result;
       }
       this.prCache.set(pr.prId, { ts: Date.now(), result });
@@ -272,6 +282,7 @@ export class BuilderDiffCache {
   }
 
   dispose(): void {
+    this._onDidLoadClosedPullRequest.dispose();
     this._onDidChangeDecorations.dispose();
   }
 }

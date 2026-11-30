@@ -97,10 +97,14 @@ function okResult(files: BuilderFileChange[]): PullRequestDiffResult {
 }
 
 function fakeDiffCache(result: PullRequestDiffResult) {
+  const closedLoadListeners: Array<(prId: string) => void> = [];
   return {
     getPullRequestDiff: vi.fn(async () => result),
     peekPullRequestDiff: vi.fn(() => result),
     retainPullRequests: vi.fn(),
+    onDidLoadClosedPullRequest: (l: (prId: string) => void) => { closedLoadListeners.push(l); return { dispose() {} }; },
+    /** Simulate a load finishing for a PR that closed mid-load. */
+    fireClosedLoad: (prId: string) => closedLoadListeners.forEach(l => l(prId)),
   };
 }
 
@@ -182,7 +186,7 @@ describe('failure rows', () => {
     ['no-head-commit', 'Diff unavailable: this forge preset does not report the PR head commit'],
     ['forge-unavailable', 'Forge unavailable: could not load PR details'],
     ['fetch-failed', 'Fetch failed: could not fetch the PR head commit'],
-    ['base-missing', 'Base branch main not found on origin'],
+    ['base-missing', 'Could not fetch base branch main from origin'],
     ['shallow', 'Shallow clone: run `git fetch --unshallow` to view PR diffs'],
     ['no-merge-base', 'No common history with main'],
     ['git-failed', 'Git failed: could not read the PR diff'],
@@ -231,16 +235,24 @@ describe('reveal support', () => {
 });
 
 describe('hidden-ref pruning', () => {
-  it('prunes refs for PRs no longer open, on every successful list', async () => {
+  it('prunes refs for PRs no longer open, once per distinct open set', async () => {
     const { ov, diffCache } = provider([pr('7'), pr('8')], okResult([]));
     ov.update([pr('7')]);
     expect(prune).toHaveBeenCalledTimes(1);
     expect(prune).toHaveBeenCalledWith('/repo', new Set(['7']));
     expect(diffCache.retainPullRequests).toHaveBeenCalledWith(new Set(['7']));
-    // Same open set again: still pruned, so refs a closed PR's in-flight fetch
-    // wrote after the previous prune are removed (regression).
     ov.update([pr('7')]);
+    expect(prune).toHaveBeenCalledTimes(1);
+  });
+
+  it('prunes again when a load finishes for a PR that closed mid-load (regression)', async () => {
+    const { ov, diffCache } = provider([pr('7'), pr('8')], okResult([]));
+    ov.update([pr('7')]);
+    expect(prune).toHaveBeenCalledTimes(1);
+    // #8's in-flight fetch lands after that prune and may have written refs.
+    diffCache.fireClosedLoad('8');
     expect(prune).toHaveBeenCalledTimes(2);
+    expect(prune).toHaveBeenLastCalledWith('/repo', new Set(['7']));
   });
 
   it('never prunes on a failed PR list (a forge outage is not "every PR closed")', async () => {
