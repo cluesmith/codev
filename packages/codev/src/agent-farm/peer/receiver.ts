@@ -5,7 +5,7 @@
  *
  *  9. Accepted once: a second arrival is told the first message's current state.
  * 10. The switch.   11. The same owner.   12. The payload's rules.
- * 13. The recipient. 14. A grant (hold wins).   15. This Tower's limits.
+ * 13. The recipient, its workspace running or not. 14. A grant (hold wins).   15. This Tower's limits.
  * 16. Persist, then one gate attempt as a local send makes, answered within the deadline.
  *
  * The deadline is the contract's: R answers within 5 seconds of receiving the body and never
@@ -39,7 +39,12 @@ import { isRemoteMessagingOn } from './switch.js';
 
 /** Where an arriving message's address points on this Tower (step 13). */
 export type RecipientLookup =
-  | { found: true; recipient: GrantRecipient }
+  | {
+      found: true;
+      recipient: GrantRecipient;
+      /** Whether its workspace is running now; mail for an agent of one that is not is held (#2034). */
+      workspaceRunning: boolean;
+    }
   /** `no-such-agent`: nothing answers to it; `not-addressable`: a shell, which is never a recipient. */
   | { found: false; reason: 'no-such-agent' | 'not-addressable' };
 
@@ -218,7 +223,16 @@ async function decide(deps: ReceiverDeps, request: VerifiedPeerRequest, known: K
   }
   const current = getAccepted(db, peer, statement.requestId);
   if (current === null) throw new Error('receiver: an accepted message has no accepted-once row');
-  return currentAnswer(current);
+  const answer = currentAnswer(current);
+  if (answer.outcome === 'held' && answer.reason === 'no-live-pty' && !lookup.workspaceRunning) {
+    return { ...answer, detail: workspaceNotRunning(payload.to.workspace) };
+  }
+  return answer;
+}
+
+/** A held answer's `detail` when the recipient's workspace is not running: not a busy prompt (#2034). */
+function workspaceNotRunning(workspace: string): string {
+  return `The workspace ${workspace} is not running here. The message is delivered once it starts and the recipient's prompt is clear.`;
 }
 
 /** A second arrival (step 9): its current state, or `mismatch` for a different payload. */

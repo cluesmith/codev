@@ -31,6 +31,7 @@ import {
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import {
+  findRegisteredWorkspace,
   findWorkspaceByAddressName,
   isSameWorkspace,
   printableAddressName,
@@ -547,7 +548,8 @@ export interface RegistryResolveResult {
  *   ({@link runningWorkspacePaths}), so the target workspace must be running (its
  *   agent's PTY may be dead); a stopped workspace is refused as not running, exactly
  *   as the live resolver refuses it, whatever entry the terminal map holds for it
- *   (Issue #1978).
+ *   (Issue #1978). Mail from another Tower is the exception, made in
+ *   {@link resolveRemoteRecipient} (#2034).
  *
  * A cleaned-up builder (`afx cleanup`) is deleted from global.db too, so it
  * correctly resolves to NOT_FOUND here — mail is only held for agents that still
@@ -560,6 +562,15 @@ export function resolveAgentInRegistry(
   const sender = canonicalSender(from);
   const target = locateWorkspace(address, sender);
   if (isResolveError(target)) return target;
+  return registeredAgentIn(target, address, sender);
+}
+
+/** The agent an address names among those on record for its workspace, which the caller has located. */
+function registeredAgentIn(
+  target: TargetWorkspace,
+  address: AgentAddress,
+  sender: SenderContext,
+): RegistryResolveResult | ResolveError {
   const ws = target.workspacePath;
 
   if (address.kind === 'architect') {
@@ -651,11 +662,28 @@ export function liveGrantWorld(): GrantWorld {
 }
 
 /**
+ * The workspace on record that `address` names, running or not, as a grant is read (Spec
+ * 1967): what is on record outlives a reboot, after which nothing is running yet (#2034). A
+ * running workspace has been looked for first. A name that two stopped workspaces answer to
+ * is ambiguous.
+ */
+function locateRegisteredWorkspace(address: PeerWireAddress): TargetWorkspace | ResolveError {
+  const found = findRegisteredWorkspace(address.workspace, getRegisteredWorkspaces());
+  if (!found.ok) return { code: found.code, message: found.message };
+  return { workspacePath: found.workspacePath, writtenName: address.workspace, isSendersOwn: false };
+}
+
+/**
  * Step 13 for a message from another Tower: the recipient its address names here, resolved
  * as a send from outside the workspace would be (bare `architect` is the front door), live
  * terminals first and then the registry, as `/api/send` does. A builder is named by its id
- * or a tail of it; an architect by its name; a shell is never a recipient. An address that
- * matches nothing, or several builders, is `no-such-agent`.
+ * or a tail of it; an architect by its name; a shell is never a recipient.
+ *
+ * Unlike a local send, it also finds an agent on record in a workspace that is not running
+ * (#2034). A local sender is told at once that a workspace is stopped, and can start it; a
+ * message held for this Tower while it was away arrives as soon as it is back, before its
+ * workspaces are, and refusing it would lose it. A running workspace still wins the name. An
+ * address that matches nothing on record, or several, is `no-such-agent`.
  */
 export function resolveRemoteRecipient(address: PeerWireAddress): RecipientLookup {
   const target = address as AgentAddress;
@@ -665,17 +693,24 @@ export function resolveRemoteRecipient(address: PeerWireAddress): RecipientLooku
     // A bare `architect` resolves to the agent `architect`: its name is the terminal's.
     const architect = [...(entry?.architects ?? [])].find(([, terminalId]) => terminalId === live.terminalId)?.[0];
     if (architect !== undefined) {
-      return { found: true, recipient: { workspacePath: live.workspacePath, kind: 'architect', name: architect } };
+      return { found: true, recipient: { workspacePath: live.workspacePath, kind: 'architect', name: architect }, workspaceRunning: true };
     }
     if (entry?.builders.get(live.agent) === live.terminalId) {
-      return { found: true, recipient: { workspacePath: live.workspacePath, kind: 'builder', name: live.agent } };
+      return { found: true, recipient: { workspacePath: live.workspacePath, kind: 'builder', name: live.agent }, workspaceRunning: true };
     }
     return { found: false, reason: 'not-addressable' };
   }
   if (live.code !== 'NOT_FOUND') return { found: false, reason: 'no-such-agent' };
-  const registered = resolveAgentInRegistry(target);
+  const running = locateWorkspace(target, {});
+  const workspace = isResolveError(running) ? locateRegisteredWorkspace(address) : running;
+  if (isResolveError(workspace)) return { found: false, reason: 'no-such-agent' };
+  const registered = registeredAgentIn(workspace, target, {});
   if (isResolveError(registered)) return { found: false, reason: 'no-such-agent' };
-  return { found: true, recipient: { workspacePath: registered.workspacePath, kind: registered.kind, name: registered.agent } };
+  return {
+    found: true,
+    recipient: { workspacePath: registered.workspacePath, kind: registered.kind, name: registered.agent },
+    workspaceRunning: !isResolveError(running),
+  };
 }
 
 // ============================================================================
@@ -702,7 +737,7 @@ export interface MessageRecipient {
  * is every id `afx send` produces (`architect`, `architect:<name>`, a builder id). Anything
  * else is not an agent Tower can give an address to.
  */
-function senderAgent(id: string): AgentAddress | null {
+export function senderAgent(id: string): AgentAddress | null {
   const parsed = parseAddress(id);
   if (!parsed.ok) return null;
   const { address } = parsed;

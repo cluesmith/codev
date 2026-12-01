@@ -30,7 +30,7 @@ import { onTunnelAuthOk, setTunnelSessionSource, shutdownPeerCloud, startPeerOut
 import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
 import { liveGrantWorld, resolveRemoteRecipient } from './tower-messages.js';
 import { discoverableWorkspaces } from './tower-address-book.js';
-import { deliverRemoteWithin, notifyHeldStateChanged } from './mailbox-wiring.js';
+import { deliverRemoteWithin, noticeToSender, notifyHeldStateChanged } from './mailbox-wiring.js';
 import {
   readCloudConfig,
   writeCloudConfig,
@@ -437,7 +437,7 @@ export async function initTunnel(
   // Mail this Tower holds for its peers resumes from its rows, whether or not it is
   // registered now: until it can leave, the outbox only looks at it again (Spec 1967).
   try {
-    startPeerOutbox(notifyHeldStateChanged);
+    startPeerOutbox(notifyHeldStateChanged, (sender, notice) => noticeToSender(logToTower, sender, notice));
   } catch (err) {
     deps.log('ERROR', `Peer: mail held for other Towers could not be resumed at start (${(err as Error).message})`);
   }

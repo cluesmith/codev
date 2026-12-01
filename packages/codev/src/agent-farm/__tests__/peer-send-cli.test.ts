@@ -172,6 +172,11 @@ describe('Spec 1967: afx send to an agent on another Tower', () => {
     expect(remoteHeldLine(TO, { peer: 'devvm', heldWhere: 'recipient' }, 'busy', 'm-1')).toBe(
       `Message held on devvm for ${TO} (busy) — mailbox id m-1. devvm delivers it when the recipient's prompt is clear.`,
     );
+    // #2034: no terminal there does not read as a busy prompt.
+    expect(remoteHeldLine(TO, { peer: 'devvm', heldWhere: 'recipient' }, 'no-live-pty', 'm-1')).toBe(
+      `Message held on devvm for ${TO} (no-live-pty) — mailbox id m-1. ` +
+        'The recipient has no live terminal there; devvm delivers it when that agent is running again.',
+    );
     expect(remoteHeldLine(TO, { peer: 'devvm', heldWhere: 'recipient' }, 'held-for-release', 'm-1')).toBe(
       `Message held on devvm for ${TO} (held-for-release) — mailbox id m-1. It waits there until a human on devvm releases it.`,
     );

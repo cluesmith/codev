@@ -132,6 +132,8 @@ class Fixture {
     architectsOf: (workspacePath) => this.architects.get(workspacePath) ?? [],
   };
   verdict: GateVerdict = CLEAN;
+  /** Whether `codev` is running, as step 13 finds it. */
+  workspaceRunning = true;
   limits = { acceptedPerPeerPerMinute: 30, undeliveredPerPeer: 50 };
   readonly terminals = new Map(['main', 'local', BUILDER].map((agent) => [agent, composer(`term-${agent}`)]));
   readonly logs: string[] = [];
@@ -200,9 +202,9 @@ class Fixture {
     if (address.kind === 'architect') {
       const name = address.name ?? architects[0];
       if (name === undefined || !architects.includes(name)) return { found: false, reason: 'no-such-agent' };
-      return { found: true, recipient: { workspacePath: CODEV, kind: 'architect', name } };
+      return { found: true, recipient: { workspacePath: CODEV, kind: 'architect', name }, workspaceRunning: this.workspaceRunning };
     }
-    if (address.name === BUILDER) return { found: true, recipient: { workspacePath: CODEV, kind: 'builder', name: BUILDER } };
+    if (address.name === BUILDER) return { found: true, recipient: { workspacePath: CODEV, kind: 'builder', name: BUILDER }, workspaceRunning: this.workspaceRunning };
     if (address.name === 'shell-1') return { found: false, reason: 'not-addressable' };
     return { found: false, reason: 'no-such-agent' };
   }
@@ -572,6 +574,55 @@ describe("this Tower's limits, on the injected clock", () => {
 
     expect(mailbox.dismiss(f.db, f.rows().find((r) => r.status === 'held')!.id, f.clock.now)).toBe(true);
     expect(await f.receive(f.arrival())).toMatchObject({ outcome: 'held' });
+  });
+});
+
+// ===========================================================================
+// The recipient's workspace is not running (#2034)
+// ===========================================================================
+
+describe('a recipient whose workspace is not running', () => {
+  /** As after a reboot: no terminal survived, and the workspace has not been started again. */
+  beforeEach(() => {
+    f.workspaceRunning = false;
+    f.terminals.delete('main');
+  });
+
+  const DETAIL = "The workspace codev is not running here. The message is delivered once it starts and the recipient's prompt is clear.";
+
+  it('is accepted as held, saying why, and is delivered once its terminal is back', async () => {
+    const request = f.arrival();
+    expect(await f.receive(request)).toEqual({ v: 1, outcome: 'held', reason: 'no-live-pty', detail: DETAIL });
+    expect(f.rows()).toMatchObject([{ status: 'held', to_agent: 'main', reason: 'no-live-pty' }]);
+    // A second arrival is answered from the accepted-once row alone, before step 13: no detail.
+    expect(await f.receive(request)).toEqual({ v: 1, outcome: 'held', reason: 'no-live-pty', duplicate: true });
+
+    f.terminals.set('main', composer('term-main'));
+    await f.drain();
+    expect(f.rows()).toMatchObject([{ status: 'delivered' }]);
+    expect(f.terminals.get('main')!.submitted).toEqual([f.rows()[0].formatted_message]);
+  });
+
+  it('an agent of a running workspace with no terminal is held without those words', async () => {
+    f.workspaceRunning = true;
+    expect(await f.receive(f.arrival())).toEqual({ v: 1, outcome: 'held', reason: 'no-live-pty' });
+  });
+
+  it('under a hold grant the answer is the hold, which a human ends', async () => {
+    f.grant({ scope: 'front-door', workspacePath: CODEV, architect: null }, 'hold');
+    expect(await f.receive(f.arrival())).toEqual({ v: 1, outcome: 'held', reason: 'held-for-release' });
+  });
+
+  it('a recipient no grant covers is refused as ever, with nothing said of its workspace', async () => {
+    expect(await f.receive(f.arrival({ to: { workspace: 'codev', kind: 'id', name: BUILDER } }))).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
+    expectNothingStored();
+  });
+
+  it('what one peer may leave there is bounded by the undelivered limit', async () => {
+    f.limits = { acceptedPerPeerPerMinute: 1_000, undeliveredPerPeer: 3 };
+    for (let i = 0; i < 3; i++) expect(await f.receive(f.arrival())).toMatchObject({ outcome: 'held', reason: 'no-live-pty' });
+    expect(await f.receive(f.arrival())).toEqual({ v: 1, outcome: 'refused', reason: 'rate-limited' });
+    expect(f.rows()).toHaveLength(3);
   });
 });
 

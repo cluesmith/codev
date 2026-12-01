@@ -23,7 +23,7 @@ import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { classifyRelayAnswer, type ClassifiedAnswer } from '../peer/contract.js';
 import type { RelayCall, RelayRequest } from '../peer/cloud-client.js';
 import type { OwnRegistration, PeerListRefresh } from '../peer/peer-list.js';
-import { Outbox, backoffDelayMs, decide, readPeerMarks, PEER_RUN_MARK_LENGTH, type FirstAnswer } from '../peer/outbox.js';
+import { Outbox, backoffDelayMs, decide, readPeerMarks, PEER_RUN_MARK_LENGTH, type FirstAnswer, type LateEnd } from '../peer/outbox.js';
 import * as store from '../peer/store.js';
 import { setSwitch } from '../peer/switch.js';
 import { ManualClock } from './helpers/peer-cloud-fixtures.js';
@@ -110,6 +110,11 @@ class Fixture {
   /** Run while a call is out, as the registration might change under it. */
   duringCall: (() => void) | null = null;
   readonly logs: string[] = [];
+  /** The messages whose senders were told of a refusal, or an expiry, after their send returned. */
+  readonly told: Array<{ messageId: string; reason: string | null }> = [];
+  endedLater = (row: store.PeerOutboxRow, end: LateEnd): void => {
+    this.told.push({ messageId: row.messageId, reason: end.state === 'expired' ? 'expired' : end.answer.reason });
+  };
   outbox: Outbox;
 
   constructor() {
@@ -135,6 +140,7 @@ class Fixture {
         },
       },
       registration: () => this.registration,
+      onEndedLater: (row, end) => this.endedLater(row, end),
       log: (level, message) => this.logs.push(`${level} ${message}`),
     });
   }
@@ -436,6 +442,90 @@ describe('how each answer resolves the row (section 6)', () => {
 });
 
 // ===========================================================================
+// A late refusal (#2034)
+// ===========================================================================
+
+describe('a message refused after its sender was told it is held here', () => {
+  it('tells the sending agent once, with the reason, and ends the row', async () => {
+    f.answers(DEVVM, A.offline(), A.refused('no-such-agent'));
+    const { row, first } = f.send();
+    await f.settle();
+    expect(await first).toMatchObject({ kind: 'held' });
+    expect(f.told).toEqual([]);
+    await f.advance(5 * SECOND);
+    expect(f.row(row.messageId)).toMatchObject({ state: 'refused', lastReason: 'no-such-agent' });
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'no-such-agent' }]);
+
+    // Nothing later tells it again: not time, not another look, not a restart.
+    f.outbox.wake();
+    await f.advance(10 * 60 * SECOND);
+    f.outbox.stop();
+    f.outbox = f.newOutbox();
+    f.outbox.start();
+    await f.settle();
+    expect(f.told).toHaveLength(1);
+    expect(f.calls).toHaveLength(2);
+  });
+
+  it('a row resumed after a restart has no sender waiting: its refusal is told', async () => {
+    f.answers(DEVVM, A.refused('no-grant'));
+    const row = f.insert();
+    f.outbox.start();
+    await f.settle();
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'no-grant' }]);
+  });
+
+  it('a send queued behind held mail, then refused, is told', async () => {
+    f.answers(DEVVM, A.offline(), A.delivered(), A.refused('no-such-agent'));
+    f.send();
+    await f.settle();
+    const behind = f.send();
+    expect(await behind.first).toMatchObject({ kind: 'held', ahead: 1 });
+    await f.advance(5 * SECOND);
+    expect(f.told).toEqual([{ messageId: behind.row.messageId, reason: 'no-such-agent' }]);
+  });
+
+  it('a refusal on the first answer tells the waiting sender, and no one else', async () => {
+    f.answers(DEVVM, A.refused('no-such-agent'));
+    const { row, first } = f.send();
+    await f.settle();
+    expect(await first).toMatchObject({ kind: 'resolved', state: 'refused' });
+    expect(f.row(row.messageId).state).toBe('refused');
+    expect(f.told).toEqual([]);
+  });
+
+  it('mail accepted, or still held, tells no one', async () => {
+    f.answers(DEVVM, A.offline(), A.refused('rate-limited'), A.delivered());
+    const row = f.insert();
+    f.outbox.start();
+    await f.settle();
+    await f.advance(5 * SECOND);
+    expect(f.row(row.messageId)).toMatchObject({ state: 'held', lastReason: 'rate-limited' });
+    await f.advance(60 * SECOND);
+    expect(f.row(row.messageId).state).toBe('accepted');
+    expect(f.told).toEqual([]);
+  });
+
+  it('a notice that cannot be stored leaves the row held, and says so', async () => {
+    f.answers(DEVVM, A.refused('no-such-agent'), A.refused('no-such-agent'));
+    const store = f.endedLater;
+    f.endedLater = () => {
+      throw new Error('disk full');
+    };
+    const row = f.insert();
+    f.outbox.start();
+    await f.settle();
+    expect(f.row(row.messageId).state).toBe('held');
+    expect(f.logs.some((l) => l.startsWith('ERROR') && l.includes('stays held'))).toBe(true);
+
+    f.endedLater = store;
+    await f.advance(2 * 60 * SECOND);
+    expect(f.row(row.messageId).state).toBe('refused');
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'no-such-agent' }]);
+  });
+});
+
+// ===========================================================================
 // Rate-limited mail (C4)
 // ===========================================================================
 
@@ -578,6 +668,7 @@ describe('the 30-day lifetime', () => {
     expect(f.row(row.messageId)).toMatchObject({ state: 'expired', resolvedAt: end, lastReason: 'tower-offline' });
     await f.advance(DAY);
     expect(f.calls.length).toBe(calls);
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'expired' }]);
   });
 
   it('a row behind the head expires on time while the head waits', async () => {
@@ -589,6 +680,7 @@ describe('the 30-day lifetime', () => {
     await f.advance(3 * SECOND);
     expect(f.row(old.messageId).state).toBe('expired');
     expect(f.row(head.messageId).state).toBe('held');
+    expect(f.told).toEqual([{ messageId: old.messageId, reason: 'expired' }]);
   });
 
   it('on start, a row already past its lifetime is expired without a call', async () => {
@@ -597,6 +689,68 @@ describe('the 30-day lifetime', () => {
     await f.settle();
     expect(f.row(row.messageId).state).toBe('expired');
     expect(f.calls).toHaveLength(0);
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'expired' }]);
+  });
+
+  it('tells the sending agent once of an expiry (#2034), whatever happens later', async () => {
+    f.answers(DEVVM, A.offline());
+    const row = f.insert(DEVVM, T0 - PEER_MESSAGE_LIFETIME_MS + 3 * SECOND);
+    f.outbox.start();
+    await f.settle();
+    expect(f.told).toEqual([]);
+    await f.advance(3 * SECOND);
+    f.outbox.wake();
+    await f.advance(10 * MINUTE);
+    f.outbox.stop();
+    f.outbox = f.newOutbox();
+    f.outbox.start();
+    await f.settle();
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'expired' }]);
+  });
+
+  it('is told while held mail cannot leave, as with remote messaging off', async () => {
+    const row = f.insert(DEVVM, T0 - PEER_MESSAGE_LIFETIME_MS + 3 * SECOND);
+    setSwitch(f.db, 'off', T0);
+    f.outbox.start();
+    await f.advance(3 * SECOND);
+    expect(f.row(row.messageId).state).toBe('expired');
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'expired' }]);
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it('an expiry before the first attempt tells the waiting sender, and no one else', async () => {
+    const row = f.insert(DEVVM, T0 - PEER_MESSAGE_LIFETIME_MS);
+    expect(await f.outbox.enqueue(row)).toEqual({ kind: 'ended', state: 'expired' });
+    expect(f.row(row.messageId).state).toBe('expired');
+    expect(f.told).toEqual([]);
+  });
+
+  it('a notice of an expiry that cannot be stored leaves the row held, and unsent', async () => {
+    const store = f.endedLater;
+    f.endedLater = () => {
+      throw new Error('disk full');
+    };
+    const row = f.insert(DEVVM, T0 - PEER_MESSAGE_LIFETIME_MS);
+    f.outbox.start();
+    await f.settle();
+    expect(f.row(row.messageId).state).toBe('held');
+    expect(f.calls).toHaveLength(0);
+
+    f.endedLater = store;
+    await f.advance(2 * MINUTE);
+    expect(f.row(row.messageId).state).toBe('expired');
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'expired' }]);
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it('a message a human dismissed tells no one', async () => {
+    f.answers(DEVVM, A.offline());
+    const row = f.insert();
+    f.outbox.start();
+    await f.settle();
+    expect(f.outbox.dismiss(row.messageId)).toMatchObject({ result: 'dismissed' });
+    await f.advance(10 * MINUTE);
+    expect(f.told).toEqual([]);
   });
 });
 
@@ -829,6 +983,7 @@ describe('held mail leaves only while this Tower would accept the send now', () 
       },
       list: { relay: () => f.relayState, noteNoRelay: () => {}, refresh: async () => f.listing },
       registration: () => f.registration,
+      onEndedLater: () => {},
       log: (level, message) => f.logs.push(`${level} ${message}`),
     });
     await first;

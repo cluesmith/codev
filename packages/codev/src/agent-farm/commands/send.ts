@@ -431,7 +431,9 @@ export function remoteHeldLine(resolvedTo: string, remote: RemoteSendAnswer, rea
   const next =
     reason === 'held-for-release'
       ? `It waits there until a human on ${remote.peer} releases it.`
-      : `${remote.peer} delivers it when the recipient's prompt is clear.`;
+      : reason === 'no-live-pty'
+        ? `The recipient has no live terminal there; ${remote.peer} delivers it when that agent is running again.`
+        : `${remote.peer} delivers it when the recipient's prompt is clear.`;
   return `Message held on ${remote.peer} for ${resolvedTo} (${reason ?? 'pending'})${id}. ${next}`;
 }
 

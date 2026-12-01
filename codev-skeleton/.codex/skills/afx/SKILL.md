@@ -114,12 +114,14 @@ afx send afx://devvm/codev:architect:local "CI is green on the tunnel branch"  #
 ```
 
 **To another of your Towers.** Take the address from `afx peer show <tower>`. The reply is
-`delivered`; `held on <tower>` (its prompt is not clear, or a grant there holds mail for a human's
-release); `held on this Tower` (that Tower is offline or the cloud unreachable: it is sent once it
-can be, in the order sent, within 30 days, and `afx inbox` lists it under Waiting for a peer —
-never resend it); or `refused` with the reason, exit 1, nothing stored there (remote messaging off
-at either end, no grant, a Tower that does not speak the protocol, a cloud with no relay). `--raw`,
-`--interrupt`, `--no-enter` and `--delay` are refused for a recipient on another Tower.
+`delivered`; `held on <tower>` (its prompt is not clear, it has no live terminal there yet, as after
+a reboot, or a grant there holds mail for a human's release); `held on this Tower` (that Tower is
+offline or the cloud unreachable: it is sent once it can be, in the order sent, within 30 days, and
+`afx inbox` lists it under Waiting for a peer — never resend it; if it is refused then, or expires,
+you get a message from `af-mailbox` saying why); or `refused` with the reason, exit 1, nothing stored there (remote messaging off
+at either end, no grant, no such agent on record there, a Tower that does not speak the protocol, a
+cloud with no relay). `--raw`, `--interrupt`, `--no-enter` and `--delay` are refused for a recipient
+on another Tower.
 
 **Find the address first: `afx workspace list`** — guessing fails with `NOT_FOUND`. It prints every
 workspace on this Tower with its agents, each as an address ready to paste (see `afx workspace`
@@ -127,7 +129,7 @@ below). `<workspace>` is the workspace's directory name, or the name it was give
 `afx workspace name`. A named architect that is not registered fails, listing the workspace's
 architects and its front door; nothing is rerouted. Mail to a registered architect with no live
 terminal is held (`no-live-pty`), like any other, while its workspace is running; an address that
-names a stopped workspace (one with no open terminal) is refused as not running.
+names a stopped workspace on this Tower (one with no open terminal) is refused as not running.
 
 **Replying to another workspace.** A message from another workspace names its sender by full
 address, and its last line is the command that answers it. Run it as printed:
@@ -239,8 +241,17 @@ afx inbox dismiss <id>          # Mark it dismissed; it is never delivered (or, 
 
 ## afx peer
 
-Messaging between your own Towers through Codev Cloud. Both Towers are registered
-(`afx tower connect`); one switch on each covers sending and receiving, and starts off.
+Messaging between your own Towers through Codev Cloud. One switch on each Tower covers sending and
+receiving, and starts off. Set up two Towers in this order:
+
+1. **Connect both**, to the same cloud under one account: `afx tower connect --service <url>`
+   (without `--service`, the default cloud). A Tower holds one registration: connecting it to
+   another cloud replaces it.
+2. **Switch on both** (human only): `afx peer on --a-human-explicitly-approved-this`.
+3. **Grant on the receiving Tower** (human only): `afx peer grant <sender> codev:architect:local
+   --a-human-explicitly-approved-this`. A reply needs a grant the other way, on the sending Tower.
+4. **Find the address**: `afx peer show <tower>` on the sending Tower.
+5. **Send**: `afx send afx://<tower>/codev:architect:local "…"`.
 
 ```bash
 afx peer list                   # The switch, and your other Towers: online or not, what each may message here
@@ -259,6 +270,10 @@ afx peer limits                 # The limits this Tower enforces, and Codev Clou
   shell. `--hold` holds its mail for `afx inbox release`; where grants of both modes cover one
   recipient, hold wins.
 - A round trip needs the switch on at both Towers and a grant on each receiving one.
+- **"Does not speak remote messaging":** a Tower states its protocol only when it connects, so that
+  Tower must be upgraded and reconnected (its Tower restarted: a human's decision).
+- **Just gone away:** a Tower that has just gone offline is still listed online for up to about two
+  minutes. A send to it then is held on this Tower as `no-answer`, and is sent when it returns.
 - **Human only:** `afx peer on`, `afx peer grant` and `afx inbox release` let another machine write
   into an agent's prompt. An agent does not run them on its own initiative. Through Codev Cloud's
   browser proxy they are refused: they are done at the Tower's own machine.
@@ -334,6 +349,7 @@ afx tower stop                  # Stop Tower
 afx tower log                   # Tail Tower logs
 afx tower status                # Daemon and cloud connection; this Tower's name and remote messaging
 afx tower connect               # Connect to Codev Cloud
+afx tower connect --service <url>   # To a cloud other than the default
 afx tower connect --claim       # Re-register, taking the name back from your disconnected tower
 afx tower disconnect            # Disconnect from Codev Cloud
 ```

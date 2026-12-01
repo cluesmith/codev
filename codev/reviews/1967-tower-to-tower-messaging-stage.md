@@ -367,6 +367,11 @@ subsections.
   - **What is not.** A stopped workspace is not listed. Spec 1940's address book resolves a
     name only to a running workspace, so step 13 refuses mail to a stopped one as
     `no-such-agent`. Listing it would offer an address a message cannot reach.
+  - **Amended (#2034; architect ruling, 2026-12-01T06:10Z).** Step 13 now accepts mail for an agent
+    on record in a stopped workspace and holds it `no-live-pty`: a remote sender cannot tell a
+    restart from a stopped workspace, and a refusal lost mail held for a Tower that had rebooted.
+    The reason above for not listing a stopped workspace no longer holds. The listing itself is
+    unchanged by ruling: running workspaces only.
   - **The ruling.** Neither spec states this; Spec 1940 has a full grant show "every active
     workspace". The ruling is the architect's, not the owner's; the owner has been told and may
     overrule.

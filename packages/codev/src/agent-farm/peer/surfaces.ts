@@ -83,7 +83,8 @@ export function countWaitingForPeer(db: Database.Database, workspacePath: string
 /** Why a row reads as it does: why a held one waits; for an ended one, a refusal's reason or the state. */
 function outboxReason(row: PeerOutboxRow): string {
   if (row.state === 'held') return outboxHoldReason(row);
-  if (row.state === 'refused') return row.lastReason ?? 'refused';
+  // The answer that ended it: a refusal's reason, or why the peer held what it accepted.
+  if (row.state === 'refused' || row.state === 'accepted') return row.lastReason ?? row.state;
   return row.state;
 }
 

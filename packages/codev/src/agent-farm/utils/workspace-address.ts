@@ -272,6 +272,16 @@ export function findWorkspaceByAddressName(
   };
 }
 
+/**
+ * The workspace on record that `written` refers to, running or not: {@link
+ * findWorkspaceByAddressName} with every registered workspace counted as running. What a grant
+ * names (Spec 1967, Decision 4) and where mail from another Tower may go (#2034) are read by
+ * this one lookup, so a workspace that can be granted can be written to.
+ */
+export function findRegisteredWorkspace(written: string, registered: readonly RegisteredWorkspace[]): WorkspaceLookup {
+  return findWorkspaceByAddressName(written, registered, registered.map((w) => w.workspacePath));
+}
+
 // ============================================================================
 // A workspace's own name
 // ============================================================================

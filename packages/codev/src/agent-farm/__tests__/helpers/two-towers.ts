@@ -302,6 +302,17 @@ export class HarnessTower {
     return worktree;
   }
 
+  /** Change this Tower's database, for a state a test cannot wait for. Only while it is stopped. */
+  writeDb(write: (db: Database.Database) => void): void {
+    if (this.handle) throw new Error(`Tower ${this.label} is running: stop it before its database is changed`);
+    const db = new Database(this.dbPath);
+    try {
+      write(db);
+    } finally {
+      db.close();
+    }
+  }
+
   /** Read this Tower's database (read-only). */
   readDb<T>(read: (db: Database.Database) => T): T {
     const db = new Database(this.dbPath, { readonly: true });
