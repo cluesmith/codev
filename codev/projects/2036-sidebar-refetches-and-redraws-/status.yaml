@@ -1,7 +1,7 @@
 id: '2036'
 title: sidebar-refetches-and-redraws-
 protocol: pir
-phase: plan
+phase: implement
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -17,4 +17,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-01T19:56:45.087Z'
-updated_at: '2026-12-01T21:03:01.232Z'
+updated_at: '2026-12-01T21:03:04.316Z'
