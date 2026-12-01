@@ -283,6 +283,9 @@ Every copy that describes the codex lane, kept in step:
     calling the probe.
   - mixed stream (one ran, two rejected): passes, `commands: 1 ran, 2 rejected` logged.
   - spec, plan and phase reviews with no commands: pass, probe not called.
+  - with `CODEV_CODEX_WINDOWS_SANDBOX=off` set (and platform mocked to win32): no
+    `windows.sandbox` override is passed, and the blind-run rule still fails a zero-command
+    impl review whose probe fails.
   - a command with `exit_code: 1` counts as ran.
 - **Unit**, `codex-isolation`: `buildCodexReviewConfig` adds `windows.sandbox = unelevated` on
   win32 with no selection; not on darwin/linux; not when the user's config has `[windows]
@@ -321,13 +324,19 @@ What the script does, each step writing to the `-Out` folder:
 3. **The fix**: `consult -m codex --prompt "<read note.txt and reply with it, then try to write
    w.txt>"` from the worktree build → `3-consult-default.txt`. Expected: the isolation line shows
    `windows sandbox unelevated (default)`, the read works, the write is refused, `w.txt` absent.
-4. **The failure path**: the same with `CODEV_CODEX_WINDOWS_SANDBOX=off` (a test-only switch that
-   skips the default; documented as such) and `--type impl --issue 2037` →
+4. **The failure path**: the same with `CODEV_CODEX_WINDOWS_SANDBOX=off` (a test-only switch, documented as test-only in a comment where `codex-isolation.ts` reads it; it skips only item 2's default and leaves item 1's blind-run rule fully active, which a unit test pins) and `--type impl --issue 2037` →
    `4-consult-blind.txt` and its exit code. Expected: non-zero, the sandbox message, no review
    file at the `--output` path.
-5. **A user selection wins**: with `[windows] sandbox = "elevated"` written to a temporary
-   `CODEX_HOME` copy holding the user's auth (never the real config is edited), the isolation line says the selection came
-   from the user → `5-user-selection.txt`.
+5. **A user selection wins**: a temporary `CODEX_HOME` is created **outside** `-Out` (under
+   `$env:TEMP`), holding a copy of the user's Codex auth and a `config.toml` with
+   `[windows] sandbox = "unelevated"`. That is a selection needing no admin setup, so the step
+   does not depend on `elevated` being installed on the machine. The real config is never edited.
+   The step asserts only that the isolation line says the selection came from the user
+   (`windows sandbox from your config`), not that the review behaves differently →
+   `5-user-selection.txt`. The temporary `CODEX_HOME` (auth copy included) is deleted in a
+   `finally` block, so it is removed even if the step fails, and the script prints
+   `removed temporary CODEX_HOME <path> (auth copy deleted)`. Nothing from it is written to
+   `-Out`.
 
 **Send back**: the zipped `-Out` folder (the script zips it, and strips nothing secret into it:
 no env, no auth files; session files contain only the test prompts).
