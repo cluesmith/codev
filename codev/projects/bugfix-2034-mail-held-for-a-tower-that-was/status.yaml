@@ -7,13 +7,15 @@ current_plan_phase: null
 gates:
   pr:
     status: pending
+    requested_at: '2026-12-01T06:43:09.586Z'
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-01T06:06:30.172Z'
-updated_at: '2026-12-01T06:29:10.387Z'
+updated_at: '2026-12-01T06:43:09.587Z'
 pr_history:
   - phase: pr
     pr_number: 2035
     branch: builder/bugfix-2034
     created_at: '2026-12-01T06:29:10.386Z'
+pr_ready_for_human: true
