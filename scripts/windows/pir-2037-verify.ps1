@@ -3,8 +3,12 @@
   Native Windows check for #2037: the codex lane's Windows sandbox default and its blind-run failure.
 
 .DESCRIPTION
-  Run from the root of a clone of cluesmith/codev with builder/pir-2037 checked out and built:
+  Run from the root of a clone of cluesmith/codev with builder/pir-2037 checked out and built. The
+  clone must sit at a path ending in .builders\pir-2037: step 4 runs an impl review, and consult
+  takes builder context (which project, which diff) from that path, the way porch's reviews do.
 
+    git clone https://github.com/cluesmith/codev.git "$HOME\pir-2037-check\.builders\pir-2037"
+    cd "$HOME\pir-2037-check\.builders\pir-2037"
     git checkout builder/pir-2037
     pnpm install; pnpm --filter @cluesmith/codev build
     .\scripts\windows\pir-2037-verify.ps1 -Out "$HOME\pir-2037-results"
@@ -31,6 +35,9 @@ $ErrorActionPreference = 'Stop'
 $repo = (Get-Location).Path
 if (-not (Test-Path (Join-Path $repo 'packages\codev\bin\consult.js'))) {
   throw "Run this from the root of the codev clone (packages\codev\bin\consult.js not found)."
+}
+if ($repo -notmatch '\\\.builders\\pir-2037$') {
+  throw "Clone into a path ending in .builders\pir-2037 (see the header): consult takes the impl review's project from it."
 }
 $consultJs = Join-Path $repo 'packages\codev\bin\consult.js'
 $codexJs = Get-ChildItem (Join-Path $repo 'node_modules\.pnpm') -Directory -Filter '@openai+codex@*' |
@@ -105,7 +112,7 @@ try {
   $review = Join-Path $Out '4-review-should-not-exist.txt'
   $env:CODEV_CODEX_WINDOWS_SANDBOX = 'off'
   try {
-    $code = Run-Node '4-consult-blind' @($consultJs, '-m', 'codex', '--protocol', 'spir', '--type', 'impl', '--project-id', 'pir-2037', '--output', $review)
+    $code = Run-Node '4-consult-blind' @($consultJs, '-m', 'codex', '--protocol', 'spir', '--type', 'impl', '--project-id', '2037', '--output', $review)
   } finally {
     Remove-Item Env:\CODEV_CODEX_WINDOWS_SANDBOX -ErrorAction SilentlyContinue
   }
