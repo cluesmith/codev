@@ -1168,8 +1168,8 @@ export class OverviewCache {
    * the next request is read off its socket (measured: 8 concurrent requests, 8 builds).
    *
    * Freshness: a shared build is at most `SHARED_BUILD_REUSE_MS` old, and none survives
-   * `invalidate()` or `dropSharedBuilds()`, which Tower calls on every `overview-changed`
-   * broadcast, so the refetch a broadcast triggers always sees state from after the change.
+   * `invalidate()` or `dropSharedBuilds()`, which Tower calls on every broadcast (each one
+   * makes clients refetch), so the refetch a broadcast triggers always sees state from after the change.
    * Per-request facts (`lastDataAt`, agent state, live architects) are applied by the caller
    * after this returns and are never shared.
    *
@@ -1210,8 +1210,8 @@ export class OverviewCache {
   }
 
   /**
-   * Forget every shared build, so the next request builds afresh. Tower calls this on each
-   * `overview-changed` broadcast (Issue #2036).
+   * Forget every shared build, so the next request builds afresh. Tower calls this on every
+   * SSE broadcast, since clients refetch on each (Issue #2036).
    */
   dropSharedBuilds(): void {
     this.sharedBuilds.clear();

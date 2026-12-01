@@ -304,8 +304,11 @@ function removeDeadSseClients(deadIds: string[]): void {
  * Detects and removes dead clients during broadcast.
  */
 function broadcastNotification(notification: { type: string; title: string; body: string; workspace?: string }): void {
-  // Every window refetches the overview on this event: none may reuse a build from before it.
-  if (notification.type === 'overview-changed') dropSharedOverviewBuilds();
+  // Every window refetches its overview on every broadcast, whatever its type (builder-spawned,
+  // architects-updated, ...), so no refetch may reuse a build from before this event (Issue #2036).
+  // Not scoped to `notification.workspace`: a shared build is keyed by the spelling the requesting
+  // window used, which need not match the event's, and a missed drop would serve stale state.
+  dropSharedOverviewBuilds();
   const id = ++notificationIdCounter;
   const data = JSON.stringify({ ...notification, id });
   const message = `id: ${id}\ndata: ${data}\n\n`;

@@ -94,6 +94,8 @@ vi.mock('../db/index.js', async (importOriginal) => {
 import { normalizeWorkspacePath } from '../servers/tower-utils.js';
 import { buildAgentName } from '../utils/agent-names.js';
 import crypto from 'node:crypto';
+import { OVERVIEW_VOLATILE_FIELDS } from '@cluesmith/codev-sdk/builder-helpers';
+import { differingKeys } from '../../__tests__/helpers/json-diff-keys.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as mailbox from '../db/mailbox.js';
 import * as peerStore from '../peer/store.js';
@@ -2011,6 +2013,20 @@ describe('overview', () => {
         clock += SHARED_BUILD_REUSE_MS;
         await cache.getOverview(tmpDir, new Set(['builder-spir-x']));
         expect(size()).toBe(1);
+      });
+
+      it('two builds of an unchanged workspace differ only in the known volatile fields', async () => {
+        // A new per-request field would make every refetch look like a change and restore a
+        // redraw per event in every client (Issue #2036); this fails first.
+        const cache = new OverviewCache({ now });
+        const first = JSON.parse(JSON.stringify(await cache.getOverview(tmpDir)));
+        await new Promise(resolve => setTimeout(resolve, 5));
+        cache.dropSharedBuilds();
+        clock += 5_000;
+        const second = JSON.parse(JSON.stringify(await cache.getOverview(tmpDir)));
+        expect(first.builders).toHaveLength(1);
+        const changed = [...differingKeys(first, second)].filter(k => !OVERVIEW_VOLATILE_FIELDS.includes(k));
+        expect(changed).toEqual([]);
       });
 
       it('per-caller writes do not alias: rows, their agentState, and architects are each caller\'s own', async () => {

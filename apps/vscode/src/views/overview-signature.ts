@@ -1,14 +1,9 @@
 import type { OverviewData } from '@cluesmith/codev-types';
-import { architectAttentionState } from '@cluesmith/codev-sdk/builder-helpers';
+import { architectAttentionState, OVERVIEW_VOLATILE_FIELDS } from '@cluesmith/codev-sdk/builder-helpers';
 import { classifyBuilderRow } from './builder-row.js';
 
-/**
- * Overview fields that move on almost every fetch without changing what a view renders
- * directly (Issue #2036): `idleMs` is computed against Tower's clock on every request,
- * `lastDataAt` moves on each PTY output frame, and an agent state's `activityAt` on each
- * accepted lifecycle report. A whole-payload comparison that included them would never match.
- */
-const VOLATILE_FIELDS: ReadonlySet<string> = new Set(['idleMs', 'lastDataAt', 'activityAt']);
+/** Overview fields that move on almost every fetch (the sdk's `OVERVIEW_VOLATILE_FIELDS`). */
+const VOLATILE_FIELDS: ReadonlySet<string> = new Set(OVERVIEW_VOLATILE_FIELDS);
 
 /**
  * The part of an overview a redraw depends on, as a comparable string. Two overviews with the

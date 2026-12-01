@@ -26,6 +26,17 @@ export const IDLE_WAITING_THRESHOLD_MS = 5 * 60 * 1000;
  */
 export const BACKGROUND_WORK_STALE_MS = 30 * 60 * 1000;
 
+/**
+ * Issue #2036: the `OverviewData` fields that change on almost every fetch without anything else
+ * changing. `idleMs` is computed against Tower's clock on every request, `lastDataAt` moves on
+ * each PTY output frame, and an agent state's `activityAt` on each accepted lifecycle report. A
+ * client that skips a redraw when a refetch is unchanged compares the overview without these
+ * (and with whatever it renders from them). Tower's tests assert that two consecutive responses
+ * for an unchanged workspace differ only in these, so a new per-request field fails a test
+ * instead of silently restoring a redraw per event.
+ */
+export const OVERVIEW_VOLATILE_FIELDS: readonly string[] = ['idleMs', 'lastDataAt', 'activityAt'];
+
 /** The attention class of an agent, as the shared classifier sees it. */
 export type AgentAttentionState = 'blocked' | 'needs-input' | 'idle' | 'dead' | 'working';
 
