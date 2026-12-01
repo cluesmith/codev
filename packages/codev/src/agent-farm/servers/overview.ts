@@ -1088,11 +1088,6 @@ export interface OverviewCacheOptions {
   now?: () => number;
   /** Reset probe run once per fresh suspension (Tower passes the gh probe). */
   probe?: RateLimitProbe;
-  /**
-   * How long a settled build is shared (default `SHARED_BUILD_REUSE_MS`). `0` shares only while
-   * in flight: for tests that step the clock through forge-cache TTLs one build at a time.
-   */
-  sharedBuildReuseMs?: number;
 }
 
 /** Failure window: 60 s, doubling per window (not per failed command) to 15 min. */
@@ -1144,11 +1139,8 @@ export class OverviewCache {
   private readonly limiter: ForgeRateLimiter;
   private readonly now: () => number;
 
-  private readonly sharedBuildReuseMs: number;
-
   constructor(options: OverviewCacheOptions = {}) {
     this.now = options.now ?? (() => Date.now());
-    this.sharedBuildReuseMs = options.sharedBuildReuseMs ?? SHARED_BUILD_REUSE_MS;
     this.limiter = new ForgeRateLimiter(options.probe);
   }
   // Cache of issue-derived builder fields (today: `area`) keyed by worktreePath,
@@ -1205,13 +1197,13 @@ export class OverviewCache {
   /**
    * Drop settled builds past the reuse window. Run on every request, so the map only ever holds
    * builds in flight or settled within the window: it is bounded by the distinct workspaces and
-   * active sets requested in the last `sharedBuildReuseMs`, not by Tower's lifetime. A rejected
+   * active sets requested in the last `SHARED_BUILD_REUSE_MS`, not by Tower's lifetime. A rejected
    * build removes itself as it settles and is never shared.
    */
   private pruneSharedBuilds(): void {
     const now = this.now();
     for (const [key, entry] of this.sharedBuilds) {
-      if (entry.settledAt !== null && now - entry.settledAt >= this.sharedBuildReuseMs) {
+      if (entry.settledAt !== null && now - entry.settledAt >= SHARED_BUILD_REUSE_MS) {
         this.sharedBuilds.delete(key);
       }
     }

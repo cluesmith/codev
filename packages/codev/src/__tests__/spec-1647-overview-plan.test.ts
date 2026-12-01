@@ -52,6 +52,20 @@ const ALL_FOUR = [...OVERVIEW_CONSTITUENTS];
 const without = (concept: string) => ALL_FOUR.filter((c) => c !== concept);
 const plan = (config: ForgeConfig | null | undefined) => resolveOverviewPlan(config);
 
+
+/**
+ * These tests step the forge cache through its TTLs one build at a time, so no overview build may
+ * be shared between their calls (Issue #2036 shares a settled build for 1 s).
+ */
+function unshared(cache: OverviewCache): OverviewCache {
+  const getOverview = cache.getOverview.bind(cache);
+  cache.getOverview = (...args) => {
+    cache.dropSharedBuilds();
+    return getOverview(...args);
+  };
+  return cache;
+}
+
 describe('resolveOverviewPlan (Spec 1647, Desired State item 7)', () => {
   it('default github config is bundled with nothing bypassed', () => {
     for (const config of [undefined, null, {}, { provider: 'github' }]) {
@@ -200,7 +214,7 @@ describe('OverviewCache reads the projected TTLs (Spec 1647)', () => {
 
   it('refetches pr-list at exactly LIST_TTL_MS and recently-closed at exactly SEARCH_TTL_MS', async () => {
     fourCall();
-    const cache = new OverviewCache({ now: () => clock, sharedBuildReuseMs: 0 });
+    const cache = unshared(new OverviewCache({ now: () => clock }));
     const start = clock;
     await cache.getOverview(tmpDir);
     expect(count('pr-list')).toBe(1);
@@ -224,7 +238,7 @@ describe('OverviewCache reads the projected TTLs (Spec 1647)', () => {
 
   it('an invalidated pr-list refetches at exactly INVALIDATE_DEBOUNCE_MS (the churn projection)', async () => {
     fourCall();
-    const cache = new OverviewCache({ now: () => clock, sharedBuildReuseMs: 0 });
+    const cache = unshared(new OverviewCache({ now: () => clock }));
     const start = clock;
     await cache.getOverview(tmpDir);
     clock = start + 1;
@@ -243,7 +257,7 @@ describe('OverviewCache reads the projected TTLs (Spec 1647)', () => {
   it('bundled: refetches the open half at exactly LIST_TTL_MS and, invalidated, at exactly INVALIDATE_DEBOUNCE_MS; the searches half at exactly SEARCH_TTL_MS', async () => {
     const open = 'overview-bundle:open';
     const recent = 'overview-bundle:recent';
-    const cache = new OverviewCache({ now: () => clock, sharedBuildReuseMs: 0 });
+    const cache = unshared(new OverviewCache({ now: () => clock }));
     const start = clock;
     await cache.getOverview(tmpDir);
     expect(count(open)).toBe(1);
