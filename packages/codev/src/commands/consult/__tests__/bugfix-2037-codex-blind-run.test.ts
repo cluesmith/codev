@@ -89,6 +89,8 @@ describe('#2037 codex blind-run rule (lane)', () => {
     probeResult = { ok: true, file: 'README.md' };
     probeCalls.length = 0;
     metricsRows.length = 0;
+    // Off Windows unless a test says otherwise, so the suite means the same on a Windows runner.
+    forceHostPlatform('darwin');
     vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
       stderr.push(args.map(String).join(' '));
@@ -258,7 +260,8 @@ describe('#2037 codex blind-run rule (lane)', () => {
     forceHostPlatform('darwin');
     streamEvents = [command('failed'), message(), done];
     const err = await run('impl').catch((e: Error) => e);
-    expect(String(err)).not.toMatch(/windows/i);
+    // The Windows advice, not the word: a runner's own paths contain "windows".
+    expect(String(err)).not.toMatch(/Windows sandbox|\[windows\]/);
   });
 
   it('with the test-only switch off on Windows: no sandbox override, and the blind-run rule still fails', async () => {
