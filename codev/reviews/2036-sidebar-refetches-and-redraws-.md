@@ -93,48 +93,68 @@ Small items: the SSE handler argument is `({ data })` in all three files; both `
 ## Files Changed
 
 - `apps/vscode/src/__tests__/builder-diff-cache-inflight.test.ts` (+53 / -0)
-- `apps/vscode/src/__tests__/expanded-builder-refresher.test.ts` (+152 / -0)
+- `apps/vscode/src/__tests__/expanded-builder-refresher.test.ts` (+177 / -0)
 - `apps/vscode/src/__tests__/overview-cache-2036.test.ts` (+269 / -0)
+- `apps/vscode/src/__tests__/overview-cache.test.ts` (+3 / -3)
 - `apps/vscode/src/__tests__/sse-workspace-scope.test.ts` (+66 / -0)
-- `apps/vscode/src/__tests__/tower-cache-2036.test.ts` (+242 / -0)
-- `apps/vscode/src/extension.ts` (+2 / -0)
+- `apps/vscode/src/__tests__/status-view.test.ts` (+60 / -0)
+- `apps/vscode/src/__tests__/tower-cache-2036.test.ts` (+265 / -0)
+- `apps/vscode/src/__tests__/tower-cache.test.ts` (+3 / -3)
+- `apps/vscode/src/extension.ts` (+3 / -1)
 - `apps/vscode/src/sse-client.ts` (+5 / -2)
 - `apps/vscode/src/sse-envelope.ts` (+2 / -0)
 - `apps/vscode/src/sse-workspace-scope.ts` (+67 / -0)
-- `apps/vscode/src/views/builder-diff-cache.ts` (+21 / -4)
-- `apps/vscode/src/views/builders.ts` (+23 / -4)
+- `apps/vscode/src/views/builder-diff-cache.ts` (+25 / -5)
+- `apps/vscode/src/views/builders.ts` (+24 / -4)
 - `apps/vscode/src/views/cockpit.ts` (+23 / -0)
-- `apps/vscode/src/views/expanded-builder-refresher.ts` (+121 / -0)
+- `apps/vscode/src/views/expanded-builder-refresher.ts` (+141 / -0)
 - `apps/vscode/src/views/overview-data.ts` (+72 / -4)
-- `apps/vscode/src/views/overview-signature.ts` (+36 / -0)
-- `apps/vscode/src/views/status.ts` (+7 / -1)
-- `apps/vscode/src/views/tower-cache.ts` (+184 / -47)
+- `apps/vscode/src/views/overview-signature.ts` (+31 / -0)
+- `apps/vscode/src/views/status.ts` (+13 / -45)
+- `apps/vscode/src/views/tower-cache.ts` (+211 / -47)
 - `codev/plans/2036-sidebar-refetches-and-redraws-.md` (+597 / -0)
 - `codev/resources/arch.md` (+4 / -2)
 - `codev/resources/lessons-learned.md` (+4 / -0)
+- `codev/reviews/2036-sidebar-refetches-and-redraws-.md` (+345 / -0)
 - `codev/state/pir-2036_thread.md` (+34 / -0)
-- `packages/codev/src/__tests__/bugfix-2036-workspace-identity-parity.test.ts` (+92 / -0)
-- `packages/codev/src/__tests__/spec-1647-overview-plan.test.ts` (+17 / -3)
-- `packages/codev/src/agent-farm/__tests__/bugfix-2036-shared-overview-build.e2e.test.ts` (+104 / -0)
-- `packages/codev/src/agent-farm/__tests__/overview.test.ts` (+113 / -0)
-- `packages/codev/src/agent-farm/__tests__/spec-1647-overview-bundle-cache.test.ts` (+33 / -19)
+- `packages/codev/src/__tests__/bugfix-2036-workspace-identity-parity.test.ts` (+113 / -0)
+- `packages/codev/src/__tests__/helpers/json-diff-keys.ts` (+20 / -0)
+- `packages/codev/src/__tests__/helpers/overview-cache-unshared.ts` (+14 / -0)
+- `packages/codev/src/__tests__/spec-1647-overview-plan.test.ts` (+6 / -3)
+- `packages/codev/src/agent-farm/__tests__/bugfix-2036-shared-overview-build.e2e.test.ts` (+139 / -0)
+- `packages/codev/src/agent-farm/__tests__/inbox-routes.test.ts` (+3 / -2)
+- `packages/codev/src/agent-farm/__tests__/overview.test.ts` (+129 / -0)
+- `packages/codev/src/agent-farm/__tests__/spec-1647-overview-bundle-cache.test.ts` (+22 / -19)
 - `packages/codev/src/agent-farm/servers/__tests__/overview-agent-state.test.ts` (+1 / -1)
 - `packages/codev/src/agent-farm/servers/agent-state/__tests__/broadcast.test.ts` (+85 / -2)
 - `packages/codev/src/agent-farm/servers/agent-state/__tests__/store.test.ts` (+26 / -2)
 - `packages/codev/src/agent-farm/servers/agent-state/broadcast.ts` (+66 / -17)
 - `packages/codev/src/agent-farm/servers/agent-state/store.ts` (+12 / -4)
+- `packages/codev/src/agent-farm/servers/cron-delivery.ts` (+1 / -1)
+- `packages/codev/src/agent-farm/servers/mailbox-delivery.ts` (+9 / -7)
+- `packages/codev/src/agent-farm/servers/mailbox-wiring.ts` (+7 / -5)
 - `packages/codev/src/agent-farm/servers/overview.ts` (+88 / -1)
-- `packages/codev/src/agent-farm/servers/tower-routes.ts` (+9 / -0)
-- `packages/codev/src/agent-farm/servers/tower-server.ts` (+7 / -3)
+- `packages/codev/src/agent-farm/servers/tower-routes.ts` (+18 / -6)
+- `packages/codev/src/agent-farm/servers/tower-server.ts` (+10 / -3)
 - `packages/sdk/package.json` (+4 / -0)
 - `packages/sdk/src/__tests__/builder-helpers.test.ts` (+20 / -0)
 - `packages/sdk/src/__tests__/workspace-identity.test.ts` (+39 / -0)
-- `packages/sdk/src/builder-helpers.ts` (+11 / -1)
-- `packages/sdk/src/node/workspace-path.ts` (+38 / -0)
+- `packages/sdk/src/builder-helpers.ts` (+22 / -1)
+- `packages/sdk/src/node/workspace-path.ts` (+42 / -0)
 - `packages/types/src/agent-state.ts` (+5 / -0)
 
 ## Commits
 
+- `36e5ecc98` [PIR #2036] Review: integration-review changes and the Status rows removal
+- `3733464b2` [PIR #2036] Share the unshared() test helper
+- `144e22c37` [PIR #2036] vscode: remove the Status view's Tunnel and Cron rows (owner decision)
+- `eb3af59ec` [PIR #2036] vscode: restored expansion starts the row timer; log an unmatched fleet spelling; one SSE handler style
+- `fbad24f0c` [PIR #2036] sdk: workspace identity via native realpath, so macOS case variants never fail closed
+- `2fdfccdd2` [PIR #2036] Tower: scope held-mail overview-changed broadcasts to their workspace
+- `3cd8dbbcf` [PIR #2036] Tower: drop shared builds on every broadcast; guard the signature with OVERVIEW_VOLATILE_FIELDS over real responses
+- `41484488c` [PIR #2036] Review rebuttal, iteration 1
+- `a27abf9ec` [PIR #2036] Expanded-row refresh just past the diff TTL; e2e window check tolerates a loaded runner; consultation notes
+- `d1480fb43` [PIR #2036] Review + retrospective
 - `dae3b5414` [PIR #2036] Drop the test-only sharedBuildReuseMs option; forge-TTL tests drop shared builds per call
 - `26f8fdb20` [PIR #2036] Tower: prune shared builds, never reuse a rejected one; e2e for the broadcast drop; record the plan deviation
 - `7d7fe4e0b` [PIR #2036] Tower: share settled overview builds for 1 s, dropped on every overview-changed broadcast
@@ -157,8 +177,9 @@ Small items: the SSE handler argument is `({ data })` in all three files; both `
 
 - `pnpm build`: ✓ pass (porch `build` check)
 - `pnpm test` (`packages/codev`): ✓ pass in porch's `tests` check. One local full run hit the known flaky timeout below.
-- `apps/vscode`: `pnpm check-types` ✓, `pnpm lint` ✓ (2 warnings already on main), vitest ✓ (143 files, 2075 tests; 5 new files).
+- `apps/vscode`: `pnpm check-types` ✓, `pnpm lint` ✓ (2 warnings already on main), vitest ✓ (2082 tests; 6 new files).
 - `packages/sdk`: vitest ✓ (492 tests).
+- `packages/codev` agent-farm and `__tests__` suites: ✓ (9092 tests).
 - New end-to-end test: `bugfix-2036-shared-overview-build.e2e.test.ts` ✓ (e2e config).
 - Manual: the owner approved dev-approval. No live-Tower "after" measurement has been run (see Evidence).
 - Windows: see the workflow run linked in the PR comments.
