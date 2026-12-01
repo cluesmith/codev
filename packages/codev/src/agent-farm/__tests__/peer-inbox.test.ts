@@ -528,6 +528,7 @@ describe('afx inbox show', () => {
     ['no-live-pty', 'held there (no-live-pty): the recipient had no live terminal there. It is delivered when that agent is running again'],
     ['busy', "held there (busy): it is delivered when the recipient's prompt is clear"],
     ['held-for-release', 'held there (held-for-release): it waits until a human there releases it'],
+    ['no-profile', 'held there (no-profile)'],
   ])('shows why a peer holds a message it accepted: %s (#2034)', async (reason, words) => {
     const waiting = forDevvm();
     store.resolveOutbox(holder.db, waiting.messageId, { state: 'accepted', outcome: 'held', reason, attempted: true }, Date.now());

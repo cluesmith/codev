@@ -406,7 +406,7 @@ function heldThere(reason: string): string {
     case 'held-for-release':
       return 'held there (held-for-release): it waits until a human there releases it';
     default:
-      return 'held there';
+      return `held there (${reason})`;
   }
 }
 
