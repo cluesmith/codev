@@ -67,3 +67,9 @@ grants and step 13 (`findRegisteredWorkspace`), a pinned duplicate answer, a poi
 taken: coalescing notices (the issue asks for one per message), and swallowing a stored address that
 names no Tower (an invariant of the row). First CI run: one timeout in `peer-storage-migration.test.ts`,
 a synchronous test that imports nothing this PR changes; named under Flaky Tests in the PR.
+
+**After the gate, at the architect's request.** A message that expires at the sender is told the same
+way. The outbox ends an expired row in one place (`expire`), so it is the same hook, now told which way
+the row ended (`onEndedLater`, `LateEnd`), in a transaction with the row; the words are the ones a send
+that expired already gets. No sweep, no schema change. Taken out, 7 unit tests and the two-Tower case
+fail. A glob that matched nothing made one local run the full unit suite a second time (11,418 pass).
