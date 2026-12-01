@@ -47,24 +47,13 @@ vi.mock('../agent-farm/db/index.js', async (importOriginal) => {
 });
 
 import { OverviewCache } from '../agent-farm/servers/overview.js';
+import { unshared } from './helpers/overview-cache-unshared.js';
 
 const ALL_FOUR = [...OVERVIEW_CONSTITUENTS];
 const without = (concept: string) => ALL_FOUR.filter((c) => c !== concept);
 const plan = (config: ForgeConfig | null | undefined) => resolveOverviewPlan(config);
 
 
-/**
- * These tests step the forge cache through its TTLs one build at a time, so no overview build may
- * be shared between their calls (Issue #2036 shares a settled build for 1 s).
- */
-function unshared(cache: OverviewCache): OverviewCache {
-  const getOverview = cache.getOverview.bind(cache);
-  cache.getOverview = (...args) => {
-    cache.dropSharedBuilds();
-    return getOverview(...args);
-  };
-  return cache;
-}
 
 describe('resolveOverviewPlan (Spec 1647, Desired State item 7)', () => {
   it('default github config is bundled with nothing bypassed', () => {

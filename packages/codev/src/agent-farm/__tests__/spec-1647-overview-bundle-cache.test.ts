@@ -45,6 +45,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
 });
 
 import { OverviewCache } from '../servers/overview.js';
+import { unshared } from '../../__tests__/helpers/overview-cache-unshared.js';
 
 const RATE_LIMITED = 'gh: API rate limit already exceeded for user ID 12345';
 const CONSTITUENTS: readonly string[] = OVERVIEW_CONSTITUENTS;
@@ -131,18 +132,6 @@ afterEach(() => {
 
 // ---------------------------------------------------------------------------------------------
 
-/**
- * These tests step the forge cache through its TTLs one build at a time, so no overview build may
- * be shared between their calls (Issue #2036 shares a settled build for 1 s).
- */
-function unshared(cache: OverviewCache): OverviewCache {
-  const getOverview = cache.getOverview.bind(cache);
-  cache.getOverview = (...args) => {
-    cache.dropSharedBuilds();
-    return getOverview(...args);
-  };
-  return cache;
-}
 
 describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
   it('the open lists once per list TTL, the searches once per search TTL, plus identity, and no constituent', async () => {
