@@ -30,3 +30,28 @@ refusal now pins the hold.
 what it asserts is the bug (`refusedBy: peer`, `no-such-agent`). Sender: `peer-send.e2e`'s "refused on
 retry" run alone under `-t` failed on its own setup (the grant it revokes is made by an earlier
 case), so it showed nothing; the sender half is reproduced by the regression test, written first.
+
+## Fix
+
+**Architect's answers (2026-12-01).** Widen the workspace lookup for remote mail only; the local rule
+of #1978 stays. The ruling of 27 November is reversed as to its reason; `afx peer show` is unchanged
+(running workspaces only). Builders on record are held the same way. Added: the sender must be able
+to tell why mail is held there. The contract's existing `detail` carries it and `afx send` already
+prints it. `afx inbox show` would have needed a new outbox column (migration v22) to show the peer's
+own words later, so it shows the stored reason in plain words instead (agreed: no migration).
+
+**Receiver.** `resolveRemoteRecipient` looks for a running workspace first, then among all on record,
+as a grant is read (`locateRegisteredWorkspace`). `workspaceRunning` goes with the recipient, and a
+`no-live-pty` hold for a stopped workspace carries a `detail`. It is given after the grant check, so a
+peer with no grant learns nothing.
+
+**Sender.** `Outbox` calls `onRefusedLater` in the transaction that ends the row, so "refused" and the
+notice are stored together and there is exactly one; if the notice cannot be stored the row stays held
+and the queue tries again. Text: `lateRefusalNotice` (`sender.ts`), from the same function that words a
+first-answer refusal. Delivery: `noticeToSender` (`mailbox-wiring.ts`), an ordinary mailbox row from
+`af-mailbox`, to the sending agent or its workspace's front door.
+
+**Found on the way, fixed here.** `outboxReason` answered `accepted` for an accepted message, where its
+documented contract (and what `inbox show` needs) is the last answer's reason.
+
+**Left alone.** A message that expires after 30 days is not told either (the issue asks for refusals).
