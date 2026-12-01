@@ -1,0 +1,308 @@
+# PIR Review: Stop per-tool-call sidebar refetch and redraw; stop the overview fan-out stalling Tower
+
+Fixes #2036
+
+## Evidence: what is proven and what is not
+
+**No "after" measurement has been taken on a real Tower with this branch's build in every window.** The latency harness has not been run against this branch, and Tower has not been restarted. Both need the owner's explicit go, and that go has not been given. So this PR does **not** prove:
+
+- the keystroke-echo improvement in a Tower-relayed shell;
+- the probe p99 on the live Tower;
+- that the progress bar and sync badge are gone in a real web IDE session.
+
+What **is** proven:
+
+- **Unit and integration tests**, plus a new end-to-end test against a spawned, isolated Tower (`bugfix-2036-shared-overview-build.e2e.test.ts`). Removing the broadcast drop line from `dist` makes the end-to-end test fail.
+- **The stall's cause, profiled on the live Tower with read-only GETs.** Probe p99 grew linearly with simulated windows each refetching the whole fleet: 48 / 86 / 118 / 197 ms for 1 / 2 / 4 / 8 windows.
+- **A CPU profile of the overview build**, run in a separate process: the cost is synchronous filesystem work on Tower's event loop.
+- **A separate-process server burst** (port 4199, this branch's built `overview.js`, not the live Tower), 8 concurrent `/api/overview` requests for the heaviest workspace:
+  - single-flight as planned: 8 builds, probe p99 136 to 166 ms;
+  - this PR's 1 s shared build: 1 build, probe p99 13 to 17 ms.
+
+  This measures one Tower-side piece in isolation. It is **not** the end-to-end result.
+
+The "before" baseline for the end-to-end run already exists (the architect's harness, `before-rtt0.json` and `before-rtt150.json`). The "after" run is described under How to Test Locally.
+
+## Summary
+
+Every agent tool call made Tower broadcast `overview-changed`, and every window of every workspace then refetched and redrew every Codev tree. In the web IDE that kept the progress bar and sync badge permanently lit.
+
+Each event's fleet refresh also made every window fetch every active workspace's overview. Tower builds each overview with synchronous filesystem reads, so every event stalled Tower's event loop by about 200 ms, and with it every Tower-relayed terminal.
+
+**Tower half:**
+- A report that moves only the report time is broadcast at most once per 30 s. Real state changes are still broadcast within 500 ms.
+- A finished overview build is shared for 1 s across requests, and dropped on every broadcast.
+
+**Extension half:**
+- The overview cache ignores other workspaces' events, throttles the rest, and redraws only when what it displays changed.
+- The fleet cache refetches only the workspace an event names, and its debounce has a 1 s cap.
+- The Status tree ignores overview events.
+- An expanded builder row refreshes its own file list on a 15 s timer.
+
+## Deviation from the approved plan
+
+**The Tower single-flight was replaced by a 1 s shared build that is dropped on every broadcast.**
+
+- **Why:** the architect asked whether single-flight ever engages on a real server. It does not. With the forge sections served from memory, the build has no real asynchronous gap, so each request's build finishes before the next request is read. The separate-process burst showed 8 builds and ~150 ms p99.
+- **What replaced it:**
+  - A build is shared while in flight and for `SHARED_BUILD_REUSE_MS` (1 s) after it finishes.
+  - `invalidate()` and every `overview-changed` broadcast drop it (`broadcastNotification` → `dropSharedOverviewBuilds()`).
+  - A failed build is never reused, and the store is pruned on every request.
+  - Each caller gets its own copy of the parts it enriches.
+- **Measured:** 1 build and ~14 ms p99.
+- The plan file records this under "Deviation from the approved plan".
+
+## Side effect: Status tree tunnel and cron rows
+
+They no longer refresh as a by-product of agent activity, which used to mean once per tool call. They still refresh on:
+- a Tower connection state change;
+- a CLI-check (preflight) change;
+- any SSE event other than `overview-changed` (builder-spawned, architects-updated, codev-config-updated, mailbox-escalation, notify events);
+- VS Code re-querying the view.
+
+**With none of those, staleness is unbounded:** a tunnel status change with nothing else happening stays stale. A small poll would bound it, and that question is with the owner.
+
+## Follow-up
+
+The per-build cost itself is left to **#2038**: roughly 20 ms for a large workspace, all synchronous on Tower's event loop. Measured on `shannon`:
+- ~44%: `loadCodevConfig` and the protocol JSON re-read about four times per request;
+- ~30%: `discoverBuilders`;
+- ~15%: the specs, plans and reviews directories scanned twice.
+
+## Files Changed
+
+- `apps/vscode/src/__tests__/builder-diff-cache-inflight.test.ts` (+53 / -0)
+- `apps/vscode/src/__tests__/expanded-builder-refresher.test.ts` (+152 / -0)
+- `apps/vscode/src/__tests__/overview-cache-2036.test.ts` (+269 / -0)
+- `apps/vscode/src/__tests__/sse-workspace-scope.test.ts` (+66 / -0)
+- `apps/vscode/src/__tests__/tower-cache-2036.test.ts` (+242 / -0)
+- `apps/vscode/src/extension.ts` (+2 / -0)
+- `apps/vscode/src/sse-client.ts` (+5 / -2)
+- `apps/vscode/src/sse-envelope.ts` (+2 / -0)
+- `apps/vscode/src/sse-workspace-scope.ts` (+67 / -0)
+- `apps/vscode/src/views/builder-diff-cache.ts` (+21 / -4)
+- `apps/vscode/src/views/builders.ts` (+23 / -4)
+- `apps/vscode/src/views/cockpit.ts` (+23 / -0)
+- `apps/vscode/src/views/expanded-builder-refresher.ts` (+121 / -0)
+- `apps/vscode/src/views/overview-data.ts` (+72 / -4)
+- `apps/vscode/src/views/overview-signature.ts` (+36 / -0)
+- `apps/vscode/src/views/status.ts` (+7 / -1)
+- `apps/vscode/src/views/tower-cache.ts` (+184 / -47)
+- `codev/plans/2036-sidebar-refetches-and-redraws-.md` (+597 / -0)
+- `codev/resources/arch.md` (+4 / -2)
+- `codev/resources/lessons-learned.md` (+4 / -0)
+- `codev/state/pir-2036_thread.md` (+34 / -0)
+- `packages/codev/src/__tests__/bugfix-2036-workspace-identity-parity.test.ts` (+92 / -0)
+- `packages/codev/src/__tests__/spec-1647-overview-plan.test.ts` (+17 / -3)
+- `packages/codev/src/agent-farm/__tests__/bugfix-2036-shared-overview-build.e2e.test.ts` (+104 / -0)
+- `packages/codev/src/agent-farm/__tests__/overview.test.ts` (+113 / -0)
+- `packages/codev/src/agent-farm/__tests__/spec-1647-overview-bundle-cache.test.ts` (+33 / -19)
+- `packages/codev/src/agent-farm/servers/__tests__/overview-agent-state.test.ts` (+1 / -1)
+- `packages/codev/src/agent-farm/servers/agent-state/__tests__/broadcast.test.ts` (+85 / -2)
+- `packages/codev/src/agent-farm/servers/agent-state/__tests__/store.test.ts` (+26 / -2)
+- `packages/codev/src/agent-farm/servers/agent-state/broadcast.ts` (+66 / -17)
+- `packages/codev/src/agent-farm/servers/agent-state/store.ts` (+12 / -4)
+- `packages/codev/src/agent-farm/servers/overview.ts` (+88 / -1)
+- `packages/codev/src/agent-farm/servers/tower-routes.ts` (+9 / -0)
+- `packages/codev/src/agent-farm/servers/tower-server.ts` (+7 / -3)
+- `packages/sdk/package.json` (+4 / -0)
+- `packages/sdk/src/__tests__/builder-helpers.test.ts` (+20 / -0)
+- `packages/sdk/src/__tests__/workspace-identity.test.ts` (+39 / -0)
+- `packages/sdk/src/builder-helpers.ts` (+11 / -1)
+- `packages/sdk/src/node/workspace-path.ts` (+38 / -0)
+- `packages/types/src/agent-state.ts` (+5 / -0)
+
+## Commits
+
+- `dae3b5414` [PIR #2036] Drop the test-only sharedBuildReuseMs option; forge-TTL tests drop shared builds per call
+- `26f8fdb20` [PIR #2036] Tower: prune shared builds, never reuse a rejected one; e2e for the broadcast drop; record the plan deviation
+- `7d7fe4e0b` [PIR #2036] Tower: share settled overview builds for 1 s, dropped on every overview-changed broadcast
+- `5882cad14` [PIR #2036] Thread: implement phase
+- `04bd07770` [PIR #2036] vscode: targeted refresh for expanded builder rows; dedupe in-flight diffs
+- `200ff67e7` [PIR #2036] vscode: Status tree ignores overview-changed
+- `edc034e10` [PIR #2036] vscode: fleet cache refetches only the named workspace, with a max-wait debounce
+- `74150a34e` [PIR #2036] vscode: scope, throttle and change-gate the overview cache
+- `981143654` [PIR #2036] sdk: export architectAttentionState
+- `38834375b` [PIR #2036] sdk: client workspace identity, pinned to Tower's rule by a parity test
+- `625d8e110` [PIR #2036] Tower: single-flight concurrent overview builds per workspace
+- `f4bcc48a4` [PIR #2036] Tower: broadcast timestamp-only agent-state changes on a 30 s lane
+- `a7b87df81` [PIR #2036] Plan revised: test section matches the shared latency harness
+- `96bc66f25` [PIR #2036] Plan revised: fleet targeting only for active, list sequence
+- `276587eb4` [PIR #2036] Plan revised: profiled Tower stall, fleet targeting, single-flight
+- `d89779129` [PIR #2036] Plan revised: architect and vscode-architect review
+- `c2a8206d1` [PIR #2036] Plan draft
+
+## Test Results
+
+- `pnpm build`: ✓ pass (porch `build` check)
+- `pnpm test` (`packages/codev`): ✓ pass in porch's `tests` check. One local full run hit the known flaky timeout below.
+- `apps/vscode`: `pnpm check-types` ✓, `pnpm lint` ✓ (2 warnings already on main), vitest ✓ (143 files, 2075 tests; 5 new files).
+- `packages/sdk`: vitest ✓ (492 tests).
+- New end-to-end test: `bugfix-2036-shared-overview-build.e2e.test.ts` ✓ (e2e config).
+- Manual: the owner approved dev-approval. No live-Tower "after" measurement has been run (see Evidence).
+- Windows: see the workflow run linked in the PR comments.
+
+## Architecture Updates
+
+COLD `codev/resources/arch.md`:
+- **Agent State:** the store's broadcast now has two lanes, 500 ms for state changes and 30 s for timestamp-only changes, so `activityAt` is at most about 30.5 s stale.
+- **How the overview fetches:** the 1 s shared build, why the in-flight-only version does nothing, and the drop on every broadcast.
+- **VS Code Extension:** a paragraph on how the views refresh from Tower events: scope filter, throttle, change signature, fleet single-workspace refetch with sequences and the 1 s cap, the Status tree, and the expanded-row timer, plus the VS Code element-identity gotcha.
+
+No HOT change: none of this changes how a contributor works outside these modules.
+
+## Lessons Learned Updates
+
+COLD `codev/resources/lessons-learned.md`:
+- **Testing:** single-flight around synchronous work does nothing on a real server, and a deferred-promise test can't show it. Measure on a real HTTP server in a separate process, and check which process owns a fixed port before trusting a re-run.
+- **Architecture:** sample the real payload before "skip the redraw when unchanged". Fields computed per request (`idleMs`) defeat whole-payload equality, so compare a signature without them that still includes the state derived from them.
+
+## Things to Look At During PR Review
+
+- **`apps/vscode/src/views/tower-cache.ts`:**
+  - The list sequence and per-workspace sequences: a full refresh takes its list metadata from its own result but keeps a newer single-workspace overview that landed mid-flight.
+  - A single-workspace fetch that comes back empty triggers one full refresh.
+- **`apps/vscode/src/views/expanded-builder-refresher.ts`:** VS Code ignores `onDidChangeTreeData(staleElement)`, so the hosts pass every rendered child list to `observe()`.
+- **`packages/codev/src/agent-farm/servers/overview.ts` `getOverview`:**
+  - Freshness rests on the one line in `tower-server.ts` that drops shared builds on every broadcast. The end-to-end test covers that line.
+  - The per-caller copy covers the top level and the builder rows, which are the only levels `handleOverview` writes (`lastDataAt`, `agentState`, `architects`).
+- **`apps/vscode/src/views/overview-signature.ts`:** the signature leaves out `idleMs`, `lastDataAt` and `activityAt`, and adds each agent's classified state. An agent with no lifecycle reporter (codex, agy) changes state through `lastDataAt` alone.
+- **Path parity:** `bugfix-2036-workspace-identity-parity.test.ts` also checks that the workspace spelling on Tower's agent-state events equals the spelling in `/api/workspaces`. If the two drifted, the fleet cache's single-workspace refetch would silently fall back to full refreshes.
+
+## How to Test Locally
+
+- **View diff**: VS Code sidebar → right-click builder pir-2036 → **View Diff**.
+- **Run dev**: VS Code sidebar → **Run Dev**, or `afx dev pir-2036`.
+- **End-to-end "after" run (needs the owner's go):**
+  1. Restart Tower on this branch's build. The restart is the owner's decision.
+  2. Install this branch's extension everywhere the 38 baseline connections came from:
+     - the IDE server's sidebar;
+     - each desktop VS Code or Cursor window, installed with `--force`.
+
+     Because of #2029, temporarily bump `apps/vscode/package.json`'s version first, and don't commit the bump.
+  3. Run `tower-probe.cjs`, then `measure.cjs 0 0` and `measure.cjs 75 30`, each as one blocking command.
+  4. Record TCP connections and active workspaces. Clean up the leftover shell and the leftover extension host.
+  5. Count `overview-changed` events on `/api/events` over 3 minutes with real agents working (include a codex or agy builder if available).
+- **What to expect:**
+  - The synthetic events bypass the Tower broadcast split, so they measure the extension changes and the shared build.
+  - The 6/s cell may show a small once-a-second stall where "before" showed none. Before, the fleet view never refreshed at that rate; that was the defect.
+
+<details><summary>Probe and profile scripts (they read <code>~/.agent-farm/local-key</code> at run time; no key is embedded)</summary>
+
+Fleet fan-out stall probe, against the live Tower, read-only GETs (`probe2.mjs`):
+
+```js
+import { readFileSync } from 'node:fs';
+import http from 'node:http';
+const key = readFileSync(process.env.HOME + '/.agent-farm/local-key', 'utf8').trim();
+const agent = new http.Agent({ keepAlive: true, maxSockets: 64 });
+const get = (p) => new Promise((res, rej) => { const t = performance.now(); http.get({ host: 'localhost', port: 4100, path: p, headers: { 'codev-tower-key': key }, agent }, r => { let n = 0; const c=[]; r.on('data', d => { n += d.length; c.push(d); }); r.on('end', () => res({ ms: performance.now() - t, bytes: n, body: Buffer.concat(c).toString() })); }).on('error', rej); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const list = JSON.parse((await get('/api/workspaces')).body); const ws = (list.workspaces ?? list).filter(w => w.active);
+const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
+async function trial(label, burst) {
+  let stop = false; const lat = [];
+  const prober = (async () => { while (!stop) { lat.push((await get('/api/workspaces')).ms); await sleep(15); } })();
+  await sleep(500);
+  const t = performance.now(); await burst(); const burstMs = performance.now() - t;
+  await sleep(500); stop = true; await prober;
+  console.log(label.padEnd(36), 'burst', Math.round(burstMs) + 'ms', 'probe p50', pct(lat, .5).toFixed(1), 'p99', pct(lat, .99).toFixed(1), 'max', Math.max(...lat).toFixed(1));
+}
+const fanout = () => Promise.all([get('/api/workspaces'), ...ws.map(w => get('/api/overview?workspace=' + encodeURIComponent(w.path)))]);
+await trial('idle (no burst)', () => sleep(300));
+for (const k of [1, 2, 4, 8]) await trial(`fleet fan-out x${k} windows`, () => Promise.all(Array.from({ length: k }, fanout)));
+const own = ws.find(w => w.path.endsWith('cluesmith/codev'));
+await trial('own overview x8', () => Promise.all(Array.from({ length: 8 }, () => get('/api/overview?workspace=' + encodeURIComponent(own.path)))));
+const sh = ws.find(w => w.path.endsWith('shannon'));
+await trial('shannon overview x8', () => Promise.all(Array.from({ length: 8 }, () => get('/api/overview?workspace=' + encodeURIComponent(sh.path)))));
+await trial('workspaces x8', () => Promise.all(Array.from({ length: 8 }, () => get('/api/workspaces'))));
+process.exit(0);
+```
+
+Overview build CPU profile, run in a separate process against `main`'s built `dist` (`run.mjs`, run with `node --cpu-prof`, summarized by `sum.py`):
+
+```js
+const mod = await import('/Users/amrmohamed/repos/cluesmith/codev/packages/codev/dist/agent-farm/servers/overview.js');
+const ws = process.argv[2];
+const c = new mod.OverviewCache();
+let t = performance.now(); await c.getOverview(ws); console.log('cold', (performance.now() - t).toFixed(1));
+const N = 40; t = performance.now();
+for (let i = 0; i < N; i++) await c.getOverview(ws);
+console.log('warm avg ms', ((performance.now() - t) / N).toFixed(1));
+process.exit(0);
+```
+
+```python
+import json,glob,collections,sys
+p=json.load(open(glob.glob(sys.argv[1]+'/*.cpuprofile')[0]))
+nodes={n['id']:n for n in p['nodes']}
+parent={}
+for n in p['nodes']:
+  for c in n.get('children',[]): parent[c]=n['id']
+dt=collections.Counter()
+for sid,d in zip(p['samples'],p['timeDeltas']): dt[sid]+=d
+self_=collections.Counter(); incl=collections.Counter()
+def name(n):
+  cf=n['callFrame']; u=cf['url'].split('/')[-1]; return f"{cf['functionName'] or '(anon)'} {u}:{cf['lineNumber']+1}"
+for sid,d in dt.items():
+  self_[name(nodes[sid])]+=d
+  seen=set(); x=sid
+  while x is not None:
+    k=name(nodes[x])
+    if k not in seen: incl[k]+=d; seen.add(k)
+    x=parent.get(x)
+tot=sum(dt.values())/1000
+print('total ms',round(tot))
+print('--- self'); [print(round(v/1000),k) for k,v in self_.most_common(15)]
+print('--- inclusive (overview.js / fs)'); [print(round(v/1000),k) for k,v in incl.most_common(60) if 'overview' in k or 'Sync' in k or 'forge' in k.lower() or 'sqlite' in k.lower() or 'yaml' in k.lower()]
+```
+
+Separate-process burst, port 4199, this branch's built `overview.js` (`server.mjs` and `client.mjs`):
+
+```js
+import http from 'node:http';
+const mod = await import('/Users/amrmohamed/repos/cluesmith/codev/.builders/pir-2036/packages/codev/dist/agent-farm/servers/overview.js');
+const proto = mod.OverviewCache.prototype;
+let builds = 0;
+const orig = proto.buildOverview;
+proto.buildOverview = function (...a) { builds++; return orig.apply(this, a); };
+const cache = new mod.OverviewCache();
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  if (url.pathname === '/ping') { res.end('ok'); return; }
+  if (url.pathname === '/builds') { res.end(String(builds)); return; }
+  if (url.pathname === '/reset') { builds = 0; cache.dropSharedBuilds(); res.end('0'); return; }
+  if (url.pathname === '/invalidate') { cache.invalidate(); res.end('ok'); return; }
+  const data = await cache.getOverview(url.searchParams.get('workspace'));
+  res.writeHead(200, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(data));
+});
+server.listen(4199, '127.0.0.1', () => console.log('ready'));
+```
+
+```js
+import http from 'node:http';
+const agent = new http.Agent({ keepAlive: true, maxSockets: 64 });
+const get = (p) => new Promise((res) => { const t = performance.now(); http.get({ host: '127.0.0.1', port: 4199, path: p, agent }, r => { const c = []; r.on('data', d => c.push(d)); r.on('end', () => res({ ms: performance.now() - t, body: Buffer.concat(c).toString() })); }); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
+const WS = encodeURIComponent(process.argv[2]);
+await get('/api/overview?workspace=' + WS); // warm the forge cache
+for (const round of [1, 2, 3]) {
+  await get('/reset');
+  let stop = false; const lat = [];
+  const prober = (async () => { while (!stop) { lat.push((await get('/ping')).ms); await sleep(15); } })();
+  await sleep(300);
+  await Promise.all(Array.from({ length: 8 }, () => get('/api/overview?workspace=' + WS)));
+  await sleep(300); stop = true; await prober;
+  const builds = (await get('/builds')).body;
+  console.log(`round ${round}: 8 concurrent -> builds=${builds}  probe p50=${pct(lat, .5).toFixed(1)} p99=${pct(lat, .99).toFixed(1)} max=${Math.max(...lat).toFixed(1)}`);
+}
+process.exit(0);
+```
+
+</details>
+
+## Flaky Tests
+
+- `packages/codev/src/agent-farm/__tests__/bugfix-1871-cloud-identity.test.ts` › "invalid_api_key after a successful connect marks the config deregistered and stops retrying". It hit `until: timed out` (line 73, called at line 201) once in a full local `pnpm test` run. It passed 3 of 3 runs on its own and passed in porch's `tests` check. It is unrelated to this change (cloud identity). It was left running, and the architect was told.
