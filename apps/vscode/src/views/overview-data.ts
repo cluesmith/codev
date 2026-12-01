@@ -67,7 +67,7 @@ export class OverviewCache {
     this.scope = new WorkspaceScope(() => connectionManager.getWorkspacePath());
     // Refresh on every non-heartbeat SSE event this window cannot rule out as another workspace's.
     this.subscriptions.push(
-      connectionManager.onSSEEvent((event) => { this.onSSEEvent(event?.data); }),
+      connectionManager.onSSEEvent(({ data }) => { this.onSSEEvent(data); }),
     );
   }
 
@@ -76,7 +76,7 @@ export class OverviewCache {
    * trailing fetch for the window's end. A trailing fetch reopens the window, so a sustained
    * stream refetches once per window and the last event is always followed by a fetch.
    */
-  private onSSEEvent(data: string | undefined): void {
+  private onSSEEvent(data: string): void {
     if (this.scope.isForOtherWorkspace(data)) { return; }
     if (this.throttleTimer !== null) {
       this.trailingPending = true;

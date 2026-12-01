@@ -578,7 +578,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	// The machine-wide fleet cache (#1566). Created here, ahead of the Tower view
 	// below, because the Cockpit reads it too: other workspaces' rows come from the
 	// overviews it already fetches (Spec 1963).
-	const towerCache = new TowerFleetCache(connectionManager);
+	const towerCache = new TowerFleetCache(connectionManager, Date.now, (message) => outputChannel?.appendLine(message));
 	context.subscriptions.push({ dispose: () => towerCache.dispose() });
 
 	// List views use createTreeView so their title can carry a live item

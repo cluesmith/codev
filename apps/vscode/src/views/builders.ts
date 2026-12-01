@@ -193,6 +193,7 @@ export class BuildersProvider implements vscode.TreeDataProvider<vscode.TreeItem
   }
 
   async getChildren(element?: vscode.TreeItem): Promise<vscode.TreeItem[]> {
+    if (element !== undefined) { this.expandedBuilders?.childrenRequested(element); }
     const children = await this.tree.getChildren(element);
     this.expandedBuilders?.observe(children);
     return children;
@@ -201,7 +202,7 @@ export class BuildersProvider implements vscode.TreeDataProvider<vscode.TreeItem
   /**
    * Bind the Agents tree view: while a builder row is expanded and the view is visible, its
    * changed files are re-queried on a timer, since overview ticks no longer redraw the tree on
-   * every agent tool call (Issue #2036).
+   * every agent tool call (Issue #2036). The caller disposes the returned refresher.
    */
   attachView(view: RefresherView<vscode.TreeItem>): vscode.Disposable {
     this.expandedBuilders = new ExpandedBuilderRefresher<vscode.TreeItem>({

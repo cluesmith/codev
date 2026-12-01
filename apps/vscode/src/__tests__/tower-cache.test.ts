@@ -51,7 +51,7 @@ function quietOverview(): OverviewData {
 }
 
 function makeFake(listWorkspaces: ReturnType<typeof vi.fn>, getOverview: ReturnType<typeof vi.fn>) {
-  const sseListeners: Array<() => void> = [];
+  const sseListeners: Array<(e: { type: string; data: string }) => void> = [];
   const stateListeners: Array<(s: ConnectionState) => void> = [];
   let state: ConnectionState = 'connected';
   const client = { listWorkspaces, getOverview };
@@ -60,12 +60,12 @@ function makeFake(listWorkspaces: ReturnType<typeof vi.fn>, getOverview: ReturnT
       getState: () => state,
       getClient: () => client,
       getWorkspacePath: () => '/ws/current',
-      onSSEEvent: (l: () => void) => { sseListeners.push(l); return { dispose() {} }; },
+      onSSEEvent: (l: (e: { type: string; data: string }) => void) => { sseListeners.push(l); return { dispose() {} }; },
       onStateChange: (l: (s: ConnectionState) => void) => { stateListeners.push(l); return { dispose() {} }; },
     } as unknown as import('../connection-manager.js').ConnectionManager,
     setState: (s: ConnectionState) => { state = s; },
     fireState: (s: ConnectionState) => { state = s; stateListeners.forEach((l) => l(s)); },
-    fireSse: () => sseListeners.forEach((l) => l()),
+    fireSse: () => sseListeners.forEach((l) => l({ type: '', data: '' })),
     sseCount: () => sseListeners.length,
   };
 }

@@ -37,7 +37,7 @@ function ov(heldCount = 0): OverviewData {
 type Pending<T> = { resolve: (v: T) => void };
 
 function harness(list: TowerWorkspace[], overviews: Record<string, OverviewData | null>) {
-  const sse: Array<(e: { type: string; data: string } | undefined) => void> = [];
+  const sse: Array<(e: { type: string; data: string }) => void> = [];
   let manual = false;
   const listPending: Array<Pending<TowerWorkspace[]>> = [];
   const overviewPending = new Map<string, Array<Pending<OverviewData | null>>>();
@@ -57,14 +57,15 @@ function harness(list: TowerWorkspace[], overviews: Record<string, OverviewData 
     getState: () => 'connected',
     getClient: () => ({ listWorkspaces, getOverview }),
     getWorkspacePath: () => '/a',
-    onSSEEvent: (l: (e: { type: string; data: string } | undefined) => void) => { sse.push(l); return { dispose() {} }; },
+    onSSEEvent: (l: (e: { type: string; data: string }) => void) => { sse.push(l); return { dispose() {} }; },
     onStateChange: () => ({ dispose() {} }),
   } as unknown as import('../connection-manager.js').ConnectionManager;
-  const cache = new TowerFleetCache(cm);
+  const logged: string[] = [];
+  const cache = new TowerFleetCache(cm, Date.now, (m) => logged.push(m));
   const fired = vi.fn();
   cache.onDidChange(fired);
   return {
-    cache, fired, listWorkspaces, getOverview, listPending, overviewPending,
+    cache, fired, logged, listWorkspaces, getOverview, listPending, overviewPending,
     setList(next: TowerWorkspace[]) { list = next; },
     setOverview(path: string, data: OverviewData | null) { overviews[path] = data; },
     manual() { manual = true; },
@@ -238,5 +239,27 @@ describe('change-gated fire', () => {
     h.event('/a');
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
     expect(h.fired).not.toHaveBeenCalled();
+  });
+});
+
+describe('fallback is observable', () => {
+  it('logs once per workspace a full fan-out still does not list under the event\'s spelling', async () => {
+    const h = harness([ws('/a')], { '/a': ov() });
+    await loaded(h);
+    h.event('/A');                                   // a spelling the list never holds
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+    h.event('/A');
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+    expect(h.logged).toHaveLength(1);
+    expect(h.logged[0]).toContain('/A');
+  });
+
+  it('does not log a newly registered workspace that the fan-out then lists', async () => {
+    const h = harness([ws('/a')], { '/a': ov(), '/new': ov() });
+    await loaded(h);
+    h.setList([ws('/a'), ws('/new')]);
+    h.event('/new');
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+    expect(h.logged).toEqual([]);
   });
 });

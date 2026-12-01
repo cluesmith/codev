@@ -216,7 +216,6 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, Ac
   }
 
   dispose(): void {
-    this.expandedBuilders?.dispose();
     for (const sub of this.subscriptions) { sub.dispose(); }
     this.changeEmitter.dispose();
   }
@@ -270,6 +269,7 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, Ac
   }
 
   async getChildren(node?: CockpitNode): Promise<CockpitNode[]> {
+    if (node !== undefined) { this.expandedBuilders?.childrenRequested(node); }
     const children = await this.childrenOf(node);
     this.expandedBuilders?.observe(children);
     return children;
@@ -277,7 +277,7 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, Ac
 
   /**
    * Bind the Cockpit's tree view: while one of this workspace's builder rows is expanded and the
-   * view is visible, its changed files are re-queried on a timer (Issue #2036).
+   * view is visible, its changed files are re-queried on a timer (Issue #2036). The caller disposes the returned refresher.
    */
   attachView(view: RefresherView<CockpitNode>): vscode.Disposable {
     this.expandedBuilders = new ExpandedBuilderRefresher<CockpitNode>({

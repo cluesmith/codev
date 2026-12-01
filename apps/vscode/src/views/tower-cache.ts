@@ -94,15 +94,25 @@ export class TowerFleetCache {
   private maxWaitTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingFull = false;
   private readonly pendingTargets = new Set<string>();
+  /** Workspaces an event named that were not in the fleet, awaiting the fan-out that should list them. */
+  private readonly unlistedNames = new Set<string>();
+  /** Workspaces already reported as never matching the fleet, so each is logged once. */
+  private readonly reportedUnmatched = new Set<string>();
   private refreshing = false;
   private rerunQueued = false;
 
+  /**
+   * @param log receives a one-time note per workspace when an event names a workspace that even a
+   *   full fan-out does not list. That means Tower spelled one workspace two ways, and the
+   *   targeted refetch never engages for it; without this note the fallback would be silent.
+   */
   constructor(
     private connectionManager: ConnectionManager,
     private readonly now: () => number = Date.now,
+    private readonly log: (message: string) => void = () => {},
   ) {
     this.subscriptions.push(
-      connectionManager.onSSEEvent((event) => { this.onSSEEvent(event?.data); }),
+      connectionManager.onSSEEvent(({ data }) => { this.onSSEEvent(data); }),
       // Recovery from a dropped connection is reconnect-driven: an SSE drop flips the state to
       // disconnected/reconnecting (connection-manager.ts), and the return to `connected` after the
       // health-checked reconnect re-fetches the fleet here. (Fetching *while* disconnected is a
@@ -116,12 +126,15 @@ export class TowerFleetCache {
   }
 
   /** Route an SSE event: targeted for an active workspace this fleet holds, else a full fan-out. */
-  private onSSEEvent(data: string | undefined): void {
+  private onSSEEvent(data: string): void {
     const named = eventWorkspace(data);
     if (named !== null && this.isActiveInFleet(named)) {
       this.pendingTargets.add(named);
       this.scheduleFlush();
       return;
+    }
+    if (named !== null && !this.entries.some(entry => entry.workspace.path === named)) {
+      this.unlistedNames.add(named);
     }
     this.scheduleFull();
   }
@@ -291,7 +304,21 @@ export class TowerFleetCache {
       if (!this.isActiveInFleet(path)) { this.workspaceSeq.delete(path); }
     }
     this.loaded = true;
+    this.reportUnmatchedNames();
     this.fireIfChanged();
+  }
+
+  /**
+   * After a full fan-out, an event-named workspace that the list still does not hold was spelled
+   * differently from the list. Say so once per name: the targeted refetch can never engage for it.
+   */
+  private reportUnmatchedNames(): void {
+    for (const named of this.unlistedNames) {
+      if (this.entries.some(entry => entry.workspace.path === named) || this.reportedUnmatched.has(named)) { continue; }
+      this.reportedUnmatched.add(named);
+      this.log(`[Fleet] Tower named workspace ${named} in an event, but /api/workspaces does not list that spelling; events for it will refresh the whole fleet.`);
+    }
+    this.unlistedNames.clear();
   }
 
   /**

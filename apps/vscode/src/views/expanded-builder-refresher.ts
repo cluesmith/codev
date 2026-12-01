@@ -28,7 +28,9 @@ export interface ExpandedBuilderRefresherOptions<T> {
 }
 
 /**
- * Keeps an expanded builder row's changed-file list current (Issue #2036).
+ * Keeps an expanded builder row's changed-file list current (Issue #2036). A row counts as
+ * expanded from `onDidExpandElement` or from VS Code asking the host for its children
+ * (`childrenRequested`), which also covers an expansion VS Code restored after a reload.
  *
  * The list used to refresh as a side effect: every agent tool call redrew the whole tree, and
  * VS Code re-queries an expanded row's children on each redraw (behind the 15 s diff cache). Now
@@ -68,6 +70,18 @@ export class ExpandedBuilderRefresher<T> implements vscode.Disposable {
       }),
       view.onDidChangeVisibility(() => this.reconcile()),
     ];
+  }
+
+  /**
+   * The host was asked for `node`'s children. VS Code asks only for an expanded row's children,
+   * and it restores a row's expanded state after a window reload without firing
+   * `onDidExpandElement`, so this is the evidence for a row that came back expanded.
+   */
+  childrenRequested(node: T): void {
+    if (node instanceof BuilderTreeItem && node.id !== undefined && !this.expanded.has(node.id)) {
+      this.expanded.set(node.id, node);
+      this.reconcile();
+    }
   }
 
   /** Record a rendered child list, so a targeted change names the object VS Code holds now. */

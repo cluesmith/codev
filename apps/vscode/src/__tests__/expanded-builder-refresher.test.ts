@@ -83,6 +83,23 @@ describe('ExpandedBuilderRefresher', () => {
     expect(s.fire).toHaveBeenCalledTimes(2);
   });
 
+  it('tracks a row whose children were requested without an expand event (VS Code restored it)', () => {
+    const s = setup();
+    const r = row('b1');
+    s.refresher.childrenRequested(r);              // no onDidExpandElement: state restored on reload
+    vi.advanceTimersByTime(EXPANDED_BUILDER_REFRESH_MS);
+    expect(s.fire).toHaveBeenCalledTimes(1);
+    expect(s.fire).toHaveBeenLastCalledWith(r);
+    s.collapse(r);
+    expect(s.refresher.isRunning()).toBe(false);
+  });
+
+  it('a children request for a non-builder row starts nothing', () => {
+    const s = setup();
+    s.refresher.childrenRequested(new vscode.TreeItem('group'));
+    expect(s.refresher.isRunning()).toBe(false);
+  });
+
   it('does nothing for non-builder rows, or while nothing is expanded', () => {
     const s = setup();
     s.expand(new vscode.TreeItem('group'));
@@ -152,6 +169,7 @@ describe('wiring: both act-mode views get the refresher', () => {
     for (const file of ['builders.ts', 'cockpit.ts']) {
       expect(src(file), file).toMatch(/attachView\(view: RefresherView</);
       expect(src(file), file).toMatch(/this\.expandedBuilders\?\.observe\(children\)/);
+      expect(src(file), file).toMatch(/this\.expandedBuilders\?\.childrenRequested\(/);
     }
     expect(ext).toMatch(/buildersProvider\.attachView\(buildersView\)/);
     expect(ext).toMatch(/cockpitProvider\.attachView\(cockpitView\)/);

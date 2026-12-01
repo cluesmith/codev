@@ -71,7 +71,7 @@ function ago(ms: number): string {
 type Deferred = { resolve: (d: OverviewData | null) => void };
 
 function harness() {
-  const sse: Array<(e: { type: string; data: string } | undefined) => void> = [];
+  const sse: Array<(e: { type: string; data: string }) => void> = [];
   const pending: Deferred[] = [];
   let mode: 'auto' | 'manual' = 'auto';
   let next: OverviewData | null = overview();
@@ -84,7 +84,7 @@ function harness() {
     getState: () => 'connected',
     getClient: () => ({ getOverview }),
     getWorkspacePath: () => OWN,
-    onSSEEvent: (l: (e: { type: string; data: string } | undefined) => void) => { sse.push(l); return { dispose() {} }; },
+    onSSEEvent: (l: (e: { type: string; data: string }) => void) => { sse.push(l); return { dispose() {} }; },
     onStateChange: () => ({ dispose() {} }),
   } as unknown as import('../connection-manager.js').ConnectionManager;
   const cache = new OverviewCache(cm, () => now);
@@ -99,7 +99,7 @@ function harness() {
       const data = JSON.stringify({ type: 'overview-changed', title: 't', body: 'b', ...(workspace ? { workspace } : {}) });
       sse.forEach(l => l({ type: '', data }));
     },
-    rawEvent(data: string | undefined) { sse.forEach(l => l(data === undefined ? undefined : { type: '', data })); },
+    rawEvent(data: string) { sse.forEach(l => l({ type: '', data })); },
   };
 }
 
@@ -126,7 +126,7 @@ describe('workspace scoping', () => {
   it('fails open: an unparseable or empty event, or an unresolvable path, still fetches', async () => {
     for (const send of [
       (h: ReturnType<typeof harness>) => h.rawEvent('not json'),
-      (h: ReturnType<typeof harness>) => h.rawEvent(undefined),
+      (h: ReturnType<typeof harness>) => h.rawEvent(''),
       (h: ReturnType<typeof harness>) => h.event('/missing/elsewhere'),
     ]) {
       const h = harness();
