@@ -4,3 +4,10 @@
 - Traced the chain: store counts reportedAt-only as change -> 500ms per-workspace overview-changed -> every window refetches and fires unconditionally.
 - Surprise: the issue's "skip fire when overview equals cache" cannot work as stated. Live /api/overview diffed 10 s apart: `idleMs` moves on EVERY request, `lastDataAt` on PTY output, `agentState.activityAt` per report. Plan uses a volatile-field-free signature + a 60 s fire-anyway rule for time-derived labels.
 - vscode architect's three constraints folded in: activityAt via 30 s timestamp-only throttle (worst case 30.5 s); PR view still fires on pendingPRs/errors changes (tested); expanded builder rows get a targeted 15 s timer.
+
+## Plan revision 1 (architect + vscode architect review)
+- Path rule can't be shared (it lives in the CLI package, and the extension only reaches sdk/types). The client copy is `resolveWorkspaceIdentity` in sdk/node, null on error, pinned to Tower's rule by a parity test in packages/codev.
+- Filter fails open by construction: an event is dropped only when both sides resolve and differ. Resolution is memoized: no fs call per event.
+- The signature now includes the classified attention per builder/architect, so codex/agy working↔waiting flips via lastDataAt still fire.
+- Named #916 regression test through the new throttle; the expanded-row timer is a shared helper wired into both act-mode views (Agents + Cockpit own-workspace).
+- Windows suites=true covers sdk/core/codev units; of apps/vscode it runs only workspace-views-security.
