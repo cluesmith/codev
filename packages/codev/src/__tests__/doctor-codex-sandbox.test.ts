@@ -1,0 +1,42 @@
+/**
+ * #2037: `codev doctor`'s Windows check that the codex lane's sandbox can read the workspace. The
+ * section only runs when the platform seam is `win32`; the read itself is pinned in
+ * consult/__tests__/bugfix-2037-codex-windows-sandbox.test.ts, so this pins the report.
+ */
+
+import { describe, it, expect } from 'vitest';
+import { describeCodexSandboxCheck } from '../commands/doctor.js';
+
+const byHand = 'node codex.js sandbox -P :read-only -- cmd /c type README.md';
+
+describe('describeCodexSandboxCheck', () => {
+  it('passes when the read works, naming the selection', () => {
+    expect(describeCodexSandboxCheck({ kind: 'default', mode: 'unelevated' }, { ok: true, file: 'README.md' }, byHand))
+      .toEqual({ status: 'ok', version: 'read-only read works (windows sandbox unelevated (codev default))' });
+  });
+
+  it('warns with the setting and the command to run when the read is refused', () => {
+    const result = describeCodexSandboxCheck(
+      { kind: 'user', source: 'C:\\u\\.codex\\config.toml' },
+      { ok: false, kind: 'denied', file: 'README.md', detail: '"rejected: blocked by policy"' },
+      byHand,
+    );
+    expect(result.status).toBe('warn');
+    expect(result.version).toBe('sandboxed read refused (windows sandbox from your Codex config): "rejected: blocked by policy"');
+    expect(result.note).toContain('[windows] then sandbox = "unelevated"');
+    expect(result.note).toContain(`Check with: ${byHand}`);
+  });
+
+  it('warns without blaming the sandbox when the read could not run', () => {
+    const result = describeCodexSandboxCheck(
+      { kind: 'default', mode: 'unelevated' },
+      { ok: false, kind: 'could-not-run', file: null, detail: 'no file at C:\\ws to read' },
+      null,
+    );
+    expect(result).toEqual({
+      status: 'warn',
+      version: 'sandboxed read did not run: no file at C:\\ws to read',
+      note: 'Codex reviews may not be able to read files.',
+    });
+  });
+});
