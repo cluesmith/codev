@@ -581,6 +581,7 @@ describe('Spec 1967 phase 9: afx send across Towers, end to end', () => {
     await resolved(id, 'refused');
     expect(outboxRow(id)).toMatchObject({ last_outcome: 'refused', last_reason: 'no-grant' });
     expect(mailFor(b, id)).toEqual([]);
+    await grant(b, 'mbp');
 
     // The architect that sent it is told, once, why (#2034). The sends refused on their first
     // answer, above, were told by that answer alone: this is the only notice there is.
@@ -592,7 +593,6 @@ describe('Spec 1967 phase 9: afx send across Towers, end to end', () => {
       'Refused by devvm: mbp has no grant there for codev:architect. On devvm: afx peer grant mbp codev:architect',
       `It was held on this Tower until now, and is not sent again. Its text: afx inbox show ${id}`,
     ]);
-    await grant(b, 'mbp');
   }, 60_000);
 
   it('a sender whose own tunnel is down still sends', async () => {
