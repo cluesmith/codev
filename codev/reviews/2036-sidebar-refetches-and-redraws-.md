@@ -109,30 +109,32 @@ Small items: the SSE handler argument is `({ data })` in all three files; both `
 - `apps/vscode/src/__tests__/status-view.test.ts` (+60 / -0)
 - `apps/vscode/src/__tests__/tower-cache-2036.test.ts` (+265 / -0)
 - `apps/vscode/src/__tests__/tower-cache.test.ts` (+3 / -3)
+- `apps/vscode/src/commands/approve.ts` (+6 / -0)
+- `apps/vscode/src/commands/cleanup.ts` (+4 / -1)
 - `apps/vscode/src/extension.ts` (+3 / -1)
 - `apps/vscode/src/sse-client.ts` (+5 / -2)
 - `apps/vscode/src/sse-envelope.ts` (+2 / -0)
 - `apps/vscode/src/sse-workspace-scope.ts` (+67 / -0)
 - `apps/vscode/src/views/builder-diff-cache.ts` (+25 / -5)
 - `apps/vscode/src/views/builders.ts` (+24 / -4)
-- `apps/vscode/src/views/cockpit.ts` (+23 / -0)
+- `apps/vscode/src/views/cockpit.ts` (+25 / -0)
 - `apps/vscode/src/views/expanded-builder-refresher.ts` (+141 / -0)
-- `apps/vscode/src/views/overview-data.ts` (+72 / -4)
+- `apps/vscode/src/views/overview-data.ts` (+74 / -4)
 - `apps/vscode/src/views/overview-signature.ts` (+31 / -0)
 - `apps/vscode/src/views/status.ts` (+13 / -45)
 - `apps/vscode/src/views/tower-cache.ts` (+211 / -47)
-- `codev/plans/2036-sidebar-refetches-and-redraws-.md` (+597 / -0)
+- `codev/plans/2036-sidebar-refetches-and-redraws-.md` (+599 / -0)
 - `codev/resources/arch.md` (+4 / -2)
 - `codev/resources/lessons-learned.md` (+4 / -0)
-- `codev/reviews/2036-sidebar-refetches-and-redraws-.md` (+345 / -0)
+- `codev/reviews/2036-sidebar-refetches-and-redraws-.md` (+375 / -0)
 - `codev/state/pir-2036_thread.md` (+34 / -0)
-- `packages/codev/src/__tests__/bugfix-2036-workspace-identity-parity.test.ts` (+113 / -0)
+- `packages/codev/src/__tests__/bugfix-2036-workspace-identity-parity.test.ts` (+128 / -0)
 - `packages/codev/src/__tests__/helpers/json-diff-keys.ts` (+20 / -0)
 - `packages/codev/src/__tests__/helpers/overview-cache-unshared.ts` (+14 / -0)
 - `packages/codev/src/__tests__/spec-1647-overview-plan.test.ts` (+6 / -3)
 - `packages/codev/src/agent-farm/__tests__/bugfix-2036-shared-overview-build.e2e.test.ts` (+139 / -0)
 - `packages/codev/src/agent-farm/__tests__/inbox-routes.test.ts` (+3 / -2)
-- `packages/codev/src/agent-farm/__tests__/overview.test.ts` (+129 / -0)
+- `packages/codev/src/agent-farm/__tests__/overview.test.ts` (+144 / -0)
 - `packages/codev/src/agent-farm/__tests__/spec-1647-overview-bundle-cache.test.ts` (+22 / -19)
 - `packages/codev/src/agent-farm/servers/__tests__/overview-agent-state.test.ts` (+1 / -1)
 - `packages/codev/src/agent-farm/servers/agent-state/__tests__/broadcast.test.ts` (+85 / -2)
@@ -142,7 +144,7 @@ Small items: the SSE handler argument is `({ data })` in all three files; both `
 - `packages/codev/src/agent-farm/servers/cron-delivery.ts` (+1 / -1)
 - `packages/codev/src/agent-farm/servers/mailbox-delivery.ts` (+9 / -7)
 - `packages/codev/src/agent-farm/servers/mailbox-wiring.ts` (+7 / -5)
-- `packages/codev/src/agent-farm/servers/overview.ts` (+88 / -1)
+- `packages/codev/src/agent-farm/servers/overview.ts` (+101 / -1)
 - `packages/codev/src/agent-farm/servers/tower-routes.ts` (+18 / -6)
 - `packages/codev/src/agent-farm/servers/tower-server.ts` (+10 / -3)
 - `packages/sdk/package.json` (+4 / -0)
@@ -154,6 +156,11 @@ Small items: the SSE handler argument is `({ data })` in all three files; both `
 
 ## Commits
 
+- `0870fa5c9` [PIR #2036] Review and plan: integration review round 2
+- `54d68aee4` [PIR #2036] Tower: bound how long an in-flight build is shared; pin macOS case-variant spellings in the parity test
+- `4dab29f63` [PIR #2036] vscode: record the refresh() audit at approve/cleanup; correct two comments; note Cockpit timer scope
+- `53e2d7e78` [PIR #2036] sdk test: expect the native real path (Windows expands 8.3 names)
+- `408418db9` [PIR #2036] Review: refresh file and commit lists
 - `36e5ecc98` [PIR #2036] Review: integration-review changes and the Status rows removal
 - `3733464b2` [PIR #2036] Share the unshared() test helper
 - `144e22c37` [PIR #2036] vscode: remove the Status view's Tunnel and Cron rows (owner decision)
@@ -188,7 +195,7 @@ Small items: the SSE handler argument is `({ data })` in all three files; both `
 - `pnpm test` (`packages/codev`): ✓ pass in porch's `tests` check. One local full run hit the known flaky timeout below.
 - `apps/vscode`: `pnpm check-types` ✓, `pnpm lint` ✓ (2 warnings already on main), vitest ✓ (2082 tests; 6 new files).
 - `packages/sdk`: vitest ✓ (492 tests).
-- `packages/codev` agent-farm and `__tests__` suites: ✓ (9092 tests).
+- `packages/codev` agent-farm and `__tests__` suites: ✓ (9092 tests, plus the round 2 additions).
 - New end-to-end test: `bugfix-2036-shared-overview-build.e2e.test.ts` ✓ (e2e config).
 - Manual: the owner approved dev-approval. No live-Tower "after" measurement has been run (see Evidence).
 - Windows: see the workflow run linked in the PR comments.
