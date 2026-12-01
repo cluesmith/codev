@@ -110,4 +110,19 @@ describe('Tower spells one workspace the same way on both paths the fleet cache 
       expect(normalizeWorkspacePath(b), label).toBe(listed);
     }
   });
+
+  it('on a case-insensitive POSIX volume, the two spellings can differ by case (#1870): bounded, never fail-closed', () => {
+    // Tower's POSIX key keeps the caller's casing (#1870), so a workspace activated through one
+    // casing and an agent launched through another are spelled differently on the two paths. The
+    // targeted fleet refetch then never matches and falls back to a full fan-out, logged once per
+    // workspace; the window's own overview still refetches, because the client identity folds the
+    // case. Pinned here so a fix to #1870 shows up as this test changing, not as silence.
+    if (isWindows) return;
+    const variant = workspace.replace(/Repo$/, 'REPO');
+    let caseInsensitive = true;
+    try { realpathSync(variant); } catch { caseInsensitive = false; }
+    if (!caseInsensitive) return;
+    expect(normalizeWorkspacePath(variant)).not.toBe(workspaceKey(realpathSync(workspace)));
+    expect(resolveWorkspaceIdentity(variant)).toBe(resolveWorkspaceIdentity(workspace));
+  });
 });

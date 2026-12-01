@@ -12,6 +12,7 @@ import os from 'node:os';
 import Database from 'better-sqlite3';
 import {
   SHARED_BUILD_REUSE_MS,
+  SHARED_BUILD_INFLIGHT_LIMIT_MS,
   OverviewCache,
   parseStatusYaml,
   discoverBuilders,
@@ -1989,6 +1990,20 @@ describe('overview', () => {
         cache.dropSharedBuilds();
         await cache.getOverview(tmpDir);
         expect(builds).toHaveBeenCalledTimes(3);
+      });
+
+      it('a build that never settles stops capturing requests after SHARED_BUILD_INFLIGHT_LIMIT_MS', async () => {
+        const cache = new OverviewCache({ now });
+        const builds = countBuilds(cache);
+        builds.mockReturnValueOnce(new Promise(() => {}));   // a hung build
+        void cache.getOverview(tmpDir);
+        clock += SHARED_BUILD_INFLIGHT_LIMIT_MS - 1;
+        void cache.getOverview(tmpDir);                       // still joins it
+        expect(builds).toHaveBeenCalledTimes(1);
+        clock += 1;
+        const fresh = await cache.getOverview(tmpDir);        // past the limit: its own build
+        expect(builds).toHaveBeenCalledTimes(2);
+        expect(fresh.builders).toHaveLength(1);
       });
 
       it('a rejected build is never reused', async () => {
