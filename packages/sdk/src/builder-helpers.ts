@@ -56,6 +56,16 @@ function classifyServedState(
   return 'idle';
 }
 
+/**
+ * The attention class of an architect from its served state: the same rule `deriveAttention`
+ * applies to architects (a stale `working` reads as `idle`). `null` when Tower serves no state.
+ * Exported so a client can tell when an architect's rendered state changed without re-deriving
+ * it (Issue #2036).
+ */
+export function architectAttentionState(a: ArchitectState, now: number = Date.now()): AgentAttentionState | null {
+  return classifyServedState(a.agentState, a.lastDataAt, now);
+}
+
 /** True when the builder's lane is finished: it never counts as waiting or dead (SC14). */
 function isFinished(b: OverviewBuilder): boolean {
   return b.phase === 'complete' || b.phase === 'verified';
@@ -306,7 +316,7 @@ function waitingItem(builder: OverviewBuilder, ref: AttentionBuilderRef, atGate:
 function architectItems(architects: ReadonlyArray<ArchitectState>, now: number): ArchitectAttentionItem[] {
   const items: ArchitectAttentionItem[] = [];
   for (const architect of architects) {
-    const state = classifyServedState(architect.agentState, architect.lastDataAt, now);
+    const state = architectAttentionState(architect, now);
     if (state === 'needs-input' || state === 'dead') {
       items.push({ architect: architect.name, state, since: architect.agentState?.since ?? null });
     }
