@@ -392,7 +392,7 @@ describe('GET /api/overview serves agentState (Spec 1595)', () => {
   it('a posted event changes the next overview response and fires one overview-changed', async () => {
     await settleLiveness();
     const notify = vi.fn();
-    const listener = tower.broadcast.coalesceAgentStateChanges(notify, 200);
+    const listener = tower.broadcast.coalesceAgentStateChanges(notify, { transitionMs: 200 });
     tower.store.agentStateStore.on(tower.store.AGENT_STATE_CHANGED, listener);
     try {
       expect(builderRow(await overview(), SPIR_ROLE).agentState).toBeNull();

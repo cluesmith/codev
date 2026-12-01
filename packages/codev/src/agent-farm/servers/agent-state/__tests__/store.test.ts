@@ -211,11 +211,13 @@ describe('AgentStateStore: change event', () => {
 
     store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 300 }));
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(listener).toHaveBeenLastCalledWith({ workspacePath: WS, agentId: ID });
+    expect(listener).toHaveBeenLastCalledWith({ workspacePath: WS, agentId: ID, timestampOnly: false });
 
-    // Same activity, newer hook time: activityAt is served, so it changed.
+    // Same activity, newer hook time: activityAt is served, so it changed, but only the
+    // timestamp moved (Issue #2036).
     store.apply(WS, ID, event({ event: 'tool-activity', at: NOW - 200 }));
     expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenLastCalledWith({ workspacePath: WS, agentId: ID, timestampOnly: true });
 
     // An identical report changes nothing served.
     expect(store.apply(WS, ID, event({ event: 'tool-activity', at: NOW - 200 }))).toBe('unchanged');
@@ -229,6 +231,28 @@ describe('AgentStateStore: change event', () => {
     store.apply(WS, ID, event({ event: 'needs-input', at: NOW - 100 }));
     store.apply(WS, ID, event({ event: 'needs-input', needsInput: { kind: 'permission', tool: 'Bash' }, at: NOW - 100 }));
     expect(listener).toHaveBeenCalledTimes(4);
+  });
+
+  // Issue #2036: only a report that moves nothing but the report time is timestamp-only.
+  it('flags every state transition as not timestamp-only', () => {
+    const cases: Array<[string, Array<Partial<AgentLifecycleEvent>>]> = [
+      ['first report', [{ event: 'tool-activity', at: NOW - 100 }]],
+      ['working -> needs-input', [{ event: 'turn-started', at: NOW - 200 }, { event: 'needs-input', at: NOW - 100 }]],
+      ['needs-input -> working', [{ event: 'needs-input', at: NOW - 200 }, { event: 'tool-activity', at: NOW - 100 }]],
+      ['working -> idle', [{ event: 'turn-started', at: NOW - 200 }, { event: 'turn-ended', at: NOW - 100 }]],
+      ['background work set', [{ event: 'turn-started', at: NOW - 200 }, { event: 'turn-ended', backgroundWork: true, at: NOW - 100 }]],
+      ['background work cleared', [{ event: 'turn-ended', backgroundWork: true, at: NOW - 200 }, { event: 'tool-activity', at: NOW - 100 }]],
+      ['new session, same activity', [{ event: 'turn-started', at: NOW - 200 }, { event: 'turn-started', sessionId: 's2', at: NOW - 100 }]],
+    ];
+    for (const [label, reports] of cases) {
+      const store = makeStore();
+      const listener = vi.fn();
+      for (const report of reports.slice(0, -1)) store.apply(WS, ID, event(report));
+      store.on(AGENT_STATE_CHANGED, listener);
+      store.apply(WS, ID, event(reports[reports.length - 1]));
+      expect(listener, label).toHaveBeenCalledTimes(1);
+      expect(listener.mock.calls[0][0].timestampOnly, label).toBe(false);
+    }
   });
 });
 

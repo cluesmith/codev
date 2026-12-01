@@ -56,6 +56,13 @@ export interface StoredAgentActivity {
 export interface AgentStateChange {
   workspacePath: string;
   agentId: string;
+  /**
+   * True when the only served field that moved is the report time (`activityAt`): a tool call
+   * while the agent is already `working`, about one per tool call. Such a change is broadcast on a
+   * slow lane (`AGENT_STATE_TIMESTAMP_BROADCAST_MS`); every other change, and any change without
+   * this flag (liveness flips), is a transition and is broadcast promptly (Issue #2036).
+   */
+  timestampOnly?: boolean;
 }
 
 /**
@@ -168,13 +175,14 @@ export class AgentStateStore extends EventEmitter {
     }
     this.entries.set(key, next);
 
-    const changed = previous === undefined
+    const transition = previous === undefined
       || previous.activity !== next.activity
-      || previous.reportedAt !== next.reportedAt
+      || previous.activitySince !== next.activitySince
       || previous.backgroundWork !== next.backgroundWork
       || !sameDetail(previous.needsInput, next.needsInput);
-    if (!changed) return 'unchanged';
-    const change: AgentStateChange = { workspacePath, agentId };
+    const timestampMoved = previous !== undefined && previous.reportedAt !== next.reportedAt;
+    if (!transition && !timestampMoved) return 'unchanged';
+    const change: AgentStateChange = { workspacePath, agentId, timestampOnly: !transition };
     this.emit(AGENT_STATE_CHANGED, change);
     return 'changed';
   }
