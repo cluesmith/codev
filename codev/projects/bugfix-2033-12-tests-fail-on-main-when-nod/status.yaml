@@ -1,0 +1,14 @@
+id: bugfix-2033
+title: 12-tests-fail-on-main-when-nod
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-01T05:59:51.794Z'
+updated_at: '2026-12-01T05:59:51.794Z'
