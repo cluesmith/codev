@@ -59,3 +59,11 @@ documented contract (and what `inbox show` needs) is the last answer's reason.
 **Checked.** Taking each half of the fix out again fails the new tests: the two-Tower restart case ends
 `refused`, `no-such-agent`, which is the issue. All peer unit files (1,441 tests with their
 neighbours), all 7 two-Tower files (77 tests) and the full suite (porch's fix check) pass.
+
+## PR
+
+PR #2035. codex: APPROVE, no issues. claude: APPROVE, low-severity points; taken: one lookup shared by
+grants and step 13 (`findRegisteredWorkspace`), a pinned duplicate answer, a pointer in a comment. Not
+taken: coalescing notices (the issue asks for one per message), and swallowing a stored address that
+names no Tower (an invariant of the row). First CI run: one timeout in `peer-storage-migration.test.ts`,
+a synchronous test that imports nothing this PR changes; named under Flaky Tests in the PR.
