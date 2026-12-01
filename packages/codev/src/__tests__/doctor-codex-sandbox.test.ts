@@ -23,8 +23,18 @@ describe('describeCodexSandboxCheck', () => {
     );
     expect(result.status).toBe('warn');
     expect(result.version).toBe('sandboxed read refused (windows sandbox from your Codex config): "rejected: blocked by policy"');
-    expect(result.note).toContain('[windows] then sandbox = "unelevated"');
+    expect(result.note).toContain('Your Codex config (C:\\u\\.codex\\config.toml) selects the Windows sandbox');
     expect(result.note).toContain(`Check with: ${byHand}`);
+  });
+
+  it('says the default was already applied when it is refused, with the same words as the lane', () => {
+    const result = describeCodexSandboxCheck(
+      { kind: 'default', mode: 'unelevated' },
+      { ok: false, kind: 'denied', file: 'README.md', detail: '"rejected: blocked by policy"' },
+      null,
+    );
+    expect(result.note).toContain('The lane already selected the Windows sandbox "unelevated" (codev default), and Codex still refused');
+    expect(result.note).toContain('issues/2037');
   });
 
   it('warns without blaming the sandbox when the read could not run', () => {

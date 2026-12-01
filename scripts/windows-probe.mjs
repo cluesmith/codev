@@ -11,6 +11,7 @@
  *   node scripts/windows-probe.mjs [--out report.json] [--deps] [--tower] [--tower-published latest]
  *   node scripts/windows-probe.mjs --survival start   # then close this terminal window
  *   node scripts/windows-probe.mjs --survival check   # from a new terminal
+ *   node scripts/windows-probe.mjs [--out report.json] --codex-sandbox
  *   node scripts/windows-probe.mjs [--out report.json] --argv afx://devvm/codev:architect:local afx://devvm/codev:builder-spir-7
  *
  * Sections:
@@ -27,6 +28,11 @@
  *   towerPublished (--tower-published <version|latest>, repeatable) the same, from a global
  *               install of the published @cluesmith/codev into a throwaway prefix (the path users
  *               take). 3.3.3 is the release that was current on 2026-09-09, the field test date.
+ *   codexSandbox (--codex-sandbox, alone) the codex lane's Windows sandbox mechanism (#2037), with
+ *               the Codex CLI version pinned in pnpm-lock.yaml installed into a throwaway prefix and
+ *               an empty CODEX_HOME (no login, no model call): `codex sandbox -P :read-only` must
+ *               refuse a read with no Windows sandbox selected, read with
+ *               `-c windows.sandbox=unelevated`, and refuse a write under `unelevated`.
  *   argv        (--argv <args…>, alone, last on the line) the arguments this process received, as the
  *               shell that started it passed them (Spec 1967). The workflow types the two `afx://`
  *               addresses above unquoted under Git Bash, PowerShell and cmd; the section fails
@@ -645,6 +651,75 @@ function probeArgv() {
   };
 }
 
+/** The `@openai/codex` version the lockfile pins: the CLI the codex lane bundles. */
+function lockedCodexVersion() {
+  const lock = readFileSync(path.join(repoRoot, 'pnpm-lock.yaml'), 'utf8');
+  const match = /^ {2}'?@openai\/codex@(\d+\.\d+\.\d+)'?:/m.exec(lock);
+  if (!match) throw new Error('no @openai/codex version in pnpm-lock.yaml');
+  return match[1];
+}
+
+/** One `codex sandbox -P :read-only` run, with its outcome. */
+function codexSandboxRun(codexJs, env, cwd, overrides, command) {
+  const r = spawnSync(process.execPath, [codexJs, 'sandbox', '-P', ':read-only', ...overrides, '-C', cwd, '--', ...command], {
+    cwd, env, encoding: 'utf8', timeout: 60_000, windowsHide: true,
+  });
+  const firstLine = (text) => (text ?? '').split(/\r?\n/).map((l) => l.trim()).find((l) => l) ?? '';
+  return { status: r.status, error: r.error ? String(r.error) : null, stdout: firstLine(r.stdout), stderr: firstLine(r.stderr) };
+}
+
+/** npm's CLI script beside this Node: `<dir>\\node_modules\\npm` on Windows, `<prefix>/lib/node_modules/npm` elsewhere. */
+function npmCliPath() {
+  const dir = path.dirname(process.execPath);
+  const candidates = [
+    path.join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    path.join(dir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ];
+  const found = candidates.find((c) => existsSync(c));
+  if (!found) throw new Error(`npm-cli.js not found beside ${process.execPath}`);
+  return found;
+}
+
+async function probeCodexSandbox() {
+  if (!isWin) return { skipped: 'Windows only (the read is cmd /c type)' };
+  const version = lockedCodexVersion();
+  const prefix = mkdtempSync(path.join(os.tmpdir(), 'codex-sandbox-probe-'));
+  try {
+    const npmCli = npmCliPath();
+    const install = spawnSync(process.execPath, [npmCli, 'install', '--no-save', '--no-audit', '--no-fund', '--prefix', prefix, `@openai/codex@${version}`], {
+      encoding: 'utf8', timeout: 300_000, windowsHide: true,
+    });
+    if (install.status !== 0) return { version, failure: `npm install @openai/codex@${version} failed: ${(install.stderr ?? '').slice(-500)}` };
+    const codexJs = path.join(prefix, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
+
+    const work = path.join(prefix, 'work');
+    mkdirSync(work);
+    const note = 'pir-2037 note contents';
+    writeFileSync(path.join(work, 'note.txt'), `${note}\n`);
+    const codexHome = path.join(prefix, 'codex-home');
+    mkdirSync(codexHome);
+    const env = { ...process.env, CODEX_HOME: codexHome };
+    delete env.CODEX_API_KEY;
+
+    const read = ['cmd', '/c', 'type', 'note.txt'];
+    const unelevated = ['-c', 'windows.sandbox=unelevated'];
+    const noSelection = codexSandboxRun(codexJs, env, work, [], read);
+    const readUnelevated = codexSandboxRun(codexJs, env, work, unelevated, read);
+    const writeUnelevated = codexSandboxRun(codexJs, env, work, unelevated, ['cmd', '/c', 'echo x> w.txt']);
+    const wrote = existsSync(path.join(work, 'w.txt'));
+
+    const problems = [];
+    if (noSelection.status === 0) problems.push('a read with no Windows sandbox selected was NOT refused');
+    if (readUnelevated.status !== 0 || !readUnelevated.stdout.includes(note)) problems.push('a read under unelevated did NOT work');
+    if (wrote) problems.push('a write under unelevated was NOT refused');
+    const result = { version, noSelection, readUnelevated, writeUnelevated: { ...writeUnelevated, fileWritten: wrote } };
+    if (problems.length > 0) return { ...result, failure: problems.join('; ') };
+    return result;
+  } finally {
+    rmSync(prefix, { recursive: true, force: true });
+  }
+}
+
 function writeReport(sections) {
   const report = { generatedAt: new Date().toISOString(), sections };
   const json = JSON.stringify(report, null, 2);
@@ -667,6 +742,10 @@ async function main() {
   // Alone: everything after `--argv` is the text under test, not options.
   if (flag('--argv')) {
     writeReport([await section('argv', probeArgv)]);
+    return;
+  }
+  if (flag('--codex-sandbox')) {
+    writeReport([await section('codexSandbox', probeCodexSandbox)]);
     return;
   }
   const sections = [

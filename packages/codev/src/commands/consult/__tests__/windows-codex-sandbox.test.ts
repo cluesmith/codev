@@ -19,8 +19,10 @@ describe('configTextSelectsWindowsSandbox', () => {
     ['the active profile\'s windows table', 'profile = "work"\n[profiles.work.windows]\nsandbox = "elevated"\n'],
     ['the active profile\'s dotted key', 'profile = \'work\' # mine\n[profiles.work]\nwindows.sandbox = "mxc"\n'],
     ['an inline windows table (unsure: counts as selected)', 'windows = { allow_mxc = true }\n'],
-    ['a legacy feature key in [features]', '[features]\nexperimental_windows_sandbox = true\n'],
-    ['a legacy feature key, dotted', 'features.elevated_windows_sandbox = true\n'],
+    ['experimental_windows_sandbox = true in [features]', '[features]\nexperimental_windows_sandbox = true\n'],
+    ['elevated_windows_sandbox = true, dotted', 'features.elevated_windows_sandbox = true\n'],
+    ['the enable_experimental_windows_sandbox alias = true', '[features]\nenable_experimental_windows_sandbox = true # old\n'],
+    ['a legacy key in the active profile\'s features', 'profile = "w"\n[profiles.w.features]\nelevated_windows_sandbox = true\n'],
   ])('sees %s', (_name, text) => {
     expect(configTextSelectsWindowsSandbox(text)).toBe(true);
   });
@@ -31,6 +33,10 @@ describe('configTextSelectsWindowsSandbox', () => {
     ['a [windows] table without sandbox', '[windows]\nallow_mxc = true\n'],
     ['a commented-out selection', '[windows]\n# sandbox = "elevated"\n'],
     ['sandbox under another table', '[tools]\nsandbox = "x"\nsandbox_mode = "read-only"\n'],
+    ['experimental_windows_sandbox = false', '[features]\nexperimental_windows_sandbox = false\n'],
+    ['elevated_windows_sandbox = false, dotted', 'features.elevated_windows_sandbox = false\n'],
+    ['enable_experimental_windows_sandbox = false', '[features]\nenable_experimental_windows_sandbox = false\n'],
+    ['a legacy-named key outside [features]', '[tools]\nexperimental_windows_sandbox = true\n'],
     ['an inactive profile\'s selection', '[profiles.work.windows]\nsandbox = "elevated"\n'],
     ['a profile other than the active one', 'profile = "home"\n[profiles.work.windows]\nsandbox = "elevated"\n'],
   ])('sees no selection in %s', (_name, text) => {

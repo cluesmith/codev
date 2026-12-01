@@ -122,6 +122,12 @@ jobs:
           PROBE_SHELL: cmd
         run: node scripts\windows-probe.mjs --out "%RUNNER_TEMP%\probe-argv-cmd-${{ matrix.os }}.json" --argv afx://devvm/codev:architect:local afx://devvm/codev:builder-spir-7
 
+      # #2037: the codex lane's Windows sandbox mechanism, no login and no model call. Fails unless
+      # a read is refused with no selection, works under `unelevated`, and a write stays refused.
+      - name: Probe the codex lane's Windows sandbox (codex sandbox -P :read-only)
+        if: ${{ !cancelled() }}
+        run: node scripts/windows-probe.mjs --codex-sandbox --out "$RUNNER_TEMP/probe-codex-sandbox-${{ matrix.os }}.json"
+
       - name: Install dependencies
         if: ${{ !cancelled() && inputs.tower && matrix.os == 'windows-latest' }}
         run: pnpm install

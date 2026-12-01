@@ -37,6 +37,7 @@ import {
   type CodexSandboxProbe,
   type WindowsSandboxChoice,
 } from './consult/codex-isolation.js';
+import { windowsSandboxRemedy } from './consult/windows/codex-sandbox.js';
 import { checkCachedAgyAuth, recordAgyAuthState } from './consult/agy-auth-cache.js';
 import { AGENT_FARM_DIR } from '@cluesmith/codev-core/constants';
 import { findClaudeSessionMarkers } from '../lib/agent-env.js';
@@ -1075,11 +1076,11 @@ export function describeCodexSandboxCheck(
   if (probe.kind === 'could-not-run') {
     return { status: 'warn', version: `sandboxed read did not run: ${probe.detail}`, note: `Codex reviews may not be able to read files.${check}` };
   }
+  const remedy = choice.kind === 'not-windows' ? [] : windowsSandboxRemedy(choice);
   return {
     status: 'warn',
     version: `sandboxed read refused (windows sandbox ${selection}): ${probe.detail}`,
-    note: 'Codex reviews cannot read files, so codex code reviews will fail. Select a sandbox in ' +
-      `~/.codex/config.toml: [windows] then sandbox = "unelevated".${check}`,
+    note: ['Codex reviews cannot read files, so codex code reviews will fail.', ...remedy.map((l) => l.trim())].join(' ') + check,
   };
 }
 
@@ -1511,8 +1512,9 @@ export async function doctor(): Promise<number> {
   }
 
   // Windows: can the codex lane's sandbox read the workspace? (#2037). One sandboxed read with
-  // the lane's own binary and settings, no model call.
-  if (isWindows() && claudeWorkspaceRoot) {
+  // the lane's own binary and settings, no model call. Gated like the other AI-CLI checks: only
+  // when Codex is installed, the same condition under which doctor verifies the Codex login.
+  if (isWindows() && claudeWorkspaceRoot && installedAiClis.includes('Codex')) {
     const sandboxCheck = checkCodexWindowsSandbox(claudeWorkspaceRoot);
     printStatus('Codex sandbox', sandboxCheck);
     if (sandboxCheck.status === 'warn') {

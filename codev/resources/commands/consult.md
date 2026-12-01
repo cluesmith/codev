@@ -66,16 +66,18 @@ With none, every command the reviewer runs is refused ("blocked by policy") and 
   `[CODEX] commands: N ran, M rejected`. If every command was refused, or a code review
   (`impl`, `pr`, `integration`) ran no command and one sandboxed read of a workspace file (no
   model call) is refused too, the consultation exits non-zero and writes no review file, so porch
-  does not advance on it. Re-running will not help; the message names the setting to change. (If
-  that read cannot run at all, for example it times out, the review fails on Windows and is kept
-  with a warning on macOS and Linux.)
+  does not advance on it. Re-running will not help. On Windows the message says what to change,
+  depending on where the selection came from:
+  - **The lane's `unelevated` default was refused:** try `[windows] sandbox = "elevated"` (needs a
+    one-time admin setup) or `"mxc"` in `~/.codex/config.toml`, and please report it on #2037.
+  - **Your own selection was refused:** the message names the config file; check that selection
+    works on the machine.
 
-  ```toml
-  [windows]
-  sandbox = "unelevated"
-  ```
+  If that read cannot run at all (for example it times out), the review fails on Windows and is
+  kept with a warning on macOS and Linux.
 
-- `codev doctor` on Windows runs the same sandboxed read and warns when it is refused.
+- `codev doctor` on Windows runs the same sandboxed read and, when it is refused, gives the same
+  advice in the same words.
 
 ### Cost reporting
 

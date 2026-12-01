@@ -14,7 +14,8 @@
 
 import type { CommandExecutionItem } from '@openai/codex-sdk';
 import { hostPlatform } from '../../lib/platform.js';
-import type { CodexSandboxProbe } from './codex-isolation.js';
+import type { CodexSandboxProbe, WindowsSandboxChoice } from './codex-isolation.js';
+import { windowsSandboxRemedy } from './windows/codex-sandbox.js';
 
 /** Commands the reviewer ran, and commands Codex refused before they started. */
 export interface CodexCommandTally {
@@ -99,7 +100,7 @@ export function blindRunMessage(
   tally: CodexCommandTally,
   probe: CodexSandboxProbe | null,
   probeByHand: string | null,
-  platform: NodeJS.Platform = hostPlatform(),
+  windowsSandbox: WindowsSandboxChoice = { kind: 'not-windows' },
 ): string {
   const counted = `${tally.ran} commands ran (${tally.rejected} rejected)`;
   if (probe && !probe.ok && probe.kind === 'could-not-run') {
@@ -116,13 +117,7 @@ export function blindRunMessage(
     `codex reviewer could not read the workspace: ${why}`,
     "Re-running this consultation will not help: Codex's sandbox refuses to start commands here.",
   ];
-  if (platform === 'win32') {
-    lines.push(
-      'On Windows, select a sandbox in ~/.codex/config.toml:',
-      '  [windows]',
-      '  sandbox = "unelevated"',
-    );
-  }
+  if (windowsSandbox.kind !== 'not-windows') lines.push(...windowsSandboxRemedy(windowsSandbox));
   if (probeByHand) lines.push(`Check with: ${probeByHand}`);
   return lines.join('\n');
 }

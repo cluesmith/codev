@@ -38,8 +38,23 @@ export type WindowsSandboxSelection =
   /** The test-only switch is set: nothing is passed. */
   | { kind: 'test-switch-off' };
 
-/** Keys Codex reads as a Windows sandbox selection besides `windows.sandbox`: the legacy feature flags. */
-const LEGACY_WINDOWS_SANDBOX_FEATURES = ['experimental_windows_sandbox', 'elevated_windows_sandbox'];
+/**
+ * Feature flags Codex still maps to a Windows sandbox selection when `windows.sandbox` is unset,
+ * each only when `true` (Codex 0.167.0, `core/src/windows_sandbox.rs`
+ * `legacy_windows_sandbox_mode_from_entries`, and the alias in `features/src/legacy.rs`):
+ * `elevated_windows_sandbox` → elevated, `experimental_windows_sandbox` or its legacy alias
+ * `enable_experimental_windows_sandbox` → unelevated. A flag set to `false` selects nothing.
+ */
+const LEGACY_WINDOWS_SANDBOX_FEATURES = [
+  'elevated_windows_sandbox',
+  'experimental_windows_sandbox',
+  'enable_experimental_windows_sandbox',
+];
+
+/** A TOML scalar as written, without a trailing comment or surrounding quotes. */
+function scalarValue(raw: string): string {
+  return raw.replace(/\s+#.*$/, '').trim().replace(/^["']|["']$/g, '');
+}
 
 /** A TOML key path as written (`a.b`, `"a".b`), with quotes and spaces removed. */
 function normalizeKeyPath(raw: string): string[] {
@@ -73,14 +88,14 @@ export function configTextSelectsWindowsSandbox(text: string): boolean {
     const keyPath = [...table, ...normalizeKeyPath(assignment[1])];
     const value = assignment[2].trim();
     if (keyPath.length === 1 && keyPath[0] === 'profile') {
-      activeProfile = value.replace(/\s+#.*$/, '').replace(/^["']|["']$/g, '');
+      activeProfile = scalarValue(value);
       continue;
     }
     const last = keyPath[keyPath.length - 1];
     const parent = keyPath[keyPath.length - 2];
     const selects = (last === 'sandbox' && parent === 'windows')
       || (last === 'windows' && value.startsWith('{'))
-      || LEGACY_WINDOWS_SANDBOX_FEATURES.includes(last);
+      || (parent === 'features' && LEGACY_WINDOWS_SANDBOX_FEATURES.includes(last) && scalarValue(value) === 'true');
     if (!selects) continue;
     selectionScopes.push(keyPath[0] === 'profiles' && keyPath.length > 2 ? keyPath[1] : null);
   }
@@ -127,5 +142,31 @@ export function describeWindowsSandboxSelection(selection: WindowsSandboxSelecti
       return `, windows sandbox ${selection.mode} (default)`;
     case 'test-switch-off':
       return `, windows sandbox not selected (${CODEX_WINDOWS_SANDBOX_TEST_SWITCH}=off, test only)`;
+  }
+}
+
+/**
+ * What to do when Codex refused the reviewer's commands under this selection, as lines. Shared by
+ * the lane's failure message and `codev doctor`, so the same state reads the same in both.
+ */
+export function windowsSandboxRemedy(selection: WindowsSandboxSelection): string[] {
+  switch (selection.kind) {
+    case 'default':
+      return [
+        `The lane already selected the Windows sandbox "${selection.mode}" (codev default), and Codex still refused commands under it.`,
+        'Try another selection in ~/.codex/config.toml: [windows] sandbox = "elevated" (needs a one-time admin setup) or "mxc".',
+        'Please report this on https://github.com/cluesmith/codev/issues/2037.',
+      ];
+    case 'user':
+      return [
+        `Your Codex config (${selection.source}) selects the Windows sandbox, and Codex refused commands under it.`,
+        'Check that selection works on this machine, or try another one.',
+      ];
+    case 'test-switch-off':
+      return [
+        `${CODEX_WINDOWS_SANDBOX_TEST_SWITCH}=off (test only) skipped the default selection. Select a sandbox in ~/.codex/config.toml:`,
+        '  [windows]',
+        `  sandbox = "${CODEX_DEFAULT_WINDOWS_SANDBOX}"`,
+      ];
   }
 }

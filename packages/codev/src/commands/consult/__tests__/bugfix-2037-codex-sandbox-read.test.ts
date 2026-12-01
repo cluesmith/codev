@@ -44,7 +44,7 @@ describe('buildCodexReviewConfig and the isolation line', () => {
 
 describe('the sandboxed read', () => {
   const launch: CodexLaunch = { command: '/bin/codex', args: ['/pkg/codex.js'] };
-  const config = buildCodexReviewConfig('/tmp/role.md', ['docs'], { kind: 'default', mode: 'unelevated' });
+  const config = buildCodexReviewConfig(join(tmpdir(), 'role.md'), ['docs'], { kind: 'default', mode: 'unelevated' });
 
   it("carries the review's overrides, minus the role file, and the platform's read command", () => {
     expect(codexSandboxReadArgs(launch, '/ws', config, 'README.md', 'win32')).toEqual([
@@ -83,11 +83,13 @@ describe('the sandboxed read', () => {
       expect(pickProbeFile(ws)).toBe('b.txt');
     });
 
-    it('never picks a name cmd.exe could parse as another command, or a file over 1 MB', () => {
+    it('never picks a name cmd.exe could parse as another command, an option-like name, or a file over 1 MB', () => {
       writeFileSync(join(ws, 'a&calc.exe'), 'x');
       writeFileSync(join(ws, 'b c.txt'), 'x');
       writeFileSync(join(ws, 'c%PATH%.txt'), 'x');
       writeFileSync(join(ws, 'd^e.txt'), 'x');
+      writeFileSync(join(ws, '--help'), 'x');
+      writeFileSync(join(ws, '-n'), 'x');
       writeFileSync(join(ws, 'e-big.bin'), Buffer.alloc(PROBE_FILE_MAX_BYTES + 1));
       expect(pickProbeFile(ws)).toBeNull();
       writeFileSync(join(ws, 'z_safe-1.txt'), 'x');

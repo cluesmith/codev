@@ -230,7 +230,10 @@ export type CodexSandboxProbe =
   /** The read could not be run at all (no file to read, timeout, binary error). */
   | { ok: false; kind: 'could-not-run'; file: string | null; detail: string };
 
-/** `--config` overrides as `-c key=value` pairs, flattened the way the SDK flattens them. */
+/**
+ * `--config` overrides as `-c key=value` pairs, flattened the way the SDK flattens them (read from
+ * `@openai/codex-sdk` 0.167.0, `serializeConfigOverrides` in `dist/index.js`).
+ */
 export function codexConfigArgs(config: CodexConfig): string[] {
   const args: string[] = [];
   const walk = (value: unknown, prefix: string): void => {
@@ -250,9 +253,11 @@ export function codexConfigArgs(config: CodexConfig): string[] {
 /**
  * A name the read command passes through verbatim. On Windows the read is `cmd /c type <name>`, and
  * `cmd.exe` parses its own command line, so a name holding `&`, `|`, `^`, `%`, spaces or quotes
- * could run another command. Only names from this set are ever read.
+ * could run another command. A leading `-` would be read as an option (`cat --help` exits 0
+ * without reading anything, so the read would wrongly report that the sandbox can read). Only
+ * names from this set are ever read.
  */
-const PROBE_SAFE_FILENAME = /^[A-Za-z0-9._-]+$/;
+const PROBE_SAFE_FILENAME = /^[A-Za-z0-9._][A-Za-z0-9._-]*$/;
 
 /** Files larger than this are skipped, so the read's output stays small. */
 export const PROBE_FILE_MAX_BYTES = 1024 * 1024;
@@ -351,6 +356,9 @@ export function probeCodexSandboxRead(
   try {
     execFileSync(launch.command, codexSandboxReadArgs(launch, workspaceRoot, reviewConfig, file, platform), {
       cwd: workspaceRoot,
+      // Reviews run under Tower, which has no console on Windows: without this the read flashes a
+      // console window (#1919).
+      windowsHide: true,
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: CODEX_SANDBOX_PROBE_TIMEOUT_MS,

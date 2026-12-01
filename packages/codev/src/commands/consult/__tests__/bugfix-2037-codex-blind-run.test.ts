@@ -73,7 +73,7 @@ const metricsCtx = (reviewType: string | null) => ({
   subcommand: reviewType ?? 'general',
   protocol: 'pir',
   projectId: '2037',
-  workspacePath: '/tmp',
+  workspacePath: tmpdir(),
 });
 
 describe('#2037 codex blind-run rule (lane)', () => {
@@ -186,10 +186,43 @@ describe('#2037 codex blind-run rule (lane)', () => {
     expect(probeCalls).toHaveLength(0);
   });
 
-  it('names the [windows] sandbox setting on Windows', async () => {
-    forceHostPlatform('win32');
+  describe('on Windows, the remedy follows where the selection came from', () => {
+    let home: string;
+    beforeEach(() => {
+      forceHostPlatform('win32');
+      home = join(ws, 'codex-home');
+      mkdirSync(home);
+      process.env.CODEX_HOME = home;
+      streamEvents = [command('failed'), message(), done];
+    });
+    afterEach(() => {
+      delete process.env.CODEX_HOME;
+    });
+
+    it('default applied and still refused: says so, suggests the others, asks for a report', async () => {
+      const err = await run('impl').catch((e: Error) => e);
+      expect(String(err)).toContain('The lane already selected the Windows sandbox "unelevated" (codev default), and Codex still refused');
+      expect(String(err)).toContain('"elevated" (needs a one-time admin setup) or "mxc"');
+      expect(String(err)).toContain('issues/2037');
+      expect(String(err)).not.toContain('[windows]\n  sandbox = "unelevated"');
+    });
+
+    it("the user's selection refused: names the file", async () => {
+      writeFileSync(join(home, 'config.toml'), '[windows]\nsandbox = "elevated"\n');
+      const err = await run('impl').catch((e: Error) => e);
+      expect(String(err)).toContain(`Your Codex config (${join(home, 'config.toml')}) selects the Windows sandbox`);
+    });
+
+    it('the test switch off: tells you to select one', async () => {
+      process.env.CODEV_CODEX_WINDOWS_SANDBOX = 'off';
+      await expect(run('impl')).rejects.toThrow(/\[windows\]\n  sandbox = "unelevated"/);
+    });
+  });
+
+  it('adds no Windows remedy off Windows', async () => {
     streamEvents = [command('failed'), message(), done];
-    await expect(run('impl')).rejects.toThrow(/\[windows\]\n  sandbox = "unelevated"/);
+    const err = await run('impl').catch((e: Error) => e);
+    expect(String(err)).not.toMatch(/windows/i);
   });
 
   it('with the test-only switch off on Windows: no sandbox override, and the blind-run rule still fails', async () => {

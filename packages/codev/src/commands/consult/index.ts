@@ -36,6 +36,7 @@ import {
   probeCodexSandboxRead,
   resolveWindowsSandboxChoice,
   type CodexLaunch,
+  type WindowsSandboxChoice,
 } from './codex-isolation.js';
 import {
   NO_COMMANDS_BUT_SANDBOX_READS_WARNING,
@@ -742,13 +743,14 @@ function assertCodexReviewSawWorkspace(
   launch: CodexLaunch,
   workspaceRoot: string,
   reviewConfig: ReturnType<typeof buildCodexReviewConfig>,
+  windowsSandbox: WindowsSandboxChoice,
 ): void {
   const judgement = judgeCodexCommands(commands, review.needsWorkspace);
   if (judgement === 'pass') return;
   const probeFile = pickProbeFile(workspaceRoot);
   const byHand = probeFile ? codexSandboxReadByHand(launch, workspaceRoot, reviewConfig, probeFile) : null;
   if (judgement === 'blind') {
-    throw new Error(blindRunMessage(commands, null, byHand));
+    throw new Error(blindRunMessage(commands, null, byHand, windowsSandbox));
   }
   const probe = probeCodexSandboxRead(launch, workspaceRoot, reviewConfig);
   if (probe.ok) {
@@ -759,7 +761,7 @@ function assertCodexReviewSawWorkspace(
     console.error(probeCouldNotRunWarning(probe.detail));
     return;
   }
-  throw new Error(blindRunMessage(commands, probe, byHand));
+  throw new Error(blindRunMessage(commands, probe, byHand, windowsSandbox));
 }
 
 /**
@@ -861,7 +863,7 @@ export async function runCodexConsultation(
 
     // A review that could not read the workspace is a failed consultation, not a COMMENT (#2037).
     console.error(describeCommandTally(commands));
-    assertCodexReviewSawWorkspace(commands, review, binary.launch, workspaceRoot, reviewConfig);
+    assertCodexReviewSawWorkspace(commands, review, binary.launch, workspaceRoot, reviewConfig, windowsSandbox);
 
     // Write output file
     if (outputPath) {
