@@ -33,6 +33,10 @@
     6. Re-cp the template back to UNRELEASED.md to start the next cycle
 -->
 
+## Review pull request changes in the VS Code sidebar
+
+The Pull Requests view in the VS Code extension now expands each pull request into its changed files and opens read-only diffs in the editor (#2008, PR #2028). The diff compares the pull request's head commit with the point where it branched from its base, which is what the forge shows. Codev fetches that commit into a hidden ref in your checkout and removes it once the pull request leaves the open list: nothing is checked out, no branch is created and `git status` is unchanged, so pull requests from forks are safe to open. File-to-file keyboard navigation and sidebar follow work as they do for builder diffs. Commenting from the editor is not part of this change.
+
 ## Polish
 
 <!-- Small vscode items as bullets:
