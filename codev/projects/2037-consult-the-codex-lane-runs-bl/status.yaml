@@ -1,0 +1,18 @@
+id: '2037'
+title: consult-the-codex-lane-runs-bl
+protocol: pir
+phase: plan
+plan_phases: []
+current_plan_phase: null
+gates:
+  plan-approval:
+    status: pending
+  dev-approval:
+    status: pending
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-01T20:20:43.892Z'
+updated_at: '2026-12-01T20:20:43.893Z'
