@@ -906,8 +906,16 @@ So that both halves can check each other's understanding:
 - **Path spellings.** `packages/types/fixtures/peer-path-cases.json`, beside it, is the shared table
   for sections 9 and 10: for each spelling of a request path, what a `/t/` proxy does with it
   (`proxy`: `allow`, `refuse`, `bad-escape`), whether section 9's rule puts it at or under
-  `/__tower/peer` (`underPeer`), and whether the Tower takes it at its entry point (`tower`). Both
-  halves run it unchanged. Every `underPeer` path is a `tower` path; the reverse need not hold.
+  `/__tower/peer` (`underPeer`), and whether the Tower takes it at its entry point (`tower`).
+  Every `underPeer` path is a `tower` path; the reverse need not hold.
+- **One implementation of the path rules.** Both readings live in the published package
+  `@cluesmith/codev-types` (`packages/types/src/peer-path.ts`): `judgeTowerPath`, which gives a
+  `/t/` proxy its answer for the string it is about to send, and `isUnderPeerEntryPath`, the
+  Tower's reading at its entry point. C calls `judgeTowerPath` from that package at a pinned
+  version and keeps no implementation or table of its own; the table above is that code's test,
+  run in the codev repository. The package also carries the fixtures
+  (`@cluesmith/codev-types/fixtures/peer-path-cases.json`), so C can run the table against the
+  version it pins. A change to either reading is a change to the package.
 - **Format.**
 
   ```json

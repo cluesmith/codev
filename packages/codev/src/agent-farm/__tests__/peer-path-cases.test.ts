@@ -1,7 +1,8 @@
 /**
  * The shared path spellings (Spec 1967, Wire Contract sections 9 to 11), run unchanged from
- * `packages/types/fixtures/peer-path-cases.json`. Codev Cloud runs a copy of the same file
- * against its `/t/` barrier (the `proxy` column), so the two halves read one table.
+ * `packages/types/fixtures/peer-path-cases.json`, against the one implementation of both
+ * readings in `@cluesmith/codev-types`: `judgeTowerPath`, which Codev Cloud calls for its `/t/`
+ * barrier (the `proxy` column), and `isUnderPeerEntryPath`, the Tower's own (the `tower` column).
  *
  * The Tower's reading is deliberately wider than section 9's rule: it parses the once-decoded
  * path as a URL, so it also takes spellings the rule lets through (`%252e%252e`, an encoded
@@ -13,7 +14,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { isUnderPeerEntryPath } from '../lib/tunnel-client.js';
+import { PEER_ENTRY_PATH, TOWER_METADATA_PATH, isUnderPeerEntryPath, judgeTowerPath } from '@cluesmith/codev-types';
 
 interface PathCase {
   path: string;
@@ -34,7 +35,23 @@ describe('shared path spellings', () => {
   });
 
   it.each(table.cases.map((c) => [JSON.stringify(c.path), c] as const))('%s', (_name, c) => {
+    expect(judgeTowerPath(c.path)).toBe(c.proxy);
     expect(isUnderPeerEntryPath(c.path)).toBe(c.tower);
+  });
+
+  it('never lets through the proxy a path section 9 puts at or under the entry point', () => {
+    const letThrough = table.cases.filter((c) => c.underPeer && judgeTowerPath(c.path) === 'allow').map((c) => c.path);
+    expect(letThrough).toEqual([]);
+  });
+
+  it('judges the string about to be sent: a path still carrying the proxy prefix is not under the barrier', () => {
+    // The trap for a caller: asked about the browser's URL, the rule sees no `/__tower/` prefix.
+    expect(judgeTowerPath('/t/devvm/__tower/peer')).toBe('allow');
+    expect(judgeTowerPath(PEER_ENTRY_PATH)).toBe('refuse');
+    expect(PEER_ENTRY_PATH).toBe('/__tower/peer');
+    // The tunnel client's other route under the prefix: refused by the proxy, and not the peer entry point's.
+    expect(judgeTowerPath(TOWER_METADATA_PATH)).toBe('refuse');
+    expect(isUnderPeerEntryPath(TOWER_METADATA_PATH)).toBe(false);
   });
 
   it('takes at its entry point every path section 9 puts at or under /__tower/peer', () => {

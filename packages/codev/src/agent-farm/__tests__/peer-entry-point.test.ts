@@ -30,11 +30,15 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { WebSocketServer } from 'ws';
-import { PEER_FRESHNESS_MS, PEER_STATEMENT_ID_MEMORY_MS, type PeerSwitchState } from '@cluesmith/codev-types';
+import {
+  PEER_FRESHNESS_MS,
+  PEER_STATEMENT_ID_MEMORY_MS,
+  isUnderPeerEntryPath,
+  type PeerSwitchState,
+} from '@cluesmith/codev-types';
 import {
   TunnelClient,
   AUTH_RETRY_INTERVAL_MS,
-  isUnderPeerEntryPath,
   takeRelay,
   type PeerEntryEvent,
   type TunnelPeerOptions,

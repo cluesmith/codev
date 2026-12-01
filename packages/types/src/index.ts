@@ -205,3 +205,11 @@ export {
   type AgentLaunchIdentity,
   type AgentLifecycleEvent,
 } from './agent-state.js';
+
+export {
+  PEER_ENTRY_PATH,
+  TOWER_METADATA_PATH,
+  judgeTowerPath,
+  isUnderPeerEntryPath,
+  type TowerPathVerdict,
+} from './peer-path.js';
