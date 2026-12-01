@@ -233,9 +233,14 @@ Every copy that describes the codex lane, kept in step:
   failure message.
 - `packages/codev/src/commands/consult/index.ts:715-833`: tally items, print the `commands:`
   line, apply the rule and tie-breaker, take `reviewNeedsWorkspace`; `index.ts:~2069` call site.
-- `packages/codev/src/commands/consult/codex-isolation.ts`: default Windows sandbox,
-  `userSelectsWindowsSandbox`, `buildCodexReviewConfig` option, isolation line, and the
-  sandboxed-read probe (`codexSandboxReadArgs`, `probeCodexSandboxRead`) shared with doctor.
+- `packages/codev/src/commands/consult/windows/codex-sandbox.ts` (new): the Windows-only part,
+  per arch.md's Platform Layer layout rule (platform code in a `windows/` folder of its own
+  layer): the default selection, the test-only switch, the config scan, the selection resolver and
+  the isolation line's Windows text. *(Moved here during dev-approval at the owner's request; the
+  approved draft put it in `codex-isolation.ts`.)*
+- `packages/codev/src/commands/consult/codex-isolation.ts`: the shared part. The one `win32`
+  branch (`resolveWindowsSandboxChoice`), `buildCodexReviewConfig`'s option, the isolation line,
+  and the sandboxed-read probe (`codexSandboxReadArgs`, `probeCodexSandboxRead`) shared with doctor.
 - `packages/codev/src/commands/doctor.ts` (optional item 3): Windows sandbox read check using
   the same probe.
 - Tests: `packages/codev/src/commands/consult/__tests__/bugfix-2037-codex-blind-run.test.ts`

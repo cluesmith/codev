@@ -21,12 +21,16 @@
 
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import type { CodexOptions } from '@openai/codex-sdk';
 import { excerpt } from '../../lib/claude-cli.js';
 import { shellEscapeSingleQuote } from '../../lib/shell-quote.js';
 import { hostPlatform } from '../../lib/platform.js';
+import {
+  describeWindowsSandboxSelection,
+  resolveWindowsSandboxSelection,
+  type WindowsSandboxSelection,
+} from './windows/codex-sandbox.js';
 
 type CodexConfig = NonNullable<CodexOptions['config']>;
 
@@ -157,114 +161,19 @@ export function listCodexMcpServers(launch: CodexLaunch, workspaceRoot: string):
 }
 
 /**
- * The Windows sandbox selection the reviewer gets when the user has none (#2037).
- *
- * On Windows, Codex starts commands in read-only mode only under a selected Windows sandbox. With
- * none, every command is refused ("blocked by policy") and the reviewer reads nothing. `unelevated`
- * is the selection that needs no admin setup: `elevated` needs a one-time admin step and `mxc` is
- * gated by machine requirements. Provisional until verified on a native Windows host.
+ * Where the reviewer's Windows sandbox selection comes from: nothing to select off Windows, else
+ * the Windows-only resolution in `./windows/codex-sandbox.ts` (#2037).
  */
-export const CODEX_DEFAULT_WINDOWS_SANDBOX = 'unelevated';
+export type WindowsSandboxChoice = { kind: 'not-windows' } | WindowsSandboxSelection;
 
-/**
- * TEST-ONLY switch: `CODEV_CODEX_WINDOWS_SANDBOX=off` skips the default Windows sandbox selection,
- * so the Windows check for #2037 can reproduce a blind run on purpose. It does not touch the
- * blind-run rule (codex-commands.ts): a review that cannot read the workspace still fails. Not a
- * user setting; a user who wants another selection sets `[windows] sandbox` in their Codex config.
- */
-export const CODEX_WINDOWS_SANDBOX_TEST_SWITCH = 'CODEV_CODEX_WINDOWS_SANDBOX';
-
-/** Where the reviewer's Windows sandbox selection comes from. */
-export type WindowsSandboxChoice =
-  /** Not Windows: Codex's own platform sandbox applies, nothing to select. */
-  | { kind: 'not-windows' }
-  /** The user's Codex config selects one (or might: the scan errs toward this). Left alone. */
-  | { kind: 'user'; source: string }
-  /** No user selection: the lane passes `CODEX_DEFAULT_WINDOWS_SANDBOX`. */
-  | { kind: 'default'; mode: string }
-  /** The test-only switch is set: nothing is passed. */
-  | { kind: 'test-switch-off' };
-
-/** Keys Codex reads as a Windows sandbox selection: `windows.sandbox` and the legacy feature flags. */
-const LEGACY_WINDOWS_SANDBOX_FEATURES = ['experimental_windows_sandbox', 'elevated_windows_sandbox'];
-
-/** A TOML key path as written (`a.b`, `"a".b`), with quotes and spaces removed. */
-function normalizeKeyPath(raw: string): string[] {
-  return raw.split('.').map((part) => part.trim().replace(/^["']|["']$/g, ''));
-}
-
-/**
- * Whether one Codex config file's text selects a Windows sandbox, read line by line (the repo has
- * no TOML parser, and this needs one key). It errs toward "selected": anything it cannot read with
- * certainty, such as an inline `windows = { ... }` table, counts as a selection, so the user's own
- * config is never overridden by mistake.
- *
- * A selection under `[profiles.<name>...]` counts only when `<name>` is the active profile (the
- * root `profile = "<name>"` key): the reviewer runs with no `--profile`, so an inactive profile's
- * selection does not apply, and counting it would withhold the default and leave the reviewer blind.
- */
-export function configTextSelectsWindowsSandbox(text: string): boolean {
-  let table: string[] = [];
-  let activeProfile: string | null = null;
-  const selectionScopes: Array<string | null> = [];
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.replace(/^\s+/, '');
-    if (line === '' || line.startsWith('#')) continue;
-    const header = /^\[\[?\s*([^\]]+?)\s*\]\]?/.exec(line);
-    if (header) {
-      table = normalizeKeyPath(header[1]);
-      continue;
-    }
-    const assignment = /^([A-Za-z0-9_\-."' ]+?)\s*=\s*(.*)$/.exec(line);
-    if (!assignment) continue;
-    const keyPath = [...table, ...normalizeKeyPath(assignment[1])];
-    const value = assignment[2].trim();
-    if (keyPath.length === 1 && keyPath[0] === 'profile') {
-      activeProfile = value.replace(/\s+#.*$/, '').replace(/^["']|["']$/g, '');
-      continue;
-    }
-    const last = keyPath[keyPath.length - 1];
-    const parent = keyPath[keyPath.length - 2];
-    const selects = (last === 'sandbox' && parent === 'windows')
-      || (last === 'windows' && value.startsWith('{'))
-      || LEGACY_WINDOWS_SANDBOX_FEATURES.includes(last);
-    if (!selects) continue;
-    selectionScopes.push(keyPath[0] === 'profiles' && keyPath.length > 2 ? keyPath[1] : null);
-  }
-  return selectionScopes.some((scope) => scope === null || scope === activeProfile);
-}
-
-/** The Codex config files whose Windows selection the reviewer would inherit: user, then project. */
-export function codexConfigFiles(workspaceRoot: string, env: NodeJS.ProcessEnv = process.env): string[] {
-  const codexHome = env.CODEX_HOME && env.CODEX_HOME.trim() !== ''
-    ? env.CODEX_HOME
-    : path.join(os.homedir(), '.codex');
-  return [path.join(codexHome, 'config.toml'), path.join(workspaceRoot, '.codex', 'config.toml')];
-}
-
-/**
- * The reviewer's Windows sandbox selection: the user's own if their Codex config has one, else
- * `CODEX_DEFAULT_WINDOWS_SANDBOX`. A config file that exists but cannot be read counts as a
- * selection. Managed (admin) requirements still win inside Codex over any `--config` override.
- */
+/** The reviewer's Windows sandbox selection; `not-windows` without reading anything off Windows. */
 export function resolveWindowsSandboxChoice(
   workspaceRoot: string,
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = hostPlatform(),
 ): WindowsSandboxChoice {
   if (platform !== 'win32') return { kind: 'not-windows' };
-  if (env[CODEX_WINDOWS_SANDBOX_TEST_SWITCH] === 'off') return { kind: 'test-switch-off' };
-  for (const file of codexConfigFiles(workspaceRoot, env)) {
-    if (!fs.existsSync(file)) continue;
-    let text: string;
-    try {
-      text = fs.readFileSync(file, 'utf-8');
-    } catch {
-      return { kind: 'user', source: file };
-    }
-    if (configTextSelectsWindowsSandbox(text)) return { kind: 'user', source: file };
-  }
-  return { kind: 'default', mode: CODEX_DEFAULT_WINDOWS_SANDBOX };
+  return resolveWindowsSandboxSelection(workspaceRoot, env);
 }
 
 /**
@@ -291,16 +200,8 @@ export function buildCodexReviewConfig(
 
 /** The isolation line's Windows part, or nothing off Windows. */
 function describeWindowsSandbox(choice: WindowsSandboxChoice): string {
-  switch (choice.kind) {
-    case 'not-windows':
-      return '';
-    case 'user':
-      return `, windows sandbox from your config (${choice.source})`;
-    case 'default':
-      return `, windows sandbox ${choice.mode} (default)`;
-    case 'test-switch-off':
-      return `, windows sandbox not selected (${CODEX_WINDOWS_SANDBOX_TEST_SWITCH}=off, test only)`;
-  }
+  if (choice.kind === 'not-windows') return '';
+  return describeWindowsSandboxSelection(choice);
 }
 
 /** The `[CODEX] isolation:` line: what the reviewer starts without, and its Windows sandbox. */
