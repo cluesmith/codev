@@ -6,13 +6,20 @@ Fixes #2037
 
 On Windows with no `[windows] sandbox` selected, Codex refuses to start any command in read-only mode, so the codex reviewer read nothing, answered `VERDICT: COMMENT`, and porch passed the phase on it. The lane now counts the commands the reviewer ran and fails a consultation that could not read the workspace (no review file, non-zero exit, so porch re-emits the lane instead of advancing). On Windows it also passes `windows.sandbox = "unelevated"` to the reviewer when the user's Codex config selects none. `codev doctor` gains a Windows check of the same sandboxed read.
 
-## What is and is not established on Windows
+## What is established on Windows
 
-**Established (Windows CI runners, x64 and ARM64, Codex 0.167.0, no login, no model call; `scripts/windows-probe.mjs --codex-sandbox`):** under `-c windows.sandbox=unelevated`, a `codex sandbox -P :read-only` command reads a file and a write is refused (`Access is denied`). CI asserts both on every Windows run.
+**On a real Windows machine (the owner's run of `scripts/windows/pir-2037-verify.ps1`, 2026-12-02, bundled Codex CLI 0.167.0, branch `builder/pir-2037`, the owner's own Windows sandbox selection commented out for the run):**
 
-**Also measured there, recorded not asserted:** with *no* selection, `codex sandbox` also read the file and refused the write. That is not what the issue reports for a review thread with no selection (every command refused), so `codex sandbox` and a review take different paths on Windows, and the lane does not use `codex sandbox` to judge a review there (architect ruling (b), below).
+1. **A real review run with no selection produced zero `command_execution` items.** The source reading holds on a real host: a command refused at spawn leaves no item, which is why the zero-command rule exists. The stream is consistent with a blind run (the agent's message text from that stream was not captured in the summary).
+2. **`codex sandbox` reads with no selection on this host too** (2a: exit 0), matching the CI runners. So `codex sandbox` does not mirror a review there, and ruling (b) stands: on Windows the lane does not use it to judge a review.
+3. **`unelevated` reads and refuses a write** (2b: exit 0 with the note printed; 2c: exit 1, no file written).
+4. **The fix works end to end:** a real `consult -m codex` under the lane's default printed `windows sandbox unelevated (default)` and `[CODEX] commands: 1 ran, 0 rejected`, exited 0, and its write attempt was refused (no file).
+5. **The failure path works:** with the default switched off (`CODEV_CODEX_WINDOWS_SANDBOX=off`, test only), a zero-command `impl` review exited 1 with the blind-run message and wrote no review file.
+6. **A user selection wins:** with `[windows] sandbox = "unelevated"` in a temporary Codex home, the isolation line said `windows sandbox from your config (...)`. The temporary home and its auth copy were deleted.
 
-**NOT established anywhere:** that a review (exec thread) is blind without a selection on a current Codex (the issue's report, from one machine, Codex 0.167.2 and a global 0.169.0; the runners ran 0.167.0), and that the `unelevated` default makes such a review read. Only the owner's run of `scripts/windows/pir-2037-verify.ps1` (steps 1, 3 and 4) settles that. The macOS results below do not cover it.
+**On the Windows CI runners (x64 and ARM64, Codex 0.167.0, no login, no model call; `scripts/windows-probe.mjs --codex-sandbox`, asserted on every Windows run):** under `-c windows.sandbox=unelevated` a sandboxed read works and a write is refused. With no selection, `codex sandbox` also read the file and refused the write (recorded, not asserted).
+
+**Versions:** the issue named Codex 0.167.2 and a global 0.169.0; the owner's run and the runners used the bundled 0.167.0.
 
 ## Decisions made after plan approval
 
@@ -93,7 +100,7 @@ Why the zero-command case exists at all: Codex emits a command's `Begin` only af
 - `tsc --noEmit`: clean
 - New tests: blind-run rule through a mocked SDK thread with recorded event streams (Windows shape with no items, failed/declined items, mixed run, spec/plan/phase/general, on Windows the zero-command type rule with the message per selection (default, user file, test switch) and no probe call, off Windows the probe's three outcomes, the test-only switch still failing a blind run); the config scan (active vs inactive profiles, dotted and inline forms, legacy feature keys, unreadable file); the probe's argv and real execution against a stand-in binary; doctor's report; porch not advancing when the codex file is missing and the other lanes approve.
 - Manual, macOS: a real `consult -m codex --protocol spir --type impl --project-id 2037` on this branch ran 17 commands, 0 rejected, and returned a real verdict. The probe ran for real against the bundled Codex 0.167.0 (`codex sandbox -P :read-only`): read succeeds, write refused.
-- **Windows:** the sandbox mechanism is measured on the CI runners (see the top section); a real review on a Windows machine is not. CI: on-demand Windows workflow on the final head, linked in the PR conversation.
+- **Windows:** verified on a real Windows machine by the owner's script run, and the sandbox mechanism on the CI runners (see the top section). CI: on-demand Windows workflow on the final head, linked in the PR conversation.
 
 ## Architecture Updates
 
@@ -107,7 +114,7 @@ Why the zero-command case exists at all: Codex emits a command's `Begin` only af
 
 ## Things to Look At During PR Review
 
-- **The Windows event shape is a source reading.** If refused commands do emit failed items on Windows, the "every command refused" rule catches it; if they emit nothing, the zero-command type rule does. Both shapes are unit-tested; neither is observed on Windows.
+- **The Windows event shape:** read from Codex source and then observed on a real host (the owner's step 1: zero `command_execution` items with no selection), so the zero-command type rule is what catches a blind Windows review. The "every command refused" rule covers the other shape (failed items), should a Codex version emit them. Both are unit-tested.
 - **Windows false-failure risk:** a healthy code review that ran no command fails on Windows. Measured base rate 0 in ~2,200 (macOS sessions); the failure is loud and says to re-run once.
 - **`configTextSelectsWindowsSandbox`** (`consult/windows/codex-sandbox.ts`) is a line scan, not a TOML parser. It errs toward "the user selected one" (inline `windows = {...}`, unreadable file), so the user's config is left alone when unsure. A form it does not model would apply the default; only the reviewer process is affected.
 - **The probe (off Windows, and `codev doctor` on Windows as a mechanism check only) reads a workspace file under `codex sandbox -P :read-only`**, with the review's own overrides. `-P` is required by Codex 0.167.0 for `-C`, and pins the read-only profile so a user's `default_permissions` cannot change what is tested. It reads only names matching `^[A-Za-z0-9._][A-Za-z0-9._-]*$` (no `cmd.exe` metacharacters, no option-like names) under 1 MB, prefers a non-dotfile, and discards the output. Spawned with `windowsHide`.

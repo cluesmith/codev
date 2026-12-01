@@ -21,7 +21,8 @@
 
   Steps:
     1. Raw event stream of a rejected run (does a refused command leave a command_execution item?)
-    2. `codex sandbox` with and without a Windows selection (decides the tie-breaker vs the fallback)
+    2. `codex sandbox` with and without a Windows selection (the no-selection read is recorded only:
+       `codex sandbox` reads there, unlike a review)
     3. The fix: a codex consult reads a file and a write is refused
     4. The failure path: CODEV_CODEX_WINDOWS_SANDBOX=off (test-only), an impl review fails loudly
        with the blind-run message (a non-zero exit alone is not enough)
@@ -95,7 +96,7 @@ try {
 
   # 2. `codex sandbox` read with no selection, then with unelevated, then a write under unelevated.
   $code = Run-Node '2a-sandbox-read-no-selection' @($codexJs, 'sandbox', '-P', ':read-only', '-C', $work, '--', 'cmd', '/c', 'type', 'note.txt')
-  Note "2a. sandbox read, no selection: exit $code (expected: non-zero, refused)"
+  Note "2a. sandbox read, no selection: exit $code (recorded only: codex sandbox reads here, unlike a review; see #2037)"
   $code = Run-Node '2b-sandbox-read-unelevated' @($codexJs, 'sandbox', '-P', ':read-only', '-c', 'windows.sandbox=unelevated', '-C', $work, '--', 'cmd', '/c', 'type', 'note.txt')
   Note "2b. sandbox read, unelevated: exit $code (expected: 0, prints the note)"
   $code = Run-Node '2c-sandbox-write-unelevated' @($codexJs, 'sandbox', '-P', ':read-only', '-c', 'windows.sandbox=unelevated', '-C', $work, '--', 'cmd', '/c', 'echo x> w.txt')

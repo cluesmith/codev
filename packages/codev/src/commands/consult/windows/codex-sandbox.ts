@@ -15,8 +15,8 @@ import * as path from 'node:path';
 
 /**
  * The selection the reviewer gets when the user has none. `unelevated` needs no admin setup:
- * `elevated` needs a one-time admin step and `mxc` is gated by machine requirements. Provisional
- * until verified on a native Windows host.
+ * `elevated` needs a one-time admin step and `mxc` is gated by machine requirements. Verified on a
+ * Windows machine with Codex 0.167.0 (#2037): a review under it reads and a write is refused.
  */
 export const CODEX_DEFAULT_WINDOWS_SANDBOX = 'unelevated';
 

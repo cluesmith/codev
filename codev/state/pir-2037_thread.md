@@ -20,3 +20,8 @@
 - A real `consult -m codex --protocol spir --type impl --project-id 2037` on this Mac ran 17 commands, 0 rejected, and its review caught two real bugs, both fixed: (1) the Windows script's impl review needs builder context, so the clone must sit at `.builders\pir-2037` (verified with a local clone at that path); (2) the config scan counted an INACTIVE profile's `[profiles.x.windows]` as a selection, which would withhold the default; now only the active `profile = "x"` counts.
 - `--issue 2037` with --type impl in this repo resolved to an unrelated old PR (#635); `--project-id 2037` (bare numeric for PIR) is the reliable form.
 - dev-approval pending: needs the owner's Windows run of scripts/windows/pir-2037-verify.ps1.
+
+## Review phase (2026-12-02)
+- PR #2039. Integration review: 6 items fixed; the Windows CI sandbox probe showed `codex sandbox` reads with NO selection (and refuses a write), so it does not mirror a review. Architect ruling (b): on Windows a zero-command code review fails on the type rule, no probe.
+- Owner's Windows script run (Codex 0.167.0): no selection → 0 command_execution items (source reading confirmed); default unelevated → review ran 1 command, write refused; test switch off → impl review fails with no file; user selection wins. `unelevated` no longer provisional.
+- Lesson: tests that do not force the platform seam fail on a real Windows runner, and a /windows/i assertion matches the runner's own Node path.

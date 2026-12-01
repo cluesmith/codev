@@ -61,9 +61,9 @@ With none, every command the reviewer runs is refused ("blocked by policy") and 
   `windows.sandbox = "unelevated"` to the reviewer only: it needs no admin rights, and your config
   files are never written. Your own selection (`[windows] sandbox = "..."`, or a legacy
   `[features]` Windows sandbox flag set to `true`) always wins. The `[CODEX] isolation:` line says
-  which applies. *Measured on the Windows CI runners (x64 and ARM64, Codex 0.167.0): under
-  `unelevated` a sandboxed command reads and a write is refused. Not yet observed: a real review
-  on a Windows machine with the default applied (#2037).*
+  which applies. *Verified on a Windows machine with Codex 0.167.0 (#2037): with no selection a
+  review ran no command; with the `unelevated` default it read the workspace and a write was
+  refused. The Windows CI runners (x64 and ARM64) check the sandbox mechanism on every run.*
 - **A review that could not read the workspace fails**, on every platform. Each run prints
   `[CODEX] commands: N ran, M rejected`. The consultation exits non-zero and writes no review file,
   so porch does not advance on it, when:
