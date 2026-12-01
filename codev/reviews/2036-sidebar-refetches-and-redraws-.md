@@ -36,7 +36,7 @@ Each event's fleet refresh also made every window fetch every active workspace's
 **Extension half:**
 - The overview cache ignores other workspaces' events, throttles the rest, and redraws only when what it displays changed.
 - The fleet cache refetches only the workspace an event names, and its debounce has a 1 s cap.
-- The Status tree ignores overview events.
+- The Status view keeps only its CLI and Tower rows (owner decision) and no longer asks Tower anything.
 - An expanded builder row refreshes its own file list on a 15 s timer.
 
 ## Deviation from the approved plan
@@ -52,15 +52,18 @@ Each event's fleet refresh also made every window fetch every active workspace's
 - **Measured:** 1 build and ~14 ms p99.
 - The plan file records this under "Deviation from the approved plan".
 
-## Side effect: Status tree tunnel and cron rows
+## User-facing removal: the Status view's Tunnel and Cron rows (owner decision)
 
-They no longer refresh as a by-product of agent activity, which used to mean once per tool call. They still refresh on:
-- a Tower connection state change;
-- a CLI-check (preflight) change;
-- any SSE event other than `overview-changed` (builder-spawned, architects-updated, codev-config-updated, mailbox-escalation, notify events);
-- VS Code re-querying the view.
+The Codev sidebar's **Status** view no longer shows the **Tunnel** and **Cron** rows. It keeps:
+- the **Codev CLI** row, with its recheck button and the running-Tower tooltip;
+- the **Tower** connection row;
+- the view's Reconnect button.
 
-**With none of those, staleness is unbounded:** a tunnel status change with nothing else happening stays stale. A small poll would bound it, and that question is with the owner.
+The same information is on the command line: `afx tower status` shows the Tower and cloud (tunnel) connection, and `afx cron list` lists cron tasks. The tunnel and cron commands themselves are unchanged.
+
+With no Tower-backed rows left, the view makes no Tower request and subscribes to no SSE event. It redraws only on a connection state change or a CLI-check change. That replaces the earlier caveat that those rows could go stale indefinitely once they stopped refreshing on every agent tool call.
+
+**Changelog:** this needs an entry in the extension changelog (`apps/vscode/CHANGELOG.md`) and in the release notes.
 
 ## Follow-up
 
@@ -68,6 +71,24 @@ The per-build cost itself is left to **#2038**: roughly 20 ms for a large worksp
 - ~44%: `loadCodevConfig` and the protocol JSON re-read about four times per request;
 - ~30%: `discoverBuilders`;
 - ~15%: the specs, plans and reviews directories scanned twice.
+
+## Architect integration review: what changed
+
+1. **Shared builds are dropped on every broadcast, not only `overview-changed`.** Clients refetch on every event type, so a refetch right after `builder-spawned` or `architects-updated` could otherwise get a build from before it. The drop is not scoped to the event's workspace, because a shared build is keyed by the requesting window's spelling. The e2e test now also sends `builder-spawned` and checks the next response is fresh.
+   - The extension's direct `overviewCache.refresh()` calls:
+     - the poll tick, the resume-on-visible refresh and the on-connect refresh are timers or reconnects, not mutations;
+     - `codev.refreshOverview` and `codev.cockpit.refresh` are manual refreshes, at most 1 s behind;
+     - the Work panel's Refresh calls `POST /api/overview/refresh` first, which invalidates and broadcasts;
+     - after a workspace activate or deactivate, the fleet's `refresh()` re-reads `/api/workspaces`, which is never shared, and a changed active set is a new build key.
+   - Every Tower mutation that changes the overview build broadcasts, or invalidates and then broadcasts. An edit made outside Tower (a `status.yaml` changed by hand) shows within 1 s.
+2. **A builder row that VS Code restores as expanded now gets the timer.** A `getChildren(builderRow)` call counts as evidence that the row is expanded (`childrenRequested`), in both hosts. Tested.
+3. **Held-mail broadcasts carry their workspace** wherever the caller has it in hand: hold, scheduled, send-held, dismiss, release, owner notices, notices to senders, and every held-set change in the delivery path (`onHeldStateChange(workspacePath)`). These stay unscoped because they are global: `POST /api/overview/refresh` (porch's whole-cache invalidation), dismissing a message queued for a peer, the drainer tick's escalation sweep (spans workspaces), and `notifyHeldStateChanged` (a remote message was stored).
+4. **The signature is guarded against a new volatile field.** The list now lives in the sdk as `OVERVIEW_VOLATILE_FIELDS` and the extension imports it. A unit test with a builder row, and the e2e test over two real responses from an isolated Tower, both assert that consecutive builds of an unchanged workspace differ only in those fields. Limit: the isolated Tower has no live builder sessions, so the e2e test covers top-level fields, and the unit test covers builder rows.
+5. **macOS case variants: real, fixed.** On macOS, Node's JS `realpathSync` keeps the caller's casing (`…/REPOS/…` stays `…/REPOS/…`), while `realpathSync.native` returns the on-disk casing. Tower keys agent-state events through the JS realpath. A window opened through a case variant would therefore have ignored its own events. `resolveWorkspaceIdentity` now uses `realpathSync.native` on every platform (case-folded on Windows). The parity test now asserts that the client never says "different" where Tower says "same", gives equal answers except for letter case, and treats case variants as the same folder on a case-insensitive filesystem.
+6. **The fallback is observable.** When an event names a workspace that even a full fan-out does not list, the fleet cache writes one line per workspace to the Codev output channel.
+7. **Windows on the final head:** the earlier run on `a27abf9` passed every job. Re-run on the final head; see the PR comments.
+
+Small items: the SSE handler argument is `({ data })` in all three files; both `attachView` callers own the returned refresher; `unshared()` is shared in `src/__tests__/helpers/`.
 
 ## Files Changed
 
@@ -147,7 +168,7 @@ The per-build cost itself is left to **#2038**: roughly 20 ms for a large worksp
 COLD `codev/resources/arch.md`:
 - **Agent State:** the store's broadcast now has two lanes, 500 ms for state changes and 30 s for timestamp-only changes, so `activityAt` is at most about 30.5 s stale.
 - **How the overview fetches:** the 1 s shared build, why the in-flight-only version does nothing, and the drop on every broadcast.
-- **VS Code Extension:** a paragraph on how the views refresh from Tower events: scope filter, throttle, change signature, fleet single-workspace refetch with sequences and the 1 s cap, the Status tree, and the expanded-row timer, plus the VS Code element-identity gotcha.
+- **VS Code Extension:** a paragraph on how the views refresh from Tower events: scope filter, throttle, change signature, fleet single-workspace refetch with sequences and the 1 s cap, the Status view (local state only), and the expanded-row timer, plus the VS Code element-identity gotcha.
 
 No HOT change: none of this changes how a contributor works outside these modules.
 
@@ -166,6 +187,7 @@ COLD `codev/resources/lessons-learned.md`:
 - **`packages/codev/src/agent-farm/servers/overview.ts` `getOverview`:**
   - Freshness rests on the one line in `tower-server.ts` that drops shared builds on every broadcast. The end-to-end test covers that line.
   - The per-caller copy covers the top level and the builder rows, which are the only levels `handleOverview` writes (`lastDataAt`, `agentState`, `architects`).
+- **`apps/vscode/src/views/status.ts`:** the Tunnel and Cron rows are removed (see the user-facing removal above).
 - **`apps/vscode/src/views/overview-signature.ts`:** the signature leaves out `idleMs`, `lastDataAt` and `activityAt`, and adds each agent's classified state. An agent with no lifecycle reporter (codex, agy) changes state through `lastDataAt` alone.
 - **Path parity:** `bugfix-2036-workspace-identity-parity.test.ts` also checks that the workspace spelling on Tower's agent-state events equals the spelling in `/api/workspaces`. If the two drifted, the fleet cache's single-workspace refetch would silently fall back to full refreshes.
 
@@ -314,7 +336,7 @@ process.exit(0);
     - The 20 s fallback poll is still a full fan-out per window, and polls across windows don't coalesce. This predates the PR, and it is the remaining fan-out to look for in the "after" run.
     - A window with no folder fails open and refetches on every event, by design.
     - The `unshared()` test helper appears in both Spec 1647 test files.
-    - The Status tree staleness is with the owner.
+    - The Status tree staleness was resolved by the owner: the rows were removed.
 - **Codex: REQUEST_CHANGES**, solely because the Windows workflow result was still pending. It was re-dispatched on the final head; the result is posted in the PR comments.
 - **Gemini: skipped.** The `agy` CLI exited with code 1, which is non-blocking.
 
