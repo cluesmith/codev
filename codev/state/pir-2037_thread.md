@@ -17,3 +17,6 @@
 - Probe picks a non-dotfile at the workspace root first (avoid touching .env).
 - Doctor check implemented (Windows only) reusing the lane's binary + probe.
 - Windows script at scripts/windows/pir-2037-verify.ps1; could not syntax-check it here (no pwsh on this Mac).
+- A real `consult -m codex --protocol spir --type impl --project-id 2037` on this Mac ran 17 commands, 0 rejected, and its review caught two real bugs, both fixed: (1) the Windows script's impl review needs builder context, so the clone must sit at `.builders\pir-2037` (verified with a local clone at that path); (2) the config scan counted an INACTIVE profile's `[profiles.x.windows]` as a selection, which would withhold the default; now only the active `profile = "x"` counts.
+- `--issue 2037` with --type impl in this repo resolved to an unrelated old PR (#635); `--project-id 2037` (bare numeric for PIR) is the reliable form.
+- dev-approval pending: needs the owner's Windows run of scripts/windows/pir-2037-verify.ps1.
