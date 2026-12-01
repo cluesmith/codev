@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import type { TunnelStatus } from '@cluesmith/codev-types';
 import type { ConnectionManager } from '../connection-manager.js';
 import { getPreflightState, onPreflightChange } from '../preflight/preflight.js';
+import { parseSseEnvelope } from '../sse-envelope.js';
 
 export class StatusProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
   private readonly changeEmitter = new vscode.EventEmitter<void>();
@@ -9,7 +10,12 @@ export class StatusProvider implements vscode.TreeDataProvider<vscode.TreeItem> 
 
   constructor(private connectionManager: ConnectionManager) {
     connectionManager.onStateChange(() => this.changeEmitter.fire());
-    connectionManager.onSSEEvent(() => this.changeEmitter.fire());
+    // Nothing this tree renders comes from the overview, so `overview-changed` (about one per
+    // agent state change, in every window) does not redraw it; each redraw costs two Tower
+    // calls (Issue #2036). Other event types still do.
+    connectionManager.onSSEEvent(({ data }) => {
+      if (parseSseEnvelope(data)?.type !== 'overview-changed') { this.changeEmitter.fire(); }
+    });
     // The CLI row reflects preflight state, which changes independently of
     // Tower (e.g. after a recheck) — refresh on its dedicated event too.
     onPreflightChange(() => this.changeEmitter.fire());
