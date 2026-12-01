@@ -233,20 +233,41 @@ no forge calls ran. Inclusive time inside `getOverview`:
   - The 60 s rule remains only for the minute-granular `[elapsed]` badges. It keeps them as fresh
     as today's guaranteed bound (the 60 s poll) even with the poll set to `0`.
 - **`TowerFleetCache`** (`tower-cache.ts`):
-  - *Targeted refetch.* An event whose envelope names a workspace that is in the fleet refetches
-    **that workspace's overview only**: one request, not `listWorkspaces` plus N.
+  - *Targeted refetch, only for an active workspace.* An event whose envelope names a workspace
+    the fleet currently holds **as active** refetches **that workspace's overview only**: one
+    request, not `listWorkspaces` plus N.
     - Matching is by exact string. The fleet's `workspace.path` and the envelope's `workspace` are
-      both Tower's own spelling of the same key.
-    - An envelope naming a workspace *not* in the fleet (a newly activated one), an unscoped
-      event, a reconnect, and the 20 s poll all do the full fan-out, as today. So a mismatch fails
+      both Tower's own spelling of the same key. A Windows-run test pins that (see Test Plan).
+    - Every Tower broadcast is `overview-changed`, so a workspace start or stop also arrives as a
+      scoped event. A named workspace that is in the fleet but **dormant** therefore gets the
+      **full fan-out**, as an unknown workspace does. Otherwise a just-started workspace would stay
+      dormant in the fleet views until the 20 s poll.
+    - *Stop direction (active → dormant).* A targeted fetch that returns `null` keeps
+      last-known-good for that workspace **and schedules one full fan-out** through the debounce.
+      So a stopped workspace's row goes dormant on the next fan-out (about 300 ms), not after a
+      stale-live 20 s. The cost of a Tower blip is one extra fan-out that also fails into
+      last-known-good. Concurrent fan-outs still coalesce into one (`refresh`'s
+      single-runner-plus-rerun), so a run of null results cannot stack fan-outs.
+    - An envelope naming a workspace *not* in the fleet (a newly registered one), an unscoped
+      event, a reconnect, and the 20 s poll all do the full fan-out, as today. So any mismatch fails
       open to the full fetch, never to no fetch.
     - Named workspaces arriving within one debounce window are collected into a set and fetched
-      together. Any unscoped event in the window upgrades that window to a full fan-out.
-  - *Last-write-wins per workspace.* A per-workspace sequence map replaces the single
-    `latestSeq`. A full fan-out bumps every listed workspace's sequence; a targeted fetch bumps only
-    its own. A landing commits only if its workspace's sequence is still current. So a slow full
-    fan-out cannot overwrite a newer targeted result for one workspace, and vice versa. A targeted
-    fetch that fails keeps last-known-good, as the full path does.
+      together. Any unscoped, unknown or dormant name in the window upgrades it to one full
+      fan-out.
+  - *Sequences: one for the list, one per workspace.*
+    - **Fleet-level sequence** (`listSeq`): bumped by each full fan-out. A fan-out commits the
+      **list** (membership, names, `active` flags, entry order) only if its `listSeq` is still
+      current, so an older list never overwrites a newer one. The "an empty list does not blank a
+      populated fleet" rule is evaluated at commit time, against the list currently held, not the
+      one held when the fan-out started.
+    - **Per-workspace sequence map**: a full fan-out takes a sequence for every active workspace it
+      fetches; a targeted fetch takes one for its own workspace. An overview or attention result
+      commits only if its workspace's sequence is still current.
+    - *Mixed landing.* A full fan-out commits the list metadata from its own `listWorkspaces`
+      result. For a workspace whose targeted result landed with a newer sequence while the fan-out
+      was in flight, it **keeps that newer overview and attention** and discards its own older one
+      for that workspace. A failed fetch on either path keeps last-known-good.
+    - A targeted result for a workspace the committed list no longer holds is dropped.
   - *Debounce max-wait.* The 300 ms trailing debounce gets `REFRESH_MAX_WAIT_MS = 1000`: a refresh
     runs no later than 1 s after the first pending event, however often events keep coming.
     Today, events less than 300 ms apart starve it indefinitely: the second defect in the comment.
@@ -400,8 +421,16 @@ no forge calls ran. Inclusive time inside `getOverview`:
   - A scoped event for an unknown workspace, an unscoped event, and the poll each do the full
     fan-out.
   - Scoped plus unscoped events in one window give one full fan-out.
-  - Per-workspace last-write-wins: a slow full fan-out landing after a newer targeted fetch does not
-    overwrite that workspace; a failed targeted fetch keeps last-known-good.
+  - A scoped event for a fleet workspace that is **dormant** does the full fan-out, and the
+    started workspace shows active after it (start direction).
+  - A targeted fetch returning `null` keeps last-known-good and triggers exactly one full fan-out,
+    after which the stopped workspace shows dormant (stop direction).
+  - **Mixed landing:** a slow full fan-out, then a fast targeted landing for workspace W, then the
+    fan-out lands. W shows the targeted overview and attention; the list shows the fan-out's
+    membership and `active` flags.
+  - Two overlapping full fan-outs: the older list landing last does not overwrite the newer list.
+  - The empty-list guard is evaluated against the list held at commit time.
+  - A failed targeted fetch keeps last-known-good.
   - **Sustained events every 100 ms for 3 s** (fake timers) produce a refresh at least once per
     second, not zero.
 - Tower single-flight tests (`overview` / route tests):
@@ -431,6 +460,15 @@ no forge calls ran. Inclusive time inside `getOverview`:
 
 - The PR dispatches the on-demand workflow on the branch and links the run:
   `gh workflow run windows.yml --ref builder/pir-2036 -f purpose='#2036 workspace-path parity for the SSE scope filter' -f suites=true`.
+- **Targeted-path assertion on Windows.** A spelling mismatch between the fleet and the envelope
+  would silently disable the targeted path. The fan-out fallback hides it, so no functional test
+  would notice. One assertion runs on the Windows workflow: a `packages/codev` route-level test
+  checks that the `workspace` Tower puts on an agent-state `overview-changed` envelope is
+  string-equal to that workspace's `path` in `GET /api/workspaces`. It drives one lifecycle report
+  through the real route, and uses a path given with a lower-case drive letter on Windows. It runs
+  in the `suites=true` codev unit job. The matching apps/vscode unit test asserts that a scoped
+  event whose string equals a fleet path takes the targeted path. Together they show the
+  optimisation is reachable on Windows.
 - The PR states what that run covers. With `suites=true` it runs the `packages/sdk`, `packages/core`
   and `packages/codev` unit suites on native Windows. That covers `resolveWorkspaceIdentity` and the
   parity test against real `realpathSync.native` and drive case. Of `apps/vscode` it runs only
