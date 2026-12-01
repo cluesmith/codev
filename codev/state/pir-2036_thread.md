@@ -17,3 +17,11 @@
 - CPU profile of getOverview (shannon, 19 ms warm): ~44% loadCodevConfig re-read 4×/request, ~30% discoverBuilders, ~15% artifact dirs scanned twice. All sync fs on the event loop.
 - Added: fleet targeted per-workspace refetch + per-workspace LWW, a 1 s debounce max-wait, and Tower single-flight per workspace (copy before enrichment). The overview build's own sync cost goes to a follow-up (not small: loadCodevConfig is shared with the CLI).
 - The "after" latency measurement needs this branch's Tower running, i.e. a Tower restart: an owner decision at dev-approval.
+
+## Implement phase (2026-12-02)
+- Plan approved by the owner at a7b87df81 (relayed by main 2026-12-01T21:02Z).
+- Tower: store flags `timestampOnly`; the broadcaster has two lanes (500 ms transitions, 30 s timestamp-only; a transition cancels a pending timestamp notification). The server OverviewCache single-flights concurrent builds per workspace + active set, gives each caller its own copy, and invalidate() detaches in-flight builds (otherwise a post-invalidate request could join a pre-invalidate build: the #916 class).
+- sdk: `resolveWorkspaceIdentity` (node adapter, null on error) + parity test in packages/codev; `architectAttentionState` export.
+- vscode: WorkspaceScope (memoized, fail-open), overview signature (volatile fields out, classified attention in), leading+trailing 300 ms throttle, fleet targeted refetch with listSeq + per-workspace seqs + 1 s max-wait, Status ignores overview-changed, ExpandedBuilderRefresher wired into the Agents view and the Cockpit (tracks the latest rendered row object: VS Code resolves targeted refreshes by element identity), getDiff in-flight dedupe.
+- Gotcha: a targeted `onDidChangeTreeData(element)` with a stale row object is silently ignored by VS Code, hence `observe()` on every rendered child list.
+- Side effect noted for the owner: the Status tree's tunnel/cron rows no longer refresh as a by-product of agent activity.
