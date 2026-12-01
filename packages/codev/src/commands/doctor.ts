@@ -1059,7 +1059,6 @@ const TRACKER_LOGIN_HINTS: Record<string, string> = {
   linear: 'set LINEAR_API_KEY',
 };
 
-/** "a", "a and b", "a, b and c". */
 /** How doctor reports the codex lane's Windows sandbox read. Pure, so a test drives every outcome. */
 export function describeCodexSandboxCheck(
   choice: WindowsSandboxChoice,
@@ -1098,6 +1097,7 @@ function checkCodexWindowsSandbox(workspaceRoot: string): CheckResult {
   }
 }
 
+/** "a", "a and b", "a, b and c". */
 function joinWithAnd(items: readonly string[]): string {
   return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }

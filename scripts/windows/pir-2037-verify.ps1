@@ -126,7 +126,10 @@ try {
   $savedHome = $env:CODEX_HOME
   try {
     New-Item -ItemType Directory -Force -Path $tempHome | Out-Null
-    Copy-Item (Join-Path $codexHome 'auth.json') $tempHome
+    # A ChatGPT login lives in auth.json; an API-key-only setup has none and uses CODEX_API_KEY,
+    # which the child inherits from this shell.
+    $authFile = Join-Path $codexHome 'auth.json'
+    if (Test-Path $authFile) { Copy-Item $authFile $tempHome }
     Set-Content -Path (Join-Path $tempHome 'config.toml') -Value "[windows]`nsandbox = `"unelevated`""
     $env:CODEX_HOME = $tempHome
     $code = Run-Node '5-user-selection' @($consultJs, '-m', 'codex', '--prompt', 'Reply with the single word OK.')

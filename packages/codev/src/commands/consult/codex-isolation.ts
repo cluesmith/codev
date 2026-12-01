@@ -248,21 +248,33 @@ export function codexConfigArgs(config: CodexConfig): string[] {
 }
 
 /**
- * The first regular file at the workspace root, by name: what the sandboxed read reads. A file
- * whose name does not start with a dot comes first, so the read does not touch `.env` and the like
- * when an ordinary file is there. Its content is discarded either way.
+ * A name the read command passes through verbatim. On Windows the read is `cmd /c type <name>`, and
+ * `cmd.exe` parses its own command line, so a name holding `&`, `|`, `^`, `%`, spaces or quotes
+ * could run another command. Only names from this set are ever read.
+ */
+const PROBE_SAFE_FILENAME = /^[A-Za-z0-9._-]+$/;
+
+/** Files larger than this are skipped, so the read's output stays small. */
+export const PROBE_FILE_MAX_BYTES = 1024 * 1024;
+
+/**
+ * The first regular file at the workspace root, by name, that the sandboxed read may read: a name
+ * from `PROBE_SAFE_FILENAME` and at most `PROBE_FILE_MAX_BYTES`. A file whose name does not start
+ * with a dot comes first, so the read does not touch `.env` and the like when an ordinary file is
+ * there. Its content is discarded either way.
  */
 export function pickProbeFile(workspaceRoot: string): string | null {
   let names: string[];
   try {
-    names = fs.readdirSync(workspaceRoot).sort();
+    names = fs.readdirSync(workspaceRoot).sort().filter((n) => PROBE_SAFE_FILENAME.test(n));
   } catch {
     return null;
   }
   const ordered = [...names.filter((n) => !n.startsWith('.')), ...names.filter((n) => n.startsWith('.'))];
   for (const name of ordered) {
     try {
-      if (fs.statSync(path.join(workspaceRoot, name)).isFile()) return name;
+      const stat = fs.statSync(path.join(workspaceRoot, name));
+      if (stat.isFile() && stat.size <= PROBE_FILE_MAX_BYTES) return name;
     } catch {
       // A file that vanished or cannot be stat'ed is no use as a probe target.
     }
@@ -349,10 +361,20 @@ export function probeCodexSandboxRead(
     const e = err as { code?: unknown; signal?: unknown; status?: unknown; stderr?: unknown };
     if (typeof e.status === 'number') {
       const detail = firstLine(e.stderr) || `exit ${e.status}`;
+      // A binary that does not know `sandbox` or `-P` (an old `consult.codexPath`) says so in a usage
+      // error. That is the read not running, not the sandbox refusing it.
+      if (isUsageError(e.stderr)) return { ok: false, kind: 'could-not-run', file, detail };
       return { ok: false, kind: 'denied', file, detail };
     }
     return { ok: false, kind: 'could-not-run', file, detail: describeProbeFailure(e) };
   }
+}
+
+/** Whether stderr is a command-line usage error from the codex binary itself. */
+export function isUsageError(stderr: unknown): boolean {
+  const text = String(stderr ?? '');
+  return /^Usage: /m.test(text)
+    || /error: (unexpected argument|unrecognized subcommand|the following required arguments)/.test(text);
 }
 
 function describeProbeFailure(e: { code?: unknown; signal?: unknown }): string {

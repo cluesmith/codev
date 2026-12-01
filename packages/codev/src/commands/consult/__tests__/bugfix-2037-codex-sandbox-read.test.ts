@@ -7,7 +7,9 @@ import {
   codexConfigArgs,
   codexSandboxReadArgs,
   describeCodexIsolation,
+  isUsageError,
   pickProbeFile,
+  PROBE_FILE_MAX_BYTES,
   probeCodexSandboxRead,
   type CodexLaunch,
 } from '../codex-isolation.js';
@@ -79,6 +81,26 @@ describe('the sandboxed read', () => {
       writeFileSync(join(ws, 'b.txt'), 'x');
       writeFileSync(join(ws, 'c.txt'), 'x');
       expect(pickProbeFile(ws)).toBe('b.txt');
+    });
+
+    it('never picks a name cmd.exe could parse as another command, or a file over 1 MB', () => {
+      writeFileSync(join(ws, 'a&calc.exe'), 'x');
+      writeFileSync(join(ws, 'b c.txt'), 'x');
+      writeFileSync(join(ws, 'c%PATH%.txt'), 'x');
+      writeFileSync(join(ws, 'd^e.txt'), 'x');
+      writeFileSync(join(ws, 'e-big.bin'), Buffer.alloc(PROBE_FILE_MAX_BYTES + 1));
+      expect(pickProbeFile(ws)).toBeNull();
+      writeFileSync(join(ws, 'z_safe-1.txt'), 'x');
+      expect(pickProbeFile(ws)).toBe('z_safe-1.txt');
+    });
+
+    it('reports could-not-run when the binary rejects the command line (an old codex without sandbox or -P)', () => {
+      const script = join(ws, 'old-codex.cjs');
+      writeFileSync(script, "process.stderr.write(\"error: unexpected argument '-P' found\\n\\nUsage: codex sandbox [OPTIONS]\\n\"); process.exit(2);");
+      const result = probeCodexSandboxRead({ command: process.execPath, args: [script] }, ws, config, 'darwin');
+      expect(result).toMatchObject({ ok: false, kind: 'could-not-run', detail: '"error: unexpected argument \'-P\' found"' });
+      expect(isUsageError('rejected: blocked by policy')).toBe(false);
+      expect(isUsageError('cat: x: Operation not permitted')).toBe(false);
     });
 
     it('reports ok when the read exits 0', () => {

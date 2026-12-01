@@ -1,7 +1,7 @@
 /**
  * #2037: `codev doctor`'s Windows check that the codex lane's sandbox can read the workspace. The
  * section only runs when the platform seam is `win32`; the read itself is pinned in
- * consult/__tests__/bugfix-2037-codex-windows-sandbox.test.ts, so this pins the report.
+ * consult/__tests__/bugfix-2037-codex-sandbox-read.test.ts, so this pins the report.
  */
 
 import { describe, it, expect } from 'vitest';
