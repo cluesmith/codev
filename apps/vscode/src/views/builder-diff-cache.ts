@@ -58,6 +58,9 @@ export interface PullRequestDiffResult {
  */
 export const PULL_REQUEST_MAX_FILES = 3000;
 
+/** How long a builder's computed diff is served from cache (ms). */
+export const BUILDER_DIFF_TTL_MS = 15_000;
+
 /** A PR entry costs one forge call (via Tower) per miss, so it lives longer than a builder's. */
 const PULL_REQUEST_TTL_MS = 60_000;
 
@@ -105,7 +108,7 @@ export class BuilderDiffCache {
   /** Fires the affected file URIs whenever the decoration map changes. */
   readonly onDidChangeDecorations = this._onDidChangeDecorations.event;
 
-  constructor(private readonly ttlMs = 15_000) {}
+  constructor(private readonly ttlMs = BUILDER_DIFF_TTL_MS) {}
 
   /** Status for a file URI, or undefined if it isn't a tracked change. */
   decorationFor(uri: vscode.Uri): ChangeStatus | undefined {

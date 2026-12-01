@@ -1,8 +1,14 @@
 import type * as vscode from 'vscode';
 import { BuilderTreeItem } from './builder-tree-item.js';
+import { BUILDER_DIFF_TTL_MS } from './builder-diff-cache.js';
 
-/** How often an expanded builder row's changed-file list is re-queried (ms); matches the diff cache TTL. */
-export const EXPANDED_BUILDER_REFRESH_MS = 15_000;
+/**
+ * How often an expanded builder row's changed-file list is re-queried (ms). Just past the diff
+ * cache's TTL: the cache stamps an entry when its git work finishes, a little after the tick that
+ * started it, so an interval equal to the TTL would hit the cache on every second tick and halve
+ * the refresh rate.
+ */
+export const EXPANDED_BUILDER_REFRESH_MS = BUILDER_DIFF_TTL_MS + 1_000;
 
 /** The parts of a `vscode.TreeView` the refresher reads. */
 export interface RefresherView<T> {

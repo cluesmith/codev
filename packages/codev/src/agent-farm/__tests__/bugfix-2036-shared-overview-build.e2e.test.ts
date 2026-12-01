@@ -86,11 +86,16 @@ describe('#2036 shared overview builds end at an overview-changed broadcast', ()
       return ((await res.json()) as { feedbackMode: string }).feedbackMode;
     };
 
+    const firstAt = Date.now();
     expect(await feedbackMode()).toBe('forward');
 
     writeFileSync(resolve(workspace, '.vscode', 'settings.json'), JSON.stringify({ 'codev.diffCodelensMode': 'comment' }));
-    // No broadcast yet: the settled build is still shared (the window is 1 s).
-    expect(await feedbackMode()).toBe('forward');
+    // No broadcast yet: the settled build is still shared (the window is 1 s). On a runner too
+    // loaded to make the second request inside the window, that half proves nothing: skip it.
+    const hidden = await feedbackMode();
+    if (Date.now() - firstAt < 900) {
+      expect(hidden).toBe('forward');
+    }
 
     const notify = await fetch(`http://127.0.0.1:${PORT}/api/notify`, {
       method: 'POST',

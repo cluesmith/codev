@@ -25,6 +25,7 @@ vi.mock('vscode', () => {
 const vscode = await import('vscode');
 const { ExpandedBuilderRefresher, EXPANDED_BUILDER_REFRESH_MS } = await import('../views/expanded-builder-refresher.js');
 const { BuilderTreeItem } = await import('../views/builder-tree-item.js');
+const { BUILDER_DIFF_TTL_MS } = await import('../views/builder-diff-cache.js');
 
 function row(builderId: string, version = 0) {
   const item = new BuilderTreeItem(builderId, builderId);
@@ -65,6 +66,12 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('ExpandedBuilderRefresher', () => {
+  it('ticks just past the diff cache TTL, so every tick recomputes the file list', () => {
+    // The cache stamps an entry after its git work finishes; an interval equal to the TTL would
+    // land inside the previous entry's lifetime on every second tick.
+    expect(EXPANDED_BUILDER_REFRESH_MS).toBeGreaterThan(BUILDER_DIFF_TTL_MS);
+  });
+
   it('fires a targeted refresh for an expanded, visible builder row every interval', () => {
     const s = setup();
     const r = row('b1');

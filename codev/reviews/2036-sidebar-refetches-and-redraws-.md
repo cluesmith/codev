@@ -303,6 +303,21 @@ process.exit(0);
 
 </details>
 
+## 3-Way Consultation (iteration 1)
+
+- **Claude: COMMENT.**
+  - *Fixed in this PR:*
+    - The expanded-row refresh interval equalled the diff cache's 15 s TTL. The cache stamps an entry after its git work finishes, so every second tick hit the cache and the file list refreshed about every 30 s. `EXPANDED_BUILDER_REFRESH_MS` is now `BUILDER_DIFF_TTL_MS + 1 s`, with a test that pins it above the TTL.
+    - The end-to-end test's "hidden inside the window" check now runs only when the second request lands within 900 ms, so a loaded runner can't make it flaky.
+  - *Noted, not changed:*
+    - `TowerFleetCache.fireIfChanged` re-serialises every workspace's overview on each commit. That is bounded by the 1 s cap, and per-workspace signature caching would be an optimisation.
+    - The 20 s fallback poll is still a full fan-out per window, and polls across windows don't coalesce. This predates the PR, and it is the remaining fan-out to look for in the "after" run.
+    - A window with no folder fails open and refetches on every event, by design.
+    - The `unshared()` test helper appears in both Spec 1647 test files.
+    - The Status tree staleness is with the owner.
+- **Codex: REQUEST_CHANGES**, solely because the Windows workflow result was still pending. It was re-dispatched on the final head; the result is posted in the PR comments.
+- **Gemini: skipped.** The `agy` CLI exited with code 1, which is non-blocking.
+
 ## Flaky Tests
 
 - `packages/codev/src/agent-farm/__tests__/bugfix-1871-cloud-identity.test.ts` › "invalid_api_key after a successful connect marks the config deregistered and stops retrying". It hit `until: timed out` (line 73, called at line 201) once in a full local `pnpm test` run. It passed 3 of 3 runs on its own and passed in porch's `tests` check. It is unrelated to this change (cloud identity). It was left running, and the architect was told.
