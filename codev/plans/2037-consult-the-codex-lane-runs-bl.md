@@ -117,8 +117,11 @@ this Mac with the bundled 0.167.0, a `cat` succeeds and a write to a temp dir fa
   with a stderr warning `[CODEX] warning: the reviewer ran no commands; the sandboxed read
   works, so the review is kept`. The measurement says this case does not occur in a healthy run;
   if it does, the review stands on its own verdict.
-- The read itself cannot run (timeout, binary error) → **Fail** with the reason; this is the
-  same class as the existing `codex mcp list` preflight failing (`codex-isolation.ts:124`).
+- The read itself cannot run (timeout, binary error) → on **Windows, fail** with the reason (the
+  read is the check for the known cause there). On **macOS and Linux, keep the review with a
+  warning**: there the read is a safety net against other causes, and a read that cannot run
+  proves nothing about the review. *(Owner decision during dev-approval, 2026-12-02, on the
+  architect's suggestion; the approved draft failed this case on every platform.)*
 
 Whether `codex sandbox` on Windows applies the same Windows sandbox selection as an exec
 thread is **unverified** (I have no Windows host); it is the first question of the Windows

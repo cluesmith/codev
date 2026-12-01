@@ -63,8 +63,10 @@ With none, every command the reviewer runs is refused ("blocked by policy") and 
 - **A review that could not read the workspace fails**, on every platform. Each run prints
   `[CODEX] commands: N ran, M rejected`. If every command was refused, or a code review
   (`impl`, `pr`, `integration`) ran no command and one sandboxed read of a workspace file (no
-  model call) also fails, the consultation exits non-zero and writes no review file, so porch does
-  not advance on it. Re-running will not help; the message names the setting to change:
+  model call) is refused too, the consultation exits non-zero and writes no review file, so porch
+  does not advance on it. Re-running will not help; the message names the setting to change. (If
+  that read cannot run at all, for example it times out, the review fails on Windows and is kept
+  with a warning on macOS and Linux.)
 
   ```toml
   [windows]

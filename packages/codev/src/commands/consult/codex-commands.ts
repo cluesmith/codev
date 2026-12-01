@@ -76,6 +76,21 @@ export const NO_COMMANDS_BUT_SANDBOX_READS_WARNING =
   '[CODEX] warning: the reviewer ran no commands; the sandboxed read works, so the review is kept';
 
 /**
+ * Whether a sandboxed read that could not run fails the review. On Windows the read is the check
+ * for the known blind-run cause, so it must succeed. Elsewhere it is a safety net against other
+ * causes: a read that cannot run (a timeout, a broken `consult.codexPath`) proves nothing about the
+ * review, so the review is kept with a warning. A read that runs and is refused fails everywhere.
+ */
+export function probeThatCannotRunFailsReview(platform: NodeJS.Platform = hostPlatform()): boolean {
+  return platform === 'win32';
+}
+
+/** The warning when the read could not run off Windows: the review is kept. */
+export function probeCouldNotRunWarning(detail: string): string {
+  return `[CODEX] warning: the reviewer ran no commands and the sandboxed read that would check it did not run (${detail}); the review is kept`;
+}
+
+/**
  * Why a blind review failed, and how to get out of it. A sandbox that refuses commands refuses
  * them every time, and porch re-emits a consultation whose file is missing, so the message says
  * plainly that re-running will not help. Re-running is right only when the read itself could not run.

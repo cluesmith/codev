@@ -128,10 +128,35 @@ describe('#2037 codex blind-run rule (lane)', () => {
     expect(stderr.some((l) => l.includes('the sandboxed read works, so the review is kept'))).toBe(true);
   });
 
-  it('fails when the sandboxed read cannot run, and says re-running is right', async () => {
+  it('on Windows, fails when the sandboxed read cannot run, and says re-running is right', async () => {
+    forceHostPlatform('win32');
+    process.env.CODEX_HOME = join(ws, 'codex-home');
+    try {
+      streamEvents = [message(), done];
+      probeResult = { ok: false, kind: 'could-not-run', file: 'README.md', detail: 'no answer within 30s' };
+      await expect(run('pr')).rejects.toThrow(/did not run: no answer within 30s\.\nRe-run the consultation/);
+      expect(existsSync(out)).toBe(false);
+    } finally {
+      delete process.env.CODEX_HOME;
+    }
+  });
+
+  it.each(['darwin', 'linux'] as const)('on %s, keeps the review with a warning when the sandboxed read cannot run', async (platform) => {
+    forceHostPlatform(platform);
     streamEvents = [message(), done];
     probeResult = { ok: false, kind: 'could-not-run', file: 'README.md', detail: 'no answer within 30s' };
-    await expect(run('pr')).rejects.toThrow(/did not run: no answer within 30s\.\nRe-run the consultation/);
+    await run('pr');
+    expect(existsSync(out)).toBe(true);
+    expect(stderr).toContain(
+      '[CODEX] warning: the reviewer ran no commands and the sandboxed read that would check it did not run (no answer within 30s); the review is kept',
+    );
+  });
+
+  it.each(['darwin', 'linux'] as const)('on %s, still fails when the sandboxed read runs and is refused', async (platform) => {
+    forceHostPlatform(platform);
+    streamEvents = [message(), done];
+    probeResult = { ok: false, kind: 'denied', file: 'README.md', detail: '"Operation not permitted"' };
+    await expect(run('impl')).rejects.toThrow(/could not read the workspace/);
     expect(existsSync(out)).toBe(false);
   });
 

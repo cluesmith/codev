@@ -43,6 +43,8 @@ import {
   describeCommandTally,
   emptyCommandTally,
   judgeCodexCommands,
+  probeCouldNotRunWarning,
+  probeThatCannotRunFailsReview,
   reviewNeedsWorkspace,
   tallyCodexCommand,
   type CodexCommandTally,
@@ -731,7 +733,8 @@ export interface CodexReviewScope {
 /**
  * Throw when the reviewer could not read the workspace (#2037). Commands that were all refused fail
  * the review outright. A code review that ran no command at all is decided by one sandboxed read:
- * it fails only when that read fails too, and otherwise is kept with a warning.
+ * it fails when that read is refused. A read that could not run fails the review on Windows, where
+ * the read is the check for the known cause, and elsewhere keeps it with a warning.
  */
 function assertCodexReviewSawWorkspace(
   commands: CodexCommandTally,
@@ -750,6 +753,10 @@ function assertCodexReviewSawWorkspace(
   const probe = probeCodexSandboxRead(launch, workspaceRoot, reviewConfig);
   if (probe.ok) {
     console.error(NO_COMMANDS_BUT_SANDBOX_READS_WARNING);
+    return;
+  }
+  if (probe.kind === 'could-not-run' && !probeThatCannotRunFailsReview()) {
+    console.error(probeCouldNotRunWarning(probe.detail));
     return;
   }
   throw new Error(blindRunMessage(commands, probe, byHand));
