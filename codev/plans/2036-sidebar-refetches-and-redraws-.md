@@ -313,6 +313,42 @@ no forge calls ran. Inclusive time inside `getOverview`:
 - **`sse-client.ts`**: correct the header comment (consumers throttle themselves; the overview
   cache now does it with a throttle, scope filter and change signature).
 
+## Deviation from the approved plan (recorded during implementation)
+
+**The Tower single-flight was replaced by a 1 s shared build.** The architect raised it at dev
+review, and the architect and owner were told.
+
+- **Why:** single-flight never engages in a real server. With the forge sections served from
+  Tower's in-memory cache, `buildOverview` has no real asynchronous gap, so each build settles
+  before the next request is read off its socket. A unit test with a deferred promise could not
+  show that.
+- **Measured** on a separate HTTP server (port 4199, this branch's built `overview.js`, not the
+  live Tower), with 8 concurrent `/api/overview` requests for the heaviest workspace (`shannon`)
+  and a prober every 15 ms:
+
+  | | Builds per burst | Probe p99 |
+  |---|---|---|
+  | Single-flight (as planned) | 8 | 136 to 166 ms (plan baseline 151 ms) |
+  | 1 s shared build, dropped before each burst as on a broadcast | 1 | 13 to 17 ms |
+- **What replaced it:**
+  - A build for the same workspace and active set is shared while in flight and for
+    `SHARED_BUILD_REUSE_MS` (1 s) after it settles.
+  - Every shared build is dropped by `invalidate()` and on every `overview-changed` broadcast
+    (`tower-server.ts` `broadcastNotification` → `dropSharedOverviewBuilds()`). So the refetch a
+    broadcast triggers always builds from state after the change, including changes that
+    broadcast without invalidating (held mail).
+  - A rejected build is never shared afterwards. The map is pruned on every request, so it holds
+    only builds in flight or inside the window.
+  - Per-request facts (`lastDataAt`, `agentState`, `architects`) are still applied per request,
+    on per-caller copies of the top level and the builder rows.
+- **Freshness bound:** a served build is at most 1 s old. Anything Tower broadcasts is visible on
+  the next request after the broadcast.
+- **Tests:**
+  - unit tests in `overview.test.ts` (sharing window, rejection, bounded map, no aliasing);
+  - an end-to-end test, `bugfix-2036-shared-overview-build.e2e.test.ts`, against a spawned
+    isolated Tower: a change is hidden inside the window, then visible right after
+    `POST /api/notify`. With the drop line removed from `dist`, that test fails.
+
 ## Files to Change
 
 - `packages/codev/src/agent-farm/servers/agent-state/store.ts:55-58, 171-180` — `timestampOnly` on

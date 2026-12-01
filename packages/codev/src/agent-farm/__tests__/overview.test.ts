@@ -1989,6 +1989,30 @@ describe('overview', () => {
         expect(builds).toHaveBeenCalledTimes(3);
       });
 
+      it('a rejected build is never reused', async () => {
+        const cache = new OverviewCache({ now });
+        const builds = countBuilds(cache);
+        builds.mockRejectedValueOnce(new Error('build failed'));
+        const [first, joined] = await Promise.allSettled([cache.getOverview(tmpDir), cache.getOverview(tmpDir)]);
+        expect(first.status).toBe('rejected');
+        expect(joined.status).toBe('rejected'); // joined while in flight: same outcome
+        const after = await cache.getOverview(tmpDir);
+        expect(after.builders).toHaveLength(1);
+        expect(builds).toHaveBeenCalledTimes(2);
+      });
+
+      it('the shared map holds only builds inside the window, however many keys were requested', async () => {
+        const cache = new OverviewCache({ now });
+        const size = () => (cache as unknown as { sharedBuilds: Map<string, unknown> }).sharedBuilds.size;
+        for (let i = 0; i < 50; i++) {
+          await cache.getOverview(tmpDir, new Set([`builder-spir-${i}`]));
+        }
+        expect(size()).toBe(50);
+        clock += SHARED_BUILD_REUSE_MS;
+        await cache.getOverview(tmpDir, new Set(['builder-spir-x']));
+        expect(size()).toBe(1);
+      });
+
       it('per-caller writes do not alias: rows, their agentState, and architects are each caller\'s own', async () => {
         // handleOverview assigns exactly these per request: builders[i].lastDataAt,
         // builders[i].agentState and architects.

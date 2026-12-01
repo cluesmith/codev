@@ -1187,8 +1187,9 @@ export class OverviewCache {
    */
   getOverview(workspaceRoot: string, activeBuilderRoleIds?: Set<string>): Promise<OverviewData> {
     const key = overviewBuildKey(workspaceRoot, activeBuilderRoleIds);
+    this.pruneSharedBuilds();
     const shared = this.sharedBuilds.get(key);
-    if (shared !== undefined && (shared.settledAt === null || this.now() - shared.settledAt < this.sharedBuildReuseMs)) {
+    if (shared !== undefined) {
       return shared.build.then(copyForCaller);
     }
     const build = this.buildOverview(workspaceRoot, activeBuilderRoleIds);
@@ -1199,6 +1200,21 @@ export class OverviewCache {
       () => { if (this.sharedBuilds.get(key) === entry) this.sharedBuilds.delete(key); },
     );
     return build.then(copyForCaller);
+  }
+
+  /**
+   * Drop settled builds past the reuse window. Run on every request, so the map only ever holds
+   * builds in flight or settled within the window: it is bounded by the distinct workspaces and
+   * active sets requested in the last `sharedBuildReuseMs`, not by Tower's lifetime. A rejected
+   * build removes itself as it settles and is never shared.
+   */
+  private pruneSharedBuilds(): void {
+    const now = this.now();
+    for (const [key, entry] of this.sharedBuilds) {
+      if (entry.settledAt !== null && now - entry.settledAt >= this.sharedBuildReuseMs) {
+        this.sharedBuilds.delete(key);
+      }
+    }
   }
 
   /**
