@@ -219,12 +219,38 @@ describe('the outbox and the sender, as Tower runs them (phase 9)', () => {
         }),
     );
     const onChanged = vi.fn();
-    wiring.startPeerOutbox(onChanged);
+    wiring.startPeerOutbox(onChanged, () => {});
     await vi.waitFor(() => expect(getOutbox(holder.db, '5b0e7a44-6a0b-4b8e-9c55-2f1e0b9d7c01')?.state).toBe('accepted'));
     const [url, init] = vi.mocked(globalThis.fetch).mock.calls[0] as [string, RequestInit];
     expect(String(url)).toBe('http://127.0.0.1:9/api/peer/relay');
     expect((init.headers as Record<string, string>)['x-codev-peer-to']).toBe(DEVVM);
     expect(onChanged).toHaveBeenCalled();
+    wiring.shutdownPeerCloud();
+  });
+
+  it('a held message refused on a retry is told to the agent that sent it, in the words a send would have had', async () => {
+    setSwitch('on');
+    heldRow('5b0e7a44-6a0b-4b8e-9c55-2f1e0b9d7c03');
+    vi.mocked(globalThis.fetch).mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ v: 1, outcome: 'refused', reason: 'no-such-agent', detail: 'words of the peer' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'x-codev-peer-outcome': 'refused' },
+        }),
+    );
+    const notify = vi.fn();
+    wiring.startPeerOutbox(() => {}, notify);
+    await vi.waitFor(() => expect(getOutbox(holder.db, '5b0e7a44-6a0b-4b8e-9c55-2f1e0b9d7c03')?.state).toBe('refused'));
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith({ workspacePath: '/work/codev', agent: 'architect:main' }, expect.any(String));
+    const sentAt = new Date(getOutbox(holder.db, '5b0e7a44-6a0b-4b8e-9c55-2f1e0b9d7c03')!.sentAt).toISOString();
+    expect(notify.mock.calls[0][1]).toBe(
+      [
+        `Not delivered: the message from architect:main to afx://devvm/codev:architect:local (id 5b0e7a44-6a0b-4b8e-9c55-2f1e0b9d7c03, sent ${sentAt}).`,
+        'Refused by devvm: it has no agent codev:architect:local.',
+        'It was held on this Tower until now, and is not sent again. Its text: afx inbox show 5b0e7a44-6a0b-4b8e-9c55-2f1e0b9d7c03',
+      ].join('\n'),
+    );
     wiring.shutdownPeerCloud();
   });
 
@@ -234,7 +260,7 @@ describe('the outbox and the sender, as Tower runs them (phase 9)', () => {
     wiring.peerCloudRouteDeps().wakeOutbox();
     expect(wake).not.toHaveBeenCalled();
 
-    wiring.startPeerOutbox(() => {});
+    wiring.startPeerOutbox(() => {}, () => {});
     const atStart = wake.mock.calls.length;
     wiring.onTunnelAuthOk('available', 'off', CONNECTED_AS);
     wiring.peerCloudRouteDeps().wakeOutbox();
@@ -249,7 +275,7 @@ describe('the outbox and the sender, as Tower runs them (phase 9)', () => {
 
   it('is stopped with Tower: nothing more is sent', async () => {
     const stop = vi.spyOn(outboxClass.prototype, 'stop');
-    wiring.startPeerOutbox(() => {});
+    wiring.startPeerOutbox(() => {}, () => {});
     wiring.shutdownPeerCloud();
     expect(stop).toHaveBeenCalledTimes(1);
     setSwitch('on');

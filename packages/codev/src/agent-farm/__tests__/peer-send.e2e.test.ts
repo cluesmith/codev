@@ -108,8 +108,10 @@ interface MailRow {
   id: string;
   workspace_path: string;
   to_agent: string;
+  from_agent: string | null;
   status: string;
   reason: string | null;
+  body: string;
   formatted_message: string;
   remote_tower_id: string | null;
   remote_message_id: string | null;
@@ -579,6 +581,17 @@ describe('Spec 1967 phase 9: afx send across Towers, end to end', () => {
     await resolved(id, 'refused');
     expect(outboxRow(id)).toMatchObject({ last_outcome: 'refused', last_reason: 'no-grant' });
     expect(mailFor(b, id)).toEqual([]);
+
+    // The architect that sent it is told, once, why (#2034). The sends refused on their first
+    // answer, above, were told by that answer alone: this is the only notice there is.
+    const notices = mailOn(a).filter((row) => row.body.startsWith('Not delivered:'));
+    expect(notices, JSON.stringify(notices)).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ workspace_path: wsA, to_agent: 'main', from_agent: 'af-mailbox', remote_tower_id: null });
+    expect(notices[0].body.split('\n')).toEqual([
+      expect.stringMatching(new RegExp(`^Not delivered: the message from architect:main to ${TO_B} \\(id ${id}, sent \\S+Z\\)\\.$`)),
+      'Refused by devvm: mbp has no grant there for codev:architect. On devvm: afx peer grant mbp codev:architect',
+      `It was held on this Tower until now, and is not sent again. Its text: afx inbox show ${id}`,
+    ]);
     await grant(b, 'mbp');
   }, 60_000);
 
@@ -665,6 +678,37 @@ describe('Spec 1967 phase 9: afx send across Towers, end to end', () => {
       expect(relayCalls(id).filter((call) => call.status === 200), id).toHaveLength(1);
     }
     expect(towers.relay.inFlight(a.towerId, b.towerId).max).toBe(1);
+  }, 120_000);
+
+  it('the receiving Tower restarts with mail waiting for it: accepted there before its workspace runs, delivered once it does (#2034)', async () => {
+    towers.relay.setOffline(b.towerId, true);
+    const sent = await sendFromA('architect:main', 'afx://devvm/live:architect', 'Sent while devvm restarts');
+    expect(sent.body, JSON.stringify(sent.body)).toMatchObject({ held: true, reason: 'tower-offline' });
+    const id = sent.body.mailboxId!;
+
+    // As after a reboot: devvm is back on the relay, and none of its workspaces runs yet.
+    await b.restart();
+    await b.waitForTunnel();
+    towers.relay.setOffline(b.towerId, false);
+
+    await resolved(id);
+    expect(outboxRow(id)).toMatchObject({ last_outcome: 'held', last_reason: 'no-live-pty' });
+    expect(mailFor(b, id)).toMatchObject([{ workspace_path: liveB, to_agent: 'main', status: 'held' }]);
+    // A send that arrives now is answered, and the sender is told why it waits.
+    const run = await runCli(a, aMain(), () => send({ builder: 'afx://devvm/live:architect', message: 'Sent before it runs' }));
+    expect(run.exitCode, JSON.stringify(run)).toBeNull();
+    expect(run.stdout.slice(-2)).toEqual([
+      expect.stringMatching(/^\[info\] Message held on devvm for afx:\/\/devvm\/live:architect \(no-live-pty\) — mailbox id \S+\. The recipient has no live terminal there; devvm delivers it when that agent is running again\.$/),
+      "[info] devvm says: The workspace live is not running here. The message is delivered once it starts and the recipient's prompt is clear.",
+    ]);
+
+    await b.activate(liveB);
+    await render(await mainArchitectTerminal(b, liveB), CLAUDE_CLEAN, b);
+    const delivered = await waitFor(async () => mailFor(b, id)[0]?.status === 'delivered', 30_000, 200);
+    expect(delivered, JSON.stringify(mailFor(b, id))).toBe(true);
+    expect(mailFor(b, id)).toHaveLength(1);
+    expect(acceptedOn(b, id)).toHaveLength(1);
+    expect(mailOn(a).filter((row) => row.body.startsWith('Not delivered:') && row.body.includes(id))).toEqual([]);
   }, 120_000);
 
   it('with 50 waiting for a peer, the next send is refused, exiting non-zero, and stores nothing', async () => {

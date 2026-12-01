@@ -524,6 +524,26 @@ describe('afx inbox show', () => {
     expect(log).toHaveBeenCalledWith(BODY);
   });
 
+  it.each([
+    ['no-live-pty', 'held there (no-live-pty): the recipient had no live terminal there. It is delivered when that agent is running again'],
+    ['busy', "held there (busy): it is delivered when the recipient's prompt is clear"],
+    ['held-for-release', 'held there (held-for-release): it waits until a human there releases it'],
+  ])('shows why a peer holds a message it accepted: %s (#2034)', async (reason, words) => {
+    const waiting = forDevvm();
+    store.resolveOutbox(holder.db, waiting.messageId, { state: 'accepted', outcome: 'held', reason, attempted: true }, Date.now());
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await inboxShow(waiting.messageId);
+    expect(out.lines).toContain(`kv Status :: accepted by devvm, ${words}`);
+  });
+
+  it('shows a delivered message as accepted', async () => {
+    const waiting = forDevvm();
+    store.resolveOutbox(holder.db, waiting.messageId, { state: 'accepted', outcome: 'delivered', reason: null, attempted: true }, Date.now());
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await inboxShow(waiting.messageId);
+    expect(out.lines).toContain('kv Status :: accepted by devvm (delivered)');
+  });
+
   it('still shows a message for a peer once it has ended, with what it came to', async () => {
     const waiting = forDevvm();
     store.resolveOutbox(holder.db, waiting.messageId, { state: 'refused', outcome: 'refused', reason: 'no-grant', attempted: true }, Date.now());

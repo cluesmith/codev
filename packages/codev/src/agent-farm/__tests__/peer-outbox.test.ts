@@ -110,6 +110,11 @@ class Fixture {
   /** Run while a call is out, as the registration might change under it. */
   duringCall: (() => void) | null = null;
   readonly logs: string[] = [];
+  /** The messages whose senders were told of a refusal after their send returned. */
+  readonly told: Array<{ messageId: string; reason: string | null }> = [];
+  refusedLater = (row: store.PeerOutboxRow, answer: ClassifiedAnswer): void => {
+    this.told.push({ messageId: row.messageId, reason: answer.reason });
+  };
   outbox: Outbox;
 
   constructor() {
@@ -135,6 +140,7 @@ class Fixture {
         },
       },
       registration: () => this.registration,
+      onRefusedLater: (row, answer) => this.refusedLater(row, answer),
       log: (level, message) => this.logs.push(`${level} ${message}`),
     });
   }
@@ -432,6 +438,90 @@ describe('how each answer resolves the row (section 6)', () => {
       'query',
     );
     expect(() => decide(answered, false)).toThrow(/discovery answer/);
+  });
+});
+
+// ===========================================================================
+// A late refusal (#2034)
+// ===========================================================================
+
+describe('a message refused after its sender was told it is held here', () => {
+  it('tells the sending agent once, with the reason, and ends the row', async () => {
+    f.answers(DEVVM, A.offline(), A.refused('no-such-agent'));
+    const { row, first } = f.send();
+    await f.settle();
+    expect(await first).toMatchObject({ kind: 'held' });
+    expect(f.told).toEqual([]);
+    await f.advance(5 * SECOND);
+    expect(f.row(row.messageId)).toMatchObject({ state: 'refused', lastReason: 'no-such-agent' });
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'no-such-agent' }]);
+
+    // Nothing later tells it again: not time, not another look, not a restart.
+    f.outbox.wake();
+    await f.advance(10 * 60 * SECOND);
+    f.outbox.stop();
+    f.outbox = f.newOutbox();
+    f.outbox.start();
+    await f.settle();
+    expect(f.told).toHaveLength(1);
+    expect(f.calls).toHaveLength(2);
+  });
+
+  it('a row resumed after a restart has no sender waiting: its refusal is told', async () => {
+    f.answers(DEVVM, A.refused('no-grant'));
+    const row = f.insert();
+    f.outbox.start();
+    await f.settle();
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'no-grant' }]);
+  });
+
+  it('a send queued behind held mail, then refused, is told', async () => {
+    f.answers(DEVVM, A.offline(), A.delivered(), A.refused('no-such-agent'));
+    f.send();
+    await f.settle();
+    const behind = f.send();
+    expect(await behind.first).toMatchObject({ kind: 'held', ahead: 1 });
+    await f.advance(5 * SECOND);
+    expect(f.told).toEqual([{ messageId: behind.row.messageId, reason: 'no-such-agent' }]);
+  });
+
+  it('a refusal on the first answer tells the waiting sender, and no one else', async () => {
+    f.answers(DEVVM, A.refused('no-such-agent'));
+    const { row, first } = f.send();
+    await f.settle();
+    expect(await first).toMatchObject({ kind: 'resolved', state: 'refused' });
+    expect(f.row(row.messageId).state).toBe('refused');
+    expect(f.told).toEqual([]);
+  });
+
+  it('mail accepted, or still held, tells no one', async () => {
+    f.answers(DEVVM, A.offline(), A.refused('rate-limited'), A.delivered());
+    const row = f.insert();
+    f.outbox.start();
+    await f.settle();
+    await f.advance(5 * SECOND);
+    expect(f.row(row.messageId)).toMatchObject({ state: 'held', lastReason: 'rate-limited' });
+    await f.advance(60 * SECOND);
+    expect(f.row(row.messageId).state).toBe('accepted');
+    expect(f.told).toEqual([]);
+  });
+
+  it('a notice that cannot be stored leaves the row held, and says so', async () => {
+    f.answers(DEVVM, A.refused('no-such-agent'), A.refused('no-such-agent'));
+    const store = f.refusedLater;
+    f.refusedLater = () => {
+      throw new Error('disk full');
+    };
+    const row = f.insert();
+    f.outbox.start();
+    await f.settle();
+    expect(f.row(row.messageId).state).toBe('held');
+    expect(f.logs.some((l) => l.startsWith('ERROR') && l.includes('stays held'))).toBe(true);
+
+    f.refusedLater = store;
+    await f.advance(2 * 60 * SECOND);
+    expect(f.row(row.messageId).state).toBe('refused');
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'no-such-agent' }]);
   });
 });
 
@@ -829,6 +919,7 @@ describe('held mail leaves only while this Tower would accept the send now', () 
       },
       list: { relay: () => f.relayState, noteNoRelay: () => {}, refresh: async () => f.listing },
       registration: () => f.registration,
+      onRefusedLater: () => {},
       log: (level, message) => f.logs.push(`${level} ${message}`),
     });
     await first;

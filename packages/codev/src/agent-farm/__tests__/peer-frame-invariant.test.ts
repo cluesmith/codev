@@ -206,11 +206,11 @@ function receivingTower() {
     if (to.workspace !== 'codev') return { found: false, reason: 'no-such-agent' };
     if (to.kind === 'architect') {
       return to.name === undefined || to.name === 'main'
-        ? { found: true, recipient: { workspacePath: CODEV, kind: 'architect', name: 'main' } }
+        ? { found: true, recipient: { workspacePath: CODEV, kind: 'architect', name: 'main' }, workspaceRunning: true }
         : { found: false, reason: 'no-such-agent' };
     }
     if (to.name === 'shell-1') return { found: false, reason: 'not-addressable' };
-    return { found: true, recipient: { workspacePath: CODEV, kind: 'builder', name: to.name } };
+    return { found: true, recipient: { workspacePath: CODEV, kind: 'builder', name: to.name }, workspaceRunning: true };
   };
   const receiver = createReceiver({
     db: () => db,

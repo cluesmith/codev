@@ -146,6 +146,7 @@ class Pipeline {
       client: this.client,
       list: this.list,
       registration: () => this.registration,
+      onRefusedLater: () => {},
       log,
     });
     this.sender = new Sender({
@@ -171,7 +172,7 @@ class Pipeline {
       limits: () => this.rLimits,
       resolveRecipient: (address): RecipientLookup =>
         address.workspace === 'codev' && address.kind === 'architect' && (address.name ?? 'main') === 'main'
-          ? { found: true, recipient: { workspacePath: CODEV, kind: 'architect', name: 'main' } }
+          ? { found: true, recipient: { workspacePath: CODEV, kind: 'architect', name: 'main' }, workspaceRunning: true }
           : { found: false, reason: 'no-such-agent' },
       discoverable: () => [{ workspacePath: CODEV, addressName: 'codev', seats: [{ kind: 'architect', name: 'main', live: true }] }],
       deliverWithin: async (workspacePath, toAgent) => {

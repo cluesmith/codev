@@ -95,8 +95,8 @@ interface Answer {
  * devvm: `codev` with architects `main` and `local` and two builders (one with no live
  * terminal); `notes`, whose architect and builder have no live terminal; a workspace with no
  * address name. `codev` also has `shell-1`, which step 13 calls not addressable, and an
- * agent whose address resolves to someone else. As on a real Tower, step 13 finds no agent
- * in a workspace that is not running.
+ * agent whose address resolves to someone else. Step 13 finds no agent in a workspace taken
+ * off `running`, as on a real Tower in one no longer on record.
  */
 class Receiving {
   readonly db = new Database(':memory:');
@@ -176,13 +176,13 @@ class Receiving {
       const architects = this.world.architectsOf(workspacePath);
       const name = address.name ?? architects[0];
       if (name === undefined || !architects.includes(name)) return { found: false, reason: 'no-such-agent' };
-      return { found: true, recipient: { workspacePath, kind: 'architect', name } };
+      return { found: true, recipient: { workspacePath, kind: 'architect', name }, workspaceRunning: true };
     }
     if (address.name === 'shell-1') return { found: false, reason: 'not-addressable' };
     // Resolves, but to another agent (a tail match), which discovery must not list as itself.
-    if (address.name === 'spir-12') return { found: true, recipient: { workspacePath, kind: 'builder', name: 'builder-spir-12' } };
+    if (address.name === 'spir-12') return { found: true, recipient: { workspacePath, kind: 'builder', name: 'builder-spir-12' }, workspaceRunning: true };
     if ((this.builders.get(workspacePath) ?? []).includes(address.name as string)) {
-      return { found: true, recipient: { workspacePath, kind: 'builder', name: address.name as string } };
+      return { found: true, recipient: { workspacePath, kind: 'builder', name: address.name as string }, workspaceRunning: true };
     }
     return { found: false, reason: 'no-such-agent' };
   }
@@ -284,7 +284,7 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
       ]);
     });
 
-    it('nothing in a workspace a message would not reach: one stopped since the listing was read', async () => {
+    it('nothing in a workspace a message would not reach: one gone since the listing was read', async () => {
       r.grant({ scope: 'all', workspacePath: null, architect: null });
       (r.world.running as string[]).splice(r.world.running.indexOf(NOTES), 1);
       expect(await r.listed()).toEqual([
@@ -781,7 +781,7 @@ describe('Spec 1967 phase 10: afx peer show at the sending Tower', () => {
       refresh: async () => ({ fresh: false, problem: null, retryAfterSec: null, listing: store.readListing(db) }),
       noteNoRelay: () => {},
     };
-    const outbox = new Outbox({ db: () => db, now: () => clock.now, timers: clock.timers, client, list, registration: () => registration, log: () => {} });
+    const outbox = new Outbox({ db: () => db, now: () => clock.now, timers: clock.timers, client, list, registration: () => registration, onRefusedLater: () => {}, log: () => {} });
     outbox.start();
     const sender = new Sender({
       db: () => db,

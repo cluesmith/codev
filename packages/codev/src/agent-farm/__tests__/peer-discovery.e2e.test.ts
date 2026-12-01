@@ -180,21 +180,32 @@ describe('Spec 1967 phase 10: afx peer show across Towers, end to end', () => {
     }
   });
 
-  it('a stopped workspace is not listed, as a message there is refused: the listing and the receiver agree', async () => {
+  it('a stopped workspace is not listed, and a message for an architect on record there is held (#2034)', async () => {
     await grant({ all: true });
     await b.deactivate(notesB);
     try {
       const run = await show();
       expect(run.exitCode, JSON.stringify(run)).toBeNull();
       expect(run.stdout.some((line) => line.includes('/notes:')), JSON.stringify(run.stdout)).toBe(false);
-      const sent = await a.json<{ reason?: string; refusedBy?: string }>('POST', '/api/send', {
-        to: 'afx://devvm/notes:architect:main',
-        message: 'to a stopped workspace',
-        from: 'main',
-        workspace: wsA,
-        fromWorkspace: wsA,
+      const sendTo = (to: string) =>
+        a.json<{ held?: boolean; reason?: string; refusedBy?: string; remote?: { heldWhere?: string; detail?: string } }>('POST', '/api/send', {
+          to,
+          message: 'to a stopped workspace',
+          from: 'main',
+          workspace: wsA,
+          fromWorkspace: wsA,
+        });
+      const held = await sendTo('afx://devvm/notes:architect:main');
+      expect(held.body, JSON.stringify(held.body)).toMatchObject({
+        held: true,
+        reason: 'no-live-pty',
+        remote: { heldWhere: 'recipient', detail: expect.stringContaining('The workspace notes is not running here.') },
       });
-      expect(sent.body, JSON.stringify(sent.body)).toMatchObject({ refusedBy: 'peer', reason: 'no-such-agent' });
+      // What is on record is all that is found: no such architect, and no such workspace.
+      for (const to of ['afx://devvm/notes:architect:nobody', 'afx://devvm/elsewhere:architect:main']) {
+        const refused = await sendTo(to);
+        expect(refused.body, `${to}: ${JSON.stringify(refused.body)}`).toMatchObject({ refusedBy: 'peer', reason: 'no-such-agent' });
+      }
     } finally {
       await b.activate(notesB);
     }
