@@ -21,7 +21,8 @@ describe('configTextSelectsWindowsSandbox', () => {
     ['a [windows] table with sandbox', '[windows]\nsandbox = "elevated"\n'],
     ['a dotted key at the root', 'windows.sandbox = "mxc"\n'],
     ['a quoted dotted key', '"windows".sandbox = "unelevated"\n'],
-    ['a profile-scoped windows table', '[profiles.work.windows]\nsandbox = "elevated"\n'],
+    ['the active profile\'s windows table', 'profile = "work"\n[profiles.work.windows]\nsandbox = "elevated"\n'],
+    ['the active profile\'s dotted key', 'profile = \'work\' # mine\n[profiles.work]\nwindows.sandbox = "mxc"\n'],
     ['an inline windows table (unsure: counts as selected)', 'windows = { allow_mxc = true }\n'],
     ['a legacy feature key in [features]', '[features]\nexperimental_windows_sandbox = true\n'],
     ['a legacy feature key, dotted', 'features.elevated_windows_sandbox = true\n'],
@@ -35,6 +36,8 @@ describe('configTextSelectsWindowsSandbox', () => {
     ['a [windows] table without sandbox', '[windows]\nallow_mxc = true\n'],
     ['a commented-out selection', '[windows]\n# sandbox = "elevated"\n'],
     ['sandbox under another table', '[tools]\nsandbox = "x"\nsandbox_mode = "read-only"\n'],
+    ['an inactive profile\'s selection', '[profiles.work.windows]\nsandbox = "elevated"\n'],
+    ['a profile other than the active one', 'profile = "home"\n[profiles.work.windows]\nsandbox = "elevated"\n'],
   ])('sees no selection in %s', (_name, text) => {
     expect(configTextSelectsWindowsSandbox(text)).toBe(false);
   });

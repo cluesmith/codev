@@ -198,9 +198,15 @@ function normalizeKeyPath(raw: string): string[] {
  * no TOML parser, and this needs one key). It errs toward "selected": anything it cannot read with
  * certainty, such as an inline `windows = { ... }` table, counts as a selection, so the user's own
  * config is never overridden by mistake.
+ *
+ * A selection under `[profiles.<name>...]` counts only when `<name>` is the active profile (the
+ * root `profile = "<name>"` key): the reviewer runs with no `--profile`, so an inactive profile's
+ * selection does not apply, and counting it would withhold the default and leave the reviewer blind.
  */
 export function configTextSelectsWindowsSandbox(text: string): boolean {
   let table: string[] = [];
+  let activeProfile: string | null = null;
+  const selectionScopes: Array<string | null> = [];
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.replace(/^\s+/, '');
     if (line === '' || line.startsWith('#')) continue;
@@ -212,13 +218,20 @@ export function configTextSelectsWindowsSandbox(text: string): boolean {
     const assignment = /^([A-Za-z0-9_\-."' ]+?)\s*=\s*(.*)$/.exec(line);
     if (!assignment) continue;
     const keyPath = [...table, ...normalizeKeyPath(assignment[1])];
+    const value = assignment[2].trim();
+    if (keyPath.length === 1 && keyPath[0] === 'profile') {
+      activeProfile = value.replace(/\s+#.*$/, '').replace(/^["']|["']$/g, '');
+      continue;
+    }
     const last = keyPath[keyPath.length - 1];
     const parent = keyPath[keyPath.length - 2];
-    if (last === 'sandbox' && parent === 'windows') return true;
-    if (last === 'windows' && assignment[2].trim().startsWith('{')) return true;
-    if (LEGACY_WINDOWS_SANDBOX_FEATURES.includes(last)) return true;
+    const selects = (last === 'sandbox' && parent === 'windows')
+      || (last === 'windows' && value.startsWith('{'))
+      || LEGACY_WINDOWS_SANDBOX_FEATURES.includes(last);
+    if (!selects) continue;
+    selectionScopes.push(keyPath[0] === 'profiles' && keyPath.length > 2 ? keyPath[1] : null);
   }
-  return false;
+  return selectionScopes.some((scope) => scope === null || scope === activeProfile);
 }
 
 /** The Codex config files whose Windows selection the reviewer would inherit: user, then project. */
