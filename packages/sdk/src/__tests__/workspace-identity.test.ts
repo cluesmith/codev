@@ -22,8 +22,8 @@ afterAll(() => {
 });
 
 describe('resolveWorkspaceIdentity', () => {
-  it('is the real path of an existing directory', () => {
-    expect(resolveWorkspaceIdentity(join(root, 'repo'), 'darwin')).toBe(realpathSync(join(root, 'repo')));
+  it('is the OS-native real path of an existing directory (8.3 names expanded, on-disk case)', () => {
+    expect(resolveWorkspaceIdentity(join(root, 'repo'), 'darwin')).toBe(realpathSync.native(join(root, 'repo')));
   });
 
   it('dereferences a symlink to its target', () => {
