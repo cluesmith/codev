@@ -67,13 +67,16 @@ const PULL_REQUEST_TTL_MS = 60_000;
  * (colored status letter on each changed-file row).
  *
  * Why the TTL: VSCode re-queries an *expanded* tree node's children on
- * every `onDidChangeTreeData` — which `BuildersProvider` fires on each SSE
- * event and the 60s overview poll. Without a cache, every tick would spawn
+ * every `onDidChangeTreeData` — which the act-mode trees fire on each overview
+ * change and, for an expanded builder row, every 15 s
+ * (`ExpandedBuilderRefresher`). Without a cache, every redraw would spawn
  * `git` for every expanded builder. The TTL caps that to ~1 spawn /
  * interval / expanded builder; collapsed builders never call `getChildren`.
  */
 export class BuilderDiffCache {
   private readonly cache = new Map<string, { ts: number; result: BuilderDiffResult }>();
+  /** builderId → an in-flight computation, so concurrent `getChildren` calls share one set of git spawns. */
+  private readonly inFlight = new Map<string, Promise<BuilderDiffResult>>();
   /** prId → the PR's last computed file list. Separate from `cache` so ids never collide. */
   private readonly prCache = new Map<string, { ts: number; result: PullRequestDiffResult }>();
   /** prId → an in-flight load, so concurrent `getChildren` calls share one forge call + fetch. */
@@ -109,12 +112,25 @@ export class BuilderDiffCache {
     return this.decorations.get(uri.toString());
   }
 
-  async getDiff(builderId: string, worktreePath: string): Promise<BuilderDiffResult> {
+  /**
+   * A builder's changed files, from cache within the TTL. Concurrent misses for one builder share
+   * a single computation (four git spawns), as PR loads do (Issue #2036).
+   */
+  getDiff(builderId: string, worktreePath: string): Promise<BuilderDiffResult> {
     const hit = this.cache.get(builderId);
     if (hit && Date.now() - hit.ts < this.ttlMs) {
-      return hit.result;
+      return Promise.resolve(hit.result);
     }
+    const pending = this.inFlight.get(builderId);
+    if (pending) { return pending; }
+    const run: Promise<BuilderDiffResult> = this.computeDiff(builderId, worktreePath).finally(() => {
+      if (this.inFlight.get(builderId) === run) { this.inFlight.delete(builderId); }
+    });
+    this.inFlight.set(builderId, run);
+    return run;
+  }
 
+  private async computeDiff(builderId: string, worktreePath: string): Promise<BuilderDiffResult> {
     let result: BuilderDiffResult;
     try {
       const { baseRef, changes, binaryPaths } = await getBuilderChanges(worktreePath);
@@ -139,6 +155,7 @@ export class BuilderDiffCache {
   /** Drop a builder's cached diff + decorations (e.g. after cleanup). */
   invalidate(builderId: string): void {
     this.cache.delete(builderId);
+    this.inFlight.delete(builderId);
     this.syncDecorations(builderId, '', { baseRef: '', files: [] });
   }
 

@@ -585,6 +585,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	// count; the rest stay on registerTreeDataProvider.
 	const buildersProvider = new BuildersProvider(overviewCache, builderDiffCache);
 	buildersView = vscode.window.createTreeView('codev.agents', { treeDataProvider: buildersProvider });
+	context.subscriptions.push(buildersProvider.attachView(buildersView));
 	// The Codev Cockpit (Spec 1963): one tree, Tower → workspaces → architects →
 	// builders. This window's workspace acts (same rows as Agents, scoped ids);
 	// every other workspace navigates to its own window.
@@ -602,6 +603,7 @@ export async function activate(context: vscode.ExtensionContext) {
 		),
 	});
 	const cockpitView: vscode.TreeView<CockpitNode> = vscode.window.createTreeView(COCKPIT_VIEW_ID, { treeDataProvider: cockpitProvider });
+	context.subscriptions.push(cockpitProvider.attachView(cockpitView));
 	// The Decisions panel (Spec 1963): one per window, for this window's workspace, with every Tower
 	// call made here. Its serializer restores an open panel after a window reload.
 	// Whether the window has a workspace is read from its folders, not from the connection manager:

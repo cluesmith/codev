@@ -11,6 +11,7 @@ import { dormantGroupRow, targetOf, workspaceRow, type WorkspaceTarget } from '.
 import { ArchitectTreeBuilder, REMOTE_CONTEXT, navigateTooltip, openWorkspaceCommand, type AgentTarget } from './architect-tree.js';
 import { architectGrouping } from './builder-grouping.js';
 import { BuilderGroupTreeItem, BuilderTreeItem, IdleArchitectsGroupTreeItem } from './builder-tree-item.js';
+import { ExpandedBuilderRefresher, type RefresherView } from './expanded-builder-refresher.js';
 import type { ActingRows } from './agent-tree-hosts.js';
 import { workspaceDevSlot, type WorkspaceDevSlot } from './workspace.js';
 
@@ -185,6 +186,8 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, Ac
   private attemptFailed: boolean;
   /** See `resolveWorktreeConfig`; `undefined` until fetched, and again once dropped. */
   private worktreeConfig: HeldWorktreeConfig | undefined;
+  /** Re-queries an expanded builder row's files; set by `attachView`. */
+  private expandedBuilders: ExpandedBuilderRefresher<CockpitNode> | undefined;
 
   constructor(private readonly options: CockpitProviderOptions) {
     const { connectionManager, terminalManager, towerCache, overviewCache } = options;
@@ -213,6 +216,7 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, Ac
   }
 
   dispose(): void {
+    this.expandedBuilders?.dispose();
     for (const sub of this.subscriptions) { sub.dispose(); }
     this.changeEmitter.dispose();
   }
@@ -266,6 +270,25 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, Ac
   }
 
   async getChildren(node?: CockpitNode): Promise<CockpitNode[]> {
+    const children = await this.childrenOf(node);
+    this.expandedBuilders?.observe(children);
+    return children;
+  }
+
+  /**
+   * Bind the Cockpit's tree view: while one of this workspace's builder rows is expanded and the
+   * view is visible, its changed files are re-queried on a timer (Issue #2036).
+   */
+  attachView(view: RefresherView<CockpitNode>): vscode.Disposable {
+    this.expandedBuilders = new ExpandedBuilderRefresher<CockpitNode>({
+      view,
+      fire: node => this.changeEmitter.fire(node),
+      builderExists: id => this.options.overviewCache.getData()?.builders.some(b => b.id === id) ?? false,
+    });
+    return this.expandedBuilders;
+  }
+
+  private async childrenOf(node?: CockpitNode): Promise<CockpitNode[]> {
     if (node === undefined) { return [{ kind: 'tower-root' }]; }
     if (node instanceof vscode.TreeItem) {
       const tree = this.treeOfRow(node);
