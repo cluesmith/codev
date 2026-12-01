@@ -49,6 +49,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PEER_MESSAGE_LIFETIME_MS } from '@cluesmith/codev-types';
 import { RingBuffer } from '../../terminal/ring-buffer.js';
 import {
   INERT_SCRIPT,
@@ -678,6 +679,37 @@ describe('Spec 1967 phase 9: afx send across Towers, end to end', () => {
       expect(relayCalls(id).filter((call) => call.status === 200), id).toHaveLength(1);
     }
     expect(towers.relay.inFlight(a.towerId, b.towerId).max).toBe(1);
+  }, 120_000);
+
+  it('a message whose 30 days run out while its sender is down is told to it once, when it starts (#2034)', async () => {
+    towers.relay.setOffline(b.towerId, true);
+    const sent = await sendFromA('architect:main', TO_B, 'Never accepted');
+    expect(sent.body, JSON.stringify(sent.body)).toMatchObject({ held: true, reason: 'tower-offline' });
+    const id = sent.body.mailboxId!;
+
+    await a.stop();
+    a.writeDb((db) => db.prepare('UPDATE peer_outbox SET sent_at = ? WHERE message_id = ?').run(Date.now() - PEER_MESSAGE_LIFETIME_MS, id));
+    const atStop = relayCalls(id).length;
+    await a.start();
+    await a.waitForTunnel();
+    expect(await waitFor(async () => outboxRow(id)?.state === 'expired', 30_000, 100), JSON.stringify(outboxRow(id))).toBe(true);
+    // A second start, and its recipient back, tell nothing again and send nothing.
+    await a.restart();
+    await a.waitForTunnel();
+    await a.activate(wsA);
+    towers.relay.setOffline(b.towerId, false);
+
+    const notices = mailOn(a).filter((row) => row.body.startsWith('Not delivered:') && row.body.includes(id));
+    expect(notices, JSON.stringify(notices)).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ workspace_path: wsA, to_agent: 'main', from_agent: 'af-mailbox', remote_tower_id: null });
+    expect(notices[0].body.split('\n')).toEqual([
+      expect.stringMatching(new RegExp(`^Not delivered: the message from architect:main to ${TO_B} \\(id ${id}, sent \\S+Z\\)\\.$`)),
+      'The message expired on this Tower before it could be sent.',
+      `It was held on this Tower until now, and is not sent again. Its text: afx inbox show ${id}`,
+    ]);
+    expect(atStop).toBeGreaterThan(0);
+    expect(relayCalls(id)).toHaveLength(atStop);
+    expect(mailFor(b, id)).toEqual([]);
   }, 120_000);
 
   it('the receiving Tower restarts with mail waiting for it: accepted there before its workspace runs, delivered once it does (#2034)', async () => {
