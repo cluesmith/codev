@@ -1,7 +1,9 @@
 /**
  * Issue #2036: the extension skips an SSE event that names another workspace, using the sdk's
- * client copy of Tower's workspace identity (`resolveWorkspaceIdentity`). These tests pin that
- * copy to Tower's canonical rule (`normalizeWorkspacePath` / `workspaceKey`), and pin the two
+ * client workspace identity (`resolveWorkspaceIdentity`). These tests pin it to Tower's canonical
+ * rule (`normalizeWorkspacePath` / `workspaceKey`): never "different" where Tower says "same",
+ * equal answers except for letter case, which the client folds where the filesystem does. They
+ * also pin the two
  * spellings Tower itself emits for one workspace (the agent-state broadcast's `workspace` and
  * the `/api/workspaces` `path`) to each other, so a spelling drift cannot silently send every
  * window down the full-fan-out fallback.
@@ -61,13 +63,32 @@ function spellings(): Array<[string, string, string]> {
   return pairs;
 }
 
-describe('resolveWorkspaceIdentity matches Tower for existing paths', () => {
-  it('gives the same same-or-different answer as normalizeWorkspacePath / workspaceKey', () => {
+describe('resolveWorkspaceIdentity agrees with Tower for existing paths', () => {
+  it('never calls two paths different workspaces when Tower calls them the same (no fail-closed)', () => {
     for (const [label, a, b] of spellings()) {
+      if (towerIdentity(a) === towerIdentity(b)) {
+        expect(resolveWorkspaceIdentity(a), label).toBe(resolveWorkspaceIdentity(b));
+      }
+    }
+  });
+
+  it('gives the same answer as Tower for every pair that differs in more than letter case', () => {
+    for (const [label, a, b] of spellings()) {
+      if (label.endsWith('case')) continue;
       const client = resolveWorkspaceIdentity(a) === resolveWorkspaceIdentity(b);
       const tower = towerIdentity(a) === towerIdentity(b);
       expect(client, label).toBe(tower);
     }
+  });
+
+  it('calls case variants of one folder the same workspace on a case-insensitive filesystem', () => {
+    // Tower's POSIX key keeps the caller's casing (#1870), so on macOS it can split one folder in
+    // two; the client must not, or a window opened through a case variant ignores its own events.
+    const variant = workspace.replace(/Repo$/, 'REPO');
+    let caseInsensitive = true;
+    try { realpathSync(variant); } catch { caseInsensitive = false; }
+    if (!caseInsensitive) return;
+    expect(resolveWorkspaceIdentity(variant)).toBe(resolveWorkspaceIdentity(workspace));
   });
 
   it('returns null for a path that does not exist, where Tower falls back to path.resolve (intentional)', () => {
