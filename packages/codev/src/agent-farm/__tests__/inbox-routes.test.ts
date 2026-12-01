@@ -265,9 +265,10 @@ describe('POST /api/inbox/:id/dismiss', () => {
     expect(JSON.parse(after._body)).toEqual([]);
     expect(mailbox.getById(holder.db, row.id)?.status).toBe('dismissed');
 
-    // The held-set changed → an overview-changed refresh fired.
+    // The held-set changed → an overview-changed refresh fired, scoped to the row's workspace so
+    // other workspaces' windows skip it (Issue #2036).
     expect(ctx.broadcastNotification).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'overview-changed' }),
+      expect.objectContaining({ type: 'overview-changed', workspace: WS }),
     );
   });
 

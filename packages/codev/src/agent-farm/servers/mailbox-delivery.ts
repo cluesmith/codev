@@ -230,9 +230,11 @@ export interface DeliveryPorts {
    * 1313, Phase 7). Called whenever the held SET changes via this module — a delivery
    * here removes a held row; the other transitions (hold/supersede/dismiss) fire it
    * from their own call sites. Cheap and idempotent (it only triggers a refetch), so an
-   * extra fire is harmless. A no-op in unit fakes.
+   * extra fire is harmless. A no-op in unit fakes. `workspacePath` scopes the broadcast to the
+   * workspace whose held set changed, so only that workspace's views refetch (Issue #2036);
+   * omitted for a change spanning workspaces.
    */
-  onHeldStateChange(): void;
+  onHeldStateChange(workspacePath?: string): void;
   /**
    * Fire the SSE `mailbox-escalation` event when a held row crosses the escalation age
    * (Spec 1313, Phase 7). VISIBILITY ONLY — the caller never delivers as a result. A
@@ -1019,7 +1021,7 @@ export async function deliverAgentMail(
   // itself) is the accepted gate→write race in the spec's Risks table.
   const current = getById(db, row.id);
   if (!current || current.status !== 'held' || current.release_hold === 1) {
-    ports.onHeldStateChange(); // the held set changed under us → refresh the indicator
+    ports.onHeldStateChange(workspacePath); // the held set changed under us → refresh the indicator
     return { delivered: [], reason: null };
   }
   // Spec 1967: a row from another Tower is delivered only while the switch and a grant still
@@ -1028,7 +1030,7 @@ export async function deliverAgentMail(
   // while it waited.
   if (current.remote_tower_id !== null && !ports.remoteDeliveryAllowed(current)) {
     holdForRelease(db, current.id, ports.now());
-    ports.onHeldStateChange();
+    ports.onHeldStateChange(workspacePath);
     return { delivered: [], reason: null };
   }
 
@@ -1214,7 +1216,7 @@ export async function deliverAgentMail(
   if (result.status === 'contended') return hold('busy');
   if (result.status === 'aborted') {
     if (result.abort.kind === 'row-resolved') {
-      ports.onHeldStateChange(); // the held set changed under us → refresh the indicator
+      ports.onHeldStateChange(workspacePath); // the held set changed under us → refresh the indicator
       return { delivered: [], reason: null };
     }
     // Carry the in-lock refusal's detail and re-drain delay through (Issue #1473): an input
@@ -1252,11 +1254,11 @@ export async function deliverAgentMail(
   // dismissed/superseded during the paced write — accept that terminal state and do not
   // broadcast a delivery for it.
   if (!markDelivered(db, row.id, ports.now())) {
-    ports.onHeldStateChange();
+    ports.onHeldStateChange(workspacePath);
     return { delivered: [], reason: null };
   }
   ports.broadcast(broadcastForRow(current, ports.now()));
-  ports.onHeldStateChange(); // a held row left the set → refresh the indicator count
+  ports.onHeldStateChange(workspacePath); // a held row left the set → refresh the indicator count
   ports.log(`[mailbox] delivered ${row.id} → ${toAgent} @ ${path.basename(workspacePath)}`);
 
   // Echo verification (Issue #1573) still runs — it is the only end-to-end evidence the bytes

@@ -221,9 +221,9 @@ const __dirname = path.dirname(__filename);
 const overviewCache = new OverviewCache({ probe: probeGhGraphqlRateLimit });
 
 /**
- * Forget the overview builds shared across requests (Issue #2036). Tower calls this on every
- * `overview-changed` broadcast, so the refetch the broadcast triggers in each window builds from
- * state after the change instead of reusing a build from before it.
+ * Forget the overview builds shared across requests (Issue #2036). Tower calls this on every SSE
+ * broadcast, so the refetch the broadcast triggers in each window builds from state after the
+ * change instead of reusing a build from before it.
  */
 export function dropSharedOverviewBuilds(): void {
   overviewCache.dropSharedBuilds();
@@ -2355,7 +2355,7 @@ async function notifyHubOfRuling(workspacePath: string, message: string, log: Ro
     fromWorkspace: workspacePath,
   });
   const ports = makeDeliveryPorts(log);
-  ports.onHeldStateChange();
+  ports.onHeldStateChange(workspacePath);
   try {
     const outcome = await deliverAgentMailSerialized(ports, db, workspacePath, toAgent);
     getMailboxDrainer().noteOutcome(workspacePath, toAgent, outcome);
@@ -2385,7 +2385,7 @@ function holdAndRespond(
     `Message held (${reason}) → ${input.toAgent} @ ${path.basename(input.workspacePath)} (mailbox ${row.id.slice(0, 8)}...)`,
   );
   // A new held row appeared → refresh the held-count indicator (Spec 1313, Phase 7).
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: `held ${reason}` });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: `held ${reason}`, workspace: input.workspacePath });
   sendJson(res, 200, {
     ok: true,
     terminalId: input.terminalId ?? null,
@@ -2530,7 +2530,7 @@ function handleDelayedSend(
     notBefore,
   });
   // A new held (scheduled) row appeared → refresh the held-count indicator (Phase 7).
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'scheduled' });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'scheduled', workspace: workspacePath });
 
   if (interrupt) {
     // Change 2 reshape: an in-memory timer that fires ONLY the Ctrl+C at due time. It writes
@@ -3124,7 +3124,7 @@ async function handleSend(
   // The message stayed held → a new held row is in the set; refresh the indicator
   // count (Spec 1313, Phase 7). The delivered branch above needs no fire — the
   // delivery path's onHeldStateChange already broadcast when the row left the set.
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: `held ${reason}` });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: `held ${reason}`, workspace: result.workspacePath });
   sendJson(res, 200, {
     ok: true,
     terminalId: result.terminalId,
@@ -3251,8 +3251,11 @@ function handleInboxDismiss(
   }
   const id = decodeURIComponent(match[1]);
   const db = getGlobalDb();
+  const dismissing = getMailboxById(db, id);
   if (dismissMailbox(db, id)) {
-    ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'dismissed' });
+    ctx.broadcastNotification({
+      type: 'overview-changed', title: 'Held mail changed', body: 'dismissed', workspace: dismissing?.workspace_path,
+    });
     ctx.log('INFO', `Inbox: dismissed held message ${id.slice(0, 8)}...`);
     sendJson(res, 200, { ok: true, kind: 'mailbox' } satisfies InboxDismissResponse);
     return;
@@ -3327,7 +3330,7 @@ async function handleInboxRelease(
     return;
   }
   const row = getMailboxById(db, id)!;
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'released' });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'released', workspace: row.workspace_path });
   ctx.log('INFO', `Inbox: released message ${id.slice(0, 8)}... for ${row.to_agent}; it is delivered through the gate`);
   void getMailboxDrainer().scheduleDrain(row.workspace_path, row.to_agent);
   sendJson(res, 200, { id, workspacePath: row.workspace_path, toAgent: row.to_agent } satisfies InboxReleaseResponse);
