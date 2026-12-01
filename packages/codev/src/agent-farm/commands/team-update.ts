@@ -7,9 +7,10 @@
  * Spec 587: Team Tab in Tower Right Panel.
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
+import * as yaml from 'js-yaml';
 import { findWorkspaceRoot } from '../utils/index.js';
 import { teamMessage } from './team.js';
 import { executeForgeCommandSync } from '../../lib/forge.js';
@@ -21,6 +22,61 @@ import { executeForgeCommandSync } from '../../lib/forge.js';
 export interface TeamEvent {
   type: 'spawn' | 'gate' | 'merge' | 'review';
   description: string;
+}
+
+/** `42-name`, `0042-name`, `bugfix-42-name` → `42`. */
+const PROJECT_DIR_ID = /^(?:[a-z]+-)?0*(\d+)-/;
+
+/** A top-level review file named for a numeric id: `codev/reviews/0042-name.md` → `42`. */
+const REVIEW_FILE_ID = /^codev\/reviews\/0*(\d+)-[^/]*\.md$/;
+
+/** Names of the gates in a porch status.yaml whose `approved_at` is after `since`. */
+function recentlyApprovedGates(statusPath: string, since: Date): string[] {
+  let state: unknown;
+  try {
+    state = yaml.load(fs.readFileSync(statusPath, 'utf-8'));
+  } catch {
+    return [];
+  }
+  const gates = (state as { gates?: unknown } | null)?.gates;
+  if (!gates || typeof gates !== 'object') return [];
+  return Object.entries(gates as Record<string, { status?: unknown; approved_at?: unknown } | null>)
+    .filter(([, gate]) => {
+      if (gate?.status !== 'approved' || gate.approved_at == null) return false;
+      const approvedAt = new Date(gate.approved_at as string | Date);
+      return approvedAt > since;
+    })
+    .map(([name]) => name);
+}
+
+/**
+ * Ids of the reviews added to the checked-out branch since `since`, each once, without
+ * leading zeros. `--first-parent` dates a review that arrived through a merge by the merge,
+ * not by the builder's original commit. Files not named for a numeric id are skipped.
+ */
+function recentlyAddedReviewIds(workspacePath: string, since: Date): string[] {
+  let log: string;
+  try {
+    log = execFileSync(
+      'git',
+      [
+        '-c', 'core.quotePath=false',
+        'log', '--first-parent', '-m', `--since=${since.toISOString()}`,
+        '--diff-filter=A', '--name-only', '--relative', '--format=',
+        'HEAD', '--', 'codev/reviews/',
+      ],
+      { cwd: workspacePath, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] },
+    );
+  } catch {
+    // Not a git repo, or no commits yet — nothing to report
+    return [];
+  }
+  const ids = new Set<string>();
+  for (const file of log.split('\n')) {
+    const id = file.trim().match(REVIEW_FILE_ID)?.[1];
+    if (id) ids.add(id);
+  }
+  return [...ids];
 }
 
 /**
@@ -50,21 +106,17 @@ export async function collectEvents(workspacePath: string): Promise<TeamEvent[]>
     // git log may fail if no repo — skip silently
   }
 
-  // 2. Gate approvals: check status.yaml files for recent gate transitions
+  // 2. Gate approvals: read the approval timestamps porch records in status.yaml.
+  // The file's mtime says nothing — a checkout rewrites every status.yaml (#2032).
   try {
     const projectsDir = path.join(workspacePath, 'codev', 'projects');
     if (fs.existsSync(projectsDir)) {
       for (const entry of fs.readdirSync(projectsDir)) {
+        const id = entry.match(PROJECT_DIR_ID)?.[1];
         const statusPath = path.join(projectsDir, entry, 'status.yaml');
-        if (!fs.existsSync(statusPath)) continue;
-        const stat = fs.statSync(statusPath);
-        if (stat.mtime > oneHourAgo) {
-          const content = fs.readFileSync(statusPath, 'utf-8');
-          // Strict check: look for "approved: true" (not just "approved" substring)
-          if (/^approved:\s*true/m.test(content)) {
-            const id = entry.split('-')[0];
-            events.push({ type: 'gate', description: `Gate approved for #${id}` });
-          }
+        if (!id || !fs.existsSync(statusPath)) continue;
+        for (const gate of recentlyApprovedGates(statusPath, oneHourAgo)) {
+          events.push({ type: 'gate', description: `Gate ${gate} approved for #${id}` });
         }
       }
     }
@@ -91,21 +143,11 @@ export async function collectEvents(workspacePath: string): Promise<TeamEvent[]>
     // Forge concept may not be available — skip silently
   }
 
-  // 4. Completed reviews: recently modified files in codev/reviews/
-  try {
-    const reviewsDir = path.join(workspacePath, 'codev', 'reviews');
-    if (fs.existsSync(reviewsDir)) {
-      for (const file of fs.readdirSync(reviewsDir).filter(f => f.endsWith('.md'))) {
-        const filePath = path.join(reviewsDir, file);
-        const stat = fs.statSync(filePath);
-        if (stat.mtime > oneHourAgo) {
-          const id = file.split('-')[0];
-          events.push({ type: 'review', description: `Review completed for #${id}` });
-        }
-      }
-    }
-  } catch {
-    // Skip silently
+  // 4. Completed reviews: review files ADDED to the checked-out branch in the last hour,
+  // read from git history. Never from mtime — a checkout, pull or rebase rewrites every
+  // file in codev/reviews/ and would report all of them (#2032).
+  for (const id of recentlyAddedReviewIds(workspacePath, oneHourAgo)) {
+    events.push({ type: 'review', description: `Review completed for #${id}` });
   }
 
   return events;
