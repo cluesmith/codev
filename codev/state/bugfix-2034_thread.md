@@ -73,3 +73,5 @@ way. The outbox ends an expired row in one place (`expire`), so it is the same h
 the row ended (`onEndedLater`, `LateEnd`), in a transaction with the row; the words are the ones a send
 that expired already gets. No sweep, no schema change. Taken out, 7 unit tests and the two-Tower case
 fail. A glob that matched nothing made one local run the full unit suite a second time (11,418 pass).
+Both reviews again on `39174b5b1`: APPROVE. Taken from claude's: `afx inbox show` now names the reason
+`no-profile` too. Not taken: coalescing (again), the invariant throw (again), one long line in the skill.
