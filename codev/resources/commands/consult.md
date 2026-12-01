@@ -42,13 +42,48 @@ consult -m codex --model-id gpt-5.6-sol --prompt "Review this design"
 | Model | Alias | Backend | Shipped default model id | Notes |
 |-------|-------|---------|--------------------------|-------|
 | `gemini` | `pro` | Antigravity CLI (`agy`) | *(agy's own default — no pinned id)* | Agentic file access (`--sandbox --add-dir`), OAuth/subscription login. Skips non-blockingly if `agy` is missing/unauthed. |
-| `codex` | `gpt` | @openai/codex | `gpt-5.6-sol` (medium reasoning effort) | Read-only sandbox, no apps, plugins or MCP servers, thorough |
+| `codex` | `gpt` | @openai/codex | `gpt-5.6-sol` (medium reasoning effort) | Read-only sandbox, no apps, plugins or MCP servers, thorough. A code review that could not read the workspace fails ([Windows](#codex-on-windows)) |
 | `claude` | `opus` | Your installed `claude` CLI (`claude -p`) | `claude-opus-5` | Read-only (Read/Glob/Grep); your `claude` login by default ([auth](#claude-auth-subscription-vs-metered-api)) |
 | `hermes` | - | hermes CLI (`hermes chat -q`) | *(hermes' own default)* | Uses Hermes agent as consult backend |
 
 > **The codex lane's `-sol` suffix is load-bearing.** Plain `gpt-5.6` and `gpt-5.6-codex` are both
 > rejected by Codex when running on a ChatGPT account (`The '<id>' model is not supported when
 > using Codex with a ChatGPT account.`). Don't "simplify" the id — a unit test pins it.
+
+### Codex on Windows
+
+On Windows, Codex starts commands in its read-only sandbox only when a Windows sandbox is selected.
+With none, every command the reviewer runs is refused ("blocked by policy") and it reads nothing
+(reported on one machine with Codex 0.167.2 and 0.169.0, #2037).
+
+- **The lane selects one for you.** When neither `~/.codex/config.toml` (or `$CODEX_HOME`) nor the
+  project's `.codex/config.toml` selects a Windows sandbox, the codex lane passes
+  `windows.sandbox = "unelevated"` to the reviewer only: it needs no admin rights, and your config
+  files are never written. Your own selection (`[windows] sandbox = "..."`, or a legacy
+  `[features]` Windows sandbox flag set to `true`) always wins. The `[CODEX] isolation:` line says
+  which applies. *Verified on a Windows machine with Codex 0.167.0 (#2037): with no selection a
+  review ran no command; with the `unelevated` default it read the workspace and a write was
+  refused. The Windows CI runners (x64 and ARM64) check the sandbox mechanism on every run.*
+- **A review that could not read the workspace fails**, on every platform. Each run prints
+  `[CODEX] commands: N ran, M rejected`. The consultation exits non-zero and writes no review file,
+  so porch does not advance on it, when:
+  - every command the reviewer tried was refused (any review type); or
+  - a code review (`impl`, `pr`, `integration`) ran no command at all. **On Windows** that alone
+    fails the review. **On macOS and Linux** one sandboxed read of a workspace file decides it
+    (`codex sandbox`, no model call): refused fails the review; works, or cannot run at all, keeps
+    it with a warning. The read is not used on Windows because there `codex sandbox` and a review
+    take different paths: on the runners `codex sandbox` read a file with no selection, the state
+    in which a review refuses every command, so its result says nothing about the review.
+
+  When commands were refused, re-running will not help. On Windows the message says what to
+  change, depending on where the selection came from: if the lane's `unelevated` default was
+  refused, try `[windows] sandbox = "elevated"` (needs a one-time admin setup) or `"mxc"` in
+  `~/.codex/config.toml` and please report it on #2037; if your own selection was refused, the
+  message names the config file. A code review that ran no command on Windows says which selection
+  the lane passed and to re-run once before changing it.
+
+- `codev doctor` on Windows checks the sandbox mechanism with the same `codex sandbox` read (it
+  says so: it is not a check of a review) and, when the read is refused, gives the same advice.
 
 ### Cost reporting
 

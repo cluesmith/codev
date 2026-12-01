@@ -2197,7 +2197,10 @@ consult -m codex spec 42
   → runs:   codex mcp list --json  (same binary, cwd = workspace; names only, #2021)
   → spawns (via @openai/codex-sdk): codex exec --experimental-json --model gpt-5.6-sol --sandbox read-only
             --cd <workspace> --config model_instructions_file=<tmpfile> --config features.apps=false
-            --config features.plugins=false --config mcp_servers.<each listed>.enabled=false  (prompt on stdin)
+            --config features.plugins=false --config mcp_servers.<each listed>.enabled=false
+            [Windows, no user selection: --config windows.sandbox="unelevated"]  (prompt on stdin, #2037)
+  → after the stream: counts command_execution items; a review that could not read the
+    workspace fails (no review file), see "Codex blind-run rule" below
 
 consult -m claude spec 42
   → spawns: claude -p --output-format stream-json --verbose --tools Read,Glob,Grep
@@ -2207,6 +2210,23 @@ consult -m claude spec 42
                          "deny":["Read(//<claude config dir>)","Read(//<claude config dir>/**)"]}}'
             env: CLAUDE_CODE_TMPDIR=<sandbox>/claude-tmp-*, CLAUDE_CODE_DISABLE_AUTO_MEMORY=1  (prompt on stdin, #2021)
 ```
+
+**Codex blind-run rule (#2037).** A codex reviewer that cannot start commands answers "could not
+read" with a non-blocking `VERDICT: COMMENT`, and porch would pass the phase on it. The lane now
+tallies `command_execution` items (`codex-commands.ts`): any command with an exit code counts as
+ran; `failed`/`declined` with none as rejected. Every command rejected fails the consultation on any
+platform. A code review (`impl`, `pr`, `integration`: prompts that do not carry the code) that ran
+no command fails outright on Windows; elsewhere one `codex sandbox -P :read-only` read with the
+review's own `--config` overrides (`probeCodexSandboxRead`) decides: refused fails the review,
+works or cannot run keeps it with a warning. The read is not used on Windows because `codex
+sandbox` and a review take different paths there (measured on the runners: `codex sandbox` read
+with no selection, where a review refuses every command); `codev doctor` on Windows uses it only
+as a check of the sandbox mechanism and says so. The zero-command case
+exists because Codex emits a command's `Begin` only after its process starts, so a command refused
+at spawn (the Windows "blocked by policy" case) leaves no item. A failed consultation discards the
+output file, and porch re-emits the missing lane rather than advancing. The Windows sandbox
+selection itself lives in `consult/windows/codex-sandbox.ts` (Platform Layer layout): the lane
+passes `unelevated` only when neither the user's nor the project's Codex config selects one.
 
 **Model configuration** (top of `index.ts`):
 

@@ -812,6 +812,25 @@ describe('porch next', () => {
     expect(result.tasks![0].subject).toContain('remaining');
   });
 
+  it('does not advance when the codex lane failed and left no file, even with every other lane approving (#2037)', async () => {
+    const state = makeState({ build_complete: true });
+    setupState(testDir, state);
+
+    // A blind codex review now fails the consultation and leaves no file at its review path.
+    const projectDir = getProjectDir(testDir, '0001', 'test-feature');
+    fs.mkdirSync(projectDir, { recursive: true });
+    const content = `Review text that is long enough to pass the minimum length threshold for parsing.\n\n---\nVERDICT: APPROVE\n---`;
+    fs.writeFileSync(path.join(projectDir, '0001-specify-iter1-gemini.txt'), content);
+    fs.writeFileSync(path.join(projectDir, '0001-specify-iter1-claude.txt'), content);
+
+    const result = await next(testDir, '0001');
+
+    expect(result.status).toBe('tasks');
+    expect(result.phase).toBe('specify');
+    expect(result.tasks![0].subject).toBe('Run remaining consultations (codex)');
+    expect(result.tasks![0].description).toContain('consult -m codex');
+  });
+
   // --------------------------------------------------------------------------
   // Once phase (BUGFIX/verify) — emits single task
   // --------------------------------------------------------------------------

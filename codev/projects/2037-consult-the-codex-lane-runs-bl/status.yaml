@@ -1,0 +1,30 @@
+id: '2037'
+title: consult-the-codex-lane-runs-bl
+protocol: pir
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  plan-approval:
+    status: approved
+    requested_at: '2026-12-01T20:23:34.926Z'
+    approved_at: '2026-12-01T21:00:04.696Z'
+  dev-approval:
+    status: approved
+    requested_at: '2026-12-01T21:19:06.553Z'
+    approved_at: '2026-12-01T21:48:40.499Z'
+  pr:
+    status: approved
+    requested_at: '2026-12-01T22:01:14.594Z'
+    approved_at: '2026-12-01T23:08:15.423Z'
+iteration: 1
+build_complete: true
+history: []
+started_at: '2026-12-01T20:20:43.892Z'
+updated_at: '2026-12-01T23:08:18.338Z'
+pr_history:
+  - phase: review
+    pr_number: 2039
+    branch: builder/pir-2037
+    created_at: '2026-12-01T21:50:27.130Z'
+pr_ready_for_human: false
