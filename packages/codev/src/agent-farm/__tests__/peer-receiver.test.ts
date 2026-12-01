@@ -591,8 +591,11 @@ describe('a recipient whose workspace is not running', () => {
   const DETAIL = "The workspace codev is not running here. The message is delivered once it starts and the recipient's prompt is clear.";
 
   it('is accepted as held, saying why, and is delivered once its terminal is back', async () => {
-    expect(await f.receive(f.arrival())).toEqual({ v: 1, outcome: 'held', reason: 'no-live-pty', detail: DETAIL });
+    const request = f.arrival();
+    expect(await f.receive(request)).toEqual({ v: 1, outcome: 'held', reason: 'no-live-pty', detail: DETAIL });
     expect(f.rows()).toMatchObject([{ status: 'held', to_agent: 'main', reason: 'no-live-pty' }]);
+    // A second arrival is answered from the accepted-once row alone, before step 13: no detail.
+    expect(await f.receive(request)).toEqual({ v: 1, outcome: 'held', reason: 'no-live-pty', duplicate: true });
 
     f.terminals.set('main', composer('term-main'));
     await f.drain();

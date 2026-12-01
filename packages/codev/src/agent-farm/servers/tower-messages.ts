@@ -31,6 +31,7 @@ import {
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import {
+  findRegisteredWorkspace,
   findWorkspaceByAddressName,
   isSameWorkspace,
   printableAddressName,
@@ -547,7 +548,8 @@ export interface RegistryResolveResult {
  *   ({@link runningWorkspacePaths}), so the target workspace must be running (its
  *   agent's PTY may be dead); a stopped workspace is refused as not running, exactly
  *   as the live resolver refuses it, whatever entry the terminal map holds for it
- *   (Issue #1978).
+ *   (Issue #1978). Mail from another Tower is the exception, made in
+ *   {@link resolveRemoteRecipient} (#2034).
  *
  * A cleaned-up builder (`afx cleanup`) is deleted from global.db too, so it
  * correctly resolves to NOT_FOUND here — mail is only held for agents that still
@@ -666,8 +668,7 @@ export function liveGrantWorld(): GrantWorld {
  * is ambiguous.
  */
 function locateRegisteredWorkspace(address: PeerWireAddress): TargetWorkspace | ResolveError {
-  const registered = getRegisteredWorkspaces();
-  const found = findWorkspaceByAddressName(address.workspace, registered, registered.map((w) => w.workspacePath));
+  const found = findRegisteredWorkspace(address.workspace, getRegisteredWorkspaces());
   if (!found.ok) return { code: found.code, message: found.message };
   return { workspacePath: found.workspacePath, writtenName: address.workspace, isSendersOwn: false };
 }

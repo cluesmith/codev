@@ -30,7 +30,7 @@
 import type { AgentAddress, TowerRef } from '@cluesmith/codev-types';
 import { parseAddress, parseTowerRef } from '@cluesmith/codev-sdk/address';
 import {
-  findWorkspaceByAddressName,
+  findRegisteredWorkspace,
   isSameWorkspace,
   workspaceAddressName,
   type RegisteredWorkspace,
@@ -166,11 +166,7 @@ function shown(text: string): string {
 function lookUpWorkspace(written: string, world: GrantWorld): { ok: true; workspacePath: string } | GrantRefusal {
   // Every registered workspace counts here, running or not: a grant is for a workspace Tower
   // has registered (Decision 4), and it applies whenever that workspace runs.
-  const found = findWorkspaceByAddressName(
-    written,
-    world.registered,
-    world.registered.map((w) => w.workspacePath),
-  );
+  const found = findRegisteredWorkspace(written, world.registered);
   if (!found.ok) return refuse(found.code, found.message);
   return { ok: true, workspacePath: found.workspacePath };
 }
