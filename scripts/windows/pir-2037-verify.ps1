@@ -20,6 +20,7 @@
     2. `codex sandbox` with and without a Windows selection (decides the tie-breaker vs the fallback)
     3. The fix: a codex consult reads a file and a write is refused
     4. The failure path: CODEV_CODEX_WINDOWS_SANDBOX=off (test-only), an impl review fails loudly
+       with the blind-run message (a non-zero exit alone is not enough)
     5. A user selection wins: the isolation line credits your config
 #>
 param(
@@ -104,11 +105,13 @@ try {
   $review = Join-Path $Out '4-review-should-not-exist.txt'
   $env:CODEV_CODEX_WINDOWS_SANDBOX = 'off'
   try {
-    $code = Run-Node '4-consult-blind' @($consultJs, '-m', 'codex', '--type', 'impl', '--issue', '2037', '--output', $review)
+    $code = Run-Node '4-consult-blind' @($consultJs, '-m', 'codex', '--protocol', 'spir', '--type', 'impl', '--project-id', 'pir-2037', '--output', $review)
   } finally {
     Remove-Item Env:\CODEV_CODEX_WINDOWS_SANDBOX -ErrorAction SilentlyContinue
   }
-  Note ("4. blind impl review: exit $code, review file exists: " + (Test-Path $review) + " (expected: non-zero, False)")
+  # A non-zero exit alone could be any failure; the blind-run message is what this step checks.
+  $blind = Select-String -Path (Join-Path $Out '4-consult-blind.stderr.txt') -Pattern 'could not read the workspace' -Quiet
+  Note ("4. blind impl review: exit $code, review file exists: " + (Test-Path $review) + ", blind-run message: $blind (expected: non-zero, False, True)")
 
   # 5. A user selection wins. A temporary CODEX_HOME OUTSIDE -Out holds a copy of your auth and a
   #    config selecting unelevated (needs no admin setup). Deleted in finally, whatever happens.
