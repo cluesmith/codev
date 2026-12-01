@@ -11,3 +11,9 @@
 - The signature now includes the classified attention per builder/architect, so codex/agy working↔waiting flips via lastDataAt still fire.
 - Named #916 regression test through the new throttle; the expanded-row timer is a shared helper wired into both act-mode views (Agents + Cockpit own-workspace).
 - Windows suites=true covers sdk/core/codev units; of apps/vscode it runs only workspace-views-security.
+
+## Plan revision 2 (Tower stall evidence)
+- Profiled before designing. Live-Tower probe: the stall is linear in windows × fan-out (p99 48/86/118/197 ms for 1/2/4/8 simulated windows); it is not connection count or JSON size.
+- CPU profile of getOverview (shannon, 19 ms warm): ~44% loadCodevConfig re-read 4×/request, ~30% discoverBuilders, ~15% artifact dirs scanned twice. All sync fs on the event loop.
+- Added: fleet targeted per-workspace refetch + per-workspace LWW, a 1 s debounce max-wait, and Tower single-flight per workspace (copy before enrichment). The overview build's own sync cost goes to a follow-up (not small: loadCodevConfig is shared with the CLI).
+- The "after" latency measurement needs this branch's Tower running, i.e. a Tower restart: an owner decision at dev-approval.

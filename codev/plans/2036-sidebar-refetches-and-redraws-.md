@@ -77,6 +77,66 @@ today happens incidentally because every refetch fires. That is designed in belo
    right: real overview changes still redraw the whole tree (and re-query expanded children behind
    the TTL), which is correct; what stops is the per-call tick.
 
+### Tower stall per event (issue comment, 2026-12-01): profiled
+
+The architect's comment measured each `overview-changed` stalling Tower by about 200 ms
+(`GET /api/workspaces` p99 15 → 206 ms at 2 events/s; relayed-shell keystroke echo p90 12 →
+173 ms). The fan-out explanation was an inference, so I checked it before designing around it.
+
+**1. Event-loop stall vs concurrent fleet fan-outs**, against the live Tower. 7 active
+workspaces; a prober hits `GET /api/workspaces` every 15 ms; a burst of k simulated windows each do
+`fetchFleet`'s requests (`/api/workspaces` plus `/api/overview` for each active workspace):
+
+| Burst | Probe p99 |
+|---|---|
+| none | 19 ms |
+| 1 window fan-out | 48 ms |
+| 2 | 86 ms |
+| 4 | 118 ms |
+| 8 | 197 ms |
+| 8 × `/api/overview` for `cluesmith/codev` (78 KB) | 23 ms |
+| 8 × `/api/overview` for `cluesmith/shannon` (81 KB) | 151 ms |
+| 8 × `/api/workspaces` | 19 ms |
+
+- The stall grows linearly with windows × fan-out, about 25 ms of blocked event loop per window
+  per event, and it reproduces the reported ~200 ms.
+- **The inference holds:** the fleet fan-out is the multiplier.
+- It is **not** connection count (`/api/workspaces` ×8 is free) and **not** JSON size (two 80 KB
+  payloads differ sevenfold in cost).
+- The cost is per-workspace **synchronous** work in the overview build. Sequential
+  `/api/overview` times per workspace: 1 to 19 ms, and `shannon` alone is 19 ms.
+
+**2. CPU profile of `OverviewCache.getOverview`.** `node --cpu-prof` over 40 warm calls for
+`shannon`, run in a separate process against `main`'s built `dist` (not the live Tower). Warm average
+19.1 ms per call (`codev`: 3.5 ms). Forge sections were served from the in-memory 30 s cache, so
+no forge calls ran. Inclusive time inside `getOverview`:
+
+| Where | Share | What |
+|---|---|---|
+| `loadForgeConfig` → `loadCodevConfig` (+ `readProtocolJson`) | ~44% | the workspace config and protocol JSON re-read and re-parsed **several times per request** (`overviewPlan`, `overviewBackend`, `issueIdKindFor`, `resolveForgeConfig`) |
+| `discoverBuilders` | ~30% | `readdirSync` of `.builders/` plus each worktree's `status.yaml` |
+| `scanArtifactDir` | ~15% | `readdirSync` of specs/plans/reviews, done **twice** per request (backlog and recently-closed) |
+| `deriveBacklog`, SQLite open, regexes | rest | small |
+
+`readdir` and `readFileUtf8` are the top self-time entries. All of this is synchronous
+`fs` on Tower's event loop, so it blocks every relayed terminal while it runs.
+
+**What this changes in the plan**
+
+- Fewer events alone (the Tower broadcast split) reduces how often the stall happens, not its
+  size. Three more changes reduce its size:
+  - the fleet cache refetches only the named workspace (Proposed Change);
+  - a max-wait on the fleet debounce, so sustained events cannot starve it;
+  - Tower single-flight on concurrent overview builds of the same workspace.
+- Even with per-workspace refetch, a `shannon` event still makes **every** window fetch
+  `shannon`'s overview: W × 19 ms. Single-flight collapses those concurrent identical requests into
+  one build, because the windows' requests all start within a few ms of the same SSE event. That
+  is why it is in scope.
+- Making the overview build itself cheap (config memoization, builder discovery, one artifact
+  scan) is a real defect, but it is **not small**. `loadCodevConfig` is shared across Tower and
+  the CLI, and caching it changes config-freshness semantics everywhere. It belongs in a
+  follow-up, with this profile attached (see Risks).
+
 ## Proposed Change
 
 ### Tower: split transitions from timestamp-only changes
@@ -172,9 +232,39 @@ today happens incidentally because every refetch fires. That is designed in belo
     60 s rule. Classifications are discrete, so they add no per-request churn.
   - The 60 s rule remains only for the minute-granular `[elapsed]` badges. It keeps them as fresh
     as today's guaranteed bound (the 60 s poll) even with the poll set to `0`.
-- **`TowerFleetCache`** (`tower-cache.ts`): same rule. Fire only when the workspace list, any
-  attention summary, or any workspace's overview signature changed, or 60 s since the last fire.
-  It keeps listening to every workspace's events (cross-workspace is its job).
+- **`TowerFleetCache`** (`tower-cache.ts`):
+  - *Targeted refetch.* An event whose envelope names a workspace that is in the fleet refetches
+    **that workspace's overview only**: one request, not `listWorkspaces` plus N.
+    - Matching is by exact string. The fleet's `workspace.path` and the envelope's `workspace` are
+      both Tower's own spelling of the same key.
+    - An envelope naming a workspace *not* in the fleet (a newly activated one), an unscoped
+      event, a reconnect, and the 20 s poll all do the full fan-out, as today. So a mismatch fails
+      open to the full fetch, never to no fetch.
+    - Named workspaces arriving within one debounce window are collected into a set and fetched
+      together. Any unscoped event in the window upgrades that window to a full fan-out.
+  - *Last-write-wins per workspace.* A per-workspace sequence map replaces the single
+    `latestSeq`. A full fan-out bumps every listed workspace's sequence; a targeted fetch bumps only
+    its own. A landing commits only if its workspace's sequence is still current. So a slow full
+    fan-out cannot overwrite a newer targeted result for one workspace, and vice versa. A targeted
+    fetch that fails keeps last-known-good, as the full path does.
+  - *Debounce max-wait.* The 300 ms trailing debounce gets `REFRESH_MAX_WAIT_MS = 1000`: a refresh
+    runs no later than 1 s after the first pending event, however often events keep coming.
+    Today, events less than 300 ms apart starve it indefinitely: the second defect in the comment.
+  - *Signature-gated fire.* Fire only when the workspace list, any attention summary, or any
+    workspace's overview signature changed, or 60 s since the last fire (the same signature as
+    `OverviewCache`).
+  - It still listens to every workspace's events (cross-workspace is its job).
+- **Tower: single-flight overview builds** (`tower-routes.ts` `handleOverview`, `overview.ts`
+  `OverviewCache.getOverview`). Concurrent requests for the same workspace and the same active-builder
+  set share one in-flight `getOverview` promise.
+  - Each request then applies its own per-request enrichment (`lastDataAt`, `agentState`) to a
+    **copy** of the shared result's `builders` and `architects`, because `handleOverview` mutates
+    those rows today. That copy is the one correctness hazard of sharing, and it gets a test.
+  - Freshness is unchanged in practice: a joining request gets a build that started at most one
+    build-time (≤ 20 ms here) earlier, behind a forge cache that is already 30 s.
+  - The window's own `OverviewCache` fetch and the fleet's fetch of the same workspace collapse
+    the same way.
+
 - **`StatusProvider`** (`status.ts`): stop redrawing on `overview-changed`; keep connection,
   preflight and other SSE types. Nothing it renders comes from the overview.
 - **Expanded builder rows**: the 15 s refresh timer lives in a shared helper,
@@ -224,7 +314,11 @@ today happens incidentally because every refetch fires. That is designed in belo
   attention per builder and architect.
 - `apps/vscode/src/views/overview-data.ts` — scope filter, leading+trailing throttle,
   signature-gated fire.
-- `apps/vscode/src/views/tower-cache.ts:183-221` — signature-gated fire.
+- `apps/vscode/src/views/tower-cache.ts` — targeted per-workspace refetch, per-workspace
+  last-write-wins, debounce max-wait, signature-gated fire.
+- `packages/codev/src/agent-farm/servers/overview.ts` (`OverviewCache.getOverview`) and
+  `tower-routes.ts` (`handleOverview`, ~1644-1720) — single-flight per workspace + active set, with
+  per-request copy before enrichment.
 - `apps/vscode/src/views/status.ts:12` — ignore `overview-changed`.
 - `apps/vscode/src/views/expanded-builder-refresher.ts` — new, the shared expanded-row timer.
 - `apps/vscode/src/views/builders.ts`, `apps/vscode/src/views/cockpit.ts`, `extension.ts` (where
@@ -258,6 +352,19 @@ today happens incidentally because every refetch fires. That is designed in belo
 - **Alternative: scope the SSE stream server-side (per-workspace subscription).** Better long term,
   but it changes the `/api/events` contract for every client and the fleet cache needs all
   workspaces anyway. Client-side filtering gets the same effect here.
+- **Follow-up (not in this PR): the overview build's synchronous cost.** Profile above:
+  - forge/codev config re-read about four times per request (~44%);
+  - builder discovery (~30%);
+  - artifact directories scanned twice (~15%).
+
+  19 ms per call for a large workspace, all on Tower's event loop. Fixing it means memoizing
+  `loadCodevConfig` (shared with the CLI, so config-freshness semantics change everywhere) and
+  caching builder discovery against `status.yaml` changes. That is not small and touches another
+  subsystem. I'll ask the architect to file it with the profile attached; the raw `.cpuprofile`
+  and probe scripts go in the PR description.
+- **Risk: single-flight serves a shared object that a request mutates.** Mitigated by copying the
+  per-request rows before enrichment, and tested: two concurrent requests with different
+  `lastDataAt` sessions each see their own.
 - **Not addressed:** `hasReview`'s `readdirSync` per builder per render (`architect-tree.ts:836-850`)
   just runs far less often; typing latency over the relay (#1708) is not measured here.
 
@@ -286,7 +393,22 @@ today happens incidentally because every refetch fires. That is designed in belo
   - Three events, with a slow first fetch, end with the last server state committed and fired.
   - An event arriving while the leading fetch is in flight, and one arriving late in the window,
     each produce a trailing fetch that starts after that event.
-- `tower-cache` tests: unchanged fleet does not fire; a changed attention or overview does.
+- `tower-cache` tests:
+  - An unchanged fleet does not fire; a changed attention or overview does.
+  - A scoped event for a fleet workspace calls `getOverview(thatPath)` once, and neither
+    `listWorkspaces` nor the other workspaces' fetches.
+  - A scoped event for an unknown workspace, an unscoped event, and the poll each do the full
+    fan-out.
+  - Scoped plus unscoped events in one window give one full fan-out.
+  - Per-workspace last-write-wins: a slow full fan-out landing after a newer targeted fetch does not
+    overwrite that workspace; a failed targeted fetch keeps last-known-good.
+  - **Sustained events every 100 ms for 3 s** (fake timers) produce a refresh at least once per
+    second, not zero.
+- Tower single-flight tests (`overview` / route tests):
+  - Concurrent requests for one workspace call the build once.
+  - Different workspaces, or a different active set, build separately.
+  - A request after the shared build settles starts a new one.
+  - Per-request enrichment does not leak between requests that share a build.
 - `builder-diff-cache` test: two concurrent misses share one `getBuilderChanges` call.
 - `expanded-builder-refresher` tests:
   - An expanded, visible builder row gets a targeted refresh every 15 s.
@@ -315,6 +437,26 @@ today happens incidentally because every refetch fires. That is designed in belo
   `workspace-views-security.test.ts`, so it does **not** run the `sse-workspace-scope` or
   overview-cache units, and nothing drives an extension host or a live window's SSE path on
   Windows. Those run on Linux/macOS CI with a mocked `vscode`.
+
+**Tower stall and keystroke latency (dev-approval evidence)**
+
+- Same machine, same open windows and active-workspace count, before (`main`'s Tower) and after
+  (this branch's Tower). Synthetic events via `POST /api/notify` at 2 events/s, the issue
+  comment's method:
+  - `GET /api/workspaces` p99, probed every 15 ms;
+  - keystroke-echo p90 in a Tower-relayed shell.
+- Two runs each:
+  - **scoped events** (`workspace` set, as real agent-state events are): the targeted and
+    single-flight paths;
+  - **unscoped events**: these still drive a full fan-out per window, so only single-flight helps.
+    Recording both keeps the claim honest.
+- Plus a sustained 6 events/s run, to show the fleet view now updates at least once a second.
+- I'll reuse the architect's harness from the comment (headless-browser keystroke echo) if it is
+  shareable; otherwise I'll rebuild it in the scratchpad, and the PR says which.
+- **Needs a human decision:** measuring "after" means running this branch's Tower in place of
+  the live one, which is a Tower restart that only the owner can approve. The alternative is a
+  second Tower on another port, but it would not carry the same windows. I'll ask for that at
+  dev-approval, not do it on my own.
 
 **Manual, real Tower, browser (the dev-approval check)**
 
