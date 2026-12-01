@@ -237,6 +237,9 @@ export async function approveGate(
   // confirmation dialog and go straight to the relay decision.
   if (options?.skipConfirmation) {
     await relayApproval(client, workspacePath, builder, liveArchitects, gate, gateLabel, issueRef);
+    // The relay only sends the architect a message; the gate stays pending until the architect
+    // runs `porch approve`, whose broadcast refreshes the views. A shared build up to 1 s old
+    // (Issue #2036) is therefore never staler than what this refresh could show.
     cache?.refresh();
     return;
   }
@@ -259,6 +262,9 @@ export async function approveGate(
 
   if (selection === 'Approve') {
     await relayApproval(client, workspacePath, builder, liveArchitects, gate, gateLabel, issueRef);
+    // The relay only sends the architect a message; the gate stays pending until the architect
+    // runs `porch approve`, whose broadcast refreshes the views. A shared build up to 1 s old
+    // (Issue #2036) is therefore never staler than what this refresh could show.
     cache?.refresh();
     return;
   }

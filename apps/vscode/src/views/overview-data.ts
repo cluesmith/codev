@@ -9,8 +9,10 @@ export const SSE_REFRESH_WINDOW_MS = 300;
 
 /**
  * Longest time (ms) a committed refetch may go without firing `onDidChange` when only volatile
- * fields moved: keeps time-derived text (the minute-granular `[elapsed]` badges) as fresh as the
- * default 60 s periodic refresh guarantees, even with that refresh turned off.
+ * fields moved. It acts only when a refetch happens (an event, the periodic refresh, a manual
+ * refresh): with the default 60 s periodic refresh, time-derived text (the minute-granular
+ * `[elapsed]` badges) stays as fresh as before. With that refresh turned off and no events, nothing
+ * refetches and this cannot fire.
  */
 export const MAX_SILENT_COMMIT_MS = 60_000;
 

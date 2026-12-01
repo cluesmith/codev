@@ -71,8 +71,8 @@ const PULL_REQUEST_TTL_MS = 60_000;
  *
  * Why the TTL: VSCode re-queries an *expanded* tree node's children on
  * every `onDidChangeTreeData` — which the act-mode trees fire on each overview
- * change and, for an expanded builder row, every 15 s
- * (`ExpandedBuilderRefresher`). Without a cache, every redraw would spawn
+ * change and, for an expanded builder row, every TTL + 1 s
+ * (`ExpandedBuilderRefresher`, just past the TTL so each tick recomputes). Without a cache, every redraw would spawn
  * `git` for every expanded builder. The TTL caps that to ~1 spawn /
  * interval / expanded builder; collapsed builders never call `getChildren`.
  */

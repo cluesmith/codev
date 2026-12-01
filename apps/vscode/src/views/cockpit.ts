@@ -283,6 +283,8 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, Ac
     this.expandedBuilders = new ExpandedBuilderRefresher<CockpitNode>({
       view,
       fire: node => this.changeEmitter.fire(node),
+      // This window's workspace only: other workspaces' builder rows are navigate-mode leaves that
+      // never expand, so by design they get no timer.
       builderExists: id => this.options.overviewCache.getData()?.builders.some(b => b.id === id) ?? false,
     });
     return this.expandedBuilders;
