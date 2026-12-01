@@ -45,7 +45,7 @@ import {
   type PeerWireAddress,
   type PeerWireSenderAddress,
 } from '@cluesmith/codev-types';
-import { formatAddress, parseTowerRef, tryFormatAddress } from '@cluesmith/codev-sdk/address';
+import { formatAddress, parseAddress, parseTowerRef, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import { crossWorkspaceBuilderErrorMessage } from '../utils/agent-names.js';
 import type { CloudClient } from './cloud-client.js';
 import {
@@ -59,7 +59,7 @@ import {
 import { OutboxStoppedError, type FirstAnswer, type Outbox } from './outbox.js';
 import type { OwnRegistration, PeerList } from './peer-list.js';
 import { recordOutbound, type OutboundFacts } from './records.js';
-import { countHeldOutbox, insertOutbox } from './store.js';
+import { countHeldOutbox, insertOutbox, type PeerOutboxRow } from './store.js';
 import { isRemoteMessagingOn } from './switch.js';
 
 /** The options a local send may carry; each is refused for a recipient on another Tower (C7). */
@@ -651,6 +651,47 @@ function cloudRefusalMessage(reason: string, retryAfterSec: number | null, words
   return `Refused by Codev Cloud: ${why}`;
 }
 
+/** A refusal by Codev Cloud or the receiving Tower: who refused, and the reason in words for a person. */
+function refusalIn(
+  answer: ClassifiedAnswer,
+  words: RefusalWords,
+): { by: 'cloud' | 'peer'; reason: string; message: string; retryAfterSec: number | null } {
+  const body = answer.answer;
+  const by = answer.decidedBy === 'receiver' ? 'peer' : 'cloud';
+  const retryAfterSec = body !== null && 'retryAfterSec' in body && body.retryAfterSec !== undefined ? body.retryAfterSec : null;
+  // A key the cloud rejects refuses as a deregistered registration does (C12).
+  if (answer.reason === 'unauthenticated') return { by, reason: 'not-registered', message: NOT_REGISTERED_MESSAGE, retryAfterSec };
+  const reason = answer.reason ?? 'refused';
+  const message =
+    reason === 'no-relay'
+      ? noRelayMessage({ state: 'none', why: 'old-cloud' })
+      : by === 'peer'
+        ? peerRefusalMessage(reason, retryAfterSec, words)
+        : cloudRefusalMessage(reason, retryAfterSec, words);
+  return { by, reason, message, retryAfterSec };
+}
+
+/**
+ * The notice of a late refusal (#2034): a message its sender was told is held on this Tower,
+ * since refused. It says which message, and why in the words the send itself would have had;
+ * never the message's body, and nothing in the receiving Tower's own words. `own` and `peer`
+ * are the two Towers' names now.
+ */
+export function lateRefusalNotice(row: PeerOutboxRow, answer: ClassifiedAnswer, names: { own: string; peer: string | null }): string {
+  const parsed = parseAddress(row.toAddress);
+  if (!parsed.ok || parsed.address.tower === undefined) {
+    throw new Error(`sender: message ${row.messageId} is stored with an address that names no Tower`);
+  }
+  const { owner, tower, ...recipient } = parsed.address;
+  const words: RefusalWords = { own: names.own, peer: { towerId: row.peerTowerId, name: names.peer ?? tower }, recipient };
+  const from = row.fromAgent === null ? '' : ` from ${row.fromAgent}`;
+  return [
+    `Not delivered: the message${from} to ${row.toAddress} (id ${row.messageId}, sent ${new Date(row.sentAt).toISOString()}).`,
+    refusalIn(answer, words).message,
+    `It was held on this Tower until now, and is not sent again. Its text: afx inbox show ${row.messageId}`,
+  ].join('\n');
+}
+
 /** An answer that resolved the row, as the sender is told it. */
 function fromAnswer(answer: ClassifiedAnswer, messageId: string, bytes: number, words: RefusalWords): PeerSendResult {
   const { peer } = words;
@@ -662,22 +703,8 @@ function fromAnswer(answer: ClassifiedAnswer, messageId: string, bytes: number, 
       return { outcome: 'delivered', messageId, bytes, peer, detail, duplicate };
     case 'held':
       return { outcome: 'held', where: 'recipient', reason: answer.reason as PeerHeldReason, messageId, bytes, peer, detail, duplicate };
-    case 'refused': {
-      const by = answer.decidedBy === 'receiver' ? 'peer' : 'cloud';
-      const retryAfterSec = body !== null && 'retryAfterSec' in body && body.retryAfterSec !== undefined ? body.retryAfterSec : null;
-      // A key the cloud rejects refuses as a deregistered registration does (C12).
-      if (answer.reason === 'unauthenticated') {
-        return { outcome: 'refused', by, reason: 'not-registered', message: NOT_REGISTERED_MESSAGE, detail, retryAfterSec, messageId, peer };
-      }
-      const reason = answer.reason ?? 'refused';
-      const message =
-        reason === 'no-relay'
-          ? noRelayMessage({ state: 'none', why: 'old-cloud' })
-          : by === 'peer'
-            ? peerRefusalMessage(reason, retryAfterSec, words)
-            : cloudRefusalMessage(reason, retryAfterSec, words);
-      return { outcome: 'refused', by, reason, message, detail, retryAfterSec, messageId, peer };
-    }
+    case 'refused':
+      return { outcome: 'refused', ...refusalIn(answer, words), detail, messageId, peer };
     case 'not-verified':
     case 'unavailable':
     case 'answered':

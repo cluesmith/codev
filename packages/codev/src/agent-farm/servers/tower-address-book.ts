@@ -206,11 +206,11 @@ export function addressBook(from: SenderContext = {}): AddressBookResponse {
 /**
  * What discovery may list (Spec 1967, plan phase 10): every running workspace, in the
  * book's order, with its architects and builders as the book finds them, and whether each
- * has a live terminal. Only running ones: a name reaches no other (Spec 1940's address
- * book), so step 13 refuses mail to a stopped workspace, and Spec 1940 has a full grant show
- * "every active workspace". A registered agent of a running workspace with no live terminal
- * is listed, not live: mail for it is accepted and held. Shells are left out: no other Tower
- * ever reaches one.
+ * has a live terminal. Only running ones: Spec 1940 has a full grant show "every active
+ * workspace". Mail for an architect on record in a stopped workspace is held all the same
+ * (step 13, #2034), so an address can be sent to without being listed here. A registered
+ * agent of a running workspace with no live terminal is listed, not live: mail for it is
+ * accepted and held. Shells are left out: no other Tower ever reaches one.
  */
 export function discoverableWorkspaces(): DiscoveryWorkspace[] {
   const registered = getRegisteredWorkspaces();

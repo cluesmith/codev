@@ -396,13 +396,29 @@ function when(at: number, now: number): string {
   return at > now ? `${iso} (in ${formatDuration(at - now)})` : `${iso} (${formatDuration(now - at)} ago)`;
 }
 
+/** Why a peer held a message when it accepted it, and what ends the hold; the peer has the hold as it is now. */
+function heldThere(reason: string): string {
+  switch (reason) {
+    case 'no-live-pty':
+      return 'held there (no-live-pty): the recipient had no live terminal there. It is delivered when that agent is running again';
+    case 'busy':
+      return "held there (busy): it is delivered when the recipient's prompt is clear";
+    case 'held-for-release':
+      return 'held there (held-for-release): it waits until a human there releases it';
+    default:
+      return 'held there';
+  }
+}
+
 /** What a message for another Tower came to, or why it waits. */
 function outboxStatus(message: InboxOutboxMessage): string {
   switch (message.state) {
     case 'held':
       return message.inFlight ? `waiting for ${message.peerName ?? 'its peer'} (${message.reason}); being sent now` : `waiting for ${message.peerName ?? 'its peer'} (${message.reason})`;
     case 'accepted':
-      return `accepted by ${message.peerName ?? 'its peer'} (${message.lastOutcome ?? 'accepted'})`;
+      return message.lastOutcome === 'held'
+        ? `accepted by ${message.peerName ?? 'its peer'}, ${heldThere(message.reason)}`
+        : `accepted by ${message.peerName ?? 'its peer'} (${message.lastOutcome ?? 'accepted'})`;
     case 'refused':
       return `refused (${message.reason})`;
     case 'dismissed':

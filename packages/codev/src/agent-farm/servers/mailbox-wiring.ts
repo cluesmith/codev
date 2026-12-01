@@ -18,7 +18,7 @@ import { PEER_MIN_RETENTION_DAYS } from '../peer/store.js';
 import { terminalDeliverySignals, type PtySession } from '../../terminal/pty-session.js';
 import type { SessionScreen } from '../../terminal/session-screen.js';
 import { getWorkspaceTerminals, getTerminalManager } from './tower-terminals.js';
-import { broadcastMessage, resolveAgentInRegistry, isResolveError, liveGrantWorld } from './tower-messages.js';
+import { broadcastMessage, resolveAgentInRegistry, isResolveError, liveGrantWorld, senderAgent } from './tower-messages.js';
 import { remoteMailAllowed } from '../peer/receiver.js';
 import { submitMessagePaced } from './message-write.js';
 import {
@@ -38,7 +38,7 @@ import { getGlobalDb } from '../db/index.js';
 import { getArchitectByName } from '../state.js';
 import { formatBuilderMessage } from '../utils/message-format.js';
 import { formatVerdict, isUnverifiableVerdict } from '@cluesmith/codev-sdk/hold-verdict';
-import { supersede as supersedeMailbox, dismissHeldWithKey, NOTICE_SUPERSEDE_PREFIX } from '../db/mailbox.js';
+import { enqueue as enqueueMailbox, supersede as supersedeMailbox, dismissHeldWithKey, NOTICE_SUPERSEDE_PREFIX } from '../db/mailbox.js';
 import path from 'node:path';
 import {
   MailboxDrainer,
@@ -364,7 +364,7 @@ export function makeDeliveryPorts(log: LogFn): DeliveryPorts {
   };
 }
 
-/** Pseudo-sender identity for owner starvation notices (Spec 1313 round 3, change 3). */
+/** Pseudo-sender identity for Tower's own notices: starvation (Spec 1313 round 3, change 3) and late refusal (#2034). */
 const NOTICE_SENDER = 'af-mailbox';
 
 /** Supersede key for the single pending owner notice ABOUT a starving `toAgent`. */
@@ -516,6 +516,36 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
       `${info.streak > 1 ? `, streak ${info.streak}` : ''})`,
   );
   return true;
+}
+
+/**
+ * Tell the agent that sent a message to another Tower what became of it after its send
+ * returned (#2034): one ordinary held message, delivered through the gate. A sender no longer
+ * on record, or one that is no agent, leaves it to its workspace's front door. With no
+ * architect on record either, nobody is left to tell, and the log says so.
+ *
+ * Runs inside the transaction that ends the outbox row: it stores and schedules, and delivery
+ * starts after the commit.
+ */
+export function noticeToSender(log: LogFn, sender: { workspacePath: string; agent: string | null }, notice: string): void {
+  const from = { workspace: sender.workspacePath };
+  const agent = sender.agent === null ? null : senderAgent(sender.agent);
+  let to = resolveAgentInRegistry(agent ?? { kind: 'architect' }, from);
+  if (isResolveError(to)) to = resolveAgentInRegistry({ kind: 'architect' }, from);
+  if (isResolveError(to)) {
+    log('WARN', `[mailbox] a notice for ${sender.agent ?? 'a sender'} @ ${path.basename(sender.workspacePath)} has no one to go to (${to.message})`);
+    return;
+  }
+  enqueueMailbox(getGlobalDb(), {
+    workspacePath: to.workspacePath,
+    toAgent: to.agent,
+    body: notice,
+    formattedMessage: formatBuilderMessage(NOTICE_SENDER, to.agent, notice),
+    fromAgent: NOTICE_SENDER,
+    fromWorkspace: to.workspacePath,
+  });
+  broadcastHeldStateChange();
+  void ensureDrainer().scheduleDrain(to.workspacePath, to.agent);
 }
 
 /**

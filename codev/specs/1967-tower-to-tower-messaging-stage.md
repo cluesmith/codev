@@ -666,7 +666,11 @@ From here **the statement is used up**, whatever the outcome. Then, in this orde
 12. The payload parses as the kind's schema and fits its field rules (section 4): otherwise
     `malformed`. Then `sentAt` is not more than 5 minutes ahead of R's clock (`clock-skew`) nor
     more than 30 days old (`expired`), and the body is at most 48 KiB (`too-large`).
-13. The recipient resolves: otherwise `no-such-agent`; a shell is `not-addressable`.
+13. The recipient resolves among the workspaces and agents R has on record, whether or not its
+    workspace is running [#2034]: otherwise `no-such-agent`; a shell is `not-addressable`. (After a
+    reboot R is reachable before any of its workspaces runs, and what it has on record outlives the
+    reboot: refusing then would lose mail that S has held for it. A running workspace wins a name;
+    a name that two stopped ones answer to is `no-such-agent`.)
 14. A grant covers this peer and recipient: otherwise `no-grant`. Where several grants cover them
     with different modes, hold wins: the message is held for release if any of them holds it.
 15. R's limits: 30 a minute from this peer, 50 accepted but undelivered from this peer: otherwise
@@ -717,9 +721,10 @@ answer; any other status is C's.
 { "v": 1, "outcome": "not-verified" }
 ```
 
-- `held` reasons: `busy`, `no-profile`, `no-live-pty`, `held-for-release`.
-- `refused` reasons: `remote-off`, `no-grant`, `no-such-agent`, `not-addressable` (a shell, or a
-  terminal kind that is never a recipient), `rate-limited`, `too-large`, `expired`, `clock-skew`,
+- `held` reasons: `busy`, `no-profile`, `no-live-pty`, `held-for-release`. `no-live-pty` includes a
+  recipient whose workspace is not running, and R then says so in `detail` [#2034].
+- `refused` reasons: `remote-off`, `no-grant`, `no-such-agent` (nothing R has on record answers to
+  the address), `not-addressable` (a shell, or a terminal kind that is never a recipient), `rate-limited`, `too-large`, `expired`, `clock-skew`,
   `unsupported-version`, `mismatch`, `dismissed`, `malformed`.
 - With `rate-limited`, R sets `retryAfterSec` to the seconds left in its per-peer minute when that
   limit tripped, and omits it when the undelivered cap tripped (Codex round 2).
@@ -776,7 +781,7 @@ whether the agent has a live terminal. Refusals as for a message.
 | `delivered` (200) | Resolved: accepted, delivered |
 | `held` (200), any reason | Resolved: accepted, held at the recipient with that reason. S never sends it again; what happens next is the recipient's (Decision 5, "later changes are not pushed back") |
 | `duplicate: true` | Resolved as the state it reports: `delivered` or `held` as above; `refused` with `dismissed` ends it refused. It is the answer to a retry whose first answer was lost |
-| `refused` (200, or C's 400, 401, 404, 409, 413) | Ended: refused, with the reason; not sent again. The exception is `rate-limited` for mail already held at S (below) |
+| `refused` (200, or C's 400, 401, 404, 409, 413) | Ended: refused, with the reason; not sent again. If the send had already been answered `held`, S tells the sending agent by a message in its mailbox (section 10) [#2034]. The exception is `rate-limited` for mail already held at S (below) |
 | `not-verified` (200), C's `unavailable` (500, 502, 503, 504), an answer without the body once a relay has been stated, or no answer | Still held at S; retried |
 
 **Rate-limited mail** (Codex round 2; Departures, C4). A `rate-limited` refusal, from C's `429` or
@@ -895,6 +900,11 @@ So that both halves can check each other's understanding:
   nowhere. The Tower's reading is wider where a standard URL parser reads further than section 9's
   rule (a dot segment still written `%2e` after the one decoding, an encoded tab): C may let such
   a path through `/t/`, and the Tower answers it at the entry point.
+- A refusal that ends a message after its send was answered `held` is told to the sending agent,
+  once, by a message in its own mailbox on S: the message's id, its recipient, when it was sent, the
+  reason in the words the send itself would have had, and that it was not delivered. If that agent
+  is no longer on record the notice goes to its workspace's front door. Nothing more is sent to C or
+  R [#2034].
 - The session secret lives in the tunnel client's per-session state and nowhere else.
 - The Tower's own name is the slug from `auth_ok` and from the listing's `self`, never `auth_ok.name`.
 

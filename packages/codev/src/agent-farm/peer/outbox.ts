@@ -18,6 +18,9 @@
  *   cap of 2 minutes, whatever the listing says. When that answer said the peer or the route
  *   was gone (`tower-offline`, or the cloud unreachable), a listing fetched since, at the
  *   holding budget, that shows the peer online brings the retry forward.
+ * - **A late refusal.** A message refused once its sender has been told it is held here ends
+ *   like any other refusal, and the sending agent is told by a message of its own
+ *   ({@link OutboxDeps.onRefusedLater}); a sender still waiting is told by its answer alone.
  * - **The lifetime.** A row 30 days past its `sentAt` is marked expired and never sent.
  * - **Runs (G10, G12, G15).** Each answer a message gets extends or ends its peer's run in
  *   `peer_answer_runs`: five `not-verified` in a row mark the peer "not verifying", five
@@ -225,6 +228,12 @@ export interface OutboxDeps {
   registration(): OwnRegistration | null;
   /** The back-off's base: the protocol's 5 seconds; layer B passes milliseconds. */
   backoffBaseMs?: number;
+  /**
+   * A message was refused after its sender was told it is held here: the sending agent is told
+   * so (#2034). Called once per message, in the transaction that ends its row, so that the row
+   * is refused and the notice stored together; if this throws, the row stays held.
+   */
+  onRefusedLater(row: PeerOutboxRow, answer: ClassifiedAnswer): void;
   log(level: OutboxLogLevel, message: string): void;
   /** Mail waiting for a peer was added, sent or resolved: refresh what shows it. */
   onChanged?(): void;
@@ -538,7 +547,11 @@ export class Outbox {
       return;
     }
     const state = decision.act === 'accept' ? 'accepted' : 'refused';
-    const resolved = resolveOutbox(db, row.messageId, { state, outcome: answer.outcome, reason: answer.reason, attempted: true }, now);
+    const resolved = db.transaction(() => {
+      const ended = resolveOutbox(db, row.messageId, { state, outcome: answer.outcome, reason: answer.reason, attempted: true }, now);
+      if (ended && state === 'refused' && !fresh) this.deps.onRefusedLater(row, answer);
+      return ended;
+    })();
     if (!resolved) {
       this.deps.log('WARN', `Peer: message ${row.messageId} was resolved elsewhere while it was sent; the answer was ${describe(answer)}`);
     } else {

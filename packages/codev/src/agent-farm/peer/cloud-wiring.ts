@@ -20,10 +20,14 @@ import type { PeerCloudRouteDeps } from '../servers/peer-routes.js';
 import { CloudClient } from './cloud-client.js';
 import { Outbox } from './outbox.js';
 import { PeerList, type OwnRegistration } from './peer-list.js';
-import { Sender } from './sender.js';
+import { lateRefusalNotice, Sender } from './sender.js';
+import { peerNamer } from './surfaces.js';
 import { readSwitch } from './switch.js';
 
 type Log = (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
+
+/** Stores a notice for the agent that sent a message to another Tower, by the mailbox. */
+export type SenderNotifier = (sender: { workspacePath: string; agent: string | null }, notice: string) => void;
 
 let tunnelSession: () => TunnelPeerSession | null = () => null;
 let log: Log = () => {};
@@ -31,6 +35,10 @@ let wired: { client: CloudClient; list: PeerList } | null = null;
 let sending: { outbox: Outbox; sender: Sender } | null = null;
 /** What shows mail waiting for a peer (the held-mail indicator), once Tower has started the outbox. */
 let onOutboxChanged: () => void = () => {};
+/** Tells a sending agent something of its message after the send returned, once Tower has started the outbox. */
+let notifySender: SenderNotifier = () => {
+  throw new Error('peer: a sending agent is to be told, and Tower has not started the outbox');
+};
 
 /**
  * The test-only environment variable that sets the outbox's back-off base, in milliseconds
@@ -114,6 +122,10 @@ function peerSending(): { outbox: Outbox; sender: Sender } {
     list,
     registration: ownRegistration,
     backoffBaseMs: outboxBackoffBaseMs(),
+    onRefusedLater: (row, answer) => {
+      const names = { own: ownRegistration()?.towerName ?? 'this Tower', peer: peerNamer(getGlobalDb())(row.peerTowerId) };
+      notifySender({ workspacePath: row.fromWorkspacePath, agent: row.fromAgent }, lateRefusalNotice(row, answer, names));
+    },
     log: (level, message) => log(level, message),
     onChanged: () => onOutboxChanged(),
   });
@@ -147,10 +159,12 @@ export function peerOutbox(): Pick<Outbox, 'inFlightFor' | 'pausedBecause' | 'di
 
 /**
  * Tower has started: every peer's queue resumes from its durable rows. `onChanged` is told
- * whenever mail waiting for a peer is added, sent or resolved.
+ * whenever mail waiting for a peer is added, sent or resolved; `notify` stores a notice for
+ * the agent whose held message was refused.
  */
-export function startPeerOutbox(onChanged: () => void): void {
+export function startPeerOutbox(onChanged: () => void, notify: SenderNotifier): void {
   onOutboxChanged = onChanged;
+  notifySender = notify;
   peerSending().outbox.start();
 }
 
