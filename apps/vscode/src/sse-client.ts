@@ -7,9 +7,12 @@ export type SSEListener = (eventType: string, data: string) => void;
  * SSE client for Tower's /api/events endpoint.
  *
  * Filters heartbeats and dispatches every other event to listeners.
- * Throttling, if needed, is the consumer's responsibility (e.g. the
- * overview cache self-throttles via its `loading` guard) — coalescing
+ * Scoping and throttling are each consumer's responsibility: coalescing
  * here would silently drop payload-carrying events like `builder-spawned`.
+ * The overview cache ignores events for other workspaces, throttles the
+ * rest (one leading fetch plus one trailing per window) and fires only on
+ * a changed signature; the fleet cache debounces with a maximum wait and
+ * refetches only the workspace an event names (Issue #2036).
  */
 export class SSEClient {
   private eventSource: EventSource | null = null;

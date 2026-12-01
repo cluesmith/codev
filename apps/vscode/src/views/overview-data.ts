@@ -1,6 +1,18 @@
 import * as vscode from 'vscode';
 import type { OverviewData } from '@cluesmith/codev-types';
 import type { ConnectionManager } from '../connection-manager.js';
+import { WorkspaceScope } from '../sse-workspace-scope.js';
+import { overviewSignature } from './overview-signature.js';
+
+/** Window (ms) of the SSE refresh throttle: the first event fetches at once, the rest collapse. */
+export const SSE_REFRESH_WINDOW_MS = 300;
+
+/**
+ * Longest time (ms) a committed refetch may go without firing `onDidChange` when only volatile
+ * fields moved: keeps time-derived text (the minute-granular `[elapsed]` badges) as fresh as the
+ * default 60 s periodic refresh guarantees, even with that refresh turned off.
+ */
+export const MAX_SILENT_COMMIT_MS = 60_000;
 
 /**
  * Shared cache for /api/overview data.
@@ -16,6 +28,18 @@ import type { ConnectionManager } from '../connection-manager.js';
  * renders empty: `TowerClient.getOverview()` returns null only on request
  * failure, never for a valid-but-empty overview.
  *
+ * Refetching is scoped, throttled and change-gated (Issue #2036). Tower broadcasts every
+ * event to every window, and an agent used to produce one per tool call, so the cache used to
+ * refetch and fire for every event in every window, keeping the views' progress bar lit:
+ * - an event whose envelope names another workspace is ignored (`WorkspaceScope`, which fails
+ *   open: anything not provably another workspace refetches);
+ * - SSE-driven refetches are throttled: the first event fetches at once, and any event inside
+ *   the following `SSE_REFRESH_WINDOW_MS` schedules exactly one trailing fetch that starts after
+ *   it, so a burst still ends on the final server state;
+ * - `onDidChange` fires only when the overview's signature (`overviewSignature`) changed, or
+ *   when `MAX_SILENT_COMMIT_MS` passed since the last fire. Data is committed on every
+ *   successful fetch either way.
+ *
  * Freshen-on-reconnect is handled by the extension's own
  * `connectionManager.onStateChange('connected') -> overviewCache.refresh()`
  * wiring (see `extension.ts`), so this class only needs to react to SSE
@@ -25,17 +49,51 @@ import type { ConnectionManager } from '../connection-manager.js';
 export class OverviewCache {
   private data: OverviewData | null = null;
   private latestSeq = 0;
+  private firedSignature: string | null = null;
+  private firedAt = 0;
+  private throttleTimer: ReturnType<typeof setTimeout> | null = null;
+  private trailingPending = false;
+  private readonly scope: WorkspaceScope;
 
   private readonly changeEmitter = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changeEmitter.event;
 
   private readonly subscriptions: vscode.Disposable[] = [];
 
-  constructor(private connectionManager: ConnectionManager) {
-    // Refresh on every non-heartbeat SSE event.
+  constructor(
+    private connectionManager: ConnectionManager,
+    private readonly now: () => number = Date.now,
+  ) {
+    this.scope = new WorkspaceScope(() => connectionManager.getWorkspacePath());
+    // Refresh on every non-heartbeat SSE event this window cannot rule out as another workspace's.
     this.subscriptions.push(
-      connectionManager.onSSEEvent(() => { this.refresh(); }),
+      connectionManager.onSSEEvent((event) => { this.onSSEEvent(event?.data); }),
     );
+  }
+
+  /**
+   * Throttle an SSE-triggered refresh: fetch at once when no window is open, else mark one
+   * trailing fetch for the window's end. A trailing fetch reopens the window, so a sustained
+   * stream refetches once per window and the last event is always followed by a fetch.
+   */
+  private onSSEEvent(data: string | undefined): void {
+    if (this.scope.isForOtherWorkspace(data)) { return; }
+    if (this.throttleTimer !== null) {
+      this.trailingPending = true;
+      return;
+    }
+    this.refresh();
+    this.openThrottleWindow();
+  }
+
+  private openThrottleWindow(): void {
+    this.throttleTimer = setTimeout(() => {
+      this.throttleTimer = null;
+      if (!this.trailingPending) { return; }
+      this.trailingPending = false;
+      this.refresh();
+      this.openThrottleWindow();
+    }, SSE_REFRESH_WINDOW_MS);
   }
 
   getData(): OverviewData | null {
@@ -59,7 +117,8 @@ export class OverviewCache {
    * Transient reads never clobber last-known-good: a not-`connected` state (or
    * absent client) returns without touching the cache, and a failed fetch
    * (null result) is likewise ignored. Only a successful fetch — including a
-   * valid empty overview — commits a new value and fires the change event.
+   * valid empty overview — commits a new value; it fires the change event when the
+   * signature changed or the last fire is `MAX_SILENT_COMMIT_MS` old.
    */
   async refresh(): Promise<void> {
     const mySeq = ++this.latestSeq;
@@ -78,10 +137,19 @@ export class OverviewCache {
       return;
     }
     this.data = result;
+    const now = this.now();
+    const signature = overviewSignature(result, now);
+    if (signature === this.firedSignature && now - this.firedAt < MAX_SILENT_COMMIT_MS) { return; }
+    this.firedSignature = signature;
+    this.firedAt = now;
     this.changeEmitter.fire();
   }
 
   dispose(): void {
+    if (this.throttleTimer !== null) {
+      clearTimeout(this.throttleTimer);
+      this.throttleTimer = null;
+    }
     for (const sub of this.subscriptions) { sub.dispose(); }
     this.changeEmitter.dispose();
   }

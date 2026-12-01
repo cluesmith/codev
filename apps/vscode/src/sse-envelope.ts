@@ -9,6 +9,8 @@
 export interface SseEnvelope {
   type?: unknown;
   body?: unknown;
+  /** The workspace the event concerns, when Tower scoped it (`SSENotification.workspace`). */
+  workspace?: unknown;
 }
 
 /** Parse a raw SSE `data:` payload into its envelope, or null if it is not JSON. */
