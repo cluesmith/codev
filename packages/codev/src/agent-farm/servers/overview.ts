@@ -1094,6 +1094,17 @@ export interface OverviewCacheOptions {
 const FAILURE_WINDOW_MIN_MS = 60_000;
 const FAILURE_WINDOW_MAX_MS = 15 * 60_000;
 
+/** The single-flight key of one overview build: the workspace and its active builder set. */
+function overviewBuildKey(workspaceRoot: string, activeBuilderRoleIds: Set<string> | undefined): string {
+  if (activeBuilderRoleIds === undefined) return `${workspaceRoot}\0*`;
+  return `${workspaceRoot}\0${[...activeBuilderRoleIds].sort().join('\0')}`;
+}
+
+/** A caller's own copy of a shared build: the top level and each builder row, which callers enrich. */
+function copyForCaller(data: OverviewData): OverviewData {
+  return { ...data, builders: data.builders.map(builder => ({ ...builder })) };
+}
+
 export class OverviewCache {
   private prCache = new Map<string, CacheEntry<ForgePR[]>>();
   private issueCache = new Map<string, CacheEntry<ForgeIssueListItem[]>>();
@@ -1109,6 +1120,8 @@ export class OverviewCache {
   private failureWindows = new Map<string, { level: number; startedAt: number; ttl: number }>();
   /** Epoch of the last invalidate(); open-list entries fetched before it are stale once debounced. */
   private invalidatedAt = 0;
+  /** Overview builds in flight, keyed by `overviewBuildKey` (Issue #2036 single-flight). */
+  private buildsInFlight = new Map<string, Promise<OverviewData>>();
   private readonly limiter: ForgeRateLimiter;
   private readonly now: () => number;
 
@@ -1130,8 +1143,32 @@ export class OverviewCache {
    *   live terminal sessions. When provided, only worktrees matching an active
    *   session are included. When omitted, all discovered worktrees are returned
    *   (backward-compatible / unit-test friendly).
+   *
+   * Single-flight (Issue #2036): concurrent calls for the same workspace and the same active
+   * set share one build. Building is synchronous filesystem work on Tower's event loop (config,
+   * builder discovery, artifact scans), and an `overview-changed` broadcast makes every
+   * connected window ask for the same workspace within a few milliseconds, so without sharing,
+   * that work ran once per window and stalled every relayed terminal. Each caller receives its
+   * own copy of the top-level object and of every builder row, because `handleOverview`
+   * enriches those per request. `invalidate()` detaches in-flight builds, so a request after an
+   * invalidation never joins a build that started before it.
    */
-  async getOverview(workspaceRoot: string, activeBuilderRoleIds?: Set<string>): Promise<OverviewData> {
+  getOverview(workspaceRoot: string, activeBuilderRoleIds?: Set<string>): Promise<OverviewData> {
+    const key = overviewBuildKey(workspaceRoot, activeBuilderRoleIds);
+    let build = this.buildsInFlight.get(key);
+    if (build === undefined) {
+      const started = this.buildOverview(workspaceRoot, activeBuilderRoleIds);
+      build = started;
+      this.buildsInFlight.set(key, started);
+      const release = (): void => {
+        if (this.buildsInFlight.get(key) === started) this.buildsInFlight.delete(key);
+      };
+      started.then(release, release);
+    }
+    return build.then(copyForCaller);
+  }
+
+  private async buildOverview(workspaceRoot: string, activeBuilderRoleIds?: Set<string>): Promise<OverviewData> {
     const errors: { prs?: string; issues?: string } = {};
 
     // 1. Discover builders from .builders/ directory, then filter to live sessions
@@ -1384,6 +1421,7 @@ export class OverviewCache {
    */
   invalidate(): void {
     this.invalidatedAt = this.now();
+    this.buildsInFlight.clear();
     // Note: resolvedEnrichment is deliberately NOT cleared here. It must survive
     // invalidation so a cleanup-triggered refresh (which calls invalidate()) can
     // still fall back to a builder's resolved area instead of UNCATEGORIZED
