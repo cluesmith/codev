@@ -478,23 +478,70 @@ no forge calls ran. Inclusive time inside `getOverview`:
 
 **Tower stall and keystroke latency (dev-approval evidence)**
 
-- Same machine, same open windows and active-workspace count, before (`main`'s Tower) and after
-  (this branch's Tower). Synthetic events via `POST /api/notify` at 2 events/s, the issue
-  comment's method:
-  - `GET /api/workspaces` p99, probed every 15 ms;
-  - keystroke-echo p90 in a Tower-relayed shell.
-- Two runs each:
-  - **scoped events** (`workspace` set, as real agent-state events are): the targeted and
-    single-flight paths;
-  - **unscoped events**: these still drive a full fan-out per window, so only single-flight helps.
-    Recording both keeps the claim honest.
-- Plus a sustained 6 events/s run, to show the fleet view now updates at least once a second.
-- I'll reuse the architect's harness from the comment (headless-browser keystroke echo) if it is
-  shareable; otherwise I'll rebuild it in the scratchpad, and the PR says which.
-- **Needs a human decision:** measuring "after" means running this branch's Tower in place of
-  the live one, which is a Tower restart that only the owner can approve. The alternative is a
-  second Tower on another port, but it would not carry the same windows. I'll ask for that at
-  dev-approval, not do it on my own.
+Measured with the architect's shared harness, `/Users/amrmohamed/codev-latency-harness/`, so
+before and after are taken the same way. **"Before" is already recorded** in `before-rtt0.json` and
+`before-rtt150.json` (Tower as installed 2026-12-02, codev-vscode 3.3.8, IDE server 1.2.0) and is
+not re-measured. Nothing here runs until the owner gives the go at dev-approval.
+
+- **Cells**, in this order: off, 2/s, 6/s, off.
+  - 3 s warm-up per cell.
+  - Events are `POST /api/notify` `overview-changed` with `workspace` set:
+    - at 2/s, all name codev-ide;
+    - at 6/s, they rotate over codev-ide, codev and kidscanspell.
+  - Each cell records the `overview-changed` count actually seen on `/api/events`
+    (`eventsPerSec`), so ambient agent events show up.
+- **Runs:**
+  - `node tower-probe.cjs`: `GET /api/workspaces` every 15 ms for 12 s per cell; n / p50 / p90 /
+    p99 / max / over-50 ms.
+  - `node measure.cjs 0 0 <abs>/after-rtt0.json` and `node measure.cjs 75 30
+    <abs>/after-rtt150.json` (75 ms each way = 150 ms RTT). Each is one blocking command of about
+    4 minutes, so my own tool calls add no events to the "off" cells.
+  - Outputs go outside the repo.
+- **Per cell** (`measure.cjs`):
+  - 80 keystrokes in a Tower-relayed Codev shell;
+  - 40 in the integrated terminal;
+  - 25 wheel and 25 key steps in `less`;
+  - 120 wheel steps over scrollback;
+  - 6 quick-open + file-open pairs.
+- **Headline comparison** (before → after): Tower probe p99/max, and Codev-shell keystroke
+  p50/p90/mean at RTT 0 and p90/max at RTT 150, for the off and 2/s cells.
+  - Also the integrated terminal and file open as controls; they should be unchanged.
+- **Like for like.** At run time, record:
+  - established TCP connections to Tower (`lsof -nP -iTCP:4100 -sTCP:ESTABLISHED | grep -c node`;
+    the baseline had 38);
+  - active workspaces (baseline 7);
+  - the extension and IDE-server versions.
+
+  Then put them beside the baseline's in the PR.
+- **What must change for the "after" run** (an owner decision at dev-approval):
+  - Tower on :4100 must be **this branch's** build, which is a Tower restart.
+  - The extension in **every** connected window must be this branch's build: the IDE server's
+    installed extension, and any desktop editor windows counted in the 38 connections. The stall
+    is the sum of every window's fan-out, so one old-build window would keep doing a full fan-out
+    per event and blur the result. The PR states which windows ran which build.
+  - Nothing else changes: the Playwright 1.59.1 path under this repo's `node_modules` (with its
+    Chromium in `~/Library/Caches/ms-playwright`), ports 4100 and 8200 (`/ide` base), `STORM_WS`,
+    and the codev-ide folder all stay as they are, for comparability. If any of them has moved by
+    then, I'll edit a copy outside the repo and say so.
+- **What to expect, so the result is read correctly:**
+  - The synthetic events are scoped `overview-changed` notifications, not agent-state reports, so
+    they bypass the Tower broadcast split. They measure the extension and single-flight halves:
+    every window does a targeted codev-ide refetch (one ~8 ms overview, shared by single-flight)
+    instead of a 7-workspace fan-out.
+  - **The 6/s "after" cell may show a small periodic stall where "before" showed none.** Before,
+    the fleet debounce was starved at 6/s, so nothing refetched at all (the defect). After, the
+    1 s max-wait refreshes once a second. That is the fix working, not a regression.
+  - The agent-state reduction (Tower split) is measured separately: the `/api/events`
+    `overview-changed` count over 3 minutes with real agents working, before and after.
+- **Credentials and cleanup:**
+  - The scripts read `~/.agent-farm/local-key` and `~/.agent-farm/ide-connection-token` at run
+    time. Those values are never printed, copied or committed.
+  - If an adapted copy goes into the PR, it reads the same files at run time and carries no key.
+  - The `?tkn=` URL stays confined to `measure.cjs`'s throwaway headless profile.
+  - After each `measure.cjs` run, delete the Codev shell it created
+    (`DELETE /api/terminals/<terminalId>`, id from
+    `/workspace/<base64url path>/api/state` → `utils`), and stop the extension host the IDE server
+    kept alive for it.
 
 **Manual, real Tower, browser (the dev-approval check)**
 
