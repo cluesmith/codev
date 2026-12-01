@@ -29,10 +29,24 @@ import { getResolver, GitRefResolver, type ArtifactResolver } from '../porch/art
 import { MetricsDB } from './metrics.js';
 import {
   buildCodexReviewConfig,
+  codexSandboxReadByHand,
   describeCodexIsolation,
   listCodexMcpServers,
+  pickProbeFile,
+  probeCodexSandboxRead,
+  resolveWindowsSandboxChoice,
   type CodexLaunch,
 } from './codex-isolation.js';
+import {
+  NO_COMMANDS_BUT_SANDBOX_READS_WARNING,
+  blindRunMessage,
+  describeCommandTally,
+  emptyCommandTally,
+  judgeCodexCommands,
+  reviewNeedsWorkspace,
+  tallyCodexCommand,
+  type CodexCommandTally,
+} from './codex-commands.js';
 import { extractUsage, extractReviewText, type ClaudeResultLike, type UsageData } from './usage-extractor.js';
 import { executeForgeCommandSync } from '../../lib/forge.js';
 import { preflightAgyAuth, recordAgyAuthState, type AgyAuthState } from './agy-auth-cache.js';
@@ -708,6 +722,39 @@ export function resolveCodexBinary(workspaceRoot: string): CodexBinary {
   return { pathOverride: codexPath, description: `${codexPath}, ${version} (${from})`, launch: { command: codexPath, args: [] } };
 }
 
+/** What the codex lane needs to know about the review to judge whether it read the workspace. */
+export interface CodexReviewScope {
+  /** The prompt does not carry the code (`impl`, `pr`, `integration`), so the reviewer must read it. */
+  needsWorkspace: boolean;
+}
+
+/**
+ * Throw when the reviewer could not read the workspace (#2037). Commands that were all refused fail
+ * the review outright. A code review that ran no command at all is decided by one sandboxed read:
+ * it fails only when that read fails too, and otherwise is kept with a warning.
+ */
+function assertCodexReviewSawWorkspace(
+  commands: CodexCommandTally,
+  review: CodexReviewScope,
+  launch: CodexLaunch,
+  workspaceRoot: string,
+  reviewConfig: ReturnType<typeof buildCodexReviewConfig>,
+): void {
+  const judgement = judgeCodexCommands(commands, review.needsWorkspace);
+  if (judgement === 'pass') return;
+  const probeFile = pickProbeFile(workspaceRoot);
+  const byHand = probeFile ? codexSandboxReadByHand(launch, workspaceRoot, reviewConfig, probeFile) : null;
+  if (judgement === 'blind') {
+    throw new Error(blindRunMessage(commands, null, byHand));
+  }
+  const probe = probeCodexSandboxRead(launch, workspaceRoot, reviewConfig);
+  if (probe.ok) {
+    console.error(NO_COMMANDS_BUT_SANDBOX_READS_WARNING);
+    return;
+  }
+  throw new Error(blindRunMessage(commands, probe, byHand));
+}
+
 /**
  * Run Codex consultation via @openai/codex-sdk.
  * Streams events, captures usage and records metrics, like runClaudeConsultation().
@@ -720,6 +767,7 @@ export async function runCodexConsultation(
   metricsCtx?: MetricsContext,
   modelChoice?: LaneModelChoice,
   reasoningEffort?: ModelReasoningEffort,
+  review: CodexReviewScope = { needsWorkspace: false },
 ): Promise<void> {
   // Absent an explicit choice (direct callers), resolve from config so behavior is identical
   // whether the caller threads it through or not.
@@ -728,6 +776,7 @@ export async function runCodexConsultation(
     ?? resolveReasoningEffort(loadConfig(workspaceRoot).consult)
     ?? DEFAULT_CODEX_REASONING_EFFORT;
   const chunks: string[] = [];
+  const commands = emptyCommandTally();
   const startTime = Date.now();
   let usageData: UsageData | null = null;
   let errorMessage: string | null = null;
@@ -749,13 +798,16 @@ export async function runCodexConsultation(
 
     // The reviewer starts without the account's apps, plugins or configured MCP servers (#2021).
     const mcpServers = listCodexMcpServers(binary.launch, workspaceRoot);
-    console.error(describeCodexIsolation(mcpServers.length));
+    // On Windows, a read-only reviewer needs a sandbox selection or it reads nothing (#2037).
+    const windowsSandbox = resolveWindowsSandboxChoice(workspaceRoot);
+    console.error(describeCodexIsolation(mcpServers.length, windowsSandbox));
+    const reviewConfig = buildCodexReviewConfig(tempFile, mcpServers, windowsSandbox);
 
     // Never pass `apiKey`: the SDK would export it as CODEX_API_KEY and move the lane off the
     // stored ChatGPT login onto metered API billing.
     const codex = new Codex({
       codexPathOverride: binary.pathOverride,
-      config: buildCodexReviewConfig(tempFile, mcpServers),
+      config: reviewConfig,
     });
 
     const thread = codex.startThread({
@@ -774,6 +826,9 @@ export async function runCodexConsultation(
         if (item.type === 'agent_message') {
           process.stdout.write(item.text);
           chunks.push(item.text);
+        }
+        if (item.type === 'command_execution') {
+          tallyCodexCommand(commands, item);
         }
       }
       if (event.type === 'turn.completed') {
@@ -796,6 +851,10 @@ export async function runCodexConsultation(
         throw new Error(errorMessage);
       }
     }
+
+    // A review that could not read the workspace is a failed consultation, not a COMMENT (#2037).
+    console.error(describeCommandTally(commands));
+    assertCodexReviewSawWorkspace(commands, review, binary.launch, workspaceRoot, reviewConfig);
 
     // Write output file
     if (outputPath) {
@@ -2066,7 +2125,9 @@ async function dispatchConsultation(
     const choice = resolveLaneModelChoice(workspaceRoot, 'codex', DEFAULT_CODEX_MODEL, modelIdOverride);
     const effort = resolveReasoningEffort(loadConfig(workspaceRoot).consult) ?? DEFAULT_CODEX_REASONING_EFFORT;
     logResolvedModel(model, choice.id, choice.key, effort);
-    await runCodexConsultation(query, role, workspaceRoot, outputPath, metricsCtx, choice, effort);
+    await runCodexConsultation(query, role, workspaceRoot, outputPath, metricsCtx, choice, effort, {
+      needsWorkspace: reviewNeedsWorkspace(metricsCtx?.reviewType),
+    });
     const duration = (Date.now() - startTime) / 1000;
     logQuery(workspaceRoot, model, query, duration);
     console.error(`\n[${model} completed in ${duration.toFixed(1)}s]`);

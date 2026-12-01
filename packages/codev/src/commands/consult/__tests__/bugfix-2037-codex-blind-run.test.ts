@@ -1,0 +1,221 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { existsSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { forceHostPlatform } from '../../../__tests__/helpers/host-platform.js';
+import type { CodexSandboxProbe } from '../codex-isolation.js';
+
+/**
+ * #2037: the codex lane fails a review that could not read the workspace, instead of letting a
+ * blind `VERDICT: COMMENT` pass the phase. Recorded event streams go through a mocked SDK thread;
+ * the sandboxed read is injected so the zero-command case can be driven both ways.
+ */
+
+async function* mockEvents(events: unknown[]): AsyncGenerator<unknown> {
+  for (const event of events) yield event;
+}
+
+let streamEvents: unknown[] = [];
+let constructorArgs: { config?: Record<string, unknown> } | undefined;
+let probeResult: CodexSandboxProbe = { ok: true, file: 'README.md' };
+const probeCalls: unknown[][] = [];
+const metricsRows: Array<{ exitCode: number; errorMessage: string | null }> = [];
+
+vi.mock('../codex-isolation.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../codex-isolation.js')>()),
+  listCodexMcpServers: () => [],
+  probeCodexSandboxRead: (...args: unknown[]) => {
+    probeCalls.push(args);
+    return probeResult;
+  },
+}));
+
+vi.mock('../metrics.js', () => ({
+  MetricsDB: class {
+    record(row: { exitCode: number; errorMessage: string | null }) {
+      metricsRows.push(row);
+    }
+    close() {}
+  },
+}));
+
+vi.mock('@openai/codex-sdk', () => ({
+  Codex: class {
+    constructor(args: { config?: Record<string, unknown> }) {
+      constructorArgs = args;
+    }
+    startThread() {
+      return { runStreamed: async () => ({ events: mockEvents(streamEvents) }) };
+    }
+  },
+}));
+
+const { runCodexConsultation } = await import('../index.js');
+const {
+  tallyCodexCommand,
+  emptyCommandTally,
+  judgeCodexCommands,
+  reviewNeedsWorkspace,
+} = await import('../codex-commands.js');
+
+const VERDICT = 'Looked at everything.\n\n---\nVERDICT: COMMENT\nSUMMARY: could not read\nCONFIDENCE: LOW\n---';
+const message = (text = VERDICT) => ({ type: 'item.completed', item: { id: 'm', type: 'agent_message', text } });
+const command = (status: string, exit_code?: number) => ({
+  type: 'item.completed',
+  item: { id: `c${Math.random()}`, type: 'command_execution', command: 'cat x', aggregated_output: '', status, exit_code },
+});
+const done = { type: 'turn.completed', usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 5 } };
+
+const metricsCtx = (reviewType: string | null) => ({
+  timestamp: new Date().toISOString(),
+  model: 'codex',
+  reviewType,
+  subcommand: reviewType ?? 'general',
+  protocol: 'pir',
+  projectId: '2037',
+  workspacePath: '/tmp',
+});
+
+describe('#2037 codex blind-run rule (lane)', () => {
+  let ws: string;
+  let out: string;
+  let stderr: string[];
+
+  beforeEach(() => {
+    ws = mkdtempSync(join(tmpdir(), 'codex-2037-'));
+    writeFileSync(join(ws, 'README.md'), 'hello\n');
+    out = join(ws, 'reviews', 'codex.txt');
+    stderr = [];
+    probeResult = { ok: true, file: 'README.md' };
+    probeCalls.length = 0;
+    metricsRows.length = 0;
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      stderr.push(args.map(String).join(' '));
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete process.env.CODEV_CODEX_WINDOWS_SANDBOX;
+    if (existsSync(ws)) rmSync(ws, { recursive: true, force: true });
+  });
+
+  const run = (reviewType: string | null) => runCodexConsultation(
+    'q', 'role', ws, out, metricsCtx(reviewType), undefined, undefined,
+    { needsWorkspace: reviewNeedsWorkspace(reviewType) },
+  );
+
+  it('fails an impl review with no command items when the sandboxed read fails (the Windows shape)', async () => {
+    mkdirSync(join(ws, 'reviews'));
+    writeFileSync(out, 'stale review from an earlier run\nVERDICT: APPROVE');
+    streamEvents = [message(), done];
+    probeResult = { ok: false, kind: 'denied', file: 'README.md', detail: '"rejected: blocked by policy"' };
+
+    await expect(run('impl')).rejects.toThrow(/could not read the workspace.*\n.*Re-running this consultation will not help/);
+    expect(existsSync(out)).toBe(false);
+    expect(metricsRows).toHaveLength(1);
+    expect(metricsRows[0].exitCode).toBe(1);
+    expect(metricsRows[0].errorMessage).toMatch(/could not read the workspace/);
+    expect(stderr).toContain('[CODEX] commands: 0 ran, 0 rejected');
+  });
+
+  it('keeps an impl review with no commands when the sandboxed read works, with a warning', async () => {
+    streamEvents = [message(), done];
+    await run('impl');
+    expect(existsSync(out)).toBe(true);
+    expect(probeCalls).toHaveLength(1);
+    expect(stderr.some((l) => l.includes('the sandboxed read works, so the review is kept'))).toBe(true);
+  });
+
+  it('fails when the sandboxed read cannot run, and says re-running is right', async () => {
+    streamEvents = [message(), done];
+    probeResult = { ok: false, kind: 'could-not-run', file: 'README.md', detail: 'no answer within 30s' };
+    await expect(run('pr')).rejects.toThrow(/did not run: no answer within 30s\.\nRe-run the consultation/);
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it('fails when every command was refused, without calling the probe', async () => {
+    streamEvents = [command('failed'), command('declined'), message(), done];
+    await expect(run('impl')).rejects.toThrow(/0 commands ran \(2 rejected\)/);
+    expect(probeCalls).toHaveLength(0);
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it('fails a spec review too when every command was refused', async () => {
+    streamEvents = [command('failed'), message(), done];
+    await expect(run('spec')).rejects.toThrow(/could not read the workspace/);
+  });
+
+  it('passes a mixed run and logs the counts', async () => {
+    streamEvents = [command('completed', 0), command('failed'), command('declined'), message(), done];
+    await run('impl');
+    expect(existsSync(out)).toBe(true);
+    expect(stderr).toContain('[CODEX] commands: 1 ran, 2 rejected');
+  });
+
+  it.each(['spec', 'plan', 'phase', null])('passes a %s review that ran no commands, without the probe', async (type) => {
+    streamEvents = [message(), done];
+    await run(type);
+    expect(existsSync(out)).toBe(true);
+    expect(probeCalls).toHaveLength(0);
+  });
+
+  it('names the [windows] sandbox setting on Windows', async () => {
+    forceHostPlatform('win32');
+    streamEvents = [command('failed'), message(), done];
+    await expect(run('impl')).rejects.toThrow(/\[windows\]\n  sandbox = "unelevated"/);
+  });
+
+  it('with the test-only switch off on Windows: no sandbox override, and the blind-run rule still fails', async () => {
+    forceHostPlatform('win32');
+    process.env.CODEV_CODEX_WINDOWS_SANDBOX = 'off';
+    process.env.CODEX_HOME = join(ws, 'codex-home');
+    try {
+      streamEvents = [message(), done];
+      probeResult = { ok: false, kind: 'denied', file: 'README.md', detail: '"blocked by policy"' };
+      await expect(run('impl')).rejects.toThrow(/could not read the workspace/);
+      expect(constructorArgs?.config?.windows).toBeUndefined();
+      expect(stderr.some((l) => l.includes('CODEV_CODEX_WINDOWS_SANDBOX=off, test only'))).toBe(true);
+    } finally {
+      delete process.env.CODEX_HOME;
+    }
+  });
+
+  it('passes the default Windows sandbox to the SDK when the user has none', async () => {
+    forceHostPlatform('win32');
+    process.env.CODEX_HOME = join(ws, 'codex-home');
+    try {
+      streamEvents = [command('completed', 0), message(), done];
+      await run('impl');
+      expect(constructorArgs?.config?.windows).toEqual({ sandbox: 'unelevated' });
+      expect(stderr.some((l) => l.includes('windows sandbox unelevated (default)'))).toBe(true);
+    } finally {
+      delete process.env.CODEX_HOME;
+    }
+  });
+});
+
+describe('#2037 command tally and rule', () => {
+  it('counts any exit code as ran, and a failed or declined command with none as rejected', () => {
+    const tally = emptyCommandTally();
+    tallyCodexCommand(tally, { status: 'failed', exit_code: 1 });
+    tallyCodexCommand(tally, { status: 'completed', exit_code: 0 });
+    tallyCodexCommand(tally, { status: 'failed' });
+    tallyCodexCommand(tally, { status: 'declined' as 'failed' });
+    tallyCodexCommand(tally, { status: 'in_progress' });
+    expect(tally).toEqual({ ran: 2, rejected: 2 });
+  });
+
+  it('judges by the table in the plan', () => {
+    expect(judgeCodexCommands({ ran: 1, rejected: 3 }, true)).toBe('pass');
+    expect(judgeCodexCommands({ ran: 0, rejected: 1 }, false)).toBe('blind');
+    expect(judgeCodexCommands({ ran: 0, rejected: 0 }, true)).toBe('probe');
+    expect(judgeCodexCommands({ ran: 0, rejected: 0 }, false)).toBe('pass');
+  });
+
+  it('treats impl, pr and integration as code reviews, and nothing else', () => {
+    expect(['impl', 'pr', 'integration'].every(reviewNeedsWorkspace)).toBe(true);
+    expect(['spec', 'plan', 'phase', null, undefined].some(reviewNeedsWorkspace)).toBe(false);
+  });
+});
