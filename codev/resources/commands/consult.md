@@ -59,7 +59,9 @@ With none, every command the reviewer runs is refused ("blocked by policy") and 
   project's `.codex/config.toml` selects a Windows sandbox, the codex lane passes
   `windows.sandbox = "unelevated"` to the reviewer only: it needs no admin rights, and your config
   files are never written. Your own selection (`[windows] sandbox = "..."`) always wins. The
-  `[CODEX] isolation:` line says which applies.
+  `[CODEX] isolation:` line says which applies. *Provisional: `unelevated` as the default has not
+  yet been verified on a native Windows host (#2037); if it fails there, the review fails loudly
+  (below) rather than passing blind.*
 - **A review that could not read the workspace fails**, on every platform. Each run prints
   `[CODEX] commands: N ran, M rejected`. If every command was refused, or a code review
   (`impl`, `pr`, `integration`) ran no command and one sandboxed read of a workspace file (no
