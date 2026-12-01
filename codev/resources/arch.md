@@ -2216,9 +2216,12 @@ read" with a non-blocking `VERDICT: COMMENT`, and porch would pass the phase on 
 tallies `command_execution` items (`codex-commands.ts`): any command with an exit code counts as
 ran; `failed`/`declined` with none as rejected. Every command rejected fails the consultation on any
 platform. A code review (`impl`, `pr`, `integration`: prompts that do not carry the code) that ran
-no command is decided by one `codex sandbox -P :read-only` read with the review's own `--config`
-overrides (`probeCodexSandboxRead`, also used by `codev doctor` on Windows): refused fails the
-review; could not run fails on Windows and is kept with a warning elsewhere. The zero-command case
+no command fails outright on Windows; elsewhere one `codex sandbox -P :read-only` read with the
+review's own `--config` overrides (`probeCodexSandboxRead`) decides: refused fails the review,
+works or cannot run keeps it with a warning. The read is not used on Windows because `codex
+sandbox` and a review take different paths there (measured on the runners: `codex sandbox` read
+with no selection, where a review refuses every command); `codev doctor` on Windows uses it only
+as a check of the sandbox mechanism and says so. The zero-command case
 exists because Codex emits a command's `Begin` only after its process starts, so a command refused
 at spawn (the Windows "blocked by policy" case) leaves no item. A failed consultation discards the
 output file, and porch re-emits the missing lane rather than advancing. The Windows sandbox

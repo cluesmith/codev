@@ -45,11 +45,11 @@ import {
   emptyCommandTally,
   judgeCodexCommands,
   probeCouldNotRunWarning,
-  probeThatCannotRunFailsReview,
   reviewNeedsWorkspace,
   tallyCodexCommand,
   type CodexCommandTally,
 } from './codex-commands.js';
+import { windowsZeroCommandsMessage } from './windows/codex-sandbox.js';
 import { extractUsage, extractReviewText, type ClaudeResultLike, type UsageData } from './usage-extractor.js';
 import { executeForgeCommandSync } from '../../lib/forge.js';
 import { preflightAgyAuth, recordAgyAuthState, type AgyAuthState } from './agy-auth-cache.js';
@@ -733,9 +733,11 @@ export interface CodexReviewScope {
 
 /**
  * Throw when the reviewer could not read the workspace (#2037). Commands that were all refused fail
- * the review outright. A code review that ran no command at all is decided by one sandboxed read:
- * it fails when that read is refused. A read that could not run fails the review on Windows, where
- * the read is the check for the known cause, and elsewhere keeps it with a warning.
+ * the review outright, on every platform. A code review that ran no command at all:
+ * - on Windows fails on the review type alone. `codex sandbox` and a review take different paths
+ *   there (measured on the Windows runners), so a sandboxed read is no evidence about the review.
+ * - elsewhere is decided by one sandboxed read: refused fails the review; works keeps it with a
+ *   warning; cannot run keeps it with a warning (there the read is a safety net, not the fix).
  */
 function assertCodexReviewSawWorkspace(
   commands: CodexCommandTally,
@@ -747,7 +749,11 @@ function assertCodexReviewSawWorkspace(
 ): void {
   const judgement = judgeCodexCommands(commands, review.needsWorkspace);
   if (judgement === 'pass') return;
-  const probeFile = pickProbeFile(workspaceRoot);
+  if (judgement === 'probe' && windowsSandbox.kind !== 'not-windows') {
+    throw new Error(windowsZeroCommandsMessage(windowsSandbox));
+  }
+  // `codex sandbox` is no check of a review on Windows, so the message offers it only elsewhere.
+  const probeFile = windowsSandbox.kind === 'not-windows' ? pickProbeFile(workspaceRoot) : null;
   const byHand = probeFile ? codexSandboxReadByHand(launch, workspaceRoot, reviewConfig, probeFile) : null;
   if (judgement === 'blind') {
     throw new Error(blindRunMessage(commands, null, byHand, windowsSandbox));
@@ -757,7 +763,7 @@ function assertCodexReviewSawWorkspace(
     console.error(NO_COMMANDS_BUT_SANDBOX_READS_WARNING);
     return;
   }
-  if (probe.kind === 'could-not-run' && !probeThatCannotRunFailsReview()) {
+  if (probe.kind === 'could-not-run') {
     console.error(probeCouldNotRunWarning(probe.detail));
     return;
   }

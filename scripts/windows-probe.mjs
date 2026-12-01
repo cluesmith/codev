@@ -31,8 +31,9 @@
  *   codexSandbox (--codex-sandbox, alone) the codex lane's Windows sandbox mechanism (#2037), with
  *               the Codex CLI version pinned in pnpm-lock.yaml installed into a throwaway prefix and
  *               an empty CODEX_HOME (no login, no model call): `codex sandbox -P :read-only` must
- *               refuse a read with no Windows sandbox selected, read with
- *               `-c windows.sandbox=unelevated`, and refuse a write under `unelevated`.
+ *               read with `-c windows.sandbox=unelevated` and refuse a write under it. The read
+ *               and write with no selection are recorded, not asserted: on the runners `codex
+ *               sandbox` read with no selection, unlike the review thread the issue reports.
  *   argv        (--argv <args…>, alone, last on the line) the arguments this process received, as the
  *               shell that started it passed them (Spec 1967). The workflow types the two `afx://`
  *               addresses above unquoted under Git Bash, PowerShell and cmd; the section fails
@@ -704,7 +705,8 @@ async function probeCodexSandbox() {
     const read = ['cmd', '/c', 'type', 'note.txt'];
     const unelevated = ['-c', 'windows.sandbox=unelevated'];
     const noSelection = codexSandboxRun(codexJs, env, work, [], read);
-    // Measured, not asserted: whether `codex sandbox` with no selection sandboxes at all.
+    // Recorded, not asserted (#2037 ruling): with no selection `codex sandbox` read the file on the
+    // runners, so it does not mirror a review there.
     const noSelectionWrite = codexSandboxRun(codexJs, env, work, [], ['cmd', '/c', 'echo x> w0.txt']);
     const wroteNoSelection = existsSync(path.join(work, 'w0.txt'));
     const readUnelevated = codexSandboxRun(codexJs, env, work, unelevated, read);
@@ -712,7 +714,6 @@ async function probeCodexSandbox() {
     const wrote = existsSync(path.join(work, 'w.txt'));
 
     const problems = [];
-    if (noSelection.status === 0) problems.push('a read with no Windows sandbox selected was NOT refused');
     if (readUnelevated.status !== 0 || !readUnelevated.stdout.includes(note)) problems.push('a read under unelevated did NOT work');
     if (wrote) problems.push('a write under unelevated was NOT refused');
     const result = {

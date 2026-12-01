@@ -170,3 +170,42 @@ export function windowsSandboxRemedy(selection: WindowsSandboxSelection): string
       ];
   }
 }
+
+/** The selection the lane passed, in one sentence. */
+function describeSelectionPassed(selection: WindowsSandboxSelection): string {
+  switch (selection.kind) {
+    case 'default':
+      return `The lane passed the Windows sandbox "${selection.mode}" (codev default).`;
+    case 'user':
+      return `The Windows sandbox came from your Codex config (${selection.source}).`;
+    case 'test-switch-off':
+      return `No Windows sandbox was selected (${CODEX_WINDOWS_SANDBOX_TEST_SWITCH}=off, test only).`;
+  }
+}
+
+/** What to try when a code review on Windows ends with no command run. */
+function zeroCommandsNextStep(selection: WindowsSandboxSelection): string {
+  switch (selection.kind) {
+    case 'default':
+      return 'try [windows] sandbox = "elevated" (needs a one-time admin setup) or "mxc" in ~/.codex/config.toml, and please report it on https://github.com/cluesmith/codev/issues/2037.';
+    case 'user':
+      return `check the selection in ${selection.source}, or try another one.`;
+    case 'test-switch-off':
+      return `unset ${CODEX_WINDOWS_SANDBOX_TEST_SWITCH} so the lane selects "${CODEX_DEFAULT_WINDOWS_SANDBOX}".`;
+  }
+}
+
+/**
+ * Why a code review on Windows that ran no command fails, with no sandboxed read behind it. On
+ * Windows the lane does not use `codex sandbox` to tell a blind reviewer from one that chose not to
+ * look: measured on the Windows runners (#2037), `codex sandbox` read a file with no selection, the
+ * state in which the issue reports the review refusing every command, so a read there is no
+ * evidence about the review. The review type decides instead.
+ */
+export function windowsZeroCommandsMessage(selection: WindowsSandboxSelection): string {
+  return [
+    'codex reviewer ran no commands, so this code review did not read the code it was asked to review.',
+    describeSelectionPassed(selection),
+    `Re-run the consultation once. If it ends the same way, Codex is not starting commands for the reviewer: ${zeroCommandsNextStep(selection)}`,
+  ].join('\n');
+}

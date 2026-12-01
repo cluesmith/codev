@@ -117,6 +117,14 @@ this Mac with the bundled 0.167.0, a `cat` succeeds and a write to a temp dir fa
   with a stderr warning `[CODEX] warning: the reviewer ran no commands; the sandboxed read
   works, so the review is kept`. The measurement says this case does not occur in a healthy run;
   if it does, the review stands on its own verdict.
+- **Deviation, ruled 2026-12-02 by the architect under this plan's fallback clause (below):
+  on Windows the read is not used at all.** Measured on the Windows CI runners (x64 and ARM64,
+  Codex 0.167.0): `codex sandbox -P :read-only` *read* a file with no Windows sandbox selected, the
+  state in which the issue reports a review refusing every command. The two take different paths
+  there, so a pass from `codex sandbox` under any selection is not evidence about the review. On
+  Windows a code review that ran no command fails on the review type alone (0 healthy cases in
+  ~2,200 measured), with a message naming the selection the lane passed and the next step. Off
+  Windows the bullets below still apply.
 - The read itself cannot run (timeout, binary error) → on **Windows, fail** with the reason (the
   read is the check for the known cause there). On **macOS and Linux, keep the review with a
   warning**: there the read is a safety net against other causes, and a read that cannot run

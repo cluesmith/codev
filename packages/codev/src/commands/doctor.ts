@@ -1069,8 +1069,10 @@ export function describeCodexSandboxCheck(
   let selection = 'no selection';
   if (choice.kind === 'default') selection = `${choice.mode} (codev default)`;
   if (choice.kind === 'user') selection = 'from your Codex config';
+  // `codex sandbox` checks the sandbox mechanism, not a review: the two take different paths on
+  // Windows (#2037), so the line says what it measured and no more.
   if (probe.ok) {
-    return { status: 'ok', version: `read-only read works (windows sandbox ${selection})` };
+    return { status: 'ok', version: `sandbox mechanism reads under windows sandbox ${selection} (not a check of a codex review)` };
   }
   const check = byHand ? ` Check with: ${byHand}` : '';
   if (probe.kind === 'could-not-run') {
@@ -1079,8 +1081,8 @@ export function describeCodexSandboxCheck(
   const remedy = choice.kind === 'not-windows' ? [] : windowsSandboxRemedy(choice);
   return {
     status: 'warn',
-    version: `sandboxed read refused (windows sandbox ${selection}): ${probe.detail}`,
-    note: ['Codex reviews cannot read files, so codex code reviews will fail.', ...remedy.map((l) => l.trim())].join(' ') + check,
+    version: `sandbox mechanism refused a read under windows sandbox ${selection}: ${probe.detail}`,
+    note: ['Codex reviews will likely not read files, so codex code reviews would fail.', ...remedy.map((l) => l.trim())].join(' ') + check,
   };
 }
 

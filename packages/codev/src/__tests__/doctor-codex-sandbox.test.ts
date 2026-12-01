@@ -12,7 +12,7 @@ const byHand = 'node codex.js sandbox -P :read-only -- cmd /c type README.md';
 describe('describeCodexSandboxCheck', () => {
   it('passes when the read works, naming the selection', () => {
     expect(describeCodexSandboxCheck({ kind: 'default', mode: 'unelevated' }, { ok: true, file: 'README.md' }, byHand))
-      .toEqual({ status: 'ok', version: 'read-only read works (windows sandbox unelevated (codev default))' });
+      .toEqual({ status: 'ok', version: 'sandbox mechanism reads under windows sandbox unelevated (codev default) (not a check of a codex review)' });
   });
 
   it('warns with the setting and the command to run when the read is refused', () => {
@@ -22,7 +22,7 @@ describe('describeCodexSandboxCheck', () => {
       byHand,
     );
     expect(result.status).toBe('warn');
-    expect(result.version).toBe('sandboxed read refused (windows sandbox from your Codex config): "rejected: blocked by policy"');
+    expect(result.version).toBe('sandbox mechanism refused a read under windows sandbox from your Codex config: "rejected: blocked by policy"');
     expect(result.note).toContain('Your Codex config (C:\\u\\.codex\\config.toml) selects the Windows sandbox');
     expect(result.note).toContain(`Check with: ${byHand}`);
   });

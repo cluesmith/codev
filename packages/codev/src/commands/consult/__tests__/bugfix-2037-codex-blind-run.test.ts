@@ -128,17 +128,52 @@ describe('#2037 codex blind-run rule (lane)', () => {
     expect(stderr.some((l) => l.includes('the sandboxed read works, so the review is kept'))).toBe(true);
   });
 
-  it('on Windows, fails when the sandboxed read cannot run, and says re-running is right', async () => {
-    forceHostPlatform('win32');
-    process.env.CODEX_HOME = join(ws, 'codex-home');
-    try {
+  describe('on Windows, a code review that ran no command fails on the type rule, with no sandboxed read', () => {
+    let home: string;
+    beforeEach(() => {
+      forceHostPlatform('win32');
+      home = join(ws, 'codex-home');
+      mkdirSync(home);
+      process.env.CODEX_HOME = home;
       streamEvents = [message(), done];
-      probeResult = { ok: false, kind: 'could-not-run', file: 'README.md', detail: 'no answer within 30s' };
-      await expect(run('pr')).rejects.toThrow(/did not run: no answer within 30s\.\nRe-run the consultation/);
-      expect(existsSync(out)).toBe(false);
-    } finally {
+      // Whatever the read would say, it is not asked.
+      probeResult = { ok: true, file: 'README.md' };
+    });
+    afterEach(() => {
       delete process.env.CODEX_HOME;
-    }
+    });
+
+    it.each(['impl', 'pr', 'integration'])('%s: fails, names the default selection and the next step', async (type) => {
+      await expect(run(type)).rejects.toThrow(
+        /ran no commands, so this code review did not read the code[^\n]*\nThe lane passed the Windows sandbox "unelevated" \(codev default\)\.\nRe-run the consultation once\..*"elevated".*issues\/2037/,
+      );
+      expect(probeCalls).toHaveLength(0);
+      expect(existsSync(out)).toBe(false);
+    });
+
+    it("names the user's file when the selection is theirs", async () => {
+      writeFileSync(join(home, 'config.toml'), '[windows]\nsandbox = "elevated"\n');
+      await expect(run('impl')).rejects.toThrow(`The Windows sandbox came from your Codex config (${join(home, 'config.toml')}).`);
+      expect(probeCalls).toHaveLength(0);
+    });
+
+    it('under the test switch: says none was selected and how to restore the default', async () => {
+      process.env.CODEV_CODEX_WINDOWS_SANDBOX = 'off';
+      await expect(run('impl')).rejects.toThrow(/No Windows sandbox was selected \(CODEV_CODEX_WINDOWS_SANDBOX=off, test only\)\.[\s\S]*unset CODEV_CODEX_WINDOWS_SANDBOX/);
+      expect(probeCalls).toHaveLength(0);
+    });
+
+    it('spec and plan reviews with no commands still pass', async () => {
+      await run('spec');
+      expect(existsSync(out)).toBe(true);
+    });
+
+    it('every command refused: no codex sandbox hint in the message', async () => {
+      streamEvents = [command('failed'), message(), done];
+      const err = await run('impl').catch((e: Error) => e);
+      expect(String(err)).toContain('could not read the workspace');
+      expect(String(err)).not.toContain('Check with:');
+    });
   });
 
   it.each(['darwin', 'linux'] as const)('on %s, keeps the review with a warning when the sandboxed read cannot run', async (platform) => {
@@ -232,8 +267,7 @@ describe('#2037 codex blind-run rule (lane)', () => {
     process.env.CODEX_HOME = join(ws, 'codex-home');
     try {
       streamEvents = [message(), done];
-      probeResult = { ok: false, kind: 'denied', file: 'README.md', detail: '"blocked by policy"' };
-      await expect(run('impl')).rejects.toThrow(/could not read the workspace/);
+      await expect(run('impl')).rejects.toThrow(/ran no commands, so this code review did not read the code/);
       expect(constructorArgs?.config?.windows).toBeUndefined();
       expect(stderr.some((l) => l.includes('CODEV_CODEX_WINDOWS_SANDBOX=off, test only'))).toBe(true);
     } finally {
