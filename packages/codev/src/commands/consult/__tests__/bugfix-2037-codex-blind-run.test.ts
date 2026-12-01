@@ -220,6 +220,7 @@ describe('#2037 codex blind-run rule (lane)', () => {
   });
 
   it('adds no Windows remedy off Windows', async () => {
+    forceHostPlatform('darwin');
     streamEvents = [command('failed'), message(), done];
     const err = await run('impl').catch((e: Error) => e);
     expect(String(err)).not.toMatch(/windows/i);

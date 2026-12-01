@@ -704,6 +704,9 @@ async function probeCodexSandbox() {
     const read = ['cmd', '/c', 'type', 'note.txt'];
     const unelevated = ['-c', 'windows.sandbox=unelevated'];
     const noSelection = codexSandboxRun(codexJs, env, work, [], read);
+    // Measured, not asserted: whether `codex sandbox` with no selection sandboxes at all.
+    const noSelectionWrite = codexSandboxRun(codexJs, env, work, [], ['cmd', '/c', 'echo x> w0.txt']);
+    const wroteNoSelection = existsSync(path.join(work, 'w0.txt'));
     const readUnelevated = codexSandboxRun(codexJs, env, work, unelevated, read);
     const writeUnelevated = codexSandboxRun(codexJs, env, work, unelevated, ['cmd', '/c', 'echo x> w.txt']);
     const wrote = existsSync(path.join(work, 'w.txt'));
@@ -712,7 +715,13 @@ async function probeCodexSandbox() {
     if (noSelection.status === 0) problems.push('a read with no Windows sandbox selected was NOT refused');
     if (readUnelevated.status !== 0 || !readUnelevated.stdout.includes(note)) problems.push('a read under unelevated did NOT work');
     if (wrote) problems.push('a write under unelevated was NOT refused');
-    const result = { version, noSelection, readUnelevated, writeUnelevated: { ...writeUnelevated, fileWritten: wrote } };
+    const result = {
+      version,
+      noSelection,
+      noSelectionWrite: { ...noSelectionWrite, fileWritten: wroteNoSelection },
+      readUnelevated,
+      writeUnelevated: { ...writeUnelevated, fileWritten: wrote },
+    };
     if (problems.length > 0) return { ...result, failure: problems.join('; ') };
     return result;
   } finally {
