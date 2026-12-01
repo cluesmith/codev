@@ -1,7 +1,7 @@
 id: '2037'
 title: consult-the-codex-lane-runs-bl
 protocol: pir
-phase: plan
+phase: implement
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -17,4 +17,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-01T20:20:43.892Z'
-updated_at: '2026-12-01T21:00:04.697Z'
+updated_at: '2026-12-01T21:00:07.398Z'
