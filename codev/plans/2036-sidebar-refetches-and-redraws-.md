@@ -579,6 +579,8 @@ not re-measured. Nothing here runs until the owner gives the go at dev-approval.
     `/workspace/<base64url path>/api/state` → `utils`), and stop the extension host the IDE server
     kept alive for it.
 
+- **After the run, which dial to turn** (added at integration review): not `SHARED_BUILD_REUSE_MS`. Shared builds are dropped on every broadcast, and each window's 20 s poll runs on its own phase, so on a multi-workspace Tower the poll rarely shares a build whatever the window. The remaining per-event and per-poll cost is the build itself, which is #2038.
+
 **Manual, real Tower, browser (the dev-approval check)**
 
 1. Build and run Tower from this worktree; open the web Codev IDE on this workspace and a second

@@ -80,6 +80,8 @@ The per-build cost itself is left to **#2038**: roughly 20 ms for a large worksp
      - `codev.refreshOverview` and `codev.cockpit.refresh` are manual refreshes, at most 1 s behind;
      - the Work panel's Refresh calls `POST /api/overview/refresh` first, which invalidates and broadcasts;
      - after a workspace activate or deactivate, the fleet's `refresh()` re-reads `/api/workspaces`, which is never shared, and a changed active set is a new build key.
+     - `commands/cleanup.ts`, after `afx cleanup`: `afx cleanup` itself invalidates Tower's overview and broadcasts `overview-changed`, which drops shared builds. The removed builder also leaves the active-builder set, which is part of the shared-build key. Noted at the site.
+     - `commands/approve.ts`, two sites after `relayApproval`: the relay only sends the architect a message, and the gate stays pending until the architect runs `porch approve`, whose broadcast refreshes the views. A build up to 1 s old can't be staler than this refresh. Noted at both sites.
    - Every Tower mutation that changes the overview build broadcasts, or invalidates and then broadcasts. An edit made outside Tower (a `status.yaml` changed by hand) shows within 1 s.
 2. **A builder row that VS Code restores as expanded now gets the timer.** A `getChildren(builderRow)` call counts as evidence that the row is expanded (`childrenRequested`), in both hosts. Tested.
 3. **Held-mail broadcasts carry their workspace** wherever the caller has it in hand: hold, scheduled, send-held, dismiss, release, owner notices, notices to senders, and every held-set change in the delivery path (`onHeldStateChange(workspacePath)`). These stay unscoped because they are global: `POST /api/overview/refresh` (porch's whole-cache invalidation), dismissing a message queued for a peer, the drainer tick's escalation sweep (spans workspaces), and `notifyHeldStateChanged` (a remote message was stored).
@@ -87,6 +89,13 @@ The per-build cost itself is left to **#2038**: roughly 20 ms for a large worksp
 5. **macOS case variants: real, fixed.** On macOS, Node's JS `realpathSync` keeps the caller's casing (`…/REPOS/…` stays `…/REPOS/…`), while `realpathSync.native` returns the on-disk casing. Tower keys agent-state events through the JS realpath. A window opened through a case variant would therefore have ignored its own events. `resolveWorkspaceIdentity` now uses `realpathSync.native` on every platform (case-folded on Windows). The parity test now asserts that the client never says "different" where Tower says "same", gives equal answers except for letter case, and treats case variants as the same folder on a case-insensitive filesystem.
 6. **The fallback is observable.** When an event names a workspace that even a full fan-out does not list, the fleet cache writes one line per workspace to the Codev output channel.
 7. **Windows on the final head:** the earlier run on `a27abf9` passed every job. Re-run on the final head; see the PR comments.
+
+**Round 2:**
+- The `refresh()` audit now includes cleanup and approve (above).
+- **Hung builds:** an in-flight shared build is joined for at most `SHARED_BUILD_INFLIGHT_LIMIT_MS` (10 s), so a build that never settles cannot capture later requests. Tested.
+- **macOS case variants in the parity test:** on a case-insensitive POSIX volume, Tower's two spellings can differ by case (#1870). The test now pins that the client identity still folds them. The cost is a logged full fan-out, never a window ignoring its own events.
+- **Comments:** the two misleading ones (the expanded-row interval, the 60 s rule) are corrected, and the Cockpit's `builderExists` is documented as this-workspace-only by design.
+- **Changelog:** written by the architect on `docs/vscode-changelog` at merge, not in this PR.
 
 Small items: the SSE handler argument is `({ data })` in all three files; both `attachView` callers own the returned refresher; `unshared()` is shared in `src/__tests__/helpers/`.
 
