@@ -25,3 +25,9 @@
 - vscode: WorkspaceScope (memoized, fail-open), overview signature (volatile fields out, classified attention in), leading+trailing 300 ms throttle, fleet targeted refetch with listSeq + per-workspace seqs + 1 s max-wait, Status ignores overview-changed, ExpandedBuilderRefresher wired into the Agents view and the Cockpit (tracks the latest rendered row object: VS Code resolves targeted refreshes by element identity), getDiff in-flight dedupe.
 - Gotcha: a targeted `onDidChangeTreeData(element)` with a stale row object is silently ignored by VS Code, hence `observe()` on every rendered child list.
 - Side effect noted for the owner: the Status tree's tunnel/cron rows no longer refresh as a by-product of agent activity.
+
+## Dev-approval follow-up: single-flight was a no-op (architect's question, confirmed)
+- On a separate HTTP server (port 4199, this branch's dist, not the live Tower), 8 concurrent /api/overview for shannon made 8 builds, probe p99 151-166 ms. With the forge sections in memory the build has no real async gap, so it settles before the next request is read: single-flight never engages. The deferred-promise unit test could not see that.
+- Replaced it with shared builds: reuse a settled build for SHARED_BUILD_REUSE_MS (1 s), keyed as before, dropped by invalidate() and on every overview-changed broadcast (tower-server broadcastNotification -> dropSharedOverviewBuilds). Same harness, a drop before each burst as Tower does: 1 build per burst, probe p99 13-17 ms.
+- Gotcha: my first re-measure hit the stale server still on :4199 (pkill -f with an absolute path missed a relatively-launched node). Check the port owner before trusting a harness rerun.
+- Spec 1647 forge-TTL tests step a fake clock 1 ms across TTLs; they now pass `sharedBuildReuseMs: 0` (testing the forge layer, not sharing).

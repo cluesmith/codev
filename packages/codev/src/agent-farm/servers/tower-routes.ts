@@ -220,6 +220,15 @@ const __dirname = path.dirname(__filename);
 // #1645: the gh reset probe is enabled here, in Tower, and nowhere else.
 const overviewCache = new OverviewCache({ probe: probeGhGraphqlRateLimit });
 
+/**
+ * Forget the overview builds shared across requests (Issue #2036). Tower calls this on every
+ * `overview-changed` broadcast, so the refetch the broadcast triggers in each window builds from
+ * state after the change instead of reusing a build from before it.
+ */
+export function dropSharedOverviewBuilds(): void {
+  overviewCache.dropSharedBuilds();
+}
+
 // Spec 1313: the in-memory SendBuffer (Spec 403) is retired. Every send is now
 // persisted to the durable `mailbox` table before the response and delivered only
 // through the render-gate; the backstop drainer lifecycle lives in

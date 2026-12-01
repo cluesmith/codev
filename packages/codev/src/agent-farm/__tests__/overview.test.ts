@@ -11,6 +11,7 @@ import path from 'node:path';
 import os from 'node:os';
 import Database from 'better-sqlite3';
 import {
+  SHARED_BUILD_REUSE_MS,
   OverviewCache,
   parseStatusYaml,
   discoverBuilders,
@@ -1923,12 +1924,16 @@ describe('overview', () => {
   describe('OverviewCache', () => {
     // Issue #2036: an overview-changed broadcast makes every window ask for the same workspace at
     // once; the synchronous build must run once, and each caller must get rows it can enrich alone.
-    describe('single-flight builds', () => {
+    describe('shared builds', () => {
       function countBuilds(cache: OverviewCache) {
         return vi.spyOn(cache as unknown as { buildOverview: (...args: unknown[]) => Promise<unknown> }, 'buildOverview');
       }
 
+      let clock = 0;
+      const now = () => clock;
+
       beforeEach(() => {
+        clock = 1_000_000;
         createBuilderWorktree(tmpDir, 'spir-42-test', [
           "id: '0042'", 'protocol: spir', 'phase: implement', 'gates:',
         ].join('\n'), '0042-test');
@@ -1937,16 +1942,30 @@ describe('overview', () => {
       });
 
       it('concurrent requests for one workspace build once', async () => {
-        const cache = new OverviewCache();
+        const cache = new OverviewCache({ now });
         const builds = countBuilds(cache);
         const results = await Promise.all([cache.getOverview(tmpDir), cache.getOverview(tmpDir), cache.getOverview(tmpDir)]);
         expect(builds).toHaveBeenCalledTimes(1);
         expect(results.every(r => r.builders.length === 1)).toBe(true);
       });
 
+      it('a settled build serves requests that arrive after it, for SHARED_BUILD_REUSE_MS', async () => {
+        // The real-server case: the build has no asynchronous gap, so each request arrives after
+        // the previous one's build has settled.
+        const cache = new OverviewCache({ now });
+        const builds = countBuilds(cache);
+        await cache.getOverview(tmpDir);
+        clock += SHARED_BUILD_REUSE_MS - 1;
+        await cache.getOverview(tmpDir);
+        expect(builds).toHaveBeenCalledTimes(1);
+        clock += 1;
+        await cache.getOverview(tmpDir);
+        expect(builds).toHaveBeenCalledTimes(2);
+      });
+
       it('a different workspace or active set builds separately', async () => {
         const other = makeTmpDir();
-        const cache = new OverviewCache();
+        const cache = new OverviewCache({ now });
         const builds = countBuilds(cache);
         await Promise.all([
           cache.getOverview(tmpDir),
@@ -1957,31 +1976,37 @@ describe('overview', () => {
         expect(builds).toHaveBeenCalledTimes(3);
       });
 
-      it('a request after the shared build settles starts a new one', async () => {
-        const cache = new OverviewCache();
-        const builds = countBuilds(cache);
-        await cache.getOverview(tmpDir);
-        await cache.getOverview(tmpDir);
-        expect(builds).toHaveBeenCalledTimes(2);
-      });
-
-      it('invalidate() detaches an in-flight build, so later requests do not join it', async () => {
-        const cache = new OverviewCache();
+      it('invalidate() and dropSharedBuilds() end sharing, in flight or settled', async () => {
+        const cache = new OverviewCache({ now });
         const builds = countBuilds(cache);
         const before = cache.getOverview(tmpDir);
         cache.invalidate();
         const after = cache.getOverview(tmpDir);
         await Promise.all([before, after]);
         expect(builds).toHaveBeenCalledTimes(2);
+        cache.dropSharedBuilds();
+        await cache.getOverview(tmpDir);
+        expect(builds).toHaveBeenCalledTimes(3);
       });
 
-      it('per-caller enrichment does not leak between callers that share a build', async () => {
-        const cache = new OverviewCache();
-        const [a, b] = await Promise.all([cache.getOverview(tmpDir), cache.getOverview(tmpDir)]);
+      it('per-caller writes do not alias: rows, their agentState, and architects are each caller\'s own', async () => {
+        // handleOverview assigns exactly these per request: builders[i].lastDataAt,
+        // builders[i].agentState and architects.
+        const cache = new OverviewCache({ now });
+        const a = await cache.getOverview(tmpDir);
+        const b = await cache.getOverview(tmpDir);
+        expect(a).not.toBe(b);
+        expect(a.builders).not.toBe(b.builders);
+        expect(a.builders[0]).not.toBe(b.builders[0]);
         a.builders[0].lastDataAt = '2026-01-01T00:00:00.000Z';
+        a.builders[0].agentState = { state: 'working' } as never;
         a.architects = [{ name: 'main' } as never];
-        expect(b.builders[0].lastDataAt).not.toBe('2026-01-01T00:00:00.000Z');
-        expect(b.architects).not.toBe(a.architects);
+        const c = await cache.getOverview(tmpDir);
+        for (const other of [b, c]) {
+          expect(other.builders[0].lastDataAt).not.toBe('2026-01-01T00:00:00.000Z');
+          expect(other.builders[0].agentState).toBeUndefined();
+          expect(other.architects).not.toBe(a.architects);
+        }
       });
     });
 

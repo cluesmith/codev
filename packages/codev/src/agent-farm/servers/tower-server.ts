@@ -63,7 +63,7 @@ import {
 import {
   setupUpgradeHandler,
 } from './tower-websocket.js';
-import { handleRequest, deliverCronMessage } from './tower-routes.js';
+import { handleRequest, deliverCronMessage, dropSharedOverviewBuilds } from './tower-routes.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
 import { shutdownDelayedSends } from './delayed-send.js';
 import type { RouteContext } from './tower-routes.js';
@@ -304,6 +304,8 @@ function removeDeadSseClients(deadIds: string[]): void {
  * Detects and removes dead clients during broadcast.
  */
 function broadcastNotification(notification: { type: string; title: string; body: string; workspace?: string }): void {
+  // Every window refetches the overview on this event: none may reuse a build from before it.
+  if (notification.type === 'overview-changed') dropSharedOverviewBuilds();
   const id = ++notificationIdCounter;
   const data = JSON.stringify({ ...notification, id });
   const message = `id: ${id}\ndata: ${data}\n\n`;
