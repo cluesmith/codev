@@ -4,6 +4,8 @@ import type { AttentionSummary } from '@cluesmith/codev-sdk/builder-helpers';
 import type { TowerWorkspace } from '@cluesmith/codev-sdk/tower-client';
 import type { OverviewData } from '@cluesmith/codev-types';
 import type { ConnectionManager } from '../connection-manager.js';
+import { eventWorkspace } from '../sse-workspace-scope.js';
+import { overviewSignature } from './overview-signature.js';
 
 /**
  * A workspace paired with its derived attention roll-up (the Tower view's per-row datum) and the
@@ -24,8 +26,18 @@ export interface FleetEntry {
 /** How often the fallback poll re-fetches the fleet when SSE isn't delivering (ms). */
 const POLL_INTERVAL_MS = 20_000;
 
-/** Trailing debounce (ms) collapsing SSE/poll-triggered refreshes so a burst is one fan-out. */
-const REFRESH_DEBOUNCE_MS = 300;
+/** Trailing debounce (ms) collapsing SSE/poll-triggered refreshes so a burst is one fetch. */
+export const REFRESH_DEBOUNCE_MS = 300;
+
+/**
+ * Longest a pending refresh may wait (ms), however often events keep coming. Without it, events
+ * less than `REFRESH_DEBOUNCE_MS` apart restart the debounce forever and the fleet never updates
+ * (Issue #2036).
+ */
+export const REFRESH_MAX_WAIT_MS = 1_000;
+
+/** Longest a committed refresh may go without firing when no signature changed (ms). */
+const MAX_SILENT_COMMIT_MS = 60_000;
 
 /**
  * Cross-workspace attention cache for the Tower view.
@@ -38,11 +50,23 @@ const REFRESH_DEBOUNCE_MS = 300;
  * `connectionManager.onSSEEvent`, the stream ConnectionManager already owns, and never opens its own
  * `EventSource` (the #1211 connection-pool lesson).
  *
- * Refresh triggers: every non-heartbeat SSE event; a manual `refresh()` the activate/deactivate
- * actions call (workspace activation emits no SSE, so the list must be re-polled); and a
- * low-frequency fallback poll for when SSE isn't delivering. `getOverview` failures never clobber a
- * workspace's last-known attention or overview, and out-of-order fan-out landings are dropped by a
- * sequence guard (the #916 last-write-wins pattern, at per-workspace granularity).
+ * Refresh triggers (Issue #2036 made them proportionate, because every window's fan-out is
+ * synchronous work on Tower's event loop that stalls every relayed terminal):
+ * - an SSE event naming a workspace this fleet holds as **active** refetches that workspace's
+ *   overview only (a *targeted* refresh);
+ * - an unscoped event, one naming an unknown or dormant workspace (a start arrives that way), a
+ *   reconnect, the fallback poll, and a manual `refresh()` do the *full* fan-out; so does a
+ *   targeted fetch that fails, since a stopped workspace answers that way;
+ * - triggers collect behind a trailing debounce with a maximum wait, so a burst is one fetch and a
+ *   sustained stream still refreshes once per `REFRESH_MAX_WAIT_MS`.
+ *
+ * Ordering: a list sequence lets only the newest full fan-out commit the list (membership, names,
+ * `active`, order), and a per-workspace sequence lets only the newest fetch of a workspace commit
+ * its overview and attention, whichever path made it. `getOverview` failures never clobber a
+ * workspace's last-known attention or overview (the #916 last-known-good pattern).
+ *
+ * `onDidChange` fires only when the list, an attention summary or an overview's signature changed,
+ * or `MAX_SILENT_COMMIT_MS` passed since the last fire.
  *
  * Each active workspace's overview is kept, not just its attention, so other views can render any
  * workspace's architects and builders from the fan-out this cache already makes — no extra request.
@@ -51,8 +75,15 @@ export class TowerFleetCache {
   private entries: FleetEntry[] = [];
   private lastAttention = new Map<string, AttentionSummary>();
   private lastOverview = new Map<string, OverviewData>();
-  private latestSeq = 0;
+  /** One counter for every sequence, so any two fetches are ordered by when they started. */
+  private seqCounter = 0;
+  /** The sequence of the newest full fan-out: only it may commit the list. */
+  private listSeq = 0;
+  /** Per workspace path, the sequence of the newest fetch of its overview. */
+  private readonly workspaceSeq = new Map<string, number>();
   private loaded = false;
+  private firedSignature: string | null = null;
+  private firedAt = 0;
 
   private readonly changeEmitter = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changeEmitter.event;
@@ -60,38 +91,88 @@ export class TowerFleetCache {
   private readonly subscriptions: vscode.Disposable[] = [];
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private maxWaitTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingFull = false;
+  private readonly pendingTargets = new Set<string>();
   private refreshing = false;
   private rerunQueued = false;
 
-  constructor(private connectionManager: ConnectionManager) {
+  constructor(
+    private connectionManager: ConnectionManager,
+    private readonly now: () => number = Date.now,
+  ) {
     this.subscriptions.push(
-      connectionManager.onSSEEvent(() => { this.scheduleRefresh(); }),
+      connectionManager.onSSEEvent((event) => { this.onSSEEvent(event?.data); }),
       // Recovery from a dropped connection is reconnect-driven: an SSE drop flips the state to
       // disconnected/reconnecting (connection-manager.ts), and the return to `connected` after the
       // health-checked reconnect re-fetches the fleet here. (Fetching *while* disconnected is a
       // deliberate no-op — Tower is unreachable, so it would only fail into last-known-good.)
-      connectionManager.onStateChange((state) => { if (state === 'connected') { this.scheduleRefresh(); } }),
+      connectionManager.onStateChange((state) => { if (state === 'connected') { this.scheduleFull(); } }),
     );
     // Low-frequency poll for the two cases SSE events don't cover while the connection is up: list
-    // changes Tower never pushes (activation/deactivation emit no event) and a silently-stalled
-    // stream. `fetchFleet()` self-guards on `connected`, so a tick while disconnected is a cheap
-    // no-op (that window is the reconnect path's job, above).
-    this.pollTimer = setInterval(() => { this.scheduleRefresh(); }, POLL_INTERVAL_MS);
+    // changes Tower never pushes and a silently-stalled stream. `fetchFleet()` self-guards on
+    // `connected`, so a tick while disconnected is a cheap no-op.
+    this.pollTimer = setInterval(() => { this.scheduleFull(); }, POLL_INTERVAL_MS);
+  }
+
+  /** Route an SSE event: targeted for an active workspace this fleet holds, else a full fan-out. */
+  private onSSEEvent(data: string | undefined): void {
+    const named = eventWorkspace(data);
+    if (named !== null && this.isActiveInFleet(named)) {
+      this.pendingTargets.add(named);
+      this.scheduleFlush();
+      return;
+    }
+    this.scheduleFull();
+  }
+
+  private isActiveInFleet(path: string): boolean {
+    return this.entries.some(entry => entry.workspace.path === path && entry.workspace.active);
+  }
+
+  private scheduleFull(): void {
+    this.pendingFull = true;
+    this.scheduleFlush();
   }
 
   /**
-   * Coalesce a refresh trigger. Tower broadcasts SSE stream-wide (no workspace scoping) and this
-   * cache runs in every window, so an un-debounced refresh would fan out N per-workspace fetches on
-   * *every* event in *every* window. A short trailing debounce collapses a burst
-   * (`porch done --pr` → `--merged` → cleanup) into a single fan-out. Direct callers (the
-   * activate/deactivate actions) use `refresh()` for an immediate update.
+   * Coalesce refresh triggers behind a trailing debounce, bounded by a maximum wait. Tower
+   * broadcasts SSE stream-wide and this cache runs in every window, so an un-debounced refresh
+   * would fetch on *every* event in *every* window; the maximum wait keeps a sustained stream from
+   * postponing the refresh indefinitely. Direct callers (the activate/deactivate actions) use
+   * `refresh()` for an immediate update.
    */
-  private scheduleRefresh(): void {
+  private scheduleFlush(): void {
     if (this.debounceTimer !== null) { clearTimeout(this.debounceTimer); }
-    this.debounceTimer = setTimeout(() => {
-      this.debounceTimer = null;
+    this.debounceTimer = setTimeout(() => { this.flush(); }, REFRESH_DEBOUNCE_MS);
+    if (this.maxWaitTimer === null) {
+      this.maxWaitTimer = setTimeout(() => { this.flush(); }, REFRESH_MAX_WAIT_MS);
+    }
+  }
+
+  /** Run what is pending: one full fan-out (which covers any targets), else each target. */
+  private flush(): void {
+    this.clearDebounce();
+    if (this.pendingFull) {
+      this.pendingFull = false;
+      this.pendingTargets.clear();
       this.refresh();
-    }, REFRESH_DEBOUNCE_MS);
+      return;
+    }
+    const targets = [...this.pendingTargets];
+    this.pendingTargets.clear();
+    for (const path of targets) { this.refreshWorkspace(path); }
+  }
+
+  private clearDebounce(): void {
+    if (this.debounceTimer !== null) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    if (this.maxWaitTimer !== null) {
+      clearTimeout(this.maxWaitTimer);
+      this.maxWaitTimer = null;
+    }
   }
 
   /** Current fleet, in Tower's list order. The Tower view applies label + urgency ordering. */
@@ -146,48 +227,59 @@ export class TowerFleetCache {
   }
 
   /**
-   * The fan-out itself. A not-`connected` state or absent client returns without touching the cache
-   * (keep last-known-good). Last-write-wins via `latestSeq` (bumped only past the connection guard):
-   * an out-of-order landing is discarded. A transient list failure — `listWorkspaces()` returns `[]`
-   * for any HTTP/timeout error, indistinguishable from a genuinely empty registry — is not allowed to
-   * blank a populated fleet; only the first load may commit an empty list. A dormant workspace
-   * contributes an empty summary and a `null` overview without a fetch; an active workspace whose
-   * overview fetch fails keeps its previous attention and overview. Workspaces that are dormant or
-   * gone from the list drop their retained overview with the commit.
+   * The full fan-out. A not-`connected` state or absent client returns without touching the cache
+   * (keep last-known-good). A transient list failure — `listWorkspaces()` returns `[]` for any
+   * HTTP/timeout error, indistinguishable from a genuinely empty registry — is not allowed to blank
+   * a populated fleet; only the first load may commit an empty list. That rule is checked at commit
+   * time, against the list held then. A dormant workspace contributes an empty summary and a `null`
+   * overview without a fetch; an active workspace whose overview fetch fails keeps its previous
+   * attention and overview. Workspaces that are dormant or gone from the list drop their retained
+   * overview with the commit.
+   *
+   * Commit (only while this is the newest fan-out, `listSeq`): the list metadata is this fan-out's.
+   * For each workspace, this fan-out's overview is used only while its per-workspace sequence is
+   * still the newest; a targeted fetch that started later and already landed keeps its result.
    */
   private async fetchFleet(): Promise<void> {
     const client = this.connectionManager.getClient();
     if (!client || this.connectionManager.getState() !== 'connected') {
       return;
     }
-    const mySeq = ++this.latestSeq;
+    const mySeq = ++this.seqCounter;
+    this.listSeq = mySeq;
 
     const workspaces = await client.listWorkspaces();
-    if (mySeq !== this.latestSeq) { return; }
+    if (mySeq !== this.listSeq) { return; }
+
+    const fetched = await Promise.all(workspaces.map(async (workspace) => {
+      if (!workspace.active) { return { workspace, seq: 0, overview: null }; }
+      const seq = ++this.seqCounter;
+      this.workspaceSeq.set(workspace.path, seq);
+      return { workspace, seq, overview: await client.getOverview(workspace.path) };
+    }));
+    if (mySeq !== this.listSeq) { return; }
     if (workspaces.length === 0 && this.entries.length > 0) {
       // Almost certainly a transient list failure (registered workspaces persist across
       // deactivation), so keep last-known-good rather than flashing "No workspaces".
       return;
     }
 
-    const entries = await Promise.all(workspaces.map(async (workspace): Promise<FleetEntry> => {
+    const entries = fetched.map(({ workspace, seq, overview }): FleetEntry => {
       if (!workspace.active) {
         return { workspace, attention: deriveAttention(null), overview: null };
       }
-      const overview = await client.getOverview(workspace.path);
-      if (overview === null) {
-        // Transient fetch failure — retain this workspace's last-known attention and overview
-        // rather than flipping it to quiet (or emptying its rows) on a blip.
-        const previous = this.lastAttention.get(workspace.path);
+      const superseded = this.workspaceSeq.get(workspace.path) !== seq;
+      if (superseded || overview === null) {
+        // A newer targeted result already landed, or a transient fetch failure: keep this
+        // workspace's current attention and overview rather than regress or blank it.
         return {
           workspace,
-          attention: previous ?? deriveAttention(null),
+          attention: this.lastAttention.get(workspace.path) ?? deriveAttention(null),
           overview: this.lastOverview.get(workspace.path) ?? null,
         };
       }
       return { workspace, attention: deriveAttention(overview), overview };
-    }));
-    if (mySeq !== this.latestSeq) { return; }
+    });
 
     this.entries = entries;
     this.lastAttention = new Map(entries.map((e) => [e.workspace.path, e.attention]));
@@ -195,7 +287,55 @@ export class TowerFleetCache {
     for (const entry of entries) {
       if (entry.overview !== null) { this.lastOverview.set(entry.workspace.path, entry.overview); }
     }
+    for (const path of [...this.workspaceSeq.keys()]) {
+      if (!this.isActiveInFleet(path)) { this.workspaceSeq.delete(path); }
+    }
     this.loaded = true;
+    this.fireIfChanged();
+  }
+
+  /**
+   * A targeted refresh: one workspace's overview. Commits only while it is the newest fetch of that
+   * workspace and the committed list still holds the workspace as active. A failed fetch keeps
+   * last-known-good and asks for one full fan-out, since a workspace that just stopped answers this
+   * way and only the list can show it dormant.
+   */
+  private async refreshWorkspace(path: string): Promise<void> {
+    const client = this.connectionManager.getClient();
+    if (!client || this.connectionManager.getState() !== 'connected') {
+      return;
+    }
+    const seq = ++this.seqCounter;
+    this.workspaceSeq.set(path, seq);
+    const overview = await client.getOverview(path);
+    if (this.workspaceSeq.get(path) !== seq) { return; }
+    const index = this.entries.findIndex(entry => entry.workspace.path === path && entry.workspace.active);
+    if (index < 0) { return; }
+    if (overview === null) {
+      this.scheduleFull();
+      return;
+    }
+    const attention = deriveAttention(overview);
+    this.entries = this.entries.map((entry, i) => {
+      if (i !== index) { return entry; }
+      return { ...entry, attention, overview };
+    });
+    this.lastAttention.set(path, attention);
+    this.lastOverview.set(path, overview);
+    this.fireIfChanged();
+  }
+
+  /** Fire when the fleet's signature changed, or when the last fire is `MAX_SILENT_COMMIT_MS` old. */
+  private fireIfChanged(): void {
+    const now = this.now();
+    const signature = JSON.stringify(this.entries.map(entry => {
+      let overview: string | null = null;
+      if (entry.overview !== null) { overview = overviewSignature(entry.overview, now); }
+      return [entry.workspace, entry.attention, overview];
+    }));
+    if (signature === this.firedSignature && now - this.firedAt < MAX_SILENT_COMMIT_MS) { return; }
+    this.firedSignature = signature;
+    this.firedAt = now;
     this.changeEmitter.fire();
   }
 
@@ -204,10 +344,7 @@ export class TowerFleetCache {
       clearInterval(this.pollTimer);
       this.pollTimer = null;
     }
-    if (this.debounceTimer !== null) {
-      clearTimeout(this.debounceTimer);
-      this.debounceTimer = null;
-    }
+    this.clearDebounce();
     for (const sub of this.subscriptions) { sub.dispose(); }
     this.changeEmitter.dispose();
   }
