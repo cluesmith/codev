@@ -19,6 +19,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
+import { PEER_MESSAGE_LIFETIME_MS } from '@cluesmith/codev-types';
 import type { CloudConfig } from '../lib/cloud-config.js';
 import type { TunnelPeerSession } from '../lib/tunnel-client.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
@@ -184,9 +185,9 @@ describe('the outbox and the sender, as Tower runs them (phase 9)', () => {
     ({ Outbox: outboxClass } = (await import('../peer/outbox.js')) as { Outbox: OutboxClass });
   });
 
-  function heldRow(messageId: string): void {
+  function heldRow(messageId: string, sentAt = Date.now()): void {
     const payload = encodeMessagePayload({
-      sentAt: Date.now(),
+      sentAt,
       to: { workspace: 'codev', kind: 'architect', name: 'local' },
       from: { workspace: 'codev', kind: 'architect', name: 'main' },
       body: 'CI is green',
@@ -200,7 +201,7 @@ describe('the outbox and the sender, as Tower runs them (phase 9)', () => {
         toAddress: 'afx://devvm/codev:architect:local',
         fromAddress: 'codev:architect:main',
         payload: payload.bytes,
-        sentAt: Date.now(),
+        sentAt,
         fromWorkspacePath: '/work/codev',
         fromAgent: 'architect:main',
       },
@@ -251,6 +252,28 @@ describe('the outbox and the sender, as Tower runs them (phase 9)', () => {
         'It was held on this Tower until now, and is not sent again. Its text: afx inbox show 5b0e7a44-6a0b-4b8e-9c55-2f1e0b9d7c03',
       ].join('\n'),
     );
+    wiring.shutdownPeerCloud();
+  });
+
+  it('a held message that expires is told the same way, in the words a send that expired would have had', () => {
+    setSwitch('on');
+    const id = '5b0e7a44-6a0b-4b8e-9c55-2f1e0b9d7c04';
+    const sentAt = Date.now() - PEER_MESSAGE_LIFETIME_MS;
+    heldRow(id, sentAt);
+    const notify = vi.fn();
+    wiring.startPeerOutbox(() => {}, notify);
+    expect(getOutbox(holder.db, id)?.state).toBe('expired');
+    expect(notify.mock.calls).toEqual([
+      [
+        { workspacePath: '/work/codev', agent: 'architect:main' },
+        [
+          `Not delivered: the message from architect:main to afx://devvm/codev:architect:local (id ${id}, sent ${new Date(sentAt).toISOString()}).`,
+          'The message expired on this Tower before it could be sent.',
+          `It was held on this Tower until now, and is not sent again. Its text: afx inbox show ${id}`,
+        ].join('\n'),
+      ],
+    ]);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
     wiring.shutdownPeerCloud();
   });
 

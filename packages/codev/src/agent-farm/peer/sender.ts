@@ -56,7 +56,7 @@ import {
   type ClassifiedAnswer,
   type SenderCheck,
 } from './contract.js';
-import { OutboxStoppedError, type FirstAnswer, type Outbox } from './outbox.js';
+import { OutboxStoppedError, type FirstAnswer, type LateEnd, type Outbox } from './outbox.js';
 import type { OwnRegistration, PeerList } from './peer-list.js';
 import { recordOutbound, type OutboundFacts } from './records.js';
 import { countHeldOutbox, insertOutbox, type PeerOutboxRow } from './store.js';
@@ -210,6 +210,8 @@ interface Refusal {
 
 const NOT_CONNECTED_MESSAGE =
   'This Tower has never connected to Codev Cloud, so it cannot send to another Tower. Connect it with: afx tower connect';
+
+const EXPIRED_MESSAGE = 'The message expired on this Tower before it could be sent.';
 
 const NOT_REGISTERED_MESSAGE =
   "This Tower's registration was removed from Codev Cloud, so it cannot send to another Tower. " +
@@ -555,7 +557,7 @@ export class Sender {
           reason: first.state,
           message:
             first.state === 'expired'
-              ? 'The message expired on this Tower before it could be sent.'
+              ? EXPIRED_MESSAGE
               : 'The message was dismissed on this Tower (afx inbox dismiss) before it was sent.',
           detail: null,
           retryAfterSec: null,
@@ -672,12 +674,12 @@ function refusalIn(
 }
 
 /**
- * The notice of a late refusal (#2034): a message its sender was told is held on this Tower,
- * since refused. It says which message, and why in the words the send itself would have had;
- * never the message's body, and nothing in the receiving Tower's own words. `own` and `peer`
- * are the two Towers' names now.
+ * The notice of a late end (#2034): a message its sender was told is held on this Tower, since
+ * refused or expired. It says which message, and why in the words the send itself would have
+ * had; never the message's body, and nothing in the receiving Tower's own words. `own` and
+ * `peer` are the two Towers' names now.
  */
-export function lateRefusalNotice(row: PeerOutboxRow, answer: ClassifiedAnswer, names: { own: string; peer: string | null }): string {
+export function lateEndNotice(row: PeerOutboxRow, end: LateEnd, names: { own: string; peer: string | null }): string {
   const parsed = parseAddress(row.toAddress);
   if (!parsed.ok || parsed.address.tower === undefined) {
     throw new Error(`sender: message ${row.messageId} is stored with an address that names no Tower`);
@@ -687,7 +689,7 @@ export function lateRefusalNotice(row: PeerOutboxRow, answer: ClassifiedAnswer, 
   const from = row.fromAgent === null ? '' : ` from ${row.fromAgent}`;
   return [
     `Not delivered: the message${from} to ${row.toAddress} (id ${row.messageId}, sent ${new Date(row.sentAt).toISOString()}).`,
-    refusalIn(answer, words).message,
+    end.state === 'expired' ? EXPIRED_MESSAGE : refusalIn(end.answer, words).message,
     `It was held on this Tower until now, and is not sent again. Its text: afx inbox show ${row.messageId}`,
   ].join('\n');
 }

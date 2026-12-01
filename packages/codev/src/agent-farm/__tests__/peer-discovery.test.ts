@@ -781,7 +781,7 @@ describe('Spec 1967 phase 10: afx peer show at the sending Tower', () => {
       refresh: async () => ({ fresh: false, problem: null, retryAfterSec: null, listing: store.readListing(db) }),
       noteNoRelay: () => {},
     };
-    const outbox = new Outbox({ db: () => db, now: () => clock.now, timers: clock.timers, client, list, registration: () => registration, onRefusedLater: () => {}, log: () => {} });
+    const outbox = new Outbox({ db: () => db, now: () => clock.now, timers: clock.timers, client, list, registration: () => registration, onEndedLater: () => {}, log: () => {} });
     outbox.start();
     const sender = new Sender({
       db: () => db,

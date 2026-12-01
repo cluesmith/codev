@@ -23,7 +23,7 @@ import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { classifyRelayAnswer, type ClassifiedAnswer } from '../peer/contract.js';
 import type { RelayCall, RelayRequest } from '../peer/cloud-client.js';
 import type { OwnRegistration, PeerListRefresh } from '../peer/peer-list.js';
-import { Outbox, backoffDelayMs, decide, readPeerMarks, PEER_RUN_MARK_LENGTH, type FirstAnswer } from '../peer/outbox.js';
+import { Outbox, backoffDelayMs, decide, readPeerMarks, PEER_RUN_MARK_LENGTH, type FirstAnswer, type LateEnd } from '../peer/outbox.js';
 import * as store from '../peer/store.js';
 import { setSwitch } from '../peer/switch.js';
 import { ManualClock } from './helpers/peer-cloud-fixtures.js';
@@ -110,10 +110,10 @@ class Fixture {
   /** Run while a call is out, as the registration might change under it. */
   duringCall: (() => void) | null = null;
   readonly logs: string[] = [];
-  /** The messages whose senders were told of a refusal after their send returned. */
+  /** The messages whose senders were told of a refusal, or an expiry, after their send returned. */
   readonly told: Array<{ messageId: string; reason: string | null }> = [];
-  refusedLater = (row: store.PeerOutboxRow, answer: ClassifiedAnswer): void => {
-    this.told.push({ messageId: row.messageId, reason: answer.reason });
+  endedLater = (row: store.PeerOutboxRow, end: LateEnd): void => {
+    this.told.push({ messageId: row.messageId, reason: end.state === 'expired' ? 'expired' : end.answer.reason });
   };
   outbox: Outbox;
 
@@ -140,7 +140,7 @@ class Fixture {
         },
       },
       registration: () => this.registration,
-      onRefusedLater: (row, answer) => this.refusedLater(row, answer),
+      onEndedLater: (row, end) => this.endedLater(row, end),
       log: (level, message) => this.logs.push(`${level} ${message}`),
     });
   }
@@ -508,8 +508,8 @@ describe('a message refused after its sender was told it is held here', () => {
 
   it('a notice that cannot be stored leaves the row held, and says so', async () => {
     f.answers(DEVVM, A.refused('no-such-agent'), A.refused('no-such-agent'));
-    const store = f.refusedLater;
-    f.refusedLater = () => {
+    const store = f.endedLater;
+    f.endedLater = () => {
       throw new Error('disk full');
     };
     const row = f.insert();
@@ -518,7 +518,7 @@ describe('a message refused after its sender was told it is held here', () => {
     expect(f.row(row.messageId).state).toBe('held');
     expect(f.logs.some((l) => l.startsWith('ERROR') && l.includes('stays held'))).toBe(true);
 
-    f.refusedLater = store;
+    f.endedLater = store;
     await f.advance(2 * 60 * SECOND);
     expect(f.row(row.messageId).state).toBe('refused');
     expect(f.told).toEqual([{ messageId: row.messageId, reason: 'no-such-agent' }]);
@@ -668,6 +668,7 @@ describe('the 30-day lifetime', () => {
     expect(f.row(row.messageId)).toMatchObject({ state: 'expired', resolvedAt: end, lastReason: 'tower-offline' });
     await f.advance(DAY);
     expect(f.calls.length).toBe(calls);
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'expired' }]);
   });
 
   it('a row behind the head expires on time while the head waits', async () => {
@@ -679,6 +680,7 @@ describe('the 30-day lifetime', () => {
     await f.advance(3 * SECOND);
     expect(f.row(old.messageId).state).toBe('expired');
     expect(f.row(head.messageId).state).toBe('held');
+    expect(f.told).toEqual([{ messageId: old.messageId, reason: 'expired' }]);
   });
 
   it('on start, a row already past its lifetime is expired without a call', async () => {
@@ -687,6 +689,68 @@ describe('the 30-day lifetime', () => {
     await f.settle();
     expect(f.row(row.messageId).state).toBe('expired');
     expect(f.calls).toHaveLength(0);
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'expired' }]);
+  });
+
+  it('tells the sending agent once of an expiry (#2034), whatever happens later', async () => {
+    f.answers(DEVVM, A.offline());
+    const row = f.insert(DEVVM, T0 - PEER_MESSAGE_LIFETIME_MS + 3 * SECOND);
+    f.outbox.start();
+    await f.settle();
+    expect(f.told).toEqual([]);
+    await f.advance(3 * SECOND);
+    f.outbox.wake();
+    await f.advance(10 * MINUTE);
+    f.outbox.stop();
+    f.outbox = f.newOutbox();
+    f.outbox.start();
+    await f.settle();
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'expired' }]);
+  });
+
+  it('is told while held mail cannot leave, as with remote messaging off', async () => {
+    const row = f.insert(DEVVM, T0 - PEER_MESSAGE_LIFETIME_MS + 3 * SECOND);
+    setSwitch(f.db, 'off', T0);
+    f.outbox.start();
+    await f.advance(3 * SECOND);
+    expect(f.row(row.messageId).state).toBe('expired');
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'expired' }]);
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it('an expiry before the first attempt tells the waiting sender, and no one else', async () => {
+    const row = f.insert(DEVVM, T0 - PEER_MESSAGE_LIFETIME_MS);
+    expect(await f.outbox.enqueue(row)).toEqual({ kind: 'ended', state: 'expired' });
+    expect(f.row(row.messageId).state).toBe('expired');
+    expect(f.told).toEqual([]);
+  });
+
+  it('a notice of an expiry that cannot be stored leaves the row held, and unsent', async () => {
+    const store = f.endedLater;
+    f.endedLater = () => {
+      throw new Error('disk full');
+    };
+    const row = f.insert(DEVVM, T0 - PEER_MESSAGE_LIFETIME_MS);
+    f.outbox.start();
+    await f.settle();
+    expect(f.row(row.messageId).state).toBe('held');
+    expect(f.calls).toHaveLength(0);
+
+    f.endedLater = store;
+    await f.advance(2 * MINUTE);
+    expect(f.row(row.messageId).state).toBe('expired');
+    expect(f.told).toEqual([{ messageId: row.messageId, reason: 'expired' }]);
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it('a message a human dismissed tells no one', async () => {
+    f.answers(DEVVM, A.offline());
+    const row = f.insert();
+    f.outbox.start();
+    await f.settle();
+    expect(f.outbox.dismiss(row.messageId)).toMatchObject({ result: 'dismissed' });
+    await f.advance(10 * MINUTE);
+    expect(f.told).toEqual([]);
   });
 });
 
@@ -919,7 +983,7 @@ describe('held mail leaves only while this Tower would accept the send now', () 
       },
       list: { relay: () => f.relayState, noteNoRelay: () => {}, refresh: async () => f.listing },
       registration: () => f.registration,
-      onRefusedLater: () => {},
+      onEndedLater: () => {},
       log: (level, message) => f.logs.push(`${level} ${message}`),
     });
     await first;

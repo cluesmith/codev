@@ -146,7 +146,7 @@ class Pipeline {
       client: this.client,
       list: this.list,
       registration: () => this.registration,
-      onRefusedLater: () => {},
+      onEndedLater: () => {},
       log,
     });
     this.sender = new Sender({

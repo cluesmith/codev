@@ -900,11 +900,11 @@ So that both halves can check each other's understanding:
   nowhere. The Tower's reading is wider where a standard URL parser reads further than section 9's
   rule (a dot segment still written `%2e` after the one decoding, an encoded tab): C may let such
   a path through `/t/`, and the Tower answers it at the entry point.
-- A refusal that ends a message after its send was answered `held` is told to the sending agent,
-  once, by a message in its own mailbox on S: the message's id, its recipient, when it was sent, the
-  reason in the words the send itself would have had, and that it was not delivered. If that agent
-  is no longer on record the notice goes to its workspace's front door. Nothing more is sent to C or
-  R [#2034].
+- A refusal, or the end of the lifetime, that ends a message at S after its send was answered `held`
+  is told to the sending agent, once, by a message in its own mailbox on S: the message's id, its
+  recipient, when it was sent, the reason in the words the send itself would have had, and that it
+  was not delivered. If that agent is no longer on record the notice goes to its workspace's front
+  door. A message a human dismissed is not told. Nothing more is sent to C or R [#2034].
 - The session secret lives in the tunnel client's per-session state and nowhere else.
 - The Tower's own name is the slug from `auth_ok` and from the listing's `self`, never `auth_ok.name`.
 

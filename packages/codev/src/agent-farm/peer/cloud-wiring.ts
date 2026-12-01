@@ -20,7 +20,7 @@ import type { PeerCloudRouteDeps } from '../servers/peer-routes.js';
 import { CloudClient } from './cloud-client.js';
 import { Outbox } from './outbox.js';
 import { PeerList, type OwnRegistration } from './peer-list.js';
-import { lateRefusalNotice, Sender } from './sender.js';
+import { lateEndNotice, Sender } from './sender.js';
 import { peerNamer } from './surfaces.js';
 import { readSwitch } from './switch.js';
 
@@ -122,9 +122,9 @@ function peerSending(): { outbox: Outbox; sender: Sender } {
     list,
     registration: ownRegistration,
     backoffBaseMs: outboxBackoffBaseMs(),
-    onRefusedLater: (row, answer) => {
+    onEndedLater: (row, end) => {
       const names = { own: ownRegistration()?.towerName ?? 'this Tower', peer: peerNamer(getGlobalDb())(row.peerTowerId) };
-      notifySender({ workspacePath: row.fromWorkspacePath, agent: row.fromAgent }, lateRefusalNotice(row, answer, names));
+      notifySender({ workspacePath: row.fromWorkspacePath, agent: row.fromAgent }, lateEndNotice(row, end, names));
     },
     log: (level, message) => log(level, message),
     onChanged: () => onOutboxChanged(),
@@ -160,7 +160,7 @@ export function peerOutbox(): Pick<Outbox, 'inFlightFor' | 'pausedBecause' | 'di
 /**
  * Tower has started: every peer's queue resumes from its durable rows. `onChanged` is told
  * whenever mail waiting for a peer is added, sent or resolved; `notify` stores a notice for
- * the agent whose held message was refused.
+ * the agent whose held message was refused or expired.
  */
 export function startPeerOutbox(onChanged: () => void, notify: SenderNotifier): void {
   onOutboxChanged = onChanged;

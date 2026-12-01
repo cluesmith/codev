@@ -117,8 +117,8 @@ afx send afx://devvm/codev:architect:local "CI is green on the tunnel branch"  #
 `delivered`; `held on <tower>` (its prompt is not clear, it has no live terminal there yet, as after
 a reboot, or a grant there holds mail for a human's release); `held on this Tower` (that Tower is
 offline or the cloud unreachable: it is sent once it can be, in the order sent, within 30 days, and
-`afx inbox` lists it under Waiting for a peer — never resend it; if it is refused then, you get a
-message from `af-mailbox` saying why); or `refused` with the reason, exit 1, nothing stored there (remote messaging off
+`afx inbox` lists it under Waiting for a peer — never resend it; if it is refused then, or expires,
+you get a message from `af-mailbox` saying why); or `refused` with the reason, exit 1, nothing stored there (remote messaging off
 at either end, no grant, no such agent on record there, a Tower that does not speak the protocol, a
 cloud with no relay). `--raw`, `--interrupt`, `--no-enter` and `--delay` are refused for a recipient
 on another Tower.

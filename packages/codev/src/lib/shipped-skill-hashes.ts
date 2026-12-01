@@ -20,6 +20,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
     'fac0620bac39b8434450a6557bb8a42dedfe3b100f46d2fed337de03ebb5a0e9',
   ],
   '.claude/skills/afx': [
+    '0357f678fe6e8dc5edc5619f13965c2833c9c52dfe250cdbe838d5910e5210fa',
     '04cc0666eb98f5a4aa77e4e92a0eb7b3340926ae72c78d8a0e02c9d014b92ac4',
     '14f2d63a22ead8f3cc0a51e05230594a050761ede76257b830ecb5328846de98',
     '1bfa5b78353707681e5a5236c9830a120b5c22dc42dec3b6f9d3db6c20d14907',
@@ -148,6 +149,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
     'e1e75902421117e7de766ea88693d32499a7367d282de9aeff7da0b01745ad44',
   ],
   '.codex/skills/afx': [
+    '0357f678fe6e8dc5edc5619f13965c2833c9c52dfe250cdbe838d5910e5210fa',
     '04cc0666eb98f5a4aa77e4e92a0eb7b3340926ae72c78d8a0e02c9d014b92ac4',
     '14f2d63a22ead8f3cc0a51e05230594a050761ede76257b830ecb5328846de98',
     '2b3df4505d3c1a47e7a99d5510837dd5bdd6ea20867e33fb079ae8b3bdcc063c',

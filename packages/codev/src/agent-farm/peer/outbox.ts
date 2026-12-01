@@ -18,10 +18,10 @@
  *   cap of 2 minutes, whatever the listing says. When that answer said the peer or the route
  *   was gone (`tower-offline`, or the cloud unreachable), a listing fetched since, at the
  *   holding budget, that shows the peer online brings the retry forward.
- * - **A late refusal.** A message refused once its sender has been told it is held here ends
- *   like any other refusal, and the sending agent is told by a message of its own
- *   ({@link OutboxDeps.onRefusedLater}); a sender still waiting is told by its answer alone.
  * - **The lifetime.** A row 30 days past its `sentAt` is marked expired and never sent.
+ * - **A late end.** A message refused, or expired, once its sender has been told it is held here
+ *   ends like any other, and the sending agent is told by a message of its own
+ *   ({@link OutboxDeps.onEndedLater}); a sender still waiting is told by its answer alone.
  * - **Runs (G10, G12, G15).** Each answer a message gets extends or ends its peer's run in
  *   `peer_answer_runs`: five `not-verified` in a row mark the peer "not verifying", five
  *   `cloud-error` "cloud error", and one `clock-skew` "clock out of range", each until a
@@ -97,6 +97,9 @@ export type FirstAnswer =
   | { kind: 'held'; reason: string; answer: ClassifiedAnswer | null; ahead: number }
   /** Ended without an answer before its first attempt: its lifetime ran out, or a human dismissed it. */
   | { kind: 'ended'; state: 'expired' | 'dismissed' };
+
+/** How a message ended undelivered after its sender was told it is held here. A dismissal is a human's, and is not told. */
+export type LateEnd = { state: 'refused'; answer: ClassifiedAnswer } | { state: 'expired' };
 
 /**
  * Why no held mail leaves for any peer now (checks 1 to 4 of the sender's): what a fresh send
@@ -229,11 +232,11 @@ export interface OutboxDeps {
   /** The back-off's base: the protocol's 5 seconds; layer B passes milliseconds. */
   backoffBaseMs?: number;
   /**
-   * A message was refused after its sender was told it is held here: the sending agent is told
-   * so (#2034). Called once per message, in the transaction that ends its row, so that the row
-   * is refused and the notice stored together; if this throws, the row stays held.
+   * A message was refused, or expired, after its sender was told it is held here: the sending
+   * agent is told so (#2034). Called once per message, in the transaction that ends its row, so
+   * that the row is ended and the notice stored together; if this throws, the row stays held.
    */
-  onRefusedLater(row: PeerOutboxRow, answer: ClassifiedAnswer): void;
+  onEndedLater(row: PeerOutboxRow, end: LateEnd): void;
   log(level: OutboxLogLevel, message: string): void;
   /** Mail waiting for a peer was added, sent or resolved: refresh what shows it. */
   onChanged?(): void;
@@ -483,7 +486,13 @@ export class Outbox {
     let changed = false;
     for (const row of listHeldOutbox(db, queue.peerTowerId)) {
       if (now < row.sentAt + PEER_MESSAGE_LIFETIME_MS) continue;
-      if (resolveOutbox(db, row.messageId, { state: 'expired', outcome: null, reason: null, attempted: false }, now)) {
+      const fresh = queue.waiters.has(row.messageId);
+      const expired = db.transaction(() => {
+        const ended = resolveOutbox(db, row.messageId, { state: 'expired', outcome: null, reason: null, attempted: false }, now);
+        if (ended && !fresh) this.deps.onEndedLater(row, { state: 'expired' });
+        return ended;
+      })();
+      if (expired) {
         changed = true;
         this.deps.log('INFO', `Peer: message ${row.messageId} to ${queue.peerTowerId} expired after 30 days, never accepted`);
         this.settle(queue, row.messageId, { kind: 'ended', state: 'expired' });
@@ -549,7 +558,7 @@ export class Outbox {
     const state = decision.act === 'accept' ? 'accepted' : 'refused';
     const resolved = db.transaction(() => {
       const ended = resolveOutbox(db, row.messageId, { state, outcome: answer.outcome, reason: answer.reason, attempted: true }, now);
-      if (ended && state === 'refused' && !fresh) this.deps.onRefusedLater(row, answer);
+      if (ended && state === 'refused' && !fresh) this.deps.onEndedLater(row, { state, answer });
       return ended;
     })();
     if (!resolved) {
