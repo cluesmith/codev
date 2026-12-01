@@ -55,3 +55,7 @@ first-answer refusal. Delivery: `noticeToSender` (`mailbox-wiring.ts`), an ordin
 documented contract (and what `inbox show` needs) is the last answer's reason.
 
 **Left alone.** A message that expires after 30 days is not told either (the issue asks for refusals).
+
+**Checked.** Taking each half of the fix out again fails the new tests: the two-Tower restart case ends
+`refused`, `no-such-agent`, which is the issue. All peer unit files (1,441 tests with their
+neighbours), all 7 two-Tower files (77 tests) and the full suite (porch's fix check) pass.
