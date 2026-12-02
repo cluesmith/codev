@@ -156,6 +156,21 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
+  // Spec 2041: set up a workspace from a repository — clone it, then launch it (adopting it).
+  workspaceCmd
+    .command('setup <repo> [dir]')
+    .description('Clone a repository (https://, ssh://, user@host:path or an absolute path) and launch it as a workspace; without [dir], into siteManager.workspacesDir')
+    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .action(async (repo: string, dir: string | undefined, options: { port?: string }) => {
+      const { workspaceSetup } = await import('./commands/workspace-setup.js');
+      try {
+        await workspaceSetup({ repo, dir, port: options.port ? parseInt(options.port, 10) : undefined });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
   // Spec 1940: the workspace's explicit address name, for `<name>:architect` addresses.
   workspaceCmd
     .command('name [name]')

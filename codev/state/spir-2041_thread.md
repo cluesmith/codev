@@ -710,3 +710,60 @@ Verification:
   5. On Windows, `runCli`'s SIGTERM to a `.cmd`-wrapped child may leave the real CLI running past
      the timeout. The answer (`timeout`) is right; the same shape as the sync path it replaced.
      Left as it is.
+
+## Phase 7 — Workspace setup (2026-12-02)
+
+`afx workspace setup <repo> [<dir>]` (`agent-farm/commands/workspace-setup.ts`, wired in
+`cli.ts` with `-p/--port` like `afx site`).
+
+- The source allowlist (`checkSource`, pure): https://, ssh://, the scp form
+  `[user@]host:path` (the host starts with a letter or digit) and an absolute local path. Refused
+  before anything runs: empty, a control character, a leading `-`, any remote-helper form
+  (`^[A-Za-z0-9+.-]*::`, which is git's own rule plus the empty transport), any other scheme
+  (`git://`, `file://`, `http://`, and `HTTPS://` too: the scheme must be exactly `https` or
+  `ssh`), an ssh/https URL whose user or host starts with `-` after percent-decoding, and on
+  Windows a drive-relative `C:repo`. No refusal repeats the source (it can carry a token); a
+  refusal names only the scheme or transport.
+- The destination (`resolveDestination`): `<dir>` (relative to the cwd, `~` expanded), else
+  `siteManager.workspacesDir/<name>` from `loadMachineConfig()`. The name is the last path
+  component minus `.git`; it must be a single safe component (also no `:` and no control
+  character, a little stricter than the spec's wording) and resolve to a direct child of
+  `workspacesDir`. A relative `workspacesDir` is refused. The destination must not exist (lstat,
+  so a dangling link counts), and its parent must already be a directory: setup creates no
+  leading directories, so nothing it could leave behind is outside the destination.
+- The clone: setup claims the destination with a plain `mkdirSync` (fails if anything appeared
+  since the check), then `spawn('git', ['-c', 'protocol.ext.allow=never', 'clone', '--', src,
+  dest], { shell: false, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'] })` with
+  `GIT_ALLOW_PROTOCOL=https:ssh:file`. stdin is ignored: git's own prompts read /dev/tty.
+- Failures: a failed clone removes the destination (it was created by this run) and launches
+  nothing; a clone whose launch fails is kept and the error names the path, the launch error and
+  the retry (`cd <path> && afx workspace start`; `afx workspace start` takes no path argument,
+  so the spec's `afx workspace start <path>` is spelled that way).
+
+Deviation from the plan:
+- **Launch goes through `POST /api/workspaces/:enc/activate` (the SDK's `activateWorkspace`), not
+  `POST /api/launch`.** Both routes call the same `launchInstance` (adopt, register, start the
+  architect). `activate` is what `afx workspace start` uses, so setup and its retry take one path
+  and no new SDK method is needed. The client is built with a 60 s request timeout, not the
+  default 10 s, because Tower's adoption (`npx codev adopt --yes`) may take up to 30 s.
+
+Tests:
+- `spec-2041-workspace-setup.test.ts`, 47 tests: the allowlist (accepted forms, 19 refused forms,
+  Windows paths, no token in a refusal); the name rules; and `workspaceSetup` with a passthrough
+  `vi.fn` spy on `node:child_process`'s `spawn` and a local bare repository. Every refused source
+  leaves `spawn` uncalled, also through `runAgentFarm` (exit 1). Clone into `<dir>`, a relative
+  `<dir>`, and `workspacesDir` read from a temp HOME's `~/.codev/config.json`. Refusals: no dir
+  and no `workspacesDir`, a relative `workspacesDir`, an existing empty and an existing non-empty
+  destination (left untouched), unsafe derived names (`..`, `.git`, an empty path, `b:c`), a
+  missing parent. A failing clone leaves no directory and launches nothing. A failing launch
+  keeps the clone and names path and error, also through the CLI against a closed port (exit 1).
+- `spec-2041-workspace-setup.e2e.test.ts`, 2/2 on an isolated test Tower (Site Manager off):
+  setup from a bare repository, then the workspace is in `/api/workspaces` (active) and in the
+  address book (running, with its architect); a second setup into it is refused. The clone goes
+  under `~/.agent-farm/test-workspaces/` as other e2e tests' workspaces do, since
+  `/api/workspaces` hides temp-dir workspaces. The repository carries `codev/`: adoption runs
+  `npx codev adopt`, which on a machine without Codev fetches from the network, so the e2e does
+  not adopt; the "adopted" report is unit-tested and adoption itself is `launchInstance`'s
+  existing, tested behaviour.
+- Build green; both new test files type-check; the residue check is OK (the refused-source
+  payloads no longer mention `/tmp`).
