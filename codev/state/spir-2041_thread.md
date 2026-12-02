@@ -74,3 +74,15 @@ so porch's own two consult commands were run by hand with iter2 output names.
 - main (2026-12-02) endorsed running porch's two consult commands by hand at the pending gate and
   asked that the review file say so. TODO for codev/reviews/2041-…: record it, and that porch has
   no re-review path while a gate is pending (candidate porch improvement).
+
+### Owner review 2 (via main, 2026-12-02): no workspace inside the page
+
+Owner: "A list of workspaces go on the right and if the user clicks on the appropriate link it
+opens a new workspace in another tab (or local)". Right pane = today's page + machine panel;
+workspace links open where they do today; dashboard app untouched. Removed: workspace tabs,
+iframes, ?embedded=1, active-tab-only, remembered tabs, open point 3. Open point 2 re-checked:
+now recommend keeping tower.html as the page and mounting a small Site Manager pane built from
+apps/web (reusing Terminal) into its left column — no 2,300-line port, all 11 landing-page test
+files stay valid. Frame-hosting today's page (option C) rejected: logout and cloud sign-in
+navigate `window.location`, notification permission from a frame, Playwright would need frames.
+Spec 940 → ~850 lines.

@@ -6,13 +6,13 @@ This spec defines WHAT and WHY. The plan defines HOW and WHEN.
 -->
 
 Issue: #2041. The issue is the whole brief (it came from the owner through the Codev Cloud
-architect); this spec adds no scope beyond it. Its five "open points" are answered below with a
-recommendation each, for the owner to decide at spec-approval.
+architect); this spec adds no scope beyond it, and where the owner has since ruled, his ruling
+overrides the issue. The issue's open points are answered below with a recommendation each.
 
 **The shape, in two sentences.** The Site Manager is an agent that belongs to the machine, not to
 a workspace: it runs in its own directory, `~/.agent-farm/site-manager/`, and starts automatically
-with Tower. Tower's page is the agent on the left and the displays on the right — Home, or any
-workspace opened in place — always two panes, never three.
+with Tower. Tower's page is the agent on the left and the displays on the right — always two panes,
+never three.
 
 ## Vocabulary
 
@@ -34,8 +34,8 @@ one agent that other agents and the person can ask about the machine.
 
 Today the person does these by hand, from a terminal or from Tower's landing page, and an
 architect that wants to know whether the machine can take another builder has no one to ask. The
-landing page itself is a list of links: opening a workspace's dashboard leaves the page for a new
-browser tab, and there is no conversational surface for the machine at all.
+landing page itself is a list of workspaces and their links, with no conversational surface for
+the machine at all.
 
 Affected: the person who owns the machine (the primary user), architects and builders on the
 machine (who gain an agent to ask), and Codev Cloud users who reach the landing page through the
@@ -70,31 +70,17 @@ differed from the code, the code is what is recorded here.
   `api-url-resolution`), and 4 Playwright e2e files that drive the page (`tower-integration`,
   `tower-cloud-connect`, `peers-panel`, `pir-1914-ide-link-cloud`).
 
-### Workspace dashboard
+### The dashboard app (`apps/web`)
 
-- `apps/web` (React 19, Vite 6, `base: './'`) builds to `apps/web/dist`, copied into
-  `packages/codev/dashboard-dist`, served at `/workspace/<base64url(path)>/` with the key injected
-  before `</head>`.
-- It has a `SplitPane` (architect terminal left, tabs right) that can already collapse either pane,
-  and a single-pane layout (`MobileLayout`) in which every tab, architects included, sits in one
-  tab bar. `App` picks the single-pane layout by a `max-width: 768px` media query, which inside an
-  iframe measures the iframe, not the browser window.
-- In the single-pane layout the tab order is Work, Decisions, Analytics, Team, then architects,
-  builders and shells, and Work is selected on open (`?tab=architect` deep-links to the
-  architect). It has none of the desktop header: no held-mail indicator (Spec 1313/1967) and no
-  version. Closing a sibling architect's tab there goes straight to the generic tab close; the
-  desktop layout routes it through the remove-architect confirmation (Spec 786). `Terminal`'s own
-  mobile-only behaviour (the virtual keyboard) keys on the window width, not on the layout.
-- `Terminal` needs only a `wsPath`. `App` is not reusable as it stands: `getApiBase()` returns
-  `./`, the terminal socket path is built from `location.pathname`, and it sets `document.title`.
+- React 19, Vite 6, `base: './'`; builds to `apps/web/dist`, copied into
+  `packages/codev/dashboard-dist`, and served at `/workspace/<base64url(path)>/` with the key
+  injected before `</head>`.
+- Its `Terminal` component needs only a socket path; it authenticates with the injected key and
+  carries the socket protocol, resize, reconnect and mobile handling. Two of its features assume a
+  workspace: opening a clicked file path in a file tab, and uploading a pasted image.
 - Tower accepts a terminal socket that is not under a workspace: `/ws/terminal/:id`.
-- Each dashboard document holds one server-sent-events stream (`useSSE` shares one per document
-  because HTTP/1.1 browsers allow six connections per origin, and Tower serves HTTP/1.1). An
-  iframe is its own document, so each embedded dashboard would hold its own stream, and an
-  iframe's `document.hidden` follows the browser tab, not whether the iframe is shown.
-- `SplitPane` keeps its split in component state only; remembering it per browser is new.
-- Tower sends no `X-Frame-Options` or `frame-ancestors` header, so a same-origin iframe of a
-  dashboard can load.
+- `SplitPane` (the dashboard's divider) keeps its split in component state only.
+- Tower sends no `X-Frame-Options` or `frame-ancestors` header.
 - No production code uses `eval`/`new Function`, a CDN, an external font or a `data:` font.
 
 ### Data model (`db/schema.ts`, migrations at v21)
@@ -192,7 +178,8 @@ touches.
 **Its directory.** The Site Manager runs in `~/.agent-farm/site-manager/`, a directory of its own
 that is not a repository. It is the agent's working directory and holds its role file and any
 notes it keeps; Tower creates it if missing. **It starts automatically** with Tower, in both pull
-requests. **The page** is the agent on the left and the displays on the right.
+requests. **The page** is the agent on the left and the displays on the right: what today's
+landing page shows, plus a machine panel. A workspace opens in its own browser tab, as today.
 
 ### What the Site Manager is responsible for
 
@@ -338,72 +325,36 @@ the Site Manager that is accepted is either delivered or visibly held with a rea
 held forever without one.
 
 **R5. The landing page is two panes: the agent on the left, the displays on the right.**
-- Always exactly two panes, on every tab (on a narrow screen, the same two shown one at a time;
-  see below). Left: the Site Manager's terminal, on every tab; it never
-  collapses by itself. Right: the display — Home, or a workspace. There is never a third column. A
-  draggable divider between the two, its position remembered per browser.
-- Right pane, first tab **Home** (always present, not closable): everything today's page has
-  (parity inventory above) plus a small **machine** panel fed by the site status route.
-- A tab for each workspace the person opens: that workspace's dashboard, in place. Today's "Open"
-  (Overview) opens the in-place tab; opening in a new browser tab stays available beside it, and
-  opens the full dashboard (`/workspace/<b64>/`, unchanged). Open workspace tabs and the active tab
-  are remembered per browser.
-- An embedded workspace brings no second left pane. The landing page embeds the dashboard with an
-  embedded query flag (`?embedded=1`), which selects the dashboard's existing single-pane layout at any width
-  (open point 3). The right side then reads: workspace tabs across the top, and within the open
-  workspace its own tab bar with its architect first and selected on open, then its other tabs. In
-  embedded mode the single-pane layout also:
-  - puts the architects first in its tab bar and selects the architect on open (`main`, or the one
-    a `?tab=` deep link names);
-  - keeps the desktop header's held-mail indicator (and version) — the one thing the single-pane
-    layout lacks that a wide screen needs, so nothing is lost by embedding;
-  - closes a sibling architect's tab through the same remove-architect confirmation the desktop
-    layout uses;
-  - leaves `Terminal`'s mobile-only behaviour (the virtual keyboard) tied to the window width and
-    touch, not to the flag.
-  No third layout is introduced. `/workspace/<b64>/` without the flag is unchanged at every width.
-- Only the active workspace tab is live. Switching away from a workspace tab unloads its
-  dashboard; switching back loads it again, and its terminals replay from Tower's buffer exactly
-  as on a page reload. Remembered tabs are a list, not live documents. So, however many workspace
-  tabs are open, the page holds its own connections plus at most one embedded dashboard's — Home,
-  its event stream, its status poll and every terminal socket keep working. Switching workspace
-  tabs therefore costs a dashboard load; that is the price of staying inside the browser's
-  per-origin connection limit.
-- Remembered state never breaks the page. Unreadable or malformed browser storage is ignored and
-  replaced. A remembered tab for a workspace Tower no longer knows (removed) is dropped on load.
-  A tab for a workspace that is not running (stopped before or while open) shows that it is not
-  running, with Start and Close, instead of the dashboard. Home is always present and usable.
-- Narrow screens (below the dashboard's 768 px breakpoint): one pane at a time with a switch
-  between "Site Manager" and the tabs, as the dashboard's mobile layout does.
-- The left pane's states: starting, running and not ready (all three show the
-  terminal, so a folder-trust or sign-in prompt is answered right there), off by configuration
-  (says so and how to turn it on, with a Start button for this session), failed (the reason, and a
-  Start button). In every state the right pane works fully.
-- Each terminal link keeps `?fullscreen=1` for a single terminal in its own browser tab.
-- Accessible by keyboard and to assistive technology, at least to the dashboard's standard: the
-  top-level tabs are a tab list (arrow keys move between tabs, Enter or Space selects, a
-  workspace tab's close is reachable); the divider is a labelled separator that arrow keys move;
-  on narrow screens the pane switch is a labelled control; selecting a tab moves focus into its
-  content; a change in the Site Manager's state (not ready, failed, off) is announced through a
-  live region as well as shown.
 
-**R6. Nothing that exists is taken away.** Every action in the parity inventory exists on Home and
-behaves as today. Every existing URL still works: `/workspace/<b64>/`, `?tab=`, `?fullscreen=1`,
-`/ide/`, the annotator, `/index.html`. A person who never talks to the Site Manager, or who has it
-turned off, loses nothing.
+The owner ruled at spec review, overriding the issue's R5 and section D: no workspace is shown
+inside the page.
 
-Every behaviour today's tests cover is covered on the new page. The 4 Playwright files carry over
-and drive the new page. The unit tests that read `tower.html` as source text (some extract its
-inline functions by regex) cannot survive its retirement as written, so they are re-expressed as
-component or page tests asserting the same behaviour. The behaviours, which are the real parity
-contract:
-- Restart never calls the stop API (#430);
-- every URL the page requests or links is relative, and resolves under a proxy prefix (#234);
-- the shell-tunnel poll behaviour (#1599);
-- Open IDE's availability rules locally and through the cloud (#1914);
-- workspace paths and IDE folder URIs render correctly for Windows paths (#1658, two files);
-- the peers panel is shown or hidden by the same rules (peer-panel-template);
-- API URLs resolve relative to the page (`api-url-resolution`).
+- Left: the Site Manager's terminal. Right: what today's landing page shows (running and recent
+  workspaces with their links and actions, launch, peers, Codev Cloud connect, notifications) plus
+  a small **machine** panel fed by the site status route. That is the whole page. Always two panes.
+- A workspace's links open where they open today: its dashboard in another browser tab, a
+  terminal link with `?fullscreen=1` in another tab, Open IDE as it does today. Nothing is shown
+  in place, and the dashboard app is not touched by this project. The owner's "(or local)" leaves
+  room for a link that opens somewhere other than a browser tab, as Open IDE does; nothing new is
+  built for it.
+- A draggable divider between the panes, its position remembered per browser.
+- Narrow screens (below 768 px, the dashboard's breakpoint): the same two panes shown one at a
+  time, with a switch between them.
+- The left pane's states: starting, running and not ready (all three show the terminal, so a
+  folder-trust or sign-in prompt is answered right there), off by configuration (says so and how
+  to turn it on, with a Start button for this session), failed (the reason, and a Start button).
+  In every state the right pane works fully.
+- In the left pane the terminal's two workspace features are absent: a clicked file path does not
+  open a file tab, and pasting an image does not upload it.
+- Accessible by keyboard and to assistive technology: the divider is a labelled separator that
+  arrow keys move; on narrow screens the pane switch is a labelled control; a change in the Site
+  Manager's state (not ready, failed, off) is announced through a live region as well as shown.
+
+**R6. Nothing that exists is taken away.** Every action in the parity inventory works as today.
+Every existing URL still works: `/`, `/index.html`, `/workspace/<b64>/`, `?tab=`, `?fullscreen=1`,
+`/ide/`, the annotator. A person who never talks to the Site Manager, or who has it turned off,
+loses nothing. Every test that covers today's page — the 7 unit-test files and the 4 Playwright
+files — passes, unmodified except where a test must find the right pane inside the new layout.
 
 **R7. Works through Codev Cloud's proxy** at `/t/<tower>/` as today's page does, within the
 constraints in Constraints.
@@ -437,7 +388,8 @@ Most of it exists; the role prompt names it. New:
   be a single safe path component (no separator, not `.` or `..`), and the destination must
   resolve inside `workspacesDir`, or the command refuses and asks for `<dir>`. The destination
   must not exist at all — an existing directory, even an empty one, is refused — so the command
-  only ever removes what it created itself. The new workspace appears on Home. Failures are
+  only ever removes what it created itself. The new workspace appears on the landing page.
+  Failures are
   reported, never dressed as success: a failed clone removes the destination it created and
   registers nothing; a clone that succeeds but fails to launch is left where it is, and the
   command exits non-zero naming the path and the launch error, so `afx workspace start <path>`
@@ -488,9 +440,9 @@ As the issue suggests, the work lands as two pull requests, each shippable on it
    exists: the person reaches it with `afx manager attach`, agents reach it with
    `afx send manager`, and today's landing page is unchanged in code (it shows the Site Manager's
    *not ready* notification through the notifications it already displays).
-2. **The landing page** — R5–R7: the two panes (the agent left, the displays right), Home,
-   workspace tabs with the dashboard's embedded single-pane mode, mobile, the off and failed
-   states, with today's landing-page tests carried over.
+2. **The landing page** — R5–R7: the two panes (the agent left, today's page and the machine
+   panel right), narrow screens, the off and failed states, with today's landing-page tests
+   passing.
 
 R8 holds for both.
 
@@ -534,23 +486,18 @@ From the issue's "Done means", made testable, grouped by the pull request that d
 ### Pull request 2 — the landing page
 
 - [ ] After `afx tower start` on a machine with two workspaces, opening Tower shows the Site
-      Manager's terminal on the left and Home on the right — on claude and codex, and on opencode
-      where installed.
-- [ ] On every tab there are exactly two panes: the Site Manager's terminal on the left, the
-      display on the right. An open workspace shows its dashboard in the embedded single-pane
-      layout — its architect first and selected, its held-mail indicator present — and no second
-      left pane. `/workspace/<b64>/` opened by itself is unchanged.
+      Manager's terminal on the left and today's page with the machine panel on the right — on
+      claude and codex, and on opencode where installed.
+- [ ] Always exactly two panes; no workspace is shown inside the page. Each workspace link opens
+      where it opens today (its dashboard in another browser tab), and the dashboard app is
+      unchanged.
 - [ ] Every action and link of today's landing page still works, locally and through the cloud
-      proxy at `/t/<tower>/`; every behaviour in R6's list is covered by a passing test on the
-      new page, and the 4 Playwright files pass against it.
-- [ ] With eight workspace tabs open, Home's event stream, its status poll and the Site
-      Manager's terminal all keep working.
-- [ ] The page can be used by keyboard alone, and Site Manager state changes are announced.
-- [ ] A workspace set up by the Site Manager appears on Home without a reload; "Open" shows its
-      dashboard in place.
+      proxy at `/t/<tower>/`; the 7 unit-test files and 4 Playwright files that cover it pass.
+- [ ] A workspace set up by the Site Manager appears on the page without a reload.
 - [ ] With the Site Manager configured off, or failing to start, the landing page is fully usable
       and the left pane says why.
-- [ ] Stale or malformed remembered tabs never break the page.
+- [ ] The divider and the narrow-screen switch work by keyboard, and Site Manager state changes
+      are announced.
 
 ## Constraints
 
@@ -596,9 +543,6 @@ From the issue's "Done means", made testable, grouped by the pull request that d
 
 ## Assumptions
 
-- Same-origin iframes of `/workspace/<b64>/` work locally and through the proxy (the cloud sends
-  `X-Frame-Options: SAMEORIGIN` and `frame-src` falls back to `default-src 'self'`). To be
-  confirmed on cloud staging.
 - An idle harness session costs memory but no model usage until it is sent a turn, so starting the
   Site Manager with Tower is cheap on quota.
 - Node's `fs.statfs` is available on every supported platform (Codev requires Node ≥ 22; `statfs`
@@ -611,8 +555,10 @@ From the issue's "Done means", made testable, grouped by the pull request that d
 
 ## Solution Approaches
 
-The issue's five open points are the design's real choices. Each is answered with the options
-considered and a recommendation. Open point numbering follows the issue.
+The issue's open points are the design's real choices. Each is answered with the options
+considered and a recommendation; numbering follows the issue. Open point 3 (how an embedded
+dashboard avoids a second architect pane) no longer arises: the owner ruled that no workspace is
+shown inside the page.
 
 ### Open point 1 — Scope in the data model
 
@@ -654,55 +600,27 @@ would be launchable and addressable as a workspace.
 
 ### Open point 2 — Landing page: move into `apps/web`, or stay a template
 
-**Option A: a second entry in `apps/web`, served at `/`; retire `tower.html` (recommended).** The
-landing page becomes React, reusing `Terminal` and `SplitPane`, built in the same Vite build with
-`base: './'` and served by Tower at `/` with the key injected as the dashboard is. Workspace
-dashboards are embedded as same-origin iframes of `./workspace/<b64>/` (making `App` hostable is a
-later step). Home is a port of today's page, held to the parity inventory, and every test that
-reads or drives `tower.html` is re-targeted at the new page with the same assertions.
+Re-checked after the owner's ruling. The issue's case for moving the page into `apps/web` rested
+partly on embedding workspaces, which is gone. What remains is reusing `Terminal` for the left
+pane, and getting off a 2,300-line inline script — a cleanup the owner did not ask for.
 
-- Pros: one UI stack; the terminal, split pane and mobile layout already exist and are tested;
-  Home becomes components that can be unit-tested rather than a template evaluated with a stubbed
-  `document`.
-- Cons: the port is the largest single piece of work; subtle behaviours (#430 Restart, #234
-  relative URLs, #1599 tunnel poll, #1914 IDE availability, #1658 Windows paths, peer panel, cloud
-  connect validation) must each be carried over deliberately.
-- Risk: medium; controlled by the parity inventory and the carried-over tests.
-
-**Option B: patch `tower.html` in place** to add a terminal pane and tabs. Rejected, as the issue
-recommends: xterm, the socket protocol, resize, reconnect and mobile handling would be
-reimplemented in a 2,300-line inline script, duplicating `Terminal`.
-
-**Option C: a new `apps/web` shell with today's `tower.html` embedded as the Home tab** (served at
-a new path, in an iframe). Smallest change to Home and no port. Rejected: two UI stacks
-indefinitely; Home's "Open" must reach across frames to open a tab in the shell; the machine panel
-has to be written in the old stack; Home inside an iframe beside dashboards inside iframes.
-
-### Open point 3 — An embedded dashboard without a double architect pane
-
-Decided by the owner at the first spec review: always two panes, the agent on the left and the
-display on the right, never three columns. An embedded dashboard therefore must not bring its own
-left pane. (The first draft's recommendation, collapsing the Site Manager while a workspace tab is
-open, is withdrawn; so is showing three columns.)
-
-- **Option A: an embedded flag that selects the dashboard's existing single-pane layout at any
-  width (recommended; the architect's proposal, checked against the code).** The single-pane
-  layout already puts every tab, architects included, in one tab bar. Two facts make the flag
-  necessary and sufficient: the layout is chosen by a width media query, which inside an iframe
-  measures the iframe; and the full dashboard at `/workspace/<b64>/` must stay as it is. What the
-  single-pane layout needs to serve a wide screen, all within that layout: architects first and
-  the architect selected on open (today Work is first and selected); the desktop header's
-  held-mail indicator and version (today absent from it); the remove-architect confirmation for a
-  sibling architect's tab (today a generic close). `Terminal`'s mobile-only behaviour stays keyed
-  to the window, not the flag. Cost: a small, contained change to the dashboard behind a flag;
-  nothing changes without it.
-- Option B: make the dashboard's `App` hostable inside the landing page without an iframe, with a
-  prop that drops its left pane. The cleaner end state, but `App` assumes its own URL prefix
-  (`getApiBase`, `location.pathname`, `document.title`); the issue already places that as a later
-  step.
-- Option C: a new, third dashboard layout for embedding. Rejected: the owner's direction and the
-  architect's both say not to invent one, and the single-pane layout serves once the gaps above are
-  closed.
+- **Option A: today's page stays, and gains a left pane built from `apps/web` (recommended).**
+  `tower.html` remains the page at `/`. It gains a two-pane frame with a divider, and its left
+  column mounts a small Site Manager pane built from `apps/web` (the shared `Terminal` plus the
+  pane's states and Start button), loaded as a same-origin script. The right column is today's
+  page, unchanged except for the machine panel. Why: it reuses the one terminal component Codev
+  has without porting 2,300 lines, and every existing landing-page test stays valid as it is.
+  Cost: two UI techniques side by side on one page, and the inline script stays (moving it into
+  `apps/web` can be a later, separate cleanup).
+- Option B: move the whole page into `apps/web` and retire `tower.html` (the previous
+  recommendation). Now buys only the cleanup, at the price of the largest piece of work and the
+  highest regression risk: every action ported to React and seven test files re-expressed.
+- Option C: a new `apps/web` page with today's page inside a frame as the right pane. No port,
+  but today's page then runs in a frame: logout and Codev Cloud sign-in navigate the frame instead
+  of the window, notification permission is asked from a frame, and the Playwright tests must
+  reach into it. More moving parts than A for the same result.
+- Option D: write a terminal client into `tower.html` by hand. Rejected: it duplicates `Terminal`
+  (socket protocol, resize, reconnect, mobile handling).
 
 ### Open point 4 — Start with Tower or on first use; a machine with no harness signed in
 
@@ -774,8 +692,7 @@ Confirmed by the owner at the first spec review: it starts automatically, in bot
 
 - Command and route names: `afx manager start|stop|restart|status|attach` (the agent),
   `afx site [--json]` and `GET /api/site` (the machine's status; named apart from the agent after
-  review), `afx workspace setup`, `afx workspace remove`, the dashboard's `?embedded=1`, and the
-  config keys `siteManager.enabled`, `siteManager.workspacesDir`, `shell.siteManager`,
+  review), `afx workspace setup`, `afx workspace remove`, and the config keys `siteManager.enabled`, `siteManager.workspacesDir`, `shell.siteManager`,
   `shell.siteManagerHarness`. Proposed here so the plan need not re-decide them; the owner may
   rename them at spec-approval.
 - Whether `manager` being reserved should also refuse an *existing* explicit workspace name
@@ -871,31 +788,23 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 
 ### Landing page (Playwright, against a test Tower)
 
-19. Two panes; divider drags and is remembered across reload; Home is first and not closable.
-20. Every parity-inventory action works on Home (the carried-over e2e tests plus one per action
-    not already covered).
-21. "Open" on a workspace opens an in-place tab with the dashboard in embedded mode; at desktop
-    width the page shows exactly two panes (Site Manager left, the workspace's single-pane
-    dashboard right), the architect tab first and selected, the held-mail indicator present; a
-    sibling architect's close asks for confirmation; the new-browser-tab option opens
-    `/workspace/<b64>/` in its usual split layout; the Site Manager pane is on every tab.
-21a. Dashboard embedded flag, unit level: architects first and selected on open; `?tab=` still
-    wins; header indicator rendered; virtual keyboard not shown at desktop width; without the flag
-    the layout is selected by width exactly as today.
-21b. Many tabs: with eight workspace tabs open, only the active one holds a dashboard; Home's
-    event stream, status poll and the Site Manager's terminal socket still work; switching tabs
-    loads the dashboard and its terminals replay.
-21c. Keyboard and assistive technology: tab list arrow-key navigation and close; divider moved by
-    arrow keys; narrow-screen pane switch; focus moves into the selected tab's content; Site
-    Manager state change announced (Playwright, with an accessibility-tree check).
-22. Open tabs and the active tab survive reload; malformed storage is ignored; a remembered tab
-    for a removed workspace is dropped; a tab for a stopped workspace shows Start and Close.
+19. Two panes: the Site Manager's terminal left, today's page and the machine panel right; the
+    divider drags and is remembered across reload; the machine panel shows the site status.
+20. Today's landing-page tests pass (the 7 unit-test files and 4 Playwright files), plus one
+    Playwright check per parity-inventory action not already covered.
+21. A workspace's links open where they do today (dashboard in a new browser tab, `?fullscreen=1`
+    terminal links, Open IDE); nothing opens inside the page.
+22. Keyboard and assistive technology: the divider moves by arrow keys; the narrow-screen pane
+    switch is reachable and labelled; a Site Manager state change is announced (accessibility-tree
+    check).
 23. Narrow viewport: one pane at a time with a switch.
-24. Site Manager off / failed: the left pane shows the reason and Start; the right pane works.
-25. `?tab=`, `?fullscreen=1`, `/ide/`, the annotator and `/index.html` still work.
-26. Served under a `/t/<tower>/` prefix (a local proxy stand-in): every request the page makes is
-    relative and succeeds; no request under `/__tower/`; no `eval`/`new Function` in the bundle; no
-    `data:` fonts; terminal WebSocket same-origin.
+24. Site Manager off / failed / not ready: the left pane shows the state and, for off and failed,
+    the reason and Start; the right pane works.
+25. `/`, `/index.html`, `/workspace/<b64>/`, `?tab=`, `?fullscreen=1`, `/ide/` and the annotator
+    still work.
+26. Served under a `/t/<tower>/` prefix (a local proxy stand-in): every request the page makes,
+    including the left pane's script and its terminal socket, is relative and succeeds; no request
+    under `/__tower/`; no `eval`/`new Function` in the pane's bundle; no `data:` fonts.
 
 ## Risks and Mitigation
 
@@ -903,9 +812,9 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 |------|-------------|--------|------------|
 | A whole-table reader treats a NULL `workspace_path` as a workspace and crashes or lists it | Medium | High | Enumerate every `terminal_sessions`/`mailbox` reader; filter explicitly; a test per reader with a Site Manager row present |
 | Mail to the Site Manager is accepted but never drained, because a mailbox query uses `workspace_path = ?` | Medium | High | Requirement that every mailbox path matches machine scope explicitly; a test per path (test 12) |
-| Several open workspace tabs exhaust the browser's per-origin connections and stall the page | High if tabs stay live | High | Only the active workspace tab is live (R5); test 21b |
 | Table-rebuild migrations lose or reshape rows on existing installs | Low | High | Migration tests from a populated v21 database; fresh-vs-migrated schema equality test |
-| Landing-page port drops a behaviour of today's page | Medium | High | Parity inventory in this spec; every existing test carried over with the same assertions; Playwright per action |
+| Adding the two-pane frame to today's page breaks one of its behaviours | Low | High | The right column is today's page unchanged; its 11 test files keep running; a Playwright check per parity action |
+| The left pane's script and today's inline script interfere (globals, styles, key handling) | Medium | Medium | The pane is self-contained and mounted into its own element; its styles are scoped; tests 19 and 26 |
 | Through the cloud proxy, the new page breaks a CSP rule or an absolute URL slips in | Medium | Medium | Prefix-served Playwright test; bundle scan for `eval`/`new Function`/`data:` fonts; staging check by the architect |
 | The Site Manager starts in every test Tower (spawning a real harness) | Medium | Medium | Requirement (R1): test-helper Towers never start a real-harness Site Manager whatever the user config says; tests turn it on with a stub harness |
 | A resuming Site Manager loops on a colliding `--resume` or is misread as foreign by the session holder (#1224) | Medium | Medium | Machine-scope identity for the session holder (R1); test 15b |
@@ -915,7 +824,6 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 | Work pushed nowhere is judged "pushed" from a stale remote-tracking ref | Low | Medium | Stated in the report (local refs, not fetched); the person is asked before `--yes` |
 | Identity spoofing: any process can set the Site Manager env var | Low | Medium | Same trust model as architects today; inherits #1214 |
 | Older Tower on a migrated database | Low | Low | It drops the Site Manager's row (reads as a missing workspace); documented |
-| An embedded dashboard brings a second left pane, or embedding loses a dashboard feature | Medium | Medium | Owner's two-pane rule (R5); embedded flag selects the single-pane layout and closes its three gaps (architect first/selected, held-mail header, architect-close confirmation); tests 21, 21a |
 | A folder-trust or sign-in prompt is misread as a ready prompt, or the reverse | Medium | Medium | Same screen classification as the render gate, checked against recorded real prompt screens (test 4a); a harness with no profile reports "readiness not known" rather than guessing |
 | Mail to an opencode Site Manager holds `no-profile` | Medium (on opencode) | Medium | Existing limitation shared with opencode architects; out of scope; documented |
 
@@ -926,8 +834,10 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
   contract is not revised in this project).
 - Enforcing limits between workspaces; a scheduler across workspaces.
 - Renaming workspace, architect or builder.
-- Making the dashboard's `App` hostable without an iframe.
-- New Home actions for setup or removal (the Site Manager does those).
+- Showing a workspace inside the landing page, and any change to the dashboard app (owner's
+  ruling at spec review).
+- Moving the landing page into `apps/web` and retiring `tower.html` (a possible later cleanup).
+- New landing-page actions for setup or removal (the Site Manager does those).
 
 ## References
 
