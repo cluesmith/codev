@@ -1039,4 +1039,4 @@ five conditions, and what was built for each:
    the listing comparison is how attributes reach Node.
 
 Docs: the afx skill (all four copies), `agent-farm.md` in both trees; skill hashes regenerated.
-Tests: removal unit 41/41, worktree-links 15, doc sweeps 104/104, e2e 3/3.
+Tests: removal unit 38/38, worktree-links 18/18, doc sweeps 104/104, e2e 3/3.
