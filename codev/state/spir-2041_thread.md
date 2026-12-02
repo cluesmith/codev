@@ -1409,3 +1409,60 @@ owner.
   refused outright now, so the fixture moved to `.builders/detached` inside it.
 - Spec open point 5 (always refused), `agent-farm.md` (×2) and the afx skill (×4, hashes
   regenerated) list both refusals.
+
+## Phase 10: the two-pane landing page (2 Dec, on builder/spir-2041-page)
+
+What it does:
+- `tower.html` is now a frame: the Site Manager pane on the left, the tabs on the right.
+  - Divider: a labelled `separator`. It drags, arrow keys move it, and localStorage remembers it.
+  - Below 768 px: one pane at a time, with a labelled switch.
+  - `?pane=manager` / `?pane=tabs` show one pane alone.
+- Tabs come from a registry (`{id, label, render, onShow, onHide}`).
+  - Home is today's page plus one line about the machine, which links to Machine.
+  - Machine reads `/api/site` every 10 s while it is shown and the browser tab is visible.
+  - The active tab is remembered, with a fallback to Home.
+- The status poll feeds the pane (`codevSiteManagerPane.update`). If the pane's script is missing,
+  the left pane names `afx manager attach`.
+
+Getting the Playwright suites to run:
+- **Workspaces cannot live under the temp directory.** Tower leaves them out of `/api/status`.
+  They also cannot live under a `.builders/` path: that is a builder worktree, never a workspace,
+  so Playwright's `test-results/` will not do when a builder runs it.
+  - They now go under `~/.agent-farm/test-workspaces/<suite>-XXXX/`, the convention the other
+    e2e tests use. Each is a fresh `git init`; afterAll stops them and deletes the folder.
+  - Nothing else in `~/.agent-farm` is touched: the Towers keep their own state directories.
+- **`bash` cannot stand in as an architect.** Tower appends claude's arguments, and bash exits
+  with code 2 on them, so the architect crash-looped. `helpers/architect-stub.mjs` (node) prints
+  a prompt and waits.
+- **The suite read the terminal's frames wrongly.** It read raw socket frames, but each carries
+  a type byte (0x00 control, 0x01 data). `recordSockets` now keeps the data frames, byte removed.
+- **A workspace's architect terminal is listed by its name** (`main`), not as "Architect".
+- **Tab and the terminal.** Tab moves on from where focus was. After a click inside the pane,
+  that leads into the terminal, and xterm keeps Tab for the PTY, as every terminal on the page
+  does. So test 22 reaches the narrow switch from the top of a page loaded narrow, as a keyboard
+  user arrives.
+- **Routes that poll.** Routes that `route.fetch()` a polled endpoint are unrouted with
+  `ignoreErrors` before the test ends.
+- **Playwright's "Page snapshot" in error-context.md can be afterAll's fresh page.** It can show
+  a desktop viewport and stopped workspaces that the failing test never saw. Two false leads came
+  from it before I noticed.
+
+What the screenshots showed:
+- **Workspace names broke at their hyphens.** With the Site Manager beside them, two cards share
+  the right pane, and the card header did not wrap: "two- / pane- / alpha". The header now wraps,
+  putting Restart/Stop on a line of their own only when they don't fit, as the mobile rule
+  already did.
+- **The Site Manager's terminal looked blank.** It was not a pane bug: the terminal flushes its
+  replay on a timer and draws on a WebGL canvas. A debug run showed the replayed banner after
+  about a second, live typing, and the banner again after a reload. The screenshot helper now
+  waits 1.5 s before each capture.
+
+Receipts (local):
+- `playwright.site-manager.config.ts`: 15/15 (phase 9's pane suite, plus `spec-2041-two-pane` 7/7
+  and `spec-2041-machine-tab` 6/6).
+- `peers-panel` (its own isolated config): 9/9.
+- The 6 codev unit files that read `tower.html`: 28/28. `apps/web` `api-url-resolution`: 11/11.
+- `tower-integration`, `tower-cloud-connect` and `pir-1914-ide-link-cloud` run under the default
+  config. Its global setup launches the repository root as the workspace, and from a builder
+  worktree that is a `.builders/` path, which Tower never lists. Its Tower would also use the real
+  `~/.agent-farm`. So they run in CI: `dashboard-e2e.yml`, dispatched on this branch.

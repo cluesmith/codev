@@ -13,18 +13,21 @@ import {
   launchWorkspaces,
   makeWorkspaces,
   openTower,
+  removeWorkspaces,
   recordRequests,
   recordSockets,
   runDirs,
   screenshot,
   siteManagerTerminalId,
   stopWorkspaces,
+  type Workspaces,
 } from './site-manager-page.js';
 import { installOffTowerStub, offTower, type OffTower } from './site-manager-off-tower.js';
 
 test.describe.configure({ mode: 'serial' });
 
-// Made in beforeAll, in the run's own folder.
+// Made in beforeAll, removed in afterAll.
+let MADE: Workspaces | undefined;
 let WORKSPACES: string[] = [];
 let OFF: OffTower;
 const NARROW = { width: 390, height: 844 };
@@ -41,7 +44,8 @@ const paneSwitch = (page: Page) => page.getByRole('group', { name: 'Pane shown' 
 const card = (page: Page, name: string) => page.locator('.instance').filter({ hasText: name });
 
 test.beforeAll(async ({ browser }) => {
-  WORKSPACES = makeWorkspaces(['two-pane-alpha', 'two-pane-beta']);
+  MADE = makeWorkspaces('spec-2041-two-pane', ['two-pane-alpha', 'two-pane-beta']);
+  WORKSPACES = MADE.paths;
   OFF = offTower(runDirs(), Number(process.env.TOWER_TEST_PORT));
   const page = await browser.newPage();
   await openTower(page);
@@ -52,8 +56,12 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async ({ browser }) => {
   const page = await browser.newPage();
   await openTower(page);
-  await stopWorkspaces(page, WORKSPACES);
-  await page.close();
+  try {
+    await stopWorkspaces(page, WORKSPACES);
+  } finally {
+    await page.close();
+    removeWorkspaces(MADE);
+  }
 });
 
 test.describe('Spec 2041 — the two-pane landing page', () => {
@@ -148,8 +156,8 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     expect(new URL(dashboard.url()).pathname).toBe(`/workspace/${encoded}/`);
     await dashboard.close();
 
-    // A terminal, full screen in another browser tab.
-    const terminal = alpha.locator('.port-item').filter({ hasText: /architect/i }).getByRole('link', { name: 'Open' });
+    // A terminal, full screen in another browser tab: the architect's, listed by its name.
+    const terminal = alpha.locator('.port-item').filter({ has: page.locator('.port-type', { hasText: /^main$/ }) }).getByRole('link', { name: 'Open' });
     await expect(terminal).toHaveAttribute('target', '_blank');
     const [fullscreen] = await Promise.all([context.waitForEvent('page'), terminal.click()]);
     await fullscreen.waitForLoadState();
@@ -168,6 +176,8 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     // Nothing opened inside the page.
     expect(page.url()).toBe(home);
     await expect(page.locator('iframe')).toHaveCount(0);
+    // The page keeps polling; a read still in flight when it closes is not a failure.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
   test('test 22: keyboard and assistive technology — tabs, divider, pane switch, and the announced state', async ({ page }) => {
@@ -222,11 +232,13 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     await pane.getByRole('button', { name: 'Start' }).click();
     await expect(pane.getByRole('status').filter({ hasText: LIVE })).toBeVisible({ timeout: 30_000 });
 
-    // The narrow-screen pane switch: labelled, and reached with the Tab key.
+    // The narrow-screen pane switch: labelled, and reached with the Tab key from the top of a page
+    // loaded narrow, as a keyboard user arrives. (Not from where the Start button was: Tab goes on
+    // from there into the terminal, which keeps Tab for itself, as every terminal on the page does.)
     await page.setViewportSize(NARROW);
+    await page.reload();
     await expect(paneSwitch(page)).toBeVisible();
     const toManager = paneSwitch(page).getByRole('button', { name: 'Site Manager' });
-    await page.locator('body').focus();
     let reached = false;
     for (let i = 0; i < 15 && !reached; i++) {
       await page.keyboard.press('Tab');

@@ -1173,6 +1173,17 @@
       }
     }
 
+    /* A card narrower than its name, badge and buttons puts the buttons on a line of their own,
+       rather than breaking the name: with the Site Manager beside it, two cards share the pane. */
+    .instance-header {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .instance-actions {
+      margin-left: auto;
+    }
+
     .pane-switch {
       display: none;
       gap: 8px;

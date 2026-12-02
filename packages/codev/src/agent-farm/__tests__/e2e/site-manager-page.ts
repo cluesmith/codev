@@ -1,7 +1,7 @@
 /**
  * Shared steps for the landing-page suites (Spec 2041, plan phase 10), run through
  * `playwright.site-manager.config.ts` only: its main Tower runs the stub Site Manager, and
- * workspace architects run `bash`.
+ * workspace architects run a stub (`helpers/architect-stub.mjs`).
  *
  * The key is the one Tower injects into its own page, kept by that page in the browser, as a
  * person's browser keeps it. Every API call a test makes goes through a page with that key; the
@@ -10,6 +10,7 @@
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { peersDirs } from './peers-isolation.js';
@@ -23,33 +24,49 @@ export function runDirs() {
   return peersDirs(process.env, SITE_MANAGER_RUN_ROOT).dirs;
 }
 
-/**
- * Throwaway workspaces under the run folder, each with a `codev/` directory (so launching it
- * adopts nothing). `origin`, when given, is set as the git remote of the first one: a URL carrying
- * a credential, which the page must never show.
- */
-export function makeWorkspaces(names: string[], origin?: string): string[] {
-  const root = path.join(path.dirname(runDirs().agentFarm), 'workspaces');
-  return names.map((name, index) => {
-    const dir = path.join(root, name);
-    fs.mkdirSync(path.join(dir, 'codev'), { recursive: true });
-    if (index === 0 && origin && !fs.existsSync(path.join(dir, '.git'))) {
-      execFileSync('git', ['init', '-q'], { cwd: dir });
-      execFileSync('git', ['remote', 'add', 'origin', origin], { cwd: dir });
-    }
-    // Tower keys a workspace by its canonical path (/tmp is /private/tmp on macOS).
-    return fs.realpathSync(dir);
-  });
+/** Throwaway workspaces, and the folder that holds them, which {@link removeWorkspaces} deletes. */
+export interface Workspaces {
+  root: string;
+  paths: string[];
 }
 
 /**
- * Open a Tower's landing page and wait until it keeps its key and shows its tabs. The waits are
- * driven from the test process, so they hold under a page whose clock is faked.
+ * Throwaway workspaces, each a git repository with a `codev/` directory (so launching it adopts
+ * nothing). They go under `~/.agent-farm/test-workspaces/`, as other e2e tests' workspaces do:
+ * Tower leaves a workspace under the temp directory out of `/api/status`, and one under a
+ * `.builders/` path is a builder worktree, never a workspace, so the run folder and Playwright's
+ * output folder (inside a builder's worktree when a builder runs this) will not do. `origin`, when
+ * given, is the git remote of the first one: a URL carrying a credential, which the page must
+ * never show. The others have none.
+ */
+export function makeWorkspaces(prefix: string, names: string[], origin?: string): Workspaces {
+  const base = path.join(os.homedir(), '.agent-farm', 'test-workspaces');
+  fs.mkdirSync(base, { recursive: true });
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(base, `${prefix}-`)));
+  const paths = names.map((name, index) => {
+    const dir = path.join(root, name);
+    fs.mkdirSync(path.join(dir, 'codev'), { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    if (index === 0 && origin) execFileSync('git', ['remote', 'add', 'origin', origin], { cwd: dir });
+    return dir;
+  });
+  return { root, paths };
+}
+
+/** Delete the workspaces' folder, once they are stopped. */
+export function removeWorkspaces(workspaces: Workspaces | undefined): void {
+  if (workspaces !== undefined) fs.rmSync(workspaces.root, { recursive: true, force: true });
+}
+
+/**
+ * Open a Tower's landing page and wait until it keeps its key and has rendered its tabs (shown or
+ * not: `?pane=manager` hides them). The waits are driven from the test process, so they hold under
+ * a page whose clock is faked.
  */
 export async function openTower(page: Page, url = '/'): Promise<void> {
   await page.goto(url);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('codev-tower-key') !== null)).toBe(true);
-  await expect(page.getByRole('tab', { name: 'Home' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Home', includeHidden: true })).toBeAttached();
 }
 
 /** A request to the page's Tower with the page's key; its JSON answer. */
@@ -96,8 +113,15 @@ export async function siteManagerTerminalId(page: Page): Promise<string | null> 
   return (await keyedJson<{ terminalId: string | null }>(page, './api/site-manager')).json.terminalId;
 }
 
+/**
+ * The time a screenshot waits first. The terminal flushes what it replays on a timer and draws it
+ * on a canvas the test cannot read, so a screenshot taken at once can show it blank.
+ */
+const SCREENSHOT_SETTLE_MS = 1500;
+
 /** A screenshot of the page, kept with the test's results for review. */
 export async function screenshot(page: Page, name: string): Promise<void> {
+  await page.waitForTimeout(SCREENSHOT_SETTLE_MS);
   const file = test.info().outputPath(`${name}.png`);
   await page.screenshot({ path: file });
   await test.info().attach(name, { path: file, contentType: 'image/png' });
@@ -110,13 +134,17 @@ export function recordRequests(page: Page): string[] {
   return urls;
 }
 
-/** Every terminal socket the page opens from now on, with the text of each frame it receives. */
+/**
+ * Every terminal socket the page opens from now on, with what the terminal wrote: the text of each
+ * data frame received (a binary frame whose first byte is 0x01, that byte removed; control frames,
+ * 0x00 and JSON, are left out). So `frames.join('')` is the terminal's output, as the page saw it.
+ */
 export function recordSockets(page: Page): { urls: string[]; frames: string[] } {
   const observed = { urls: [] as string[], frames: [] as string[] };
   page.on('websocket', (socket) => {
     observed.urls.push(socket.url());
     socket.on('framereceived', ({ payload }) => {
-      observed.frames.push(typeof payload === 'string' ? payload : payload.toString('utf8'));
+      if (typeof payload !== 'string' && payload[0] === 0x01) observed.frames.push(payload.subarray(1).toString('utf8'));
     });
   });
   return observed;

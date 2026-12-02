@@ -12,10 +12,12 @@ import {
   launchWorkspaces,
   makeWorkspaces,
   openTower,
+  removeWorkspaces,
   recordRequests,
   screenshot,
   setDocumentHidden,
   stopWorkspaces,
+  type Workspaces,
 } from './site-manager-page.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -24,7 +26,8 @@ const ORIGIN_WITH_CREDENTIAL = 'https://builder:s3cret-token@example.com/org/mac
 const ORIGIN_SHOWN = 'https://example.com/org/machine-alpha.git';
 const TAB_KEY = 'codev-tower-tab';
 
-// Made in beforeAll, in the run's own folder.
+// Made in beforeAll, removed in afterAll.
+let MADE: Workspaces | undefined;
 let WORKSPACES: string[] = [];
 
 const machinePanel = (page: Page) => page.getByRole('tabpanel', { name: 'Machine' });
@@ -33,7 +36,8 @@ const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: t
 const siteReads = (requests: string[]) => requests.filter((url) => new URL(url).pathname.endsWith('/api/site')).length;
 
 test.beforeAll(async ({ browser }) => {
-  WORKSPACES = makeWorkspaces(['machine-alpha', 'machine-beta'], ORIGIN_WITH_CREDENTIAL);
+  MADE = makeWorkspaces('spec-2041-machine-tab', ['machine-alpha', 'machine-beta'], ORIGIN_WITH_CREDENTIAL);
+  WORKSPACES = MADE.paths;
   const page = await browser.newPage();
   await openTower(page);
   await launchWorkspaces(page, WORKSPACES);
@@ -43,8 +47,12 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async ({ browser }) => {
   const page = await browser.newPage();
   await openTower(page);
-  await stopWorkspaces(page, WORKSPACES);
-  await page.close();
+  try {
+    await stopWorkspaces(page, WORKSPACES);
+  } finally {
+    await page.close();
+    removeWorkspaces(MADE);
+  }
 });
 
 test.describe('Spec 2041 — the machine tabs', () => {
@@ -110,6 +118,8 @@ test.describe('Spec 2041 — the machine tabs', () => {
     // The workspaces' memory comes from the same unreadable figure.
     await expect(panel.locator(`tr[data-workspace="${WORKSPACES[0]}"]`)).toContainText('unavailable: test: the process table could not be read');
     await screenshot(page, 'machine-tab-unavailable');
+    // The tab keeps polling; a read still in flight when the page closes is not a failure.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
   test("Home's one line about the machine — load, memory, the lowest free disk — links to Machine", async ({ page }) => {
