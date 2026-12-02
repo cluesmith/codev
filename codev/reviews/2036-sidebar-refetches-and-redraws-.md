@@ -94,8 +94,12 @@ The per-build cost itself is left to **#2038**: roughly 20 ms for a large worksp
 - The `refresh()` audit now includes cleanup and approve (above).
 - **Hung builds:** an in-flight shared build is joined for at most `SHARED_BUILD_INFLIGHT_LIMIT_MS` (10 s), so a build that never settles cannot capture later requests. Tested.
 - **macOS case variants in the parity test:** on a case-insensitive POSIX volume, Tower's two spellings can differ by case (#1870). The test now pins that the client identity still folds them. The cost is a logged full fan-out, never a window ignoring its own events.
-- **Comments:** the two misleading ones (the expanded-row interval, the 60 s rule) are corrected, and the Cockpit's `builderExists` is documented as this-workspace-only by design.
+- **Comments:** the two misleading ones (the expanded-row interval, the fallback rule, since replaced, see below) are corrected, and the Cockpit's `builderExists` is documented as this-workspace-only by design.
 - **Changelog:** written by the architect on `docs/vscode-changelog` at merge, not in this PR.
+
+**Owner's manual check (web IDE, branch build): the spinner still cycled.** With a builder row expanded several folders deep, the Agents view's progress bar and the sync badge came back every few seconds and then settled. There were two causes, both in this PR, and both are fixed:
+- **The expanded-row timer refreshed the row on every tick**, about every 16 s. VS Code then re-queried the row and every expanded folder under it, each a round trip in the web IDE. It now reads the builder's file list off-tree, through the diff cache, and refreshes the row only when that list changed. The baseline is recorded at expansion, so a change made while the view was hidden still shows. The diff cache's decoration event also fires only for URIs whose decoration changed.
+- **The 60 s fallback redrew the whole tree** whenever volatile fields had moved, which while agents work is always. The signature now carries what the rows display from the clock: each builder's row label with its `[elapsed]` badge, each architect's state, and the attention ages. So a redraw happens when displayed text changes: once a minute while a row shows a minute badge, never while everything is just working. The fallback is now 10 minutes, kept only for day-granular backlog text.
 
 Small items: the SSE handler argument is `({ data })` in all three files; both `attachView` callers own the returned refresher; `unshared()` is shared in `src/__tests__/helpers/`.
 
