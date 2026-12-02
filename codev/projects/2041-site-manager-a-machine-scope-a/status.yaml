@@ -52,11 +52,12 @@ gates:
     approved_at: '2026-12-02T21:36:51.746Z'
   verify-approval:
     status: pending
+    requested_at: '2026-12-02T21:37:46.451Z'
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-02T00:25:51.268Z'
-updated_at: '2026-12-02T21:36:58.427Z'
+updated_at: '2026-12-02T21:37:46.453Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     at: '2026-12-02T06:46:50.288Z'
