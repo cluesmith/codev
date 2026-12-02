@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
-import { normalizeWorkspacePath } from '../utils/workspace-path.js';
+import { normalizeWorkspacePath, workspaceKey } from '../utils/workspace-path.js';
 
 const holder = vi.hoisted(() => ({ db: null as unknown as import('better-sqlite3').Database, path: '', workspace: '' }));
 
@@ -153,9 +153,11 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
     const withShell = path.join(tmpRoot, 'scratch');
     getWorkspaceTerminals().set(withShell, { architects: new Map(), builders: new Map(), shells: new Map([['shell-1', 'term-1']]), fileTabs: new Map() });
 
-    expect(getRecordedWorkspacePaths().sort()).toEqual([workspace, withShell].sort());
+    // The map keys each path by workspaceKey(): on Windows, an existing directory's canonical
+    // spelling (the temp directory's 8.3 short name expanded); on POSIX, the path as given.
+    expect(getRecordedWorkspacePaths().sort()).toEqual([workspace, workspaceKey(withShell)].sort());
     // Stop and listing still see every slot, as before.
-    expect(getAllKnownWorkspacePaths()).toContain(askedAbout);
+    expect(getAllKnownWorkspacePaths()).toContain(workspaceKey(askedAbout));
   });
 
   it("leaves whoami's own address as it was: the machine row is not a running workspace", () => {
