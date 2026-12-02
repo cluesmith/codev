@@ -10,7 +10,13 @@ Both lists follow the spec's success criteria in order. Where a criterion names 
 
 ### Pull request 1 — the Site Manager (#2042)
 
-- [ ] **Starts automatically in machine scope, in `<agent-farm dir>/site-manager/`; `afx status` shows it under the Tower; `afx manager attach` reaches it, verified on claude and codex, and on opencode where installed.** (Phases 3, 4) Met on claude, by hand on an isolated Tower. On codex 0.167.0, start, idempotent start, restart and reconnect were verified. Attach and whoami on codex were not run: after the codex incident in phase 4 (below), the architect ordered no codex launches until they say so. opencode is installed on this machine but was not run by hand. The harness-specific code paths go through `HarnessProvider` and are unit-tested for all three; the by-hand runs for codex and opencode are still open.
+- [ ] **Starts automatically in machine scope, in `<agent-farm dir>/site-manager/`; `afx status` shows it under the Tower; `afx manager attach` reaches it, verified on claude and codex, and on opencode where installed.** (Phases 3, 4; opencode fixed in the review phase)
+  - **claude:** met, by hand on an isolated Tower.
+  - **opencode 1.4.0:** met after a fix. The first by-hand run, in the review phase, found that an opencode Site Manager never started (see Deviations, "Review phase"). After the fix, on an isolated Tower: start (*running*, readiness unknown, since the render gate has no opencode profile), `afx manager status`, attach and detach, `CODEV_SITE_MANAGER=1` and the Tower's port in its process environment, and stop. Two things were not exercised, because no model answers: its model is a local one that is not running, and by the architect's order no provider was started or signed in.
+    - `afx whoami` run by the agent itself.
+    - A turn of conversation, and with it whether the role reaches the prompt.
+  - **codex 0.167.0:** start, idempotent start, restart and reconnect were verified. Attach and whoami were not run: after the codex incident in phase 4 (below), the architect ordered no codex launches until they say so. They are to be run before PR 2's gate.
+  - Every built-in harness's real launch is now unit-tested (`spec-2041-site-manager-launch`).
 - [x] **Not ready in a fresh home**, reported with `afx manager attach` as the remedy and one notification. Running once answered. (Phase 4) Verified on claude 2.1.334 with the trust prompt. codex 0.167 shows no folder-trust prompt in a fresh non-git directory. The relaunch case (a harness that exits and comes back at a prompt) is covered too.
 - [x] **Asked about the machine, it answers from `afx site`**, with disk, each workspace's repository (userinfo stripped), the Codev version and the harness lines. (Phase 6) In the by-hand pass, a real claude Site Manager answered from `afx site`. Under a test Tower, harness lines read "not checked" by design.
 - [x] **`afx manager start|stop|restart`** move it between states, are idempotent, and never leave two. (Phase 4)
@@ -25,7 +31,10 @@ Both lists follow the spec's success criteria in order. Where a criterion names 
 
 ### Pull request 2 — the landing page (`builder/spir-2041-page`)
 
-- [ ] **Two panes after `afx tower start` with two workspaces: the Site Manager's terminal left, Home right, on claude and codex, and on opencode where installed.** (Phases 9, 10) Playwright covers this with the stub Site Manager and two workspaces (`spec-2041-two-pane`). Today, in the review phase, it was also run once with a **real claude** Site Manager on an isolated Tower. The resumed conversation showed in the left pane and Home on the right, with no page errors and one socket (`/ws/terminal/<id>`). The narrow switch worked. No workspaces were running in that run. The page was not run with codex (launches still banned) or opencode.
+- [ ] **Two panes after `afx tower start` with two workspaces: the Site Manager's terminal left, Home right, on claude and codex, and on opencode where installed.** (Phases 9, 10) Playwright covers this with the stub Site Manager and two workspaces (`spec-2041-two-pane`). In the review phase it was also run once with each real harness allowed so far, on isolated Towers with no workspaces running. Each time there were no page errors and one socket (`/ws/terminal/<id>`).
+  - **claude:** the resumed conversation on the left, Home on the right. The narrow switch worked.
+  - **opencode:** its composer on the left (Build agent; Gemma 4 26B A4B MoE, 4-bit MLX, provider MLX Local; no first-run or update dialog). The pane read *running*, readiness unknown, with Stop and Restart.
+  - **codex:** not yet run; launches wait on the architect's word.
 - [x] **Machine tab** shows load, memory, disk by volume, per-workspace figures, Codev version and harness lines. Home's one-line summary links to it, and the active tab is remembered with Home as the fallback. (Phase 10, `spec-2041-machine-tab` 6/6)
 - [x] **Always exactly two panes; no workspace inside the page.** Workspace links open where they do today, and the dashboard app is unchanged (its tests pass). (Phase 10)
 - [ ] **Every action and link of today's page works, locally and through the cloud proxy at `/t/<tower>/`**; the 7 unit files and 4 Playwright files pass. (Phases 10, 11) Met locally and through `e2e/prefix-stand-in.ts`, which applies the cloud's CSP, `X-Frame-Options` and `/__tower/` refusal (tests 20, 25, 26). The carried-over unit and Playwright files pass, the three default-config files in CI (`dashboard-e2e.yml` run 46917055402). The check on the cloud's own staging environment is the architect's to arrange once PR 2 exists; until then this is met against a stand-in, not the real proxy.
@@ -88,6 +97,16 @@ Both lists follow the spec's success criteria in order. Where a criterion names 
 - **Phase 11:**
   - The prefix stand-in is a new file, not an extension of `helpers/stand-in-relay.ts`. That file is the Tower-to-Tower wire contract and leaves the browser proxy out on purpose.
   - The stand-in stamps no key, so `/ide/` is checked locally, not through it.
+- **Review phase: the Site Manager on opencode** (#2042, commit 1177c6cdd, carried to the page branch). The architect asked for a by-hand opencode run, and it found that an opencode Site Manager never started.
+  - Cause: every fresh launch called the harness's `buildRoleInjection`, and OpenCode's refuses, because it is written for architects, whose directory is the person's repository. Tower reported *failed* with that architect-worded reason before opencode was spawned.
+  - Why tests missed it: they resolved the opencode shell but never built its launch.
+  - Fix:
+    - `HarnessProvider` gains an optional `buildDirectoryRoleFiles`. OpenCode implements it, and its builder `getWorktreeFiles` gives the same bytes from the same function.
+    - The Site Manager writes `opencode.json` (`instructions: ['.site-manager-role.md']`) into its own home, which is Codev's directory, and passes no role arguments. A person's keys already in that file are kept.
+    - An architect on OpenCode is still refused.
+    - A harness that cannot take the role now stops the launch with the Site Manager's own reason.
+    - `spec-2041-site-manager-launch.test.ts` builds the real launch for every built-in harness and a custom one. A guard fails when a built-in harness has no row, and the test was mutation-checked.
+    - Spec R2 is amended.
 
 ## Consultation Feedback
 
@@ -334,12 +353,17 @@ At the architect's direction, specify iterations 2–4 were run by hand with por
   All fixed. Later Windows runs are green apart from the named flakes.
 - **The refresh at plan-phase:phase_11 was refused (receipt-rejected).** I had edited `.builder-state.md` with `sed -i` after the Write tool's last read. The Write tool then refused to save, and I ran the execute step without checking the save had landed, so it found the previous nonce. It was retried as read, begin, write, execute. Recorded at the architect's request.
 - **Playwright's `error-context.md` "Page snapshot"** can be the `afterAll` hook's fresh page, not the failing test's page. It gave two false leads in phase 10.
+- **opencode was claimed and never launched until the review phase.** R2 names it, the config tests resolved it, and eleven phases of review approved it. The first real launch failed before spawning (see Deviations, "Review phase"). The by-hand rerun then needed three precautions:
+  - opencode 1.4.0 upgrades itself on launch for a patch release, through its install method (brew here), so the isolated Tower set `OPENCODE_DISABLE_AUTOUPDATE=1`, on that Tower only;
+  - the attach probe sent only the attach client's own detach key;
+  - the test home sat inside this builder worktree, which makes `afx` there take itself for a builder, so the identity was checked in the process environment instead.
 
 ### What Would Be Done Differently
 
 - **Run the e2e files that read a changed output before opening the PR.** Phase 2 changed `afx workspace list`. `cross-workspace-addressing.e2e` expected the old output, and porch's checks do not run e2e suites, so CI found it.
 - **Run a new test file on Windows during its phase,** not at the end of the PR: `gh workflow run windows.yml -f filter=spec-2041`. Most of the 49 failures were fixture assumptions that one early run would have shown.
 - **Write any PTY driver as positive identification from the start,** with no free-form typing step.
+- **Launch every harness a requirement names, once, in the phase that builds the launch.** A unit test of the resolved shell is not a test of the launch.
 - **Check that a save succeeded before running a step that depends on it.**
 
 ### Methodology Improvements
@@ -362,6 +386,7 @@ At the architect's direction, specify iterations 2–4 were run by hand with por
 - Routed: cold — Testing — Playwright's `error-context.md` page snapshot can come from `afterAll`'s fresh page.
 - Routed: cold — Testing — Windows fixtures: `os.devNull` as `GIT_CONFIG_GLOBAL`, `USERPROFILE`, git's forward-slash worktree paths.
 - Routed: cold — Testing — updated in place the #1963 bullet that said `afx spawn` and porch always reach :4100. They now resolve `CODEV_TOWER_PORT`, so an isolated harness can point them at its own Tower.
+- Routed: cold — Testing — test the launch a harness gets, not only the shell that resolves: build the real command, arguments and role injection for every harness, with a row-per-harness guard.
 - Routed: cold — Architecture — making a key nullable to add a scope means auditing every reader and writer (`= ?` never matches NULL). Hold the match to one predicate with a structural test, and shape the new type so that consumers fail to compile.
 - Routed: cold — Architecture — a read route must not create state: get-or-create on a read turned a path someone only asked about into a removal target.
 - No hot-tier change: `lessons-critical.md` is at its cap (10). None of these is more cross-cutting than the entries there, and they are covered by the guard and tests this project added.
@@ -378,12 +403,12 @@ At the architect's direction, specify iterations 2–4 were run by hand with por
 
 ## Follow-up Items
 
-- **By-hand checks still open:**
-  - codex: `afx manager attach` and whoami;
-  - the landing page with codex and with opencode as the Site Manager;
-  - opencode for PR 1.
-
-  All wait on the architect's go-ahead for codex launches.
+- **By-hand checks still open:** codex's `afx manager attach`, its whoami, and the landing page with codex as the Site Manager. They wait on the architect's go-ahead for codex launches, and must be done before PR 2's gate.
+- **opencode, as a Site Manager, in this version:**
+  - **Self-update.** A Tower-started opencode updates itself as any opencode does: patch releases are installed on launch, through its install method, unless the person sets `autoupdate: false` in their opencode config or `OPENCODE_DISABLE_AUTOUPDATE`. Codev leaves that setting to the person.
+  - **Readiness and mail.** opencode has no render-gate profile, so its readiness reads unknown and `afx send manager` holds `no-profile` (pre-existing for any opencode agent).
+  - **Model call at start: none.** opencode's log for the by-hand run shows no session created and no prompt; its process held two HTTPS connections, to a Cloudflare and a GitHub address, neither a model endpoint. This comes from the log with no model answering. A first turn's cost, and whether the role reaches the prompt, could not be exercised.
+  - **whoami.** `afx whoami` run by the agent itself was not exercised.
 - **Cloud staging:** check PR 2's page through Codev Cloud's real `/t/<tower>/` proxy. The architect arranges it.
 - **Cross-Tower delivery to `manager`:** `afx://<tower>/manager` parses and is reserved, but sending to it needs a peer-contract revision.
 - **A client that resizes a shellper directly still desynchronises Tower's mirror.** Both attach paths now resize through Tower; any other client should too.

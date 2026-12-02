@@ -1600,3 +1600,29 @@ cloud-staging check. Site Manager suite: 38/38.
 - **Proposed fix:** file-based role injection in the Site Manager's own home: `opencode.json` with `instructions: ['.site-manager-role.md']`, and no role arguments.
 - **The architect asked "did the context refresh retry go through?"** Yes: `context_refreshes` acknowledges plan-phase:phase_11 at 15:56:44Z and enter:review at 16:26:00Z.
 - Waiting on the architect: which PR takes the fix (#2042, at the owner's gate, or PR 2).
+
+## The opencode fix and rerun (architect's ruling (a), 2 Dec ~16:37–16:45Z)
+
+- **Ruling.** Fix it where the requirement is claimed, on builder/spir-2041, and update #2042.
+  - Use file-based injection into the Site Manager's own home, with no role arguments, and a failure reason in the Site Manager's own words.
+  - Add a launch test for EVERY harness that builds the real launch.
+  - Do not loosen the throw for architects. Do not set opencode's auto-update variable in the product.
+- **Fix:** 1177c6cdd on builder/spir-2041, pushed; cherry-picked to the page branch as 873aefe5e.
+  - `HarnessProvider.buildDirectoryRoleFiles` (optional). OpenCode implements it, and `getWorktreeFiles` uses the same function, byte-identical.
+  - `withRole(shell, args, role, home)` writes the files into the home (`writeHomeRoleFiles` merges a person's `opencode.json`; one that is not a JSON object stops the launch, naming it) and passes no role arguments.
+  - A harness whose `buildRoleInjection` throws now gives "the Site Manager cannot run on the X harness, which has no way to take its role. Choose another in ~/.codev/config.json…", with the harness's own error as the cause.
+  - `spec-2041-site-manager-launch.test.ts` (10 tests): claude, codex and opencode exactly, a custom harness, the refusal wording, the merge, a non-object file, and architects still refused. There is a row-per-built-in guard. Mutation check: removing opencode's capability fails 3 tests.
+  - Spec R2 amended.
+  - Checks: neighbouring tests 49/49 and 294/294; tsc clean; the new test type-checks strict; the page branch builds, 225/225.
+- **#2042's Windows run:** 46927805488 on 1177c6cdd, dispatched.
+- **Rerun on an isolated Tower** (54313, `OPENCODE_DISABLE_AUTOUPDATE=1` on that Tower only), opencode 1.4.0:
+  - **start:** *running*, readiness unknown ("the render gate has no screen profile for it"). The home holds `.site-manager-role.md` and `opencode.json`; opencode added `$schema` to that file itself. Its log shows it loaded the home's `opencode.json`.
+  - **state:** `afx manager status` agrees with the route.
+  - **identity:** the opencode process has `CODEV_SITE_MANAGER=1` and `CODEV_TOWER_PORT=54313`, no `CODEV_ARCHITECT_NAME`, and its cwd is the home.
+  - **page:** the opencode composer is on the left: Build agent, "Gemma 4 26B A4B MoE (4-bit MLX)", provider MLX Local, no first-run or update dialog. The pane reads running/unknown with Stop and Restart. No page errors, one socket.
+  - **attach:** a PTY at 120x36 got 27 KB of screen (the same composer), then only Ctrl-\. The client detached with exit 0. My first try failed with "no shellper endpoint": my probe lacked the Tower's `NODE_ENV=test`/`AF_TEST_DB`, so it read the wrong database.
+  - **stop:** `afx manager stop` reported stopped, and no opencode process was left. The Tower was then stopped, nothing remained, and opencode is still 1.4.0.
+  - **Model call at start: none in the log.** It made no session and no prompt. Its process held two HTTPS connections, to Cloudflare 172.67.220.122 and GitHub 185.199.108.153, neither a model endpoint; its model is localhost:8090, where nothing listens.
+  - **Not exercised:** whoami by the agent itself, and a turn of conversation. No model answers, and by the architect's order no provider was started or signed in.
+  - **Test-layout artefact:** the test home is under this builder worktree, so opencode shows a git branch, and `afx` there would take itself for a builder. A real `~/.agent-farm/site-manager/` is in no repository.
+- Review document and `lessons-learned.md` (one more Testing lesson) updated.
