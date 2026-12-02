@@ -311,7 +311,11 @@ describe('migration v21 on a database at today\'s schema', () => {
 
     const logs = migrate(db, dir);
 
-    expect(logs).toEqual(['[info] Added Tower-to-Tower messaging storage (Spec 1967)']);
+    // The chain runs on past v21: v22 (Spec 2041) rebuilds mailbox, carrying every row.
+    expect(logs).toEqual([
+      '[info] Added Tower-to-Tower messaging storage (Spec 1967)',
+      '[info] Added machine scope to terminal_sessions and mailbox, and the site_manager table (Spec 2041)',
+    ]);
     expect(markers(db)).toContain(21);
     const after = db.prepare('SELECT * FROM mailbox ORDER BY id').all() as Array<Record<string, unknown>>;
     expect(v20Projection(after)).toEqual(v20Projection(before));
@@ -373,7 +377,7 @@ describe('migration v21 on a database at today\'s schema', () => {
     expect(checks).toEqual(["CHECK(a IN('x','y)'))", 'CHECK(b > 0)']);
   });
 
-  it("leaves mailbox's CHECK clauses exactly as they were", () => {
+  it("leaves mailbox's CHECK clauses as they were, but for v22's machine scope", () => {
     const { db, dir } = atV20();
     const sql = () => (db.prepare("SELECT sql FROM sqlite_master WHERE name = 'mailbox'").get() as { sql: string }).sql;
     const before = checkClauses(sql());
@@ -382,7 +386,8 @@ describe('migration v21 on a database at today\'s schema', () => {
       "CHECK(status IN('held','delivered','superseded','dismissed'))",
     ]);
     migrate(db, dir);
-    expect(checkClauses(sql())).toEqual(before);
+    // v21 adds none; v22 (Spec 2041, later in the chain) adds exactly the machine-scope one.
+    expect(checkClauses(sql())).toEqual([...before, "CHECK(workspace_path IS NOT NULL OR to_agent = 'manager')"]);
   });
 
   it('running the migration twice changes nothing', () => {

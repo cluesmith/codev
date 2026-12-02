@@ -75,7 +75,8 @@ function rowShellperAuth(dbSession: DbTerminalSession): ShellperRowAuth {
 }
 import { isIdentityRefused, isShellperPidReused, type SessionManager, type ReconnectRestartOptions, type ReconnectAuth } from '../../terminal/session-manager.js';
 import type { PtySession } from '../../terminal/pty-session.js';
-import type { WorkspaceTerminals, TerminalEntry, DbTerminalSession, ShellperRowAuth } from './tower-types.js';
+import type { WorkspaceTerminals, TerminalEntry, DbTerminalSession, DbWorkspaceTerminalSession, ShellperRowAuth } from './tower-types.js';
+import { isWorkspaceSession } from './tower-types.js';
 import {
   normalizeWorkspacePath,
   buildArchitectReconnectRestartOptions,
@@ -546,11 +547,12 @@ export function deleteWorkspaceTerminalSessions(workspacePath: string): void {
  * Get terminal sessions from SQLite for a workspace.
  * Normalizes path for consistent lookup.
  */
-export function getTerminalSessionsForWorkspace(workspacePath: string): DbTerminalSession[] {
+export function getTerminalSessionsForWorkspace(workspacePath: string): DbWorkspaceTerminalSession[] {
   try {
     const normalizedPath = normalizeWorkspacePath(workspacePath);
     const db = getGlobalDb();
-    return db.prepare('SELECT * FROM terminal_sessions WHERE workspace_path = ?').all(normalizedPath) as DbTerminalSession[];
+    const rows = db.prepare('SELECT * FROM terminal_sessions WHERE workspace_path = ?').all(normalizedPath) as DbTerminalSession[];
+    return rows.filter(isWorkspaceSession);
   } catch {
     return [];
   }
@@ -740,12 +742,21 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
   const identityRefusedIds = new Set<string>();
 
   // ---- Phase 1: Shellper reconnection ----
-  let allDbSessions: DbTerminalSession[];
+  let everyDbSession: DbTerminalSession[];
   try {
-    allDbSessions = db.prepare('SELECT * FROM terminal_sessions').all() as DbTerminalSession[];
+    everyDbSession = db.prepare('SELECT * FROM terminal_sessions').all() as DbTerminalSession[];
   } catch (err) {
     _deps.log('WARN', `Failed to read terminal sessions: ${(err as Error).message}`);
-    allDbSessions = [];
+    everyDbSession = [];
+  }
+
+  // Spec 2041: a machine-scope row (the Site Manager's) has no workspace, so neither pass
+  // below may judge it: the missing-workspace check would kill its shellper and delete its
+  // row on every Tower start. It is set aside here, never probed, swept or signaled.
+  const allDbSessions: DbWorkspaceTerminalSession[] = everyDbSession.filter(isWorkspaceSession);
+  const machineScopeCount = everyDbSession.length - allDbSessions.length;
+  if (machineScopeCount > 0) {
+    _deps.log('INFO', `Leaving ${machineScopeCount} machine-scope session row(s) to the Site Manager`);
   }
 
   const shellperSessions = allDbSessions.filter(s => s.shellper_socket !== null);
@@ -755,7 +766,7 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
 
   // Pre-filter: remove sessions with invalid workspace paths synchronously
   interface ProbeTask {
-    dbSession: DbTerminalSession;
+    dbSession: DbWorkspaceTerminalSession;
     restartOptions?: ReconnectRestartOptions;
   }
   const probeTasks: ProbeTask[] = [];
@@ -842,7 +853,7 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
 
   // Probe shellper sockets in parallel with bounded concurrency (Spec 0122 Phase 2)
   const CONCURRENCY_LIMIT = 5;
-  type ProbeResult = { dbSession: DbTerminalSession; client: import('../../terminal/shellper-client.js').IShellperClient | null; replayData: Buffer | null; restartOptions?: ReconnectRestartOptions };
+  type ProbeResult = { dbSession: DbWorkspaceTerminalSession; client: import('../../terminal/shellper-client.js').IShellperClient | null; replayData: Buffer | null; restartOptions?: ReconnectRestartOptions };
   const probeResults: ProbeResult[] = [];
 
   for (let i = 0; i < probeTasks.length; i += CONCURRENCY_LIMIT) {

@@ -33,10 +33,19 @@ import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
 
+/** How a machine-scope row (mail to the Site Manager, Spec 2041) shows where a workspace would. */
+const MACHINE_SCOPE_LABEL = '(machine)';
+
+function workspaceLabel(workspacePath: string | null): string {
+  if (workspacePath === null) return MACHINE_SCOPE_LABEL;
+  return lastPathSegment(workspacePath) || workspacePath;
+}
+
 /** One held row as returned by GET /api/inbox — metadata only, never the body. */
 interface InboxRow {
   id: string;
-  workspacePath: string;
+  /** null for machine-scope mail, to the Site Manager (Spec 2041). */
+  workspacePath: string | null;
   toAgent: string;
   fromAgent: string | null;
   reason: string | null; // 'busy' | 'no-profile' | 'no-live-pty' | 'held-for-release' (Spec 1967)
@@ -83,7 +92,8 @@ interface InboxReleaseOptions {
 interface InboxMessage {
   kind?: 'mailbox';
   id: string;
-  workspacePath: string;
+  /** null for machine-scope mail, to the Site Manager (Spec 2041). */
+  workspacePath: string | null;
   toAgent: string;
   fromAgent: string | null;
   fromWorkspace: string | null;
@@ -213,7 +223,7 @@ function renderWaitingForLocalAgent(rows: readonly InboxRow[], now: number): voi
         ? 'scheduled'
         : `${formatVerdict(row.reason, row.detail)}${row.escalated ? '!' : ''}`,
       fromTo: `${senderOf(row)} → ${row.toAgent}`,
-      workspace: lastPathSegment(row.workspacePath) || row.workspacePath,
+      workspace: workspaceLabel(row.workspacePath),
     };
   });
   const { shown, width: fromToWidth } = fromToColumn(cells.map((c) => c.fromTo));
@@ -369,7 +379,7 @@ export async function inboxShow(id: string, options: InboxShowOptions = {}): Pro
   if (row.detail) logger.kv('Detail', `${row.detail} — ${describeDetail(row.detail)}`);
   logger.kv('From → To', `${from} → ${row.toAgent}`);
   if (row.remoteOwnerEmail) logger.kv('Owner', row.remoteOwnerEmail);
-  logger.kv('Workspace', row.workspacePath);
+  logger.kv('Workspace', row.workspacePath ?? MACHINE_SCOPE_LABEL);
   logger.kv('Created', new Date(row.createdAt).toISOString());
   if (row.releasedAt) logger.kv('Released', new Date(row.releasedAt).toISOString());
   // Spec 1313 round 3: a still-scheduled delayed (`--delay`) row shows its due time and

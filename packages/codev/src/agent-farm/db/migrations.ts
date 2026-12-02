@@ -24,10 +24,17 @@ import type Database from 'better-sqlite3';
 import { existsSync, readdirSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { PEER_SCHEMA } from './schema.js';
+import {
+  MAILBOX_COLUMNS,
+  MAILBOX_INDEXES,
+  PEER_SCHEMA,
+  SITE_MANAGER_SCHEMA,
+  TERMINAL_SESSIONS_COLUMNS,
+  TERMINAL_SESSIONS_INDEXES,
+} from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 21;
+export const GLOBAL_CURRENT_VERSION = 22;
 
 export interface GlobalMigrationOptions {
   /**
@@ -648,6 +655,49 @@ export function runGlobalMigrations(
     })();
     log('[info] Added Tower-to-Tower messaging storage (Spec 1967)');
   }
+
+  // Migration v22: machine scope (Spec 2041).
+  // A terminal or a mail row may now belong to the machine rather than a workspace: the Site
+  // Manager's. SQLite can neither drop a NOT NULL nor alter a CHECK, so `terminal_sessions`
+  // (nullable workspace_path, the `site-manager` type) and `mailbox` (nullable workspace_path)
+  // are rebuilt from the same column text GLOBAL_SCHEMA uses, which also puts every column in
+  // the fresh-install order. Rows are copied by name, every one of them; none of the existing
+  // rows is machine scope, so each passes the new CHECKs. The Site Manager's one-row identity
+  // table comes from SITE_MANAGER_SCHEMA. One transaction: a failure leaves neither a
+  // half-rebuilt table nor the marker.
+  const v22 = db.prepare('SELECT version FROM _migrations WHERE version = 22').get();
+  if (!v22) {
+    db.transaction(() => {
+      rebuildTable(db, 'terminal_sessions', TERMINAL_SESSIONS_COLUMNS, TERMINAL_SESSIONS_INDEXES);
+      rebuildTable(db, 'mailbox', MAILBOX_COLUMNS, MAILBOX_INDEXES);
+      db.exec(SITE_MANAGER_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (22)').run();
+    })();
+    log('[info] Added machine scope to terminal_sessions and mailbox, and the site_manager table (Spec 2041)');
+  }
+}
+
+/**
+ * Rebuild `table` with `columns` (migration v22): create the new shape under a temporary
+ * name, copy every row by column name, drop the old table, rename, and recreate the indexes.
+ * Copying by the columns both shapes share keeps rows intact whatever order the old table's
+ * columns arrived in (later columns were added by ALTER TABLE, at the end). A database with
+ * no such table (a partial one, such as the per-migration test harness builds) is left alone.
+ */
+function rebuildTable(db: Database.Database, table: string, columns: string, indexes: string): void {
+  const columnNames = (name: string) =>
+    (db.prepare('SELECT name FROM pragma_table_info(?)').all(name) as Array<{ name: string }>).map((c) => c.name);
+  const oldColumns = columnNames(table);
+  if (oldColumns.length === 0) return;
+
+  const temporary = `${table}_v22`;
+  db.exec(`DROP TABLE IF EXISTS ${temporary}`);
+  db.exec(`CREATE TABLE ${temporary} (${columns})`);
+  const shared = columnNames(temporary).filter((name) => oldColumns.includes(name)).join(', ');
+  db.exec(`INSERT INTO ${temporary} (${shared}) SELECT ${shared} FROM ${table}`);
+  db.exec(`DROP TABLE ${table}`);
+  db.exec(`ALTER TABLE ${temporary} RENAME TO ${table}`);
+  db.exec(indexes);
 }
 
 /** The columns migration v21 adds to `mailbox`, in order. GLOBAL_SCHEMA declares the same. */

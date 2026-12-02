@@ -116,7 +116,8 @@ function workspaceDisplayName(workspaceRoot: string | null, db: Database.Databas
  * added.
  */
 function runningWorkspacesInDb(db: Database.Database): string[] {
-  const rows = db.prepare('SELECT workspace_path FROM terminal_sessions').all() as Array<{ workspace_path: string }>;
+  // Spec 2041: a machine-scope row (the Site Manager's) is no workspace.
+  const rows = db.prepare('SELECT workspace_path FROM terminal_sessions WHERE workspace_path IS NOT NULL').all() as Array<{ workspace_path: string }>;
   return runningWorkspaces(rows.map((row) => row.workspace_path));
 }
 

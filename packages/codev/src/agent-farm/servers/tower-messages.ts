@@ -93,7 +93,8 @@ export interface MessageFrame {
   type: 'message';
   timestamp: string;
   from: { project: string; agent: string };
-  to: { project: string; agent: string };
+  /** `project` is absent for machine-scope mail, to the Site Manager (Spec 2041). */
+  to: { project?: string; agent: string };
   content: string;
   metadata: { raw?: boolean; source?: string; escape?: boolean };
 }

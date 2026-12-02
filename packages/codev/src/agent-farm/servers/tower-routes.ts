@@ -41,6 +41,7 @@ import { isSameWorkspace, validateProposedName, workspaceAddressName } from '../
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 import { DEFAULT_COLS, defaultSessionOptions } from '../../terminal/index.js';
 import type { SSEClient, WorkspaceTerminals } from './tower-types.js';
+import { isWorkspaceSession } from './tower-types.js';
 import type { TerminalManager } from '../../terminal/pty-manager.js';
 import { parseJsonBody, isRequestAllowed, isAllowedOrigin, isAllowedHost, getExpectedKey, escapeHtml, decideForwardAuthorization, ideForwardSetCookie } from '../utils/server-utils.js';
 import {
@@ -1553,7 +1554,7 @@ async function handleTerminalRoutes(
         return;
       }
 
-      if (dbSession.type !== 'shell') {
+      if (dbSession.type !== 'shell' || !isWorkspaceSession(dbSession)) {
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Cannot rename builder/architect terminals' }));
         return;
@@ -3318,6 +3319,10 @@ async function handleInboxRelease(
     return;
   }
   const row = getMailboxById(db, id)!;
+  if (row.workspace_path === null) {
+    // Only remote mail is held for release, and remote mail is never machine scope (Spec 2041).
+    throw new Error(`inbox release: message ${id} is machine scope, which remote mail never is`);
+  }
   ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'released' });
   ctx.log('INFO', `Inbox: released message ${id.slice(0, 8)}... for ${row.to_agent}; it is delivered through the gate`);
   void getMailboxDrainer().scheduleDrain(row.workspace_path, row.to_agent);

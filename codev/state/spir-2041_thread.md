@@ -130,3 +130,45 @@ refused explicitly); doctor() is already async so the shared harness checks are 
   key; the tunnel stamps it, so only a local test catches it); tunnel metadata and /api/terminals
   leave the Site Manager out; Tower's claude check roots at homedir, not cwd; arch-critical's
   global.db fact revised in place in phase 11. Plan at plan-approval gate (2026-12-02).
+
+### Implement — phase 1, machine scope in the database (2026-12-02)
+
+Plan approved by the owner (main-86, relayed by main). Migration v22: `terminal_sessions` and
+`mailbox` rebuilt with a nullable `workspace_path`; type `site-manager`; CHECKs (a terminal is
+machine scope exactly when it is the Site Manager's; machine-scope mail only to `manager`); the
+one-row `site_manager` table. Fresh schema shares the column constants with the migration, and
+the v22 test compares table info, stored definition and indexes against a fresh install.
+
+**Reader audit** (for phase 5's mailbox audit and the review). Every whole-table reader of
+either table, and what it now does with a NULL `workspace_path`:
+
+| Reader | Treatment |
+|---|---|
+| `tower-terminals.ts` reconcile (`SELECT *`) | set aside before both passes: never probed, killed, swept, registered |
+| `tower-terminals.ts` `getTerminalSessionsForWorkspace` | scoped by `= ?`; narrowed by `isWorkspaceSession` |
+| `tower-instances.ts` `getAllKnownWorkspacePaths` (+ `getKnownWorkspacePaths`, `getInstances`) | `IS NOT NULL` |
+| `commands/whoami.ts` running list | `IS NOT NULL` |
+| `db/canonicalize-workspace-paths.ts` `distinctStoredPaths` | `IS NOT NULL` (machine scope is not a path) |
+| `lib/builder-lookup.ts`, `commands/attach.ts`, `lib/builder-activity.ts` | scoped by `= ?` and type; safe, unchanged |
+| `shellper-husk-sweep.ts` | pid-only; safe, unchanged |
+| `tower-terminals.ts` worktree prune (`LIKE '%.builders%'`) | NULL never matches; safe |
+| `mailbox.ts` `listHeld()` whole table → `/api/inbox`, `afx inbox` | projected with `workspacePath: null`; CLI shows `(machine)` |
+| `mailbox-delivery.ts` tick (`listHeld`), escalation (`findEscalatable`), owner notice (`findStarvingAgents`) | machine-scope rows skipped until phase 5 wires them |
+| `broadcastForRow` / `MessageFrame.to.project` | optional; absent for machine scope |
+| `peer/receiver.ts` `remoteMailAllowed` | machine scope refused: no grant covers it |
+| inbox release route | throws if a machine-scope row is ever held for release (remote mail never is) |
+| tower-routes rename | 403 for a machine-scope row, as for any non-shell |
+| `mailbox.ts` counts, purge, `getById` | no workspace use; safe |
+
+Not SQL, audited for phase 3: `workspaceTerminals` keys, `tower-tunnel.ts` metadata, `GET
+/api/terminals`. Also for phase 3: the #341 orphan sweep (`killOrphanedShellpers`, after
+reconcile in `tower-server.ts`) kills any shellper not in the session manager unless its socket
+answers. A set-aside Site Manager survives on that probe today, but phase 3 should reconnect the
+Site Manager before the sweep rather than lean on it.
+
+Test note: two v21 tests in `peer-storage-migration.test.ts` run the chain to the current
+version, so they now name v22's log line and its one added mailbox CHECK explicitly. Two source
+guards moved with the code: `send-architect-identity.test.ts` pins version 22, and
+`bugfix-506-annotator-worktree-cwd.test.ts` finds `cwd TEXT` in `TERMINAL_SESSIONS_COLUMNS`. The
+reader tests were mutation-checked: removing any of the four filters fails its test. Full suite
+once (load ~4): 11434 passed, 2 failed (those two guards, since fixed and re-run).

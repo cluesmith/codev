@@ -156,7 +156,8 @@ export type WriteResult = PacedSubmitResult<WriteAbort>;
 export interface DeliveredBroadcast {
   type: 'message';
   from: { project?: string; agent?: string };
-  to: { project: string; agent: string };
+  /** `project` is absent for machine-scope mail, to the Site Manager (Spec 2041). */
+  to: { project?: string; agent: string };
   content: string;
   metadata: { source: 'mailbox' };
   timestamp: number;
@@ -838,7 +839,8 @@ export function broadcastForRow(row: DbMailbox, now: number): DeliveredBroadcast
       project: row.from_workspace ? path.basename(row.from_workspace) : undefined,
       agent: row.from_agent ?? undefined,
     },
-    to: { project: path.basename(row.workspace_path), agent: row.to_agent },
+    // Spec 2041: machine-scope mail (to the Site Manager) belongs to no project.
+    to: { project: row.workspace_path === null ? undefined : path.basename(row.workspace_path), agent: row.to_agent },
     content: row.body,
     metadata: { source: 'mailbox' },
     timestamp: now,
@@ -1672,6 +1674,8 @@ export class MailboxDrainer {
     try {
       const agents = new Map<string, { workspacePath: string; toAgent: string }>();
       for (const row of listHeld(db)) {
+        // Spec 2041: machine-scope mail has no workspace to drain into on this pass.
+        if (row.workspace_path === null) continue;
         agents.set(agentKey(row.workspace_path, row.to_agent), {
           workspacePath: row.workspace_path,
           toAgent: row.to_agent,
@@ -1733,6 +1737,8 @@ export class MailboxDrainer {
     const now = ports.now();
     let escalatedAny = false;
     for (const row of findEscalatable(db, this.escalationMs, now)) {
+      // Spec 2041: escalation reports a workspace; machine-scope mail is not escalated here.
+      if (row.workspace_path === null) continue;
       if (!markEscalated(db, row.id, now)) continue;
       escalatedAny = true;
       // Age from the escalation START (max(created_at, not_before)) so a delayed row's clock
@@ -1788,6 +1794,8 @@ export class MailboxDrainer {
     const cutoff = now - this.ownerNoticeMs;
     const withEligibleHeld = new Set<string>();
     for (const agent of findStarvingAgents(db, now)) {
+      // Spec 2041: an owner notice goes to a workspace's architect; machine scope has none.
+      if (agent.workspacePath === null) continue;
       const key = agentKey(agent.workspacePath, agent.toAgent);
       withEligibleHeld.add(key);
       if (agent.stuckSince <= cutoff && !this.notifiedAgents.has(key)) {

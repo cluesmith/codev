@@ -728,7 +728,8 @@ export const NOTICE_SUPERSEDE_PREFIX = 'mailbox-notice:';
 
 /** Per-agent aggregate over an agent's ELIGIBLE, non-notice held rows (Spec 1313 round 3). */
 export interface StarvingAgent {
-  workspacePath: string;
+  /** NULL is machine scope: the Site Manager (Spec 2041). */
+  workspacePath: string | null;
   toAgent: string;
   /**
    * Escalation-start ({@link ESCALATION_START_SQL}) of the OLDEST eligible held row — the

@@ -255,10 +255,11 @@ export function getAllKnownWorkspacePaths(): string[] {
     // Table may not exist yet
   }
 
-  // From terminal_sessions table (catches any missed by known_workspaces)
+  // From terminal_sessions table (catches any missed by known_workspaces). Spec 2041: a
+  // machine-scope row (the Site Manager's) is no workspace, so it is never listed as one.
   try {
     const db = getGlobalDb();
-    const sessions = db.prepare('SELECT DISTINCT workspace_path FROM terminal_sessions').all() as { workspace_path: string }[];
+    const sessions = db.prepare('SELECT DISTINCT workspace_path FROM terminal_sessions WHERE workspace_path IS NOT NULL').all() as { workspace_path: string }[];
     for (const s of sessions) {
       workspacePaths.add(s.workspace_path);
     }

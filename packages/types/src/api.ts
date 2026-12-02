@@ -1356,8 +1356,11 @@ export type HeldMailReason = 'busy' | 'no-profile' | 'no-live-pty' | 'held-for-r
 export interface HeldMessage {
   /** Mailbox row id — the handle `afx inbox show|dismiss <id>` takes. */
   id: string;
-  /** Normalized (realpath) workspace root the row was enqueued under. */
-  workspacePath: string;
+  /**
+   * Normalized (realpath) workspace root the row was enqueued under; null for machine-scope
+   * mail, addressed to the Site Manager (Spec 2041).
+   */
+  workspacePath: string | null;
   /** Recipient agent (builder roleId or architect name). */
   toAgent: string;
   /** Sending agent; `null` for rows with no recorded sender (rendered as `?`). */
