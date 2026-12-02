@@ -57,3 +57,17 @@ and then the different displays on the rhs on the tower page? It should start au
   ready prompt using the render gate's screen classification; afx status / afx manager status give
   the remedy (afx manager attach); one notification, which today's tower.html already shows.
 - Directory and the two-sentence shape now lead the spec.
+
+### Spec review, iteration 2 (both REQUEST_CHANGES), run by hand at main's direction
+
+Porch has no re-review path while a gate is pending (`rollback` to the current phase is refused),
+so porch's own two consult commands were run by hand with iter2 output names.
+- claude: embedded iframes each hold their own SSE stream (verified `useSSE.ts`; HTTP/1.1 6/origin)
+  → only the active workspace tab is live, switching reloads it. Mailbox queries are all
+  `workspace_path = ?` (verified) → every mailbox path must match machine scope explicitly;
+  silent held-forever mail is now a risk row and a test. R6 "same assertions" impossible for
+  source-regex tests → behaviour parity list. "Waiting for an answer" renamed *not ready* (clashes
+  with Spec 1595 "Waiting on input"); launch-scoped; grace tuned on cold-boot times.
+- codex: setup destination must not exist and derived names are constrained; contracts' fields
+  and state enum named, unreadable metrics `null` + reason, agents are live; removal defines
+  "running" and never assumes stop left nothing; keyboard/assistive-technology requirements.

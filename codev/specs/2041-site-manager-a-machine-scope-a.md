@@ -88,6 +88,11 @@ differed from the code, the code is what is recorded here.
 - `Terminal` needs only a `wsPath`. `App` is not reusable as it stands: `getApiBase()` returns
   `./`, the terminal socket path is built from `location.pathname`, and it sets `document.title`.
 - Tower accepts a terminal socket that is not under a workspace: `/ws/terminal/:id`.
+- Each dashboard document holds one server-sent-events stream (`useSSE` shares one per document
+  because HTTP/1.1 browsers allow six connections per origin, and Tower serves HTTP/1.1). An
+  iframe is its own document, so each embedded dashboard would hold its own stream, and an
+  iframe's `document.hidden` follows the browser tab, not whether the iframe is shown.
+- `SplitPane` keeps its split in component state only; remembering it per browser is new.
 - Tower sends no `X-Frame-Options` or `frame-ancestors` header, so a same-origin iframe of a
   dashboard can load.
 - No production code uses `eval`/`new Function`, a CDN, an external font or a `data:` font.
@@ -216,8 +221,8 @@ The issue's R1–R8 stand as written; this section states what each means concre
   working directory and holds its role file and any notes it keeps. Tower creates it if missing.
 - Its identity and resumable conversation id persist in `global.db` in a record of their own,
   beside the architects' (one Site Manager per Tower, so one record).
-- It appears in `afx status` under the Tower, not under a workspace: starting / running / waiting
-  for an answer / stopped / off / failed, with its harness and, when failed, the reason. These are
+- It appears in `afx status` under the Tower, not under a workspace: starting / running / not
+  ready / stopped / off / failed, with its harness and, when failed, the reason. These are
   Tower's lifecycle states for it; it has no harness attention state (Spec 1595) in this project.
 - Resume safety: the session holder gains a machine-scope identity for it — `shellper-main.js` +
   matching session id + cwd equal to its home + its identity variable — so its own superseded
@@ -229,10 +234,10 @@ The issue's R1–R8 stand as written; this section states what each means concre
 - **Never silently stuck.** A harness launched in a new directory may stop at its own folder-trust
   or sign-in prompt before it reaches its ready prompt. Tower watches for the first ready prompt
   after each launch, using the same per-harness screen classification the render gate uses. Until
-  it appears the Site Manager is *starting*; if it has not appeared within a short grace period
-  (the plan fixes the figure, at most a minute), it is *waiting for an answer*, and:
-  - `afx status` and `afx manager status` say it is waiting for an answer in its terminal (often a
-    folder-trust or sign-in prompt) and to run `afx manager attach` to answer it;
+  it appears the Site Manager is *starting*; if it has not appeared within a grace period, it is
+  *not ready*, and:
+  - `afx status` and `afx manager status` say it has not reached its ready prompt — often a
+    folder-trust or sign-in prompt in its terminal — and to run `afx manager attach` to answer it;
   - `/api/status` carries the state, and Tower broadcasts one notification saying the same, which
     today's landing page already shows as a toast and browser notification (so pull request 1
     needs no page change for it);
@@ -240,6 +245,15 @@ The issue's R1–R8 stand as written; this section states what each means concre
   Once a ready prompt is seen it is *running*. For a harness with no screen profile (opencode) the
   state cannot be read, and status says "running (readiness not known)" rather than guessing.
   With the landing page of pull request 2 the prompt is simply visible in the left pane.
+  - The word is *not ready*, not "waiting", so it is not confused with Spec 1595's
+    `needs-input` ("Waiting on input"), which the Site Manager does not have.
+  - The state is launch-scoped: it covers the first prompt after each launch. A harness that
+    re-prompts later in its life (an expired sign-in) is covered by what covers any agent: mail to
+    it is held and the held-mail notice reaches its senders.
+  - A cold boot also shows screens that are not a ready prompt, so the grace period is set from
+    measured cold-start times of each supported harness, with margin, not from trust screens
+    alone (the plan fixes the figure; at most a minute). A slow boot must not raise the
+    notification.
 - A person can start, stop and restart it from the landing page and from `afx manager
   start|stop|restart|status`, and attach a terminal to it with `afx manager attach` (as
   `afx attach` does for a builder; detaching leaves it running). Stopping it lasts until it is started again or Tower next
@@ -317,7 +331,11 @@ The issue's R1–R8 stand as written; this section states what each means concre
 only onto a render-gate-verified empty prompt, held with a reason when busy or not live, drained
 across a respawn, `afx inbox` from its terminal lists and manages its mail, held-mail notices reach
 its senders. Mail to it is addressed in machine scope (no workspace, agent `manager`), never under
-a workspace.
+a workspace. Every mailbox path that selects or updates rows by scope — drain, hold-reason
+update, supersede, dismiss, escalation, held counts, held-mail notices, `afx inbox` — matches the
+machine scope explicitly; none may rely on `workspace_path = ?`, which never matches it. Mail to
+the Site Manager that is accepted is either delivered or visibly held with a reason; it is never
+held forever without one.
 
 **R5. The landing page is two panes: the agent on the left, the displays on the right.**
 - Always exactly two panes, on every tab (on a narrow screen, the same two shown one at a time;
@@ -344,23 +362,48 @@ a workspace.
   - leaves `Terminal`'s mobile-only behaviour (the virtual keyboard) tied to the window width and
     touch, not to the flag.
   No third layout is introduced. `/workspace/<b64>/` without the flag is unchanged at every width.
+- Only the active workspace tab is live. Switching away from a workspace tab unloads its
+  dashboard; switching back loads it again, and its terminals replay from Tower's buffer exactly
+  as on a page reload. Remembered tabs are a list, not live documents. So, however many workspace
+  tabs are open, the page holds its own connections plus at most one embedded dashboard's — Home,
+  its event stream, its status poll and every terminal socket keep working. Switching workspace
+  tabs therefore costs a dashboard load; that is the price of staying inside the browser's
+  per-origin connection limit.
 - Remembered state never breaks the page. Unreadable or malformed browser storage is ignored and
   replaced. A remembered tab for a workspace Tower no longer knows (removed) is dropped on load.
   A tab for a workspace that is not running (stopped before or while open) shows that it is not
   running, with Start and Close, instead of the dashboard. Home is always present and usable.
 - Narrow screens (below the dashboard's 768 px breakpoint): one pane at a time with a switch
   between "Site Manager" and the tabs, as the dashboard's mobile layout does.
-- The left pane's states: starting, running and waiting for an answer (all three show the
+- The left pane's states: starting, running and not ready (all three show the
   terminal, so a folder-trust or sign-in prompt is answered right there), off by configuration
   (says so and how to turn it on, with a Start button for this session), failed (the reason, and a
   Start button). In every state the right pane works fully.
 - Each terminal link keeps `?fullscreen=1` for a single terminal in its own browser tab.
+- Accessible by keyboard and to assistive technology, at least to the dashboard's standard: the
+  top-level tabs are a tab list (arrow keys move between tabs, Enter or Space selects, a
+  workspace tab's close is reachable); the divider is a labelled separator that arrow keys move;
+  on narrow screens the pane switch is a labelled control; selecting a tab moves focus into its
+  content; a change in the Site Manager's state (not ready, failed, off) is announced through a
+  live region as well as shown.
 
 **R6. Nothing that exists is taken away.** Every action in the parity inventory exists on Home and
 behaves as today. Every existing URL still works: `/workspace/<b64>/`, `?tab=`, `?fullscreen=1`,
 `/ide/`, the annotator, `/index.html`. A person who never talks to the Site Manager, or who has it
-turned off, loses nothing. Every test that covers today's page today is carried over and passes
-against the new page, with the same assertions.
+turned off, loses nothing.
+
+Every behaviour today's tests cover is covered on the new page. The 4 Playwright files carry over
+and drive the new page. The unit tests that read `tower.html` as source text (some extract its
+inline functions by regex) cannot survive its retirement as written, so they are re-expressed as
+component or page tests asserting the same behaviour. The behaviours, which are the real parity
+contract:
+- Restart never calls the stop API (#430);
+- every URL the page requests or links is relative, and resolves under a proxy prefix (#234);
+- the shell-tunnel poll behaviour (#1599);
+- Open IDE's availability rules locally and through the cloud (#1914);
+- workspace paths and IDE folder URIs render correctly for Windows paths (#1658, two files);
+- the peers panel is shown or hidden by the same rules (peer-panel-template);
+- API URLs resolve relative to the page (`api-url-resolution`).
 
 **R7. Works through Codev Cloud's proxy** at `/t/<tower>/` as today's page does, within the
 constraints in Constraints.
@@ -389,16 +432,35 @@ Most of it exists; the role prompt names it. New:
 - **Set up a workspace from a repository** in one command: `afx workspace setup <repo> [<dir>]` —
   clone, then launch (which adopts a repository without `codev/`). `<repo>` is anything
   `git clone` accepts. The destination is `<dir>` if given, else `<siteManager.workspacesDir>/<repo
-  name>` from machine config; with neither, it refuses and says how to set one. It refuses an
-  existing non-empty destination. The new workspace appears on Home. Failures are reported, never
-  dressed as success: a failed clone leaves nothing behind (a destination the command created is
-  removed) and registers nothing; a clone that succeeds but fails to launch is left where it is,
-  and the command exits non-zero naming the path and the launch error, so `afx workspace start
-  <path>` can retry.
+  name>` from machine config; with neither, it refuses and says how to set one. The derived
+  `<repo name>` is the last component of the repository's path with any `.git` removed; it must
+  be a single safe path component (no separator, not `.` or `..`), and the destination must
+  resolve inside `workspacesDir`, or the command refuses and asks for `<dir>`. The destination
+  must not exist at all — an existing directory, even an empty one, is refused — so the command
+  only ever removes what it created itself. The new workspace appears on Home. Failures are
+  reported, never dressed as success: a failed clone removes the destination it created and
+  registers nothing; a clone that succeeds but fails to launch is left where it is, and the
+  command exits non-zero naming the path and the launch error, so `afx workspace start <path>`
+  can retry.
 - **Tear down**: `afx workspace stop` (exists), then a separate, explicit removal,
   `afx workspace remove <workspace>` — see open point 5 for what it may delete, what it must
   refuse, and what happens to Tower's records. Without `--yes` it only reports what it would delete
   and anything that blocks it.
+- **Contracts** shared by the CLI, the page and the VS Code extension. The plan fixes the exact
+  JSON; the spec fixes what each carries:
+  - *Site Manager state* (in `/api/status`, `/api/site` and `afx manager status --json`): `state`,
+    one of `starting`, `running`, `not-ready`, `stopped`, `off`, `failed`; `harness`; `reason`
+    (present for `not-ready`, `failed` and `off`, the text a person reads); `readinessKnown`
+    (false for a harness with no screen profile); `address` (`manager`); `since` (when the state
+    began).
+  - *Site status* (`/api/site`, `afx site --json`): `load` (1, 5, 15 min) and `cpus`; `memory`
+    (`total`, `free`, `fleetRss`, and `byWorkspace` where available); `volumes` (each with `free`,
+    `total` and the workspaces on it); `workspaces` (each with `path`, `name`, `running`, and its
+    live agents — the agents Tower holds terminals for now, not persisted rows); `siteManager` (the
+    state above). A metric that cannot be read is `null` with a `reason` beside it, never zero and
+    never omitted.
+  - *Address book machine-scope slot*: `address` (`manager`), `live`, `sendable` for this caller,
+    and the state above; absent nothing else in the response changes.
 - Shared resources are watched and advised on, not enforced: the Site Manager can see the machine
   is short of disk, memory or load, tell the architects, and decline to start more. No scheduler.
 
@@ -425,7 +487,7 @@ As the issue suggests, the work lands as two pull requests, each shippable on it
    prompt. It starts automatically with Tower. Useful from a plain terminal before the page
    exists: the person reaches it with `afx manager attach`, agents reach it with
    `afx send manager`, and today's landing page is unchanged in code (it shows the Site Manager's
-   *waiting for an answer* notification through the notifications it already displays).
+   *not ready* notification through the notifications it already displays).
 2. **The landing page** — R5–R7: the two panes (the agent left, the displays right), Home,
    workspace tabs with the dashboard's embedded single-pane mode, mobile, the off and failed
    states, with today's landing-page tests carried over.
@@ -442,7 +504,7 @@ From the issue's "Done means", made testable, grouped by the pull request that d
       `~/.agent-farm/site-manager/`; `afx status` shows it under the Tower; `afx manager attach`
       reaches its terminal — verified on claude and codex, and on opencode where installed.
 - [ ] Launched in a fresh home directory, a harness that stops at its folder-trust prompt is
-      reported by `afx status` and `afx manager status` as waiting for an answer, with
+      reported by `afx status` and `afx manager status` as not ready, with
       `afx manager attach` as the remedy, and one notification reaches today's landing page;
       once answered it reports running.
 - [ ] Asked "what is running here and how loaded is this machine", the Site Manager answers from
@@ -479,7 +541,11 @@ From the issue's "Done means", made testable, grouped by the pull request that d
       layout — its architect first and selected, its held-mail indicator present — and no second
       left pane. `/workspace/<b64>/` opened by itself is unchanged.
 - [ ] Every action and link of today's landing page still works, locally and through the cloud
-      proxy at `/t/<tower>/`; all carried-over landing-page tests pass.
+      proxy at `/t/<tower>/`; every behaviour in R6's list is covered by a passing test on the
+      new page, and the 4 Playwright files pass against it.
+- [ ] With eight workspace tabs open, Home's event stream, its status poll and the Site
+      Manager's terminal all keep working.
+- [ ] The page can be used by keyboard alone, and Site Manager state changes are announced.
 - [ ] A workspace set up by the Site Manager appears on Home without a reload; "Open" shows its
       dashboard in place.
 - [ ] With the Site Manager configured off, or failing to start, the landing page is fully usable
@@ -561,7 +627,12 @@ its own (the architect table's counterpart), not in `architect`.
   query `WHERE workspace_path = ?`, which never matches NULL. Only the few whole-table readers
   that treat the column as a workspace (`getAllKnownWorkspacePaths`, whoami's running list, the
   builder lookup, Windows path canonicalization) need an explicit filter, and they are few enough
-  to enumerate and test one by one.
+  to enumerate and test one by one. The audit names both `getAllKnownWorkspacePaths` and the
+  filtered `getKnownWorkspacePaths`.
+- The same property cuts the other way for the mailbox: its drain, counts, supersede and dismiss
+  queries are all `WHERE workspace_path = ?`, which would silently never match the Site
+  Manager's machine-scope rows. Every mailbox path must therefore match machine scope explicitly
+  (see the mailbox requirement and its risk row).
 - Cons: two table rebuilds (`terminal_sessions`, `mailbox`); the row types change to
   `string | null`, which the compiler checks only where typed rows are used (raw-SQL casts must be
   found by audit). An older Tower started on a migrated database drops the Site Manager's row (it
@@ -642,7 +713,7 @@ Confirmed by the owner at the first spec review: it starts automatically, in bot
   opened the page; idle it costs memory, not quota. Tower's own start never waits on it or fails
   because of it. A harness that is not installed or not usable leaves Tower running, with the
   reason in `afx status`, `afx manager status` and (pull request 2) the left pane. A harness that
-  stops at a folder-trust or sign-in prompt is reported as *waiting for an answer* with the remedy
+  stops at a folder-trust or sign-in prompt is reported as *not ready* with the remedy
   (`afx manager attach`) and one notification, so in pull request 1, before the page shows its
   terminal, nobody is left with a silently stuck agent (R1). Test and CI Towers never start a
   real harness unless a test turns one on.
@@ -664,7 +735,10 @@ Confirmed by the owner at the first spec review: it starts automatically, in bot
 - **Refused always, no flag overrides:**
   - a target that is not a workspace Tower knows (builder worktrees are not targets; `afx cleanup`
     owns those);
-  - a workspace that is running (stop it first);
+  - a workspace that is running — any live terminal Tower holds for it, any terminal-session row
+    for it, or any process Tower knows it started for it. Removal never assumes a stop left nothing
+    behind: if anything remains after `afx workspace stop`, it is refused as running and the
+    report lists what remains;
   - a target that is itself a symbolic link;
   - after resolving the real path: the home directory, a filesystem root, the Site Manager's
     home, `~/.agent-farm` or anything inside it;
@@ -731,11 +805,12 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 3. Harness exits: Tower restarts it; on Claude with a stored conversation id, the restart resumes
    it; a crash loop stops restarting as architects do.
 4. Configured off: Tower starts, no Site Manager; `afx manager start` starts one for the session.
-4a. Waiting for an answer: a stub harness that shows a trust-style prompt and never reaches its
-    ready prompt is reported *waiting for an answer* after the grace period by `afx status`,
+4a. Not ready: a stub harness that shows a trust-style prompt and never reaches its
+    ready prompt is reported *not ready* after the grace period by `afx status`,
     `afx manager status` and `/api/status`, with one notification broadcast; when the stub then
     shows its ready prompt, the state becomes running. The classification is also checked against
-    recorded real screens of the claude and codex folder-trust and sign-in prompts.
+    recorded real screens of the claude and codex folder-trust and sign-in prompts, and a stub that
+    boots slowly but within the grace period raises no notification.
 5. Harness missing or retired: Tower starts and serves; `afx manager status`, `/api/status` and the
    left pane give the reason.
 6. It never appears in `getAllKnownWorkspacePaths`, `/api/workspaces`, `/api/status`'s
@@ -759,7 +834,9 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 11. Reservation: `afx workspace name manager`, adding an architect named `manager`, and a builder
     or shell id `manager` are refused with a message naming the reservation.
 12. `afx send manager` from an architect, a builder, and a shell in no workspace: delivered onto a
-    clean prompt, or held `busy` / `no-live-pty` with a reason; drained after a respawn.
+    clean prompt, or held `busy` / `no-live-pty` with a reason; a message held while it is busy
+    drains once the prompt clears; held mail drains after a respawn; held counts, supersede,
+    dismiss and `afx inbox` all see machine-scope rows (a test per mailbox path).
 13. From the Site Manager: `afx send codev:architect "…"` delivered with a Site Manager header and
     `afx send manager` reply line; bare `afx send architect` refused with "name the workspace".
 14. `afx send afx://<other-tower>/manager` refused as not yet deliverable; `afx://<this-tower>/manager`
@@ -773,14 +850,18 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 
 ### Management surface
 
-16. `afx site --json` and `GET /api/site`: loads, CPU count, memory, fleet RSS, disk per volume
+16. `afx site --json` and `GET /api/site` carry the contract fields; an unreadable metric is
+    `null` with a reason; loads, CPU count, memory, fleet RSS, disk per volume
     (two workspaces on one volume listed once, by device id), workspaces and agents, Site Manager
     state; the route refuses a request without the key.
 17. `afx workspace setup <local bare repo>`: cloned into the given dir, launched, adopted when it
     has no `codev/`; refuses an existing non-empty destination; refuses with no `<dir>` and no
-    `siteManager.workspacesDir`; a failing clone leaves no directory and no registry entry; a
+    `siteManager.workspacesDir`; refuses an existing empty destination; refuses a repository whose
+    derived name is not a safe single component or resolves outside `workspacesDir`; a failing
+    clone leaves no directory and no registry entry; a
     clone whose launch fails stays, exit non-zero, with the path and error.
-18. `afx workspace remove`: dry run by default; refuses a running workspace, an unknown path, a
+18. `afx workspace remove`: dry run by default; refuses a running workspace (including one whose
+    stop left a terminal row or process behind, listed in the report), an unknown path, a
     symlinked target, home, root, the Site Manager's home, `~/.agent-farm`, a directory containing
     or inside another workspace; refuses uncommitted / untracked / stashed / unpushed work (no
     remote; branch ahead of its remote-tracking ref; detached HEAD) in the workspace, a builder
@@ -801,6 +882,12 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 21a. Dashboard embedded flag, unit level: architects first and selected on open; `?tab=` still
     wins; header indicator rendered; virtual keyboard not shown at desktop width; without the flag
     the layout is selected by width exactly as today.
+21b. Many tabs: with eight workspace tabs open, only the active one holds a dashboard; Home's
+    event stream, status poll and the Site Manager's terminal socket still work; switching tabs
+    loads the dashboard and its terminals replay.
+21c. Keyboard and assistive technology: tab list arrow-key navigation and close; divider moved by
+    arrow keys; narrow-screen pane switch; focus moves into the selected tab's content; Site
+    Manager state change announced (Playwright, with an accessibility-tree check).
 22. Open tabs and the active tab survive reload; malformed storage is ignored; a remembered tab
     for a removed workspace is dropped; a tab for a stopped workspace shows Start and Close.
 23. Narrow viewport: one pane at a time with a switch.
@@ -815,13 +902,15 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 | Risk | Probability | Impact | Mitigation |
 |------|-------------|--------|------------|
 | A whole-table reader treats a NULL `workspace_path` as a workspace and crashes or lists it | Medium | High | Enumerate every `terminal_sessions`/`mailbox` reader; filter explicitly; a test per reader with a Site Manager row present |
+| Mail to the Site Manager is accepted but never drained, because a mailbox query uses `workspace_path = ?` | Medium | High | Requirement that every mailbox path matches machine scope explicitly; a test per path (test 12) |
+| Several open workspace tabs exhaust the browser's per-origin connections and stall the page | High if tabs stay live | High | Only the active workspace tab is live (R5); test 21b |
 | Table-rebuild migrations lose or reshape rows on existing installs | Low | High | Migration tests from a populated v21 database; fresh-vs-migrated schema equality test |
 | Landing-page port drops a behaviour of today's page | Medium | High | Parity inventory in this spec; every existing test carried over with the same assertions; Playwright per action |
 | Through the cloud proxy, the new page breaks a CSP rule or an absolute URL slips in | Medium | Medium | Prefix-served Playwright test; bundle scan for `eval`/`new Function`/`data:` fonts; staging check by the architect |
 | The Site Manager starts in every test Tower (spawning a real harness) | Medium | Medium | Requirement (R1): test-helper Towers never start a real-harness Site Manager whatever the user config says; tests turn it on with a stub harness |
 | A resuming Site Manager loops on a colliding `--resume` or is misread as foreign by the session holder (#1224) | Medium | Medium | Machine-scope identity for the session holder (R1); test 15b |
 | `completeAddress`/`tryFormatAddress` mishandle a workspace-less address | Medium | High | The grammar revision covers parse, complete, format and compare (R3); test 10 |
-| Harness folder-trust prompt on first launch in the non-repo home | High | Low | *Waiting for an answer* state, status remedy and one notification in PR 1; visible in the left pane in PR 2; answered once |
+| Harness folder-trust prompt on first launch in the non-repo home | High | Low | *Not ready* state, status remedy and one notification in PR 1; visible in the left pane in PR 2; answered once |
 | An agent misuses removal and deletes work | Low | High | Dry run by default, hard refusals no flag overrides, `--force` only for unsaved work, re-check at deletion time, role prompt asks first |
 | Work pushed nowhere is judged "pushed" from a stale remote-tracking ref | Low | Medium | Stated in the report (local refs, not fetched); the person is asked before `--yes` |
 | Identity spoofing: any process can set the Site Manager env var | Low | Medium | Same trust model as architects today; inherits #1214 |
