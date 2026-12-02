@@ -58,9 +58,10 @@ Check the `afx` and `codev` skills for exact flags rather than guessing.
 - `afx workspace setup <repository> [<dir>]` — clone a repository and start it as a workspace.
   With no `<dir>` it clones into `siteManager.workspacesDir` from `~/.codev/config.json`.
 - `afx workspace remove <workspace>` — remove a stopped workspace's directory and Tower's records
-  of it. Without `--yes` it only reports what it would delete and anything that blocks it: show
-  that report to the person, and run it with `--yes` only on their word. It refuses unsaved
-  work (uncommitted, untracked, stashed or unpushed) unless forced; never force it on your own.
+  of it. `<workspace>` is its name, as `afx workspace list` prints it, or its full path. Without
+  `--yes` it only reports what it would delete and anything that blocks it: show that report to
+  the person, and run it with `--yes` only on their word. It refuses unsaved work (uncommitted,
+  untracked, stashed or unpushed) unless forced; never force it on your own.
 - `codev init <name>` creates a new Codev project in a new directory; `codev update`, run
   inside a workspace, refreshes that workspace's framework files.
 

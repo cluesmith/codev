@@ -29,6 +29,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { RemoveRecordsRequest, RemoveRecordsResponse } from '../lib/workspace-removal-contract.js';
+import { findRegisteredWorkspace } from '../utils/workspace-address.js';
 
 vi.mock('../utils/logger.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/logger.js')>();
@@ -125,7 +126,11 @@ function standInTower(known: string[], remains: string[] = []) {
     calls.push(request);
     const match = known.find((k) => k === request.workspacePath) ?? null;
     if (request.dryRun) {
-      return { ok: true, dryRun: true, check: { workspacePath: match, remains, otherWorkspaces: known.filter((k) => k !== request.workspacePath) } };
+      // A name is looked up as Tower does, with the same matcher, over the workspaces it knows.
+      const named = request.name === undefined
+        ? {}
+        : { named: findRegisteredWorkspace(request.name, known.map((workspacePath) => ({ workspacePath, explicitName: null }))) };
+      return { ok: true, dryRun: true, check: { workspacePath: match, remains, otherWorkspaces: known.filter((k) => k !== request.workspacePath), ...named } };
     }
     if (match === null) return { ok: false, code: 'NOT_KNOWN', error: 'unknown' };
     if (fs.existsSync(match)) return { ok: false, code: 'DIRECTORY_EXISTS', error: `${match} still exists` };
@@ -137,6 +142,96 @@ function standInTower(known: string[], remains: string[] = []) {
 function deps(tower: ReturnType<typeof standInTower>['tower'], extra: Record<string, unknown> = {}) {
   return { tower, homeDir: home, agentFarmDir: agentFarm, siteManagerHome, cwd: root, ...extra };
 }
+
+describe("Spec 2041 — the argument: a workspace's name or a path (architect's ruling, 2 Dec 2026)", () => {
+  /** What the command printed, one entry per console.log call. */
+  function capture() {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    return { lines: () => log.mock.calls.map(([line]) => String(line)), clear: () => log.mockClear(), restore: () => log.mockRestore() };
+  }
+
+  it('a name, as `afx workspace list` prints it: that workspace from any directory, its full path printed first, dry run and --yes', async () => {
+    const ws = cleanWorkspace('alpha');
+    const stand = standInTower([ws]);
+    const out = capture();
+    try {
+      const dryRun = await workspaceRemove({ workspace: 'alpha' }, deps(stand.tower, { cwd: home }));
+      expect(dryRun.outcome).toBe('dry-run');
+      expect(dryRun.report).toMatchObject({ target: ws, resolvedBy: 'name', refusals: [], unsaved: [] });
+      expect(out.lines()[0]).toBe(`Workspace "alpha": ${ws}`);
+      expect(fs.existsSync(ws)).toBe(true);
+
+      out.clear();
+      const removed = await workspaceRemove({ workspace: 'alpha', yes: true }, deps(stand.tower, { cwd: home }));
+      expect(removed.outcome).toBe('removed');
+      expect(out.lines()[0]).toBe(`Workspace "alpha": ${ws}`);
+      expect(fs.existsSync(ws)).toBe(false);
+    } finally {
+      out.restore();
+    }
+  });
+
+  it('a path: the directory it leads to, its full path printed first; Tower is asked no name for one with a separator', async () => {
+    const ws = cleanWorkspace('alpha');
+    const stand = standInTower([ws]);
+    const out = capture();
+    try {
+      const report = (await workspaceRemove({ workspace: path.join('ws', 'alpha') }, deps(stand.tower, { cwd: root }))).report;
+      expect(report).toMatchObject({ target: ws, resolvedBy: 'path', refusals: [] });
+      expect(out.lines()[0]).toBe(`Path: ${ws}`);
+      expect(stand.calls.some((call) => call.name !== undefined)).toBe(false);
+
+      // A name that is also, from here, the path to that same workspace: the two agree.
+      const agreeing = await inspectRemoval('alpha', deps(stand.tower, { cwd: path.join(root, 'ws') }));
+      expect(agreeing).toMatchObject({ target: ws, resolvedBy: 'path', refusals: [] });
+    } finally {
+      out.restore();
+    }
+  });
+
+  it('a name that, from here, is also the path to something else: refused as ambiguous, even with --yes --force; nothing inspected or deleted', async () => {
+    const ws = cleanWorkspace('alpha');
+    const here = path.join(root, 'elsewhere');
+    const other = path.join(here, 'alpha');
+    fs.mkdirSync(other, { recursive: true });
+    const stand = standInTower([ws]);
+
+    await expect(workspaceRemove({ workspace: 'alpha', yes: true, force: true }, deps(stand.tower, { cwd: here }))).rejects.toThrow(/^Refused: 1 check blocks/);
+    const report = await inspectRemoval('alpha', deps(stand.tower, { cwd: here }));
+    expect(report.resolvedBy).toBeNull();
+    expect(report.refusals).toEqual([
+      `"alpha" is ambiguous: it is the name of the workspace ${ws} (see \`afx workspace list\`), and from this directory it is also the path ${other}. `
+      + 'Pass the full path of the one you mean.',
+    ]);
+    expect(formatReport(report, {})[0]).toBe('Refused (no flag overrides these):');
+    expect(fs.existsSync(path.join(ws, 'README.md'))).toBe(true);
+    expect(fs.existsSync(other)).toBe(true);
+    expect(stand.calls.every((call) => call.dryRun === true)).toBe(true);
+  });
+
+  it('a name two workspaces answer to: refused, naming both, even where neither is a path from here', async () => {
+    const ws = cleanWorkspace('alpha');
+    const twin = path.join(root, 'twins', 'alpha');
+    fs.mkdirSync(twin, { recursive: true });
+    const stand = standInTower([ws, twin]);
+
+    const report = await inspectRemoval('alpha', deps(stand.tower, { cwd: home }));
+    expect(report.resolvedBy).toBeNull();
+    expect(report.refusals).toHaveLength(1);
+    expect(report.refusals[0]).toMatch(/^Workspace 'alpha' is ambiguous: 2 workspaces have that directory name: /);
+    expect(report.refusals[0]).toContain(ws);
+    expect(report.refusals[0]).toContain(twin);
+    expect(report.refusals[0]).toMatch(/Pass the full path of the one you mean\.$/);
+    expect(fs.existsSync(path.join(ws, 'README.md'))).toBe(true);
+  });
+
+  it('a name that is no workspace and no path: refused as not a workspace Tower knows', async () => {
+    const stand = standInTower([cleanWorkspace('alpha')]);
+    const report = await inspectRemoval('gamma', deps(stand.tower, { cwd: root }));
+    expect(report.resolvedBy).toBe('path');
+    expect(report.refusals).toEqual([`${path.join(root, 'gamma')} is not a workspace Tower knows (see \`afx workspace list\` or \`afx site\`)`]);
+  });
+});
 
 describe('Spec 2041 — dry run, then --yes', () => {
   it('reports what it would delete, ignored files included, and deletes nothing without --yes', async () => {

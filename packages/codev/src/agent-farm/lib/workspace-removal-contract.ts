@@ -5,6 +5,7 @@
  */
 
 import path from 'node:path';
+import type { WorkspaceLookup } from '../utils/workspace-address.js';
 
 export const REMOVE_RECORDS_ROUTE = '/api/workspaces/remove-records';
 
@@ -14,6 +15,12 @@ export interface RemoveRecordsRequest {
   workspacePath: string;
   /** Report the check only; change nothing. */
   dryRun?: boolean;
+  /**
+   * With `dryRun`: the argument as the person wrote it, which Tower also looks up as a
+   * workspace's name, as `afx send` looks up a workspace (`findRegisteredWorkspace`). The
+   * answer is {@link WorkspaceRemovalCheck.named}.
+   */
+  name?: string;
 }
 
 /** What Tower knows about a workspace that is to be removed. */
@@ -29,6 +36,8 @@ export interface WorkspaceRemovalCheck {
    * 2 Dec 2026). Absent from a Tower older than this, which cancels none.
    */
   unsent?: UnsentMail;
+  /** The workspace {@link RemoveRecordsRequest.name} names, or why none; present when a name was asked. */
+  named?: WorkspaceLookup;
 }
 
 /**

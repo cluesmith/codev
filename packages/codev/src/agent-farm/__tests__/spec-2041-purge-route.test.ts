@@ -19,6 +19,8 @@ import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { enqueue, markDelivered } from '../db/mailbox.js';
 import { getOutbox, insertOutbox, putGrant, listGrants, resolveOutbox } from '../peer/store.js';
 import { heldOutboxForWorkspace } from '../peer/surfaces.js';
+import { getRegisteredWorkspaces } from '../state.js';
+import { findRegisteredWorkspace } from '../utils/workspace-address.js';
 import {
   answerRemoveRecords,
   type PeerOutboxPort,
@@ -76,6 +78,7 @@ function setup(overrides: Partial<WorkspaceRemovalDeps> = {}) {
   const deps: WorkspaceRemovalDeps = {
     db: () => db,
     knownWorkspaces: () => [WS, OTHER],
+    lookupName: (written) => findRegisteredWorkspace(written, getRegisteredWorkspaces(db)),
     liveTerminals: () => [],
     towerShellpers: async () => [],
     exists: () => false,
@@ -197,6 +200,20 @@ describe('Spec 2041 — the purge route, once the directory is gone and nothing 
       status: 200,
       body: { ok: true, dryRun: true, check: { workspacePath: WS, remains: [], otherWorkspaces: [OTHER], unsent: NO_UNSENT } },
     });
+    expectUntouched(db, WS);
+  });
+
+  it("with a name, also answers which registered workspace it names, as afx send looks one up (architect's ruling, 2 Dec 2026)", async () => {
+    const { db, deps } = setup({ exists: () => true });
+    const named = (name: unknown) => answerRemoveRecords({ workspacePath: '/elsewhere/alpha', dryRun: true, name }, deps);
+
+    expect((await named('alpha')).body).toMatchObject({ ok: true, dryRun: true, check: { named: { ok: true, workspacePath: WS } } });
+    expect((await named('ALPHA')).body).toMatchObject({ check: { named: { ok: true, workspacePath: WS } } });
+    expect((await named('gamma')).body).toMatchObject({ check: { named: { ok: false, code: 'NOT_FOUND' } } });
+    expect((await named(7)).status).toBe(400);
+    // Asked without a name, the check carries none.
+    const plain = await answerRemoveRecords({ workspacePath: WS, dryRun: true }, deps);
+    expect(plain.body).not.toHaveProperty('check.named');
     expectUntouched(db, WS);
   });
 

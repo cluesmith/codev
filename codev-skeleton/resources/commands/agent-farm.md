@@ -229,8 +229,12 @@ afx workspace remove <workspace> --yes --force   # delete, even with unsaved wor
 
 **Description:**
 
-`<workspace>` is the workspace's directory. Stop the workspace first
-(`cd <path> && afx workspace stop`).
+`<workspace>` is the workspace's name, as `afx workspace list` prints it (looked up as `afx send`
+looks up a workspace), or its directory. Because this command deletes, it never picks between
+the two: a name that is also, from the current directory, the path to something that exists and
+is not that workspace is refused as ambiguous, as is a name several workspaces answer to; pass
+the full path then. Both the dry run and `--yes` print the full path first. Stop the workspace
+first (`cd <path> && afx workspace stop`).
 
 Without `--yes` nothing is deleted: it reports what it would delete — the whole tree, its
 builder worktrees, and a summary of the files git ignores, which are not counted as work — and

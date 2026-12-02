@@ -430,6 +430,13 @@ export async function walkTree(root: string, treeFs: TreeFs): Promise<TreeFacts>
 export interface RemovalReport {
   /** The directory: its real path while it exists, else as given, made absolute. */
   target: string;
+  /**
+   * How the argument was read: as a workspace's name (as `afx workspace list` prints it), as a
+   * path, or not at all (refused as ambiguous before anything else was checked).
+   */
+  resolvedBy: 'name' | 'path' | null;
+  /** The argument as written. */
+  written: string;
   exists: boolean;
   /** The workspace as Tower keys its records; null when Tower does not know it. */
   workspacePath: string | null;
@@ -500,6 +507,39 @@ function protectedRefusals(target: string, deps: Required<Pick<WorkspaceRemoveDe
   return refusals;
 }
 
+type ResolvedTarget = { ok: true; path: string; by: 'name' | 'path' } | { ok: false; refusal: string };
+
+/**
+ * The directory the argument names (architect's ruling, 2 Dec 2026): a workspace's name, as
+ * `afx workspace list` prints it, which Tower looks up as `afx send` looks up a workspace; or a
+ * path from the working directory. This command deletes, so it never picks between the two: a
+ * name that also leads, as a path, to something that exists and is not that workspace is
+ * refused as ambiguous, and so is a name several workspaces answer to.
+ */
+async function resolveTarget(written: string, given: string, tower: TowerRemovalCall): Promise<ResolvedTarget> {
+  // No name holds a path separator, so this is a path, and Tower is not asked.
+  if (path.isAbsolute(written) || /[\\/]/.test(written)) return { ok: true, path: given, by: 'path' };
+  const answer = await tower({ workspacePath: given, dryRun: true, name: written });
+  if (!answer.ok) throw new Error(`Tower refused the check: ${answer.error}`);
+  if (!answer.dryRun) throw new Error('Tower answered the check with a purge result');
+  const named = answer.check.named;
+  if (named === undefined) throw new Error(`Tower did not look up "${written}" as a workspace's name`);
+
+  const fullPath = 'Pass the full path of the one you mean.';
+  if (named.ok) {
+    if (!existsNoFollow(given)) return { ok: true, path: named.workspacePath, by: 'name' };
+    // The name and the path agree: the path, as written.
+    if (samePath(given, named.workspacePath, realpathOr)) return { ok: true, path: given, by: 'path' };
+    return {
+      ok: false,
+      refusal: `"${written}" is ambiguous: it is the name of the workspace ${named.workspacePath} (see \`afx workspace list\`), `
+        + `and from this directory it is also the path ${given}. ${fullPath}`,
+    };
+  }
+  if (named.code === 'AMBIGUOUS') return { ok: false, refusal: `${named.message} ${fullPath}` };
+  return { ok: true, path: given, by: 'path' };
+}
+
 /**
  * Every check, run now: what would be deleted, and everything that blocks it. Changes nothing.
  * Throws only when Tower gives no answer, since then nothing can be said about what runs.
@@ -507,10 +547,14 @@ function protectedRefusals(target: string, deps: Required<Pick<WorkspaceRemoveDe
 export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDeps = {}): Promise<RemovalReport> {
   const tower = deps.tower ?? towerRemovalCall();
   const git = deps.git ?? runGit;
-  const given = path.resolve(deps.cwd ?? process.cwd(), expandHomePath(workspace));
+  const asPath = path.resolve(deps.cwd ?? process.cwd(), expandHomePath(workspace));
+  const resolved = await resolveTarget(workspace, asPath, tower);
+  const given = resolved.ok ? resolved.path : asPath;
 
   const report: RemovalReport = {
     target: given,
+    resolvedBy: resolved.ok ? resolved.by : null,
+    written: workspace,
     exists: false,
     workspacePath: null,
     refusals: [],
@@ -521,6 +565,11 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
     ignored: [],
     unsent: null,
   };
+  if (!resolved.ok) {
+    report.refusals.push(resolved.refusal);
+    report.notes.push('Nothing was inspected.');
+    return report;
+  }
 
   let stats: fs.Stats | null = null;
   try {
@@ -615,6 +664,9 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
 /** The report as lines for a person. */
 export function formatReport(report: RemovalReport, options: { force?: boolean }): string[] {
   const lines: string[] = [];
+  // The full path first, whichever way the argument was read (architect's ruling, 2 Dec 2026).
+  if (report.resolvedBy === 'name') lines.push(`Workspace "${report.written}": ${report.target}`);
+  else if (report.resolvedBy === 'path') lines.push(`Path: ${report.target}`);
   if (report.exists && report.tree !== null) {
     const tree = report.tree;
     lines.push(

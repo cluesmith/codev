@@ -41,6 +41,8 @@ import { parseJsonBody } from '../utils/server-utils.js';
 import { listProcessCensus } from './process-census.js';
 import { isTowerShellper } from './site-status.js';
 import { getRecordedWorkspacePaths } from './tower-instances.js';
+import { getRegisteredWorkspaces } from '../state.js';
+import { findRegisteredWorkspace, type WorkspaceLookup } from '../utils/workspace-address.js';
 import { getTerminalManager, getWorkspaceTerminals } from './tower-terminals.js';
 import {
   isWithin,
@@ -84,6 +86,8 @@ export interface WorkspaceRemovalDeps {
    * terminal for, never a path a reader only asked about.
    */
   knownWorkspaces: () => string[];
+  /** The registered workspace a name refers to, running or not, as `afx send` looks one up. */
+  lookupName: (written: string) => WorkspaceLookup;
   liveTerminals: () => LiveTerminal[];
   /** This Tower's shellpers. Throws when the process table cannot be read. */
   towerShellpers: () => Promise<TowerShellper[]>;
@@ -231,7 +235,13 @@ export async function answerRemoveRecords(
     return { status: 400, body: refusal('BAD_REQUEST', 'workspacePath must be an absolute path') };
   }
   const check = await checkWorkspaceForRemoval(target, deps);
-  if (body.dryRun === true) return { status: 200, body: { ok: true, dryRun: true, check } };
+  if (body.dryRun === true) {
+    if (body.name !== undefined && typeof body.name !== 'string') {
+      return { status: 400, body: refusal('BAD_REQUEST', 'name must be a string') };
+    }
+    const named = typeof body.name === 'string' ? { named: deps.lookupName(body.name) } : {};
+    return { status: 200, body: { ok: true, dryRun: true, check: { ...check, ...named } } };
+  }
 
   if (check.workspacePath === null) {
     return { status: 404, body: refusal('NOT_KNOWN', `Tower knows no workspace at ${target}`, check) };
@@ -301,6 +311,7 @@ export function towerWorkspaceRemovalDeps(shellperSocketDir: () => string | null
   return {
     db: getGlobalDb,
     knownWorkspaces: getRecordedWorkspacePaths,
+    lookupName: (written) => findRegisteredWorkspace(written, getRegisteredWorkspaces(getGlobalDb())),
     liveTerminals: towerLiveTerminals,
     towerShellpers: () => towerShellpersIn(shellperSocketDir()),
     exists: existsNoFollow,

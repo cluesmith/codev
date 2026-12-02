@@ -187,7 +187,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   // Spec 2041: remove a stopped workspace — its directory, then Tower's records. Dry run unless --yes.
   workspaceCmd
     .command('remove <workspace>')
-    .description("Remove a stopped workspace's directory and Tower's records of it; without --yes, only report what would be deleted and what blocks it")
+    .description("Remove a stopped workspace's directory and Tower's records of it; <workspace> is its name, as `afx workspace list` prints it, or its directory. Without --yes, only report what would be deleted and what blocks it")
     .option('--yes', 'Delete; every check runs again first')
     .option('--force', 'Remove even with unsaved work (uncommitted, untracked, stashed or unpushed); never overrides the other refusals')
     .option('-p, --port <port>', TOWER_PORT_HELP)

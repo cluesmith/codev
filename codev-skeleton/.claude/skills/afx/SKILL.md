@@ -460,7 +460,10 @@ from `~/.codev/config.json`. The destination must not exist. A failed clone leav
 clone that fails to launch stays, and the error names the path to retry with
 `cd <path> && afx workspace start`. Takes `-p, --port`.
 
-**`afx workspace remove <workspace>`** takes the workspace's directory. Stop the workspace first.
+**`afx workspace remove <workspace>`** takes the workspace's name, as `afx workspace list`
+prints it, or its directory. A name that is also, from the current directory, the path to
+something else is refused as ambiguous: pass the full path. The full path comes first in the
+output. Stop the workspace first.
 Without `--yes` it deletes nothing: it reports what it would delete (with the files git ignores,
 which are not counted as work) and everything that blocks it. With `--yes` every check runs
 again, then the tree is deleted, then Tower removes its records: registry entry (it leaves

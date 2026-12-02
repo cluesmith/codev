@@ -123,6 +123,11 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx workspace remov
     const parentReport = await inspectRemoval(parent, { ...guarded(), tower: towerRemovalCall(tower.port) });
     expect(parentReport.refusals).toEqual([`${parent} is not a workspace Tower knows (see \`afx workspace list\` or \`afx site\`)`]);
 
+    // By its name, as `afx workspace list` prints it, from a directory where it is no path:
+    // Tower looks the name up in its registry.
+    const byName = await workspaceRemove({ workspace: path.basename(workspace), port: tower.port }, { ...guarded(), cwd: tower.home });
+    expect(byName.report).toMatchObject({ target: workspace, resolvedBy: 'name', refusals: [], unsaved: [] });
+
     const dryRun = await workspaceRemove({ workspace, port: tower.port }, guarded());
     expect(dryRun.outcome).toBe('dry-run');
     expect(dryRun.report.refusals).toEqual([]);
