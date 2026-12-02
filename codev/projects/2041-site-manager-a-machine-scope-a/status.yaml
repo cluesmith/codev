@@ -47,8 +47,9 @@ gates:
     requested_at: '2026-12-02T05:02:56.128Z'
     approved_at: '2026-12-02T06:19:40.377Z'
   pr:
-    status: pending
+    status: approved
     requested_at: '2026-12-02T20:26:20.125Z'
+    approved_at: '2026-12-02T21:36:51.746Z'
   verify-approval:
     status: pending
 iteration: 1
@@ -114,7 +115,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_8-iter1-claude.txt
 started_at: '2026-12-02T00:25:51.268Z'
-updated_at: '2026-12-02T20:26:20.125Z'
+updated_at: '2026-12-02T21:36:51.747Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     at: '2026-12-02T06:46:50.288Z'
@@ -160,4 +161,4 @@ pr_history:
     pr_number: 2043
     branch: builder/spir-2041-page
     created_at: '2026-12-02T18:41:42.292Z'
-pr_ready_for_human: true
+pr_ready_for_human: false
