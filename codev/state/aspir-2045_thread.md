@@ -23,3 +23,20 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   on the landing page fixed in place; `?tab=decisions&item=<id>` added to the dashboard.
 - Found while reading: the landing page toasts every `overview-changed` broadcast, i.e. every
   agent state change. Fixed in this project (R15).
+
+## Plan (2 Dec)
+
+- Spec review (codex, claude): both REQUEST_CHANGES, every point taken (failure states R13a, workspace-scoped
+  decision identity, held drafts at the top of the list, complete ordering, malformed-file lines, icons on
+  rows with no terminal, cache re-parse for date-less stamps, full `## Open` served for reconciliation,
+  activity time = now while working, R10 anchor/timing, Spec 2041 amended by name, R19a inert content).
+- Architect accepted both calls made after review and added: the stopped group's own line counts
+  stopped workspaces with open decisions.
+- Measured before planning: pane bundle 191,826 B gzip today; React Aria Tree ≈ 48 KB gzip; markdown-it +
+  DOMPurify (the shared Decisions card's renderer) ≈ 63 KB gzip; Lucide ≈ 2 KB. Expect ≈ 320 KB gzip.
+- Found while planning: Tower serves `blocked` ahead of the agent's own activity, so a gated builder's
+  state is read from the raw facts on the same row (new SDK helper). The pane bundle may add only one
+  global (2041 test), so the Site view hangs off `codevSiteManagerPane.site`. Without the pane script the
+  Site tab cannot render (R19 puts it in the bundle); Machine still works.
+- Tower's `/ide/` forwarding has no folder allow-list, so a builder worktree as IDE folder (R11) is
+  expected to work; the real workbench check needs the architect's go-ahead.
