@@ -1,9 +1,42 @@
 id: '2041'
 title: site-manager-a-machine-scope-a
 protocol: spir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: phase_1
+    title: Machine scope in the database
+    status: in_progress
+  - id: phase_2
+    title: Address grammar, reservation and identity
+    status: pending
+  - id: phase_3
+    title: The Site Manager session
+    status: pending
+  - id: phase_4
+    title: Lifecycle states and controls
+    status: pending
+  - id: phase_5
+    title: Mail to and from the Site Manager
+    status: pending
+  - id: phase_6
+    title: Site status
+    status: pending
+  - id: phase_7
+    title: Workspace setup
+    status: pending
+  - id: phase_8
+    title: Workspace removal
+    status: pending
+  - id: phase_9
+    title: The Site Manager pane
+    status: pending
+  - id: phase_10
+    title: Two-pane landing page with machine tabs
+    status: pending
+  - id: phase_11
+    title: Cloud proxy and parity coverage
+    status: pending
+current_plan_phase: phase_1
 gates:
   spec-approval:
     status: approved
@@ -17,8 +50,8 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 2
-build_complete: true
+iteration: 1
+build_complete: false
 history:
   - iteration: 1
     build_output: ''
@@ -32,4 +65,4 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-plan-iter1-claude.txt
 started_at: '2026-12-02T00:25:51.268Z'
-updated_at: '2026-12-02T06:19:40.378Z'
+updated_at: '2026-12-02T06:19:42.891Z'
