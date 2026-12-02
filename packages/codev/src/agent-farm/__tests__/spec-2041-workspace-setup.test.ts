@@ -209,7 +209,8 @@ describe('Spec 2041 — afx workspace setup', () => {
     const result = await workspaceSetup({ repo: bare, dir }, { launch: launched });
 
     expect(result).toEqual({ path: dir, adopted: true });
-    expect(fs.readFileSync(path.join(dir, 'README.md'), 'utf8')).toBe('a repository with no codev/\n');
+    // The clone runs on the machine's own git config, which on Windows checks text out with CRLF.
+    expect(fs.readFileSync(path.join(dir, 'README.md'), 'utf8').replace(/\r\n/g, '\n')).toBe('a repository with no codev/\n');
     expect(launches).toEqual([dir]);
 
     expect(gitCalls()).toHaveLength(1);
