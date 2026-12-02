@@ -1337,3 +1337,50 @@ Windows, on 7956f4d52:
   fails the same way on other branches' Windows runs (pir-2036, run 46760548732; pir-2037,
   run 46759934266), on different tests each time. Pre-existing and timing-bound; left running,
   named under Flaky Tests.
+
+## #2042's Windows run on 69c51eb71, and phase 9 starts (2 Dec)
+
+#2042 (on builder/spir-2041):
+- **The Windows unit failure was mine.** `spec-2041-machine-scope-readers` compared a map slot
+  with the path as written. On Windows, Tower keys an existing directory by its canonical
+  spelling, which expands the temp directory's 8.3 short name (`RUNNER~1`). Fixed in
+  afd213902: it compares by `workspaceKey()`. Carried to the page branch.
+- **The windows-11-arm probe failed again, for a different reason.** This time it was the
+  `codexSandbox` section (PIR #2037's): the measurement ran, then its `finally` block's
+  `rmSync` hit `EBUSY` on the temp codex install's arm64 binary, still held by codex's sandbox
+  helper. Not changed here (codex lane); the one-line fix is offered to the architect. Named
+  under Flaky Tests.
+- The CI Tower Integration flake in my own test (`spec-2041-site-status.e2e`: the stub codex
+  answered at exactly the 10 s timeout and sometimes won) is fixed in 69c51eb71: the stub never
+  answers.
+
+Phase 9, the Site Manager pane, on builder/spir-2041-page (cut from 69c51eb71, as directed):
+- **Terminal:** `allowImagePaste` (default true), off in the pane. With it off, Cmd+V pastes
+  text only, and a native paste is left to xterm. The Terminal's toolbar and mobile-key styles
+  moved out of `index.css` into `components/terminal.css`, which `index.css` imports first.
+  No other rule targets those selectors, so the dashboard's cascade is unchanged, and the pane
+  imports the same rules rather than a copy. `tower.html` uses none of the class names.
+- **Bundle:** a lib-mode IIFE plus one stylesheet, under stable names in `dist/pane/`.
+  - Target es2022: lowered class fields put esbuild's helpers outside the IIFE, as globals on
+    the host page. The bundle's one global is now `codevSiteManagerPane`, checked in a
+    browser.
+  - Vite insists on a `name` for an IIFE; the entry exports nothing, so nothing is assigned
+    to it.
+- **Pane URLs are relative** (`./api/site-manager/<action>`). The sdk's TowerClient builds
+  absolute `http://host:port` URLs, which would break under `/t/<tower>/`. The socket path is
+  built from the page's directory.
+- **`/pane/` route:** serves exactly the two names, keyless; anything else 404; other methods
+  405. WHATWG URL parsing has already resolved `..` before the route sees the path. Only fixed
+  names are served, so no request path reaches the filesystem.
+- **Tests live in `apps/web/__tests__/`**, the package's convention, not the plan's
+  `src/pane/__tests__`.
+- **Playwright:** `playwright.site-manager.config.ts` runs a fresh Tower with the stub Site
+  Manager. Phases 10 and 11's suites will match its `spec-2041-*` glob.
+  - It reuses the Peers suites' isolation, with its run folder under `socketTempRoot()`.
+    Under macOS's per-user temp directory a shellper's socket path passes the 104-byte limit:
+    the first run's Site Manager failed with `listen EINVAL`.
+  - The teardown ends the stub's shellper, which outlives a stopped Tower by design.
+  - A nightly step was added (port 14103).
+- **Local `apps/web` tests under Node 26:** 96 failures, all `localStorage` undefined. Node
+  26's built-in web storage hides jsdom's. With `--no-experimental-webstorage` all 514 pass.
+  CI runs Node 22. Environment, not code.
