@@ -727,7 +727,13 @@ async function probeCodexSandbox() {
     if (problems.length > 0) return { ...result, failure: problems.join('; ') };
     return result;
   } finally {
-    rmSync(prefix, { recursive: true, force: true });
+    // codex's sandbox helper can still hold its binary here (EBUSY on windows-11-arm): the
+    // measurement above stands, and the temp install is left behind, said once on stderr.
+    try {
+      rmSync(prefix, { recursive: true, force: true });
+    } catch (err) {
+      console.error(`codexSandbox: left ${prefix} behind (${err.code ?? err.message})`);
+    }
   }
 }
 
