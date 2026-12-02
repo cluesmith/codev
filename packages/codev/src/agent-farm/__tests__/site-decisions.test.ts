@@ -182,6 +182,7 @@ function machine(list: SiteDecisionsWorkspaceSource[], cache: DecisionsParseCach
     statfs: async () => ({ free: 1, total: 1 }),
     origin: async () => ({ url: null, reason: 'stand-in' }),
     decisions: (paths) => cache.readMany(paths, paths),
+    builderOwners: () => new Map(),
     codevVersion: '9.9.9',
     harnesses: () => [],
     siteManager: () => ({ state: 'off', harness: null, reason: null, readinessKnown: true, address: 'manager', since: NOW.toISOString(), terminalId: null }),

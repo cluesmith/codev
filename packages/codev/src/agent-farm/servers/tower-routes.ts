@@ -28,7 +28,7 @@ import { sanitizeAgentEnv, withTowerPort } from '../../lib/agent-env.js';
 const execAsync = promisify(exec);
 import type { SessionManager } from '../../terminal/session-manager.js';
 import type { PtySessionInfo } from '../../terminal/pty-session.js';
-import type { AddressBookResponse, AgentAddress, BuilderSpawnedPayload, DashboardState, ArchitectState, TowerVersionInfo, TowerLiveness, HeldMessage, SetWorkspaceAddressNameResponse, InboxDismissResponse, InboxReleaseResponse, SiteManagerAction } from '@cluesmith/codev-types';
+import type { AddressBookResponse, AgentAddress, BuilderSpawnedPayload, DashboardState, TowerVersionInfo, TowerLiveness, HeldMessage, SetWorkspaceAddressNameResponse, InboxDismissResponse, InboxReleaseResponse, SiteManagerAction } from '@cluesmith/codev-types';
 import {
   getArchitectByName,
   getArchitects,
@@ -40,9 +40,8 @@ import {
 import { isSameWorkspace, validateProposedName, workspaceAddressName } from '../utils/workspace-address.js';
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 import { DEFAULT_COLS, defaultSessionOptions } from '../../terminal/index.js';
-import type { SSEClient, WorkspaceTerminals } from './tower-types.js';
+import type { SSEClient } from './tower-types.js';
 import { isWorkspaceSession } from './tower-types.js';
-import type { TerminalManager } from '../../terminal/pty-manager.js';
 import { parseJsonBody, isRequestAllowed, isAllowedOrigin, isAllowedHost, getExpectedKey, escapeHtml, decideForwardAuthorization, ideForwardSetCookie, PANE_ROUTE_PREFIX, PANE_FILES } from '../utils/server-utils.js';
 import {
   TOWER_KEY_HEADER,
@@ -70,7 +69,7 @@ import {
 import { handleTunnelEndpoint } from './tower-tunnel.js';
 import { TUNNEL_PROXY_HEADER } from '../lib/tunnel-client.js';
 import { logSafe } from '../utils/log-safe.js';
-import { handleIdeApi, ensureIdeServerLive, ideAvailability } from './ide-server.js';
+import { handleIdeApi, ensureIdeServerLive, ideAvailability, ideAvailabilityWithReason } from './ide-server.js';
 import { matchIdePrefix, forwardIdeHttp } from './ide-forward.js';
 import { getWorktreeConfig, getActivityHooks, getResolvedCommands } from '../utils/config.js';
 import { windowsShellRequest } from '../../lib/platform/windows/git-bash-launch.js';
@@ -171,7 +170,7 @@ import { OverviewCache } from './overview.js';
 import { handleAgentLifecycle } from './agent-state/route.js';
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
-import { serveAgentState } from './agent-state/serve.js';
+import { applyLiveAgentFacts, liveArchitects, liveBuilderRoleIds } from './live-agents.js';
 import {
   fetchIssue,
   fetchPR,
@@ -197,6 +196,7 @@ import {
 } from './shellper-husk-sweep.js';
 import { fleetMemory, isTowerShellper, readSiteStatus, towerSiteStatusSources } from './site-status.js';
 import { readSiteDecisions, towerSiteDecisionsSources } from './site-decisions.js';
+import { SharedSiteAgentsRead, siteAgentsReport, towerSiteAgentsSources } from './site-agents.js';
 import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
 import type { CronTask } from './tower-cron.js';
 import {
@@ -228,13 +228,18 @@ const __dirname = path.dirname(__filename);
 // #1645: the gh reset probe is enabled here, in Tower, and nowhere else.
 const overviewCache = new OverviewCache({ probe: probeGhGraphqlRateLimit });
 
+// Spec 2045: the site's agents read, built from the overview's functions and its cache's held
+// forge facts, and shared across callers as the overview's builds are.
+const siteAgentsRead = new SharedSiteAgentsRead(towerSiteAgentsSources(overviewCache));
+
 /**
- * Forget the overview builds shared across requests (Issue #2036). Tower calls this on every SSE
- * broadcast, so the refetch the broadcast triggers in each window builds from state after the
- * change instead of reusing a build from before it.
+ * Forget the builds shared across requests: the overview's (Issue #2036) and the site's agents
+ * read (Spec 2045). Tower calls this on every SSE broadcast, so the refetch the broadcast triggers
+ * in each window builds from state after the change instead of reusing a build from before it.
  */
-export function dropSharedOverviewBuilds(): void {
+export function dropSharedBuilds(): void {
   overviewCache.dropSharedBuilds();
+  siteAgentsRead.drop();
 }
 
 // Spec 1313: the in-memory SendBuffer (Spec 403) is retired. Every send is now
@@ -299,6 +304,9 @@ const ROUTES: Record<string, RouteEntry> = {
   // Spec 2045: every running workspace's open decisions, for the landing page's Site tab. Machine
   // scope and behind the key, like `/api/site`.
   'GET /api/site/decisions': (_req, res) => handleSiteDecisions(res),
+  // Spec 2045: every known workspace's architects and builders, for the Site tab's tree. Machine
+  // scope and behind the key, like `/api/site`.
+  'GET /api/site/agents': (req, res) => handleSiteAgents(req, res),
   'POST /api/shutdown':   (req, res, _url, ctx) => handleShutdown(req, res, ctx),
   'GET /api/version':     (_req, res, _url, ctx) => handleVersion(res, ctx),
   'GET /api/overview':    (_req, res, url, ctx) => handleOverview(res, url, undefined, ctx),
@@ -1682,6 +1690,18 @@ async function handleSiteDecisions(res: http.ServerResponse): Promise<void> {
   res.end(JSON.stringify(report));
 }
 
+/**
+ * `GET /api/site/agents` (Spec 2045): every known workspace and each running one's agents, the
+ * shared `SiteAgentsReport`. One build is shared across callers; the IDE's availability is read
+ * per request, since through Codev Cloud it needs the server to answer (as `/api/status`'s does).
+ */
+async function handleSiteAgents(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  const viaTunnel = req.headers[TUNNEL_PROXY_HEADER] === '1';
+  const report = await siteAgentsReport(siteAgentsRead, () => ideAvailabilityWithReason(viaTunnel));
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(report));
+}
+
 /** `GET /api/site-manager` (Spec 2041): the Site Manager's state, the shared `SiteManagerState`. */
 function handleSiteManagerState(res: http.ServerResponse): void {
   res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -1697,49 +1717,6 @@ async function handleSiteManagerAction(res: http.ServerResponse, action: SiteMan
   const result = await siteManagerAction(action);
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(result));
-}
-
-/**
- * List a workspace's architects whose PtySession is live, built from the
- * (rehydrated) terminals entry: one entry per registered architect (stale or
- * racing registrations whose session is gone are skipped), with `main` moved to
- * index 0 so consumers can rely on `architects[0]` as the default architect.
- *
- * The live-terminal sibling of state.ts's `getArchitects` (which reads the
- * persisted `architect` table): this one reflects which architects actually have
- * a running session right now. Single source of truth (Issue 1104) shared by the
- * dashboard-state handler (`/api/state`) and the overview handler
- * (`/api/overview`), so the two payloads list an identical set and can't drift.
- * Extracted verbatim from the dashboard-state builder's former inline loop.
- *
- * Spec 1595: each architect also carries its served `agentState` (read by
- * `(workspace, name)` from the agent-state store and liveness, projected per
- * request) and its session's `lastDataAt`, for the sdk's staleness rule.
- */
-function liveArchitects(entry: WorkspaceTerminals, manager: TerminalManager, workspacePath: string): ArchitectState[] {
-  const agentWorkspace = normalizeWorkspacePath(workspacePath);
-  const architects: ArchitectState[] = [];
-  for (const [architectName, terminalId] of entry.architects) {
-    const session = manager.getSession(terminalId);
-    if (!session) continue;
-    let lastDataAt: string | null = null;
-    if (Number.isFinite(session.lastDataAt)) lastDataAt = new Date(session.lastDataAt).toISOString();
-    architects.push({
-      name: architectName,
-      port: 0,
-      pid: session.pid || 0,
-      terminalId,
-      persistent: isSessionPersistent(terminalId, session),
-      agentState: serveAgentState(agentWorkspace, architectName, { blocked: false, blockedSince: null, phase: '' }),
-      lastDataAt,
-    });
-  }
-  const mainIdx = architects.findIndex(a => a.name === 'main');
-  if (mainIdx > 0) {
-    const [mainEntry] = architects.splice(mainIdx, 1);
-    architects.unshift(mainEntry);
-  }
-  return architects;
 }
 
 async function handleOverview(res: http.ServerResponse, url: URL, workspaceOverride?: string, ctx?: RouteContext): Promise<void> {
@@ -1770,54 +1747,15 @@ async function handleOverview(res: http.ServerResponse, url: URL, workspaceOverr
   // diverges from the dashboard after any state-loss event (Tower restart with
   // non-shellper sessions, crashed builders, etc.).
   const entry = await getRehydratedTerminalsEntry(workspaceRoot);
-  const activeBuilderRoleIds = new Set<string>();
-  for (const key of entry.builders.keys()) {
-    activeBuilderRoleIds.add(key.toLowerCase());
-  }
+  const activeBuilderRoleIds = liveBuilderRoleIds(entry);
 
   const data = await overviewCache.getOverview(workspaceRoot, activeBuilderRoleIds);
 
-  // Enrich each builder with `lastDataAt` — the wall-clock time Tower
-  // last received a DATA frame from that builder's shellper. The UI uses
-  // this to flag builders silent past a threshold as "waiting for input"
-  // (separate from formal porch gates, which `blocked` already covers).
-  //
-  // Pattern mirrors /api/state's builder loop (around line 1572): iterate
-  // `entry.builders` (Map<roleId, PtySession ID>), look up the session,
-  // do the work. Discovery already stamps `roleId` on each builder, so
-  // matching the runtime registry back to the discovery list is a single
-  // `find`. Builders with no attached session keep `lastDataAt = null`
-  // (the discover-time default).
-  const terminalManager = getTerminalManager();
-  for (const [builderId, terminalId] of entry.builders) {
-    const ptySession = terminalManager.getSession(terminalId);
-    if (!ptySession) { continue; }
-    const builder = data.builders.find(b => b.roleId === builderId.toLowerCase());
-    if (!builder) { continue; }
-    builder.lastDataAt = new Date(ptySession.lastDataAt).toISOString();
-  }
-
-  // Spec 1595: project the served agent state over EVERY listed builder, not
-  // inside the loop above, which skips a builder whose session is gone (the
-  // case liveness reports as dead). Every listed builder is registered: the
-  // list is filtered to `entry.builders`, and its `roleId` is the lowercased
-  // registry key, the same key the store and liveness use. `blocked` reuses the
-  // gate the overview already detected (no second parse of status.yaml).
-  const agentWorkspace = normalizeWorkspacePath(workspaceRoot);
-  for (const builder of data.builders) {
-    if (builder.roleId === null) continue;
-    builder.agentState = serveAgentState(agentWorkspace, builder.roleId, {
-      blocked: builder.blocked !== null,
-      blockedSince: builder.blockedSince,
-      phase: builder.phase,
-    });
-  }
-
-  // Issue 1104: enrich with the live architects (main-first) so the VSCode
-  // Agents tree can render its architect tier and attribution badge straight
-  // off the overview cache. Same `liveArchitects` helper (and so the same set)
-  // the dashboard-state handler uses.
-  data.architects = liveArchitects(entry, terminalManager, workspaceRoot);
+  // The live facts (each builder's `lastDataAt` and served `agentState`, and the
+  // live architects, main-first, for the VSCode Agents tree's architect tier and
+  // attribution badge): the same code the dashboard-state handler and the site's
+  // agents read run (`live-agents.ts`).
+  data.architects = applyLiveAgentFacts(data.builders, entry, getTerminalManager(), workspaceRoot).architects;
 
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(data));

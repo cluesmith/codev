@@ -40,6 +40,7 @@ import { getInstances } from './tower-instances.js';
 import { getSiteManagerStatus } from './site-manager.js';
 import { assertOneReadEach, siteWorkspaceDecisions, towerKnownDecisions } from './site-decisions.js';
 import type { DecisionsFileRead } from './decisions/parse-cache.js';
+import { builderRoleId, loadStoredBuilderIdentities, type StoredBuilderIdentity } from './overview.js';
 import type { TerminalEntry } from './tower-types.js';
 
 // ============================================================================
@@ -130,6 +131,12 @@ export interface SiteStatusSources {
    * decisions read shares; never rejects for one workspace's file (its answer carries the reason).
    */
   decisions(workspacePaths: readonly string[]): Promise<DecisionsFileRead[]>;
+  /**
+   * Spec 2045: the architect recorded as each of the workspace's builders' spawner, by the
+   * builder's lowercased role id (its terminal's id); a builder with none recorded is absent.
+   * Read only for a workspace with a builder terminal.
+   */
+  builderOwners(workspacePath: string): ReadonlyMap<string, string>;
   codevVersion: string;
   harnesses(): SiteHarness[];
   siteManager(): SiteManagerState;
@@ -137,14 +144,37 @@ export interface SiteStatusSources {
 
 const AGENT_KINDS: ReadonlySet<string> = new Set(['architect', 'builder', 'shell']);
 
-function agentsOf(terminals: readonly TerminalEntry[]): SiteAgent[] {
+function agentsOf(terminals: readonly TerminalEntry[], owners: () => ReadonlyMap<string, string>): SiteAgent[] {
+  let byRoleId: ReadonlyMap<string, string> | null = null;
   return terminals
     .filter((t) => AGENT_KINDS.has(t.type))
-    .map((t) => ({
-      kind: t.type as SiteAgent['kind'],
-      id: t.id,
-      name: t.type === 'architect' ? (t.architectName ?? t.label) : t.label,
-    }));
+    .map((t) => {
+      let spawnedByArchitect: string | null = null;
+      if (t.type === 'builder') {
+        byRoleId ??= owners();
+        spawnedByArchitect = byRoleId.get(t.id.toLowerCase()) ?? null;
+      }
+      return {
+        kind: t.type as SiteAgent['kind'],
+        id: t.id,
+        name: t.type === 'architect' ? (t.architectName ?? t.label) : t.label,
+        spawnedByArchitect,
+      };
+    });
+}
+
+/**
+ * Each stored builder's recorded spawner, by its lowercased role id, derived as the overview's
+ * discovery derives it (`builderRoleId`), so it matches the builder's terminal id.
+ */
+export function builderOwnersOf(stored: ReadonlyMap<string, StoredBuilderIdentity>): Map<string, string> {
+  const owners = new Map<string, string>();
+  for (const [worktree, identity] of stored) {
+    if (identity.spawnedByArchitect === null) continue;
+    const roleId = builderRoleId(identity.roleId, path.basename(worktree));
+    if (roleId !== null) owners.set(roleId, identity.spawnedByArchitect);
+  }
+  return owners;
 }
 
 function message(err: unknown): string {
@@ -224,7 +254,7 @@ export async function readSiteStatus(sources: SiteStatusSources): Promise<SiteSt
     path: w.workspacePath,
     name: w.workspaceName,
     running: w.running,
-    agents: agentsOf(w.terminals),
+    agents: agentsOf(w.terminals, () => sources.builderOwners(w.workspacePath)),
     repository: origins[i].url,
     repositoryReason: origins[i].reason,
     ...siteWorkspaceDecisions(decisions[i]),
@@ -290,6 +320,7 @@ export function towerSiteStatusSources(shellperSocketDir: () => string | null): 
     },
     origin: (workspacePath) => readOriginUrl(workspacePath),
     decisions: (workspacePaths) => towerKnownDecisions(workspacePaths),
+    builderOwners: (workspacePath) => builderOwnersOf(loadStoredBuilderIdentities(workspacePath)),
     codevVersion,
     harnesses: () => harnessSnapshot(),
     siteManager: () => getSiteManagerStatus(),

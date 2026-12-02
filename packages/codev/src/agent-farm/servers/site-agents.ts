@@ -1,0 +1,182 @@
+/**
+ * The site's agents (Spec 2045), for `GET /api/site/agents`: every workspace Tower knows and, for
+ * each running one, its architects and builders with exactly the facts the landing page's Site tab
+ * shows in its tree, in one machine-scope read, so the page never calls a workspace's overview.
+ *
+ * Built from the functions the workspace overview runs, so a builder's phase, gate, owner, served
+ * state and PR are the same facts the dashboard and the VS Code sidebar show:
+ * - the rehydrated terminals entry (`getRehydratedTerminalsEntry`);
+ * - the builders table and builder discovery, filtered to the live role ids
+ *   (`listWorkspaceBuilders`);
+ * - the live facts: last output, served state, live architects (`applyLiveAgentFacts`).
+ *
+ * It never waits on the forge. Issue titles and PR draft flags come from what the overview cache
+ * already holds (`OverviewCache.peekForgeFacts`); otherwise a title falls back to the builder's
+ * `status.yaml` title, as the dashboard's does on a cold cache, and a draft flag is null. It spawns
+ * no process and makes no network call.
+ *
+ * One workspace that cannot be read (its builders directory, its terminals) never fails the read:
+ * its own `error` says why, and every other workspace is answered as usual.
+ */
+
+import path from 'node:path';
+import type {
+  ArchitectState,
+  OverviewBuilder,
+  SiteAgentsReport,
+  SiteAgentsWorkspace,
+  SiteArchitectRow,
+  SiteBuilderRow,
+  SiteIdeAvailability,
+} from '@cluesmith/codev-types';
+import { workspaceKey } from '../utils/workspace-path.js';
+import { applyLiveAgentFacts, liveBuilderRoleIds, type SessionLookup } from './live-agents.js';
+import { listWorkspaceBuilders, type HeldForgeFacts, type OverviewCache } from './overview.js';
+import { SharedBuilds } from './shared-builds.js';
+import { getInstances } from './tower-instances.js';
+import { getRehydratedTerminalsEntry, getTerminalManager } from './tower-terminals.js';
+import type { WorkspaceTerminals } from './tower-types.js';
+
+/** A workspace as Tower lists it (the fields of `InstanceStatus` the agents read uses). */
+export interface SiteAgentsWorkspaceSource {
+  workspacePath: string;
+  workspaceName: string;
+  running: boolean;
+  lastUsed?: string;
+}
+
+/** What the agents read reads, so tests can stand in for Tower. */
+export interface SiteAgentsSources {
+  /**
+   * Every workspace Tower knows, running or not: the landing page's list (`getInstances`), which
+   * never holds the Site Manager's machine-scope rows (Spec 2041) or a builder worktree.
+   */
+  workspaces(): Promise<SiteAgentsWorkspaceSource[]>;
+  /** A workspace's terminals entry, rehydrated from SQLite and the shellpers first. */
+  terminals(workspaceRoot: string): Promise<WorkspaceTerminals>;
+  /** Tower's terminal manager, for each terminal's PTY session. */
+  sessions(): SessionLookup;
+  /** What the overview cache already holds of the workspace's forge; never fetches. */
+  forgeFacts(workspaceRoot: string): HeldForgeFacts;
+  now(): Date;
+}
+
+/** The agents read's answer, all but the IDE's availability, which depends on the request. */
+export type SiteAgentsBuild = Omit<SiteAgentsReport, 'ide'>;
+
+/** Build the agents read once (unshared): every known workspace, each running one with its agents. */
+export async function readSiteAgents(sources: SiteAgentsSources): Promise<SiteAgentsBuild> {
+  const known = await sources.workspaces();
+  const workspaces: SiteAgentsWorkspace[] = [];
+  for (const workspace of known) {
+    workspaces.push(await readWorkspaceAgents(sources, workspace));
+  }
+  return { generatedAt: sources.now().toISOString(), workspaces };
+}
+
+function message(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+async function readWorkspaceAgents(sources: SiteAgentsSources, source: SiteAgentsWorkspaceSource): Promise<SiteAgentsWorkspace> {
+  const workspace: SiteAgentsWorkspace = {
+    path: source.workspacePath,
+    name: source.workspaceName,
+    running: source.running,
+    lastUsed: source.lastUsed ?? null,
+    error: null,
+    architects: [],
+    builders: [],
+  };
+  if (!source.running) return workspace;
+  try {
+    // Spec 1658 (M6): the spelling the overview keys its reads and its cache by.
+    const root = workspaceKey(source.workspacePath);
+    const entry = await sources.terminals(root);
+    const builders = listWorkspaceBuilders(root, liveBuilderRoleIds(entry), 'throw');
+    const live = applyLiveAgentFacts(builders, entry, sources.sessions(), root);
+    const forge = sources.forgeFacts(root);
+    workspace.architects = live.architects.map(architectRow);
+    workspace.builders = builders.map((builder) => builderRow(builder, live.builderTabIds, forge));
+  } catch (err) {
+    workspace.error = message(err);
+  }
+  return workspace;
+}
+
+/**
+ * An architect's row. Its tab id is the one the dashboard gives it: `architect` for the first
+ * listed (`main` whenever it is running), `architect:<name>` for the others.
+ */
+function architectRow(architect: ArchitectState, index: number): SiteArchitectRow {
+  return {
+    name: architect.name,
+    tabId: index === 0 ? 'architect' : `architect:${architect.name}`,
+    agentState: architect.agentState ?? null,
+    lastDataAt: architect.lastDataAt ?? null,
+  };
+}
+
+function builderRow(builder: OverviewBuilder, tabIds: ReadonlyMap<string, string>, forge: HeldForgeFacts): SiteBuilderRow {
+  const heldTitle = builder.issueId === null ? undefined : forge.issueTitles?.get(builder.issueId);
+  return {
+    id: path.basename(builder.worktreePath),
+    tabId: builder.roleId === null ? null : tabIds.get(builder.roleId) ?? null,
+    issueId: builder.issueId,
+    issueTitle: heldTitle ?? builder.issueTitle,
+    protocol: builder.protocol,
+    phase: builder.phase,
+    protocolPhase: builder.protocolPhase,
+    planPhases: builder.planPhases,
+    progress: builder.progress,
+    blockedGate: builder.blockedGate,
+    blockedSince: builder.blockedSince,
+    spawnedByArchitect: builder.spawnedByArchitect,
+    worktreePath: builder.worktreePath,
+    pr: builder.pr ? { ...builder.pr, draft: forge.prDrafts?.get(builder.pr.number) ?? null } : null,
+    agentState: builder.agentState ?? null,
+    lastDataAt: builder.lastDataAt,
+  };
+}
+
+/**
+ * The agents read shared across callers (Issue #2036's pattern): one build in flight at a time,
+ * and a settled one reused for `SHARED_BUILD_REUSE_MS`, so several open pages, or a burst of
+ * events, cost one build. Tower drops it on every broadcast, as it drops the overview's, so the
+ * refetch an event triggers sees state from after it.
+ */
+export class SharedSiteAgentsRead {
+  private readonly builds: SharedBuilds<SiteAgentsBuild>;
+
+  constructor(private readonly sources: SiteAgentsSources, now?: () => number) {
+    this.builds = new SharedBuilds<SiteAgentsBuild>(now);
+  }
+
+  read(): Promise<SiteAgentsBuild> {
+    return this.builds.get('site', () => readSiteAgents(this.sources));
+  }
+
+  drop(): void {
+    this.builds.drop();
+  }
+}
+
+/** The full report: the shared build, and the IDE's availability for this request. */
+export async function siteAgentsReport(
+  shared: SharedSiteAgentsRead,
+  ide: () => Promise<SiteIdeAvailability>,
+): Promise<SiteAgentsReport> {
+  const [build, availability] = await Promise.all([shared.read(), ide()]);
+  return { generatedAt: build.generatedAt, ide: availability, workspaces: build.workspaces };
+}
+
+/** Tower's workspaces, terminals and overview cache, as the agents read reads them. */
+export function towerSiteAgentsSources(overviewCache: OverviewCache): SiteAgentsSources {
+  return {
+    workspaces: () => getInstances(),
+    terminals: (workspaceRoot) => getRehydratedTerminalsEntry(workspaceRoot),
+    sessions: () => getTerminalManager(),
+    forgeFacts: (workspaceRoot) => overviewCache.peekForgeFacts(workspaceRoot),
+    now: () => new Date(),
+  };
+}

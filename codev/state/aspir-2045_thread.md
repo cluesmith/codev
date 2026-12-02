@@ -74,3 +74,24 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   fails both reads loudly, cold figures recorded). Carried the
   phase-1 notes: the `filePath` = `open.path` invariant is stated and asserted; `siteActivityState`'s
   JSDoc moved onto the function.
+- phase_3 (agents read, R12 owner field): `GET /api/site/agents` answers `SiteAgentsReport`. It runs the
+  overview's own code: `listWorkspaceBuilders` (the builders-table read, discovery filtered to the live
+  role ids, and the issue-id/spawner enrichment, extracted from `buildOverview`) and `live-agents.ts`
+  (`liveBuilderRoleIds`, `liveArchitects` and `applyLiveAgentFacts`: last output, served state, live
+  architects, moved verbatim out of `tower-routes.ts`; `/api/overview` and `/api/state` now call the same
+  module). Titles and draft flags come from `OverviewCache.peekForgeFacts`, which reads both cache modes,
+  never dispatches, and serves a held list whatever its age (the overview's reads refresh it; a failed
+  refresh replaces it with nothing, which reads "not known"). The #2036 sharing logic moved into
+  `shared-builds.ts` (`SharedBuilds<T>`), used by the overview cache and the agents read alike; Tower's
+  broadcast hook is renamed `dropSharedBuilds()` and drops both (arch.md's mention updated). The IDE's
+  availability is per request (`ideAvailabilityWithReason`, beside the unchanged boolean), outside the
+  shared build. Choices: `discoverBuilders` gained `ifUnreadable: 'empty' | 'throw'` so an unreadable
+  `.builders/` becomes that workspace's `error` in the site read while the overview still lists none;
+  architect tab ids follow the dashboard's rule (first listed `architect`, the rest `architect:<name>`);
+  builder `id` is the worktree's name, `tabId` its registry key while its PTY session is live, else null.
+  `OverviewBuilder.pr` is now set on every discovered builder (null without one). Budget, 50 known / 15
+  running with 4 builders and 2 architects each: agents build warm 6.1 ms (median of 5, unshared), cold
+  7.2 ms; `/api/site` with the owner field (real builders-table reads) warm 1.7 ms; no process, no
+  connect, no fetch, no forge call. The #2036 e2e (one test Tower, port 14936, temp HOME) passes with
+  the renamed hook. Note: the budget injects terminals, so it does not include rehydration
+  (`getRehydratedTerminalsEntry`), which `getInstances` also runs per workspace on the same request.

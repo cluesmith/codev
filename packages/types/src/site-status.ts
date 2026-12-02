@@ -132,6 +132,11 @@ export interface SiteAgent {
   id: string;
   /** The architect's name, the builder's id, or the shell's label. */
   name: string;
+  /**
+   * Spec 2045: for a builder, the architect recorded as its spawner (the builders table); null for
+   * architects, shells, and a builder with none recorded.
+   */
+  spawnedByArchitect: string | null;
 }
 
 export type SiteHarnessName = 'claude' | 'codex' | 'opencode';

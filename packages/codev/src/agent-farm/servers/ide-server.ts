@@ -40,6 +40,7 @@ import {
 } from '../../lib/process-tree.js';
 import { listProcessCensus, type ProcessCensusEntry } from './process-census.js';
 import { parseJsonBody } from '../utils/server-utils.js';
+import type { SiteIdeAvailability } from '@cluesmith/codev-types';
 import {
   IDE_DEFAULT_PREFIX,
   IDE_DEFAULT_PORT,
@@ -652,10 +653,21 @@ export async function ideServerStatus(): Promise<IdeStatus> {
  *   counts.
  */
 export async function ideAvailability(viaTunnel: boolean): Promise<boolean> {
+  return (await ideAvailabilityWithReason(viaTunnel)).available;
+}
+
+/**
+ * `ideAvailability` with, when the IDE cannot be offered, why, for a person (Spec 2045: the Site
+ * tab's IDE icons carry it as their tooltip). The same rule and the same reads.
+ */
+export async function ideAvailabilityWithReason(viaTunnel: boolean): Promise<SiteIdeAvailability> {
   const record = readIdeRecord();
-  if (!record) return false;
-  if (!viaTunnel) return true;
-  return isPortAccepting(record.port);
+  if (!record) return { available: false, reason: 'The Codev IDE server is not set up on this machine (afx ide start).' };
+  if (!viaTunnel || await isPortAccepting(record.port)) return { available: true, reason: null };
+  return {
+    available: false,
+    reason: 'The Codev IDE server is not running, and it cannot be started through Codev Cloud.',
+  };
 }
 
 // Guards against two concurrent `/ide/` requests both triggering a respawn.

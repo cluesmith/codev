@@ -26,6 +26,7 @@ import type {
 } from '@cluesmith/codev-types';
 import type { ProcessCensusEntry } from '../servers/process-census.js';
 import {
+  builderOwnersOf,
   fleetMemory,
   readSiteStatus,
   type FleetMemory,
@@ -33,6 +34,7 @@ import {
   type SiteWorkspaceSource,
 } from '../servers/site-status.js';
 import { readOriginUrl } from '../utils/git-origin.js';
+import type { StoredBuilderIdentity } from '../servers/overview.js';
 import { DecisionsParseCache, type DecisionsFileRead } from '../servers/decisions/parse-cache.js';
 import { DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
 import { machineAvailableMemoryDeps, readAvailableMemory, type AvailableMemoryDeps } from '../servers/available-memory.js';
@@ -53,7 +55,9 @@ const WORKSPACE_FIELDS = Object.keys({
   path: true, name: true, running: true, agents: true, repository: true, repositoryReason: true,
   decisionsFile: true, openDecisions: true, decisionsReason: true,
 } satisfies Record<keyof SiteWorkspace, true>).sort();
-const AGENT_FIELDS = Object.keys({ kind: true, id: true, name: true } satisfies Record<keyof SiteAgent, true>).sort();
+const AGENT_FIELDS = Object.keys({
+  kind: true, id: true, name: true, spawnedByArchitect: true,
+} satisfies Record<keyof SiteAgent, true>).sort();
 const HARNESS_FIELDS = Object.keys({
   name: true, installed: true, signedIn: true, reason: true, checkedAt: true, error: true,
 } satisfies Record<keyof SiteHarness, true>).sort();
@@ -95,6 +99,8 @@ interface Machine {
   available?: { bytes: number; basis: string } | Error;
   /** Spec 2045: each workspace's Decisions file; by default none has one. */
   decisions?: (workspacePaths: readonly string[]) => Promise<DecisionsFileRead[]>;
+  /** Spec 2045: each workspace's builders' recorded spawners; by default none is recorded. */
+  builderOwners?: (workspacePath: string) => ReadonlyMap<string, string>;
 }
 
 /** A workspace with no Decisions file, as the parse cache reads it. */
@@ -137,6 +143,7 @@ function sources(m: Machine, statfsCalls: string[] = []): SiteStatusSources {
     },
     origin: readOriginUrl,
     decisions: m.decisions ?? (async (paths) => paths.map(() => ({ ...NO_DECISIONS_FILE }))),
+    builderOwners: m.builderOwners ?? (() => new Map()),
     codevVersion: '9.9.9',
     harnesses: () => HARNESSES.map((h) => ({ ...h })),
     siteManager: () => ({ ...SITE_MANAGER }),
@@ -272,9 +279,9 @@ describe('Spec 2041 — site status', () => {
       {
         path: a.workspacePath, name: 'a', running: true,
         agents: [
-          { kind: 'builder', id: 'spir-7', name: 'spir-7' },
-          { kind: 'shell', id: 'shell-1', name: 'Shell 1' },
-          { kind: 'architect', id: 'architect:review', name: 'review' },
+          { kind: 'builder', id: 'spir-7', name: 'spir-7', spawnedByArchitect: null },
+          { kind: 'shell', id: 'shell-1', name: 'Shell 1', spawnedByArchitect: null },
+          { kind: 'architect', id: 'architect:review', name: 'review', spawnedByArchitect: null },
         ],
         repository: 'https://github.com/org/a.git', repositoryReason: null,
         ...NO_DECISIONS_FIELDS,
@@ -285,6 +292,49 @@ describe('Spec 2041 — site status', () => {
       },
     ]);
     expect(JSON.stringify(status)).not.toContain(TOKEN);
+  });
+
+  it("Spec 2045: a builder carries its recorded spawner, by its terminal id; architects and shells carry null", async () => {
+    const a = workspace('a', {
+      running: true,
+      terminals: [
+        { type: 'architect', id: 'architect', label: 'main', url: '', active: true, architectName: 'main' },
+        { type: 'builder', id: 'Builder-SPIR-7', label: 'Builder-SPIR-7', url: '', active: true },
+        { type: 'builder', id: 'builder-spir-8', label: 'builder-spir-8', url: '', active: true },
+        { type: 'shell', id: 'shell-1', label: 'Shell 1', url: '', active: true },
+      ],
+    });
+    const b = workspace('b', {
+      running: true,
+      terminals: [{ type: 'architect', id: 'architect', label: 'main', url: '', active: true, architectName: 'main' }],
+    });
+    const c = workspace('c');
+    const asked: string[] = [];
+    const status = await readSiteStatus(sources({
+      workspaces: [a, b, c],
+      builderOwners: (workspacePath) => {
+        asked.push(workspacePath);
+        return new Map([['builder-spir-7', 'review'], ['builder-spir-9', 'main']]);
+      },
+    }));
+    expect(status.workspaces[0].agents.map((g) => [g.id, g.spawnedByArchitect])).toEqual([
+      ['architect', null],
+      ['Builder-SPIR-7', 'review'],
+      ['builder-spir-8', null],
+      ['shell-1', null],
+    ]);
+    // Read once, and only for a workspace with a builder terminal.
+    expect(asked).toEqual([a.workspacePath]);
+  });
+
+  it("Spec 2045: the builders table's spawners, keyed by role id as discovery derives it", () => {
+    const stored = new Map<string, StoredBuilderIdentity>([
+      ['/ws/a/.builders/spir-7', { roleId: 'builder-spir-7', issueNumber: '7', spawnedByArchitect: 'review' }],
+      // A legacy row whose id is not a role id: the role id comes from the worktree's name.
+      ['/ws/a/.builders/bugfix-42-slug', { roleId: 'bugfix-42', issueNumber: '42', spawnedByArchitect: 'main' }],
+      ['/ws/a/.builders/spir-8', { roleId: 'builder-spir-8', issueNumber: '8', spawnedByArchitect: null }],
+    ]);
+    expect(builderOwnersOf(stored)).toEqual(new Map([['builder-spir-7', 'review'], ['builder-bugfix-42', 'main']]));
   });
 
   it("Spec 2045: every known workspace, running or stopped, carries its Decisions file's facts", async () => {
@@ -369,7 +419,7 @@ describe('Spec 2041 — afx site, for a person', () => {
       ],
       workspaces: [
         {
-          path: '/ws/a', name: 'a', running: true, agents: [{ kind: 'architect', id: 'architect', name: 'main' }],
+          path: '/ws/a', name: 'a', running: true, agents: [{ kind: 'architect', id: 'architect', name: 'main', spawnedByArchitect: null }],
           repository: 'https://github.com/org/a.git', repositoryReason: null, decisionsFile: true, openDecisions: 3, decisionsReason: null,
         },
         {
@@ -418,9 +468,16 @@ describe('Spec 2041 — afx site, for a person', () => {
     ]);
   });
 
-  it('Spec 2045: afx site --json prints the report as served, the decisions fields included', async () => {
+  it('Spec 2045: afx site --json prints the report as served, the decisions and owner fields included', async () => {
     const served = {
-      path: '/ws/a', name: 'a', running: true, agents: [], repository: null, repositoryReason: 'no origin remote',
+      path: '/ws/a', name: 'a', running: true,
+      agents: [
+        { kind: 'architect', id: 'architect', name: 'main', spawnedByArchitect: null },
+        { kind: 'builder', id: 'builder-spir-7', name: 'builder-spir-7', spawnedByArchitect: 'review' },
+        { kind: 'builder', id: 'builder-spir-8', name: 'builder-spir-8', spawnedByArchitect: null },
+        { kind: 'shell', id: 'shell-1', name: 'Shell 1', spawnedByArchitect: null },
+      ],
+      repository: null, repositoryReason: 'no origin remote',
       decisionsFile: true, openDecisions: 2, decisionsReason: null,
     } satisfies SiteWorkspace;
     vi.resetModules();
