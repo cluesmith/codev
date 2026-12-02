@@ -9,6 +9,11 @@ Issue: #2041. The issue is the whole brief (it came from the owner through the C
 architect); this spec adds no scope beyond it. Its five "open points" are answered below with a
 recommendation each, for the owner to decide at spec-approval.
 
+**The shape, in two sentences.** The Site Manager is an agent that belongs to the machine, not to
+a workspace: it runs in its own directory, `~/.agent-farm/site-manager/`, and starts automatically
+with Tower. Tower's page is the agent on the left and the displays on the right — Home, or any
+workspace opened in place — always two panes, never three.
+
 ## Vocabulary
 
 Settled by the owner, used throughout:
@@ -71,7 +76,15 @@ differed from the code, the code is what is recorded here.
   `packages/codev/dashboard-dist`, served at `/workspace/<base64url(path)>/` with the key injected
   before `</head>`.
 - It has a `SplitPane` (architect terminal left, tabs right) that can already collapse either pane,
-  and a single-pane mobile layout below 768 px.
+  and a single-pane layout (`MobileLayout`) in which every tab, architects included, sits in one
+  tab bar. `App` picks the single-pane layout by a `max-width: 768px` media query, which inside an
+  iframe measures the iframe, not the browser window.
+- In the single-pane layout the tab order is Work, Decisions, Analytics, Team, then architects,
+  builders and shells, and Work is selected on open (`?tab=architect` deep-links to the
+  architect). It has none of the desktop header: no held-mail indicator (Spec 1313/1967) and no
+  version. Closing a sibling architect's tab there goes straight to the generic tab close; the
+  desktop layout routes it through the remove-architect confirmation (Spec 786). `Terminal`'s own
+  mobile-only behaviour (the virtual keyboard) keys on the window width, not on the layout.
 - `Terminal` needs only a `wsPath`. `App` is not reusable as it stands: `getApiBase()` returns
   `./`, the terminal socket path is built from `location.pathname`, and it sets `document.title`.
 - Tower accepts a terminal socket that is not under a workspace: `/ws/terminal/:id`.
@@ -171,6 +184,11 @@ touches.
 
 ## Desired State
 
+**Its directory.** The Site Manager runs in `~/.agent-farm/site-manager/`, a directory of its own
+that is not a repository. It is the agent's working directory and holds its role file and any
+notes it keeps; Tower creates it if missing. **It starts automatically** with Tower, in both pull
+requests. **The page** is the agent on the left and the displays on the right.
+
 ### What the Site Manager is responsible for
 
 1. Setting up and tearing down workspaces on its machine: create or adopt from a repository, start,
@@ -198,18 +216,33 @@ The issue's R1–R8 stand as written; this section states what each means concre
   working directory and holds its role file and any notes it keeps. Tower creates it if missing.
 - Its identity and resumable conversation id persist in `global.db` in a record of their own,
   beside the architects' (one Site Manager per Tower, so one record).
-- It appears in `afx status` under the Tower, not under a workspace: running / stopped / off /
-  failed, with its harness and, when failed, the reason. These are Tower's lifecycle states for
-  it; it has no harness attention state (Spec 1595) in this project.
+- It appears in `afx status` under the Tower, not under a workspace: starting / running / waiting
+  for an answer / stopped / off / failed, with its harness and, when failed, the reason. These are
+  Tower's lifecycle states for it; it has no harness attention state (Spec 1595) in this project.
 - Resume safety: the session holder gains a machine-scope identity for it — `shellper-main.js` +
   matching session id + cwd equal to its home + its identity variable — so its own superseded
   shellper is reclaimed and resumed, and any other holder of its conversation id is foreign and
   gets a fresh id, exactly as for architects.
-- Starting: Tower starts it when Tower starts, unless the machine config turns it off
-  (`siteManager.enabled: false` in `~/.codev/config.json`; default on). See open point 4.
+- Starting: it starts automatically when Tower starts, in both pull requests, unless the machine
+  config turns it off (`siteManager.enabled: false` in `~/.codev/config.json`; default on). See
+  open point 4.
+- **Never silently stuck.** A harness launched in a new directory may stop at its own folder-trust
+  or sign-in prompt before it reaches its ready prompt. Tower watches for the first ready prompt
+  after each launch, using the same per-harness screen classification the render gate uses. Until
+  it appears the Site Manager is *starting*; if it has not appeared within a short grace period
+  (the plan fixes the figure, at most a minute), it is *waiting for an answer*, and:
+  - `afx status` and `afx manager status` say it is waiting for an answer in its terminal (often a
+    folder-trust or sign-in prompt) and to run `afx manager attach` to answer it;
+  - `/api/status` carries the state, and Tower broadcasts one notification saying the same, which
+    today's landing page already shows as a toast and browser notification (so pull request 1
+    needs no page change for it);
+  - mail to it is held with the existing reason, as for any agent not at a clean prompt.
+  Once a ready prompt is seen it is *running*. For a harness with no screen profile (opencode) the
+  state cannot be read, and status says "running (readiness not known)" rather than guessing.
+  With the landing page of pull request 2 the prompt is simply visible in the left pane.
 - A person can start, stop and restart it from the landing page and from `afx manager
   start|stop|restart|status`, and attach a terminal to it with `afx manager attach` (as
-  `afx attach` does for a builder). Stopping it lasts until it is started again or Tower next
+  `afx attach` does for a builder; detaching leaves it running). Stopping it lasts until it is started again or Tower next
   starts with it enabled.
 - A Tower started by Codev's own test helpers never starts a real-harness Site Manager, whatever
   the ambient `~/.codev/config.json` says: the test off switch is not the user's config file.
@@ -286,27 +319,41 @@ across a respawn, `afx inbox` from its terminal lists and manages its mail, held
 its senders. Mail to it is addressed in machine scope (no workspace, agent `manager`), never under
 a workspace.
 
-**R5. The landing page is two panes.**
-- Left: the Site Manager's terminal. Right: tabs. A draggable divider between them, its position
-  remembered per browser.
+**R5. The landing page is two panes: the agent on the left, the displays on the right.**
+- Always exactly two panes, on every tab (on a narrow screen, the same two shown one at a time;
+  see below). Left: the Site Manager's terminal, on every tab; it never
+  collapses by itself. Right: the display — Home, or a workspace. There is never a third column. A
+  draggable divider between the two, its position remembered per browser.
 - Right pane, first tab **Home** (always present, not closable): everything today's page has
   (parity inventory above) plus a small **machine** panel fed by the site status route.
 - A tab for each workspace the person opens: that workspace's dashboard, in place. Today's "Open"
-  (Overview) opens the in-place tab; opening in a new browser tab stays available beside it.
-  Open workspace tabs and the active tab are remembered per browser.
+  (Overview) opens the in-place tab; opening in a new browser tab stays available beside it, and
+  opens the full dashboard (`/workspace/<b64>/`, unchanged). Open workspace tabs and the active tab
+  are remembered per browser.
+- An embedded workspace brings no second left pane. The landing page embeds the dashboard with an
+  embedded query flag (`?embedded=1`), which selects the dashboard's existing single-pane layout at any width
+  (open point 3). The right side then reads: workspace tabs across the top, and within the open
+  workspace its own tab bar with its architect first and selected on open, then its other tabs. In
+  embedded mode the single-pane layout also:
+  - puts the architects first in its tab bar and selects the architect on open (`main`, or the one
+    a `?tab=` deep link names);
+  - keeps the desktop header's held-mail indicator (and version) — the one thing the single-pane
+    layout lacks that a wide screen needs, so nothing is lost by embedding;
+  - closes a sibling architect's tab through the same remove-architect confirmation the desktop
+    layout uses;
+  - leaves `Terminal`'s mobile-only behaviour (the virtual keyboard) tied to the window width and
+    touch, not to the flag.
+  No third layout is introduced. `/workspace/<b64>/` without the flag is unchanged at every width.
 - Remembered state never breaks the page. Unreadable or malformed browser storage is ignored and
   replaced. A remembered tab for a workspace Tower no longer knows (removed) is dropped on load.
   A tab for a workspace that is not running (stopped before or while open) shows that it is not
   running, with Start and Close, instead of the dashboard. Home is always present and usable.
-- While a workspace tab is active, the Site Manager pane collapses to a narrow rail that expands it
-  with one click; Home shows it again. The person's choice to keep it expanded over workspace tabs
-  is remembered per browser. (Open point 3.)
 - Narrow screens (below the dashboard's 768 px breakpoint): one pane at a time with a switch
   between "Site Manager" and the tabs, as the dashboard's mobile layout does.
-- The left pane's states: running (the terminal), starting, off by configuration (says so and how
-  to turn it on, with a Start button for this session), failed (the reason, and a Start button). In
-  every state the right pane works fully. A harness that is installed but not signed in shows its
-  own sign-in screen in the terminal, where the person can sign in.
+- The left pane's states: starting, running and waiting for an answer (all three show the
+  terminal, so a folder-trust or sign-in prompt is answered right there), off by configuration
+  (says so and how to turn it on, with a Start button for this session), failed (the reason, and a
+  Start button). In every state the right pane works fully.
 - Each terminal link keeps `?fullscreen=1` for a single terminal in its own browser tab.
 
 **R6. Nothing that exists is taken away.** Every action in the parity inventory exists on Home and
@@ -375,10 +422,12 @@ this role, so such a copy would be dead. The skeleton copy is the one that ships
 As the issue suggests, the work lands as two pull requests, each shippable on its own:
 
 1. **The Site Manager** — R1–R4, mailbox/gate behaviour, the management surface and the role
-   prompt. Useful from a plain terminal before the page exists: the person reaches it with
-   `afx manager attach`, agents reach it with `afx send manager`, and today's landing page is
-   unchanged.
-2. **The landing page** — R5–R7: the two panes, Home, workspace tabs, mobile, the off and failed
+   prompt. It starts automatically with Tower. Useful from a plain terminal before the page
+   exists: the person reaches it with `afx manager attach`, agents reach it with
+   `afx send manager`, and today's landing page is unchanged in code (it shows the Site Manager's
+   *waiting for an answer* notification through the notifications it already displays).
+2. **The landing page** — R5–R7: the two panes (the agent left, the displays right), Home,
+   workspace tabs with the dashboard's embedded single-pane mode, mobile, the off and failed
    states, with today's landing-page tests carried over.
 
 R8 holds for both.
@@ -389,9 +438,13 @@ From the issue's "Done means", made testable, grouped by the pull request that d
 
 ### Pull request 1 — the Site Manager
 
-- [ ] After `afx tower start`, a Site Manager is running in machine scope; `afx status` shows it
-      under the Tower; `afx manager attach` reaches its terminal — verified on claude and codex,
-      and on opencode where installed.
+- [ ] After `afx tower start`, a Site Manager starts automatically in machine scope, in
+      `~/.agent-farm/site-manager/`; `afx status` shows it under the Tower; `afx manager attach`
+      reaches its terminal — verified on claude and codex, and on opencode where installed.
+- [ ] Launched in a fresh home directory, a harness that stops at its folder-trust prompt is
+      reported by `afx status` and `afx manager status` as waiting for an answer, with
+      `afx manager attach` as the remedy, and one notification reaches today's landing page;
+      once answered it reports running.
 - [ ] Asked "what is running here and how loaded is this machine", the Site Manager answers from
       `afx site`, including disk.
 - [ ] Asked to set up a workspace from a repository URL, it does (`afx workspace setup`), and the
@@ -421,6 +474,10 @@ From the issue's "Done means", made testable, grouped by the pull request that d
 - [ ] After `afx tower start` on a machine with two workspaces, opening Tower shows the Site
       Manager's terminal on the left and Home on the right — on claude and codex, and on opencode
       where installed.
+- [ ] On every tab there are exactly two panes: the Site Manager's terminal on the left, the
+      display on the right. An open workspace shows its dashboard in the embedded single-pane
+      layout — its architect first and selected, its held-mail indicator present — and no second
+      left pane. `/workspace/<b64>/` opened by itself is unchanged.
 - [ ] Every action and link of today's landing page still works, locally and through the cloud
       proxy at `/t/<tower>/`; all carried-over landing-page tests pass.
 - [ ] A workspace set up by the Site Manager appears on Home without a reload; "Open" shows its
@@ -552,27 +609,43 @@ has to be written in the old stack; Home inside an iframe beside dashboards insi
 
 ### Open point 3 — An embedded dashboard without a double architect pane
 
-An embedded dashboard brings its own split (architect left, tabs right), so landing page plus
-dashboard is three columns: Site Manager | architect | tabs.
+Decided by the owner at the first spec review: always two panes, the agent on the left and the
+display on the right, never three columns. An embedded dashboard therefore must not bring its own
+left pane. (The first draft's recommendation, collapsing the Site Manager while a workspace tab is
+open, is withdrawn; so is showing three columns.)
 
-- **Option A: collapse the Site Manager pane while a workspace tab is active (recommended).** It
-  becomes a rail that expands with one click; Home brings it back; the person's choice to keep it
-  open is remembered per browser. The dashboard is embedded unchanged, so the architect pane, its
-  tabs and its own collapse behave exactly as at `/workspace/<b64>/`. When you are in a workspace
-  you are talking to its architect; the Site Manager is one click away.
-- Option B: a query flag (e.g. `?embedded=1`) that makes an embedded dashboard start with its
-  architect pane collapsed. Keeps the Site Manager visible but hides the agent the person most
-  likely opened the workspace to talk to, and adds a dashboard mode to maintain.
-- Option C: embed unchanged and show all three columns. Too cramped on a laptop screen.
+- **Option A: an embedded flag that selects the dashboard's existing single-pane layout at any
+  width (recommended; the architect's proposal, checked against the code).** The single-pane
+  layout already puts every tab, architects included, in one tab bar. Two facts make the flag
+  necessary and sufficient: the layout is chosen by a width media query, which inside an iframe
+  measures the iframe; and the full dashboard at `/workspace/<b64>/` must stay as it is. What the
+  single-pane layout needs to serve a wide screen, all within that layout: architects first and
+  the architect selected on open (today Work is first and selected); the desktop header's
+  held-mail indicator and version (today absent from it); the remove-architect confirmation for a
+  sibling architect's tab (today a generic close). `Terminal`'s mobile-only behaviour stays keyed
+  to the window, not the flag. Cost: a small, contained change to the dashboard behind a flag;
+  nothing changes without it.
+- Option B: make the dashboard's `App` hostable inside the landing page without an iframe, with a
+  prop that drops its left pane. The cleaner end state, but `App` assumes its own URL prefix
+  (`getApiBase`, `location.pathname`, `document.title`); the issue already places that as a later
+  step.
+- Option C: a new, third dashboard layout for embedding. Rejected: the owner's direction and the
+  architect's both say not to invent one, and the single-pane layout serves once the gaps above are
+  closed.
 
 ### Open point 4 — Start with Tower or on first use; a machine with no harness signed in
 
+Confirmed by the owner at the first spec review: it starts automatically, in both pull requests.
+
 - **Option A: start with Tower, on by default, with a machine config switch to turn it off
-  (recommended).** Mail sent to `manager` by an agent finds it running whether or not anyone has
+  (decided).** Mail sent to `manager` by an agent finds it running whether or not anyone has
   opened the page; idle it costs memory, not quota. Tower's own start never waits on it or fails
-  because of it. A harness that is not installed or not usable leaves Tower running and the left
-  pane showing the reason with a Start button; a harness installed but not signed in shows its own
-  sign-in screen in the terminal. Test and CI Towers run with it off unless a test turns it on.
+  because of it. A harness that is not installed or not usable leaves Tower running, with the
+  reason in `afx status`, `afx manager status` and (pull request 2) the left pane. A harness that
+  stops at a folder-trust or sign-in prompt is reported as *waiting for an answer* with the remedy
+  (`afx manager attach`) and one notification, so in pull request 1, before the page shows its
+  terminal, nobody is left with a silently stuck agent (R1). Test and CI Towers never start a
+  real harness unless a test turns one on.
 - Option B: start on first open of the landing page. Saves memory on headless machines, but mail
   sent before anyone opens the page waits `no-live-pty`, and the agent other agents ask about the
   machine is absent exactly on the machines nobody watches.
@@ -627,7 +700,8 @@ dashboard is three columns: Site Manager | architect | tabs.
 
 - Command and route names: `afx manager start|stop|restart|status|attach` (the agent),
   `afx site [--json]` and `GET /api/site` (the machine's status; named apart from the agent after
-  review), `afx workspace setup`, `afx workspace remove`, and the config keys `siteManager.enabled`, `siteManager.workspacesDir`, `shell.siteManager`,
+  review), `afx workspace setup`, `afx workspace remove`, the dashboard's `?embedded=1`, and the
+  config keys `siteManager.enabled`, `siteManager.workspacesDir`, `shell.siteManager`,
   `shell.siteManagerHarness`. Proposed here so the plan need not re-decide them; the owner may
   rename them at spec-approval.
 - Whether `manager` being reserved should also refuse an *existing* explicit workspace name
@@ -657,6 +731,11 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 3. Harness exits: Tower restarts it; on Claude with a stored conversation id, the restart resumes
    it; a crash loop stops restarting as architects do.
 4. Configured off: Tower starts, no Site Manager; `afx manager start` starts one for the session.
+4a. Waiting for an answer: a stub harness that shows a trust-style prompt and never reaches its
+    ready prompt is reported *waiting for an answer* after the grace period by `afx status`,
+    `afx manager status` and `/api/status`, with one notification broadcast; when the stub then
+    shows its ready prompt, the state becomes running. The classification is also checked against
+    recorded real screens of the claude and codex folder-trust and sign-in prompts.
 5. Harness missing or retired: Tower starts and serves; `afx manager status`, `/api/status` and the
    left pane give the reason.
 6. It never appears in `getAllKnownWorkspacePaths`, `/api/workspaces`, `/api/status`'s
@@ -714,9 +793,14 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 19. Two panes; divider drags and is remembered across reload; Home is first and not closable.
 20. Every parity-inventory action works on Home (the carried-over e2e tests plus one per action
     not already covered).
-21. "Open" on a workspace opens an in-place tab with the dashboard iframe; the new-browser-tab
-    option still opens `/workspace/<b64>/`; the Site Manager pane collapses to a rail on the
-    workspace tab and expands with one click; Home restores it.
+21. "Open" on a workspace opens an in-place tab with the dashboard in embedded mode; at desktop
+    width the page shows exactly two panes (Site Manager left, the workspace's single-pane
+    dashboard right), the architect tab first and selected, the held-mail indicator present; a
+    sibling architect's close asks for confirmation; the new-browser-tab option opens
+    `/workspace/<b64>/` in its usual split layout; the Site Manager pane is on every tab.
+21a. Dashboard embedded flag, unit level: architects first and selected on open; `?tab=` still
+    wins; header indicator rendered; virtual keyboard not shown at desktop width; without the flag
+    the layout is selected by width exactly as today.
 22. Open tabs and the active tab survive reload; malformed storage is ignored; a remembered tab
     for a removed workspace is dropped; a tab for a stopped workspace shows Start and Close.
 23. Narrow viewport: one pane at a time with a switch.
@@ -737,12 +821,13 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 | The Site Manager starts in every test Tower (spawning a real harness) | Medium | Medium | Requirement (R1): test-helper Towers never start a real-harness Site Manager whatever the user config says; tests turn it on with a stub harness |
 | A resuming Site Manager loops on a colliding `--resume` or is misread as foreign by the session holder (#1224) | Medium | Medium | Machine-scope identity for the session holder (R1); test 15b |
 | `completeAddress`/`tryFormatAddress` mishandle a workspace-less address | Medium | High | The grammar revision covers parse, complete, format and compare (R3); test 10 |
-| Harness folder-trust prompt on first launch in the non-repo home | High | Low | Shown in the left pane, answered once; noted in the role docs |
+| Harness folder-trust prompt on first launch in the non-repo home | High | Low | *Waiting for an answer* state, status remedy and one notification in PR 1; visible in the left pane in PR 2; answered once |
 | An agent misuses removal and deletes work | Low | High | Dry run by default, hard refusals no flag overrides, `--force` only for unsaved work, re-check at deletion time, role prompt asks first |
 | Work pushed nowhere is judged "pushed" from a stale remote-tracking ref | Low | Medium | Stated in the report (local refs, not fetched); the person is asked before `--yes` |
 | Identity spoofing: any process can set the Site Manager env var | Low | Medium | Same trust model as architects today; inherits #1214 |
 | Older Tower on a migrated database | Low | Low | It drops the Site Manager's row (reads as a missing workspace); documented |
-| Three columns on small screens | Medium | Low | Open point 3: the Site Manager pane collapses on workspace tabs |
+| An embedded dashboard brings a second left pane, or embedding loses a dashboard feature | Medium | Medium | Owner's two-pane rule (R5); embedded flag selects the single-pane layout and closes its three gaps (architect first/selected, held-mail header, architect-close confirmation); tests 21, 21a |
+| A folder-trust or sign-in prompt is misread as a ready prompt, or the reverse | Medium | Medium | Same screen classification as the render gate, checked against recorded real prompt screens (test 4a); a harness with no profile reports "readiness not known" rather than guessing |
 | Mail to an opencode Site Manager holds `no-profile` | Medium (on opencode) | Medium | Existing limitation shared with opencode architects; out of scope; documented |
 
 ## Out of Scope

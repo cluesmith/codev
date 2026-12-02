@@ -40,3 +40,20 @@ Both verified against code before folding in. Changes:
 - Disk volumes deduplicated by `stat().dev`. `afx machine` renamed `afx site` (and `/api/site`)
   so it is not confused with `afx manager`.
 - Delivery split into two PRs, success criteria grouped per PR.
+
+### Owner review at spec-approval (via main, 2026-12-02) — changes, not approval
+
+Owner: "It should have a directory it runs in. Why three? Shouldn't it be the agent on the lhs
+and then the different displays on the rhs on the tower page? It should start automatically."
+- Two panes always; open point 3's "collapse the Site Manager to a rail" withdrawn. Embedded
+  dashboards use `?embedded=1`, selecting the dashboard's existing single-pane layout at any
+  width (architect's proposal). Checked against App.tsx: the layout is chosen by a width media
+  query (the iframe's width when embedded), so the flag is needed. Three gaps closed inside that
+  layout in embedded mode: Work is first and selected today (architect must be), the layout has
+  no header (held-mail indicator lost), and a sibling architect's close skips the Spec 786
+  remove confirmation. Terminal's virtual keyboard keys on window width, so unaffected.
+- Starts automatically in both PRs (main's off-in-PR-1 suggestion withdrawn). PR 1 handles the
+  harness folder-trust prompt with a *waiting for an answer* state: Tower watches for the first
+  ready prompt using the render gate's screen classification; afx status / afx manager status give
+  the remedy (afx manager attach); one notification, which today's tower.html already shows.
+- Directory and the two-sentence shape now lead the spec.
