@@ -695,3 +695,18 @@ Verification:
   no `windowsHide`, so Tower's claude check would have opened a console window on Windows. They
   now pass `windowsHide: true` (a no-op on POSIX). This was a real catch by a structural test,
   not a flake. porch's check then runs the suite a second time, as it must.
+
+### Phase 6 consultation, iteration 1 (codex APPROVE, claude APPROVE)
+
+- codex approved with no issues.
+- claude approved with five minor notes, none blocking. Checked against the code:
+  1. `memory.byWorkspace` keys versus `workspaces[].path`: **no change needed**. `getInstances()`
+     builds its paths from `known_workspaces` and from `terminal_sessions.workspace_path`, the very
+     column `byWorkspace` reads, so the two always join.
+  2. and 3. Deleted workspace directories giving `device: null` rows and "not a git repository":
+     **no change needed**. `getInstances()` already drops a workspace whose directory does not
+     exist, so these arise only if a directory vanishes between that check and the read.
+  4. `formatBytes` lives in `lib/migration-backup-audit.ts`: left; moving it is churn.
+  5. On Windows, `runCli`'s SIGTERM to a `.cmd`-wrapped child may leave the real CLI running past
+     the timeout. The answer (`timeout`) is right; the same shape as the sync path it replaced.
+     Left as it is.
