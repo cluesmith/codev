@@ -344,7 +344,10 @@ export async function getRehydratedTerminalsEntry(workspacePath: string): Promis
   await whenStartupReconcileSettled();
   const proxyUrl = `/workspace/${encodeWorkspacePath(workspacePath)}/`;
   await getTerminalsForWorkspace(workspacePath, proxyUrl);
-  return getWorkspaceTerminalsEntry(workspacePath);
+  // Spec 2041: a read, so no get-or-create. A path with no slot (nothing running, and never
+  // written to) is answered from an entry that is not kept: its file tabs, and no terminals.
+  return workspaceTerminals.get(workspaceKey(workspacePath))
+    ?? { architects: new Map(), builders: new Map(), shells: new Map(), fileTabs: loadFileTabsForWorkspace(workspaceKey(workspacePath)) };
 }
 
 /**
@@ -1596,8 +1599,11 @@ export async function getTerminalsForWorkspace(
     });
   }
 
-  // Atomically replace the cache entry
-  workspaceTerminals.set(normalizedPath, freshEntry);
+  // Atomically replace the cache entry. A read creates no slot (Spec 2041): a path that had
+  // none and runs nothing gets none, so asking about a path never makes it a workspace.
+  if (existingEntry || freshEntry.architects.size > 0 || freshEntry.builders.size > 0 || freshEntry.shells.size > 0) {
+    workspaceTerminals.set(normalizedPath, freshEntry);
+  }
 
   return { terminals };
 }

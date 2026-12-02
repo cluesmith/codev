@@ -1598,4 +1598,46 @@ describe('tower-terminals', () => {
       expect(architectEntries).toHaveLength(0);
     });
   });
+  // =========================================================================
+  // Spec 2041 — a read creates no slot
+  // =========================================================================
+  //
+  // Reading a path's terminals (`/api/overview?workspace=`, `/api/state`, which `afx status`
+  // sends for the directory it runs in) must not put the path on the map: a slot is what
+  // listing and removal count as a workspace.
+
+  describe('Spec 2041 — a read of a path creates no slot', () => {
+    beforeEach(() => {
+      mockDbRun.mockReset();
+      mockDbAll.mockReset();
+      mockDbAll.mockReturnValue([]);
+      mockDbPrepare.mockReturnValue({ run: mockDbRun, all: mockDbAll });
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('a path with no slot and nothing running is answered, and gets no slot', async () => {
+      initTerminals(makeDeps());
+      markStartupReconcileSettled();
+      const askedAbout = path.resolve('/spec-2041/only-asked-about');
+
+      const entry = await getRehydratedTerminalsEntry(askedAbout);
+
+      expect(entry.architects.size + entry.builders.size + entry.shells.size).toBe(0);
+      expect(getWorkspaceTerminals().has(askedAbout)).toBe(false);
+    });
+
+    it('a path that has a slot keeps it after a read', async () => {
+      initTerminals(makeDeps());
+      markStartupReconcileSettled();
+      const known = path.resolve('/spec-2041/has-a-slot');
+      getWorkspaceTerminalsEntry(known);
+
+      await getRehydratedTerminalsEntry(known);
+
+      expect(getWorkspaceTerminals().has(known)).toBe(true);
+    });
+  });
 });
