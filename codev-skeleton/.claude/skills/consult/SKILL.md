@@ -21,7 +21,7 @@ The `-m` / `--model` flag is **always required** except for `consult stats`.
 | Flag value | Alias | Notes |
 |------------|-------|-------|
 | `gemini` | `pro` | Antigravity CLI (`agy`); agentic file access (`--sandbox`), OAuth login; skips non-blockingly if unavailable |
-| `codex` | `gpt` | Thorough (~200-250s), shell exploration, read-only; no apps, plugins or MCP servers |
+| `codex` | `gpt` | Thorough (~200-250s), shell exploration, read-only; no apps, plugins or MCP servers. A review that could not read the workspace fails; on Windows it selects `[windows] sandbox = "unelevated"` if you have none |
 | `claude` | `opus` | Your installed `claude` CLI, read-only (Read/Glob/Grep, inside the workspace) (~60-120s) |
 
 ## Credentials and `.env`

@@ -62,7 +62,7 @@ const isMacOS = process.platform === 'darwin';
 /** How long a version probe may take before it counts as no answer. */
 const VERSION_PROBE_TIMEOUT_MS = 5000;
 
-function errorMessage(err: unknown): string {
+export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 

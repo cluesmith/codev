@@ -28,7 +28,16 @@ import {
   totalBytes,
   STALE_BACKUP_AGE_DAYS,
 } from '../lib/migration-backup-audit.js';
-import { resolveAgyBin, AGY_OAUTH_MARKERS } from './consult/index.js';
+import { resolveAgyBin, AGY_OAUTH_MARKERS, resolveCodexBinary } from './consult/index.js';
+import {
+  buildCodexReviewConfig,
+  codexSandboxReadByHand,
+  probeCodexSandboxRead,
+  resolveWindowsSandboxChoice,
+  type CodexSandboxProbe,
+  type WindowsSandboxChoice,
+} from './consult/codex-isolation.js';
+import { windowsSandboxRemedy } from './consult/windows/codex-sandbox.js';
 import { checkCachedAgyAuth, recordAgyAuthState } from './consult/agy-auth-cache.js';
 import { AGENT_FARM_DIR } from '@cluesmith/codev-core/constants';
 import { findClaudeSessionMarkers } from '../lib/agent-env.js';
@@ -36,6 +45,7 @@ import {
   AI_DEPENDENCIES,
   checkClaude,
   checkDependency,
+  errorMessage,
   verifyAiModel,
   verifyClaudeViaCli,
   type CheckResult,
@@ -757,6 +767,46 @@ const TRACKER_LOGIN_HINTS: Record<string, string> = {
   linear: 'set LINEAR_API_KEY',
 };
 
+/** How doctor reports the codex lane's Windows sandbox read. Pure, so a test drives every outcome. */
+export function describeCodexSandboxCheck(
+  choice: WindowsSandboxChoice,
+  probe: CodexSandboxProbe,
+  byHand: string | null,
+): CheckResult {
+  let selection = 'no selection';
+  if (choice.kind === 'default') selection = `${choice.mode} (codev default)`;
+  if (choice.kind === 'user') selection = 'from your Codex config';
+  // `codex sandbox` checks the sandbox mechanism, not a review: the two take different paths on
+  // Windows (#2037), so the line says what it measured and no more.
+  if (probe.ok) {
+    return { status: 'ok', version: `sandbox mechanism reads under windows sandbox ${selection} (not a check of a codex review)` };
+  }
+  const check = byHand ? ` Check with: ${byHand}` : '';
+  if (probe.kind === 'could-not-run') {
+    return { status: 'warn', version: `sandboxed read did not run: ${probe.detail}`, note: `Codex reviews may not be able to read files.${check}` };
+  }
+  const remedy = choice.kind === 'not-windows' ? [] : windowsSandboxRemedy(choice);
+  return {
+    status: 'warn',
+    version: `sandbox mechanism refused a read under windows sandbox ${selection}: ${probe.detail}`,
+    note: ['Codex reviews will likely not read files, so codex code reviews would fail.', ...remedy.map((l) => l.trim())].join(' ') + check,
+  };
+}
+
+/** The codex lane's sandboxed read, run once with the lane's binary and Windows selection. */
+function checkCodexWindowsSandbox(workspaceRoot: string): CheckResult {
+  try {
+    const binary = resolveCodexBinary(workspaceRoot);
+    const choice = resolveWindowsSandboxChoice(workspaceRoot);
+    const config = buildCodexReviewConfig('', [], choice);
+    const probe = probeCodexSandboxRead(binary.launch, workspaceRoot, config);
+    const byHand = probe.file ? codexSandboxReadByHand(binary.launch, workspaceRoot, config, probe.file) : null;
+    return describeCodexSandboxCheck(choice, probe, byHand);
+  } catch (err) {
+    return { status: 'skip', version: `codex lane unavailable: ${errorMessage(err)}` };
+  }
+}
+
 /** "a", "a and b", "a, b and c". */
 function joinWithAnd(items: readonly string[]): string {
   return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
@@ -1167,6 +1217,18 @@ export async function doctor(): Promise<number> {
         issue: agyVerify.version,
         recommendation: agyVerify.note,
       });
+    }
+  }
+
+  // Windows: can the codex lane's sandbox read the workspace? (#2037). One sandboxed read with
+  // the lane's own binary and settings, no model call. Gated like the other AI-CLI checks: only
+  // when Codex is installed, the same condition under which doctor verifies the Codex login.
+  if (isWindows() && claudeWorkspaceRoot && installedAiClis.includes('Codex')) {
+    const sandboxCheck = checkCodexWindowsSandbox(claudeWorkspaceRoot);
+    printStatus('Codex sandbox', sandboxCheck);
+    if (sandboxCheck.status === 'warn') {
+      warnings++;
+      warningDetails.push({ name: 'Codex sandbox', issue: sandboxCheck.version, recommendation: sandboxCheck.note });
     }
   }
 

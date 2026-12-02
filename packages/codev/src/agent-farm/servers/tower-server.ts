@@ -63,7 +63,7 @@ import {
 import {
   setupUpgradeHandler,
 } from './tower-websocket.js';
-import { handleRequest, deliverCronMessage } from './tower-routes.js';
+import { handleRequest, deliverCronMessage, dropSharedOverviewBuilds } from './tower-routes.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
 import { shutdownDelayedSends } from './delayed-send.js';
 import { initSiteManager, shutdownSiteManager, adoptSiteManagerSessions, startSiteManager } from './site-manager.js';
@@ -312,6 +312,11 @@ function removeDeadSseClients(deadIds: string[]): void {
  * Detects and removes dead clients during broadcast.
  */
 function broadcastNotification(notification: { type: string; title: string; body: string; workspace?: string }): void {
+  // Every window refetches its overview on every broadcast, whatever its type (builder-spawned,
+  // architects-updated, ...), so no refetch may reuse a build from before this event (Issue #2036).
+  // Not scoped to `notification.workspace`: a shared build is keyed by the spelling the requesting
+  // window used, which need not match the event's, and a missed drop would serve stale state.
+  dropSharedOverviewBuilds();
   const id = ++notificationIdCounter;
   const data = JSON.stringify({ ...notification, id });
   const message = `id: ${id}\ndata: ${data}\n\n`;
@@ -453,8 +458,10 @@ setMailboxBroadcaster(broadcastNotification);
 // Spec 1595: an accepted lifecycle report that changes an agent's served state
 // fans out as the existing `overview-changed` event, so surfaces refetch the
 // overview (which projects agent state per request; no cache to invalidate).
-// Changes are coalesced per workspace: reports arrive once per tool call.
-// Liveness flips (started after the boot reconcile) share the same coalescer.
+// Changes are coalesced per workspace: reports arrive once per tool call, so a
+// change that moves only the report time rides a 30 s lane and a state change a
+// 500 ms one (Issue #2036, see broadcast.ts). Liveness flips (started after the
+// boot reconcile) share the same coalescer as state changes.
 const announceAgentStateChange = coalesceAgentStateChanges((workspacePath) => {
   broadcastNotification({
     type: 'overview-changed',

@@ -75,6 +75,10 @@
     "./node/executable": {
       "types": "./dist/node/executable.d.ts",
       "default": "./dist/node/executable.js"
+    },
+    "./node/workspace-path": {
+      "types": "./dist/node/workspace-path.d.ts",
+      "default": "./dist/node/workspace-path.js"
     }
   },
   "files": [

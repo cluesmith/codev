@@ -578,13 +578,14 @@ export async function activate(context: vscode.ExtensionContext) {
 	// The machine-wide fleet cache (#1566). Created here, ahead of the Tower view
 	// below, because the Cockpit reads it too: other workspaces' rows come from the
 	// overviews it already fetches (Spec 1963).
-	const towerCache = new TowerFleetCache(connectionManager);
+	const towerCache = new TowerFleetCache(connectionManager, Date.now, (message) => outputChannel?.appendLine(message));
 	context.subscriptions.push({ dispose: () => towerCache.dispose() });
 
 	// List views use createTreeView so their title can carry a live item
 	// count; the rest stay on registerTreeDataProvider.
 	const buildersProvider = new BuildersProvider(overviewCache, builderDiffCache);
 	buildersView = vscode.window.createTreeView('codev.agents', { treeDataProvider: buildersProvider });
+	context.subscriptions.push(buildersProvider.attachView(buildersView));
 	// The Codev Cockpit (Spec 1963): one tree, Tower → workspaces → architects →
 	// builders. This window's workspace acts (same rows as Agents, scoped ids);
 	// every other workspace navigates to its own window.
@@ -602,6 +603,7 @@ export async function activate(context: vscode.ExtensionContext) {
 		),
 	});
 	const cockpitView: vscode.TreeView<CockpitNode> = vscode.window.createTreeView(COCKPIT_VIEW_ID, { treeDataProvider: cockpitProvider });
+	context.subscriptions.push(cockpitProvider.attachView(cockpitView));
 	// The Decisions panel (Spec 1963): one per window, for this window's workspace, with every Tower
 	// call made here. Its serializer restores an open panel after a window reload.
 	// Whether the window has a workspace is read from its folders, not from the connection manager:

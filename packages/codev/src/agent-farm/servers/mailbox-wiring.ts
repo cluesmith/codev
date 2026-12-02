@@ -377,7 +377,7 @@ export function makeDeliveryPorts(log: LogFn): DeliveryPorts {
     // commit is what makes a completed write un-repeatable; this only decides what we report.
     watchEcho: (session, needle) => watchEchoOnScreen(session, needle),
     broadcast: (frame) => broadcastDelivered(frame),
-    onHeldStateChange: () => broadcastHeldStateChange(),
+    onHeldStateChange: (workspacePath) => broadcastHeldStateChange(workspacePath ?? undefined),
     onEscalation: (info) => broadcastEscalation(info),
     onLiveness: (info) => surfaceLiveness(info, log),
     // Issue #1584: an unconfirmed delivery is committed, not retried, so this notice is the
@@ -536,7 +536,7 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
     fromAgent: NOTICE_SENDER,
     fromWorkspace: info.workspacePath,
   });
-  broadcastHeldStateChange();
+  broadcastHeldStateChange(info.workspacePath);
   // Deliver the notice promptly through the SAME gate (it holds if the architect is busy).
   void ensureDrainer().scheduleDrain(owner.workspacePath, owner.agent);
   log(
@@ -670,7 +670,7 @@ export function noticeToSender(log: LogFn, sender: { workspacePath: string; agen
     fromAgent: NOTICE_SENDER,
     fromWorkspace: to.workspacePath,
   });
-  broadcastHeldStateChange();
+  broadcastHeldStateChange(to.workspacePath);
   void ensureDrainer().scheduleDrain(to.workspacePath, to.agent);
 }
 
@@ -679,12 +679,13 @@ export function noticeToSender(log: LogFn, sender: { workspacePath: string; agen
  * (Spec 1313 round 3). A no-op on an already-delivered notice — the architect already saw it.
  */
 function clearHeldOwnerNotice(scope: MailScope, toAgent: string): void {
-  // A machine-scope agent's notices sit in its senders' workspaces (Spec 2041).
+  // A machine-scope agent's notices sit in its senders' workspaces (Spec 2041), so dismissing them
+  // is no one workspace's change: that broadcast goes unscoped, to every window.
   const dismissed =
     scope === null
       ? dismissHeldWithKeyPrefix(getGlobalDb(), machineScopeNoticeKeyPrefix(toAgent))
       : dismissHeldWithKey(getGlobalDb(), scope, noticeSupersedeKey(toAgent));
-  if (dismissed > 0) broadcastHeldStateChange();
+  if (dismissed > 0) broadcastHeldStateChange(scope ?? undefined);
 }
 
 /**
@@ -693,11 +694,13 @@ function clearHeldOwnerNotice(scope: MailScope, toAgent: string): void {
  * the delivery path fires it freely on any held-set change. No-op until the broadcaster
  * is wired at boot.
  */
-function broadcastHeldStateChange(): void {
+function broadcastHeldStateChange(workspacePath?: string): void {
   mailboxBroadcaster?.({
     type: 'overview-changed',
     title: 'Held mail changed',
     body: 'Mailbox held-set changed',
+    // Scoped when the change is one workspace's, so other workspaces' windows skip it (Issue #2036).
+    ...(workspacePath !== undefined ? { workspace: workspacePath } : {}),
   });
 }
 

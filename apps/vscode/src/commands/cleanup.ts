@@ -54,6 +54,9 @@ export async function cleanupBuilder(
 
   vscode.window.showInformationMessage(`Codev: Cleaned up builder #${picked.id}`);
 
-  // Refresh the cache so the sidebar drops the removed builder immediately.
+  // Refresh the cache so the sidebar drops the removed builder immediately. Never served a stale
+  // shared build (Issue #2036): `afx cleanup` invalidates Tower's overview and broadcasts
+  // `overview-changed` (which drops shared builds), and the removed builder leaves the active
+  // builder set, which is part of the shared-build key.
   cache?.refresh();
 }

@@ -45,6 +45,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
 });
 
 import { OverviewCache } from '../servers/overview.js';
+import { unshared } from '../../__tests__/helpers/overview-cache-unshared.js';
 
 const RATE_LIMITED = 'gh: API rate limit already exceeded for user ID 12345';
 const CONSTITUENTS: readonly string[] = OVERVIEW_CONSTITUENTS;
@@ -130,10 +131,12 @@ afterEach(() => {
 });
 
 // ---------------------------------------------------------------------------------------------
+
+
 describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
   it('the open lists once per list TTL, the searches once per search TTL, plus identity, and no constituent', async () => {
     const ws = workspace('a');
-    const cache = new OverviewCache({ now });
+    const cache = unshared(new OverviewCache({ now }));
     const start = clock;
     const data = await cache.getOverview(ws);
     for (let i = 1; i < 20; i++) {
@@ -165,7 +168,7 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
 
   it('invalidation refetches the open lists at most once per debounce window, and never the searches', async () => {
     const ws = workspace('a');
-    const cache = new OverviewCache({ now });
+    const cache = unshared(new OverviewCache({ now }));
     const start = clock;
     await cache.getOverview(ws);
     for (let t = 1_000; t < INVALIDATE_DEBOUNCE_MS; t += 5_000) {
@@ -195,7 +198,7 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
     const release: Array<() => void> = [];
     fake.behaviour[OPEN] = () => new Promise(resolve => { release.push(() => resolve(ok(openHalf()))); });
     fake.behaviour[RECENT] = () => new Promise(resolve => { release.push(() => resolve(ok(recentHalf()))); });
-    const cache = new OverviewCache({ now });
+    const cache = unshared(new OverviewCache({ now }));
     const first = cache.getOverview(ws);
     const second = cache.getOverview(ws);
     clock += 1_000;
@@ -216,7 +219,7 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
     const ws = workspace('a');
     let releaseOpen!: () => void;
     fake.behaviour[OPEN] = () => new Promise(resolve => { releaseOpen = () => resolve(ok(openHalf())); });
-    const cache = new OverviewCache({ now });
+    const cache = unshared(new OverviewCache({ now }));
     const pending = cache.getOverview(ws);
     await Promise.resolve();
     expect(count(OPEN)).toBe(1);
@@ -232,7 +235,7 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
     const ws = workspace('a');
     fake.behaviour[OPEN] = async () => ok(openHalf({ prs: null }));
     fake.behaviour[RECENT] = async () => ok(recentHalf({ recentlyClosed: null }));
-    const cache = new OverviewCache({ now });
+    const cache = unshared(new OverviewCache({ now }));
     const start = clock;
     const data = await cache.getOverview(ws);
     expect(data.forgeStatus).toBe('unavailable');
@@ -256,7 +259,7 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
 
   it('a successful half with a null section resets the failure window', async () => {
     const ws = workspace('a');
-    const cache = new OverviewCache({ now });
+    const cache = unshared(new OverviewCache({ now }));
     const start = clock;
     bothHalves(async () => fail('no git remotes found'));
     await cache.getOverview(ws); // window 1: 60 s
@@ -274,7 +277,7 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
   it('a null list from an override reads "overview-bundle returned no …", never "CLI unavailable"', async () => {
     const ws = workspace('a', { 'overview-bundle': 'my-bundle' });
     fake.behaviour[OPEN] = async () => ok(openHalf({ prs: null, issues: null }));
-    const data = await new OverviewCache({ now }).getOverview(ws);
+    const data = await unshared(new OverviewCache({ now })).getOverview(ws);
     expect(data.errors).toEqual({
       prs: 'overview-bundle returned no PRs',
       issues: 'overview-bundle returned no issues',
@@ -291,7 +294,7 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
       malformed: 'missing issues',
     });
     fake.behaviour[RECENT] = async () => fail('no git remotes found');
-    const cache = new OverviewCache({ now });
+    const cache = unshared(new OverviewCache({ now }));
     const start = clock;
     const expected = {
       prs: 'overview-bundle output malformed (missing issues) — could not fetch PRs',
@@ -325,7 +328,7 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
     const ws = workspace('a');
     fake.behaviour[OPEN] = async () => ok(openHalf({ issues: [] }));
     fake.behaviour[RECENT] = async () => ok(recentHalf({ recentlyClosed: [] }));
-    const data = await new OverviewCache({ now }).getOverview(ws);
+    const data = await unshared(new OverviewCache({ now })).getOverview(ws);
     expect(data.backlog).toEqual([]);
     expect(data.recentlyClosed).toEqual([]);
     expect(data.pendingPRs.map(p => p.id)).toEqual(['7']);
@@ -336,7 +339,7 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
   it('workspace A rate-limited: negative entries, blank sections, suspended budget, no constituent', async () => {
     const a = workspace('a');
     bothHalves(async () => fail(RATE_LIMITED));
-    const cache = new OverviewCache({ now });
+    const cache = unshared(new OverviewCache({ now }));
     const data = await cache.getOverview(a);
     expect(data.forgeStatus).toBe('rate-limited');
     expect(data.forgeResetAt).toBeDefined();
@@ -361,7 +364,7 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
     const b = workspace('b');
     fake.behaviour[OPEN] = async (cwd) => (cwd === a ? fail(RATE_LIMITED) : ok(openHalf()));
     fake.behaviour[RECENT] = async (cwd) => (cwd === a ? fail(RATE_LIMITED) : ok(recentHalf()));
-    const cache = new OverviewCache({ now });
+    const cache = unshared(new OverviewCache({ now }));
     const start = clock;
     await cache.getOverview(b);
     clock += 1_000;
@@ -387,7 +390,7 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
     const b = workspace('b');
     fake.behaviour[OPEN] = async (cwd) => (cwd === a ? fail(RATE_LIMITED) : ok(openHalf()));
     fake.behaviour[RECENT] = async (cwd) => (cwd === a ? fail(RATE_LIMITED) : ok(recentHalf()));
-    const cache = new OverviewCache({ now });
+    const cache = unshared(new OverviewCache({ now }));
     const start = clock;
     await cache.getOverview(b);
     clock += 1_000;
@@ -407,7 +410,7 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
   it('a non-rate-limit failure (exit 1): negative entries, escalating window, text naming gh', async () => {
     const ws = workspace('a');
     bothHalves(async () => fail('no git remotes found'));
-    const cache = new OverviewCache({ now });
+    const cache = unshared(new OverviewCache({ now }));
     const start = clock;
     const data = await cache.getOverview(ws);
     expect(data.forgeStatus).toBe('unavailable');
@@ -433,7 +436,7 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
   it('a timed-out half is a failure, negatively cached, with no constituent spawned', async () => {
     const ws = workspace('a');
     bothHalves(async () => fail('', { exitCode: null, timedOut: true, message: 'Command timed out' }));
-    const cache = new OverviewCache({ now });
+    const cache = unshared(new OverviewCache({ now }));
     const data = await cache.getOverview(ws);
     expect(data.forgeStatus).toBe('unavailable');
     expect(data.pendingPRs).toEqual([]);
@@ -450,7 +453,7 @@ describe('OverviewCache bundle path: cache semantics (Spec 1647)', () => {
 // ---------------------------------------------------------------------------------------------
 describe('OverviewCache mode selection from .codev/config.json (Spec 1647)', () => {
   const pollTwice = async (ws: string) => {
-    const cache = new OverviewCache({ now });
+    const cache = unshared(new OverviewCache({ now }));
     const data = await cache.getOverview(ws);
     clock += 2_500;
     await cache.getOverview(ws);
@@ -501,7 +504,7 @@ describe('OverviewCache mode selection from .codev/config.json (Spec 1647)', () 
 
   it('an overview-bundle override on gitlab runs each half once per window and feeds all four sections', async () => {
     const ws = workspace('a', { provider: 'gitlab', 'overview-bundle': 'my-bundle' });
-    const cache = new OverviewCache({ now });
+    const cache = unshared(new OverviewCache({ now }));
     const start = clock;
     const data = await cache.getOverview(ws);
     clock += 2_500;
@@ -524,15 +527,15 @@ describe('OverviewCache mode selection from .codev/config.json (Spec 1647)', () 
     fake.behaviour[RECENT] = async () => ok(recentHalf({ recentlyMerged: [mergedWithoutUrl] }));
     fake.behaviour['recently-merged'] = async () => ok([mergedWithoutUrl]);
     for (const ws of [workspace('bundled'), workspace('four-call', { 'overview-bundle': null })]) {
-      const data = await new OverviewCache({ now }).getOverview(ws);
+      const data = await unshared(new OverviewCache({ now })).getOverview(ws);
       expect(data.recentlyClosed.map(r => r.id)).toEqual(['41']);
       expect(data.recentlyClosed[0]).not.toHaveProperty('prUrl');
     }
   });
 
   it('the payload is the same in both modes for the same data, key set included', async () => {
-    const bundled = await new OverviewCache({ now }).getOverview(workspace('bundled'));
-    const fourCall = await new OverviewCache({ now }).getOverview(workspace('four-call', { 'overview-bundle': null }));
+    const bundled = await unshared(new OverviewCache({ now })).getOverview(workspace('bundled'));
+    const fourCall = await unshared(new OverviewCache({ now })).getOverview(workspace('four-call', { 'overview-bundle': null }));
     expect(count(OPEN)).toBe(1);
     expect(count(RECENT)).toBe(1);
     expect(Object.keys(fourCall).sort()).toEqual(Object.keys(bundled).sort());

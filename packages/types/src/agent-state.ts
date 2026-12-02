@@ -47,6 +47,11 @@ export interface ServedAgentState {
   activity: AgentActivity | null;
   /**
    * ISO hook time of the latest report applied to the served fields, or `null`. A claim-less turn end repeated while `backgroundWork` is held advances ordering only and does not move it.
+   *
+   * Freshness (Issue #2036): a report that moves only this field (a tool call while already `working`)
+   * is broadcast on a slow lane, so a client that refetches on `overview-changed` sees it refreshed
+   * within about 30 s (Tower's `AGENT_STATE_TIMESTAMP_BROADCAST_MS`); every change of state is
+   * broadcast within about half a second. Read it as "last seen active", not as a live clock.
    */
   activityAt: string | null;
   /** True when the agent ended its turn with its own background work still running. */
