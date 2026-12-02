@@ -3,11 +3,14 @@
  *
  * Answers "who am I, from Tower/global.db's perspective?" for any terminal:
  * builders resolve from their worktree cwd against global.db, architects from
- * the Tower-injected CODEV_ARCHITECT_NAME env var. Identity precedence is
- * fixed by the spec: builder-worktree cwd match → CODEV_ARCHITECT_NAME →
- * unknown (exit non-zero). There is deliberately NO implicit fallback to
- * 'main' — an unverified identity misroutes downstream consumers (issue
- * #1094), so unknown must fail loud.
+ * the Tower-injected CODEV_ARCHITECT_NAME env var, and the Site Manager (Spec
+ * 2041) from the Tower-injected CODEV_SITE_MANAGER. Identity precedence is
+ * fixed by the spec: builder-worktree cwd match → CODEV_SITE_MANAGER →
+ * CODEV_ARCHITECT_NAME → unknown (exit non-zero). There is deliberately NO
+ * implicit fallback to 'main' — an unverified identity misroutes downstream
+ * consumers (issue #1094), so unknown must fail loud. For the same reason the
+ * two identity variables set together, or the Site Manager's set to a value
+ * Tower never writes, is an error before anything else is asked.
  *
  * Read-only invariant: this command never opens global.db read-write. Builder
  * resolution reuses detectCurrentBuilderId() (its own read-only connection);
@@ -30,13 +33,14 @@ import Database from 'better-sqlite3';
 import { openDatabase } from '../../lib/sqlite.js';
 import { rethrowIfNativeLoadFailure } from '../../lib/native-deps.js';
 import { detectCurrentBuilderId, detectWorkspaceRoot, BuilderIdResolutionError } from './send.js';
-import { tryFormatAddress } from '@cluesmith/codev-sdk/address';
-import type { AgentAddress } from '@cluesmith/codev-types';
+import { SITE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
+import type { WorkspaceAgentAddress } from '@cluesmith/codev-types';
 import { getRegisteredWorkspaces, lookupBuilderSpawningArchitect } from '../state.js';
 import { getGlobalDbPath } from '../db/index.js';
 import { normalizeWorkspacePath } from '../utils/workspace-path.js';
 import { printableAddressName, runningWorkspaces } from '../utils/workspace-address.js';
 import { TOWER_RESTART_COMMAND } from '../utils/older-tower.js';
+import { SITE_MANAGER_ENV, SITE_MANAGER_ENV_VALUE, readSiteManagerFlag } from '../utils/site-manager-identity.js';
 
 export interface WhoamiOptions {
   json?: boolean;
@@ -48,10 +52,13 @@ export interface WhoamiOptions {
  * (architect) marks a best-effort diagnostic: the env var named an architect
  * but no matching `architect` table row exists — surfaced as a stderr
  * warning, never a failure (rows are legitimately absent after crashes).
+ * The Site Manager (Spec 2041) belongs to no workspace: it has none, and its
+ * name and address are both `manager`.
  */
 export type WhoamiIdentity = (
   | { type: 'builder'; workspace: string; name: string; architect?: string }
   | { type: 'architect'; workspace: string; name: string; rowMissing?: boolean }
+  | { type: 'site-manager'; workspace?: undefined; name: string }
 ) &
   WhoamiAddress;
 
@@ -116,7 +123,8 @@ function workspaceDisplayName(workspaceRoot: string | null, db: Database.Databas
  * added.
  */
 function runningWorkspacesInDb(db: Database.Database): string[] {
-  const rows = db.prepare('SELECT workspace_path FROM terminal_sessions').all() as Array<{ workspace_path: string }>;
+  // Spec 2041: a machine-scope row (the Site Manager's) is no workspace.
+  const rows = db.prepare('SELECT workspace_path FROM terminal_sessions WHERE workspace_path IS NOT NULL').all() as Array<{ workspace_path: string }>;
   return runningWorkspaces(rows.map((row) => row.workspace_path));
 }
 
@@ -136,7 +144,7 @@ function holdsWorkspaceNames(db: Database.Database): boolean {
  * ({@link printableAddressName}); a workspace with no usable name has no address, and the
  * reason carries the remedy.
  */
-function ownAddress(agent: AgentAddress, workspaceRoot: string | null, db: Database.Database | null): WhoamiAddress {
+function ownAddress(agent: WorkspaceAgentAddress, workspaceRoot: string | null, db: Database.Database | null): WhoamiAddress {
   if (workspaceRoot === null) {
     return { addressUnavailable: 'the current directory is not inside a workspace' };
   }
@@ -176,6 +184,25 @@ function ownAddress(agent: AgentAddress, workspaceRoot: string | null, db: Datab
  * `WhoamiError` when no identity signal resolves at all.
  */
 export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIdentity {
+  // 0. The two Tower-injected identity variables (Spec 2041). Tower sets one or the other
+  //    in a terminal, never both, and the Site Manager's only to `1`. Anything else is an
+  //    identity no precedence may settle, so it is refused before anything is asked.
+  const siteManager = readSiteManagerFlag(env);
+  const architectName = env.CODEV_ARCHITECT_NAME?.trim();
+  if (siteManager.state === 'invalid') {
+    throw new WhoamiError(
+      `Cannot determine agent identity: ${SITE_MANAGER_ENV} is '${siteManager.value}', and Tower only ever ` +
+        `sets it to '${SITE_MANAGER_ENV_VALUE}'. Refusing to guess (issue #1094).`,
+    );
+  }
+  if (siteManager.state === 'set' && architectName) {
+    throw new WhoamiError(
+      `Cannot determine agent identity: both ${SITE_MANAGER_ENV} and CODEV_ARCHITECT_NAME ('${architectName}') ` +
+        'are set, and Tower sets only one of them in a terminal. Refusing to guess (issue #1094) — ' +
+        'this terminal is either the Site Manager or an architect, not both.',
+    );
+  }
+
   // 1. Builder-worktree cwd match. A BuilderIdResolutionError propagates
   //    verbatim: inside a confirmed worktree, an unverifiable identity is an
   //    error, never a reason to consult the env var.
@@ -202,10 +229,14 @@ export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIde
       return identity;
     }
 
-    // 2. Tower-injected architect env var. Read directly, NOT via
+    // 2. Tower-injected Site Manager env var (Spec 2041): no workspace, whatever the cwd.
+    if (siteManager.state === 'set') {
+      return { type: 'site-manager', name: SITE_MANAGER_ADDRESS, address: SITE_MANAGER_ADDRESS };
+    }
+
+    // 3. Tower-injected architect env var. Read directly, NOT via
     //    currentArchitectName() — its default of 'main' is exactly the
     //    implicit fallback whoami must not have.
-    const architectName = env.CODEV_ARCHITECT_NAME?.trim();
     if (architectName) {
       const identity: WhoamiIdentity = {
         type: 'architect',
@@ -232,7 +263,7 @@ export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIde
     db?.close();
   }
 
-  // 3. Fail loud. No implicit 'main'.
+  // 4. Fail loud. No implicit 'main'.
   throw new WhoamiError(
     'Cannot determine agent identity: the current directory is not inside a ' +
       '.builders/<id>/ worktree and CODEV_ARCHITECT_NAME is not set. ' +
@@ -244,7 +275,12 @@ export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIde
 
 /** Format an identity as the human-readable `key: value` lines. */
 export function formatIdentity(identity: WhoamiIdentity): string {
-  const lines = [`workspace: ${identity.workspace}`, `type: ${identity.type}`, `name: ${identity.name}`];
+  // The Site Manager belongs to no workspace, so it has no workspace line.
+  const lines = [
+    ...(identity.workspace === undefined ? [] : [`workspace: ${identity.workspace}`]),
+    `type: ${identity.type}`,
+    `name: ${identity.name}`,
+  ];
   if (identity.type === 'builder' && identity.architect) {
     lines.push(`architect: ${identity.architect}`);
   }
@@ -258,14 +294,13 @@ export function formatIdentity(identity: WhoamiIdentity): string {
 /**
  * Format an identity as the JSON payload (`architect` omitted when unknown). `address` is
  * the caller's own address; when there is none it is absent and `addressUnavailable` says
- * why.
+ * why. `workspace` is absent for the Site Manager, which belongs to none.
  */
 export function identityToJson(identity: WhoamiIdentity): Record<string, string> {
-  const payload: Record<string, string> = {
-    workspace: identity.workspace,
-    type: identity.type,
-    name: identity.name,
-  };
+  const payload: Record<string, string> = {};
+  if (identity.workspace !== undefined) payload.workspace = identity.workspace;
+  payload.type = identity.type;
+  payload.name = identity.name;
   if (identity.type === 'builder' && identity.architect) {
     payload.architect = identity.architect;
   }

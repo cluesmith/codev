@@ -21,6 +21,8 @@ const mockTowerStart = vi.fn();
 vi.mock('../lib/tower-client.js', () => ({
   DEFAULT_TOWER_PORT: 4100,
   getTowerClient: () => ({
+    // Spec 2041: the port the client resolved, which start hands to towerStart.
+    towerPort: { port: 4100, source: 'default' },
     probeHealth: (...a: unknown[]) => mockProbe(...a),
     deactivateWorkspace: (...a: unknown[]) => mockDeactivate(...a),
     activateWorkspace: (...a: unknown[]) => mockActivate(...a),
@@ -68,6 +70,7 @@ describe('afx workspace start against a busy Tower (#1901)', () => {
 
     await start({ noBrowser: true });
     expect(mockTowerStart).toHaveBeenCalledTimes(1);
+    expect(mockTowerStart).toHaveBeenCalledWith({ port: 4100, wait: true });
     expect(mockActivate).toHaveBeenCalledWith('/work/alpha');
   });
 });

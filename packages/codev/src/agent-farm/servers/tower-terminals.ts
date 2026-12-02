@@ -57,12 +57,12 @@ function extractShellperSessionId(socketPath: string | null): string | null {
  * The shellper session id for a row (Spec 1658): the persisted column, else the
  * legacy `shellper-<id>.sock` basename (pre-v19 POSIX rows), else the row id.
  */
-function rowShellperSessionId(dbSession: DbTerminalSession): string {
+export function rowShellperSessionId(dbSession: DbTerminalSession): string {
   return dbSession.shellper_session_id ?? extractShellperSessionId(dbSession.shellper_socket) ?? dbSession.id;
 }
 
 /** What a Windows reconnect needs from the row to authenticate (Spec 1658). */
-function rowReconnectAuth(dbSession: DbTerminalSession): ReconnectAuth {
+export function rowReconnectAuth(dbSession: DbTerminalSession): ReconnectAuth {
   return {
     shellperSessionId: dbSession.shellper_session_id ?? extractShellperSessionId(dbSession.shellper_socket),
     secret: dbSession.shellper_secret,
@@ -70,12 +70,13 @@ function rowReconnectAuth(dbSession: DbTerminalSession): ReconnectAuth {
 }
 
 /** The row's shellper identity columns, carried forward when a row is re-saved. */
-function rowShellperAuth(dbSession: DbTerminalSession): ShellperRowAuth {
+export function rowShellperAuth(dbSession: DbTerminalSession): ShellperRowAuth {
   return { sessionId: dbSession.shellper_session_id, secret: dbSession.shellper_secret };
 }
 import { isIdentityRefused, isShellperPidReused, type SessionManager, type ReconnectRestartOptions, type ReconnectAuth } from '../../terminal/session-manager.js';
 import type { PtySession } from '../../terminal/pty-session.js';
-import type { WorkspaceTerminals, TerminalEntry, DbTerminalSession, ShellperRowAuth } from './tower-types.js';
+import type { WorkspaceTerminals, TerminalEntry, DbTerminalSession, DbWorkspaceTerminalSession, ShellperRowAuth } from './tower-types.js';
+import { isWorkspaceSession } from './tower-types.js';
 import {
   normalizeWorkspacePath,
   buildArchitectReconnectRestartOptions,
@@ -148,6 +149,13 @@ export interface TerminalDeps {
   registerKnownWorkspace: (workspacePath: string) => void;
   /** Get all known workspace paths (from tower-instances) */
   getKnownWorkspacePaths: () => string[];
+  /**
+   * Spec 2041: the startup reconcile's machine-scope branch. Given the Site Manager's
+   * persisted rows, which the workspace passes below never judge, it reconnects one (or, when
+   * the Site Manager is configured off, stops it and removes its row). Runs inside the
+   * reconcile, so before the #341 orphan sweep. Absent, the rows are left as they are.
+   */
+  adoptMachineScopeSessions?: (rows: DbTerminalSession[]) => Promise<void>;
 }
 
 // ============================================================================
@@ -336,7 +344,10 @@ export async function getRehydratedTerminalsEntry(workspacePath: string): Promis
   await whenStartupReconcileSettled();
   const proxyUrl = `/workspace/${encodeWorkspacePath(workspacePath)}/`;
   await getTerminalsForWorkspace(workspacePath, proxyUrl);
-  return getWorkspaceTerminalsEntry(workspacePath);
+  // Spec 2041: a read, so no get-or-create. A path with no slot (nothing running, and never
+  // written to) is answered from an entry that is not kept: its file tabs, and no terminals.
+  return workspaceTerminals.get(workspaceKey(workspacePath))
+    ?? { architects: new Map(), builders: new Map(), shells: new Map(), fileTabs: loadFileTabsForWorkspace(workspaceKey(workspacePath)) };
 }
 
 /**
@@ -390,6 +401,29 @@ export function saveTerminalSession(
   } catch (err) {
     _deps?.log('WARN', `Failed to save terminal session: ${(err as Error).message}`);
   }
+}
+
+/**
+ * Spec 2041: save the Site Manager's terminal session, in machine scope (NULL workspace).
+ * Unlike {@link saveTerminalSession} there is no workspace registry to guard against, and
+ * nothing is registered as a known workspace. Throws on failure: the caller decides.
+ */
+export function saveSiteManagerSession(row: {
+  terminalId: string;
+  pid: number | null;
+  shellperSocket: string | null;
+  shellperPid: number | null;
+  shellperStartTime: number | null;
+  cwd: string;
+  command: string | null;
+  shellperAuth: ShellperRowAuth | null;
+}): void {
+  getGlobalDb().prepare(`
+    INSERT OR REPLACE INTO terminal_sessions (id, workspace_path, type, role_id, pid, shellper_socket, shellper_pid, shellper_start_time, label, cwd, command, shellper_session_id, shellper_secret)
+    VALUES (?, NULL, 'site-manager', NULL, ?, ?, ?, ?, 'Site Manager', ?, ?, ?, ?)
+  `).run(row.terminalId, row.pid, row.shellperSocket, row.shellperPid, row.shellperStartTime, row.cwd, row.command,
+    row.shellperAuth?.sessionId ?? null, row.shellperAuth?.secret ?? null);
+  _deps?.log('INFO', `Saved the Site Manager's terminal session to SQLite: ${row.terminalId}`);
 }
 
 /**
@@ -546,11 +580,12 @@ export function deleteWorkspaceTerminalSessions(workspacePath: string): void {
  * Get terminal sessions from SQLite for a workspace.
  * Normalizes path for consistent lookup.
  */
-export function getTerminalSessionsForWorkspace(workspacePath: string): DbTerminalSession[] {
+export function getTerminalSessionsForWorkspace(workspacePath: string): DbWorkspaceTerminalSession[] {
   try {
     const normalizedPath = normalizeWorkspacePath(workspacePath);
     const db = getGlobalDb();
-    return db.prepare('SELECT * FROM terminal_sessions WHERE workspace_path = ?').all(normalizedPath) as DbTerminalSession[];
+    const rows = db.prepare('SELECT * FROM terminal_sessions WHERE workspace_path = ?').all(normalizedPath) as DbTerminalSession[];
+    return rows.filter(isWorkspaceSession);
   } catch {
     return [];
   }
@@ -740,12 +775,28 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
   const identityRefusedIds = new Set<string>();
 
   // ---- Phase 1: Shellper reconnection ----
-  let allDbSessions: DbTerminalSession[];
+  let everyDbSession: DbTerminalSession[];
   try {
-    allDbSessions = db.prepare('SELECT * FROM terminal_sessions').all() as DbTerminalSession[];
+    everyDbSession = db.prepare('SELECT * FROM terminal_sessions').all() as DbTerminalSession[];
   } catch (err) {
     _deps.log('WARN', `Failed to read terminal sessions: ${(err as Error).message}`);
-    allDbSessions = [];
+    everyDbSession = [];
+  }
+
+  // Spec 2041: a machine-scope row (the Site Manager's) has no workspace, so neither pass
+  // below may judge it: the missing-workspace check would kill its shellper and delete its
+  // row on every Tower start. It is set aside here, never probed, swept or signaled.
+  const allDbSessions: DbWorkspaceTerminalSession[] = everyDbSession.filter(isWorkspaceSession);
+  const machineScopeRows = everyDbSession.filter((row) => !isWorkspaceSession(row));
+  if (machineScopeRows.length > 0) {
+    _deps.log('INFO', `Leaving ${machineScopeRows.length} machine-scope session row(s) to the Site Manager`);
+    if (_deps.adoptMachineScopeSessions) {
+      try {
+        await _deps.adoptMachineScopeSessions(machineScopeRows);
+      } catch (err) {
+        _deps.log('ERROR', `Site Manager reconcile failed: ${(err as Error).message}`);
+      }
+    }
   }
 
   const shellperSessions = allDbSessions.filter(s => s.shellper_socket !== null);
@@ -755,7 +806,7 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
 
   // Pre-filter: remove sessions with invalid workspace paths synchronously
   interface ProbeTask {
-    dbSession: DbTerminalSession;
+    dbSession: DbWorkspaceTerminalSession;
     restartOptions?: ReconnectRestartOptions;
   }
   const probeTasks: ProbeTask[] = [];
@@ -842,7 +893,7 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
 
   // Probe shellper sockets in parallel with bounded concurrency (Spec 0122 Phase 2)
   const CONCURRENCY_LIMIT = 5;
-  type ProbeResult = { dbSession: DbTerminalSession; client: import('../../terminal/shellper-client.js').IShellperClient | null; replayData: Buffer | null; restartOptions?: ReconnectRestartOptions };
+  type ProbeResult = { dbSession: DbWorkspaceTerminalSession; client: import('../../terminal/shellper-client.js').IShellperClient | null; replayData: Buffer | null; restartOptions?: ReconnectRestartOptions };
   const probeResults: ProbeResult[] = [];
 
   for (let i = 0; i < probeTasks.length; i += CONCURRENCY_LIMIT) {
@@ -1548,8 +1599,11 @@ export async function getTerminalsForWorkspace(
     });
   }
 
-  // Atomically replace the cache entry
-  workspaceTerminals.set(normalizedPath, freshEntry);
+  // Atomically replace the cache entry. A read creates no slot (Spec 2041): a path that had
+  // none and runs nothing gets none, so asking about a path never makes it a workspace.
+  if (existingEntry || freshEntry.architects.size > 0 || freshEntry.builders.size > 0 || freshEntry.shells.size > 0) {
+    workspaceTerminals.set(normalizedPath, freshEntry);
+  }
 
   return { terminals };
 }

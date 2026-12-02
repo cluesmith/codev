@@ -44,6 +44,23 @@ export interface CodevConfig {
     builder?: string | string[];
     builderHarness?: string;
     shell?: string | string[];
+    /**
+     * The Site Manager's command (Spec 2041). Read from the machine config only
+     * ({@link loadMachineConfig}); unset, it falls back to `architect`, then the default.
+     */
+    siteManager?: string | string[];
+    /** The Site Manager's harness: unset, `architectHarness`, then detection from its command. */
+    siteManagerHarness?: string;
+  };
+  /**
+   * The Site Manager (Spec 2041). Machine-level, like `mailbox`: read from
+   * `~/.codev/config.json` through {@link loadMachineConfig}, never from a project.
+   */
+  siteManager?: {
+    /** Start the Site Manager with Tower. Default true. */
+    enabled?: boolean;
+    /** Where `afx workspace setup` clones a repository when it is given no directory. */
+    workspacesDir?: string;
   };
   /** Custom harness provider definitions. Keys are harness names, values define role injection. */
   harness?: Record<string, {
@@ -433,24 +450,7 @@ export function resolveLocalConfigPath(workspaceRoot: string): string | null {
  * disabled" (see `mergeConfigLayer`).
  */
 export function loadConfig(workspaceRoot: string): CodevConfig {
-  let merged: CodevConfig = defaultConfigForHost();
-
-  // Layer 2: remote framework base config (if cached)
-  const cacheDir = _getFrameworkCacheDir();
-  if (cacheDir) {
-    const cacheConfigPath = resolve(cacheDir, 'config.json');
-    const cacheConfig = readJsonFile(cacheConfigPath);
-    if (cacheConfig) {
-      merged = mergeConfigLayer(merged, cacheConfig);
-    }
-  }
-
-  // Layer 3: global config
-  const globalPath = resolve(homedir(), '.codev', 'config.json');
-  const globalConfig = readJsonFile(globalPath);
-  if (globalConfig) {
-    merged = mergeConfigLayer(merged, globalConfig);
-  }
+  let merged = loadMachineLayers();
 
   // Layer 4: project config (also checks for legacy af-config.json)
   const projectPath = resolveProjectConfigPath(workspaceRoot);
@@ -493,6 +493,71 @@ export function loadConfig(workspaceRoot: string): CodevConfig {
   validateConsultationConfig(merged.porch?.consultation, workspaceRoot);
 
   return merged;
+}
+
+/** Layers 1–3 of {@link loadConfig}: the defaults, the framework cache and the user's global file. */
+function loadMachineLayers(): CodevConfig {
+  let merged: CodevConfig = defaultConfigForHost();
+
+  // Layer 2: remote framework base config (if cached)
+  const cacheDir = _getFrameworkCacheDir();
+  if (cacheDir) {
+    const cacheConfigPath = resolve(cacheDir, 'config.json');
+    const cacheConfig = readJsonFile(cacheConfigPath);
+    if (cacheConfig) {
+      merged = mergeConfigLayer(merged, cacheConfig);
+    }
+  }
+
+  // Layer 3: global config
+  const globalPath = resolve(homedir(), '.codev', 'config.json');
+  const globalConfig = readJsonFile(globalPath);
+  if (globalConfig) {
+    merged = mergeConfigLayer(merged, globalConfig);
+  }
+  return merged;
+}
+
+/**
+ * The machine's config (Spec 2041): defaults, the framework cache and `~/.codev/config.json`,
+ * with no project or project-local layer, since what reads it (the Site Manager) belongs to no
+ * project. Validates what a machine-level reader uses: custom harness definitions and the
+ * `siteManager` section. A malformed value throws, naming the key.
+ */
+export function loadMachineConfig(): CodevConfig {
+  const merged = loadMachineLayers();
+  if (merged.harness) {
+    for (const [name, def] of Object.entries(merged.harness)) {
+      validateCustomHarnessConfig(name, def);
+    }
+  }
+  validateSiteManagerConfig(merged);
+  return merged;
+}
+
+function validateSiteManagerConfig(config: CodevConfig): void {
+  const section: unknown = config.siteManager;
+  if (section !== undefined) {
+    if (!isPlainObject(section)) {
+      throw new Error(`siteManager in ~/.codev/config.json must be an object, got ${JSON.stringify(section)}`);
+    }
+    if (section.enabled !== undefined && typeof section.enabled !== 'boolean') {
+      throw new Error(`siteManager.enabled in ~/.codev/config.json must be true or false, got ${JSON.stringify(section.enabled)}`);
+    }
+    if (section.workspacesDir !== undefined && (typeof section.workspacesDir !== 'string' || section.workspacesDir === '')) {
+      throw new Error(`siteManager.workspacesDir in ~/.codev/config.json must be a directory path, got ${JSON.stringify(section.workspacesDir)}`);
+    }
+  }
+  const shell = config.shell ?? {};
+  const command: unknown = shell.siteManager;
+  const commandIsValid = typeof command === 'string'
+    || (Array.isArray(command) && command.every((part) => typeof part === 'string'));
+  if (command !== undefined && !commandIsValid) {
+    throw new Error(`shell.siteManager in ~/.codev/config.json must be a command string or an array of strings, got ${JSON.stringify(command)}`);
+  }
+  if (shell.siteManagerHarness !== undefined && typeof shell.siteManagerHarness !== 'string') {
+    throw new Error(`shell.siteManagerHarness in ~/.codev/config.json must be a harness name, got ${JSON.stringify(shell.siteManagerHarness)}`);
+  }
 }
 
 /**

@@ -8,7 +8,8 @@ import http from 'node:http';
 import { logger, fatal } from '../utils/logger.js';
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { getConfig } from '../utils/config.js';
-import { DEFAULT_TOWER_PORT, AGENT_FARM_DIR, TowerClient } from '../lib/tower-client.js';
+import { AGENT_FARM_DIR, TowerClient } from '../lib/tower-client.js';
+import { towerPort } from '../lib/tower-port.js';
 import { checkTower } from '../lib/tower-check.js';
 import { listProcessCensus } from '../servers/process-census.js';
 import { ensureLocalKey } from '@cluesmith/codev-core/auth';
@@ -256,7 +257,7 @@ export { getProcessesOnPort } from '../utils/port.js';
  * Start the tower dashboard
  */
 export async function towerStart(options: TowerStartOptions = {}): Promise<void> {
-  const port = options.port || DEFAULT_TOWER_PORT;
+  const port = towerPort(options.port);
   const wait = shouldWaitForTowerStart(options);
 
   // Issue #1118: `--dry-run-migration` previews the state.db→global.db one-off
@@ -446,7 +447,7 @@ export async function towerStart(options: TowerStartOptions = {}): Promise<void>
  * Stop the tower dashboard
  */
 export async function towerStop(options: TowerStopOptions = {}): Promise<void> {
-  const port = options.port || DEFAULT_TOWER_PORT;
+  const port = towerPort(options.port);
   const forceKill = options.forceKillAllChildProcesses || false;
 
   logger.header(forceKill ? 'Force-Killing Tower and All Child Processes' : 'Stopping Tower');

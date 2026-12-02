@@ -500,7 +500,8 @@ async function runIsolatedTower(afx, { restart = false } = {}) {
   const port = String(await freePort());
   // SHELLPER_SOCKET_DIR too: the boot-time orphan sweep is scoped by socket dir, so a shared
   // ~/.codev/run would let this empty-DB Tower treat a live install's shellpers as orphans.
-  const env = { ...process.env, CODEV_AGENT_FARM_DIR: stateDir, SHELLPER_SOCKET_DIR: path.join(stateDir, 'run') };
+  // Spec 2041: a test Tower never starts a real-harness Site Manager.
+  const env = { ...process.env, CODEV_AGENT_FARM_DIR: stateDir, SHELLPER_SOCKET_DIR: path.join(stateDir, 'run'), CODEV_TOWER_SITE_MANAGER: 'off' };
   const logFile = path.join(stateDir, 'tower.log');
   const readLog = () => {
     if (existsSync(logFile)) return readFileSync(logFile).toString();
@@ -726,7 +727,13 @@ async function probeCodexSandbox() {
     if (problems.length > 0) return { ...result, failure: problems.join('; ') };
     return result;
   } finally {
-    rmSync(prefix, { recursive: true, force: true });
+    // codex's sandbox helper can still hold its binary here (EBUSY on windows-11-arm): the
+    // measurement above stands, and the temp install is left behind, said once on stderr.
+    try {
+      rmSync(prefix, { recursive: true, force: true });
+    } catch (err) {
+      console.error(`codexSandbox: left ${prefix} behind (${err.code ?? err.message})`);
+    }
   }
 }
 

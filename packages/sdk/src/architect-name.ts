@@ -12,6 +12,8 @@
  * process env, stays in the agent-farm package.)
  */
 
+import { SITE_MANAGER_ADDRESS } from './address.js';
+
 export const ARCHITECT_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 export const MAX_ARCHITECT_NAME_LENGTH = 64;
 
@@ -27,6 +29,9 @@ export const DEFAULT_ARCHITECT_NAME = 'main';
  * and is rejected here. Pre-#786, `main` was rejected only by collision check
  * at the add-architect call site (which depended on a race-free in-memory map);
  * rejecting in the pure validator is more robust.
+ *
+ * Spec 2041: `manager` is reserved too. It is the word that addresses the Site Manager, so
+ * it cannot be taken as an architect's name, as it cannot as a workspace name or an id.
  */
 export function validateArchitectName(name: string): string | null {
   if (!name) {
@@ -34,6 +39,9 @@ export function validateArchitectName(name: string): string | null {
   }
   if (name === DEFAULT_ARCHITECT_NAME) {
     return `Architect name '${DEFAULT_ARCHITECT_NAME}' is reserved for the workspace's default architect.`;
+  }
+  if (name.toLowerCase() === SITE_MANAGER_ADDRESS) {
+    return `Architect name '${SITE_MANAGER_ADDRESS}' is reserved: \`${SITE_MANAGER_ADDRESS}\` addresses the Site Manager.`;
   }
   if (name.length > MAX_ARCHITECT_NAME_LENGTH) {
     return `Architect name must be at most ${MAX_ARCHITECT_NAME_LENGTH} characters (got ${name.length}).`;

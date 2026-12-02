@@ -8,10 +8,10 @@
  * way to reach it beside it.
  */
 
-import type { AddressBookAgent, AddressBookResponse, AddressBookWorkspace } from '@cluesmith/codev-types';
+import type { AddressBookAgent, AddressBookResponse, AddressBookSiteManager, AddressBookWorkspace } from '@cluesmith/codev-types';
 import { logger } from '../utils/logger.js';
 import { getTowerClient } from '../lib/tower-client.js';
-import { architectSenderId, detectCurrentBuilderId, detectWorkspaceRoot } from './send.js';
+import { detectSender } from './send.js';
 import { olderTowerError } from '../utils/older-tower.js';
 
 export interface WorkspaceListOptions {
@@ -65,7 +65,8 @@ function workspaceHeader(workspace: AddressBookWorkspace, nameWidth: number): st
  * send to says so after it.
  */
 export function formatAddressBook(book: AddressBookResponse): string[] {
-  if (book.workspaces.length === 0) return ['No workspaces are registered with this Tower.'];
+  const machine = book.siteManager === undefined ? [] : siteManagerLines(book.siteManager);
+  if (book.workspaces.length === 0) return ['No workspaces are registered with this Tower.', ...machine];
 
   const nameWidth = Math.max(...book.workspaces.map((w) => workspaceLabel(w).length));
   const agents = book.workspaces.flatMap((w) => w.agents);
@@ -84,21 +85,37 @@ export function formatAddressBook(book: AddressBookResponse): string[] {
       lines.push(`${INDENT}${address}${GAP}${note === '' ? liveness : `${liveness.padEnd('no live terminal'.length)}${GAP}${note}`}`);
     }
   }
-  return lines;
+  return [...lines, ...machine];
+}
+
+/**
+ * The machine-scope block (Spec 2041): the Site Manager, after the workspaces and apart from
+ * them, never as one. Its line reads as an agent's does, with its state after it while it is
+ * not running, and what stops this caller sending to it when it cannot.
+ */
+function siteManagerLines(slot: AddressBookSiteManager): string[] {
+  const liveness = slot.live ? 'live' : 'no live terminal';
+  const notes: string[] = [];
+  if (slot.state.state !== 'running') notes.push(oneLine(slot.state.state));
+  if (!slot.sendable) notes.push('cannot be sent to from here');
+  const tail = notes.length === 0 ? liveness : `${liveness.padEnd('no live terminal'.length)}${GAP}${notes.join(', ')}`;
+  return ['', 'Site Manager (this Tower, in no workspace)', `${INDENT}${oneLine(slot.address)}${GAP}${tail}`];
 }
 
 export async function workspaceList(options: WorkspaceListOptions = {}): Promise<void> {
   // Who is asking, exactly as `afx send` says who is sending: the listing is of what THIS
   // caller may send to. A builder worktree whose id cannot be verified is an error here
   // too, not a reason to ask as somebody else (issue #1094).
+  // The Site Manager asks with no workspace (Spec 2041), so its listing is of the
+  // workspace-qualified addresses it may write.
   let from: string;
+  let workspace: string | undefined;
   try {
-    from = detectCurrentBuilderId() ?? architectSenderId();
+    ({ from, workspace } = detectSender());
   } catch (err) {
     logger.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
   }
-  const workspace = detectWorkspaceRoot() ?? undefined;
 
   const client = getTowerClient();
   if (!(await client.isRunning())) {

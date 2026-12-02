@@ -28,7 +28,7 @@ import { sanitizeAgentEnv, withTowerPort } from '../../lib/agent-env.js';
 const execAsync = promisify(exec);
 import type { SessionManager } from '../../terminal/session-manager.js';
 import type { PtySessionInfo } from '../../terminal/pty-session.js';
-import type { AddressBookResponse, AgentAddress, BuilderSpawnedPayload, DashboardState, ArchitectState, TowerVersionInfo, TowerLiveness, HeldMessage, SetWorkspaceAddressNameResponse, InboxDismissResponse, InboxReleaseResponse } from '@cluesmith/codev-types';
+import type { AddressBookResponse, AgentAddress, BuilderSpawnedPayload, DashboardState, ArchitectState, TowerVersionInfo, TowerLiveness, HeldMessage, SetWorkspaceAddressNameResponse, InboxDismissResponse, InboxReleaseResponse, SiteManagerAction } from '@cluesmith/codev-types';
 import {
   getArchitectByName,
   getArchitects,
@@ -41,6 +41,7 @@ import { isSameWorkspace, validateProposedName, workspaceAddressName } from '../
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 import { DEFAULT_COLS, defaultSessionOptions } from '../../terminal/index.js';
 import type { SSEClient, WorkspaceTerminals } from './tower-types.js';
+import { isWorkspaceSession } from './tower-types.js';
 import type { TerminalManager } from '../../terminal/pty-manager.js';
 import { parseJsonBody, isRequestAllowed, isAllowedOrigin, isAllowedHost, getExpectedKey, escapeHtml, decideForwardAuthorization, ideForwardSetCookie } from '../utils/server-utils.js';
 import {
@@ -88,11 +89,14 @@ import {
   crossWorkspaceOrigin,
   runningWorkspacePaths,
   peerSenderOf,
+  isSiteManagerSender,
   type MessageRecipient,
   type ResolveError,
   type ResolveResult,
   type SenderContext,
+  type SiteManagerResolveResult,
 } from './tower-messages.js';
+import { siteManagerHoldNote, siteManagerPresence } from './site-manager-presence.js';
 import { addressBook } from './tower-address-book.js';
 import { handleCommandRoute, COMMAND_ROUTE } from './command-relay.js';
 import { handleCanvasRoute, CANVAS_ROUTE_PREFIX } from './canvas-relay.js';
@@ -102,7 +106,7 @@ import { outboxMessageBody, outboxMessageView, peerNamer } from '../peer/surface
 import { getOutbox } from '../peer/store.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { PeerSendHeldOnFaultError, type PeerSendResult } from '../peer/sender.js';
-import { isRemoteAddress, localAddressOnlyMessage, namesATower } from '../utils/agent-names.js';
+import { agentIdReservationError, isRemoteAddress, localAddressOnlyMessage, namesATower } from '../utils/agent-names.js';
 import { formatAddress } from '@cluesmith/codev-sdk/address';
 import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
 import {
@@ -110,6 +114,7 @@ import {
   formatArchitectToBuilderMessage,
   formatBuilderMessage,
   formatCrossWorkspaceMessage,
+  formatSiteManagerMessage,
   formatUserViaVsCodeMessage,
   formatUserViaDecisionsTabMessage,
   isSafeSenderId,
@@ -121,7 +126,7 @@ import {
 import type { PtySession } from '../../terminal/pty-session.js';
 import { writeMessageToSession, writeEscapeToSession, writeStrategyForApp } from './message-write.js';
 import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession } from './mailbox-wiring.js';
-import { deliverAgentMailSerialized, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
+import { deliverAgentMailSerialized, scopeLabel, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
 import { deliverCronMail, CRON_SENDER, type CronDeliveryResult } from './cron-delivery.js';
 import {
   enqueue as enqueueMailbox,
@@ -135,6 +140,7 @@ import {
   reportedReason as reportedMailboxReason,
   reportedDetail as reportedMailboxDetail,
   type EnqueueInput,
+  type MailScope,
 } from '../db/mailbox.js';
 import type { DbMailbox, MailboxReason } from '../db/types.js';
 import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
@@ -183,14 +189,14 @@ import { getGlobalDb, GLOBAL_CURRENT_VERSION } from '../db/index.js';
 import { listProcessCensus } from './process-census.js';
 import { containsBuildersSegment } from '../utils/builder-worktree-identity.js';
 import {
-  SHELLPER_MARKER,
   computeRegisteredShellperPids,
   findHuskShellpers,
   sweepShellperHusks,
   resolveHuskGraceMs,
   startTimeLookupFor,
 } from './shellper-husk-sweep.js';
-import { isShellperInScope } from '../../terminal/shellper-cmdline.js';
+import { fleetMemory, isTowerShellper, readSiteStatus, towerSiteStatusSources } from './site-status.js';
+import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
 import type { CronTask } from './tower-cron.js';
 import {
   getWorkspaceTerminals,
@@ -212,6 +218,7 @@ import {
   getActiveShellLabels,
   updateTerminalLabel,
 } from './tower-terminals.js';
+import { getSiteManagerStatus, isSiteManagerTerminal, siteManagerAction } from './site-manager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -280,6 +287,14 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/terminals':  (req, res, _url, ctx) => handleTerminalCreate(req, res, ctx),
   'GET /api/terminals':   (_req, res) => handleTerminalList(res),
   'GET /api/status':      (req, res) => handleStatus(req, res),
+  // Spec 2041: the Site Manager's state and controls. Not tunnel-blocked on purpose: the
+  // landing page's Start, Stop and Restart work through Codev Cloud's proxy, as launch does.
+  'GET /api/site-manager': (_req, res) => handleSiteManagerState(res),
+  'POST /api/site-manager/start':   (_req, res) => handleSiteManagerAction(res, 'start'),
+  'POST /api/site-manager/stop':    (_req, res) => handleSiteManagerAction(res, 'stop'),
+  'POST /api/site-manager/restart': (_req, res) => handleSiteManagerAction(res, 'restart'),
+  // Spec 2041: how the machine stands (site status), behind the key like every non-public route.
+  'GET /api/site':        (_req, res, _url, ctx) => handleSiteStatus(res, ctx),
   'POST /api/shutdown':   (req, res, _url, ctx) => handleShutdown(req, res, ctx),
   'GET /api/version':     (_req, res, _url, ctx) => handleVersion(res, ctx),
   'GET /api/overview':    (_req, res, url, ctx) => handleOverview(res, url, undefined, ctx),
@@ -301,6 +316,14 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/create':     (req, res, _url, ctx) => handleCreateWorkspace(req, res, ctx),
   'POST /api/launch':     (req, res) => handleLaunchInstance(req, res),
   'POST /api/stop':       (req, res) => handleStopInstance(req, res),
+  // Spec 2041: the purge after `afx workspace remove` deleted the directory; refuses while it
+  // exists or anything runs. `dryRun` reports the same check without changing anything.
+  [`POST ${REMOVE_RECORDS_ROUTE}`]: (req, res, _url, ctx) =>
+    handleRemoveRecords(req, res, towerWorkspaceRemovalDeps(
+      () => ctx.getShellperManager()?.socketDir ?? null,
+      // The workspace left Recent, and mail it sent to other workspaces may have been cancelled.
+      () => ctx.broadcastNotification({ type: 'overview-changed', title: 'Workspace removed', body: 'records purged' }),
+    )),
   'POST /api/send':       (req, res, _url, ctx) => handleSend(req, res, ctx),
   'GET /api/inbox':       (_req, res, url) => handleInboxList(res, url),
   'GET /api/address-book': (_req, res, url) => handleAddressBook(res, url),
@@ -644,19 +667,12 @@ async function computeFleetHealthFields(
   try {
     const census = await listProcessCensus();
 
-    const inScopePids = new Set<number>();
-    let fleetRssKb = 0;
-    for (const entry of census) {
-      if (entry.cmdline.includes(SHELLPER_MARKER) && isShellperInScope(entry.cmdline, shellperManager.socketDir)) {
-        inScopePids.add(entry.pid);
-        fleetRssKb += entry.rssKb;
-      }
-    }
-    for (const entry of census) {
-      if (inScopePids.has(entry.ppid)) {
-        fleetRssKb += entry.rssKb;
-      }
-    }
+    // The same fleet figure site status reports (Spec 2041), from one shared definition.
+    const { shellperPids: inScopePids, fleetRssKb } = fleetMemory(
+      census,
+      (cmdline) => isTowerShellper(cmdline, shellperManager.socketDir),
+      new Map(),
+    );
 
     const registered = await computeRegisteredShellperPids(getGlobalDb(), startTimeLookupFor(census));
     let unregisteredShellperCount = 0;
@@ -1273,6 +1289,13 @@ async function handleTerminalCreate(
     const roleId = typeof body.roleId === 'string' ? body.roleId : null;
     const requestPersistence = body.persistent === true;
 
+    // Spec 2041: `manager` is the Site Manager's word, never a builder's or a shell's id.
+    const reservedId = termType && roleId !== null ? agentIdReservationError(roleId) : null;
+    if (reservedId) {
+      sendJson(res, 400, { error: 'INVALID_PARAMS', message: reservedId });
+      return;
+    }
+
     // Spec 1658: on Windows a client's POSIX shell (`/bin/sh -lc ...`) runs in
     // the resolved Git Bash, never System32's WSL launcher.
     if (isWindows() && command) {
@@ -1386,7 +1409,9 @@ async function handleTerminalCreate(
 
 function handleTerminalList(res: http.ServerResponse): void {
   const manager = getTerminalManager();
-  const terminals = manager.listSessions();
+  // Spec 2041: the Site Manager's terminal belongs to no workspace, so it is not listed with
+  // the workspace terminals.
+  const terminals = manager.listSessions().filter((session) => !isSiteManagerTerminal(session.id));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ terminals }));
 }
@@ -1562,7 +1587,7 @@ async function handleTerminalRoutes(
         return;
       }
 
-      if (dbSession.type !== 'shell') {
+      if (dbSession.type !== 'shell' || !isWorkspaceSession(dbSession)) {
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Cannot rename builder/architect terminals' }));
         return;
@@ -1604,7 +1629,34 @@ async function handleStatus(req: http.IncomingMessage, res: http.ServerResponse)
   const viaTunnel = req.headers[TUNNEL_PROXY_HEADER] === '1';
   const [instances, available] = await Promise.all([getInstances(), ideAvailability(viaTunnel)]);
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ instances, ide: { available, viaTunnel } }));
+  res.end(JSON.stringify({ instances, ide: { available, viaTunnel }, siteManager: getSiteManagerStatus() }));
+}
+
+/**
+ * `GET /api/site` (Spec 2041): site status, the shared `SiteStatus`. Quick reads only: the harness
+ * lines come from the background refresher's last run, never a check started here.
+ */
+async function handleSiteStatus(res: http.ServerResponse, ctx: RouteContext): Promise<void> {
+  const status = await readSiteStatus(towerSiteStatusSources(() => ctx.getShellperManager()?.socketDir ?? null));
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(status));
+}
+
+/** `GET /api/site-manager` (Spec 2041): the Site Manager's state, the shared `SiteManagerState`. */
+function handleSiteManagerState(res: http.ServerResponse): void {
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(getSiteManagerStatus()));
+}
+
+/**
+ * `POST /api/site-manager/<action>` (Spec 2041): start, stop or restart it. Serialised and
+ * idempotent in `site-manager.ts`; the answer is a `SiteManagerActionResponse`, 200 even when a
+ * start failed, whose state then says `failed` and why.
+ */
+async function handleSiteManagerAction(res: http.ServerResponse, action: SiteManagerAction): Promise<void> {
+  const result = await siteManagerAction(action);
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(result));
 }
 
 /**
@@ -2175,7 +2227,9 @@ function sendResolveError(res: http.ServerResponse, err: ResolveError): void {
  * stored under their SPECIFIC architect name (reverse-mapped from the terminal),
  * everything else under its resolved agent id.
  */
-function liveTargetIdentity(result: ResolveResult): { toAgent: string; isArchitectTarget: boolean } {
+function liveTargetIdentity(result: ResolveResult | SiteManagerResolveResult): { toAgent: string; isArchitectTarget: boolean } {
+  // The Site Manager (Spec 2041) is no architect, and is addressed by its one word.
+  if (result.workspacePath === null) return { toAgent: result.agent, isArchitectTarget: false };
   const archName = architectNameForTerminal(result.workspacePath, result.terminalId);
   return { toAgent: archName ?? result.agent, isArchitectTarget: archName !== null };
 }
@@ -2232,9 +2286,27 @@ function formatMessageForTarget(
   const { agent: toAgent, isArchitect: isArchitectTarget } = recipient;
   const from = sender.id;
 
+  // Spec 2041: a message from the Site Manager says so, with the reply that reaches it from
+  // anywhere on this Tower. It belongs to no workspace, so it sends with none.
+  if (from !== undefined && sender.workspace === UNKNOWN_SENDER_WORKSPACE && isSiteManagerSender({ id: from })) {
+    return formatSiteManagerMessage(toAgent, message, raw);
+  }
+
   if (!raw && from !== undefined && !NON_AGENT_SENDERS.has(from) && sender.workspace !== UNKNOWN_SENDER_WORKSPACE) {
     const origin = crossWorkspaceOrigin({ id: from, workspace: sender.workspace }, recipient);
     if (origin !== null) return formatCrossWorkspaceMessage(origin, toAgent, isArchitectTarget, message);
+  }
+
+  // Spec 2041: to the Site Manager from a sender with no address to give (none in a workspace,
+  // or not an agent): its header names the sender as it can, and carries no reply line, since
+  // the Site Manager writes only workspace-qualified addresses and this sender has none.
+  if (recipient.workspacePath === null) {
+    if (raw) return message;
+    // A plain shell sends as `architect` (or `architect:<name>`), and its header says so.
+    if (from === undefined || from === 'architect' || from.startsWith('architect:')) {
+      return formatArchitectMessage(toAgent, message, undefined, false, from);
+    }
+    return formatBuilderMessage(from, toAgent, message);
   }
 
   // #1494: a human's approval relayed by the VS Code extension gets its own
@@ -2382,10 +2454,10 @@ function holdAndRespond(
   const row = enqueueMailbox(getGlobalDb(), { ...input, reason });
   ctx.log(
     'INFO',
-    `Message held (${reason}) → ${input.toAgent} @ ${path.basename(input.workspacePath)} (mailbox ${row.id.slice(0, 8)}...)`,
+    `Message held (${reason}) → ${input.toAgent} @ ${scopeLabel(input.workspacePath)} (mailbox ${row.id.slice(0, 8)}...)`,
   );
   // A new held row appeared → refresh the held-count indicator (Spec 1313, Phase 7).
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: `held ${reason}`, workspace: input.workspacePath });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: `held ${reason}`, workspace: input.workspacePath ?? undefined });
   sendJson(res, 200, {
     ok: true,
     terminalId: input.terminalId ?? null,
@@ -2400,7 +2472,28 @@ function holdAndRespond(
     detail: null,
     mailboxId: row.id,
     bodyLength: Buffer.byteLength(input.body, 'utf8'),
+    ...recipientNoteFor(input.workspacePath),
   });
+}
+
+/**
+ * Spec 2041 (R1): beside a hold on mail to the Site Manager, why it cannot take mail now, in
+ * words for a person: not ready (waiting on a prompt in its terminal), starting, stopped or
+ * failed. Additive and present only then; the hold's reason is unchanged.
+ */
+function recipientNoteFor(scope: MailScope): { recipientNote?: string } {
+  if (scope !== null) return {};
+  const presence = siteManagerPresence();
+  const note = presence === null ? null : siteManagerHoldNote(presence.state());
+  return note === null ? {} : { recipientNote: note };
+}
+
+/**
+ * The sender's workspace as a mailbox row records it: the Site Manager's own sends record
+ * none, since it belongs to none (Spec 2041); every other sender's is as given.
+ */
+function storedSenderWorkspace(sender: SenderContext, senderWorkspace: string): string | null {
+  return isSiteManagerSender(sender) ? null : senderWorkspace;
 }
 
 /** Machine-readable reason paired with `degraded: true` on an operator send response. */
@@ -2483,7 +2576,8 @@ function handleDelayedSend(
   const notBefore = now + deliverAfter * 1000;
 
   // Resolve to a canonical AGENT — live first, then registry (known agent, no live PTY yet).
-  let workspacePath: string;
+  // The scope is null for the Site Manager (Spec 2041).
+  let workspacePath: MailScope;
   let toAgent: string;
   let isArchitectTarget: boolean;
   let terminalId: string | null;
@@ -2524,13 +2618,13 @@ function handleDelayedSend(
     body: message,
     formattedMessage,
     fromAgent: from ?? null,
-    fromWorkspace: senderWorkspace,
+    fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
     noEnter,
     terminalId,
     notBefore,
   });
   // A new held (scheduled) row appeared → refresh the held-count indicator (Phase 7).
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'scheduled', workspace: workspacePath });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'scheduled', workspace: workspacePath ?? undefined });
 
   if (interrupt) {
     // Change 2 reshape: an in-memory timer that fires ONLY the Ctrl+C at due time. It writes
@@ -2811,7 +2905,7 @@ async function handleSend(
               raw,
             ),
             fromAgent: from ?? null,
-            fromWorkspace: senderWorkspace,
+            fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
             noEnter,
             terminalId: null,
           },
@@ -2854,7 +2948,7 @@ async function handleSend(
         body: message,
         formattedMessage: formatMessageForTarget(recipient, frameSender, message, raw),
         fromAgent: from ?? null,
-        fromWorkspace: senderWorkspace,
+        fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
         noEnter,
         terminalId: result.terminalId,
       },
@@ -2885,7 +2979,7 @@ async function handleSend(
         body: message,
         formattedMessage: formatMessageForTarget(recipient, frameSender, message, raw),
         fromAgent: from ?? null,
-        fromWorkspace: senderWorkspace,
+        fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
         noEnter,
         terminalId: result.terminalId,
       },
@@ -2917,7 +3011,7 @@ async function handleSend(
     broadcastMessage({
       type: 'message',
       from: { project: path.basename(senderWorkspace), agent: from ?? 'unknown' },
-      to: { project: path.basename(result.workspacePath), agent: toAgent },
+      to: { ...(result.workspacePath === null ? {} : { project: path.basename(result.workspacePath) }), agent: toAgent },
       content: '<ESC>',
       metadata: { raw: true, source: 'api', escape: true },
       timestamp: new Date().toISOString(),
@@ -2949,7 +3043,7 @@ async function handleSend(
       body: message,
       formattedMessage,
       fromAgent: from ?? null,
-      fromWorkspace: senderWorkspace,
+      fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
       noEnter,
       terminalId: result.terminalId,
     });
@@ -3014,7 +3108,7 @@ async function handleSend(
     broadcastMessage({
       type: 'message',
       from: { project: path.basename(senderWorkspace), agent: from ?? 'unknown' },
-      to: { project: path.basename(result.workspacePath), agent: toAgent },
+      to: { ...(result.workspacePath === null ? {} : { project: path.basename(result.workspacePath) }), agent: toAgent },
       content: message,
       metadata: { raw, source: 'api' },
       timestamp: new Date().toISOString(),
@@ -3047,7 +3141,7 @@ async function handleSend(
     body: message,
     formattedMessage,
     fromAgent: from ?? null,
-    fromWorkspace: senderWorkspace,
+    fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
     noEnter,
     terminalId: result.terminalId,
   });
@@ -3124,7 +3218,7 @@ async function handleSend(
   // The message stayed held → a new held row is in the set; refresh the indicator
   // count (Spec 1313, Phase 7). The delivered branch above needs no fire — the
   // delivery path's onHeldStateChange already broadcast when the row left the set.
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: `held ${reason}`, workspace: result.workspacePath });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: `held ${reason}`, workspace: result.workspacePath ?? undefined });
   sendJson(res, 200, {
     ok: true,
     terminalId: result.terminalId,
@@ -3136,6 +3230,7 @@ async function handleSend(
     detail,
     mailboxId: row.id,
     bodyLength,
+    ...recipientNoteFor(result.workspacePath),
   });
 }
 
@@ -3177,14 +3272,24 @@ async function handleSend(
 export function handleInboxList(res: http.ServerResponse, url: URL, workspaceOverride?: string): void {
   const scoped = workspaceOverride !== undefined;
   const rawWorkspace = workspaceOverride ?? url.searchParams.get('workspace');
+  // Spec 2041: `?scope=machine` lists the machine-scope mail, the Site Manager's, which no
+  // workspace holds; `afx inbox` asks for it from the Site Manager's terminal. Only on the
+  // Tower-level route, never beside a workspace: a scoped call keeps to its workspace.
+  const machineScope = !scoped && url.searchParams.get('scope') === 'machine';
+  if (machineScope && rawWorkspace) {
+    sendJson(res, 400, { error: 'INVALID_PARAMS', message: 'Give either ?scope=machine or ?workspace=, not both.' });
+    return;
+  }
   // Normalize to the stored realpath key (mailbox workspace_path is normalized at
   // enqueue — tower-routes handleSend / holdAndRespond — matching overview.ts). Without
   // this a symlinked workspace root would miss its own held rows.
   // `scoped ? '' : undefined` on the empty branch: '' matches no workspace_path, so a scoped
   // call with a blank override returns nothing rather than widening to every workspace.
-  const workspace = rawWorkspace
-    ? normalizeWorkspacePath(rawWorkspace)
-    : (scoped ? '' : undefined);
+  const workspace: MailScope | undefined = machineScope
+    ? null
+    : rawWorkspace
+      ? normalizeWorkspacePath(rawWorkspace)
+      : (scoped ? '' : undefined);
   const rows = listHeldMailbox(getGlobalDb(), workspace);
   // Annotated, not inferred: `HeldMessage` is the shared contract this route owes its
   // clients, so a projection that drifts from it (a dropped field, or a `body` slipping in)
@@ -3254,7 +3359,7 @@ function handleInboxDismiss(
   const dismissing = getMailboxById(db, id);
   if (dismissMailbox(db, id)) {
     ctx.broadcastNotification({
-      type: 'overview-changed', title: 'Held mail changed', body: 'dismissed', workspace: dismissing?.workspace_path,
+      type: 'overview-changed', title: 'Held mail changed', body: 'dismissed', workspace: dismissing?.workspace_path ?? undefined,
     });
     ctx.log('INFO', `Inbox: dismissed held message ${id.slice(0, 8)}...`);
     sendJson(res, 200, { ok: true, kind: 'mailbox' } satisfies InboxDismissResponse);
@@ -3325,11 +3430,17 @@ async function handleInboxRelease(
     return;
   }
   const db = getGlobalDb();
+  // Spec 2041: only remote mail is held for release, and remote mail is never machine scope.
+  // Checked before the release is written, so a row that breaks this is never left released.
+  if (getMailboxById(db, id)?.workspace_path === null) {
+    throw new Error(`inbox release: message ${id} is machine scope, which remote mail never is`);
+  }
   if (!releaseMailbox(db, id)) {
     sendJson(res, 404, { error: 'NOT_FOUND', message: `No message held for release with id '${id}'` });
     return;
   }
   const row = getMailboxById(db, id)!;
+  if (row.workspace_path === null) throw new Error(`inbox release: message ${id} became machine scope`);
   ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'released', workspace: row.workspace_path });
   ctx.log('INFO', `Inbox: released message ${id.slice(0, 8)}... for ${row.to_agent}; it is delivered through the gate`);
   void getMailboxDrainer().scheduleDrain(row.workspace_path, row.to_agent);

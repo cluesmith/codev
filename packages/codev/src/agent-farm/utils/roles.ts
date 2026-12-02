@@ -9,7 +9,8 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { resolveCodevFile } from '../../lib/skeleton.js';
+import { homedir } from 'node:os';
+import { getSkeletonDir, resolveCodevFile } from '../../lib/skeleton.js';
 
 export interface RoleConfig {
   codevDir: string;
@@ -77,4 +78,24 @@ export function loadRolePrompt(config: RoleConfig, roleName: string): RolePrompt
     content: readFileSync(result.path, 'utf-8'),
     source: result.source,
   };
+}
+
+/** The Site Manager's role, by name (Spec 2041). */
+export const SITE_MANAGER_ROLE = 'site-manager';
+
+/**
+ * Where the Site Manager's role prompt comes from (Spec 2041): the user's override at
+ * `~/.codev/roles/site-manager.md`, else the package skeleton. Two steps, and never a
+ * workspace: the Site Manager belongs to none, so this is deliberately not
+ * `resolveCodevFile`, which would also look in `<root>/.codev/`, `<root>/codev/` and a
+ * root-keyed cache.
+ *
+ * Returns null when neither exists, which only a broken install can give.
+ */
+export function findSiteManagerRolePath(opts: { homeDir?: string; skeletonDir?: string } = {}): RolePromptPath | null {
+  const override = resolve(opts.homeDir ?? homedir(), '.codev', 'roles', `${SITE_MANAGER_ROLE}.md`);
+  if (existsSync(override)) return { path: override, source: 'local' };
+  const bundled = resolve(opts.skeletonDir ?? getSkeletonDir(), 'roles', `${SITE_MANAGER_ROLE}.md`);
+  if (existsSync(bundled)) return { path: bundled, source: 'bundled' };
+  return null;
 }

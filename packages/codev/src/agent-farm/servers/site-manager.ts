@@ -1,0 +1,1121 @@
+/**
+ * The Site Manager's session (Spec 2041): the one agent of a site, in machine scope.
+ *
+ * Tower starts one Site Manager when it starts, in its home `<agent-farm dir>/site-manager/`,
+ * with the command and harness from the machine config only. It persists its terminal
+ * session in machine scope (a `terminal_sessions` row with a NULL workspace, type
+ * `site-manager`) and its resumable conversation id in the one-row `site_manager` table. The
+ * shellper restarts its harness when it exits, with the architects' crash-loop guard; on a
+ * Tower restart the startup reconcile hands its row here and it is reconnected to the same
+ * live process, before the #341 orphan sweep.
+ *
+ * Its live terminal handle is held here, never in `workspaceTerminals`, whose keys are listed
+ * as workspaces. Nothing here registers a workspace.
+ *
+ * Its state is the shared `SiteManagerState` contract: `starting` from each launch until its
+ * ready prompt is seen, `running` once it is (or at once, for a harness whose screen cannot be
+ * read), `not-ready` when no ready prompt appeared within the grace period, `stopped`, `off` and
+ * `failed`. A person starts, stops and restarts it through {@link siteManagerAction}; those and
+ * Tower's own start run one at a time, so there is never more than one Site Manager.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { loadMachineConfig } from '../../lib/config.js';
+import { isUnderTestRunner } from '../../lib/test-env.js';
+import { isWindows } from '../../lib/platform.js';
+import { findOnHostPath } from '../../lib/host-executable.js';
+import { sanitizeAgentEnv, withTowerPort } from '../../lib/agent-env.js';
+import { getGlobalDb } from '../db/index.js';
+import { getSiteManagerRecord, setSiteManagerRecord } from '../state.js';
+import { resolveSiteManagerShell, type SiteManagerShell } from '../utils/config.js';
+import { findSiteManagerRolePath } from '../utils/roles.js';
+import { SITE_MANAGER_ENV, SITE_MANAGER_ENV_VALUE } from '../utils/site-manager-identity.js';
+import { siteManagerHome } from '../utils/site-manager-home.js';
+import { defaultSessionOptions } from '../../terminal/index.js';
+import {
+  isIdentityRefused,
+  isShellperPidReused,
+  type CrashLoopFallback,
+  type FreshLaunch,
+  type ReconnectRestartOptions,
+  type SessionManager,
+} from '../../terminal/session-manager.js';
+import type { PtySession } from '../../terminal/pty-session.js';
+import {
+  SITE_MANAGER_NOT_READY_EVENT,
+  type SiteManagerAction,
+  type SiteManagerActionResponse,
+  type SiteManagerState,
+  type SiteManagerStateName,
+} from '@cluesmith/codev-types';
+import { SITE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
+import type { GateProfile } from './render-gate.js';
+import { resolveProfile } from './gate-profiles.js';
+import { classifyAgentScreen, resolveProfileForSession } from './mailbox-wiring.js';
+import { reconcileArchitectSessionHolder } from './architect-session-holder.js';
+import { persistableCommand } from './tower-utils.js';
+import {
+  capRingSeed,
+  deleteTerminalSession,
+  getTerminalManager,
+  processExists,
+  rowReconnectAuth,
+  rowShellperAuth,
+  rowShellperSessionId,
+  saveSiteManagerSession,
+} from './tower-terminals.js';
+import type { DbTerminalSession } from './tower-types.js';
+import { setSiteManagerPresence } from './site-manager-presence.js';
+
+// ============================================================================
+// Names and switches
+// ============================================================================
+
+/** The test switch: `off` keeps the Site Manager off whatever the config says. */
+export const SITE_MANAGER_SWITCH_ENV = 'CODEV_TOWER_SITE_MANAGER';
+/** The test stub: replaces the Site Manager's command, never its harness config. */
+export const SITE_MANAGER_COMMAND_ENV = 'CODEV_TOWER_SITE_MANAGER_COMMAND';
+/** The role file Tower writes into the Site Manager's home on every launch. */
+export const SITE_MANAGER_ROLE_FILE = '.site-manager-role.md';
+const SITE_MANAGER_LABEL = 'Site Manager';
+/** The architects' restart policy (`launchInstance`), so the crash-loop guard is theirs. */
+const RESTART_DELAY_MS = 2000;
+const MAX_RESTARTS = 50;
+
+// The home has its own module, so a CLI command can name it without loading Tower.
+export { siteManagerHome };
+
+// ============================================================================
+// Settings
+// ============================================================================
+
+/** Whether this Tower runs a Site Manager, and with what. */
+export type SiteManagerSettings =
+  | { enabled: false; reason: string }
+  | { enabled: true; shell: SiteManagerShell };
+
+/**
+ * Read the Site Manager's settings: the test switch, then the machine config's
+ * `siteManager.enabled`, then its command and harness. Throws, naming the cause, on a
+ * malformed config, a retired or unknown harness, or a test Tower that would start a real
+ * harness.
+ *
+ * `startedByPerson`: a person's Start overrides `siteManager.enabled: false` for this Tower
+ * session (the config is unchanged). It never overrides the test switch or the test-runner
+ * guard, which keep a test Tower from ever starting a real harness.
+ */
+export function resolveSiteManagerSettings(
+  env: NodeJS.ProcessEnv = process.env,
+  loadConfig: typeof loadMachineConfig = loadMachineConfig,
+  options: { startedByPerson?: boolean } = {},
+): SiteManagerSettings {
+  const testSwitch = env[SITE_MANAGER_SWITCH_ENV] ?? '';
+  if (testSwitch === 'off') {
+    return { enabled: false, reason: `turned off for this Tower (${SITE_MANAGER_SWITCH_ENV}=off)` };
+  }
+  if (testSwitch !== '') {
+    throw new Error(`${SITE_MANAGER_SWITCH_ENV} must be "off" or unset, got ${JSON.stringify(testSwitch)}`);
+  }
+  const config = loadConfig();
+  if (config.siteManager?.enabled === false && !options.startedByPerson) {
+    return {
+      enabled: false,
+      reason: 'turned off in ~/.codev/config.json (siteManager.enabled: false); set it to true, or remove it, to start it with Tower',
+    };
+  }
+  const commandOverride = env[SITE_MANAGER_COMMAND_ENV] || undefined;
+  if (!commandOverride && isUnderTestRunner()) {
+    throw new Error(
+      `a Tower under a test runner never starts a real harness for the Site Manager; ` +
+      `set ${SITE_MANAGER_SWITCH_ENV}=off, or ${SITE_MANAGER_COMMAND_ENV} to a stub`,
+    );
+  }
+  return { enabled: true, shell: resolveSiteManagerShell(config, commandOverride) };
+}
+
+// ============================================================================
+// Status
+// ============================================================================
+
+/**
+ * How long after a launch its ready prompt may take before it is *not ready*. The plan's figure,
+ * confirmed by the cold starts measured in phase 4 (claude and codex in a fresh directory; see
+ * the builder thread). A slow boot inside it raises nothing.
+ */
+export const SITE_MANAGER_READY_GRACE_MS = 45_000;
+/** A test's grace period in ms, so a test need not wait out the real one. */
+export const SITE_MANAGER_READY_GRACE_ENV = 'CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS';
+/** How often its screen is read from a launch until it is ready, and once it is *not ready*. */
+export const READY_SAMPLE_MS = 1_000;
+export const NOT_READY_SAMPLE_MS = 5_000;
+
+/** The remedy for a Site Manager that is not ready, as `afx status` and `afx manager status` print it. */
+export const SITE_MANAGER_ATTACH_COMMAND = 'afx manager attach';
+
+/** The grace period in force: the test override when it is a whole number of ms, else the plan's. */
+export function readinessGraceMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env[SITE_MANAGER_READY_GRACE_ENV];
+  if (raw === undefined || raw === '') return SITE_MANAGER_READY_GRACE_MS;
+  const ms = Number(raw);
+  if (!Number.isInteger(ms) || ms < 0) {
+    throw new Error(`${SITE_MANAGER_READY_GRACE_ENV} must be a whole number of milliseconds, got ${JSON.stringify(raw)}`);
+  }
+  return ms;
+}
+
+/** Why a Site Manager is not ready: the text `afx status`, `afx manager status` and the notification carry. */
+export function notReadyReason(graceMs: number): string {
+  return `it has not reached its ready prompt within ${Math.round(graceMs / 1000)} s of starting; ` +
+    `its terminal is often showing the harness's folder-trust or sign-in prompt. ` +
+    `Run \`${SITE_MANAGER_ATTACH_COMMAND}\` to answer it`;
+}
+
+/** Whether the render gate can read this harness's screen (it has a screen profile for it). */
+function harnessHasScreenProfile(harness: string | null): boolean {
+  return harness !== null && resolveProfile({ command: harness }) !== null;
+}
+
+// ============================================================================
+// Readiness
+// ============================================================================
+
+/**
+ * One reading of its screen by the render gate's classifier:
+ * - `ready`: a clean, empty composer, its ready prompt;
+ * - `not-ready`: a screen the classifier reads that is not a ready prompt: a folder-trust or
+ *   sign-in dialog, a menu or text in the composer (no composer marker, or user text), or no
+ *   output yet;
+ * - `unreadable`: a screen the classifier cannot read at all: it finds a composer but not where
+ *   it ends (`no-region-end`, as on a harness whose status line has drifted from its profile,
+ *   #1858), or the classifier failed. Nothing is guessed from it either way.
+ */
+export type ReadinessReading =
+  | { kind: 'ready' }
+  | { kind: 'not-ready' }
+  | { kind: 'unreadable'; reason: string };
+
+/** The reason a harness's readiness cannot be read, as `afx status` and `afx manager status` print it. */
+export function unknownReadinessReason(why: string): string {
+  return `readiness cannot be read for this harness: ${why}`;
+}
+
+/** Why the classifier gave no verdict on a screen it found a composer on. */
+const NO_REGION_END_REASON =
+  "the render gate's classifier finds its composer but not where the composer ends (no-region-end)";
+
+/** Why there is no reading at all: the render gate has no screen profile for the harness. */
+const NO_PROFILE_REASON = 'the render gate has no screen profile for it';
+
+export interface ReadinessWatchOptions {
+  graceMs: number;
+  /** Read the screen now. A throw counts as unreadable, with its message. */
+  sample: () => Promise<ReadinessReading>;
+  /** Called once, when the ready prompt is first seen; the watch then ends. */
+  onReady: () => void;
+  /** Past the grace period, whenever the reading turns to a readable screen that is not a ready prompt. */
+  onNotReady: () => void;
+  /** Past the grace period, whenever the reading turns to (or between reasons of) an unreadable screen. */
+  onUnreadable: (reason: string) => void;
+  sampleMs?: number;
+  notReadySampleMs?: number;
+}
+
+export interface ReadinessWatch {
+  cancel(): void;
+}
+
+/**
+ * Watch a launch for its first ready prompt: read the screen at once and then every `sampleMs`
+ * until it is ready. Past the grace period, report each change of reading (not ready, or
+ * unreadable with its reason) and read every `notReadySampleMs`, so it can still become ready.
+ * Launch-scoped: it ends once ready, and a cancelled watch calls nothing more.
+ */
+export function watchReadiness(opts: ReadinessWatchOptions): ReadinessWatch {
+  const sampleMs = opts.sampleMs ?? READY_SAMPLE_MS;
+  const notReadySampleMs = opts.notReadySampleMs ?? NOT_READY_SAMPLE_MS;
+  const startedAt = Date.now();
+  let cancelled = false;
+  let pastGrace = false;
+  /** The last reading reported past the grace period, to report changes only. */
+  let reported: string | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const tick = async (): Promise<void> => {
+    timer = null;
+    let reading: ReadinessReading;
+    try {
+      reading = await opts.sample();
+    } catch (err) {
+      reading = { kind: 'unreadable', reason: `the render gate's classifier failed: ${(err as Error).message}` };
+    }
+    if (cancelled) return;
+    if (reading.kind === 'ready') {
+      cancelled = true;
+      opts.onReady();
+      return;
+    }
+    if (!pastGrace && Date.now() - startedAt >= opts.graceMs) pastGrace = true;
+    if (pastGrace) {
+      const key = reading.kind === 'unreadable' ? `unreadable:${reading.reason}` : 'not-ready';
+      if (key !== reported) {
+        reported = key;
+        if (reading.kind === 'unreadable') opts.onUnreadable(reading.reason);
+        else opts.onNotReady();
+        if (cancelled) return;
+      }
+    }
+    timer = setTimeout(() => { void tick(); }, pastGrace ? notReadySampleMs : sampleMs);
+    timer.unref?.();
+  };
+  void tick();
+  return {
+    cancel(): void {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      timer = null;
+    },
+  };
+}
+
+/**
+ * Read a session's screen with the render gate's own verdict on its screen mirror. Only a
+ * clean, empty composer is a ready prompt; `no-region-end` is a screen the classifier cannot
+ * read; anything else it reads (no composer marker, text in the composer, no output yet) is
+ * not a ready prompt.
+ */
+export async function readScreenReadiness(session: PtySession, profile: GateProfile): Promise<ReadinessReading> {
+  const verdict = await classifyAgentScreen(session, profile);
+  if (verdict.clean) return { kind: 'ready' };
+  if (verdict.detail === 'no-region-end') return { kind: 'unreadable', reason: NO_REGION_END_REASON };
+  return { kind: 'not-ready' };
+}
+
+// ============================================================================
+// Module state
+// ============================================================================
+
+export interface SiteManagerDeps {
+  log: (level: 'INFO' | 'ERROR' | 'WARN', msg: string) => void;
+  /** Tower's port, set as `CODEV_TOWER_PORT` in its terminal. */
+  towerPort?: number;
+  shellperManager: SessionManager | null;
+  /** Tower's agent-farm directory; its home is `site-manager/` under it. */
+  agentFarmDir: string;
+  /** Tower's notifications (its SSE broadcast), which the landing page shows. */
+  notify?: (notification: { type: string; title: string; body: string }) => void;
+}
+
+/** The live Site Manager: its terminal, and the key its shellper session has in the SessionManager. */
+interface LiveSiteManager {
+  terminalId: string;
+  sessionKey: string;
+  harness: string | null;
+  /** The render gate's profile for its screen; null when its readiness cannot be read. */
+  profile: GateProfile | null;
+  /** Its terminal, whose screen mirror readiness reads; null when none was found. */
+  ptySession: PtySession | null;
+  readiness: ReadinessWatch | null;
+}
+
+let _deps: SiteManagerDeps | null = null;
+let _live: LiveSiteManager | null = null;
+let _status: SiteManagerState = initialStatus();
+/**
+ * Every start, stop, restart and reconnect runs after the one before it has finished, so two
+ * at once (a person's Start racing Tower's own, two browser tabs) never make two Site Managers.
+ */
+let _queue: Promise<unknown> = Promise.resolve();
+/**
+ * Every terminal that has been the Site Manager's in this Tower. Listings leave these out for
+ * as long as the terminal manager holds them: an exited terminal stays there a while after
+ * `_live` clears, and a stop clears `_live` before its terminal is gone. Terminal ids are never
+ * reused, so remembering them is safe.
+ */
+const _siteManagerTerminals = new Set<string>();
+
+function initialStatus(): SiteManagerState {
+  return {
+    state: 'stopped',
+    harness: null,
+    reason: 'Tower has not started it yet',
+    readinessKnown: false,
+    address: SITE_MANAGER_ADDRESS,
+    since: new Date().toISOString(),
+    terminalId: null,
+  };
+}
+
+/** Run `op` after every earlier control has finished; its own failure does not block the next. */
+function serialise<T>(op: () => Promise<T>): Promise<T> {
+  const run = _queue.then(op, op);
+  _queue = run.catch(() => undefined);
+  return run;
+}
+
+/**
+ * The shellper manager relaunches a harness that exits (`session-restart` after a failing exit,
+ * `session-fresh-restart` after a clean one). Each relaunch of the Site Manager's harness is a
+ * launch: it is watched for its ready prompt again, with its own grace period and notification.
+ */
+const RELAUNCH_EVENTS = ['session-restart', 'session-fresh-restart'] as const;
+
+function onHarnessRelaunch(sessionKey: string): void {
+  const live = _live;
+  if (!live || live.sessionKey !== sessionKey || !live.ptySession || !live.profile) return;
+  const ptySession = live.ptySession;
+  _deps?.log('INFO', "The Site Manager's harness is being relaunched; watching for its ready prompt again");
+  // The terminal draws its own restart notice in the same exit dispatch, after this event, and
+  // that bumps its last-output time. The baseline is taken once the dispatch has run, so only the
+  // new harness's output counts; until then every reading is stale.
+  const relaunch: Relaunch = { outputAfter: null };
+  setImmediate(() => { relaunch.outputAfter = ptySession.lastDataAt; });
+  watchLaunch(live, ptySession, live.profile, relaunch);
+}
+
+export function initSiteManager(deps: SiteManagerDeps): void {
+  _deps = deps;
+  for (const event of RELAUNCH_EVENTS) deps.shellperManager?.on(event, onHarnessRelaunch);
+  // The mail path finds it through this, not by importing this module (Spec 2041, phase 5).
+  setSiteManagerPresence({ terminalId: getSiteManagerTerminalId, state: getSiteManagerStatus });
+}
+
+/** Forget the module state. The Site Manager's shellper outlives Tower, as every agent's does. */
+export function shutdownSiteManager(): void {
+  _live?.readiness?.cancel();
+  for (const event of RELAUNCH_EVENTS) _deps?.shellperManager?.off(event, onHarnessRelaunch);
+  setSiteManagerPresence(null);
+  _deps = null;
+  _live = null;
+  _queue = Promise.resolve();
+  _siteManagerTerminals.clear();
+  _status = initialStatus();
+}
+
+export function getSiteManagerStatus(): SiteManagerState {
+  return { ..._status };
+}
+
+/** The Site Manager's terminal id while it is live, else null. */
+export function getSiteManagerTerminalId(): string | null {
+  return _live?.terminalId ?? null;
+}
+
+/**
+ * Whether `terminalId` is, or was, the Site Manager's: listings that show workspace terminals
+ * leave it out, live or exited.
+ */
+export function isSiteManagerTerminal(terminalId: string): boolean {
+  return _siteManagerTerminals.has(terminalId);
+}
+
+/**
+ * Enter a state. Each caller names the harness it is in this state with, so nothing carries
+ * over from the state before. `readinessKnown`, unless the caller says (a screen the classifier
+ * cannot read), is the live terminal's own (its screen profile) while there is one, else
+ * whether the harness has a screen profile.
+ */
+function setState(state: SiteManagerStateName, details: { harness: string | null; reason?: string; readinessKnown?: boolean }): void {
+  _status = {
+    state,
+    harness: details.harness,
+    reason: details.reason ?? null,
+    readinessKnown: details.readinessKnown ?? (_live ? _live.profile !== null : harnessHasScreenProfile(details.harness)),
+    address: SITE_MANAGER_ADDRESS,
+    since: new Date().toISOString(),
+    terminalId: _live?.terminalId ?? null,
+  };
+  const suffix = details.reason ? `: ${details.reason}` : '';
+  _deps?.log(state === 'failed' ? 'ERROR' : state === 'not-ready' ? 'WARN' : 'INFO', `Site Manager ${state}${suffix}`);
+}
+
+/**
+ * The Site Manager is live on `ptySession`: hold it, and watch this launch for its ready
+ * prompt. It is *starting* until the prompt is seen, then *running*. Past the grace period with
+ * no ready prompt: on a screen the classifier reads, *not ready*, with one notification per
+ * launch; on a screen it cannot read, *running* with `readinessKnown: false` and the
+ * classifier's reason, and no notification. A harness the render gate has no screen profile
+ * for is *running*, readiness not known, at once.
+ */
+function goLive(terminalId: string, sessionKey: string, harness: string | null, ptySession: PtySession | undefined): void {
+  let profile: GateProfile | null = null;
+  let profileFailure: string | null = null;
+  try {
+    profile = ptySession ? resolveProfileForSession(ptySession) : null;
+  } catch (err) {
+    // Readiness is a report, never a reason to fail a live Site Manager.
+    profileFailure = `its screen profile could not be resolved: ${(err as Error).message}`;
+  }
+  const live: LiveSiteManager = { terminalId, sessionKey, harness, profile, ptySession: ptySession ?? null, readiness: null };
+  _live = live;
+  if (!ptySession || !profile) {
+    setState('running', { harness, reason: unknownReadinessReason(profileFailure ?? NO_PROFILE_REASON) });
+    return;
+  }
+  watchLaunch(live, ptySession, profile, null);
+}
+
+/** A relaunch's output baseline: null until it is taken. */
+interface Relaunch { outputAfter: number | null }
+
+/**
+ * Watch one launch of the live Site Manager's harness for its ready prompt: *starting* until it
+ * appears, *not ready* past the grace period (one notification for this launch), *unknown*
+ * when the screen cannot be read. For a relaunch, readings count only once the terminal has
+ * drawn after its baseline, so the screen the exited harness left behind is never read as the
+ * new launch's.
+ */
+function watchLaunch(live: LiveSiteManager, ptySession: PtySession, profile: GateProfile, relaunch: Relaunch | null): void {
+  const { harness } = live;
+  live.readiness?.cancel();
+  live.readiness = null;
+  setState('starting', { harness });
+  let graceMs = SITE_MANAGER_READY_GRACE_MS;
+  try {
+    graceMs = readinessGraceMs();
+  } catch (err) {
+    _deps?.log('WARN', `${(err as Error).message}; using ${SITE_MANAGER_READY_GRACE_MS} ms`);
+  }
+  let notified = false;
+  const watch = watchReadiness({
+    graceMs,
+    sample: async () => (relaunch && (relaunch.outputAfter === null || ptySession.lastDataAt <= relaunch.outputAfter)
+      ? { kind: 'not-ready' }
+      : readScreenReadiness(ptySession, profile)),
+    onReady: () => {
+      if (_live !== live || live.readiness !== watch) return;
+      live.readiness = null;
+      setState('running', { harness });
+    },
+    onNotReady: () => {
+      if (_live !== live || live.readiness !== watch) return;
+      const reason = notReadyReason(graceMs);
+      setState('not-ready', { harness, reason });
+      if (notified) return;
+      notified = true;
+      _deps?.notify?.({ type: SITE_MANAGER_NOT_READY_EVENT, title: 'Site Manager not ready', body: reason });
+    },
+    onUnreadable: (why) => {
+      if (_live !== live || live.readiness !== watch) return;
+      setState('running', { harness, reason: unknownReadinessReason(why), readinessKnown: false });
+    },
+  });
+  live.readiness = watch;
+}
+
+/** Stop watching the live Site Manager and forget it, leaving its terminal and shellper alone. */
+function dropLive(): LiveSiteManager | null {
+  const live = _live;
+  live?.readiness?.cancel();
+  _live = null;
+  return live;
+}
+
+// ============================================================================
+// Launch arguments
+// ============================================================================
+
+type Log = SiteManagerDeps['log'];
+
+/** The environment of the Site Manager's terminal: its identity, never an architect's. */
+export function siteManagerEnv(baseEnv: NodeJS.ProcessEnv, towerPort: number | undefined): Record<string, string> {
+  const env = sanitizeAgentEnv(baseEnv);
+  delete env.CODEV_ARCHITECT_NAME;
+  env[SITE_MANAGER_ENV] = SITE_MANAGER_ENV_VALUE;
+  return withTowerPort(env, towerPort);
+}
+
+/** Create the home if it is missing, and return it. */
+export function ensureSiteManagerHome(agentFarmDir: string): string {
+  const home = siteManagerHome(agentFarmDir);
+  fs.mkdirSync(home, { recursive: true });
+  return home;
+}
+
+/**
+ * Write the role into the home, and return how the harness injects it. Throws when the role
+ * cannot be found, which only a broken install can give.
+ */
+export function writeSiteManagerRole(home: string, opts: { homeDir?: string; skeletonDir?: string } = {}): { content: string; file: string } {
+  const found = findSiteManagerRolePath(opts);
+  if (!found) {
+    throw new Error('the Site Manager role (roles/site-manager.md) was not found in ~/.codev/roles/ or the installed package');
+  }
+  const content = fs.readFileSync(found.path, 'utf-8');
+  const file = path.join(home, SITE_MANAGER_ROLE_FILE);
+  fs.writeFileSync(file, content);
+  return { content, file };
+}
+
+/**
+ * The launch's arguments and environment with the role given to the harness. A harness that
+ * reads its role from its working directory (OpenCode) gets its files written into the home,
+ * which is Codev's own directory, and no role arguments; any other gets its role arguments.
+ * A harness that can take the role neither way stops the launch with the Site Manager's reason.
+ */
+function withRole(
+  shell: SiteManagerShell,
+  args: string[],
+  role: { content: string; file: string },
+  home: string,
+): { args: string[]; env: Record<string, string> } {
+  if (shell.harness.buildDirectoryRoleFiles) {
+    writeHomeRoleFiles(home, shell.harness.buildDirectoryRoleFiles(path.basename(role.file)));
+    return { args, env: {} };
+  }
+  let injection: { args: string[]; env: Record<string, string> };
+  try {
+    injection = shell.harness.buildRoleInjection(role.content, role.file);
+  } catch (err) {
+    // The harness's own refusal is written for architects or builders; the reason the person
+    // reads is the Site Manager's, and the harness's stays on the error as its cause.
+    throw new Error(
+      `the Site Manager cannot run on the ${shell.harnessName} harness, which has no way to take its role. ` +
+      'Choose another in ~/.codev/config.json (shell.siteManager and shell.siteManagerHarness), such as claude or codex',
+      { cause: err },
+    );
+  }
+  return { args: [...args, ...injection.args], env: injection.env };
+}
+
+/**
+ * Write a harness's role files into the Site Manager's home. A JSON file already there keeps
+ * its other keys (a person may choose the harness's model in it), and its `instructions` keep
+ * their entries, with the role's added; one that does not parse as a JSON object stops the
+ * launch, naming it, rather than being overwritten.
+ */
+export function writeHomeRoleFiles(home: string, files: Array<{ relativePath: string; content: string }>): void {
+  for (const file of files) {
+    const target = path.join(home, file.relativePath);
+    let content = file.content;
+    if (file.relativePath.endsWith('.json') && fs.existsSync(target)) {
+      let existing: unknown;
+      try {
+        existing = JSON.parse(fs.readFileSync(target, 'utf-8'));
+      } catch (err) {
+        throw new Error(`${target} is not valid JSON, so the Site Manager's role cannot be added to it: ${(err as Error).message}`);
+      }
+      if (existing === null || typeof existing !== 'object' || Array.isArray(existing)) {
+        throw new Error(`${target} is not a JSON object, so the Site Manager's role cannot be added to it`);
+      }
+      const incoming = JSON.parse(file.content) as Record<string, unknown>;
+      const merged: Record<string, unknown> = { ...(existing as Record<string, unknown>), ...incoming };
+      const before = (existing as Record<string, unknown>).instructions;
+      if (Array.isArray(before) && Array.isArray(incoming.instructions)) {
+        merged.instructions = [...new Set([...before, ...incoming.instructions])];
+      }
+      content = JSON.stringify(merged, null, 2) + '\n';
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
+  }
+}
+
+/** Whether a stored conversation may be resumed: the harness's ownership check, if it has one. */
+function sessionIsOwned(shell: SiteManagerShell, sessionId: string, home: string, homeDir?: string): boolean {
+  const verify = shell.harness.session?.verifyOwnership;
+  if (!verify) return true;
+  try {
+    return verify(sessionId, home, { homeDir });
+  } catch {
+    return false;
+  }
+}
+
+/** The command and its base arguments, as architects split theirs. */
+export function splitCommand(command: string): { command: string; baseArgs: string[] } {
+  const parts = command.trim().split(/\s+/);
+  return { command: parts[0], baseArgs: parts.slice(1) };
+}
+
+export interface SiteManagerLaunch {
+  args: string[];
+  env: Record<string, string>;
+  /** The conversation this launch runs, to persist; null for a harness without resume. */
+  sessionId: string | null;
+  resumed: boolean;
+  /** When resuming: the fresh launch the crash-loop guard degrades to. */
+  fallback?: { args: string[]; env: Record<string, string>; sessionId: string };
+}
+
+/**
+ * Resume the stored conversation, or start a fresh one: `resolveArchitectLaunch`'s rules for
+ * the Site Manager. A harness without resume starts fresh with nothing to persist. A stored id
+ * is resumed only when the harness confirms it (its transcript exists for this home) and no
+ * foreign process holds it; otherwise a new id is minted and pinned. A resume carries no role
+ * injection (the conversation has it) and a precomputed fresh fallback for the crash-loop guard.
+ */
+export function resolveSiteManagerLaunch(opts: {
+  shell: SiteManagerShell;
+  home: string;
+  role: { content: string; file: string };
+  storedSessionId: string | null;
+  foreignHolder: boolean;
+  homeDir?: string;
+  log?: Log;
+}): SiteManagerLaunch {
+  const { shell, home, role, storedSessionId } = opts;
+  const { baseArgs } = splitCommand(shell.command);
+  const session = shell.harness.session;
+  if (!session) {
+    return { ...withRole(shell, baseArgs, role, home), sessionId: null, resumed: false };
+  }
+  const skipResume = process.env['CODEV_SKIP_RESUME'] === '1';
+  const canResume = !skipResume && storedSessionId !== null && sessionIsOwned(shell, storedSessionId, home, opts.homeDir);
+  if (canResume && opts.foreignHolder) {
+    opts.log?.('WARN', `Site Manager stored session ${storedSessionId!.slice(0, 8)}… is held by a foreign process; minting a fresh session`);
+  } else if (canResume) {
+    const fallbackSessionId = crypto.randomUUID();
+    const fresh = withRole(shell, [...baseArgs, ...session.newSessionArgs(fallbackSessionId)], role, home);
+    return {
+      args: [...baseArgs, ...session.resumeArgs(storedSessionId!)],
+      env: {},
+      sessionId: storedSessionId,
+      resumed: true,
+      fallback: { args: fresh.args, env: fresh.env, sessionId: fallbackSessionId },
+    };
+  }
+  const sessionId = crypto.randomUUID();
+  return { ...withRole(shell, [...baseArgs, ...session.newSessionArgs(sessionId)], role, home), sessionId, resumed: false };
+}
+
+function persistSessionId(sessionId: string | null, harness: string, log: Log): void {
+  try {
+    setSiteManagerRecord({ sessionId, harness });
+  } catch (err) {
+    log('WARN', `Failed to persist the Site Manager's session id: ${(err as Error).message}`);
+  }
+}
+
+/** #1149: when a resumed conversation crash-loops, degrade to the fresh fallback and record it. */
+function crashLoopFallbackFor(launch: SiteManagerLaunch, baseEnv: Record<string, string>, shell: SiteManagerShell, log: Log): CrashLoopFallback | undefined {
+  if (!launch.resumed || !launch.fallback) return undefined;
+  const fallback = launch.fallback;
+  return {
+    args: fallback.args,
+    env: { ...baseEnv, ...fallback.env },
+    onApply: () => {
+      log('WARN', `Site Manager resume of session ${launch.sessionId!.slice(0, 8)}… is unrecoverable; falling back to a fresh session`);
+      persistSessionId(fallback.sessionId, shell.harnessName, log);
+    },
+  };
+}
+
+/**
+ * #1264: a clean exit (the person quit the harness) reruns it fresh, never resumed, with the
+ * role injected again and a new conversation id recorded.
+ */
+function freshLaunchFor(shell: SiteManagerShell, home: string, role: { content: string; file: string }, baseEnv: Record<string, string>, log: Log): FreshLaunch {
+  return {
+    next: () => {
+      const { baseArgs } = splitCommand(shell.command);
+      const session = shell.harness.session;
+      if (!session) {
+        const built = withRole(shell, baseArgs, role, home);
+        return { args: built.args, env: { ...baseEnv, ...built.env } };
+      }
+      const sessionId = crypto.randomUUID();
+      const built = withRole(shell, [...baseArgs, ...session.newSessionArgs(sessionId)], role, home);
+      persistSessionId(sessionId, shell.harnessName, log);
+      log('INFO', `Site Manager exited cleanly; rerunning with a fresh session ${sessionId.slice(0, 8)}… in ${home}`);
+      return { args: built.args, env: { ...baseEnv, ...built.env } };
+    },
+  };
+}
+
+/**
+ * The restart options for a reconnected Site Manager: when its harness exits, the shellper
+ * reruns it resuming the stored conversation (no live-holder check: the holder at this point
+ * is its own child, as for architects), with the crash-loop fallback and, when asked, the
+ * clean-exit rerun.
+ */
+export function buildSiteManagerRestartOptions(opts: {
+  shell: SiteManagerShell;
+  home: string;
+  towerPort: number | undefined;
+  includeFreshLaunch: boolean;
+  log: Log;
+}): ReconnectRestartOptions {
+  const { shell, home, log } = opts;
+  const role = writeSiteManagerRole(home);
+  const storedSessionId = getSiteManagerRecord()?.sessionId ?? null;
+  const launch = resolveSiteManagerLaunch({ shell, home, role, storedSessionId, foreignHolder: false, log });
+  if (launch.sessionId !== storedSessionId) persistSessionId(launch.sessionId, shell.harnessName, log);
+  const baseEnv = siteManagerEnv(process.env, opts.towerPort);
+  const restart: ReconnectRestartOptions = {
+    command: splitCommand(shell.command).command,
+    args: launch.args,
+    cwd: home,
+    env: { ...baseEnv, ...launch.env },
+    restartDelay: RESTART_DELAY_MS,
+    maxRestarts: MAX_RESTARTS,
+  };
+  if (opts.includeFreshLaunch) restart.freshLaunch = freshLaunchFor(shell, home, role, baseEnv, log);
+  const crashLoopFallback = crashLoopFallbackFor(launch, baseEnv, shell, log);
+  if (crashLoopFallback) restart.crashLoopFallback = crashLoopFallback;
+  return restart;
+}
+
+// ============================================================================
+// Reconnect (the startup reconcile's machine-scope branch, and on the fly)
+// ============================================================================
+
+/** Rows of the Site Manager's terminal sessions, which only it has in machine scope. */
+function persistedSiteManagerRows(): DbTerminalSession[] {
+  return getGlobalDb()
+    .prepare('SELECT * FROM terminal_sessions WHERE workspace_path IS NULL')
+    .all() as DbTerminalSession[];
+}
+
+function deleteRow(id: string): void {
+  getGlobalDb().prepare('DELETE FROM terminal_sessions WHERE id = ?').run(id);
+}
+
+/** Whether a row's shellper is provably gone (dead, or its pid reused), so its row may go (#1686, #1877). */
+async function rowIsProvablyDead(row: DbTerminalSession): Promise<boolean> {
+  if (row.shellper_pid === null || !processExists(row.shellper_pid)) return true;
+  return isShellperPidReused(row.shellper_pid, row.shellper_start_time);
+}
+
+/**
+ * Reconnect the persisted Site Manager, or stop it when it is configured off. Called by the
+ * startup reconcile with the machine-scope rows it set aside, before the #341 orphan sweep;
+ * a start reconnects a row the reconcile could not reach the same way. Runs in turn with the
+ * controls.
+ *
+ * - Enabled: the first row whose shellper answers becomes the live Site Manager, with restart
+ *   options from the machine config. Any further live one is stopped: there is one Site Manager.
+ * - Configured off: each live one is stopped and its row removed; the identity record stays.
+ * - Settings unreadable (a malformed config, a retired harness): a live one is reconnected
+ *   without an auto-restart, never killed on uncertainty (#1338's fail-closed rule).
+ *
+ * A row whose shellper is provably gone, or refused on identity, is deleted and its pid never
+ * signaled. A row whose reconnect failed while its pid is alive is kept, as the workspace
+ * reconcile keeps one (#1686).
+ */
+export function adoptSiteManagerSessions(rows: DbTerminalSession[]): Promise<void> {
+  return serialise(async () => {
+    const deps = _deps;
+    if (!deps) return;
+    let settings: SiteManagerSettings | null = null;
+    try {
+      settings = resolveSiteManagerSettings();
+    } catch (err) {
+      deps.log('WARN', `Site Manager settings unreadable; a live Site Manager is reconnected without restarting it: ${(err as Error).message}`);
+    }
+    await adoptSessions(deps, rows, settings);
+  });
+}
+
+/**
+ * {@link adoptSiteManagerSessions}'s work, for a caller already in turn. `settings` null means
+ * they could not be read: a live Site Manager is then reconnected without an auto-restart.
+ */
+async function adoptSessions(deps: SiteManagerDeps, rows: DbTerminalSession[], settings: SiteManagerSettings | null): Promise<void> {
+  const shellperManager = deps.shellperManager;
+  if (!shellperManager) {
+    deps.log('WARN', 'Shellper manager not initialized; cannot reconnect the Site Manager');
+    return;
+  }
+  const home = siteManagerHome(deps.agentFarmDir);
+
+  for (const row of rows) {
+    if (!row.shellper_socket || row.shellper_pid === null || row.shellper_start_time === null) {
+      deps.log('INFO', `Removing Site Manager row ${row.id}: it records no shellper`);
+      deleteRow(row.id);
+      continue;
+    }
+    // Adopt the first live one unless it is configured off; unknown settings still adopt.
+    const keep = _live === null && settings?.enabled !== false;
+    let restartOptions: ReconnectRestartOptions | undefined;
+    if (keep && settings?.enabled) {
+      try {
+        // Recreated if it went missing, so the restart options (which write the role there)
+        // can be built and a reconnected Site Manager keeps its auto-restart.
+        ensureSiteManagerHome(deps.agentFarmDir);
+        restartOptions = buildSiteManagerRestartOptions({
+          shell: settings.shell, home, towerPort: deps.towerPort, includeFreshLaunch: true, log: deps.log,
+        });
+      } catch (err) {
+        deps.log('WARN', `Site Manager restart options unavailable; reconnecting without an auto-restart: ${(err as Error).message}`);
+      }
+    }
+
+    const client = await shellperManager.reconnectSession(
+      row.id, row.shellper_socket, row.shellper_pid, row.shellper_start_time, restartOptions, rowReconnectAuth(row),
+    );
+    if (isIdentityRefused(client)) {
+      deps.log('WARN', `Site Manager row ${row.id} refused reconnect on identity; removing the row without signaling pid ${row.shellper_pid}`);
+      deleteRow(row.id);
+      continue;
+    }
+    if (!client) {
+      if (await rowIsProvablyDead(row)) {
+        deps.log('INFO', `Site Manager row ${row.id}: its shellper is gone; removing the row`);
+        deleteRow(row.id);
+      } else {
+        deps.log('WARN', `Site Manager row ${row.id}: reconnect failed but pid ${row.shellper_pid} is alive; leaving the row, retried on the next start`);
+      }
+      continue;
+    }
+
+    if (!keep) {
+      const why = settings?.enabled === false ? settings.reason : 'a Site Manager is already live';
+      deps.log('INFO', `Stopping Site Manager session ${row.id} (shellper ${row.shellper_pid}): ${why}`);
+      await shellperManager.killSession(row.id);
+      deleteRow(row.id);
+      continue;
+    }
+
+    const replay = await client.waitForReplay();
+    const manager = getTerminalManager();
+    const identitySeed = row.command ?? restartOptions?.command ?? null;
+    _siteManagerTerminals.add(row.id);
+    manager.createSessionRaw({ label: SITE_MANAGER_LABEL, cwd: row.cwd ?? home, id: row.id, command: identitySeed ?? undefined });
+    const ptySession = manager.getSession(row.id);
+    if (ptySession) {
+      ptySession.attachShellper(client, capRingSeed(replay, row.id), row.shellper_pid, rowShellperSessionId(row), replay);
+      if (restartOptions) ptySession.restartOnExit = true;
+      watchExit(ptySession, row.id);
+    }
+    deleteRow(row.id);
+    saveSiteManagerSession({
+      terminalId: row.id,
+      pid: row.shellper_pid,
+      shellperSocket: row.shellper_socket,
+      shellperPid: row.shellper_pid,
+      shellperStartTime: row.shellper_start_time,
+      cwd: row.cwd ?? home,
+      command: ptySession ? persistableCommand(ptySession) : identitySeed,
+      shellperAuth: rowShellperAuth(row),
+    });
+    // Tower keeps no readiness across its own restart, so a reconnect is watched as a launch
+    // is: a Site Manager already at its prompt reads ready on the first sample.
+    goLive(row.id, row.id, settings?.enabled ? settings.shell.harnessName : null, ptySession);
+    deps.log('INFO', `Reconnected the Site Manager → ${row.id} (shellper ${row.shellper_pid})`);
+  }
+
+  if (settings && !settings.enabled && _live === null) setState('off', { harness: null, reason: settings.reason });
+}
+
+// ============================================================================
+// Start, stop, restart
+// ============================================================================
+
+/**
+ * Tower's own start, when it starts: start the Site Manager unless the reconcile reconnected it
+ * or the config turns it off. Never throws and never blocks Tower: a Site Manager that cannot
+ * start leaves its reason in its state.
+ */
+export function startSiteManager(): Promise<void> {
+  return serialise(async () => { await startOnce(false); });
+}
+
+/** Whether the Site Manager has a terminal now: starting, running or not ready. */
+function isLive(): boolean {
+  return _live !== null;
+}
+
+/**
+ * A person's start, stop or restart (`afx manager`, the landing page). Each waits for any
+ * control already running, and is idempotent: Start on a live Site Manager and Stop on one that
+ * is not live change nothing and answer the current state. Start overrides
+ * `siteManager.enabled: false` for this Tower session. Restart is a stop followed by a start.
+ * Never throws: a start that fails answers `failed` with its reason.
+ */
+export function siteManagerAction(action: SiteManagerAction): Promise<SiteManagerActionResponse> {
+  return serialise(async () => {
+    let changed = false;
+    if (action === 'stop' || action === 'restart') changed = (await stopOnce()) || changed;
+    if (action === 'start' || action === 'restart') changed = (await startOnce(true)) || changed;
+    return { action, changed, siteManager: getSiteManagerStatus() };
+  });
+}
+
+/**
+ * Start the Site Manager unless it is live. A persisted session the reconcile could not reach
+ * is reconnected first; one whose process is alive but cannot be reached is not started twice.
+ * Returns whether a Site Manager was started or reconnected.
+ */
+async function startOnce(startedByPerson: boolean): Promise<boolean> {
+  const deps = _deps;
+  if (!deps || isLive()) return false;
+  let settings: SiteManagerSettings;
+  try {
+    settings = resolveSiteManagerSettings(process.env, loadMachineConfig, { startedByPerson });
+  } catch (err) {
+    setState('failed', { harness: null, reason: (err as Error).message });
+    return false;
+  }
+  if (!settings.enabled) {
+    setState('off', { harness: null, reason: settings.reason });
+    return false;
+  }
+  const harness = settings.shell.harnessName;
+  try {
+    const leftover = persistedSiteManagerRows();
+    if (leftover.length > 0) {
+      await adoptSessions(deps, leftover, settings);
+      if (isLive()) return true;
+      const remaining = persistedSiteManagerRows();
+      if (remaining.length > 0) {
+        setState('failed', {
+          harness,
+          reason: `a Site Manager process (shellper pid ${remaining[0].shellper_pid}) is alive but Tower could not reconnect to it; it is not started twice`,
+        });
+        return false;
+      }
+    }
+    const { command } = splitCommand(settings.shell.command);
+    if (findOnHostPath(command) === null) {
+      setState('failed', { harness, reason: `its command "${command}" was not found on PATH; install the ${harness} harness, or set shell.siteManager in ~/.codev/config.json` });
+      return false;
+    }
+    await spawnSiteManager(deps, settings.shell);
+    return true;
+  } catch (err) {
+    setState('failed', { harness, reason: (err as Error).message });
+    return false;
+  }
+}
+
+/**
+ * Stop the live Site Manager: end its shellper (so it is not restarted), its terminal and its
+ * row. Its identity record stays, so the next start resumes the conversation where the harness
+ * can. Returns whether there was one to stop.
+ */
+async function stopOnce(): Promise<boolean> {
+  const deps = _deps;
+  const live = dropLive();
+  if (!deps || !live) return false;
+  deps.log('INFO', `Stopping the Site Manager (terminal ${live.terminalId})`);
+  try {
+    await deps.shellperManager?.killSession(live.sessionKey);
+  } catch (err) {
+    deps.log('WARN', `Could not end the Site Manager's shellper session ${live.sessionKey}: ${(err as Error).message}`);
+  }
+  try {
+    getTerminalManager().killSession(live.terminalId);
+  } catch (err) {
+    deps.log('WARN', `Could not remove the Site Manager's terminal ${live.terminalId}: ${(err as Error).message}`);
+  }
+  deleteTerminalSession(live.terminalId);
+  setState('stopped', { harness: live.harness, reason: `stopped on request; \`afx manager start\` starts it again` });
+  return true;
+}
+
+async function spawnSiteManager(deps: SiteManagerDeps, shell: SiteManagerShell): Promise<void> {
+  const shellperManager = deps.shellperManager;
+  if (!shellperManager) {
+    throw new Error('Tower has no shellper session manager, and the Site Manager runs only in a persistent terminal');
+  }
+  const home = ensureSiteManagerHome(deps.agentFarmDir);
+  const role = writeSiteManagerRole(home);
+  const storedSessionId = getSiteManagerRecord()?.sessionId ?? null;
+
+  // #1224: our own superseded shellper holding the stored conversation is reclaimed; any other
+  // holder is foreign, left alone, and a fresh conversation is started.
+  let foreignHolder = false;
+  if (storedSessionId && shell.harness.session) {
+    ({ foreignHolder } = await reconcileArchitectSessionHolder({
+      sessionId: storedSessionId,
+      identity: { siteManagerHome: home },
+      selfPid: process.pid,
+      log: deps.log,
+    }));
+  }
+  const launch = resolveSiteManagerLaunch({ shell, home, role, storedSessionId, foreignHolder, log: deps.log });
+  if (launch.resumed) deps.log('INFO', `Resuming the Site Manager's session ${launch.sessionId!.slice(0, 8)}…`);
+
+  const { command } = splitCommand(shell.command);
+  const baseEnv = siteManagerEnv(process.env, deps.towerPort);
+  const env = { ...baseEnv, ...launch.env };
+  const sessionKey = crypto.randomUUID();
+  const client = await shellperManager.createSession({
+    sessionId: sessionKey,
+    command,
+    args: launch.args,
+    cwd: home,
+    env,
+    crashLoopFallback: crashLoopFallbackFor(launch, baseEnv, shell, deps.log),
+    freshLaunch: freshLaunchFor(shell, home, role, baseEnv, deps.log),
+    ...defaultSessionOptions({ restartOnExit: true, restartDelay: RESTART_DELAY_MS, maxRestarts: MAX_RESTARTS }),
+  });
+  // From here on a failure must not leave a shellper running untracked: the next start would
+  // make a second Site Manager. It is rolled back, and the error goes on to the caller.
+  let terminalId: string | null = null;
+  try {
+    // Read before awaiting the replay: an instantly-exiting child can remove the session (#1198).
+    const info = shellperManager.getSessionInfo(sessionKey);
+    if (!info) throw new Error('its shellper session ended as soon as it started');
+    const replay = await client.waitForReplay();
+
+    const manager = getTerminalManager();
+    const created = manager.createSessionRaw({ label: SITE_MANAGER_LABEL, cwd: home, command, args: launch.args });
+    terminalId = created.id;
+    _siteManagerTerminals.add(created.id);
+    const ptySession = manager.getSession(created.id);
+    if (ptySession) {
+      ptySession.attachShellper(client, replay, info.pid, sessionKey);
+      ptySession.restartOnExit = true;
+      watchExit(ptySession, created.id);
+    }
+    saveSiteManagerSession({
+      terminalId: created.id,
+      pid: info.pid,
+      shellperSocket: info.socketPath,
+      shellperPid: info.pid,
+      shellperStartTime: info.startTime,
+      cwd: home,
+      command: (ptySession ? persistableCommand(ptySession) : null) ?? command,
+      shellperAuth: { sessionId: info.shellperSessionId, secret: info.secret },
+    });
+    persistSessionId(launch.sessionId, shell.harnessName, deps.log);
+    goLive(created.id, sessionKey, shell.harnessName, ptySession);
+    deps.log('INFO', `Started the Site Manager (${shell.harnessName}) in ${home} → ${created.id}${isWindows() ? '' : ` (shellper ${info.pid})`}`);
+  } catch (err) {
+    await rollbackSpawn(deps.log, shellperManager, sessionKey, terminalId);
+    throw err;
+  }
+}
+
+/**
+ * Undo a spawn that failed after its shellper started: end the shellper session, drop the
+ * terminal and any row saved for it. Nothing is left that a later start could not see, so the
+ * next start makes the only Site Manager. Each step is attempted whatever the others do.
+ */
+async function rollbackSpawn(log: Log, shellperManager: SessionManager, sessionKey: string, terminalId: string | null): Promise<void> {
+  log('WARN', `Site Manager start failed after its shellper started; ending shellper session ${sessionKey}`);
+  if (terminalId) {
+    try {
+      getTerminalManager().killSession(terminalId);
+    } catch (err) {
+      log('WARN', `Could not remove the Site Manager's terminal ${terminalId}: ${(err as Error).message}`);
+    }
+  }
+  try {
+    await shellperManager.killSession(sessionKey);
+  } catch (err) {
+    log('WARN', `Could not end the Site Manager's shellper session ${sessionKey}: ${(err as Error).message}`);
+  }
+  if (terminalId) deleteTerminalSession(terminalId);
+}
+
+/**
+ * The terminal's permanent end (the shellper gave up restarting, or it was killed outside a
+ * stop): forget it and its row. The identity record stays, so the next start resumes the
+ * conversation. A stop forgets the terminal before ending it, so its own exit lands here as
+ * no longer live and changes nothing.
+ */
+function watchExit(ptySession: PtySession, terminalId: string): void {
+  ptySession.on('exit', (exitCode?: number, signal?: number | string | null) => {
+    if (_live?.terminalId !== terminalId) return;
+    const live = dropLive();
+    deleteTerminalSession(terminalId);
+    setState('failed', {
+      harness: live?.harness ?? null,
+      reason: `its terminal ended (exit code ${exitCode ?? 'none'}, signal ${signal ?? 'none'}) and was not restarted`,
+    });
+  });
+}

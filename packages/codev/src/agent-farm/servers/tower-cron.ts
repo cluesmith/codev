@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import * as yaml from 'js-yaml';
 import { parseCronExpression, isDue } from './tower-cron-parser.js';
-import { sanitizeAgentEnv } from '../../lib/agent-env.js';
+import { sanitizeAgentEnv, withTowerPort } from '../../lib/agent-env.js';
 import type { CronSchedule } from './tower-cron-parser.js';
 import { CRON_SENDER, type CronDeliveryResult } from './cron-delivery.js';
 import { namesATower, localAddressOnlyMessage } from '../utils/agent-names.js';
@@ -45,6 +45,11 @@ export interface CronDeps {
    * live Tower; the production implementation is `deliverCronMessage` (tower-routes).
    */
   deliver: (task: CronTask, message: string) => Promise<CronDeliveryResult>;
+  /**
+   * Tower's listening port, set as `CODEV_TOWER_PORT` on every task command (Spec 2041), so
+   * an `afx` a task runs reaches this Tower and not the default one.
+   */
+  port?: number;
 }
 
 // ============================================================================
@@ -299,8 +304,9 @@ function runCommand(
       timeout: options.timeout,
       maxBuffer: 1024 * 1024, // 1MB
       // Issue #1219: a cron task runs an arbitrary command, which may itself be
-      // (or launch) an agent. Same rule as every other Tower-descendant spawn.
-      env: sanitizeAgentEnv(process.env),
+      // (or launch) an agent. Same rule as every other Tower-descendant spawn. Spec 2041:
+      // and like them it carries this Tower's port, for any `afx` it runs.
+      env: withTowerPort(sanitizeAgentEnv(process.env), deps?.port),
       // Issue #1919: Tower has no console when launched detached, so an unhidden
       // cmd.exe would open a visible window for the length of every run.
       windowsHide: true,

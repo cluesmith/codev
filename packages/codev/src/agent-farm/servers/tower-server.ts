@@ -66,6 +66,8 @@ import {
 import { handleRequest, deliverCronMessage, dropSharedOverviewBuilds } from './tower-routes.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
 import { shutdownDelayedSends } from './delayed-send.js';
+import { initSiteManager, shutdownSiteManager, adoptSiteManagerSessions, startSiteManager } from './site-manager.js';
+import { startHarnessRefresher, stopHarnessRefresher } from './site-status.js';
 import type { RouteContext } from './tower-routes.js';
 import { setCodevConfigNotifier, stopAllCodevConfigWatchers } from './codev-config-watcher.js';
 import { agentStateStore, AGENT_STATE_CHANGED } from './agent-state/store.js';
@@ -223,6 +225,8 @@ async function gracefulShutdown(signal: string): Promise<void> {
   if (sessionLogSweepInterval) clearInterval(sessionLogSweepInterval);
   stopAgentLiveness();
   clearInterval(sseHeartbeatInterval);
+  // Spec 2041: the harness checks' refresh timer.
+  stopHarnessRefresher();
 
   // 4b. Drop pending delayed sends FIRST (Spec 1307 `--delay`). Cancels every timer
   // still waiting to fire and bumps the delayed-send generation, so a timer that
@@ -251,6 +255,10 @@ async function gracefulShutdown(signal: string): Promise<void> {
 
   // 7. Tear down instance module (Spec 0105 Phase 3)
   shutdownInstances();
+
+  // 7b. Spec 2041: forget the Site Manager's handle. Its shellper keeps running, as every
+  // agent's does, and the next Tower reconnects it.
+  shutdownSiteManager();
 
   // 8. Tear down terminal module (Spec 0105 Phase 4) — shuts down terminal manager
   shutdownTerminals();
@@ -728,6 +736,10 @@ async function bootSequence(): Promise<void> {
 
   log('INFO', 'Shellper session manager initialized');
 
+  // Spec 2041: the Site Manager's module, before the reconcile, which hands it the Site
+  // Manager's persisted row through `adoptMachineScopeSessions`.
+  initSiteManager({ log, towerPort: port, shellperManager, agentFarmDir: AGENT_FARM_DIR, notify: broadcastNotification });
+
   // Spec 0105 Phase 4: Initialize terminal management module
   initTerminals({
     log,
@@ -735,6 +747,7 @@ async function bootSequence(): Promise<void> {
     shellperManager,
     registerKnownWorkspace,
     getKnownWorkspacePaths,
+    adoptMachineScopeSessions: adoptSiteManagerSessions,
   });
 
   // Issue #1047 observability: periodically report terminal ring-buffer
@@ -905,12 +918,18 @@ async function bootSequence(): Promise<void> {
     log,
     getKnownWorkspacePaths,
     deliver: (task, message) => deliverCronMessage(task, message, log),
+    port,
   });
 
   // Issue #1261: dependency wiring is complete — open the gate. Everything
   // below is maintenance or background service startup: it must not gate the
   // API, and none of it is a prerequisite for a correct response.
   markBootComplete();
+
+  // Spec 2041: check the machine's harnesses (installed, signed in) for site status, now and
+  // every 10 minutes, off the request path. Never awaited: the checks start CLIs and wait on
+  // them, and `GET /api/site` reads only their last results.
+  startHarnessRefresher(log);
 
   // Issue #1227: run the stricter husk sweep once at startup too, same
   // ordering requirement as killOrphanedShellpers (must run after
@@ -919,6 +938,13 @@ async function bootSequence(): Promise<void> {
   // shellper (1h grace by default), so a session created by an incoming
   // request while the sweep runs can never match it.
   await runHuskSweep();
+
+  // Spec 2041: start the Site Manager unless the reconcile reconnected it or it is turned
+  // off. After both startup sweeps: a just-spawned shellper is briefly unregistered and
+  // childless, so neither the #341 orphan sweep nor the husk sweep above may run while it
+  // starts (the husk grace alone would not cover a grace of 0). Never awaited: a Site Manager
+  // that cannot start never delays or fails Tower's start.
+  startSiteManager().catch((err) => log('ERROR', `Site Manager start failed: ${(err as Error).message}`));
 
   // Issue #1668: reconcile the IDE server across a Tower restart — adopt a live
   // one (no orphan) or respawn a recorded-but-dead one. Post-readiness and

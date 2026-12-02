@@ -25,6 +25,7 @@ vi.mock('../commands/send.js', () => ({
   detectWorkspaceRoot: () => '/home/ana/work/codev',
   detectCurrentBuilderId: () => null,
   architectSenderId: () => 'architect:review',
+  detectSender: () => ({ from: 'architect:review', workspace: '/home/ana/work/codev' }),
 }));
 
 import { workspaceList } from '../commands/workspace-list.js';

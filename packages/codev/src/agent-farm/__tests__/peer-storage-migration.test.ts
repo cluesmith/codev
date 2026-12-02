@@ -311,7 +311,11 @@ describe('migration v21 on a database at today\'s schema', () => {
 
     const logs = migrate(db, dir);
 
-    expect(logs).toEqual(['[info] Added Tower-to-Tower messaging storage (Spec 1967)']);
+    // The chain runs on past v21: v22 (Spec 2041) rebuilds mailbox, carrying every row.
+    expect(logs).toEqual([
+      '[info] Added Tower-to-Tower messaging storage (Spec 1967)',
+      '[info] Added machine scope to terminal_sessions and mailbox, and the site_manager table (Spec 2041)',
+    ]);
     expect(markers(db)).toContain(21);
     const after = db.prepare('SELECT * FROM mailbox ORDER BY id').all() as Array<Record<string, unknown>>;
     expect(v20Projection(after)).toEqual(v20Projection(before));
@@ -373,7 +377,7 @@ describe('migration v21 on a database at today\'s schema', () => {
     expect(checks).toEqual(["CHECK(a IN('x','y)'))", 'CHECK(b > 0)']);
   });
 
-  it("leaves mailbox's CHECK clauses exactly as they were", () => {
+  it("leaves mailbox's CHECK clauses as they were, but for v22's machine scope", () => {
     const { db, dir } = atV20();
     const sql = () => (db.prepare("SELECT sql FROM sqlite_master WHERE name = 'mailbox'").get() as { sql: string }).sql;
     const before = checkClauses(sql());
@@ -382,7 +386,8 @@ describe('migration v21 on a database at today\'s schema', () => {
       "CHECK(status IN('held','delivered','superseded','dismissed'))",
     ]);
     migrate(db, dir);
-    expect(checkClauses(sql())).toEqual(before);
+    // v21 adds none; v22 (Spec 2041, later in the chain) adds exactly the machine-scope one.
+    expect(checkClauses(sql())).toEqual([...before, "CHECK(workspace_path IS NOT NULL OR to_agent = 'manager')"]);
   });
 
   it('running the migration twice changes nothing', () => {
@@ -692,6 +697,35 @@ describe('mirror: release', () => {
     expect(acceptedOf(db, row)).toMatchObject({ state: 'held', reason: 'busy', updatedAt: T0 + 7 });
   });
 });
+describe('mirror: dismissHeldForWorkspace', () => {
+  it('removing a workspace (Spec 2041) leaves every remote row held for any of its agents dismissed, and a duplicate is refused, dismissed', () => {
+    const db = freshDb();
+    const toArchitect = addRemote(db, { toAgent: 'main' });
+    const toBuilder = addRemote(db, { toAgent: 'builder-spir-7', releaseHold: true });
+    const local = addLocal(db, 'main');
+    const delivered = addRemote(db, { toAgent: 'main' });
+    mailbox.markDelivered(db, delivered.id, T0 + 1);
+    const elsewhere = mailbox.enqueueRemote(db, { ...remoteInput({ toAgent: 'main' }), workspacePath: '/work/other' }, T0);
+    if (!elsewhere.accepted) throw new Error('expected a new remote row');
+
+    expect(mailbox.dismissHeldForWorkspace(db, WS, T0 + 10)).toBe(3);
+
+    for (const row of [toArchitect, toBuilder]) {
+      expect(mailboxRow(db, row.id)).toMatchObject({ status: 'dismissed', release_hold: 0 });
+      expect(acceptedOf(db, row)).toMatchObject({ state: 'dismissed', reason: null, updatedAt: T0 + 10 });
+      const again = mailbox.enqueueRemote(db, remoteInput({ toAgent: row.to_agent, messageId: row.remote_message_id! }), T0 + 20);
+      expect(again.accepted).toBe(false);
+      if (!again.accepted) {
+        expect(store.duplicateAnswer(again.existing)).toEqual({ outcome: 'refused', reason: 'dismissed', duplicate: true });
+      }
+    }
+    expect(mailboxRow(db, local.id)).toMatchObject({ status: 'dismissed' });
+    // Only the rows the statement changed are mirrored.
+    expect(acceptedOf(db, delivered)).toMatchObject({ state: 'delivered', updatedAt: T0 + 1 });
+    expect(mailboxRow(db, elsewhere.row.id)).toMatchObject({ status: 'held' });
+    expect(acceptedOf(db, elsewhere.row)).toMatchObject({ state: 'held', updatedAt: T0 });
+  });
+});
 
 describe('the mirror is atomic with the mailbox write', () => {
   /** Make the next write to peer_accepted fail, after the mailbox statement has run. */
@@ -703,6 +737,7 @@ describe('the mirror is atomic with the mailbox write', () => {
     ['markDelivered', (db, row) => mailbox.markDelivered(db, row.id, T0 + 1), false],
     ['dismiss', (db, row) => mailbox.dismiss(db, row.id, T0 + 1), false],
     ['dismissHeldForAgent', (db) => mailbox.dismissHeldForAgent(db, WS, 'main', T0 + 1), false],
+    ['dismissHeldForWorkspace', (db) => mailbox.dismissHeldForWorkspace(db, WS, T0 + 1), false],
     ['holdForRelease', (db, row) => mailbox.holdForRelease(db, row.id, T0 + 1), false],
     ['release', (db, row) => mailbox.release(db, row.id, T0 + 1), true],
   ];
@@ -1121,6 +1156,7 @@ describe('structure: every mailbox writer is accounted for', () => {
     markDelivered: 'markDelivered',
     dismiss: 'dismiss',
     dismissHeldForAgent: 'dismissHeldForAgent',
+    dismissHeldForWorkspace: 'dismissHeldForWorkspace',
     holdForRelease: 'holdForRelease',
     release: 'release',
   };
@@ -1129,6 +1165,7 @@ describe('structure: every mailbox writer is accounted for', () => {
     markEscalated: 'the escalated flag only',
     markEscalatedDelivered: 'the escalated flag only',
     dismissHeldWithKey: 'local rows only (remote_tower_id IS NULL in its statement); remote rows have no supersede_key',
+    dismissHeldWithKeyPrefix: 'local rows only (remote_tower_id IS NULL in its statement); remote rows have no supersede_key',
     supersede: 'local rows only (remote_tower_id IS NULL in its statement); remote rows have no supersede_key',
     pruneTerminal: 'deletes the row; peer_accepted outlives it by design',
   };

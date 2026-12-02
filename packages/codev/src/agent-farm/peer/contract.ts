@@ -548,6 +548,8 @@ function readWireAddress(value: unknown, workspaceRequired: boolean): PeerWireSe
   }
   const location = workspace === undefined ? {} : { workspace };
 
+  // Spec 2041: a Site Manager (`kind: 'site-manager'`) is no payload address in this version;
+  // it falls to the refusal below and is never read as an id.
   let address: PeerWireSenderAddress;
   if (kind === 'architect' && name === undefined) {
     address = { ...location, kind: 'architect' };
@@ -637,8 +639,22 @@ function finishPayload(json: string): PayloadEncodeResult {
   return { ok: true, bytes, sha256: payloadSha256(bytes) };
 }
 
-/** R's step 12: what a payload's rules can refuse it for. */
-export type PayloadRefusalReason = 'malformed' | 'clock-skew' | 'expired' | 'too-large';
+/**
+ * R's step 12: what a payload's rules can refuse it for. `not-addressable` is a message to a
+ * Site Manager (Spec 2041), which a payload may not address in this version.
+ */
+export type PayloadRefusalReason = 'malformed' | 'clock-skew' | 'expired' | 'too-large' | 'not-addressable';
+
+/**
+ * Is `value` the address of a Tower's Site Manager as a payload would carry it, `{ kind:
+ * 'site-manager' }` and nothing else (Spec 2041)? Mail between Towers does not reach a Site
+ * Manager in this version: a well-formed message to one is refused as `not-addressable`,
+ * not as `malformed`, so its sender is told the recipient cannot be messaged from another
+ * Tower.
+ */
+export function isSiteManagerWireAddress(value: unknown): boolean {
+  return isPlainObject(value) && value.kind === 'site-manager' && Object.keys(value).length === 1;
+}
 export type PayloadReadResult<Payload> = { ok: true; payload: Payload } | { ok: false; reason: PayloadRefusalReason };
 
 /** `sentAt` against R's clock: at most 5 minutes ahead, at most 30 days behind (both inclusive). */
@@ -659,10 +675,11 @@ export function readMessagePayload(bytes: Uint8Array, now: number): PayloadReadR
   if (!parsed.ok || parsed.duplicateKeys) return { ok: false, reason: 'malformed' };
   const { sentAt, to: rawTo, from: rawFrom, body } = parsed.value;
   const to = readWireAddress(rawTo, true);
+  const toSiteManager = isSiteManagerWireAddress(rawTo);
   const from = rawFrom === null ? null : readWireAddress(rawFrom, false);
   if (
     !isJsonInteger(sentAt, 0) ||
-    to === null ||
+    (to === null && !toSiteManager) ||
     (rawFrom !== null && from === null) ||
     !isWellFormedString(body)
   ) {
@@ -671,6 +688,7 @@ export function readMessagePayload(bytes: Uint8Array, now: number): PayloadReadR
   const refusal = sentAtRefusal(sentAt, now);
   if (refusal !== null) return { ok: false, reason: refusal };
   if (utf8ByteLength(body) > PEER_MAX_BODY_BYTES) return { ok: false, reason: 'too-large' };
+  if (to === null) return { ok: false, reason: 'not-addressable' };
   return { ok: true, payload: { sentAt, to, from, body } };
 }
 

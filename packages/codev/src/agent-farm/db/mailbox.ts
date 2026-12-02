@@ -54,11 +54,29 @@ import type {
 } from './types.js';
 
 /**
+ * The scope mail is addressed in (Spec 2041): a workspace path, or `null` for machine scope,
+ * mail to the Site Manager, which belongs to no workspace. Every query here that selects or
+ * updates rows by scope matches with {@link SCOPE_MATCH}, so a machine-scope row is matched
+ * explicitly: an equality on `workspace_path` never matches NULL, which would hold the Site
+ * Manager's mail forever without a reason.
+ */
+export type MailScope = string | null;
+
+/**
+ * The one scope predicate. `IS` is SQL's null-safe equality: bound to a workspace path it
+ * matches that workspace's rows, as `=` does (and can use the same index); bound to `null` it
+ * matches the machine-scope rows, which `=` never would. A structural test holds every
+ * scoped query in this file to it.
+ */
+const SCOPE_MATCH = 'workspace_path IS ?';
+
+/**
  * Fields a caller supplies to persist a new held row. The repository fills in the
  * id, `held` status, `escalated=0`, and the timestamps.
  */
 export interface EnqueueInput {
-  workspacePath: string;
+  /** The recipient's scope: its workspace, or null for the Site Manager (Spec 2041). */
+  workspacePath: MailScope;
   toAgent: string;
   /** Raw message body (never logged). */
   body: string;
@@ -439,19 +457,20 @@ export function getById(db: Database.Database, id: string): DbMailbox | null {
 }
 
 /**
- * List all currently-held rows, oldest first. Scoped to `workspacePath` when
- * provided, else workspace-wide (for `afx inbox`). `id` breaks created_at ties
+ * List all currently-held rows, oldest first. Scoped to `scope` when provided (a workspace,
+ * or `null` for machine scope: the Site Manager's mail, Spec 2041), else every scope (the
+ * backstop's agent set). `id` breaks created_at ties
  * for deterministic ordering. Includes rows held for release (Spec 1967), which `afx inbox`
  * shows in their own group; the backstop takes its agent set from here, where such a row
  * costs one empty drain pass.
  */
-export function listHeld(db: Database.Database, workspacePath?: string): DbMailbox[] {
-  if (workspacePath !== undefined) {
+export function listHeld(db: Database.Database, scope?: MailScope): DbMailbox[] {
+  if (scope !== undefined) {
     return db
       .prepare(
-        "SELECT * FROM mailbox WHERE workspace_path = ? AND status = 'held' ORDER BY created_at ASC, id ASC"
+        `SELECT * FROM mailbox WHERE ${SCOPE_MATCH} AND status = 'held' ORDER BY created_at ASC, id ASC`
       )
-      .all(workspacePath) as DbMailbox[];
+      .all(scope) as DbMailbox[];
   }
   return db
     .prepare("SELECT * FROM mailbox WHERE status = 'held' ORDER BY created_at ASC, id ASC")
@@ -473,15 +492,15 @@ export function listHeld(db: Database.Database, workspacePath?: string): DbMailb
  */
 export function findHeldForAgent(
   db: Database.Database,
-  workspacePath: string,
+  scope: MailScope,
   toAgent: string,
   now: number = Date.now()
 ): DbMailbox[] {
   return db
     .prepare(
-      "SELECT * FROM mailbox WHERE workspace_path = ? AND to_agent = ? AND status = 'held' AND release_hold = 0 AND (not_before IS NULL OR not_before <= ?) ORDER BY created_at ASC, id ASC"
+      `SELECT * FROM mailbox WHERE ${SCOPE_MATCH} AND to_agent = ? AND status = 'held' AND release_hold = 0 AND (not_before IS NULL OR not_before <= ?) ORDER BY created_at ASC, id ASC`
     )
-    .all(workspacePath, toAgent, now) as DbMailbox[];
+    .all(scope, toAgent, now) as DbMailbox[];
 }
 
 /**
@@ -562,14 +581,14 @@ export interface WorkspaceHeldSummary {
  */
 export function heldSummaryForWorkspace(
   db: Database.Database,
-  workspacePath: string,
+  scope: MailScope,
   now: number = Date.now()
 ): WorkspaceHeldSummary {
   const rows = db
     .prepare(
-      "SELECT to_agent AS toAgent, COUNT(*) AS count, MAX(escalated) AS esc FROM mailbox WHERE workspace_path = ? AND status = 'held' AND release_hold = 0 AND (not_before IS NULL OR not_before <= ?) GROUP BY to_agent"
+      `SELECT to_agent AS toAgent, COUNT(*) AS count, MAX(escalated) AS esc FROM mailbox WHERE ${SCOPE_MATCH} AND status = 'held' AND release_hold = 0 AND (not_before IS NULL OR not_before <= ?) GROUP BY to_agent`
     )
-    .all(workspacePath, now) as Array<{ toAgent: string; count: number; esc: number }>;
+    .all(scope, now) as Array<{ toAgent: string; count: number; esc: number }>;
   let total = 0;
   let escalated = false;
   const byAgent: HeldAgentCount[] = rows.map((r) => {
@@ -586,10 +605,10 @@ export function heldSummaryForWorkspace(
  * that waits for a human's `afx inbox release`. Counted apart from {@link heldSummaryForWorkspace},
  * which counts mail waiting for a local agent. Counts only, never bodies.
  */
-export function countHeldForRelease(db: Database.Database, workspacePath: string): number {
+export function countHeldForRelease(db: Database.Database, scope: MailScope): number {
   const row = db
-    .prepare("SELECT COUNT(*) AS n FROM mailbox WHERE workspace_path = ? AND status = 'held' AND release_hold = 1")
-    .get(workspacePath) as { n: number };
+    .prepare(`SELECT COUNT(*) AS n FROM mailbox WHERE ${SCOPE_MATCH} AND status = 'held' AND release_hold = 1`)
+    .get(scope) as { n: number };
   return row.n;
 }
 
@@ -728,7 +747,8 @@ export const NOTICE_SUPERSEDE_PREFIX = 'mailbox-notice:';
 
 /** Per-agent aggregate over an agent's ELIGIBLE, non-notice held rows (Spec 1313 round 3). */
 export interface StarvingAgent {
-  workspacePath: string;
+  /** NULL is machine scope: the Site Manager (Spec 2041). */
+  workspacePath: string | null;
   toAgent: string;
   /**
    * Escalation-start ({@link ESCALATION_START_SQL}) of the OLDEST eligible held row — the
@@ -786,7 +806,7 @@ export function findStarvingAgents(db: Database.Database, now: number = Date.now
  */
 export function dismissHeldWithKey(
   db: Database.Database,
-  workspacePath: string,
+  scope: MailScope,
   supersedeKey: string,
   now: number = Date.now()
 ): number {
@@ -794,10 +814,66 @@ export function dismissHeldWithKey(
     .prepare(
       // A remote row never has a supersede_key; the last clause says so in the statement too,
       // which is why this writer needs no accepted-once mirror (Spec 1967).
-      "UPDATE mailbox SET status = 'dismissed', updated_at = ?, resolved_at = ? WHERE workspace_path = ? AND supersede_key = ? AND status = 'held' AND remote_tower_id IS NULL"
+      `UPDATE mailbox SET status = 'dismissed', updated_at = ?, resolved_at = ? WHERE ${SCOPE_MATCH} AND supersede_key = ? AND status = 'held' AND remote_tower_id IS NULL`
     )
-    .run(now, now, workspacePath, supersedeKey);
+    .run(now, now, scope, supersedeKey);
   return info.changes;
+}
+
+/**
+ * Dismiss every still-`held` local row whose `supersede_key` begins with `keyPrefix`, in any
+ * scope (Spec 2041). The notices about the Site Manager's held mail go to its senders, in
+ * their own workspaces, each under its own key with this prefix; once its mail drains they
+ * are all moot. The prefix is compared as text, never as a LIKE pattern. Returns the number
+ * of rows dismissed. Never reaches a remote row, which has no `supersede_key`, so nothing is
+ * mirrored (Spec 1967): the statement says so too.
+ */
+export function dismissHeldWithKeyPrefix(db: Database.Database, keyPrefix: string, now: number = Date.now()): number {
+  const info = db
+    .prepare(
+      "UPDATE mailbox SET status = 'dismissed', updated_at = ?, resolved_at = ? WHERE substr(supersede_key, 1, length(?)) = ? AND status = 'held' AND remote_tower_id IS NULL"
+    )
+    .run(now, now, keyPrefix, keyPrefix);
+  return info.changes;
+}
+
+/** One sender of held mail to an agent, as {@link findHeldSenders} groups them. */
+export interface HeldSender {
+  fromAgent: string | null;
+  fromWorkspace: string | null;
+  /** How many eligible held rows from this sender wait for the agent. */
+  count: number;
+  /** Escalation-start of the oldest of them ({@link ESCALATION_START_SQL}). */
+  stuckSince: number;
+}
+
+/**
+ * Who sent the ELIGIBLE held mail waiting for one agent, grouped by sender, oldest first
+ * (Spec 2041). The Site Manager has no owner to tell that its mail is stuck, so its senders
+ * are told instead. The same rows as {@link findStarvingAgents} counts: due, not held for
+ * release, and not themselves notices.
+ */
+export function findHeldSenders(
+  db: Database.Database,
+  scope: MailScope,
+  toAgent: string,
+  now: number = Date.now()
+): HeldSender[] {
+  return db
+    .prepare(
+      `SELECT from_agent AS fromAgent, from_workspace AS fromWorkspace, COUNT(*) AS count,
+              MIN(${ESCALATION_START_SQL}) AS stuckSince
+         FROM mailbox
+        WHERE ${SCOPE_MATCH}
+          AND to_agent = ?
+          AND status = 'held'
+          AND release_hold = 0
+          AND (not_before IS NULL OR not_before <= ?)
+          AND (supersede_key IS NULL OR supersede_key NOT LIKE ?)
+        GROUP BY from_agent, from_workspace
+        ORDER BY stuckSince ASC`
+    )
+    .all(scope, toAgent, now, `${NOTICE_SUPERSEDE_PREFIX}%`) as HeldSender[];
 }
 
 /**
@@ -812,19 +888,54 @@ export function dismissHeldWithKey(
  */
 export function dismissHeldForAgent(
   db: Database.Database,
-  workspacePath: string,
+  scope: MailScope,
   toAgent: string,
   now: number = Date.now()
 ): number {
   return db.transaction(() => {
     const changed = db
       .prepare(
-        `UPDATE mailbox SET status = 'dismissed', release_hold = 0, updated_at = ?, resolved_at = ? WHERE workspace_path = ? AND to_agent = ? AND status = 'held' ${RETURNING_CHANGED}`
+        `UPDATE mailbox SET status = 'dismissed', release_hold = 0, updated_at = ?, resolved_at = ? WHERE ${SCOPE_MATCH} AND to_agent = ? AND status = 'held' ${RETURNING_CHANGED}`
       )
-      .all(now, now, workspacePath, toAgent) as ChangedRow[];
+      .all(now, now, scope, toAgent) as ChangedRow[];
     mirrorChanged(db, changed, now);
     return changed.length;
   })();
+}
+
+/**
+ * Dismiss every still-`held` row addressed into a workspace, to any of its agents (Spec 2041:
+ * the workspace was removed, so none of them will ever drain). Audit-preserving, as
+ * {@link dismissHeldForAgent}: the rows stay as history, delivered rows are untouched, and a
+ * remote row's accepted-once row is told `dismissed` in the same transaction. Returns the
+ * number of rows dismissed.
+ */
+export function dismissHeldForWorkspace(
+  db: Database.Database,
+  workspacePath: string,
+  now: number = Date.now()
+): number {
+  return db.transaction(() => {
+    const changed = db
+      .prepare(
+        `UPDATE mailbox SET status = 'dismissed', release_hold = 0, updated_at = ?, resolved_at = ? WHERE ${SCOPE_MATCH} AND status = 'held' ${RETURNING_CHANGED}`
+      )
+      .all(now, now, workspacePath) as ChangedRow[];
+    mirrorChanged(db, changed, now);
+    return changed.length;
+  })();
+}
+
+/**
+ * The delayed sends not yet due, with the workspace each was sent from (Spec 2041: removing a
+ * workspace cancels its agents' unsent mail). A remote row never has a `not_before`.
+ */
+export function listUndueSends(db: Database.Database, now: number = Date.now()): Array<{ id: string; fromWorkspace: string }> {
+  return db
+    .prepare(
+      "SELECT id, from_workspace AS fromWorkspace FROM mailbox WHERE status = 'held' AND not_before > ? AND from_workspace IS NOT NULL ORDER BY created_at ASC, id ASC"
+    )
+    .all(now) as Array<{ id: string; fromWorkspace: string }>;
 }
 
 /**
@@ -855,14 +966,14 @@ export function dismiss(db: Database.Database, id: string, now: number = Date.no
  */
 export function countHeldWithKey(
   db: Database.Database,
-  workspacePath: string,
+  scope: MailScope,
   supersedeKey: string
 ): number {
   const row = db
     .prepare(
-      "SELECT COUNT(*) AS n FROM mailbox WHERE workspace_path = ? AND supersede_key = ? AND status = 'held'"
+      `SELECT COUNT(*) AS n FROM mailbox WHERE ${SCOPE_MATCH} AND supersede_key = ? AND status = 'held'`
     )
-    .get(workspacePath, supersedeKey) as { n: number };
+    .get(scope, supersedeKey) as { n: number };
   return row.n;
 }
 
@@ -875,7 +986,7 @@ export function countHeldWithKey(
  */
 export function supersede(
   db: Database.Database,
-  workspacePath: string,
+  scope: MailScope,
   supersedeKey: string,
   input: EnqueueInput,
   now: number = Date.now()
@@ -883,9 +994,9 @@ export function supersede(
   const run = db.transaction(() => {
     db.prepare(
       // Local rows only, as for dismissHeldWithKey: no remote row is ever superseded (Spec 1967).
-      "UPDATE mailbox SET status = 'superseded', updated_at = ?, resolved_at = ? WHERE workspace_path = ? AND supersede_key = ? AND status = 'held' AND remote_tower_id IS NULL"
-    ).run(now, now, workspacePath, supersedeKey);
-    return enqueue(db, { ...input, workspacePath, supersedeKey }, now);
+      `UPDATE mailbox SET status = 'superseded', updated_at = ?, resolved_at = ? WHERE ${SCOPE_MATCH} AND supersede_key = ? AND status = 'held' AND remote_tower_id IS NULL`
+    ).run(now, now, scope, supersedeKey);
+    return enqueue(db, { ...input, workspacePath: scope, supersedeKey }, now);
   });
   return run();
 }

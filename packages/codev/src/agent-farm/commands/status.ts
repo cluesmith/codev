@@ -20,6 +20,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../../lib/config.js';
 import { renderRemoteMessagingLine } from './peer-status.js';
+import { renderSiteManagerUnderTower } from './manager.js';
+import type { SiteManagerState } from '@cluesmith/codev-types';
 import chalk from 'chalk';
 
 /**
@@ -303,10 +305,12 @@ function emitStatusJson(params: {
   // Spec 1313 round 3: workspace held-mail summary (reused from the overview payload).
   // Defaults (0 / false) when Tower is down.
   mailbox: { heldCount: number; escalated: boolean };
+  // Spec 2041: the Site Manager's state; null when Tower is down or predates it.
+  siteManager: SiteManagerState | null;
   visible: Builder[];
   views: Map<string, BuilderLiveView>;
 }): void {
-  const { tower, workspace, architects, visible, views, ownerFilter, fleet, mailbox } = params;
+  const { tower, workspace, architects, visible, views, ownerFilter, fleet, mailbox, siteManager } = params;
 
   const payload = {
     // `running: false` covers both a Tower that is down and one that took the connection but did
@@ -319,6 +323,7 @@ function emitStatusJson(params: {
     workspace,
     fleet,
     mailbox,
+    siteManager,
     ownerFilter: ownerFilter ?? null,
     architects: architects.map((a) => ({ name: a.name ?? 'main' })),
     builders: visible.map((b) => ({
@@ -390,6 +395,11 @@ export async function status(options: StatusOptions = {}): Promise<void> {
   const activity = options.activity ? await gatherBuilderActivity(workspacePath, visible) : null;
   const views = buildLiveViews(workspacePath, visible, overview, activity);
 
+  // Spec 2041: the Site Manager belongs to the Tower, not to this workspace. A Tower that
+  // predates it, or that does not answer, leaves it out.
+  const siteManagerResult = towerRunning ? await client.getSiteManager() : null;
+  const siteManager = siteManagerResult?.ok ? siteManagerResult.siteManager : null;
+
   // Machine-readable mode (Spec 1057): gather workspace metadata when Tower is
   // up, then emit JSON and return before any human-facing output.
   if (options.json) {
@@ -422,6 +432,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       ownerFilter,
       fleet,
       mailbox: mailboxSummary,
+      siteManager,
     });
     return;
   }
@@ -448,6 +459,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
         logger.kv('  Unregistered Shellpers', count > 0 ? chalk.yellow(String(count)) : String(count));
       }
     }
+    if (siteManager) renderSiteManagerUnderTower(siteManager);
 
     showArtifactConfig(workspacePath);
 

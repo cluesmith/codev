@@ -24,7 +24,7 @@ import { logger } from '../utils/logger.js';
 import { isWindows } from '../../lib/platform.js';
 import { findOnHostPath, spawnableOnHost } from '../../lib/host-executable.js';
 import { commandLaunch } from '../../lib/platform/command-launch.js';
-import { DEFAULT_TOWER_PORT } from '../lib/tower-client.js';
+import { describeTowerPort, resolveTowerPort } from '../lib/tower-port.js';
 import {
   IDE_SERVER_UPGRADE_COMMAND,
   IDE_START_BUDGET_MS,
@@ -59,6 +59,8 @@ interface TowerResponse {
  * clear message when Tower isn't running (the endpoint is Tower-hosted).
  */
 function towerIdeRequest(method: string, timeoutMs: number, body?: unknown): Promise<TowerResponse> {
+  // Spec 2041: this terminal's Tower (`CODEV_TOWER_PORT`), else the default; read per call.
+  const tower = resolveTowerPort();
   return new Promise((resolvePromise, reject) => {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const headers: Record<string, string> = {};
@@ -72,7 +74,7 @@ function towerIdeRequest(method: string, timeoutMs: number, body?: unknown): Pro
       headers['Content-Length'] = String(Buffer.byteLength(payload));
     }
     const req = http.request(
-      { hostname: '127.0.0.1', port: DEFAULT_TOWER_PORT, path: '/api/ide', method, headers, timeout: timeoutMs },
+      { hostname: '127.0.0.1', port: tower.port, path: '/api/ide', method, headers, timeout: timeoutMs },
       (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (c: Buffer) => chunks.push(c));
@@ -90,7 +92,7 @@ function towerIdeRequest(method: string, timeoutMs: number, body?: unknown): Pro
     );
     req.on('error', (err: NodeJS.ErrnoException) => {
       if (err.code === 'ECONNREFUSED') {
-        reject(new Error('Tower is not running. Start it with: afx tower start'));
+        reject(new Error(`Tower is not running on ${describeTowerPort(tower)}. Start it with: afx tower start`));
       } else {
         reject(err);
       }

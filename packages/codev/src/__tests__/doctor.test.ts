@@ -59,8 +59,9 @@ vi.mock('../lib/forge.js', async () => {
   };
 });
 
-// A minimal fake child process for the async `spawn`-based agy auth probe.
-// verifyAgy streams stdout/stderr and kills on the OAuth marker.
+// A minimal fake child process for the async `spawn`-based probes: agy's auth probe
+// (verifyAgy streams stdout/stderr and kills on the OAuth marker) and the harness
+// checks in lib/harness-checks.ts (`which`, `--version`, `login status`).
 const makeFakeChild = vi.hoisted(() => (opts: { stdout?: string; stderr?: string; code?: number | null }) => {
   const procH: Record<string, (arg?: unknown) => void> = {};
   const outH: Record<string, (b: Buffer) => void> = {};
@@ -79,17 +80,44 @@ const makeFakeChild = vi.hoisted(() => (opts: { stdout?: string; stderr?: string
   return child;
 });
 
-// Mock child_process. `execFileSync` stays real: it is the only call the claude
-// checks make (`lib/claude-cli.ts`), and they run a stub `claude` executable —
+// The harness checks (Spec 2041) run asynchronously through `spawn`; the tests below
+// describe the CLIs through the `execSync` (`which`) and `spawnSync` mocks, as doctor's
+// checks read them before the move. This `spawn` replays those answers: `which X` exits 0
+// when `execSync('which X')` returns and 1 when it throws, and any other command answers
+// what `spawnSync` returns for it. A command the `spawnSync` mock has no answer for (agy's
+// probe) replies "OK".
+// Any mock shape: the tests pass execSync and spawnSync mocks with their own signatures.
+type AnyMock = (...args: any[]) => unknown;
+const replaySyncAsSpawn = vi.hoisted(() => (
+  execSyncMock: AnyMock,
+  spawnSyncMock: AnyMock,
+) => (cmd: string, args: string[] = [], options?: unknown) => {
+  if (cmd === 'which') {
+    try {
+      execSyncMock(`which ${args[0]}`, { stdio: 'pipe' });
+      return makeFakeChild({ code: 0 });
+    } catch {
+      return makeFakeChild({ code: 1 });
+    }
+  }
+  const answer = spawnSyncMock(cmd, args, options) as { status: number | null; stdout?: string | null; stderr?: string | null } | undefined;
+  if (!answer) return makeFakeChild({ stdout: 'OK', code: 0 });
+  return makeFakeChild({ stdout: answer.stdout ?? '', stderr: answer.stderr ?? '', code: answer.status });
+});
+
+// Mock child_process. `execFile` and `execFileSync` stay real: they are the only calls
+// the claude checks make (`lib/claude-cli.ts`), and they run a stub `claude` executable —
 // the harness's fake by default, or a `createStubClaude()` stub — never the real CLI.
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
+  const execSync = vi.fn();
+  const spawnSync = vi.fn();
   return {
-    execSync: vi.fn(),
-    spawnSync: vi.fn(),
-    // Default for the async agy auth probe: reply "OK" → operational.
-    spawn: vi.fn(() => makeFakeChild({ stdout: 'OK', code: 0 })),
+    execSync,
+    spawnSync,
+    spawn: vi.fn(replaySyncAsSpawn(execSync, spawnSync)),
     execFileSync: actual.execFileSync,
+    execFile: actual.execFile,
   };
 });
 
@@ -276,9 +304,9 @@ describe('doctor command', () => {
 
       // Re-import to get fresh module
       vi.resetModules();
-      vi.mock('node:child_process', async (importOriginal) => ({
-        execFileSync: (await importOriginal<typeof import('node:child_process')>()).execFileSync,
-        execSync: vi.fn((cmd: string) => {
+      vi.mock('node:child_process', async (importOriginal) => {
+        const actual = await importOriginal<typeof import('node:child_process')>();
+        const execSync = vi.fn((cmd: string) => {
           if (cmd.includes('which node')) {
             throw new Error('not found');
           }
@@ -289,17 +317,23 @@ describe('doctor command', () => {
             return Buffer.from('Logged in');
           }
           return Buffer.from('');
-        }),
-        spawnSync: vi.fn((cmd: string) => ({
+        });
+        const spawnSync = vi.fn((cmd: string) => ({
           status: 0,
           stdout: 'working',
           stderr: '',
           signal: null,
           output: [null, 'working', ''],
           pid: 0,
-        })),
-        spawn: vi.fn(() => makeFakeChild({ stdout: 'OK', code: 0 })),
-      }));
+        }));
+        return {
+          execFileSync: actual.execFileSync,
+          execFile: actual.execFile,
+          execSync,
+          spawnSync,
+          spawn: vi.fn(replaySyncAsSpawn(execSync, spawnSync)),
+        };
+      });
 
       const { doctor } = await import('../commands/doctor.js');
       const result = await doctor();
@@ -597,6 +631,60 @@ describe('doctor command', () => {
     it('lists overview-bundle among the concept rows with its source and executable', async () => {
       const out = await overviewOutput(null);
       expect(out.some(l => /✓ overview-bundle\s+default\s+gh$/.test(l))).toBe(true);
+    });
+  });
+
+  describe("the Tower checks follow CODEV_TOWER_PORT (Spec 2041)", () => {
+    const saved = process.env.CODEV_TOWER_PORT;
+    afterEach(() => {
+      if (saved === undefined) delete process.env.CODEV_TOWER_PORT;
+      else process.env.CODEV_TOWER_PORT = saved;
+    });
+
+    it('doctorTowerPort: the variable, else 4100, and a bad value as a finding naming it', async () => {
+      const { doctorTowerPort } = await import('../commands/doctor.js');
+      expect(doctorTowerPort({ CODEV_TOWER_PORT: '4321' })).toEqual({ ok: true, tower: { port: 4321, source: 'env' } });
+      expect(doctorTowerPort({})).toEqual({ ok: true, tower: { port: 4100, source: 'default' } });
+      const bad = doctorTowerPort({ CODEV_TOWER_PORT: 'junk' });
+      expect(bad.ok).toBe(false);
+      if (bad.ok) return;
+      expect(bad.finding).toMatchObject({ status: 'warn', summary: expect.stringContaining('CODEV_TOWER_PORT is set to "junk", which is not a port') });
+    });
+
+    /** A doctor run whose dependency checks all pass (as in 'should return 0 …'), and its output. */
+    async function doctorOutput(): Promise<{ result: number; out: string[] }> {
+      vi.mocked(execSync).mockImplementation((cmd: string) => {
+        if (cmd.includes('which')) return Buffer.from('/usr/bin/command');
+        if (cmd.includes('gh auth status')) return Buffer.from('Logged in');
+        return Buffer.from('');
+      });
+      const versions: Record<string, string> = {
+        node: 'v22.0.0', tmux: 'tmux 3.4', git: 'git version 2.40.0', claude: '1.0.0', gemini: '0.1.0', codex: '0.60.0',
+      };
+      vi.mocked(spawnSync).mockImplementation((cmd: string) => ({
+        status: 0, stdout: versions[cmd] || 'working', stderr: '', signal: null, output: [null, versions[cmd] || 'working', ''], pid: 0,
+      }) as never);
+      vi.resetModules();
+      const out: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...args) => { out.push(args.join(' ')); });
+      const { doctor } = await import('../commands/doctor.js');
+      return { result: await doctor(), out };
+    }
+
+    it('a bad CODEV_TOWER_PORT is a warning naming it, not an abort and not a check of 4100', async () => {
+      process.env.CODEV_TOWER_PORT = 'junk';
+      const { result, out } = await doctorOutput();
+      expect(result).toBe(0);
+      expect(out.some((line) => /^Tower Environment$/.test(line.replace(/\x1b\[[0-9;]*m/g, '')))).toBe(true);
+      expect(out.some((line) => line.includes('⚠') && line.includes('CODEV_TOWER_PORT is set to "junk", which is not a port'))).toBe(true);
+      expect(out.some((line) => line.includes('CODEV_TOWER_PORT:') && line.includes('doctor does not guess'))).toBe(true);
+      expect(out.some((line) => /port 4100/.test(line))).toBe(false);
+    });
+
+    it("names the variable's port in the heading when it is set", async () => {
+      process.env.CODEV_TOWER_PORT = '4321';
+      const { out } = await doctorOutput();
+      expect(out.some((line) => line.replace(/\x1b\[[0-9;]*m/g, '').startsWith('Tower Environment (port 4321, from CODEV_TOWER_PORT)'))).toBe(true);
     });
   });
 
@@ -1219,10 +1307,14 @@ describe('doctor command', () => {
       });
 
       // agy --print emits the OAuth URL on stderr (then would hang) → fast skip.
-      vi.mocked(spawn).mockReturnValue(makeFakeChild({
-        stderr: 'Authentication required. Please visit the URL to log in:\nhttps://accounts.google.com/o/oauth2/auth?client_id=x',
-        code: null,
-      }) as unknown as ReturnType<typeof spawn>);
+      // Every other CLI keeps the replayed answers (the harness checks spawn too).
+      const replay = replaySyncAsSpawn(vi.mocked(execSync), vi.mocked(spawnSync));
+      vi.mocked(spawn).mockImplementation(((cmd: string, args?: string[], options?: unknown) => (cmd === agyBin
+        ? makeFakeChild({
+          stderr: 'Authentication required. Please visit the URL to log in:\nhttps://accounts.google.com/o/oauth2/auth?client_id=x',
+          code: null,
+        })
+        : replay(cmd, args, options))) as unknown as typeof spawn);
 
       vi.resetModules();
 
@@ -1266,9 +1358,10 @@ describe('doctor command', () => {
         output: [null, 'working', ''],
         pid: 0,
       }));
-      vi.mocked(spawn).mockImplementation(
-        () => makeFakeChild({ stdout: 'OK', code: 0 }) as unknown as ReturnType<typeof spawn>,
-      );
+      const replay = replaySyncAsSpawn(vi.mocked(execSync), vi.mocked(spawnSync));
+      vi.mocked(spawn).mockImplementation(((cmd: string, args?: string[], options?: unknown) => (cmd === agyBin
+        ? makeFakeChild({ stdout: 'OK', code: 0 })
+        : replay(cmd, args, options))) as unknown as typeof spawn);
       vi.resetModules();
 
       try {
@@ -1284,6 +1377,7 @@ describe('doctor command', () => {
         expect(args[args.indexOf('--print-timeout') + 1]).toBe('20s');
       } finally {
         restoreEnv('CODEV_AGY_BIN', priorAgyBin);
+        vi.mocked(spawn).mockReset();
       }
     });
 

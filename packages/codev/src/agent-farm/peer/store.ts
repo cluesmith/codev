@@ -423,6 +423,14 @@ export function removeGrant(db: Database.Database, key: PeerGrantKey): boolean {
   return info.changes > 0;
 }
 
+/**
+ * Remove every grant that covers one workspace, from any peer and in any scope but `all`
+ * (Spec 2041: the workspace was removed). Returns how many were removed.
+ */
+export function removeGrantsForWorkspace(db: Database.Database, workspacePath: string): number {
+  return db.prepare('DELETE FROM peer_grants WHERE workspace_path = ?').run(nonEmpty(workspacePath, 'grant workspace')).changes;
+}
+
 /** Every grant, or a peer's, in a stable order. With none, this Tower admits no remote mail. */
 export function listGrants(db: Database.Database, peerTowerId?: string): PeerGrant[] {
   const rows = (

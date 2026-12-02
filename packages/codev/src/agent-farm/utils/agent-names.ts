@@ -15,7 +15,7 @@
  */
 
 import type { BuilderType } from '../types.js';
-export { stripLeadingZeros, resolveAgentName } from '@cluesmith/codev-sdk/agent-names';
+export { stripLeadingZeros, resolveAgentName, agentIdReservationError } from '@cluesmith/codev-sdk/agent-names';
 import { stripLeadingZeros } from '@cluesmith/codev-sdk/agent-names';
 // The one address parser (Spec 1940), shared with the VS Code extension.
 export { parseAddress, isRemoteAddress } from '@cluesmith/codev-sdk/address';

@@ -24,7 +24,7 @@
  */
 
 import type Database from 'better-sqlite3';
-import { supersede, getById, countHeldWithKey } from '../db/mailbox.js';
+import { supersede, getById, countHeldWithKey, type MailScope } from '../db/mailbox.js';
 import type { MailboxGateDetail, MailboxReason } from '../db/types.js';
 import { deliverAgentMailSerialized, type DeliveryPorts } from './mailbox-delivery.js';
 
@@ -58,7 +58,8 @@ export interface CronDeliveryResult {
 
 /** A resolved cron recipient plus the bytes to persist. */
 export interface CronTarget {
-  workspacePath: string;
+  /** The recipient's scope: its workspace, or null for the Site Manager (Spec 2041). */
+  workspacePath: MailScope;
   /** Canonical recipient agent id (a builder id or a specific architect name). */
   toAgent: string;
   /** Last-known PTY hint; null when the recipient has no live terminal. */

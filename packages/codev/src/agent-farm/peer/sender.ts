@@ -45,7 +45,7 @@ import {
   type PeerWireAddress,
   type PeerWireSenderAddress,
 } from '@cluesmith/codev-types';
-import { formatAddress, parseAddress, parseTowerRef, tryFormatAddress } from '@cluesmith/codev-sdk/address';
+import { SITE_MANAGER_ADDRESS, formatAddress, parseAddress, parseTowerRef, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import { crossWorkspaceBuilderErrorMessage } from '../utils/agent-names.js';
 import type { CloudClient } from './cloud-client.js';
 import {
@@ -90,6 +90,11 @@ export interface PeerSender {
   address: PeerWireSenderAddress | null;
   /** Whether the sender is a builder, which the builder rule asks. */
   isBuilder: boolean;
+  /**
+   * Spec 2041: whether the sender is the Site Manager, which sends to no other Tower in this
+   * version. Absent reads as false.
+   */
+  isSiteManager?: boolean;
 }
 
 export interface PeerSendRequest {
@@ -248,6 +253,25 @@ function noRelayMessage(relay: PeerCloudRelay): string {
     : 'This Codev Cloud has no relay: a message cannot reach another Tower through it.';
 }
 
+/**
+ * Why a send to another Tower's Site Manager is refused (Spec 2041): its address is reserved
+ * and parsed, but delivery between Towers to a Site Manager is not in this version.
+ */
+export function siteManagerNotDeliverableMessage(tower: string): string {
+  return (
+    `The Site Manager on ${tower} (afx://${tower}/${SITE_MANAGER_ADDRESS}) cannot be reached from another Tower yet: ` +
+    `mail between Towers reaches architects and builders only. This Tower's own Site Manager is \`${SITE_MANAGER_ADDRESS}\`.`
+  );
+}
+
+/**
+ * Why the Site Manager's send to another Tower is refused (Spec 2041): it writes to agents on
+ * its own Tower only in this version.
+ */
+export const SITE_MANAGER_SENDS_LOCALLY_MESSAGE =
+  'The Site Manager sends to agents on this Tower only in this version: mail between Towers comes from ' +
+  "architects and builders. Ask an architect here to send it, or write the agent's address on this Tower.";
+
 /** The sender's address as this Tower writes it, for the record and the row; `null` when it has none. */
 function senderText(address: PeerWireSenderAddress | null): string | null {
   if (address === null) return null;
@@ -277,6 +301,17 @@ export class Sender {
       });
     }
     if (this.deps.registration()?.towerName === tower) return { outcome: 'local', address: local };
+    // Spec 2041: another Tower's Site Manager is an address, and the word is reserved, but
+    // mail between Towers does not reach one in this version. Refused here, as text, so it
+    // never reaches the payload, whose addresses always name a workspace.
+    if (local.kind === 'site-manager') {
+      return this.refused({ reason: 'address', message: siteManagerNotDeliverableMessage(tower) });
+    }
+    // Spec 2041: nor does a Site Manager send between Towers in this version. Refused with the
+    // address, before any lookup or row, as the case above is.
+    if (request.from.isSiteManager === true) {
+      return this.refused({ reason: 'address', message: SITE_MANAGER_SENDS_LOCALLY_MESSAGE });
+    }
 
     const toText = formatAddress(to);
     const fromText = senderText(request.from.address);

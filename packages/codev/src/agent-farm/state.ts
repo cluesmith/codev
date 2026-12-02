@@ -24,6 +24,7 @@ import { isPortConflictError } from './db/errors.js';
 import { normalizeWorkspacePath as canonicalize, workspaceKey } from './utils/workspace-path.js';
 import { hostPaths } from '../lib/platform/host-paths.js';
 import type { RegisteredWorkspace } from './utils/workspace-address.js';
+import { agentIdReservationError } from './utils/agent-names.js';
 
 /**
  * Derive a builder's owning workspace from its worktree path (Issue #1118).
@@ -187,11 +188,40 @@ export function setArchitectSessionId(workspacePath: string, name: string, sessi
     .run(sessionId, ws, name);
 }
 
+/** The Site Manager's identity record (Spec 2041): the conversation it resumes, and its harness. */
+export interface SiteManagerRecord {
+  sessionId: string | null;
+  harness: string | null;
+}
+
+/** The Site Manager's identity record, or null before it has ever started. */
+export function getSiteManagerRecord(): SiteManagerRecord | null {
+  const row = getDb()
+    .prepare('SELECT session_id, harness FROM site_manager WHERE id = 1')
+    .get() as { session_id: string | null; harness: string | null } | undefined;
+  return row ? { sessionId: row.session_id, harness: row.harness } : null;
+}
+
+/**
+ * Write the Site Manager's identity record, creating it on first use. Stopping the Site Manager
+ * never deletes it, so turning it back on resumes its conversation where the harness can.
+ */
+export function setSiteManagerRecord(record: SiteManagerRecord): void {
+  getDb().prepare(`
+    INSERT INTO site_manager (id, session_id, harness, updated_at) VALUES (1, ?, ?, datetime('now'))
+    ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, harness = excluded.harness, updated_at = excluded.updated_at
+  `).run(record.sessionId, record.harness);
+}
+
 /**
  * Add or update a builder
  * Note: This is now synchronous
+ *
+ * Spec 2041: refuses the id `manager`, the Site Manager's word, for a builder or a shell.
  */
 export function upsertBuilder(builder: Builder): void {
+  const reserved = agentIdReservationError(builder.id);
+  if (reserved) throw new Error(reserved);
   const db = getDb();
   // Issue #1118: derive the owning workspace from the worktree so the row is
   // keyed by (workspace_path, id) — letting the same id exist in two workspaces.

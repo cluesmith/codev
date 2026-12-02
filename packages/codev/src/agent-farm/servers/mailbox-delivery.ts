@@ -47,6 +47,7 @@ import {
   markEscalatedDelivered,
   findStarvingAgents,
   holdForRelease,
+  type MailScope,
 } from '../db/mailbox.js';
 import { PEER_MIN_RETENTION_DAYS, prunePeerStorage } from '../peer/store.js';
 import type { DbMailbox, MailboxGateDetail, MailboxReason } from '../db/types.js';
@@ -156,7 +157,8 @@ export type WriteResult = PacedSubmitResult<WriteAbort>;
 export interface DeliveredBroadcast {
   type: 'message';
   from: { project?: string; agent?: string };
-  to: { project: string; agent: string };
+  /** `project` is absent for machine-scope mail, to the Site Manager (Spec 2041). */
+  to: { project?: string; agent: string };
   content: string;
   metadata: { source: 'mailbox' };
   timestamp: number;
@@ -165,7 +167,7 @@ export interface DeliveredBroadcast {
 /** Injected edges — everything the orchestration calls into the live system through. */
 export interface DeliveryPorts {
   /** The currently-live session for an agent, or null when no PTY is live (→ held `no-live-pty`). */
-  getSessionForAgent(workspacePath: string, toAgent: string): DeliverySession | null;
+  getSessionForAgent(scope: MailScope, toAgent: string): DeliverySession | null;
   /** The classifier profile for a session (incl. wrapped-launch resolution), or null (→ held `no-profile`). */
   resolveProfile(session: DeliverySession): GateProfile | null;
   /**
@@ -232,9 +234,10 @@ export interface DeliveryPorts {
    * from their own call sites. Cheap and idempotent (it only triggers a refetch), so an
    * extra fire is harmless. A no-op in unit fakes. `workspacePath` scopes the broadcast to the
    * workspace whose held set changed, so only that workspace's views refetch (Issue #2036);
-   * omitted for a change spanning workspaces.
+   * omitted for a change spanning workspaces. Machine scope (`null`, Spec 2041) is no one
+   * workspace's, so its broadcast goes unscoped, like an omitted one.
    */
-  onHeldStateChange(workspacePath?: string): void;
+  onHeldStateChange(workspacePath?: MailScope): void;
   /**
    * Fire the SSE `mailbox-escalation` event when a held row crosses the escalation age
    * (Spec 1313, Phase 7). VISIBILITY ONLY — the caller never delivers as a result. A
@@ -272,7 +275,7 @@ export interface DeliveryPorts {
    * (Spec 1313 round 3) — the starvation is over, so the alarm is moot. A no-op on an
    * already-delivered notice. OPTIONAL, like {@link escalateHeldToOwner}.
    */
-  clearHeldOwnerNotice?(workspacePath: string, toAgent: string): void;
+  clearHeldOwnerNotice?(scope: MailScope, toAgent: string): void;
   /**
    * Begin watching for evidence that a message actually LANDS on the receiving terminal
    * (Issue #1573). Called with the normalized needle from {@link echoNeedle} immediately
@@ -341,8 +344,11 @@ export interface DeliveryPorts {
  * human notice naming the agent, its held count, how long it has been stuck, and the remedy.
  */
 export interface HeldOwnerNoticeInfo {
-  /** The starving agent's workspace (the notice is enqueued within it). */
-  workspacePath: string;
+  /**
+   * The starving agent's workspace (the notice is enqueued within it), or null for the Site
+   * Manager (Spec 2041), whose senders are told instead.
+   */
+  workspacePath: MailScope;
   /** The starving NON-architect agent (a builder id). */
   toAgent: string;
   /** Its current why-held reason (busy/no-profile/no-live-pty), if the gate set one. */
@@ -376,7 +382,8 @@ export interface HeldOwnerNoticeInfo {
  * broken/unknown classifier is discoverable rather than silent.
  */
 export interface LivenessInfo {
-  workspacePath: string;
+  /** null for machine scope: the Site Manager (Spec 2041). */
+  workspacePath: MailScope;
   toAgent: string;
   /** Consecutive not-clean checks at the moment the streak crossed the threshold. */
   streak: number;
@@ -395,7 +402,8 @@ export interface LivenessInfo {
  * rule — since this rides the SSE bus to the dashboard's notification surface.
  */
 export interface UnverifiedDeliveryInfo {
-  workspacePath: string;
+  /** null for machine scope: the Site Manager (Spec 2041). */
+  workspacePath: MailScope;
   toAgent: string;
   mailboxId: string;
   /** The terminal the bytes were written to, for correlating against its transcript. */
@@ -414,7 +422,8 @@ export interface UnverifiedDeliveryInfo {
  * dashboard/VSCode indicator, which is count/attention only.
  */
 export interface EscalationInfo {
-  workspacePath: string;
+  /** null for machine scope: the Site Manager (Spec 2041). */
+  workspacePath: MailScope;
   toAgent: string;
   mailboxId: string;
   /** How long the row had been held when it escalated, in ms. */
@@ -774,8 +783,25 @@ export function echoNeedle(formattedMessage: string): string {
  * separator would be ambiguous for paths/ids that contain spaces). Kept explicit
  * (visible `\0`) and shared so callers never hand-roll the separator.
  */
-export function agentKey(workspacePath: string, toAgent: string): string {
-  return `${workspacePath}\0${toAgent}`;
+export function agentKey(scope: MailScope, toAgent: string): string {
+  // Machine scope (the Site Manager, Spec 2041) keys as the empty scope: a workspace path is
+  // never empty, so the two cannot collide, and {@link splitAgentKey} reads it back as null.
+  return `${scope ?? ''}\0${toAgent}`;
+}
+
+/** The scope and agent an {@link agentKey} was made from. */
+export function splitAgentKey(key: string): { scope: MailScope; toAgent: string } {
+  const at = key.indexOf('\0');
+  const scope = key.slice(0, at);
+  return { scope: scope === '' ? null : scope, toAgent: key.slice(at + 1) };
+}
+
+/**
+ * How a log line names a scope: the workspace's directory name, or `(machine)` for the Site
+ * Manager's mail (Spec 2041), as `afx inbox` shows it.
+ */
+export function scopeLabel(scope: MailScope): string {
+  return scope === null ? '(machine)' : path.basename(scope);
 }
 
 /**
@@ -840,7 +866,8 @@ export function broadcastForRow(row: DbMailbox, now: number): DeliveredBroadcast
       project: row.from_workspace ? path.basename(row.from_workspace) : undefined,
       agent: row.from_agent ?? undefined,
     },
-    to: { project: path.basename(row.workspace_path), agent: row.to_agent },
+    // Spec 2041: machine-scope mail (to the Site Manager) belongs to no project.
+    to: { project: row.workspace_path === null ? undefined : scopeLabel(row.workspace_path), agent: row.to_agent },
     content: row.body,
     metadata: { source: 'mailbox' },
     timestamp: now,
@@ -861,7 +888,7 @@ export function broadcastForRow(row: DbMailbox, now: number): DeliveredBroadcast
 export async function deliverAgentMail(
   ports: DeliveryPorts,
   db: Database.Database,
-  workspacePath: string,
+  workspacePath: MailScope,
   toAgent: string,
   memo?: Map<string, CachedVerdict>
 ): Promise<DeliveryOutcome> {
@@ -1208,7 +1235,7 @@ export async function deliverAgentMail(
   if (result.status === 'dropped') return hold('no-live-pty');
   if (result.status === 'preempted') {
     ports.log(
-      `[mailbox] write to ${toAgent} @ ${path.basename(workspacePath)} was raced by an unserialized ` +
+      `[mailbox] write to ${toAgent} @ ${scopeLabel(workspacePath)} was raced by an unserialized ` +
         `operator write — holding ${row.id.slice(0, 8)}… for redelivery rather than reporting it delivered`,
     );
     return hold('busy');
@@ -1259,7 +1286,7 @@ export async function deliverAgentMail(
   }
   ports.broadcast(broadcastForRow(current, ports.now()));
   ports.onHeldStateChange(workspacePath); // a held row left the set → refresh the indicator count
-  ports.log(`[mailbox] delivered ${row.id} → ${toAgent} @ ${path.basename(workspacePath)}`);
+  ports.log(`[mailbox] delivered ${row.id} → ${toAgent} @ ${scopeLabel(workspacePath)}`);
 
   // Echo verification (Issue #1573) still runs — it is the only end-to-end evidence the bytes
   // reached the terminal — but it is now pure REPORTING, downstream of a delivery that is
@@ -1307,7 +1334,7 @@ export async function deliverAgentMail(
         `terminal (needle ${needle ? needle.length : 0} chars)`;
     ports.log(
       `[mailbox] delivered-unverified ${row.id.slice(0, 8)}… → ${toAgent} @ ` +
-        `${path.basename(workspacePath)} (terminal ${session.id}, ${cause}): ${what}. Recorded as ` +
+        `${scopeLabel(workspacePath)} (terminal ${session.id}, ${cause}): ${what}. Recorded as ` +
         `delivered and flagged — NOT re-written (Issue #1584).`,
       'WARN',
     );
@@ -1352,7 +1379,7 @@ const deliverySerializer = new KeyedSerializer();
 export function deliverAgentMailSerialized(
   ports: DeliveryPorts,
   db: Database.Database,
-  workspacePath: string,
+  workspacePath: MailScope,
   toAgent: string,
   memo?: Map<string, CachedVerdict>
 ): Promise<DeliveryOutcome> {
@@ -1370,7 +1397,7 @@ export function deliverAgentMailSerialized(
 export function deliverAgentMailSerializedWithin(
   ports: DeliveryPorts,
   db: Database.Database,
-  workspacePath: string,
+  workspacePath: MailScope,
   toAgent: string,
   ms: number,
 ): Promise<WithinResult<DeliveryOutcome>> {
@@ -1571,7 +1598,7 @@ export class MailboxDrainer {
    * A no-op before the drainer is started, and idempotent per agent — the timer coalesces, so a
    * request-path arm and a backstop arm for the same agent cannot stack.
    */
-  noteOutcome(workspacePath: string, toAgent: string, outcome: DeliveryOutcome): void {
+  noteOutcome(workspacePath: MailScope, toAgent: string, outcome: DeliveryOutcome): void {
     if (!this.ports || !this.db) return;
     this.armInputRetry(agentKey(workspacePath, toAgent), workspacePath, toAgent, outcome, this.generation);
   }
@@ -1593,7 +1620,7 @@ export class MailboxDrainer {
    */
   private armInputRetry(
     key: string,
-    workspacePath: string,
+    workspacePath: MailScope,
     toAgent: string,
     outcome: DeliveryOutcome,
     gen: number,
@@ -1621,7 +1648,7 @@ export class MailboxDrainer {
     if (!streak.warned && heldForMs >= CONSECUTIVE_INPUT_HOLD_WARN_MS) {
       streak.warned = true;
       this.ports?.log(
-        `[mailbox] ${toAgent} @ ${path.basename(workspacePath)} has held on recent terminal input ` +
+        `[mailbox] ${toAgent} @ ${scopeLabel(workspacePath)} has held on recent terminal input ` +
           `continuously for ${Math.round(heldForMs / 1000)}s (${streak.count} checks). A human types ` +
           `in bursts, so an unbroken run this long usually means something is emitting input-shaped ` +
           `bytes continuously — most likely a terminal reply the gate's filter does not recognise ` +
@@ -1640,7 +1667,7 @@ export class MailboxDrainer {
    */
   private armRetryTimer(
     key: string,
-    workspacePath: string,
+    workspacePath: MailScope,
     toAgent: string,
     retryAfterMs: number,
     gen: number,
@@ -1672,8 +1699,10 @@ export class MailboxDrainer {
     this.ticking = true;
     const gen = this.generation; // bail if stop() runs mid-tick (the drainer instance is reused)
     try {
-      const agents = new Map<string, { workspacePath: string; toAgent: string }>();
+      const agents = new Map<string, { workspacePath: MailScope; toAgent: string }>();
       for (const row of listHeld(db)) {
+        // A machine-scope row (mail to the Site Manager, Spec 2041) is drained as any other:
+        // its scope is null, and the ports find its session by that scope.
         agents.set(agentKey(row.workspace_path, row.to_agent), {
           workspacePath: row.workspace_path,
           toAgent: row.to_agent,
@@ -1735,6 +1764,7 @@ export class MailboxDrainer {
     const now = ports.now();
     let escalatedAny = false;
     for (const row of findEscalatable(db, this.escalationMs, now)) {
+      // Machine-scope rows (Spec 2041) escalate as any other, with a null scope.
       if (!markEscalated(db, row.id, now)) continue;
       escalatedAny = true;
       // Age from the escalation START (max(created_at, not_before)) so a delayed row's clock
@@ -1750,7 +1780,7 @@ export class MailboxDrainer {
         detail: row.detail,
       });
       ports.log(
-        `[mailbox] ESCALATED ${row.id.slice(0, 8)}… → ${row.to_agent} @ ${path.basename(row.workspace_path)} ` +
+        `[mailbox] ESCALATED ${row.id.slice(0, 8)}… → ${row.to_agent} @ ${scopeLabel(row.workspace_path)} ` +
           `(held ${Math.round(ageMs / 1000)}s, reason ${formatVerdict(row.reason, row.detail)}) — visibility only, not delivered`
       );
     }
@@ -1790,6 +1820,8 @@ export class MailboxDrainer {
     const cutoff = now - this.ownerNoticeMs;
     const withEligibleHeld = new Set<string>();
     for (const agent of findStarvingAgents(db, now)) {
+      // Machine-scope mail (the Site Manager's, Spec 2041) is noticed as any other; the
+      // binding tells its senders, since it has no owner.
       const key = agentKey(agent.workspacePath, agent.toAgent);
       withEligibleHeld.add(key);
       if (agent.stuckSince <= cutoff && !this.notifiedAgents.has(key)) {
@@ -1820,8 +1852,8 @@ export class MailboxDrainer {
     for (const key of [...this.notifiedAgents]) {
       if (withEligibleHeld.has(key)) continue;
       this.notifiedAgents.delete(key);
-      const [ws, agent] = key.split('\0');
-      ports.clearHeldOwnerNotice?.(ws, agent);
+      const { scope, toAgent } = splitAgentKey(key);
+      ports.clearHeldOwnerNotice?.(scope, toAgent);
     }
   }
 
@@ -1853,8 +1885,8 @@ export class MailboxDrainer {
     // ({@link DeliveryPorts.onLiveness}) applies the spec's "with recent output" gate and
     // does the loud log + broadcast, so an idle unknown session does not false-alarm.
     if (isClassifierStuck(outcome.reason, outcome.detail) && next === LIVENESS_STREAK_THRESHOLD) {
-      const [ws, agent] = key.split('\0');
-      this.ports?.onLiveness({ workspacePath: ws, toAgent: agent, streak: next, reason: outcome.reason, detail: outcome.detail });
+      const { scope, toAgent } = splitAgentKey(key);
+      this.ports?.onLiveness({ workspacePath: scope, toAgent, streak: next, reason: outcome.reason, detail: outcome.detail });
     }
   }
 
@@ -1876,7 +1908,7 @@ export class MailboxDrainer {
    * overlapping. No-op (resolved) until the drainer is started, and never rejects — a
    * gate/write error is logged and left for the backstop, mirroring the tick.
    */
-  scheduleDrain(workspacePath: string, toAgent: string): Promise<void> {
+  scheduleDrain(workspacePath: MailScope, toAgent: string): Promise<void> {
     const ports = this.ports;
     const db = this.db;
     if (!ports || !db) return Promise.resolve();

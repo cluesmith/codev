@@ -335,6 +335,14 @@ describe('lifecycle reporter fail-open', () => {
     expect(bodies).toHaveLength(0);
   });
 
+  it('makes no request when CODEV_TOWER_PORT is set but is not a port (Spec 2041: never another Tower)', async () => {
+    // A lenient parse would read "<port>x" as the stub's port and report there.
+    const stub = await startStub('accept');
+    const result = await runReporter(hook('Stop'), { ...reporterEnv(stub.port), CODEV_TOWER_PORT: `${stub.port}x` });
+    expect(result).toMatchObject({ code: 0, stdout: '', stderr: '' });
+    expect(stub.received).toHaveLength(0);
+  });
+
   it('exits 0 silently when Tower refuses the connection', async () => {
     const result = await runReporter(hook('Stop'), reporterEnv(await refusedPort()));
     expect(result).toMatchObject({ code: 0, stdout: '', stderr: '' });

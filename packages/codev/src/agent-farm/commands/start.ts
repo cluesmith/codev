@@ -9,7 +9,7 @@ import type { StartOptions } from '../types.js';
 import { getConfig } from '../utils/index.js';
 import { logger, fatal } from '../utils/logger.js';
 import { openBrowser } from '../utils/shell.js';
-import { getTowerClient, DEFAULT_TOWER_PORT } from '../lib/tower-client.js';
+import { getTowerClient } from '../lib/tower-client.js';
 import { checkTower } from '../lib/tower-check.js';
 import { towerStart } from './tower.js';
 
@@ -41,7 +41,9 @@ export async function start(options: StartOptions = {}): Promise<void> {
 
   if (!towerRunning) {
     logger.info('Starting tower daemon...');
-    await towerStart({ port: DEFAULT_TOWER_PORT, wait: true });
+    // Spec 2041: the Tower this command asked for, which is this terminal's own when
+    // CODEV_TOWER_PORT is set, never the default in its place.
+    await towerStart({ port: client.towerPort.port, wait: true });
 
     // Give tower a moment to fully initialize
     await new Promise((r) => setTimeout(r, 500));

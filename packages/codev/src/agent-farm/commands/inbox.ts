@@ -24,7 +24,7 @@
 //     `afx send` printed.
 
 import type { InboxDismissResponse, InboxReleaseResponse, PeerOutboxMessage, PeerOutboxResponse, PeerQueuePause } from '@cluesmith/codev-types';
-import { getTowerClient, DEFAULT_TOWER_PORT } from '../lib/tower-client.js';
+import { getTowerClient } from '../lib/tower-client.js';
 import { logger, fatal } from '../utils/logger.js';
 import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
@@ -32,11 +32,21 @@ import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
+import { readSiteManagerFlag } from '../utils/site-manager-identity.js';
+
+/** How a machine-scope row (mail to the Site Manager, Spec 2041) shows where a workspace would. */
+const MACHINE_SCOPE_LABEL = '(machine)';
+
+function workspaceLabel(workspacePath: string | null): string {
+  if (workspacePath === null) return MACHINE_SCOPE_LABEL;
+  return lastPathSegment(workspacePath) || workspacePath;
+}
 
 /** One held row as returned by GET /api/inbox — metadata only, never the body. */
 interface InboxRow {
   id: string;
-  workspacePath: string;
+  /** null for machine-scope mail, to the Site Manager (Spec 2041). */
+  workspacePath: string | null;
   toAgent: string;
   fromAgent: string | null;
   reason: string | null; // 'busy' | 'no-profile' | 'no-live-pty' | 'held-for-release' (Spec 1967)
@@ -83,7 +93,8 @@ interface InboxReleaseOptions {
 interface InboxMessage {
   kind?: 'mailbox';
   id: string;
-  workspacePath: string;
+  /** null for machine-scope mail, to the Site Manager (Spec 2041). */
+  workspacePath: string | null;
   toAgent: string;
   fromAgent: string | null;
   fromWorkspace: string | null;
@@ -213,7 +224,7 @@ function renderWaitingForLocalAgent(rows: readonly InboxRow[], now: number): voi
         ? 'scheduled'
         : `${formatVerdict(row.reason, row.detail)}${row.escalated ? '!' : ''}`,
       fromTo: `${senderOf(row)} → ${row.toAgent}`,
-      workspace: lastPathSegment(row.workspacePath) || row.workspacePath,
+      workspace: workspaceLabel(row.workspacePath),
     };
   });
   const { shown, width: fromToWidth } = fromToColumn(cells.map((c) => c.fromTo));
@@ -288,7 +299,16 @@ function renderWaitingForPeer(outbox: PeerOutboxResponse, now: number): void {
  * still match. A `!` after the reason marks a row that has crossed the escalation age.
  */
 export async function inboxList(options: InboxListOptions = {}): Promise<void> {
-  const client = getTowerClient(options.port || DEFAULT_TOWER_PORT);
+  const client = getTowerClient(options.port);
+
+  // Spec 2041: in the Site Manager's terminal, with no --workspace, its own mail: machine
+  // scope, which no workspace holds. It sends to no other Tower, so it has no outbox to list.
+  if (options.workspace === undefined && readSiteManagerFlag().state === 'set') {
+    const machine = await client.request<InboxRow[]>('/api/inbox?scope=machine');
+    if (!machine.ok) fatal(machine.error || 'Failed to fetch inbox');
+    renderInbox(machine.data!, null);
+    return;
+  }
 
   // Decision 8: workspace-scoped. Default to the current workspace when no explicit
   // --workspace was given, so `afx inbox` shows this workspace's held mail — not
@@ -312,6 +332,12 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
     fatal(peerResult.error || 'Failed to fetch the mail waiting for a peer');
   }
 
+  renderInbox(rows, outbox);
+  if (outbox === null) logger.warn(olderTowerError('lists no mail waiting for a peer'));
+}
+
+/** The held rows in their groups, and the mail waiting for a peer when there is a list of it. */
+function renderInbox(rows: InboxRow[], outbox: PeerOutboxResponse | null): void {
   // The two kinds of mailbox row: held for release is its own group, and only there.
   const forRelease = rows.filter((row) => row.reason === 'held-for-release');
   const forAgent = rows.filter((row) => row.reason !== 'held-for-release');
@@ -327,7 +353,6 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
     logger.blank();
     logger.info('Show a message body: afx inbox show <id>   ·   Dismiss: afx inbox dismiss <id>');
   }
-  if (outbox === null) logger.warn(olderTowerError('lists no mail waiting for a peer'));
 }
 
 /**
@@ -340,7 +365,7 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
  * the id names no row.
  */
 export async function inboxShow(id: string, options: InboxShowOptions = {}): Promise<void> {
-  const client = getTowerClient(options.port || DEFAULT_TOWER_PORT);
+  const client = getTowerClient(options.port);
 
   const result = await client.request<InboxMessage | InboxOutboxMessage>(`/api/inbox/${encodeURIComponent(id)}`);
   if (!result.ok) {
@@ -369,7 +394,7 @@ export async function inboxShow(id: string, options: InboxShowOptions = {}): Pro
   if (row.detail) logger.kv('Detail', `${row.detail} — ${describeDetail(row.detail)}`);
   logger.kv('From → To', `${from} → ${row.toAgent}`);
   if (row.remoteOwnerEmail) logger.kv('Owner', row.remoteOwnerEmail);
-  logger.kv('Workspace', row.workspacePath);
+  logger.kv('Workspace', row.workspacePath ?? MACHINE_SCOPE_LABEL);
   logger.kv('Created', new Date(row.createdAt).toISOString());
   if (row.releasedAt) logger.kv('Released', new Date(row.releasedAt).toISOString());
   // Spec 1313 round 3: a still-scheduled delayed (`--delay`) row shows its due time and
@@ -457,7 +482,7 @@ export async function inboxRelease(id: string, options: InboxReleaseOptions = {}
   if (options.humanApproved !== true) {
     fatal(`Releasing a message is a human's decision. A human runs: afx inbox release ${id} ${HUMAN_APPROVAL_FLAG}`);
   }
-  const client = getTowerClient(options.port || DEFAULT_TOWER_PORT);
+  const client = getTowerClient(options.port);
 
   const result = await client.request<InboxReleaseResponse>(`/api/inbox/${encodeURIComponent(id)}/release`, {
     method: 'POST',
@@ -481,7 +506,7 @@ export async function inboxRelease(id: string, options: InboxReleaseOptions = {}
  * refused, since its answer decides it.
  */
 export async function inboxDismiss(id: string, options: InboxDismissOptions = {}): Promise<void> {
-  const client = getTowerClient(options.port || DEFAULT_TOWER_PORT);
+  const client = getTowerClient(options.port);
 
   const result = await client.request<InboxDismissResponse>(
     `/api/inbox/${encodeURIComponent(id)}/dismiss`,

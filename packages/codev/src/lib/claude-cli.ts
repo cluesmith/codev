@@ -16,7 +16,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { isClaudeSessionMarker } from './agent-env.js';
 import { findOnHostPath, spawnableOnHost } from './host-executable.js';
 import { isWindows } from './platform.js';
@@ -194,11 +194,35 @@ export function readClaudeVersion(bin: string, env: NodeJS.ProcessEnv = process.
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: CLAUDE_PREFLIGHT_TIMEOUT_MS,
+      windowsHide: true,
       ...launch.options,
     });
   } catch (err) {
-    throw new Error(`Cannot run \`${bin} --version\` (${describeExecFailure(err)}).`);
+    throw versionRunFailure(bin, err);
   }
+  return parseClaudeVersion(bin, out);
+}
+
+/**
+ * `readClaudeVersion` without blocking the event loop, for Tower (Spec 2041), which checks the
+ * machine's harnesses while it serves. Same launch, same parsing, same errors.
+ */
+export async function readClaudeVersionAsync(bin: string, env: NodeJS.ProcessEnv = process.env): Promise<string> {
+  let out: string;
+  try {
+    const launch = claudeLaunch(bin, ['--version'], env);
+    out = await execFileText(launch.command, launch.args, { timeout: CLAUDE_PREFLIGHT_TIMEOUT_MS, ...launch.options });
+  } catch (err) {
+    throw versionRunFailure(bin, err);
+  }
+  return parseClaudeVersion(bin, out);
+}
+
+function versionRunFailure(bin: string, err: unknown): Error {
+  return new Error(`Cannot run \`${bin} --version\` (${describeExecFailure(err)}).`);
+}
+
+function parseClaudeVersion(bin: string, out: string): string {
   const match = /^\s*(\d+\.\d+\.\d+)/.exec(out);
   if (!match) {
     throw new Error(
@@ -207,6 +231,35 @@ export function readClaudeVersion(bin: string, env: NodeJS.ProcessEnv = process.
     );
   }
   return match[1];
+}
+
+/**
+ * `execFileSync`'s asynchronous counterpart for the claude reads: resolves to stdout, and rejects
+ * with the fields `execFileSync` throws with (`code` for an errno or a timeout, `signal`, `status`,
+ * `stdout`, `stderr`), so `describeExecFailure` and the logged-out reading treat both alike.
+ */
+function execFileText(
+  command: string,
+  args: string[],
+  options: { timeout: number; env?: Record<string, string>; windowsVerbatimArguments?: true },
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    // Tower runs this with no console: on Windows an unhidden child opens a window (#1919).
+    execFile(command, args, { ...options, encoding: 'utf-8', windowsHide: true }, (error, stdout, stderr) => {
+      if (!error) {
+        resolve(stdout);
+        return;
+      }
+      const e = error as Error & { code?: unknown; signal?: unknown; killed?: boolean };
+      const failure: Error & { code?: string; signal?: string; status?: number; stdout: string; stderr: string } =
+        Object.assign(new Error(e.message), { stdout, stderr });
+      if (typeof e.code === 'string') failure.code = e.code;
+      else if (e.killed) failure.code = 'ETIMEDOUT';
+      else if (typeof e.signal === 'string') failure.signal = e.signal;
+      else if (typeof e.code === 'number') failure.status = e.code;
+      reject(failure);
+    });
+  });
 }
 
 function compareVersions(a: string, b: string): number {
@@ -347,17 +400,38 @@ export function readClaudeAuthStatus(bin: string, env: Record<string, string>): 
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: CLAUDE_PREFLIGHT_TIMEOUT_MS,
+      windowsHide: true,
       ...launch.options,
     });
   } catch (err) {
-    const e = err as { status?: unknown; stdout?: unknown };
-    const failure = new Error(`Cannot run \`${bin} auth status --json\` (${describeExecFailure(err)}).`);
-    if (e.status !== 1 || typeof e.stdout !== 'string' || !e.stdout.trim()) throw failure;
-    const status = parseClaudeAuthStatus(bin, e.stdout);
-    if (status.loggedIn) throw failure; // exit 1 while claiming a login is not a shape we know
-    return status;
+    return authStatusFromFailure(bin, err);
   }
   return parseClaudeAuthStatus(bin, stdout);
+}
+
+/**
+ * `readClaudeAuthStatus` without blocking the event loop, for Tower (Spec 2041). Same launch,
+ * same child env, same parsing, same errors.
+ */
+export async function readClaudeAuthStatusAsync(bin: string, env: Record<string, string>): Promise<ClaudeAuthStatus> {
+  let stdout: string;
+  try {
+    const launch = claudeLaunch(bin, ['auth', 'status', '--json'], env);
+    stdout = await execFileText(launch.command, launch.args, { env, timeout: CLAUDE_PREFLIGHT_TIMEOUT_MS, ...launch.options });
+  } catch (err) {
+    return authStatusFromFailure(bin, err);
+  }
+  return parseClaudeAuthStatus(bin, stdout);
+}
+
+/** Exit 1 with a logged-out status is the CLI's normal answer; any other failure throws. */
+function authStatusFromFailure(bin: string, err: unknown): ClaudeAuthStatus {
+  const e = err as { status?: unknown; stdout?: unknown };
+  const failure = new Error(`Cannot run \`${bin} auth status --json\` (${describeExecFailure(err)}).`);
+  if (e.status !== 1 || typeof e.stdout !== 'string' || !e.stdout.trim()) throw failure;
+  const status = parseClaudeAuthStatus(bin, e.stdout);
+  if (status.loggedIn) throw failure; // exit 1 while claiming a login is not a shape we know
+  return status;
 }
 
 /**

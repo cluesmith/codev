@@ -26,12 +26,13 @@ describe('Bugfix #506: cwd column in terminal_sessions', () => {
       resolve(import.meta.dirname, '../db/schema.ts'),
       'utf-8',
     );
-    // The cwd column must exist in the CREATE TABLE terminal_sessions block
-    const terminalSessionsBlock = schemaSrc.slice(
-      schemaSrc.indexOf('CREATE TABLE IF NOT EXISTS terminal_sessions'),
-      schemaSrc.indexOf(');', schemaSrc.indexOf('CREATE TABLE IF NOT EXISTS terminal_sessions')),
-    );
+    // The cwd column must exist in terminal_sessions' column block. Spec 2041 moved the
+    // columns into TERMINAL_SESSIONS_COLUMNS, which both GLOBAL_SCHEMA and migration v22 use.
+    const start = schemaSrc.indexOf('export const TERMINAL_SESSIONS_COLUMNS');
+    expect(start).toBeGreaterThan(-1);
+    const terminalSessionsBlock = schemaSrc.slice(start, schemaSrc.indexOf('`;', start));
     expect(terminalSessionsBlock).toContain('cwd TEXT');
+    expect(schemaSrc).toContain('CREATE TABLE IF NOT EXISTS terminal_sessions (${TERMINAL_SESSIONS_COLUMNS})');
   });
 
   it('migration v12 should add cwd column', () => {

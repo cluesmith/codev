@@ -14,6 +14,10 @@
  *  3. Suites reaching core auth read AND created the developer's real
  *     `~/.agent-farm/local-key` (#1597) — see the `CODEV_AGENT_FARM_DIR` pin
  *     below.
+ *  4. A module this file imports came to import codev-core (Spec 2041), which
+ *     then read the directory before the pin was set: tests overwrote and deleted
+ *     the real `cloud-config.json`. The guard after the pin stops every test
+ *     whenever the directory a test would use is the real one.
  *
  * Both are failures of *omission*: safety depended on each test remembering to
  * opt out. This harness inverts that — the sandbox is on by default and a test
@@ -24,14 +28,20 @@
  * in `src/lib/test-env.ts` catch anything that still slips past.
  */
 
-import { beforeEach } from 'vitest';
+import { beforeAll, beforeEach } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { realAgyOptIn, realClaudeOptIn, runTestResets } from './src/lib/test-env.js';
 import { npmCmdShim } from './src/__tests__/helpers/npm-cmd-shim.js';
 import { BUILDER_WORKTREE_ENV, TOWER_PORT_ENV } from './src/lib/agent-env.js';
 import { SHELLPER_SESSION_ENV } from './src/terminal/shellper-endpoint.js';
+import { SITE_MANAGER_ENV } from './src/agent-farm/utils/site-manager-identity.js';
+// Imports Node built-ins only. Nothing this file imports may import @cluesmith/codev-core: static
+// imports run before this file's body, so codev-core would read CODEV_AGENT_FARM_DIR before the pin
+// below sets it (the Spec 2041 incident). The guard below names any such chain.
+import { CORE_PACKAGE, agentFarmGuardError, importChainTo, realAgentFarmDir } from './src/__tests__/helpers/agent-farm-guard.js';
 
 /**
  * Stand-in for the Antigravity CLI: no network, no browser tab, no OAuth. It
@@ -133,6 +143,12 @@ const firstRun = typeof g[SANDBOX_KEY] !== 'string';
 if (firstRun) g[SANDBOX_KEY] = mkdtempSync(join(tmpdir(), 'codev-test-sandbox-'));
 const sandbox = g[SANDBOX_KEY] as string;
 
+// The developer's real Agent Farm directory, taken once per process, before any test can change
+// HOME: the guard below compares against it.
+const REAL_AGENT_FARM_KEY = '__codevRealAgentFarmDir2041';
+if (typeof g[REAL_AGENT_FARM_KEY] !== 'string') g[REAL_AGENT_FARM_KEY] = realAgentFarmDir();
+const realDir = g[REAL_AGENT_FARM_KEY] as string;
+
 // Pin the gemini lane to a fake binary. Unconditional by design: a shell that
 // already exports CODEV_AGY_BIN must not be able to feed the real CLI back into
 // the suites. CODEV_ALLOW_REAL_AGY is the single, named way through.
@@ -191,10 +207,40 @@ if (!process.env.CODEV_AGENT_FARM_DIR) {
   process.env.CODEV_AGENT_FARM_DIR = agentFarmDir;
 }
 
+// The guard on that directory (Spec 2041 incident). Pinning the variable is not enough: codev-core
+// reads it once, when the module is first evaluated, so a module evaluated before the pin keeps
+// the real directory whatever the variable says. Every test stops when the directory it would use
+// is the real one:
+//  - here, at setup: when the variable itself is the real directory, or when this file's own
+//    imports reach codev-core (then the constant is already evaluated, and reading it evaluates
+//    nothing new);
+//  - before each file's hooks and each test: codev-core's constant as the test file holds it.
+//    Not read here, where it would be evaluated before a test file's `vi.hoisted` points the
+//    variable at its own directory (cloud-config, tower-cloud-cli, bugfix-1871 do).
+const SETUP_FILE = fileURLToPath(import.meta.url);
+const setupChain = importChainTo(SETUP_FILE, CORE_PACKAGE);
+function stopIfRealAgentFarmDir(resolved: string, source: string): void {
+  const error = agentFarmGuardError({ resolved, source, realDir, chain: setupChain, root: dirname(SETUP_FILE) });
+  if (error) throw error;
+}
+stopIfRealAgentFarmDir(process.env.CODEV_AGENT_FARM_DIR!, 'CODEV_AGENT_FARM_DIR');
+if (setupChain) {
+  stopIfRealAgentFarmDir((await import('@cluesmith/codev-core/constants')).AGENT_FARM_DIR, "codev-core's AGENT_FARM_DIR");
+}
+async function guardAgentFarmDir(): Promise<void> {
+  const { AGENT_FARM_DIR } = await import('@cluesmith/codev-core/constants');
+  stopIfRealAgentFarmDir(AGENT_FARM_DIR, "codev-core's AGENT_FARM_DIR");
+}
+beforeAll(guardAgentFarmDir);
+beforeEach(guardAgentFarmDir);
+
 // A suite run from inside a builder session inherits that builder's identity
 // (`CODEV_BUILDER_WORKTREE`, Issue #1783), which would override every cwd the
 // identity tests set up. Tests that exercise it set it themselves.
 delete process.env[BUILDER_WORKTREE_ENV];
+// The Site Manager's identity variable (Spec 2041), for the same reason: a suite run from its
+// terminal would otherwise be the Site Manager wherever a test puts it.
+delete process.env[SITE_MANAGER_ENV];
 // The same session also exports its shellper marker and Tower port (#1922). With the
 // marker set, `afx tower start` on Windows takes the CIM branch, which no `spawn` mock
 // intercepts: the #1691 tests created a real tower-server process. The port aims

@@ -13,8 +13,8 @@
  * optional: a frame that silently omits the recipient is exactly the defect.
  */
 
-import type { AgentAddress, PeerWireSenderAddress } from '@cluesmith/codev-types';
-import { formatAddress, isAddressComponent, tryFormatAddress } from '@cluesmith/codev-sdk/address';
+import type { AgentAddress, PeerWireSenderAddress, WorkspaceAgentAddress } from '@cluesmith/codev-types';
+import { formatAddress, isAddressComponent, SITE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import { normalizeRemoteBody, readWireSenderAddress, SLUG_PATTERN } from '../peer/contract.js';
 import { ARCHITECT_NAME_PATTERN, MAX_ARCHITECT_NAME_LENGTH } from './architect-name.js';
 import { WORKSPACE_NAME_COMMAND } from './workspace-address.js';
@@ -305,6 +305,29 @@ ${FOOTER}`;
 }
 
 // ============================================================================
+// Frames for a message from the Site Manager (Spec 2041)
+// ============================================================================
+
+/**
+ * The reply line on a message from the Site Manager: `manager` reaches it from any agent on
+ * this Tower, in any workspace or none (Spec 2041, R3).
+ */
+export const SITE_MANAGER_REPLY_HINT = `(reply: afx send ${SITE_MANAGER_ADDRESS} "…")`;
+
+/**
+ * Format a message from the Site Manager (Spec 2041): a header that names it, and the reply
+ * line that works from the recipient's terminal. Like every frame here it stays three lines,
+ * the reply on the footer line (see {@link FOOTER}). Raw mode has no frame.
+ */
+export function formatSiteManagerMessage(toAgent: string, message: string, raw: boolean = false): string {
+  if (raw) return message;
+  const timestamp = new Date().toISOString();
+  return `### [SITE MANAGER MESSAGE${recipient(toAgent)} | ${timestamp}] ###
+${message}
+${FOOTER}  ${SITE_MANAGER_REPLY_HINT}`;
+}
+
+// ============================================================================
 // Frames for a message from another workspace (Spec 1940, Decision 7, case 2)
 // ============================================================================
 
@@ -331,7 +354,7 @@ export type ReplyRoute =
  * (an ambiguous or shadowed directory name, or one that does not fit the component rule).
  */
 export interface CrossWorkspaceOrigin {
-  sender: AgentAddress;
+  sender: WorkspaceAgentAddress;
   reply: ReplyRoute;
 }
 
@@ -345,7 +368,9 @@ function addressForFrame(address: AgentAddress): string {
   if (address.tower !== undefined || address.owner !== undefined) {
     throw new Error('Cannot format a cross-workspace frame for an address that names a Tower.');
   }
-  for (const part of [address.workspace, address.name]) {
+  // The Site Manager (Spec 2041) has neither a workspace nor a name: it is written `manager`.
+  const name = address.kind === 'site-manager' ? undefined : address.name;
+  for (const part of [address.workspace, name]) {
     if (part !== undefined && !isAddressComponent(part)) {
       throw new Error('Cannot format a cross-workspace frame: a part of the address does not fit the address component rule.');
     }
@@ -455,10 +480,10 @@ export type RemoteReplyRoute =
   | { how: 'no-address'; why: 'no-agent' | 'no-workspace' | 'unwritable' };
 
 /** The sender's address on its own Tower, as the recipient writes it: with the Tower in front. */
-function remoteAddressOf(origin: RemoteOrigin): AgentAddress | null {
+function remoteAddressOf(origin: RemoteOrigin): WorkspaceAgentAddress | null {
   const { sender } = origin;
   if (sender === null || sender.workspace === undefined) return null;
-  const address: AgentAddress =
+  const address: WorkspaceAgentAddress =
     sender.kind === 'architect'
       ? { tower: origin.towerSlug, workspace: sender.workspace, kind: 'architect', ...(sender.name === undefined ? {} : { name: sender.name }) }
       : { tower: origin.towerSlug, workspace: sender.workspace, kind: 'id', name: sender.name };

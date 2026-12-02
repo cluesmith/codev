@@ -223,6 +223,30 @@ describe('GET /api/inbox', () => {
     expect(rows[0].workspacePath).toBe(WS);
   });
 
+  // Spec 2041, test 12/15: the Site Manager's mail is machine scope, which no workspace holds;
+  // `afx inbox` in its terminal asks for exactly that, and gets nothing else.
+  it('lists only machine-scope rows for ?scope=machine, and no machine-scope row for a workspace', async () => {
+    seedHeld({ workspacePath: WS });
+    const machine = seedHeld({ workspacePath: null, toAgent: 'manager', fromWorkspace: WS });
+    const res = makeRes();
+    await handleRequest(makeReq('GET', '/api/inbox?scope=machine'), res, makeCtx());
+    expect(res._statusCode).toBe(200);
+    const rows = JSON.parse(res._body) as Array<{ id: string; workspacePath: string | null; toAgent: string }>;
+    expect(rows).toEqual([expect.objectContaining({ id: machine.id, workspacePath: null, toAgent: 'manager' })]);
+
+    const scoped = makeRes();
+    await handleRequest(makeReq('GET', `/api/inbox?workspace=${encodeURIComponent(WS)}`), scoped, makeCtx());
+    expect((JSON.parse(scoped._body) as Array<{ toAgent: string }>).map((r) => r.toAgent)).toEqual(['spir-1']);
+  });
+
+  it('refuses ?scope=machine beside ?workspace= rather than picking one', async () => {
+    seedHeld({ workspacePath: null, toAgent: 'manager' });
+    const res = makeRes();
+    await handleRequest(makeReq('GET', `/api/inbox?scope=machine&workspace=${encodeURIComponent(WS)}`), res, makeCtx());
+    expect(res._statusCode).toBe(400);
+    expect(JSON.parse(res._body)).toMatchObject({ error: 'INVALID_PARAMS' });
+  });
+
   it('normalizes the ?workspace= param so a non-canonical path still matches its held rows', async () => {
     seedHeld({ workspacePath: WS });
     // A trailing-slash variant of the same workspace: normalizeWorkspacePath (resolve)

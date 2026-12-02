@@ -11,6 +11,26 @@ export {
 } from './websocket.js';
 
 export {
+  type SiteManagerStateName,
+  type SiteManagerState,
+  type SiteManagerAction,
+  type SiteManagerActionResponse,
+  SITE_MANAGER_NOT_READY_EVENT,
+} from './site-manager.js';
+
+export type {
+  SiteStatus,
+  SiteLoad,
+  SiteMemory,
+  SiteWorkspaceMemory,
+  SiteVolume,
+  SiteWorkspace,
+  SiteAgent,
+  SiteHarnessName,
+  SiteHarness,
+} from './site-status.js';
+
+export {
   type SSEEventType,
   type SSENotification,
   type BuilderSpawnedPayload,
@@ -21,6 +41,7 @@ export {
   VSCODE_USER_SENDER,
   DECISIONS_TAB_SENDER,
   type AgentAddress,
+  type WorkspaceAgentAddress,
   type AddressLocation,
   type AddressAgent,
   type AddressReader,
@@ -152,6 +173,7 @@ export {
   type AddressBookAgent,
   type AddressBookWorkspace,
   type AddressBookResponse,
+  type AddressBookSiteManager,
   type PeerSwitchResponse,
   type PeerSwitchRequest,
   type PeerGrantScopeName,

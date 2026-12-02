@@ -332,6 +332,25 @@ describe('evaluateCondition', () => {
 });
 
 describe('executeTask', () => {
+  it("runs the command with this Tower's port as CODEV_TOWER_PORT, whatever Tower inherited (Spec 2041)", async () => {
+    const ws = createTestWorkspace();
+    initCron(makeMockDeps({ getKnownWorkspacePaths: () => [ws], port: 4321 }));
+    mockExec.mockImplementation((_cmd: string, _opts: unknown, cb: Function) => cb(null, '', ''));
+    const saved = process.env.CODEV_TOWER_PORT;
+    process.env.CODEV_TOWER_PORT = '4100';
+    try {
+      await executeTask({
+        name: 'Port Task', schedule: '*/30 * * * *', enabled: true, command: 'afx inbox',
+        message: '', target: 'architect', timeout: 30, workspacePath: ws,
+      });
+    } finally {
+      if (saved === undefined) delete process.env.CODEV_TOWER_PORT;
+      else process.env.CODEV_TOWER_PORT = saved;
+    }
+    const [, options] = mockExec.mock.calls.at(-1) as [string, { env: Record<string, string> }];
+    expect(options.env.CODEV_TOWER_PORT).toBe('4321');
+  });
+
   it('executes command and updates state on success', async () => {
     const ws = createTestWorkspace();
     const mockDeps = makeMockDeps({ getKnownWorkspacePaths: () => [ws] });

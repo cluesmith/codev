@@ -1,0 +1,147 @@
+/**
+ * Spec 2041, test 15b: the session holder's machine-scope identity.
+ *
+ * The Site Manager resumes its conversation the way an architect does (#1224), but has no
+ * workspace and no architect name. Its own superseded shellper is proven by
+ * shellper-main.js + the session id + cwd equal to its home + `CODEV_SITE_MANAGER=1`, and is
+ * reclaimed so the conversation resumes. Any other holder of its conversation id is foreign:
+ * never touched, and a fresh conversation is started.
+ */
+
+import { describe, it, expect, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  classifyArchitectSessionHolder,
+  isOwnArchitectShellper,
+  isOwnShellper,
+  isOwnSiteManagerShellper,
+  reconcileArchitectSessionHolder,
+  type ProcessEntry,
+} from '../servers/architect-session-holder.js';
+import { resolveSiteManagerLaunch } from '../servers/site-manager.js';
+import { resolveSiteManagerShell } from '../utils/config.js';
+import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
+
+const SID = '2041c25f-fd66-46ed-a81c-5dfcf2295efd';
+const HOME = '/Users/x/.agent-farm/site-manager';
+const WS = '/Users/x/workspace';
+
+/** A shellper-main.js argv line (as `ps` reports it) whose child runs with `env`. */
+function shellperCmdline(opts: { sessionId?: string; cwd: string; env: Record<string, string>; flag?: string }): string {
+  const config = {
+    command: 'claude',
+    args: [opts.flag ?? '--session-id', opts.sessionId ?? SID],
+    cwd: opts.cwd,
+    env: { ...opts.env, PATH: '/usr/bin' },
+    socketPath: '/var/run/codev/s.sock',
+  };
+  return `/usr/bin/node /opt/codev/dist/terminal/shellper-main.js ${JSON.stringify(config)}`;
+}
+
+const siteManagerShellper = (overrides: Partial<{ sessionId: string; cwd: string; flag: string }> = {}): string =>
+  shellperCmdline({ cwd: HOME, env: { CODEV_SITE_MANAGER: '1' }, ...overrides });
+const architectShellper = (cwd = HOME): string =>
+  shellperCmdline({ cwd, env: { CODEV_ARCHITECT_NAME: 'main' } });
+
+const identity = { siteManagerHome: HOME };
+
+describe('the Site Manager shellper identity (Spec 2041)', () => {
+  it('is ours with the marker, CODEV_SITE_MANAGER=1 and cwd = its home', () => {
+    expect(isOwnSiteManagerShellper(siteManagerShellper(), identity)).toBe(true);
+    expect(isOwnShellper(siteManagerShellper(), identity)).toBe(true);
+  });
+
+  it('is not ours with another cwd, another value, no variable, or no shellper marker', () => {
+    expect(isOwnSiteManagerShellper(siteManagerShellper({ cwd: WS }), identity)).toBe(false);
+    expect(isOwnSiteManagerShellper(shellperCmdline({ cwd: HOME, env: { CODEV_SITE_MANAGER: 'yes' } }), identity)).toBe(false);
+    expect(isOwnSiteManagerShellper(shellperCmdline({ cwd: HOME, env: {} }), identity)).toBe(false);
+    expect(isOwnSiteManagerShellper(`/usr/bin/claude --resume ${SID} {"CODEV_SITE_MANAGER":"1","cwd":"${HOME}"}`, identity)).toBe(false);
+  });
+
+  it('an architect shellper is never the Site Manager, and the Site Manager never an architect', () => {
+    expect(isOwnSiteManagerShellper(architectShellper(), identity)).toBe(false);
+    expect(isOwnArchitectShellper(siteManagerShellper(), { workspacePath: HOME, architectName: 'main' })).toBe(false);
+  });
+});
+
+describe('classify and reconcile a stored Site Manager conversation (test 15b)', () => {
+  it('its own superseded shellper is reclaimable, and nothing is foreign', () => {
+    const list = (): ProcessEntry[] => [
+      { pid: 501, cmdline: siteManagerShellper() },
+      { pid: 502, cmdline: siteManagerShellper({ flag: '--resume' }) },
+    ];
+    expect(classifyArchitectSessionHolder({ sessionId: SID, identity, list })).toEqual({ reclaimable: [501, 502], foreign: false });
+  });
+
+  it('any other holder is foreign: a bare claude, an architect shellper, a Site Manager shellper of another home', () => {
+    for (const cmdline of [
+      `/usr/bin/claude --resume ${SID}`,
+      architectShellper(),
+      siteManagerShellper({ cwd: '/elsewhere/site-manager' }),
+    ]) {
+      const list = (): ProcessEntry[] => [{ pid: 777, cmdline }];
+      expect(classifyArchitectSessionHolder({ sessionId: SID, identity, list })).toEqual({ reclaimable: [], foreign: true });
+    }
+  });
+
+  it('reconcile reaps its own shellper and reports the conversation free to resume', async () => {
+    const reap = vi.fn(async () => {});
+    const log = vi.fn();
+    const result = await reconcileArchitectSessionHolder({
+      sessionId: SID, identity, list: () => [{ pid: 501, cmdline: siteManagerShellper() }], reap, log,
+    });
+    expect(result).toEqual({ foreignHolder: false, reclaimedPids: [501] });
+    expect(reap).toHaveBeenCalledWith([501]);
+    expect(log.mock.calls.some(([, msg]) => String(msg).startsWith('Site Manager session') && String(msg).includes(HOME))).toBe(true);
+  });
+
+  it('reconcile never touches a foreign holder', async () => {
+    const reap = vi.fn(async () => {});
+    const result = await reconcileArchitectSessionHolder({
+      sessionId: SID, identity, list: () => [{ pid: 777, cmdline: `/usr/bin/claude --resume ${SID}` }], reap,
+    });
+    expect(result).toEqual({ foreignHolder: true, reclaimedPids: [] });
+    expect(reap).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the launch does with that verdict (test 15b)', () => {
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-holder-home-'));
+  const smHome = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-holder-sm-'));
+  // The stored conversation exists for the Site Manager's home, as claude would keep it.
+  const store = path.join(homeDir, '.claude', 'projects', encodeClaudeProjectDir(smHome));
+  fs.mkdirSync(store, { recursive: true });
+  fs.writeFileSync(path.join(store, `${SID}.jsonl`), '{}\n');
+  const shell = resolveSiteManagerShell({ shell: { siteManager: 'claude' } });
+  const role = { content: 'ROLE', file: path.join(smHome, '.site-manager-role.md') };
+
+  it('reclaimed (no foreign holder): resumes the stored conversation', () => {
+    const launch = resolveSiteManagerLaunch({ shell, home: smHome, role, storedSessionId: SID, foreignHolder: false, homeDir });
+    expect(launch.resumed).toBe(true);
+    expect(launch.args).toEqual(['--resume', SID]);
+    expect(launch.sessionId).toBe(SID);
+  });
+
+  it('CODEV_SKIP_RESUME=1 forces a fresh conversation, as for architects (#1149)', () => {
+    const saved = process.env.CODEV_SKIP_RESUME;
+    process.env.CODEV_SKIP_RESUME = '1';
+    try {
+      const launch = resolveSiteManagerLaunch({ shell, home: smHome, role, storedSessionId: SID, foreignHolder: false, homeDir });
+      expect(launch.resumed).toBe(false);
+      expect(launch.sessionId).not.toBe(SID);
+      expect(launch.args).toEqual(['--session-id', launch.sessionId, '--append-system-prompt', 'ROLE']);
+    } finally {
+      if (saved === undefined) delete process.env.CODEV_SKIP_RESUME;
+      else process.env.CODEV_SKIP_RESUME = saved;
+    }
+  });
+
+  it('held by a foreign process: a fresh conversation, with the role, and a new id', () => {
+    const launch = resolveSiteManagerLaunch({ shell, home: smHome, role, storedSessionId: SID, foreignHolder: true, homeDir });
+    expect(launch.resumed).toBe(false);
+    expect(launch.sessionId).not.toBe(SID);
+    expect(launch.args).toEqual(['--session-id', launch.sessionId, '--append-system-prompt', 'ROLE']);
+  });
+});
