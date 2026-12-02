@@ -1504,3 +1504,55 @@ nonce. My write of the new save had failed, because I had edited `.builder-state
 read. Nothing else wrote the file. I ran the execute step without checking that the write had
 succeeded. On the architect's direction it was retried: read, begin, write, execute. For the
 review.
+
+## Phase 11: cloud proxy and parity coverage
+
+**Prefix stand-in.** `e2e/prefix-stand-in.ts` is a small local reverse proxy. It serves one
+Tower at `/t/<tower>/`, strips the prefix, pipes WebSocket upgrades, refuses anything outside the
+prefix or under `/__tower/`, and puts the cloud's CSP and `X-Frame-Options: SAMEORIGIN` on every
+answer. I did not extend `helpers/stand-in-relay.ts` (the plan said "where it fits"): that file
+is the cloud's half of the Tower-to-Tower wire contract and leaves the browser proxy out on
+purpose (its header says so). The stand-in stamps no key, unlike the cloud's tunnel, so every
+request must carry its own: the stricter case. That is also why `/ide/` is not checked through
+it (a navigation has no key header, and the local `/ide` cookie has `Path=/ide`).
+`CLOUD_CSP` now lives there; the phase 9 pane test imports it instead of keeping a copy.
+
+**Test 26** (`spec-2041-proxy-prefix`, 4 tests). From `/t/<tower>/` and from
+`/t/<tower>/index.html`, every request and socket the page makes stays under the prefix and
+succeeds, checked from both the browser's side and the stand-in's. That covers the pane's two
+files, its terminal socket (carrying the stub's output), the event stream, the polls, `api/site`
+and `api/peer/panel`. Nothing is refused, nothing goes under `/__tower/`, and there are no CSP
+violations or page errors. The Overview link and the terminal links resolve under the prefix and
+open through it. A static scan of the page and the pane bundle, as the proxy serves them, finds
+no `eval`, no `Function` constructor and no `data:` font. A mutation check (`./api/status` made
+absolute) fails the test, so it is not vacuous.
+- **Cloud-served detection now has a browser test.** Until now only a unit test read the source.
+  A second Chromium maps `stand-in.codevos.ai` to loopback (`--host-resolver-rules`). Under that
+  host the page makes no `api/tunnel/` request and draws no cloud control; on localhost it does
+  both.
+
+**Parity** (`spec-2041-parity`, test 20 and test 25). Each inventory action not already driven by
+the four carried-over Playwright files is driven here **twice: locally and under the prefix**.
+Those actions are New Shell (and the shell's full-screen link), Restart (never calls
+`api/stop`, #430), Copy path, Stop → Recent → Start, Launch with autocomplete (including the empty
+input), and the event stream's toast plus browser notification. Each asserts the request it makes
+(URL resolved from the page's own place, method, body) or the URL it opens. Test 25 covers `/` and
+`/index.html` (the pane's socket from both, never under `index.html`), `/workspace/<b64>/` with
+`?tab=` and `?fullscreen=1`, `/ide/`, and the annotator. The `/ide/` check uses a stand-in IDE
+server written into the run's `ide-server.json` for that test only, so the real forward runs.
+- **The spec's inventory is wrong in one place.** It says "Recent workspaces: Start, copy path",
+  but a recent row has no copy-path control on `main` either; only a running card has one.
+  `logout()` has no caller (see phase 10). Both are noted in the test's header, not hunted for.
+
+**Adjacent fix, in place.** The browser notification passed `icon: '/favicon.ico'`. That is an
+absolute path, so behind the cloud it leaves `/t/<tower>/`. Tower serves no favicon file either
+(keyless, so a 401), so the icon never showed. The line is removed; the notification test asserts
+there is no icon.
+
+**Arch docs.** `arch.md` gains Invariant 12 (a NULL `workspace_path` is machine scope, matched in
+the mailbox only through `SCOPE_MATCH`) and a subsection under Agent Farm Internals, "The Site
+Manager and Machine Scope". The hot tier's `global.db` fact is revised in place, with no line
+added: 32 lines, the cap holds.
+
+Two test bugs of my own, caught by running: the per-entry socket baseline was taken after load,
+not before navigating; and the IDE cookie mint answers 204, not 200.

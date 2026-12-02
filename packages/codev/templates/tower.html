@@ -1582,11 +1582,11 @@
                 continue;
               }
 
-              // Show browser notification
+              // Show browser notification. No icon: Tower serves no favicon file, and an
+              // absolute path would leave Codev Cloud's /t/<tower>/ prefix (Spec 2041).
               if ('Notification' in window && Notification.permission === 'granted') {
                 const notification = new Notification(data.title, {
                   body: data.body,
-                  icon: '/favicon.ico',
                   tag: 'tower-notification-' + data.id,
                 });
 

@@ -1,0 +1,170 @@
+/**
+ * A local stand-in for Codev Cloud's browser proxy, for the landing-page suites (Spec 2041, plan
+ * phase 11): it serves one Tower's pages at `/t/<tower>/…`, as the cloud does, so a test can load
+ * the page under that prefix and see every request it makes.
+ *
+ * What it does, and why each part:
+ *
+ * - A request under `/t/<tower>/` goes to the Tower with the prefix taken off, as the cloud's
+ *   tunnel delivers it; so does a WebSocket upgrade (the terminal sockets), piped both ways.
+ * - Anything else is refused with 404 and recorded: a path outside the prefix (an absolute URL
+ *   in the page escapes it) and any path under `/__tower/`, which the cloud refuses (spec,
+ *   Constraints).
+ * - Every answer carries the cloud's Content-Security-Policy ({@link CLOUD_CSP}) and
+ *   `X-Frame-Options: SAMEORIGIN`, so the browser enforces what the cloud would.
+ * - `Host` is rewritten to the Tower's own, as a reverse proxy does; Tower refuses a Host that is
+ *   not a loopback name.
+ *
+ * It adds no key. The cloud's tunnel stamps one on each request it carries; this stand-in does
+ * not, so every request the page makes must carry its own, which is the stricter case. The one
+ * route that needs the tunnel's stamp is `/ide/` (a browser navigation carries no key header, and
+ * the local `/ide` cookie is scoped to the root path), so the IDE is not checked through it.
+ *
+ * It is not Spec 1967's stand-in relay (`helpers/stand-in-relay.ts`). That one is the cloud's half
+ * of the Tower-to-Tower wire contract and leaves the browser proxy out on purpose; what the page
+ * needs from a proxy is its prefix and its refusals, not the tunnel's framing.
+ */
+
+import http from 'node:http';
+import net from 'node:net';
+import type { AddressInfo } from 'node:net';
+
+/** What Codev Cloud's proxy allows (spec, Constraints): same origin only, inline scripts, no eval. */
+export const CLOUD_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+].join('; ');
+
+/** The prefix the cloud refuses, wherever it appears in a path. */
+const REFUSED_SEGMENT = '/__tower/';
+
+/** One request the stand-in received: its path as the browser sent it, and the status it answered. */
+export interface StandInRequest {
+  method: string;
+  path: string;
+  status: number;
+}
+
+export interface PrefixStandIn {
+  /** The page's URL through the stand-in: `http://<host>:<port>/t/<tower>/`. */
+  base: string;
+  /** Every HTTP request, proxied or refused, once answered. */
+  requests: StandInRequest[];
+  /** Every WebSocket upgrade's path, proxied or refused. */
+  upgrades: string[];
+  /** Every path refused: outside the prefix, or under `/__tower/`. */
+  refused: string[];
+  close(): Promise<void>;
+}
+
+export interface PrefixStandInOptions {
+  /** The Tower's port on loopback. */
+  towerPort: number;
+  /** The tower's name in the prefix. */
+  tower: string;
+  /** The host name the page is addressed by (default `localhost`); it must resolve to loopback. */
+  host?: string;
+}
+
+/** Start the stand-in on a free loopback port. */
+export async function startPrefixStandIn(options: PrefixStandInOptions): Promise<PrefixStandIn> {
+  const prefix = `/t/${options.tower}`;
+  const upstreamHost = `localhost:${options.towerPort}`;
+  const requests: StandInRequest[] = [];
+  const upgrades: string[] = [];
+  const refused: string[] = [];
+  const sockets = new Set<net.Socket>();
+
+  /** The Tower's path for a browser path, or null when the cloud would refuse it. */
+  const towerPath = (path: string): string | null => {
+    if (!path.startsWith(`${prefix}/`)) return null;
+    const stripped = path.slice(prefix.length);
+    return stripped.startsWith(REFUSED_SEGMENT) ? null : stripped;
+  };
+
+  const server = http.createServer((req, res) => {
+    const path = req.url ?? '/';
+    const method = req.method ?? 'GET';
+    const target = towerPath(path);
+    if (target === null) {
+      refused.push(path);
+      requests.push({ method, path, status: 404 });
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('refused by the prefix stand-in');
+      return;
+    }
+    const upstream = http.request({
+      host: '127.0.0.1',
+      port: options.towerPort,
+      method,
+      path: target,
+      headers: { ...req.headers, host: upstreamHost },
+    }, (answer) => {
+      const status = answer.statusCode ?? 502;
+      requests.push({ method, path, status });
+      res.writeHead(status, {
+        ...answer.headers,
+        'content-security-policy': CLOUD_CSP,
+        'x-frame-options': 'SAMEORIGIN',
+      });
+      answer.pipe(res);
+    });
+    upstream.on('error', () => {
+      requests.push({ method, path, status: 502 });
+      if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain' });
+      res.end();
+    });
+    // A long answer (the event stream) ends when the browser goes.
+    res.on('close', () => upstream.destroy());
+    req.pipe(upstream);
+  });
+
+  server.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
+
+  server.on('upgrade', (req: http.IncomingMessage, client: net.Socket, head: Buffer) => {
+    const path = req.url ?? '/';
+    upgrades.push(path);
+    const target = towerPath(path);
+    if (target === null) {
+      refused.push(path);
+      client.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      return;
+    }
+    const upstream = net.connect(options.towerPort, '127.0.0.1', () => {
+      const lines = [`${req.method ?? 'GET'} ${target} HTTP/1.1`];
+      for (let i = 0; i < req.rawHeaders.length; i += 2) {
+        const name = req.rawHeaders[i];
+        lines.push(`${name}: ${name.toLowerCase() === 'host' ? upstreamHost : req.rawHeaders[i + 1]}`);
+      }
+      upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
+      if (head.length > 0) upstream.write(head);
+      upstream.pipe(client);
+      client.pipe(upstream);
+    });
+    sockets.add(upstream);
+    upstream.on('close', () => sockets.delete(upstream));
+    upstream.on('error', () => client.destroy());
+    client.on('error', () => upstream.destroy());
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+
+  return {
+    base: `http://${options.host ?? 'localhost'}:${port}${prefix}/`,
+    requests,
+    upgrades,
+    refused,
+    close: () => new Promise<void>((resolve) => {
+      for (const socket of sockets) socket.destroy();
+      server.close(() => resolve());
+    }),
+  };
+}

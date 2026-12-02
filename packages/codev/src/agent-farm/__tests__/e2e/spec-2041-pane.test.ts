@@ -25,18 +25,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
+import { CLOUD_CSP } from './prefix-stand-in.js';
 
 const FIXTURE = 'site-manager-pane-fixture.html';
-
-/** What Codev Cloud's proxy allows (spec, Constraints): same origin only, inline scripts, no eval. */
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-].join('; ');
 
 const FIXTURE_HTML = `<!doctype html>
 <html>
@@ -91,7 +82,7 @@ async function openFixture(page: Page): Promise<Observed> {
   await page.route(`**/${FIXTURE}`, (route) => route.fulfill({
     status: 200,
     contentType: 'text/html',
-    headers: { 'Content-Security-Policy': CSP },
+    headers: { 'Content-Security-Policy': CLOUD_CSP },
     body: FIXTURE_HTML,
   }));
   page.on('pageerror', (error) => observed.pageErrors.push(error.message));
