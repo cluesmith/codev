@@ -1472,3 +1472,26 @@ Receipts (local):
   config. Its global setup launches the repository root as the workspace, and from a builder
   worktree that is a `.builders/` path, which Tower never lists. Its Tower would also use the real
   `~/.agent-farm`. So they run in CI: `dashboard-e2e.yml`, dispatched on this branch.
+
+### Phase 10 review (iteration 1): codex APPROVE, claude COMMENT
+
+Porch's checks passed first: build, and the full suite in 262 s. CI's `dashboard-e2e.yml` run
+46917055402 on 767d02b7d is green: the default config (`tower-integration`,
+`tower-cloud-connect`, `pir-1914-ide-link-cloud` among them), decisions, peers and site-manager.
+One flake, `spec-823-builder-attribution` N=3, passed on retry; it flakes in all 4 of main's
+last nightly runs too, so it is not mine (named under Flaky Tests).
+
+Claude's points, all fixed in place:
+- **Pane updates are guarded.** `refresh()` now draws today's page first, then calls the
+  pane's `update` inside try/catch. A throw turns the left pane into the fallback, which names
+  the error and `afx manager attach`; it no longer skips `render()` and toasts every 5 s.
+  Tested with a stand-in pane script whose `update` throws.
+- **Home's line marks a stale reading.** When a later `/api/site` read fails, the line keeps
+  the last figures and adds "as read at <time>; the latest read failed: <error>". Tested.
+- **Generated tab panels take `tabindex="0"`**, so Machine, which has no control of its own,
+  is reachable by Tab. Tested in test 22.
+- **`logout()` has no caller on main either.** It is pre-existing dead code. Noted here for
+  phase 11's parity pass, so it does not look for a control that is not there.
+
+Receipts after the fixes: site-manager config 17/17; the 6 unit files 28/28;
+`api-url-resolution` 11/11.

@@ -122,6 +122,20 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
+  test("Home's line says when its figures are the last reading, because a later read failed", async ({ page }) => {
+    await openTower(page);
+    const summary = page.locator('#machine-summary-text');
+    await expect(summary).toContainText('Lowest free disk');
+    await expect(summary).not.toContainText('the latest read failed');
+    await page.route('**/api/site', (route) => route.fulfill({ status: 503, json: { error: 'test: unavailable' } }));
+    // Machine reads at once when shown; the read fails, and Home's line keeps the last reading, marked.
+    await tab(page, 'Machine').click();
+    await expect(machinePanel(page)).toContainText('Could not read the machine\'s status: HTTP 503. The last reading is below.');
+    await tab(page, 'Home').click();
+    await expect(summary).toContainText('Lowest free disk');
+    await expect(summary).toContainText(/as read at .+; the latest read failed: HTTP 503/);
+  });
+
   test("Home's one line about the machine — load, memory, the lowest free disk — links to Machine", async ({ page }) => {
     await openTower(page);
     const summary = page.locator('#machine-summary-text');

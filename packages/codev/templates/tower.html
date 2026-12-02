@@ -1630,9 +1630,10 @@
         ideViaTunnel = !!(data.ide && data.ide.viaTunnel);
         runningInstances = (data.instances || []).filter(i => i.running);
         recentInstances = (data.instances || []).filter(i => !i.running);
-        updateSiteManagerPane(data.siteManager || null);
         render();
         renderCloudStatus(cloudStatus);
+        // After today's page is drawn, and guarded: the pane cannot take the right pane down.
+        updateSiteManagerPane(data.siteManager || null);
         refreshSiteSummaryIfDue();
       } catch (err) {
         console.error('Refresh error:', err);
@@ -2731,7 +2732,15 @@
 
     function updateSiteManagerPane(state) {
       siteManagerState = state;
-      if (siteManagerPaneMounted) window.codevSiteManagerPane.update(state);
+      if (!siteManagerPaneMounted) return;
+      try {
+        window.codevSiteManagerPane.update(state);
+      } catch (err) {
+        // As a pane that cannot mount: the left pane says how to reach the Site Manager.
+        console.error('Site Manager pane update failed:', err);
+        siteManagerPaneMounted = false;
+        showSiteManagerPaneMissing(err.message);
+      }
     }
 
     function showSiteManagerPaneMissing(error) {
@@ -2869,6 +2878,8 @@
         panel.id = `site-tab-panel-${tab.id}`;
         panel.setAttribute('role', 'tabpanel');
         panel.setAttribute('aria-labelledby', `site-tab-${tab.id}`);
+        // Reachable by Tab, so a keyboard user can move into a panel with no control of its own.
+        panel.tabIndex = 0;
         panel.hidden = true;
         document.getElementById('tabs-column').appendChild(panel);
       }
@@ -3010,7 +3021,12 @@
         .filter((v) => v.free !== null)
         .reduce((low, v) => (low === null || v.free < low.free ? v : low), null);
       const disk = lowest ? `Lowest free disk ${formatBytes(lowest.free)} (${lowest.path})` : 'Disk space unavailable';
-      line.innerHTML = [load, memory, disk].map((part) => `<span>${escapeHtml(part)}</span>`).join(' · ');
+      const parts = [load, memory, disk].map((part) => `<span>${escapeHtml(part)}</span>`);
+      // A later read failed: these figures are the last reading, and the line says so.
+      if (siteError) {
+        parts.push(`<span class="figure-unavailable">${escapeHtml(`as read at ${siteStatusAt.toLocaleTimeString()}; the latest read failed: ${siteError}`)}</span>`);
+      }
+      line.innerHTML = parts.join(' · ');
     }
 
     function renderMachineTab(panel) {

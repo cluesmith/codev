@@ -206,6 +206,8 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     // Only the selected tab is in the Tab order.
     await expect(home).toHaveAttribute('tabindex', '0');
     await expect(machine).toHaveAttribute('tabindex', '-1');
+    // A generated panel is reachable by Tab, so the Machine figures, which hold no control, can be.
+    await expect(page.getByRole('tabpanel', { name: 'Machine', includeHidden: true })).toHaveAttribute('tabindex', '0');
 
     // The divider: a labelled separator that arrow keys move, remembered.
     await divider(page).focus();
@@ -379,6 +381,20 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     await expect(page.locator('.codev-sm-pane')).toHaveCount(0);
     await expectRightPaneWorks(page, ['two-pane-alpha', 'two-pane-beta']);
     await screenshot(page, 'pane-missing');
+  });
+
+  test("a pane whose update throws cannot take the right pane down: the left pane says how to reach the Site Manager", async ({ page }) => {
+    await page.route('**/pane/site-manager-pane.js', (route) => route.fulfill({
+      contentType: 'text/javascript',
+      body: 'window.codevSiteManagerPane = { mount() {}, update() { throw new Error("test: update failed"); } };',
+    }));
+    await openTower(page);
+    const missing = page.locator('#site-manager-missing');
+    await expect(missing).toBeVisible();
+    await expect(missing).toContainText('test: update failed');
+    await expect(missing).toContainText('afx manager attach');
+    await expectRightPaneWorks(page, ['two-pane-alpha', 'two-pane-beta']);
+    await expect(page.getByText(/Failed to refresh/)).toHaveCount(0);
   });
 });
 
