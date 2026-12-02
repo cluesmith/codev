@@ -50,8 +50,8 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 1
-build_complete: true
+iteration: 2
+build_complete: false
 history:
   - iteration: 1
     build_output: ''
@@ -64,8 +64,20 @@ history:
         verdict: COMMENT
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-plan-iter1-claude.txt
+  - iteration: 1
+    plan_phase: phase_3
+    build_output: ''
+    reviews:
+      - model: codex
+        verdict: REQUEST_CHANGES
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_3-iter1-codex.txt
+      - model: claude
+        verdict: APPROVE
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_3-iter1-claude.txt
 started_at: '2026-12-02T00:25:51.268Z'
-updated_at: '2026-12-02T07:54:19.974Z'
+updated_at: '2026-12-02T08:09:44.609Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     at: '2026-12-02T06:46:50.288Z'
