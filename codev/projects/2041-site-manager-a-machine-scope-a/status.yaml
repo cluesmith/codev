@@ -1,7 +1,7 @@
 id: '2041'
 title: site-manager-a-machine-scope-a
 protocol: spir
-phase: verify
+phase: verified
 plan_phases:
   - id: phase_1
     title: Machine scope in the database
@@ -58,7 +58,7 @@ iteration: 1
 build_complete: true
 history: []
 started_at: '2026-12-02T00:25:51.268Z'
-updated_at: '2026-12-02T21:53:47.101Z'
+updated_at: '2026-12-02T21:53:49.177Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     at: '2026-12-02T06:46:50.288Z'
