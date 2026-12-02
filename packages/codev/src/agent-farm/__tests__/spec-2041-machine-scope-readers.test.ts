@@ -50,6 +50,7 @@ const { canonicalizeWorkspacePathRows } = await import('../db/canonicalize-works
 const mailbox = await import('../db/mailbox.js');
 const { broadcastForRow } = await import('../servers/mailbox-delivery.js');
 const { remoteMailAllowed } = await import('../peer/receiver.js');
+const { computeRegisteredShellperPids } = await import('../servers/shellper-husk-sweep.js');
 
 /** A pid that is certainly not running. */
 const DEAD_PID = 2_147_483_000;
@@ -158,6 +159,14 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
 
     expect(findBuilderById('manager')).toBeNull();
     expect(findBuilderById(SM_TERMINAL)).toBeNull();
+  });
+
+  it("keeps the Site Manager's shellper in the husk sweep's registered set, so it is never reaped", async () => {
+    insertMachineScopeRows();
+
+    const registered = await computeRegisteredShellperPids(holder.db, async () => 1);
+
+    expect([...registered]).toContain(SM_SHELLPER_PID);
   });
 
   it('never hands a machine-scope row to a per-workspace session reader', () => {

@@ -172,3 +172,10 @@ guards moved with the code: `send-architect-identity.test.ts` pins version 22, a
 `bugfix-506-annotator-worktree-cwd.test.ts` finds `cwd TEXT` in `TERMINAL_SESSIONS_COLUMNS`. The
 reader tests were mutation-checked: removing any of the four filters fails its test. Full suite
 once (load ~4): 11434 passed, 2 failed (those two guards, since fixed and re-run).
+- Phase 1 review (codex APPROVE, claude APPROVE with optional points). Taken: the three
+  machine-scope skips in mailbox-delivery now say phase 5 must wire them (R4), since phase 5's
+  grep check would not catch a `continue`; the inbox release checks machine scope before it
+  writes; a test pins the Site Manager's shellper in the husk sweep's registered set. Carried:
+  **phase 2** makes the mailbox CHECK's `'manager'` come from the same constant as the address
+  token, so the SQL and the enqueue path cannot drift; **phase 3** reconnects the Site Manager
+  before the #341 orphan sweep.

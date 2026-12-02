@@ -1674,7 +1674,8 @@ export class MailboxDrainer {
     try {
       const agents = new Map<string, { workspacePath: string; toAgent: string }>();
       for (const row of listHeld(db)) {
-        // Spec 2041: machine-scope mail has no workspace to drain into on this pass.
+        // Spec 2041 phase 1: skipped until phase 5 drains machine-scope mail to the Site
+        // Manager (R4). Not settled behaviour: mail to it must never be held forever.
         if (row.workspace_path === null) continue;
         agents.set(agentKey(row.workspace_path, row.to_agent), {
           workspacePath: row.workspace_path,
@@ -1737,7 +1738,8 @@ export class MailboxDrainer {
     const now = ports.now();
     let escalatedAny = false;
     for (const row of findEscalatable(db, this.escalationMs, now)) {
-      // Spec 2041: escalation reports a workspace; machine-scope mail is not escalated here.
+      // Spec 2041 phase 1: skipped until phase 5 escalates machine-scope mail (R4). Not
+      // settled behaviour: escalation must match machine scope explicitly.
       if (row.workspace_path === null) continue;
       if (!markEscalated(db, row.id, now)) continue;
       escalatedAny = true;
@@ -1794,7 +1796,8 @@ export class MailboxDrainer {
     const cutoff = now - this.ownerNoticeMs;
     const withEligibleHeld = new Set<string>();
     for (const agent of findStarvingAgents(db, now)) {
-      // Spec 2041: an owner notice goes to a workspace's architect; machine scope has none.
+      // Spec 2041 phase 1: skipped until phase 5 sends held-mail notices for machine-scope
+      // mail (R4). Not settled behaviour.
       if (agent.workspacePath === null) continue;
       const key = agentKey(agent.workspacePath, agent.toAgent);
       withEligibleHeld.add(key);

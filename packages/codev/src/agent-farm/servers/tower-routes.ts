@@ -3314,15 +3314,17 @@ async function handleInboxRelease(
     return;
   }
   const db = getGlobalDb();
+  // Spec 2041: only remote mail is held for release, and remote mail is never machine scope.
+  // Checked before the release is written, so a row that breaks this is never left released.
+  if (getMailboxById(db, id)?.workspace_path === null) {
+    throw new Error(`inbox release: message ${id} is machine scope, which remote mail never is`);
+  }
   if (!releaseMailbox(db, id)) {
     sendJson(res, 404, { error: 'NOT_FOUND', message: `No message held for release with id '${id}'` });
     return;
   }
   const row = getMailboxById(db, id)!;
-  if (row.workspace_path === null) {
-    // Only remote mail is held for release, and remote mail is never machine scope (Spec 2041).
-    throw new Error(`inbox release: message ${id} is machine scope, which remote mail never is`);
-  }
+  if (row.workspace_path === null) throw new Error(`inbox release: message ${id} became machine scope`);
   ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'released' });
   ctx.log('INFO', `Inbox: released message ${id.slice(0, 8)}... for ${row.to_agent}; it is delivered through the gate`);
   void getMailboxDrainer().scheduleDrain(row.workspace_path, row.to_agent);
