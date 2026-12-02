@@ -1,7 +1,7 @@
 id: '2041'
 title: site-manager-a-machine-scope-a
 protocol: spir
-phase: implement
+phase: review
 plan_phases:
   - id: phase_1
     title: Machine scope in the database
@@ -35,8 +35,8 @@ plan_phases:
     status: complete
   - id: phase_11
     title: Cloud proxy and parity coverage
-    status: in_progress
-current_plan_phase: phase_11
+    status: complete
+current_plan_phase: null
 gates:
   spec-approval:
     status: approved
@@ -51,7 +51,7 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history:
   - iteration: 1
     build_output: ''
@@ -113,7 +113,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_8-iter1-claude.txt
 started_at: '2026-12-02T00:25:51.268Z'
-updated_at: '2026-12-02T16:17:24.218Z'
+updated_at: '2026-12-02T16:24:53.142Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     at: '2026-12-02T06:46:50.288Z'
@@ -145,6 +145,8 @@ context_refreshes:
   - boundary: plan-phase:phase_11
     at: '2026-12-02T15:55:48.393Z'
     acknowledged_at: '2026-12-02T15:56:44.847Z'
+  - boundary: enter:review
+    at: '2026-12-02T16:24:53.142Z'
 pr_history:
   - phase: implement
     pr_number: 2042
