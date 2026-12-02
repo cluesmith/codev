@@ -14,16 +14,17 @@ gates:
     requested_at: '2026-12-01T21:21:14.874Z'
     approved_at: '2026-12-01T22:00:05.161Z'
   pr:
-    status: pending
+    status: approved
     requested_at: '2026-12-01T22:09:30.459Z'
+    approved_at: '2026-12-02T00:13:13.443Z'
 iteration: 1
 build_complete: true
 history: []
 started_at: '2026-12-01T19:56:45.087Z'
-updated_at: '2026-12-01T22:09:30.460Z'
+updated_at: '2026-12-02T00:13:13.445Z'
 pr_history:
   - phase: review
     pr_number: 2040
     branch: builder/pir-2036
     created_at: '2026-12-01T22:02:30.304Z'
-pr_ready_for_human: true
+pr_ready_for_human: false
