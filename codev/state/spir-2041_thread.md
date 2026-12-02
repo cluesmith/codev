@@ -1586,3 +1586,17 @@ cloud-staging check. Site Manager suite: 38/38.
 - **Review document** written: `codev/reviews/2041-site-manager-a-machine-scope-a.md`.
 - **Governance docs.** `arch.md`'s Port System gains the port-resolution order. `lessons-learned.md` gains four Testing lessons and two Architecture lessons, and the #1963 bullet is updated in place: afx now follows `CODEV_TOWER_PORT`. The hot tier is unchanged. The governance tests pass, 34/34.
 - **PR 2 is blocked on #2042's merge**, by the architect's standing order. Porch's `pr_exists` check cannot pass until it opens.
+
+## opencode by hand (architect's request, 2 Dec ~16:35Z): it fails before it launches
+
+- **Setup.** Isolated Tower 54313, never 4100, with its own agent-farm directory (`.manual-2041/af-opencode`) and `CODEV_TOWER_SITE_MANAGER_COMMAND=opencode`.
+  - Before launching I checked the opencode binary for self-update. opencode 1.4.0 upgrades itself on launch for a patch release (here through brew) unless `autoupdate: false` or `OPENCODE_DISABLE_AUTOUPDATE` is `1`/`true`. The user's config sets neither, so the Tower ran with `OPENCODE_DISABLE_AUTOUPDATE=1`. `sanitizeAgentEnv` passes it through.
+- **Result: *failed*, before any spawn.** `site-manager.ts` `withRole()` calls `harness.buildRoleInjection` on every fresh launch, and `OPENCODE_HARNESS.buildRoleInjection` throws "OpenCode is only supported as a builder shell, not as an architect shell…".
+  - `afx manager status` and the page's left pane show *failed* with that reason, which is worded for architects, and a Start button. The right pane works.
+  - Screenshot: `.manual-2041/pw-phase10/opencode-failed-desktop.png` (untracked).
+  - No opencode process ran, no opencode log was written, and the version is still 1.4.0.
+- **Why no test caught it.** `spec-2041-site-manager-config` resolves the opencode shell but never builds its launch, and the e2e tests use the stub.
+- **Opencode as configured on this machine:** the last-used model is `mlx-local` / `mlx-community/gemma-4-26b-a4b-it-4bit` at `localhost:8090`, where nothing is listening. There is no `auth.json`, so no cloud provider is signed in. Whether starting makes a model call stays unanswered until it launches.
+- **Proposed fix:** file-based role injection in the Site Manager's own home: `opencode.json` with `instructions: ['.site-manager-role.md']`, and no role arguments.
+- **The architect asked "did the context refresh retry go through?"** Yes: `context_refreshes` acknowledges plan-phase:phase_11 at 15:56:44Z and enter:review at 16:26:00Z.
+- Waiting on the architect: which PR takes the fix (#2042, at the owner's gate, or PR 2).
