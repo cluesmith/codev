@@ -1573,3 +1573,16 @@ Claude's two minor notes, both taken in place:
 Its process notes are for PR 2: it opens after #2042 merges, with its base stated explicitly,
 the Windows run linked, every check green on the reported head, and the architect asked for the
 cloud-staging check. Site Manager suite: 38/38.
+
+## Review phase (2 Dec, ~16:30Z)
+
+- **The page with a real claude Site Manager.** Until now, PR 2's headline criterion ran only with the stub. I ran it once on an isolated Tower (port 54303, its own agent-farm and socket directories, never 4100) with real claude as the Site Manager.
+  - The Site Manager came up *running*, readiness known, about 1 s after launch. The last by-hand pass had left its shellper dead, so this was a fresh spawn resuming the stored conversation.
+  - Headless Chromium on `/`: the left pane read "Running (claude)." with Stop and Restart, and showed the resumed conversation. The right pane had Home and Machine, with Home selected and the machine line.
+  - One socket, `/ws/terminal/<id>`. No page errors. At 390 px the narrow switch showed one pane.
+  - Screenshots: `.manual-2041/pw-phase10/real-claude-*.png` (untracked).
+  - Torn down: the Site Manager was stopped through the route, then the Tower. No process left.
+  - Still open, waiting on the architect: codex (no launches without the go-ahead) and opencode, both for PR 1's attach and whoami and for the page.
+- **Review document** written: `codev/reviews/2041-site-manager-a-machine-scope-a.md`.
+- **Governance docs.** `arch.md`'s Port System gains the port-resolution order. `lessons-learned.md` gains four Testing lessons and two Architecture lessons, and the #1963 bullet is updated in place: afx now follows `CODEV_TOWER_PORT`. The hot tier is unchanged. The governance tests pass, 34/34.
+- **PR 2 is blocked on #2042's merge**, by the architect's standing order. Porch's `pr_exists` check cannot pass until it opens.

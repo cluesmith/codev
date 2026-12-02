@@ -186,6 +186,8 @@ Agent Farm orchestrates multiple AI agents working in parallel on a codebase. Tw
 
 As of Spec 0098, the per-project port allocation system has been removed. Tower on port 4100 is the single HTTP server for all projects. All terminal connections are multiplexed over WebSocket using URL path namespaces `/workspace/<base64url>/ws/terminal/<id>`.
 
+**Which Tower an afx command reaches** (Spec 2041): `--port`, then `CODEV_TOWER_PORT`, then 4100, resolved when the command runs (never at import) by `agent-farm/lib/tower-port.ts`, which the CLI's `TowerClient` and every Tower-contacting command use. Tower sets `CODEV_TOWER_PORT` in every session it creates (architects, builders, shells, the Site Manager, cron task commands), so an agent talks to the Tower that launched it. A set value that is not a port is an error naming the variable; when no Tower answers on the chosen port the command fails with the port and its source, and never tries 4100 instead. The sdk's `TowerClient` stays environment-agnostic (`options.port ?? 4100`); the VS Code extension keeps its own `towerPort` setting.
+
 #### Global Registry (`~/.agent-farm/global.db`)
 
 The global registry is a SQLite database that tracks workspace metadata and terminal sessions across all projects. See `packages/codev/src/agent-farm/db/schema.ts` for the full schema.

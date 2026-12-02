@@ -81,6 +81,9 @@ Generalizable wisdom extracted from review documents, ordered by impact. Updated
 
 ## Architecture
 
+- [From 2041] **Making a key nullable to add a scope means auditing every reader and writer, because `workspace_path = ?` never matches NULL.** The Site Manager's machine scope is a NULL `workspace_path`. The audit table in phase 1 listed each whole-table reader with its treatment, and the reader tests were mutation-checked. The mailbox matches scope through one predicate (`SCOPE_MATCH`, `IS ?`), held by a structural test. Shape the new type so that consumers fail to compile: an address kind with no `name` made every `.name` read a compile error until narrowed, and that found the consumers.
+- [From 2041] **A read route must not create state.** `getRehydratedTerminalsEntry` did get-or-create on the terminal map, so `afx status` run in a directory left an empty slot. Removal's known-workspace list read every slot, which made a path someone had only asked about a removal target. Reads return a transient entry; only writers create slots.
+
 - [From #2036] **"Skip the redraw when the refetch is unchanged" needs a sample of the real payload first.** The overview carried `idleMs` (computed against the server clock on every request) and two timestamps that move per output frame or report, so a whole-payload equality check never matched. Compare a signature without the volatile fields, plus whatever is *derived* from them that the view renders (the classified attention state), or a time-based flip goes unseen.
 
 - [From #1740] An identifier that round-trips through a name will eventually be parsed wrong. Issue ids were written into worktree names, role ids and artifact filenames at spawn, then recovered by regex in a dozen places, each assuming digits; Linear's `ENG-123` (spec 719) passed its only acceptance check, spawn parsing, while every recovery site broke silently. Prefer the identifier you persisted (`builders.id`) over re-deriving it, and when you must parse, pin the parser against the function that *produced* the name (`buildAgentName`), not against hand-written expectations.
@@ -342,14 +345,21 @@ Generalizable wisdom extracted from review documents, ordered by impact. Updated
 
 ## Testing
 
+- [From 2041] **A setup file's environment pin holds only if nothing it imports reads that variable at import time.** `vitest-setup.ts` set `CODEV_AGENT_FARM_DIR` in its body, but static imports are hoisted: once a module it imported (transitively) reached codev-core, the module-level `AGENT_FARM_DIR` was already computed from the unset variable, i.e. the developer's real `~/.agent-farm`. A full suite then wrote and deleted the live Tower's `cloud-config.json` (unregistering it from Codev Cloud), rewrote `machine-id`, and printed part of `local-key` into a check log. Child processes stayed sandboxed (they read the variable afresh), so it looked fine from outside. Guard the resource, not the import order: `helpers/agent-farm-guard.ts` fails setup, and every test, whenever the directory in use is the real one, and child vitest runs prove it.
+- [From 2041] **A PTY driver sends no key to a screen it has not positively identified.** A driver waited for a line starting `›` to find codex's composer; codex's "Update available" dialog marks its selected option the same way ("› 1. Update now"), so the driver's Enter upgraded the machine's global codex. Match each screen by its full expected shape (the classifier's verdict, the exact empty composer line, no dialog text present), match dialogs by their exact text, and send Enter only after the typed text is seen in the composer.
+- [From 2041] Playwright's `error-context.md` "Page snapshot" can come from an `afterAll` hook's fresh page, not the failing test's: it showed a desktop viewport and stopped workspaces the failing test never saw, and gave two false leads. Read the failing test's own screenshot or trace first.
+- [From 2041] Windows fixtures that pass on POSIX and fail on the runner: `GIT_CONFIG_GLOBAL=os.devNull` is `\\.\nul`, which git cannot read (use an empty gitconfig file); `os.homedir()` reads `USERPROFILE`, not `HOME`; an 8.3 short name expands only for a path that exists; git lists worktrees with forward slashes (compare by `workspaceKey()`); checkouts are CRLF. Forty-nine of one branch's tests failed on their first Windows run for these reasons: dispatch `windows.yml -f filter=<files>` in the phase that adds the tests.
+
 - [From #2036] **A single-flight around synchronous work is a no-op on a real server, and a deferred-promise unit test cannot show it.** If the build has no real asynchronous gap (its awaits resolve from memory), each request's build settles before the next request is read off its socket, so nothing is ever in flight to join. Measure the engaging case on a real HTTP server in a separate process (8 concurrent requests made 8 builds), and share a settled result for a short window instead, with an explicit drop on the event that makes it stale. Before trusting a re-run on a fixed port, check which process owns that port: a stale harness server answered the first re-measure.
 
 - [From #2008] **A fork-PR fetch can be tested with plain git, no forge.** A bare "upstream" with `uploadpack.hideRefs refs/pull` (the PR head is reachable only from a hidden ref, like a fork PR's) and `uploadpack.allowAnySHA1InWant true` (SHA wants accepted, like GitHub/GitLab) reproduces the real fetch-by-SHA path in a temp dir (`apps/vscode/src/__tests__/pr-git-fixture.ts`). Pin the side effects that matter to the user there: no new branch, `git status` and `HEAD` unchanged.
 
 - [From #1963] **An isolated harness against Tower must not run any Tower-contacting CLI.**
   - `afx spawn` (`getTowerClient()` with no port) and porch's dispatcher (`new TowerClient()` for
-    `refreshOverview`) go to :4100, and neither has a port override. So does the extension's
-    shell-out to them.
+    `refreshOverview`) go to :4100 unless `CODEV_TOWER_PORT` names another Tower (Spec 2041:
+    every afx command resolves `--port`, then that variable, then 4100). A harness must set
+    the variable in every CLI's environment, the extension's shell-out included, and keep the
+    :4100 tripwire, since an unset variable still means the live Tower.
   - Create state over HTTP to the explicit port, or in-process with the db path pinned and checked.
     Stub the CLIs on PATH, and keep a :4100 connection tripwire running.
   - Keep fixtures out of temp roots: Tower's `GET /api/workspaces` drops workspaces under `/tmp`,
