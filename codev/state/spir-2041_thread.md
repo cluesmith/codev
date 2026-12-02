@@ -883,3 +883,91 @@ Tests:
   atomicity case.
 - After the fix: the six files plus the new and Site Manager tests 249/249, type-check clean,
   e2e 3/3. This makes porch's full suite run twice this phase.
+
+### Incident, 2026-12-02 12:12–12:17 UTC: the phase 8 suite wrote to the live Tower's `~/.agent-farm`
+
+What happened. From 12:00:14 to 12:18:24 UTC `utils/site-manager-identity.ts` imported
+`@cluesmith/codev-core/constants` (my move of `siteManagerHome`). `vitest-setup.ts` imports that
+module, so codev-core fixed `AGENT_FARM_DIR` on the real `~/.agent-farm` before the harness set
+`CODEV_AGENT_FARM_DIR`. In porch's full suite (12:12:44–12:17:21) in-process code then used the
+real directory:
+- `cloud-config.json` was written with a test registration and deleted (cloud-config,
+  bugfix-1871-cloud-identity, tower-cloud-cli tests). The live Tower saw the config change and
+  then disappear, and is no longer registered with Codev Cloud. The staging key is gone.
+- `machine-id` was rewritten.
+- `test.db` and its two side files were written. Left in place for main.
+
+Only 6 of the 30 failing tests' files reported it. The rest wrote silently and passed.
+- `global.db`: no route reaches it. `getGlobalDbPath()` gives `test.db` under `NODE_ENV=test`. main
+  checked the live database read-only: installed schema, integrity ok, no test rows.
+- `local-key` was read, not written. The #1597 canary's assertion diff printed 37 of its 64
+  characters into porch's check log. That log is now redacted and git-ignored; a search of the
+  worktree, scratchpad and history finds the prefix nowhere else. main is not rotating the key
+  (localhost only).
+
+Response, on main's instructions:
+- Stopped the second suite.
+- Answered cause and exposure.
+- Redacted the log.
+- Stopped two leftover test shellpers of mine (pids 59131 and 59133, verified by main).
+- Touched nothing in `~/.agent-farm`.
+
+Fixed in c7bca2231: `siteManagerHome` lives in `utils/site-manager-home.ts`.
+
+**The guard (this PR).** `vitest-setup.ts` now stops every test whenever the directory a test would
+use is the developer's real one. The real directory is taken once per process, before any test can
+change HOME. The helper is `src/__tests__/helpers/agent-farm-guard.ts` and imports Node built-ins
+only.
+- At setup, it throws before any test file loads:
+  - when `CODEV_AGENT_FARM_DIR` itself is the real directory;
+  - when the setup file's own static imports reach codev-core. Then the constant is already
+    evaluated, so it is read and compared, and the message names the chain. Reproduced by putting
+    the import back into the identity module, under a temporary home: "Import chain:
+    vitest-setup.ts -> src/agent-farm/utils/site-manager-identity.ts ->
+    @cluesmith/codev-core/constants", no tests collected.
+- A `beforeAll` and a `beforeEach` read codev-core's constant as the test file holds it. They run
+  before the file's own hooks and every test body.
+- Why not one top-level read: evaluating the constant at the top of the setup fixes it before a
+  test file's `vi.hoisted` points the variable at its own directory. Tried it: 22 cloud-config
+  tests failed.
+- Tests, `src/__tests__/agent-farm-guard.test.ts` (11):
+  - the import parser and the chain finder;
+  - the real `vitest-setup.ts` has no chain to codev-core;
+  - the error, for a trailing separator and through a symlink;
+  - three child vitest runs of the real harness around a probe test that writes a marker into the
+    directory it resolves, all under a temporary home:
+    - control: it runs, in the sandbox;
+    - the incident (a setup file evaluating codev-core before the harness): the test is skipped,
+      the file fails with the guard's message, and no marker;
+    - `CODEV_AGENT_FARM_DIR` at the real directory: setup fails, no marker.
+
+**For the review: why the import order beat the environment variable.**
+- ES module static imports are hoisted. Every module a file imports, and everything those import,
+  is evaluated before the first line of the file's own body.
+- `AGENT_FARM_DIR` is a module-level `const` that reads `process.env.CODEV_AGENT_FARM_DIR` once,
+  when `constants.ts` is evaluated.
+- The pin is an assignment in `vitest-setup.ts`'s body. Once a module that setup imports
+  (transitively) imported codev-core, the constant was computed from an unset variable, which
+  meant `homedir()/.agent-farm`. The later assignment changed the variable and nothing that had
+  already read it.
+- Child processes and test Towers read the variable afresh, so they stayed sandboxed. That is why
+  it looked fine from outside.
+- The pin had been safe only because nothing the setup file imported happened to reach codev-core.
+  No test enforced that until now; the comment above the pin said so, but nothing held it.
+
+**Proposal for the review (not done here): codev-core reads the directory at call time.**
+- Replace the exported constant with `agentFarmDir()`, which reads `CODEV_AGENT_FARM_DIR` (else
+  `homedir()/.agent-farm`) on every call. Its derived paths (`LOCAL_KEY_PATH` in `auth.ts`,
+  `getCloudConfigPath`, `getMachineIdPath`, `getGlobalDbPath`, the IDE record, hooks, logs) would
+  then follow whatever the environment says at the moment of use.
+- That removes the import-order hazard entirely. The harness's pin then works wherever it sits,
+  and a test can point the directory at its own place without `vi.hoisted`.
+- Costs:
+  - about 15 call sites across codev and core;
+  - `vi.mock` factories that replace `AGENT_FARM_DIR` (ide-record, ide-extensions, ide-server-*,
+    ide-forward-integration) would move to setting the variable;
+  - production behaviour changes only if something sets the variable mid-process, which nothing
+    does.
+- Tower still keeps one value for its lifetime by reading it once at start, as its ownership claim
+  already does.
+- The guard stays either way: it is what catches the next route nobody thought of.
