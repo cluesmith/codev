@@ -1629,3 +1629,23 @@ cloud-staging check. Site Manager suite: 38/38.
 - **#2042 green on 1177c6cdd (2 Dec, ~17:25Z).** All 8 PR checks pass. Windows run 46927805488 is green on attempt 2; `spec-2041-site-manager-launch` ran there, 10/10.
   - Attempt 1 failed only `peer-pipeline.test.ts` › "drains in order against C's per-pair limit, none refused…" (0 of 29 accepted). That is the known Windows flake, a different test in the same file again. Only the failed job was re-run, and the whole file passed, 15/15.
   - The pull_request runs for 1177c6cdd were created about 15 min after the push (16:55Z). A query of the Actions API by head SHA did not list them in that window.
+
+## codex by hand (architect's go-ahead 17:49Z; ran 17:51–18:00Z)
+
+- **Before:** codex-cli 0.167.0. `~/.codex/skills/.system` = imagegen, openai-docs, review-agent, skill-creator, skill-installer. App-server daemon releases 0.169.0 and 0.173.0, `current` 0.173.0 (listed read-only). This was sent to the architect before launch.
+- **Setup:** an isolated Tower on 54323. Its agent-farm dir is in the scratchpad, in no repository. The driver is `.manual-2041/codex-run/drive-codex.mjs`: node-pty plus @xterm/headless, with no emulator replies forwarded, and keys only to identified screens.
+- **start:** *starting*, then *running (codex; readiness not known)* (`no-region-end`, #1858). The process env has `CODEV_SITE_MANAGER=1` and `CODEV_TOWER_PORT=54323`, and the cwd is the home. The home holds only the role file.
+- **Update dialog** at each fresh launch (start and restart), 0.167.0 → 0.173.0. Handling: matched exactly, "› 1. Update now" seen selected, Down, "› 2. Skip" seen selected, then Enter. codex shows an "✨ Update available!" transcript box instead. No trust or sign-in screen in the out-of-repo home.
+- **whoami by the agent:**
+  - The first turn ran `afx whoami` and was refused ("Cannot determine agent identity…"). It was the installed afx 3.3.8, which predates the spec: codex's login shell puts /opt/homebrew/bin ahead of the Tower's PATH. I reproduced that locally with `zsh -lc`, no codex needed.
+  - A diagnostic turn showed `command -v afx` = /opt/homebrew/bin/afx, with `CODEV_SITE_MANAGER=1` and `CODEV_TOWER_PORT=54323` present. This branch's afx whoami by path gives `type: site-manager / name: manager / address: manager`. So codex passes the identity through.
+- **restart:** a new terminal (3e7f0a43); the old codex and its helper pid exited; the dialog was skipped again.
+- **reconnect:** the test Tower was killed and codex 52441 survived. The new Tower reconnected the same terminal and shellper 52426; *running*, readiness not known; attach showed the same session.
+- **page:** codex on the left (the notice, welcome, empty composer); the pane reads running/readiness not known with Stop and Restart. No page errors, one socket. Screenshots: `.manual-2041/pw-phase10/codex-live-*.png`.
+- **stop:** *stopped*, no codex left; the Tower was stopped; nothing left running.
+- **After:** codex-cli 0.167.0, the same five skill names, daemon unchanged, the owner's two daemon processes (19462, 32580) untouched.
+- **Model:** GPT-6-Astra medium. 2 turns. The "⚠ 1 warning · f2 to view" footer was not opened.
+- **Driver stops (both safe, no key sent):**
+  - codex's post-skip notice used words from the dialog list.
+  - Its glyph animates (`_`→`─`) and has a hair space.
+- **Not changed:** the whoami neither-variable refusal text, which `spec-2041-whoami.test.ts` pins as "today's refusal".

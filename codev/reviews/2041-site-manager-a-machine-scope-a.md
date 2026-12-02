@@ -10,12 +10,21 @@ Both lists follow the spec's success criteria in order. Where a criterion names 
 
 ### Pull request 1 — the Site Manager (#2042)
 
-- [ ] **Starts automatically in machine scope, in `<agent-farm dir>/site-manager/`; `afx status` shows it under the Tower; `afx manager attach` reaches it, verified on claude and codex, and on opencode where installed.** (Phases 3, 4; opencode fixed in the review phase)
+- [x] **Starts automatically in machine scope, in `<agent-farm dir>/site-manager/`; `afx status` shows it under the Tower; `afx manager attach` reaches it, verified on claude and codex, and on opencode where installed.** (Phases 3, 4; opencode fixed in the review phase; codex by hand in the review phase)
   - **claude:** met, by hand on an isolated Tower.
   - **opencode 1.4.0:** met after a fix. The first by-hand run, in the review phase, found that an opencode Site Manager never started (see Deviations, "Review phase"). After the fix, on an isolated Tower: start (*running*, readiness unknown, since the render gate has no opencode profile), `afx manager status`, attach and detach, `CODEV_SITE_MANAGER=1` and the Tower's port in its process environment, and stop. Two things were not exercised, because no model answers: its model is a local one that is not running, and by the architect's order no provider was started or signed in.
     - `afx whoami` run by the agent itself.
     - A turn of conversation, and with it whether the role reaches the prompt.
-  - **codex 0.167.0:** start, idempotent start, restart and reconnect were verified. Attach and whoami were not run: after the codex incident in phase 4 (below), the architect ordered no codex launches until they say so. They are to be run before PR 2's gate.
+  - **codex 0.167.0:** met. Start, idempotent start, restart and reconnect were verified in phase 4. In the review phase, on the architect's word, the full by-hand pass ran on an isolated Tower whose agent-farm directory is in no repository:
+    - **start:** *starting*, then about 45 s later *running*, readiness not known (`no-region-end`, #1858). codex's process has `CODEV_SITE_MANAGER=1` and the Tower's port, and its cwd is the home. codex wrote nothing into the home.
+    - **update dialog:** codex showed its update dialog (0.167.0 → 0.173.0) at each fresh launch, start and restart. The driver matched it exactly, moved the selection with Down, confirmed "› 2. Skip" on screen, and only then pressed Enter. codex stayed 0.167.0. No folder-trust or sign-in screen appeared.
+    - **attach:** the screen replayed at the attach client's size; detach left codex running.
+    - **whoami by the agent:** the agent ran this branch's `afx whoami` and got `type: site-manager`, `name: manager`, `address: manager`. codex passes `CODEV_SITE_MANAGER` and `CODEV_TOWER_PORT` through to the commands it runs. Its first attempt refused, a test-layout artefact: codex runs commands in a login shell, whose PATH puts the installed `afx` 3.3.8, which predates this spec, ahead of the test Tower's. A diagnostic turn showed `command -v afx` = `/opt/homebrew/bin/afx` with the identity variables present.
+    - **restart:** a new terminal; the old codex and its helper exited; the update dialog was skipped again.
+    - **reconnect across a restart of the test Tower:** codex (same pid) survived the Tower stop; the new Tower reconnected the same terminal and shellper, and attach showed the same session.
+    - **stop:** *stopped*, no codex left.
+    - Before and after: `codex --version` 0.167.0; `~/.codex/skills/.system` the same five names; the app-server daemon's releases and `current` unchanged.
+    - Model: GPT-6-Astra medium. Two turns were sent (the whoami and the diagnostic). The "⚠ 1 warning · f2 to view" footer was not opened.
   - Every built-in harness's real launch is now unit-tested (`spec-2041-site-manager-launch`).
 - [x] **Not ready in a fresh home**, reported with `afx manager attach` as the remedy and one notification. Running once answered. (Phase 4) Verified on claude 2.1.334 with the trust prompt. codex 0.167 shows no folder-trust prompt in a fresh non-git directory. The relaunch case (a harness that exits and comes back at a prompt) is covered too.
 - [x] **Asked about the machine, it answers from `afx site`**, with disk, each workspace's repository (userinfo stripped), the Codev version and the harness lines. (Phase 6) In the by-hand pass, a real claude Site Manager answered from `afx site`. Under a test Tower, harness lines read "not checked" by design.
@@ -31,10 +40,10 @@ Both lists follow the spec's success criteria in order. Where a criterion names 
 
 ### Pull request 2 — the landing page (`builder/spir-2041-page`)
 
-- [ ] **Two panes after `afx tower start` with two workspaces: the Site Manager's terminal left, Home right, on claude and codex, and on opencode where installed.** (Phases 9, 10) Playwright covers this with the stub Site Manager and two workspaces (`spec-2041-two-pane`). In the review phase it was also run once with each real harness allowed so far, on isolated Towers with no workspaces running. Each time there were no page errors and one socket (`/ws/terminal/<id>`).
+- [x] **Two panes after `afx tower start` with two workspaces: the Site Manager's terminal left, Home right, on claude and codex, and on opencode where installed.** (Phases 9, 10) Met in two halves: Playwright covers the two workspaces with the stub Site Manager (`spec-2041-two-pane`), and in the review phase the page was run once with each real harness, on isolated Towers with no workspaces running. Each time there were no page errors and one socket (`/ws/terminal/<id>`).
   - **claude:** the resumed conversation on the left, Home on the right. The narrow switch worked.
   - **opencode:** its composer on the left (Build agent; Gemma 4 26B A4B MoE, 4-bit MLX, provider MLX Local; no first-run or update dialog). The pane read *running*, readiness unknown, with Stop and Restart.
-  - **codex:** not yet run; launches wait on the architect's word.
+  - **codex:** the reconnected codex session on the left (its update notice, welcome and empty composer), the pane reading *running*, readiness not known, with Stop and Restart.
 - [x] **Machine tab** shows load, memory, disk by volume, per-workspace figures, Codev version and harness lines. Home's one-line summary links to it, and the active tab is remembered with Home as the fallback. (Phase 10, `spec-2041-machine-tab` 6/6)
 - [x] **Always exactly two panes; no workspace inside the page.** Workspace links open where they do today, and the dashboard app is unchanged (its tests pass). (Phase 10)
 - [ ] **Every action and link of today's page works, locally and through the cloud proxy at `/t/<tower>/`**; the 7 unit files and 4 Playwright files pass. (Phases 10, 11) Met locally and through `e2e/prefix-stand-in.ts`, which applies the cloud's CSP, `X-Frame-Options` and `/__tower/` refusal (tests 20, 25, 26). The carried-over unit and Playwright files pass, the three default-config files in CI (`dashboard-e2e.yml` run 46917055402). The check on the cloud's own staging environment is the architect's to arrange once PR 2 exists; until then this is met against a stand-in, not the real proxy.
@@ -340,7 +349,7 @@ At the architect's direction, specify iterations 2–4 were run by hand with por
   - Fixes: `utils/site-manager-home.ts`, and `helpers/agent-farm-guard.ts`, which fails setup or the test whenever the directory in use is the developer's real one. It is tested by child vitest runs.
 - **The phase 4 codex incident.** My PTY driver waited for a line starting `›` and matched codex's "› 1. Update now" instead of its composer. It typed Enter, which upgraded the global codex 0.167.0 → 0.173.0. codex's own app-server daemon also self-updated when codex launched.
   - I restored 0.167.0 on the architect's order.
-  - Standing rules since: a driver sends no key to a screen it has not positively identified, and no codex launches without the architect's go-ahead. That is why the codex by-hand checks are still open.
+  - Standing rules since: a driver sends no key to a screen it has not positively identified, and no codex launches without the architect's go-ahead. The codex by-hand checks ran in the review phase, once the architect gave it.
 - **afx ignored `CODEV_TOWER_PORT`.** A Site Manager on a test Tower would have sent `afx site`, `workspace setup` and `workspace stop` to the live Tower on 4100. Found before the by-hand pass, and fixed in this project by the architect's ruling.
 - **Windows.** The first run of this branch's tests on windows-latest had 49 failures, all in tests never run there before:
   - `GIT_CONFIG_GLOBAL=os.devNull` is `\\.\nul`, which git cannot read;
@@ -364,6 +373,8 @@ At the architect's direction, specify iterations 2–4 were run by hand with por
 - **Run a new test file on Windows during its phase,** not at the end of the PR: `gh workflow run windows.yml -f filter=spec-2041`. Most of the 49 failures were fixture assumptions that one early run would have shown.
 - **Write any PTY driver as positive identification from the start,** with no free-form typing step.
 - **Launch every harness a requirement names, once, in the phase that builds the launch.** A unit test of the resolved shell is not a test of the launch.
+- **A test Tower's PATH does not reach an agent's commands.** codex runs them in a login shell, which rebuilds PATH from the person's profile, so a by-hand check of a branch's `afx` names it by path, and checks `command -v afx` first.
+- **A screen match on a TUI should allow for its decoration.** codex's update notice animates one glyph (`_`, then `─`) and puts a hair space (U+200A) before its text. An exact-text match stopped the driver safely twice; it never sent a key on the strength of it.
 - **Check that a save succeeded before running a step that depends on it.**
 
 ### Methodology Improvements
@@ -403,7 +414,8 @@ At the architect's direction, specify iterations 2–4 were run by hand with por
 
 ## Follow-up Items
 
-- **By-hand checks still open:** codex's `afx manager attach`, its whoami, and the landing page with codex as the Site Manager. They wait on the architect's go-ahead for codex launches, and must be done before PR 2's gate.
+- **An outdated codex asks about updating at every Site Manager start.** codex 0.167.0 shows its update dialog at each fresh launch; the person answers it in the left pane. Codev leaves it there, as with opencode's self-update.
+- **An agent's shell finds `afx` through the person's login shell,** not through Tower's PATH. With one Codev install that is the same `afx` Tower runs; with two installs the agent may run the other one.
 - **opencode, as a Site Manager, in this version:**
   - **Self-update.** A Tower-started opencode updates itself as any opencode does: patch releases are installed on launch, through its install method, unless the person sets `autoupdate: false` in their opencode config or `OPENCODE_DISABLE_AUTOUPDATE`. Codev leaves that setting to the person.
   - **Readiness and mail.** opencode has no render-gate profile, so its readiness reads unknown and `afx send manager` holds `no-profile` (pre-existing for any opencode agent).
