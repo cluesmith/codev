@@ -40,7 +40,7 @@ import {
 import { windowsSandboxRemedy } from './consult/windows/codex-sandbox.js';
 import { checkCachedAgyAuth, recordAgyAuthState } from './consult/agy-auth-cache.js';
 import { AGENT_FARM_DIR } from '@cluesmith/codev-core/constants';
-import { findClaudeSessionMarkers } from '../lib/agent-env.js';
+import { findClaudeSessionMarkers, TOWER_PORT_ENV } from '../lib/agent-env.js';
 import {
   AI_DEPENDENCIES,
   checkClaude,
@@ -64,7 +64,7 @@ import { listProcessCensus } from '../agent-farm/servers/process-census.js';
 import { WindowsJobHelper } from '../lib/platform/windows/job-objects.js';
 import { SUPPORTED_TOWER_LAUNCH_PATHS, TOWER_IN_SESSION_WARNING } from '../agent-farm/commands/windows/tower-lifecycle.js';
 import http from 'node:http';
-import { DEFAULT_TOWER_PORT } from '@cluesmith/codev-sdk/constants';
+import { resolveTowerPort, TowerPortError, type ResolvedTowerPort } from '../agent-farm/lib/tower-port.js';
 import {
   measureSessionLogs,
   resolveLogRetentionDays,
@@ -217,6 +217,30 @@ export function checkWindowsTowerSession(health: { insideCodevSession?: unknown 
     };
   }
   return { status: 'ok', summary: 'Tower is not running inside a codev session' };
+}
+
+/**
+ * Spec 2041: the Tower doctor's Tower checks look at, which is the one afx talks to from here
+ * (`CODEV_TOWER_PORT`, else 4100). A `CODEV_TOWER_PORT` that is not a port is a finding: never
+ * a quiet 4100, and never an abort of the whole run. The variable decides which Tower every
+ * afx command reaches, so a bad one is exactly what doctor is for.
+ */
+export function doctorTowerPort(
+  env: NodeJS.ProcessEnv = process.env,
+): { ok: true; tower: ResolvedTowerPort } | { ok: false; finding: TowerSessionCheck } {
+  try {
+    return { ok: true, tower: resolveTowerPort(undefined, env) };
+  } catch (err) {
+    if (!(err instanceof TowerPortError)) throw err;
+    return {
+      ok: false,
+      finding: {
+        status: 'warn',
+        summary: err.message,
+        recommendation: `The Tower checks are skipped: doctor does not guess which Tower ${TOWER_PORT_ENV} meant`,
+      },
+    };
+  }
 }
 
 /** GET /health on the local Tower; null when nothing answers with JSON. */
@@ -1674,11 +1698,20 @@ export async function doctor(): Promise<number> {
   // cannot be resumed after a crash — silent until recovery time. Windows
   // exposes no way to read another process's environment, so the check is
   // reported as not available there rather than guessed (Spec 1658).
-  console.log(chalk.bold('Tower Environment') + ` (port ${DEFAULT_TOWER_PORT})`);
+  // Spec 2041: the Tower afx talks to from here, and a bad CODEV_TOWER_PORT is a finding.
+  const towerPort = doctorTowerPort();
+  const portLabel = !towerPort.ok
+    ? ''
+    : ` (port ${towerPort.tower.port}${towerPort.tower.source === 'env' ? `, from ${TOWER_PORT_ENV}` : ''})`;
+  console.log(chalk.bold('Tower Environment') + portLabel);
   console.log('');
-  if (isWindows()) {
+  if (!towerPort.ok) {
+    console.log(`  ${chalk.yellow('⚠')} ${towerPort.finding.summary}`);
+    warnings++;
+    warningDetails.push({ name: TOWER_PORT_ENV, issue: towerPort.finding.summary, recommendation: towerPort.finding.recommendation });
+  } else if (isWindows()) {
     console.log(`  ${chalk.blue('-')} Session markers: not available on Windows (a process's environment cannot be read)`);
-    const towerSession = checkWindowsTowerSession(await fetchTowerHealth(DEFAULT_TOWER_PORT));
+    const towerSession = checkWindowsTowerSession(await fetchTowerHealth(towerPort.tower.port));
     if (towerSession.status === 'warn') {
       console.log(`  ${chalk.yellow('⚠')} ${towerSession.summary}`);
       warnings++;
@@ -1689,7 +1722,7 @@ export async function doctor(): Promise<number> {
       console.log(`  ${chalk.green('✓')} ${towerSession.summary}`);
     }
   } else {
-    const towerPids = getProcessesOnPort(DEFAULT_TOWER_PORT);
+    const towerPids = getProcessesOnPort(towerPort.tower.port);
     const towerEnv = checkTowerEnv(
       () => (towerPids.length > 0 ? readProcessEnv(towerPids[0]) : null),
       () => findShellperPids()

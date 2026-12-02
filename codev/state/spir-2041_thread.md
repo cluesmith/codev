@@ -1196,9 +1196,12 @@ What was left, and why:
   no Tower URL.
 - `tower-server.ts` listens on the port it is given (`afx tower start` passes the resolved one).
 - `withTowerPort` in `agent-env.ts` writes the variable; it does not read it.
-- `codev doctor`'s Tower Environment check stays on 4100. It is a person's read-only
-  diagnostic of the machine's Tower's environment, and an invalid variable must not abort the
-  whole doctor run.
+- `codev doctor`'s Tower Environment check: I first left it on 4100. The architect ruled
+  otherwise, and it now follows the resolver. A doctor that ignores the variable that decides
+  which Tower you talk to hides the fault it exists to show. A set-but-invalid value is a
+  warning naming the variable, and the Tower checks are skipped: no abort, and no quiet 4100.
+  The heading names the port and, when it came from the variable, says so. Covered by
+  `doctorTowerPort` and two whole-doctor runs in `doctor.test.ts`.
 - consult and codev-core never talk to Tower.
 
 Tests:

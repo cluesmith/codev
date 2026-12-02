@@ -634,6 +634,60 @@ describe('doctor command', () => {
     });
   });
 
+  describe("the Tower checks follow CODEV_TOWER_PORT (Spec 2041)", () => {
+    const saved = process.env.CODEV_TOWER_PORT;
+    afterEach(() => {
+      if (saved === undefined) delete process.env.CODEV_TOWER_PORT;
+      else process.env.CODEV_TOWER_PORT = saved;
+    });
+
+    it('doctorTowerPort: the variable, else 4100, and a bad value as a finding naming it', async () => {
+      const { doctorTowerPort } = await import('../commands/doctor.js');
+      expect(doctorTowerPort({ CODEV_TOWER_PORT: '4321' })).toEqual({ ok: true, tower: { port: 4321, source: 'env' } });
+      expect(doctorTowerPort({})).toEqual({ ok: true, tower: { port: 4100, source: 'default' } });
+      const bad = doctorTowerPort({ CODEV_TOWER_PORT: 'junk' });
+      expect(bad.ok).toBe(false);
+      if (bad.ok) return;
+      expect(bad.finding).toMatchObject({ status: 'warn', summary: expect.stringContaining('CODEV_TOWER_PORT is set to "junk", which is not a port') });
+    });
+
+    /** A doctor run whose dependency checks all pass (as in 'should return 0 …'), and its output. */
+    async function doctorOutput(): Promise<{ result: number; out: string[] }> {
+      vi.mocked(execSync).mockImplementation((cmd: string) => {
+        if (cmd.includes('which')) return Buffer.from('/usr/bin/command');
+        if (cmd.includes('gh auth status')) return Buffer.from('Logged in');
+        return Buffer.from('');
+      });
+      const versions: Record<string, string> = {
+        node: 'v22.0.0', tmux: 'tmux 3.4', git: 'git version 2.40.0', claude: '1.0.0', gemini: '0.1.0', codex: '0.60.0',
+      };
+      vi.mocked(spawnSync).mockImplementation((cmd: string) => ({
+        status: 0, stdout: versions[cmd] || 'working', stderr: '', signal: null, output: [null, versions[cmd] || 'working', ''], pid: 0,
+      }) as never);
+      vi.resetModules();
+      const out: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...args) => { out.push(args.join(' ')); });
+      const { doctor } = await import('../commands/doctor.js');
+      return { result: await doctor(), out };
+    }
+
+    it('a bad CODEV_TOWER_PORT is a warning naming it, not an abort and not a check of 4100', async () => {
+      process.env.CODEV_TOWER_PORT = 'junk';
+      const { result, out } = await doctorOutput();
+      expect(result).toBe(0);
+      expect(out.some((line) => /^Tower Environment$/.test(line.replace(/\x1b\[[0-9;]*m/g, '')))).toBe(true);
+      expect(out.some((line) => line.includes('⚠') && line.includes('CODEV_TOWER_PORT is set to "junk", which is not a port'))).toBe(true);
+      expect(out.some((line) => line.includes('CODEV_TOWER_PORT:') && line.includes('doctor does not guess'))).toBe(true);
+      expect(out.some((line) => /port 4100/.test(line))).toBe(false);
+    });
+
+    it("names the variable's port in the heading when it is set", async () => {
+      process.env.CODEV_TOWER_PORT = '4321';
+      const { out } = await doctorOutput();
+      expect(out.some((line) => line.replace(/\x1b\[[0-9;]*m/g, '').startsWith('Tower Environment (port 4321, from CODEV_TOWER_PORT)'))).toBe(true);
+    });
+  });
+
   describe('codev structure checks (Spec 0056)', () => {
     const testBaseDir = path.join(tmpdir(), `codev-doctor-test-${Date.now()}`);
     let originalCwd: string;
