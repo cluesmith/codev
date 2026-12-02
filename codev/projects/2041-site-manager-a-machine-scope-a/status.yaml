@@ -1,7 +1,7 @@
 id: '2041'
 title: site-manager-a-machine-scope-a
 protocol: spir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -16,7 +16,7 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-02T00:25:51.268Z'
-updated_at: '2026-12-02T04:43:40.289Z'
+updated_at: '2026-12-02T04:43:45.539Z'
