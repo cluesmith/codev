@@ -54,13 +54,19 @@ function fakeView() {
 function setup(builders = new Set(['b1', 'b2'])) {
   const v = fakeView();
   const fire = vi.fn();
+  /** Each builder's current file-list key; a test changes one to simulate edited files. */
+  const files = new Map<string, string>([['b1', 'v1'], ['b2', 'v1']]);
+  const fileListKey = vi.fn(async (id: string) => files.get(id) ?? null);
   const refresher = new ExpandedBuilderRefresher<unknown>({
     view: v.view as never,
     fire,
     builderExists: (id) => builders.has(id),
+    fileListKey,
   });
-  return { ...v, fire, refresher, builders };
+  return { ...v, fire, refresher, builders, files, fileListKey };
 }
+
+const tick = (n = 1) => vi.advanceTimersByTimeAsync(EXPANDED_BUILDER_REFRESH_MS * n);
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -72,22 +78,28 @@ describe('ExpandedBuilderRefresher', () => {
     expect(EXPANDED_BUILDER_REFRESH_MS).toBeGreaterThan(BUILDER_DIFF_TTL_MS);
   });
 
-  it('fires a targeted refresh for an expanded, visible builder row every interval', () => {
+  it('refreshes an expanded, visible row only when its file list changed (no tree work otherwise)', async () => {
     const s = setup();
     const r = row('b1');
     s.expand(r);
-    vi.advanceTimersByTime(EXPANDED_BUILDER_REFRESH_MS);
+    await tick(3);
+    expect(s.fileListKey).toHaveBeenCalled();
+    expect(s.fire).not.toHaveBeenCalled();         // unchanged list: no targeted refresh
+    s.files.set('b1', 'v2');
+    await tick();
     expect(s.fire).toHaveBeenCalledTimes(1);
     expect(s.fire).toHaveBeenLastCalledWith(r);
-    vi.advanceTimersByTime(EXPANDED_BUILDER_REFRESH_MS);
-    expect(s.fire).toHaveBeenCalledTimes(2);
+    await tick(2);
+    expect(s.fire).toHaveBeenCalledTimes(1);
   });
 
-  it('tracks a row whose children were requested without an expand event (VS Code restored it)', () => {
+  it('tracks a row whose children were requested without an expand event (VS Code restored it)', async () => {
     const s = setup();
     const r = row('b1');
     s.refresher.childrenRequested(r);              // no onDidExpandElement: state restored on reload
-    vi.advanceTimersByTime(EXPANDED_BUILDER_REFRESH_MS);
+    await tick();
+    s.files.set('b1', 'v2');
+    await tick();
     expect(s.fire).toHaveBeenCalledTimes(1);
     expect(s.fire).toHaveBeenLastCalledWith(r);
     s.collapse(r);
@@ -100,59 +112,65 @@ describe('ExpandedBuilderRefresher', () => {
     expect(s.refresher.isRunning()).toBe(false);
   });
 
-  it('does nothing for non-builder rows, or while nothing is expanded', () => {
+  it('does nothing for non-builder rows, or while nothing is expanded', async () => {
     const s = setup();
     s.expand(new vscode.TreeItem('group'));
-    vi.advanceTimersByTime(EXPANDED_BUILDER_REFRESH_MS * 3);
+    await tick(3);
     expect(s.fire).not.toHaveBeenCalled();
     expect(s.refresher.isRunning()).toBe(false);
   });
 
-  it('stops on collapse', () => {
+  it('stops on collapse', async () => {
     const s = setup();
     const r = row('b1');
     s.expand(r);
     s.collapse(r);
     expect(s.refresher.isRunning()).toBe(false);
-    vi.advanceTimersByTime(EXPANDED_BUILDER_REFRESH_MS * 3);
+    s.files.set('b1', 'v2');
+    await tick(3);
     expect(s.fire).not.toHaveBeenCalled();
   });
 
-  it('pauses while the view is hidden and resumes when shown', () => {
+  it('pauses while the view is hidden; a change made meanwhile shows on the first tick after', async () => {
     const s = setup();
     s.expand(row('b1'));
+    await vi.advanceTimersByTimeAsync(0);          // baseline recorded at expansion
     s.setVisible(false);
-    vi.advanceTimersByTime(EXPANDED_BUILDER_REFRESH_MS * 3);
+    s.files.set('b1', 'v2');
+    await tick(3);
     expect(s.fire).not.toHaveBeenCalled();
     s.setVisible(true);
-    vi.advanceTimersByTime(EXPANDED_BUILDER_REFRESH_MS);
+    await tick();
     expect(s.fire).toHaveBeenCalledTimes(1);
   });
 
-  it('stops on dispose', () => {
+  it('stops on dispose', async () => {
     const s = setup();
     s.expand(row('b1'));
     s.refresher.dispose();
     expect(s.refresher.isRunning()).toBe(false);
-    vi.advanceTimersByTime(EXPANDED_BUILDER_REFRESH_MS * 3);
+    s.files.set('b1', 'v2');
+    await tick(3);
     expect(s.fire).not.toHaveBeenCalled();
   });
 
-  it('stops when the row\'s builder leaves the overview', () => {
+  it('stops when the row\'s builder leaves the overview', async () => {
     const s = setup();
     s.expand(row('b1'));
     s.builders.delete('b1');
-    vi.advanceTimersByTime(EXPANDED_BUILDER_REFRESH_MS);
+    await tick();
     expect(s.fire).not.toHaveBeenCalled();
     expect(s.refresher.isRunning()).toBe(false);
   });
 
-  it('fires the latest rendered object for the row, and drops a row the accordion re-versioned', () => {
+  it('fires the latest rendered object for the row, and drops a row the accordion re-versioned', async () => {
     const s = setup();
     s.expand(row('b1'));
+    await vi.advanceTimersByTimeAsync(0);
     const rerendered = row('b1');
     s.refresher.observe([new vscode.TreeItem('header'), rerendered, row('b2')]);
-    vi.advanceTimersByTime(EXPANDED_BUILDER_REFRESH_MS);
+    s.files.set('b1', 'v2');
+    await tick();
     expect(s.fire).toHaveBeenLastCalledWith(rerendered);
 
     s.refresher.observe([row('b1', 1)]);           // same builder, new id: collapsed by the accordion

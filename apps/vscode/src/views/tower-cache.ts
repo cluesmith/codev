@@ -36,8 +36,11 @@ export const REFRESH_DEBOUNCE_MS = 300;
  */
 export const REFRESH_MAX_WAIT_MS = 1_000;
 
-/** Longest a committed refresh may go without firing when no signature changed (ms). */
-const MAX_SILENT_COMMIT_MS = 60_000;
+/**
+ * Longest a committed refresh may go without firing when no signature changed (ms): bounds only
+ * clock-derived text coarser than the signature carries (see `OverviewCache`'s constant).
+ */
+const MAX_SILENT_COMMIT_MS = 10 * 60_000;
 
 /**
  * Cross-workspace attention cache for the Tower view.
@@ -66,7 +69,7 @@ const MAX_SILENT_COMMIT_MS = 60_000;
  * workspace's last-known attention or overview (the #916 last-known-good pattern).
  *
  * `onDidChange` fires only when the list, an attention summary or an overview's signature changed,
- * or `MAX_SILENT_COMMIT_MS` passed since the last fire.
+ * or `MAX_SILENT_COMMIT_MS` (10 min) passed since the last fire.
  *
  * Each active workspace's overview is kept, not just its attention, so other views can render any
  * workspace's architects and builders from the fan-out this cache already makes — no extra request.

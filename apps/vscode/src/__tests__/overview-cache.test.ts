@@ -76,6 +76,10 @@ function overview(builders: number): OverviewData {
     backlog: [],
     pendingPRs: [],
     recentlyClosed: [],
+    architects: [],
+    heldCount: 0,
+    mailboxEscalated: false,
+    queuedFeedback: {},
   } as unknown as OverviewData;
 }
 

@@ -12,7 +12,7 @@ import {
   architectGrouping,
 } from './builder-grouping.js';
 import { ArchitectTreeBuilder, type AgentTarget } from './architect-tree.js';
-import { ExpandedBuilderRefresher, type RefresherView } from './expanded-builder-refresher.js';
+import { builderFileListKeyFor, ExpandedBuilderRefresher, type RefresherView } from './expanded-builder-refresher.js';
 
 // The row building moved to `architect-tree.ts` (Spec 1963) so the Cockpit can reuse it per
 // workspace. Re-exported so existing importers of this module keep working unchanged.
@@ -128,7 +128,7 @@ export class BuildersProvider implements vscode.TreeDataProvider<vscode.TreeItem
 
   constructor(
     private readonly cache: OverviewCache,
-    diffCache: BuilderDiffCache,
+    private readonly diffCache: BuilderDiffCache,
   ) {
     this.groupings = {
       stage: stageGrouping(),
@@ -209,6 +209,7 @@ export class BuildersProvider implements vscode.TreeDataProvider<vscode.TreeItem
       view,
       fire: node => this.changeEmitter.fire(node),
       builderExists: id => this.cache.getData()?.builders.some(b => b.id === id) ?? false,
+      fileListKey: id => builderFileListKeyFor(this.cache.getData(), this.diffCache, id),
     });
     return this.expandedBuilders;
   }

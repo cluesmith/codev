@@ -11,7 +11,7 @@ import { dormantGroupRow, targetOf, workspaceRow, type WorkspaceTarget } from '.
 import { ArchitectTreeBuilder, REMOTE_CONTEXT, navigateTooltip, openWorkspaceCommand, type AgentTarget } from './architect-tree.js';
 import { architectGrouping } from './builder-grouping.js';
 import { BuilderGroupTreeItem, BuilderTreeItem, IdleArchitectsGroupTreeItem } from './builder-tree-item.js';
-import { ExpandedBuilderRefresher, type RefresherView } from './expanded-builder-refresher.js';
+import { builderFileListKeyFor, ExpandedBuilderRefresher, type RefresherView } from './expanded-builder-refresher.js';
 import type { ActingRows } from './agent-tree-hosts.js';
 import { workspaceDevSlot, type WorkspaceDevSlot } from './workspace.js';
 
@@ -286,6 +286,7 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, Ac
       // This window's workspace only: other workspaces' builder rows are navigate-mode leaves that
       // never expand, so by design they get no timer.
       builderExists: id => this.options.overviewCache.getData()?.builders.some(b => b.id === id) ?? false,
+      fileListKey: id => builderFileListKeyFor(this.options.overviewCache.getData(), this.options.diffCache, id),
     });
     return this.expandedBuilders;
   }

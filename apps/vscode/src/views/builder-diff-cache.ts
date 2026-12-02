@@ -30,6 +30,14 @@ export interface BuilderDiffResult {
   error?: string;
 }
 
+/**
+ * A comparable key of a builder's changed-file list: what its tree rows render (paths, statuses,
+ * the base they are diffed against, or the error row). Issue #2036.
+ */
+export function builderFileListKey(result: BuilderDiffResult): string {
+  return JSON.stringify([result.baseRef, result.error ?? null, result.files.map(f => [f.change.path, f.change.status, f.change.oldPath])]);
+}
+
 /** Why a pull request's file list could not be produced. Each renders as its own visible row. */
 export type PullRequestDiffErrorKind =
   | 'forge-unavailable'
@@ -279,7 +287,11 @@ export class BuilderDiffCache {
   /** Replace one source's decorated URIs and fire the affected set (old ∪ new). */
   private syncUris(key: string, entries: Array<{ uri: vscode.Uri; status: ChangeStatus }>): void {
     const oldUris = this.builderUris.get(key) ?? [];
-    for (const u of oldUris) { this.decorations.delete(u.toString()); }
+    const previous = new Map<string, ChangeStatus | undefined>();
+    for (const u of oldUris) {
+      previous.set(u.toString(), this.decorations.get(u.toString()));
+      this.decorations.delete(u.toString());
+    }
 
     const newUris: vscode.Uri[] = [];
     for (const { uri, status } of entries) {
@@ -288,13 +300,15 @@ export class BuilderDiffCache {
     }
     this.builderUris.set(key, newUris);
 
-    const seen = new Set<string>();
+    // Only URIs whose decoration actually changed (added, removed, or a new status), so a
+    // recompute that found the same list repaints nothing (Issue #2036).
     const affected: vscode.Uri[] = [];
+    const seen = new Set<string>();
     for (const u of [...oldUris, ...newUris]) {
       const key = u.toString();
       if (seen.has(key)) { continue; }
       seen.add(key);
-      affected.push(u);
+      if (previous.get(key) !== this.decorations.get(key)) { affected.push(u); }
     }
     if (affected.length > 0) {
       this._onDidChangeDecorations.fire(affected);

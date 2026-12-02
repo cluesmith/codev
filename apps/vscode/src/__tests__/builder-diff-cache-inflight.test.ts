@@ -9,8 +9,9 @@ const getBuilderChanges = vi.hoisted(() => vi.fn());
 
 vi.mock('vscode', () => {
   class FakeEventEmitter<T> {
-    readonly event = () => ({ dispose() {} });
-    fire = (_e: T) => {};
+    private listeners: Array<(e: T) => void> = [];
+    readonly event = (l: (e: T) => void) => { this.listeners.push(l); return { dispose() {} }; };
+    fire = (e: T) => { this.listeners.forEach(l => l(e)); };
     dispose = () => {};
   }
   return { EventEmitter: FakeEventEmitter };
@@ -51,3 +52,21 @@ describe('BuilderDiffCache.getDiff in-flight dedupe', () => {
     expect(getBuilderChanges).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('BuilderDiffCache decorations', () => {
+  it('a recompute that finds the same file list fires no decoration change; a changed status does', async () => {
+    getBuilderChanges.mockReset();
+    getBuilderChanges.mockResolvedValue({ baseRef: 'abc', changes: [{ status: 'M', oldPath: null, path: 'f.ts' }], binaryPaths: new Set() });
+    const cache = new BuilderDiffCache(0);          // TTL 0: every call recomputes, as each refresh tick does
+    const fired: unknown[][] = [];
+    cache.onDidChangeDecorations(uris => fired.push(uris));
+    await cache.getDiff('b1', '/wt');
+    expect(fired).toHaveLength(1);                  // first time: the file gains its decoration
+    await cache.getDiff('b1', '/wt');
+    expect(fired).toHaveLength(1);                  // same list: nothing to repaint
+    getBuilderChanges.mockResolvedValue({ baseRef: 'abc', changes: [{ status: 'A', oldPath: null, path: 'f.ts' }], binaryPaths: new Set() });
+    await cache.getDiff('b1', '/wt');
+    expect(fired).toHaveLength(2);
+  });
+});
+

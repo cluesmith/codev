@@ -8,13 +8,12 @@ import { overviewSignature } from './overview-signature.js';
 export const SSE_REFRESH_WINDOW_MS = 300;
 
 /**
- * Longest time (ms) a committed refetch may go without firing `onDidChange` when only volatile
- * fields moved. It acts only when a refetch happens (an event, the periodic refresh, a manual
- * refresh): with the default 60 s periodic refresh, time-derived text (the minute-granular
- * `[elapsed]` badges) stays as fresh as before. With that refresh turned off and no events, nothing
- * refetches and this cannot fire.
+ * Longest time (ms) a committed refetch may go without firing `onDidChange` when its signature did
+ * not change. The signature already carries every minute- and hour-granular text the rows show
+ * (`overviewSignature`); this bounds only coarser text derived from the clock, such as the
+ * backlog's day-granular ages and its `[new]` marker. It acts only when a refetch happens.
  */
-export const MAX_SILENT_COMMIT_MS = 60_000;
+export const MAX_SILENT_COMMIT_MS = 10 * 60_000;
 
 /**
  * Shared cache for /api/overview data.

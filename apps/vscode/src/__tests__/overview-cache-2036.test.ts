@@ -225,14 +225,27 @@ describe('change-gated fire', () => {
     expect(h.fired).toHaveBeenCalledTimes(2);
   });
 
-  it('fires again after MAX_SILENT_COMMIT_MS even when nothing rendered changed', async () => {
+  it('fires again after MAX_SILENT_COMMIT_MS even when nothing rendered changed (day-granular text)', async () => {
     const h = harness();
-    h.serve(overview({ builders: [builder(ago(1_000))] as never }));
+    h.serve(overview({ heldCount: 1 }));
     await h.cache.refresh();
     h.advanceClock(MAX_SILENT_COMMIT_MS - 1);
     await h.cache.refresh();
     expect(h.fired).toHaveBeenCalledTimes(1);
     h.advanceClock(1);
+    await h.cache.refresh();
+    expect(h.fired).toHaveBeenCalledTimes(2);
+  });
+
+  it('fires when a row\'s displayed elapsed badge changes, and not for seconds that do not show', async () => {
+    const h = harness();
+    // A builder blocked at a gate for 10 min 10 s: its row reads `... [10m]`.
+    h.serve(overview({ builders: [builder(ago(10_000), { blocked: 'plan review', blockedGate: 'plan-approval', blockedSince: ago(10 * 60_000 + 10_000) })] as never }));
+    await h.cache.refresh();
+    h.advanceClock(30_000);                         // 10m 40s: still `[10m]`
+    await h.cache.refresh();
+    expect(h.fired).toHaveBeenCalledTimes(1);
+    h.advanceClock(30_000);                         // 11m 10s: `[11m]`
     await h.cache.refresh();
     expect(h.fired).toHaveBeenCalledTimes(2);
   });
