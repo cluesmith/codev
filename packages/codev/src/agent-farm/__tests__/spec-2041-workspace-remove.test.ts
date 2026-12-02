@@ -11,6 +11,9 @@
  *   removed as links (architect's ruling, 2 Dec 2026).
  * - The unsent mail Tower will cancel (messages for another Tower, delayed sends not yet due) is
  *   in the dry run, and what was cancelled in the result.
+ * - Refused always (architect's ruling, 2 Dec 2026): a workspace holding its repository's git data
+ *   while a worktree of that repository lies outside it, named with how to remove it first; and a
+ *   path whose existence cannot be checked (only ENOENT and ENOTDIR mean missing).
  * - Refused unless `--force`: uncommitted, untracked, stashed and unpushed work (no remote, a
  *   branch ahead, a detached HEAD), in the workspace, a builder worktree and a submodule, and a
  *   directory that is not a git repository.
@@ -41,6 +44,7 @@ const {
   inspectRemoval,
   workspaceRemove,
   formatReport,
+  presenceNoFollow,
   parseStatusZ,
   parseWorktreeList,
   parseGitlinks,
@@ -437,6 +441,98 @@ describe('Spec 2041 — refused always, whatever the flags', () => {
     );
   });
 
+  it("a clean worktree outside the workspace, whose git data the workspace holds: refused, whatever the flags (architect's ruling)", async () => {
+    const ws = cleanWorkspace();
+    const outside = path.join(root, 'elsewhere', 'side');
+    git(ws, 'worktree', 'add', '-q', '-b', 'side', outside);
+    const name = fs.realpathSync(outside);
+    const stand = standInTower([ws]);
+
+    const report = await inspectRemoval(ws, deps(stand.tower));
+    expect(report.refusals).toEqual([
+      `${name} is a worktree of the workspace's repository outside the workspace, and the workspace holds the git data it depends on, `
+      + `so deleting the workspace would leave it broken. Remove it first with \`git worktree remove ${name}\`.`,
+    ]);
+    // Clean: nothing unsaved, so only the refusal blocks it, and --force does not override it.
+    expect(report.unsaved).toEqual([]);
+    await expect(workspaceRemove({ workspace: ws, yes: true, force: true }, deps(stand.tower))).rejects.toThrow(/^Refused: 1 check blocks removing/);
+    expect(fs.existsSync(path.join(ws, '.git'))).toBe(true);
+    expect(fs.existsSync(path.join(outside, 'README.md'))).toBe(true);
+    expect(stand.calls.every((call) => call.dryRun === true)).toBe(true);
+  });
+
+  it('an outside worktree that is a workspace Tower knows: refused, saying to remove that workspace first', async () => {
+    const ws = cleanWorkspace();
+    const outside = path.join(root, 'ws', 'side');
+    git(ws, 'worktree', 'add', '-q', '-b', 'side', outside);
+    const name = fs.realpathSync(outside);
+    const stand = standInTower([ws, name]);
+
+    const report = await inspectRemoval(ws, deps(stand.tower));
+    expect(report.refusals).toEqual([
+      `${name} is a worktree of the workspace's repository outside the workspace, and the workspace holds the git data it depends on, `
+      + `so deleting the workspace would leave it broken. It is a workspace Tower knows: remove it first with \`afx workspace remove ${name}\`.`,
+    ]);
+    await expect(workspaceRemove({ workspace: ws, yes: true, force: true }, deps(stand.tower))).rejects.toThrow(/^Refused: 1 check blocks removing/);
+    expect(fs.existsSync(path.join(ws, '.git'))).toBe(true);
+  });
+
+  it('a builder worktree inside the workspace is unaffected: listed, not refused', async () => {
+    const ws = cleanWorkspace();
+    const builder = path.join(ws, '.builders', 'spir-1');
+    git(ws, 'worktree', 'add', '-q', '-b', 'builder/spir-1', builder);
+    git(builder, 'push', '-q', '-u', 'origin', 'builder/spir-1');
+    const report = await inspectRemoval(ws, deps(standInTower([ws]).tower));
+    expect(report.refusals).toEqual([]);
+    expect(report.builderWorktrees).toEqual([path.join('.builders', 'spir-1')]);
+  });
+
+  it('a worktree whose existence cannot be checked is refused, naming it and the code; only ENOENT and ENOTDIR mean missing', async () => {
+    const ws = cleanWorkspace();
+    const builder = path.join(ws, '.builders', 'spir-1');
+    git(ws, 'worktree', 'add', '-q', '-b', 'builder/spir-1', builder);
+    git(builder, 'push', '-q', '-u', 'origin', 'builder/spir-1');
+    const listed = fs.realpathSync(builder);
+    const presence = (p: string) => (p === listed ? { cannotCheck: 'EACCES' } : presenceNoFollow(p));
+    const stand = standInTower([ws]);
+
+    const report = await inspectRemoval(ws, deps(stand.tower, { presence }));
+    expect(report.refusals).toEqual([`${listed}, a worktree of the workspace's repository, cannot be checked (EACCES)`]);
+    await expect(workspaceRemove({ workspace: ws, yes: true, force: true }, deps(stand.tower, { presence }))).rejects.toThrow(/^Refused: 1 check blocks removing/);
+    expect(fs.existsSync(path.join(builder, 'README.md'))).toBe(true);
+
+    // The probe itself: present, missing (ENOENT), missing (ENOTDIR, a path under a file).
+    expect(presenceNoFollow(ws)).toBe('present');
+    expect(presenceNoFollow(path.join(ws, 'no-such-entry'))).toBe('missing');
+    expect(presenceNoFollow(path.join(ws, 'README.md', 'under-a-file'))).toBe('missing');
+  });
+
+  it("a submodule whose .git cannot be checked is refused, never taken for uninitialized", async () => {
+    const sub = cleanWorkspace('sub');
+    const ws = cleanWorkspace();
+    git(ws, 'submodule', 'add', '-q', sub, 'vendor/sub');
+    commitAll(ws, 'add submodule');
+    git(ws, 'push', '-q');
+    const gitEntry = path.join(ws, 'vendor', 'sub', '.git');
+    const presence = (p: string) => (p === gitEntry ? { cannotCheck: 'EIO' } : presenceNoFollow(p));
+    const report = await inspectRemoval(ws, deps(standInTower([ws]).tower, { presence }));
+    expect(report.refusals).toEqual([`${gitEntry} cannot be checked (EIO), so whether the submodule ${path.join('vendor', 'sub')} holds work is not known`]);
+  });
+
+  it('a name whose path from here cannot be checked: refused, never resolved to the named workspace', async () => {
+    const ws = cleanWorkspace('alpha');
+    const here = path.join(root, 'elsewhere');
+    fs.mkdirSync(here, { recursive: true });
+    const given = path.join(here, 'alpha');
+    const presence = (p: string) => (p === given ? { cannotCheck: 'EACCES' } : presenceNoFollow(p));
+    const report = await inspectRemoval('alpha', deps(standInTower([ws]).tower, { cwd: here, presence }));
+    expect(report.resolvedBy).toBeNull();
+    expect(report.refusals).toEqual([
+      `"alpha" is the name of the workspace ${ws}, but whether it is also the path ${given} from this directory cannot be checked (EACCES). `
+      + 'Pass the full path of the one you mean.',
+    ]);
+  });
+
   it('a link whose target cannot be read is refused', async () => {
     const ws = cleanWorkspace();
     const link = path.join(ws, 'unreadable-link');
@@ -588,8 +684,8 @@ describe('Spec 2041 — unsaved work: refused unless --force', () => {
   });
 
   // Every git command the inspection runs, failing alone on an otherwise clean workspace with a
-  // branch and a detached worktree outside it (so `rev-list` runs for both): each failure is
-  // unsaved work.
+  // branch and a detached worktree inside it, where a builder's sits (so `rev-list` runs for both;
+  // one outside it is refused outright): each failure is unsaved work.
   it.each([
     ['rev-parse --show-toplevel', ['rev-parse'], /not a git repository, or git failed \(injected\)/],
     ['remote', ['remote'], /its remotes cannot be listed \(injected\)/],
@@ -602,9 +698,11 @@ describe('Spec 2041 — unsaved work: refused unless --force', () => {
     ['ls-files --stage', ['ls-files', '--stage'], /its submodules cannot be listed \(injected\)/],
   ])('git %s failing counts as unsaved, and removal is refused without --force', async (_name, prefix, expected) => {
     const ws = cleanWorkspace();
-    git(ws, 'worktree', 'add', '-q', '--detach', path.join(root, 'outside-worktree'));
+    git(ws, 'worktree', 'add', '-q', '--detach', path.join(ws, '.builders', 'detached'));
     const stand = standInTower([ws]);
-    expect((await inspectRemoval(ws, deps(stand.tower))).unsaved).toEqual([]);
+    const clean = await inspectRemoval(ws, deps(stand.tower));
+    expect(clean.unsaved).toEqual([]);
+    expect(clean.refusals).toEqual([]);
     const failing = async (cwd: string, args: string[]) =>
       prefix.every((word, i) => args[i] === word) ? { ok: false as const, error: 'injected' } : runGit(cwd, args);
 

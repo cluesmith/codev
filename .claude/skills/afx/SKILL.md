@@ -473,8 +473,10 @@ delayed send not yet due) is cancelled, counted in the dry run. Refused whatever
 builder worktree never is: use `afx cleanup`), one still running (anything a stop left behind is
 listed), a symbolic link, a filesystem root, the home directory, the Site Manager's home, the
 agent-farm directory, a directory inside or holding another workspace, a tree holding a mount
-point, and any entry whose kind cannot be determined (on Windows, a reparse point that is not a
-symlink or junction). Links, junctions included, are removed as links and never followed; the dry
+point, any entry whose kind cannot be determined (on Windows, a reparse point that is not a
+symlink or junction) or whose existence cannot be checked, and a workspace holding its
+repository's git data while a worktree of that repository lies outside it (remove that worktree
+first: `git worktree remove`, or `afx workspace remove` if it is a workspace). Links, junctions included, are removed as links and never followed; the dry
 run lists them with their targets. Refused unless `--force`: uncommitted or untracked files,
 stashes, and commits no remote-tracking ref reaches (with no remote, every commit), in the
 workspace, its worktrees and its submodules, and a directory that is not a git repository. It
