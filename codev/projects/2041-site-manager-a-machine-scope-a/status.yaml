@@ -14,10 +14,10 @@ plan_phases:
     status: complete
   - id: phase_4
     title: Lifecycle states and controls
-    status: in_progress
+    status: complete
   - id: phase_5
     title: Mail to and from the Site Manager
-    status: pending
+    status: in_progress
   - id: phase_6
     title: Site status
     status: pending
@@ -36,7 +36,7 @@ plan_phases:
   - id: phase_11
     title: Cloud proxy and parity coverage
     status: pending
-current_plan_phase: phase_4
+current_plan_phase: phase_5
 gates:
   spec-approval:
     status: approved
@@ -50,8 +50,8 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 2
-build_complete: true
+iteration: 1
+build_complete: false
 history:
   - iteration: 1
     build_output: ''
@@ -89,7 +89,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_4-iter1-claude.txt
 started_at: '2026-12-02T00:25:51.268Z'
-updated_at: '2026-12-02T09:45:12.902Z'
+updated_at: '2026-12-02T09:52:43.034Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     at: '2026-12-02T06:46:50.288Z'
@@ -100,3 +100,5 @@ context_refreshes:
   - boundary: plan-phase:phase_4
     at: '2026-12-02T08:23:48.400Z'
     acknowledged_at: '2026-12-02T08:24:44.192Z'
+  - boundary: plan-phase:phase_5
+    at: '2026-12-02T09:52:43.033Z'
