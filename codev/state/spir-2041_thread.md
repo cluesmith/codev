@@ -92,3 +92,11 @@ Spec 940 → ~850 lines.
   source allowlist (ext:: RCE), home dir follows CODEV_AGENT_FARM_DIR, terminalId in contract,
   /index.html socket path, Terminal opt-out for paste/file-open (workspace dashboard unchanged),
   mount-point/junction refusal on removal, heading order fixed.
+
+### Owner addition on the third version (via main, 2026-12-02)
+
+"There might be other tabs that are related to the whole machine as well: system load, memory
+usage, disk usage etc." Right pane now has tabs, all machine-level, never a workspace: Home
+(today's page, keeping a one-line machine summary linking to Machine) and Machine (`/api/site`),
+replacing the small machine panel. Plain tab bar inside tower.html's right column, extensible
+for later machine tabs; active tab remembered per browser, Home the fallback.

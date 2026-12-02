@@ -179,8 +179,9 @@ touches.
 under Tower's resolved agent-farm directory, which honours `CODEV_AGENT_FARM_DIR`), a directory of its own
 that is not a repository. It is the agent's working directory and holds its role file and any
 notes it keeps; Tower creates it if missing. **It starts automatically** with Tower, in both pull
-requests. **The page** is the agent on the left and the displays on the right: what today's
-landing page shows, plus a machine panel. A workspace opens in its own browser tab, as today.
+requests. **The page** is the agent on the left and the displays on the right: tabs about the
+whole machine — Home (today's landing page) and Machine (load, memory, disk). A workspace is
+never a tab; it opens in its own browser tab, as today.
 
 ### What the Site Manager is responsible for
 
@@ -335,9 +336,21 @@ held forever without one.
 The owner ruled at spec review, overriding the issue's R5 and section D: no workspace is shown
 inside the page.
 
-- Left: the Site Manager's terminal. Right: what today's landing page shows (running and recent
-  workspaces with their links and actions, launch, peers, Codev Cloud connect, notifications) plus
-  a small **machine** panel fed by the site status route. That is the whole page. Always two panes.
+- Left: the Site Manager's terminal. Right: tabs, every one about the whole machine; a workspace
+  is never a tab (owner, third review). That is the whole page. Always two panes.
+  - **Home**, first: what today's landing page shows (running and recent workspaces with their
+    links and actions, launch, peers, Codev Cloud connect, notifications), as now. It also keeps
+    one line of machine summary (load, memory, the lowest free disk) that links to Machine.
+  - **Machine**, second: what the site status route reports — load averages and CPU count;
+    memory (total, free, fleet RSS, and by workspace where available); disk by volume, with the
+    workspaces on each; and the per-workspace figures. An unreadable figure shows as unavailable
+    with its reason. It refreshes while it is shown, and Home's summary line refreshes no more
+    often than the page's existing status poll.
+  - The tab bar lives in the right column of `tower.html` beside today's content, in the page's
+    own plain style, with no new framework. It is built so a further machine-level tab can be
+    added later without reworking the page; only Home and Machine are built now.
+  - The active tab is remembered per browser; Home is the fallback (first visit, unreadable
+    storage, or a remembered tab that no longer exists).
 - A workspace's links open where they open today: its dashboard in another browser tab, a
   terminal link with `?fullscreen=1` in another tab, Open IDE as it does today. Nothing is shown
   in place, and the workspace dashboard is not changed by this project: its `App` and its
@@ -361,8 +374,9 @@ inside the page.
   (which at `/index.html` would give `/index.html/ws/terminal/…`).
 - The left pane reads the Site Manager's state from the status the page already polls every
   5 s; it opens no event stream of its own, so the page keeps one.
-- Accessible by keyboard and to assistive technology: the divider is a labelled separator that
-  arrow keys move; on narrow screens the pane switch is a labelled control; a change in the Site
+- Accessible by keyboard and to assistive technology: the right pane's tabs are a tab list (arrow
+  keys move between them, Enter or Space selects); the divider is a labelled separator that arrow
+  keys move; on narrow screens the pane switch is a labelled control; a change in the Site
   Manager's state (not ready, failed, off) is announced through a live region as well as shown.
 
 **R6. Nothing that exists is taken away.** Every action in the parity inventory works as today.
@@ -380,7 +394,7 @@ constraints in Constraints.
 
 Most of it exists; the role prompt names it. New:
 
-- **Site status** (the machine panel's source) in one call: `GET /api/site` and
+- **Site status** (the Machine tab's source) in one call: `GET /api/site` and
   `afx site [--json]`. Named for the site so it is not confused with `afx manager`, the agent.
   Reports:
   - load averages (1, 5, 15 min) and CPU count;
@@ -460,9 +474,8 @@ As the issue suggests, the work lands as two pull requests, each shippable on it
    exists: the person reaches it with `afx manager attach`, agents reach it with
    `afx send manager`, and today's landing page is unchanged in code (it shows the Site Manager's
    *not ready* notification through the notifications it already displays).
-2. **The landing page** — R5–R7: the two panes (the agent left, today's page and the machine
-   panel right), narrow screens, the off and failed states, with today's landing-page tests
-   passing.
+2. **The landing page** — R5–R7: the two panes (the agent left; the Home and Machine tabs
+   right), narrow screens, the off and failed states, with today's landing-page tests passing.
 
 R8 holds for both.
 
@@ -506,8 +519,11 @@ From the issue's "Done means", made testable, grouped by the pull request that d
 ### Pull request 2 — the landing page
 
 - [ ] After `afx tower start` on a machine with two workspaces, opening Tower shows the Site
-      Manager's terminal on the left and today's page with the machine panel on the right — on
-      claude and codex, and on opencode where installed.
+      Manager's terminal on the left and the Home tab (today's page) on the right — on claude and
+      codex, and on opencode where installed.
+- [ ] The Machine tab shows load, memory, disk by volume and the per-workspace figures from
+      `/api/site`; Home's one-line summary links to it; the active tab is remembered per browser,
+      with Home as the fallback.
 - [ ] Always exactly two panes; no workspace is shown inside the page. Each workspace link opens
       where it opens today (its dashboard in another browser tab), and the workspace dashboard
       behaves exactly as before (its existing tests pass).
@@ -516,8 +532,8 @@ From the issue's "Done means", made testable, grouped by the pull request that d
 - [ ] A workspace set up by the Site Manager appears on the page without a reload.
 - [ ] With the Site Manager configured off, or failing to start, the landing page is fully usable
       and the left pane says why.
-- [ ] The divider and the narrow-screen switch work by keyboard, and Site Manager state changes
-      are announced.
+- [ ] The tabs, the divider and the narrow-screen switch work by keyboard, and Site Manager state
+      changes are announced.
 
 ## Constraints
 
@@ -572,6 +588,7 @@ From the issue's "Done means", made testable, grouped by the pull request that d
   or behaviour (owner's ruling at spec review).
 - Moving the landing page into `apps/web` and retiring `tower.html` (a possible later cleanup).
 - New landing-page actions for setup or removal (the Site Manager does those).
+- Machine-level tabs beyond Home and Machine; the tab bar leaves room for them later.
 
 ## Assumptions
 
@@ -648,7 +665,7 @@ pane, and getting off a 2,300-line inline script — a cleanup the owner did not
   `tower.html` remains the page at `/`. It gains a two-pane frame with a divider, and its left
   column mounts a small Site Manager pane built from `apps/web` (the shared `Terminal` plus the
   pane's states and Start button), loaded as a same-origin script. The right column is today's
-  page, unchanged except for the machine panel. The shared `Terminal` gains only an opt-out for
+  page as the Home tab, beside a plain Machine tab, under a plain tab bar. The shared `Terminal` gains only an opt-out for
   its two workspace features, defaulting to today's behaviour. Why: it reuses the one terminal
   component Codev has without porting 2,300 lines, and every existing landing-page test stays
   valid as it is.
@@ -835,15 +852,20 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 
 ### Landing page (Playwright, against a test Tower)
 
-19. Two panes: the Site Manager's terminal left, today's page and the machine panel right; the
-    divider drags and is remembered across reload; the machine panel shows the site status; the
-    page holds one event stream; two browser tabs on the page both attach to the one Site Manager
+19. Two panes: the Site Manager's terminal left, the tabs right with Home first; the divider drags
+    and is remembered across reload; the page holds one event stream; two browser tabs on the page both attach to the one Site Manager
     terminal and both see its output.
+19a. Tabs: Machine shows `/api/site`'s load, memory, disks by volume and per-workspace figures,
+    an unreadable figure as unavailable with its reason; Home's summary line links to Machine; the
+    active tab survives reload; malformed storage or an unknown remembered tab falls back to Home;
+    a test-only third tab registered the way a future one would be appears without other changes
+    to the page.
 20. Today's landing-page tests pass (the 7 unit-test files and 4 Playwright files), plus one
     Playwright check per parity-inventory action not already covered.
 21. A workspace's links open where they do today (dashboard in a new browser tab, `?fullscreen=1`
     terminal links, Open IDE); nothing opens inside the page.
-22. Keyboard and assistive technology: the divider moves by arrow keys; the narrow-screen pane
+22. Keyboard and assistive technology: the tabs move by arrow keys and select by Enter or Space;
+    the divider moves by arrow keys; the narrow-screen pane
     switch is reachable and labelled; a Site Manager state change is announced (accessibility-tree
     check).
 23. Narrow viewport: one pane at a time with a switch.
