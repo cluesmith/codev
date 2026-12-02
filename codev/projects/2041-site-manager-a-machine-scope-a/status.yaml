@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: phase_1
     title: Machine scope in the database
-    status: in_progress
+    status: complete
   - id: phase_2
     title: Address grammar, reservation and identity
-    status: pending
+    status: in_progress
   - id: phase_3
     title: The Site Manager session
     status: pending
@@ -36,7 +36,7 @@ plan_phases:
   - id: phase_11
     title: Cloud proxy and parity coverage
     status: pending
-current_plan_phase: phase_1
+current_plan_phase: phase_2
 gates:
   spec-approval:
     status: approved
@@ -51,7 +51,7 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history:
   - iteration: 1
     build_output: ''
@@ -65,4 +65,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-plan-iter1-claude.txt
 started_at: '2026-12-02T00:25:51.268Z'
-updated_at: '2026-12-02T06:41:06.270Z'
+updated_at: '2026-12-02T06:46:50.288Z'
+context_refreshes:
+  - boundary: plan-phase:phase_2
+    at: '2026-12-02T06:46:50.288Z'
