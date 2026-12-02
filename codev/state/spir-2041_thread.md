@@ -124,3 +124,9 @@ live outside that map); copy-dashboard does `rm -rf dashboard-dist` (pane built 
 apps/web/dist/pane/ after the dashboard build); editing afx SKILL.md needs regenerated
 shipped-skill-hashes; peer sender/receiver treat any non-architect kind as an id (new kind must be
 refused explicitly); doctor() is already async so the shared harness checks are async-only.
+- Plan iteration 2 (codex REQUEST_CHANGES, claude COMMENT) folded in: shared contracts in
+  packages/types + typed sdk client methods; harness-check refresher wired into tower-server
+  start/shutdown; /pane/ needs a keyless isPublicRoute carve-out (a <script> tag can't send the
+  key; the tunnel stamps it, so only a local test catches it); tunnel metadata and /api/terminals
+  leave the Site Manager out; Tower's claude check roots at homedir, not cwd; arch-critical's
+  global.db fact revised in place in phase 11. Plan at plan-approval gate (2026-12-02).
