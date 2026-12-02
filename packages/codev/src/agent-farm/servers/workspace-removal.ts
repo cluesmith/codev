@@ -40,7 +40,7 @@ import { normalizeWorkspacePath, workspaceKey } from '../utils/workspace-path.js
 import { parseJsonBody } from '../utils/server-utils.js';
 import { listProcessCensus } from './process-census.js';
 import { isTowerShellper } from './site-status.js';
-import { getKnownWorkspacePaths } from './tower-instances.js';
+import { getRecordedWorkspacePaths } from './tower-instances.js';
 import { getTerminalManager, getWorkspaceTerminals } from './tower-terminals.js';
 import {
   isWithin,
@@ -79,7 +79,10 @@ export interface TowerShellper {
 
 export interface WorkspaceRemovalDeps {
   db: () => Database.Database;
-  /** Every workspace Tower knows, builder worktrees excluded. */
+  /**
+   * Every workspace Tower knows, builder worktrees excluded: those it has recorded or holds a
+   * terminal for, never a path a reader only asked about.
+   */
   knownWorkspaces: () => string[];
   liveTerminals: () => LiveTerminal[];
   /** This Tower's shellpers. Throws when the process table cannot be read. */
@@ -297,7 +300,7 @@ function existsNoFollow(p: string): boolean {
 export function towerWorkspaceRemovalDeps(shellperSocketDir: () => string | null, onPurged: () => void): WorkspaceRemovalDeps {
   return {
     db: getGlobalDb,
-    knownWorkspaces: getKnownWorkspacePaths,
+    knownWorkspaces: getRecordedWorkspacePaths,
     liveTerminals: towerLiveTerminals,
     towerShellpers: () => towerShellpersIn(shellperSocketDir()),
     exists: existsNoFollow,

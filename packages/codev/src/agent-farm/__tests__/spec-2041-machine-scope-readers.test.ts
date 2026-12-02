@@ -40,7 +40,7 @@ vi.mock('../servers/tower-utils.js', async (importOriginal) => {
   return { ...actual, isTempDirectory: () => false };
 });
 
-const { initInstances, shutdownInstances, getAllKnownWorkspacePaths, getKnownWorkspacePaths, getInstances } =
+const { initInstances, shutdownInstances, getAllKnownWorkspacePaths, getKnownWorkspacePaths, getRecordedWorkspacePaths, getInstances } =
   await import('../servers/tower-instances.js');
 const { initTerminals, shutdownTerminals, getWorkspaceTerminals, reconcileTerminalSessions, getTerminalSessionsForWorkspace } =
   await import('../servers/tower-terminals.js');
@@ -141,6 +141,21 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
     expect(getKnownWorkspacePaths()).toEqual([workspace]);
     const instances = await getInstances();
     expect(instances.map((i) => i.workspacePath)).toEqual([workspace]);
+  });
+
+  it('counts for removal what Tower recorded or holds a terminal for, never a path a reader only asked about', () => {
+    insertWorkspace();
+    initInstances(instanceDeps());
+    // Reading a path's terminals (`/api/overview?workspace=`, which `afx status` sends for the
+    // directory it runs in) leaves an empty slot for a path that is no workspace.
+    const askedAbout = tmpRoot;
+    getWorkspaceTerminals().set(askedAbout, { architects: new Map(), builders: new Map(), shells: new Map(), fileTabs: new Map() });
+    const withShell = path.join(tmpRoot, 'scratch');
+    getWorkspaceTerminals().set(withShell, { architects: new Map(), builders: new Map(), shells: new Map([['shell-1', 'term-1']]), fileTabs: new Map() });
+
+    expect(getRecordedWorkspacePaths().sort()).toEqual([workspace, withShell].sort());
+    // Stop and listing still see every slot, as before.
+    expect(getAllKnownWorkspacePaths()).toContain(askedAbout);
   });
 
   it("leaves whoami's own address as it was: the machine row is not a running workspace", () => {

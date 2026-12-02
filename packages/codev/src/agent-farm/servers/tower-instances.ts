@@ -242,6 +242,24 @@ export function getKnownWorkspacePaths(): string[] {
  * a stray architect left running in a worktree (#1809) must still be stoppable.
  */
 export function getAllKnownWorkspacePaths(): string[] {
+  return collectWorkspacePaths(true);
+}
+
+/**
+ * Spec 2041: the workspaces `afx workspace remove` checks against, builder worktrees
+ * excluded. As {@link getKnownWorkspacePaths}, except that a slot on the terminal map that
+ * holds no terminal does not count. Reading a path's terminals leaves such a slot for any
+ * path a reader asks about (`/api/overview?workspace=`, which `afx status` sends for the
+ * directory it runs in), and that path is no workspace: counted, it made a directory that
+ * never was one a removal target, and refused every workspace under it as lying inside
+ * another. What counts is what `afx workspace list` shows, and the terminal-session rows.
+ */
+export function getRecordedWorkspacePaths(): string[] {
+  return collectWorkspacePaths(false).filter((p) => !isBuilderWorktreePath(p));
+}
+
+/** The workspace paths Tower has recorded, and those on its terminal map: every slot, or only those holding a terminal. */
+function collectWorkspacePaths(withEmptySlots: boolean): string[] {
   const workspacePaths = new Set<string>();
 
   // From known_workspaces table (persists even after all terminals are killed)
@@ -269,8 +287,10 @@ export function getAllKnownWorkspacePaths(): string[] {
 
   // From in-memory cache (includes workspaces activated this session)
   if (_deps) {
-    for (const [workspacePath] of _deps.workspaceTerminals) {
-      workspacePaths.add(workspacePath);
+    for (const [workspacePath, entry] of _deps.workspaceTerminals) {
+      if (withEmptySlots || entry.architects.size > 0 || entry.builders.size > 0 || entry.shells.size > 0) {
+        workspacePaths.add(workspacePath);
+      }
     }
   }
 

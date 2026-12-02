@@ -1,8 +1,10 @@
 /**
  * Spec 2041 (plan phase 8, test 18 on a real Tower): set up → stop → remove `--yes`, against an
  * isolated test Tower. Removal is refused while the workspace runs; after the stop, a dry run
- * deletes nothing; `--yes` deletes the tree, and the workspace leaves Recent and every record
- * table, its held mail dismissed. The purge route refuses while the directory exists.
+ * deletes nothing, even after Tower was asked about the directory above it (as `afx status` run
+ * there asks), which stays no workspace; `--yes` deletes the tree, and the workspace leaves
+ * Recent and every record table, its held mail dismissed. The purge route refuses while the
+ * directory exists.
  *
  * The workspace goes under `~/.agent-farm/test-workspaces/`, as other e2e tests' workspaces do:
  * Tower leaves a workspace under the temp directory out of `/api/workspaces`. Removal is given
@@ -113,6 +115,13 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx workspace remov
   it('after a stop, a dry run reports and deletes nothing, and the purge route refuses while the directory exists', async () => {
     await tower.post(`/api/workspaces/${encodeWorkspacePath(workspace)}/deactivate`);
     await tower.waitUntil(async () => (await listed())?.active === false, 20_000, 'the workspace to stop');
+
+    // `afx status` run in the parent asks Tower about it, which leaves the parent a slot on the
+    // terminal map. A path only asked about is no workspace: not a target, and not one that
+    // holds this workspace.
+    await tower.json(`/api/overview?workspace=${encodeURIComponent(parent)}`);
+    const parentReport = await inspectRemoval(parent, { ...guarded(), tower: towerRemovalCall(tower.port) });
+    expect(parentReport.refusals).toEqual([`${parent} is not a workspace Tower knows (see \`afx workspace list\` or \`afx site\`)`]);
 
     const dryRun = await workspaceRemove({ workspace, port: tower.port }, guarded());
     expect(dryRun.outcome).toBe('dry-run');
