@@ -86,6 +86,10 @@ describe('siteActivityState — each served state (Spec 2045)', () => {
   it('reads idle as idle, from the state\'s since', () => {
     expect(siteActivityState(served('idle'), FRESH, NOW)).toEqual({ state: 'idle', since: SINCE });
   });
+  it('trusts a served working when there is no PTY clock, or an unreadable one', () => {
+    expect(siteActivityState(served('working'), null, NOW)).toEqual({ state: 'working', since: SINCE });
+    expect(siteActivityState(served('working'), 'not-a-date', NOW)).toEqual({ state: 'working', since: SINCE });
+  });
   it('reads dead as exited', () => {
     expect(siteActivityState(served('dead', { alive: false }), STALE, NOW)).toEqual({ state: 'exited', since: SINCE });
   });
@@ -99,9 +103,9 @@ describe('siteActivityState — at a gate, the agent keeps its own activity (Spe
     expect(siteActivityState(gated({ activity: 'working', activityAt: ACTIVITY_AT }), FRESH, NOW))
       .toEqual({ state: 'working', since: ACTIVITY_AT });
   });
-  it('applies the staleness rule to a reported working', () => {
+  it('applies the staleness rule to a reported working, still aged from the report', () => {
     expect(siteActivityState(gated({ activity: 'working', activityAt: ACTIVITY_AT }), STALE, NOW))
-      .toEqual({ state: 'idle', since: STALE });
+      .toEqual({ state: 'idle', since: ACTIVITY_AT });
   });
   it('reads a reported needs-input as asking, with what it asks', () => {
     const needsInput = { kind: 'question' as const };
@@ -116,9 +120,12 @@ describe('siteActivityState — at a gate, the agent keeps its own activity (Spe
     expect(siteActivityState(gated({ alive: false, activity: 'working', activityAt: ACTIVITY_AT }), FRESH, NOW))
       .toEqual({ state: 'exited', since: ACTIVITY_AT });
   });
-  it('with no report, falls back to the PTY-silence rule, aged from the gate', () => {
-    expect(siteActivityState(gated({}), FRESH, NOW)).toEqual({ state: 'working', since: FRESH });
-    expect(siteActivityState(gated({}), STALE, NOW)).toEqual({ state: 'idle', since: STALE });
+  it('with no report and no output yet, reads working, aged from the gate', () => {
+    expect(siteActivityState(gated({}), null, NOW)).toEqual({ state: 'working', since: SINCE });
+  });
+  it('with no report, classifies by the PTY-silence rule and ages from the gate', () => {
+    expect(siteActivityState(gated({}), FRESH, NOW)).toEqual({ state: 'working', since: SINCE });
+    expect(siteActivityState(gated({}), STALE, NOW)).toEqual({ state: 'idle', since: SINCE });
   });
   it('leaves the attention classifier\'s blocked as it was', () => {
     const builder = {

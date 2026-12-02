@@ -131,7 +131,13 @@ export interface SiteDecisionsWorkspace {
    * invalid configured path, an unreadable directory).
    */
   hasFile: boolean | null;
-  /** The file's open section; null when there is no file or it could not be read. */
+  /**
+   * The configured path, relative to the workspace root, whenever it could be resolved: with a file,
+   * without one, and when the file is there but cannot be read. Null when the configured path itself
+   * is invalid (then `reason` says why).
+   */
+  filePath: string | null;
+  /** The file's open section, its version included; null when there is no file or it could not be read. */
   open: SiteDecisionsOpen | null;
   /** Why `hasFile` or `open` is null other than for a missing file, for a person; null otherwise. */
   reason: string | null;

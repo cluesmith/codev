@@ -46,3 +46,16 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   answered immutable, gzip once per version with Vary, NO 304 and NO 204 anywhere (the cloud proxy cannot
   pass them) (R19c); decision images under the cloud's img-src without blob: are the cloud's fix, here the
   card's existing "Image not loaded" note stands in and a stand-in test records it. Plan now 9 phases.
+
+## Implement
+
+- phase_1 (contracts, SDK helpers): done. Deviations from the plan's sketch, both deliberate:
+  `isSiteFinishedBuilder` takes an object and checks `protocolPhase` too (display `phase` prefers the
+  plan-phase id, so it would never read `verified`); `siteActivityState` returns a reading object
+  carrying `needsInput` (rows need "wants permission: …"). Every gated state is aged from
+  `activityAt`, else the gate's `since` (codex/claude review). `SiteDecisionsWorkspace` gained
+  `filePath` so an unreadable file still names its path. For phase 4: the site read omits
+  `ruledMarkdown`, so `useRulingState`/`DecisionCard`/`reconcile` must be typed on
+  `Pick<DecisionsDocument, 'path'|'version'|'items'|'problems'>`, not the full document.
+- Flaky (pre-existing, reported): `bugfix-2021-codex-isolation` › "runs the bundled CLI through its
+  launcher" timed out at 5 s under the full unit suite; passed on re-run.

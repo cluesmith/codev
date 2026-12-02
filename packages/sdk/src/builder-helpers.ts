@@ -450,6 +450,14 @@ function queuedTotal(s: AttentionSummary): number {
  * and another `"0m"`. Pure: reads only its arguments.
  */
 export function formatAge(iso: string | null, now: number = Date.now()): string | null {
+  const age = ageParts(iso, now);
+  if (age === null) { return null; }
+  if (age === 'just now') { return age; }
+  return `${age.count}${age.unit}`;
+}
+
+/** The one age computation behind {@link formatAge} and {@link formatAgeWords}. */
+function ageParts(iso: string | null, now: number): 'just now' | { count: number; unit: 'm' | 'h' | 'd' } | null {
   if (iso === null) { return null; }
   const then = new Date(iso).getTime();
   if (!Number.isFinite(then)) { return null; }
@@ -457,10 +465,10 @@ export function formatAge(iso: string | null, now: number = Date.now()): string 
   if (ms < 0) { return null; }
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) { return 'just now'; }
-  if (minutes < 60) { return `${minutes}m`; }
+  if (minutes < 60) { return { count: minutes, unit: 'm' }; }
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) { return `${hours}h`; }
-  return `${Math.floor(hours / 24)}d`;
+  if (hours < 24) { return { count: hours, unit: 'h' }; }
+  return { count: Math.floor(hours / 24), unit: 'd' };
 }
 
 /**
@@ -469,11 +477,10 @@ export function formatAge(iso: string | null, now: number = Date.now()): string 
  * VS Code sidebar keep `"12m"`. The same boundaries, and `null` for the same inputs.
  */
 export function formatAgeWords(iso: string | null, now: number = Date.now()): string | null {
-  const compact = formatAge(iso, now);
-  if (compact === null || compact === 'just now') { return compact; }
-  const unit = compact.slice(-1);
-  const count = compact.slice(0, -1);
-  return `${count} ${unit === 'm' ? 'min' : unit}`;
+  const age = ageParts(iso, now);
+  if (age === null) { return null; }
+  if (age === 'just now') { return age; }
+  return `${age.count} ${age.unit === 'm' ? 'min' : age.unit}`;
 }
 
 /**
@@ -489,8 +496,8 @@ export function formatAgeWords(iso: string | null, now: number = Date.now()): st
  *
  * - **At a gate.** Tower serves `blocked` ahead of everything else, but the facts it was chosen over
  *   still ride on the same row (`alive`, `activity`, `activityAt`, `needsInput`), so the agent keeps
- *   its own activity state: the gate is shown beside it, never instead of it. Aged from `activityAt`,
- *   else from the gate's `since`.
+ *   its own activity state: the gate is shown beside it, never instead of it. Every gated state is
+ *   aged from `activityAt`, else from the gate's `since`.
  * - **No served state.** The PTY-silence rule: idle when silent past the threshold, else working.
  */
 export type SiteActivity = 'working' | 'asking' | 'idle' | 'exited';
@@ -553,9 +560,11 @@ function gatedReading(agentState: ServedAgentState, lastDataAt: string | null, n
     case 'idle':
       return { state: 'idle', since };
     case 'working':
-      return servedReading({ ...agentState, state: 'working', since }, lastDataAt, now);
+      // The staleness rule decides working or idle; the age is the gate's, as for every gated state.
+      return { state: servedReading({ ...agentState, state: 'working', since }, lastDataAt, now).state, since };
     default:
-      return silenceReading(lastDataAt, now);
+      // No report: the PTY-silence rule decides working or idle, aged as above.
+      return { state: silenceReading(lastDataAt, now).state, since };
   }
 }
 
