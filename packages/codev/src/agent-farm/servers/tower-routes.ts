@@ -189,14 +189,13 @@ import { getGlobalDb, GLOBAL_CURRENT_VERSION } from '../db/index.js';
 import { listProcessCensus } from './process-census.js';
 import { containsBuildersSegment } from '../utils/builder-worktree-identity.js';
 import {
-  SHELLPER_MARKER,
   computeRegisteredShellperPids,
   findHuskShellpers,
   sweepShellperHusks,
   resolveHuskGraceMs,
   startTimeLookupFor,
 } from './shellper-husk-sweep.js';
-import { isShellperInScope } from '../../terminal/shellper-cmdline.js';
+import { fleetMemory, isTowerShellper, readSiteStatus, towerSiteStatusSources } from './site-status.js';
 import type { CronTask } from './tower-cron.js';
 import {
   getWorkspaceTerminals,
@@ -284,6 +283,8 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/site-manager/start':   (_req, res) => handleSiteManagerAction(res, 'start'),
   'POST /api/site-manager/stop':    (_req, res) => handleSiteManagerAction(res, 'stop'),
   'POST /api/site-manager/restart': (_req, res) => handleSiteManagerAction(res, 'restart'),
+  // Spec 2041: how the machine stands (site status), behind the key like every non-public route.
+  'GET /api/site':        (_req, res, _url, ctx) => handleSiteStatus(res, ctx),
   'POST /api/shutdown':   (req, res, _url, ctx) => handleShutdown(req, res, ctx),
   'GET /api/version':     (_req, res, _url, ctx) => handleVersion(res, ctx),
   'GET /api/overview':    (_req, res, url, ctx) => handleOverview(res, url, undefined, ctx),
@@ -648,19 +649,12 @@ async function computeFleetHealthFields(
   try {
     const census = await listProcessCensus();
 
-    const inScopePids = new Set<number>();
-    let fleetRssKb = 0;
-    for (const entry of census) {
-      if (entry.cmdline.includes(SHELLPER_MARKER) && isShellperInScope(entry.cmdline, shellperManager.socketDir)) {
-        inScopePids.add(entry.pid);
-        fleetRssKb += entry.rssKb;
-      }
-    }
-    for (const entry of census) {
-      if (inScopePids.has(entry.ppid)) {
-        fleetRssKb += entry.rssKb;
-      }
-    }
+    // The same fleet figure site status reports (Spec 2041), from one shared definition.
+    const { shellperPids: inScopePids, fleetRssKb } = fleetMemory(
+      census,
+      (cmdline) => isTowerShellper(cmdline, shellperManager.socketDir),
+      new Map(),
+    );
 
     const registered = await computeRegisteredShellperPids(getGlobalDb(), startTimeLookupFor(census));
     let unregisteredShellperCount = 0;
@@ -1618,6 +1612,16 @@ async function handleStatus(req: http.IncomingMessage, res: http.ServerResponse)
   const [instances, available] = await Promise.all([getInstances(), ideAvailability(viaTunnel)]);
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ instances, ide: { available, viaTunnel }, siteManager: getSiteManagerStatus() }));
+}
+
+/**
+ * `GET /api/site` (Spec 2041): site status, the shared `SiteStatus`. Quick reads only: the harness
+ * lines come from the background refresher's last run, never a check started here.
+ */
+async function handleSiteStatus(res: http.ServerResponse, ctx: RouteContext): Promise<void> {
+  const status = await readSiteStatus(towerSiteStatusSources(() => ctx.getShellperManager()?.socketDir ?? null));
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(status));
 }
 
 /** `GET /api/site-manager` (Spec 2041): the Site Manager's state, the shared `SiteManagerState`. */

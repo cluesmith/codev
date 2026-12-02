@@ -634,3 +634,58 @@ Verification:
   - `escalateHeldToSenders` arms one once-per-episode guard for the whole machine scope. A
     sender that cannot be resolved at that moment is not retried in that episode. The only such
     sender exercised is one with no workspace, which has nobody to tell.
+
+## Phase 6 — Site status
+
+What landed:
+- `lib/harness-checks.ts`: the harness checks moved out of `doctor.ts`, async only, taking
+  `{ root, env }`. codex and opencode go through `commandLaunch().spawn`, claude through
+  `claudeLaunch` with `execFile`, and presence through an async `which` probe. The #1323 guard
+  stays. A slow CLI does not block the event loop (tested: ticks keep firing through a 1 s sleep).
+- Doctor's harness section is byte-identical. Three goldens were captured on the pre-move code
+  (HEAD 9fc7fd3e0) and pass after the move: (claude signed in, codex not, opencode missing);
+  (claude logged out, codex signed in, opencode installed); (claude missing, codex and opencode
+  failing `--version`).
+- `servers/site-status.ts`: `readSiteStatus(sources)` over injected sources; load and CPUs;
+  memory with fleet RSS and RSS by workspace from the census; volumes from `fs.statfs`, deduped
+  by `stat().dev`; workspaces with live agents and the origin; the Codev version; cached harness
+  checks with `checkedAt`; the Site Manager's state. Every unreadable figure is null with a reason.
+- `GET /api/site` behind the key (not tunnel-blocked, so the cloud proxy reaches it). The
+  harness refresher starts after boot completes without being awaited, runs every 10 minutes,
+  and is cleared in graceful shutdown. The route only reads the snapshot.
+- `SiteStatus` and its parts in codev-types, `getSiteStatus()` in the SDK, `afx site [--json]`.
+
+Decisions and deviations worth knowing:
+- doctor keeps its own sync `commandExists`/`runCommand` for its non-harness probes (core
+  dependencies). Only the harness pieces moved.
+- The userinfo stripper and the `.git/config` reader live in `agent-farm/utils/git-origin.ts`,
+  not in `site-status.ts`. They handle the URL and scp forms, a `<transport>::` prefix, a
+  credential containing `@`, and a worktree's `.git` file (`gitdir:` then `commondir`).
+- New test switch `CODEV_TOWER_HARNESS_PATH`: under a test, Tower's harness checks run only
+  against stub CLIs on that PATH; with it unset they report "not checked" and run nothing. This
+  keeps every test Tower from running the machine's real codex.
+- Tower's claude check takes its auth mode from the home directory (root = `os.homedir()`), so
+  Tower's cwd never decides it. Tested with a home config of `api-key` and a cwd config of
+  `login`: the stub receives the key.
+- `/health`'s fleet RSS now goes through the same `fleetMemory()` as `/api/site`; the existing
+  fleet tests and the husks e2e still pass.
+- Workspaces come from `getInstances()`, which hides temp-dir workspaces, so the e2e cannot show
+  a temp workspace; the workspace mapping is covered by the unit test instead.
+- `SiteAgent.id` is the tab id as Tower lists it, not a terminal id; the type's doc says so.
+- A harness whose sign-in check times out reads `installed: true, signedIn: null` with
+  "timeout: check network connection", which is doctor's own wording.
+
+Verification:
+- `npm run build` passes; `tsc --noEmit` is clean. The new and changed test files also
+  type-check (three pre-existing errors in `doctor.test.ts` remain, unrelated).
+- Unit: `spec-2041-site-status` 9, `spec-2041-strip-userinfo` 24, `spec-2041-harness-refresh`
+  10 (fake timers), `spec-2041-harness-checks` 9, `doctor.test` 51; 100/100 across the five.
+- e2e `spec-2041-site-status.e2e.test.ts` 4/4 on an isolated test Tower (never 4100): the
+  contract fields; the agent-farm volume told apart by its device id; a stub codex whose `login`
+  sleeps 10 s does not delay the route (it answers in well under 3 s with codex "not checked
+  yet"); the harnesses once the checks finish; `afx site` in-process, JSON and plain; a keyless
+  request is refused with 401.
+- The Windows-gated phase 3 test now also reads `/api/site`'s volumes: the agent-farm volume's
+  device equals `stat(stateDir).dev`, non-zero, with free and total space. It skips on macOS and
+  type-checks here; it runs on the Windows workflow.
+- The residue check is OK.

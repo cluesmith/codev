@@ -18,6 +18,18 @@ export {
   SITE_MANAGER_NOT_READY_EVENT,
 } from './site-manager.js';
 
+export type {
+  SiteStatus,
+  SiteLoad,
+  SiteMemory,
+  SiteWorkspaceMemory,
+  SiteVolume,
+  SiteWorkspace,
+  SiteAgent,
+  SiteHarnessName,
+  SiteHarness,
+} from './site-status.js';
+
 export {
   type SSEEventType,
   type SSENotification,

@@ -1,0 +1,135 @@
+/**
+ * Spec 2041 (plan phase 6, test 16 on a real Tower): `GET /api/site` on an isolated test Tower.
+ *
+ * - With the key: the contract fields; the agent-farm volume, told apart by its device id; the
+ *   Codev version; the Site Manager's state; harness lines from the shared checks, run against
+ *   stub CLIs (`CODEV_TOWER_HARNESS_PATH`), never the machine's own.
+ * - A harness check that takes 10 s (a stub codex whose `login status` sleeps) does not delay the
+ *   route: it answers at once, with that harness not checked yet.
+ * - Without the key: refused.
+ *
+ * Every Tower here is a throwaway on its own port, agent-farm directory, socket directory and HOME.
+ */
+
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import type { SiteStatus } from '@cluesmith/codev-types';
+import { TestTower } from './helpers/site-manager-test-tower.js';
+import { createStubClaude, type StubClaude } from '../../__tests__/helpers/stub-claude.js';
+import { version } from '../../version.js';
+
+const STATUS_FIELDS = ['codevVersion', 'cpus', 'harnesses', 'load', 'loadReason', 'memory', 'siteManager', 'volumes', 'workspaces'];
+
+let tower: TestTower;
+let stubs: string;
+let claude: StubClaude;
+
+/** A request with no key at all (the e2e setup adds the key only to `fetch`). */
+function keylessGet(port: number, urlPath: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: '127.0.0.1', port, path: urlPath, method: 'GET' }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+describe.skipIf(process.platform === 'win32')('Spec 2041 — GET /api/site on a test Tower', () => {
+  beforeAll(async () => {
+    stubs = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2041-stubs-')));
+    const which = ['/usr/bin/which', '/bin/which'].find((p) => fs.existsSync(p));
+    if (!which) throw new Error('no which on this host');
+    fs.symlinkSync(which, path.join(stubs, 'which'));
+    // codex is installed, but its `login status` takes 10 s: as long as the check waits for it.
+    fs.writeFileSync(path.join(stubs, 'codex'), [
+      '#!/bin/sh',
+      'case "$1" in',
+      '  --version) echo "codex-cli 0.167.0" ;;',
+      '  login) /bin/sleep 10; echo "Logged in" ;;',
+      'esac',
+      '',
+    ].join('\n'), { mode: 0o755 });
+    claude = createStubClaude();
+
+    tower = await TestTower.create({
+      CODEV_TOWER_SITE_MANAGER: 'off',
+      CODEV_TOWER_HARNESS_PATH: stubs,
+      CODEV_CLAUDE_BIN: claude.bin,
+    });
+    await tower.start();
+  }, 60_000);
+
+  afterAll(async () => {
+    await tower?.destroy();
+    claude?.cleanup();
+    fs.rmSync(stubs, { recursive: true, force: true });
+  });
+
+  it('answers at once while a 10 s harness check runs, with the contract fields', async () => {
+    const started = Date.now();
+    const site = await tower.json<SiteStatus>('/api/site');
+    const elapsed = Date.now() - started;
+
+    expect(elapsed).toBeLessThan(3_000);
+    expect(Object.keys(site).sort()).toEqual(STATUS_FIELDS);
+    expect(site.codevVersion).toBe(version);
+    expect(site.siteManager).toMatchObject({ state: 'off', address: 'manager' });
+    expect(site.cpus).toBeGreaterThan(0);
+    expect(site.memory.total).toBeGreaterThan(0);
+    expect(site.memory.fleetRss).not.toBeNull();
+
+    const agentFarmDevice = fs.statSync(tower.agentFarmDir, { bigint: true }).dev.toString();
+    const volume = site.volumes.find((v) => v.agentFarm);
+    expect(volume).toMatchObject({ device: agentFarmDevice, path: tower.agentFarmDir, reason: null });
+    expect(volume!.free).toBeGreaterThan(0);
+    expect(volume!.total).toBeGreaterThanOrEqual(volume!.free!);
+
+    // codex's check is still waiting on its stub, which the route did not wait for.
+    const codex = site.harnesses.find((h) => h.name === 'codex')!;
+    expect(codex).toMatchObject({ installed: null, checkedAt: null });
+    expect(codex.reason).toMatch(/^not checked yet/);
+  });
+
+  it('reports the harnesses from the shared checks once they finish', async () => {
+    await tower.waitUntil(async () => {
+      const site = await tower.json<SiteStatus>('/api/site');
+      return site.harnesses.every((h) => h.checkedAt !== null);
+    }, 30_000, 'the harness checks to finish');
+
+    const site = await tower.json<SiteStatus>('/api/site');
+    expect(site.harnesses.map(({ name, installed, signedIn }) => ({ name, installed, signedIn }))).toEqual([
+      { name: 'claude', installed: true, signedIn: true },
+      // Its sign-in check timed out, so whether it is signed in is not known.
+      { name: 'codex', installed: true, signedIn: null },
+      { name: 'opencode', installed: false, signedIn: null },
+    ]);
+    expect(site.harnesses[1].reason).toBe('timeout: check network connection');
+    expect(site.harnesses[2].reason).toBe('not installed: npm install -g opencode-ai');
+  }, 45_000);
+
+  it('afx site prints it, as JSON and for a person', async () => {
+    const { siteStatus } = await import('../commands/site.js');
+    const printed: string[] = [];
+    const spy = vi.spyOn(console, 'log').mockImplementation((...args) => { printed.push(args.join(' ')); });
+    try {
+      await siteStatus({ json: true, port: tower.port });
+      expect(Object.keys(JSON.parse(printed.join('\n'))).sort()).toEqual(STATUS_FIELDS);
+      printed.length = 0;
+      await siteStatus({ port: tower.port });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(printed[0]).toBe(`Site (Codev ${version})`);
+    expect(printed).toContain('Volumes');
+    expect(printed.at(-1)).toMatch(/^Site Manager: off/);
+  });
+
+  it('refuses a request without the key', async () => {
+    expect(await keylessGet(tower.port, '/api/site')).toBe(401);
+  });
+});

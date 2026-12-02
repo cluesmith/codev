@@ -67,6 +67,7 @@ import { handleRequest, deliverCronMessage } from './tower-routes.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
 import { shutdownDelayedSends } from './delayed-send.js';
 import { initSiteManager, shutdownSiteManager, adoptSiteManagerSessions, startSiteManager } from './site-manager.js';
+import { startHarnessRefresher, stopHarnessRefresher } from './site-status.js';
 import type { RouteContext } from './tower-routes.js';
 import { setCodevConfigNotifier, stopAllCodevConfigWatchers } from './codev-config-watcher.js';
 import { agentStateStore, AGENT_STATE_CHANGED } from './agent-state/store.js';
@@ -224,6 +225,8 @@ async function gracefulShutdown(signal: string): Promise<void> {
   if (sessionLogSweepInterval) clearInterval(sessionLogSweepInterval);
   stopAgentLiveness();
   clearInterval(sseHeartbeatInterval);
+  // Spec 2041: the harness checks' refresh timer.
+  stopHarnessRefresher();
 
   // 4b. Drop pending delayed sends FIRST (Spec 1307 `--delay`). Cancels every timer
   // still waiting to fire and bumps the delayed-send generation, so a timer that
@@ -914,6 +917,11 @@ async function bootSequence(): Promise<void> {
   // below is maintenance or background service startup: it must not gate the
   // API, and none of it is a prerequisite for a correct response.
   markBootComplete();
+
+  // Spec 2041: check the machine's harnesses (installed, signed in) for site status, now and
+  // every 10 minutes, off the request path. Never awaited: the checks start CLIs and wait on
+  // them, and `GET /api/site` reads only their last results.
+  startHarnessRefresher(log);
 
   // Issue #1227: run the stricter husk sweep once at startup too, same
   // ordering requirement as killOrphanedShellpers (must run after

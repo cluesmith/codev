@@ -355,6 +355,22 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('-p, --port <port>', 'Tower port (default: 4100)')
     .action((options) => runManager((manager) => manager.managerAttach({ port: managerPort(options) })));
 
+  // Site status (Spec 2041) — how the machine stands, for the Site Manager and the person
+  program
+    .command('site')
+    .description('Show how this machine stands: load, memory, disk, workspaces, harnesses and the Site Manager')
+    .option('--json', 'Output the site status as JSON')
+    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .action(async (options: { json?: boolean; port?: string }) => {
+      const { siteStatus } = await import('./commands/site.js');
+      try {
+        await siteStatus({ json: options.json, port: options.port ? parseInt(options.port, 10) : undefined });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
   // Dev command — start/stop a builder's dev server (#689)
   program
     .command('dev [builder-id]')

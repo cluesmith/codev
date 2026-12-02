@@ -1,0 +1,217 @@
+/**
+ * Spec 2041 (plan phase 6): Tower's harness checks run off the request path. The refresher runs
+ * them once when started and then every 10 minutes; a failing check keeps the last result with its
+ * error; stopping clears the timer; reading never starts a check, so a slow check delays no read.
+ * Tower's claude check reads its auth mode from the home directory, whatever Tower's cwd, and under
+ * a test it never runs a real harness CLI.
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { SiteHarnessName } from '@cluesmith/codev-types';
+import type { HarnessCheck } from '../../lib/harness-checks.js';
+import {
+  HARNESS_REFRESH_INTERVAL_MS,
+  HarnessRefresher,
+  createTowerHarnessRefresher,
+  harnessSnapshot,
+  startHarnessRefresher,
+  stopHarnessRefresher,
+  towerHarnessCheckEnv,
+  TOWER_HARNESS_PATH_ENV,
+} from '../servers/site-status.js';
+import { createStubClaude, type StubClaude } from '../../__tests__/helpers/stub-claude.js';
+
+const ok = (name: SiteHarnessName): HarnessCheck => ({ name, installed: true, signedIn: true, reason: null });
+
+describe('Spec 2041 — the harness refresher', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date('2026-12-02T10:00:00.000Z') });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('runs once at start, then every 10 minutes', async () => {
+    const check = vi.fn(async (name: SiteHarnessName) => ok(name));
+    const refresher = new HarnessRefresher({ check });
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(check.mock.calls.map((c) => c[0])).toEqual(['claude', 'codex', 'opencode']);
+    expect(refresher.snapshot().every((h) => h.checkedAt === '2026-12-02T10:00:00.000Z')).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(HARNESS_REFRESH_INTERVAL_MS - 1);
+    expect(check).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(check).toHaveBeenCalledTimes(6);
+    await vi.advanceTimersByTimeAsync(HARNESS_REFRESH_INTERVAL_MS);
+    expect(check).toHaveBeenCalledTimes(9);
+    expect(refresher.snapshot()[0].checkedAt).toBe('2026-12-02T10:20:00.000Z');
+    refresher.stop();
+  });
+
+  it('a failing check keeps the last result, with its error beside it', async () => {
+    let codexFails = false;
+    const refresher = new HarnessRefresher({
+      check: async (name) => {
+        if (name === 'codex' && codexFails) throw new Error('codex hung');
+        return ok(name);
+      },
+    });
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(0);
+    codexFails = true;
+    await vi.advanceTimersByTimeAsync(HARNESS_REFRESH_INTERVAL_MS);
+
+    const codex = refresher.snapshot().find((h) => h.name === 'codex')!;
+    expect(codex).toEqual({
+      name: 'codex', installed: true, signedIn: true, reason: null,
+      checkedAt: '2026-12-02T10:00:00.000Z', error: 'codex hung',
+    });
+    expect(refresher.snapshot().find((h) => h.name === 'claude')!.checkedAt).toBe('2026-12-02T10:10:00.000Z');
+
+    codexFails = false;
+    await vi.advanceTimersByTimeAsync(HARNESS_REFRESH_INTERVAL_MS);
+    expect(refresher.snapshot().find((h) => h.name === 'codex')).toMatchObject({ error: null, checkedAt: '2026-12-02T10:20:00.000Z' });
+    refresher.stop();
+  });
+
+  it('a first check that fails is null with the failure as its reason', async () => {
+    const refresher = new HarnessRefresher({ check: async () => { throw new Error('spawn EACCES'); } });
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refresher.snapshot()[0]).toEqual({
+      name: 'claude', installed: null, signedIn: null, reason: 'the check failed: spawn EACCES', checkedAt: null, error: 'spawn EACCES',
+    });
+    refresher.stop();
+  });
+
+  it('stop clears the timer: no check runs after it', async () => {
+    const check = vi.fn(async (name: SiteHarnessName) => ok(name));
+    const refresher = new HarnessRefresher({ check });
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(0);
+    refresher.stop();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(3 * HARNESS_REFRESH_INTERVAL_MS);
+    expect(check).toHaveBeenCalledTimes(3);
+  });
+
+  it('reading never starts a check, and a check that takes 10 s delays no read', async () => {
+    const check = vi.fn((name: SiteHarnessName) => new Promise<HarnessCheck>((resolve) => setTimeout(() => resolve(ok(name)), 10_000)));
+    const refresher = new HarnessRefresher({ check });
+    for (let i = 0; i < 5; i++) refresher.snapshot();
+    expect(check).not.toHaveBeenCalled();
+
+    refresher.start();
+    expect(check).toHaveBeenCalledTimes(3);
+    // The checks are under way: a read answers at once, with what is known.
+    expect(refresher.snapshot().map((h) => h.installed)).toEqual([null, null, null]);
+    expect(refresher.snapshot()[0].reason).toMatch(/^not checked yet/);
+    expect(check).toHaveBeenCalledTimes(3);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(refresher.snapshot().map((h) => h.installed)).toEqual([true, true, true]);
+    refresher.stop();
+  });
+
+  it('a refresh still running when the timer fires is not doubled', async () => {
+    const check = vi.fn((name: SiteHarnessName) => new Promise<HarnessCheck>((resolve) => setTimeout(() => resolve(ok(name)), HARNESS_REFRESH_INTERVAL_MS + 5_000)));
+    const refresher = new HarnessRefresher({ check });
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(HARNESS_REFRESH_INTERVAL_MS);
+    expect(check).toHaveBeenCalledTimes(3);
+    refresher.stop();
+  });
+
+  it('turned off, it never checks and says why', async () => {
+    const check = vi.fn(async (name: SiteHarnessName) => ok(name));
+    const refresher = new HarnessRefresher({ check, disabledReason: 'off for this test' });
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(HARNESS_REFRESH_INTERVAL_MS);
+    expect(check).not.toHaveBeenCalled();
+    expect(refresher.snapshot().map((h) => h.reason)).toEqual(['off for this test', 'off for this test', 'off for this test']);
+  });
+});
+
+describe('Spec 2041 — Tower\'s harness checks under a test', () => {
+  let saved: string | undefined;
+
+  beforeEach(() => {
+    saved = process.env[TOWER_HARNESS_PATH_ENV];
+  });
+
+  afterEach(() => {
+    stopHarnessRefresher();
+    if (saved === undefined) delete process.env[TOWER_HARNESS_PATH_ENV];
+    else process.env[TOWER_HARNESS_PATH_ENV] = saved;
+  });
+
+  it('run no CLI without stub CLIs named, and say so', () => {
+    delete process.env[TOWER_HARNESS_PATH_ENV];
+    const settings = towerHarnessCheckEnv();
+    expect(settings).toEqual({ disabledReason: expect.stringContaining(TOWER_HARNESS_PATH_ENV) });
+    startHarnessRefresher();
+    expect(harnessSnapshot().every((h) => h.installed === null && h.reason!.includes(TOWER_HARNESS_PATH_ENV))).toBe(true);
+  });
+
+  it('look the CLIs up only on the stub PATH named', () => {
+    process.env[TOWER_HARNESS_PATH_ENV] = '/stubs/bin';
+    expect(towerHarnessCheckEnv({ PATH: '/usr/bin', [TOWER_HARNESS_PATH_ENV]: '/stubs/bin', OTHER: 'x' })).toEqual({
+      env: { PATH: '/stubs/bin', [TOWER_HARNESS_PATH_ENV]: '/stubs/bin', OTHER: 'x' },
+    });
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('Spec 2041 — Tower\'s claude check reads machine config only', () => {
+  const SAVED = ['HOME', 'CODEV_CLAUDE_BIN', 'ANTHROPIC_API_KEY', TOWER_HARNESS_PATH_ENV] as const;
+  let savedEnv: Record<string, string | undefined>;
+  let originalCwd: string;
+  let dir: string;
+  let stub: StubClaude;
+
+  beforeEach(() => {
+    savedEnv = Object.fromEntries(SAVED.map((k) => [k, process.env[k]]));
+    originalCwd = process.cwd();
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2041-refresh-')));
+    stub = createStubClaude({
+      authStatus: { stdout: JSON.stringify({ loggedIn: true, authMethod: 'api_key', apiProvider: 'firstParty', apiKeySource: 'ANTHROPIC_API_KEY' }) },
+    });
+  });
+
+  afterEach(() => {
+    process.chdir(originalCwd);
+    for (const k of SAVED) {
+      if (savedEnv[k] === undefined) delete process.env[k];
+      else process.env[k] = savedEnv[k];
+    }
+    stub.cleanup();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('the auth mode comes from the home directory, whatever Tower\'s cwd', async () => {
+    const home = path.join(dir, 'home');
+    fs.mkdirSync(path.join(home, '.codev'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.codev', 'config.json'), JSON.stringify({ consult: { claudeAuth: 'api-key' } }));
+    // Tower's cwd is a workspace that says the opposite: were it read, the key would be withheld.
+    const cwd = path.join(dir, 'workspace');
+    fs.mkdirSync(path.join(cwd, '.codev'), { recursive: true });
+    fs.writeFileSync(path.join(cwd, '.codev', 'config.json'), JSON.stringify({ consult: { claudeAuth: 'login' } }));
+    fs.mkdirSync(path.join(dir, 'stubs'));
+
+    process.env.HOME = home;
+    process.chdir(cwd);
+    process.env.CODEV_CLAUDE_BIN = stub.bin;
+    process.env.ANTHROPIC_API_KEY = 'placeholder-api-key-value';
+    process.env[TOWER_HARNESS_PATH_ENV] = path.join(dir, 'stubs');
+
+    const refresher = createTowerHarnessRefresher();
+    await refresher.refresh();
+    expect(refresher.snapshot()[0]).toMatchObject({ name: 'claude', installed: true, signedIn: true });
+    expect(stub.invocations('authStatus')).toHaveLength(1);
+    expect(stub.invocations('authStatus')[0].env.ANTHROPIC_API_KEY).toBe('placeholder-api-key-value');
+  });
+});

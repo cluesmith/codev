@@ -86,9 +86,11 @@ const makeFakeChild = vi.hoisted(() => (opts: { stdout?: string; stderr?: string
 // when `execSync('which X')` returns and 1 when it throws, and any other command answers
 // what `spawnSync` returns for it. A command the `spawnSync` mock has no answer for (agy's
 // probe) replies "OK".
+// Any mock shape: the tests pass execSync and spawnSync mocks with their own signatures.
+type AnyMock = (...args: any[]) => unknown;
 const replaySyncAsSpawn = vi.hoisted(() => (
-  execSyncMock: (...args: unknown[]) => unknown,
-  spawnSyncMock: (...args: unknown[]) => unknown,
+  execSyncMock: AnyMock,
+  spawnSyncMock: AnyMock,
 ) => (cmd: string, args: string[] = [], options?: unknown) => {
   if (cmd === 'which') {
     try {

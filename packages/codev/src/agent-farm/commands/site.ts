@@ -1,0 +1,99 @@
+/**
+ * `afx site [--json]` (Spec 2041): how the machine stands, in one call. It prints Tower's site
+ * status (`GET /api/site`): load, memory and fleet RSS, disk per volume, the workspaces with their
+ * live agents and repositories, the Codev version, the harnesses and the Site Manager. Numbers,
+ * not verdicts. Named for the site so it is not confused with `afx manager`, the agent.
+ */
+
+import type { SiteHarness, SiteStatus } from '@cluesmith/codev-types';
+import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
+import { formatBytes } from '../../lib/migration-backup-audit.js';
+import { getTowerClient } from '../lib/tower-client.js';
+import { describeSiteManagerState } from './manager.js';
+
+export interface SiteOptions {
+  json?: boolean;
+  /** Tower's port (default 4100). */
+  port?: number;
+}
+
+/** A figure, or its reason when it could not be read. */
+function orReason(value: string | null, reason: string | null): string {
+  return value ?? `unknown (${reason ?? 'no reason given'})`;
+}
+
+function harnessLine(h: SiteHarness): string {
+  const why = h.reason ? ` (${h.reason})` : '';
+  let state: string;
+  if (h.installed === null) state = `not known${why}`;
+  else if (!h.installed) state = h.reason ?? 'not installed';
+  else if (h.signedIn === true) state = 'installed, signed in';
+  else if (h.signedIn === false) state = `installed, not signed in${why}`;
+  else state = `installed, sign-in not known${why}`;
+  const parts = [`${h.name.padEnd(9)} ${state}`];
+  if (h.checkedAt) {
+    const age = formatAge(h.checkedAt);
+    parts.push(`[checked ${age === null ? h.checkedAt : age === 'just now' ? age : `${age} ago`}]`);
+  }
+  if (h.error) parts.push(`[last check failed: ${h.error}]`);
+  return parts.join(' ');
+}
+
+/** The status as lines for a person. Pure. */
+export function renderSiteStatus(site: SiteStatus): string[] {
+  const lines: string[] = [];
+  lines.push(`Site (Codev ${site.codevVersion})`);
+
+  const load = site.load ? `${site.load.one.toFixed(2)} ${site.load.five.toFixed(2)} ${site.load.fifteen.toFixed(2)} (1, 5, 15 min)` : null;
+  lines.push(`  Load:        ${orReason(load, site.loadReason)}; ${site.cpus} CPUs`);
+
+  const m = site.memory;
+  lines.push(`  Memory:      ${formatBytes(m.free)} free of ${formatBytes(m.total)} (free as the OS reports it)`);
+  lines.push(`  Fleet RSS:   ${orReason(m.fleetRss === null ? null : formatBytes(m.fleetRss), m.reason)}`);
+  for (const w of m.byWorkspace ?? []) lines.push(`    ${formatBytes(w.rss).padStart(9)}  ${w.workspace}`);
+
+  lines.push('');
+  lines.push('Volumes');
+  for (const v of site.volumes) {
+    const space = v.free !== null && v.total !== null ? `${formatBytes(v.free)} free of ${formatBytes(v.total)}` : orReason(null, v.reason);
+    const holds = [
+      ...(v.agentFarm ? ['the agent-farm directory'] : []),
+      ...(v.workspaces.length > 0 ? [`${v.workspaces.length} workspace${v.workspaces.length === 1 ? '' : 's'}`] : []),
+    ];
+    lines.push(`  ${v.path}: ${space}${holds.length > 0 ? ` (${holds.join(', ')})` : ''}`);
+    for (const w of v.workspaces) lines.push(`    ${w}`);
+  }
+
+  lines.push('');
+  lines.push('Workspaces');
+  if (site.workspaces.length === 0) lines.push('  none');
+  for (const w of site.workspaces) {
+    lines.push(`  ${w.name} (${w.running ? 'running' : 'stopped'}): ${w.path}`);
+    lines.push(`    repository: ${w.repository ?? `none (${w.repositoryReason ?? 'no reason given'})`}`);
+    if (w.agents.length > 0) lines.push(`    agents: ${w.agents.map((a) => `${a.kind} ${a.name}`).join(', ')}`);
+  }
+
+  lines.push('');
+  lines.push('Harnesses');
+  for (const h of site.harnesses) lines.push(`  ${harnessLine(h)}`);
+
+  lines.push('');
+  const sm = site.siteManager;
+  lines.push(`Site Manager: ${describeSiteManagerState(sm)}${sm.reason ? ` (${sm.reason})` : ''}`);
+  return lines;
+}
+
+/** `afx site [--json]`. Fails (non-zero exit, with the reason) when Tower cannot be asked. */
+export async function siteStatus(options: SiteOptions = {}): Promise<void> {
+  const result = await getTowerClient(options.port).getSiteStatus();
+  if (!result.ok) {
+    if (result.unknownRoute) throw new Error('this Tower has no site status: it runs an older Codev');
+    if (result.unanswered) throw new Error(`Tower did not answer (${result.error}); is it running? Start it with \`afx tower start\``);
+    throw new Error(`Tower refused: ${result.error}`);
+  }
+  if (options.json) {
+    console.log(JSON.stringify(result.site, null, 2));
+    return;
+  }
+  for (const line of renderSiteStatus(result.site)) console.log(line);
+}

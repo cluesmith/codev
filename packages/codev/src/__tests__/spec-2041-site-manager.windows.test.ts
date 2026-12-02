@@ -8,6 +8,8 @@
  * - it is spawned in machine scope (a NULL-workspace row) with claude's fresh-launch arguments;
  * - `afx tower stop` and `start` reconnect the same shellper and stub process, start no second
  *   one, and `/api/terminals` never lists it.
+ * - `/api/site`'s volumes (test 8's second half): the agent-farm directory's volume, told apart by
+ *   its device id (`stat().dev`, the volume serial number on Windows), with its free and total space.
  */
 
 import { describe, it, expect, afterAll } from 'vitest';
@@ -179,6 +181,38 @@ function terminalIds(tower: IsolatedTower): Promise<string[]> {
   });
 }
 
+interface SiteVolumeView {
+  device: string | null;
+  path: string;
+  free: number | null;
+  total: number | null;
+  reason: string | null;
+  agentFarm: boolean;
+}
+
+function siteVolumes(tower: IsolatedTower): Promise<SiteVolumeView[]> {
+  const key = fs.readFileSync(path.join(tower.stateDir, 'local-key'), 'utf8').trim();
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { hostname: '127.0.0.1', port: tower.port, path: '/api/site', method: 'GET', timeout: 60_000, headers: { [TOWER_KEY_HEADER]: key } },
+      (res) => {
+        let data = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => (data += c));
+        res.on('end', () => {
+          try {
+            resolve((JSON.parse(data) as { volumes: SiteVolumeView[] }).volumes);
+          } catch (err) {
+            reject(new Error(`/api/site answered ${res.statusCode}: ${data} (${(err as Error).message})`));
+          }
+        });
+      },
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 const sameDir = (a: string, b: string): boolean =>
   fs.realpathSync.native(a).toLowerCase() === fs.realpathSync.native(b).toLowerCase();
 
@@ -207,6 +241,17 @@ describe.skipIf(!onWindows)('Spec 2041 — the Site Manager on native Windows', 
       expect(run.siteManager).toBe('1');
       expect(run.args.slice(0, 1).concat(run.args.slice(2, 3))).toEqual(['--session-id', '--append-system-prompt']);
       expect(await terminalIds(tower)).not.toContain(row.id);
+
+      const volumes = await siteVolumes(tower);
+      const agentFarm = volumes.filter((v) => v.agentFarm);
+      expect(agentFarm, JSON.stringify(volumes)).toHaveLength(1);
+      const device = fs.statSync(tower.stateDir, { bigint: true }).dev;
+      expect(device).not.toBe(0n);
+      expect(agentFarm[0].device).toBe(device.toString());
+      expect(agentFarm[0].reason).toBeNull();
+      expect(agentFarm[0].free).toBeGreaterThan(0);
+      expect(agentFarm[0].total).toBeGreaterThanOrEqual(agentFarm[0].free!);
+      expect(new Set(volumes.map((v) => v.device)).size).toBe(volumes.length);
 
       const stop = afxRun(tower, ['tower', 'stop']);
       expect(stop.code, stop.output).toBe(0);
