@@ -825,7 +825,8 @@ export function dismissHeldWithKey(
  * scope (Spec 2041). The notices about the Site Manager's held mail go to its senders, in
  * their own workspaces, each under its own key with this prefix; once its mail drains they
  * are all moot. The prefix is compared as text, never as a LIKE pattern. Returns the number
- * of rows dismissed. Never reaches a remote row, which has no `supersede_key`.
+ * of rows dismissed. Never reaches a remote row, which has no `supersede_key`, so nothing is
+ * mirrored (Spec 1967): the statement says so too.
  */
 export function dismissHeldWithKeyPrefix(db: Database.Database, keyPrefix: string, now: number = Date.now()): number {
   const info = db

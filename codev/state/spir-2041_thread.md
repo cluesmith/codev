@@ -595,3 +595,9 @@ Verification:
   - A plain shell's rows keep the existing `from_workspace = 'unknown'`.
 - The phase 3 and 4 Site Manager e2e files still pass, 20/20.
 - The residue check is OK.
+- porch's tests check (the full suite, 522 files) failed one test the first time:
+  `peer-storage-migration.test.ts` classifies every writer of `mailbox`, and the new
+  `dismissHeldWithKeyPrefix` was not in its registry. It writes local rows only
+  (`remote_tower_id IS NULL`), as `dismissHeldWithKey` does, so it is registered as not
+  mirrored, with the same reason. That is a real catch by a structural test, not a flake.
+  porch's check then runs the suite a second time, as it must.

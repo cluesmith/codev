@@ -1134,6 +1134,7 @@ describe('structure: every mailbox writer is accounted for', () => {
     markEscalated: 'the escalated flag only',
     markEscalatedDelivered: 'the escalated flag only',
     dismissHeldWithKey: 'local rows only (remote_tower_id IS NULL in its statement); remote rows have no supersede_key',
+    dismissHeldWithKeyPrefix: 'local rows only (remote_tower_id IS NULL in its statement); remote rows have no supersede_key',
     supersede: 'local rows only (remote_tower_id IS NULL in its statement); remote rows have no supersede_key',
     pruneTerminal: 'deletes the row; peer_accepted outlives it by design',
   };
