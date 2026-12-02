@@ -37,6 +37,10 @@
 
 The Pull Requests view in the VS Code extension now expands each pull request into its changed files and opens read-only diffs in the editor (#2008, PR #2028). The diff compares the pull request's head commit with the point where it branched from its base, which is what the forge shows. Codev fetches that commit into a hidden ref in your checkout and removes it once the pull request leaves the open list: nothing is checked out, no branch is created and `git status` is unchanged, so pull requests from forks are safe to open. File-to-file keyboard navigation and sidebar follow work as they do for builder diffs. Commenting from the editor is not part of this change.
 
+## A calmer sidebar, and Tower terminals that keep up while agents work
+
+Every agent tool call used to make every open Codev window refetch and redraw its whole sidebar (#2036, PR #2040). In the web Codev IDE that kept the progress bar and the sync badge lit, and each event stalled Tower for about 200 ms, which showed up as lag when typing in Tower terminals. Tower now signals at once only when an agent's state actually changes, and at most once every 30 seconds per workspace when only its last-active time moved. It also reuses an overview it has just built for up to one second, so a burst of windows asking at once shares one build. The extension ignores events for other workspaces, redraws only when something on screen would change, refetches only the workspace an event names, and refreshes an expanded builder row's file list only when the files changed. An agent's last-active time can now be up to about 30 seconds old in a client, and the backlog's age column up to 10 minutes.
+
 ## Polish
 
 <!-- Small vscode items as bullets:
