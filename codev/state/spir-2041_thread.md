@@ -1279,3 +1279,61 @@ My fixture error, for the record: the first attempt put the fixtures inside this
 worktree. Tower rightly refused to activate a workspace under a builder worktree, and `afx`
 in the Site Manager's terminal took itself for a builder. I moved the fixtures to a directory
 outside any repository and started again.
+
+## Phase 8, end: the architect's two rulings on the by-hand findings (2 Dec)
+
+**(2) The root: a read creates no slot.**
+
+`getTerminalsForWorkspace` stores its rebuilt entry only when the path already had a slot, or
+the rebuild found terminals. `getRehydratedTerminalsEntry`, behind `/api/overview` and
+`/api/state`, returns the stored entry, or else one it does not keep (file tabs, no terminals);
+it no longer does get-or-create.
+
+Before changing it, I checked who relies on the slot existing after a read. Nothing does:
+- the two read routes never write into the entry;
+- every loop over the map (tunnel, mailbox, messages, removal, instances) reads only the
+  terminals in each entry, so an empty slot contributed nothing;
+- the writers create slots themselves (`getWorkspaceTerminalsEntry`).
+
+`getInstances` no longer leaves a slot behind for each registered, stopped workspace, and
+nothing read one. Tests in `tower-terminals.test.ts`: a path with no slot is answered and gets
+none (red without the fix); a path with a slot keeps it. The removal fix (b9a962475) stays as a
+second guard.
+
+**(1) `afx workspace remove` takes a name or a path.**
+
+- The name is what `afx workspace list` prints. Tower looks it up with
+  `findRegisteredWorkspace`, the lookup `afx send` uses for a workspace whether it runs or not
+  (mail from another Tower, grants). `findWorkspaceByAddressName` alone finds only running
+  workspaces, and removal targets stopped ones.
+- The lookup rides on the existing dry-run check (`name` in the request, `check.named` in the
+  answer), through the one injected `tower`, so a test cannot reach a real Tower through a
+  second dependency.
+- An argument that is absolute or holds a separator is a path, and Tower is asked no name: no
+  name holds a separator.
+- A name that, from the cwd, also leads to something that exists and is not that workspace is
+  refused as ambiguous, saying to pass the full path. So is a name several workspaces answer
+  to. Neither is ever picked.
+- Both the dry run and `--yes` print the full path first: `Workspace "demo": /…/demo` or
+  `Path: /…/demo`.
+- `afx workspace stop` takes no workspace argument (it acts on the cwd's workspace), so there
+  was nothing to make agree.
+- Tests: name (dry run and `--yes`, from another directory), path (and a name agreeing with
+  its path), ambiguous (name against path, and two workspaces with one name), unknown. The
+  route answers the name. The e2e removes by name against a real Tower's registry.
+- Docs: CLI help, the afx skill (×4), `agent-farm.md` (×2), the Site Manager role; skill
+  hashes regenerated.
+
+**Phase 9's page lists what the registry and the live terminals say, never a slot.**
+
+Windows, on 7956f4d52:
+- **windows-11-arm probe failed.** It installs the published `@cluesmith/codev@3.3.8` from npm,
+  not this branch. Tower's PowerShell CIM queries (job check, path canonicalization, orphan
+  sweep) each timed out at about 10 s on the ARM runner, so boot took 32.2 s against
+  `afx tower start`'s 30 s wait. The second start in the same probe passed, and the previous
+  run's arm probe passed.
+- **Unit:** one failure, `peer-pipeline.test.ts` › "drains in order against R's own limit with
+  C's raised, none refused" (0 of 30 accepted after the fake-clock advance). The same file
+  fails the same way on other branches' Windows runs (pir-2036, run 46760548732; pir-2037,
+  run 46759934266), on different tests each time. Pre-existing and timing-bound; left running,
+  named under Flaky Tests.
