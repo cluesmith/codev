@@ -9,9 +9,11 @@ export const SSE_REFRESH_WINDOW_MS = 300;
 
 /**
  * Longest time (ms) a committed refetch may go without firing `onDidChange` when its signature did
- * not change. The signature already carries every minute- and hour-granular text the rows show
- * (`overviewSignature`); this bounds only coarser text derived from the clock, such as the
- * backlog's day-granular ages and its `[new]` marker. It acts only when a refetch happens.
+ * not change. The signature carries the clock-derived text of the agent rows and the attention
+ * summary (`overviewSignature`). It does not carry the backlog's age column (hour-granular in an
+ * issue's first day, then days) and `[new]` marker, or the Code Review panel's sent-comment ages:
+ * those can be up to this long late, an accepted cosmetic limit. It acts only when a refetch
+ * happens.
  */
 export const MAX_SILENT_COMMIT_MS = 10 * 60_000;
 

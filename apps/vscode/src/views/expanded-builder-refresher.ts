@@ -97,7 +97,11 @@ export class ExpandedBuilderRefresher<T> implements vscode.Disposable {
           this.reconcile();
         }
       }),
-      view.onDidChangeVisibility(() => this.reconcile()),
+      // Back in view: check at once, so a change made while hidden shows without waiting a tick.
+      view.onDidChangeVisibility(() => {
+        this.reconcile();
+        if (this.options.view.visible && this.expanded.size > 0) { this.tick(); }
+      }),
     ];
   }
 

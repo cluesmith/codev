@@ -131,7 +131,7 @@ describe('ExpandedBuilderRefresher', () => {
     expect(s.fire).not.toHaveBeenCalled();
   });
 
-  it('pauses while the view is hidden; a change made meanwhile shows on the first tick after', async () => {
+  it('pauses while the view is hidden; a change made meanwhile shows as soon as it is visible again', async () => {
     const s = setup();
     s.expand(row('b1'));
     await vi.advanceTimersByTimeAsync(0);          // baseline recorded at expansion
@@ -140,7 +140,7 @@ describe('ExpandedBuilderRefresher', () => {
     await tick(3);
     expect(s.fire).not.toHaveBeenCalled();
     s.setVisible(true);
-    await tick();
+    await vi.advanceTimersByTimeAsync(0);          // no tick needed: checked on becoming visible
     expect(s.fire).toHaveBeenCalledTimes(1);
   });
 
