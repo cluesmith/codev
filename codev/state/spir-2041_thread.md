@@ -1495,3 +1495,12 @@ Claude's points, all fixed in place:
 
 Receipts after the fixes: site-manager config 17/17; the 6 unit files 28/28;
 `api-url-resolution` 11/11.
+
+### The refresh at plan-phase:phase_11
+
+The first attempt was refused (receipt-rejected): the execute step found the previous save's
+nonce. My write of the new save had failed, because I had edited `.builder-state.md` twice with
+`sed -i` after the Write tool last read it, and the Write tool refuses a file changed since its
+read. Nothing else wrote the file. I ran the execute step without checking that the write had
+succeeded. On the architect's direction it was retried: read, begin, write, execute. For the
+review.
