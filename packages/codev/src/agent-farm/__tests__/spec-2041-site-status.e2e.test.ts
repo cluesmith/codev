@@ -4,8 +4,8 @@
  * - With the key: the contract fields; the agent-farm volume, told apart by its device id; the
  *   Codev version; the Site Manager's state; harness lines from the shared checks, run against
  *   stub CLIs (`CODEV_TOWER_HARNESS_PATH`), never the machine's own.
- * - A harness check that takes 10 s (a stub codex whose `login status` sleeps) does not delay the
- *   route: it answers at once, with that harness not checked yet.
+ * - A harness check that runs to its 10 s timeout (a stub codex whose `login status` never
+ *   answers) does not delay the route: it answers at once, with that harness not checked yet.
  * - Without the key: refused.
  *
  * Every Tower here is a throwaway on its own port, agent-farm directory, socket directory and HOME.
@@ -45,12 +45,13 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — GET /api/site on a 
     const which = ['/usr/bin/which', '/bin/which'].find((p) => fs.existsSync(p));
     if (!which) throw new Error('no which on this host');
     fs.symlinkSync(which, path.join(stubs, 'which'));
-    // codex is installed, but its `login status` takes 10 s: as long as the check waits for it.
+    // codex is installed, but its `login status` never answers: the check gives up at its 10 s
+    // timeout. (A stub that answered after exactly 10 s raced that timeout, and sometimes won.)
     fs.writeFileSync(path.join(stubs, 'codex'), [
       '#!/bin/sh',
       'case "$1" in',
       '  --version) echo "codex-cli 0.167.0" ;;',
-      '  login) /bin/sleep 10; echo "Logged in" ;;',
+      '  login) exec /bin/sleep 30 ;;',
       'esac',
       '',
     ].join('\n'), { mode: 0o755 });
