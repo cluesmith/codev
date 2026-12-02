@@ -21,7 +21,7 @@
  * runs both against a test Tower.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -49,12 +49,22 @@ const { removeWorktreeDirectory } = await import('../lib/worktree-links.js');
 const { runAgentFarm } = await import('../cli.js');
 const { logger } = await import('../utils/logger.js');
 
+/**
+ * An empty global git config for the fixtures, so the machine's own (signing, hooks) never
+ * applies. A file, not `os.devNull`: that is `\\.\nul` on Windows, which git cannot read.
+ */
+const EMPTY_GIT_CONFIG = (() => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-gitconfig-')), 'gitconfig');
+  fs.writeFileSync(file, '');
+  return file;
+})();
+afterAll(() => fs.rmSync(path.dirname(EMPTY_GIT_CONFIG), { recursive: true, force: true }));
 /** git for building fixtures, untouched by the machine's own git config (signing, hooks). */
 function git(cwd: string, ...args: string[]): void {
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'protocol.file.allow=always', ...args], {
     cwd,
     stdio: 'ignore',
-    env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' },
+    env: { ...process.env, GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG, GIT_CONFIG_NOSYSTEM: '1' },
   });
 }
 
@@ -78,7 +88,7 @@ let agentFarm: string;
 let siteManagerHome: string;
 
 beforeEach(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-remove-')));
+  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-remove-')));
   home = path.join(root, 'home');
   agentFarm = path.join(home, '.agent-farm');
   siteManagerHome = path.join(agentFarm, 'site-manager');
@@ -359,7 +369,8 @@ describe('Spec 2041 — links (architect\'s ruling, 2 Dec 2026: removed as links
     expect(dryRun.report.refusals).toEqual([]);
     expect(dryRun.report.tree!.links).toHaveLength(1);
     expect(dryRun.report.tree!.links[0]).toMatchObject({ path: link, outside: true });
-    expect(path.resolve(dryRun.report.tree!.links[0].target)).toBe(path.resolve(outside));
+    // Real paths: a junction's target can read with a trailing separator or another case on Windows.
+    expect(fs.realpathSync.native(dryRun.report.tree!.links[0].target)).toBe(fs.realpathSync.native(outside));
     const text = formatReport(dryRun.report, { force: true }).join('\n');
     expect(text).toContain('1 link leads out of the tree; each is removed as a link, and what it points at is not touched:');
     expect(text).toContain(`    node_modules -> ${dryRun.report.tree!.links[0].target}`);

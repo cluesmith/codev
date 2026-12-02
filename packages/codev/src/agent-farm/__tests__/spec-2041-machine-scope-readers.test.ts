@@ -110,8 +110,10 @@ function instanceDeps() {
 
 beforeEach(() => {
   tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-readers-')));
+  // Made before it is canonicalized: on Windows only an existing path's 8.3 temp name expands,
+  // so the rows must carry the spelling the readers derive from the real directory.
+  fs.mkdirSync(path.join(tmpRoot, 'workspace', '.git'), { recursive: true });
   workspace = normalizeWorkspacePath(path.join(tmpRoot, 'workspace'));
-  fs.mkdirSync(path.join(workspace, '.git'), { recursive: true });
   holder.workspace = workspace;
   holder.path = path.join(tmpRoot, 'global.db');
   holder.db = new Database(holder.path);

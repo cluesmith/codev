@@ -49,7 +49,10 @@ describe('Spec 2041 — afx whoami for the Site Manager', () => {
     mkdirSync(worktreePath, { recursive: true });
     mkdirSync(join(workspacePath, '.git'), { recursive: true });
     dbState.globalDbPath = join(tmpRoot, 'global.db');
-    new Database(dbState.globalDbPath).exec(GLOBAL_SCHEMA);
+    // Closed at once: Windows cannot delete a database a handle still holds (EBUSY at cleanup).
+    const db = new Database(dbState.globalDbPath);
+    db.exec(GLOBAL_SCHEMA);
+    db.close();
     delete process.env.CODEV_ARCHITECT_NAME;
     delete process.env[SITE_MANAGER_ENV];
     process.chdir(tmpRoot);

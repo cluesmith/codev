@@ -161,10 +161,13 @@ beforeEach(() => {
   notify = vi.fn();
   savedEnv = {
     HOME: process.env.HOME,
+    USERPROFILE: process.env.USERPROFILE,
     CODEV_TOWER_SITE_MANAGER: process.env.CODEV_TOWER_SITE_MANAGER,
     CODEV_TOWER_SITE_MANAGER_COMMAND: process.env.CODEV_TOWER_SITE_MANAGER_COMMAND,
   };
+  // Both: os.homedir(), where the machine config is read, takes USERPROFILE on Windows.
   process.env.HOME = path.join(root, 'home');
+  process.env.USERPROFILE = path.join(root, 'home');
   delete process.env.CODEV_TOWER_SITE_MANAGER;
   // An absolute command that exists, so the PATH check passes; nothing is ever run.
   process.env.CODEV_TOWER_SITE_MANAGER_COMMAND = process.execPath;

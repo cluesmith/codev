@@ -43,12 +43,22 @@ const { logger } = await import('../utils/logger.js');
 
 const spawnSpy = vi.mocked(spawn);
 
+/**
+ * An empty global git config for the fixtures, so the machine's own (signing, hooks) never
+ * applies. A file, not `os.devNull`: that is `\\.\nul` on Windows, which git cannot read.
+ */
+const EMPTY_GIT_CONFIG = (() => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-gitconfig-')), 'gitconfig');
+  fs.writeFileSync(file, '');
+  return file;
+})();
+afterAll(() => fs.rmSync(path.dirname(EMPTY_GIT_CONFIG), { recursive: true, force: true }));
 /** git for building fixtures, untouched by the machine's own git config (signing, hooks). */
 function git(cwd: string, ...args: string[]): void {
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], {
     cwd,
     stdio: 'ignore',
-    env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' },
+    env: { ...process.env, GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG, GIT_CONFIG_NOSYSTEM: '1' },
   });
 }
 
@@ -137,7 +147,7 @@ describe('Spec 2041 — afx workspace setup', () => {
   };
 
   beforeAll(() => {
-    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-setup-')));
+    root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-setup-')));
     const source = path.join(root, 'source');
     fs.mkdirSync(source);
     git(source, 'init', '-q', '-b', 'main');
