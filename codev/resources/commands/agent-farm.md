@@ -654,7 +654,10 @@ afx site [--json] [-p <port>]
 Prints Tower's site status (`GET /api/site`, which `--json` prints as is):
 
 - load averages (1, 5, 15 min) and the CPU count;
-- memory: total, free as the OS reports it, fleet RSS, and RSS by workspace;
+- memory: total; available to new work, with how it was measured (macOS: the kernel's
+  memory-status level, as `memory_pressure` reports it; Linux and Windows:
+  `process.availableMemory()`), or not known with the reason, never the free pages in its place;
+  free as the OS reports it, a detail; fleet RSS, and RSS by workspace;
 - disk: free and total for each volume that holds a known workspace or the agent-farm directory,
   each volume once, with the workspaces on it;
 - each workspace: running or not, its live agents, and its repository (`origin`, with any
@@ -694,6 +697,9 @@ upgrading Codev. Its role prompt is `roles/site-manager.md` (an override at
 
 - It runs in `~/.agent-farm/site-manager/`, its own directory, on the command in
   `shell.siteManager` of `~/.codev/config.json`, else `shell.architect`, else the default.
+  On every launch Tower writes its role there, which opens with what Codev is, and the
+  package's `afx` and `codev` skills (`.claude/skills/`, `.codex/skills/`). A skill missing
+  from the package fails the launch with the reason.
 - Tower starts it when Tower starts, unless `siteManager.enabled` is `false`; Tower restarts it
   when it exits, and reconnects it, conversation and all, after a Tower restart.
 - Its address is `manager`: `afx send manager "…"` from any agent on the Tower. It writes to

@@ -44,7 +44,7 @@ export function getWebKey(): string | null {
   return localStorage.getItem('codev-tower-key');
 }
 
-function getAuthHeaders(): Record<string, string> {
+export function getAuthHeaders(): Record<string, string> {
   const token = getWebKey();
   if (token) {
     // Request authentication (advisory GHSA-xvjp-7748-v88v): Tower reads the

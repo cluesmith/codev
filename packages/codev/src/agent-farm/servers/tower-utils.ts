@@ -690,10 +690,10 @@ export function buildArchitectReconnectRestartOptions(opts: {
 }
 
 /**
- * Serve a static file from the React dashboard dist.
+ * Serve a static file from the React dashboard dist, with any `headers` beside its content type.
  * Returns true if the file was served, false otherwise.
  */
-export function serveStaticFile(filePath: string, res: ServerResponse): boolean {
+export function serveStaticFile(filePath: string, res: ServerResponse, headers: Record<string, string> = {}): boolean {
   if (!fs.existsSync(filePath)) {
     return false;
   }
@@ -703,7 +703,7 @@ export function serveStaticFile(filePath: string, res: ServerResponse): boolean 
 
   try {
     const content = fs.readFileSync(filePath);
-    res.writeHead(200, { 'Content-Type': contentType });
+    res.writeHead(200, { ...headers, 'Content-Type': contentType });
     res.end(content);
     return true;
   } catch {

@@ -331,6 +331,27 @@ export function pidsNamingSocketDir(socketDir: string): number[] {
 }
 
 /**
+ * Spec 2041: end every process whose command line names `socketDir`, the shellpers a test Tower
+ * started there (its Site Manager's and its workspaces'), which outlive it by design. Only for a
+ * socket directory the caller made for its own run, after its Tower has stopped: SIGTERM, then
+ * SIGKILL for any still there after 5 s, and only pids that named the directory when asked.
+ * POSIX only (`ps`).
+ */
+export async function endShellpersNamingSocketDir(socketDir: string): Promise<void> {
+  const pids = pidsNamingSocketDir(socketDir);
+  const remaining = () => pidsNamingSocketDir(socketDir).filter((pid) => pids.includes(pid));
+  for (const pid of pids) {
+    try { process.kill(pid, 'SIGTERM'); } catch { /* already gone */ }
+  }
+  for (let i = 0; i < 50 && remaining().length > 0; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  for (const pid of remaining()) {
+    try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+  }
+}
+
+/**
  * Spec 2041: the shellper pid of the Site Manager in a test Tower's database, or null.
  *
  * `/api/terminals` never lists the Site Manager, so `cleanupAllTerminals` cannot end it. A test

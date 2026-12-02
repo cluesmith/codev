@@ -1338,6 +1338,53 @@ Windows, on 7956f4d52:
   run 46759934266), on different tests each time. Pre-existing and timing-bound; left running,
   named under Flaky Tests.
 
+## #2042's Windows run on 69c51eb71, and phase 9 starts (2 Dec)
+
+#2042 (on builder/spir-2041):
+- **The Windows unit failure was mine.** `spec-2041-machine-scope-readers` compared a map slot
+  with the path as written. On Windows, Tower keys an existing directory by its canonical
+  spelling, which expands the temp directory's 8.3 short name (`RUNNER~1`). Fixed in
+  afd213902: it compares by `workspaceKey()`. Carried to the page branch.
+- **The windows-11-arm probe failed again, for a different reason.** This time it was the
+  `codexSandbox` section (PIR #2037's): the measurement ran, then its `finally` block's
+  `rmSync` hit `EBUSY` on the temp codex install's arm64 binary, still held by codex's sandbox
+  helper. Not changed here (codex lane); the one-line fix is offered to the architect. Named
+  under Flaky Tests.
+- The CI Tower Integration flake in my own test (`spec-2041-site-status.e2e`: the stub codex
+  answered at exactly the 10 s timeout and sometimes won) is fixed in 69c51eb71: the stub never
+  answers.
+
+Phase 9, the Site Manager pane, on builder/spir-2041-page (cut from 69c51eb71, as directed):
+- **Terminal:** `allowImagePaste` (default true), off in the pane. With it off, Cmd+V pastes
+  text only, and a native paste is left to xterm. The Terminal's toolbar and mobile-key styles
+  moved out of `index.css` into `components/terminal.css`, which `index.css` imports first.
+  No other rule targets those selectors, so the dashboard's cascade is unchanged, and the pane
+  imports the same rules rather than a copy. `tower.html` uses none of the class names.
+- **Bundle:** a lib-mode IIFE plus one stylesheet, under stable names in `dist/pane/`.
+  - Target es2022: lowered class fields put esbuild's helpers outside the IIFE, as globals on
+    the host page. The bundle's one global is now `codevSiteManagerPane`, checked in a
+    browser.
+  - Vite insists on a `name` for an IIFE; the entry exports nothing, so nothing is assigned
+    to it.
+- **Pane URLs are relative** (`./api/site-manager/<action>`). The sdk's TowerClient builds
+  absolute `http://host:port` URLs, which would break under `/t/<tower>/`. The socket path is
+  built from the page's directory.
+- **`/pane/` route:** serves exactly the two names, keyless; anything else 404; other methods
+  405. WHATWG URL parsing has already resolved `..` before the route sees the path. Only fixed
+  names are served, so no request path reaches the filesystem.
+- **Tests live in `apps/web/__tests__/`**, the package's convention, not the plan's
+  `src/pane/__tests__`.
+- **Playwright:** `playwright.site-manager.config.ts` runs a fresh Tower with the stub Site
+  Manager. Phases 10 and 11's suites will match its `spec-2041-*` glob.
+  - It reuses the Peers suites' isolation, with its run folder under `socketTempRoot()`.
+    Under macOS's per-user temp directory a shellper's socket path passes the 104-byte limit:
+    the first run's Site Manager failed with `listen EINVAL`.
+  - The teardown ends the stub's shellper, which outlives a stopped Tower by design.
+  - A nightly step was added (port 14103).
+- **Local `apps/web` tests under Node 26:** 96 failures, all `localStorage` undefined. Node
+  26's built-in web storage hides jsdom's. With `--no-experimental-webstorage` all 514 pass.
+  CI runs Node 22. Environment, not code.
+
 ## 2026-12-02 15:30Z — #2042 gate check: two removal fixes (architect's rulings)
 
 An independent integration review of the whole PR found that removal could break a checkout
@@ -1362,8 +1409,281 @@ owner.
   refused outright now, so the fixture moved to `.builders/detached` inside it.
 - Spec open point 5 (always refused), `agent-farm.md` (×2) and the afx skill (×4, hashes
   regenerated) list both refusals.
+
 - Windows run 46913645193 on 1bb2207cd: one failure, mine, in the new test "a worktree whose
   existence cannot be checked". On Windows git lists a worktree with forward slashes, so the
   test's injected probe (`p === listed`, a native path) never matched, and nothing was refused.
   The code was right. The test now matches by `workspaceKey` and expects the path as git gave
   it. All other jobs passed: CLI, install verification, both probes.
+
+## Phase 10: the two-pane landing page (2 Dec, on builder/spir-2041-page)
+
+What it does:
+- `tower.html` is now a frame: the Site Manager pane on the left, the tabs on the right.
+  - Divider: a labelled `separator`. It drags, arrow keys move it, and localStorage remembers it.
+  - Below 768 px: one pane at a time, with a labelled switch.
+  - `?pane=manager` / `?pane=tabs` show one pane alone.
+- Tabs come from a registry (`{id, label, render, onShow, onHide}`).
+  - Home is today's page plus one line about the machine, which links to Machine.
+  - Machine reads `/api/site` every 10 s while it is shown and the browser tab is visible.
+  - The active tab is remembered, with a fallback to Home.
+- The status poll feeds the pane (`codevSiteManagerPane.update`). If the pane's script is missing,
+  the left pane names `afx manager attach`.
+
+Getting the Playwright suites to run:
+- **Workspaces cannot live under the temp directory.** Tower leaves them out of `/api/status`.
+  They also cannot live under a `.builders/` path: that is a builder worktree, never a workspace,
+  so Playwright's `test-results/` will not do when a builder runs it.
+  - They now go under `~/.agent-farm/test-workspaces/<suite>-XXXX/`, the convention the other
+    e2e tests use. Each is a fresh `git init`; afterAll stops them and deletes the folder.
+  - Nothing else in `~/.agent-farm` is touched: the Towers keep their own state directories.
+- **`bash` cannot stand in as an architect.** Tower appends claude's arguments, and bash exits
+  with code 2 on them, so the architect crash-looped. `helpers/architect-stub.mjs` (node) prints
+  a prompt and waits.
+- **The suite read the terminal's frames wrongly.** It read raw socket frames, but each carries
+  a type byte (0x00 control, 0x01 data). `recordSockets` now keeps the data frames, byte removed.
+- **A workspace's architect terminal is listed by its name** (`main`), not as "Architect".
+- **Tab and the terminal.** Tab moves on from where focus was. After a click inside the pane,
+  that leads into the terminal, and xterm keeps Tab for the PTY, as every terminal on the page
+  does. So test 22 reaches the narrow switch from the top of a page loaded narrow, as a keyboard
+  user arrives.
+- **Routes that poll.** Routes that `route.fetch()` a polled endpoint are unrouted with
+  `ignoreErrors` before the test ends.
+- **Playwright's "Page snapshot" in error-context.md can be afterAll's fresh page.** It can show
+  a desktop viewport and stopped workspaces that the failing test never saw. Two false leads came
+  from it before I noticed.
+
+What the screenshots showed:
+- **Workspace names broke at their hyphens.** With the Site Manager beside them, two cards share
+  the right pane, and the card header did not wrap: "two- / pane- / alpha". The header now wraps,
+  putting Restart/Stop on a line of their own only when they don't fit, as the mobile rule
+  already did.
+- **The Site Manager's terminal looked blank.** It was not a pane bug: the terminal flushes its
+  replay on a timer and draws on a WebGL canvas. A debug run showed the replayed banner after
+  about a second, live typing, and the banner again after a reload. The screenshot helper now
+  waits 1.5 s before each capture.
+
+Receipts (local):
+- `playwright.site-manager.config.ts`: 15/15 (phase 9's pane suite, plus `spec-2041-two-pane` 7/7
+  and `spec-2041-machine-tab` 6/6).
+- `peers-panel` (its own isolated config): 9/9.
+- The 6 codev unit files that read `tower.html`: 28/28. `apps/web` `api-url-resolution`: 11/11.
+- `tower-integration`, `tower-cloud-connect` and `pir-1914-ide-link-cloud` run under the default
+  config. Its global setup launches the repository root as the workspace, and from a builder
+  worktree that is a `.builders/` path, which Tower never lists. Its Tower would also use the real
+  `~/.agent-farm`. So they run in CI: `dashboard-e2e.yml`, dispatched on this branch.
+
+### Phase 10 review (iteration 1): codex APPROVE, claude COMMENT
+
+Porch's checks passed first: build, and the full suite in 262 s. CI's `dashboard-e2e.yml` run
+46917055402 on 767d02b7d is green: the default config (`tower-integration`,
+`tower-cloud-connect`, `pir-1914-ide-link-cloud` among them), decisions, peers and site-manager.
+One flake, `spec-823-builder-attribution` N=3, passed on retry; it flakes in all 4 of main's
+last nightly runs too, so it is not mine (named under Flaky Tests).
+
+Claude's points, all fixed in place:
+- **Pane updates are guarded.** `refresh()` now draws today's page first, then calls the
+  pane's `update` inside try/catch. A throw turns the left pane into the fallback, which names
+  the error and `afx manager attach`; it no longer skips `render()` and toasts every 5 s.
+  Tested with a stand-in pane script whose `update` throws.
+- **Home's line marks a stale reading.** When a later `/api/site` read fails, the line keeps
+  the last figures and adds "as read at <time>; the latest read failed: <error>". Tested.
+- **Generated tab panels take `tabindex="0"`**, so Machine, which has no control of its own,
+  is reachable by Tab. Tested in test 22.
+- **`logout()` has no caller on main either.** It is pre-existing dead code. Noted here for
+  phase 11's parity pass, so it does not look for a control that is not there.
+
+Receipts after the fixes: site-manager config 17/17; the 6 unit files 28/28;
+`api-url-resolution` 11/11.
+
+### The refresh at plan-phase:phase_11
+
+The first attempt was refused (receipt-rejected): the execute step found the previous save's
+nonce. My write of the new save had failed, because I had edited `.builder-state.md` twice with
+`sed -i` after the Write tool last read it, and the Write tool refuses a file changed since its
+read. Nothing else wrote the file. I ran the execute step without checking that the write had
+succeeded. On the architect's direction it was retried: read, begin, write, execute. For the
+review.
+
+## Phase 11: cloud proxy and parity coverage
+
+**Prefix stand-in.** `e2e/prefix-stand-in.ts` is a small local reverse proxy. It serves one
+Tower at `/t/<tower>/`, strips the prefix, pipes WebSocket upgrades, refuses anything outside the
+prefix or under `/__tower/`, and puts the cloud's CSP and `X-Frame-Options: SAMEORIGIN` on every
+answer. I did not extend `helpers/stand-in-relay.ts` (the plan said "where it fits"): that file
+is the cloud's half of the Tower-to-Tower wire contract and leaves the browser proxy out on
+purpose (its header says so). The stand-in stamps no key, unlike the cloud's tunnel, so every
+request must carry its own: the stricter case. That is also why `/ide/` is not checked through
+it (a navigation has no key header, and the local `/ide` cookie has `Path=/ide`).
+`CLOUD_CSP` now lives there; the phase 9 pane test imports it instead of keeping a copy.
+
+**Test 26** (`spec-2041-proxy-prefix`, 4 tests). From `/t/<tower>/` and from
+`/t/<tower>/index.html`, every request and socket the page makes stays under the prefix and
+succeeds, checked from both the browser's side and the stand-in's. That covers the pane's two
+files, its terminal socket (carrying the stub's output), the event stream, the polls, `api/site`
+and `api/peer/panel`. Nothing is refused, nothing goes under `/__tower/`, and there are no CSP
+violations or page errors. The Overview link and the terminal links resolve under the prefix and
+open through it. A static scan of the page and the pane bundle, as the proxy serves them, finds
+no `eval`, no `Function` constructor and no `data:` font. A mutation check (`./api/status` made
+absolute) fails the test, so it is not vacuous.
+- **Cloud-served detection now has a browser test.** Until now only a unit test read the source.
+  A second Chromium maps `stand-in.codevos.ai` to loopback (`--host-resolver-rules`). Under that
+  host the page makes no `api/tunnel/` request and draws no cloud control; on localhost it does
+  both.
+
+**Parity** (`spec-2041-parity`, test 20 and test 25). Each inventory action not already driven by
+the four carried-over Playwright files is driven here **twice: locally and under the prefix**.
+Those actions are New Shell (and the shell's full-screen link), Restart (never calls
+`api/stop`, #430), Copy path, Stop → Recent → Start, Launch with autocomplete (including the empty
+input), and the event stream's toast plus browser notification. Each asserts the request it makes
+(URL resolved from the page's own place, method, body) or the URL it opens. Test 25 covers `/` and
+`/index.html` (the pane's socket from both, never under `index.html`), `/workspace/<b64>/` with
+`?tab=` and `?fullscreen=1`, `/ide/`, and the annotator. The `/ide/` check uses a stand-in IDE
+server written into the run's `ide-server.json` for that test only, so the real forward runs.
+- **The spec's inventory is wrong in one place.** It says "Recent workspaces: Start, copy path",
+  but a recent row has no copy-path control on `main` either; only a running card has one.
+  `logout()` has no caller (see phase 10). Both are noted in the test's header, not hunted for.
+
+**Adjacent fix, in place.** The browser notification passed `icon: '/favicon.ico'`. That is an
+absolute path, so behind the cloud it leaves `/t/<tower>/`. Tower serves no favicon file either
+(keyless, so a 401), so the icon never showed. The line is removed; the notification test asserts
+there is no icon.
+
+**Arch docs.** `arch.md` gains Invariant 12 (a NULL `workspace_path` is machine scope, matched in
+the mailbox only through `SCOPE_MATCH`) and a subsection under Agent Farm Internals, "The Site
+Manager and Machine Scope". The hot tier's `global.db` fact is revised in place, with no line
+added: 32 lines, the cap holds.
+
+Two test bugs of my own, caught by running: the per-entry socket baseline was taken after load,
+not before navigating; and the IDE cookie mint answers 204, not 200.
+
+### Phase 11 review (iteration 1): codex APPROVE, claude APPROVE
+
+Claude's two minor notes, both taken in place:
+- **The font check is no stricter than the CSP.** `font-src 'self'` allows a font file served by
+  Tower, so a bare `@font-face` must not fail the scan. `DATA_FONT_PATTERNS` (in
+  `prefix-stand-in.ts`, shared with the phase 9 pane test) matches a `data:` font by its type or
+  as a `data:` URL inside an `@font-face`. Checked by hand: a self-hosted face passes, and both
+  `data:` forms are caught.
+- **A pane control is now driven through the prefix.** Restart posts to
+  `/t/<tower>/api/site-manager/restart` and the terminal follows the new session under the
+  prefix. That pins the plan's "Cloud reach" decision (the control routes are reachable through
+  the cloud on purpose).
+
+Its process notes are for PR 2: it opens after #2042 merges, with its base stated explicitly,
+the Windows run linked, every check green on the reported head, and the architect asked for the
+cloud-staging check. Site Manager suite: 38/38.
+
+## Review phase (2 Dec, ~16:30Z)
+
+- **The page with a real claude Site Manager.** Until now, PR 2's headline criterion ran only with the stub. I ran it once on an isolated Tower (port 54303, its own agent-farm and socket directories, never 4100) with real claude as the Site Manager.
+  - The Site Manager came up *running*, readiness known, about 1 s after launch. The last by-hand pass had left its shellper dead, so this was a fresh spawn resuming the stored conversation.
+  - Headless Chromium on `/`: the left pane read "Running (claude)." with Stop and Restart, and showed the resumed conversation. The right pane had Home and Machine, with Home selected and the machine line.
+  - One socket, `/ws/terminal/<id>`. No page errors. At 390 px the narrow switch showed one pane.
+  - Screenshots: `.manual-2041/pw-phase10/real-claude-*.png` (untracked).
+  - Torn down: the Site Manager was stopped through the route, then the Tower. No process left.
+  - Still open, waiting on the architect: codex (no launches without the go-ahead) and opencode, both for PR 1's attach and whoami and for the page.
+- **Review document** written: `codev/reviews/2041-site-manager-a-machine-scope-a.md`.
+- **Governance docs.** `arch.md`'s Port System gains the port-resolution order. `lessons-learned.md` gains four Testing lessons and two Architecture lessons, and the #1963 bullet is updated in place: afx now follows `CODEV_TOWER_PORT`. The hot tier is unchanged. The governance tests pass, 34/34.
+- **PR 2 is blocked on #2042's merge**, by the architect's standing order. Porch's `pr_exists` check cannot pass until it opens.
+
+## opencode by hand (architect's request, 2 Dec ~16:35Z): it fails before it launches
+
+- **Setup.** Isolated Tower 54313, never 4100, with its own agent-farm directory (`.manual-2041/af-opencode`) and `CODEV_TOWER_SITE_MANAGER_COMMAND=opencode`.
+  - Before launching I checked the opencode binary for self-update. opencode 1.4.0 upgrades itself on launch for a patch release (here through brew) unless `autoupdate: false` or `OPENCODE_DISABLE_AUTOUPDATE` is `1`/`true`. The user's config sets neither, so the Tower ran with `OPENCODE_DISABLE_AUTOUPDATE=1`. `sanitizeAgentEnv` passes it through.
+- **Result: *failed*, before any spawn.** `site-manager.ts` `withRole()` calls `harness.buildRoleInjection` on every fresh launch, and `OPENCODE_HARNESS.buildRoleInjection` throws "OpenCode is only supported as a builder shell, not as an architect shell…".
+  - `afx manager status` and the page's left pane show *failed* with that reason, which is worded for architects, and a Start button. The right pane works.
+  - Screenshot: `.manual-2041/pw-phase10/opencode-failed-desktop.png` (untracked).
+  - No opencode process ran, no opencode log was written, and the version is still 1.4.0.
+- **Why no test caught it.** `spec-2041-site-manager-config` resolves the opencode shell but never builds its launch, and the e2e tests use the stub.
+- **Opencode as configured on this machine:** the last-used model is `mlx-local` / `mlx-community/gemma-4-26b-a4b-it-4bit` at `localhost:8090`, where nothing is listening. There is no `auth.json`, so no cloud provider is signed in. Whether starting makes a model call stays unanswered until it launches.
+- **Proposed fix:** file-based role injection in the Site Manager's own home: `opencode.json` with `instructions: ['.site-manager-role.md']`, and no role arguments.
+- **The architect asked "did the context refresh retry go through?"** Yes: `context_refreshes` acknowledges plan-phase:phase_11 at 15:56:44Z and enter:review at 16:26:00Z.
+- Waiting on the architect: which PR takes the fix (#2042, at the owner's gate, or PR 2).
+
+## The opencode fix and rerun (architect's ruling (a), 2 Dec ~16:37–16:45Z)
+
+- **Ruling.** Fix it where the requirement is claimed, on builder/spir-2041, and update #2042.
+  - Use file-based injection into the Site Manager's own home, with no role arguments, and a failure reason in the Site Manager's own words.
+  - Add a launch test for EVERY harness that builds the real launch.
+  - Do not loosen the throw for architects. Do not set opencode's auto-update variable in the product.
+- **Fix:** 1177c6cdd on builder/spir-2041, pushed; cherry-picked to the page branch as 873aefe5e.
+  - `HarnessProvider.buildDirectoryRoleFiles` (optional). OpenCode implements it, and `getWorktreeFiles` uses the same function, byte-identical.
+  - `withRole(shell, args, role, home)` writes the files into the home (`writeHomeRoleFiles` merges a person's `opencode.json`; one that is not a JSON object stops the launch, naming it) and passes no role arguments.
+  - A harness whose `buildRoleInjection` throws now gives "the Site Manager cannot run on the X harness, which has no way to take its role. Choose another in ~/.codev/config.json…", with the harness's own error as the cause.
+  - `spec-2041-site-manager-launch.test.ts` (10 tests): claude, codex and opencode exactly, a custom harness, the refusal wording, the merge, a non-object file, and architects still refused. There is a row-per-built-in guard. Mutation check: removing opencode's capability fails 3 tests.
+  - Spec R2 amended.
+  - Checks: neighbouring tests 49/49 and 294/294; tsc clean; the new test type-checks strict; the page branch builds, 225/225.
+- **#2042's Windows run:** 46927805488 on 1177c6cdd, dispatched.
+- **Rerun on an isolated Tower** (54313, `OPENCODE_DISABLE_AUTOUPDATE=1` on that Tower only), opencode 1.4.0:
+  - **start:** *running*, readiness unknown ("the render gate has no screen profile for it"). The home holds `.site-manager-role.md` and `opencode.json`; opencode added `$schema` to that file itself. Its log shows it loaded the home's `opencode.json`.
+  - **state:** `afx manager status` agrees with the route.
+  - **identity:** the opencode process has `CODEV_SITE_MANAGER=1` and `CODEV_TOWER_PORT=54313`, no `CODEV_ARCHITECT_NAME`, and its cwd is the home.
+  - **page:** the opencode composer is on the left: Build agent, "Gemma 4 26B A4B MoE (4-bit MLX)", provider MLX Local, no first-run or update dialog. The pane reads running/unknown with Stop and Restart. No page errors, one socket.
+  - **attach:** a PTY at 120x36 got 27 KB of screen (the same composer), then only Ctrl-\. The client detached with exit 0. My first try failed with "no shellper endpoint": my probe lacked the Tower's `NODE_ENV=test`/`AF_TEST_DB`, so it read the wrong database.
+  - **stop:** `afx manager stop` reported stopped, and no opencode process was left. The Tower was then stopped, nothing remained, and opencode is still 1.4.0.
+  - **Model call at start: none in the log.** It made no session and no prompt. Its process held two HTTPS connections, to Cloudflare 172.67.220.122 and GitHub 185.199.108.153, neither a model endpoint; its model is localhost:8090, where nothing listens.
+  - **Not exercised:** whoami by the agent itself, and a turn of conversation. No model answers, and by the architect's order no provider was started or signed in.
+  - **Test-layout artefact:** the test home is under this builder worktree, so opencode shows a git branch, and `afx` there would take itself for a builder. A real `~/.agent-farm/site-manager/` is in no repository.
+- Review document and `lessons-learned.md` (one more Testing lesson) updated.
+- **#2042 green on 1177c6cdd (2 Dec, ~17:25Z).** All 8 PR checks pass. Windows run 46927805488 is green on attempt 2; `spec-2041-site-manager-launch` ran there, 10/10.
+  - Attempt 1 failed only `peer-pipeline.test.ts` › "drains in order against C's per-pair limit, none refused…" (0 of 29 accepted). That is the known Windows flake, a different test in the same file again. Only the failed job was re-run, and the whole file passed, 15/15.
+  - The pull_request runs for 1177c6cdd were created about 15 min after the push (16:55Z). A query of the Actions API by head SHA did not list them in that window.
+
+## codex by hand (architect's go-ahead 17:49Z; ran 17:51–18:00Z)
+
+- **Before:** codex-cli 0.167.0. `~/.codex/skills/.system` = imagegen, openai-docs, review-agent, skill-creator, skill-installer. App-server daemon releases 0.169.0 and 0.173.0, `current` 0.173.0 (listed read-only). This was sent to the architect before launch.
+- **Setup:** an isolated Tower on 54323. Its agent-farm dir is in the scratchpad, in no repository. The driver is `.manual-2041/codex-run/drive-codex.mjs`: node-pty plus @xterm/headless, with no emulator replies forwarded, and keys only to identified screens.
+- **start:** *starting*, then *running (codex; readiness not known)* (`no-region-end`, #1858). The process env has `CODEV_SITE_MANAGER=1` and `CODEV_TOWER_PORT=54323`, and the cwd is the home. The home holds only the role file.
+- **Update dialog** at each fresh launch (start and restart), 0.167.0 → 0.173.0. Handling: matched exactly, "› 1. Update now" seen selected, Down, "› 2. Skip" seen selected, then Enter. codex shows an "✨ Update available!" transcript box instead. No trust or sign-in screen in the out-of-repo home.
+- **whoami by the agent:**
+  - The first turn ran `afx whoami` and was refused ("Cannot determine agent identity…"). It was the installed afx 3.3.8, which predates the spec: codex's login shell puts /opt/homebrew/bin ahead of the Tower's PATH. I reproduced that locally with `zsh -lc`, no codex needed.
+  - A diagnostic turn showed `command -v afx` = /opt/homebrew/bin/afx, with `CODEV_SITE_MANAGER=1` and `CODEV_TOWER_PORT=54323` present. This branch's afx whoami by path gives `type: site-manager / name: manager / address: manager`. So codex passes the identity through.
+- **restart:** a new terminal (3e7f0a43); the old codex and its helper pid exited; the dialog was skipped again.
+- **reconnect:** the test Tower was killed and codex 52441 survived. The new Tower reconnected the same terminal and shellper 52426; *running*, readiness not known; attach showed the same session.
+- **page:** codex on the left (the notice, welcome, empty composer); the pane reads running/readiness not known with Stop and Restart. No page errors, one socket. Screenshots: `.manual-2041/pw-phase10/codex-live-*.png`.
+- **stop:** *stopped*, no codex left; the Tower was stopped; nothing left running.
+- **After:** codex-cli 0.167.0, the same five skill names, daemon unchanged, the owner's two daemon processes (19462, 32580) untouched.
+- **Model:** GPT-6-Astra medium. 2 turns. The "⚠ 1 warning · f2 to view" footer was not opened.
+- **Driver stops (both safe, no key sent):**
+  - codex's post-skip notice used words from the dialog list.
+  - Its glyph animates (`_`→`─`) and has a hair space.
+- **Not changed:** the whoami neither-variable refusal text, which `spec-2041-whoami.test.ts` pins as "today's refusal".
+
+## #2042 merged; PR 2 opened; review phase (2 Dec, 18:39Z on)
+
+- **#2042 merged** with `gh pr merge 2042 --merge --admin`, a merge commit, on head 1177c6c. The architect authorized `--admin` for #2042 only, after branch protection refused a plain merge (it requires 1 approving review). Recorded with `porch done 2041 --merged 2042`.
+- **Page branch onto main:** main merged into `builder/spir-2041-page` (2e5346fa3). The thread conflict resolved to the page side, a superset. **PR 2 is #2043**, and its diff shows only the page. Recorded with `porch done --pr 2043`.
+- **Porch's review lanes stopped** at first: both exited 1 with "No PR found for branch". `consult --type pr` finds the PR through GitHub's search index (`gh pr list --search head:<branch>`), and #2043 was not in it for about 22 minutes. `pr-exists` uses `--head` (the pulls API) and passed at once. The lanes then ran with porch's exact commands. The defect is written up in the review for the architect to file.
+- **Review Tower for the architect:** port 54343, from this branch's build, with a real claude Site Manager.
+  - Its agent-farm dir and two throwaway workspaces are under `~/.cache/codev-2041-review/`: alpha running, beta stopped. Tower refuses workspaces under `.builders/`, and hides those under temp dirs.
+  - The architect rendered the page there himself: three widths, both tabs, both single-pane URLs, a turn in the left pane, no page errors.
+- **Review iteration 1:** codex REQUEST_CHANGES, claude APPROVE. Codex's points were ruled on by the architect:
+  - staging is his, and waits on the owner's sign-in;
+  - the review doc edit is committed;
+  - the screenshots stay local, a recorded departure, because they show a private machine's paths and figures;
+  - the history stands: merge commits, cited IDs.
+
+  Claude's minor items are fixed in place: pane `Cache-Control: no-cache`, the not-ready wording, no Machine timer under `?pane=manager`, Home panel `tabindex`, and a stale test-workspace sweep.
+- **Memory headline (the architect's fix).** The page and `afx site` showed `os.freemem()`, which is free pages only on macOS, so a Mac at ease looked nearly out of memory.
+  - Checked against libuv's source: Node 22's `process.availableMemory()` is the same free pages on macOS; only libuv 1.52 (Node 24) adds inactive and purgeable pages.
+  - Now: `kern.memorystatus_level` × total on macOS (matches `memory_pressure`), `process.availableMemory()` on Linux and Windows, and "not known" with the reason on a failed read.
+  - Labelled with its basis; the free figure stays on the Machine tab as a detail.
+- The review Tower was restarted on the rebuilt branch. The Site Manager's shellper and alpha's survived the restart: *running (claude)*.
+- **Final-build checks:**
+  - unit tests pass: 52 in codev, including the real-Mac `memory_pressure` check, and 31 in apps/web;
+  - the site-status e2e passes, 4/4.
+- **Playwright on the final build: test 26 failed once.** The prefix stand-in logged a 502 for `/api/site` that the browser never saw. The page had abandoned the read when the test navigated, and the stand-in recorded its own destroyed upstream as a 502. Fixed in the stand-in: it now records 499, "client closed request", mirroring the page-side `ERR_ABORTED` rule. The suite was then rerun whole for the screenshots.
+- **The retaken Machine-tab screenshot showed a regression of mine.** The long "Available to new work, by …" label widened the facts grid's `max-content` column and pushed every figure off-screen. `toContainText` passed regardless. Fixed: the basis is a small line under the label, and the column is `fit-content(18em)`. A `toBeInViewport()` check on every figure was added and mutation-checked. The review Tower showed the broken layout from about 19:17Z until the fix (it re-reads the template on every request).
+
+## The owner's addition: the Site Manager knows what Codev is (2 Dec, 20:05Z on)
+
+- The architect held the push for it.
+  - **(1)** The role gains "What Codev is", before the responsibilities, with its facts from the shipped CLAUDE.md template and skills.
+  - **(2)** `prepareSiteManagerHome` writes the role and the package's afx and codev skills into the home on every launch, using codev init's `copySkills` with a new `names` filter. A missing skill fails the launch.
+  - Spec R2 is amended; docs and skill hashes are updated.
+- Launch test: 15/15. Mutation-checked: no skill write fails 8 tests; no section fails 3. The scaffold and init tests are unchanged (22/22).
+- **By hand on the review Tower (real claude, fresh session after `afx manager restart`):**
+  - "What is Codev, and what is a builder?" was answered correctly from the role, with no tool call.
+  - "Which flags does afx workspace remove take?" invoked the afx Skill from its home (`…/site-manager/.claude/skills/afx`), then ran `--help`, and gave the right flags.
+  - My transcript waiter watched the old session file, since the restart began a new one; the answers were read from the new transcript.

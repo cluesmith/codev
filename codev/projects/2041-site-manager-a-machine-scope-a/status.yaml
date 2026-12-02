@@ -1,7 +1,7 @@
 id: '2041'
 title: site-manager-a-machine-scope-a
 protocol: spir
-phase: implement
+phase: review
 plan_phases:
   - id: phase_1
     title: Machine scope in the database
@@ -29,14 +29,14 @@ plan_phases:
     status: complete
   - id: phase_9
     title: The Site Manager pane
-    status: in_progress
+    status: complete
   - id: phase_10
     title: Two-pane landing page with machine tabs
-    status: pending
+    status: complete
   - id: phase_11
     title: Cloud proxy and parity coverage
-    status: pending
-current_plan_phase: phase_9
+    status: complete
+current_plan_phase: null
 gates:
   spec-approval:
     status: approved
@@ -48,10 +48,11 @@ gates:
     approved_at: '2026-12-02T06:19:40.377Z'
   pr:
     status: pending
+    requested_at: '2026-12-02T20:26:20.125Z'
   verify-approval:
     status: pending
 iteration: 1
-build_complete: false
+build_complete: true
 history:
   - iteration: 1
     build_output: ''
@@ -113,7 +114,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_8-iter1-claude.txt
 started_at: '2026-12-02T00:25:51.268Z'
-updated_at: '2026-12-02T13:12:57.772Z'
+updated_at: '2026-12-02T20:26:20.125Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     at: '2026-12-02T06:46:50.288Z'
@@ -138,8 +139,25 @@ context_refreshes:
     acknowledged_at: '2026-12-02T11:51:37.062Z'
   - boundary: plan-phase:phase_9
     at: '2026-12-02T13:03:18.241Z'
+    acknowledged_at: '2026-12-02T14:27:35.571Z'
+  - boundary: plan-phase:phase_10
+    at: '2026-12-02T14:56:05.284Z'
+    acknowledged_at: '2026-12-02T14:57:12.520Z'
+  - boundary: plan-phase:phase_11
+    at: '2026-12-02T15:55:48.393Z'
+    acknowledged_at: '2026-12-02T15:56:44.847Z'
+  - boundary: enter:review
+    at: '2026-12-02T16:24:53.142Z'
+    acknowledged_at: '2026-12-02T16:26:00.673Z'
 pr_history:
   - phase: implement
     pr_number: 2042
     branch: builder/spir-2041
     created_at: '2026-12-02T13:12:57.771Z'
+    merged: true
+    merged_at: '2026-12-02T18:40:05.945Z'
+  - phase: review
+    pr_number: 2043
+    branch: builder/spir-2041-page
+    created_at: '2026-12-02T18:41:42.292Z'
+pr_ready_for_human: true

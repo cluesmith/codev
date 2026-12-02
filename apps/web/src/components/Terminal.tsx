@@ -143,6 +143,13 @@ interface TerminalProps {
    * the live session. Wired to the dashboard's state `refresh`.
    */
   onPermanentClose?: () => void;
+  /**
+   * Whether pasting an image uploads it and pastes its path (Issue #252). Default `true`. The
+   * Site Manager's pane (Spec 2041) turns it off: from Tower's root the upload would go to a
+   * route with no workspace. Text paste is unchanged either way. Read when the terminal
+   * connects, as the other handlers are: a change takes effect with the next `wsPath`.
+   */
+  allowImagePaste?: boolean;
 }
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'];
@@ -183,8 +190,8 @@ async function tryPasteImage(term: XTerm): Promise<boolean> {
  * Handle paste: try image first (via Clipboard API), fall back to text.
  * Used by both the keyboard shortcut handler and the native paste event.
  */
-async function handlePaste(term: XTerm): Promise<void> {
-  if (await tryPasteImage(term)) return;
+async function handlePaste(term: XTerm, allowImagePaste: boolean): Promise<void> {
+  if (allowImagePaste && await tryPasteImage(term)) return;
   // Fall back to text paste
   try {
     const text = await navigator.clipboard?.readText();
@@ -198,7 +205,9 @@ async function handlePaste(term: XTerm): Promise<void> {
  * Handle a native paste event (e.g. from mobile long-press menu or context menu).
  * Checks clipboardData for image files, then falls back to text.
  */
-function handleNativePaste(event: ClipboardEvent, term: XTerm): void {
+function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: boolean): void {
+  // Without image paste, xterm.js handles every native paste itself, as it does text.
+  if (!allowImagePaste) return;
   const items = event.clipboardData?.items;
   if (!items) return;
 
@@ -224,7 +233,7 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm): void {
  * Terminal component — renders an xterm.js instance connected to the
  * node-pty backend via WebSocket using the hybrid binary protocol.
  */
-export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose }: TerminalProps) {
+export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -368,7 +377,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
 
       if (event.key === 'v' || event.key === 'V') {
         event.preventDefault();
-        handlePaste(term);
+        handlePaste(term, allowImagePaste);
         return false;
       }
 
@@ -378,7 +387,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     // Native paste event listener for mobile browsers and context-menu paste.
     // On mobile, users paste via long-press menu which fires a native paste event
     // rather than a keyboard shortcut. This also handles image paste from context menu.
-    const onNativePaste = (e: Event) => handleNativePaste(e as ClipboardEvent, term);
+    const onNativePaste = (e: Event) => handleNativePaste(e as ClipboardEvent, term, allowImagePaste);
     containerRef.current.addEventListener('paste', onNativePaste);
 
     // Block ESC[3J (clear scrollback) — Claude CLI sends this as part of TUI refresh,

@@ -32,6 +32,7 @@ import { version as codevVersion } from '../../version.js';
 import { AGENT_FARM_DIR } from '../lib/tower-client.js';
 import { getGlobalDb } from '../db/index.js';
 import { readOriginUrl, type OriginRead } from '../utils/git-origin.js';
+import { availableMemoryBasis, machineAvailableMemoryDeps, readAvailableMemory, type AvailableMemory } from './available-memory.js';
 import { listProcessCensus, type ProcessCensusEntry } from './process-census.js';
 import { SHELLPER_MARKER } from './shellper-husk-sweep.js';
 import { getInstances } from './tower-instances.js';
@@ -108,6 +109,10 @@ export interface SiteStatusSources {
   cpus(): number;
   totalmem(): number;
   freemem(): number;
+  /** Memory available to new work, as the platform reckons it; throws when it cannot be read. */
+  availableMemory(): Promise<AvailableMemory>;
+  /** How `availableMemory` measures, for when it cannot be read. */
+  availableMemoryBasis: string;
   /** The fleet's memory; throws when the process table or Tower's records cannot be read. */
   fleet(): Promise<FleetMemory>;
   workspaces(): Promise<SiteWorkspaceSource[]>;
@@ -191,9 +196,10 @@ async function readVolumes(sources: SiteStatusSources, workspacePaths: readonly 
 
 /** Read the site's status. Never throws for an unreadable figure: it is null with a reason. */
 export async function readSiteStatus(sources: SiteStatusSources): Promise<SiteStatus> {
-  const [workspaceList, fleet] = await Promise.all([
+  const [workspaceList, fleet, available] = await Promise.all([
     sources.workspaces(),
     sources.fleet().then((value) => ({ value, error: null }), (err: unknown) => ({ value: null, error: message(err) })),
+    sources.availableMemory().then((value) => ({ value, error: null }), (err: unknown) => ({ value: null, error: message(err) })),
   ]);
 
   const [volumes, origins] = await Promise.all([
@@ -219,6 +225,9 @@ export async function readSiteStatus(sources: SiteStatusSources): Promise<SiteSt
     cpus: sources.cpus(),
     memory: {
       total: sources.totalmem(),
+      available: available.value === null ? null : available.value.bytes,
+      availableBasis: available.value === null ? sources.availableMemoryBasis : available.value.basis,
+      availableReason: available.error === null ? null : `could not read the memory available: ${available.error}`,
       free: sources.freemem(),
       fleetRss: fleet.value === null ? null : fleet.value.fleetRssKb * 1024,
       byWorkspace: fleet.value === null
@@ -252,6 +261,8 @@ export function towerSiteStatusSources(shellperSocketDir: () => string | null): 
     cpus: () => os.availableParallelism(),
     totalmem: () => os.totalmem(),
     freemem: () => os.freemem(),
+    availableMemory: () => readAvailableMemory(machineAvailableMemoryDeps(os.totalmem())),
+    availableMemoryBasis: availableMemoryBasis(process.platform),
     fleet: async () => {
       const socketDir = shellperSocketDir();
       if (socketDir === null) throw new Error("Tower's shellper manager is not running");

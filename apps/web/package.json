@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && vite build -c vite.pane.config.ts",
     "preview": "vite preview",
     "test": "vitest run",
     "test:browser": "playwright test",

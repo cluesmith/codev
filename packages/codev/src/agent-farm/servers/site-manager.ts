@@ -31,6 +31,9 @@ import { getGlobalDb } from '../db/index.js';
 import { getSiteManagerRecord, setSiteManagerRecord } from '../state.js';
 import { resolveSiteManagerShell, type SiteManagerShell } from '../utils/config.js';
 import { findSiteManagerRolePath } from '../utils/roles.js';
+import { copySkills, SKILL_PROVIDERS } from '../../lib/scaffold.js';
+import { getSkeletonDir } from '../../lib/skeleton.js';
+import { skillRelDir } from '../../lib/skill-refresh.js';
 import { SITE_MANAGER_ENV, SITE_MANAGER_ENV_VALUE } from '../utils/site-manager-identity.js';
 import { siteManagerHome } from '../utils/site-manager-home.js';
 import { defaultSessionOptions } from '../../terminal/index.js';
@@ -548,6 +551,39 @@ export function writeSiteManagerRole(home: string, opts: { homeDir?: string; ske
   return { content, file };
 }
 
+/** The package's skills the Site Manager is given: the commands it runs (Spec 2041, owner's request 2 Dec). */
+export const SITE_MANAGER_SKILLS = ['afx', 'codev'] as const;
+
+/**
+ * Put the package's `afx` and `codev` skills into the home, for each provider codev init installs
+ * (`.claude/skills/`, `.codex/skills/`), by codev init's own copier. The home is Codev's own
+ * directory, so Tower owns these copies and refreshes them on every launch, as it does the role.
+ * Throws when the package lacks one, which only a broken install can give, and then copies none.
+ * Returns the home-relative directories copied.
+ */
+export function writeSiteManagerSkills(home: string, opts: { skeletonDir?: string } = {}): string[] {
+  const skeletonDir = opts.skeletonDir ?? getSkeletonDir();
+  for (const provider of SKILL_PROVIDERS) {
+    for (const name of SITE_MANAGER_SKILLS) {
+      const rel = skillRelDir(provider, name);
+      if (!fs.existsSync(path.join(skeletonDir, rel, 'SKILL.md'))) {
+        throw new Error(`the Site Manager's ${name} skill (${rel}/SKILL.md) was not found in the installed package`);
+      }
+    }
+  }
+  return copySkills(home, skeletonDir, { names: SITE_MANAGER_SKILLS }).copied;
+}
+
+/**
+ * Ready the home for a launch: the role, and the skills beside it. Both spawn paths (a fresh
+ * start and a reconnect's restart) call this, so every launch refreshes both.
+ */
+export function prepareSiteManagerHome(home: string, opts: { homeDir?: string; skeletonDir?: string } = {}): { content: string; file: string } {
+  const role = writeSiteManagerRole(home, opts);
+  writeSiteManagerSkills(home, { skeletonDir: opts.skeletonDir });
+  return role;
+}
+
 /**
  * The launch's arguments and environment with the role given to the harness. A harness that
  * reads its role from its working directory (OpenCode) gets its files written into the home,
@@ -738,7 +774,7 @@ export function buildSiteManagerRestartOptions(opts: {
   log: Log;
 }): ReconnectRestartOptions {
   const { shell, home, log } = opts;
-  const role = writeSiteManagerRole(home);
+  const role = prepareSiteManagerHome(home);
   const storedSessionId = getSiteManagerRecord()?.sessionId ?? null;
   const launch = resolveSiteManagerLaunch({ shell, home, role, storedSessionId, foreignHolder: false, log });
   if (launch.sessionId !== storedSessionId) persistSessionId(launch.sessionId, shell.harnessName, log);
@@ -1011,7 +1047,7 @@ async function spawnSiteManager(deps: SiteManagerDeps, shell: SiteManagerShell):
     throw new Error('Tower has no shellper session manager, and the Site Manager runs only in a persistent terminal');
   }
   const home = ensureSiteManagerHome(deps.agentFarmDir);
-  const role = writeSiteManagerRole(home);
+  const role = prepareSiteManagerHome(home);
   const storedSessionId = getSiteManagerRecord()?.sessionId ?? null;
 
   // #1224: our own superseded shellper holding the stored conversation is reclaimed; any other

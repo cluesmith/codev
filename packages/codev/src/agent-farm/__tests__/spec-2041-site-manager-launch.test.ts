@@ -1,13 +1,17 @@
 /**
  * Spec 2041 (R2: the Site Manager runs on any supported harness): the Site Manager's real
  * launch, built for EVERY harness, as Tower's spawn builds it: the shell from the machine
- * config, the role written into the home (`writeSiteManagerRole`), then the command, arguments,
+ * config, the role and skills written into the home (`prepareSiteManagerHome`), then the command, arguments,
  * environment and role injection (`resolveSiteManagerLaunch`).
  *
  * Found by hand on 2 Dec 2026: an opencode Site Manager failed before opencode was ever spawned.
  * OpenCode's `buildRoleInjection` refuses (it is for architects, whose directory is the person's
  * repository), and the tests had only resolved the opencode shell, never built its launch. Every
  * built-in harness has a row here, and a harness added without one fails the first test.
+ *
+ * The home also gets the package's `afx` and `codev` skills, by codev init's copier, and the
+ * package's role says what Codev is (the owner's request, 2 Dec): checked per harness against
+ * the package itself, not a stand-in.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -18,15 +22,21 @@ import { resolveSiteManagerShell, type SiteManagerShell } from '../utils/config.
 import { BUILTIN_HARNESSES, OPENCODE_HARNESS, type HarnessProvider } from '../utils/harness.js';
 import {
   ensureSiteManagerHome,
+  prepareSiteManagerHome,
   resolveSiteManagerLaunch,
   splitCommand,
   writeHomeRoleFiles,
-  writeSiteManagerRole,
   SITE_MANAGER_ROLE_FILE,
+  SITE_MANAGER_SKILLS,
   type SiteManagerLaunch,
 } from '../servers/site-manager.js';
+import { SKILL_PROVIDERS } from '../../lib/scaffold.js';
+import { getSkeletonDir } from '../../lib/skeleton.js';
+import { hashSkillDir, skillRelDir } from '../../lib/skill-refresh.js';
 
 const ROLE = 'THE SITE MANAGER ROLE';
+/** The stand-in package's copy of one skill. */
+const skillText = (provider: string, name: string) => `THE ${provider} ${name} SKILL`;
 
 let root: string;
 let home: string;
@@ -41,6 +51,14 @@ beforeEach(() => {
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(path.join(skeleton, 'roles'), { recursive: true });
   fs.writeFileSync(path.join(skeleton, 'roles', 'site-manager.md'), ROLE);
+  for (const provider of SKILL_PROVIDERS) {
+    // Every skill the package ships, so the copy is seen to take only the Site Manager's.
+    for (const name of [...SITE_MANAGER_SKILLS, 'porch']) {
+      const dir = path.join(skeleton, skillRelDir(provider, name));
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'SKILL.md'), skillText(provider, name));
+    }
+  }
   savedEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CODEV_SKIP_RESUME: process.env.CODEV_SKIP_RESUME };
   process.env.HOME = home;
   process.env.USERPROFILE = home;
@@ -58,20 +76,33 @@ afterEach(() => {
 
 /** Tower's spawn, up to the point where it hands the command to the shellper. */
 function buildLaunch(shell: SiteManagerShell): { command: string; launch: SiteManagerLaunch; roleFile: string } {
-  const role = writeSiteManagerRole(smHome, { homeDir: home, skeletonDir: skeleton });
+  const role = prepareSiteManagerHome(smHome, { homeDir: home, skeletonDir: skeleton });
   const launch = resolveSiteManagerLaunch({ shell, home: smHome, role, storedSessionId: null, foreignHolder: false, homeDir: home });
   return { command: splitCommand(shell.command).command, launch, roleFile: role.file };
 }
 
-/** The files in the home besides the role file, with their contents. */
+/** The files at the top of the home besides the role file, with their contents (skills apart). */
 function homeFiles(): Record<string, string> {
   const out: Record<string, string> = {};
   for (const name of fs.readdirSync(smHome)) {
-    if (name === SITE_MANAGER_ROLE_FILE) continue;
+    if (name === SITE_MANAGER_ROLE_FILE || !fs.statSync(path.join(smHome, name)).isFile()) continue;
     out[name] = fs.readFileSync(path.join(smHome, name), 'utf-8');
   }
   return out;
 }
+
+/** Each provider's skills in the home, by name. */
+function homeSkills(): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const provider of SKILL_PROVIDERS) {
+    const dir = path.join(smHome, `.${provider}`, 'skills');
+    out[provider] = fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
+  }
+  return out;
+}
+
+/** Where each harness reads them: the providers codev init installs for a project. */
+const EXPECTED_SKILLS = Object.fromEntries(SKILL_PROVIDERS.map((p) => [p, [...SITE_MANAGER_SKILLS].sort()]));
 
 type Row = {
   config: Parameters<typeof resolveSiteManagerShell>[0];
@@ -126,8 +157,53 @@ describe('the Site Manager launch, for every harness', () => {
       expect(shell.harnessName).toBe(name);
       expect(shell.harness).toBe(BUILTIN_HARNESSES[name]);
       row.expect(buildLaunch(shell));
+      // The afx and codev skills, and no other, copied from the package into the home.
+      expect(homeSkills()).toEqual(EXPECTED_SKILLS);
+      for (const provider of SKILL_PROVIDERS) {
+        for (const skill of SITE_MANAGER_SKILLS) {
+          expect(fs.readFileSync(path.join(smHome, skillRelDir(provider, skill), 'SKILL.md'), 'utf-8')).toBe(skillText(provider, skill));
+        }
+      }
+    });
+
+    it(`${name}: with the package's own role and skills, the role says what Codev is and the skills are the package's`, () => {
+      const shell = resolveSiteManagerShell(row.config);
+      // No stand-in: the installed package's role and skills, as Tower launches it.
+      const role = prepareSiteManagerHome(smHome, { homeDir: home });
+      // The launch builds with it, and the role file every harness is pointed at carries the section.
+      resolveSiteManagerLaunch({ shell, home: smHome, role, storedSessionId: null, foreignHolder: false, homeDir: home });
+      expect(fs.readFileSync(role.file, 'utf-8')).toBe(role.content);
+      const what = role.content.indexOf('## What Codev is');
+      expect(what).toBeGreaterThan(0);
+      expect(what).toBeLessThan(role.content.indexOf('## What you are responsible for'));
+      for (const term of ['A workspace', 'An architect', 'A builder', '`porch`', 'Gates', 'Tower', 'Codev Cloud', 'global.db', '~/.codev/config.json', '.codev/config.json', 'CLAUDE.md']) {
+        expect(role.content.slice(what), term).toContain(term);
+      }
+      expect(homeSkills()).toEqual(EXPECTED_SKILLS);
+      for (const provider of SKILL_PROVIDERS) {
+        for (const skill of SITE_MANAGER_SKILLS) {
+          const rel = skillRelDir(provider, skill);
+          expect(hashSkillDir(path.join(smHome, rel)), rel).toBe(hashSkillDir(path.join(getSkeletonDir(), rel)));
+        }
+      }
     });
   }
+
+  it('every launch refreshes the skills: an edited or stale copy is replaced by the package\'s', () => {
+    const shell = resolveSiteManagerShell({ shell: { siteManager: 'claude' } });
+    buildLaunch(shell);
+    const copy = path.join(smHome, skillRelDir('claude', 'afx'), 'SKILL.md');
+    fs.writeFileSync(copy, 'EDITED');
+    buildLaunch(shell);
+    expect(fs.readFileSync(copy, 'utf-8')).toBe(skillText('claude', 'afx'));
+  });
+
+  it('a skill missing from the package stops the launch with the reason, and no skill is copied', () => {
+    fs.rmSync(path.join(skeleton, skillRelDir('codex', 'codev')), { recursive: true });
+    const shell = resolveSiteManagerShell({ shell: { siteManager: 'claude' } });
+    expect(() => buildLaunch(shell)).toThrow("the Site Manager's codev skill (.codex/skills/codev/SKILL.md) was not found in the installed package");
+    expect(homeSkills()).toEqual({ claude: [], codex: [] });
+  });
 
   it('a custom harness from the machine config: its role arguments, after the configured flags', () => {
     const shell = resolveSiteManagerShell({
