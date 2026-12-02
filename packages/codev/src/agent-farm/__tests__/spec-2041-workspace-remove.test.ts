@@ -33,6 +33,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RemoveRecordsRequest, RemoveRecordsResponse } from '../lib/workspace-removal-contract.js';
 import { findRegisteredWorkspace } from '../utils/workspace-address.js';
+import { workspaceKey } from '../utils/workspace-path.js';
 
 vi.mock('../utils/logger.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/logger.js')>();
@@ -492,12 +493,20 @@ describe('Spec 2041 — refused always, whatever the flags', () => {
     const builder = path.join(ws, '.builders', 'spir-1');
     git(ws, 'worktree', 'add', '-q', '-b', 'builder/spir-1', builder);
     git(builder, 'push', '-q', '-u', 'origin', 'builder/spir-1');
-    const listed = fs.realpathSync(builder);
-    const presence = (p: string) => (p === listed ? { cannotCheck: 'EACCES' } : presenceNoFollow(p));
+    // Matched as Tower keys a path: git lists a worktree with forward slashes on Windows.
+    const key = workspaceKey(fs.realpathSync(builder));
+    const probed: string[] = [];
+    const presence = (p: string) => {
+      if (workspaceKey(path.resolve(p)) !== key) return presenceNoFollow(p);
+      probed.push(p);
+      return { cannotCheck: 'EACCES' };
+    };
     const stand = standInTower([ws]);
 
     const report = await inspectRemoval(ws, deps(stand.tower, { presence }));
-    expect(report.refusals).toEqual([`${listed}, a worktree of the workspace's repository, cannot be checked (EACCES)`]);
+    expect(probed).toHaveLength(1);
+    // Named as git lists it.
+    expect(report.refusals).toEqual([`${probed[0]}, a worktree of the workspace's repository, cannot be checked (EACCES)`]);
     await expect(workspaceRemove({ workspace: ws, yes: true, force: true }, deps(stand.tower, { presence }))).rejects.toThrow(/^Refused: 1 check blocks removing/);
     expect(fs.existsSync(path.join(builder, 'README.md'))).toBe(true);
 

@@ -1362,3 +1362,8 @@ owner.
   refused outright now, so the fixture moved to `.builders/detached` inside it.
 - Spec open point 5 (always refused), `agent-farm.md` (×2) and the afx skill (×4, hashes
   regenerated) list both refusals.
+- Windows run 46913645193 on 1bb2207cd: one failure, mine, in the new test "a worktree whose
+  existence cannot be checked". On Windows git lists a worktree with forward slashes, so the
+  test's injected probe (`p === listed`, a native path) never matched, and nothing was refused.
+  The code was right. The test now matches by `workspaceKey` and expects the path as git gave
+  it. All other jobs passed: CLI, install verification, both probes.
