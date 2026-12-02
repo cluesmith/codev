@@ -453,6 +453,44 @@ once (load ~4): 11434 passed, 2 failed (those two guards, since fixed and re-run
 - **Deviations.**
   - A reconnect re-watches readiness as a launch, because Tower keeps no readiness across a
     restart.
-  - A harness relaunched inside its shellper (auto-restart) is not re-watched; the running
-    watch carries on.
   - The action routes answer 200 even for a failed start; the state says why.
+  - The plan says sampling stops once running. It does once the prompt is read; a screen read
+    as unknown keeps being sampled every 5 s, so a codex Site Manager whose update dialog clears
+    turns to readiness known instead of staying unknown for Tower's life. (claude's review note.)
+
+### Phase 4 consultation, iteration 1 (codex REQUEST_CHANGES, claude APPROVE)
+
+- The codex lane ran as in phases 1 to 3 (bundled codex in exec mode, 106 s), with no auth
+  failure and no difference after the global codex update. The architect ruled that lane stays
+  allowed; interactive codex launches and the Codex home stay off limits.
+- codex 1, **fixed**: readiness was watched only for Tower's own launches. When the shellper
+  relaunched an exited harness, the state stayed *running* even if the new harness stopped at a
+  trust or sign-in prompt. That was my declared deviation; the spec's "after each launch" says
+  otherwise. Now `session-restart` and `session-fresh-restart` for the Site Manager's session
+  start a new watch, with its own grace period and notification. Readings count only once the
+  terminal has drawn after the relaunch, so the exited harness's last ready screen is never
+  read as the new launch's prompt. Four in-process tests, and an e2e: the stub crashes, its
+  shellper relaunches it onto a trust screen, and Tower reports *not ready* with one new
+  notification, then *running* once it is answered. The spec's launch-scoped bullet names
+  relaunches.
+- codex 2, **fixed**: with Tower down, `afx manager attach` failed at its status call, so it
+  could not attach to a Site Manager whose shellper outlives Tower, as `afx attach` can for a
+  builder. It now reads the recorded session from global.db when the connection is refused,
+  and only then (the sdk marks `notRunning`; a timeout still fails). It says so, and its
+  resizes go direct. More than one recorded session is refused. E2e: Tower stopped, attach,
+  resize, detach, Tower restarted and reconnected. Spec amended.
+- codex 3, **not changed, answered**: "cold start not measured". The plan defines the
+  measurement as "claude and codex cold starts in a fresh directory", and that was measured:
+  about 0.41 s each against a 45 s grace. A first launch after a reboot with cold disk caches
+  would need the owner's machine rebooted and, for codex, a codex launch, both off limits now.
+  The thread and evidence README say plainly it was not measured. A boot-cold launch being 100
+  times slower would still be inside the grace. claude's review read the deliverable as met.
+- claude 3, **fixed**: `afx attach` treated Tower's 404 (it holds no such session, as with a
+  stale terminal id) as a refusal and never resized. A 404 means Tower holds no mirror to keep
+  in step, so the session is now resized directly with one line, as when Tower is down. The
+  outcome type is `'resized' | { direct } | { refused }`; unit tests cover both direct reasons.
+- claude 1, for the review: a Site Manager reconnected mid-turn for more than 45 s after a Tower
+  restart can be reported *not ready*, with the folder-trust wording, until the turn ends.
+- claude 4, for the review: the attach client's warn and error lines print after raw mode,
+  among the harness's screen; and `stopped` with "Tower has not started it yet" shows during
+  Tower's boot.

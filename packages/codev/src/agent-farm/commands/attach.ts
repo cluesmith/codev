@@ -171,7 +171,11 @@ export function attachTargetForSession(session: AttachableSessionRow | undefined
 const DETACH_KEY = 0x1c; // Ctrl-\
 
 /** What a resize sent through Tower came to. */
-export type TowerResizeOutcome = 'resized' | 'unreachable' | { refused: string };
+/**
+ * Tower's answer to a resize: done; `direct` (why), when Tower holds no mirror of the session to
+ * keep in step, so the shellper is resized directly; `refused` (why), when it might.
+ */
+export type TowerResizeOutcome = 'resized' | { direct: string } | { refused: string };
 /** Resizes an attached session's terminal through Tower. */
 export type TowerResize = (cols: number, rows: number) => Promise<TowerResizeOutcome>;
 
@@ -189,20 +193,22 @@ export function resizeThroughTower(client: TowerClient, terminalId: string): Tow
       body: JSON.stringify({ cols, rows }),
     });
     if (result.ok) return 'resized';
-    if (result.connectionRefused) return 'unreachable';
+    if (result.connectionRefused) return { direct: 'Tower is not running' };
+    if (result.status === 404) return { direct: 'Tower does not hold this session' };
     return { refused: result.error || `Tower answered ${result.status}` };
   };
 }
 
 /**
  * The attach client's resize: through Tower when the caller gives a way to, else straight to
- * the shellper. With Tower not running it resizes the shellper directly, and says so once; when
- * Tower refuses, it prints the error once and leaves the size as Tower has it, never resizing
- * the shellper behind Tower's back. Resizes run in order.
+ * the shellper. When Tower holds no mirror of the session (Tower not running, or the session
+ * unknown to it) it resizes the shellper directly, and says so once; when Tower refuses, it
+ * prints the error once and leaves the size as Tower has it, never resizing the shellper behind
+ * Tower's back. Resizes run in order.
  */
 export function attachResizer(direct: (cols: number, rows: number) => void, throughTower?: TowerResize): (cols: number, rows: number) => Promise<void> {
   if (!throughTower) return async (cols, rows) => direct(cols, rows);
-  let toldUnreachable = false;
+  let toldDirect = false;
   let toldRefused = false;
   let queue: Promise<void> = Promise.resolve();
   return (cols, rows) => {
@@ -210,10 +216,10 @@ export function attachResizer(direct: (cols: number, rows: number) => void, thro
       // A call that throws is a refusal too: it may have reached Tower.
       const outcome = await throughTower(cols, rows).catch((err: unknown): TowerResizeOutcome => ({ refused: err instanceof Error ? err.message : String(err) }));
       if (outcome === 'resized') return;
-      if (outcome === 'unreachable') {
+      if ('direct' in outcome) {
         direct(cols, rows);
-        if (!toldUnreachable) logger.warn('Tower is not running, so this terminal resized the session directly');
-        toldUnreachable = true;
+        if (!toldDirect) logger.warn(`${outcome.direct}, so this terminal resized the session directly`);
+        toldDirect = true;
         return;
       }
       if (!toldRefused) logger.error(`Tower refused to resize the session to ${cols}x${rows}: ${outcome.refused}; it stays at the size Tower has`);

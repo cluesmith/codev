@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -54,7 +55,7 @@ let client: { waitForReplay: ReturnType<typeof vi.fn> };
 /** The fake terminal; `exitHandlers` are what `watchExit` registered on it. */
 let pty: { attachShellper: ReturnType<typeof vi.fn>; on: ReturnType<typeof vi.fn>; restartOnExit: boolean; command: string; cwd: string };
 let exitHandlers: Array<(code?: number, signal?: string | null) => void>;
-let shellper: Record<string, ReturnType<typeof vi.fn>>;
+let shellper: EventEmitter & Record<string, ReturnType<typeof vi.fn>>;
 const log = vi.fn();
 
 function smRows(): unknown[] {
@@ -85,12 +86,13 @@ beforeEach(() => {
     listSessions: vi.fn(() => []),
   };
   client = { waitForReplay: vi.fn(async () => Buffer.alloc(0)) };
-  shellper = {
+  // The shellper manager is an EventEmitter: the Site Manager listens for harness relaunches.
+  shellper = Object.assign(new EventEmitter(), {
     createSession: vi.fn(async () => client),
     getSessionInfo: vi.fn(() => SHELLPER_INFO),
     killSession: vi.fn(async () => {}),
     reconnectSession: vi.fn(async () => null),
-  };
+  });
   savedEnv = {
     HOME: process.env.HOME,
     CODEV_TOWER_SITE_MANAGER: process.env.CODEV_TOWER_SITE_MANAGER,

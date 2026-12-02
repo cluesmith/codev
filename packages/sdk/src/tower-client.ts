@@ -510,11 +510,16 @@ function isUnknownRoute(result: { status: number; errorCode?: string }): boolean
 }
 
 /** A failed Site Manager request, said the way the address-book read says it. */
-function siteManagerFailure(result: { status: number; error?: string; errorCode?: string }): {
-  ok: false; error: string; unknownRoute?: true; unanswered?: true;
-} {
+/**
+ * A Site Manager call that failed. `unanswered`: Tower gave no answer (not running, or timed
+ * out); `notRunning`, with it: the connection was refused, so Tower is provably not running.
+ */
+export type SiteManagerFailure = { ok: false; error: string; unknownRoute?: true; unanswered?: true; notRunning?: true };
+
+function siteManagerFailure(result: { status: number; error?: string; errorCode?: string; connectionRefused?: boolean }): SiteManagerFailure {
   const failure = { ok: false as const, error: result.error ?? `Tower answered ${result.status}` };
   if (isUnknownRoute(result)) return { ...failure, unknownRoute: true };
+  if (result.connectionRefused) return { ...failure, unanswered: true, notRunning: true };
   return result.status === 0 ? { ...failure, unanswered: true } : failure;
 }
 
@@ -932,7 +937,7 @@ export class TowerClient {
    * timeout, a reset).
    */
   async getSiteManager(): Promise<
-    { ok: true; siteManager: SiteManagerState } | { ok: false; error: string; unknownRoute?: true; unanswered?: true }
+    { ok: true; siteManager: SiteManagerState } | SiteManagerFailure
   > {
     const result = await this.request<SiteManagerState>('/api/site-manager');
     if (!result.ok || result.data === undefined) return siteManagerFailure(result);
@@ -946,7 +951,7 @@ export class TowerClient {
    * the caller reads the state to judge the outcome.
    */
   async siteManagerAction(action: SiteManagerAction): Promise<
-    { ok: true; result: SiteManagerActionResponse } | { ok: false; error: string; unknownRoute?: true; unanswered?: true }
+    { ok: true; result: SiteManagerActionResponse } | SiteManagerFailure
   > {
     const result = await this.request<SiteManagerActionResponse>(
       `/api/site-manager/${action}`,

@@ -359,6 +359,60 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager li
     expect(tower.log()).toContain(`Reconnected the Site Manager → ${before.terminalId}`);
   }, 60_000);
 
+  it('with Tower not running, `afx manager attach` attaches to the recorded session and resizes it directly, saying so', async () => {
+    const before = await state();
+    expect(before.state).toBe('running');
+    // The Site Manager's shellper outlives Tower, as every agent's does.
+    await tower.stop();
+    const attach = loadNodePty().spawn(process.execPath, [AFX, 'manager', 'attach', '-p', String(tower.port)], {
+      name: 'xterm-256color', cols: 80, rows: 24, cwd: tower.home, env: cliEnv(tower),
+    });
+    let output = '';
+    let exited = false;
+    attach.onData((data) => { output += data; });
+    attach.onExit(() => { exited = true; });
+    try {
+      await tower.waitUntil(() => output.includes('Attached to shellper'), 15_000, 'the attach client to attach with Tower down');
+      expect(output).toContain("Tower is not running, so this terminal attaches to the Site Manager's recorded session directly");
+      attach.resize(100, 30);
+      await tower.waitUntil(
+        () => output.includes('Tower is not running, so this terminal resized the session directly'),
+        10_000,
+        'the resize to go straight to the shellper',
+      );
+    } finally {
+      attach.write('\x1c');
+      await tower.waitUntil(() => exited, 10_000, 'the attach client to detach').catch(() => attach.kill());
+      await tower.start();
+      await events.open(tower.base);
+    }
+    expect(output).toContain('Detached.');
+    await waitForState((sm) => sm.state === 'running' && sm.terminalId === before.terminalId, 15_000, 'the reconnected Site Manager to be running');
+  }, 90_000);
+
+  it('a harness its shellper relaunches is watched again: stopped at a trust prompt, it is not ready, with its own notification', async () => {
+    const before = await waitForState((sm) => sm.state === 'running' && sm.readinessKnown, 15_000, 'a running Site Manager');
+    const notified = events.notReady().length;
+    const runs = tower.runs().length;
+    tower.bootScreen('trust');
+    try {
+      // The harness crashes; its shellper relaunches it, and the new run stops at a trust prompt.
+      tower.command('crash');
+      await tower.waitUntil(() => tower.runs().length > runs, 15_000, 'the shellper to relaunch the harness');
+      const notReady = await waitForState((sm) => sm.state === 'not-ready', GRACE_MS + 15_000, 'the relaunched Site Manager to be not ready');
+      expect(notReady).toMatchObject({ terminalId: before.terminalId, readinessKnown: true });
+      await tower.waitUntil(() => events.notReady().length > notified, 5_000, "the relaunch's not-ready notification");
+      expect(events.notReady()).toHaveLength(notified + 1);
+
+      tower.command('screen:ready');
+      const running = await waitForState((sm) => sm.state === 'running', 15_000, 'the answered Site Manager to be running');
+      expect(running).toMatchObject({ terminalId: before.terminalId, readinessKnown: true, reason: null });
+      expect(tower.log()).toContain("The Site Manager's harness is being relaunched; watching for its ready prompt again");
+    } finally {
+      tower.bootScreen('ready');
+    }
+  }, 60_000);
+
   it('the CLI exits non-zero when Tower cannot be asked', async () => {
     const [free] = await freeLoopbackPorts(1);
     for (const args of [['manager', 'start'], ['manager', 'status']]) {

@@ -315,6 +315,8 @@ interface LiveSiteManager {
   harness: string | null;
   /** The render gate's profile for its screen; null when its readiness cannot be read. */
   profile: GateProfile | null;
+  /** Its terminal, whose screen mirror readiness reads; null when none was found. */
+  ptySession: PtySession | null;
   readiness: ReadinessWatch | null;
 }
 
@@ -353,13 +355,29 @@ function serialise<T>(op: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/**
+ * The shellper manager relaunches a harness that exits (`session-restart` after a failing exit,
+ * `session-fresh-restart` after a clean one). Each relaunch of the Site Manager's harness is a
+ * launch: it is watched for its ready prompt again, with its own grace period and notification.
+ */
+const RELAUNCH_EVENTS = ['session-restart', 'session-fresh-restart'] as const;
+
+function onHarnessRelaunch(sessionKey: string): void {
+  const live = _live;
+  if (!live || live.sessionKey !== sessionKey || !live.ptySession || !live.profile) return;
+  _deps?.log('INFO', "The Site Manager's harness is being relaunched; watching for its ready prompt again");
+  watchLaunch(live, live.ptySession, live.profile, Date.now());
+}
+
 export function initSiteManager(deps: SiteManagerDeps): void {
   _deps = deps;
+  for (const event of RELAUNCH_EVENTS) deps.shellperManager?.on(event, onHarnessRelaunch);
 }
 
 /** Forget the module state. The Site Manager's shellper outlives Tower, as every agent's does. */
 export function shutdownSiteManager(): void {
   _live?.readiness?.cancel();
+  for (const event of RELAUNCH_EVENTS) _deps?.shellperManager?.off(event, onHarnessRelaunch);
   _deps = null;
   _live = null;
   _queue = Promise.resolve();
@@ -421,12 +439,26 @@ function goLive(terminalId: string, sessionKey: string, harness: string | null, 
     // Readiness is a report, never a reason to fail a live Site Manager.
     profileFailure = `its screen profile could not be resolved: ${(err as Error).message}`;
   }
-  const live: LiveSiteManager = { terminalId, sessionKey, harness, profile, readiness: null };
+  const live: LiveSiteManager = { terminalId, sessionKey, harness, profile, ptySession: ptySession ?? null, readiness: null };
   _live = live;
   if (!ptySession || !profile) {
     setState('running', { harness, reason: unknownReadinessReason(profileFailure ?? NO_PROFILE_REASON) });
     return;
   }
+  watchLaunch(live, ptySession, profile, null);
+}
+
+/**
+ * Watch one launch of the live Site Manager's harness for its ready prompt: *starting* until it
+ * appears, *not ready* past the grace period (one notification for this launch), *unknown*
+ * when the screen cannot be read. `outputAfter`, for a relaunch: readings count only once the
+ * terminal has drawn since then, so the screen its exited harness left behind is never read as
+ * the new launch's.
+ */
+function watchLaunch(live: LiveSiteManager, ptySession: PtySession, profile: GateProfile, outputAfter: number | null): void {
+  const { harness } = live;
+  live.readiness?.cancel();
+  live.readiness = null;
   setState('starting', { harness });
   let graceMs = SITE_MANAGER_READY_GRACE_MS;
   try {
@@ -435,16 +467,18 @@ function goLive(terminalId: string, sessionKey: string, harness: string | null, 
     _deps?.log('WARN', `${(err as Error).message}; using ${SITE_MANAGER_READY_GRACE_MS} ms`);
   }
   let notified = false;
-  live.readiness = watchReadiness({
+  const watch = watchReadiness({
     graceMs,
-    sample: () => readScreenReadiness(ptySession, profile),
+    sample: async () => (outputAfter !== null && ptySession.lastDataAt <= outputAfter
+      ? { kind: 'not-ready' }
+      : readScreenReadiness(ptySession, profile)),
     onReady: () => {
-      if (_live !== live) return;
+      if (_live !== live || live.readiness !== watch) return;
       live.readiness = null;
       setState('running', { harness });
     },
     onNotReady: () => {
-      if (_live !== live) return;
+      if (_live !== live || live.readiness !== watch) return;
       const reason = notReadyReason(graceMs);
       setState('not-ready', { harness, reason });
       if (notified) return;
@@ -452,10 +486,11 @@ function goLive(terminalId: string, sessionKey: string, harness: string | null, 
       _deps?.notify?.({ type: SITE_MANAGER_NOT_READY_EVENT, title: 'Site Manager not ready', body: reason });
     },
     onUnreadable: (why) => {
-      if (_live !== live) return;
+      if (_live !== live || live.readiness !== watch) return;
       setState('running', { harness, reason: unknownReadinessReason(why), readinessKnown: false });
     },
   });
+  live.readiness = watch;
 }
 
 /** Stop watching the live Site Manager and forget it, leaving its terminal and shellper alone. */

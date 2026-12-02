@@ -14,6 +14,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -67,6 +68,10 @@ interface FakePty {
   cwd: string;
   restartOnExit: boolean;
   gateScreen: SessionScreen;
+  /** When it last drew, as `PtySession.lastDataAt`. */
+  lastDataAt: number;
+  /** Its harness draws this screen. */
+  draw: (screen: keyof typeof STUB_SCREENS) => void;
   attachShellper: ReturnType<typeof vi.fn>;
   on: ReturnType<typeof vi.fn>;
   exit: (code?: number) => void;
@@ -75,7 +80,8 @@ interface FakePty {
 let root: string;
 let savedEnv: Record<string, string | undefined>;
 let ptys: FakePty[];
-let shellper: Record<string, ReturnType<typeof vi.fn>>;
+/** The shellper manager: its calls, and the relaunch events it emits. */
+let shellper: EventEmitter & Record<string, ReturnType<typeof vi.fn>>;
 let notify: ReturnType<typeof vi.fn>;
 /** The command each new fake terminal reports, which decides its screen profile. */
 let ptyCommand: string;
@@ -87,19 +93,25 @@ function newPty(id: string): FakePty {
   const exitHandlers: Array<(code?: number, signal?: string | null) => void> = [];
   const screen = new SessionScreen(80, 24);
   screen.feed(STUB_SCREENS[bootScreen]);
-  return {
+  const pty: FakePty = {
     id,
     command: ptyCommand,
     launchArgs: [],
     cwd: root,
     restartOnExit: false,
     gateScreen: screen,
+    lastDataAt: Date.now(),
+    draw: (name) => {
+      screen.feed(STUB_SCREENS[name]);
+      pty.lastDataAt = Date.now();
+    },
     attachShellper: vi.fn(),
     on: vi.fn((event: string, handler: (code?: number, signal?: string | null) => void) => {
       if (event === 'exit') exitHandlers.push(handler);
     }),
     exit: (code = 1) => { for (const handler of exitHandlers) handler(code, null); },
   };
+  return pty;
 }
 
 function current(): FakePty {
@@ -140,12 +152,12 @@ beforeEach(() => {
     listSessions: vi.fn(() => []),
   };
   let nextPid = 500_000;
-  shellper = {
+  shellper = Object.assign(new EventEmitter(), {
     createSession: vi.fn(async () => ({ waitForReplay: async () => Buffer.alloc(0) })),
     getSessionInfo: vi.fn(() => ({ pid: ++nextPid, startTime: 1, socketPath: `/var/run/codev/sm-${nextPid}.sock`, shellperSessionId: 's', secret: 'k' })),
     killSession: vi.fn(async () => {}),
     reconnectSession: vi.fn(async () => null),
-  };
+  });
   notify = vi.fn();
   savedEnv = {
     HOME: process.env.HOME,
@@ -217,7 +229,7 @@ describe('Spec 2041 — readiness (test 4a, state half)', () => {
     expect(notify).toHaveBeenCalledTimes(1);
 
     // The person answers the prompt.
-    current().gateScreen.feed(STUB_SCREENS.ready);
+    current().draw('ready');
     await vi.advanceTimersByTimeAsync(5_000);
     expect(getSiteManagerStatus()).toMatchObject({ state: 'running', readinessKnown: true, reason: null });
     expect(notify).toHaveBeenCalledTimes(1);
@@ -227,7 +239,7 @@ describe('Spec 2041 — readiness (test 4a, state half)', () => {
     bootScreen = 'trust';
     await startSiteManager();
     await vi.advanceTimersByTimeAsync(30_000);
-    current().gateScreen.feed(STUB_SCREENS.ready);
+    current().draw('ready');
     await vi.advanceTimersByTimeAsync(60_000);
     expect(getSiteManagerStatus()).toMatchObject({ state: 'running', readinessKnown: true });
     expect(notify).not.toHaveBeenCalled();
@@ -245,7 +257,7 @@ describe('Spec 2041 — readiness (test 4a, state half)', () => {
     expect(notify).not.toHaveBeenCalled();
 
     // Once it can be read and is a prompt, readiness is known again.
-    current().gateScreen.feed(STUB_SCREENS.ready);
+    current().draw('ready');
     await vi.advanceTimersByTimeAsync(5_000);
     expect(getSiteManagerStatus()).toMatchObject({ state: 'running', readinessKnown: true, reason: null });
   });
@@ -280,6 +292,68 @@ describe('Spec 2041 — readiness (test 4a, state half)', () => {
     await vi.advanceTimersByTimeAsync(SITE_MANAGER_READY_GRACE_MS + 1_000);
     expect(getSiteManagerStatus().state).toBe('not-ready');
     expect(notify).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Spec 2041 — readiness after the harness is relaunched', () => {
+  /** The shellper key of the live Site Manager's session. */
+  function liveSessionKey(): string {
+    const calls = shellper.createSession.mock.calls;
+    return (calls[calls.length - 1][0] as { sessionId: string }).sessionId;
+  }
+
+  it('a relaunch that stops at a trust prompt is starting, then not ready past the grace, with its own notification', async () => {
+    await startSiteManager();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getSiteManagerStatus().state).toBe('running');
+
+    // The harness exits and the shellper relaunches it; the new harness draws a trust prompt.
+    shellper.emit('session-restart', liveSessionKey(), { restartCount: 1, delay: 2_000 });
+    expect(getSiteManagerStatus()).toMatchObject({ state: 'starting', readinessKnown: true, reason: null });
+    await vi.advanceTimersByTimeAsync(2_000);
+    current().draw('trust');
+    await vi.advanceTimersByTimeAsync(SITE_MANAGER_READY_GRACE_MS);
+    const notReady = getSiteManagerStatus();
+    expect(notReady.state).toBe('not-ready');
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ body: notReady.reason }));
+
+    current().draw('ready');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(getSiteManagerStatus()).toMatchObject({ state: 'running', readinessKnown: true, reason: null });
+  });
+
+  it('the exited harness\'s last screen is never read as the new launch\'s prompt', async () => {
+    await startSiteManager();
+    await vi.advanceTimersByTimeAsync(0);
+    // Its last screen was a ready prompt; the relaunched harness has drawn nothing yet.
+    shellper.emit('session-fresh-restart', liveSessionKey(), { code: 0, signal: null });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(getSiteManagerStatus().state).toBe('starting');
+    current().draw('ready');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(getSiteManagerStatus()).toMatchObject({ state: 'running', readinessKnown: true });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('a relaunch of another session is not the Site Manager\'s', async () => {
+    await startSiteManager();
+    await vi.advanceTimersByTimeAsync(0);
+    shellper.emit('session-restart', 'some-builder-session', { restartCount: 1, delay: 2_000 });
+    await vi.advanceTimersByTimeAsync(SITE_MANAGER_READY_GRACE_MS * 2);
+    expect(getSiteManagerStatus()).toMatchObject({ state: 'running', readinessKnown: true });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('a relaunch after a stop changes nothing', async () => {
+    await startSiteManager();
+    await vi.advanceTimersByTimeAsync(0);
+    const key = liveSessionKey();
+    await siteManagerAction('stop');
+    shellper.emit('session-restart', key, { restartCount: 1, delay: 2_000 });
+    await vi.advanceTimersByTimeAsync(SITE_MANAGER_READY_GRACE_MS * 2);
+    expect(getSiteManagerStatus().state).toBe('stopped');
+    expect(notify).not.toHaveBeenCalled();
   });
 });
 

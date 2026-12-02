@@ -251,7 +251,9 @@ The issue's R1–R8 stand as written; this section states what each means concre
   With the landing page of pull request 2 the prompt is simply visible in the left pane.
   - The word is *not ready*, not "waiting", so it is not confused with Spec 1595's
     `needs-input` ("Waiting on input"), which the Site Manager does not have.
-  - The state is launch-scoped: it covers the first prompt after each launch. A harness that
+  - The state is launch-scoped: it covers the first prompt after each launch, Tower's own and
+    each relaunch of an exited harness by its shellper alike; a relaunch is read only once the
+    new harness has drawn, never from the screen the exited one left. A harness that
     re-prompts later in its life (an expired sign-in) is covered by what covers any agent: mail to
     it is held and the held-mail notice reaches its senders.
   - A cold boot also shows screens that are not a ready prompt, so the grace period is set from
@@ -264,11 +266,16 @@ The issue's R1–R8 stand as written; this section states what each means concre
   Stopping it lasts until it is started again or Tower next starts with it enabled.
   - An attached terminal's resizes go through Tower, so Tower's reading of the screen (readiness,
     and the render gate's) follows the size it is drawn at; `afx attach` does the same for a
-    builder or architect. With Tower not running there is nothing to keep in step: the session
-    is resized directly, and the attach says so in one line. When Tower refuses a resize, the
+    builder or architect. When Tower holds no mirror of the session (Tower not running, or the
+    session unknown to it) there is nothing to keep in step: the session is resized directly,
+    and the attach says so in one line. When Tower refuses a resize, the
     attach prints the error once and keeps the size Tower has; it never resizes the session
     behind Tower's back. (Architect's ruling, phase 4: a resize sent to the shellper alone left
     Tower's 80x24 mirror reading a 120x36 claude as `busy:no-region-end` from its next turn.)
+  - With Tower not running, `afx manager attach` attaches to the Site Manager's recorded
+    session directly (its shellper outlives Tower, as every agent's does), as `afx attach` does
+    for a builder, and says so. More than one recorded session is refused until Tower reconciles
+    them.
   - Which control applies in which state: *starting*, *running* and *not ready* offer Stop and
     Restart; *stopped*, *off* and *failed* offer Start (for *off*, for this Tower session only;
     the config is unchanged). Start leads to *starting*; Stop to *stopped*; Restart is a stop

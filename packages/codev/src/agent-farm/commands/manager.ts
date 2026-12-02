@@ -130,21 +130,54 @@ function siteManagerSessionRow(terminalId: string): AttachableSessionRow | undef
 }
 
 /**
+ * The Site Manager's recorded session, read without Tower: its shellper outlives Tower, as every
+ * agent's does. More than one is a state only Tower can reconcile, so it is refused.
+ */
+function recordedSiteManagerSession(): { terminalId: string; row: AttachableSessionRow } {
+  const rows = getGlobalDb().prepare(`
+    SELECT id, shellper_socket, shellper_pid, shellper_session_id, shellper_secret FROM terminal_sessions
+    WHERE workspace_path IS NULL AND type = 'site-manager'
+  `).all() as Array<AttachableSessionRow & { id: string }>;
+  if (rows.length === 0) {
+    throw new Error('Tower is not running and no Site Manager session is recorded; start Tower with `afx tower start`');
+  }
+  if (rows.length > 1) {
+    throw new Error(`Tower is not running and ${rows.length} Site Manager sessions are recorded; start Tower with \`afx tower start\` to reconcile them`);
+  }
+  const [{ id, ...row }] = rows;
+  return { terminalId: id, row };
+}
+
+/**
  * `afx manager attach`: this terminal becomes a client of the Site Manager's terminal, as
  * `afx attach` is of a builder's. Detaching (Ctrl-\) leaves it running. Its resizes go through
- * Tower, so Tower's reading of the screen follows this terminal's size.
+ * Tower, so Tower's reading of the screen follows this terminal's size. With Tower not running
+ * it attaches to the recorded session directly, as `afx attach` does, and says so.
  */
 export async function managerAttach(options: ManagerOptions = {}): Promise<void> {
-  const sm = await readState(options);
-  if (!sm.terminalId) {
-    throw new Error(
-      `the Site Manager has no terminal: it is ${describeSiteManagerState(sm)}${sm.reason ? ` (${sm.reason})` : ''}; ` +
-      'start it with `afx manager start`',
-    );
+  const client = getTowerClient(options.port);
+  const result = await client.getSiteManager();
+  let terminalId: string;
+  let row: AttachableSessionRow | undefined;
+  if (result.ok) {
+    const sm = result.siteManager;
+    if (!sm.terminalId) {
+      throw new Error(
+        `the Site Manager has no terminal: it is ${describeSiteManagerState(sm)}${sm.reason ? ` (${sm.reason})` : ''}; ` +
+        'start it with `afx manager start`',
+      );
+    }
+    terminalId = sm.terminalId;
+    row = siteManagerSessionRow(terminalId);
+  } else if (result.notRunning) {
+    ({ terminalId, row } = recordedSiteManagerSession());
+    logger.warn("Tower is not running, so this terminal attaches to the Site Manager's recorded session directly");
+  } else {
+    throw towerFailure(result);
   }
-  const target = attachTargetForSession(siteManagerSessionRow(sm.terminalId));
+  const target = attachTargetForSession(row);
   if (!target) {
-    throw new Error(`no shellper endpoint is recorded for the Site Manager's terminal ${sm.terminalId}`);
+    throw new Error(`no shellper endpoint is recorded for the Site Manager's terminal ${terminalId}`);
   }
-  await attachTerminal(target.endpoint, target.auth, { resize: resizeThroughTower(getTowerClient(options.port), sm.terminalId) });
+  await attachTerminal(target.endpoint, target.auth, { resize: resizeThroughTower(client, terminalId) });
 }

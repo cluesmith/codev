@@ -4,9 +4,9 @@
  * with real claude: a PTY resized to 120x36 behind an 80x24 mirror read `busy:no-region-end`
  * from its first turn on, so the render gate held mail.
  *
- * Two cases, kept apart: Tower not reachable (nothing listening, so no mirror to go stale):
- * resize the shellper directly and say so once. Tower reachable and refusing: print the error
- * once and never resize the shellper behind Tower's back.
+ * Two cases, kept apart: Tower holds no mirror of the session (nothing listening, or it does not
+ * know the session): resize the shellper directly and say so once. Tower holding it and refusing:
+ * print the error once and never resize the shellper behind Tower's back.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -44,12 +44,12 @@ describe('Spec 2041 — the attach client resizes through Tower', () => {
 
   it('Tower not reachable: the shellper is resized directly every time, and it says so once', async () => {
     const direct = vi.fn();
-    const resize = attachResizer(direct, towerAnswering('unreachable', 'unreachable'));
+    const resize = attachResizer(direct, towerAnswering({ direct: 'Tower is not running' }, { direct: 'Tower is not running' }));
     await resize(120, 36);
     await resize(100, 30);
     expect(direct.mock.calls).toEqual([[120, 36], [100, 30]]);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toContain('Tower is not running');
+    expect(warn.mock.calls[0][0]).toBe('Tower is not running, so this terminal resized the session directly');
     expect(error).not.toHaveBeenCalled();
   });
 
@@ -114,9 +114,14 @@ describe("Spec 2041 — Tower's answer to a resize", () => {
     expect(request).toHaveBeenCalledWith('/api/terminals/term%201/resize', { method: 'POST', body: JSON.stringify({ cols: 120, rows: 36 }) });
   });
 
-  it('a refused connection, and only that, is unreachable', async () => {
+  it('a refused connection is Tower not running: resize directly', async () => {
     const { client } = clientAnswering({ ok: false, status: 0, error: 'Tower not running', connectionRefused: true });
-    expect(await resizeThroughTower(client, 't')(120, 36)).toBe('unreachable');
+    expect(await resizeThroughTower(client, 't')(120, 36)).toEqual({ direct: 'Tower is not running' });
+  });
+
+  it('a 404 is a session Tower does not hold, so it has no mirror of it: resize directly', async () => {
+    const { client } = clientAnswering({ ok: false, status: 404, error: 'Session t not found' });
+    expect(await resizeThroughTower(client, 't')(120, 36)).toEqual({ direct: 'Tower does not hold this session' });
   });
 
   it("Tower's error is a refusal, with its message", async () => {
