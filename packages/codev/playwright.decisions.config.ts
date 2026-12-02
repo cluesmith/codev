@@ -39,6 +39,8 @@ export default defineConfig({
   // the port (a stale test Tower started with other dirs) fails the run instead of being reused.
   webServer: {
     command: `node dist/agent-farm/servers/tower-server.js ${port}`,
+    // Spec 2041: a Tower Playwright starts never starts a real-harness Site Manager.
+    env: { CODEV_TOWER_SITE_MANAGER: 'off' },
     port: Number(port),
     reuseExistingServer: false,
     timeout: 30_000,

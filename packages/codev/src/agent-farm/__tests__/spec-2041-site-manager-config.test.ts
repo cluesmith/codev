@@ -1,0 +1,257 @@
+/**
+ * Spec 2041 (plan phase 3): the Site Manager's configuration, role and environment.
+ *
+ * - Its command and harness come from the machine config only: `shell.siteManager` →
+ *   `shell.architect` → the default, and `shell.siteManagerHarness` → `shell.architectHarness`
+ *   → detection from the command. A project's or a workspace-local config changes nothing.
+ * - `siteManager.enabled: false` and the test switch keep it off; a test-runner Tower never
+ *   starts a real harness.
+ * - Its role resolves from `~/.codev/roles/` then the package skeleton, never a workspace, and
+ *   is written into its home.
+ * - Its terminal's environment carries its identity and never an architect's.
+ */
+
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadMachineConfig } from '../../lib/config.js';
+import { sanitizeAgentEnv } from '../../lib/agent-env.js';
+import { resolveSiteManagerShell } from '../utils/config.js';
+import { RetiredHarnessError } from '../utils/harness.js';
+import { findSiteManagerRolePath } from '../utils/roles.js';
+import {
+  ensureSiteManagerHome,
+  resolveSiteManagerLaunch,
+  resolveSiteManagerSettings,
+  siteManagerEnv,
+  siteManagerHome,
+  writeSiteManagerRole,
+  SITE_MANAGER_ROLE_FILE,
+} from '../servers/site-manager.js';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
+
+let root: string;
+let home: string;
+let project: string;
+let savedEnv: Record<string, string | undefined>;
+let savedCwd: string;
+
+function writeJson(file: string, value: unknown): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(value));
+}
+
+function writeMachineConfig(value: unknown): void {
+  writeJson(path.join(home, '.codev', 'config.json'), value);
+}
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-config-'));
+  home = path.join(root, 'home');
+  project = path.join(root, 'project');
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(path.join(project, 'codev'), { recursive: true });
+  savedEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  savedCwd = process.cwd();
+  // Tower runs from wherever it was started; a project there must change nothing.
+  process.chdir(project);
+});
+
+afterEach(() => {
+  process.chdir(savedCwd);
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe('command and harness fallback chains', () => {
+  it('shell.siteManager wins over shell.architect', () => {
+    const shell = resolveSiteManagerShell({ shell: { siteManager: 'codex --full-auto', architect: 'claude' } });
+    expect(shell.command).toBe('codex --full-auto');
+    expect(shell.harnessName).toBe('codex');
+  });
+
+  it('without shell.siteManager it takes shell.architect, then the default', () => {
+    expect(resolveSiteManagerShell({ shell: { architect: 'opencode' } })).toMatchObject({ command: 'opencode', harnessName: 'opencode' });
+    expect(resolveSiteManagerShell({})).toMatchObject({ command: 'claude', harnessName: 'claude' });
+  });
+
+  it('an array command is joined, as for architects', () => {
+    expect(resolveSiteManagerShell({ shell: { siteManager: ['codex', '--full-auto'] } }).command).toBe('codex --full-auto');
+  });
+
+  it('harness: shell.siteManagerHarness, then shell.architectHarness, then detection, then claude', () => {
+    expect(resolveSiteManagerShell({ shell: { siteManager: 'mytool', siteManagerHarness: 'codex', architectHarness: 'opencode' } }).harnessName).toBe('codex');
+    expect(resolveSiteManagerShell({ shell: { siteManager: 'mytool', architectHarness: 'opencode' } }).harnessName).toBe('opencode');
+    expect(resolveSiteManagerShell({ shell: { siteManager: '/opt/bin/codex' } }).harnessName).toBe('codex');
+    expect(resolveSiteManagerShell({ shell: { siteManager: 'mytool' } }).harnessName).toBe('claude');
+  });
+
+  it('a retired harness fails closed, as for architects (#1338)', () => {
+    expect(() => resolveSiteManagerShell({ shell: { siteManagerHarness: 'gemini' } })).toThrow(RetiredHarnessError);
+    expect(() => resolveSiteManagerShell({ shell: { siteManager: 'gemini' } })).toThrow(RetiredHarnessError);
+  });
+
+  it('the test stub replaces the command only; the harness is detected from the stub', () => {
+    const shell = resolveSiteManagerShell({ shell: { siteManager: 'codex' } }, 'node /opt/stub/stub.mjs');
+    expect(shell.command).toBe('node /opt/stub/stub.mjs');
+    expect(shell.harnessName).toBe('claude');
+  });
+});
+
+describe('machine config only', () => {
+  beforeEach(() => {
+    // A project config and a workspace-local config that try to choose the Site Manager.
+    const projectChoice = { shell: { siteManager: 'opencode', architect: 'opencode', siteManagerHarness: 'opencode' }, siteManager: { enabled: false } };
+    writeJson(path.join(project, '.codev', 'config.json'), projectChoice);
+    writeJson(path.join(project, '.codev', 'config.local.json'), projectChoice);
+  });
+
+  it('reads ~/.codev/config.json, and neither project layer', () => {
+    writeMachineConfig({ shell: { siteManager: 'codex' } });
+    const shell = resolveSiteManagerShell(loadMachineConfig());
+    expect(shell).toMatchObject({ command: 'codex', harnessName: 'codex' });
+  });
+
+  it('with no machine config it is the default, whatever the project says', () => {
+    expect(resolveSiteManagerShell(loadMachineConfig())).toMatchObject({ command: 'claude', harnessName: 'claude' });
+    const settings = resolveSiteManagerSettings({ CODEV_TOWER_SITE_MANAGER_COMMAND: 'node stub.mjs' });
+    expect(settings.enabled).toBe(true);
+  });
+
+  it('falls back to the machine shell.architect', () => {
+    writeMachineConfig({ shell: { architect: 'codex' } });
+    expect(resolveSiteManagerShell(loadMachineConfig()).command).toBe('codex');
+  });
+
+  it('rejects a malformed siteManager section, naming the key', () => {
+    writeMachineConfig({ siteManager: { enabled: 'yes' } });
+    expect(() => loadMachineConfig()).toThrow(/siteManager\.enabled/);
+    writeMachineConfig({ siteManager: { workspacesDir: 3 } });
+    expect(() => loadMachineConfig()).toThrow(/siteManager\.workspacesDir/);
+    writeMachineConfig({ shell: { siteManager: 7 } });
+    expect(() => loadMachineConfig()).toThrow(/shell\.siteManager/);
+  });
+});
+
+describe('enabled, off, and the test switch', () => {
+  it('the test switch keeps it off whatever the config says', () => {
+    writeMachineConfig({ siteManager: { enabled: true } });
+    const settings = resolveSiteManagerSettings({ CODEV_TOWER_SITE_MANAGER: 'off', CODEV_TOWER_SITE_MANAGER_COMMAND: 'node stub.mjs' });
+    expect(settings).toEqual({ enabled: false, reason: expect.stringContaining('CODEV_TOWER_SITE_MANAGER=off') });
+  });
+
+  it('any other switch value is an error, not a guess', () => {
+    expect(() => resolveSiteManagerSettings({ CODEV_TOWER_SITE_MANAGER: 'on' })).toThrow(/must be "off" or unset/);
+  });
+
+  it('siteManager.enabled: false in the machine config turns it off, and says how to turn it on', () => {
+    writeMachineConfig({ siteManager: { enabled: false } });
+    const settings = resolveSiteManagerSettings({ CODEV_TOWER_SITE_MANAGER_COMMAND: 'node stub.mjs' });
+    expect(settings).toEqual({ enabled: false, reason: expect.stringContaining('siteManager.enabled: false') });
+  });
+
+  it('under a test runner, no stub means no real harness: an error', () => {
+    expect(() => resolveSiteManagerSettings({})).toThrow(/never starts a real harness/);
+  });
+
+  it('with a stub it is enabled and runs the stub', () => {
+    const settings = resolveSiteManagerSettings({ CODEV_TOWER_SITE_MANAGER_COMMAND: 'node /opt/stub/stub.mjs' });
+    expect(settings.enabled && settings.shell.command).toBe('node /opt/stub/stub.mjs');
+  });
+});
+
+describe('the role prompt resolves with no workspace', () => {
+  let skeleton: string;
+
+  beforeEach(() => {
+    skeleton = path.join(root, 'skeleton');
+    fs.mkdirSync(path.join(skeleton, 'roles'), { recursive: true });
+    fs.writeFileSync(path.join(skeleton, 'roles', 'site-manager.md'), 'SKELETON ROLE');
+    // A workspace's copies, where the workspace resolver would look: never read for this role.
+    for (const dir of ['.codev/roles', 'codev/roles']) {
+      fs.mkdirSync(path.join(project, dir), { recursive: true });
+      fs.writeFileSync(path.join(project, dir, 'site-manager.md'), 'WORKSPACE ROLE');
+    }
+  });
+
+  it('the package skeleton, when there is no override', () => {
+    expect(findSiteManagerRolePath({ homeDir: home, skeletonDir: skeleton })).toEqual({
+      path: path.join(skeleton, 'roles', 'site-manager.md'),
+      source: 'bundled',
+    });
+  });
+
+  it('~/.codev/roles/site-manager.md overrides the skeleton', () => {
+    fs.mkdirSync(path.join(home, '.codev', 'roles'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.codev', 'roles', 'site-manager.md'), 'USER ROLE');
+    expect(findSiteManagerRolePath({ homeDir: home, skeletonDir: skeleton })?.source).toBe('local');
+  });
+
+  it('null when neither exists, though a workspace has one', () => {
+    expect(findSiteManagerRolePath({ homeDir: home, skeletonDir: path.join(root, 'nothing') })).toBeNull();
+  });
+
+  it('is written into the home, and refused loudly when missing', () => {
+    const smHome = ensureSiteManagerHome(path.join(root, 'agent-farm'));
+    expect(smHome).toBe(siteManagerHome(path.join(root, 'agent-farm')));
+    expect(fs.statSync(smHome).isDirectory()).toBe(true);
+    const role = writeSiteManagerRole(smHome, { homeDir: home, skeletonDir: skeleton });
+    expect(role).toEqual({ content: 'SKELETON ROLE', file: path.join(smHome, SITE_MANAGER_ROLE_FILE) });
+    expect(fs.readFileSync(role.file, 'utf-8')).toBe('SKELETON ROLE');
+    expect(() => writeSiteManagerRole(smHome, { homeDir: home, skeletonDir: path.join(root, 'nothing') })).toThrow(/site-manager\.md/);
+  });
+
+  it('the skeleton ships it, and our own instance has no dead copy', () => {
+    expect(fs.existsSync(path.join(REPO_ROOT, 'codev-skeleton', 'roles', 'site-manager.md'))).toBe(true);
+    expect(fs.existsSync(path.join(REPO_ROOT, 'codev', 'roles', 'site-manager.md'))).toBe(false);
+  });
+});
+
+describe('the home is under the agent-farm directory', () => {
+  it('site-manager/ under whatever directory Tower uses (#1515)', () => {
+    expect(siteManagerHome('/x/af')).toBe(path.join('/x/af', 'site-manager'));
+  });
+});
+
+describe('its terminal environment', () => {
+  it('carries CODEV_SITE_MANAGER=1 and Tower\'s port, and no architect or builder identity', () => {
+    const env = siteManagerEnv({
+      PATH: '/usr/bin',
+      CODEV_ARCHITECT_NAME: 'main',
+      CODEV_ARCHITECT_WORKSPACE: '/w',
+      CODEV_BUILDER_WORKTREE: '/w/.builders/x',
+      CLAUDECODE: '1',
+    }, 4321);
+    expect(env).toMatchObject({ PATH: '/usr/bin', CODEV_SITE_MANAGER: '1', CODEV_TOWER_PORT: '4321' });
+    for (const key of ['CODEV_ARCHITECT_NAME', 'CODEV_ARCHITECT_WORKSPACE', 'CODEV_BUILDER_WORKTREE', 'CLAUDECODE']) {
+      expect(env).not.toHaveProperty(key);
+    }
+  });
+
+  it('every other terminal Tower starts loses an inherited Site Manager identity', () => {
+    expect(sanitizeAgentEnv({ PATH: '/usr/bin', CODEV_SITE_MANAGER: '1' })).toEqual({ PATH: '/usr/bin' });
+  });
+});
+
+describe('a harness without resume', () => {
+  it('starts fresh with the role and nothing to persist', () => {
+    const shell = resolveSiteManagerShell({ shell: { siteManager: 'codex' } });
+    const smHome = path.join(root, 'sm');
+    const launch = resolveSiteManagerLaunch({
+      shell, home: smHome, role: { content: 'ROLE', file: path.join(smHome, SITE_MANAGER_ROLE_FILE) },
+      storedSessionId: 'stale-id', foreignHolder: false,
+    });
+    expect(launch.sessionId).toBeNull();
+    expect(launch.resumed).toBe(false);
+    expect(launch.args.length).toBeGreaterThan(0);
+    expect(launch.args.join(' ')).not.toContain('stale-id');
+  });
+});

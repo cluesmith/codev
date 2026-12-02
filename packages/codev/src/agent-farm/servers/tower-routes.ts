@@ -213,6 +213,7 @@ import {
   getActiveShellLabels,
   updateTerminalLabel,
 } from './tower-terminals.js';
+import { isSiteManagerTerminal } from './site-manager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1385,7 +1386,9 @@ async function handleTerminalCreate(
 
 function handleTerminalList(res: http.ServerResponse): void {
   const manager = getTerminalManager();
-  const terminals = manager.listSessions();
+  // Spec 2041: the Site Manager's terminal belongs to no workspace, so it is not listed with
+  // the workspace terminals.
+  const terminals = manager.listSessions().filter((session) => !isSiteManagerTerminal(session.id));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ terminals }));
 }

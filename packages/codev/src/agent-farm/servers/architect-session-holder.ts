@@ -17,6 +17,10 @@
  * The policy: reclaim (kill + resume) only OUR OWN superseded shellper, proven
  * by shellper-main.js + matching session id + matching cwd + matching
  * CODEV_ARCHITECT_NAME. Anything else that holds the id is foreign → mint fresh.
+ *
+ * Spec 2041: the Site Manager resumes the same way and has no workspace or
+ * architect name, so its identity is machine scope: shellper-main.js + matching
+ * session id + cwd equal to its home + its identity variable `CODEV_SITE_MANAGER`.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -26,6 +30,7 @@ import { killSessionTree } from '../../lib/process-tree.js';
 import { listProcessCensus } from './process-census.js';
 import { SHELLPER_MARKER, shellperArgvText, shellperTeardownIdentities } from '../../terminal/shellper-cmdline.js';
 import { readJsonStringField } from '../../terminal/shellper-config-field.js';
+import { SITE_MANAGER_ENV, SITE_MANAGER_ENV_VALUE } from '../utils/site-manager-identity.js';
 
 export interface ProcessEntry {
   pid: number;
@@ -64,6 +69,29 @@ export interface ArchitectIdentity {
   architectName: string;
 }
 
+/** Spec 2041: the Site Manager's identity, in machine scope. */
+export interface SiteManagerHolderIdentity {
+  /** Its home directory, the shellper's `cwd`. */
+  siteManagerHome: string;
+}
+
+/** Whose superseded shellper may be reclaimed: an architect's or the Site Manager's. */
+export type SessionHolderIdentity = ArchitectIdentity | SiteManagerHolderIdentity;
+
+function isSiteManagerIdentity(identity: SessionHolderIdentity): identity is SiteManagerHolderIdentity {
+  return 'siteManagerHome' in identity;
+}
+
+/** How a log line names the identity: `Architect 'main'` or `Site Manager`. */
+function describeIdentity(identity: SessionHolderIdentity): string {
+  return isSiteManagerIdentity(identity) ? 'Site Manager' : `Architect '${identity.architectName}'`;
+}
+
+/** The directory a log line names: the workspace, or the Site Manager's home. */
+function identityDirectory(identity: SessionHolderIdentity): string {
+  return isSiteManagerIdentity(identity) ? identity.siteManagerHome : identity.workspacePath;
+}
+
 /**
  * True when `cmdline` is one of OUR OWN shellper processes for `identity`:
  * a `shellper-main.js` whose JSON config carries the matching workspace cwd and
@@ -82,6 +110,26 @@ export function isOwnArchitectShellper(cmdline: string, identity: ArchitectIdent
   const cfgCwd = readJsonStringField(cmdline, 'cwd');
   if (!cfgCwd) return false;
   return hostPaths().sameDirectory(cfgCwd, identity.workspacePath);
+}
+
+/**
+ * Spec 2041: true when `cmdline` is one of OUR OWN shellpers for the Site Manager: a
+ * `shellper-main.js` whose JSON config carries `CODEV_SITE_MANAGER=1` and a cwd equal to its
+ * home. The same airtight gate as for architects: anything not positively confirmed is false.
+ */
+export function isOwnSiteManagerShellper(cmdline: string, identity: SiteManagerHolderIdentity): boolean {
+  if (!cmdline.includes(SHELLPER_MARKER)) return false;
+  if (readJsonStringField(cmdline, SITE_MANAGER_ENV) !== SITE_MANAGER_ENV_VALUE) return false;
+  const cfgCwd = readJsonStringField(cmdline, 'cwd');
+  if (!cfgCwd) return false;
+  return hostPaths().sameDirectory(cfgCwd, identity.siteManagerHome);
+}
+
+/** Whether `cmdline` is our own shellper for `identity`, an architect or the Site Manager. */
+export function isOwnShellper(cmdline: string, identity: SessionHolderIdentity): boolean {
+  return isSiteManagerIdentity(identity)
+    ? isOwnSiteManagerShellper(cmdline, identity)
+    : isOwnArchitectShellper(cmdline, identity);
 }
 
 /**
@@ -142,7 +190,7 @@ export interface SessionHolderClassification {
  */
 export function classifyArchitectSessionHolder(opts: {
   sessionId: string;
-  identity: ArchitectIdentity;
+  identity: SessionHolderIdentity;
   /** Exclude this pid (e.g. Tower's own) from consideration. */
   selfPid?: number;
   /** The process snapshot (see `listProcessEntries`). */
@@ -161,7 +209,7 @@ export function classifyArchitectSessionHolder(opts: {
   for (const { pid, cmdline } of entries) {
     if (opts.selfPid !== undefined && pid === opts.selfPid) continue;
     if (!cmdlineHoldsSession(cmdline, opts.sessionId)) continue;
-    if (isOwnArchitectShellper(cmdline, opts.identity)) {
+    if (isOwnShellper(cmdline, opts.identity)) {
       reclaimable.push(pid);
     } else {
       foreign = true;
@@ -311,7 +359,7 @@ export type ArchitectLogger = (level: 'INFO' | 'WARN' | 'ERROR', message: string
  */
 export async function reconcileArchitectSessionHolder(opts: {
   sessionId: string;
-  identity: ArchitectIdentity;
+  identity: SessionHolderIdentity;
   selfPid?: number;
   log?: ArchitectLogger;
   list?: () => ProcessEntry[] | Promise<ProcessEntry[]>;
@@ -325,7 +373,7 @@ export async function reconcileArchitectSessionHolder(opts: {
     snapshot = await list();
   } catch (err) {
     if (isWindows()) {
-      opts.log?.('WARN', `Architect '${opts.identity.architectName}' session-holder check skipped: ${(err as Error).message}`);
+      opts.log?.('WARN', `${describeIdentity(opts.identity)} session-holder check skipped: ${(err as Error).message}`);
     }
   }
   const { reclaimable, foreign } = classifyArchitectSessionHolder({
@@ -342,7 +390,7 @@ export async function reconcileArchitectSessionHolder(opts: {
   if (foreign) {
     opts.log?.(
       'WARN',
-      `Architect '${opts.identity.architectName}' session ${shortId}… is held by a foreign process; minting a fresh session (holder left untouched) in ${opts.identity.workspacePath}`,
+      `${describeIdentity(opts.identity)} session ${shortId}… is held by a foreign process; minting a fresh session (holder left untouched) in ${identityDirectory(opts.identity)}`,
     );
     return { foreignHolder: true, reclaimedPids: [] };
   }
@@ -353,7 +401,7 @@ export async function reconcileArchitectSessionHolder(opts: {
 
   opts.log?.(
     'WARN',
-    `Architect '${opts.identity.architectName}' session ${shortId}… is held by our own superseded shellper(s) [${reclaimable.join(', ')}]; reaping to reclaim the conversation in ${opts.identity.workspacePath}`,
+    `${describeIdentity(opts.identity)} session ${shortId}… is held by our own superseded shellper(s) [${reclaimable.join(', ')}]; reaping to reclaim the conversation in ${identityDirectory(opts.identity)}`,
   );
   const { startTimes, jobNames } = shellperTeardownIdentities(snapshot ?? [], reclaimable);
   const reap = opts.reap ?? ((pids: number[]) => reapShellpers(pids, { startTimes, jobNames }));
@@ -363,7 +411,7 @@ export async function reconcileArchitectSessionHolder(opts: {
     // The holder may still be alive: resuming would collide, so mint fresh.
     opts.log?.(
       'WARN',
-      `Architect '${opts.identity.architectName}' session ${shortId}… could not be reclaimed (${(err as Error).message}); minting a fresh session in ${opts.identity.workspacePath}`,
+      `${describeIdentity(opts.identity)} session ${shortId}… could not be reclaimed (${(err as Error).message}); minting a fresh session in ${identityDirectory(opts.identity)}`,
     );
     return { foreignHolder: true, reclaimedPids: [] };
   }

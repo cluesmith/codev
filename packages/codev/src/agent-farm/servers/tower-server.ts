@@ -66,6 +66,7 @@ import {
 import { handleRequest, deliverCronMessage } from './tower-routes.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
 import { shutdownDelayedSends } from './delayed-send.js';
+import { initSiteManager, shutdownSiteManager, adoptSiteManagerSessions, startSiteManager } from './site-manager.js';
 import type { RouteContext } from './tower-routes.js';
 import { setCodevConfigNotifier, stopAllCodevConfigWatchers } from './codev-config-watcher.js';
 import { agentStateStore, AGENT_STATE_CHANGED } from './agent-state/store.js';
@@ -251,6 +252,10 @@ async function gracefulShutdown(signal: string): Promise<void> {
 
   // 7. Tear down instance module (Spec 0105 Phase 3)
   shutdownInstances();
+
+  // 7b. Spec 2041: forget the Site Manager's handle. Its shellper keeps running, as every
+  // agent's does, and the next Tower reconnects it.
+  shutdownSiteManager();
 
   // 8. Tear down terminal module (Spec 0105 Phase 4) — shuts down terminal manager
   shutdownTerminals();
@@ -721,6 +726,10 @@ async function bootSequence(): Promise<void> {
 
   log('INFO', 'Shellper session manager initialized');
 
+  // Spec 2041: the Site Manager's module, before the reconcile, which hands it the Site
+  // Manager's persisted row through `adoptMachineScopeSessions`.
+  initSiteManager({ log, towerPort: port, shellperManager, agentFarmDir: AGENT_FARM_DIR });
+
   // Spec 0105 Phase 4: Initialize terminal management module
   initTerminals({
     log,
@@ -728,6 +737,7 @@ async function bootSequence(): Promise<void> {
     shellperManager,
     registerKnownWorkspace,
     getKnownWorkspacePaths,
+    adoptMachineScopeSessions: adoptSiteManagerSessions,
   });
 
   // Issue #1047 observability: periodically report terminal ring-buffer
@@ -904,6 +914,11 @@ async function bootSequence(): Promise<void> {
   // below is maintenance or background service startup: it must not gate the
   // API, and none of it is a prerequisite for a correct response.
   markBootComplete();
+
+  // Spec 2041: start the Site Manager unless the reconcile reconnected it or it is turned
+  // off. After the #341 orphan sweep, which must never see a just-spawned shellper, and
+  // never awaited: a Site Manager that cannot start never delays or fails Tower's start.
+  startSiteManager().catch((err) => log('ERROR', `Site Manager start failed: ${(err as Error).message}`));
 
   // Issue #1227: run the stricter husk sweep once at startup too, same
   // ordering requirement as killOrphanedShellpers (must run after

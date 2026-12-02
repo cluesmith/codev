@@ -46,7 +46,9 @@ import {
   createIsolatedAgentFarmDir,
   encodeWorkspacePath,
   isPortListening,
+  endSiteManagerShellper,
   pidsNamingSocketDir,
+  siteManagerShellperPid,
   removeIsolatedAgentFarmDir,
   startTower,
   waitFor,
@@ -81,6 +83,11 @@ export class HarnessTower {
   readonly output: string[] = [];
   /** Workspaces activated here, deactivated at teardown (which is what ends their shellpers). */
   readonly workspaces: string[] = [];
+  /**
+   * Spec 2041: the stub command this Tower runs as its Site Manager, given by `startTwoTowers`;
+   * null (the default) runs none. Teardown ends its shellper, which no deactivation reaches.
+   */
+  siteManagerCommand: string | null = null;
 
   constructor(
     /** `a` or `b`, for messages. */
@@ -113,6 +120,10 @@ export class HarnessTower {
       SHELLPER_SOCKET_DIR: this.socketDir,
       HOME: this.home,
       AF_TEST_PEER_BACKOFF_MS: String(HARNESS_PEER_BACKOFF_MS),
+      // Spec 2041: `startTower` keeps the Site Manager off; a stub turns it on here.
+      ...(this.siteManagerCommand
+        ? { CODEV_TOWER_SITE_MANAGER: '', CODEV_TOWER_SITE_MANAGER_COMMAND: this.siteManagerCommand }
+        : {}),
     };
   }
 
@@ -357,6 +368,8 @@ export interface TwoTowersOptions {
   slugs?: [string, string];
   /** The two Towers' ports. Default: two the OS gives as free (`freeLoopbackPorts`). */
   ports?: [number, number];
+  /** Spec 2041: a stub command to run as a Tower's Site Manager. Default: neither runs one. */
+  siteManager?: { a?: string; b?: string };
 }
 
 /** How a process ended, or `null` while it runs. */
@@ -454,6 +467,9 @@ export async function startTwoTowers(options: TwoTowersOptions = {}): Promise<Tw
   let stopped: Promise<TeardownReport> | null = null;
   const stop = (): Promise<TeardownReport> => (stopped ??= teardown(relay, [a, b], dirs));
 
+  a.siteManagerCommand = options.siteManager?.a ?? null;
+  b.siteManagerCommand = options.siteManager?.b ?? null;
+
   try {
     [a.port, b.port] = options.ports ?? ((await freeLoopbackPorts(2)) as [number, number]);
     await a.start();
@@ -474,7 +490,11 @@ async function teardown(relay: StandInRelay, towers: HarnessTower[], dirs: strin
     if (tower.handle) {
       for (const workspacePath of [...tower.workspaces]) await tower.deactivate(workspacePath).catch(() => {});
     }
+    // Spec 2041: no deactivation ends the Site Manager's shellper; read its pid while the
+    // database exists, and end it once Tower (which would restart it) has stopped.
+    const siteManagerPid = tower.siteManagerCommand ? siteManagerShellperPid(tower.dbPath) : null;
     await tower.stop();
+    await endSiteManagerShellper(siteManagerPid, tower.socketDir);
     removeIsolatedAgentFarmDir(tower.agentFarmDir);
   }
   await relay.stop();

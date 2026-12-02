@@ -48,6 +48,8 @@ export default defineConfig({
   },
   webServer: {
     command: `node dist/agent-farm/servers/tower-server.js ${port}`,
+    // Spec 2041: a Tower Playwright starts never starts a real-harness Site Manager.
+    env: { CODEV_TOWER_SITE_MANAGER: 'off' },
     port,
     reuseExistingServer: true,
     timeout: 30_000,

@@ -251,3 +251,73 @@ once (load ~4): 11434 passed, 2 failed (those two guards, since fixed and re-run
       (`SiteManagerState` arrives in phase 4), not only the wiring.
     - `handleInboxRelease` throws (500) on a machine-scope row instead of a structured 409. That
       path is unreachable by design (remote mail is never machine scope), so it is left as is.
+
+## Phase 3 — the Site Manager session (2026-12-01)
+
+- **What landed.** `servers/site-manager.ts` owns the Site Manager's session. It starts with
+  Tower in machine scope, in `<agent-farm dir>/site-manager/`, with the role written there on
+  every launch. Its command and harness come from the machine config only (`loadMachineConfig`:
+  the global and user layers, never a project's or a workspace-local one):
+  `shell.siteManager` → `shell.architect` → the default, and `shell.siteManagerHarness` →
+  `shell.architectHarness` → detection. The role resolves from `~/.codev/roles/` and then the
+  package skeleton, never through the workspace resolver. The new role prompt is
+  `codev-skeleton/roles/site-manager.md`; there is no copy under `codev/roles/`.
+- **Launch mirrors the architects'.** A stored conversation is resumed only when the harness
+  owns it, and then with no role injection and with a precomputed fresh fallback for the
+  crash-loop guard. A new id is minted for a held or unowned one, and `CODEV_SKIP_RESUME=1`
+  forces fresh. A clean exit reruns fresh (#1264). The #1224 holder reconcile has a
+  machine-scope identity: a shellper is the Site Manager's own when it is `shellper-main.js`
+  with `CODEV_SITE_MANAGER=1` and its cwd is the home.
+- **Where reconnect sits.** The startup reconcile hands the machine-scope rows it sets aside
+  to the module through an injected hook (`adoptMachineScopeSessions`, so there is no import
+  cycle). They are reconnected there, before the #341 orphan sweep. A fresh spawn waits until
+  after `markBootComplete()` and is fire-and-forget, so an un-aged sweep never sees a
+  just-spawned shellper, and a slow or failing Site Manager never delays Tower.
+- **Rules I added beyond the plan:**
+  - Configured off, a live persisted Site Manager is stopped and its row removed. The identity
+    record is kept.
+  - Settings that cannot be read (a malformed config or a retired harness) still reconnect a
+    live Site Manager, without an auto-restart. It is never killed on uncertainty.
+  - A second live row is stopped: there is one Site Manager.
+  - A persisted Site Manager whose process is alive but cannot be reached is never started
+    twice. It reports *failed* with the shellper pid.
+  - The command is checked on PATH (`findOnHostPath`) before spawning, so a missing harness
+    fails with its reason instead of crash-looping.
+  - Under a test runner, Tower refuses to start a real harness unless it is given a stub.
+  - `sanitizeAgentEnv` strips `CODEV_SITE_MANAGER`. A Tower started from the Site Manager's own
+    shell must not make every terminal it spawns the Site Manager.
+- **Never workspace-shaped.**
+  - Its terminal handle is held in the module, never in `workspaceTerminals`.
+  - `GET /api/terminals` and the tunnel's metadata skip it (`isSiteManagerTerminal`).
+  - The phase 1 readers already left the machine-scope row out of every workspace listing.
+- **The off switch, everywhere a Tower is started outside the product:**
+  - `startTower` (off before `...extraEnv`) and so `two-towers` (which takes an opt-in stub per
+    Tower, and ends that stub's shellper at teardown);
+  - the three Playwright configs' `webServer.env`. Deviation: the plan named
+    `e2e/global-setup.ts`, but Playwright starts the webServer before globalSetup, and
+    global-setup only calls the API.
+  - the four direct e2e spawners and the three Windows tests;
+  - five evidence scripts, the VS Code cockpit harness and `scripts/windows-probe.mjs`. These
+    run outside vitest, so without the switch they would start a real Claude Site Manager.
+  - `spec-2041-test-tower-switch.test.ts` finds 18 launchers and fails on any that neither sets
+    the switch off nor gives a stub.
+- **States now:** running, stopped, off and failed. Phase 4 adds starting and not-ready, the
+  routes, `afx manager` and the status contract.
+- **Tests:**
+  - `spec-2041-site-manager-config` (the fallback chains, machine config only, the switch, the
+    test-runner guard, the role, the environment). It caught a real bug: the validator returned
+    early when there was no `siteManager` section, so a malformed `shell.siteManager` was
+    accepted. Fixed.
+  - `spec-2041-session-holder` (test 15b).
+  - `spec-2041-site-manager-session.e2e` (tests 1, 2, 3, 4-off, 5 and 6 on a test Tower, plus
+    test 2 and the tunnel metadata in the two-Tower harness), with the stub
+    `helpers/site-manager-stub.mjs`.
+  - `spec-2041-site-manager.windows` (test 8's first half; it runs on the Windows workflow).
+- **Finding: the startup husk sweep races a fresh spawn.** `tower-server.ts` awaits
+  `runHuskSweep()` right after `markBootComplete()`, while the Site Manager's fire-and-forget
+  spawn is in flight. A just-spawned shellper is briefly unregistered and childless, and only
+  the husk grace (one hour by default) keeps it safe. An e2e run with
+  `SHELLPER_HUSK_GRACE_MS=0` had its Site Manager shellper reaped before it reported its info
+  ("Invalid shellper info JSON"). That is a test setting, not a product path. An architect
+  launched on demand has the same exposure. The e2e test now keeps the default grace. With a
+  live child, a shellper is never a husk candidate anyway.

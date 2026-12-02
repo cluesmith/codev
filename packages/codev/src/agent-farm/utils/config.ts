@@ -11,7 +11,7 @@ import type { Config, UserConfig, ResolvedCommands } from '../types.js';
 import { getSkeletonDir } from '../../lib/skeleton.js';
 import { loadConfig } from '../../lib/config.js';
 import type { CodevConfig } from '../../lib/config.js';
-import { resolveHarness, RetiredHarnessError, type HarnessProvider, type CustomHarnessConfig } from './harness.js';
+import { resolveHarness, detectHarnessFromCommand, RetiredHarnessError, type HarnessProvider, type CustomHarnessConfig } from './harness.js';
 import { logger } from './logger.js';
 import { defaultInteractiveShell } from '../../lib/platform.js';
 import type { ResolvedWorktreeConfig, WorktreeDevUrl, ResolvedActivityHooks, ActivityHook, ActivityEvent } from '@cluesmith/codev-types';
@@ -285,6 +285,36 @@ export function getArchitectHarness(workspaceRoot?: string): HarnessProvider {
     userConfig?.harness as Record<string, CustomHarnessConfig> | undefined,
     architectCmd,
   );
+}
+
+/** The Site Manager's command and harness (Spec 2041). */
+export interface SiteManagerShell {
+  /** The command line, env vars expanded. */
+  command: string;
+  harness: HarnessProvider;
+  /** The harness's name: the configured one, else the one detected from the command, else claude. */
+  harnessName: string;
+}
+
+/**
+ * The Site Manager's command and harness, from a machine config (`loadMachineConfig`), never a
+ * project's. Command: `shell.siteManager`, then `shell.architect`, then the default. Harness:
+ * `shell.siteManagerHarness`, then `shell.architectHarness`, then detection from the command,
+ * the architect's rules. `commandOverride` (the test stub) replaces the command only.
+ *
+ * A retired or unknown harness throws, as for architects (#1338).
+ */
+export function resolveSiteManagerShell(config: CodevConfig, commandOverride?: string): SiteManagerShell {
+  const shell = config.shell ?? {};
+  const command = commandOverride
+    || resolveCommand(shell.siteManager ?? shell.architect, DEFAULT_COMMANDS.architect);
+  const explicitHarness = shell.siteManagerHarness ?? shell.architectHarness;
+  const harness = resolveHarness(
+    explicitHarness,
+    config.harness as Record<string, CustomHarnessConfig> | undefined,
+    command,
+  );
+  return { command, harness, harnessName: explicitHarness ?? detectHarnessFromCommand(command) ?? 'claude' };
 }
 
 /**

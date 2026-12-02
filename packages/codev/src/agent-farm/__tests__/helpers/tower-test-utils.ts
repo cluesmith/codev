@@ -6,9 +6,10 @@
 
 import { spawn, execFileSync, ChildProcess } from 'node:child_process';
 import { join, resolve } from 'node:path';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import net from 'node:net';
+import Database from 'better-sqlite3';
 import { ensureLocalKey } from '@cluesmith/codev-core/auth';
 import { terminalWsProtocols } from '@cluesmith/codev-types';
 import { socketTempRoot } from './socket-temp-root.js';
@@ -221,6 +222,9 @@ export async function startTower(
       AF_TEST_DB: `test-${actualPort}.db`,
       SHELLPER_SOCKET_DIR: socketDir,
       CODEV_AGENT_FARM_DIR: agentFarmDir,
+      // Spec 2041: a test Tower never starts a real-harness Site Manager. A test that wants one
+      // sets this to '' in `extraEnv` and gives a stub in CODEV_TOWER_SITE_MANAGER_COMMAND.
+      CODEV_TOWER_SITE_MANAGER: 'off',
       ...extraEnv,
     },
   });
@@ -314,6 +318,41 @@ export function pidsNamingSocketDir(socketDir: string): number[] {
     .split('\n')
     .filter((line) => line.includes(socketDir))
     .map((line) => Number.parseInt(line.trim(), 10));
+}
+
+/**
+ * Spec 2041: the shellper pid of the Site Manager in a test Tower's database, or null.
+ *
+ * `/api/terminals` never lists the Site Manager, so `cleanupAllTerminals` cannot end it. A test
+ * that enables one reads its pid here while the database still exists, stops its Tower, then
+ * ends it with {@link endSiteManagerShellper}.
+ */
+export function siteManagerShellperPid(dbPath: string): number | null {
+  if (!existsSync(dbPath)) return null;
+  const db = new Database(dbPath, { readonly: true, fileMustExist: true });
+  try {
+    const row = db.prepare("SELECT shellper_pid FROM terminal_sessions WHERE type = 'site-manager'").get() as
+      | { shellper_pid: number | null }
+      | undefined;
+    return row?.shellper_pid ?? null;
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Spec 2041: end a Site Manager shellper a stopped test Tower left behind, and only while that
+ * pid is still a process naming the Tower's own socket directory (never a reused pid). Called
+ * after the Tower stops: a live Tower would restart it. POSIX only, as {@link pidsNamingSocketDir}.
+ */
+export async function endSiteManagerShellper(pid: number | null, socketDir: string): Promise<void> {
+  if (pid === null || !pidsNamingSocketDir(socketDir).includes(pid)) return;
+  try { process.kill(pid, 'SIGTERM'); } catch { return; }
+  for (let i = 0; i < 50; i++) {
+    if (!pidsNamingSocketDir(socketDir).includes(pid)) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
 }
 
 /**
