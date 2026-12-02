@@ -384,7 +384,13 @@ Refused whatever the flags:
   file-system boundary;
 - an entry whose kind cannot be determined: its directory listing and `lstat` disagree (on
   Windows, a reparse point that is not a symlink or junction, such as a mounted volume or a cloud
-  placeholder), a link whose target cannot be read, or an entry that cannot be read.
+  placeholder), a link whose target cannot be read, or an entry that cannot be read;
+- a path whose existence cannot be checked (a worktree, a submodule's git entry, or the argument
+  read as a path): only "no such file" means missing, and any other error is named with its code;
+- a workspace holding its repository's git data while a worktree of that repository lies outside
+  it: deleting the workspace would leave that checkout without its git data. Each is named;
+  remove it first (`git worktree remove`, or `afx workspace remove` if it is a workspace Tower
+  knows). Builder worktrees inside the workspace are deleted with it.
 
 Links inside the tree, Windows junctions included, are removed as links: deletion never follows
 one, and what it points at is not touched. The dry run lists every link that leads out of the

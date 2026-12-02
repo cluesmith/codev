@@ -804,6 +804,18 @@ Confirmed by the owner at the first spec review: it starts automatically, in bot
     junction (a mounted volume, a cloud placeholder, any other type), a link whose target cannot
     be read, or an entry whose stat fails. It is refused, never guessed at. Volume mount points
     stay refused.
+  - *(architect's ruling, 2 Dec 2026)* a target that holds its repository's common git directory
+    while a linked worktree of that repository (one git does not mark prunable) lies outside the
+    target: deleting the target would leave that checkout on disk without its git data, and a
+    workspace Tower knows there broken with its records intact. The nesting check above compares
+    filesystem ancestry only, so it does not see this. The report names each outside worktree and
+    says to remove it first (`git worktree remove`, or `afx workspace remove` if it is a workspace
+    Tower knows). Builder worktrees inside the tree are unaffected, and a target that is itself a
+    linked worktree (its main checkout elsewhere) is not refused for this.
+  - *(architect's ruling, 2 Dec 2026)* a path whose existence cannot be checked: only ENOENT and
+    ENOTDIR mean missing. Any other error from the existence check (of a worktree, a submodule's
+    git entry, or the argument read as a path) is a refusal naming the path and its code, never
+    read as missing.
 - **Refused unless `--force`** — unsaved work, judged from local state only (it does not fetch,
   and its report says so):
   - uncommitted changes or untracked (not ignored) files;

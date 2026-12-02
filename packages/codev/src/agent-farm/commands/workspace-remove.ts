@@ -13,6 +13,11 @@
  * - a target that is itself a symbolic link; a filesystem root, the home directory, the Site
  *   Manager's home or the agent-farm directory, or anything inside or holding one of them;
  * - a target inside another known workspace, or holding one;
+ * - a target holding its repository's git data while a worktree of that repository lies outside
+ *   it: deleting the target would leave that checkout without its git data (architect's ruling,
+ *   2 Dec 2026). Each is named, with how to remove it first;
+ * - a path whose existence cannot be checked: only ENOENT and ENOTDIR mean missing, and any other
+ *   error is a refusal naming the path and its code, never read as missing;
  * - a tree holding a mount point (an entry on another device than the root), or an entry whose
  *   kind cannot be determined: its directory listing and `lstat` disagree (on Windows, a reparse
  *   point that is not a symlink or junction, such as a mounted volume or a cloud placeholder), a
@@ -156,12 +161,32 @@ export interface IgnoredSummary {
   entries: string[];
 }
 
+/**
+ * Whether a path exists, not following a link. Only ENOENT and ENOTDIR mean missing; any other
+ * failure is `cannotCheck` with its code, which removal refuses rather than read as missing.
+ */
+export type Presence = 'present' | 'missing' | { cannotCheck: string };
+
+export function presenceNoFollow(p: string): Presence {
+  try {
+    fs.lstatSync(p);
+    return 'present';
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing';
+    return { cannotCheck: code ?? (err as Error).message };
+  }
+}
+
 interface InspectContext {
   git: GitRunner;
-  exists: (p: string) => boolean;
+  presence: (p: string) => Presence;
   realpath: (p: string) => string;
   /** The workspace root, for naming trees relative to it. */
   workspaceRoot: string;
+  /** The other workspaces Tower knows, to name one an outside worktree is. */
+  otherWorkspaces: string[];
+  refusals: string[];
   unsaved: string[];
   ignored: IgnoredSummary[];
   notes: Set<string>;
@@ -226,7 +251,12 @@ async function inspectWorktree(entry: WorktreeEntry, repo: string, ctx: InspectC
   for (const gitlink of parseGitlinks(staged.stdout)) {
     const submodule = path.join(entry.path, gitlink);
     // An uninitialized submodule has no repository of its own: nothing in it to lose.
-    if (!ctx.exists(path.join(submodule, '.git'))) continue;
+    const initialized = ctx.presence(path.join(submodule, '.git'));
+    if (initialized === 'missing') continue;
+    if (initialized !== 'present') {
+      ctx.refusals.push(`${path.join(submodule, '.git')} cannot be checked (${initialized.cannotCheck}), so whether the submodule ${nameOf(submodule, ctx)} holds work is not known`);
+      continue;
+    }
     if (depth >= MAX_SUBMODULE_DEPTH) {
       ctx.unsaved.push(`${nameOf(submodule, ctx)}: submodules nest deeper than ${MAX_SUBMODULE_DEPTH} levels and were not checked`);
       continue;
@@ -280,26 +310,66 @@ async function inspectRepository(repo: string, ctx: InspectContext, depth: numbe
     ctx.unsaved.push(`${where}: its worktrees cannot be listed (${list.error})`);
     return;
   }
+  // Whether deleting the workspace deletes the repository's git data, on which every worktree of it
+  // depends: the common git directory lies inside the workspace (it is the main checkout).
+  const holdsGitData = depth === 0 ? await holdsCommonGitDir(repo, ctx) : false;
   // git lists the repository's main checkout first.
   for (const [index, entry] of parseWorktreeList(list.stdout).entries()) {
-    // A missing worktree has nothing left on disk to lose; a bare entry has no files.
-    if (entry.bare || entry.prunable || !ctx.exists(entry.path)) continue;
+    // A bare entry has no files; a prunable one is gone from disk, with nothing left to lose.
+    if (entry.bare || entry.prunable) continue;
+    const presence = ctx.presence(entry.path);
+    if (presence === 'missing') continue;
+    if (presence !== 'present') {
+      ctx.refusals.push(`${entry.path}, a worktree of ${where === 'the workspace' ? "the workspace's repository" : where}, cannot be checked (${presence.cannotCheck})`);
+      continue;
+    }
     const isInspected = samePath(entry.path, repo, ctx.realpath);
     if (!isInspected && depth === 0) {
       const name = nameOf(entry.path, ctx);
       if (isWithin(workspaceKey(ctx.workspaceRoot), workspaceKey(path.resolve(ctx.realpath(entry.path))))) {
         ctx.builderWorktrees.push(name);
+      } else if (holdsGitData !== false) {
+        ctx.refusals.push(outsideWorktreeRefusal(name, entry.path, holdsGitData, ctx));
       } else if (index === 0) {
         ctx.notes.add(
           `The workspace is a linked worktree; its repository's main checkout, ${name}, is not deleted (git keeps a stale `
           + 'worktree record, which `git worktree prune` clears), but it is checked too, so its unsaved work also counts.',
         );
       } else {
-        ctx.notes.add(`The worktree ${name} lies outside the workspace; removing the workspace deletes its git data, so it is checked too.`);
+        ctx.notes.add(`The worktree ${name} lies outside the workspace and is not deleted; it is checked too, so its unsaved work also counts.`);
       }
     }
     await inspectWorktree(entry, repo, ctx, depth);
   }
+}
+
+/**
+ * Whether the repository's common git directory lies inside the workspace, so that deleting the
+ * workspace deletes it: true, false, or why it cannot be told (then it is taken as true, and a
+ * worktree outside is refused).
+ */
+async function holdsCommonGitDir(repo: string, ctx: InspectContext): Promise<boolean | string> {
+  const common = await ctx.git(repo, ['rev-parse', '--git-common-dir']);
+  if (!common.ok) return common.error;
+  const dir = path.resolve(repo, common.stdout.trim());
+  return isWithin(workspaceKey(ctx.workspaceRoot), workspaceKey(path.resolve(ctx.realpath(dir))));
+}
+
+/**
+ * A worktree of the workspace's repository that lies outside the workspace, while the workspace
+ * holds the repository's git data (architect's ruling, 2 Dec 2026): deleting the workspace would
+ * leave that checkout on disk without its git data, and a workspace Tower knows there broken with
+ * its records intact. The filesystem nesting checks cannot see this. No flag overrides it.
+ */
+function outsideWorktreeRefusal(name: string, worktree: string, holdsGitData: true | string, ctx: InspectContext): string {
+  const why = holdsGitData === true
+    ? 'the workspace holds the git data it depends on, so deleting the workspace would leave it broken'
+    : `whether the workspace holds the git data it depends on cannot be checked (${holdsGitData})`;
+  const known = ctx.otherWorkspaces.some((other) => samePath(other, worktree, ctx.realpath));
+  const first = known
+    ? `It is a workspace Tower knows: remove it first with \`afx workspace remove ${name}\`.`
+    : `Remove it first with \`git worktree remove ${name}\`.`;
+  return `${name} is a worktree of the workspace's repository outside the workspace, and ${why}. ${first}`;
 }
 
 // ============================================================================
@@ -459,6 +529,8 @@ export interface WorkspaceRemoveDeps {
   tower?: TowerRemovalCall;
   git?: GitRunner;
   treeFs?: TreeFs;
+  /** Whether a path exists, not following a link (default {@link presenceNoFollow}). */
+  presence?: (p: string) => Presence;
   /** Delete the tree. Default: link-safe, never crossing a device, never guessing an entry's kind. */
   removeTree?: (p: string) => Promise<void>;
   cwd?: string;
@@ -472,15 +544,6 @@ function realpathOr(p: string): string {
     return fs.realpathSync(p);
   } catch {
     return p;
-  }
-}
-
-function existsNoFollow(p: string): boolean {
-  try {
-    fs.lstatSync(p);
-    return true;
-  } catch {
-    return false;
   }
 }
 
@@ -516,7 +579,12 @@ type ResolvedTarget = { ok: true; path: string; by: 'name' | 'path' } | { ok: fa
  * name that also leads, as a path, to something that exists and is not that workspace is
  * refused as ambiguous, and so is a name several workspaces answer to.
  */
-async function resolveTarget(written: string, given: string, tower: TowerRemovalCall): Promise<ResolvedTarget> {
+async function resolveTarget(
+  written: string,
+  given: string,
+  tower: TowerRemovalCall,
+  presence: (p: string) => Presence,
+): Promise<ResolvedTarget> {
   // No name holds a path separator, so this is a path, and Tower is not asked.
   if (path.isAbsolute(written) || /[\\/]/.test(written)) return { ok: true, path: given, by: 'path' };
   const answer = await tower({ workspacePath: given, dryRun: true, name: written });
@@ -527,7 +595,15 @@ async function resolveTarget(written: string, given: string, tower: TowerRemoval
 
   const fullPath = 'Pass the full path of the one you mean.';
   if (named.ok) {
-    if (!existsNoFollow(given)) return { ok: true, path: named.workspacePath, by: 'name' };
+    const asPath = presence(given);
+    if (asPath === 'missing') return { ok: true, path: named.workspacePath, by: 'name' };
+    if (asPath !== 'present') {
+      return {
+        ok: false,
+        refusal: `"${written}" is the name of the workspace ${named.workspacePath}, but whether it is also the path ${given} `
+          + `from this directory cannot be checked (${asPath.cannotCheck}). ${fullPath}`,
+      };
+    }
     // The name and the path agree: the path, as written.
     if (samePath(given, named.workspacePath, realpathOr)) return { ok: true, path: given, by: 'path' };
     return {
@@ -548,7 +624,8 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
   const tower = deps.tower ?? towerRemovalCall();
   const git = deps.git ?? runGit;
   const asPath = path.resolve(deps.cwd ?? process.cwd(), expandHomePath(workspace));
-  const resolved = await resolveTarget(workspace, asPath, tower);
+  const presence = deps.presence ?? presenceNoFollow;
+  const resolved = await resolveTarget(workspace, asPath, tower, presence);
   const given = resolved.ok ? resolved.path : asPath;
 
   const report: RemovalReport = {
@@ -575,7 +652,9 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
   try {
     stats = fs.lstatSync(given);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+    const code = (err as NodeJS.ErrnoException).code;
+    // Only ENOENT and ENOTDIR mean it is not there.
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') {
       report.refusals.push(`${given} cannot be checked (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})`);
       return report;
     }
@@ -647,9 +726,11 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
 
   const ctx: InspectContext = {
     git,
-    exists: existsNoFollow,
+    presence,
     realpath: realpathOr,
     workspaceRoot: target,
+    otherWorkspaces: check.otherWorkspaces,
+    refusals: report.refusals,
     unsaved: report.unsaved,
     ignored: report.ignored,
     notes: new Set(),
@@ -779,7 +860,9 @@ function remainingEntries(target: string): string {
     const left = fs.readdirSync(target);
     return left.length === 0 ? `${target} (empty)` : `${target}: ${sample(left)}`;
   } catch {
-    return existsNoFollow(target) ? `${target} (cannot be listed)` : 'nothing';
+    const presence = presenceNoFollow(target);
+    if (presence === 'missing') return 'nothing';
+    return presence === 'present' ? `${target} (cannot be listed)` : `${target} (cannot be checked: ${presence.cannotCheck})`;
   }
 }
 
