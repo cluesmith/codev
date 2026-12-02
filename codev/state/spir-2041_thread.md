@@ -1626,3 +1626,6 @@ cloud-staging check. Site Manager suite: 38/38.
   - **Not exercised:** whoami by the agent itself, and a turn of conversation. No model answers, and by the architect's order no provider was started or signed in.
   - **Test-layout artefact:** the test home is under this builder worktree, so opencode shows a git branch, and `afx` there would take itself for a builder. A real `~/.agent-farm/site-manager/` is in no repository.
 - Review document and `lessons-learned.md` (one more Testing lesson) updated.
+- **#2042 green on 1177c6cdd (2 Dec, ~17:25Z).** All 8 PR checks pass. Windows run 46927805488 is green on attempt 2; `spec-2041-site-manager-launch` ran there, 10/10.
+  - Attempt 1 failed only `peer-pipeline.test.ts` › "drains in order against C's per-pair limit, none refused…" (0 of 29 accepted). That is the known Windows flake, a different test in the same file again. Only the failed job was re-run, and the whole file passed, 15/15.
+  - The pull_request runs for 1177c6cdd were created about 15 min after the push (16:55Z). A query of the Actions API by head SHA did not list them in that window.
