@@ -194,6 +194,7 @@ export function readClaudeVersion(bin: string, env: NodeJS.ProcessEnv = process.
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: CLAUDE_PREFLIGHT_TIMEOUT_MS,
+      windowsHide: true,
       ...launch.options,
     });
   } catch (err) {
@@ -243,7 +244,8 @@ function execFileText(
   options: { timeout: number; env?: Record<string, string>; windowsVerbatimArguments?: true },
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(command, args, { ...options, encoding: 'utf-8' }, (error, stdout, stderr) => {
+    // Tower runs this with no console: on Windows an unhidden child opens a window (#1919).
+    execFile(command, args, { ...options, encoding: 'utf-8', windowsHide: true }, (error, stdout, stderr) => {
       if (!error) {
         resolve(stdout);
         return;
@@ -398,6 +400,7 @@ export function readClaudeAuthStatus(bin: string, env: Record<string, string>): 
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: CLAUDE_PREFLIGHT_TIMEOUT_MS,
+      windowsHide: true,
       ...launch.options,
     });
   } catch (err) {

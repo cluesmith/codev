@@ -689,3 +689,9 @@ Verification:
   device equals `stat(stateDir).dev`, non-zero, with free and total space. It skips on macOS and
   type-checks here; it runs on the Windows workflow.
 - The residue check is OK.
+- porch's tests check (the full suite, 526 files) failed one test the first time:
+  `windows-console-spawn-guard.test.ts` (#1919). `lib/claude-cli.ts` is now reachable from Tower
+  (site-status → harness-checks → claude-cli), and its three `execFile`/`execFileSync` calls had
+  no `windowsHide`, so Tower's claude check would have opened a console window on Windows. They
+  now pass `windowsHide: true` (a no-op on POSIX). This was a real catch by a structural test,
+  not a flake. porch's check then runs the suite a second time, as it must.
