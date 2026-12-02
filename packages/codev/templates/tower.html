@@ -33,9 +33,14 @@
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background: var(--bg-primary);
       color: var(--text-primary);
-      min-height: 100vh;
       padding: 0;
       font-size: 16px;
+      /* Spec 2041: the header, then the two panes filling the rest; each pane scrolls on its own. */
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
     }
 
     /* Header */
@@ -1014,7 +1019,316 @@
       gap: 12px;
       margin-top: 24px;
     }
+
+    /* ======================================================================
+       Two panes (Spec 2041): the Site Manager on the left, the machine's tabs
+       (Home, Machine) on the right, with a divider between them. Below 768px
+       one pane is shown at a time, behind the pane switch. ?pane=manager and
+       ?pane=tabs show one pane alone (data-pane on the frame).
+       ====================================================================== */
+    .site-frame {
+      --site-manager-width: 40%;
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+    }
+
+    .site-manager-column {
+      flex: 0 0 var(--site-manager-width);
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .site-manager-pane-host {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .site-manager-pane-host[hidden] {
+      display: none;
+    }
+
+    .site-manager-pane-host > * {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+
+    .site-manager-missing {
+      padding: 24px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    .site-manager-missing h2 {
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 12px;
+      color: var(--text-primary);
+    }
+
+    .site-manager-missing p + p {
+      margin-top: 8px;
+    }
+
+    .site-manager-missing code {
+      background: var(--bg-tertiary);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 14px;
+    }
+
+    .pane-divider {
+      flex: 0 0 6px;
+      background: var(--border);
+      cursor: col-resize;
+      touch-action: none;
+    }
+
+    .pane-divider:hover,
+    .pane-divider.dragging {
+      background: #444;
+    }
+
+    .pane-divider:focus-visible {
+      outline: none;
+      background: var(--accent);
+    }
+
+    body.pane-dragging {
+      cursor: col-resize;
+      user-select: none;
+    }
+
+    .tabs-column {
+      flex: 1 1 0;
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .site-tabs {
+      display: flex;
+      gap: 4px;
+      padding: 0 32px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .site-tab {
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      font-size: 15px;
+      padding: 12px 16px;
+    }
+
+    .site-tab:hover {
+      color: var(--text-primary);
+    }
+
+    .site-tab[aria-selected="true"] {
+      color: var(--text-primary);
+      border-bottom-color: var(--accent);
+    }
+
+    .site-tab:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+
+    .site-tab-panel {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+    }
+
+    .site-tab-panel[hidden] {
+      display: none;
+    }
+
+    /* The running workspaces' grid follows the width of its pane as well as the window's. */
+    #content {
+      container-type: inline-size;
+    }
+
+    @container (max-width: 1100px) {
+      .instances-3,
+      .instances-many {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @container (max-width: 640px) {
+      .instances-2,
+      .instances-3,
+      .instances-many {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .pane-switch {
+      display: none;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .pane-switch-btn {
+      flex: 1;
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-tertiary);
+      color: var(--text-secondary);
+      font-size: 15px;
+      cursor: pointer;
+    }
+
+    .pane-switch-btn[aria-pressed="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: white;
+    }
+
+    .site-frame[data-pane="manager"] .tabs-column,
+    .site-frame[data-pane="manager"] .pane-divider,
+    .site-frame[data-pane="tabs"] .site-manager-column,
+    .site-frame[data-pane="tabs"] .pane-divider {
+      display: none;
+    }
+
+    .site-frame[data-pane="manager"] .site-manager-column {
+      flex: 1 1 auto;
+    }
+
+    @media (max-width: 767px) {
+      .site-frame {
+        flex-direction: column;
+      }
+
+      .site-frame[data-pane="both"] .pane-switch {
+        display: flex;
+      }
+
+      .pane-divider {
+        display: none;
+      }
+
+      .site-manager-column {
+        flex: 1 1 auto;
+      }
+
+      .site-frame[data-pane="both"][data-narrow-pane="tabs"] .site-manager-column,
+      .site-frame[data-pane="both"][data-narrow-pane="manager"] .tabs-column {
+        display: none;
+      }
+
+      .site-tabs {
+        padding: 0 12px;
+      }
+    }
+
+    /* Home's one line about the machine, which links to the Machine tab. */
+    .machine-summary {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 4px 16px;
+      padding: 16px 32px 0;
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+
+    .link-btn {
+      background: none;
+      border: none;
+      color: var(--accent);
+      cursor: pointer;
+      font-size: 14px;
+      padding: 0;
+      text-decoration: underline;
+    }
+
+    /* The Machine tab */
+    .machine {
+      padding: 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+
+    .machine-meta {
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    .machine-error {
+      color: #ef4444;
+      font-size: 14px;
+    }
+
+    .machine-facts {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 6px 24px;
+      font-size: 15px;
+    }
+
+    .machine-facts dt {
+      color: var(--text-muted);
+    }
+
+    .machine-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    .machine-table th,
+    .machine-table td {
+      text-align: left;
+      vertical-align: top;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .machine-table th {
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .machine-table .path {
+      font-family: monospace;
+      font-size: 12px;
+      color: var(--text-muted);
+      overflow-wrap: anywhere;
+    }
+
+    .figure-unavailable {
+      color: #eab308;
+    }
+
+    @media (max-width: 600px) {
+      .machine-summary {
+        padding: 12px 12px 0;
+      }
+
+      .machine {
+        padding: 12px;
+      }
+    }
   </style>
+  <!-- The Site Manager pane (Spec 2041), built from apps/web. Without it the left pane says how to reach the Site Manager. -->
+  <link rel="stylesheet" href="pane/site-manager-pane.css">
+  <script src="pane/site-manager-pane.js" defer></script>
 </head>
 <body>
   <header class="header">
@@ -1027,57 +1341,85 @@
     </div>
   </header>
 
-  <main class="main">
-    <div id="content">
-      <div class="loading">
-        <div class="spinner"></div>
-        <p>Loading workspaces...</p>
+  <div class="site-frame" id="site-frame" data-pane="both" data-narrow-pane="tabs">
+    <div class="pane-switch" role="group" aria-label="Pane shown">
+      <button type="button" class="pane-switch-btn" id="pane-switch-manager" aria-pressed="false" aria-controls="site-manager-column" onclick="showNarrowPane('manager')">Site Manager</button>
+      <button type="button" class="pane-switch-btn" id="pane-switch-tabs" aria-pressed="true" aria-controls="tabs-column" onclick="showNarrowPane('tabs')">Tabs</button>
+    </div>
+
+    <div class="site-manager-column" id="site-manager-column">
+      <div class="site-manager-pane-host" id="site-manager-pane"></div>
+      <div class="site-manager-missing" id="site-manager-missing" hidden>
+        <h2>Site Manager</h2>
+        <p id="site-manager-missing-reason">The Site Manager's pane is not built into this Tower, so its terminal cannot be shown here.</p>
+        <p>Reach it from a terminal with <code>afx manager attach</code>.</p>
       </div>
     </div>
 
-    <div id="recents-container"></div>
+    <div class="pane-divider" id="pane-divider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize the Site Manager pane" aria-controls="site-manager-column" aria-valuemin="20" aria-valuemax="80" aria-valuenow="40"></div>
 
-    <div id="peers-container"></div>
+    <div class="tabs-column" id="tabs-column">
+      <div class="site-tabs" id="site-tabs" role="tablist" aria-label="Tower"></div>
 
-    <div class="launch-section">
-      <h3>
-        <span>+</span>
-        Launch New Workspace
-      </h3>
-      <div class="launch-form">
-        <div class="autocomplete-wrapper">
-          <input type="text" id="project-path" placeholder="Start typing a path (e.g., ~/Development/)" autocomplete="off" />
-          <div class="autocomplete-dropdown" id="autocomplete-dropdown"></div>
-        </div>
-        <button class="btn btn-primary btn-launch" onclick="launchInstance()">Launch</button>
+      <div class="site-tab-panel" id="site-tab-panel-home" role="tabpanel" aria-labelledby="site-tab-home">
+        <p class="machine-summary" id="machine-summary">
+          <span id="machine-summary-text">Reading the machine's status…</span>
+          <button type="button" class="link-btn" onclick="openMachineTab()">Machine details</button>
+        </p>
+
+        <main class="main">
+          <div id="content">
+            <div class="loading">
+              <div class="spinner"></div>
+              <p>Loading workspaces...</p>
+            </div>
+          </div>
+
+          <div id="recents-container"></div>
+
+          <div id="peers-container"></div>
+
+          <div class="launch-section">
+            <h3>
+              <span>+</span>
+              Launch New Workspace
+            </h3>
+            <div class="launch-form">
+              <div class="autocomplete-wrapper">
+                <input type="text" id="project-path" placeholder="Start typing a path (e.g., ~/Development/)" autocomplete="off" />
+                <div class="autocomplete-dropdown" id="autocomplete-dropdown"></div>
+              </div>
+              <button class="btn btn-primary btn-launch" onclick="launchInstance()">Launch</button>
+            </div>
+            <p class="launch-hint">
+              Type a path to see suggestions. Directories with <code>codev/</code> are highlighted as valid workspaces.
+              Non-codev directories will be initialized with <code>codev adopt</code> on first launch.
+            </p>
+          </div>
+        </main>
       </div>
-      <p class="launch-hint">
-        Type a path to see suggestions. Directories with <code>codev/</code> are highlighted as valid workspaces.
-        Non-codev directories will be initialized with <code>codev adopt</code> on first launch.
-      </p>
     </div>
+  </div>
 
-    <!-- Cloud Connect Dialog -->
-    <div class="dialog-overlay" id="connect-dialog" style="display: none;">
-      <div class="dialog-box">
-        <h3>Connect to Codev Cloud</h3>
-        <div class="dialog-field">
-          <label for="connect-device-name">Device Name</label>
-          <input type="text" id="connect-device-name" placeholder="my-tower" />
-        </div>
-        <div class="dialog-field">
-          <label for="connect-server-url">Service URL</label>
-          <input type="text" id="connect-server-url" value="https://cloud.codevos.ai" />
-        </div>
-        <div class="connect-dialog-error" id="connect-error"></div>
-        <div class="dialog-actions">
-          <button class="btn" onclick="hideConnectDialog()">Cancel</button>
-          <button class="btn btn-primary" id="connect-submit-btn" onclick="submitConnect()">Connect</button>
-        </div>
+  <!-- Cloud Connect Dialog -->
+  <div class="dialog-overlay" id="connect-dialog" style="display: none;">
+    <div class="dialog-box">
+      <h3>Connect to Codev Cloud</h3>
+      <div class="dialog-field">
+        <label for="connect-device-name">Device Name</label>
+        <input type="text" id="connect-device-name" placeholder="my-tower" />
+      </div>
+      <div class="dialog-field">
+        <label for="connect-server-url">Service URL</label>
+        <input type="text" id="connect-server-url" value="https://cloud.codevos.ai" />
+      </div>
+      <div class="connect-dialog-error" id="connect-error"></div>
+      <div class="dialog-actions">
+        <button class="btn" onclick="hideConnectDialog()">Cancel</button>
+        <button class="btn btn-primary" id="connect-submit-btn" onclick="submitConnect()">Connect</button>
       </div>
     </div>
-
-  </main>
+  </div>
 
   <div class="toast-container" id="toast-container"></div>
 
@@ -1139,6 +1481,9 @@
 
     // Initialize
     async function init() {
+      // The two panes first (Spec 2041): nothing below may wait on them.
+      initSiteLayout();
+
       // Request notification permission
       if ('Notification' in window && Notification.permission === 'default') {
         try {
@@ -1274,8 +1619,10 @@
         ideViaTunnel = !!(data.ide && data.ide.viaTunnel);
         runningInstances = (data.instances || []).filter(i => i.running);
         recentInstances = (data.instances || []).filter(i => !i.running);
+        updateSiteManagerPane(data.siteManager || null);
         render();
         renderCloudStatus(cloudStatus);
+        refreshSiteSummaryIfDue();
       } catch (err) {
         console.error('Refresh error:', err);
         showToast('Failed to refresh: ' + err.message, 'error');
@@ -2301,6 +2648,463 @@
         submitBtn.disabled = false;
         submitBtn.textContent = 'Connect';
       }
+    }
+
+    // ========================================================================
+    // Two panes (Spec 2041): the Site Manager left, the machine's tabs right
+    // ========================================================================
+    //
+    // The left pane is the Site Manager's own script (pane/site-manager-pane.js, built from
+    // apps/web), which defines window.codevSiteManagerPane. It reads the Site Manager's state from
+    // this page's status poll and opens no event stream of its own. Without that script the left
+    // pane says how to reach the Site Manager, and the right pane works as before.
+    //
+    // The right pane is a tab bar over machine-level tabs, each one entry in SITE_TABS. Home is
+    // today's page with a one-line machine summary; Machine shows ./api/site.
+
+    // ?pane=manager or ?pane=tabs shows that pane alone; any other value shows both.
+    const PANE_MODES = ['manager', 'tabs'];
+
+    // The Site Manager pane's share of the width, in percent, remembered per browser.
+    const PANE_SPLIT_KEY = 'codev-tower-pane-split';
+    const PANE_SPLIT_DEFAULT = 40;
+    const PANE_SPLIT_MIN = 20;
+    const PANE_SPLIT_MAX = 80;
+    const PANE_SPLIT_STEP = 2;
+    let paneSplit = PANE_SPLIT_DEFAULT;
+
+    function paneMode() {
+      const pane = new URLSearchParams(window.location.search).get('pane');
+      return PANE_MODES.includes(pane) ? pane : 'both';
+    }
+
+    function initSiteLayout() {
+      document.getElementById('site-frame').dataset.pane = paneMode();
+      setPaneSplit(readPaneSplit(), false);
+      initPaneDivider();
+      initSiteTabs();
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) onTabsShown();
+      });
+      // The pane's script is deferred: it has run by DOMContentLoaded, or it is not there.
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', mountSiteManagerPane);
+      } else {
+        mountSiteManagerPane();
+      }
+    }
+
+    // --- The Site Manager pane ----------------------------------------------
+
+    // The Site Manager's state from the latest status poll.
+    let siteManagerState = null;
+    let siteManagerPaneMounted = false;
+
+    function mountSiteManagerPane() {
+      // Shown alone, the tabs have no use for the Site Manager's terminal: it is not attached.
+      if (paneMode() === 'tabs') return;
+      const pane = window.codevSiteManagerPane;
+      if (!pane) {
+        showSiteManagerPaneMissing(null);
+        return;
+      }
+      try {
+        pane.mount(document.getElementById('site-manager-pane'));
+      } catch (err) {
+        showSiteManagerPaneMissing(err.message);
+        return;
+      }
+      siteManagerPaneMounted = true;
+      pane.update(siteManagerState);
+    }
+
+    function updateSiteManagerPane(state) {
+      siteManagerState = state;
+      if (siteManagerPaneMounted) window.codevSiteManagerPane.update(state);
+    }
+
+    function showSiteManagerPaneMissing(error) {
+      if (error) {
+        document.getElementById('site-manager-missing-reason').textContent =
+          `The Site Manager's pane could not be shown here: ${error}`;
+      }
+      document.getElementById('site-manager-pane').hidden = true;
+      document.getElementById('site-manager-missing').hidden = false;
+    }
+
+    // --- The divider and the narrow-screen switch -----------------------------
+
+    function readPaneSplit() {
+      let stored = null;
+      try {
+        stored = localStorage.getItem(PANE_SPLIT_KEY);
+      } catch (e) {
+        // Unreadable storage: the default.
+      }
+      const value = Number(stored);
+      return stored !== null && value >= PANE_SPLIT_MIN && value <= PANE_SPLIT_MAX ? value : PANE_SPLIT_DEFAULT;
+    }
+
+    function setPaneSplit(percent, remember) {
+      paneSplit = Math.min(PANE_SPLIT_MAX, Math.max(PANE_SPLIT_MIN, Math.round(percent * 10) / 10));
+      document.getElementById('site-frame').style.setProperty('--site-manager-width', `${paneSplit}%`);
+      const divider = document.getElementById('pane-divider');
+      divider.setAttribute('aria-valuenow', String(Math.round(paneSplit)));
+      divider.setAttribute('aria-valuetext', `${Math.round(paneSplit)}%`);
+      if (remember) {
+        try {
+          localStorage.setItem(PANE_SPLIT_KEY, String(paneSplit));
+        } catch (e) {
+          // Not remembered.
+        }
+      }
+    }
+
+    function initPaneDivider() {
+      const divider = document.getElementById('pane-divider');
+      divider.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        divider.setPointerCapture(event.pointerId);
+        divider.classList.add('dragging');
+        document.body.classList.add('pane-dragging');
+      });
+      divider.addEventListener('pointermove', (event) => {
+        if (!divider.classList.contains('dragging')) return;
+        const frame = document.getElementById('site-frame').getBoundingClientRect();
+        setPaneSplit(((event.clientX - frame.left) / frame.width) * 100, false);
+      });
+      const endDrag = () => {
+        if (!divider.classList.contains('dragging')) return;
+        divider.classList.remove('dragging');
+        document.body.classList.remove('pane-dragging');
+        setPaneSplit(paneSplit, true);
+      };
+      divider.addEventListener('pointerup', endDrag);
+      divider.addEventListener('pointercancel', endDrag);
+      divider.addEventListener('keydown', (event) => {
+        let next = null;
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = paneSplit - PANE_SPLIT_STEP;
+        else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = paneSplit + PANE_SPLIT_STEP;
+        else if (event.key === 'Home') next = PANE_SPLIT_MIN;
+        else if (event.key === 'End') next = PANE_SPLIT_MAX;
+        if (next === null) return;
+        event.preventDefault();
+        setPaneSplit(next, true);
+      });
+    }
+
+    // Below 768px one pane is shown at a time; the tabs come first.
+    function showNarrowPane(which) {
+      document.getElementById('site-frame').dataset.narrowPane = which;
+      document.getElementById('pane-switch-manager').setAttribute('aria-pressed', String(which === 'manager'));
+      document.getElementById('pane-switch-tabs').setAttribute('aria-pressed', String(which === 'tabs'));
+      if (which === 'tabs') onTabsShown();
+    }
+
+    // Whether the tabs can be seen: the browser tab is visible and the tabs column is laid out
+    // (not hidden by ?pane=manager or behind the narrow-screen switch).
+    function tabsShown() {
+      return !document.hidden && document.getElementById('tabs-column').getClientRects().length > 0;
+    }
+
+    function onTabsShown() {
+      if (activeSiteTab === 'machine') refreshMachineIfShown();
+      else refreshSiteSummaryIfDue();
+    }
+
+    // --- The tabs ---------------------------------------------------------------
+
+    // The machine-level tabs, in order: { id, label, render(panel), onShow(panel), onHide(panel) },
+    // each function optional. A later tab is one more entry. Home's panel is in the page; any other
+    // tab's panel is made when it is registered, and filled by its render when first shown.
+    const SITE_TABS = [
+      { id: 'home', label: 'Home', onShow: renderSiteSummary },
+      { id: 'machine', label: 'Machine', render: renderMachineTab, onShow: showMachineTab, onHide: hideMachineTab },
+    ];
+
+    // The active tab, remembered per browser; Home when there is none, it cannot be read, or it
+    // names a tab that no longer exists.
+    const SITE_TAB_KEY = 'codev-tower-tab';
+    const siteTabs = [];
+    const renderedSiteTabs = new Set();
+    let activeSiteTab = null;
+
+    function initSiteTabs() {
+      const bar = document.getElementById('site-tabs');
+      bar.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-site-tab]');
+        if (button) selectSiteTab(button.dataset.siteTab);
+      });
+      bar.addEventListener('keydown', onSiteTabKeydown);
+      SITE_TABS.forEach(registerSiteTab);
+      let stored = null;
+      try {
+        stored = localStorage.getItem(SITE_TAB_KEY);
+      } catch (e) {
+        // Unreadable storage: Home.
+      }
+      selectSiteTab(stored);
+    }
+
+    function registerSiteTab(tab) {
+      if (!/^[a-z][a-z0-9-]*$/.test(tab.id) || siteTabs.some((t) => t.id === tab.id)) {
+        throw new Error(`A tab needs an id of its own, in lowercase letters, digits and dashes: ${tab.id}`);
+      }
+      siteTabs.push(tab);
+      if (!document.getElementById(`site-tab-panel-${tab.id}`)) {
+        const panel = document.createElement('div');
+        panel.className = 'site-tab-panel';
+        panel.id = `site-tab-panel-${tab.id}`;
+        panel.setAttribute('role', 'tabpanel');
+        panel.setAttribute('aria-labelledby', `site-tab-${tab.id}`);
+        panel.hidden = true;
+        document.getElementById('tabs-column').appendChild(panel);
+      }
+      document.getElementById('site-tabs').innerHTML = siteTabs.map((t) => {
+        const selected = t.id === activeSiteTab;
+        return `<button type="button" role="tab" class="site-tab" id="site-tab-${t.id}" data-site-tab="${t.id}"
+          aria-controls="site-tab-panel-${t.id}" aria-selected="${selected}" tabindex="${selected ? 0 : -1}">${escapeHtml(t.label)}</button>`;
+      }).join('');
+    }
+
+    function selectSiteTab(id) {
+      const tab = siteTabs.find((t) => t.id === id) || siteTabs[0];
+      const previous = siteTabs.find((t) => t.id === activeSiteTab) || null;
+      if (tab === previous) return;
+      activeSiteTab = tab.id;
+      for (const t of siteTabs) {
+        const selected = t === tab;
+        const button = document.getElementById(`site-tab-${t.id}`);
+        button.setAttribute('aria-selected', String(selected));
+        button.tabIndex = selected ? 0 : -1;
+        document.getElementById(`site-tab-panel-${t.id}`).hidden = !selected;
+      }
+      if (previous && previous.onHide) previous.onHide(document.getElementById(`site-tab-panel-${previous.id}`));
+      const panel = document.getElementById(`site-tab-panel-${tab.id}`);
+      if (!renderedSiteTabs.has(tab.id)) {
+        renderedSiteTabs.add(tab.id);
+        if (tab.render) tab.render(panel);
+      }
+      if (tab.onShow) tab.onShow(panel);
+      try {
+        localStorage.setItem(SITE_TAB_KEY, tab.id);
+      } catch (e) {
+        // Not remembered.
+      }
+    }
+
+    // Arrow keys move between the tabs, Home and End to the first and last; Enter or Space
+    // selects (each tab is a button).
+    function onSiteTabKeydown(event) {
+      const current = event.target.closest('[data-site-tab]');
+      if (!current) return;
+      const index = siteTabs.findIndex((t) => t.id === current.dataset.siteTab);
+      let next = null;
+      if (event.key === 'ArrowRight') next = (index + 1) % siteTabs.length;
+      else if (event.key === 'ArrowLeft') next = (index - 1 + siteTabs.length) % siteTabs.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = siteTabs.length - 1;
+      if (next === null) return;
+      event.preventDefault();
+      document.getElementById(`site-tab-${siteTabs[next].id}`).focus();
+    }
+
+    // --- Site status: the Machine tab and Home's summary line -----------------
+
+    // The Machine tab reads ./api/site this often while it is shown and the browser tab is
+    // visible. Home's summary line reads it on the status poll, and no more often than this.
+    const SITE_REFRESH_MS = 10000;
+    let siteStatus = null;
+    let siteStatusAt = null;
+    let siteError = null;
+    let siteAskedAt = 0;
+    let siteGeneration = 0;
+    let machineTimer = null;
+
+    async function refreshSite() {
+      const generation = ++siteGeneration;
+      siteAskedAt = Date.now();
+      try {
+        const response = await authFetch('./api/site');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const site = await response.json();
+        if (generation !== siteGeneration) return;
+        siteStatus = site;
+        siteStatusAt = new Date();
+        siteError = null;
+      } catch (err) {
+        if (generation !== siteGeneration) return;
+        siteError = err.message;
+      }
+      renderSiteSummary();
+      if (renderedSiteTabs.has('machine')) renderMachineTab(document.getElementById('site-tab-panel-machine'));
+    }
+
+    // Home's summary line links here: the Machine tab, with the focus on it.
+    function openMachineTab() {
+      selectSiteTab('machine');
+      document.getElementById('site-tab-machine').focus();
+    }
+
+    function refreshSiteSummaryIfDue() {
+      if (activeSiteTab !== 'home' || !tabsShown()) return;
+      if (Date.now() - siteAskedAt < SITE_REFRESH_MS) return;
+      refreshSite();
+    }
+
+    function refreshMachineIfShown() {
+      if (activeSiteTab === 'machine' && tabsShown()) refreshSite();
+    }
+
+    function showMachineTab() {
+      hideMachineTab();
+      refreshMachineIfShown();
+      machineTimer = setInterval(refreshMachineIfShown, SITE_REFRESH_MS);
+    }
+
+    function hideMachineTab() {
+      if (machineTimer !== null) clearInterval(machineTimer);
+      machineTimer = null;
+    }
+
+    function formatBytes(bytes) {
+      const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+      let value = bytes;
+      let unit = 0;
+      while (value >= 1024 && unit < units.length - 1) {
+        value /= 1024;
+        unit++;
+      }
+      return unit === 0 ? `${value} B` : `${value.toFixed(1)} ${units[unit]}`;
+    }
+
+    // A figure that could not be read: unavailable, with its reason.
+    function unavailableHtml(reason) {
+      return `<span class="figure-unavailable">unavailable: ${escapeHtml(reason || 'no reason given')}</span>`;
+    }
+
+    function renderSiteSummary() {
+      const line = document.getElementById('machine-summary-text');
+      const site = siteStatus;
+      if (!site) {
+        line.textContent = siteError ? `The machine's status is unavailable: ${siteError}` : "Reading the machine's status…";
+        return;
+      }
+      const load = site.load
+        ? `Load ${site.load.one.toFixed(2)} on ${site.cpus} CPUs`
+        : `Load unavailable (${site.loadReason || 'no reason given'})`;
+      const memory = `Memory ${formatBytes(site.memory.free)} free of ${formatBytes(site.memory.total)}`;
+      const lowest = site.volumes
+        .filter((v) => v.free !== null)
+        .reduce((low, v) => (low === null || v.free < low.free ? v : low), null);
+      const disk = lowest ? `Lowest free disk ${formatBytes(lowest.free)} (${lowest.path})` : 'Disk space unavailable';
+      line.innerHTML = [load, memory, disk].map((part) => `<span>${escapeHtml(part)}</span>`).join(' · ');
+    }
+
+    function renderMachineTab(panel) {
+      const site = siteStatus;
+      const parts = [];
+      if (siteError) {
+        parts.push(`<p class="machine-error">Could not read the machine's status: ${escapeHtml(siteError)}${site ? '. The last reading is below.' : ''}</p>`);
+      }
+      if (!site) {
+        if (!siteError) parts.push(`<p class="machine-meta">Reading the machine's status…</p>`);
+        panel.innerHTML = `<div class="machine">${parts.join('')}</div>`;
+        return;
+      }
+      parts.push(`<p class="machine-meta">Read at ${escapeHtml(siteStatusAt.toLocaleTimeString())}; it refreshes every ${SITE_REFRESH_MS / 1000} seconds while this tab is shown.</p>`);
+
+      const workspaceName = (p) => {
+        const w = site.workspaces.find((ws) => ws.path === p);
+        return w ? w.name : p;
+      };
+      const load = site.load
+        ? `${site.load.one.toFixed(2)}, ${site.load.five.toFixed(2)}, ${site.load.fifteen.toFixed(2)}`
+        : null;
+      const memory = site.memory;
+      parts.push(`
+        <section aria-labelledby="machine-load-heading">
+          <h2 class="section-header" id="machine-load-heading">Load and memory</h2>
+          <dl class="machine-facts">
+            <dt>Load (1, 5, 15 min)</dt><dd>${load === null ? unavailableHtml(site.loadReason) : escapeHtml(load)}</dd>
+            <dt>CPUs</dt><dd>${escapeHtml(String(site.cpus))}</dd>
+            <dt>Memory</dt><dd>${escapeHtml(formatBytes(memory.total))}</dd>
+            <dt>Free (as the OS reports it)</dt><dd>${escapeHtml(formatBytes(memory.free))}</dd>
+            <dt>Tower's agents (fleet RSS)</dt><dd>${memory.fleetRss === null ? unavailableHtml(memory.reason) : escapeHtml(formatBytes(memory.fleetRss))}</dd>
+          </dl>
+        </section>`);
+
+      const volumeRows = site.volumes.map((v) => {
+        const holds = [
+          ...(v.agentFarm ? ['the agent-farm directory'] : []),
+          ...v.workspaces.map(workspaceName),
+        ];
+        const space = v.free === null || v.total === null
+          ? `<td colspan="2">${unavailableHtml(v.reason)}</td>`
+          : `<td>${escapeHtml(formatBytes(v.free))}</td><td>${escapeHtml(formatBytes(v.total))}</td>`;
+        return `<tr><td class="path">${escapeHtml(v.path)}</td>${space}<td>${escapeHtml(holds.join(', ') || 'nothing known')}</td></tr>`;
+      }).join('');
+      parts.push(`
+        <section aria-labelledby="machine-disks-heading">
+          <h2 class="section-header" id="machine-disks-heading">Disks</h2>
+          <table class="machine-table">
+            <thead><tr><th>Volume (a path on it)</th><th>Free</th><th>Size</th><th>Holds</th></tr></thead>
+            <tbody>${volumeRows}</tbody>
+          </table>
+        </section>`);
+
+      const rssOf = (p) => {
+        if (memory.byWorkspace === null) return unavailableHtml(memory.reason);
+        const entry = memory.byWorkspace.find((m) => m.workspace === p);
+        return entry ? escapeHtml(formatBytes(entry.rss)) : '—';
+      };
+      const workspaceRows = site.workspaces.map((w) => {
+        const agents = w.agents.length > 0 ? w.agents.map((a) => `${a.kind} ${a.name}`).join(', ') : 'none';
+        const repository = w.repository !== null
+          ? escapeHtml(w.repository)
+          : `none (${escapeHtml(w.repositoryReason || 'no reason given')})`;
+        return `<tr data-workspace="${escapeHtml(w.path)}">
+          <td>${escapeHtml(w.name)}<div class="path">${escapeHtml(w.path)}</div></td>
+          <td>${w.running ? 'running' : 'stopped'}</td>
+          <td>${escapeHtml(agents)}</td>
+          <td>${rssOf(w.path)}</td>
+          <td class="path">${repository}</td>
+        </tr>`;
+      }).join('');
+      parts.push(`
+        <section aria-labelledby="machine-workspaces-heading">
+          <h2 class="section-header" id="machine-workspaces-heading">Workspaces</h2>
+          ${site.workspaces.length === 0 ? '<p class="machine-meta">Tower knows no workspaces.</p>' : `
+          <table class="machine-table">
+            <thead><tr><th>Workspace</th><th>State</th><th>Agents</th><th>Memory</th><th>Repository</th></tr></thead>
+            <tbody>${workspaceRows}</tbody>
+          </table>`}
+        </section>`);
+
+      const harnessRows = site.harnesses.map((h) => {
+        const installed = h.installed === null ? unavailableHtml(h.reason || 'not checked yet') : h.installed ? 'yes' : 'no';
+        let signedIn;
+        if (h.signedIn === true) signedIn = 'yes';
+        else if (h.signedIn === false) signedIn = h.reason ? `no (${escapeHtml(h.reason)})` : 'no';
+        else signedIn = `not checked${h.reason && h.installed !== null ? ` (${escapeHtml(h.reason)})` : ''}`;
+        const checked = h.checkedAt ? escapeHtml(new Date(h.checkedAt).toLocaleString()) : 'not yet';
+        const failed = h.error ? `<div class="figure-unavailable">last check failed: ${escapeHtml(h.error)}</div>` : '';
+        return `<tr data-harness="${escapeHtml(h.name)}"><td>${escapeHtml(h.name)}</td><td>${installed}</td><td>${signedIn}</td><td>${checked}${failed}</td></tr>`;
+      }).join('');
+      parts.push(`
+        <section aria-labelledby="machine-codev-heading">
+          <h2 class="section-header" id="machine-codev-heading">Codev and harnesses</h2>
+          <dl class="machine-facts">
+            <dt>Codev</dt><dd>${escapeHtml(site.codevVersion)}</dd>
+          </dl>
+          <table class="machine-table">
+            <thead><tr><th>Harness</th><th>Installed</th><th>Signed in</th><th>Checked</th></tr></thead>
+            <tbody>${harnessRows}</tbody>
+          </table>
+        </section>`);
+
+      panel.innerHTML = `<div class="machine">${parts.join('')}</div>`;
     }
 
     // Initialize

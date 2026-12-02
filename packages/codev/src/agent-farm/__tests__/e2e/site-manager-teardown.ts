@@ -1,22 +1,23 @@
 /**
- * Global teardown for `playwright.site-manager.config.ts` (Spec 2041): stop the throwaway Tower,
- * end its stub Site Manager's shellper, then remove exactly the run folder the config made.
+ * Global teardown for `playwright.site-manager.config.ts` (Spec 2041): stop the run's two throwaway
+ * Towers, end their shellpers, then remove exactly the run folder the config made.
  *
  * The run folder is the Peers suites' (`peers-isolation.ts`), made under a shorter root,
- * {@link SITE_MANAGER_RUN_ROOT}: this Tower runs a shellper, and under macOS's per-user temp
- * directory its socket path would pass the 104-byte `sun_path` limit. Every step here passes that
- * root, so the Peers teardown, which uses the default one, is not called as a whole.
+ * {@link SITE_MANAGER_RUN_ROOT}: these Towers run shellpers, and under macOS's per-user temp
+ * directory a socket path would pass the 104-byte `sun_path` limit. Every step here passes that
+ * root, so the Peers teardown, which uses the default one, is not called as a whole. The second
+ * Tower's directories are inside the same folder (`site-manager-off-tower.ts`).
  *
- * A Site Manager's shellper outlives its Tower by design (so a restart resumes it), and the Tower's
- * graceful shutdown leaves it running. Its pid is read from the Tower's database while that still
- * exists, and it is ended only while that pid is still a process naming this run's own socket
- * directory (`endSiteManagerShellper`), never a reused pid.
+ * A shellper outlives its Tower by design (so a restart resumes it), and a Tower's graceful
+ * shutdown leaves its shellpers running: the Site Manager's, and any a test's workspaces left.
+ * Each socket directory is this run's own, made by this process, so every process still naming
+ * one is this run's, and is ended (`endShellpersNamingSocketDir`).
  */
-import path from 'node:path';
 import { stopTower } from './peers-teardown.js';
 import { liveDirs, madeRunRecord, ownedPeersDirs, recordedPeersRun, removePeersDirs } from './peers-isolation.js';
-import { endSiteManagerShellper, siteManagerShellperPid } from '../helpers/tower-test-utils.js';
+import { endShellpersNamingSocketDir } from '../helpers/tower-test-utils.js';
 import { socketTempRoot } from '../helpers/socket-temp-root.js';
+import { offTower } from './site-manager-off-tower.js';
 
 /** Where the suite's run folder is made: a root short enough for a shellper's socket path. */
 export const SITE_MANAGER_RUN_ROOT = socketTempRoot();
@@ -30,10 +31,13 @@ export default async function siteManagerTeardown(): Promise<void> {
     }
     return;
   }
-  // A Tower Playwright starts sets no AF_TEST_DB, so its database is global.db.
-  const pid = siteManagerShellperPid(path.join(dirs.agentFarm, 'global.db'));
   const port = process.env.TOWER_TEST_PORT;
-  if (port) await stopTower(port, dirs.agentFarm);
-  await endSiteManagerShellper(pid, dirs.socket);
+  if (port) {
+    const off = offTower(dirs, Number(port));
+    await stopTower(port, dirs.agentFarm);
+    await stopTower(String(off.port), off.dirs.agentFarm);
+    await endShellpersNamingSocketDir(off.dirs.socket);
+  }
+  await endShellpersNamingSocketDir(dirs.socket);
   removePeersDirs(madeRunRecord(), process.env, liveDirs(), SITE_MANAGER_RUN_ROOT);
 }
