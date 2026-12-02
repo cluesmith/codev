@@ -187,6 +187,16 @@ export function gitCloneArgs(source: string, destination: string): string[] {
   return ['-c', 'protocol.ext.allow=never', 'clone', '--', source, destination];
 }
 
+/**
+ * The clone's environment: git's protocols restricted, and git's own credential prompt off. That
+ * prompt opens the terminal directly, so in an agent's terminal a repository with no stored
+ * credential would wait there forever; with it off the clone fails, with git's reason.
+ * Credential helpers still answer.
+ */
+export function gitCloneEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return { ...env, GIT_ALLOW_PROTOCOL: GIT_ALLOWED_PROTOCOLS, GIT_TERMINAL_PROMPT: '0' };
+}
+
 /** Clone with no shell and git's protocols restricted. Resolves with the failure, if any. */
 function runGitClone(source: string, destination: string): Promise<string | null> {
   return new Promise((resolve) => {
@@ -194,7 +204,7 @@ function runGitClone(source: string, destination: string): Promise<string | null
       shell: false,
       stdio: ['ignore', 'inherit', 'inherit'],
       windowsHide: true,
-      env: { ...process.env, GIT_ALLOW_PROTOCOL: GIT_ALLOWED_PROTOCOLS },
+      env: gitCloneEnv(),
     });
     child.on('error', (err) => resolve(`git could not be run: ${err.message}`));
     child.on('close', (code, signal) => {
@@ -242,7 +252,11 @@ export async function workspaceSetup(options: WorkspaceSetupOptions, deps: Works
 
   // Claim the destination: mkdir fails if anything appeared there since the check, so what is
   // removed on failure is only ever what this run created.
-  fs.mkdirSync(target);
+  try {
+    fs.mkdirSync(target);
+  } catch (err) {
+    throw new Error(`Refused: cannot create ${target} (${(err as NodeJS.ErrnoException).code ?? (err as Error).message}); if it appeared while setup was starting, it was left as it is`);
+  }
   logger.info(`Cloning into ${target}`);
   const cloneError = await runGitClone(options.repo, target);
   if (cloneError !== null) {

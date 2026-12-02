@@ -210,6 +210,8 @@ describe('Spec 2041 — afx workspace setup', () => {
     expect(options.shell).toBe(false);
     expect(options.env.GIT_ALLOW_PROTOCOL).toBe(GIT_ALLOWED_PROTOCOLS);
     expect(GIT_ALLOWED_PROTOCOLS).toBe('https:ssh:file');
+    // git's own prompt is off: in an agent's terminal it would wait forever.
+    expect(options.env.GIT_TERMINAL_PROMPT).toBe('0');
   });
 
   it('resolves a relative <dir> against the working directory', async () => {

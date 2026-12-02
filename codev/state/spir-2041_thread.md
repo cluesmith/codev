@@ -767,3 +767,26 @@ Tests:
   existing, tested behaviour.
 - Build green; both new test files type-check; the residue check is OK (the refused-source
   payloads no longer mention `/tmp`).
+
+### Phase 7 consultation, iteration 1 (codex COMMENT, claude APPROVE)
+
+- porch's checks passed on the first `porch done` (build 17 s, full suite 259 s): one full-suite
+  run this phase.
+- codex: COMMENT, no blocking issue. Its one note is the launch-route deviation above, already
+  recorded.
+- claude: APPROVE, with four non-blocking suggestions. Checked against the code:
+  1. git's prompts can block the clone: **changed**. git's credential prompt opens /dev/tty
+     directly, so in the Site Manager's terminal a private repository with no stored credential
+     would hang the clone. The clone's environment (`gitCloneEnv`) now sets
+     `GIT_TERMINAL_PROMPT=0`, so it fails with git's reason; credential helpers still answer. The
+     unit test asserts it. ssh's own prompts are left: forcing `GIT_SSH_COMMAND='ssh -o
+     BatchMode=yes'` would override a user's `core.sshCommand`. No clone timeout: a large
+     repository legitimately takes long.
+  2. A raw `EEXIST` from the claiming `mkdirSync`: **changed**. It now reads as a refusal like the
+     others, and says the path was left as it is.
+  3. `~` in the source is not expanded: **no change**. The spec's allowlist is an absolute local
+     path, and the refusal already says "an absolute local path".
+  4. git's inherited stderr can echo a credential-bearing URL to the invoking terminal: **no
+     change**. That is the caller's own terminal, as when running git by hand; nothing Tower
+     returns carries it.
+- After the two changes: build green, unit 47/47, e2e 2/2.
