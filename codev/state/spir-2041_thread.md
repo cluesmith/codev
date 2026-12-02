@@ -238,3 +238,16 @@ once (load ~4): 11434 passed, 2 failed (those two guards, since fixed and re-run
     `tower-instances.test.ts`.
   - `tower-routes.test.ts` had pinned the malformed-address shape text; it now ends
     "... or manager".
+- **Checks.** The full suite ran once (load about 9.5): 11502 passed, 116 skipped, 0 failed.
+  Porch's own build and tests checks also passed (build 18s, tests 262s).
+- **Phase 2 review.** Codex APPROVE with no issues. Claude APPROVE with four non-blocking notes.
+  - Taken:
+    - The suite result is now recorded here.
+    - A route test pins the legacy path: a shell given the id `manager` before the reservation
+      is still reached as `codev-cloud:manager`. A send from it still delivers, with no sender
+      address in the frame.
+  - Carried:
+    - **Phase 5** extends the `AddressBookResponse.siteManager` *type* with the spec's `state`
+      (`SiteManagerState` arrives in phase 4), not only the wiring.
+    - `handleInboxRelease` throws (500) on a machine-scope row instead of a structured 409. That
+      path is unreachable by design (remote mail is never machine scope), so it is left as is.

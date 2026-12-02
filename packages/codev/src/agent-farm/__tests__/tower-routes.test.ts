@@ -2798,6 +2798,25 @@ describe('tower-routes', () => {
           expect(body.message).not.toContain('Site Manager');
         });
 
+        it('a shell given the id manager before the reservation is still reached workspace-qualified, and can still send', async () => {
+          const writes = liveAgents({
+            [CODEV]: { architects: ['main', 'review'] },
+            [CLOUD]: { architects: ['main', 'review', 'tunnel'], shells: ['manager'] },
+          });
+          const to = await send('codev-cloud:manager', 'architect:review');
+          expect(to.status).toBe(200);
+          expect(to.body).toMatchObject({ ok: true, delivered: true, resolvedTo: 'manager' });
+          await vi.waitFor(() => expect(writes['codev-cloud/manager'].mock.calls.at(-1)?.[0]).toBe('\r'));
+
+          // From it: it has no address of its own (`manager` alone is the Site Manager), so
+          // the frame names no sender address, and the message is still delivered.
+          const from = await send('codev:architect:main', 'manager', { workspace: CLOUD, fromWorkspace: CLOUD });
+          expect(from.status).toBe(200);
+          expect(from.body).toMatchObject({ ok: true, delivered: true, resolvedTo: 'main' });
+          await vi.waitFor(() => expect(writes['codev/main'].mock.calls.at(-1)?.[0]).toBe('\r'));
+          expect(writes['codev/main'].mock.calls.map((c) => c[0]).join('')).toContain('hello');
+        });
+
         it('bare manager is the Site Manager, not an id in the sender\'s workspace, and is not reachable yet', async () => {
           const { status, body } = await send('manager', 'architect:main');
           expect(status).toBe(404);
