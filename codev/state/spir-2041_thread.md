@@ -1059,3 +1059,23 @@ Tests: removal unit 38/38, worktree-links 18/18, doc sweeps 104/104, e2e 3/3.
      with the records kept.
   4. `peer_outbox` rows from the removed workspace are not purged. They are outside the spec's
      list, so this went to the architect as a question, not a change.
+
+### Merge of main (86 commits), before PR 1
+
+Conflicts were in `mailbox-delivery.ts`, `mailbox-wiring.ts` and `tower-routes.ts`.
+- **#2036** scoped held-mail broadcasts to their workspace, and this branch adds machine-scope
+  mail (`workspace_path` null).
+  - The `onHeldStateChange` port now takes a `MailScope`.
+  - A machine-scope change broadcasts unscoped, like one that spans workspaces.
+- **`doctor.ts`**: main's new codex sandbox check calls `errorMessage()`, which this branch had
+  moved to `lib/harness-checks.ts`; it is exported from there now.
+
+Post-merge full suite: one failure, and it was this branch's own sweep test doing its job. Main's
+new `bugfix-2036-shared-overview-build.e2e.test.ts` starts a Tower without
+`CODEV_TOWER_SITE_MANAGER: 'off'`, so here it would launch a real harness. The switch is added
+and the e2e passes.
+
+Also green after the merge:
+- the sdk suite, 541;
+- vscode unit, 2103;
+- the types contracts, and type-checks for the sdk and the vscode extension.
