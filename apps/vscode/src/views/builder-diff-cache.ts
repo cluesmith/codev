@@ -30,6 +30,14 @@ export interface BuilderDiffResult {
   error?: string;
 }
 
+/**
+ * A comparable key of a builder's changed-file list: what its tree rows render (paths, statuses,
+ * the base they are diffed against, or the error row). Issue #2036.
+ */
+export function builderFileListKey(result: BuilderDiffResult): string {
+  return JSON.stringify([result.baseRef, result.error ?? null, result.files.map(f => [f.change.path, f.change.status, f.change.oldPath])]);
+}
+
 /** Why a pull request's file list could not be produced. Each renders as its own visible row. */
 export type PullRequestDiffErrorKind =
   | 'forge-unavailable'
@@ -58,6 +66,9 @@ export interface PullRequestDiffResult {
  */
 export const PULL_REQUEST_MAX_FILES = 3000;
 
+/** How long a builder's computed diff is served from cache (ms). */
+export const BUILDER_DIFF_TTL_MS = 15_000;
+
 /** A PR entry costs one forge call (via Tower) per miss, so it lives longer than a builder's. */
 const PULL_REQUEST_TTL_MS = 60_000;
 
@@ -67,13 +78,16 @@ const PULL_REQUEST_TTL_MS = 60_000;
  * (colored status letter on each changed-file row).
  *
  * Why the TTL: VSCode re-queries an *expanded* tree node's children on
- * every `onDidChangeTreeData` — which `BuildersProvider` fires on each SSE
- * event and the 60s overview poll. Without a cache, every tick would spawn
+ * every `onDidChangeTreeData` — which the act-mode trees fire on each overview
+ * change and, for an expanded builder row, every TTL + 1 s
+ * (`ExpandedBuilderRefresher`, just past the TTL so each tick recomputes). Without a cache, every redraw would spawn
  * `git` for every expanded builder. The TTL caps that to ~1 spawn /
  * interval / expanded builder; collapsed builders never call `getChildren`.
  */
 export class BuilderDiffCache {
   private readonly cache = new Map<string, { ts: number; result: BuilderDiffResult }>();
+  /** builderId → an in-flight computation, so concurrent `getChildren` calls share one set of git spawns. */
+  private readonly inFlight = new Map<string, Promise<BuilderDiffResult>>();
   /** prId → the PR's last computed file list. Separate from `cache` so ids never collide. */
   private readonly prCache = new Map<string, { ts: number; result: PullRequestDiffResult }>();
   /** prId → an in-flight load, so concurrent `getChildren` calls share one forge call + fetch. */
@@ -102,19 +116,32 @@ export class BuilderDiffCache {
   /** Fires the affected file URIs whenever the decoration map changes. */
   readonly onDidChangeDecorations = this._onDidChangeDecorations.event;
 
-  constructor(private readonly ttlMs = 15_000) {}
+  constructor(private readonly ttlMs = BUILDER_DIFF_TTL_MS) {}
 
   /** Status for a file URI, or undefined if it isn't a tracked change. */
   decorationFor(uri: vscode.Uri): ChangeStatus | undefined {
     return this.decorations.get(uri.toString());
   }
 
-  async getDiff(builderId: string, worktreePath: string): Promise<BuilderDiffResult> {
+  /**
+   * A builder's changed files, from cache within the TTL. Concurrent misses for one builder share
+   * a single computation (four git spawns), as PR loads do (Issue #2036).
+   */
+  getDiff(builderId: string, worktreePath: string): Promise<BuilderDiffResult> {
     const hit = this.cache.get(builderId);
     if (hit && Date.now() - hit.ts < this.ttlMs) {
-      return hit.result;
+      return Promise.resolve(hit.result);
     }
+    const pending = this.inFlight.get(builderId);
+    if (pending) { return pending; }
+    const run: Promise<BuilderDiffResult> = this.computeDiff(builderId, worktreePath).finally(() => {
+      if (this.inFlight.get(builderId) === run) { this.inFlight.delete(builderId); }
+    });
+    this.inFlight.set(builderId, run);
+    return run;
+  }
 
+  private async computeDiff(builderId: string, worktreePath: string): Promise<BuilderDiffResult> {
     let result: BuilderDiffResult;
     try {
       const { baseRef, changes, binaryPaths } = await getBuilderChanges(worktreePath);
@@ -139,6 +166,7 @@ export class BuilderDiffCache {
   /** Drop a builder's cached diff + decorations (e.g. after cleanup). */
   invalidate(builderId: string): void {
     this.cache.delete(builderId);
+    this.inFlight.delete(builderId);
     this.syncDecorations(builderId, '', { baseRef: '', files: [] });
   }
 
@@ -259,7 +287,11 @@ export class BuilderDiffCache {
   /** Replace one source's decorated URIs and fire the affected set (old ∪ new). */
   private syncUris(key: string, entries: Array<{ uri: vscode.Uri; status: ChangeStatus }>): void {
     const oldUris = this.builderUris.get(key) ?? [];
-    for (const u of oldUris) { this.decorations.delete(u.toString()); }
+    const previous = new Map<string, ChangeStatus | undefined>();
+    for (const u of oldUris) {
+      previous.set(u.toString(), this.decorations.get(u.toString()));
+      this.decorations.delete(u.toString());
+    }
 
     const newUris: vscode.Uri[] = [];
     for (const { uri, status } of entries) {
@@ -268,13 +300,15 @@ export class BuilderDiffCache {
     }
     this.builderUris.set(key, newUris);
 
-    const seen = new Set<string>();
+    // Only URIs whose decoration actually changed (added, removed, or a new status), so a
+    // recompute that found the same list repaints nothing (Issue #2036).
     const affected: vscode.Uri[] = [];
+    const seen = new Set<string>();
     for (const u of [...oldUris, ...newUris]) {
       const key = u.toString();
       if (seen.has(key)) { continue; }
       seen.add(key);
-      affected.push(u);
+      if (previous.get(key) !== this.decorations.get(key)) { affected.push(u); }
     }
     if (affected.length > 0) {
       this._onDidChangeDecorations.fire(affected);

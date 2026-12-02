@@ -47,10 +47,13 @@ vi.mock('../agent-farm/db/index.js', async (importOriginal) => {
 });
 
 import { OverviewCache } from '../agent-farm/servers/overview.js';
+import { unshared } from './helpers/overview-cache-unshared.js';
 
 const ALL_FOUR = [...OVERVIEW_CONSTITUENTS];
 const without = (concept: string) => ALL_FOUR.filter((c) => c !== concept);
 const plan = (config: ForgeConfig | null | undefined) => resolveOverviewPlan(config);
+
+
 
 describe('resolveOverviewPlan (Spec 1647, Desired State item 7)', () => {
   it('default github config is bundled with nothing bypassed', () => {
@@ -200,7 +203,7 @@ describe('OverviewCache reads the projected TTLs (Spec 1647)', () => {
 
   it('refetches pr-list at exactly LIST_TTL_MS and recently-closed at exactly SEARCH_TTL_MS', async () => {
     fourCall();
-    const cache = new OverviewCache({ now: () => clock });
+    const cache = unshared(new OverviewCache({ now: () => clock }));
     const start = clock;
     await cache.getOverview(tmpDir);
     expect(count('pr-list')).toBe(1);
@@ -224,7 +227,7 @@ describe('OverviewCache reads the projected TTLs (Spec 1647)', () => {
 
   it('an invalidated pr-list refetches at exactly INVALIDATE_DEBOUNCE_MS (the churn projection)', async () => {
     fourCall();
-    const cache = new OverviewCache({ now: () => clock });
+    const cache = unshared(new OverviewCache({ now: () => clock }));
     const start = clock;
     await cache.getOverview(tmpDir);
     clock = start + 1;
@@ -243,7 +246,7 @@ describe('OverviewCache reads the projected TTLs (Spec 1647)', () => {
   it('bundled: refetches the open half at exactly LIST_TTL_MS and, invalidated, at exactly INVALIDATE_DEBOUNCE_MS; the searches half at exactly SEARCH_TTL_MS', async () => {
     const open = 'overview-bundle:open';
     const recent = 'overview-bundle:recent';
-    const cache = new OverviewCache({ now: () => clock });
+    const cache = unshared(new OverviewCache({ now: () => clock }));
     const start = clock;
     await cache.getOverview(tmpDir);
     expect(count(open)).toBe(1);

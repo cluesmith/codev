@@ -12,6 +12,7 @@ import {
   architectGrouping,
 } from './builder-grouping.js';
 import { ArchitectTreeBuilder, type AgentTarget } from './architect-tree.js';
+import { builderFileListKeyFor, ExpandedBuilderRefresher, type RefresherView } from './expanded-builder-refresher.js';
 
 // The row building moved to `architect-tree.ts` (Spec 1963) so the Cockpit can reuse it per
 // workspace. Re-exported so existing importers of this module keep working unchanged.
@@ -113,8 +114,10 @@ export function agentCycleAttemptOrder(
  * (Backlog still persists its group state — different lifecycle.)
  */
 export class BuildersProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
-  private readonly changeEmitter = new vscode.EventEmitter<void>();
+  private readonly changeEmitter = new vscode.EventEmitter<vscode.TreeItem | undefined | void>();
   readonly onDidChangeTreeData = this.changeEmitter.event;
+  /** Re-queries an expanded builder row's files; set by `attachView`. */
+  private expandedBuilders: ExpandedBuilderRefresher<vscode.TreeItem> | undefined;
   // One grouping strategy per axis; `active()` picks the one matching the
   // `codev.buildersGroupBy` setting. Strategies no longer own a collapse-state
   // store (#913 dropped Builders-view group persistence).
@@ -124,8 +127,8 @@ export class BuildersProvider implements vscode.TreeDataProvider<vscode.TreeItem
   private readonly tree: ArchitectTreeBuilder;
 
   constructor(
-    cache: OverviewCache,
-    diffCache: BuilderDiffCache,
+    private readonly cache: OverviewCache,
+    private readonly diffCache: BuilderDiffCache,
   ) {
     this.groupings = {
       stage: stageGrouping(),
@@ -189,8 +192,26 @@ export class BuildersProvider implements vscode.TreeDataProvider<vscode.TreeItem
     return this.tree.getParent(element);
   }
 
-  getChildren(element?: vscode.TreeItem): Promise<vscode.TreeItem[]> {
-    return this.tree.getChildren(element);
+  async getChildren(element?: vscode.TreeItem): Promise<vscode.TreeItem[]> {
+    if (element !== undefined) { this.expandedBuilders?.childrenRequested(element); }
+    const children = await this.tree.getChildren(element);
+    this.expandedBuilders?.observe(children);
+    return children;
+  }
+
+  /**
+   * Bind the Agents tree view: while a builder row is expanded and the view is visible, its
+   * changed files are re-queried on a timer, since overview ticks no longer redraw the tree on
+   * every agent tool call (Issue #2036). The caller disposes the returned refresher.
+   */
+  attachView(view: RefresherView<vscode.TreeItem>): vscode.Disposable {
+    this.expandedBuilders = new ExpandedBuilderRefresher<vscode.TreeItem>({
+      view,
+      fire: node => this.changeEmitter.fire(node),
+      builderExists: id => this.cache.getData()?.builders.some(b => b.id === id) ?? false,
+      fileListKey: id => builderFileListKeyFor(this.cache.getData(), this.diffCache, id),
+    });
+    return this.expandedBuilders;
   }
 
   /** The scope of this view's rows (`''`): every row here acts in this window. */

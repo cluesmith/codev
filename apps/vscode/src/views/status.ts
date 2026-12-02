@@ -1,5 +1,4 @@
 import * as vscode from 'vscode';
-import type { TunnelStatus } from '@cluesmith/codev-types';
 import type { ConnectionManager } from '../connection-manager.js';
 import { getPreflightState, onPreflightChange } from '../preflight/preflight.js';
 
@@ -8,8 +7,11 @@ export class StatusProvider implements vscode.TreeDataProvider<vscode.TreeItem> 
   readonly onDidChangeTreeData = this.changeEmitter.event;
 
   constructor(private connectionManager: ConnectionManager) {
+    // Both rows are local state: the CLI row from preflight, the Tower row from the connection.
+    // Nothing here asks Tower anything, so no SSE event is a reason to redraw (Issue #2036; the
+    // tunnel and cron rows, the two Tower-backed ones, were removed: `afx tower status` and
+    // `afx cron list` show the same).
     connectionManager.onStateChange(() => this.changeEmitter.fire());
-    connectionManager.onSSEEvent(() => this.changeEmitter.fire());
     // The CLI row reflects preflight state, which changes independently of
     // Tower (e.g. after a recheck) — refresh on its dedicated event too.
     onPreflightChange(() => this.changeEmitter.fire());
@@ -19,52 +21,18 @@ export class StatusProvider implements vscode.TreeDataProvider<vscode.TreeItem> 
     return element;
   }
 
-  async getChildren(): Promise<vscode.TreeItem[]> {
-    const items: vscode.TreeItem[] = [];
-    const client = this.connectionManager.getClient();
+  getChildren(): vscode.TreeItem[] {
     const state = this.connectionManager.getState();
-
-    // Codev CLI preflight status. Driven by preflight state (not the Tower
-    // connection), so it renders even when Tower is offline — exactly the
-    // case where a missing / outdated CLI is the likely cause.
-    items.push(this.cliRow());
-
-    // Tower status
+    // The CLI row is driven by preflight state (not the Tower connection), so it
+    // renders even when Tower is offline — exactly the case where a missing /
+    // outdated CLI is the likely cause. The Tower row is the connection state.
     const towerItem = new vscode.TreeItem(`Tower: ${state}`);
-    towerItem.iconPath = state === 'connected'
-      ? new vscode.ThemeIcon('check', new vscode.ThemeColor('testing.iconPassed'))
-      : new vscode.ThemeIcon('circle-slash', new vscode.ThemeColor('testing.iconFailed'));
-    items.push(towerItem);
-
-    if (client && state === 'connected') {
-      // Tunnel status
-      try {
-        const tunnel = await client.getTunnelStatus();
-        if (tunnel) {
-          const label = tunnel.state === 'connected'
-            ? `Tunnel: ${tunnel.towerName ?? 'connected'}`
-            : `Tunnel: ${tunnel.state}`;
-          const tunnelItem = new vscode.TreeItem(label);
-          tunnelItem.iconPath = tunnel.state === 'connected'
-            ? new vscode.ThemeIcon('cloud', new vscode.ThemeColor('testing.iconPassed'))
-            : new vscode.ThemeIcon('cloud-download');
-          items.push(tunnelItem);
-        }
-      } catch { /* ignore */ }
-
-      // Cron tasks
-      try {
-        const result = await client.request<{ tasks: Array<{ name: string; enabled: boolean }> }>('/api/cron/tasks');
-        if (result.ok && result.data?.tasks) {
-          const running = result.data.tasks.filter(t => t.enabled).length;
-          const cronItem = new vscode.TreeItem(`Cron: ${result.data.tasks.length} tasks (${running} enabled)`);
-          cronItem.iconPath = new vscode.ThemeIcon('clock');
-          items.push(cronItem);
-        }
-      } catch { /* ignore */ }
+    if (state === 'connected') {
+      towerItem.iconPath = new vscode.ThemeIcon('check', new vscode.ThemeColor('testing.iconPassed'));
+    } else {
+      towerItem.iconPath = new vscode.ThemeIcon('circle-slash', new vscode.ThemeColor('testing.iconFailed'));
     }
-
-    return items;
+    return [this.cliRow(), towerItem];
   }
 
   /**

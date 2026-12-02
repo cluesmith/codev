@@ -26,6 +26,17 @@ export const IDLE_WAITING_THRESHOLD_MS = 5 * 60 * 1000;
  */
 export const BACKGROUND_WORK_STALE_MS = 30 * 60 * 1000;
 
+/**
+ * Issue #2036: the `OverviewData` fields that change on almost every fetch without anything else
+ * changing. `idleMs` is computed against Tower's clock on every request, `lastDataAt` moves on
+ * each PTY output frame, and an agent state's `activityAt` on each accepted lifecycle report. A
+ * client that skips a redraw when a refetch is unchanged compares the overview without these
+ * (and with whatever it renders from them). Tower's tests assert that two consecutive responses
+ * for an unchanged workspace differ only in these, so a new per-request field fails a test
+ * instead of silently restoring a redraw per event.
+ */
+export const OVERVIEW_VOLATILE_FIELDS: readonly string[] = ['idleMs', 'lastDataAt', 'activityAt'];
+
 /** The attention class of an agent, as the shared classifier sees it. */
 export type AgentAttentionState = 'blocked' | 'needs-input' | 'idle' | 'dead' | 'working';
 
@@ -54,6 +65,16 @@ function classifyServedState(
     return 'working';
   }
   return 'idle';
+}
+
+/**
+ * The attention class of an architect from its served state: the same rule `deriveAttention`
+ * applies to architects (a stale `working` reads as `idle`). `null` when Tower serves no state.
+ * Exported so a client can tell when an architect's rendered state changed without re-deriving
+ * it (Issue #2036).
+ */
+export function architectAttentionState(a: ArchitectState, now: number = Date.now()): AgentAttentionState | null {
+  return classifyServedState(a.agentState, a.lastDataAt, now);
 }
 
 /** True when the builder's lane is finished: it never counts as waiting or dead (SC14). */
@@ -306,7 +327,7 @@ function waitingItem(builder: OverviewBuilder, ref: AttentionBuilderRef, atGate:
 function architectItems(architects: ReadonlyArray<ArchitectState>, now: number): ArchitectAttentionItem[] {
   const items: ArchitectAttentionItem[] = [];
   for (const architect of architects) {
-    const state = classifyServedState(architect.agentState, architect.lastDataAt, now);
+    const state = architectAttentionState(architect, now);
     if (state === 'needs-input' || state === 'dead') {
       items.push({ architect: architect.name, state, since: architect.agentState?.since ?? null });
     }

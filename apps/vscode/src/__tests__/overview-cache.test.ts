@@ -46,7 +46,7 @@ type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecti
  * state, client, workspace path, and the two events it subscribes to.
  */
 function makeFakeConnectionManager(getOverview: ReturnType<typeof vi.fn>) {
-  const sseListeners: Array<() => void> = [];
+  const sseListeners: Array<(e: { type: string; data: string }) => void> = [];
   const stateListeners: Array<(s: ConnectionState) => void> = [];
   let state: ConnectionState = 'connected';
 
@@ -57,14 +57,14 @@ function makeFakeConnectionManager(getOverview: ReturnType<typeof vi.fn>) {
       getState: () => state,
       getClient: () => client,
       getWorkspacePath: () => '/ws',
-      onSSEEvent: (l: () => void) => { sseListeners.push(l); return { dispose() {} }; },
+      onSSEEvent: (l: (e: { type: string; data: string }) => void) => { sseListeners.push(l); return { dispose() {} }; },
       onStateChange: (l: (s: ConnectionState) => void) => {
         stateListeners.push(l);
         return { dispose() {} };
       },
     } as unknown as import('../connection-manager.js').ConnectionManager,
     setState: (s: ConnectionState) => { state = s; },
-    fireSse: () => sseListeners.forEach((l) => l()),
+    fireSse: () => sseListeners.forEach((l) => l({ type: '', data: '' })),
     fireState: (s: ConnectionState) => { state = s; stateListeners.forEach((l) => l(s)); },
     client,
   };
@@ -76,6 +76,10 @@ function overview(builders: number): OverviewData {
     backlog: [],
     pendingPRs: [],
     recentlyClosed: [],
+    architects: [],
+    heldCount: 0,
+    mailboxEscalated: false,
+    queuedFeedback: {},
   } as unknown as OverviewData;
 }
 

@@ -1094,6 +1094,39 @@ export interface OverviewCacheOptions {
 const FAILURE_WINDOW_MIN_MS = 60_000;
 const FAILURE_WINDOW_MAX_MS = 15 * 60_000;
 
+/**
+ * How long a settled overview build keeps serving requests for the same workspace and active set
+ * (Issue #2036). Long enough to cover every window's refetch after one broadcast, which arrive
+ * within a few milliseconds of each other; short enough that anything Tower does not broadcast
+ * (an edit to a builder's status.yaml outside porch) shows on the next request after it.
+ */
+export const SHARED_BUILD_REUSE_MS = 1_000;
+
+/**
+ * How long an in-flight build is shared before later requests stop joining it (Issue #2036). A
+ * build that never settles (a hung forge call) would otherwise be joined by every request for its
+ * key until the next broadcast; past this, a request starts its own build, as before sharing.
+ */
+export const SHARED_BUILD_INFLIGHT_LIMIT_MS = 10 * SHARED_BUILD_REUSE_MS;
+
+/** A build shared across callers: in flight while `settledAt` is null. */
+interface SharedBuild {
+  build: Promise<OverviewData>;
+  startedAt: number;
+  settledAt: number | null;
+}
+
+/** The sharing key of one overview build: the workspace and its active builder set. */
+function overviewBuildKey(workspaceRoot: string, activeBuilderRoleIds: Set<string> | undefined): string {
+  if (activeBuilderRoleIds === undefined) return `${workspaceRoot}\0*`;
+  return `${workspaceRoot}\0${[...activeBuilderRoleIds].sort().join('\0')}`;
+}
+
+/** A caller's own copy of a shared build: the top level and each builder row, which callers enrich. */
+function copyForCaller(data: OverviewData): OverviewData {
+  return { ...data, builders: data.builders.map(builder => ({ ...builder })) };
+}
+
 export class OverviewCache {
   private prCache = new Map<string, CacheEntry<ForgePR[]>>();
   private issueCache = new Map<string, CacheEntry<ForgeIssueListItem[]>>();
@@ -1109,6 +1142,8 @@ export class OverviewCache {
   private failureWindows = new Map<string, { level: number; startedAt: number; ttl: number }>();
   /** Epoch of the last invalidate(); open-list entries fetched before it are stale once debounced. */
   private invalidatedAt = 0;
+  /** Builds shared across callers, keyed by `overviewBuildKey` (Issue #2036). */
+  private sharedBuilds = new Map<string, SharedBuild>();
   private readonly limiter: ForgeRateLimiter;
   private readonly now: () => number;
 
@@ -1130,8 +1165,72 @@ export class OverviewCache {
    *   live terminal sessions. When provided, only worktrees matching an active
    *   session are included. When omitted, all discovered worktrees are returned
    *   (backward-compatible / unit-test friendly).
+   *
+   * Shared builds (Issue #2036). Building is synchronous filesystem work on Tower's event loop
+   * (config, builder discovery, artifact scans), and an `overview-changed` broadcast makes every
+   * connected window ask for the same workspace within a few milliseconds, so that work ran once
+   * per window and stalled every relayed terminal. A build is therefore shared by every call
+   * for the same workspace and active set while it is in flight **and for
+   * `SHARED_BUILD_REUSE_MS` after it settles**. The in-flight half alone never engages: with the
+   * forge sections served from memory a build has no real asynchronous gap, so it settles before
+   * the next request is read off its socket (measured: 8 concurrent requests, 8 builds).
+   *
+   * Freshness: a shared build is at most `SHARED_BUILD_REUSE_MS` old once settled; an in-flight one
+   * is joined for at most `SHARED_BUILD_INFLIGHT_LIMIT_MS`, so a hung build cannot capture later
+   * requests indefinitely; and none survives
+   * `invalidate()` or `dropSharedBuilds()`, which Tower calls on every broadcast (each one
+   * makes clients refetch), so the refetch a broadcast triggers always sees state from after the change.
+   * Per-request facts (`lastDataAt`, agent state, live architects) are applied by the caller
+   * after this returns and are never shared.
+   *
+   * Each caller receives its own copy of the top-level object and of every builder row: those
+   * are the only levels `handleOverview` writes (it assigns `builders[i].lastDataAt`,
+   * `builders[i].agentState` and `architects`). Nested arrays and objects are shared read-only.
    */
-  async getOverview(workspaceRoot: string, activeBuilderRoleIds?: Set<string>): Promise<OverviewData> {
+  getOverview(workspaceRoot: string, activeBuilderRoleIds?: Set<string>): Promise<OverviewData> {
+    const key = overviewBuildKey(workspaceRoot, activeBuilderRoleIds);
+    this.pruneSharedBuilds();
+    const shared = this.sharedBuilds.get(key);
+    if (shared !== undefined) {
+      return shared.build.then(copyForCaller);
+    }
+    const build = this.buildOverview(workspaceRoot, activeBuilderRoleIds);
+    const entry: SharedBuild = { build, startedAt: this.now(), settledAt: null };
+    this.sharedBuilds.set(key, entry);
+    build.then(
+      () => { if (this.sharedBuilds.get(key) === entry) entry.settledAt = this.now(); },
+      () => { if (this.sharedBuilds.get(key) === entry) this.sharedBuilds.delete(key); },
+    );
+    return build.then(copyForCaller);
+  }
+
+  /**
+   * Drop settled builds past the reuse window, and in-flight builds past
+   * `SHARED_BUILD_INFLIGHT_LIMIT_MS`. Run on every request, so the map only ever holds builds
+   * started or settled recently: it is bounded by the distinct workspaces and active sets requested
+   * lately, not by Tower's lifetime. A rejected build removes itself as it settles and is never
+   * shared.
+   */
+  private pruneSharedBuilds(): void {
+    const now = this.now();
+    for (const [key, entry] of this.sharedBuilds) {
+      const expiredSettled = entry.settledAt !== null && now - entry.settledAt >= SHARED_BUILD_REUSE_MS;
+      const stuckInFlight = entry.settledAt === null && now - entry.startedAt >= SHARED_BUILD_INFLIGHT_LIMIT_MS;
+      if (expiredSettled || stuckInFlight) {
+        this.sharedBuilds.delete(key);
+      }
+    }
+  }
+
+  /**
+   * Forget every shared build, so the next request builds afresh. Tower calls this on every
+   * SSE broadcast, since clients refetch on each (Issue #2036).
+   */
+  dropSharedBuilds(): void {
+    this.sharedBuilds.clear();
+  }
+
+  private async buildOverview(workspaceRoot: string, activeBuilderRoleIds?: Set<string>): Promise<OverviewData> {
     const errors: { prs?: string; issues?: string } = {};
 
     // 1. Discover builders from .builders/ directory, then filter to live sessions
@@ -1384,6 +1483,7 @@ export class OverviewCache {
    */
   invalidate(): void {
     this.invalidatedAt = this.now();
+    this.dropSharedBuilds();
     // Note: resolvedEnrichment is deliberately NOT cleared here. It must survive
     // invalidation so a cleanup-triggered refresh (which calls invalidate()) can
     // still fall back to a builder's resolved area instead of UNCATEGORIZED

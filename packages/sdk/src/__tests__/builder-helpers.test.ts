@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import type { ArchitectState, OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
 import {
   agentAttentionState,
+  architectAttentionState,
   BACKGROUND_WORK_STALE_MS,
   compareAttention,
   deriveAttention,
@@ -275,6 +276,25 @@ describe('deriveAttention architects (Spec 1595)', () => {
       { architect: 'gone', state: 'dead', since: '2026-08-25T10:00:00Z' },
     ]);
     expect(summary.isEmpty).toBe(false);
+  });
+
+  it('architectAttentionState is the classification deriveAttention lists architects by (Issue #2036)', () => {
+    const cases: Array<[ArchitectState, string | null]> = [
+      [architect('a', served('needs-input')), 'needs-input'],
+      [architect('b', served('idle')), 'idle'],
+      [architect('c', served('working')), 'working'],
+      [architect('d', served('working'), STALE), 'idle'],
+      [architect('e', null, STALE), null],
+      [architect('f', served('dead', { alive: false, source: 'tower' }), null), 'dead'],
+    ];
+    for (const [arch, expected] of cases) {
+      expect(architectAttentionState(arch, NOW), arch.name).toBe(expected);
+    }
+    const listed = deriveAttention(overview({ architects: cases.map(([a]) => a) }), NOW).architects.map(i => i.architect);
+    const classifiedAsAttention = cases
+      .filter(([a]) => ['needs-input', 'dead'].includes(architectAttentionState(a, NOW) ?? ''))
+      .map(([a]) => a.name);
+    expect(listed).toEqual(classifiedAsAttention);
   });
 
   it('is empty with only idle architects, and tolerates an overview without architects', () => {

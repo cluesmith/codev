@@ -11,6 +11,8 @@ import path from 'node:path';
 import os from 'node:os';
 import Database from 'better-sqlite3';
 import {
+  SHARED_BUILD_REUSE_MS,
+  SHARED_BUILD_INFLIGHT_LIMIT_MS,
   OverviewCache,
   parseStatusYaml,
   discoverBuilders,
@@ -93,6 +95,8 @@ vi.mock('../db/index.js', async (importOriginal) => {
 import { normalizeWorkspacePath } from '../servers/tower-utils.js';
 import { buildAgentName } from '../utils/agent-names.js';
 import crypto from 'node:crypto';
+import { OVERVIEW_VOLATILE_FIELDS } from '@cluesmith/codev-sdk/builder-helpers';
+import { differingKeys } from '../../__tests__/helpers/json-diff-keys.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as mailbox from '../db/mailbox.js';
 import * as peerStore from '../peer/store.js';
@@ -1921,6 +1925,146 @@ describe('overview', () => {
   // ==========================================================================
 
   describe('OverviewCache', () => {
+    // Issue #2036: an overview-changed broadcast makes every window ask for the same workspace at
+    // once; the synchronous build must run once, and each caller must get rows it can enrich alone.
+    describe('shared builds', () => {
+      function countBuilds(cache: OverviewCache) {
+        return vi.spyOn(cache as unknown as { buildOverview: (...args: unknown[]) => Promise<unknown> }, 'buildOverview');
+      }
+
+      let clock = 0;
+      const now = () => clock;
+
+      beforeEach(() => {
+        clock = 1_000_000;
+        createBuilderWorktree(tmpDir, 'spir-42-test', [
+          "id: '0042'", 'protocol: spir', 'phase: implement', 'gates:',
+        ].join('\n'), '0042-test');
+        mockFetchPRList.mockResolvedValue([]);
+        mockFetchIssueList.mockResolvedValue([]);
+      });
+
+      it('concurrent requests for one workspace build once', async () => {
+        const cache = new OverviewCache({ now });
+        const builds = countBuilds(cache);
+        const results = await Promise.all([cache.getOverview(tmpDir), cache.getOverview(tmpDir), cache.getOverview(tmpDir)]);
+        expect(builds).toHaveBeenCalledTimes(1);
+        expect(results.every(r => r.builders.length === 1)).toBe(true);
+      });
+
+      it('a settled build serves requests that arrive after it, for SHARED_BUILD_REUSE_MS', async () => {
+        // The real-server case: the build has no asynchronous gap, so each request arrives after
+        // the previous one's build has settled.
+        const cache = new OverviewCache({ now });
+        const builds = countBuilds(cache);
+        await cache.getOverview(tmpDir);
+        clock += SHARED_BUILD_REUSE_MS - 1;
+        await cache.getOverview(tmpDir);
+        expect(builds).toHaveBeenCalledTimes(1);
+        clock += 1;
+        await cache.getOverview(tmpDir);
+        expect(builds).toHaveBeenCalledTimes(2);
+      });
+
+      it('a different workspace or active set builds separately', async () => {
+        const other = makeTmpDir();
+        const cache = new OverviewCache({ now });
+        const builds = countBuilds(cache);
+        await Promise.all([
+          cache.getOverview(tmpDir),
+          cache.getOverview(other),
+          cache.getOverview(tmpDir, new Set(['builder-spir-42'])),
+          cache.getOverview(tmpDir, new Set(['builder-spir-42'])),
+        ]);
+        expect(builds).toHaveBeenCalledTimes(3);
+      });
+
+      it('invalidate() and dropSharedBuilds() end sharing, in flight or settled', async () => {
+        const cache = new OverviewCache({ now });
+        const builds = countBuilds(cache);
+        const before = cache.getOverview(tmpDir);
+        cache.invalidate();
+        const after = cache.getOverview(tmpDir);
+        await Promise.all([before, after]);
+        expect(builds).toHaveBeenCalledTimes(2);
+        cache.dropSharedBuilds();
+        await cache.getOverview(tmpDir);
+        expect(builds).toHaveBeenCalledTimes(3);
+      });
+
+      it('a build that never settles stops capturing requests after SHARED_BUILD_INFLIGHT_LIMIT_MS', async () => {
+        const cache = new OverviewCache({ now });
+        const builds = countBuilds(cache);
+        builds.mockReturnValueOnce(new Promise(() => {}));   // a hung build
+        void cache.getOverview(tmpDir);
+        clock += SHARED_BUILD_INFLIGHT_LIMIT_MS - 1;
+        void cache.getOverview(tmpDir);                       // still joins it
+        expect(builds).toHaveBeenCalledTimes(1);
+        clock += 1;
+        const fresh = await cache.getOverview(tmpDir);        // past the limit: its own build
+        expect(builds).toHaveBeenCalledTimes(2);
+        expect(fresh.builders).toHaveLength(1);
+      });
+
+      it('a rejected build is never reused', async () => {
+        const cache = new OverviewCache({ now });
+        const builds = countBuilds(cache);
+        builds.mockRejectedValueOnce(new Error('build failed'));
+        const [first, joined] = await Promise.allSettled([cache.getOverview(tmpDir), cache.getOverview(tmpDir)]);
+        expect(first.status).toBe('rejected');
+        expect(joined.status).toBe('rejected'); // joined while in flight: same outcome
+        const after = await cache.getOverview(tmpDir);
+        expect(after.builders).toHaveLength(1);
+        expect(builds).toHaveBeenCalledTimes(2);
+      });
+
+      it('the shared map holds only builds inside the window, however many keys were requested', async () => {
+        const cache = new OverviewCache({ now });
+        const size = () => (cache as unknown as { sharedBuilds: Map<string, unknown> }).sharedBuilds.size;
+        for (let i = 0; i < 50; i++) {
+          await cache.getOverview(tmpDir, new Set([`builder-spir-${i}`]));
+        }
+        expect(size()).toBe(50);
+        clock += SHARED_BUILD_REUSE_MS;
+        await cache.getOverview(tmpDir, new Set(['builder-spir-x']));
+        expect(size()).toBe(1);
+      });
+
+      it('two builds of an unchanged workspace differ only in the known volatile fields', async () => {
+        // A new per-request field would make every refetch look like a change and restore a
+        // redraw per event in every client (Issue #2036); this fails first.
+        const cache = new OverviewCache({ now });
+        const first = JSON.parse(JSON.stringify(await cache.getOverview(tmpDir)));
+        await new Promise(resolve => setTimeout(resolve, 5));
+        cache.dropSharedBuilds();
+        clock += 5_000;
+        const second = JSON.parse(JSON.stringify(await cache.getOverview(tmpDir)));
+        expect(first.builders).toHaveLength(1);
+        const changed = [...differingKeys(first, second)].filter(k => !OVERVIEW_VOLATILE_FIELDS.includes(k));
+        expect(changed).toEqual([]);
+      });
+
+      it('per-caller writes do not alias: rows, their agentState, and architects are each caller\'s own', async () => {
+        // handleOverview assigns exactly these per request: builders[i].lastDataAt,
+        // builders[i].agentState and architects.
+        const cache = new OverviewCache({ now });
+        const a = await cache.getOverview(tmpDir);
+        const b = await cache.getOverview(tmpDir);
+        expect(a).not.toBe(b);
+        expect(a.builders).not.toBe(b.builders);
+        expect(a.builders[0]).not.toBe(b.builders[0]);
+        a.builders[0].lastDataAt = '2026-01-01T00:00:00.000Z';
+        a.builders[0].agentState = { state: 'working' } as never;
+        a.architects = [{ name: 'main' } as never];
+        const c = await cache.getOverview(tmpDir);
+        for (const other of [b, c]) {
+          expect(other.builders[0].lastDataAt).not.toBe('2026-01-01T00:00:00.000Z');
+          expect(other.builders[0].agentState).toBeUndefined();
+          expect(other.architects).not.toBe(a.architects);
+        }
+      });
+    });
+
     it('returns builders, PRs, backlog, and recentlyClosed', async () => {
       createBuilderWorktree(tmpDir, 'spir-42-test', [
         "id: '0042'",
