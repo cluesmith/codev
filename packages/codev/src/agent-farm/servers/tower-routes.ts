@@ -657,7 +657,9 @@ export async function handleRequest(
  * `dashboard-dist/pane/` beside the dashboard. Only the names in `PANE_FILES` are served, so no
  * part of a request's path reaches the filesystem; anything else is 404, as is a pane that was
  * never built (a source checkout without a dashboard build), which the landing page reports.
- * Any other method is 405.
+ * Any other method is 405. The names are stable across versions (unlike the dashboard's hashed
+ * assets), so each is sent with `Cache-Control: no-cache`: a browser re-checks it rather than run a
+ * cached pane from before an upgrade.
  */
 function handlePaneRoute(req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: RouteContext): void {
   if (req.method !== 'GET') {
@@ -666,7 +668,7 @@ function handlePaneRoute(req: http.IncomingMessage, res: http.ServerResponse, ur
     return;
   }
   const name = url.pathname.slice(PANE_ROUTE_PREFIX.length);
-  if (PANE_FILES.has(name) && serveStaticFile(path.join(ctx.reactDashboardPath, 'pane', name), res)) return;
+  if (PANE_FILES.has(name) && serveStaticFile(path.join(ctx.reactDashboardPath, 'pane', name), res, { 'Cache-Control': 'no-cache' })) return;
   res.writeHead(404, { 'Content-Type': 'text/plain' });
   res.end('Not found');
 }

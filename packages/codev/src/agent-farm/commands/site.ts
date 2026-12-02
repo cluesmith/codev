@@ -48,7 +48,9 @@ export function renderSiteStatus(site: SiteStatus): string[] {
   lines.push(`  Load:        ${orReason(load, site.loadReason)}; ${site.cpus} CPUs`);
 
   const m = site.memory;
-  lines.push(`  Memory:      ${formatBytes(m.free)} free of ${formatBytes(m.total)} (free as the OS reports it)`);
+  lines.push(m.available === null
+    ? `  Memory:      available not known (${m.availableReason ?? 'no reason given'}); ${formatBytes(m.total)} in all`
+    : `  Memory:      ${formatBytes(m.available)} available of ${formatBytes(m.total)}, by ${m.availableBasis}`);
   lines.push(`  Fleet RSS:   ${orReason(m.fleetRss === null ? null : formatBytes(m.fleetRss), m.reason)}`);
   for (const w of m.byWorkspace ?? []) lines.push(`    ${formatBytes(w.rss).padStart(9)}  ${w.workspace}`);
 

@@ -1372,7 +1372,7 @@
     <div class="tabs-column" id="tabs-column">
       <div class="site-tabs" id="site-tabs" role="tablist" aria-label="Tower"></div>
 
-      <div class="site-tab-panel" id="site-tab-panel-home" role="tabpanel" aria-labelledby="site-tab-home">
+      <div class="site-tab-panel" id="site-tab-panel-home" role="tabpanel" aria-labelledby="site-tab-home" tabindex="0">
         <p class="machine-summary" id="machine-summary">
           <span id="machine-summary-text">Reading the machine's status…</span>
           <button type="button" class="link-btn" onclick="openMachineTab()">Machine details</button>
@@ -2981,6 +2981,8 @@
 
     function showMachineTab() {
       hideMachineTab();
+      // ?pane=manager never shows the tabs, so nothing there would use a reading.
+      if (paneMode() === 'manager') return;
       refreshMachineIfShown();
       machineTimer = setInterval(refreshMachineIfShown, SITE_REFRESH_MS);
     }
@@ -3016,7 +3018,11 @@
       const load = site.load
         ? `Load ${site.load.one.toFixed(2)} on ${site.cpus} CPUs`
         : `Load unavailable (${site.loadReason || 'no reason given'})`;
-      const memory = `Memory ${formatBytes(site.memory.free)} free of ${formatBytes(site.memory.total)}`;
+      // The headline is memory available to new work, never os.freemem(): on macOS that is the free
+      // pages alone, which macOS keeps low by design (Spec 2041; see available-memory.ts).
+      const memory = site.memory.available === null
+        ? `Memory available not known (${site.memory.availableReason || 'no reason given'})`
+        : `Memory ${formatBytes(site.memory.available)} available of ${formatBytes(site.memory.total)}`;
       const lowest = site.volumes
         .filter((v) => v.free !== null)
         .reduce((low, v) => (low === null || v.free < low.free ? v : low), null);
@@ -3057,6 +3063,9 @@
             <dt>Load (1, 5, 15 min)</dt><dd>${load === null ? unavailableHtml(site.loadReason) : escapeHtml(load)}</dd>
             <dt>CPUs</dt><dd>${escapeHtml(String(site.cpus))}</dd>
             <dt>Memory</dt><dd>${escapeHtml(formatBytes(memory.total))}</dd>
+            <dt>Available to new work, by ${escapeHtml(memory.availableBasis)}</dt><dd>${memory.available === null
+              ? `<span class="figure-unavailable">not known: ${escapeHtml(memory.availableReason || 'no reason given')}</span>`
+              : escapeHtml(formatBytes(memory.available))}</dd>
             <dt>Free (as the OS reports it)</dt><dd>${escapeHtml(formatBytes(memory.free))}</dd>
             <dt>Tower's agents (fleet RSS)</dt><dd>${memory.fleetRss === null ? unavailableHtml(memory.reason) : escapeHtml(formatBytes(memory.fleetRss))}</dd>
           </dl>

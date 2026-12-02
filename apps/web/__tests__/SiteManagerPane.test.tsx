@@ -99,7 +99,7 @@ describe("Spec 2041 — each state's view and controls", () => {
   it.each([
     ['starting', /^Starting \(claude\)\.$/],
     ['running', /^Running \(claude\)\.$/],
-    ['not-ready', /^Not ready \(claude\): it has not reached its ready prompt\. Its terminal, below, is often showing a folder-trust or sign-in prompt: answer it there\.$/],
+    ['not-ready', /^Not ready \(claude\): it has not reached its ready prompt in the time Tower allows\. Its terminal, below, may be showing a folder-trust or sign-in prompt to answer there, or it may still be starting\.$/],
   ] as const)('%s shows the terminal, Stop and Restart', (state, line) => {
     renderPane(siteManager(state));
     expect(screen.getByRole('status').textContent).toMatch(line);

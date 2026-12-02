@@ -38,6 +38,7 @@ interface Answer {
   contentType: string | undefined;
   allow: string | undefined;
   body: string;
+  cacheControl: string | undefined;
 }
 
 /** A request sent with its path exactly as written (fetch would resolve `..` before sending). */
@@ -53,6 +54,7 @@ function send(port: number, method: string, rawPath: string, withKey: boolean): 
         contentType: res.headers['content-type'],
         allow: res.headers.allow,
         body,
+        cacheControl: res.headers['cache-control'],
       }));
     });
     req.on('error', reject);
@@ -117,6 +119,8 @@ describe('Spec 2041 — the pane route', () => {
     expect(answer.status).toBe(200);
     expect(answer.contentType).toBe('application/javascript');
     expect(answer.body).toBe(SCRIPT);
+    // A stable name: a browser re-checks it rather than run a pane cached before an upgrade.
+    expect(answer.cacheControl).toBe('no-cache');
   });
 
   it('serves the stylesheet keyless, as CSS', async () => {
@@ -124,6 +128,7 @@ describe('Spec 2041 — the pane route', () => {
     expect(answer.status).toBe(200);
     expect(answer.contentType).toBe('text/css');
     expect(answer.body).toBe(STYLES);
+    expect(answer.cacheControl).toBe('no-cache');
   });
 
   it.each([

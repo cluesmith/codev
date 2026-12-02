@@ -82,6 +82,10 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — GET /api/site on a 
     expect(site.siteManager).toMatchObject({ state: 'off', address: 'manager' });
     expect(site.cpus).toBeGreaterThan(0);
     expect(site.memory.total).toBeGreaterThan(0);
+    // Read on this platform, as the platform reckons it (macOS: kern.memorystatus_level).
+    expect(site.memory.availableReason).toBeNull();
+    expect(site.memory.available).toBeGreaterThan(0);
+    expect(site.memory.available).toBeLessThanOrEqual(site.memory.total);
     expect(site.memory.fleetRss).not.toBeNull();
 
     const agentFarmDevice = fs.statSync(tower.agentFarmDir, { bigint: true }).dev.toString();

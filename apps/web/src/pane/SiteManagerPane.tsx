@@ -42,9 +42,11 @@ export function describeSiteManager(state: SiteManagerState | null): string {
         ? `Running${harness}.`
         : sentence(`Running${harness}; whether it is ready is not known: ${state.reason}`);
     case 'not-ready':
-      // Tower's own reason points to `afx manager attach`; here the terminal is on screen.
-      return `Not ready${harness}: it has not reached its ready prompt. Its terminal, below, `
-        + 'is often showing a folder-trust or sign-in prompt: answer it there.';
+      // Tower's own reason points to `afx manager attach`; here the terminal is on screen. Tower
+      // only knows no ready prompt appeared in time, so this says what that may mean, not which.
+      return `Not ready${harness}: it has not reached its ready prompt in the time Tower allows. `
+        + 'Its terminal, below, may be showing a folder-trust or sign-in prompt to answer there, '
+        + 'or it may still be starting.';
     case 'stopped':
       return state.reason ? sentence(`Stopped: ${state.reason}`) : 'Stopped.';
     case 'off':

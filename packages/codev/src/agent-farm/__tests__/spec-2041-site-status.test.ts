@@ -33,6 +33,8 @@ import {
   type SiteWorkspaceSource,
 } from '../servers/site-status.js';
 import { readOriginUrl } from '../utils/git-origin.js';
+import { machineAvailableMemoryDeps, readAvailableMemory, type AvailableMemoryDeps } from '../servers/available-memory.js';
+import { execFileSync } from 'node:child_process';
 
 /** Each type's fields, each named once: the compiler fails these if one is added or dropped. */
 const STATUS_FIELDS = Object.keys({
@@ -40,7 +42,7 @@ const STATUS_FIELDS = Object.keys({
   codevVersion: true, harnesses: true, siteManager: true,
 } satisfies Record<keyof SiteStatus, true>).sort();
 const MEMORY_FIELDS = Object.keys({
-  total: true, free: true, fleetRss: true, byWorkspace: true, reason: true,
+  total: true, available: true, availableBasis: true, availableReason: true, free: true, fleetRss: true, byWorkspace: true, reason: true,
 } satisfies Record<keyof SiteMemory, true>).sort();
 const VOLUME_FIELDS = Object.keys({
   device: true, path: true, free: true, total: true, reason: true, agentFarm: true, workspaces: true,
@@ -87,6 +89,7 @@ interface Machine {
   statfs?: Record<string, { free: number; total: number } | Error>;
   fleet?: FleetMemory | Error;
   loadUnavailable?: string | null;
+  available?: { bytes: number; basis: string } | Error;
 }
 
 /** Sources for a machine described by `m`, recording each `statfs` call. */
@@ -97,6 +100,11 @@ function sources(m: Machine, statfsCalls: string[] = []): SiteStatusSources {
     cpus: () => 8,
     totalmem: () => 32 * GB,
     freemem: () => 4 * GB,
+    availableMemory: async () => {
+      if (m.available instanceof Error) throw m.available;
+      return m.available ?? { bytes: 20 * GB, basis: 'THE BASIS' };
+    },
+    availableMemoryBasis: 'THE BASIS, UNREAD',
     fleet: async () => {
       if (m.fleet instanceof Error) throw m.fleet;
       return m.fleet ?? { shellperPids: new Set(), fleetRssKb: 0, byWorkspaceKb: new Map() };
@@ -148,7 +156,7 @@ describe('Spec 2041 — site status', () => {
     expect(status.loadReason).toBeNull();
     expect(status.cpus).toBe(8);
     expect(status.memory).toEqual({
-      total: 32 * GB, free: 4 * GB, fleetRss: 2048 * 1024,
+      total: 32 * GB, available: 20 * GB, availableBasis: 'THE BASIS', availableReason: null, free: 4 * GB, fleetRss: 2048 * 1024,
       byWorkspace: [{ workspace: a.workspacePath, rss: 2048 * 1024 }], reason: null,
     });
     expect(status.codevVersion).toBe('9.9.9');
@@ -213,7 +221,7 @@ describe('Spec 2041 — site status', () => {
       fleet: new Error('ps exited 1'),
     }));
     expect(status.memory).toEqual({
-      total: 32 * GB, free: 4 * GB, fleetRss: null, byWorkspace: null,
+      total: 32 * GB, available: 20 * GB, availableBasis: 'THE BASIS', availableReason: null, free: 4 * GB, fleetRss: null, byWorkspace: null,
       reason: 'could not read the process table: ps exited 1',
     });
   });
@@ -294,7 +302,10 @@ describe('Spec 2041 — afx site, for a person', () => {
       load: null,
       loadReason: 'Windows keeps no load averages',
       cpus: 8,
-      memory: { total: 32 * GB, free: 4 * GB, fleetRss: 2 * GB, byWorkspace: [{ workspace: '/ws/a', rss: 2 * GB }], reason: null },
+      memory: {
+        total: 32 * GB, available: 20 * GB, availableBasis: 'THE BASIS', availableReason: null, free: 4 * GB,
+        fleetRss: 2 * GB, byWorkspace: [{ workspace: '/ws/a', rss: 2 * GB }], reason: null,
+      },
       volumes: [
         { device: '7', path: '/af', free: 10 * GB, total: 100 * GB, reason: null, agentFarm: true, workspaces: ['/ws/a'] },
         { device: null, path: '/ws/b', free: null, total: null, reason: 'could not read the device of /ws/b: EACCES', agentFarm: false, workspaces: ['/ws/b'] },
@@ -310,7 +321,7 @@ describe('Spec 2041 — afx site, for a person', () => {
     expect(renderSiteStatus(site)).toEqual([
       'Site (Codev 9.9.9)',
       '  Load:        unknown (Windows keeps no load averages); 8 CPUs',
-      '  Memory:      4.0 GB free of 32.0 GB (free as the OS reports it)',
+      '  Memory:      20.0 GB available of 32.0 GB, by THE BASIS',
       '  Fleet RSS:   2.0 GB',
       '       2.0 GB  /ws/a',
       '',
@@ -334,5 +345,84 @@ describe('Spec 2041 — afx site, for a person', () => {
       '',
       'Site Manager: running (claude)',
     ]);
+  });
+});
+
+/**
+ * The memory headline is memory available to new work, never `os.freemem()`. On macOS libuv's
+ * free figure is the free pages alone, which macOS keeps low by design: a Mac at ease read as one
+ * nearly out of memory (found by the architect, 2 Dec 2026). Verified against libuv's source per version:
+ * Node 22's `process.availableMemory()` is those same free pages on macOS, so macOS reads the
+ * kernel's memory-status level instead.
+ */
+describe('Spec 2041 — memory available to new work', () => {
+  const FREE_PAGES = 70 * 1024 * 1024;
+  const deps = (over: Partial<AvailableMemoryDeps>): AvailableMemoryDeps => ({
+    platform: 'darwin',
+    total: 32 * GB,
+    memorystatusLevel: async () => '40\n',
+    processAvailableMemory: () => { throw new Error('process.availableMemory() must not be the macOS source'); },
+    ...over,
+  });
+
+  it("macOS: the kernel's memory-status level of the total, not process.availableMemory()", async () => {
+    const read = await readAvailableMemory(deps({}));
+    expect(read.bytes).toBe(Math.round(0.4 * 32 * GB));
+    expect(read.basis).toBe("macOS's memory-status level, 40% (kern.memorystatus_level, as memory_pressure reports it)");
+  });
+
+  it('macOS: the headline in site status, afx site and its JSON is the available figure, not the free pages', async () => {
+    const available = await readAvailableMemory(deps({}));
+    const status = await readSiteStatus({
+      ...sources({ devices: { '/af': '1' }, statfs: { '/af': { free: 1, total: 2 } }, available }),
+      freemem: () => FREE_PAGES,
+    });
+    expect(status.memory.available).toBe(Math.round(0.4 * 32 * GB));
+    expect(status.memory.available).not.toBe(status.memory.free);
+    expect(status.memory.free).toBe(FREE_PAGES);
+    const { renderSiteStatus } = await import('../commands/site.js');
+    const memoryLine = renderSiteStatus(status).find((l) => l.startsWith('  Memory:'));
+    expect(memoryLine).toBe(`  Memory:      12.8 GB available of 32.0 GB, by ${available.basis}`);
+    expect(memoryLine).not.toContain('70.0 MB');
+  });
+
+  it('macOS: a level that cannot be read is not known, with the reason, and never the free pages', async () => {
+    for (const bad of ['', 'abc', '101', '-5']) {
+      await expect(readAvailableMemory(deps({ memorystatusLevel: async () => bad }))).rejects.toThrow(/kern\.memorystatus_level read as/);
+    }
+    await expect(readAvailableMemory(deps({ memorystatusLevel: async () => { throw new Error('sysctl: unknown oid'); } })))
+      .rejects.toThrow('sysctl: unknown oid');
+
+    const status = await readSiteStatus({
+      ...sources({ devices: { '/af': '1' }, statfs: { '/af': { free: 1, total: 2 } }, available: new Error('sysctl: unknown oid') }),
+      freemem: () => FREE_PAGES,
+    });
+    expect(status.memory.available).toBeNull();
+    expect(status.memory.availableReason).toBe('could not read the memory available: sysctl: unknown oid');
+    expect(status.memory.availableBasis).toBe('THE BASIS, UNREAD');
+    const { renderSiteStatus } = await import('../commands/site.js');
+    expect(renderSiteStatus(status).find((l) => l.startsWith('  Memory:')))
+      .toBe('  Memory:      available not known (could not read the memory available: sysctl: unknown oid); 32.0 GB in all');
+  });
+
+  it('Linux and Windows: process.availableMemory(), and the memory-status level is never read', async () => {
+    for (const platform of ['linux', 'win32'] as const) {
+      const read = await readAvailableMemory(deps({
+        platform,
+        memorystatusLevel: async () => { throw new Error('not macOS'); },
+        processAvailableMemory: () => 12 * GB,
+      }));
+      expect(read.bytes).toBe(12 * GB);
+      expect(read.basis).toMatch(platform === 'linux' ? /MemAvailable/ : /available physical memory/);
+    }
+  });
+
+  it.runIf(process.platform === 'darwin')('on this Mac: the figure is the one memory_pressure reports, not os.freemem()', async () => {
+    const read = await readAvailableMemory(machineAvailableMemoryDeps(os.totalmem()));
+    const pressure = execFileSync('/usr/bin/memory_pressure', [], { encoding: 'utf-8' });
+    const percent = Number(/System-wide memory free percentage: (\d+)%/.exec(pressure)![1]);
+    // Read moments apart, so allow a few points of drift.
+    expect(Math.abs(read.bytes / os.totalmem() * 100 - percent)).toBeLessThanOrEqual(3);
+    expect(read.bytes).not.toBe(os.freemem());
   });
 });

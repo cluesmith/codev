@@ -42,6 +42,7 @@ export interface Workspaces {
 export function makeWorkspaces(prefix: string, names: string[], origin?: string): Workspaces {
   const base = path.join(os.homedir(), '.agent-farm', 'test-workspaces');
   fs.mkdirSync(base, { recursive: true });
+  sweepStaleWorkspaces(base, prefix);
   const root = fs.realpathSync(fs.mkdtempSync(path.join(base, `${prefix}-`)));
   const paths = names.map((name, index) => {
     const dir = path.join(root, name);
@@ -51,6 +52,28 @@ export function makeWorkspaces(prefix: string, names: string[], origin?: string)
     return dir;
   });
   return { root, paths };
+}
+
+/** How old a leftover folder must be before a later run removes it: no live run is that old. */
+const STALE_WORKSPACES_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A crashed run never reaches its teardown and leaves its folder behind. The next run of the same
+ * suite removes its own leftovers: only this prefix's folders, by `mkdtemp`'s exact name shape
+ * (the prefix, a dash and six characters), real directories (never a link), over a day old, so a
+ * run going on at the same time keeps its own.
+ */
+function sweepStaleWorkspaces(base: string, prefix: string): void {
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const shape = new RegExp('^' + escaped + '-[A-Za-z0-9]{6}$');
+  for (const name of fs.readdirSync(base)) {
+    if (!shape.test(name)) continue;
+    const folder = path.join(base, name);
+    const stat = fs.lstatSync(folder);
+    if (stat.isDirectory() && Date.now() - stat.mtimeMs > STALE_WORKSPACES_MS) {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  }
 }
 
 /** Delete the workspaces' folder, once they are stopped. */

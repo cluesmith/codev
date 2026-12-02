@@ -42,8 +42,24 @@ export interface SiteMemory {
   /** Physical memory. */
   total: number;
   /**
-   * Free memory as the OS reports it (`os.freemem()`). On macOS and Linux this leaves out memory
-   * the OS would reclaim from caches, so it reads lower than what a new process could get.
+   * The headline: memory available to new work, as the platform reckons it. Null with
+   * `availableReason` when it cannot be read, and then never replaced by `free`.
+   * - macOS: the kernel's memory-status level (`kern.memorystatus_level`, the percentage
+   *   `memory_pressure` reports as free) of `total`.
+   * - Linux: `process.availableMemory()`: `MemAvailable` from `/proc/meminfo`, or, for a process in
+   *   a memory-limited cgroup, the room left under that limit.
+   * - Windows: `process.availableMemory()`: available physical memory (`GlobalMemoryStatusEx`,
+   *   Task Manager's "Available").
+   */
+  available: number | null;
+  /** How `available` was measured, in words (on macOS, with the level read). */
+  availableBasis: string;
+  /** Why `available` is null; null when it is set. */
+  availableReason: string | null;
+  /**
+   * `os.freemem()`, a detail and never the headline. On macOS it counts free pages only, which
+   * macOS keeps low by design, so it reads as a machine out of memory when it is not. On Linux it
+   * is `MemAvailable`; on Windows, available physical memory.
    */
   free: number;
   /**

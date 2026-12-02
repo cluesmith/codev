@@ -67,6 +67,10 @@ test.describe('Spec 2041 — the machine tabs', () => {
     const facts = panel.locator('.machine-facts').first();
     if (site.load !== null) await expect(facts).toContainText(/Load \(1, 5, 15 min\)\s*\d+\.\d\d, \d+\.\d\d, \d+\.\d\d/);
     await expect(facts).toContainText(`CPUs${site.cpus}`);
+    // The headline is memory available to new work, labelled with how it was measured; the raw
+    // free figure stays as a detail.
+    expect(site.memory.available).not.toBeNull();
+    await expect(facts).toContainText(`Available to new work, by ${site.memory.availableBasis}`);
     await expect(facts).toContainText('Free (as the OS reports it)');
     await expect(facts).toContainText("Tower's agents (fleet RSS)");
 
@@ -104,17 +108,23 @@ test.describe('Spec 2041 — the machine tabs', () => {
       const site = await response.json() as SiteStatus;
       site.load = null;
       site.loadReason = 'test: this machine keeps no load averages';
-      site.memory = { ...site.memory, fleetRss: null, byWorkspace: null, reason: 'test: the process table could not be read' };
+      site.memory = {
+        ...site.memory, fleetRss: null, byWorkspace: null, reason: 'test: the process table could not be read',
+        available: null, availableReason: 'test: kern.memorystatus_level could not be read',
+      };
       site.volumes[0] = { ...site.volumes[0], free: null, total: null, reason: 'test: statfs failed' };
       await route.fulfill({ response, json: site });
     });
     await openTower(page);
     await expect(page.locator('#machine-summary-text')).toContainText('Load unavailable (test: this machine keeps no load averages)');
+    // Never the free figure in its place.
+    await expect(page.locator('#machine-summary-text')).toContainText('Memory available not known (test: kern.memorystatus_level could not be read)');
     await tab(page, 'Machine').click();
     const panel = machinePanel(page);
     await expect(panel).toContainText('unavailable: test: this machine keeps no load averages');
     await expect(panel).toContainText('unavailable: test: the process table could not be read');
     await expect(panel).toContainText('unavailable: test: statfs failed');
+    await expect(panel).toContainText('not known: test: kern.memorystatus_level could not be read');
     // The workspaces' memory comes from the same unreadable figure.
     await expect(panel.locator(`tr[data-workspace="${WORKSPACES[0]}"]`)).toContainText('unavailable: test: the process table could not be read');
     await screenshot(page, 'machine-tab-unavailable');
@@ -139,7 +149,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
   test("Home's one line about the machine — load, memory, the lowest free disk — links to Machine", async ({ page }) => {
     await openTower(page);
     const summary = page.locator('#machine-summary-text');
-    await expect(summary).toHaveText(/^(Load \d+\.\d\d on \d+ CPUs|Load unavailable \(.+\)) · Memory \S+ \S+ free of \S+ \S+ · Lowest free disk \S+ \S+ \(.+\)$/);
+    await expect(summary).toHaveText(/^(Load \d+\.\d\d on \d+ CPUs|Load unavailable \(.+\)) · Memory \S+ \S+ available of \S+ \S+ · Lowest free disk \S+ \S+ \(.+\)$/);
     await page.getByRole('button', { name: 'Machine details' }).click();
     await expect(tab(page, 'Machine')).toHaveAttribute('aria-selected', 'true');
     await expect(tab(page, 'Machine')).toBeFocused();
