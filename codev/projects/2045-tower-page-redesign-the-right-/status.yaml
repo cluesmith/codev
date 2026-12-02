@@ -1,0 +1,16 @@
+id: '2045'
+title: tower-page-redesign-the-right-
+protocol: aspir
+phase: specify
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-02T21:50:32.196Z'
+updated_at: '2026-12-02T21:50:32.197Z'
