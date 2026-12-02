@@ -9,7 +9,7 @@
  * and under Codev Cloud's `/t/<tower>/` prefix.
  */
 
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { SiteManagerAction, SiteManagerActionResponse, SiteManagerState } from '@cluesmith/codev-types';
 import { Terminal } from '../components/Terminal.js';
 import { getAuthHeaders } from '../lib/api.js';
@@ -71,6 +71,13 @@ function controlsFor(state: SiteManagerState | null): { action: SiteManagerActio
   }
 }
 
+/** What the body says when there is no terminal to show. */
+function idleText(state: SiteManagerState | null): string {
+  if (state === null) return '';
+  if (controlsFor(state).some(({ action }) => action === 'stop')) return 'Waiting for its terminal…';
+  return 'The Site Manager has no terminal while it is not running.';
+}
+
 const ACTION_NAMES: Record<SiteManagerAction, string> = { start: 'Start', stop: 'Stop', restart: 'Restart' };
 
 /** The error text of a refused request: its JSON `error`, else its HTTP status. */
@@ -88,6 +95,11 @@ export function SiteManagerPane({ store }: { store: SiteManagerStore }) {
   const state = useSyncExternalStore(store.subscribe, store.get);
   const [pending, setPending] = useState<SiteManagerAction | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // A failed action's message is about the state it was tried in: once the state changes, it goes.
+  const stateName = state?.state;
+  const stateSince = state?.since;
+  useEffect(() => { setError(null); }, [stateName, stateSince]);
 
   const act = async (action: SiteManagerAction) => {
     setPending(action);
@@ -157,9 +169,7 @@ export function SiteManagerPane({ store }: { store: SiteManagerStore }) {
             onPermanentClose={() => { void reread(); }}
           />
         ) : (
-          <p className="codev-sm-pane__idle">
-            {state === null ? '' : 'The Site Manager has no terminal while it is not running.'}
-          </p>
+          <p className="codev-sm-pane__idle">{idleText(state)}</p>
         )}
       </div>
     </section>

@@ -13,12 +13,17 @@
  *   (no `eval`, no `new Function`, same-origin socket);
  * - the pane shows the Site Manager's state, and its terminal connects to the stub's terminal,
  *   by a socket path built from the page's directory (not appended to the fixture's file name);
- * - Stop and Start work through `/api/site-manager/*`, and the terminal follows the new session.
+ * - Stop and Start work through `/api/site-manager/*`, and the terminal follows the new session;
+ * - the built pane is exactly its two files, and a static scan of them, as Tower serves them,
+ *   finds no `eval`, no `Function` constructor and no `data:` font (the browser check above
+ *   covers only the code that ran).
  *
  * The key is the one Tower injects into its own page, kept by that page in the browser, as a
  * person's browser keeps it; the test process never reads a key.
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 
 const FIXTURE = 'site-manager-pane-fixture.html';
@@ -108,7 +113,31 @@ async function siteManagerTerminalId(page: Page): Promise<string | null> {
   });
 }
 
+/** The pane as the package carries it: `copy-dashboard` copies apps/web/dist, pane/ included. */
+const PANE_DIST = path.resolve(import.meta.dirname, '../../../../dashboard-dist/pane');
+
 test.describe('Spec 2041 — the Site Manager pane on a bare page', () => {
+  test('the built pane is exactly two files, with no eval, no Function constructor and no data: fonts', async ({ request }) => {
+    expect(fs.readdirSync(PANE_DIST).sort()).toEqual(['site-manager-pane.css', 'site-manager-pane.js']);
+
+    // Keyless, as the page's <script> and <link> tags ask for them.
+    const script = await request.get('/pane/site-manager-pane.js');
+    const styles = await request.get('/pane/site-manager-pane.css');
+    expect(script.status()).toBe(200);
+    expect(styles.status()).toBe(200);
+    const js = await script.text();
+    const css = await styles.text();
+
+    expect(js).not.toMatch(/\beval\s*\(/);
+    expect(js).not.toMatch(/\bFunction\s*\(/);
+    for (const text of [js, css]) {
+      expect(text).not.toMatch(/data:(font\/|application\/(x-)?font)/);
+    }
+    expect(css).not.toMatch(/@font-face/);
+    // One script: nothing it would load beside itself.
+    expect(js).not.toMatch(/\bimport\s*\(/);
+  });
+
   test('renders the state, connects its terminal to the stub, and Stop and Start work', async ({ page }) => {
     const observed = await openFixture(page);
     const pane = page.locator('.codev-sm-pane');

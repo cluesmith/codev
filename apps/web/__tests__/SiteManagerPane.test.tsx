@@ -142,6 +142,13 @@ describe("Spec 2041 — each state's view and controls", () => {
     expect(buttonNames()).toEqual(['Start']);
   });
 
+  it('a live state with no terminal yet says it is waiting for one, with Stop and Restart', () => {
+    renderPane(siteManager('starting', { terminalId: null }));
+    expect(screen.queryByTestId('terminal')).toBeNull();
+    expect(screen.getByText('Waiting for its terminal…')).toBeTruthy();
+    expect(buttonNames()).toEqual(['Stop', 'Restart']);
+  });
+
   it('before the first state arrives it says it is reading it, with no controls', () => {
     renderPane(null);
     expect(screen.getByRole('status').textContent).toBe("Reading the Site Manager's state…");
@@ -201,6 +208,21 @@ describe('Spec 2041 — the controls', () => {
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Restart failed: the Site Manager is being restarted'));
     expect(screen.getByRole('status').textContent).toBe('Running (claude).');
+  });
+
+  it("a failed action's message goes when the state changes, and stays while it does not", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(409, { error: 'the Site Manager is being restarted' }));
+    const store = renderPane(siteManager('running'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+
+    // The same state again, from the page's poll: the failure still applies.
+    act(() => { store.set(siteManager('running')); });
+    expect(screen.getByRole('alert').textContent).toBe('Stop failed: the Site Manager is being restarted');
+
+    act(() => { store.set(siteManager('stopped', { since: '2026-12-02T00:01:00.000Z' })); });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('a request that fails says so', async () => {
