@@ -99,14 +99,15 @@ export { AGENT_FARM_DIR } from '@cluesmith/codev-core/constants';
 let defaultClient: TowerClient | null = null;
 
 /**
- * A client for `port` if given, else for the port {@link resolveTowerPort} chooses now
- * (`CODEV_TOWER_PORT`, else the default). One is kept and reused while it answers for the
- * same port and the same reason.
+ * A client for `port` when one is given: a new one each call, as before Spec 2041. With no
+ * port, a client for the port {@link resolveTowerPort} chooses now (`CODEV_TOWER_PORT`, else
+ * the default), kept and reused while that choice is the same.
  */
 export function getTowerClient(port?: number): TowerClient {
-  const wanted = resolveTowerPort(port);
+  if (port !== undefined) return new TowerClient({ port });
+  const wanted = resolveTowerPort();
   if (!defaultClient || defaultClient.towerPort.port !== wanted.port || defaultClient.towerPort.source !== wanted.source) {
-    defaultClient = new TowerClient({ port });
+    defaultClient = new TowerClient();
   }
   return defaultClient;
 }
