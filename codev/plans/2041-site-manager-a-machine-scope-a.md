@@ -46,12 +46,16 @@ and the two-Tower harness, never on the live Tower. UI is verified in a browser 
 | Test switch | `CODEV_TOWER_SITE_MANAGER=off` disables it whatever the config says. `CODEV_TOWER_SITE_MANAGER_COMMAND=<cmd>` replaces its command with a stub. Every test launcher sets `off` unless the test asks for a stub |
 | Grace period for *not ready* | 45 s from launch. Phase 4 measures claude and codex cold starts in a fresh directory and records them in the review. If a measured cold start plus 50% exceeds 45 s, the figure rises, never above 60 s |
 | Tower routes | `GET /api/site-manager` (state); `POST /api/site-manager/start`, `/stop`, `/restart`; `GET /api/site`; `POST /api/workspaces/remove-records` (purge after deletion; called only by `afx workspace remove`) |
-| Pane assets | A second Vite build (`apps/web/vite.pane.config.ts`) runs after the dashboard's build. It emits one self-contained `site-manager-pane.js` and `site-manager-pane.css` (no code splitting) into `apps/web/dist/pane/` without emptying `dist`. `copy-dashboard` then carries them into `packages/codev/dashboard-dist/pane/`. They are served by a new route `GET /pane/<file>`, limited to that directory |
+| Pane assets | A second Vite build (`apps/web/vite.pane.config.ts`) runs after the dashboard's build. It emits exactly two files, `site-manager-pane.js` and `site-manager-pane.css` (no code splitting), into `apps/web/dist/pane/` without emptying `dist`. `copy-dashboard` then carries them into `packages/codev/dashboard-dist/pane/`. They are served by a prefix branch for `GET /pane/` beside the `/workspace/` branch in `tower-routes.ts`; the `ROUTES` table takes only exact keys. A `<script>` or `<link>` tag cannot send the key header, so `isPublicRoute` (`utils/server-utils.ts`) allows keyless GET of exactly those two file names and nothing else under `/pane/` |
 | Pane API | The pane's script defines `window.codevSiteManagerPane = { mount(el), update(state) }`. `tower.html` calls `update` from its existing 5 s `/api/status` poll |
-| Harness checks | Move out of `packages/codev/src/commands/doctor.ts` into `packages/codev/src/lib/harness-checks.ts`, async only (doctor is already async). The caller passes `{ root, env }`: doctor passes its workspace root and dotenv env, keeping the #1323 guard; Tower passes no root and its own env |
+| Harness checks | Move out of `packages/codev/src/commands/doctor.ts` into `packages/codev/src/lib/harness-checks.ts`, async only (doctor is already async). The pieces that move: `commandExists` and `runCommand`, the install and verify tables (`VERIFY_CONFIGS` and its neighbours), `checkClaude` and `verifyClaudeViaCli`. Spawning stays on `commandLaunch().spawn`, which keeps Windows `.cmd` wrapping. The caller passes `{ root, env }`: doctor passes its workspace root and dotenv env, keeping the #1323 guard; Tower passes `os.homedir()` and its own env, so the claude auth mode comes from machine config only, never from Tower's cwd. "Signed in" means the harness CLI's own login (`claude auth status`, `codex login status`) |
+| Harness-check refresh | `tower-server.ts` starts the refresher after the server listens and never awaits it. It runs once, then every 10 min on an unref'd timer; a failed check keeps the last result and records the error. Shutdown clears the timer. `GET /api/site` only reads the cache |
+| Shared contracts | `packages/types/src/` gains `SiteManagerState` (phase 4), `SiteStatus` (phase 6) and the address-book machine-scope slot (phase 5), exported from `packages/types/src/index.ts`. `packages/sdk/src/tower-client.ts`: `TowerStatus` gains `siteManager?`, and `TowerClient` gains `getSiteManager()`, `siteManagerAction(start | stop | restart)` and `getSiteStatus()`. The CLI and the pane use these |
+| Terminal listings | The Site Manager's terminal is left out of the cloud tunnel's terminal metadata (`tower-tunnel.ts`, which otherwise reports unknown terminals with `workspacePath: ''`) and out of `GET /api/terminals`. It is reached through `/api/site-manager`'s `terminalId`. If the real cloud proxy needs terminal metadata to route the pane's socket, that goes to the architect before any workaround (spec constraint) |
 | Live terminal handle | The Site Manager's live terminal is held in `servers/site-manager.ts`, never in `workspaceTerminals`, whose keys `getAllKnownWorkspacePaths` lists as workspaces |
 | Role resolution | A dedicated two-step resolver: `~/.codev/roles/site-manager.md`, then the package skeleton. It never calls `resolveCodevFile(homedir)`, which would add `~/codev/` and a home-rooted cache, and no Site Manager code path calls `findWorkspaceRoot()` |
-| Readiness sampling | `servers/site-manager.ts` classifies the Site Manager terminal's screen mirror (the buffer the render gate reads, through `classifyBuffer`) every 1 s from each launch until it is ready. Once *not ready*, every 5 s, so it can flip to *running*. It stops sampling once running |
+| Readiness sampling | `servers/site-manager.ts` classifies the Site Manager terminal's screen mirror (the buffer the render gate reads, through `classifyBuffer`) every 1 s from each launch until it is ready. Once *not ready*, every 5 s, so it can flip to *running*. It stops sampling once running. A null `gateScreen` (no output yet) counts as not yet ready |
+| Cloud reach | `/api/site-manager/*` is not in the tunnel's blocked path segments, so the pane's Start, Stop and Restart work through the cloud proxy, as `/api/launch` does. This is deliberate (R5, R7): a cloud-authenticated owner can start a local harness. It is not to be "fixed" by blocking the segment |
 | Machine refresh | Tower re-runs the harness checks at startup, then at most every 10 min. The Machine tab polls `/api/site` every 10 s while shown and visible |
 
 ## Phases (Machine Readable)
@@ -105,12 +109,16 @@ safe with such rows present. Nothing creates them yet.
 - Reader audit, an explicit `workspace_path IS NOT NULL` filter or a machine-scope branch in each:
   - `servers/tower-instances.ts` (`getAllKnownWorkspacePaths`, `getKnownWorkspacePaths`);
   - `servers/tower-terminals.ts` (reconcile: a machine-scope row is left untouched until phase 3
-    claims it, never killed);
+    claims it, never killed, and never passed to `getWorkspaceTerminalsEntry` or
+    `registerKnownWorkspace`, whose `known_workspaces` row would persist);
   - `commands/whoami.ts` (running list);
   - `lib/builder-lookup.ts`;
   - `db/canonicalize-workspace-paths.ts`;
   - `commands/attach.ts`;
   - `servers/shellper-husk-sweep.ts` (confirm pid-only; no change expected).
+  - Non-SQL enumerations are audited too: the `workspaceTerminals` map, `tower-tunnel.ts`'s
+    terminal metadata (every `manager.listSessions()` entry), and `GET /api/terminals`
+    (`handleTerminalList`). Phase 3 wires their exclusions.
   - Plus any reader the audit finds: every `FROM terminal_sessions` and `FROM mailbox` outside
     `WHERE workspace_path = ?` / `WHERE id = ?`. Already checked and safe: `lib/builder-activity.ts`
     (scoped by workspace). `db/consolidate.ts` reads neither table.
@@ -133,7 +141,8 @@ safe with such rows present. Nothing creates them yet.
       accepts `site-manager` and rejects an unknown type.
 - [ ] Test 6, data half: with a machine-scope row inserted, the row appears in none of these:
       `getAllKnownWorkspacePaths`, `getKnownWorkspacePaths`, `getInstances`, whoami's running
-      list, the builder lookup. The reconcile leaves it in place and its shellper alive.
+      list, the builder lookup. The reconcile leaves it in place and its shellper alive, and
+      writes no `known_workspaces` row for it.
 - [ ] Build passes; the full suite passes once.
 
 #### Test Plan
@@ -182,6 +191,8 @@ know it is the Site Manager.
   - `packages/sdk/src/__tests__/address-site-manager.test.ts`;
   - `__tests__/spec-2041-reservation.test.ts`;
   - `__tests__/spec-2041-whoami.test.ts`;
+  - `packages/sdk/src/__tests__/address.test.ts`: its exact `RESERVED_WORKSPACE_NAMES` assertion
+    gains `manager`;
   - rows for the new kind in both conformance suites: `__tests__/address-conformance.test.ts` and
     `apps/vscode/src/__tests__/address-conformance.test.ts`;
   - a peer seam test: an outbound and an inbound `site-manager` address are refused with the
@@ -229,6 +240,8 @@ resumes it, and never reaps it as a husk. Test Towers never start a real harness
   row; when configured off, stop it and remove its row, keeping the identity record), and the
   same branch in the on-the-fly reconnect path. Restart options for `site-manager` come from
   `site-manager.ts`, not from a workspace's config.
+- `servers/tower-tunnel.ts` and `servers/tower-routes.ts` (`handleTerminalList`): leave the Site
+  Manager's terminal out of the tunnel's terminal metadata and out of `GET /api/terminals`.
 - `servers/architect-session-holder.ts`: a machine-scope identity
   (`shellper-main.js` + session id + cwd = home + `CODEV_SITE_MANAGER`).
 - `servers/tower-server.ts`: start the Site Manager after `reconcileTerminalSessions()`, never
@@ -280,8 +293,11 @@ resumes it, and never reaps it as a husk. Test Towers never start a real harness
 - [ ] Test 15b.
 - [ ] The test-switch conformance test.
 - [ ] The configuration-precedence test.
-- [ ] With a live Site Manager, neither `getAllKnownWorkspacePaths` nor the `workspaceTerminals`
-      keys contain its home or an empty key.
+- [ ] With a live Site Manager, and again after a Tower restart in the test Tower:
+  - neither `getAllKnownWorkspacePaths` nor the `workspaceTerminals` keys contain its home or an
+    empty key;
+  - `known_workspaces` has no NULL or empty row;
+  - the tunnel's terminal metadata and `GET /api/terminals` do not list its terminal.
 - [ ] Build passes; the full suite passes once.
 
 #### Test Plan
@@ -310,13 +326,19 @@ from the CLI.
     and one notification broadcast through the existing notifications;
   - start, stop and restart serialised behind one lock, and idempotent.
 - `servers/tower-routes.ts`: the `/api/site-manager` routes; `siteManager` in `/api/status`.
+- `packages/types/src/site-manager.ts` (new), exported from `packages/types/src/index.ts`:
+  `SiteManagerState`.
+- `packages/sdk/src/tower-client.ts`: `TowerStatus.siteManager?`, `getSiteManager()` and
+  `siteManagerAction()`. `afx manager` uses them.
 - `commands/manager.ts` (new) and `cli.ts`: `afx manager start|stop|restart|status [--json]|attach`.
   `attach` reuses `afx attach`'s terminal attach.
 - `commands/status.ts`: the Site Manager under the Tower, with the not-ready remedy.
 - Tests:
   - `__tests__/spec-2041-lifecycle.e2e.test.ts`;
   - `__tests__/spec-2041-readiness.test.ts`, with recorded claude and codex trust and sign-in
-    screens as fixtures under `__tests__/fixtures/`.
+    screens as fixtures under `__tests__/fixtures/`, and a null mirror counting as not yet ready;
+  - a contract test: `/api/site-manager` and `/api/status`'s `siteManager` carry exactly
+    `SiteManagerState`'s fields.
 
 #### Deliverables
 
@@ -367,7 +389,8 @@ qualified address, and no machine-scope mail is ever stuck without a reason.
 - The held response and held-mail notice add "not ready" detail while the Site Manager is not
   ready. The reason stays `busy`.
 - `commands/inbox.ts`: machine-scope listing from its terminal.
-- `servers/tower-address-book.ts`: the machine-scope slot.
+- `servers/tower-address-book.ts`: the machine-scope slot, typed in `packages/types/src/api.ts`
+  beside the address book's other types.
 - `commands/workspace-list.ts`: a `manager` row, apart from the workspace rows.
 - Tests:
   - `__tests__/spec-2041-mailbox-machine-scope.test.ts` (a test per mailbox path);
@@ -420,12 +443,21 @@ One call tells the Site Manager, and later the Machine tab, how the machine stan
   - the Site Manager's state.
   - An unreadable metric is `null` with a reason.
 - `servers/tower-routes.ts`: `GET /api/site`, behind the key.
+- `servers/tower-server.ts`: start the harness-check refresher after `listen`, without awaiting
+  it, and clear its timer in the shutdown path.
+- `packages/types/src/site-status.ts` (new), exported from `packages/types/src/index.ts`:
+  `SiteStatus`. `packages/sdk/src/tower-client.ts`: `getSiteStatus()`, used by `afx site`.
 - `commands/site.ts` (new) and `packages/codev/src/agent-farm/cli.ts`: `afx site [--json]`.
 - Tests:
   - `__tests__/spec-2041-site-status.test.ts`;
   - `__tests__/spec-2041-strip-userinfo.test.ts`;
   - `__tests__/spec-2041-harness-checks.test.ts` (stub CLIs on `PATH`; doctor's output compared
     before and after the move);
+  - `__tests__/spec-2041-harness-refresh.test.ts` (fake timers): one run at start, then every
+    10 min; a failing check keeps the last result with its error; shutdown clears the timer; the
+    route never starts a check; Tower's claude check resolves its auth mode from the home
+    directory, whatever Tower's cwd;
+  - a contract test: `/api/site` carries exactly `SiteStatus`'s fields;
   - the Windows-gated test from phase 3 gains `/api/site`'s volumes, told apart by device id on
     a real Windows volume (spec test 8's second half).
 
@@ -584,12 +616,17 @@ its state and controls. Tower serves it, and the workspace dashboard is unchange
   travels with it. The order is checked and left as it is.
 - `packages/codev/src/agent-farm/__tests__/e2e/dashboard-terminals.test.ts`: its `npm pack`
   assertion also covers `dashboard-dist/pane/site-manager-pane.js`.
-- `servers/tower-routes.ts`: `GET /pane/<file>`, limited to the pane directory, with no traversal.
+- `servers/tower-routes.ts`: a `GET /pane/` prefix branch beside `/workspace/`, serving only the
+  two pane files from `dashboard-dist/pane/`, with no traversal.
+- `utils/server-utils.ts`: `isPublicRoute` allows keyless GET of exactly
+  `/pane/site-manager-pane.js` and `/pane/site-manager-pane.css`.
 - Tests:
   - `apps/web/src/pane/__tests__/SiteManagerPane.test.tsx` (each state's view and controls;
     socket path from `/`, `/index.html` and `/t/x/`);
   - `apps/web` Terminal tests for the paste opt-out;
-  - `__tests__/spec-2041-pane-route.test.ts`.
+  - `__tests__/spec-2041-pane-route.test.ts`: a keyless GET of each pane file succeeds; a keyless
+    GET of any other `/pane/` path, `/pane/../…` or a non-GET method is refused; the files are
+    served with the right content types.
 
 #### Deliverables
 
@@ -641,7 +678,9 @@ Machine) on the right.
     - the active tab is kept in `localStorage`, with Home as the fallback;
   - **status poll:** the existing 5 s `/api/status` poll calls
     `codevSiteManagerPane.update(state)`;
-  - **pane missing:** if the pane's script fails to load, the left column says the pane is not
+  - **pane assets:** a `<link>` to `pane/site-manager-pane.css` and a `<script>` to
+    `pane/site-manager-pane.js`, both relative;
+  - **pane missing:** if the pane's script fails to load (its stylesheet may 404 too, harmlessly), the left column says the pane is not
     built and gives `afx manager attach` as the way in. The right pane works fully, so a person
     who never uses the Site Manager loses nothing;
   - CSS for all of the above, in the page's own style.
@@ -691,6 +730,9 @@ That completes pull request 2.
 - `codev/resources/arch.md`:
   - Agent Farm Internals: machine scope, the Site Manager, the new routes and the pane;
   - Invariants: NULL `workspace_path` means machine scope.
+- `codev/resources/arch-critical.md`: the existing `global.db` fact is revised in place to say
+  that a NULL `workspace_path` is machine scope (the Site Manager), and that readers must filter
+  or branch on it. No line is added, so the hot tier's cap holds.
 
 #### Deliverables
 
@@ -725,6 +767,8 @@ call it makes, or the URL it opens.
 | The Site Manager is listed as a workspace through the in-memory map | Medium | High | Its handle lives in `site-manager.ts`, never in `workspaceTerminals`; phase 3 asserts it |
 | The pane is missing from the package (`copy-dashboard` runs `rm -rf dashboard-dist`) | Medium | Medium | The pane is built into `apps/web/dist/pane/` after the dashboard; the `npm pack` assertion covers it |
 | Purge runs before the directory is gone | Low | High | The purge route checks the directory's absence itself and refuses otherwise |
+| The pane's script 401s locally but passes through the proxy (the tunnel stamps the key) | High without the carve-out | High | Keyless GET allowed for exactly the two pane files; a local, keyless route test in phase 9 |
+| A non-SQL enumeration (tunnel metadata, `/api/terminals`) reports the Site Manager with an empty workspace | Medium | Medium | Audited in phase 1, excluded in phase 3, asserted before and after a restart |
 | Machine load during test runs | Medium | Medium | Targeted runs while working; full suite once per phase, only below load 12 |
 
 ## Documentation Updates
@@ -732,5 +776,6 @@ call it makes, or the URL it opens.
 - `codev-skeleton/roles/site-manager.md`: new, phase 3. The skeleton only; no `codev/roles` copy.
 - The afx skill files (`.claude/` and `.codex/`, in both trees, with regenerated skill hashes) and
   `resources/commands/agent-farm.md` in both trees: phase 8.
-- `codev/resources/arch.md`: phase 11. Lessons are routed at review time.
+- `codev/resources/arch.md` and the hot tier's `arch-critical.md` (one fact revised in place):
+  phase 11. Lessons are routed at review time.
 - No README change; CLAUDE.md and AGENTS.md are unchanged.
