@@ -13,8 +13,13 @@
  * - a target that is itself a symbolic link; a filesystem root, the home directory, the Site
  *   Manager's home or the agent-farm directory, or anything inside or holding one of them;
  * - a target inside another known workspace, or holding one;
- * - a tree holding a mount point (an entry on another device than the root) or, on Windows, a
- *   junction or other link (`lstat` reports both as links, and a mounted volume on its own device).
+ * - a tree holding a mount point (an entry on another device than the root), or an entry whose
+ *   kind cannot be determined: its directory listing and `lstat` disagree (on Windows, a reparse
+ *   point that is not a symlink or junction, such as a mounted volume or a cloud placeholder), a
+ *   link whose target cannot be read, or an entry that cannot be read at all.
+ *
+ * Links (symlinks, and on Windows junctions: architect's ruling, 2 Dec 2026) are removed as links,
+ * never followed; the report lists them with their targets before anything is deleted.
  *
  * Refused unless `--force`: unsaved work, judged from local state only (nothing is fetched).
  * Uncommitted changes and untracked files; stashes; commits on a local branch or a detached HEAD
@@ -22,7 +27,8 @@
  * the repository and every initialized submodule. A directory that is not the top of a git
  * repository, or any git command that fails, counts as unsaved: work that cannot be checked.
  *
- * Deletion removes links as links, never what they point at, and never enters another device.
+ * Deletion removes links as links, never what they point at, never enters another device, and
+ * fails at an entry whose kind it cannot be certain of (`checkKinds`).
  * Only once the tree is gone does Tower purge its records (and Tower checks that for itself). A
  * deletion that fails part-way exits non-zero, lists what remains, and keeps the records.
  */
@@ -293,46 +299,81 @@ async function inspectRepository(repo: string, ctx: InspectContext, depth: numbe
 // The tree
 // ============================================================================
 
-/** The `lstat` and `readdir` the walk makes; injectable, so a test can stand in a mount point. */
+/**
+ * The calls the walk makes; injectable, so a test can stand in a mount point or a reparse point.
+ * `readdir` gives each entry's kind as the directory listing has it: on Windows that marks every
+ * reparse point as a link, from its attributes, where `lstat` reports only symlinks and junctions
+ * as links. The walk needs both to agree.
+ */
 export interface TreeFs {
   lstat(p: string): Promise<{ isDirectory(): boolean; isSymbolicLink(): boolean; dev: number; size: number }>;
-  readdir(p: string): Promise<string[]>;
+  readdir(p: string): Promise<Array<{ name: string; isSymbolicLink(): boolean }>>;
+  readlink(p: string): Promise<string>;
+  /** The native real path: long names on Windows, as a junction's target reads. */
+  realpath(p: string): Promise<string>;
 }
 
-const nodeTreeFs: TreeFs = { lstat: (p) => fsp.lstat(p), readdir: (p) => fsp.readdir(p) };
+const nodeTreeFs: TreeFs = {
+  lstat: (p) => fsp.lstat(p),
+  readdir: (p) => fsp.readdir(p, { withFileTypes: true }),
+  readlink: (p) => fsp.readlink(p),
+  realpath: (p) => fsp.realpath(p),
+};
+
+/** `p`'s real path, or `p` itself when it has none (a dangling target). */
+async function realOrSelf(treeFs: TreeFs, p: string): Promise<string> {
+  try {
+    return await treeFs.realpath(p);
+  } catch {
+    return p;
+  }
+}
+
+/** A link in the tree: removed as a link; `target` as the link holds it, `outside` if it leads out. */
+export interface TreeLink {
+  path: string;
+  target: string;
+  outside: boolean;
+}
 
 /** What the walk found: what would be deleted, and every boundary deletion must not cross. */
 export interface TreeFacts {
   files: number;
   directories: number;
-  links: number;
+  links: TreeLink[];
   bytes: number;
   /** Directories on another device than the root: mount points. */
   mountPoints: string[];
-  /** Windows only: junctions and links (reparse points). */
-  reparsePoints: string[];
+  /** Entries whose kind cannot be determined, each with the reason. */
+  uncertain: string[];
   /** Entries the walk could not read, so it cannot vouch for what is under them. */
   unreadable: string[];
 }
 
-/** Walk the tree with `lstat` only: nothing is followed, and no other device is entered. */
-export async function walkTree(root: string, treeFs: TreeFs, platform: NodeJS.Platform): Promise<TreeFacts> {
-  const facts: TreeFacts = { files: 0, directories: 1, links: 0, bytes: 0, mountPoints: [], reparsePoints: [], unreadable: [] };
+/**
+ * Walk the tree: nothing is followed, no other device is entered, and no entry's kind is guessed.
+ * A link (listing and `lstat` both say so) is recorded with its target and not entered.
+ */
+export async function walkTree(root: string, treeFs: TreeFs): Promise<TreeFacts> {
+  const facts: TreeFacts = { files: 0, directories: 1, links: [], bytes: 0, mountPoints: [], uncertain: [], unreadable: [] };
   const rootDevice = (await treeFs.lstat(root)).dev;
+  // Whether a link leads out is judged on real paths, so a short (8.3) or differently cased root
+  // compares with a junction's long target. It is for the report: deletion never follows a link.
+  const realRoot = await realOrSelf(treeFs, root);
   const pending = [root];
   while (pending.length > 0) {
     const dir = pending.pop()!;
-    let names: string[];
+    let listing: Array<{ name: string; isSymbolicLink(): boolean }>;
     try {
-      names = await treeFs.readdir(dir);
+      listing = await treeFs.readdir(dir);
     } catch (err) {
       facts.unreadable.push(`${dir} (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})`);
       continue;
     }
-    const entries = await Promise.all(names.map(async (name) => {
-      const entryPath = path.join(dir, name);
+    const entries = await Promise.all(listing.map(async (listed) => {
+      const entryPath = path.join(dir, listed.name);
       try {
-        return { entryPath, stats: await treeFs.lstat(entryPath) };
+        return { entryPath, listedAsLink: listed.isSymbolicLink(), stats: await treeFs.lstat(entryPath) };
       } catch (err) {
         return { entryPath, error: (err as NodeJS.ErrnoException).code ?? (err as Error).message };
       }
@@ -340,9 +381,19 @@ export async function walkTree(root: string, treeFs: TreeFs, platform: NodeJS.Pl
     for (const entry of entries) {
       if ('error' in entry) {
         facts.unreadable.push(`${entry.entryPath} (${entry.error})`);
+      } else if (entry.listedAsLink !== entry.stats.isSymbolicLink()) {
+        facts.uncertain.push(entry.listedAsLink
+          ? `${entry.entryPath} is a reparse point that is not a symlink or junction (its listing says link, lstat does not)`
+          : `${entry.entryPath} is a link to lstat but not to its directory listing`);
       } else if (entry.stats.isSymbolicLink()) {
-        facts.links++;
-        if (platform === 'win32') facts.reparsePoints.push(entry.entryPath);
+        try {
+          const target = await treeFs.readlink(entry.entryPath);
+          const leadsTo = await realOrSelf(treeFs, path.resolve(path.dirname(entry.entryPath), target));
+          const outside = !isWithin(realRoot, leadsTo);
+          facts.links.push({ path: entry.entryPath, target, outside });
+        } catch (err) {
+          facts.uncertain.push(`${entry.entryPath} is a link whose target cannot be read (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})`);
+        }
       } else if (entry.stats.isDirectory()) {
         if (entry.stats.dev !== rootDevice) {
           facts.mountPoints.push(entry.entryPath);
@@ -386,10 +437,9 @@ export interface WorkspaceRemoveDeps {
   tower?: TowerRemovalCall;
   git?: GitRunner;
   treeFs?: TreeFs;
-  /** Delete the tree. Default: link-safe, never crossing a device. */
+  /** Delete the tree. Default: link-safe, never crossing a device, never guessing an entry's kind. */
   removeTree?: (p: string) => Promise<void>;
   cwd?: string;
-  platform?: NodeJS.Platform;
   homeDir?: string;
   agentFarmDir?: string;
   siteManagerHome?: string;
@@ -442,7 +492,6 @@ function protectedRefusals(target: string, deps: Required<Pick<WorkspaceRemoveDe
 export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDeps = {}): Promise<RemovalReport> {
   const tower = deps.tower ?? towerRemovalCall();
   const git = deps.git ?? runGit;
-  const platform = deps.platform ?? process.platform;
   const given = path.resolve(deps.cwd ?? process.cwd(), expandHomePath(workspace));
 
   const report: RemovalReport = {
@@ -524,10 +573,10 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
     return report;
   }
 
-  const tree = await walkTree(target, deps.treeFs ?? nodeTreeFs, platform);
+  const tree = await walkTree(target, deps.treeFs ?? nodeTreeFs);
   report.tree = tree;
   for (const mount of tree.mountPoints) report.refusals.push(`${mount} is a mount point (another file system); deletion never crosses one`);
-  for (const reparse of tree.reparsePoints) report.refusals.push(`${reparse} is a junction or link (a Windows reparse point); deletion never crosses one`);
+  for (const uncertain of tree.uncertain) report.refusals.push(`${uncertain}: its kind cannot be determined, and removal never guesses`);
   for (const unreadable of tree.unreadable) report.refusals.push(`${unreadable} cannot be read, so what is under it cannot be checked`);
 
   const ctx: InspectContext = {
@@ -553,8 +602,9 @@ export function formatReport(report: RemovalReport, options: { force?: boolean }
     const tree = report.tree;
     lines.push(
       `Would delete ${report.target}, the whole tree: ${plural(tree.files, 'file')}, ${plural(tree.directories, 'directory', 'directories')}, `
-      + `${plural(tree.links, 'link')} (removed as links, never followed), ${formatBytes(tree.bytes)}.`,
+      + `${plural(tree.links.length, 'link')} (removed as links, never followed), ${formatBytes(tree.bytes)}.`,
     );
+    lines.push(...formatLinks(tree.links, report.target));
     if (report.builderWorktrees.length > 0) lines.push(`  Including builder worktrees: ${report.builderWorktrees.join(', ')}.`);
     for (const summary of report.ignored) {
       lines.push(`  Ignored by git in ${summary.where} (deleted, not counted as work): ${sample(summary.entries)}.`);
@@ -574,6 +624,31 @@ export function formatReport(report: RemovalReport, options: { force?: boolean }
     for (const unsaved of report.unsaved) lines.push(`  - ${unsaved}`);
   }
   for (const note of report.notes) lines.push(note);
+  return lines;
+}
+
+/** How many links inside the tree the report lists by name; every link leading out is listed. */
+const INSIDE_LINKS_LISTED = 20;
+
+/**
+ * The links the deletion removes as links, with their targets: every one that leads out of the
+ * tree, then up to {@link INSIDE_LINKS_LISTED} of those that stay inside it (a pnpm install has
+ * thousands), with a count of the rest.
+ */
+function formatLinks(links: readonly TreeLink[], root: string): string[] {
+  const lines: string[] = [];
+  const name = (link: TreeLink) => `    ${path.relative(root, link.path)} -> ${link.target}`;
+  const outside = links.filter((link) => link.outside);
+  const inside = links.filter((link) => !link.outside);
+  if (outside.length > 0) {
+    lines.push(`  ${plural(outside.length, 'link leads', 'links lead')} out of the tree; each is removed as a link, and what it points at is not touched:`);
+    lines.push(...outside.map(name));
+  }
+  if (inside.length > 0) {
+    lines.push(`  ${plural(inside.length, 'link points', 'links point')} inside the tree, removed as links:`);
+    lines.push(...inside.slice(0, INSIDE_LINKS_LISTED).map(name));
+    if (inside.length > INSIDE_LINKS_LISTED) lines.push(`    and ${inside.length - INSIDE_LINKS_LISTED} more inside the tree`);
+  }
   return lines;
 }
 
@@ -648,7 +723,7 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
   // Not null: an unknown workspace is refused above.
   const workspacePath = report.workspacePath!;
   if (report.exists) {
-    const removeTree = deps.removeTree ?? ((p: string) => removeWorktreeDirectory(p, { stayOnDevice: true }));
+    const removeTree = deps.removeTree ?? ((p: string) => removeWorktreeDirectory(p, { stayOnDevice: true, checkKinds: true }));
     try {
       await removeTree(report.target);
     } catch (err) {

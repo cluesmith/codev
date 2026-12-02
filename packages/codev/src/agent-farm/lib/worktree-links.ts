@@ -128,12 +128,21 @@ export function createWorktreeLink(
 export interface RemovalFs {
   lstat(path: string): Promise<{ isDirectory(): boolean; isSymbolicLink(): boolean; dev?: number }>;
   readdir(path: string): Promise<string[]>;
+  /** The directory listing with each entry's kind as the listing gives it; needed by `checkKinds`. */
+  readdirTypes?(path: string): Promise<Array<{ name: string; isSymbolicLink(): boolean }>>;
   rmdir(path: string): Promise<void>;
   unlink(path: string): Promise<void>;
   chmod(path: string, mode: number): Promise<void>;
 }
 
-const nodeRemovalFs: RemovalFs = { lstat, readdir, rmdir, unlink, chmod };
+const nodeRemovalFs: RemovalFs = {
+  lstat,
+  readdir,
+  readdirTypes: (path) => readdir(path, { withFileTypes: true }),
+  rmdir,
+  unlink,
+  chmod,
+};
 
 export interface RemoveWorktreeOptions {
   fs?: RemovalFs;
@@ -146,6 +155,15 @@ export interface RemoveWorktreeOptions {
    * naming it, code `EXDEV`. Spec 2041's workspace removal sets it.
    */
   stayOnDevice?: boolean;
+  /**
+   * Compare each entry's kind in its directory's listing with its `lstat`, and fail naming the
+   * entry, code `EKIND`, where they disagree. On Windows the listing marks every reparse point
+   * as a link, from its attributes, while `lstat` reports only symlinks and junctions as links and
+   * stats any other reparse point (a mounted volume, a cloud placeholder) through: a disagreement
+   * is such an entry, which removal must neither enter nor guess at. Spec 2041's workspace
+   * removal sets it (architect's ruling, 2 Dec 2026).
+   */
+  checkKinds?: boolean;
 }
 
 /** About 6 seconds in all: long enough for a killed process's handles to close. */
@@ -163,6 +181,9 @@ export class WorktreeRemovalError extends Error {
     let message = `Could not remove ${path} (${code ?? 'unknown error'})`;
     if (BUSY_CODES.has(code ?? '')) message += ': a process may still have it open';
     if (code === CROSSES_DEVICE) message += ': it is on another file system, and removal never crosses into one';
+    if (code === UNCERTAIN_KIND) {
+      message += ': its kind is not certain (its directory listing and lstat disagree, as for a Windows reparse point that is not a link), and removal never guesses';
+    }
     super(message);
     this.name = 'WorktreeRemovalError';
   }
@@ -174,10 +195,14 @@ interface RemovalContext {
   sleep: (ms: number) => Promise<void>;
   /** The root's device, when removal must stay on it. */
   rootDevice?: number;
+  checkKinds: boolean;
 }
 
 /** The code a removal that would cross onto another device fails with. */
 const CROSSES_DEVICE = 'EXDEV';
+
+/** The code a removal fails with at an entry whose kind its listing and `lstat` disagree on. */
+const UNCERTAIN_KIND = 'EKIND';
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -193,7 +218,11 @@ export async function removeWorktreeDirectory(path: string, options: RemoveWorkt
     fs: options.fs ?? nodeRemovalFs,
     delays: options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS,
     sleep: options.sleep ?? defaultSleep,
+    checkKinds: options.checkKinds === true,
   };
+  if (context.checkKinds && context.fs.readdirTypes === undefined) {
+    throw new Error('removeWorktreeDirectory: checkKinds needs a RemovalFs with readdirTypes');
+  }
   if (options.stayOnDevice) {
     const root = await lstatOrNull(path, context.fs);
     if (root === null) return;
@@ -229,9 +258,12 @@ async function lstatOrNull(path: string, fs: RemovalFs) {
   }
 }
 
-async function removeEntry(path: string, context: RemovalContext): Promise<void> {
+async function removeEntry(path: string, context: RemovalContext, listedAsLink?: boolean): Promise<void> {
   const stats = await lstatOrNull(path, context.fs);
   if (stats === null) return;
+  if (listedAsLink !== undefined && listedAsLink !== stats.isSymbolicLink()) {
+    throw new WorktreeRemovalError(path, UNCERTAIN_KIND);
+  }
   if (stats.isSymbolicLink()) {
     // A symlink or junction: delete the entry itself, never its target.
     await withRetry(path, context, () => unlinkLinkEntry(path, context.fs));
@@ -242,8 +274,14 @@ async function removeEntry(path: string, context: RemovalContext): Promise<void>
       throw new WorktreeRemovalError(path, CROSSES_DEVICE);
     }
     await withRetry(path, context, async () => {
-      for (const child of await context.fs.readdir(path)) {
-        await removeEntry(join(path, child), context);
+      if (context.checkKinds) {
+        for (const child of await context.fs.readdirTypes!(path)) {
+          await removeEntry(join(path, child.name), context, child.isSymbolicLink());
+        }
+      } else {
+        for (const child of await context.fs.readdir(path)) {
+          await removeEntry(join(path, child), context);
+        }
       }
       await context.fs.rmdir(path);
     });

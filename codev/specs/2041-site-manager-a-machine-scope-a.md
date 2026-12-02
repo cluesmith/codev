@@ -771,6 +771,10 @@ Confirmed by the owner at the first spec review: it starts automatically, in bot
 
 - **What it may delete:** the workspace's directory tree, including its `.builders/` worktrees.
   Symbolic links inside the tree are removed as links; deletion never follows one out of the tree.
+  *Architect's ruling, 2 Dec 2026:* on Windows too, symlinks and junctions are links, removed as
+  links and never followed (runnable worktrees and pnpm make junctions, so refusing them refused
+  every ordinary Windows workspace). The dry-run report lists the links it will remove, with their
+  targets, before `--yes`.
 - **Tower's records**, purged only after the tree is gone: the workspace's registry entry (it
   leaves Recent), its architect and builder records, its terminal-session rows (none remain after
   a stop), file tabs, cron task state and peer grants. Held mail addressed to its agents is
@@ -788,9 +792,13 @@ Confirmed by the owner at the first spec review: it starts automatically, in bot
     home, the agent-farm directory or anything inside it;
   - a target that contains another known workspace (other than its own builder worktrees), or
     lies inside one;
-  - a tree that contains a mount point (an entry on a different device from the workspace root)
-    or, on Windows, a junction or other reparse point: deletion never crosses a filesystem
-    boundary, and the report names each one found.
+  - a tree that contains a mount point (an entry on a different device from the workspace root):
+    deletion never crosses a filesystem boundary, and the report names each one found;
+  - *(architect's ruling, 2 Dec 2026, replacing "on Windows, a junction or other reparse point")*
+    an entry whose kind cannot be determined: on Windows a reparse point that is not a symlink or
+    junction (a mounted volume, a cloud placeholder, any other type), a link whose target cannot
+    be read, or an entry whose stat fails. It is refused, never guessed at. Volume mount points
+    stay refused.
 - **Refused unless `--force`** — unsaved work, judged from local state only (it does not fetch,
   and its report says so):
   - uncommitted changes or untracked (not ignored) files;
@@ -927,7 +935,10 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
     clone whose launch fails stays, exit non-zero, with the path and error.
 18. `afx workspace remove`: dry run by default; refuses a running workspace (including one whose
     stop left a terminal row or process behind, listed in the report), an unknown path, a
-    symlinked target, a tree holding a mount point or a Windows junction, home, root, the Site
+    symlinked target, a tree holding a mount point or an entry whose kind cannot be determined
+    (architect's ruling, 2 Dec 2026: Windows junctions and symlinks are removed as links, listed
+    with their targets in the dry run, and a Windows-gated test shows a junction and a directory
+    symlink leading out of the tree removed with their target folder untouched), home, root, the Site
     Manager's home, the agent-farm directory, a directory containing
     or inside another workspace; refuses uncommitted / untracked / stashed / unpushed work (no
     remote; branch ahead of its remote-tracking ref; detached HEAD) in the workspace, a builder

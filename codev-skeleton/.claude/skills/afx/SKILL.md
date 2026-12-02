@@ -461,8 +461,10 @@ Recent), architect and builder records, file tabs, cron state and peer grants; m
 for its agents is dismissed. Refused whatever the flags: a workspace Tower does not know (a
 builder worktree never is: use `afx cleanup`), one still running (anything a stop left behind is
 listed), a symbolic link, a filesystem root, the home directory, the Site Manager's home, the
-agent-farm directory, a directory inside or holding another workspace, and a tree holding a mount
-point or, on Windows, a junction. Refused unless `--force`: uncommitted or untracked files,
+agent-farm directory, a directory inside or holding another workspace, a tree holding a mount
+point, and any entry whose kind cannot be determined (on Windows, a reparse point that is not a
+symlink or junction). Links, junctions included, are removed as links and never followed; the dry
+run lists them with their targets. Refused unless `--force`: uncommitted or untracked files,
 stashes, and commits no remote-tracking ref reaches (with no remote, every commit), in the
 workspace, its worktrees and its submodules, and a directory that is not a git repository. It
 judges from local state only and never fetches. A deletion that fails part-way exits non-zero,

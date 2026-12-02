@@ -265,31 +265,111 @@ describe('Spec 2041 — refused always, whatever the flags', () => {
       },
       readdir: async (p: string) => {
         if (p === mount) throw new Error('the walk entered the mount point');
-        return fsp.readdir(p);
+        return fsp.readdir(p, { withFileTypes: true });
       },
+      readlink: (p: string) => fsp.readlink(p),
+      realpath: (p: string) => fsp.realpath(p),
     };
     const report = await inspectRemoval(ws, deps(standInTower([ws]).tower, { treeFs }));
     expect(report.refusals).toEqual([`${mount} is a mount point (another file system); deletion never crosses one`]);
   });
 
-  it('on Windows, a junction or link in the tree; elsewhere a link is removed as a link, never followed', async () => {
+  /** The real calls, with `lstat` (and `readlink`) answering differently for one path. */
+  function treeFsWith(at: string, change: { linkToLstat?: boolean; readlinkFails?: boolean; linkToListing?: boolean }) {
+    return {
+      lstat: async (p: string) => {
+        const stats = await fsp.lstat(p);
+        if (p !== at || change.linkToLstat === undefined) return stats;
+        return { isDirectory: () => !change.linkToLstat, isSymbolicLink: () => change.linkToLstat!, dev: stats.dev, size: stats.size };
+      },
+      readdir: async (p: string) => (await fsp.readdir(p, { withFileTypes: true })).map((entry) => ({
+        name: entry.name,
+        isSymbolicLink: () => (path.join(p, entry.name) === at && change.linkToListing !== undefined ? change.linkToListing : entry.isSymbolicLink()),
+      })),
+      readlink: async (p: string) => {
+        if (p === at && change.readlinkFails) throw Object.assign(new Error('unknown reparse tag'), { code: 'EINVAL' });
+        return fsp.readlink(p);
+      },
+      realpath: (p: string) => fsp.realpath(p),
+    };
+  }
+
+  it('an entry whose kind cannot be determined: never guessed, refused, and --force does not override it', async () => {
+    const ws = cleanWorkspace();
+    const odd = path.join(ws, 'placeholder');
+    write(path.join(odd, 'inside.txt'));
+    const stand = standInTower([ws]);
+
+    // A reparse point that is not a symlink or junction: the listing says link, lstat a directory.
+    const reparse = await inspectRemoval(ws, deps(stand.tower, { treeFs: treeFsWith(odd, { linkToListing: true }) }));
+    expect(reparse.refusals).toEqual([
+      `${odd} is a reparse point that is not a symlink or junction (its listing says link, lstat does not): its kind cannot be determined, and removal never guesses`,
+    ]);
+    await expect(workspaceRemove({ workspace: ws, yes: true, force: true }, deps(stand.tower, { treeFs: treeFsWith(odd, { linkToListing: true }) })))
+      .rejects.toThrow(/^Refused: 1 check blocks removing/);
+    expect(fs.existsSync(path.join(odd, 'inside.txt'))).toBe(true);
+
+    // The other way round.
+    const linkOnlyToLstat = await inspectRemoval(ws, deps(stand.tower, { treeFs: treeFsWith(odd, { linkToLstat: true }) }));
+    expect(linkOnlyToLstat.refusals).toEqual([`${odd} is a link to lstat but not to its directory listing: its kind cannot be determined, and removal never guesses`]);
+  });
+
+  it('a link whose target cannot be read is refused', async () => {
+    const ws = cleanWorkspace();
+    const link = path.join(ws, 'unreadable-link');
+    fs.symlinkSync(path.join(ws, 'README.md'), link, 'file');
+    const report = await inspectRemoval(ws, deps(standInTower([ws]).tower, { treeFs: treeFsWith(link, { readlinkFails: true }) }));
+    expect(report.refusals).toEqual([`${link} is a link whose target cannot be read (EINVAL): its kind cannot be determined, and removal never guesses`]);
+  });
+});
+
+describe('Spec 2041 — links (architect\'s ruling, 2 Dec 2026: removed as links on every platform)', () => {
+  /** A directory link: a junction on Windows (what runnable worktrees and pnpm make), else a symlink. */
+  function linkDirectory(target: string, link: string): void {
+    fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+  }
+
+  it('a link leading out of the tree is listed with its target, removed as a link, and its target is untouched', async () => {
     const ws = cleanWorkspace();
     const outside = path.join(root, 'outside');
     write(path.join(outside, 'keep.txt'));
     const link = path.join(ws, 'node_modules');
-    fs.symlinkSync(outside, link, 'dir');
+    linkDirectory(outside, link);
 
-    const onWindows = await inspectRemoval(ws, deps(standInTower([ws]).tower, { platform: 'win32' }));
-    expect(onWindows.refusals).toEqual([`${link} is a junction or link (a Windows reparse point); deletion never crosses one`]);
+    const stand = standInTower([ws]);
+    const dryRun = await workspaceRemove({ workspace: ws, force: true }, deps(stand.tower));
+    expect(dryRun.report.refusals).toEqual([]);
+    expect(dryRun.report.tree!.links).toHaveLength(1);
+    expect(dryRun.report.tree!.links[0]).toMatchObject({ path: link, outside: true });
+    expect(path.resolve(dryRun.report.tree!.links[0].target)).toBe(path.resolve(outside));
+    const text = formatReport(dryRun.report, { force: true }).join('\n');
+    expect(text).toContain('1 link leads out of the tree; each is removed as a link, and what it points at is not touched:');
+    expect(text).toContain(`    node_modules -> ${dryRun.report.tree!.links[0].target}`);
+    expect(fs.existsSync(link)).toBe(true);
 
     // --force: git sees a link as a file, so the `node_modules/` ignore rule does not cover it.
-    const stand = standInTower([ws]);
-    const result = await workspaceRemove({ workspace: ws, yes: true, force: true }, deps(stand.tower, { platform: 'linux' }));
+    const result = await workspaceRemove({ workspace: ws, yes: true, force: true }, deps(stand.tower));
     expect(result.outcome).toBe('removed');
     expect(fs.existsSync(ws)).toBe(false);
     expect(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8')).toBe('text\n');
   });
+
+  it('links inside the tree are listed up to twenty, then counted', async () => {
+    const ws = cleanWorkspace();
+    write(path.join(ws, 'pkgs', 'store', 'index.js'));
+    fs.mkdirSync(path.join(ws, 'linked'));
+    for (let i = 0; i < 25; i++) linkDirectory(path.join(ws, 'pkgs', 'store'), path.join(ws, 'linked', `dep-${String(i).padStart(2, '0')}`));
+
+    const report = await inspectRemoval(ws, deps(standInTower([ws]).tower));
+    expect(report.refusals).toEqual([]);
+    expect(report.tree!.links.every((link) => !link.outside)).toBe(true);
+    const text = formatReport(report, {}).join('\n');
+    expect(text).toContain('25 links point inside the tree, removed as links:');
+    expect(text).toContain('and 5 more inside the tree');
+    expect(text).not.toContain('out of the tree');
+  });
 });
+
 
 describe('Spec 2041 — unsaved work: refused unless --force', () => {
   async function unsaved(ws: string): Promise<string[]> {
@@ -457,6 +537,29 @@ describe('Spec 2041 — deletion', () => {
       message: expect.stringContaining('it is on another file system, and removal never crosses into one'),
     });
     expect(fs.existsSync(path.join(tree, 'mnt', 'b.txt'))).toBe(true);
+  });
+
+  it('checkKinds: never enters an entry its listing calls a link and lstat does not', async () => {
+    const tree = path.join(root, 'tree');
+    write(path.join(tree, 'a.txt'));
+    write(path.join(tree, 'reparse', 'b.txt'));
+    const listingSaysLink = {
+      lstat: (p: string) => fsp.lstat(p),
+      readdir: (p: string) => fsp.readdir(p),
+      readdirTypes: async (p: string) => (await fsp.readdir(p, { withFileTypes: true }))
+        .map((entry) => ({ name: entry.name, isSymbolicLink: () => entry.name === 'reparse' || entry.isSymbolicLink() })),
+      rmdir: (p: string) => fsp.rmdir(p),
+      chmod: (p: string, mode: number) => fsp.chmod(p, mode),
+      unlink: (p: string) => fsp.unlink(p),
+    };
+    await expect(removeWorktreeDirectory(tree, { checkKinds: true, fs: listingSaysLink, retryDelaysMs: [] })).rejects.toMatchObject({
+      code: 'EKIND',
+      message: expect.stringContaining('its kind is not certain'),
+    });
+    expect(fs.existsSync(path.join(tree, 'reparse', 'b.txt'))).toBe(true);
+
+    const { readdirTypes: _omitted, ...withoutTypes } = listingSaysLink;
+    await expect(removeWorktreeDirectory(tree, { checkKinds: true, fs: withoutTypes })).rejects.toThrow(/checkKinds needs a RemovalFs with readdirTypes/);
   });
 });
 

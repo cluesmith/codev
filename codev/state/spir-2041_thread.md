@@ -997,3 +997,46 @@ only.
   4. The report goes to `console.log` while status lines go through `logger`. No change: the report
      is the command's output on stdout, as with `afx site`.
   5. PR, Windows workflow and the by-hand pass are still open, as expected at this point.
+
+### Architect's ruling, 2 Dec 2026: Windows links are removed as links
+
+main ruled for option (b): on Windows, symlinks and junctions are removed as links, as on POSIX. Its
+five conditions, and what was built for each:
+
+1. **Windows-gated test.** `spec-2041-workspace-remove.windows.test.ts`.
+   - Set-up: a junction and a directory symlink lead out of the workspace to a folder holding a
+     marker file, beside a junction inside it.
+   - Dry run: lists all three with their targets and refuses nothing.
+   - `--yes`: removes the workspace, and the folder and its marker are untouched.
+   - It also checks the assumption below on the real platform: for each of the three links, the
+     listing and `lstat` both say "link".
+   - It throws, rather than skips, if the runner cannot create a directory symlink.
+   - It must run, not be skipped, in the Windows workflow's unit job on this PR; I'll confirm
+     that from the run's JSON report. With its skip lifted locally, its logic passes on macOS.
+2. **No guessing.** The walk compares each entry's kind in the directory listing (`readdir`
+   with types) with its `lstat`.
+   - On Windows, libuv's listing marks every reparse point as a link, from its attributes.
+     `lstat` reports only symlinks and drive-letter junctions as links, and stats any other
+     reparse point (a volume mount point, a cloud placeholder, any other type) straight through.
+   - So a disagreement means a reparse point of another kind, and it is refused. So are a link
+     whose target cannot be read and an entry whose `lstat` fails.
+   - If the listing assumption were wrong, junctions would be refused, and the Windows test
+     fails: a wrong assumption fails safe.
+   - Deletion checks the same thing as it goes. A new `checkKinds` option on
+     `removeWorktreeDirectory` fails with `EKIND` at any entry whose listing and `lstat`
+     disagree, so the instant between `--yes`'s check and deletion cannot slip one through.
+   - Unit tests cover both directions of disagreement, an unreadable target, and the deletion
+     guard.
+3. **Volume mount points** stay refused. libuv stats through them, so they read as a directory on
+   another device. The listing check refuses them too.
+4. **The dry run lists links with their targets.**
+   - Every link leading out of the tree is listed.
+   - Links inside it are listed up to twenty, then counted: a pnpm install has thousands.
+   - "Out" is judged on native real paths, so the runner's 8.3 temp names compare with a
+     junction's long target.
+5. **Spec amended** in the same commit: open point 5's two bullets and test 18, marked as the
+   ruling. The plan's phase 8 line ("checking reparse attributes on Windows") is left as written;
+   the listing comparison is how attributes reach Node.
+
+Docs: the afx skill (all four copies), `agent-farm.md` in both trees; skill hashes regenerated.
+Tests: removal unit 41/41, worktree-links 15, doc sweeps 104/104, e2e 3/3.

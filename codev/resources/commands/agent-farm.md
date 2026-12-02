@@ -363,8 +363,15 @@ Refused whatever the flags:
 - a filesystem root, the home directory, the Site Manager's home or the agent-farm directory, or
   anything inside or holding one of them;
 - a directory inside another known workspace, or holding one;
-- a tree holding a mount point (an entry on another device) or, on Windows, a junction or other
-  link. Deletion never crosses a file-system boundary.
+- a tree holding a mount point (an entry on another device): deletion never crosses a
+  file-system boundary;
+- an entry whose kind cannot be determined: its directory listing and `lstat` disagree (on
+  Windows, a reparse point that is not a symlink or junction, such as a mounted volume or a cloud
+  placeholder), a link whose target cannot be read, or an entry that cannot be read.
+
+Links inside the tree, Windows junctions included, are removed as links: deletion never follows
+one, and what it points at is not touched. The dry run lists every link that leads out of the
+tree with its target, and those inside it up to twenty, with a count of the rest.
 
 Refused unless `--force` (unsaved work, judged from local state only; nothing is fetched):
 
