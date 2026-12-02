@@ -92,6 +92,21 @@ export interface HarnessProvider {
   }>;
 
   /**
+   * Optional (Spec 2041): role injection by files in the agent's working directory, for a
+   * harness whose CLI reads its role from there rather than from its arguments (OpenCode's
+   * `opencode.json` `instructions`). `roleFileName` is the role file's name in that directory.
+   *
+   * Only for a directory Codev owns: the Site Manager's home (`<agent-farm dir>/site-manager/`).
+   * Never an architect's workspace, which is the person's repository: that is why OpenCode's
+   * `buildRoleInjection` still refuses. A caller that finds this writes the files and passes no
+   * role arguments.
+   */
+  buildDirectoryRoleFiles?(roleFileName: string): Array<{
+    relativePath: string;
+    content: string;
+  }>;
+
+  /**
    * Optional: conversation-session support, for agents whose CLI can pin and
    * resume a session by id (Issue #832). Harnesses that omit this are treated as
    * having no resumable sessions — architects on those agents always spawn fresh
@@ -339,11 +354,17 @@ export const OPENCODE_HARNESS: HarnessProvider = {
     );
   },
   buildScriptRoleInjection: () => ({ fragment: '', env: {} }),
-  getWorktreeFiles: () => ([{
-    relativePath: OPENCODE_CONFIG_RELPATH,
-    content: JSON.stringify({ instructions: ['.builder-role.md'] }, null, 2) + '\n',
-  }]),
+  getWorktreeFiles: () => opencodeRoleFiles('.builder-role.md'),
+  buildDirectoryRoleFiles: (roleFileName) => opencodeRoleFiles(roleFileName),
 };
+
+/** OpenCode's role injection: an `opencode.json` whose `instructions` name the role file. */
+function opencodeRoleFiles(roleFileName: string): Array<{ relativePath: string; content: string }> {
+  return [{
+    relativePath: OPENCODE_CONFIG_RELPATH,
+    content: JSON.stringify({ instructions: [roleFileName] }, null, 2) + '\n',
+  }];
+}
 
 /**
  * Exported for Spec 1273: `afx refresh` identifies a running builder's harness from

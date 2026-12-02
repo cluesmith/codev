@@ -300,8 +300,12 @@ The issue's R1–R8 stand as written; this section states what each means concre
   `shell.siteManagerHarness`, falling back to `shell.architectHarness`, then detection from the
   command — the same rules as architects, through `HarnessProvider`. Project config is never read
   for it (there is no project).
-- Its role is injected through the harness's own role injection. Nothing it needs to function is
-  Claude-only. Claude-only extras are optional for it as for architects. In this project it uses
+- Its role is injected through the harness's own role injection: its role arguments, or, for a
+  harness that reads its role from its working directory (OpenCode's `opencode.json`
+  `instructions`), files written into the Site Manager's home, which is Codev's own directory.
+  An architect on OpenCode is still refused, since an architect's directory is the person's
+  repository. *(Amended 2 Dec 2026, after the by-hand opencode run found the launch refused.)*
+  Nothing it needs to function is Claude-only. Claude-only extras are optional for it as for architects. In this project it uses
   conversation resume on Claude (stored in its own record, guarded as above) and does not carry
   the lifecycle reporter or context reset.
 - Retired harnesses fail closed as they do for architects (#1338).

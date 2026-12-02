@@ -548,9 +548,68 @@ export function writeSiteManagerRole(home: string, opts: { homeDir?: string; ske
   return { content, file };
 }
 
-function withRole(shell: SiteManagerShell, args: string[], role: { content: string; file: string }): { args: string[]; env: Record<string, string> } {
-  const injection = shell.harness.buildRoleInjection(role.content, role.file);
+/**
+ * The launch's arguments and environment with the role given to the harness. A harness that
+ * reads its role from its working directory (OpenCode) gets its files written into the home,
+ * which is Codev's own directory, and no role arguments; any other gets its role arguments.
+ * A harness that can take the role neither way stops the launch with the Site Manager's reason.
+ */
+function withRole(
+  shell: SiteManagerShell,
+  args: string[],
+  role: { content: string; file: string },
+  home: string,
+): { args: string[]; env: Record<string, string> } {
+  if (shell.harness.buildDirectoryRoleFiles) {
+    writeHomeRoleFiles(home, shell.harness.buildDirectoryRoleFiles(path.basename(role.file)));
+    return { args, env: {} };
+  }
+  let injection: { args: string[]; env: Record<string, string> };
+  try {
+    injection = shell.harness.buildRoleInjection(role.content, role.file);
+  } catch (err) {
+    // The harness's own refusal is written for architects or builders; the reason the person
+    // reads is the Site Manager's, and the harness's stays on the error as its cause.
+    throw new Error(
+      `the Site Manager cannot run on the ${shell.harnessName} harness, which has no way to take its role. ` +
+      'Choose another in ~/.codev/config.json (shell.siteManager and shell.siteManagerHarness), such as claude or codex',
+      { cause: err },
+    );
+  }
   return { args: [...args, ...injection.args], env: injection.env };
+}
+
+/**
+ * Write a harness's role files into the Site Manager's home. A JSON file already there keeps
+ * its other keys (a person may choose the harness's model in it), and its `instructions` keep
+ * their entries, with the role's added; one that does not parse as a JSON object stops the
+ * launch, naming it, rather than being overwritten.
+ */
+export function writeHomeRoleFiles(home: string, files: Array<{ relativePath: string; content: string }>): void {
+  for (const file of files) {
+    const target = path.join(home, file.relativePath);
+    let content = file.content;
+    if (file.relativePath.endsWith('.json') && fs.existsSync(target)) {
+      let existing: unknown;
+      try {
+        existing = JSON.parse(fs.readFileSync(target, 'utf-8'));
+      } catch (err) {
+        throw new Error(`${target} is not valid JSON, so the Site Manager's role cannot be added to it: ${(err as Error).message}`);
+      }
+      if (existing === null || typeof existing !== 'object' || Array.isArray(existing)) {
+        throw new Error(`${target} is not a JSON object, so the Site Manager's role cannot be added to it`);
+      }
+      const incoming = JSON.parse(file.content) as Record<string, unknown>;
+      const merged: Record<string, unknown> = { ...(existing as Record<string, unknown>), ...incoming };
+      const before = (existing as Record<string, unknown>).instructions;
+      if (Array.isArray(before) && Array.isArray(incoming.instructions)) {
+        merged.instructions = [...new Set([...before, ...incoming.instructions])];
+      }
+      content = JSON.stringify(merged, null, 2) + '\n';
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
+  }
 }
 
 /** Whether a stored conversation may be resumed: the harness's ownership check, if it has one. */
@@ -600,7 +659,7 @@ export function resolveSiteManagerLaunch(opts: {
   const { baseArgs } = splitCommand(shell.command);
   const session = shell.harness.session;
   if (!session) {
-    return { ...withRole(shell, baseArgs, role), sessionId: null, resumed: false };
+    return { ...withRole(shell, baseArgs, role, home), sessionId: null, resumed: false };
   }
   const skipResume = process.env['CODEV_SKIP_RESUME'] === '1';
   const canResume = !skipResume && storedSessionId !== null && sessionIsOwned(shell, storedSessionId, home, opts.homeDir);
@@ -608,7 +667,7 @@ export function resolveSiteManagerLaunch(opts: {
     opts.log?.('WARN', `Site Manager stored session ${storedSessionId!.slice(0, 8)}… is held by a foreign process; minting a fresh session`);
   } else if (canResume) {
     const fallbackSessionId = crypto.randomUUID();
-    const fresh = withRole(shell, [...baseArgs, ...session.newSessionArgs(fallbackSessionId)], role);
+    const fresh = withRole(shell, [...baseArgs, ...session.newSessionArgs(fallbackSessionId)], role, home);
     return {
       args: [...baseArgs, ...session.resumeArgs(storedSessionId!)],
       env: {},
@@ -618,7 +677,7 @@ export function resolveSiteManagerLaunch(opts: {
     };
   }
   const sessionId = crypto.randomUUID();
-  return { ...withRole(shell, [...baseArgs, ...session.newSessionArgs(sessionId)], role), sessionId, resumed: false };
+  return { ...withRole(shell, [...baseArgs, ...session.newSessionArgs(sessionId)], role, home), sessionId, resumed: false };
 }
 
 function persistSessionId(sessionId: string | null, harness: string, log: Log): void {
@@ -653,11 +712,11 @@ function freshLaunchFor(shell: SiteManagerShell, home: string, role: { content: 
       const { baseArgs } = splitCommand(shell.command);
       const session = shell.harness.session;
       if (!session) {
-        const built = withRole(shell, baseArgs, role);
+        const built = withRole(shell, baseArgs, role, home);
         return { args: built.args, env: { ...baseEnv, ...built.env } };
       }
       const sessionId = crypto.randomUUID();
-      const built = withRole(shell, [...baseArgs, ...session.newSessionArgs(sessionId)], role);
+      const built = withRole(shell, [...baseArgs, ...session.newSessionArgs(sessionId)], role, home);
       persistSessionId(sessionId, shell.harnessName, log);
       log('INFO', `Site Manager exited cleanly; rerunning with a fresh session ${sessionId.slice(0, 8)}… in ${home}`);
       return { args: built.args, env: { ...baseEnv, ...built.env } };
