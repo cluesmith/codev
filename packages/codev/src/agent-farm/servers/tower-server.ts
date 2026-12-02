@@ -915,11 +915,6 @@ async function bootSequence(): Promise<void> {
   // API, and none of it is a prerequisite for a correct response.
   markBootComplete();
 
-  // Spec 2041: start the Site Manager unless the reconcile reconnected it or it is turned
-  // off. After the #341 orphan sweep, which must never see a just-spawned shellper, and
-  // never awaited: a Site Manager that cannot start never delays or fails Tower's start.
-  startSiteManager().catch((err) => log('ERROR', `Site Manager start failed: ${(err as Error).message}`));
-
   // Issue #1227: run the stricter husk sweep once at startup too, same
   // ordering requirement as killOrphanedShellpers (must run after
   // reconciliation so a reconnected session's shellper is registered).
@@ -927,6 +922,13 @@ async function bootSequence(): Promise<void> {
   // shellper (1h grace by default), so a session created by an incoming
   // request while the sweep runs can never match it.
   await runHuskSweep();
+
+  // Spec 2041: start the Site Manager unless the reconcile reconnected it or it is turned
+  // off. After both startup sweeps: a just-spawned shellper is briefly unregistered and
+  // childless, so neither the #341 orphan sweep nor the husk sweep above may run while it
+  // starts (the husk grace alone would not cover a grace of 0). Never awaited: a Site Manager
+  // that cannot start never delays or fails Tower's start.
+  startSiteManager().catch((err) => log('ERROR', `Site Manager start failed: ${(err as Error).message}`));
 
   // Issue #1668: reconcile the IDE server across a Tower restart — adopt a live
   // one (no orphan) or respawn a recorded-but-dead one. Post-readiness and

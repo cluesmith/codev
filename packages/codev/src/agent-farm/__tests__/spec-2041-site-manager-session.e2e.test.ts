@@ -98,6 +98,10 @@ class TestTower {
       // `startTower` sets the switch off; this Tower runs the stub.
       CODEV_TOWER_SITE_MANAGER: '',
       CODEV_TOWER_SITE_MANAGER_COMMAND: STUB_COMMAND,
+      // A husk grace of 0: the startup husk sweep would reap a shellper still being spawned
+      // (unregistered, childless), so the Site Manager starting at all proves it starts only
+      // after that sweep. The preview then lists any unregistered, childless shellper at once.
+      SHELLPER_HUSK_GRACE_MS: '0',
       ...extraEnv,
     });
   }
@@ -319,7 +323,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager se
     expect(tower.runs()).toHaveLength(1);
     expect(tower.siteManagerRows()).toHaveLength(1);
 
-    const husks = await tower.json<{ candidates: Array<{ pid: number }> }>('/api/shellpers/husks');
+    const husks = await tower.json<{ candidates: Array<{ pid: number }>; graceMs: number }>('/api/shellpers/husks');
+    expect(husks.graceMs).toBe(0);
     expect(husks.candidates).toEqual([]);
 
     await expectNothingWorkspaceShaped(tower, terminalId);

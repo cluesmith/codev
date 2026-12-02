@@ -313,11 +313,36 @@ once (load ~4): 11434 passed, 2 failed (those two guards, since fixed and re-run
     test 2 and the tunnel metadata in the two-Tower harness), with the stub
     `helpers/site-manager-stub.mjs`.
   - `spec-2041-site-manager.windows` (test 8's first half; it runs on the Windows workflow).
-- **Finding: the startup husk sweep races a fresh spawn.** `tower-server.ts` awaits
+- **Finding: the startup husk sweep raced a fresh spawn.** `tower-server.ts` awaited
   `runHuskSweep()` right after `markBootComplete()`, while the Site Manager's fire-and-forget
-  spawn is in flight. A just-spawned shellper is briefly unregistered and childless, and only
-  the husk grace (one hour by default) keeps it safe. An e2e run with
+  spawn was in flight. A just-spawned shellper is briefly unregistered and childless, so only
+  the husk grace (one hour by default) kept it safe. An e2e run with
   `SHELLPER_HUSK_GRACE_MS=0` had its Site Manager shellper reaped before it reported its info
-  ("Invalid shellper info JSON"). That is a test setting, not a product path. An architect
-  launched on demand has the same exposure. The e2e test now keeps the default grace. With a
-  live child, a shellper is never a husk candidate anyway.
+  ("Invalid shellper info JSON"). Fixed in the review round below. An architect launched on
+  demand keeps the same exposure to the hourly sweep; that is pre-existing and left as is.
+- **Checks.** The full unit suite ran once, as porch's tests check (258 s, passed), with the
+  build (17 s). The new e2e file passes 8 of 8, and `tower-reconnect.e2e` passes. The `/tmp`
+  residue check is clean.
+- **The on-the-fly reconnect path has no Site Manager branch, on purpose.** The plan said "the
+  same branch in the on-the-fly reconnect path". That path is workspace-keyed
+  (`getTerminalSessionsForWorkspace`, `WHERE workspace_path = ?`), so a machine-scope row never
+  enters it. The case "the reconcile could not reach it" is covered by `startOnce` adopting any
+  leftover row before it spawns.
+- **Phase 3 review (iteration 1).**
+  - Codex: REQUEST_CHANGES with two issues. Both are fixed.
+  - Claude: APPROVE with five non-blocking notes. Taken: 1, 2, 3 and 4. Note 5 is carried to
+    phase 4.
+  - Changes made:
+    - The Site Manager now starts after the startup husk sweep (both reviewers). The e2e Tower
+      runs with `SHELLPER_HUSK_GRACE_MS=0` again, so the Site Manager starting at all proves
+      the order.
+    - A spawn that fails after its shellper started is rolled back: the shellper session is
+      ended, and its terminal and row are dropped (Codex). `spec-2041-site-manager-spawn.test.ts`
+      injects a failing replay and a failing row save, and shows that the next start makes the
+      one Site Manager.
+    - The reconnect path recreates a missing home (`ensureSiteManagerHome`), so a reconnected
+      Site Manager keeps its auto-restart (Claude).
+    - The conformance check accepts the assignment form too (Claude).
+  - **Carried to phase 4.** `isSiteManagerTerminal` follows `_live`, so `stop` must clear
+    `_live` only after the terminal has left the terminal manager, or the listings could show
+    it in between.

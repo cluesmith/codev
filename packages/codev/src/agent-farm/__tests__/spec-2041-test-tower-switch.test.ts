@@ -22,8 +22,10 @@ const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.
 const REPO = path.resolve(PACKAGE, '../..');
 
 const LAUNCHES_TOWER = /servers\/tower-server\.js|['"]tower['"],\s*['"]start['"]/;
-const SWITCH_OFF = /CODEV_TOWER_SITE_MANAGER['"]?\s*:\s*['"]off['"]/;
-const GIVES_A_STUB = /CODEV_TOWER_SITE_MANAGER_COMMAND['"]?\s*:/;
+// An object-literal key (`CODEV_TOWER_SITE_MANAGER: 'off'`) or an assignment
+// (`env.CODEV_TOWER_SITE_MANAGER = 'off'`, `env['CODEV_TOWER_SITE_MANAGER'] = 'off'`).
+const SWITCH_OFF = /CODEV_TOWER_SITE_MANAGER['"]?\]?\s*[:=]\s*['"]off['"]/;
+const GIVES_A_STUB = /CODEV_TOWER_SITE_MANAGER_COMMAND['"]?\]?\s*[:=]/;
 
 /** Files that match the launch pattern but start no Tower, with the reason. */
 const NOT_LAUNCHERS: Record<string, string> = {
@@ -80,6 +82,18 @@ describe('Spec 2041 — every test launcher keeps the Site Manager off', () => {
         return !SWITCH_OFF.test(source) && !GIVES_A_STUB.test(source);
       });
     expect(missing, `these start a Tower that would run a real harness: set CODEV_TOWER_SITE_MANAGER: 'off' (or use startTower): ${missing.join(', ')}`).toEqual([]);
+  });
+
+  it('recognizes both ways of setting it', () => {
+    for (const form of [
+      "CODEV_TOWER_SITE_MANAGER: 'off'",
+      'env.CODEV_TOWER_SITE_MANAGER = "off"',
+      "env['CODEV_TOWER_SITE_MANAGER'] = 'off'",
+    ]) {
+      expect(SWITCH_OFF.test(form), form).toBe(true);
+    }
+    expect(SWITCH_OFF.test("CODEV_TOWER_SITE_MANAGER: ''")).toBe(false);
+    expect(GIVES_A_STUB.test("env.CODEV_TOWER_SITE_MANAGER_COMMAND = stub")).toBe(true);
   });
 
   it('startTower sets it off before the caller\'s extraEnv, so only a test that asks runs a stub', () => {

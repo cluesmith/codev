@@ -439,7 +439,9 @@ export async function adoptSiteManagerSessions(rows: DbTerminalSession[]): Promi
     deps.log('WARN', 'Shellper manager not initialized; cannot reconnect the Site Manager');
     return;
   }
-  const home = siteManagerHome(deps.agentFarmDir);
+  // Recreated if it went missing, so the restart options (which write the role there) can be
+  // built and a reconnected Site Manager keeps its auto-restart.
+  const home = ensureSiteManagerHome(deps.agentFarmDir);
 
   for (const row of rows) {
     if (!row.shellper_socket || row.shellper_pid === null || row.shellper_start_time === null) {
@@ -609,33 +611,64 @@ async function spawnSiteManager(deps: SiteManagerDeps, shell: SiteManagerShell):
     freshLaunch: freshLaunchFor(shell, home, role, baseEnv, deps.log),
     ...defaultSessionOptions({ restartOnExit: true, restartDelay: RESTART_DELAY_MS, maxRestarts: MAX_RESTARTS }),
   });
-  // Read before awaiting the replay: an instantly-exiting child can remove the session (#1198).
-  const info = shellperManager.getSessionInfo(sessionKey);
-  if (!info) throw new Error('its shellper session ended as soon as it started');
-  const replay = await client.waitForReplay();
+  // From here on a failure must not leave a shellper running untracked: the next start would
+  // make a second Site Manager. It is rolled back, and the error goes on to the caller.
+  let terminalId: string | null = null;
+  try {
+    // Read before awaiting the replay: an instantly-exiting child can remove the session (#1198).
+    const info = shellperManager.getSessionInfo(sessionKey);
+    if (!info) throw new Error('its shellper session ended as soon as it started');
+    const replay = await client.waitForReplay();
 
-  const manager = getTerminalManager();
-  const created = manager.createSessionRaw({ label: SITE_MANAGER_LABEL, cwd: home, command, args: launch.args });
-  const ptySession = manager.getSession(created.id);
-  if (ptySession) {
-    ptySession.attachShellper(client, replay, info.pid, sessionKey);
-    ptySession.restartOnExit = true;
-    watchExit(ptySession, created.id);
+    const manager = getTerminalManager();
+    const created = manager.createSessionRaw({ label: SITE_MANAGER_LABEL, cwd: home, command, args: launch.args });
+    terminalId = created.id;
+    const ptySession = manager.getSession(created.id);
+    if (ptySession) {
+      ptySession.attachShellper(client, replay, info.pid, sessionKey);
+      ptySession.restartOnExit = true;
+      watchExit(ptySession, created.id);
+    }
+    saveSiteManagerSession({
+      terminalId: created.id,
+      pid: info.pid,
+      shellperSocket: info.socketPath,
+      shellperPid: info.pid,
+      shellperStartTime: info.startTime,
+      cwd: home,
+      command: (ptySession ? persistableCommand(ptySession) : null) ?? command,
+      shellperAuth: { sessionId: info.shellperSessionId, secret: info.secret },
+    });
+    persistSessionId(launch.sessionId, shell.harnessName, deps.log);
+    _live = { terminalId: created.id, sessionKey };
+    setStatus('running', { harness: shell.harnessName });
+    deps.log('INFO', `Started the Site Manager (${shell.harnessName}) in ${home} → ${created.id}${isWindows() ? '' : ` (shellper ${info.pid})`}`);
+  } catch (err) {
+    await rollbackSpawn(deps.log, shellperManager, sessionKey, terminalId);
+    throw err;
   }
-  saveSiteManagerSession({
-    terminalId: created.id,
-    pid: info.pid,
-    shellperSocket: info.socketPath,
-    shellperPid: info.pid,
-    shellperStartTime: info.startTime,
-    cwd: home,
-    command: (ptySession ? persistableCommand(ptySession) : null) ?? command,
-    shellperAuth: { sessionId: info.shellperSessionId, secret: info.secret },
-  });
-  persistSessionId(launch.sessionId, shell.harnessName, deps.log);
-  _live = { terminalId: created.id, sessionKey };
-  setStatus('running', { harness: shell.harnessName });
-  deps.log('INFO', `Started the Site Manager (${shell.harnessName}) in ${home} → ${created.id}${isWindows() ? '' : ` (shellper ${info.pid})`}`);
+}
+
+/**
+ * Undo a spawn that failed after its shellper started: end the shellper session, drop the
+ * terminal and any row saved for it. Nothing is left that a later start could not see, so the
+ * next start makes the only Site Manager. Each step is attempted whatever the others do.
+ */
+async function rollbackSpawn(log: Log, shellperManager: SessionManager, sessionKey: string, terminalId: string | null): Promise<void> {
+  log('WARN', `Site Manager start failed after its shellper started; ending shellper session ${sessionKey}`);
+  if (terminalId) {
+    try {
+      getTerminalManager().killSession(terminalId);
+    } catch (err) {
+      log('WARN', `Could not remove the Site Manager's terminal ${terminalId}: ${(err as Error).message}`);
+    }
+  }
+  try {
+    await shellperManager.killSession(sessionKey);
+  } catch (err) {
+    log('WARN', `Could not end the Site Manager's shellper session ${sessionKey}: ${(err as Error).message}`);
+  }
+  if (terminalId) deleteTerminalSession(terminalId);
 }
 
 /**
