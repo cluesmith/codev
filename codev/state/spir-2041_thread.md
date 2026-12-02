@@ -867,3 +867,19 @@ Tests:
   every record table, held mail dismissed. The fixture carries codev's own `.gitignore`, so a
   launched workspace reads as clean.
 - Targeted: worktree-links, tower-routes, skill/doc sweeps, site-manager config: 440/440.
+
+### Phase 8 checks, first run: 30 failures in 6 files, two causes, both mine
+
+- **`siteManagerHome` in the identity module broke agent-farm isolation.** vitest's setup file
+  imports `utils/site-manager-identity.ts` (for `SITE_MANAGER_ENV`) before it pins
+  `CODEV_AGENT_FARM_DIR`; my move put an `AGENT_FARM_DIR` import there, so `codev-core/constants`
+  loaded first and froze on the real `~/.agent-farm`. 28 tests (cloud-config, tower-cloud-cli,
+  #1597's isolation test, harness-integration) read or wrote the real directory's path. Fixed:
+  `siteManagerHome` has its own module, `utils/site-manager-home.ts`; the identity module is
+  back as it was.
+- **The mailbox structure tests.** `dismissHeldForWorkspace` matched by `workspace_path = ?`
+  instead of the store's `SCOPE_MATCH` (`IS ?`), and was not in the mirrored-writer registry. It
+  now uses `SCOPE_MATCH`, is registered as mirrored, and has its own `mirror:` test and an
+  atomicity case.
+- After the fix: the six files plus the new and Site Manager tests 249/249, type-check clean,
+  e2e 3/3. This makes porch's full suite run twice this phase.

@@ -31,7 +31,8 @@ import { getGlobalDb } from '../db/index.js';
 import { getSiteManagerRecord, setSiteManagerRecord } from '../state.js';
 import { resolveSiteManagerShell, type SiteManagerShell } from '../utils/config.js';
 import { findSiteManagerRolePath } from '../utils/roles.js';
-import { SITE_MANAGER_ENV, SITE_MANAGER_ENV_VALUE, siteManagerHome } from '../utils/site-manager-identity.js';
+import { SITE_MANAGER_ENV, SITE_MANAGER_ENV_VALUE } from '../utils/site-manager-identity.js';
+import { siteManagerHome } from '../utils/site-manager-home.js';
 import { defaultSessionOptions } from '../../terminal/index.js';
 import {
   isIdentityRefused,
@@ -83,7 +84,7 @@ const SITE_MANAGER_LABEL = 'Site Manager';
 const RESTART_DELAY_MS = 2000;
 const MAX_RESTARTS = 50;
 
-// The home lives with the identity variable, so a CLI command can name it without loading Tower.
+// The home has its own module, so a CLI command can name it without loading Tower.
 export { siteManagerHome };
 
 // ============================================================================

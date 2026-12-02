@@ -45,7 +45,7 @@ import {
   type RemoveRecordsResponse,
 } from '../lib/workspace-removal-contract.js';
 import { logger } from '../utils/logger.js';
-import { siteManagerHome } from '../utils/site-manager-identity.js';
+import { siteManagerHome } from '../utils/site-manager-home.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 
 // ============================================================================

@@ -918,7 +918,7 @@ export function dismissHeldForWorkspace(
   return db.transaction(() => {
     const changed = db
       .prepare(
-        `UPDATE mailbox SET status = 'dismissed', release_hold = 0, updated_at = ?, resolved_at = ? WHERE workspace_path = ? AND status = 'held' ${RETURNING_CHANGED}`
+        `UPDATE mailbox SET status = 'dismissed', release_hold = 0, updated_at = ?, resolved_at = ? WHERE ${SCOPE_MATCH} AND status = 'held' ${RETURNING_CHANGED}`
       )
       .all(now, now, workspacePath) as ChangedRow[];
     mirrorChanged(db, changed, now);
