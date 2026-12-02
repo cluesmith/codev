@@ -256,6 +256,12 @@ export interface OverviewBuilder {
    */
   prReady: boolean;
   /**
+   * Spec 2045: the builder's latest PR as porch recorded it, from the LAST entry of `status.yaml`'s
+   * `pr_history` (its `pr_number`, and whether it carries `merged: true`). Optional and additive:
+   * absent or `null` when there is no PR history or its last entry has no number.
+   */
+  pr?: { number: number; merged: boolean } | null;
+  /**
    * Spec 1313: count of currently-held mailbox rows addressed to THIS builder (its
    * `roleId`). Optional — `undefined` (or absent) means none held, so existing
    * consumers/producers need no change. Count only, never message bodies.

@@ -462,3 +462,115 @@ export function formatAge(iso: string | null, now: number = Date.now()): string 
   if (hours < 24) { return `${hours}h`; }
   return `${Math.floor(hours / 24)}d`;
 }
+
+/**
+ * Spec 2045: the same relative age as {@link formatAge}, in words for a sentence: `"just now"`,
+ * `"12 min"`, `"2 h"`, `"3 d"`. Beside the compact form, never instead of it: the dashboard and the
+ * VS Code sidebar keep `"12m"`. The same boundaries, and `null` for the same inputs.
+ */
+export function formatAgeWords(iso: string | null, now: number = Date.now()): string | null {
+  const compact = formatAge(iso, now);
+  if (compact === null || compact === 'just now') { return compact; }
+  const unit = compact.slice(-1);
+  const count = compact.slice(0, -1);
+  return `${count} ${unit === 'm' ? 'min' : unit}`;
+}
+
+/**
+ * Spec 2045: what an agent is doing, as the Tower page's Site tab shows it. Four states, each with
+ * the time it is aged from:
+ *
+ * - `working`: a served `working` that is not stale (the {@link IDLE_WAITING_THRESHOLD_MS} rule);
+ * - `asking`: a served `needs-input`, with what it asks (word it with {@link describeNeedsInput});
+ * - `idle`: a served `idle`, or a stale `working`;
+ * - `exited`: its process exited (served `dead`).
+ *
+ * Two cases the attention classifier does not cover:
+ *
+ * - **At a gate.** Tower serves `blocked` ahead of everything else, but the facts it was chosen over
+ *   still ride on the same row (`alive`, `activity`, `activityAt`, `needsInput`), so the agent keeps
+ *   its own activity state: the gate is shown beside it, never instead of it. Aged from `activityAt`,
+ *   else from the gate's `since`.
+ * - **No served state.** The PTY-silence rule: idle when silent past the threshold, else working.
+ */
+export type SiteActivity = 'working' | 'asking' | 'idle' | 'exited';
+
+export interface SiteActivityReading {
+  state: SiteActivity;
+  /** When this state began, as well as it is known (ISO 8601); null when unknown. */
+  since: string | null;
+  /** What it asks; present only for `asking`, and only when the agent said. */
+  needsInput?: NeedsInputDetail;
+}
+
+export function siteActivityState(
+  agentState: ServedAgentState | null | undefined,
+  lastDataAt: string | null | undefined,
+  now: number = Date.now(),
+): SiteActivityReading {
+  if (!agentState) { return silenceReading(lastDataAt ?? null, now); }
+  if (agentState.state === 'blocked') { return gatedReading(agentState, lastDataAt ?? null, now); }
+  return servedReading(agentState, lastDataAt ?? null, now);
+}
+
+/** The PTY-silence rule, for an agent Tower serves no state for (or no activity, at a gate). */
+function silenceReading(lastDataAt: string | null, now: number): SiteActivityReading {
+  if (lastDataAt !== null && olderThan(lastDataAt, IDLE_WAITING_THRESHOLD_MS, now)) {
+    return { state: 'idle', since: lastDataAt };
+  }
+  return { state: 'working', since: lastDataAt };
+}
+
+/** A served state other than `blocked`, through the classifier's `working` staleness rule. */
+function servedReading(agentState: ServedAgentState, lastDataAt: string | null, now: number): SiteActivityReading {
+  const classified = classifyServedState(agentState, lastDataAt, now);
+  switch (classified) {
+    case 'working':
+      return { state: 'working', since: agentState.since };
+    case 'needs-input':
+      return agentState.needsInput
+        ? { state: 'asking', since: agentState.since, needsInput: agentState.needsInput }
+        : { state: 'asking', since: agentState.since };
+    case 'dead':
+      return { state: 'exited', since: agentState.since };
+    case 'idle':
+    default:
+      // A stale `working` went quiet when its output stopped, not when its turn began.
+      if (agentState.state === 'working') { return { state: 'idle', since: lastDataAt ?? agentState.since }; }
+      return { state: 'idle', since: agentState.since };
+  }
+}
+
+/** A builder at a gate: its own activity, read from the raw facts on the served row. */
+function gatedReading(agentState: ServedAgentState, lastDataAt: string | null, now: number): SiteActivityReading {
+  const since = agentState.activityAt ?? agentState.since;
+  if (agentState.alive === false) { return { state: 'exited', since }; }
+  switch (agentState.activity) {
+    case 'needs-input':
+      return agentState.needsInput
+        ? { state: 'asking', since, needsInput: agentState.needsInput }
+        : { state: 'asking', since };
+    case 'idle':
+      return { state: 'idle', since };
+    case 'working':
+      return servedReading({ ...agentState, state: 'working', since }, lastDataAt, now);
+    default:
+      return silenceReading(lastDataAt, now);
+  }
+}
+
+/**
+ * Spec 2045: whether the Site tab folds a builder into its architect's "N finished builders" line:
+ * its phase is `complete` or `verified`, or its agent exited with its PR merged. A separate rule from
+ * the attention classifier's own (`isFinished`, phase only), which it leaves unchanged.
+ */
+export function isSiteFinishedBuilder(b: {
+  phase: string;
+  protocolPhase?: string;
+  exited: boolean;
+  merged: boolean;
+}): boolean {
+  const finishedPhase = (p: string | undefined) => p === 'complete' || p === 'verified';
+  if (finishedPhase(b.phase) || finishedPhase(b.protocolPhase)) { return true; }
+  return b.exited && b.merged;
+}
