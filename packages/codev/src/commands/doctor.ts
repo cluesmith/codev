@@ -33,18 +33,14 @@ import { checkCachedAgyAuth, recordAgyAuthState } from './consult/agy-auth-cache
 import { AGENT_FARM_DIR } from '@cluesmith/codev-core/constants';
 import { findClaudeSessionMarkers } from '../lib/agent-env.js';
 import {
-  assertApiKeyPresent,
-  assertClaudeVersion,
-  assertLoggedIn,
-  buildClaudeChildEnv,
-  describeWithheldKeys,
-  readClaudeAuthStatus,
-  readClaudeVersion,
-  resolveClaudeAuthMode,
-  resolveClaudeBin,
-  type ClaudeAuthMode,
-  type ClaudeAuthStatus,
-} from '../lib/claude-cli.js';
+  AI_DEPENDENCIES,
+  checkClaude,
+  checkDependency,
+  verifyAiModel,
+  verifyClaudeViaCli,
+  type CheckResult,
+  type Dependency,
+} from '../lib/harness-checks.js';
 import { readDotenvFile } from '../lib/dotenv.js';
 import { getProcessesOnPort } from '../agent-farm/utils/port.js';
 import { hostPlatform, isWindows } from '../lib/platform.js';
@@ -68,31 +64,6 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-interface Dependency {
-  name: string;
-  command: string;
-  versionArg: string;
-  versionExtract: (output: string) => string | null;
-  minVersion?: string;
-  required: boolean;
-  installHint: {
-    macos: string;
-    linux: string;
-  };
-  /** Shown when the installed version is below `minVersion` (an install hint may not upgrade). */
-  upgradeHint?: {
-    macos: string;
-    linux: string;
-  };
-}
-
-interface CheckResult {
-  status: 'ok' | 'warn' | 'fail' | 'skip';
-  version: string;
-  note?: string;
-}
-
-const isMacOS = process.platform === 'darwin';
 
 /**
  * Footprint at which the PTY session log directory becomes a reportable warning
@@ -663,22 +634,6 @@ export function windowsPrereqDeps(workspaceRoot: string | null, config: CodevCon
 }
 
 /**
- * Compare semantic versions: returns true if v1 >= v2
- */
-function versionGte(v1: string, v2: string): boolean {
-  const v1Parts = v1.split('.').map(p => parseInt(p.replace(/[^0-9]/g, ''), 10) || 0);
-  const v2Parts = v2.split('.').map(p => parseInt(p.replace(/[^0-9]/g, ''), 10) || 0);
-
-  for (let i = 0; i < 3; i++) {
-    const p1 = v1Parts[i] || 0;
-    const p2 = v2Parts[i] || 0;
-    if (p1 > p2) return true;
-    if (p1 < p2) return false;
-  }
-  return true;
-}
-
-/**
  * Check if a command exists
  */
 function commandExists(cmd: string): boolean {
@@ -777,165 +732,6 @@ const CORE_DEPENDENCIES: Dependency[] = [
   },
 ];
 
-// AI CLI dependencies - at least one required
-// Note: the claude lane's CLI is checked separately via checkClaude, which resolves
-// and version-checks the binary exactly as the lane does (#1912).
-// Note: the gemini lane now uses the Antigravity CLI (agy) — checked separately
-// via resolveAgyBin (the bare `which agy` resolves to the IDE symlink, not the CLI).
-const AI_DEPENDENCIES: Dependency[] = [
-  {
-    name: 'Codex',
-    command: 'codex',
-    versionArg: '--version',
-    versionExtract: () => 'working',
-    required: false,
-    installHint: {
-      macos: 'npm i -g @openai/codex',
-      linux: 'npm i -g @openai/codex',
-    },
-  },
-  {
-    name: 'OpenCode',
-    command: 'opencode',
-    versionArg: '--version',
-    versionExtract: () => 'working',
-    required: false,
-    installHint: {
-      macos: 'npm install -g opencode-ai',
-      linux: 'npm install -g opencode-ai',
-    },
-  },
-];
-
-/**
- * Check a single dependency
- */
-function checkDependency(dep: Dependency): CheckResult {
-  if (!commandExists(dep.command)) {
-    const hint = isMacOS ? dep.installHint.macos : dep.installHint.linux;
-    return {
-      status: dep.required ? 'fail' : 'skip',
-      version: 'not installed',
-      note: hint,
-    };
-  }
-
-  // Get version
-  const output = runCommand(dep.command, dep.versionArg.split(' '));
-  if (!output) {
-    return {
-      status: 'warn',
-      version: '(version unknown)',
-      note: 'may be incompatible',
-    };
-  }
-
-  const version = dep.versionExtract(output);
-  if (!version) {
-    return {
-      status: 'warn',
-      version: '(version unknown)',
-      note: 'may be incompatible',
-    };
-  }
-
-  // Check minimum version if specified
-  if (dep.minVersion) {
-    if (versionGte(version, dep.minVersion)) {
-      return { status: 'ok', version };
-    } else {
-      let note = `need >= ${dep.minVersion}`;
-      if (dep.upgradeHint) {
-        note += `; upgrade: ${isMacOS ? dep.upgradeHint.macos : dep.upgradeHint.linux}`;
-      }
-      return {
-        status: dep.required ? 'fail' : 'warn',
-        version,
-        note,
-      };
-    }
-  }
-
-  return { status: 'ok', version };
-}
-
-/**
- * CLI-specific verification commands
- * Each CLI has its own way to verify authentication without running a full query
- */
-interface VerifyConfig {
-  command: string;
-  args: string[];
-  timeout: number;
-  successCheck: (result: { status: number | null; stdout: string; stderr: string }) => boolean;
-  authHint: string;
-}
-
-const VERIFY_CONFIGS: Record<string, VerifyConfig> = {
-  'Codex': {
-    // codex login status exits 0 when logged in
-    command: 'codex',
-    args: ['login', 'status'],
-    timeout: 10000,
-    successCheck: (r) => r.status === 0,
-    authHint: 'Run "codex login status" in this directory and confirm it works without codev first',
-  },
-  // OpenCode: multi-provider, so we just verify the CLI works (no auth check)
-  'OpenCode': {
-    command: 'opencode',
-    args: ['--version'],
-    timeout: 10000,
-    successCheck: (r) => r.status === 0,
-    authHint: 'Run "opencode --version" to verify installation',
-  },
-  // Claude is verified via verifyClaudeViaCli() and the gemini lane (Antigravity
-  // `agy`) via verifyAgy() — not here.
-};
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-/**
- * Presence and version check for the installed `claude` CLI, the claude consult lane's backend
- * (#1912). It resolves and version-checks the binary exactly as the lane does, so a row that is ok
- * here is a binary the lane will accept. Local and model-free.
- *
- * Any problem is a warning whose note is the lane's own message, which already says what to do:
- * the install hint when `claude` is not on PATH, the update hint when it is below the floor.
- * `bin` is set only on an ok row, and only then is the login checked.
- *
- * `env` is `process.env` with the workspace `.env` merged under it (`envWithWorkspaceDotenv`), so a
- * `CODEV_CLAUDE_BIN` set only in `.env` is honoured here as it is by consult.
- *
- * Unlike `checkAgy`, this also catches the test-isolation guard (#1323) that `resolveClaudeBin`
- * throws for an unpinned lookup under a test runner. The guard has already done its job by then
- * (nothing was resolved or run), and its message lands in the row, where a test asserting on the
- * rows sees it.
- */
-function checkClaude(env: NodeJS.ProcessEnv): { result: CheckResult; bin: string | null } {
-  let bin: string;
-  try {
-    bin = resolveClaudeBin(env);
-  } catch (err) {
-    return { result: { status: 'warn', version: 'not found', note: errorMessage(err) }, bin: null };
-  }
-
-  let version: string;
-  try {
-    version = readClaudeVersion(bin, env);
-  } catch (err) {
-    return { result: { status: 'warn', version: '(version unknown)', note: errorMessage(err) }, bin: null };
-  }
-
-  try {
-    assertClaudeVersion(version);
-  } catch (err) {
-    return { result: { status: 'warn', version, note: errorMessage(err) }, bin: null };
-  }
-  return { result: { status: 'ok', version }, bin };
-}
-
 /**
  * `process.env` with `<workspace>/.env` merged under it, as consult loads it, in a copy: doctor
  * never mutates its own `process.env`. `fromDotenv` names the keys the file supplied. With no
@@ -953,96 +749,6 @@ function envWithWorkspaceDotenv(workspaceRoot: string | null): { env: NodeJS.Pro
     }
   }
   return { env, fromDotenv };
-}
-
-/**
- * Verify the claude lane's login without a model call (#1912): `claude auth status`, run with the
- * child env the lane would build from this workspace (its `.env`, its `consult.claudeAuth`). So a
- * key the lane would withhold is reported as withheld, naming where it came from, and a login the
- * review would not see is not reported as working.
- *
- * Any problem is a warning carrying the lane's own message: the mode's remedy when logged out
- * (`claude auth login`, or the key in `api-key` mode),
- * the output excerpt when `auth status` is unparseable, the missing key in `api-key` mode, and a
- * config error for an unknown `consult.claudeAuth`.
- */
-function verifyClaudeViaCli(
-  bin: string,
-  workspaceRoot: string | null,
-  { env: processEnv, fromDotenv }: { env: NodeJS.ProcessEnv; fromDotenv: Set<string> },
-): CheckResult {
-  let status: ClaudeAuthStatus;
-  let withheld: string[];
-  let mode: ClaudeAuthMode;
-  let modeSource: string | null;
-  try {
-    ({ mode, source: modeSource } = resolveClaudeAuthMode(workspaceRoot ?? process.cwd()));
-    const child = buildClaudeChildEnv(processEnv, mode);
-    withheld = child.withheld;
-    assertApiKeyPresent(child.env, mode, modeSource);
-    status = readClaudeAuthStatus(bin, child.env);
-  } catch (err) {
-    return { status: 'warn', version: 'auth unknown', note: errorMessage(err) };
-  }
-
-  try {
-    assertLoggedIn(status, { mode, modeSource, withheld });
-  } catch (err) {
-    return { status: 'warn', version: 'not logged in', note: errorMessage(err) };
-  }
-
-  const withheldNote = describeWithheldKeys(withheld, fromDotenv);
-  return { status: 'ok', version: `logged in (${status.authMethod})`, ...(withheldNote ? { note: withheldNote } : {}) };
-}
-
-/**
- * Verify an AI model is operational using CLI-specific auth checks
- */
-function verifyAiModel(modelName: string): CheckResult {
-  const config = VERIFY_CONFIGS[modelName];
-  if (!config) {
-    return { status: 'skip', version: 'unknown model' };
-  }
-
-  try {
-    const result = commandLaunch().spawnSync(config.command, config.args, {
-      encoding: 'utf-8',
-      timeout: config.timeout,
-      stdio: 'pipe',
-    });
-
-    const stdout = result.stdout || '';
-    const stderr = result.stderr || '';
-
-    if (config.successCheck({ status: result.status, stdout, stderr })) {
-      return { status: 'ok', version: 'operational' };
-    }
-
-    // Check for common auth-related error patterns
-    const combined = (stdout + stderr).toLowerCase();
-    if (combined.includes('not logged in') ||
-        combined.includes('authentication') ||
-        combined.includes('api key') ||
-        combined.includes('api_key') ||
-        combined.includes('unauthorized') ||
-        combined.includes('invalid key') ||
-        combined.includes('credential')) {
-      return { status: 'fail', version: 'auth error', note: config.authHint };
-    }
-
-    // Check for timeout
-    if (result.signal === 'SIGTERM' || combined.includes('timeout')) {
-      return { status: 'fail', version: 'timeout', note: 'check network connection' };
-    }
-
-    // Generic failure - include a snippet of the error for debugging
-    const errorSnippet = (stderr || stdout).trim().split('\n').slice(-2).join(' ').substring(0, 60);
-    const note = errorSnippet ? `${config.authHint} (${errorSnippet}...)` : config.authHint;
-    return { status: 'fail', version: 'not responding', note };
-  } catch (err) {
-    const errMsg = err instanceof Error ? err.message : 'unknown error';
-    return { status: 'fail', version: 'error', note: `${config.authHint} (${errMsg})` };
-  }
 }
 
 /** How to log in to each hybrid provider's tracker, for the doctor auth line (#1740). */
@@ -1309,7 +1015,7 @@ export async function doctor(): Promise<number> {
   console.log('');
 
   for (const dep of CORE_DEPENDENCIES) {
-    const result = checkDependency(dep);
+    const result = await checkDependency(dep);
     printStatus(dep.name, result);
     if (result.status === 'fail') errors++;
     if (result.status === 'warn') {
@@ -1378,7 +1084,7 @@ export async function doctor(): Promise<number> {
   // Both Claude rows read the workspace `.env` as consult does, so they see the same pin and keys.
   const claudeWorkspaceRoot = findWorkspaceRoot();
   const claudeEnv = envWithWorkspaceDotenv(claudeWorkspaceRoot);
-  const claude = checkClaude(claudeEnv.env);
+  const claude = await checkClaude(claudeEnv.env);
   printStatus('Claude', claude.result);
   if (claude.bin) {
     installedAiClis.push('Claude');
@@ -1389,7 +1095,7 @@ export async function doctor(): Promise<number> {
 
   // Check CLI-based AI dependencies (Codex, OpenCode)
   for (const dep of AI_DEPENDENCIES) {
-    const result = checkDependency(dep);
+    const result = await checkDependency(dep);
     if (result.status === 'ok') {
       installedAiClis.push(dep.name);
     }
@@ -1411,7 +1117,7 @@ export async function doctor(): Promise<number> {
   if (claude.bin) {
     console.log(chalk.blue(`  ⋯ ${'Claude'.padEnd(12)} verifying...`));
     process.stdout.write('\x1b[1A\x1b[2K');
-    const claudeResult = verifyClaudeViaCli(claude.bin, claudeWorkspaceRoot, claudeEnv);
+    const claudeResult = (await verifyClaudeViaCli(claude.bin, claudeWorkspaceRoot, claudeEnv)).result;
     printStatus('Claude', claudeResult);
     if (claudeResult.status === 'ok') {
       aiCliCount++;
@@ -1430,7 +1136,7 @@ export async function doctor(): Promise<number> {
     console.log(chalk.blue(`  ⋯ ${cliName.padEnd(12)} verifying...`));
     process.stdout.write('\x1b[1A\x1b[2K');
 
-    const result = verifyAiModel(cliName);
+    const result = await verifyAiModel(cliName);
     printStatus(cliName, result);
 
     if (result.status === 'ok') {

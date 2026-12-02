@@ -112,8 +112,8 @@ export const windowsCommandLaunch: CommandLaunch = Object.freeze<CommandLaunch>(
     return findOnHostPath(name) !== null;
   },
 
-  async commandExistsAsync(name) {
-    return findOnHostPath(name) !== null;
+  async commandExistsAsync(name, _posixProbe, env) {
+    return findOnHostPath(name, env) !== null;
   },
 
   launchScriptPath(path) {

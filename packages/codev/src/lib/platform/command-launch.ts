@@ -73,8 +73,8 @@ export interface CommandLaunch {
   spawnSync(command: string, args: string[], options: SpawnSyncOptionsWithStringEncoding): SpawnSyncReturns<string>;
   /** Whether `name` is on PATH. POSIX runs the caller's own probe (the per-site forms are kept). */
   commandExists(name: string, posixProbe: () => boolean): boolean;
-  /** Asynchronous `commandExists`. */
-  commandExistsAsync(name: string, posixProbe: () => Promise<boolean>): Promise<boolean>;
+  /** Asynchronous `commandExists`. Windows looks `name` up on `env`'s PATH (default `process.env`). */
+  commandExistsAsync(name: string, posixProbe: () => Promise<boolean>, env?: NodeJS.ProcessEnv): Promise<boolean>;
   /** A path as a launch script's own commands read it (POSIX form under Git Bash). */
   launchScriptPath(path: string): string;
   /** Extra exports a launch script needs after its prelude (empty on POSIX). */
