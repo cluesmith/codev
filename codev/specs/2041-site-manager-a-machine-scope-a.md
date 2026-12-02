@@ -14,17 +14,6 @@ a workspace: it runs in its own directory, `~/.agent-farm/site-manager/`, and st
 with Tower. Tower's page is the agent on the left and the displays on the right — always two panes,
 never three.
 
-## Vocabulary
-
-Settled by the owner, used throughout:
-
-- **site** — a machine with its Tower.
-- **Site Manager** — the one agent of a site, tied to no workspace.
-- Architect, builder, Tower and workspace keep their meanings. "Workspace" is not renamed
-  anywhere in this project.
-- **machine scope** — this spec's name for "belongs to the site, not to a workspace". It is a
-  property of a terminal, a mail row or an identity; it is never a path.
-
 ## Problem Statement
 
 Every agent in Tower today belongs to a workspace. Nothing on a machine is responsible for the
@@ -40,6 +29,17 @@ the machine at all.
 Affected: the person who owns the machine (the primary user), architects and builders on the
 machine (who gain an agent to ask), and Codev Cloud users who reach the landing page through the
 cloud's proxy at `/t/<tower>/`.
+
+### Vocabulary
+
+Settled by the owner, used throughout:
+
+- **site** — a machine with its Tower.
+- **Site Manager** — the one agent of a site, tied to no workspace.
+- Architect, builder, Tower and workspace keep their meanings. "Workspace" is not renamed
+  anywhere in this project.
+- **machine scope** — this spec's name for "belongs to the site, not to a workspace". It is a
+  property of a terminal, a mail row or an identity; it is never a path.
 
 ## Current State
 
@@ -175,7 +175,8 @@ touches.
 
 ## Desired State
 
-**Its directory.** The Site Manager runs in `~/.agent-farm/site-manager/`, a directory of its own
+**Its directory.** The Site Manager runs in `~/.agent-farm/site-manager/` (strictly, `site-manager/`
+under Tower's resolved agent-farm directory, which honours `CODEV_AGENT_FARM_DIR`), a directory of its own
 that is not a repository. It is the agent's working directory and holds its role file and any
 notes it keeps; Tower creates it if missing. **It starts automatically** with Tower, in both pull
 requests. **The page** is the agent on the left and the displays on the right: what today's
@@ -204,8 +205,11 @@ The issue's R1–R8 stand as written; this section states what each means concre
   architects have), reconnects to it after a Tower restart, never reaps its shellper as a husk, and
   never lists it as a workspace anywhere (landing page, `/api/workspaces`, `/api/status`'s
   workspace list, `afx workspace list`'s workspaces, whoami's running workspaces).
-- It has a home directory that is not a repository: `~/.agent-farm/site-manager/`. It is its
-  working directory and holds its role file and any notes it keeps. Tower creates it if missing.
+- It has a home directory that is not a repository: `site-manager/` under Tower's resolved
+  agent-farm directory — `~/.agent-farm/site-manager/` by default, and wherever
+  `CODEV_AGENT_FARM_DIR` points when it is set (#1515), so an isolated test Tower never writes into
+  the developer's real home. It is its working directory and holds its role file and any notes it
+  keeps. Tower creates it if missing.
 - Its identity and resumable conversation id persist in `global.db` in a record of their own,
   beside the architects' (one Site Manager per Tower, so one record).
 - It appears in `afx status` under the Tower, not under a workspace: starting / running / not
@@ -220,7 +224,9 @@ The issue's R1–R8 stand as written; this section states what each means concre
   open point 4.
 - **Never silently stuck.** A harness launched in a new directory may stop at its own folder-trust
   or sign-in prompt before it reaches its ready prompt. Tower watches for the first ready prompt
-  after each launch, using the same per-harness screen classification the render gate uses. Until
+  after each launch, using the same per-harness screen classification the render gate uses (its
+  verdict already tells a clean prompt, `empty`, from a boot, picker or unknown screen,
+  `no-composer-marker`). Until
   it appears the Site Manager is *starting*; if it has not appeared within a grace period, it is
   *not ready*, and:
   - `afx status` and `afx manager status` say it has not reached its ready prompt — often a
@@ -334,7 +340,8 @@ inside the page.
   a small **machine** panel fed by the site status route. That is the whole page. Always two panes.
 - A workspace's links open where they open today: its dashboard in another browser tab, a
   terminal link with `?fullscreen=1` in another tab, Open IDE as it does today. Nothing is shown
-  in place, and the dashboard app is not touched by this project. The owner's "(or local)" leaves
+  in place, and the workspace dashboard is not changed by this project: its `App` and its
+  behaviour stay as they are. The owner's "(or local)" leaves
   room for a link that opens somewhere other than a browser tab, as Open IDE does; nothing new is
   built for it.
 - A draggable divider between the panes, its position remembered per browser.
@@ -344,8 +351,16 @@ inside the page.
   folder-trust or sign-in prompt is answered right there), off by configuration (says so and how
   to turn it on, with a Start button for this session), failed (the reason, and a Start button).
   In every state the right pane works fully.
-- In the left pane the terminal's two workspace features are absent: a clicked file path does not
-  open a file tab, and pasting an image does not upload it.
+- The left pane is built in `apps/web` from the shared `Terminal`, as a second build entry. Its
+  two workspace features are absent there: a clicked file path does not open a file tab, and
+  pasting an image does not upload it (from `/` the upload would go to a route with no workspace
+  and fail silently). `Terminal` therefore gains an opt-out for those two features that defaults
+  to today's behaviour, so the workspace dashboard is unchanged, and its existing tests prove it.
+- The left pane's terminal connects from `/`, from `/index.html`, and under a `/t/<tower>/`
+  prefix: its socket path is built from the page's directory, not appended to the page's path
+  (which at `/index.html` would give `/index.html/ws/terminal/…`).
+- The left pane reads the Site Manager's state from the status the page already polls every
+  5 s; it opens no event stream of its own, so the page keeps one.
 - Accessible by keyboard and to assistive technology: the divider is a labelled separator that
   arrow keys move; on narrow screens the pane switch is a labelled control; a change in the Site
   Manager's state (not ready, failed, off) is announced through a live region as well as shown.
@@ -372,7 +387,7 @@ Most of it exists; the role prompt names it. New:
   - memory: total, free as the OS reports it (labelled as such), fleet RSS, and RSS by workspace
     where it can be had;
   - disk: free and total for each volume that holds a known workspace, and the volume holding
-    `~/.agent-farm`, each listed once with the workspaces on it. Volumes are told apart by the
+    agent-farm directory, each listed once with the workspaces on it. Volumes are told apart by the
     device id of a path on them (`stat().dev`), since `statfs` gives no volume identity;
   - each workspace: running or not, and its agents (architects, builders, shells);
   - the Site Manager's own state.
@@ -381,8 +396,12 @@ Most of it exists; the role prompt names it. New:
   reveals (workspace paths, volume sizes) is what `/api/status` and `/health` already reveal to the
   same caller, locally or through the owner's cloud proxy.
 - **Set up a workspace from a repository** in one command: `afx workspace setup <repo> [<dir>]` —
-  clone, then launch (which adopts a repository without `codev/`). `<repo>` is anything
-  `git clone` accepts. The destination is `<dir>` if given, else `<siteManager.workspacesDir>/<repo
+  clone, then launch (which adopts a repository without `codev/`). `<repo>` comes from an agent,
+  which may be acting on mail, so the source is held to an allowlist: `https://…`, `ssh://…`, the
+  scp form `user@host:path`, and an absolute local path. Refused before git runs: any remote-helper
+  form (`<transport>::…`, `ext::` among them — it runs a command), any other scheme, and anything
+  starting with `-`. The clone runs with no shell, in argument form with `--` before the source,
+  and with git's allowed protocols restricted to those transports. The destination is `<dir>` if given, else `<siteManager.workspacesDir>/<repo
   name>` from machine config; with neither, it refuses and says how to set one. The derived
   `<repo name>` is the last component of the repository's path with any `.git` removed; it must
   be a single safe path component (no separator, not `.` or `..`), and the destination must
@@ -404,7 +423,8 @@ Most of it exists; the role prompt names it. New:
     one of `starting`, `running`, `not-ready`, `stopped`, `off`, `failed`; `harness`; `reason`
     (present for `not-ready`, `failed` and `off`, the text a person reads); `readinessKnown`
     (false for a harness with no screen profile); `address` (`manager`); `since` (when the state
-    began).
+    began); `terminalId` (the terminal the left pane connects to; null when there is none, as when
+    `off` or `failed`).
   - *Site status* (`/api/site`, `afx site --json`): `load` (1, 5, 15 min) and `cpus`; `memory`
     (`total`, `free`, `fleetRss`, and `byWorkspace` where available); `volumes` (each with `free`,
     `total` and the workspaces on it); `workspaces` (each with `path`, `name`, `running`, and its
@@ -489,8 +509,8 @@ From the issue's "Done means", made testable, grouped by the pull request that d
       Manager's terminal on the left and today's page with the machine panel on the right — on
       claude and codex, and on opencode where installed.
 - [ ] Always exactly two panes; no workspace is shown inside the page. Each workspace link opens
-      where it opens today (its dashboard in another browser tab), and the dashboard app is
-      unchanged.
+      where it opens today (its dashboard in another browser tab), and the workspace dashboard
+      behaves exactly as before (its existing tests pass).
 - [ ] Every action and link of today's landing page still works, locally and through the cloud
       proxy at `/t/<tower>/`; the 7 unit-test files and 4 Playwright files that cover it pass.
 - [ ] A workspace set up by the Site Manager appears on the page without a reload.
@@ -541,6 +561,18 @@ From the issue's "Done means", made testable, grouped by the pull request that d
 - The full test suite at most once per phase, and not above load 12.
 - UI work is verified in a browser with Playwright before it is called done.
 
+### Out of scope
+
+- Anything on the cloud side, and anything that spans more than one machine.
+- Delivering to `manager` across Towers, and the Site Manager sending across Towers (the peer
+  contract is not revised in this project).
+- Enforcing limits between workspaces; a scheduler across workspaces.
+- Renaming workspace, architect or builder.
+- Showing a workspace inside the landing page, and any change to the workspace dashboard's `App`
+  or behaviour (owner's ruling at spec review).
+- Moving the landing page into `apps/web` and retiring `tower.html` (a possible later cleanup).
+- New landing-page actions for setup or removal (the Site Manager does those).
+
 ## Assumptions
 
 - An idle harness session costs memory but no model usage until it is sent a turn, so starting the
@@ -568,13 +600,21 @@ scope. `mailbox.workspace_path` becomes nullable the same way, so mail to the Si
 addressed in machine scope. Its identity and resumable conversation id live in a one-row table of
 its own (the architect table's counterpart), not in `architect`.
 
-- Pros: the consumers that must see it — the startup reconcile and the husk sweep's registered set
-  (the session holder needs its own machine-scope identity either way; see R1) — read the whole table and include it with no new code path. The consumers that must not see it
-  query `WHERE workspace_path = ?`, which never matches NULL. Only the few whole-table readers
+- Pros: the husk sweep's registered set reads the table by shellper pid alone, so it protects the
+  Site Manager with no new code. The consumers that must not see it query
+  `WHERE workspace_path = ?`, which never matches NULL. Only the few whole-table readers
   that treat the column as a workspace (`getAllKnownWorkspacePaths`, whoami's running list, the
   builder lookup, Windows path canonicalization) need an explicit filter, and they are few enough
   to enumerate and test one by one. The audit names both `getAllKnownWorkspacePaths` and the
   filtered `getKnownWorkspacePaths`.
+- Machine-scope branches are needed where a consumer must see the row and today treats its
+  workspace as required. The startup reconcile is one: it calls `fs.existsSync(workspace_path)`
+  and `isTemporaryWorkspace` on every row, and for a missing workspace it kills the shellper and
+  deletes the row — so without its own branch a NULL row would be killed on every Tower start.
+  The two reconnect-restart paths (the reconcile's and the on-the-fly one) are the others: they
+  build restart options only for `type === 'architect'`, from that workspace's config. Each needs
+  an explicit machine-scope branch, and test 2 proves the reconcile one. The session holder needs
+  its own machine-scope identity in any option (R1).
 - The same property cuts the other way for the mailbox: its drain, counts, supersede and dismiss
   queries are all `WHERE workspace_path = ?`, which would silently never match the Site
   Manager's machine-scope rows. Every mailbox path must therefore match machine scope explicitly
@@ -608,8 +648,10 @@ pane, and getting off a 2,300-line inline script — a cleanup the owner did not
   `tower.html` remains the page at `/`. It gains a two-pane frame with a divider, and its left
   column mounts a small Site Manager pane built from `apps/web` (the shared `Terminal` plus the
   pane's states and Start button), loaded as a same-origin script. The right column is today's
-  page, unchanged except for the machine panel. Why: it reuses the one terminal component Codev
-  has without porting 2,300 lines, and every existing landing-page test stays valid as it is.
+  page, unchanged except for the machine panel. The shared `Terminal` gains only an opt-out for
+  its two workspace features, defaulting to today's behaviour. Why: it reuses the one terminal
+  component Codev has without porting 2,300 lines, and every existing landing-page test stays
+  valid as it is.
   Cost: two UI techniques side by side on one page, and the inline script stays (moving it into
   `apps/web` can be a later, separate cleanup).
 - Option B: move the whole page into `apps/web` and retire `tower.html` (the previous
@@ -659,9 +701,12 @@ Confirmed by the owner at the first spec review: it starts automatically, in bot
     report lists what remains;
   - a target that is itself a symbolic link;
   - after resolving the real path: the home directory, a filesystem root, the Site Manager's
-    home, `~/.agent-farm` or anything inside it;
+    home, the agent-farm directory or anything inside it;
   - a target that contains another known workspace (other than its own builder worktrees), or
-    lies inside one.
+    lies inside one;
+  - a tree that contains a mount point (an entry on a different device from the workspace root)
+    or, on Windows, a junction or other reparse point: deletion never crosses a filesystem
+    boundary, and the report names each one found.
 - **Refused unless `--force`** — unsaved work, judged from local state only (it does not fetch,
   and its report says so):
   - uncommitted changes or untracked (not ignored) files;
@@ -772,14 +817,16 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
     (two workspaces on one volume listed once, by device id), workspaces and agents, Site Manager
     state; the route refuses a request without the key.
 17. `afx workspace setup <local bare repo>`: cloned into the given dir, launched, adopted when it
-    has no `codev/`; refuses an existing non-empty destination; refuses with no `<dir>` and no
+    has no `codev/`; refuses `ext::sh -c …`, another `<transport>::` form, an unlisted scheme and a
+    source starting with `-`, before git runs; refuses an existing non-empty destination; refuses with no `<dir>` and no
     `siteManager.workspacesDir`; refuses an existing empty destination; refuses a repository whose
     derived name is not a safe single component or resolves outside `workspacesDir`; a failing
     clone leaves no directory and no registry entry; a
     clone whose launch fails stays, exit non-zero, with the path and error.
 18. `afx workspace remove`: dry run by default; refuses a running workspace (including one whose
     stop left a terminal row or process behind, listed in the report), an unknown path, a
-    symlinked target, home, root, the Site Manager's home, `~/.agent-farm`, a directory containing
+    symlinked target, a tree holding a mount point or a Windows junction, home, root, the Site
+    Manager's home, the agent-farm directory, a directory containing
     or inside another workspace; refuses uncommitted / untracked / stashed / unpushed work (no
     remote; branch ahead of its remote-tracking ref; detached HEAD) in the workspace, a builder
     worktree or a submodule unless `--force`; refuses a non-git directory unless `--force`; with
@@ -789,7 +836,9 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 ### Landing page (Playwright, against a test Tower)
 
 19. Two panes: the Site Manager's terminal left, today's page and the machine panel right; the
-    divider drags and is remembered across reload; the machine panel shows the site status.
+    divider drags and is remembered across reload; the machine panel shows the site status; the
+    page holds one event stream; two browser tabs on the page both attach to the one Site Manager
+    terminal and both see its output.
 20. Today's landing-page tests pass (the 7 unit-test files and 4 Playwright files), plus one
     Playwright check per parity-inventory action not already covered.
 21. A workspace's links open where they do today (dashboard in a new browser tab, `?fullscreen=1`
@@ -801,7 +850,7 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 24. Site Manager off / failed / not ready: the left pane shows the state and, for off and failed,
     the reason and Start; the right pane works.
 25. `/`, `/index.html`, `/workspace/<b64>/`, `?tab=`, `?fullscreen=1`, `/ide/` and the annotator
-    still work.
+    still work; the left pane's terminal connects from both `/` and `/index.html`.
 26. Served under a `/t/<tower>/` prefix (a local proxy stand-in): every request the page makes,
     including the left pane's script and its terminal socket, is relative and succeeds; no request
     under `/__tower/`; no `eval`/`new Function` in the pane's bundle; no `data:` fonts.
@@ -810,6 +859,7 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 
 | Risk | Probability | Impact | Mitigation |
 |------|-------------|--------|------------|
+| The startup reconcile reads the NULL workspace as missing and kills the Site Manager on every Tower start | High without its branch | High | Explicit machine-scope branch in the reconcile and both reconnect-restart paths (open point 1); test 2 |
 | A whole-table reader treats a NULL `workspace_path` as a workspace and crashes or lists it | Medium | High | Enumerate every `terminal_sessions`/`mailbox` reader; filter explicitly; a test per reader with a Site Manager row present |
 | Mail to the Site Manager is accepted but never drained, because a mailbox query uses `workspace_path = ?` | Medium | High | Requirement that every mailbox path matches machine scope explicitly; a test per path (test 12) |
 | Table-rebuild migrations lose or reshape rows on existing installs | Low | High | Migration tests from a populated v21 database; fresh-vs-migrated schema equality test |
@@ -821,23 +871,12 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 | `completeAddress`/`tryFormatAddress` mishandle a workspace-less address | Medium | High | The grammar revision covers parse, complete, format and compare (R3); test 10 |
 | Harness folder-trust prompt on first launch in the non-repo home | High | Low | *Not ready* state, status remedy and one notification in PR 1; visible in the left pane in PR 2; answered once |
 | An agent misuses removal and deletes work | Low | High | Dry run by default, hard refusals no flag overrides, `--force` only for unsaved work, re-check at deletion time, role prompt asks first |
+| `afx workspace setup` is handed a source that makes git run a command (`ext::`, an option-like argument) | Medium | High | Transport allowlist, refusal before git runs, no shell, `--`, restricted git protocols; test 17 |
 | Work pushed nowhere is judged "pushed" from a stale remote-tracking ref | Low | Medium | Stated in the report (local refs, not fetched); the person is asked before `--yes` |
 | Identity spoofing: any process can set the Site Manager env var | Low | Medium | Same trust model as architects today; inherits #1214 |
 | Older Tower on a migrated database | Low | Low | It drops the Site Manager's row (reads as a missing workspace); documented |
 | A folder-trust or sign-in prompt is misread as a ready prompt, or the reverse | Medium | Medium | Same screen classification as the render gate, checked against recorded real prompt screens (test 4a); a harness with no profile reports "readiness not known" rather than guessing |
 | Mail to an opencode Site Manager holds `no-profile` | Medium (on opencode) | Medium | Existing limitation shared with opencode architects; out of scope; documented |
-
-## Out of Scope
-
-- Anything on the cloud side, and anything that spans more than one machine.
-- Delivering to `manager` across Towers, and the Site Manager sending across Towers (the peer
-  contract is not revised in this project).
-- Enforcing limits between workspaces; a scheduler across workspaces.
-- Renaming workspace, architect or builder.
-- Showing a workspace inside the landing page, and any change to the dashboard app (owner's
-  ruling at spec review).
-- Moving the landing page into `apps/web` and retiring `tower.html` (a possible later cleanup).
-- New landing-page actions for setup or removal (the Site Manager does those).
 
 ## References
 

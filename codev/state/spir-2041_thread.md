@@ -86,3 +86,9 @@ apps/web (reusing Terminal) into its left column — no 2,300-line port, all 11 
 files stay valid. Frame-hosting today's page (option C) rejected: logout and cloud sign-in
 navigate `window.location`, notification permission from a frame, Playwright would need frames.
 Spec 940 → ~850 lines.
+- Iteration 3 review (both REQUEST_CHANGES, run by hand again): caught that my open-point-1
+  rationale was wrong — the startup reconcile would kill a NULL-workspace row on every Tower start
+  (existsSync), so it and both reconnect-restart paths need machine-scope branches. Also: setup
+  source allowlist (ext:: RCE), home dir follows CODEV_AGENT_FARM_DIR, terminalId in contract,
+  /index.html socket path, Terminal opt-out for paste/file-open (workspace dashboard unchanged),
+  mount-point/junction refusal on removal, heading order fixed.
