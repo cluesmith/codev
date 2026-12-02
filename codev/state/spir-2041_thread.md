@@ -1556,3 +1556,20 @@ added: 32 lines, the cap holds.
 
 Two test bugs of my own, caught by running: the per-entry socket baseline was taken after load,
 not before navigating; and the IDE cookie mint answers 204, not 200.
+
+### Phase 11 review (iteration 1): codex APPROVE, claude APPROVE
+
+Claude's two minor notes, both taken in place:
+- **The font check is no stricter than the CSP.** `font-src 'self'` allows a font file served by
+  Tower, so a bare `@font-face` must not fail the scan. `DATA_FONT_PATTERNS` (in
+  `prefix-stand-in.ts`, shared with the phase 9 pane test) matches a `data:` font by its type or
+  as a `data:` URL inside an `@font-face`. Checked by hand: a self-hosted face passes, and both
+  `data:` forms are caught.
+- **A pane control is now driven through the prefix.** Restart posts to
+  `/t/<tower>/api/site-manager/restart` and the terminal follows the new session under the
+  prefix. That pins the plan's "Cloud reach" decision (the control routes are reachable through
+  the cloud on purpose).
+
+Its process notes are for PR 2: it opens after #2042 merges, with its base stated explicitly,
+the Windows run linked, every check green on the reported head, and the architect asked for the
+cloud-staging check. Site Manager suite: 38/38.

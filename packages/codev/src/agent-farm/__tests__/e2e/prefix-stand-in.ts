@@ -39,6 +39,15 @@ export const CLOUD_CSP = [
   "connect-src 'self'",
 ].join('; ');
 
+/**
+ * What the cloud's `font-src 'self'` refuses, as text in a page, script or stylesheet: a font given
+ * as a `data:` URL, by its type or inside an `@font-face`. A font file served by Tower is allowed.
+ */
+export const DATA_FONT_PATTERNS: readonly RegExp[] = [
+  /data:(font\/|application\/(x-)?font)/,
+  /@font-face\s*\{[^}]*url\(\s*['"]?data:/,
+];
+
 /** The prefix the cloud refuses, wherever it appears in a path. */
 const REFUSED_SEGMENT = '/__tower/';
 

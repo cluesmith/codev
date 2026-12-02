@@ -25,7 +25,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
-import { CLOUD_CSP } from './prefix-stand-in.js';
+import { CLOUD_CSP, DATA_FONT_PATTERNS } from './prefix-stand-in.js';
 
 const FIXTURE = 'site-manager-pane-fixture.html';
 
@@ -122,9 +122,8 @@ test.describe('Spec 2041 — the Site Manager pane on a bare page', () => {
     expect(js).not.toMatch(/\beval\s*\(/);
     expect(js).not.toMatch(/\bFunction\s*\(/);
     for (const text of [js, css]) {
-      expect(text).not.toMatch(/data:(font\/|application\/(x-)?font)/);
+      for (const pattern of DATA_FONT_PATTERNS) expect(text).not.toMatch(pattern);
     }
-    expect(css).not.toMatch(/@font-face/);
     // One script: nothing it would load beside itself.
     expect(js).not.toMatch(/\bimport\s*\(/);
   });

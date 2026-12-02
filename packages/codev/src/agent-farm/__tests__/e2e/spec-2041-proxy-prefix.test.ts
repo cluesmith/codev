@@ -15,7 +15,7 @@
  */
 
 import { chromium, expect, test, type Page } from '@playwright/test';
-import { startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
+import { DATA_FONT_PATTERNS, startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
 import {
   LIVE,
   launchWorkspaces,
@@ -162,6 +162,31 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     expect(answers.pageErrors).toEqual([]);
   });
 
+  test("test 26: the left pane's controls work through the prefix: Restart posts under it, and the terminal follows the new session", async ({ page }) => {
+    await recordViolations(page);
+    const sockets = recordSockets(page);
+    await openTower(page, STAND_IN.base);
+    const pane = page.getByRole('region', { name: 'Site Manager' });
+    await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
+    const before = await siteManagerTerminalId(page);
+
+    // The control routes are reachable through Codev Cloud on purpose (plan, "Cloud reach").
+    const [restart] = await Promise.all([
+      page.waitForRequest((r) => r.url() === `${STAND_IN.base}api/site-manager/restart` && r.method() === 'POST'),
+      pane.getByRole('button', { name: 'Restart' }).click(),
+    ]);
+    expect((await restart.response())!.status()).toBe(200);
+    await expect.poll(() => siteManagerTerminalId(page), { timeout: 30_000 }).not.toBe(before);
+    await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
+    const after = await siteManagerTerminalId(page);
+    const socketBase = STAND_IN.base.replace(/^http:/, 'ws:');
+    await expect.poll(() => sockets.urls, { timeout: 15_000 }).toContain(`${socketBase}ws/terminal/${after}`);
+
+    expect(sockets.urls.filter((url) => !underPrefix(url))).toEqual([]);
+    expect(STAND_IN.refused).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+  });
+
   test("test 26: the page's links resolve under the prefix and open through it: the dashboard, and a terminal full screen", async ({ page, context }) => {
     await recordViolations(page);
     await openTower(page, STAND_IN.base);
@@ -212,8 +237,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     expect(js).not.toMatch(/\beval\s*\(/);
     expect(js).not.toMatch(/\bFunction\s*\(/);
     for (const text of [html, js, css]) {
-      expect(text).not.toMatch(/data:(font\/|application\/(x-)?font)/);
-      expect(text).not.toMatch(/@font-face/);
+      for (const pattern of DATA_FONT_PATTERNS) expect(text).not.toMatch(pattern);
     }
   });
 
