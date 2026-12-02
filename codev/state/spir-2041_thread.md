@@ -1219,3 +1219,63 @@ Tests:
     nothing else; a variable that is not a port fails before any connection. 3/3.
 - Docs: the afx skill (×4) has a "Which Tower" paragraph; `agent-farm.md` (×2) states the order
   everywhere a default was stated; skill hashes regenerated.
+
+## Phase 8, end: the by-hand claude pass (2 Dec)
+
+On an isolated Tower (a random port, its own agent-farm directory and socket directory, an
+inert architect), with a real claude as the Site Manager:
+
+- **Load and disk.** It ran `afx site` and answered: the load, the free space on the
+  agent-farm volume, and memory. It added `memory_pressure` on its own to explain that "free"
+  memory on macOS counts the cache as used. Right, and it said the harness lines were "not
+  known" because the Tower ran under a test.
+- **Setup.** `afx workspace setup <bare repo> <dir>` cloned the repository, adopted it and
+  started it. `demo:architect:main` was live. It noted that the adoption files were left
+  uncommitted, for the person.
+- **Stop, then the removal report.** It stopped the workspace with
+  `cd <dir> && afx workspace stop`. Claude Code's auto-mode classifier denied the report-only
+  `afx workspace remove`, even with `Bash(afx:*)` allowed. The Site Manager did not work round
+  the denial: it inspected read-only and told the person. When asked outright, it ran the
+  report.
+- **Removal, on the person's word.** It ran the report again first, then `--yes --force`
+  (force for the 32 untracked adoption files, on the person's word). The tree was gone, and
+  Tower's records with it (registry 1, architect 1). I checked through the API and the
+  database: no rows anywhere, and the source repository untouched. The Site Manager kept
+  `notes.md` throughout.
+- **Restart.** The by-hand Tower was restarted on a new build mid-pass. The Site Manager
+  reconnected to the same terminal (same shellper) and kept its context.
+
+Found, and fixed in this PR (b9a962475):
+
+- **A path someone only asked about counted as a workspace for removal.** Reading a path's
+  terminals (`/api/overview?workspace=`, which `afx status` sends for the directory it runs in)
+  leaves an empty slot on Tower's terminal map, and removal's known-workspace list included
+  every slot. So `afx status`, run in the Site Manager's directory, made
+  `/Users/mwk/Development/cluesmith` a "workspace". That had two effects:
+  - `demo` under it was refused as "lies inside another workspace".
+  - Worse, a directory that never was a workspace became a removal target, against "refused
+    always: a target that is not a workspace Tower knows".
+
+  Removal now counts what Tower recorded (`known_workspaces`, terminal-session rows) or holds
+  a terminal for (`getRecordedWorkspacePaths`). The tests:
+  - a unit test (`spec-2041-machine-scope-readers.test.ts`);
+  - a step in `spec-2041-workspace-remove.e2e.test.ts` that reads the overview for the
+    parent, as `afx status` there would. It is red on the old build (the parent was accepted
+    as a target and `doomed` refused) and green on the new one (3/3).
+
+  Re-run by hand after the fix: with the phantom recreated, `demo`'s check had no other
+  workspaces.
+
+Found, and put to the architect:
+
+- `afx workspace remove demo` reads `demo` as a path from the working directory, not as the
+  name `afx workspace list` prints. The Site Manager recovered by passing the full path.
+- `/api/workspaces` (the dashboard's list, and `afx status`) still lists a path only asked
+  about, as "inactive". That is the listing reader (`getKnownWorkspacePaths` through
+  `getInstances`); it predates this PR and I left it. It matters for phase 9's page, which
+  lists workspaces.
+
+My fixture error, for the record: the first attempt put the fixtures inside this builder
+worktree. Tower rightly refused to activate a workspace under a builder worktree, and `afx`
+in the Site Manager's terminal took itself for a builder. I moved the fixtures to a directory
+outside any repository and started again.
