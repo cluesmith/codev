@@ -1649,3 +1649,24 @@ cloud-staging check. Site Manager suite: 38/38.
   - codex's post-skip notice used words from the dialog list.
   - Its glyph animates (`_`→`─`) and has a hair space.
 - **Not changed:** the whoami neither-variable refusal text, which `spec-2041-whoami.test.ts` pins as "today's refusal".
+
+## #2042 merged; PR 2 opened; review phase (2 Dec, 18:39Z on)
+
+- **#2042 merged** with `gh pr merge 2042 --merge --admin`, a merge commit, on head 1177c6c. The architect authorized `--admin` for #2042 only, after branch protection refused a plain merge (it requires 1 approving review). Recorded with `porch done 2041 --merged 2042`.
+- **Page branch onto main:** main merged into `builder/spir-2041-page` (2e5346fa3). The thread conflict resolved to the page side, a superset. **PR 2 is #2043**, and its diff shows only the page. Recorded with `porch done --pr 2043`.
+- **Porch's review lanes stopped** at first: both exited 1 with "No PR found for branch". `consult --type pr` finds the PR through GitHub's search index (`gh pr list --search head:<branch>`), and #2043 was not in it for about 22 minutes. `pr-exists` uses `--head` (the pulls API) and passed at once. The lanes then ran with porch's exact commands. The defect is written up in the review for the architect to file.
+- **Review Tower for the architect:** port 54343, from this branch's build, with a real claude Site Manager.
+  - Its agent-farm dir and two throwaway workspaces are under `~/.cache/codev-2041-review/`: alpha running, beta stopped. Tower refuses workspaces under `.builders/`, and hides those under temp dirs.
+  - The architect rendered the page there himself: three widths, both tabs, both single-pane URLs, a turn in the left pane, no page errors.
+- **Review iteration 1:** codex REQUEST_CHANGES, claude APPROVE. Codex's points were ruled on by the architect:
+  - staging is his, and waits on the owner's sign-in;
+  - the review doc edit is committed;
+  - the screenshots stay local, a recorded departure, because they show a private machine's paths and figures;
+  - the history stands: merge commits, cited IDs.
+
+  Claude's minor items are fixed in place: pane `Cache-Control: no-cache`, the not-ready wording, no Machine timer under `?pane=manager`, Home panel `tabindex`, and a stale test-workspace sweep.
+- **Memory headline (the architect's fix).** The page and `afx site` showed `os.freemem()`, which is free pages only on macOS, so a Mac at ease looked nearly out of memory.
+  - Checked against libuv's source: Node 22's `process.availableMemory()` is the same free pages on macOS; only libuv 1.52 (Node 24) adds inactive and purgeable pages.
+  - Now: `kern.memorystatus_level` × total on macOS (matches `memory_pressure`), `process.availableMemory()` on Linux and Windows, and "not known" with the reason on a failed read.
+  - Labelled with its basis; the free figure stays on the Machine tab as a detail.
+- The review Tower was restarted on the rebuilt branch. The Site Manager's shellper and alpha's survived the restart: *running (claude)*.

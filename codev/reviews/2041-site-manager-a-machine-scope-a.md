@@ -44,7 +44,7 @@ Both lists follow the spec's success criteria in order. Where a criterion names 
   - **claude:** the resumed conversation on the left, Home on the right. The narrow switch worked.
   - **opencode:** its composer on the left (Build agent; Gemma 4 26B A4B MoE, 4-bit MLX, provider MLX Local; no first-run or update dialog). The pane read *running*, readiness unknown, with Stop and Restart.
   - **codex:** the reconnected codex session on the left (its update notice, welcome and empty composer), the pane reading *running*, readiness not known, with Stop and Restart.
-- [x] **Machine tab** shows load, memory, disk by volume, per-workspace figures, Codev version and harness lines. Home's one-line summary links to it, and the active tab is remembered with Home as the fallback. (Phase 10, `spec-2041-machine-tab` 6/6)
+- [x] **Machine tab** shows load, memory, disk by volume, per-workspace figures, Codev version and harness lines. Home's one-line summary links to it, and the active tab is remembered with Home as the fallback. (Phase 10, `spec-2041-machine-tab` 6/6) Memory's headline, there, on Home and in `afx site`, is memory available to new work, corrected in the review phase (see Deviations).
 - [x] **Always exactly two panes; no workspace inside the page.** Workspace links open where they do today, and the dashboard app is unchanged (its tests pass). (Phase 10)
 - [ ] **Every action and link of today's page works, locally and through the cloud proxy at `/t/<tower>/`**; the 7 unit files and 4 Playwright files pass. (Phases 10, 11) Met locally and through `e2e/prefix-stand-in.ts`, which applies the cloud's CSP, `X-Frame-Options` and `/__tower/` refusal (tests 20, 25, 26). The carried-over unit and Playwright files pass, the three default-config files in CI (`dashboard-e2e.yml` run 46917055402). The check on the cloud's own staging environment is the architect's to arrange once PR 2 exists; until then this is met against a stand-in, not the real proxy.
 - [x] **A workspace set up by the Site Manager appears without a reload.** (Phase 10; the page's existing 5 s poll and SSE)
@@ -116,6 +116,43 @@ Both lists follow the spec's success criteria in order. Where a criterion names 
     - A harness that cannot take the role now stops the launch with the Site Manager's own reason.
     - `spec-2041-site-manager-launch.test.ts` builds the real launch for every built-in harness and a custom one. A guard fails when a built-in harness has no row, and the test was mutation-checked.
     - Spec R2 is amended.
+- **Review phase (PR 2): memory's headline is memory available to new work** (the architect's fix, 2 Dec). He looked at the page in a browser and found that the figure misleads. Home, the Machine tab and `afx site` showed `os.freemem()`, which on macOS is the free pages alone. macOS keeps those low by design, so a Mac at ease read as one nearly out of memory.
+  - Verified per platform before choosing, against libuv's source at the version each Node line bundles, and measured on a Mac:
+    - **macOS:** `os.freemem()` is free pages. `process.availableMemory()` is also free pages on Node 22 (libuv 1.51); only Node 24's libuv 1.52 adds inactive and purgeable pages. `kern.memorystatus_level` is the percentage `memory_pressure` prints as "System-wide memory free percentage".
+    - **Linux:** `process.availableMemory()` is `MemAvailable`, or a memory-limited cgroup's room.
+    - **Windows:** it is `GlobalMemoryStatusEx`'s available physical memory.
+  - The headline (accepted by the architect):
+    - **macOS:** `kern.memorystatus_level` × total, the same on every Node.
+    - **Linux and Windows:** `process.availableMemory()`.
+    - **A failed read:** "not known" with the reason, never the free pages in its place.
+  - `SiteMemory` gains `available`, `availableBasis` and `availableReason`, in `servers/available-memory.ts`. The Machine tab labels the figure with its basis and keeps the raw free figure as a labelled detail.
+  - Tests:
+    - on macOS the headline is the level × total and not the free pages;
+    - an unreadable level is "not known";
+    - Linux and Windows read `process.availableMemory()`;
+    - a macOS-only check against the real `memory_pressure`;
+    - the e2e and Playwright suites check the field and the page's wording.
+- **Review phase (PR 2): the screenshots are kept local, not attached to the PR** (the architect's ruling, 2 Dec, a recorded departure from the plan). Phase 10's plan said its Playwright screenshots would be attached to the PR. The architect changed that because the images show a private machine's paths and figures (load, memory, disk), and the PR is public.
+  - They were retaken on the final head into one folder, kept in the builder's worktree and not committed. The images show:
+    - the desktop layout with both panes;
+    - narrow, with the Site Manager shown, and narrow, with the tabs shown;
+    - each of the pane's five states: running, not ready, stopped, failed and off;
+    - the pane's script missing;
+    - `?pane=manager` alone;
+    - the Machine tab;
+    - the Machine tab with its figures unavailable.
+  - In their place, the architect rendered the page in a browser himself on 2 Dec, on the review Tower:
+    - at three widths (1440, 1024 and 700);
+    - both tabs, and both single-pane URLs (`?pane=manager`, `?pane=tabs`);
+    - he typed into the left pane, answering the trust prompt, and ran a turn through it (`afx whoami`, `afx site`).
+
+    There were no page errors. If the owner wants images in the PR, he can drag them in himself.
+- **Review phase (PR 2): claude's minor items, fixed in place.**
+  - `/pane/<name>` is sent with `Cache-Control: no-cache`, since its names are stable across versions.
+  - The not-ready line no longer implies a prompt Tower cannot see: Tower only knows that no ready prompt appeared in time.
+  - The Machine tab's timer does not run under `?pane=manager`.
+  - The static Home panel takes `tabindex="0"`, like the generated panels.
+  - A Playwright suite removes its own leftover workspace folders from a crashed run (its prefix only, over a day old).
 
 ## Consultation Feedback
 
@@ -328,6 +365,23 @@ At the architect's direction, specify iterations 2–4 were run by hand with por
 - **Concern**: the font scan was stricter than the CSP → **Addressed**: `DATA_FONT_PATTERNS`.
 - **Concern**: no pane control driven through the prefix → **Addressed**: Restart through `/t/<tower>/`.
 
+### Review, PR 2 (Round 1)
+
+#### Codex — REQUEST_CHANGES
+- **Concern**: the real Codev Cloud staging check is incomplete → **N/A here**: the architect's to arrange, waiting on the owner's sign-in to staging. It stays open in Spec Compliance and Follow-up Items.
+- **Concern**: the review document had an uncommitted edit → **Addressed**: committed (it was this document's search-index defect, written while the lanes ran).
+- **Concern**: the screenshots are not attached to the PR → **Rebutted, on the architect's ruling**: they are kept local because they show a private machine's paths and figures (see Deviations).
+- **Concern**: the history has a `wip` commit and a cherry-picked probe commit → **Rebutted**. This repository merges with merge commits and keeps history, and rewriting pushed commits would break the IDs this review cites. Neither commit adds anything to the PR's diff beyond the page:
+  - the `wip` commit's 9 files are all page files that later phase 10 commits complete;
+  - the probe commit changes only `scripts/windows-probe.mjs`, which is identical on main.
+
+#### Claude — APPROVE
+- **Concern**: the pane's files are served without cache headers → **Addressed**.
+- **Concern**: the not-ready wording claims more than Tower knows → **Addressed**.
+- **Concern**: the Machine timer runs under `?pane=manager` → **Addressed**.
+- **Concern**: the static Home panel lacks `tabindex` → **Addressed**.
+- **Concern**: crashed runs leave test workspaces behind → **Addressed**: a per-suite sweep of stale folders.
+
 ## Lessons Learned
 
 ### What Went Well
@@ -400,6 +454,7 @@ At the architect's direction, specify iterations 2–4 were run by hand with por
 - Routed: cold — Testing — test the launch a harness gets, not only the shell that resolves: build the real command, arguments and role injection for every harness, with a row-per-harness guard.
 - Routed: cold — Architecture — making a key nullable to add a scope means auditing every reader and writer (`= ?` never matches NULL). Hold the match to one predicate with a structural test, and shape the new type so that consumers fail to compile.
 - Routed: cold — Architecture — a read route must not create state: get-or-create on a read turned a path someone only asked about into a removal target.
+- Routed: cold — Architecture — a machine figure's meaning differs by platform and runtime version: `os.freemem()` on macOS is free pages only, and so is `process.availableMemory()` under Node 22. Verify each platform from source before making a figure a headline, and label it with how it was measured. (This review, the architect's finding)
 - No hot-tier change: `lessons-critical.md` is at its cap (10). None of these is more cross-cutting than the entries there, and they are covered by the guard and tests this project added.
 
 ## Flaky Tests
@@ -422,6 +477,12 @@ At the architect's direction, specify iterations 2–4 were run by hand with por
   - **Model call at start: none.** opencode's log for the by-hand run shows no session created and no prompt; its process held two HTTPS connections, to a Cloudflare and a GitHub address, neither a model endpoint. This comes from the log with no model answering. A first turn's cost, and whether the role reaches the prompt, could not be exercised.
   - **whoami.** `afx whoami` run by the agent itself was not exercised.
 - **Cloud staging:** check PR 2's page through Codev Cloud's real `/t/<tower>/` proxy. The architect arranges it.
+- **Defect, for the architect to file: a PR looked up by branch waits on GitHub's search index.** `consult --type pr` finds the PR with the `pr-search` forge concept, `head:<branch>`, which `pr-search.sh` runs as `gh pr list --state all --search`. That is GitHub's search index, not the pulls API.
+  - What happened: #2043 opened at 18:41:38Z and was not in the index until 19:03Z, about 22 minutes. Its number and title words found nothing either. In that window porch's review step stopped: both lanes exited 1 at once with "No PR found for branch: builder/spir-2041-page", and wrote no output.
+  - Meanwhile porch's own `pr_exists` check passed in 0.6 s, because `pr-exists.sh` uses `gh pr list --head <branch>`, the pulls API.
+  - The same dependency: `codev check worktree` (`head:<branch>`), `afx cleanup` (`head:<branch> is:merged` and `is:open`), spawn's collision guard (`in:body #<issue>`), and `consult` from architect context (`findPRForIssue`).
+  - Likely fix: look a branch's PR up with `--head` (GitLab: `glab mr list --source-branch`), as `pr-exists` does, and keep search only for queries that need it. A `consult --pr <N>` override would also unblock a builder in the meantime.
+  - The review ran with porch's exact commands once the index caught up; nothing was done by hand.
 - **Cross-Tower delivery to `manager`:** `afx://<tower>/manager` parses and is reserved, but sending to it needs a peer-contract revision.
 - **A client that resizes a shellper directly still desynchronises Tower's mirror.** Both attach paths now resize through Tower; any other client should too.
 - **Read `AGENT_FARM_DIR` at call time.** codev-core would offer `agentFarmDir()` instead of a constant read at import, removing the import-order hazard behind the phase 8 incident. About 15 call sites, plus the `vi.mock` factories that replace the constant. The guard stays either way.

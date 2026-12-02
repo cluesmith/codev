@@ -654,7 +654,10 @@ afx site [--json] [-p <port>]
 Prints Tower's site status (`GET /api/site`, which `--json` prints as is):
 
 - load averages (1, 5, 15 min) and the CPU count;
-- memory: total, free as the OS reports it, fleet RSS, and RSS by workspace;
+- memory: total; available to new work, with how it was measured (macOS: the kernel's
+  memory-status level, as `memory_pressure` reports it; Linux and Windows:
+  `process.availableMemory()`), or not known with the reason, never the free pages in its place;
+  free as the OS reports it, a detail; fleet RSS, and RSS by workspace;
 - disk: free and total for each volume that holds a known workspace or the agent-farm directory,
   each volume once, with the workspaces on it;
 - each workspace: running or not, its live agents, and its repository (`origin`, with any
