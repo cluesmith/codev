@@ -11,6 +11,14 @@ export {
 } from './websocket.js';
 
 export {
+  type SiteManagerStateName,
+  type SiteManagerState,
+  type SiteManagerAction,
+  type SiteManagerActionResponse,
+  SITE_MANAGER_NOT_READY_EVENT,
+} from './site-manager.js';
+
+export {
   type SSEEventType,
   type SSENotification,
   type BuilderSpawnedPayload,

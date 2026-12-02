@@ -728,7 +728,7 @@ async function bootSequence(): Promise<void> {
 
   // Spec 2041: the Site Manager's module, before the reconcile, which hands it the Site
   // Manager's persisted row through `adoptMachineScopeSessions`.
-  initSiteManager({ log, towerPort: port, shellperManager, agentFarmDir: AGENT_FARM_DIR });
+  initSiteManager({ log, towerPort: port, shellperManager, agentFarmDir: AGENT_FARM_DIR, notify: broadcastNotification });
 
   // Spec 0105 Phase 4: Initialize terminal management module
   initTerminals({

@@ -240,6 +240,14 @@ The issue's R1–R8 stand as written; this section states what each means concre
     (waiting on a prompt in its terminal), not merely busy.
   Once a ready prompt is seen it is *running*. For a harness with no screen profile (opencode) the
   state cannot be read, and status says "running (readiness not known)" rather than guessing.
+  - *Not ready* is only for a screen the classifier can read that is not a ready prompt past the
+    grace period (a folder-trust or sign-in dialog reads as `no-composer-marker`). A screen the
+    classifier cannot read at all — it finds a composer but not where it ends (`no-region-end`,
+    as on codex while #1858 is open), or the classifier fails — is *unknown*: past the grace
+    period the state is *running* with readiness not known, `afx status` and
+    `afx manager status` say readiness cannot be read for this harness and name the reason the
+    classifier gave, and no notification is broadcast. No guessing either way, and no second
+    detector (architect's ruling, phase 4).
   With the landing page of pull request 2 the prompt is simply visible in the left pane.
   - The word is *not ready*, not "waiting", so it is not confused with Spec 1595's
     `needs-input` ("Waiting on input"), which the Site Manager does not have.
@@ -254,6 +262,13 @@ The issue's R1–R8 stand as written; this section states what each means concre
   request 1) and from the left pane (pull request 2), and attach a terminal to it with
   `afx manager attach` (as `afx attach` does for a builder; detaching leaves it running).
   Stopping it lasts until it is started again or Tower next starts with it enabled.
+  - An attached terminal's resizes go through Tower, so Tower's reading of the screen (readiness,
+    and the render gate's) follows the size it is drawn at; `afx attach` does the same for a
+    builder or architect. With Tower not running there is nothing to keep in step: the session
+    is resized directly, and the attach says so in one line. When Tower refuses a resize, the
+    attach prints the error once and keeps the size Tower has; it never resizes the session
+    behind Tower's back. (Architect's ruling, phase 4: a resize sent to the shellper alone left
+    Tower's 80x24 mirror reading a 120x36 claude as `busy:no-region-end` from its next turn.)
   - Which control applies in which state: *starting*, *running* and *not ready* offer Stop and
     Restart; *stopped*, *off* and *failed* offer Start (for *off*, for this Tower session only;
     the config is unchanged). Start leads to *starting*; Stop to *stopped*; Restart is a stop
@@ -473,10 +488,11 @@ Most of it exists; the role prompt names it. New:
   JSON; the spec fixes what each carries:
   - *Site Manager state* (in `/api/status`, `/api/site` and `afx manager status --json`): `state`,
     one of `starting`, `running`, `not-ready`, `stopped`, `off`, `failed`; `harness`; `reason`
-    (present for `not-ready`, `failed` and `off`, the text a person reads); `readinessKnown`
-    (false for a harness with no screen profile); `address` (`manager`); `since` (when the state
-    began); `terminalId` (the terminal the left pane connects to; null when there is none, as when
-    `off` or `failed`).
+    (present for `not-ready`, `failed` and `off`, and for `running` whose readiness cannot be
+    read; the text a person reads); `readinessKnown` (false for a harness with no screen profile,
+    and for one whose screen the classifier cannot read); `address` (`manager`); `since` (when
+    the state began); `terminalId` (the terminal the left pane connects to; null when there is
+    none, as when `off` or `failed`).
   - *Site status* (`/api/site`, `afx site --json`): `load` (1, 5, 15 min) and `cpus`; `memory`
     (`total`, `free`, `fleetRss`, and `byWorkspace` where available); `volumes` (each with `free`,
     `total` and the workspaces on it); `workspaces` (each with `path`, `name`, `running`, its
@@ -836,7 +852,10 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
     `afx manager status` and `/api/status`, with one notification broadcast; when the stub then
     shows its ready prompt, the state becomes running. The classification is also checked against
     recorded real screens of the claude and codex folder-trust and sign-in prompts, and a stub that
-    boots slowly but within the grace period raises no notification.
+    boots slowly but within the grace period raises no notification. A screen the classifier
+    cannot read (`no-region-end`, including the recorded codex 0.167 ready prompt) past the grace
+    period is reported *running*, readiness not known, with the classifier's reason, and raises
+    no notification.
 4b. Lifecycle: `afx manager stop`, `start` and `restart` move through the states of R1; Start on a
     live Site Manager and Stop on a stopped one succeed and change nothing; two concurrent starts
     (CLI and Tower's own, or two requests) leave exactly one; each command exits non-zero with a
@@ -963,6 +982,9 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 | Older Tower on a migrated database | Low | Low | It drops the Site Manager's row (reads as a missing workspace); documented |
 | A folder-trust or sign-in prompt is misread as a ready prompt, or the reverse | Medium | Medium | Same screen classification as the render gate, checked against recorded real prompt screens (test 4a); a harness with no profile reports "readiness not known" rather than guessing |
 | Mail to an opencode Site Manager holds `no-profile` | Medium (on opencode) | Medium | Existing limitation shared with opencode architects; out of scope; documented |
+| Mail to a codex Site Manager is held: the render gate cannot find the end of codex's composer since its status line changed (#1858) | High (on codex, until #1858 lands) | Medium | Known limit, shared with every codex agent; fixed in #1858's own BUGFIX, not here. Its readiness reads *unknown*, not *not ready*, so no false notification; start, attach, whoami, restart and reconnect are verified on codex |
+| An unwatched codex Site Manager stops on codex's "Update available" launch dialog | High (on codex, whenever a newer codex exists) | Medium | Known limit beside #1858. The classifier reads the dialog `no-region-end` (at 80x24, 110x32 and 120x36), so it is *unknown*: no notification, and nothing is ever typed into it (a recorded fixture pins the reading). No launch argument suppresses it: with `-c check_for_update_on_startup=false` codex 0.167.0 still showed it (A/B, phase 4). Tower-started codex architects and builders meet the same dialog today; that is its own issue |
+| An attach from a terminal not 80x24 resizes the session behind Tower's screen mirror, and mail then holds | High (any attach from a larger terminal), before phase 4 | Medium | Measured on claude: the mirror left at 80x24 read `busy:no-region-end` from the first turn after the resize. `afx manager attach` and `afx attach` now resize through Tower; any other client that resizes a shellper directly is a follow-up issue |
 
 ## References
 

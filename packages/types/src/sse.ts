@@ -7,6 +7,7 @@ export type SSEEventType =
   | 'notification'
   | 'builder-spawned'
   | 'mailbox-escalation'
+  | 'site-manager-not-ready'
   | 'connected'
   | 'heartbeat';
 

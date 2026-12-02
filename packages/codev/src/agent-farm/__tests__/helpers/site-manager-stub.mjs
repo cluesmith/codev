@@ -11,13 +11,16 @@
  *   `$HOME/.claude/projects/<encoded cwd>/<id>.jsonl`, so Tower can resume the conversation;
  * - it prints a prompt and stays up;
  * - `stub-command` in its home, written by a test, makes it leave: `exit` with code 0, `crash`
- *   with code 1 (the file is removed first);
- * - `stub-mode` in its home holding `crash-resume` makes every resumed run exit 1 at once.
+ *   with code 1 (the file is removed first); `screen:<name>` makes it draw that screen;
+ * - `stub-mode` in its home holding `crash-resume` makes every resumed run exit 1 at once;
+ * - `stub-screen` in its home names the screen each run draws first (`trust`, `ready` or
+ *   `unreadable`, from `site-manager-stub-screens.mjs`) in place of its plain prompt.
  */
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { STUB_SCREENS } from './site-manager-stub-screens.mjs';
 
 const args = process.argv.slice(2);
 const cwd = process.cwd();
@@ -55,7 +58,15 @@ if (sessionFlag !== -1) {
   fs.writeFileSync(path.join(store, `${args[sessionFlag + 1]}.jsonl`), '{"type":"stub"}\n');
 }
 
-process.stdout.write(`stub site manager ${process.pid}\r\n> `);
+function draw(name) {
+  const screen = STUB_SCREENS[name];
+  if (screen === undefined) throw new Error(`stub: no screen named ${JSON.stringify(name)}`);
+  process.stdout.write(screen);
+}
+
+const bootScreen = readFile('stub-screen');
+if (bootScreen === '') process.stdout.write(`stub site manager ${process.pid}\r\n> `);
+else draw(bootScreen);
 
 setInterval(() => {
   const command = readFile('stub-command');
@@ -63,4 +74,5 @@ setInterval(() => {
   fs.rmSync(path.join(cwd, 'stub-command'), { force: true });
   if (command === 'exit') process.exit(0);
   if (command === 'crash') process.exit(1);
+  if (command.startsWith('screen:')) draw(command.slice('screen:'.length));
 }, 100);

@@ -28,7 +28,7 @@ import { sanitizeAgentEnv, withTowerPort } from '../../lib/agent-env.js';
 const execAsync = promisify(exec);
 import type { SessionManager } from '../../terminal/session-manager.js';
 import type { PtySessionInfo } from '../../terminal/pty-session.js';
-import type { AddressBookResponse, AgentAddress, BuilderSpawnedPayload, DashboardState, ArchitectState, TowerVersionInfo, TowerLiveness, HeldMessage, SetWorkspaceAddressNameResponse, InboxDismissResponse, InboxReleaseResponse } from '@cluesmith/codev-types';
+import type { AddressBookResponse, AgentAddress, BuilderSpawnedPayload, DashboardState, ArchitectState, TowerVersionInfo, TowerLiveness, HeldMessage, SetWorkspaceAddressNameResponse, InboxDismissResponse, InboxReleaseResponse, SiteManagerAction } from '@cluesmith/codev-types';
 import {
   getArchitectByName,
   getArchitects,
@@ -213,7 +213,7 @@ import {
   getActiveShellLabels,
   updateTerminalLabel,
 } from './tower-terminals.js';
-import { isSiteManagerTerminal } from './site-manager.js';
+import { getSiteManagerStatus, isSiteManagerTerminal, siteManagerAction } from './site-manager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -273,6 +273,12 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/terminals':  (req, res, _url, ctx) => handleTerminalCreate(req, res, ctx),
   'GET /api/terminals':   (_req, res) => handleTerminalList(res),
   'GET /api/status':      (req, res) => handleStatus(req, res),
+  // Spec 2041: the Site Manager's state and controls. Not tunnel-blocked on purpose: the
+  // landing page's Start, Stop and Restart work through Codev Cloud's proxy, as launch does.
+  'GET /api/site-manager': (_req, res) => handleSiteManagerState(res),
+  'POST /api/site-manager/start':   (_req, res) => handleSiteManagerAction(res, 'start'),
+  'POST /api/site-manager/stop':    (_req, res) => handleSiteManagerAction(res, 'stop'),
+  'POST /api/site-manager/restart': (_req, res) => handleSiteManagerAction(res, 'restart'),
   'POST /api/shutdown':   (req, res, _url, ctx) => handleShutdown(req, res, ctx),
   'GET /api/version':     (_req, res, _url, ctx) => handleVersion(res, ctx),
   'GET /api/overview':    (_req, res, url, ctx) => handleOverview(res, url, undefined, ctx),
@@ -1606,7 +1612,24 @@ async function handleStatus(req: http.IncomingMessage, res: http.ServerResponse)
   const viaTunnel = req.headers[TUNNEL_PROXY_HEADER] === '1';
   const [instances, available] = await Promise.all([getInstances(), ideAvailability(viaTunnel)]);
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ instances, ide: { available, viaTunnel } }));
+  res.end(JSON.stringify({ instances, ide: { available, viaTunnel }, siteManager: getSiteManagerStatus() }));
+}
+
+/** `GET /api/site-manager` (Spec 2041): the Site Manager's state, the shared `SiteManagerState`. */
+function handleSiteManagerState(res: http.ServerResponse): void {
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(getSiteManagerStatus()));
+}
+
+/**
+ * `POST /api/site-manager/<action>` (Spec 2041): start, stop or restart it. Serialised and
+ * idempotent in `site-manager.ts`; the answer is a `SiteManagerActionResponse`, 200 even when a
+ * start failed, whose state then says `failed` and why.
+ */
+async function handleSiteManagerAction(res: http.ServerResponse, action: SiteManagerAction): Promise<void> {
+  const result = await siteManagerAction(action);
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(result));
 }
 
 /**

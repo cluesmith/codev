@@ -120,22 +120,12 @@ export function findShellperAttachTarget(builder: Builder): ShellperAttachTarget
       | Pick<DbTerminalSession, 'shellper_socket' | 'shellper_pid' | 'shellper_session_id' | 'shellper_secret'>
       | undefined;
 
-    if (session?.shellper_socket && isPipeEndpoint(session.shellper_socket)) {
-      // A pipe has no file to check; the connect (and its WELCOME check) is the probe.
-      if (!session.shellper_secret) {
-        return null;
-      }
-      const auth: ShellperClientAuth = { secret: session.shellper_secret };
-      if (session.shellper_session_id) {
-        auth.expectedSessionId = session.shellper_session_id;
-      }
-      if (session.shellper_pid !== null) {
-        auth.expectedShellperPid = session.shellper_pid;
-      }
-      return { endpoint: session.shellper_socket, auth };
+    if (session?.shellper_socket && isPipeEndpoint(session.shellper_socket) && !session.shellper_secret) {
+      return null;
     }
-    if (session?.shellper_socket && fs.existsSync(session.shellper_socket)) {
-      return { endpoint: session.shellper_socket, auth: null };
+    const target = attachTargetForSession(session);
+    if (target) {
+      return target;
     }
   } catch {
     // SQLite unavailable — fall through to scan
@@ -149,15 +139,102 @@ export function findShellperAttachTarget(builder: Builder): ShellperAttachTarget
   return { endpoint: scanned, auth: null };
 }
 
+/** The shellper columns of a terminal-session row that say how to attach to it. */
+export type AttachableSessionRow = Pick<DbTerminalSession, 'shellper_socket' | 'shellper_pid' | 'shellper_session_id' | 'shellper_secret'>;
+
+/**
+ * The attach target a terminal-session row records: its socket while the file exists (POSIX),
+ * or its pipe with the credentials the row holds (Windows). Null when the row records none that
+ * can be used.
+ */
+export function attachTargetForSession(session: AttachableSessionRow | undefined): ShellperAttachTarget | null {
+  if (session?.shellper_socket && isPipeEndpoint(session.shellper_socket)) {
+    // A pipe has no file to check; the connect (and its WELCOME check) is the probe.
+    if (!session.shellper_secret) {
+      return null;
+    }
+    const auth: ShellperClientAuth = { secret: session.shellper_secret };
+    if (session.shellper_session_id) {
+      auth.expectedSessionId = session.shellper_session_id;
+    }
+    if (session.shellper_pid !== null) {
+      auth.expectedShellperPid = session.shellper_pid;
+    }
+    return { endpoint: session.shellper_socket, auth };
+  }
+  if (session?.shellper_socket && fs.existsSync(session.shellper_socket)) {
+    return { endpoint: session.shellper_socket, auth: null };
+  }
+  return null;
+}
+
 const DETACH_KEY = 0x1c; // Ctrl-\
+
+/** What a resize sent through Tower came to. */
+export type TowerResizeOutcome = 'resized' | 'unreachable' | { refused: string };
+/** Resizes an attached session's terminal through Tower. */
+export type TowerResize = (cols: number, rows: number) => Promise<TowerResizeOutcome>;
+
+/**
+ * Resize a terminal through Tower (Spec 2041), so Tower's screen mirror, which the render gate
+ * and the Site Manager's readiness read, follows the size (`PtySession.resize`, #1482). A resize
+ * sent to the shellper alone leaves that mirror at the old size, and mail holds from the next turn.
+ * `unreachable` only when the connection was refused: nothing is listening, so there is no
+ * mirror to go stale. Anything else Tower says, a timeout included, is a refusal.
+ */
+export function resizeThroughTower(client: TowerClient, terminalId: string): TowerResize {
+  return async (cols, rows) => {
+    const result = await client.request(`/api/terminals/${encodeURIComponent(terminalId)}/resize`, {
+      method: 'POST',
+      body: JSON.stringify({ cols, rows }),
+    });
+    if (result.ok) return 'resized';
+    if (result.connectionRefused) return 'unreachable';
+    return { refused: result.error || `Tower answered ${result.status}` };
+  };
+}
+
+/**
+ * The attach client's resize: through Tower when the caller gives a way to, else straight to
+ * the shellper. With Tower not running it resizes the shellper directly, and says so once; when
+ * Tower refuses, it prints the error once and leaves the size as Tower has it, never resizing
+ * the shellper behind Tower's back. Resizes run in order.
+ */
+export function attachResizer(direct: (cols: number, rows: number) => void, throughTower?: TowerResize): (cols: number, rows: number) => Promise<void> {
+  if (!throughTower) return async (cols, rows) => direct(cols, rows);
+  let toldUnreachable = false;
+  let toldRefused = false;
+  let queue: Promise<void> = Promise.resolve();
+  return (cols, rows) => {
+    queue = queue.then(async () => {
+      // A call that throws is a refusal too: it may have reached Tower.
+      const outcome = await throughTower(cols, rows).catch((err: unknown): TowerResizeOutcome => ({ refused: err instanceof Error ? err.message : String(err) }));
+      if (outcome === 'resized') return;
+      if (outcome === 'unreachable') {
+        direct(cols, rows);
+        if (!toldUnreachable) logger.warn('Tower is not running, so this terminal resized the session directly');
+        toldUnreachable = true;
+        return;
+      }
+      if (!toldRefused) logger.error(`Tower refused to resize the session to ${cols}x${rows}: ${outcome.refused}; it stays at the size Tower has`);
+      toldRefused = true;
+    });
+    return queue;
+  };
+}
 
 /**
  * Attach to a shellper process in terminal mode.
  *
  * Connects as a 'terminal' client, enters raw mode, pipes stdin/stdout,
- * handles SIGWINCH for resize, and detaches on Ctrl-\.
+ * handles SIGWINCH for resize, and detaches on Ctrl-\. Given `resize`, it resizes through Tower
+ * ({@link attachResizer}).
  */
-export async function attachTerminal(socketPath: string, auth: ShellperClientAuth | null = null): Promise<void> {
+export async function attachTerminal(
+  socketPath: string,
+  auth: ShellperClientAuth | null = null,
+  options: { resize?: TowerResize } = {},
+): Promise<void> {
   const client = new ShellperClient(socketPath, 'terminal', auth);
 
   // Track terminal state for cleanup
@@ -241,10 +318,11 @@ export async function attachTerminal(socketPath: string, auth: ShellperClientAut
       client.write(chunk);
     });
 
-    // Send RESIZE on terminal size change
+    // Resize on terminal size change: through Tower when given a way to (attachResizer).
+    const resize = attachResizer((cols, rows) => client.resize(cols, rows), options.resize);
     const onResize = () => {
       if (process.stdout.columns && process.stdout.rows) {
-        client.resize(process.stdout.columns, process.stdout.rows);
+        void resize(process.stdout.columns, process.stdout.rows);
       }
     };
     process.stdout.on('resize', onResize);
@@ -312,7 +390,9 @@ export async function attach(options: AttachOptions): Promise<void> {
   }
 
   try {
-    await attachTerminal(target.endpoint, target.auth);
+    // Resized through Tower, so the render gate's mirror of the builder's screen follows (Spec 2041).
+    const resize = builder.terminalId ? resizeThroughTower(new TowerClient(), builder.terminalId) : undefined;
+    await attachTerminal(target.endpoint, target.auth, { resize });
   } catch (err) {
     fatal(`Failed to attach to builder ${builder.id}: ${(err as Error).message}`);
   }

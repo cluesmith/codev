@@ -363,3 +363,96 @@ once (load ~4): 11434 passed, 2 failed (those two guards, since fixed and re-run
     the workspace reconcile does the same (`if (ptySession)`, then saves the row).
   - Phase 4 (4): `setStatus` carries the harness into *off* and *failed*. Phase 4 owns the
     status contract and settles it there.
+
+## Phase 4 — Lifecycle states and controls (2026-12-02)
+
+- **What landed.**
+  - The states `starting | running | not-ready | stopped | off | failed`, carrying `reason`,
+    `readinessKnown`, `since` and `terminalId` (`packages/types/src/site-manager.ts`).
+  - The readiness watch reads the render gate's own classifier: every 1 s, and every 5 s once
+    past the 45 s grace. The not-ready notification goes out once per launch.
+  - Start, stop and restart are serialised and idempotent.
+  - Routes: `GET /api/site-manager` and `POST /api/site-manager/{start,stop,restart}`, plus
+    `siteManager` in `/api/status`.
+  - The sdk gains `getSiteManager()` and `siteManagerAction()`.
+  - CLI: `afx manager start|stop|restart|status [--json]|attach`. `afx status` shows the Site
+    Manager under the Tower, with its reason.
+- **Architect's ruling (08:36): unknown is not not-ready.**
+  - A screen the classifier cannot read (`no-region-end`, or a classifier failure) is
+    *running, readiness not known*, with the classifier's reason and no notification.
+  - *Not ready* is kept for a readable screen that is not a ready prompt past the grace.
+  - #1858 stays its own BUGFIX. The spec's states were amended in the same commit.
+- **Measurements and the grace period.** Full detail is in
+  `codev/evidence/2041-site-manager-readiness/README.md`, with the fixtures beside the test.
+  - claude reaches a clean prompt in 407/412/408 ms; its trust screen draws in ≈203 ms.
+  - codex 0.167 draws its composer in 410/412/411 ms.
+  - The 45 s grace holds with a wide margin. A first launch after boot, with cold caches, was
+    not measured.
+- **Findings for the review.**
+  - codex 0.167 shows no folder-trust prompt in a fresh non-git directory.
+  - codex's "Update available" launch dialog classifies `no-region-end` at 80x24, 110x32 and
+    120x36, so it reads unknown. Its `›` is also the dialog's selection cursor.
+- **INCIDENT (08:55), my doing: the machine's global codex was upgraded.**
+  - What happened: during the manual codex check on an isolated test Tower (port 57241, never
+    the live one), my PTY driver waited for a line starting `›`. That matched the update
+    dialog's selected option, "› 1. Update now", rather than codex's composer. The driver then
+    typed text and Enter, which chose "Update now". codex ran
+    `npm install -g @openai/codex`, moving 0.167.0 to 0.173.0.
+  - I told the architect at once. On their order I stopped the codex Site Manager and
+    reinstalled 0.167.0 (`npm install -g @openai/codex@0.167.0`, prefix `/opt/homebrew`).
+    `codex --version` and the package's `package.json` both read 0.167.0.
+  - **A second movement, found while checking.** codex's own managed app-server daemon
+    (`~/.codex/packages/app-server-daemon`) has a self-updater. Its loop started at 00:35:34
+    local, the moment my first codex capture launched codex, and at 00:40:41 it moved the
+    daemon from 0.169.0 to 0.173.0. I reported it. The architect is taking it up with the
+    owner; I am not to touch anything under the codex home.
+  - Rules from the architect, standing:
+    - (1) a driver sends no key to a screen it has not positively identified;
+    - (2) NO codex launches until the architect says so. The codex half of the verification
+      moves to the end of PR 1, after asking.
+  - The driver (`scratchpad drive.mjs`, not committed) now has no free-form typing at all.
+    Every key-sending step positively identifies its screen first:
+    - claude: the classifier reads it clean; codex: `no-region-end` with the composer line
+      exactly the empty placeholder and no dialog on screen;
+    - the trust and permission dialogs are matched by their exact text;
+    - Enter is sent only after the typed text is confirmed in the composer.
+- **The update-check setting cannot be proven, so no launch argument was added** (architect's
+  ruling).
+  - A/B on 0.167.0 at 80x24, nothing typed: without `-c check_for_update_on_startup=false` the
+    dialog showed 2/2; with it, also 2/2.
+  - At 00:40:47 the identical command had shown no dialog 3/3, which is why I first thought the
+    setting worked.
+  - The dialog stays pinned as unknown by `codex-update.unreadable.txt`, never typed into. It
+    is a known limit beside #1858. Tower-started codex architects and builders meet the same
+    dialog: its own issue.
+- **Resize desync: measured, then fixed here (architect's ruling).**
+  - Cause: `afx attach` and `afx manager attach` sent RESIZE straight to the shellper
+    (`shellper-process.ts` `handleResize`), so Tower's mirror kept the old size.
+  - Readiness, on the remedy path, did not misread. Isolated Tower, claude: not ready at 15 s,
+    then attached from 120x36 and answered the trust prompt. Tower read *running* 10 s later;
+    the idle prompt still classifies clean in the 80x24 mirror.
+  - The mail gate did misread. Real claude with two mirrors, one following the resize and one
+    stale: both clean at idle; after one turn, following clean, stale `busy:no-region-end`
+    (4/4 samples).
+  - Fix: both attach paths resize through Tower's `POST /api/terminals/:id/resize`
+    (`PtySession.resize`, #1482). Tower not running: the shellper is resized directly, said
+    once. Tower refusing: the error is printed once, and the shellper is not resized behind
+    Tower's back.
+  - Tests: `spec-2041-attach-resize.test.ts`, plus an e2e attach from a 120x36 PTY that sees
+    Tower's terminal follow. A client that still resizes a shellper directly is the follow-up
+    issue, to be written up in the review.
+- **Verified on claude 2.1.334** (isolated Tower, fresh home):
+  - start, then the trust prompt, then *not ready* with the warning;
+  - `afx manager attach`, answering the trust prompt, then *running*;
+  - whoami inside the Site Manager gave `type: site-manager / name: manager / address: manager`;
+  - `afx manager restart` reached *running* in about 1 s;
+  - a Tower restart reconnected the same terminal, *running* at once.
+- **Verified on codex 0.167.0 before the stop order:** start (unknown, `no-region-end`),
+  idempotent start, restart, and reconnect of the same shellper. Attach and whoami on codex
+  remain for the end of PR 1, with the architect's go-ahead.
+- **Deviations.**
+  - A reconnect re-watches readiness as a launch, because Tower keeps no readiness across a
+    restart.
+  - A harness relaunched inside its shellper (auto-restart) is not re-watched; the running
+    watch carries on.
+  - The action routes answer 200 even for a failed start; the state says why.

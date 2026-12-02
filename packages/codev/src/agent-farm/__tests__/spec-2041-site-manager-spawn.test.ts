@@ -52,7 +52,7 @@ let root: string;
 let savedEnv: Record<string, string | undefined>;
 let client: { waitForReplay: ReturnType<typeof vi.fn> };
 /** The fake terminal; `exitHandlers` are what `watchExit` registered on it. */
-let pty: { attachShellper: ReturnType<typeof vi.fn>; on: ReturnType<typeof vi.fn>; restartOnExit: boolean; command: string };
+let pty: { attachShellper: ReturnType<typeof vi.fn>; on: ReturnType<typeof vi.fn>; restartOnExit: boolean; command: string; cwd: string };
 let exitHandlers: Array<(code?: number, signal?: string | null) => void>;
 let shellper: Record<string, ReturnType<typeof vi.fn>>;
 const log = vi.fn();
@@ -76,6 +76,7 @@ beforeEach(() => {
     }),
     restartOnExit: false,
     command: process.execPath,
+    cwd: root,
   };
   holder.manager = {
     createSessionRaw: vi.fn(() => ({ id: 'sm-terminal' })),

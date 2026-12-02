@@ -312,6 +312,49 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
+  // Site Manager commands (Spec 2041) — the machine-scope agent Tower runs
+  const managerCmd = program
+    .command('manager')
+    .description("The Site Manager, this machine's own agent: start, stop, restart, status, attach");
+
+  /** Run one `afx manager` command: a failure is printed and exits non-zero. */
+  const runManager = async (run: (manager: typeof import('./commands/manager.js')) => Promise<void>): Promise<void> => {
+    const manager = await import('./commands/manager.js');
+    try {
+      await run(manager);
+    } catch (error) {
+      logger.error(error instanceof Error ? error.message : String(error));
+      process.exit(1);
+    }
+  };
+  const managerPort = (options: { port?: string }): number | undefined => (options.port ? parseInt(options.port, 10) : undefined);
+
+  for (const action of ['start', 'stop', 'restart'] as const) {
+    const what = {
+      start: 'Start the Site Manager (for this Tower session, even when the config turns it off)',
+      stop: 'Stop the Site Manager until it is started again or Tower next starts',
+      restart: 'Stop the Site Manager and start it again',
+    }[action];
+    managerCmd
+      .command(action)
+      .description(what)
+      .option('-p, --port <port>', 'Tower port (default: 4100)')
+      .action((options) => runManager((manager) => manager.managerControl(action, { port: managerPort(options) })));
+  }
+
+  managerCmd
+    .command('status')
+    .description("Show the Site Manager's state: starting, running, not ready, stopped, off or failed")
+    .option('--json', 'Output the state as JSON')
+    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .action((options) => runManager((manager) => manager.managerStatus({ json: options.json, port: managerPort(options) })));
+
+  managerCmd
+    .command('attach')
+    .description("Attach this terminal to the Site Manager's terminal (detach with Ctrl-\\; it keeps running)")
+    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .action((options) => runManager((manager) => manager.managerAttach({ port: managerPort(options) })));
+
   // Dev command — start/stop a builder's dev server (#689)
   program
     .command('dev [builder-id]')

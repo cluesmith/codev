@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES } from '@cluesmith/codev-types';
+import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, SiteManagerState, SiteManagerAction, SiteManagerActionResponse } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -26,6 +26,12 @@ import { parseSseText, type SseEnvelope } from './sse.js';
 export type { OverviewData } from '@cluesmith/codev-types';
 
 const REQUEST_TIMEOUT_MS = 10000;
+
+/**
+ * How long a Site Manager control may take to answer (Spec 2041): Tower serialises them, so a
+ * start can wait behind Tower's own start, and a start spawns the harness's shellper.
+ */
+const SITE_MANAGER_ACTION_TIMEOUT_MS = 60_000;
 
 /**
  * How long a send to another Tower may take to answer (Spec 1967). The sending Tower may
@@ -302,6 +308,8 @@ export interface TowerTunnelStatus {
 
 export interface TowerStatus {
   instances?: Array<{ workspaceName: string; running: boolean; terminals: unknown[] }>;
+  /** The Site Manager's state (Spec 2041). Absent from a Tower that predates it. */
+  siteManager?: SiteManagerState;
 }
 
 export interface TowerTerminal {
@@ -499,6 +507,15 @@ function extractTowerErrorBody(text: string): Record<string, unknown> | undefine
  */
 function isUnknownRoute(result: { status: number; errorCode?: string }): boolean {
   return result.status === 404 && result.errorCode === undefined;
+}
+
+/** A failed Site Manager request, said the way the address-book read says it. */
+function siteManagerFailure(result: { status: number; error?: string; errorCode?: string }): {
+  ok: false; error: string; unknownRoute?: true; unanswered?: true;
+} {
+  const failure = { ok: false as const, error: result.error ?? `Tower answered ${result.status}` };
+  if (isUnknownRoute(result)) return { ...failure, unknownRoute: true };
+  return result.status === 0 ? { ...failure, unanswered: true } : failure;
 }
 
 /** What {@link TowerClient.request} returns. */
@@ -904,6 +921,39 @@ export class TowerClient {
       // No HTTP answer at all (timeout, reset, refused): says nothing about which Tower it is (#1901).
       return result.status === 0 ? { ...failure, unanswered: true } : failure;
     }
+    return { ok: true, result: result.data };
+  }
+
+  // ── The Site Manager (Spec 2041) ──
+
+  /**
+   * The Site Manager's state (`GET /api/site-manager`). `unknownRoute` is set when the Tower is
+   * older than the Site Manager; `unanswered` when nothing answered at all (Tower down, a
+   * timeout, a reset).
+   */
+  async getSiteManager(): Promise<
+    { ok: true; siteManager: SiteManagerState } | { ok: false; error: string; unknownRoute?: true; unanswered?: true }
+  > {
+    const result = await this.request<SiteManagerState>('/api/site-manager');
+    if (!result.ok || result.data === undefined) return siteManagerFailure(result);
+    return { ok: true, siteManager: result.data };
+  }
+
+  /**
+   * Start, stop or restart the Site Manager (`POST /api/site-manager/<action>`). Tower serialises
+   * them and each is idempotent: an action with nothing to do answers `changed: false` with the
+   * current state. A start that fails still answers, with `state: 'failed'` and its reason, so
+   * the caller reads the state to judge the outcome.
+   */
+  async siteManagerAction(action: SiteManagerAction): Promise<
+    { ok: true; result: SiteManagerActionResponse } | { ok: false; error: string; unknownRoute?: true; unanswered?: true }
+  > {
+    const result = await this.request<SiteManagerActionResponse>(
+      `/api/site-manager/${action}`,
+      { method: 'POST' },
+      SITE_MANAGER_ACTION_TIMEOUT_MS,
+    );
+    if (!result.ok || result.data === undefined) return siteManagerFailure(result);
     return { ok: true, result: result.data };
   }
 
