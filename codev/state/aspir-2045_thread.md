@@ -40,3 +40,9 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   Site tab cannot render (R19 puts it in the bundle); Machine still works.
 - Tower's `/ide/` forwarding has no folder allow-list, so a builder worktree as IDE folder (R11) is
   expected to work; the real workbench check needs the architect's go-ahead.
+- Plan review (codex, claude): both REQUEST_CHANGES, all taken (see 2045-plan-iter1-rebuttals.md). Architect
+  rulings during review: bundle cost accepted; an escape hatch in tower.html itself (running workspaces
+  linked, stopped with Start) when the bundle is missing or fails (R19b); pane files under ?v=<hash>
+  answered immutable, gzip once per version with Vary, NO 304 and NO 204 anywhere (the cloud proxy cannot
+  pass them) (R19c); decision images under the cloud's img-src without blob: are the cloud's fix, here the
+  card's existing "Image not loaded" note stands in and a stand-in test records it. Plan now 9 phases.

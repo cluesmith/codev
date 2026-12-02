@@ -386,6 +386,25 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
   from another host. The tree uses an established, maintained, permissively licensed library for
   keyboard movement, expand/collapse and ARIA semantics, and icons come from an SVG icon set, both
   tree-shaken; no CSS framework. The PR states the bundle's size before and after.
+- [ ] **R19b. The escape hatch** (the architect's ruling). The landing page is the person's way in to
+  every workspace, and remotely their only door, so the Site tab never depends on the bundle alone.
+  When the pane's script is missing, fails, or offers no Site view, `tower.html` itself shows, under
+  one line saying the Site view could not be shown, a plain list of the running workspaces from
+  the status data it already reads, each name a link to its dashboard in another tab, and the
+  stopped ones each with its Start button. No tree, no decisions, no icons. This is how Spec 2041's
+  rule that the right pane works without the pane's script holds here: the Machine tab works fully,
+  and the Site tab keeps the way in. A Playwright test blocks the pane's script and follows a
+  workspace link.
+- [ ] **R19c. The pane's files are cached and compressed** (the architect's ruling; the cloud's proxy
+  cannot pass a 304 or a 204 today, so neither is ever answered). `tower.html` references the pane's
+  script and stylesheet at URLs carrying a hash of the bytes Tower serves; Tower answers a URL whose
+  hash matches with `Cache-Control: public, max-age=31536000, immutable`, and any other request for
+  those files (no hash, or a stale one) with `no-cache`. When the request accepts gzip, the answer is
+  gzipped, compressed once per version of the file and kept in memory, never per request, with
+  `Vary: Accept-Encoding`; a client that does not accept gzip gets the plain file. Tests: the
+  page's reference changes when the file's bytes change; the hashed URL answers immutable and the
+  bare one no-cache; both encodings, locally and through the prefix stand-in; no route added here
+  answers 304 or 204.
 - [ ] **R19a. Item content stays inert.** Decision items from every workspace now render in the
   Tower page, which holds Tower's key header and mints the IDE cookie. Their markdown goes through
   the same renderer and sanitizer as the tab (`renderMarkdown`, DOMPurify the sole raw-HTML
@@ -431,6 +450,11 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
   finished, one agent asking, open decisions in two workspaces, and stopped workspaces. They stay
   local (they show a machine's paths); the PR says what each shows.
 - [ ] The Windows workflow is run on the branch (this touches Tower's routes) and linked in the PR.
+- [ ] Under the prefix stand-in, a Decisions item carrying an image shows today's truth under the
+  cloud's policy (`img-src 'self' data:`, no `blob:`): the image is refused, the card's "Image not
+  loaded" note stands in its place, and the item can still be ruled. A comment names the cloud's
+  proposed change adding `blob:` to `img-src`, which will flip it (the architect's ruling: that fix is
+  the cloud's, and nothing changes in the card's loading here).
 
 ## Constraints
 
