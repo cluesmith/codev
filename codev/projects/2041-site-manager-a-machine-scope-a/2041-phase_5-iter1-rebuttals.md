@@ -26,9 +26,9 @@ wording for both.
 Minor notes: no action. The trust model for `from: manager` is #1214's, as the spec accepts.
 The escalation event is skipped by design.
 
-## codex (REQUEST_CHANGES)
+## Disputed: `--interrupt` to or from the Site Manager bypasses the render gate (codex, REQUEST_CHANGES)
 
-### 1. `--interrupt` to or from the Site Manager bypasses the render gate: **not changed**
+**Not changed.**
 
 The spec's requirement is that the mailbox and the render gate "work for it **exactly as for any
 agent**". For every agent, `--interrupt` is the one documented bypass of the gate (Spec 1313,
