@@ -115,7 +115,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_8-iter1-claude.txt
 started_at: '2026-12-02T00:25:51.268Z'
-updated_at: '2026-12-02T21:36:51.747Z'
+updated_at: '2026-12-02T21:36:54.385Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     at: '2026-12-02T06:46:50.288Z'
@@ -161,4 +161,6 @@ pr_history:
     pr_number: 2043
     branch: builder/spir-2041-page
     created_at: '2026-12-02T18:41:42.292Z'
+    merged: true
+    merged_at: '2026-12-02T21:36:54.384Z'
 pr_ready_for_human: false
