@@ -1079,3 +1079,53 @@ Also green after the merge:
 - the sdk suite, 541;
 - vscode unit, 2103;
 - the types contracts, and type-checks for the sdk and the vscode extension.
+
+### Unsent mail on removal (architect's ruling, 2 Dec 2026), and PR #2042's first CI
+
+The ruling: fix it here IF local. **It went the local way: no new state, no schema change, no
+peer-contract change.**
+- **Messages waiting for another Tower.** `peer_outbox` already has the end state `dismissed`.
+  `Outbox.dismiss()` is a human's cancellation, the path `afx inbox dismiss` takes: the peer's
+  queue sees it and the sender is not told. The purge finds the workspace's held messages with
+  `heldOutboxForWorkspace()`, the overview's canonical match, and dismisses each through the
+  outbox before the record transaction. One whose relay call is in flight is left to its
+  answer, as `afx inbox dismiss` leaves it, and is named in the result with the command that
+  ends it.
+- **Delayed sends not yet due.** `mailbox` rows from the workspace with `not_before > now`,
+  matched canonically and dismissed with the existing `dismiss()` (mirror included), inside the
+  record transaction.
+  - Due held mail it sent to other workspaces is left alone. It was sent; it waits in the
+    recipient's mailbox, and delivering it once is the recipient's business, not a retry.
+- **The dry run:** the check carries `unsent: { peerMessages, delayedSends }`, and the report
+  says "Mail its agents sent that has not left yet is cancelled (…)". The result prints what was
+  cancelled.
+  - Both fields are optional on the afx/Tower contract (not the peer contract): an older Tower
+    sends neither and cancels nothing.
+- **What else retries by itself, keyed to the workspace:**
+  - cron reads its tasks from the registered workspaces' directories on every tick, so it stops
+    with the registry entry;
+  - held mail to its agents and cron notices are already dismissed;
+  - nothing else found.
+- Tower now broadcasts `overview-changed` after a purge, so other windows drop the workspace
+  and any cancelled mail at once.
+- Tests:
+  - purge route: 14 (real `peer_outbox` rows, an in-flight one, delayed sends due and not due,
+    another workspace's);
+  - command: 42;
+  - removal e2e: 3.
+- Spec open point 5 and the docs (afx skill ×4, `agent-farm.md` ×2) amended; hashes regenerated.
+
+PR #2042's first CI run had three failures. Two were mine, one is flaky:
+- **`cross-workspace-addressing.e2e`** expected the old `afx workspace list`. Phase 2 added the
+  Site Manager block, and porch's checks do not run the e2e suites, so it was never caught.
+  Expectations updated; 19/19.
+- **`spec-2041-site-manager-session.e2e` test 5** timed out, locally too. Not a product bug:
+  - `startTower` puts the Tower's stderr into flowing mode at spawn; `TestTower` attached its
+    listeners only once the port answered.
+  - Tower writes ERROR lines to stderr, and after the merge a Site Manager that cannot start
+    fails within 72 ms of boot, before the attach. Its line went only to `startTower`'s capture.
+  - `startTower` gained `onOutput`, attached at spawn, and `TestTower` uses it. 8/8.
+- **Flaky, not this branch:** `bugfix-1853-check-output.test.ts` ("prints the end of the
+  output…"). It assumes the check's stdout summary arrives after its stderr FAIL block, but two
+  pipes are not ordered. On CI the summary came first and fell outside the printed tail. It
+  passes 5/5 locally, and the branch does not touch porch. Left running; named under Flaky Tests.

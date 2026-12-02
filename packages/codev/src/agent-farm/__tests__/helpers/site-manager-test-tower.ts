@@ -106,11 +106,10 @@ export class TestTower {
 
   /** Start, and wait until boot (reconcile included) is complete. */
   async start(): Promise<void> {
-    const handle = await startTower(this.port, this.env);
+    // From Tower's first write: a Site Manager that fails at once is logged (on stderr) before
+    // the port even answers.
+    const handle = await startTower(this.port, this.env, { onOutput: (chunk) => this.output.push(chunk) });
     this.handle = handle;
-    for (const stream of [handle.process.stdout, handle.process.stderr]) {
-      stream?.on('data', (chunk: Buffer) => this.output.push(chunk.toString('utf8')));
-    }
     await waitUntil(async () => {
       try {
         return (await fetch(`${this.base}/api/status`)).status === 200;

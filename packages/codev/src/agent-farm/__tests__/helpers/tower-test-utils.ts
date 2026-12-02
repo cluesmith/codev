@@ -193,6 +193,12 @@ export interface StartTowerOptions {
    * 200ms poll tick. Issue #1261 tests need to race the bind itself.
    */
   returnAtBind?: boolean;
+  /**
+   * Every chunk Tower writes, from its first, on either stream. A listener attached once this
+   * returns misses what Tower wrote while booting: stderr (every ERROR line) is already flowing
+   * into the start's own capture by then.
+   */
+  onOutput?: (chunk: string) => void;
 }
 
 /**
@@ -232,6 +238,10 @@ export async function startTower(
   // Capture output for debugging
   let stderr = '';
   proc.stderr?.on('data', (d) => (stderr += d.toString()));
+  const onOutput = opts?.onOutput;
+  if (onOutput) {
+    for (const stream of [proc.stdout, proc.stderr]) stream?.on('data', (d: Buffer) => onOutput(d.toString('utf8')));
+  }
 
   // Wait for tower to start
   const started = opts?.returnAtBind
