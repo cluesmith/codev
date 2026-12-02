@@ -279,14 +279,20 @@ async function inspectRepository(repo: string, ctx: InspectContext, depth: numbe
     ctx.unsaved.push(`${where}: its worktrees cannot be listed (${list.error})`);
     return;
   }
-  for (const entry of parseWorktreeList(list.stdout)) {
+  // git lists the repository's main checkout first.
+  for (const [index, entry] of parseWorktreeList(list.stdout).entries()) {
     // A missing worktree has nothing left on disk to lose; a bare entry has no files.
     if (entry.bare || entry.prunable || !ctx.exists(entry.path)) continue;
-    const isMain = samePath(entry.path, repo, ctx.realpath);
-    if (!isMain && depth === 0) {
+    const isInspected = samePath(entry.path, repo, ctx.realpath);
+    if (!isInspected && depth === 0) {
       const name = nameOf(entry.path, ctx);
       if (isWithin(workspaceKey(ctx.workspaceRoot), workspaceKey(path.resolve(ctx.realpath(entry.path))))) {
         ctx.builderWorktrees.push(name);
+      } else if (index === 0) {
+        ctx.notes.add(
+          `The workspace is a linked worktree; its repository's main checkout, ${name}, is not deleted (git keeps a stale `
+          + 'worktree record, which `git worktree prune` clears), but it is checked too, so its unsaved work also counts.',
+        );
       } else {
         ctx.notes.add(`The worktree ${name} lies outside the workspace; removing the workspace deletes its git data, so it is checked too.`);
       }
@@ -309,7 +315,10 @@ export interface TreeFs {
   lstat(p: string): Promise<{ isDirectory(): boolean; isSymbolicLink(): boolean; dev: number; size: number }>;
   readdir(p: string): Promise<Array<{ name: string; isSymbolicLink(): boolean }>>;
   readlink(p: string): Promise<string>;
-  /** The native real path: long names on Windows, as a junction's target reads. */
+  /**
+   * The native real path: long names on Windows, as a junction's target reads. (`fs.promises.realpath`
+   * is the native one: it calls libuv's realpath, unlike the callback `fs.realpath`.)
+   */
   realpath(p: string): Promise<string>;
 }
 
@@ -395,6 +404,9 @@ export async function walkTree(root: string, treeFs: TreeFs): Promise<TreeFacts>
           facts.uncertain.push(`${entry.entryPath} is a link whose target cannot be read (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})`);
         }
       } else if (entry.stats.isDirectory()) {
+        // Mount points are looked for among directories, which are what the walk would enter. A
+        // file mounted over another (a bind mount) counts as a file: unlinking it fails busy,
+        // which deletion reports as a part-way failure, keeping Tower's records.
         if (entry.stats.dev !== rootDevice) {
           facts.mountPoints.push(entry.entryPath);
         } else {

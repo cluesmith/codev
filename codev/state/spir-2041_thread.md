@@ -1040,3 +1040,22 @@ five conditions, and what was built for each:
 
 Docs: the afx skill (all four copies), `agent-farm.md` in both trees; skill hashes regenerated.
 Tests: removal unit 38/38, worktree-links 18/18, doc sweeps 104/104, e2e 3/3.
+
+### Phase 8 consultation, iteration 2 (codex APPROVE, claude APPROVE)
+
+- porch's checks passed (build 18 s, suite 280 s).
+- codex: APPROVE, no issues. It confirms the git-failure fix.
+- claude: APPROVE, with four notes:
+  1. "`TreeFs.realpath` is `fsp.realpath`, not native." **A false positive.**
+     `fs.promises.realpath` calls `binding.realpath` (libuv's native realpath); only the callback
+     `fs.realpath` is the JS implementation. A comment now says so.
+  2. A workspace that is itself a linked worktree gets the note "removing the workspace deletes
+     its git data" about its main checkout, which is the wrong way round. **Changed.** git lists
+     the main checkout first, and for that entry the note now says the checkout is not deleted
+     (git keeps a stale worktree record that `git worktree prune` clears) but is checked too.
+     The behaviour stays conservative. New test. 39/39.
+  3. Mount points are looked for among directories only. **Comment added:** a file bind mount
+     counts as a file, and unlinking it fails busy, which deletion reports as a part-way failure
+     with the records kept.
+  4. `peer_outbox` rows from the removed workspace are not purged. They are outside the spec's
+     list, so this went to the architect as a question, not a change.

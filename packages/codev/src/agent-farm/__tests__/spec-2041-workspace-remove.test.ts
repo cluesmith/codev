@@ -314,6 +314,20 @@ describe('Spec 2041 — refused always, whatever the flags', () => {
     expect(linkOnlyToLstat.refusals).toEqual([`${odd} is a link to lstat but not to its directory listing: its kind cannot be determined, and removal never guesses`]);
   });
 
+  it('a workspace that is a linked worktree: its main checkout is checked, and the note says it is left', async () => {
+    const main = cleanWorkspace();
+    const linked = path.join(root, 'ws', 'linked');
+    git(main, 'worktree', 'add', '-q', '-b', 'side', linked);
+    git(linked, 'push', '-q', '-u', 'origin', 'side');
+    const report = await inspectRemoval(linked, deps(standInTower([linked]).tower));
+    expect(report.refusals).toEqual([]);
+    expect(report.unsaved).toEqual([]);
+    expect(report.notes).toContain(
+      `The workspace is a linked worktree; its repository's main checkout, ${fs.realpathSync(main)}, is not deleted (git keeps a stale `
+      + 'worktree record, which `git worktree prune` clears), but it is checked too, so its unsaved work also counts.',
+    );
+  });
+
   it('a link whose target cannot be read is refused', async () => {
     const ws = cleanWorkspace();
     const link = path.join(ws, 'unreadable-link');
