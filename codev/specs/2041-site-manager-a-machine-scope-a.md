@@ -108,6 +108,12 @@ differed from the code, the code is what is recorded here.
   addressable as a workspace. A sentinel path is wrong in at least these places.
 - The husk sweep counts a shellper as registered only by `terminal_sessions.shellper_pid`. Any
   persistent terminal kept outside that table would be reaped as a husk.
+- The architect session holder (#1224, `architect-session-holder.ts`) decides whether a process
+  holding a stored conversation id is our own superseded shellper (reclaim and resume) or foreign
+  (never touched; mint a fresh id). It proves "our own" by `shellper-main.js` + matching session
+  id + matching cwd + matching `CODEV_ARCHITECT_NAME`. A resuming agent with no workspace and no
+  architect name has no such proof today: it would either loop on a colliding `--resume` or be
+  classified as foreign.
 - Role prompts: `resolveCodevFile` and `buildArchitectArgs` take a workspace root and write
   `<workspace>/.architect-role.md`.
 - `locateWorkspace` (`tower-messages.ts`) returns `NO_CONTEXT` when an address names no workspace
@@ -123,6 +129,14 @@ differed from the code, the code is what is recorded here.
   names and for the workspace of a remote address. A local address still matches a workspace by
   directory basename whatever it is.
 - A bare `manager` today parses as `{ kind: 'id', name: 'manager' }` — a builder or shell id.
+  Ids are generated today (`<protocol>-<n>`, `task-…`, `shell-<n>`), and nothing validates them
+  against a reserved list.
+- The grammar is more than the parser: `completeAddress` fills in the reader's workspace when an
+  address has none (so `manager` read in workspace `codev` would become `codev:manager`), and
+  `tryFormatAddress` throws for an address that names a Tower and no workspace, and checks that
+  the text it prints parses back to the same address.
+- `GET /api/address-book` (Spec 1940) is workspaces → agents; `AddressBookAgent.kind` is the
+  closed set `'architect' | 'builder' | 'shell'`. It is read by the CLI and the VS Code extension.
 - `afx whoami` resolves builder (worktree cwd) → architect (`CODEV_ARCHITECT_NAME`) → unknown
   (non-zero exit), never guessing.
 
@@ -185,12 +199,21 @@ The issue's R1–R8 stand as written; this section states what each means concre
 - Its identity and resumable conversation id persist in `global.db` in a record of their own,
   beside the architects' (one Site Manager per Tower, so one record).
 - It appears in `afx status` under the Tower, not under a workspace: running / stopped / off /
-  failed, with its harness and, when failed, the reason.
+  failed, with its harness and, when failed, the reason. These are Tower's lifecycle states for
+  it; it has no harness attention state (Spec 1595) in this project.
+- Resume safety: the session holder gains a machine-scope identity for it — `shellper-main.js` +
+  matching session id + cwd equal to its home + its identity variable — so its own superseded
+  shellper is reclaimed and resumed, and any other holder of its conversation id is foreign and
+  gets a fresh id, exactly as for architects.
 - Starting: Tower starts it when Tower starts, unless the machine config turns it off
   (`siteManager.enabled: false` in `~/.codev/config.json`; default on). See open point 4.
 - A person can start, stop and restart it from the landing page and from `afx manager
-  start|stop|restart|status`. Stopping it lasts until it is started again or Tower next starts
-  with it enabled.
+  start|stop|restart|status`, and attach a terminal to it with `afx manager attach` (as
+  `afx attach` does for a builder). Stopping it lasts until it is started again or Tower next
+  starts with it enabled.
+- A Tower started by Codev's own test helpers never starts a real-harness Site Manager, whatever
+  the ambient `~/.codev/config.json` says: the test off switch is not the user's config file.
+  Tests that need one turn it on with a stub harness.
 - A Site Manager that cannot start (harness not installed, retired harness, unknown harness) never
   stops Tower from starting or serving; Tower keeps the reason and shows it.
 
@@ -201,34 +224,53 @@ The issue's R1–R8 stand as written; this section states what each means concre
   command — the same rules as architects, through `HarnessProvider`. Project config is never read
   for it (there is no project).
 - Its role is injected through the harness's own role injection. Nothing it needs to function is
-  Claude-only. Claude-only extras — conversation resume, context reset, the lifecycle reporter —
-  are optional for it as for architects; where one is used, its reports and records resolve to the
-  Site Manager and never to a workspace agent.
+  Claude-only. Claude-only extras are optional for it as for architects. In this project it uses
+  conversation resume on Claude (stored in its own record, guarded as above) and does not carry
+  the lifecycle reporter or context reset.
 - Retired harnesses fail closed as they do for architects (#1338).
 
 **R3. Addressable.**
 - Locally, the bare word `manager` addresses it from any agent on the Tower:
-  `afx send manager "…"`. `manager` in the agent position always means the Site Manager. It works
-  from any workspace and from a terminal in no workspace.
+  `afx send manager "…"`. A bare `manager` always means the Site Manager; it never tail-matches a
+  builder id. It works from any workspace and from a terminal in no workspace.
+- The structured address gains a third agent kind, `site-manager`, which carries no name and
+  never a workspace. The grammar revision (an amendment to Spec 1940's) covers every function that
+  defines it, not only the parser:
+  - parse: bare `manager` → `site-manager`; `afx://[<owner>@]<tower>/manager` → `site-manager` on
+    that Tower — the one remote address with no workspace. Every other remote address still
+    requires one.
+  - complete: never fills in a workspace for a `site-manager` address (it would otherwise become
+    `codev:manager`).
+  - format: prints `manager` locally and `afx://[<owner>@]<tower>/manager` remotely, and keeps
+    Spec 1940's invariant that printed text parses back to the same address.
+  - compare: two `site-manager` addresses on the same Tower are the same address.
+  Consumers that switch on the agent kind (CLI, Tower, the VS Code extension) are updated to
+  handle it; no extension UI for it is in scope.
 - `manager` is reserved beside `architect`, `arch` and `builder`: it cannot be set as an explicit
   workspace name, an architect name, or a builder or shell id. A workspace whose directory
   basename is `manager` still matches in the workspace position (`manager:architect`), as `arch`
   does today; an explicit name already set to `manager` keeps working in the workspace position and
   cannot be newly set.
-- The Site Manager belongs to no workspace, so a workspace-qualified `manager`
-  (`codev:manager`) is refused with a message that says to address it as `manager`.
-- Remotely, `afx://[<owner>@]<tower>/manager` is grammatical: a remote address with no workspace,
-  allowed for this one agent only. The parser and the reservation land in this project so the word
-  cannot be taken. Delivery between Towers does not (see Out of scope): sending to another Tower's
-  Site Manager is refused with a message that says it is not yet deliverable, and an `afx://`
-  address that names this Tower resolves locally as other agents' do (Spec 1967 behaviour).
+- A workspace-qualified `manager` (`codev:manager`) reads as an id in that workspace, as today.
+  Since ids are generated and none can be `manager`, it reaches nobody, and the refusal says the
+  Site Manager belongs to no workspace and is addressed as `manager`. Should an upgraded install
+  hold a legacy agent with id `manager` anyway, the bare word goes to the Site Manager and the
+  legacy agent stays reachable workspace-qualified.
+- Remotely, the parser and the reservation land in this project so the word cannot be taken.
+  Delivery between Towers does not (see Out of scope): sending to another Tower's Site Manager is
+  refused with a message that says it is not yet deliverable, and an `afx://` address that names
+  this Tower resolves locally as other agents' do (Spec 1967 behaviour).
 - From the Site Manager: it has no workspace, so an address it writes must name one
   (`codev:architect`, `codev:architect:review`, `codev:spir-42`). A bare `architect` or a bare id
   from it is refused with a message that says to name the workspace — never guessed.
 - Its messages arrive with a header that names it as the Site Manager, and a reply line
   `afx send manager "…"` that works from the recipient's terminal. Messages to it name their sender
   by full address, with a reply line that works from its terminal (as cross-workspace mail does).
-- `afx workspace list` and the address book (`/api/address-book`) list `manager`.
+- `afx workspace list` lists `manager` as a machine-scope agent, apart from (never as) a workspace
+  row. The address book response gains a machine-scope slot beside its workspaces — the Site
+  Manager's address, whether it is live, and whether this caller can send to it — leaving
+  `AddressBookAgent.kind` unchanged. The field is additive, so a client that does not know it is
+  unaffected.
 - Cross-Tower sending *from* the Site Manager is out of scope and refused with a clear message.
 
 **R4. Knows who it is.**
@@ -241,16 +283,21 @@ The issue's R1–R8 stand as written; this section states what each means concre
 **Mailbox, render gate, held mail** work for it exactly as for any agent: persist-first, delivered
 only onto a render-gate-verified empty prompt, held with a reason when busy or not live, drained
 across a respawn, `afx inbox` from its terminal lists and manages its mail, held-mail notices reach
-its senders. Mail to it is addressed in machine scope, never under a workspace.
+its senders. Mail to it is addressed in machine scope (no workspace, agent `manager`), never under
+a workspace.
 
 **R5. The landing page is two panes.**
 - Left: the Site Manager's terminal. Right: tabs. A draggable divider between them, its position
   remembered per browser.
 - Right pane, first tab **Home** (always present, not closable): everything today's page has
-  (parity inventory above) plus a small **machine** panel fed by the machine status route.
+  (parity inventory above) plus a small **machine** panel fed by the site status route.
 - A tab for each workspace the person opens: that workspace's dashboard, in place. Today's "Open"
   (Overview) opens the in-place tab; opening in a new browser tab stays available beside it.
   Open workspace tabs and the active tab are remembered per browser.
+- Remembered state never breaks the page. Unreadable or malformed browser storage is ignored and
+  replaced. A remembered tab for a workspace Tower no longer knows (removed) is dropped on load.
+  A tab for a workspace that is not running (stopped before or while open) shows that it is not
+  running, with Start and Close, instead of the dashboard. Home is always present and usable.
 - While a workspace tab is active, the Site Manager pane collapses to a narrow rail that expands it
   with one click; Home shows it again. The person's choice to keep it expanded over workspace tabs
   is remembered per browser. (Open point 3.)
@@ -277,24 +324,34 @@ constraints in Constraints.
 
 Most of it exists; the role prompt names it. New:
 
-- **Machine status** in one call: `GET /api/machine` and `afx machine [--json]`. Reports:
+- **Site status** (the machine panel's source) in one call: `GET /api/site` and
+  `afx site [--json]`. Named for the site so it is not confused with `afx manager`, the agent.
+  Reports:
   - load averages (1, 5, 15 min) and CPU count;
   - memory: total, free as the OS reports it (labelled as such), fleet RSS, and RSS by workspace
     where it can be had;
   - disk: free and total for each volume that holds a known workspace, and the volume holding
-    `~/.agent-farm`, each listed once with the workspaces on it;
+    `~/.agent-farm`, each listed once with the workspaces on it. Volumes are told apart by the
+    device id of a path on them (`stat().dev`), since `statfs` gives no volume identity;
   - each workspace: running or not, and its agents (architects, builders, shells);
   - the Site Manager's own state.
   It reports numbers, not verdicts: judging "short of disk" is the Site Manager's job, guided by
-  its role prompt.
+  its role prompt. The route sits behind Tower's local key like every non-public route; what it
+  reveals (workspace paths, volume sizes) is what `/api/status` and `/health` already reveal to the
+  same caller, locally or through the owner's cloud proxy.
 - **Set up a workspace from a repository** in one command: `afx workspace setup <repo> [<dir>]` —
   clone, then launch (which adopts a repository without `codev/`). `<repo>` is anything
   `git clone` accepts. The destination is `<dir>` if given, else `<siteManager.workspacesDir>/<repo
   name>` from machine config; with neither, it refuses and says how to set one. It refuses an
-  existing non-empty destination. The new workspace appears on Home.
+  existing non-empty destination. The new workspace appears on Home. Failures are reported, never
+  dressed as success: a failed clone leaves nothing behind (a destination the command created is
+  removed) and registers nothing; a clone that succeeds but fails to launch is left where it is,
+  and the command exits non-zero naming the path and the launch error, so `afx workspace start
+  <path>` can retry.
 - **Tear down**: `afx workspace stop` (exists), then a separate, explicit removal,
-  `afx workspace remove <workspace>` — see open point 5 for what it may delete and what it must
-  refuse. Without `--yes` it only reports what it would delete and anything that blocks it.
+  `afx workspace remove <workspace>` — see open point 5 for what it may delete, what it must
+  refuse, and what happens to Tower's records. Without `--yes` it only reports what it would delete
+  and anything that blocks it.
 - Shared resources are watched and advised on, not enforced: the Site Manager can see the machine
   is short of disk, memory or load, tell the architects, and decline to start more. No scheduler.
 
@@ -303,7 +360,7 @@ Most of it exists; the role prompt names it. New:
 `roles/site-manager.md`, shipped in the skeleton and resolvable with no workspace: an override at
 `~/.codev/roles/site-manager.md`, then the package skeleton. Written into the home directory and
 injected through the harness. It states the four responsibilities and the limits above; names the
-commands (`afx machine`, `afx status`, `afx workspace list|start|stop|setup|remove`, launch and
+commands (`afx site`, `afx status`, `afx workspace list|start|stop|setup|remove`, launch and
 adopt, `codev init`, `codev doctor`, per-workspace `codev update`, how to check and upgrade the
 installed Codev version, `afx send` with workspace-qualified addresses, `afx inbox`); says what to
 ask the person before (removing a directory, stopping or restarting Tower, upgrading Codev, sending
@@ -313,18 +370,34 @@ directory. It is guidance, written so the harness can use judgment.
 Our own instance gets no `codev/roles/site-manager.md`: the resolver never looks in a workspace for
 this role, so such a copy would be dead. The skeleton copy is the one that ships.
 
+### Delivery: two pull requests
+
+As the issue suggests, the work lands as two pull requests, each shippable on its own:
+
+1. **The Site Manager** — R1–R4, mailbox/gate behaviour, the management surface and the role
+   prompt. Useful from a plain terminal before the page exists: the person reaches it with
+   `afx manager attach`, agents reach it with `afx send manager`, and today's landing page is
+   unchanged.
+2. **The landing page** — R5–R7: the two panes, Home, workspace tabs, mobile, the off and failed
+   states, with today's landing-page tests carried over.
+
+R8 holds for both.
+
 ## Success Criteria
 
-From the issue's "Done means", made testable:
+From the issue's "Done means", made testable, grouped by the pull request that delivers them.
 
-- [ ] After `afx tower start` on a machine with two workspaces, opening Tower shows the Site
-      Manager's terminal on the left and Home on the right — verified on claude and codex, and on
-      opencode where installed.
+### Pull request 1 — the Site Manager
+
+- [ ] After `afx tower start`, a Site Manager is running in machine scope; `afx status` shows it
+      under the Tower; `afx manager attach` reaches its terminal — verified on claude and codex,
+      and on opencode where installed.
 - [ ] Asked "what is running here and how loaded is this machine", the Site Manager answers from
-      `afx machine`, including disk.
+      `afx site`, including disk.
 - [ ] Asked to set up a workspace from a repository URL, it does (`afx workspace setup`), and the
-      workspace appears on Home. Asked to tear one down, it stops it and asks before removing the
-      directory; removal refuses a directory with unsaved work unless forced.
+      workspace appears in `afx workspace list` and on today's landing page. Asked to tear one
+      down, it stops it and asks before removing the directory; removal refuses a directory with
+      unsaved work unless forced.
 - [ ] `afx send manager "…"` from an architect is delivered, or held with a reason; the Site
       Manager's reply (`afx send <workspace>:architect "…"`) reaches that architect with a header
       naming the Site Manager and a working reply line.
@@ -332,15 +405,29 @@ From the issue's "Done means", made testable:
 - [ ] Restarting Tower (in tests and the two-Tower harness, never the live Tower) reconnects the
       Site Manager to the same live process, with its conversation; no husk is reported for it; it
       is never listed as a workspace.
-- [ ] When its harness process exits, Tower restarts it (resuming the conversation on Claude).
-- [ ] Every action and link of today's landing page still works, locally and through the cloud
-      proxy at `/t/<tower>/`; all carried-over landing-page tests pass.
-- [ ] With the Site Manager configured off, or failing to start, the landing page is fully usable
-      and the left pane says why.
+- [ ] When its harness process exits, Tower restarts it (resuming the conversation on Claude, with
+      the session holder treating its own superseded shellper as its own).
 - [ ] `manager` is refused as an explicit workspace name, an architect name and a builder or shell
-      id; `afx://<tower>/manager` parses; every other remote address still requires a workspace.
+      id; `afx://<tower>/manager` parses, formats and reads back; every other remote address
+      still requires a workspace; `manager` read inside a workspace is never completed to
+      `<workspace>:manager`.
 - [ ] Existing installs migrate without losing any terminal, mail or architect record; a migrated
       database passes the same schema checks as a fresh one.
+- [ ] No Tower started by the test helpers starts a real-harness Site Manager, whatever the
+      ambient user config says.
+
+### Pull request 2 — the landing page
+
+- [ ] After `afx tower start` on a machine with two workspaces, opening Tower shows the Site
+      Manager's terminal on the left and Home on the right — on claude and codex, and on opencode
+      where installed.
+- [ ] Every action and link of today's landing page still works, locally and through the cloud
+      proxy at `/t/<tower>/`; all carried-over landing-page tests pass.
+- [ ] A workspace set up by the Site Manager appears on Home without a reload; "Open" shows its
+      dashboard in place.
+- [ ] With the Site Manager configured off, or failing to start, the landing page is fully usable
+      and the left pane says why.
+- [ ] Stale or malformed remembered tabs never break the page.
 
 ## Constraints
 
@@ -413,7 +500,7 @@ addressed in machine scope. Its identity and resumable conversation id live in a
 its own (the architect table's counterpart), not in `architect`.
 
 - Pros: the consumers that must see it — the startup reconcile and the husk sweep's registered set
-  — read the whole table and include it with no new code path. The consumers that must not see it
+  (the session holder needs its own machine-scope identity either way; see R1) — read the whole table and include it with no new code path. The consumers that must not see it
   query `WHERE workspace_path = ?`, which never matches NULL. Only the few whole-table readers
   that treat the column as a workspace (`getAllKnownWorkspacePaths`, whoami's running list, the
   builder lookup, Windows path canonicalization) need an explicit filter, and they are few enough
@@ -494,18 +581,41 @@ dashboard is three columns: Site Manager | architect | tabs.
 
 **Recommended rules for `afx workspace remove <workspace>`:**
 
-- It may delete: the workspace's directory tree, including its `.builders/` worktrees, and Tower's
-  record of the workspace (it leaves Recent).
-- It must refuse, always (no flag overrides): a target that is not a workspace Tower knows; a
-  workspace that is running (stop it first); the home directory, a filesystem root, or the Site
-  Manager's home; a directory that contains another known workspace other than its own builder
-  worktrees.
-- It must refuse unless `--force`: uncommitted changes, untracked files, stashes, or commits not
-  on any remote, in the workspace or in any of its builder worktrees; and a directory that is not
-  a git repository (its work cannot be checked).
-- Without `--yes` it deletes nothing: it reports what it would delete (including a summary of
-  git-ignored files, which are not counted as work) and every refusal. The role prompt has the Site
-  Manager show that report to the person and ask before running it with `--yes`.
+- **What it may delete:** the workspace's directory tree, including its `.builders/` worktrees.
+  Symbolic links inside the tree are removed as links; deletion never follows one out of the tree.
+- **Tower's records**, purged only after the tree is gone: the workspace's registry entry (it
+  leaves Recent), its architect and builder records, its terminal-session rows (none remain after
+  a stop), file tabs, cron task state and peer grants. Held mail addressed to its agents is
+  dismissed (kept as history, never delivered); delivered mail history is kept. Nothing is left
+  that could later resolve to an agent of the removed workspace.
+- **Refused always, no flag overrides:**
+  - a target that is not a workspace Tower knows (builder worktrees are not targets; `afx cleanup`
+    owns those);
+  - a workspace that is running (stop it first);
+  - a target that is itself a symbolic link;
+  - after resolving the real path: the home directory, a filesystem root, the Site Manager's
+    home, `~/.agent-farm` or anything inside it;
+  - a target that contains another known workspace (other than its own builder worktrees), or
+    lies inside one.
+- **Refused unless `--force`** — unsaved work, judged from local state only (it does not fetch,
+  and its report says so):
+  - uncommitted changes or untracked (not ignored) files;
+  - stashes;
+  - commits reachable from any local branch, or from a detached HEAD, that are not reachable from
+    any remote-tracking ref known locally — so a repository with no remote counts every commit as
+    unsaved;
+  - each of the above in any of its builder worktrees and initialized submodules;
+  - a directory that is not a git repository, or any git inspection that fails: work that cannot
+    be checked counts as unsaved.
+- **Dry run by default:** without `--yes` it deletes nothing; it reports what it would delete
+  (including a summary of git-ignored files, which are not counted as work) and every refusal.
+  The role prompt has the Site Manager show that report to the person and ask before running it
+  with `--yes`.
+- **Checked at the moment of deletion:** with `--yes`, every check above runs again immediately
+  before deleting; an earlier dry run is never trusted.
+- **Partial failure is reported, not hidden:** if deletion fails part-way, the command exits
+  non-zero, lists what remains, and keeps Tower's records, so the workspace stays visible (and
+  shows as missing if its directory is gone).
 
 ## Open Questions
 
@@ -515,8 +625,9 @@ dashboard is three columns: Site Manager | architect | tabs.
 
 ### Important (shapes design)
 
-- Command names: `afx manager`, `afx machine`, `afx workspace setup`, `afx workspace remove`, and
-  the config keys `siteManager.enabled`, `siteManager.workspacesDir`, `shell.siteManager`,
+- Command and route names: `afx manager start|stop|restart|status|attach` (the agent),
+  `afx site [--json]` and `GET /api/site` (the machine's status; named apart from the agent after
+  review), `afx workspace setup`, `afx workspace remove`, and the config keys `siteManager.enabled`, `siteManager.workspacesDir`, `shell.siteManager`,
   `shell.siteManagerHarness`. Proposed here so the plan need not re-decide them; the owner may
   rename them at spec-approval.
 - Whether `manager` being reserved should also refuse an *existing* explicit workspace name
@@ -525,6 +636,8 @@ dashboard is three columns: Site Manager | architect | tabs.
 
 ### Nice-to-know (optimization)
 
+- Whether an idle opencode session also costs no model usage (verified for claude and codex
+  behaviour only).
 - Whether macOS "free" memory should be supplemented with available memory (free + inactive) — the
   OS figure understates what is usable.
 - Whether the VS Code Tower view (#1566) should show the Site Manager. Not in this project.
@@ -558,10 +671,12 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 
 9. `afx whoami` in its terminal: type `site-manager`, name and address `manager`, exit 0; with
    both identity variables set: error; with neither: today's behaviour.
-10. Parser: `manager` → the Site Manager; `codev:manager` refused with "address it as
-    `manager`"; `afx://t/manager` and `afx://o@t/manager` parse; `afx://t/`
-    and `afx://t/architect` still fail `REMOTE_NO_WORKSPACE`; `afx://t/manager:architect` refused
-    as a reserved workspace.
+10. Address grammar: `manager` → `site-manager`; `afx://t/manager` and `afx://o@t/manager` parse,
+    format back to the same text and compare equal to themselves; `afx://t/` and
+    `afx://t/architect` still fail `REMOTE_NO_WORKSPACE`; `afx://t/manager:architect` refused as a
+    reserved workspace; completing `manager` for a reader in workspace `codev` leaves it
+    workspace-less; sending to `codev:manager` is refused with "the Site Manager belongs to no
+    workspace; address it as `manager`".
 11. Reservation: `afx workspace name manager`, adding an architect named `manager`, and a builder
     or shell id `manager` are refused with a message naming the reservation.
 12. `afx send manager` from an architect, a builder, and a shell in no workspace: delivered onto a
@@ -571,18 +686,28 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 14. `afx send afx://<other-tower>/manager` refused as not yet deliverable; `afx://<this-tower>/manager`
     delivered locally.
 15. `afx inbox` in its terminal lists only its own mail.
+15a. The address book carries the machine-scope slot (address `manager`, live, sendable) and its
+    workspaces and agent kinds are unchanged; `afx workspace list` shows `manager` apart from the
+    workspace rows.
+15b. Session holder: a stored conversation id held by the Site Manager's own superseded shellper
+    is reclaimed and resumed; held by any other process, it is left alone and a fresh id minted.
 
 ### Management surface
 
-16. `afx machine --json` and `GET /api/machine`: loads, CPU count, memory, fleet RSS, disk per
-    volume (deduplicated, with its workspaces), workspaces and agents, Site Manager state.
+16. `afx site --json` and `GET /api/site`: loads, CPU count, memory, fleet RSS, disk per volume
+    (two workspaces on one volume listed once, by device id), workspaces and agents, Site Manager
+    state; the route refuses a request without the key.
 17. `afx workspace setup <local bare repo>`: cloned into the given dir, launched, adopted when it
     has no `codev/`; refuses an existing non-empty destination; refuses with no `<dir>` and no
-    `siteManager.workspacesDir`.
-18. `afx workspace remove`: dry run by default; refuses a running workspace, an unknown path, home,
-    root, a directory containing another workspace; refuses uncommitted / untracked / stashed /
-    unpushed work in the workspace or a builder worktree unless `--force`; with `--yes` deletes the
-    tree and the Recent entry.
+    `siteManager.workspacesDir`; a failing clone leaves no directory and no registry entry; a
+    clone whose launch fails stays, exit non-zero, with the path and error.
+18. `afx workspace remove`: dry run by default; refuses a running workspace, an unknown path, a
+    symlinked target, home, root, the Site Manager's home, `~/.agent-farm`, a directory containing
+    or inside another workspace; refuses uncommitted / untracked / stashed / unpushed work (no
+    remote; branch ahead of its remote-tracking ref; detached HEAD) in the workspace, a builder
+    worktree or a submodule unless `--force`; refuses a non-git directory unless `--force`; with
+    `--yes` re-checks, deletes the tree, then purges its records and dismisses its held mail; a
+    deletion failing part-way exits non-zero and keeps the records.
 
 ### Landing page (Playwright, against a test Tower)
 
@@ -592,7 +717,8 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 21. "Open" on a workspace opens an in-place tab with the dashboard iframe; the new-browser-tab
     option still opens `/workspace/<b64>/`; the Site Manager pane collapses to a rail on the
     workspace tab and expands with one click; Home restores it.
-22. Open tabs and the active tab survive reload.
+22. Open tabs and the active tab survive reload; malformed storage is ignored; a remembered tab
+    for a removed workspace is dropped; a tab for a stopped workspace shows Start and Close.
 23. Narrow viewport: one pane at a time with a switch.
 24. Site Manager off / failed: the left pane shows the reason and Start; the right pane works.
 25. `?tab=`, `?fullscreen=1`, `/ide/`, the annotator and `/index.html` still work.
@@ -608,9 +734,12 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 | Table-rebuild migrations lose or reshape rows on existing installs | Low | High | Migration tests from a populated v21 database; fresh-vs-migrated schema equality test |
 | Landing-page port drops a behaviour of today's page | Medium | High | Parity inventory in this spec; every existing test carried over with the same assertions; Playwright per action |
 | Through the cloud proxy, the new page breaks a CSP rule or an absolute URL slips in | Medium | Medium | Prefix-served Playwright test; bundle scan for `eval`/`new Function`/`data:` fonts; staging check by the architect |
-| The Site Manager starts in every test Tower (spawning a real harness) | Medium | Medium | Off in test/CI Towers by default; tests turn it on with a stub harness |
+| The Site Manager starts in every test Tower (spawning a real harness) | Medium | Medium | Requirement (R1): test-helper Towers never start a real-harness Site Manager whatever the user config says; tests turn it on with a stub harness |
+| A resuming Site Manager loops on a colliding `--resume` or is misread as foreign by the session holder (#1224) | Medium | Medium | Machine-scope identity for the session holder (R1); test 15b |
+| `completeAddress`/`tryFormatAddress` mishandle a workspace-less address | Medium | High | The grammar revision covers parse, complete, format and compare (R3); test 10 |
 | Harness folder-trust prompt on first launch in the non-repo home | High | Low | Shown in the left pane, answered once; noted in the role docs |
-| An agent misuses removal and deletes work | Low | High | Dry run by default, hard refusals no flag overrides, `--force` only for unsaved work, role prompt asks first |
+| An agent misuses removal and deletes work | Low | High | Dry run by default, hard refusals no flag overrides, `--force` only for unsaved work, re-check at deletion time, role prompt asks first |
+| Work pushed nowhere is judged "pushed" from a stale remote-tracking ref | Low | Medium | Stated in the report (local refs, not fetched); the person is asked before `--yes` |
 | Identity spoofing: any process can set the Site Manager env var | Low | Medium | Same trust model as architects today; inherits #1214 |
 | Older Tower on a migrated database | Low | Low | It drops the Site Manager's row (reads as a missing workspace); documented |
 | Three columns on small screens | Medium | Low | Open point 3: the Site Manager pane collapses on workspace tabs |
