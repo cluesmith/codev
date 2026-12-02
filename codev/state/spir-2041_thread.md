@@ -618,3 +618,7 @@ Verification:
   mailbox and gate work "exactly as for any agent", and the interrupt path still writes a row and
   takes the terminal's submit lock. Whether the Site Manager may interrupt a workspace's agent is
   a policy question for the owner, raised with the architect.
+- Architect main's ruling on codex 1: leave `--interrupt` as it is, both ways, with no code
+  check; the rebuttal stands. The owner's brief asks for no permission matrix: a role prompt and
+  sensible commands. The role doc now says plainly that the Site Manager does not interrupt an
+  architect or builder unless the person asked it to.
