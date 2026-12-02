@@ -709,8 +709,8 @@ pane, and getting off a 2,300-line inline script — a cleanup the owner did not
   `tower.html` remains the page at `/`. It gains a two-pane frame with a divider, and its left
   column mounts a small Site Manager pane built from `apps/web` (the shared `Terminal` plus the
   pane's states and Start button), loaded as a same-origin script. The right column is today's
-  page as the Home tab, beside a plain Machine tab, under a plain tab bar. The shared `Terminal` gains only an opt-out for
-  its two workspace features, defaulting to today's behaviour. Why: it reuses the one terminal
+  page as the Home tab, beside a plain Machine tab, under a plain tab bar. The shared `Terminal`
+  gains only an opt-out for image paste, defaulting to today's behaviour. Why: it reuses the one terminal
   component Codev has without porting 2,300 lines, and every existing landing-page test stays
   valid as it is.
   Cost: two UI techniques side by side on one page, and the inline script stays (moving it into
@@ -831,18 +831,18 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 4. Configured off: Tower starts, no Site Manager; `afx manager start` starts one for the session.
    Configured off with a persisted live session: Tower stops it, removes its row, reports *off*,
    and keeps its identity record.
-4b. Lifecycle: `afx manager stop`, `start` and `restart` move through the states of R1; Start on a
-    live Site Manager and Stop on a stopped one succeed and change nothing; two concurrent starts
-    (CLI and Tower's own, or two requests) leave exactly one; each command exits non-zero with a
-    reason when Tower is down or the start fails.
-4c. Mail to a *not ready* Site Manager is held, and the sender's held response and the held-mail
-    notice say it is not ready.
 4a. Not ready: a stub harness that shows a trust-style prompt and never reaches its
     ready prompt is reported *not ready* after the grace period by `afx status`,
     `afx manager status` and `/api/status`, with one notification broadcast; when the stub then
     shows its ready prompt, the state becomes running. The classification is also checked against
     recorded real screens of the claude and codex folder-trust and sign-in prompts, and a stub that
     boots slowly but within the grace period raises no notification.
+4b. Lifecycle: `afx manager stop`, `start` and `restart` move through the states of R1; Start on a
+    live Site Manager and Stop on a stopped one succeed and change nothing; two concurrent starts
+    (CLI and Tower's own, or two requests) leave exactly one; each command exits non-zero with a
+    reason when Tower is down or the start fails.
+4c. Mail to a *not ready* Site Manager is held, and the sender's held response and the held-mail
+    notice say it is not ready.
 5. Harness missing or retired: Tower starts and serves; `afx manager status`, `/api/status` and the
    left pane give the reason.
 6. It never appears in `getAllKnownWorkspacePaths`, `/api/workspaces`, `/api/status`'s
