@@ -350,8 +350,11 @@ everything that blocks it. With `--yes`, every check runs again (an earlier dry 
 trusted), the tree is deleted, and then Tower removes its records: the registry entry (the
 workspace leaves Recent), architect and builder records, terminal-session rows, file tabs, cron
 state and peer grants. Mail still held for its agents is dismissed (kept as history, never
-delivered). Tower checks for itself that the directory is gone and nothing runs before it
-removes anything.
+delivered). Mail its agents sent that has not left yet is cancelled the same way, since no
+sender is left to answer: messages waiting for another Tower, and delayed sends not yet due.
+The dry run counts it. A message whose relay to another Tower is under way at that moment is
+left to its answer and named; `afx inbox dismiss <id>` ends it if it stays held. Tower checks
+for itself that the directory is gone and nothing runs before it removes anything.
 
 Refused whatever the flags:
 

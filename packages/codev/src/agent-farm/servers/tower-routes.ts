@@ -319,7 +319,11 @@ const ROUTES: Record<string, RouteEntry> = {
   // Spec 2041: the purge after `afx workspace remove` deleted the directory; refuses while it
   // exists or anything runs. `dryRun` reports the same check without changing anything.
   [`POST ${REMOVE_RECORDS_ROUTE}`]: (req, res, _url, ctx) =>
-    handleRemoveRecords(req, res, towerWorkspaceRemovalDeps(() => ctx.getShellperManager()?.socketDir ?? null)),
+    handleRemoveRecords(req, res, towerWorkspaceRemovalDeps(
+      () => ctx.getShellperManager()?.socketDir ?? null,
+      // The workspace left Recent, and mail it sent to other workspaces may have been cancelled.
+      () => ctx.broadcastNotification({ type: 'overview-changed', title: 'Workspace removed', body: 'records purged' }),
+    )),
   'POST /api/send':       (req, res, _url, ctx) => handleSend(req, res, ctx),
   'GET /api/inbox':       (_req, res, url) => handleInboxList(res, url),
   'GET /api/address-book': (_req, res, url) => handleAddressBook(res, url),

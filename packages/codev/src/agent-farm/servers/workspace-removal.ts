@@ -13,6 +13,12 @@
  *   Then, in one transaction, it removes the registry entry (the workspace leaves Recent), the
  *   architect and builder records, terminal-session rows, file tabs, cron state and peer grants,
  *   and dismisses the mail still held for its agents (kept as history, never delivered).
+ * - **Unsent mail** (architect's ruling, 2 Dec 2026): what its agents sent that has not left yet
+ *   is cancelled, since no sender is left to answer: messages waiting here for another Tower
+ *   (dismissed through the outbox, which leaves one whose relay call is in flight to its answer)
+ *   and delayed sends not yet due. Each is dismissed, an existing end state, kept as history and
+ *   never sent. Cron needs nothing more: it reads its tasks from the registered workspaces'
+ *   directories on every tick.
  *
  * With `dryRun` the route only reports the check (known, what remains running, the other known
  * workspaces), so the command's refusals and the purge's are one computation.
@@ -24,11 +30,13 @@ import type http from 'node:http';
 import type Database from 'better-sqlite3';
 import { isBuilderWorktreePath } from '@cluesmith/codev-sdk/builder-worktree';
 import { getGlobalDb } from '../db/index.js';
-import { dismissHeldForWorkspace } from '../db/mailbox.js';
+import { dismiss as dismissMail, dismissHeldForWorkspace, listUndueSends } from '../db/mailbox.js';
+import { peerOutbox } from '../peer/cloud-wiring.js';
 import { removeGrantsForWorkspace } from '../peer/store.js';
+import { heldOutboxForWorkspace } from '../peer/surfaces.js';
 import { readJsonStringField } from '../../terminal/shellper-config-field.js';
 import { shellperArgvText } from '../../terminal/shellper-cmdline.js';
-import { workspaceKey } from '../utils/workspace-path.js';
+import { normalizeWorkspacePath, workspaceKey } from '../utils/workspace-path.js';
 import { parseJsonBody } from '../utils/server-utils.js';
 import { listProcessCensus } from './process-census.js';
 import { isTowerShellper } from './site-status.js';
@@ -36,9 +44,11 @@ import { getKnownWorkspacePaths } from './tower-instances.js';
 import { getTerminalManager, getWorkspaceTerminals } from './tower-terminals.js';
 import {
   isWithin,
+  type CancelledMail,
   type PurgeCounts,
   type RemoveRecordsRefusal,
   type RemoveRecordsResponse,
+  type UnsentMail,
   type WorkspaceRemovalCheck,
 } from '../lib/workspace-removal-contract.js';
 
@@ -77,6 +87,33 @@ export interface WorkspaceRemovalDeps {
   /** Whether anything is at the path, without following a link. */
   exists: (p: string) => boolean;
   now: () => number;
+  /** This Tower's outbox: what the workspace's agents sent that waits for another Tower. */
+  peerOutbox: PeerOutboxPort;
+  /** Told once the records are purged, so every window's overview refetches. */
+  onPurged?: () => void;
+}
+
+/** The outbox as the purge uses it: the held messages a workspace sent, and their dismissal. */
+export interface PeerOutboxPort {
+  /** The ids of the held messages sent from the workspace, oldest first. */
+  heldFrom: (workspacePath: string) => string[];
+  /** Dismiss one through the outbox, so its queue sees it; refused while its relay call is in flight. */
+  dismiss: (messageId: string) => 'dismissed' | 'in-flight' | 'not-held';
+}
+
+/** The delayed sends from the workspace not yet due, compared in canonical form as the outbox's are. */
+function undueSendsFrom(db: Database.Database, workspacePath: string, now: number): string[] {
+  const target = normalizeWorkspacePath(workspacePath);
+  return listUndueSends(db, now)
+    .filter((row) => normalizeWorkspacePath(row.fromWorkspace) === target)
+    .map((row) => row.id);
+}
+
+function unsentMail(workspacePath: string, deps: WorkspaceRemovalDeps): UnsentMail {
+  return {
+    peerMessages: deps.peerOutbox.heldFrom(workspacePath).length,
+    delayedSends: undueSendsFrom(deps.db(), workspacePath, deps.now()).length,
+  };
 }
 
 /** Whether a path that a record or process carries belongs to the workspace's tree. */
@@ -128,15 +165,22 @@ export async function checkWorkspaceForRemoval(target: string, deps: WorkspaceRe
     workspacePath,
     remains: await workspaceRemains(workspacePath ?? key, deps),
     otherWorkspaces: known.filter((p) => workspaceKey(p) !== key),
+    // Only a known workspace is purged, so only its unsent mail would be cancelled.
+    ...(workspacePath !== null ? { unsent: unsentMail(workspacePath, deps) } : {}),
   };
 }
 
 /**
  * Remove every record Tower keeps for the workspace, in one transaction, and dismiss its held
- * mail. The caller has checked that the directory is gone and nothing runs.
+ * mail and its agents' delayed sends not yet due. The caller has checked that the directory is
+ * gone and nothing runs.
  */
-export function purgeWorkspaceRecords(db: Database.Database, workspacePath: string, now: number): PurgeCounts {
-  return db.transaction((): PurgeCounts => {
+export function purgeWorkspaceRecords(
+  db: Database.Database,
+  workspacePath: string,
+  now: number,
+): Omit<PurgeCounts, 'cancelled'> & { delayedSendsCancelled: number } {
+  return db.transaction(() => {
     const remove = (table: string) => db.prepare(`DELETE FROM ${table} WHERE workspace_path = ?`).run(workspacePath).changes;
     return {
       registry: remove('known_workspaces'),
@@ -147,8 +191,23 @@ export function purgeWorkspaceRecords(db: Database.Database, workspacePath: stri
       cronTasks: remove('cron_tasks'),
       peerGrants: removeGrantsForWorkspace(db, workspacePath),
       heldMailDismissed: dismissHeldForWorkspace(db, workspacePath, now),
+      delayedSendsCancelled: undueSendsFrom(db, workspacePath, now).filter((id) => dismissMail(db, id, now)).length,
     };
   })();
+}
+
+/**
+ * Cancel what the workspace sent that waits here for another Tower, through the outbox so each
+ * peer's queue sees it. One whose relay call is in flight is left to its answer and named.
+ */
+function cancelPeerMessages(workspacePath: string, outbox: PeerOutboxPort): Omit<CancelledMail, 'delayedSends'> {
+  const cancelled: Omit<CancelledMail, 'delayedSends'> = { peerMessages: 0, peerMessagesInFlight: [] };
+  for (const messageId of outbox.heldFrom(workspacePath)) {
+    const result = outbox.dismiss(messageId);
+    if (result === 'dismissed') cancelled.peerMessages += 1;
+    else if (result === 'in-flight') cancelled.peerMessagesInFlight.push(messageId);
+  }
+  return cancelled;
 }
 
 function refusal(code: RemoveRecordsRefusal, error: string, check?: WorkspaceRemovalCheck): RemoveRecordsResponse {
@@ -186,7 +245,11 @@ export async function answerRemoveRecords(
       body: refusal('RUNNING', `${check.workspacePath} is still running: ${check.remains.join('; ')}`, check),
     };
   }
-  const purged = purgeWorkspaceRecords(deps.db(), check.workspacePath, deps.now());
+  // The outbox first: should it fail, the records are kept and a second run finds it all again.
+  const peer = cancelPeerMessages(check.workspacePath, deps.peerOutbox);
+  const { delayedSendsCancelled, ...records } = purgeWorkspaceRecords(deps.db(), check.workspacePath, deps.now());
+  deps.onPurged?.();
+  const purged: PurgeCounts = { ...records, cancelled: { ...peer, delayedSends: delayedSendsCancelled } };
   return { status: 200, body: { ok: true, dryRun: false, workspacePath: check.workspacePath, purged } };
 }
 
@@ -231,7 +294,7 @@ function existsNoFollow(p: string): boolean {
 }
 
 /** The deps the route runs with in Tower. */
-export function towerWorkspaceRemovalDeps(shellperSocketDir: () => string | null): WorkspaceRemovalDeps {
+export function towerWorkspaceRemovalDeps(shellperSocketDir: () => string | null, onPurged: () => void): WorkspaceRemovalDeps {
   return {
     db: getGlobalDb,
     knownWorkspaces: getKnownWorkspacePaths,
@@ -239,6 +302,12 @@ export function towerWorkspaceRemovalDeps(shellperSocketDir: () => string | null
     towerShellpers: () => towerShellpersIn(shellperSocketDir()),
     exists: existsNoFollow,
     now: Date.now,
+    peerOutbox: {
+      heldFrom: (workspacePath) => heldOutboxForWorkspace(getGlobalDb(), workspacePath).map((row) => row.messageId),
+      // The outbox is reached only when the workspace sent something that waits for a peer.
+      dismiss: (messageId) => peerOutbox().dismiss(messageId).result,
+    },
+    onPurged,
   };
 }
 

@@ -458,7 +458,8 @@ Without `--yes` it deletes nothing: it reports what it would delete (with the fi
 which are not counted as work) and everything that blocks it. With `--yes` every check runs
 again, then the tree is deleted, then Tower removes its records: registry entry (it leaves
 Recent), architect and builder records, file tabs, cron state and peer grants; mail still held
-for its agents is dismissed. Refused whatever the flags: a workspace Tower does not know (a
+for its agents is dismissed, and mail they sent that has not left (for another Tower, or a
+delayed send not yet due) is cancelled, counted in the dry run. Refused whatever the flags: a workspace Tower does not know (a
 builder worktree never is: use `afx cleanup`), one still running (anything a stop left behind is
 listed), a symbolic link, a filesystem root, the home directory, the Site Manager's home, the
 agent-farm directory, a directory inside or holding another workspace, a tree holding a mount

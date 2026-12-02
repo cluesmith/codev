@@ -24,6 +24,22 @@ export interface WorkspaceRemovalCheck {
   remains: string[];
   /** Every other workspace Tower knows (builder worktrees excluded), for the nesting checks. */
   otherWorkspaces: string[];
+  /**
+   * Mail its agents sent that has not left yet, which the purge cancels (architect's ruling,
+   * 2 Dec 2026). Absent from a Tower older than this, which cancels none.
+   */
+  unsent?: UnsentMail;
+}
+
+/**
+ * Mail a workspace's agents sent that has not left yet. Removal cancels it: each is dismissed,
+ * kept as history and never sent, since its sender no longer exists to be answered.
+ */
+export interface UnsentMail {
+  /** Messages waiting at this Tower for another Tower (`peer_outbox`, held). */
+  peerMessages: number;
+  /** Delayed sends (`afx send --delay`) not yet due. */
+  delayedSends: number;
 }
 
 /** How many records of each kind the purge removed, and how much held mail it dismissed. */
@@ -36,6 +52,17 @@ export interface PurgeCounts {
   cronTasks: number;
   peerGrants: number;
   heldMailDismissed: number;
+  /** Absent from a Tower older than the cancellation, as {@link WorkspaceRemovalCheck.unsent} is. */
+  cancelled?: CancelledMail;
+}
+
+/** The unsent mail the purge cancelled. */
+export interface CancelledMail extends UnsentMail {
+  /**
+   * Messages for another Tower whose relay call was in flight at the purge: the peer may be
+   * accepting one at that moment, so its answer decides it, as for `afx inbox dismiss`.
+   */
+  peerMessagesInFlight: string[];
 }
 
 export type RemoveRecordsRefusal = 'BAD_REQUEST' | 'NOT_KNOWN' | 'RUNNING' | 'DIRECTORY_EXISTS';

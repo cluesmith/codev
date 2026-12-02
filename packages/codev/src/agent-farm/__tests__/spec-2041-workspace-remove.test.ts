@@ -6,7 +6,11 @@
  * - Refused always: a workspace Tower does not know (a builder worktree included), one that is
  *   running, a symbolic link, a filesystem root, the home directory, the Site Manager's home,
  *   the agent-farm directory (inside or holding it), a target holding or inside another
- *   workspace, and a tree holding a mount point (an injected `lstat`) or, on Windows, a junction.
+ *   workspace, and a tree holding a mount point (an injected `lstat`) or an entry whose kind
+ *   cannot be determined. Links, Windows junctions included, are listed with their targets and
+ *   removed as links (architect's ruling, 2 Dec 2026).
+ * - The unsent mail Tower will cancel (messages for another Tower, delayed sends not yet due) is
+ *   in the dry run, and what was cancelled in the result.
  * - Refused unless `--force`: uncommitted, untracked, stashed and unpushed work (no remote, a
  *   branch ahead, a detached HEAD), in the workspace, a builder worktree and a submodule, and a
  *   directory that is not a git repository.
@@ -627,3 +631,53 @@ async function closedPort(): Promise<number> {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   return port;
 }
+
+describe("Spec 2041 — unsent mail in the report and the result (architect's ruling, 2 Dec 2026)", () => {
+  function towerWithUnsent(ws: string, unsent: { peerMessages: number; delayedSends: number } | undefined, inFlight: string[] = []) {
+    const stand = standInTower([ws]);
+    const tower = async (request: RemoveRecordsRequest): Promise<RemoveRecordsResponse> => {
+      const answer = await stand.tower(request);
+      if (answer.ok && answer.dryRun) return { ...answer, check: { ...answer.check, ...(unsent ? { unsent } : {}) } };
+      if (answer.ok && !answer.dryRun && unsent) {
+        return { ...answer, purged: { ...answer.purged, cancelled: { ...unsent, peerMessagesInFlight: inFlight } } };
+      }
+      return answer;
+    };
+    return tower;
+  }
+
+  it('the dry run says how much is cancelled before --yes', async () => {
+    const ws = cleanWorkspace();
+    const result = await workspaceRemove({ workspace: ws }, deps(towerWithUnsent(ws, { peerMessages: 2, delayedSends: 1 })));
+    expect(result.report.unsent).toEqual({ peerMessages: 2, delayedSends: 1 });
+    expect(formatReport(result.report, {})).toContain(
+      'Mail its agents sent that has not left yet is cancelled (dismissed, kept as history, never sent): '
+      + '2 messages waiting for another Tower and 1 delayed send not yet due.',
+    );
+  });
+
+  it('says nothing of it when there is none, or when Tower (an older one) does not say', async () => {
+    const ws = cleanWorkspace();
+    for (const unsent of [{ peerMessages: 0, delayedSends: 0 }, undefined]) {
+      const result = await workspaceRemove({ workspace: ws }, deps(towerWithUnsent(ws, unsent)));
+      expect(formatReport(result.report, {}).join('\n')).not.toContain('Mail its agents sent');
+    }
+  });
+
+  it('the result says what was cancelled, and names a message left to its answer', async () => {
+    const ws = cleanWorkspace();
+    vi.mocked(logger.info).mockClear();
+    vi.mocked(logger.warn).mockClear();
+    const result = await workspaceRemove(
+      { workspace: ws, yes: true },
+      deps(towerWithUnsent(ws, { peerMessages: 1, delayedSends: 0 }, ['msg-2'])),
+    );
+    expect(result.outcome).toBe('removed');
+    const info = vi.mocked(logger.info).mock.calls.map((call) => call[0]);
+    expect(info).toContain('Unsent mail cancelled: 1 message for another Tower, 0 delayed sends.');
+    const warned = vi.mocked(logger.warn).mock.calls.map((call) => call[0]);
+    expect(warned).toEqual([
+      'Message msg-2 was being sent to another Tower at that moment, so its answer decides it. If it stays held, `afx inbox dismiss msg-2` ends it.',
+    ]);
+  });
+});

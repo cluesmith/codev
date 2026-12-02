@@ -6,15 +6,22 @@
  * a terminal-session row, a shellper working in its tree, or a process table it cannot read).
  * Once the directory is gone and nothing runs, it removes every record kind in one transaction
  * and dismisses held mail, leaving every other workspace's records and the delivered history.
+ *
+ * Unsent mail (architect's ruling, 2 Dec 2026): what the workspace's agents sent that has not left
+ * yet, messages waiting for another Tower and delayed sends not yet due, is counted by the check
+ * and cancelled by the purge, dismissed and kept; a message whose relay call is in flight is left
+ * to its answer and named.
  */
 
 import { describe, it, expect } from 'vitest';
 import Database from 'better-sqlite3';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { enqueue, markDelivered } from '../db/mailbox.js';
-import { putGrant, listGrants } from '../peer/store.js';
+import { getOutbox, insertOutbox, putGrant, listGrants, resolveOutbox } from '../peer/store.js';
+import { heldOutboxForWorkspace } from '../peer/surfaces.js';
 import {
   answerRemoveRecords,
+  type PeerOutboxPort,
   type LiveTerminal,
   type TowerShellper,
   type WorkspaceRemovalDeps,
@@ -44,6 +51,21 @@ function seedWorkspace(db: Database.Database, workspacePath: string): void {
   markDelivered(db, delivered.id, T0);
 }
 
+/**
+ * The outbox as Tower wires it, over the real rows: held messages found by the sending
+ * workspace, dismissed as `Outbox.dismiss` does, except one whose relay call is "in flight".
+ */
+function outboxOver(db: Database.Database, inFlight: ReadonlySet<string> = new Set()): PeerOutboxPort {
+  return {
+    heldFrom: (workspacePath) => heldOutboxForWorkspace(db, workspacePath).map((row) => row.messageId),
+    dismiss: (messageId) => {
+      if (inFlight.has(messageId)) return 'in-flight';
+      const done = resolveOutbox(db, messageId, { state: 'dismissed', outcome: null, reason: null, attempted: false }, T0 + 1000);
+      return done ? 'dismissed' : 'not-held';
+    },
+  };
+}
+
 function setup(overrides: Partial<WorkspaceRemovalDeps> = {}) {
   const db = new Database(':memory:');
   db.exec(GLOBAL_SCHEMA);
@@ -58,9 +80,38 @@ function setup(overrides: Partial<WorkspaceRemovalDeps> = {}) {
     towerShellpers: async () => [],
     exists: () => false,
     now: () => T0 + 1000,
+    peerOutbox: outboxOver(db),
     ...overrides,
   };
   return { db, deps };
+}
+
+const NO_UNSENT = { peerMessages: 0, delayedSends: 0 };
+
+/** A message from `workspacePath`'s architect waiting here for the peer. */
+function waitingForPeer(db: Database.Database, messageId: string, workspacePath: string): void {
+  insertOutbox(db, {
+    messageId,
+    peerTowerId: PEER,
+    toAddress: 'afx://far/ws:architect',
+    fromAddress: null,
+    payload: new Uint8Array([1]),
+    sentAt: T0,
+    fromWorkspacePath: workspacePath,
+    fromAgent: 'architect',
+  }, T0);
+}
+
+/** A delayed send from `from`'s architect to `to`'s, due at `notBefore`. */
+function delayedSend(db: Database.Database, from: string, to: string, notBefore: number): string {
+  return enqueue(db, {
+    workspacePath: to, toAgent: 'architect', body: 'b', formattedMessage: 'f', reason: null,
+    fromAgent: 'architect', fromWorkspace: from, notBefore,
+  }, T0).id;
+}
+
+function statusOf(db: Database.Database, id: string): string {
+  return (db.prepare('SELECT status FROM mailbox WHERE id = ?').get(id) as { status: string }).status;
 }
 
 function count(db: Database.Database, table: string, workspacePath: string): number {
@@ -144,7 +195,7 @@ describe('Spec 2041 — the purge route, once the directory is gone and nothing 
     const answer = await answerRemoveRecords({ workspacePath: WS, dryRun: true }, deps);
     expect(answer).toEqual({
       status: 200,
-      body: { ok: true, dryRun: true, check: { workspacePath: WS, remains: [], otherWorkspaces: [OTHER] } },
+      body: { ok: true, dryRun: true, check: { workspacePath: WS, remains: [], otherWorkspaces: [OTHER], unsent: NO_UNSENT } },
     });
     expectUntouched(db, WS);
   });
@@ -167,6 +218,7 @@ describe('Spec 2041 — the purge route, once the directory is gone and nothing 
           cronTasks: 1,
           peerGrants: 1,
           heldMailDismissed: 2,
+          cancelled: { peerMessages: 0, delayedSends: 0, peerMessagesInFlight: [] },
         },
       },
     });
@@ -179,5 +231,80 @@ describe('Spec 2041 — the purge route, once the directory is gone and nothing 
     expect(mail.filter((m) => m.status === 'dismissed').every((m) => m.resolved_at === T0 + 1000)).toBe(true);
 
     expectUntouched(db, OTHER);
+  });
+});
+
+describe("Spec 2041 — unsent mail is cancelled (architect's ruling, 2 Dec 2026)", () => {
+  const DUE_LATER = T0 + 60 * 60 * 1000;
+
+  function seedUnsent(db: Database.Database) {
+    waitingForPeer(db, 'msg-ws-1', WS);
+    waitingForPeer(db, 'msg-ws-2', WS);
+    waitingForPeer(db, 'msg-other', OTHER);
+    return {
+      undue: delayedSend(db, WS, OTHER, DUE_LATER),
+      // Already due: it waits in the recipient's mailbox, sent; its delivery is the recipient's.
+      due: delayedSend(db, WS, OTHER, T0),
+      fromOther: delayedSend(db, OTHER, OTHER, DUE_LATER),
+    };
+  }
+
+  it('the check counts what the workspace sent that has not left, and changes nothing', async () => {
+    const { db, deps } = setup({ exists: () => true });
+    const ids = seedUnsent(db);
+    const answer = await answerRemoveRecords({ workspacePath: WS, dryRun: true }, deps);
+    expect(answer.body).toMatchObject({ ok: true, dryRun: true, check: { unsent: { peerMessages: 2, delayedSends: 1 } } });
+    expect(getOutbox(db, 'msg-ws-1')!.state).toBe('held');
+    expect(statusOf(db, ids.undue)).toBe('held');
+  });
+
+  it('a workspace Tower does not know has none counted: nothing of it would be purged', async () => {
+    const { db, deps } = setup();
+    seedUnsent(db);
+    const answer = await answerRemoveRecords({ workspacePath: '/work/unknown', dryRun: true }, deps);
+    expect(answer.body).toEqual({ ok: true, dryRun: true, check: { workspacePath: null, remains: [], otherWorkspaces: [WS, OTHER] } });
+  });
+
+  it("the purge dismisses its messages for other Towers and its delayed sends not yet due, leaving everyone else's", async () => {
+    const { db, deps } = setup();
+    const ids = seedUnsent(db);
+    const answer = await answerRemoveRecords({ workspacePath: WS }, deps);
+    expect(answer.body).toMatchObject({
+      ok: true,
+      purged: { cancelled: { peerMessages: 2, delayedSends: 1, peerMessagesInFlight: [] } },
+    });
+    expect(getOutbox(db, 'msg-ws-1')!.state).toBe('dismissed');
+    expect(getOutbox(db, 'msg-ws-2')!.state).toBe('dismissed');
+    expect(getOutbox(db, 'msg-other')!.state).toBe('held');
+    expect(statusOf(db, ids.undue)).toBe('dismissed');
+    expect(statusOf(db, ids.due)).toBe('held');
+    expect(statusOf(db, ids.fromOther)).toBe('held');
+  });
+
+  it('a message whose relay call is in flight is left to its answer, and named', async () => {
+    const { db, deps } = setup();
+    seedUnsent(db);
+    deps.peerOutbox = outboxOver(db, new Set(['msg-ws-2']));
+    const answer = await answerRemoveRecords({ workspacePath: WS }, deps);
+    expect(answer.body).toMatchObject({ purged: { cancelled: { peerMessages: 1, peerMessagesInFlight: ['msg-ws-2'] } } });
+    expect(getOutbox(db, 'msg-ws-2')!.state).toBe('held');
+  });
+
+  it('tells Tower once the records are purged, and not on a refusal or a dry run', async () => {
+    const told: string[] = [];
+    const { deps } = setup({ onPurged: () => told.push('purged') });
+    await answerRemoveRecords({ workspacePath: WS, dryRun: true }, deps);
+    await answerRemoveRecords({ workspacePath: WS }, { ...deps, exists: () => true });
+    expect(told).toEqual([]);
+    await answerRemoveRecords({ workspacePath: WS }, deps);
+    expect(told).toEqual(['purged']);
+  });
+
+  it('an outbox that fails stops the purge before any record is removed', async () => {
+    const { db, deps } = setup();
+    seedUnsent(db);
+    deps.peerOutbox = { ...outboxOver(db), dismiss: () => { throw new Error('outbox down'); } };
+    await expect(answerRemoveRecords({ workspacePath: WS }, deps)).rejects.toThrow('outbox down');
+    expectUntouched(db, WS);
   });
 });

@@ -168,6 +168,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx workspace remov
       cronTasks: 1,
       peerGrants: 1,
       heldMailDismissed: 1,
+      // Nothing it sent was waiting to leave (architect's ruling of 2 Dec: such mail is cancelled).
+      cancelled: { peerMessages: 0, delayedSends: 0, peerMessagesInFlight: [] },
     });
   }, 60_000);
 });

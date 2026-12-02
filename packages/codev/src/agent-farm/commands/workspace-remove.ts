@@ -49,6 +49,7 @@ import {
   type PurgeCounts,
   type RemoveRecordsRequest,
   type RemoveRecordsResponse,
+  type UnsentMail,
 } from '../lib/workspace-removal-contract.js';
 import { logger } from '../utils/logger.js';
 import { siteManagerHome } from '../utils/site-manager-home.js';
@@ -440,6 +441,8 @@ export interface RemovalReport {
   tree: TreeFacts | null;
   builderWorktrees: string[];
   ignored: IgnoredSummary[];
+  /** Mail its agents sent that has not left yet, which the purge cancels; null when Tower does not say. */
+  unsent: UnsentMail | null;
 }
 
 /** Ask Tower: the check (`dryRun`), or the purge. Throws when Tower gives no answer of its own. */
@@ -516,6 +519,7 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
     tree: null,
     builderWorktrees: [],
     ignored: [],
+    unsent: null,
   };
 
   let stats: fs.Stats | null = null;
@@ -557,6 +561,7 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
   if (!answer.dryRun) throw new Error('Tower answered the check with a purge result');
   const check = answer.check;
   report.workspacePath = check.workspacePath;
+  report.unsent = check.unsent ?? null;
 
   if (check.workspacePath === null) {
     report.refusals.push(
@@ -626,6 +631,8 @@ export function formatReport(report: RemovalReport, options: { force?: boolean }
   }
   if (report.workspacePath !== null) {
     lines.push("Then Tower's records of it: its registry entry (it leaves Recent), architect and builder records, file tabs, cron state and peer grants; mail still held for its agents is dismissed.");
+    const unsent = formatUnsent(report.unsent);
+    if (unsent !== null) lines.push(unsent);
   }
   if (report.refusals.length > 0) {
     lines.push('Refused (no flag overrides these):');
@@ -637,6 +644,16 @@ export function formatReport(report: RemovalReport, options: { force?: boolean }
   }
   for (const note of report.notes) lines.push(note);
   return lines;
+}
+
+/** The unsent mail the purge would cancel, as a line; null when there is none, or Tower does not say. */
+function formatUnsent(unsent: UnsentMail | null): string | null {
+  if (unsent === null) return null;
+  const parts: string[] = [];
+  if (unsent.peerMessages > 0) parts.push(`${plural(unsent.peerMessages, 'message')} waiting for another Tower`);
+  if (unsent.delayedSends > 0) parts.push(`${plural(unsent.delayedSends, 'delayed send')} not yet due`);
+  if (parts.length === 0) return null;
+  return `Mail its agents sent that has not left yet is cancelled (dismissed, kept as history, never sent): ${parts.join(' and ')}.`;
 }
 
 /** How many links inside the tree the report lists by name; every link leading out is listed. */
@@ -757,5 +774,16 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
     `Tower's records removed: registry ${p.registry}, architects ${p.architects}, builders ${p.builders}, terminal sessions ${p.terminalSessions}, `
     + `file tabs ${p.fileTabs}, cron tasks ${p.cronTasks}, peer grants ${p.peerGrants}; held mail dismissed ${p.heldMailDismissed}.`,
   );
+  if (p.cancelled !== undefined) {
+    const c = p.cancelled;
+    if (c.peerMessages > 0 || c.delayedSends > 0) {
+      logger.info(`Unsent mail cancelled: ${plural(c.peerMessages, 'message')} for another Tower, ${plural(c.delayedSends, 'delayed send')}.`);
+    }
+    for (const id of c.peerMessagesInFlight) {
+      logger.warn(
+        `Message ${id} was being sent to another Tower at that moment, so its answer decides it. If it stays held, \`afx inbox dismiss ${id}\` ends it.`,
+      );
+    }
+  }
   return { outcome: 'removed', report, purged: p };
 }

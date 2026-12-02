@@ -780,6 +780,11 @@ Confirmed by the owner at the first spec review: it starts automatically, in bot
   a stop), file tabs, cron task state and peer grants. Held mail addressed to its agents is
   dismissed (kept as history, never delivered); delivered mail history is kept. Nothing is left
   that could later resolve to an agent of the removed workspace.
+  *Architect's ruling, 2 Dec 2026:* mail its agents sent that has not left yet is cancelled the
+  same way (dismissed, an existing end state, kept as history and never sent): messages waiting
+  at this Tower for another Tower (through the outbox; one whose relay call is in flight is left
+  to its answer and named) and delayed sends not yet due. The dry run counts both. No new state,
+  schema change or peer-contract change.
 - **Refused always, no flag overrides:**
   - a target that is not a workspace Tower knows (builder worktrees are not targets; `afx cleanup`
     owns those);

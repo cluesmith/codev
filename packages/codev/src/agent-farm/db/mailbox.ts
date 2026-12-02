@@ -927,6 +927,18 @@ export function dismissHeldForWorkspace(
 }
 
 /**
+ * The delayed sends not yet due, with the workspace each was sent from (Spec 2041: removing a
+ * workspace cancels its agents' unsent mail). A remote row never has a `not_before`.
+ */
+export function listUndueSends(db: Database.Database, now: number = Date.now()): Array<{ id: string; fromWorkspace: string }> {
+  return db
+    .prepare(
+      "SELECT id, from_workspace AS fromWorkspace FROM mailbox WHERE status = 'held' AND not_before > ? AND from_workspace IS NOT NULL ORDER BY created_at ASC, id ASC"
+    )
+    .all(now) as Array<{ id: string; fromWorkspace: string }>;
+}
+
+/**
  * Transition a held row to `dismissed` (operator-cleared via `afx inbox dismiss`).
  * The why-held reason is preserved for audit. Returns true if it transitioned;
  * a dismissed row is never delivered. Spec 1967: it clears `release_hold`, and a remote
