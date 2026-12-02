@@ -494,3 +494,21 @@ once (load ~4): 11434 passed, 2 failed (those two guards, since fixed and re-run
 - claude 4, for the review: the attach client's warn and error lines print after raw mode,
   among the harness's screen; and `stopped` with "Tower has not started it yet" shows during
   Tower's boot.
+
+### Phase 4 consultation, iteration 2 (codex APPROVE, claude COMMENT)
+
+- codex approved with no issues (99 s; no sign-in failure, the same behaviour as before).
+- claude 1, **fixed**: a race in the relaunch guard. The baseline was taken at
+  `session-restart`. In the same exit dispatch the terminal then draws its
+  "[Process exited — restarting...]" notice, which moves its last-output time. Across a
+  millisecond boundary, the next reading took the exited harness's last ready screen as the new
+  launch's prompt.
+  - The baseline is now taken on `setImmediate`, after that dispatch, and every reading is
+    stale until then.
+  - The new test moves the clock 1 ms and bumps the last-output time after the event. It failed
+    against the old baseline and passes now.
+- claude 2, **not a defect**: it said `stopOnce`'s `deleteTerminalSession` is unguarded. That
+  function (tower-terminals.ts) catches and logs its own errors, so `siteManagerAction` still
+  never throws.
+- claude 3, PR 2's page: the landing page uses the SSE `type` as its toast class, so the not-ready
+  toast gets an unknown class, as `mailbox-escalation` already does.

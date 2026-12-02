@@ -336,6 +336,22 @@ describe('Spec 2041 — readiness after the harness is relaunched', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it('the terminal\'s own restart notice, drawn a millisecond on, is not the new launch\'s output', async () => {
+    await startSiteManager();
+    await vi.advanceTimersByTimeAsync(0);
+    shellper.emit('session-restart', liveSessionKey(), { restartCount: 1, delay: 2_000 });
+    // In the same exit dispatch the terminal draws "[Process exited — restarting...]": its
+    // last-output time moves, here across a millisecond boundary, while the screen still holds
+    // the exited harness's ready prompt.
+    vi.setSystemTime(Date.now() + 1);
+    current().lastDataAt = Date.now();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(getSiteManagerStatus().state).toBe('starting');
+    current().draw('ready');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(getSiteManagerStatus()).toMatchObject({ state: 'running', readinessKnown: true });
+  });
+
   it('a relaunch of another session is not the Site Manager\'s', async () => {
     await startSiteManager();
     await vi.advanceTimersByTimeAsync(0);

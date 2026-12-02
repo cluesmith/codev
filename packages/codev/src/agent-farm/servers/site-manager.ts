@@ -365,8 +365,14 @@ const RELAUNCH_EVENTS = ['session-restart', 'session-fresh-restart'] as const;
 function onHarnessRelaunch(sessionKey: string): void {
   const live = _live;
   if (!live || live.sessionKey !== sessionKey || !live.ptySession || !live.profile) return;
+  const ptySession = live.ptySession;
   _deps?.log('INFO', "The Site Manager's harness is being relaunched; watching for its ready prompt again");
-  watchLaunch(live, live.ptySession, live.profile, Date.now());
+  // The terminal draws its own restart notice in the same exit dispatch, after this event, and
+  // that bumps its last-output time. The baseline is taken once the dispatch has run, so only the
+  // new harness's output counts; until then every reading is stale.
+  const relaunch: Relaunch = { outputAfter: null };
+  setImmediate(() => { relaunch.outputAfter = ptySession.lastDataAt; });
+  watchLaunch(live, ptySession, live.profile, relaunch);
 }
 
 export function initSiteManager(deps: SiteManagerDeps): void {
@@ -448,14 +454,17 @@ function goLive(terminalId: string, sessionKey: string, harness: string | null, 
   watchLaunch(live, ptySession, profile, null);
 }
 
+/** A relaunch's output baseline: null until it is taken. */
+interface Relaunch { outputAfter: number | null }
+
 /**
  * Watch one launch of the live Site Manager's harness for its ready prompt: *starting* until it
  * appears, *not ready* past the grace period (one notification for this launch), *unknown*
- * when the screen cannot be read. `outputAfter`, for a relaunch: readings count only once the
- * terminal has drawn since then, so the screen its exited harness left behind is never read as
- * the new launch's.
+ * when the screen cannot be read. For a relaunch, readings count only once the terminal has
+ * drawn after its baseline, so the screen the exited harness left behind is never read as the
+ * new launch's.
  */
-function watchLaunch(live: LiveSiteManager, ptySession: PtySession, profile: GateProfile, outputAfter: number | null): void {
+function watchLaunch(live: LiveSiteManager, ptySession: PtySession, profile: GateProfile, relaunch: Relaunch | null): void {
   const { harness } = live;
   live.readiness?.cancel();
   live.readiness = null;
@@ -469,7 +478,7 @@ function watchLaunch(live: LiveSiteManager, ptySession: PtySession, profile: Gat
   let notified = false;
   const watch = watchReadiness({
     graceMs,
-    sample: async () => (outputAfter !== null && ptySession.lastDataAt <= outputAfter
+    sample: async () => (relaunch && (relaunch.outputAfter === null || ptySession.lastDataAt <= relaunch.outputAfter)
       ? { kind: 'not-ready' }
       : readScreenReadiness(ptySession, profile)),
     onReady: () => {
