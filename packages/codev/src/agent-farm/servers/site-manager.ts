@@ -160,6 +160,13 @@ let _live: LiveSiteManager | null = null;
 let _status: SiteManagerStatus = initialStatus();
 /** One start at a time, so a start never yields two Site Managers. */
 let _starting: Promise<void> | null = null;
+/**
+ * Every terminal that has been the Site Manager's in this Tower. Listings leave these out for
+ * as long as the terminal manager holds them: an exited terminal stays there a while after
+ * `_live` clears, and a stop clears `_live` before its terminal is gone. Terminal ids are never
+ * reused, so remembering them is safe.
+ */
+const _siteManagerTerminals = new Set<string>();
 
 function initialStatus(): SiteManagerStatus {
   return { state: 'stopped', reason: 'Tower has not started it yet', terminalId: null, since: new Date().toISOString() };
@@ -174,6 +181,7 @@ export function shutdownSiteManager(): void {
   _deps = null;
   _live = null;
   _starting = null;
+  _siteManagerTerminals.clear();
   _status = initialStatus();
 }
 
@@ -186,9 +194,12 @@ export function getSiteManagerTerminalId(): string | null {
   return _live?.terminalId ?? null;
 }
 
-/** Whether `terminalId` is the Site Manager's: listings that show workspace terminals leave it out. */
+/**
+ * Whether `terminalId` is, or was, the Site Manager's: listings that show workspace terminals
+ * leave it out, live or exited.
+ */
 export function isSiteManagerTerminal(terminalId: string): boolean {
-  return _live !== null && _live.terminalId === terminalId;
+  return _siteManagerTerminals.has(terminalId);
 }
 
 function setStatus(state: SiteManagerSessionState, details: { reason?: string; harness?: string } = {}): void {
@@ -439,9 +450,7 @@ export async function adoptSiteManagerSessions(rows: DbTerminalSession[]): Promi
     deps.log('WARN', 'Shellper manager not initialized; cannot reconnect the Site Manager');
     return;
   }
-  // Recreated if it went missing, so the restart options (which write the role there) can be
-  // built and a reconnected Site Manager keeps its auto-restart.
-  const home = ensureSiteManagerHome(deps.agentFarmDir);
+  const home = siteManagerHome(deps.agentFarmDir);
 
   for (const row of rows) {
     if (!row.shellper_socket || row.shellper_pid === null || row.shellper_start_time === null) {
@@ -454,6 +463,9 @@ export async function adoptSiteManagerSessions(rows: DbTerminalSession[]): Promi
     let restartOptions: ReconnectRestartOptions | undefined;
     if (keep && settings?.enabled) {
       try {
+        // Recreated if it went missing, so the restart options (which write the role there)
+        // can be built and a reconnected Site Manager keeps its auto-restart.
+        ensureSiteManagerHome(deps.agentFarmDir);
         restartOptions = buildSiteManagerRestartOptions({
           shell: settings.shell, home, towerPort: deps.towerPort, includeFreshLaunch: true, log: deps.log,
         });
@@ -491,6 +503,7 @@ export async function adoptSiteManagerSessions(rows: DbTerminalSession[]): Promi
     const replay = await client.waitForReplay();
     const manager = getTerminalManager();
     const identitySeed = row.command ?? restartOptions?.command ?? null;
+    _siteManagerTerminals.add(row.id);
     manager.createSessionRaw({ label: SITE_MANAGER_LABEL, cwd: row.cwd ?? home, id: row.id, command: identitySeed ?? undefined });
     const ptySession = manager.getSession(row.id);
     if (ptySession) {
@@ -623,6 +636,7 @@ async function spawnSiteManager(deps: SiteManagerDeps, shell: SiteManagerShell):
     const manager = getTerminalManager();
     const created = manager.createSessionRaw({ label: SITE_MANAGER_LABEL, cwd: home, command, args: launch.args });
     terminalId = created.id;
+    _siteManagerTerminals.add(created.id);
     const ptySession = manager.getSession(created.id);
     if (ptySession) {
       ptySession.attachShellper(client, replay, info.pid, sessionKey);

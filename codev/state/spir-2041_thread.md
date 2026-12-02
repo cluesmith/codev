@@ -343,6 +343,23 @@ once (load ~4): 11434 passed, 2 failed (those two guards, since fixed and re-run
     - The reconnect path recreates a missing home (`ensureSiteManagerHome`), so a reconnected
       Site Manager keeps its auto-restart (Claude).
     - The conformance check accepts the assignment form too (Claude).
-  - **Carried to phase 4.** `isSiteManagerTerminal` follows `_live`, so `stop` must clear
-    `_live` only after the terminal has left the terminal manager, or the listings could show
-    it in between.
+  - **Carried to phase 4, then settled in iteration 2.** `isSiteManagerTerminal` followed
+    `_live`, so a `stop` could have shown the terminal in the listings in between. See below.
+- **Phase 3 review (iteration 2).** Codex and Claude both APPROVE. Claude left five
+  non-blocking notes. Three are fixed in place after the approval, one is deliberately left
+  as is, and one goes to phase 4:
+  - Fixed (1): listings leave out every terminal that has been the Site Manager's, not just
+    the live one. The terminal manager keeps an exited terminal for 30 s after `_live` clears,
+    so the old check would have listed a dead Site Manager with an empty workspace. A set of
+    its terminal ids replaces the `_live` test. Terminal ids are never reused, so this is safe.
+    It also settles the phase 4 `stop` ordering. A unit test fires the exit and checks the
+    terminal stays out.
+  - Fixed (3): the reconnect path recreates the home only when it keeps the Site Manager,
+    not when it is configured off.
+  - Fixed (5): a test that `CODEV_SKIP_RESUME=1` forces a fresh conversation, as it does for
+    architects.
+  - Left as is (2): the reconnect commits even when `getSession` returns null. It does so
+    right after `createSessionRaw` with the same id, which cannot return null in practice, and
+    the workspace reconcile does the same (`if (ptySession)`, then saves the row).
+  - Phase 4 (4): `setStatus` carries the harness into *off* and *failed*. Phase 4 owns the
+    status contract and settles it there.

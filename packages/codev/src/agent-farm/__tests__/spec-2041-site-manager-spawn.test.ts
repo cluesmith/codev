@@ -43,7 +43,7 @@ vi.mock('../servers/tower-terminals.js', async (importOriginal) => {
   };
 });
 
-const { initSiteManager, shutdownSiteManager, startSiteManager, getSiteManagerStatus, getSiteManagerTerminalId } =
+const { initSiteManager, shutdownSiteManager, startSiteManager, getSiteManagerStatus, getSiteManagerTerminalId, isSiteManagerTerminal } =
   await import('../servers/site-manager.js');
 
 const SHELLPER_INFO = { pid: 424_242, startTime: 1, socketPath: '/var/run/codev/sm.sock', shellperSessionId: 'shellper-sm', secret: 'k' };
@@ -51,6 +51,9 @@ const SHELLPER_INFO = { pid: 424_242, startTime: 1, socketPath: '/var/run/codev/
 let root: string;
 let savedEnv: Record<string, string | undefined>;
 let client: { waitForReplay: ReturnType<typeof vi.fn> };
+/** The fake terminal; `exitHandlers` are what `watchExit` registered on it. */
+let pty: { attachShellper: ReturnType<typeof vi.fn>; on: ReturnType<typeof vi.fn>; restartOnExit: boolean; command: string };
+let exitHandlers: Array<(code?: number, signal?: string | null) => void>;
 let shellper: Record<string, ReturnType<typeof vi.fn>>;
 const log = vi.fn();
 
@@ -65,9 +68,18 @@ beforeEach(() => {
   holder.rolePath = path.join(root, 'site-manager.md');
   fs.writeFileSync(holder.rolePath, 'ROLE');
   holder.failSave = false;
+  exitHandlers = [];
+  pty = {
+    attachShellper: vi.fn(),
+    on: vi.fn((event: string, handler: (code?: number, signal?: string | null) => void) => {
+      if (event === 'exit') exitHandlers.push(handler);
+    }),
+    restartOnExit: false,
+    command: process.execPath,
+  };
   holder.manager = {
     createSessionRaw: vi.fn(() => ({ id: 'sm-terminal' })),
-    getSession: vi.fn(() => ({ attachShellper: vi.fn(), on: vi.fn(), restartOnExit: false, command: process.execPath })),
+    getSession: vi.fn(() => pty),
     killSession: vi.fn(() => true),
     listSessions: vi.fn(() => []),
   };
@@ -135,6 +147,19 @@ describe('Spec 2041 — a failed Site Manager spawn is rolled back', () => {
     expect(getSiteManagerTerminalId()).toBeNull();
     expect(getSiteManagerStatus()).toMatchObject({ state: 'failed', reason: 'database is locked' });
     expect(smRows()).toEqual([]);
+  });
+
+  it('its terminal stays out of the listings after it ends, while the terminal manager still holds it', async () => {
+    await startSiteManager();
+    expect(isSiteManagerTerminal('sm-terminal')).toBe(true);
+
+    for (const handler of exitHandlers) handler(1, null);
+
+    expect(getSiteManagerTerminalId()).toBeNull();
+    expect(getSiteManagerStatus().state).toBe('failed');
+    expect(isSiteManagerTerminal('sm-terminal')).toBe(true);
+    expect(smRows()).toEqual([]);
+    expect(isSiteManagerTerminal('some-workspace-terminal')).toBe(false);
   });
 
   it('after a rolled-back spawn, the next start makes the one Site Manager', async () => {

@@ -124,6 +124,20 @@ describe('what the launch does with that verdict (test 15b)', () => {
     expect(launch.sessionId).toBe(SID);
   });
 
+  it('CODEV_SKIP_RESUME=1 forces a fresh conversation, as for architects (#1149)', () => {
+    const saved = process.env.CODEV_SKIP_RESUME;
+    process.env.CODEV_SKIP_RESUME = '1';
+    try {
+      const launch = resolveSiteManagerLaunch({ shell, home: smHome, role, storedSessionId: SID, foreignHolder: false, homeDir });
+      expect(launch.resumed).toBe(false);
+      expect(launch.sessionId).not.toBe(SID);
+      expect(launch.args).toEqual(['--session-id', launch.sessionId, '--append-system-prompt', 'ROLE']);
+    } finally {
+      if (saved === undefined) delete process.env.CODEV_SKIP_RESUME;
+      else process.env.CODEV_SKIP_RESUME = saved;
+    }
+  });
+
   it('held by a foreign process: a fresh conversation, with the role, and a new id', () => {
     const launch = resolveSiteManagerLaunch({ shell, home: smHome, role, storedSessionId: SID, foreignHolder: true, homeDir });
     expect(launch.resumed).toBe(false);
