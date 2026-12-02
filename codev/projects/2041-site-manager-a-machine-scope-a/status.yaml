@@ -15,8 +15,19 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 1
-build_complete: true
-history: []
+iteration: 2
+build_complete: false
+history:
+  - iteration: 1
+    build_output: ''
+    reviews:
+      - model: codex
+        verdict: REQUEST_CHANGES
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-plan-iter1-codex.txt
+      - model: claude
+        verdict: COMMENT
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-plan-iter1-claude.txt
 started_at: '2026-12-02T00:25:51.268Z'
-updated_at: '2026-12-02T04:47:45.595Z'
+updated_at: '2026-12-02T04:55:30.626Z'
