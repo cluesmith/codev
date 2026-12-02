@@ -89,11 +89,14 @@ import {
   crossWorkspaceOrigin,
   runningWorkspacePaths,
   peerSenderOf,
+  isSiteManagerSender,
   type MessageRecipient,
   type ResolveError,
   type ResolveResult,
   type SenderContext,
+  type SiteManagerResolveResult,
 } from './tower-messages.js';
+import { siteManagerHoldNote, siteManagerPresence } from './site-manager-presence.js';
 import { addressBook } from './tower-address-book.js';
 import { handleCommandRoute, COMMAND_ROUTE } from './command-relay.js';
 import { handleCanvasRoute, CANVAS_ROUTE_PREFIX } from './canvas-relay.js';
@@ -111,6 +114,7 @@ import {
   formatArchitectToBuilderMessage,
   formatBuilderMessage,
   formatCrossWorkspaceMessage,
+  formatSiteManagerMessage,
   formatUserViaVsCodeMessage,
   formatUserViaDecisionsTabMessage,
   isSafeSenderId,
@@ -122,7 +126,7 @@ import {
 import type { PtySession } from '../../terminal/pty-session.js';
 import { writeMessageToSession, writeEscapeToSession, writeStrategyForApp } from './message-write.js';
 import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession } from './mailbox-wiring.js';
-import { deliverAgentMailSerialized, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
+import { deliverAgentMailSerialized, scopeLabel, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
 import { deliverCronMail, CRON_SENDER, type CronDeliveryResult } from './cron-delivery.js';
 import {
   enqueue as enqueueMailbox,
@@ -136,6 +140,7 @@ import {
   reportedReason as reportedMailboxReason,
   reportedDetail as reportedMailboxDetail,
   type EnqueueInput,
+  type MailScope,
 } from '../db/mailbox.js';
 import type { DbMailbox, MailboxReason } from '../db/types.js';
 import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
@@ -2200,7 +2205,9 @@ function sendResolveError(res: http.ServerResponse, err: ResolveError): void {
  * stored under their SPECIFIC architect name (reverse-mapped from the terminal),
  * everything else under its resolved agent id.
  */
-function liveTargetIdentity(result: ResolveResult): { toAgent: string; isArchitectTarget: boolean } {
+function liveTargetIdentity(result: ResolveResult | SiteManagerResolveResult): { toAgent: string; isArchitectTarget: boolean } {
+  // The Site Manager (Spec 2041) is no architect, and is addressed by its one word.
+  if (result.workspacePath === null) return { toAgent: result.agent, isArchitectTarget: false };
   const archName = architectNameForTerminal(result.workspacePath, result.terminalId);
   return { toAgent: archName ?? result.agent, isArchitectTarget: archName !== null };
 }
@@ -2257,9 +2264,27 @@ function formatMessageForTarget(
   const { agent: toAgent, isArchitect: isArchitectTarget } = recipient;
   const from = sender.id;
 
+  // Spec 2041: a message from the Site Manager says so, with the reply that reaches it from
+  // anywhere on this Tower. It belongs to no workspace, so it sends with none.
+  if (from !== undefined && sender.workspace === UNKNOWN_SENDER_WORKSPACE && isSiteManagerSender({ id: from })) {
+    return formatSiteManagerMessage(toAgent, message, raw);
+  }
+
   if (!raw && from !== undefined && !NON_AGENT_SENDERS.has(from) && sender.workspace !== UNKNOWN_SENDER_WORKSPACE) {
     const origin = crossWorkspaceOrigin({ id: from, workspace: sender.workspace }, recipient);
     if (origin !== null) return formatCrossWorkspaceMessage(origin, toAgent, isArchitectTarget, message);
+  }
+
+  // Spec 2041: to the Site Manager from a sender with no address to give (none in a workspace,
+  // or not an agent): its header names the sender as it can, and carries no reply line, since
+  // the Site Manager writes only workspace-qualified addresses and this sender has none.
+  if (recipient.workspacePath === null) {
+    if (raw) return message;
+    // A plain shell sends as `architect` (or `architect:<name>`), and its header says so.
+    if (from === undefined || from === 'architect' || from.startsWith('architect:')) {
+      return formatArchitectMessage(toAgent, message, undefined, false, from);
+    }
+    return formatBuilderMessage(from, toAgent, message);
   }
 
   // #1494: a human's approval relayed by the VS Code extension gets its own
@@ -2407,7 +2432,7 @@ function holdAndRespond(
   const row = enqueueMailbox(getGlobalDb(), { ...input, reason });
   ctx.log(
     'INFO',
-    `Message held (${reason}) → ${input.toAgent} @ ${path.basename(input.workspacePath)} (mailbox ${row.id.slice(0, 8)}...)`,
+    `Message held (${reason}) → ${input.toAgent} @ ${scopeLabel(input.workspacePath)} (mailbox ${row.id.slice(0, 8)}...)`,
   );
   // A new held row appeared → refresh the held-count indicator (Spec 1313, Phase 7).
   ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: `held ${reason}` });
@@ -2425,7 +2450,28 @@ function holdAndRespond(
     detail: null,
     mailboxId: row.id,
     bodyLength: Buffer.byteLength(input.body, 'utf8'),
+    ...recipientNoteFor(input.workspacePath),
   });
+}
+
+/**
+ * Spec 2041 (R1): beside a hold on mail to the Site Manager, why it cannot take mail now, in
+ * words for a person: not ready (waiting on a prompt in its terminal), starting, stopped or
+ * failed. Additive and present only then; the hold's reason is unchanged.
+ */
+function recipientNoteFor(scope: MailScope): { recipientNote?: string } {
+  if (scope !== null) return {};
+  const presence = siteManagerPresence();
+  const note = presence === null ? null : siteManagerHoldNote(presence.state());
+  return note === null ? {} : { recipientNote: note };
+}
+
+/**
+ * The sender's workspace as a mailbox row records it: the Site Manager's own sends record
+ * none, since it belongs to none (Spec 2041); every other sender's is as given.
+ */
+function storedSenderWorkspace(sender: SenderContext, senderWorkspace: string): string | null {
+  return isSiteManagerSender(sender) ? null : senderWorkspace;
 }
 
 /** Machine-readable reason paired with `degraded: true` on an operator send response. */
@@ -2508,7 +2554,8 @@ function handleDelayedSend(
   const notBefore = now + deliverAfter * 1000;
 
   // Resolve to a canonical AGENT — live first, then registry (known agent, no live PTY yet).
-  let workspacePath: string;
+  // The scope is null for the Site Manager (Spec 2041).
+  let workspacePath: MailScope;
   let toAgent: string;
   let isArchitectTarget: boolean;
   let terminalId: string | null;
@@ -2549,7 +2596,7 @@ function handleDelayedSend(
     body: message,
     formattedMessage,
     fromAgent: from ?? null,
-    fromWorkspace: senderWorkspace,
+    fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
     noEnter,
     terminalId,
     notBefore,
@@ -2836,7 +2883,7 @@ async function handleSend(
               raw,
             ),
             fromAgent: from ?? null,
-            fromWorkspace: senderWorkspace,
+            fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
             noEnter,
             terminalId: null,
           },
@@ -2879,7 +2926,7 @@ async function handleSend(
         body: message,
         formattedMessage: formatMessageForTarget(recipient, frameSender, message, raw),
         fromAgent: from ?? null,
-        fromWorkspace: senderWorkspace,
+        fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
         noEnter,
         terminalId: result.terminalId,
       },
@@ -2910,7 +2957,7 @@ async function handleSend(
         body: message,
         formattedMessage: formatMessageForTarget(recipient, frameSender, message, raw),
         fromAgent: from ?? null,
-        fromWorkspace: senderWorkspace,
+        fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
         noEnter,
         terminalId: result.terminalId,
       },
@@ -2942,7 +2989,7 @@ async function handleSend(
     broadcastMessage({
       type: 'message',
       from: { project: path.basename(senderWorkspace), agent: from ?? 'unknown' },
-      to: { project: path.basename(result.workspacePath), agent: toAgent },
+      to: { ...(result.workspacePath === null ? {} : { project: path.basename(result.workspacePath) }), agent: toAgent },
       content: '<ESC>',
       metadata: { raw: true, source: 'api', escape: true },
       timestamp: new Date().toISOString(),
@@ -2974,7 +3021,7 @@ async function handleSend(
       body: message,
       formattedMessage,
       fromAgent: from ?? null,
-      fromWorkspace: senderWorkspace,
+      fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
       noEnter,
       terminalId: result.terminalId,
     });
@@ -3039,7 +3086,7 @@ async function handleSend(
     broadcastMessage({
       type: 'message',
       from: { project: path.basename(senderWorkspace), agent: from ?? 'unknown' },
-      to: { project: path.basename(result.workspacePath), agent: toAgent },
+      to: { ...(result.workspacePath === null ? {} : { project: path.basename(result.workspacePath) }), agent: toAgent },
       content: message,
       metadata: { raw, source: 'api' },
       timestamp: new Date().toISOString(),
@@ -3072,7 +3119,7 @@ async function handleSend(
     body: message,
     formattedMessage,
     fromAgent: from ?? null,
-    fromWorkspace: senderWorkspace,
+    fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
     noEnter,
     terminalId: result.terminalId,
   });
@@ -3161,6 +3208,7 @@ async function handleSend(
     detail,
     mailboxId: row.id,
     bodyLength,
+    ...recipientNoteFor(result.workspacePath),
   });
 }
 
@@ -3202,14 +3250,24 @@ async function handleSend(
 export function handleInboxList(res: http.ServerResponse, url: URL, workspaceOverride?: string): void {
   const scoped = workspaceOverride !== undefined;
   const rawWorkspace = workspaceOverride ?? url.searchParams.get('workspace');
+  // Spec 2041: `?scope=machine` lists the machine-scope mail, the Site Manager's, which no
+  // workspace holds; `afx inbox` asks for it from the Site Manager's terminal. Only on the
+  // Tower-level route, never beside a workspace: a scoped call keeps to its workspace.
+  const machineScope = !scoped && url.searchParams.get('scope') === 'machine';
+  if (machineScope && rawWorkspace) {
+    sendJson(res, 400, { error: 'INVALID_PARAMS', message: 'Give either ?scope=machine or ?workspace=, not both.' });
+    return;
+  }
   // Normalize to the stored realpath key (mailbox workspace_path is normalized at
   // enqueue — tower-routes handleSend / holdAndRespond — matching overview.ts). Without
   // this a symlinked workspace root would miss its own held rows.
   // `scoped ? '' : undefined` on the empty branch: '' matches no workspace_path, so a scoped
   // call with a blank override returns nothing rather than widening to every workspace.
-  const workspace = rawWorkspace
-    ? normalizeWorkspacePath(rawWorkspace)
-    : (scoped ? '' : undefined);
+  const workspace: MailScope | undefined = machineScope
+    ? null
+    : rawWorkspace
+      ? normalizeWorkspacePath(rawWorkspace)
+      : (scoped ? '' : undefined);
   const rows = listHeldMailbox(getGlobalDb(), workspace);
   // Annotated, not inferred: `HeldMessage` is the shared contract this route owes its
   // clients, so a projection that drifts from it (a dropped field, or a `body` slipping in)

@@ -12,9 +12,16 @@
  * Nothing is hidden: an agent the caller may not name is still listed, with the way in.
  */
 
-import type { AddressBookAgent, AddressBookResponse, AddressBookWorkspace, AgentAddress } from '@cluesmith/codev-types';
+import type {
+  AddressBookAgent,
+  AddressBookResponse,
+  AddressBookSiteManager,
+  AddressBookWorkspace,
+  AgentAddress,
+} from '@cluesmith/codev-types';
 import type { DiscoveryWorkspace } from '../peer/discovery.js';
-import { tryFormatAddress } from '@cluesmith/codev-sdk/address';
+import { SITE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
+import { siteManagerPresence } from './site-manager-presence.js';
 import { getTerminalManager, getWorkspaceTerminals } from './tower-terminals.js';
 import type { WorkspaceTerminals } from './tower-types.js';
 import { getArchitects, getBuilders, getRegisteredWorkspaces } from '../state.js';
@@ -76,7 +83,10 @@ function textOf(address: AgentAddress): string | null {
 function reachedBy(
   text: string,
   caller: SenderContext,
-): { workspacePath: string; terminalId: string } | { workspacePath: string; agent: string; isArchitect: boolean } | null {
+):
+  | { workspacePath: string | null; terminalId: string }
+  | { workspacePath: string | null; agent: string; isArchitect: boolean }
+  | null {
   const address = parseTarget(text);
   if (isResolveError(address)) return null;
   const live = resolveTarget(address, caller);
@@ -90,7 +100,9 @@ function reachedBy(
 /** Does `text`, sent by `caller` now, reach `seat` in the workspace at `workspacePath`? */
 function reaches(text: string, seat: Seat, workspacePath: string, caller: SenderContext): boolean {
   const reached = reachedBy(text, caller);
-  if (reached === null || !isSameWorkspace(reached.workspacePath, workspacePath)) return false;
+  // A null scope is the Site Manager (Spec 2041), which is never a workspace's seat: a legacy
+  // agent with the id `manager` written without its workspace reaches it instead.
+  if (reached === null || reached.workspacePath === null || !isSameWorkspace(reached.workspacePath, workspacePath)) return false;
   if ('terminalId' in reached) return reached.terminalId === seat.terminalId;
   // Held for an agent with no terminal: the registry names it, and says which kind it is.
   return reached.agent === seat.name && reached.isArchitect === (seat.kind === 'architect');
@@ -200,7 +212,27 @@ export function addressBook(from: SenderContext = {}): AddressBookResponse {
     if (named.name === null) workspace.unaddressableReason = named.reason;
     return workspace;
   });
-  return { workspaces };
+  const siteManager = siteManagerSlot(caller);
+  return siteManager === undefined ? { workspaces } : { workspaces, siteManager };
+}
+
+/**
+ * The machine-scope slot (Spec 2041): the Site Manager, beside the workspaces and never one of
+ * them. `sendable` is the send route's own answer for this caller, as it is for every agent
+ * here: `manager` resolved as the caller, live and then on record. Absent on a Tower that
+ * runs no Site Manager.
+ */
+function siteManagerSlot(caller: SenderContext): AddressBookSiteManager | undefined {
+  const presence = siteManagerPresence();
+  if (presence === null) return undefined;
+  const terminalId = presence.terminalId();
+  const reached = reachedBy(SITE_MANAGER_ADDRESS, caller);
+  return {
+    address: SITE_MANAGER_ADDRESS,
+    live: terminalId !== null && hasLiveTerminal(terminalId),
+    sendable: reached !== null && reached.workspacePath === null,
+    state: presence.state(),
+  };
 }
 
 /**

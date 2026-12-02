@@ -512,3 +512,86 @@ once (load ~4): 11434 passed, 2 failed (those two guards, since fixed and re-run
   never throws.
 - claude 3, PR 2's page: the landing page uses the SSE `type` as its toast class, so the not-ready
   toast gets an unknown class, as `mailbox-escalation` already does.
+
+## Phase 5: mail to and from the Site Manager
+
+What changed:
+- **The machine scope through the mailbox.** `MailScope = string | null` runs through
+  `db/mailbox.ts` and the delivery layer. Every query that selects or updates by scope uses
+  one `SCOPE_MATCH = 'workspace_path IS ?'`, null-safe and still indexed: eight sites.
+  - Two queries are new. `findHeldSenders` groups a scope's held mail by sender.
+    `dismissHeldWithKeyPrefix` clears notices across workspaces.
+  - The three "skipped until phase 5" guards in the drainer are gone. The drainer's agent key
+    encodes null as an empty scope, and `splitAgentKey` reads it back.
+- **No import cycle.** `site-manager.ts` imports the delivery wiring, so the mail path cannot
+  import it back. A leaf module, `site-manager-presence.ts`, holds its live terminal id and
+  state, registered at init and cleared at shutdown. With none registered, `manager` answers
+  "this Tower runs no Site Manager".
+- **The resolvers.**
+  - `resolveTarget` gives the live terminal with scope null.
+  - `resolveAgentInRegistry` gives the Site Manager on record, so mail is held `no-live-pty`
+    while it is stopped, starting or failed. It refuses when the Site Manager is off: nothing
+    would deliver held mail.
+  - Overloads keep `workspacePath: string` for workspace addresses, so no existing caller
+    changed type.
+- **The Site Manager as sender.** It is `from: 'manager'` with no workspace (whoami's order in
+  the CLI's `detectSender`).
+  - A bare `architect` or bare id from it is refused NO_CONTEXT with "must name the workspace".
+  - It is nobody's builder.
+  - Its rows store `from_workspace` NULL, not 'unknown'.
+  - Its frame is `### [SITE MANAGER MESSAGE → <to> | ts] ###`, with
+    `(reply: afx send manager "…")` on the footer line. The frame stays 3 lines.
+- **Mail to it.** An agent in a workspace gets the cross-workspace frame: its full address,
+  and a reply that works from the Site Manager's terminal. A sender with no workspace gets an
+  architect header and no reply line.
+- **Holds.** The held response gains an additive `recipientNote` when the recipient is the
+  Site Manager and it is not ready, starting, stopped or failed. The reason stays
+  `busy`/`no-live-pty`. The CLI prints the note.
+- **Held-mail notice.** The Site Manager has no owner, so `escalateHeldToOwner` with scope
+  null tells each sender instead, in its own workspace. The notice uses key prefix
+  `mailbox-notice:manager@machine:` and includes the not-ready wording. It is cleared by that
+  prefix once the mail drains. A sender with no workspace has nobody to tell, and the log
+  says so.
+- **Escalation SSE.** The `mailbox-escalation` event moves a workspace's held indicator, so it
+  is not raised for machine scope. The row is still flagged, logged and noticed. The shared
+  payload type and the VS Code extension are unchanged. Liveness and unverified notifications
+  for it carry no `workspace`.
+- **Between Towers.** A send from the Site Manager to another Tower is refused, reason
+  `address`, before any lookup or row; `PeerSender.isSiteManager` is set only when true.
+  `afx://<this-tower>/…` from it still comes back local.
+- **CLI.**
+  - `afx send` uses `detectSender`.
+  - `--all` from the Site Manager is refused: it has no builders.
+  - `afx inbox` in its terminal (the flag only) asks `GET /api/inbox?scope=machine` and skips
+    the peer outbox. The route refuses `scope=machine` together with `workspace=`.
+  - `afx workspace list` prints a "Site Manager (this Tower, in no workspace)" block after the
+    workspaces.
+  - The address book fills `siteManager {address, live, sendable, state}`;
+    `AddressBookSiteManager` gains `state`.
+- **Test harness.** The two-Tower harness gains per-Tower `env` and a `CliAgent.siteManager`
+  flag.
+- Role doc (`codev-skeleton/roles/site-manager.md`): one line saying that sending to another
+  Tower is not available to it in this version.
+
+Decisions worth knowing:
+- Held mail is never held where nothing can deliver it. When the Site Manager is *off*, mail
+  to it is refused with "start it with `afx manager start`". When it is stopped, starting or
+  failed, mail is held `no-live-pty` with the note.
+- The address book's slot is present whenever Tower runs the Site Manager's module, including
+  when it is off. It then shows `live: false, sendable: false, state: off`.
+- `afx inbox` reads only the identity flag, with no builder or worktree detection. A shell
+  that is not the Site Manager never asks for machine scope.
+
+Verification:
+- `npm run build` passes, and `tsc --noEmit` is clean.
+- The touched unit files pass (34 files, then 7 files and 474 tests after the last change).
+  The new `spec-2041-mailbox-machine-scope.test.ts` has 25 tests, one per mailbox path, plus
+  the structural grep check that no `workspace_path = ?` remains in the mailbox code.
+- The new `spec-2041-send-manager.e2e.test.ts` passes 11/11 in 30 s, on two harness Towers
+  (never 4100). It covers tests 4c, 12, 13, 14, 15 and 15a through the CLI's own `send`,
+  `inbox` and `workspace list`.
+  - The first run had two wrong expectations in the test, both fixed in the test.
+  - The book lists `codev:architect:main`, not `codev:architect`.
+  - A plain shell's rows keep the existing `from_workspace = 'unknown'`.
+- The phase 3 and 4 Site Manager e2e files still pass, 20/20.
+- The residue check is OK.

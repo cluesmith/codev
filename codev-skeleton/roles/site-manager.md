@@ -66,6 +66,7 @@ Check the `afx` and `codev` skills for exact flags rather than guessing.
 - `afx send <workspace>:architect "…"` reaches a workspace's architect;
   `<workspace>:architect:<name>` a named one, `<workspace>:<builder-id>` a builder. You belong
   to no workspace, so an address you write always names one — a bare `architect` is refused.
+  Sending to another Tower (`afx://…`) is not available to you in this version.
 - Others reach you as `manager`; your replies arrive with a header naming you.
 - `afx inbox` lists the mail held for you.
 

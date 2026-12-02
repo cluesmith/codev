@@ -90,6 +90,11 @@ export interface PeerSender {
   address: PeerWireSenderAddress | null;
   /** Whether the sender is a builder, which the builder rule asks. */
   isBuilder: boolean;
+  /**
+   * Spec 2041: whether the sender is the Site Manager, which sends to no other Tower in this
+   * version. Absent reads as false.
+   */
+  isSiteManager?: boolean;
 }
 
 export interface PeerSendRequest {
@@ -259,6 +264,14 @@ export function siteManagerNotDeliverableMessage(tower: string): string {
   );
 }
 
+/**
+ * Why the Site Manager's send to another Tower is refused (Spec 2041): it writes to agents on
+ * its own Tower only in this version.
+ */
+export const SITE_MANAGER_SENDS_LOCALLY_MESSAGE =
+  'The Site Manager sends to agents on this Tower only in this version: mail between Towers comes from ' +
+  "architects and builders. Ask an architect here to send it, or write the agent's address on this Tower.";
+
 /** The sender's address as this Tower writes it, for the record and the row; `null` when it has none. */
 function senderText(address: PeerWireSenderAddress | null): string | null {
   if (address === null) return null;
@@ -293,6 +306,11 @@ export class Sender {
     // never reaches the payload, whose addresses always name a workspace.
     if (local.kind === 'site-manager') {
       return this.refused({ reason: 'address', message: siteManagerNotDeliverableMessage(tower) });
+    }
+    // Spec 2041: nor does a Site Manager send between Towers in this version. Refused with the
+    // address, before any lookup or row, as the case above is.
+    if (request.from.isSiteManager === true) {
+      return this.refused({ reason: 'address', message: SITE_MANAGER_SENDS_LOCALLY_MESSAGE });
     }
 
     const toText = formatAddress(to);

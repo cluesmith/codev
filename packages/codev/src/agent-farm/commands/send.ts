@@ -26,10 +26,11 @@ import { checkTower } from '../lib/tower-check.js';
 import { ARCHITECT_NAME_PATTERN, MAX_ARCHITECT_NAME_LENGTH } from '../utils/architect-name.js';
 import { MAX_MESSAGE_BYTES, messageLimitError } from '../utils/message-format.js';
 import { formatVerdict, isUnverifiableVerdict } from '@cluesmith/codev-sdk/hold-verdict';
-import { parseAddress } from '@cluesmith/codev-sdk/address';
+import { parseAddress, SITE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 import { MAX_REQUEST_BODY_BYTES, type RemoteSendAnswer } from '@cluesmith/codev-types';
 import { olderTowerError } from '../utils/older-tower.js';
 import { namesATower } from '../utils/agent-names.js';
+import { SITE_MANAGER_ENV, SITE_MANAGER_ENV_VALUE, readSiteManagerFlag } from '../utils/site-manager-identity.js';
 
 /**
  * `--file` attachment cap. One constant with the message-body ceiling (Issue #1573): the file's
@@ -240,6 +241,45 @@ export function architectSenderId(): string {
     return 'architect';
   }
   return `architect:${name}`;
+}
+
+/** Who a send, or an address-book read, is from: the sender's id and its workspace. */
+export interface SenderIdentity {
+  from: string;
+  /** The workspace addresses are read in; absent for a sender in none, the Site Manager included. */
+  workspace: string | undefined;
+}
+
+/**
+ * The sender of this terminal, in `afx whoami`'s order (Spec 2041): a builder worktree, then
+ * the Site Manager, then this terminal's architect (or the bare `architect` of a plain shell).
+ *
+ * The Site Manager sends as `manager` and with NO workspace, wherever its shell has gone: it
+ * belongs to none, so Tower reads every address it writes as naming its own workspace, and a
+ * bare `architect` or id from it is refused with "name the workspace", never guessed from the
+ * directory it stands in. Its identity variable is what Tower put in its terminal, as an
+ * architect's name is (#1214); a value Tower never writes, or both identity variables at once,
+ * is refused rather than read either way. Throws on any identity it will not send under.
+ */
+export function detectSender(env: NodeJS.ProcessEnv = process.env): SenderIdentity {
+  const siteManager = readSiteManagerFlag(env);
+  if (siteManager.state === 'invalid') {
+    throw new Error(
+      `Refusing to send: ${SITE_MANAGER_ENV} is '${siteManager.value}', and Tower only ever sets it to ` +
+        `'${SITE_MANAGER_ENV_VALUE}' (issue #1094).`,
+    );
+  }
+  const architectName = env.CODEV_ARCHITECT_NAME?.trim();
+  if (siteManager.state === 'set' && architectName) {
+    throw new Error(
+      `Refusing to send: both ${SITE_MANAGER_ENV} and CODEV_ARCHITECT_NAME ('${architectName}') are set, and ` +
+        'Tower sets only one of them in a terminal (issue #1094).',
+    );
+  }
+  const builderId = detectCurrentBuilderId();
+  if (builderId !== null) return { from: builderId, workspace: detectWorkspaceRoot() ?? undefined };
+  if (siteManager.state === 'set') return { from: SITE_MANAGER_ADDRESS, workspace: undefined };
+  return { from: architectSenderId(), workspace: detectWorkspaceRoot() ?? undefined };
 }
 
 /**
@@ -594,20 +634,25 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
 
   logger.header('Sending Instruction');
 
-  // Detect workspace for target resolution and sender provenance
-  const workspace = detectWorkspaceRoot() ?? undefined;
-
-  // Detect sender identity: builder ID if in a worktree, otherwise this terminal's
-  // architect — `architect:<name>` when the terminal names one, else the bare
-  // `architect` (issue #1478; see architectSenderId for why it never guesses a name).
-  // In a confirmed builder worktree, detectCurrentBuilderId throws when the
-  // canonical id can't be verified — abort loudly here rather than send an
+  // Detect sender identity and its workspace: builder ID if in a worktree, the Site Manager
+  // (no workspace, Spec 2041), otherwise this terminal's architect — `architect:<name>` when
+  // the terminal names one, else the bare `architect` (issue #1478; see architectSenderId for
+  // why it never guesses a name). In a confirmed builder worktree, detectCurrentBuilderId
+  // throws when the canonical id can't be verified — abort loudly here rather than send an
   // unverified `from` that Tower would silently route to 'main' (issue #1094).
   let from: string;
+  let workspace: string | undefined;
   try {
-    from = detectCurrentBuilderId() ?? architectSenderId();
+    ({ from, workspace } = detectSender());
   } catch (err) {
     fatal(err instanceof Error ? err.message : String(err));
+  }
+  // `--all` is every builder of the sender's workspace, and the Site Manager has none.
+  if (options.all && from === SITE_MANAGER_ADDRESS && workspace === undefined) {
+    fatal(
+      'The Site Manager belongs to no workspace, so it has no builders for --all to reach. ' +
+        'Send to each by its address: afx send <workspace>:<id> "…" (`afx workspace list` shows them).',
+    );
   }
 
   // Ensure Tower is running. The health probe sends nothing, so under --retry every failure of
@@ -693,10 +738,14 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
             `${result.mailboxId ? ` — mailbox id ${result.mailboxId}` : ''}. ` +
             `It delivers automatically when the prompt is clear.`,
         );
-        // Issue #1482: a hold the gate could not classify will NOT clear on its own, so saying
-        // "it delivers automatically" and stopping there would be misleading for exactly the
-        // case that needs a human. Say so, once, only for that case.
-        if (isUnverifiableVerdict(result.reason, result.detail)) {
+        // Spec 2041: why the Site Manager cannot take it now (not ready, stopped, …), as Tower
+        // says it. It names the cause and the remedy, so it stands in for the warning below.
+        if (result.recipientNote) {
+          logger.warn(result.recipientNote);
+        } else if (isUnverifiableVerdict(result.reason, result.detail)) {
+          // Issue #1482: a hold the gate could not classify will NOT clear on its own, so saying
+          // "it delivers automatically" and stopping there would be misleading for exactly the
+          // case that needs a human. Say so, once, only for that case.
           logger.warn(
             `The render gate could not verify that composer (${result.detail ?? result.reason}), ` +
               `so this hold will not clear by itself — inspect with 'afx inbox'.`,

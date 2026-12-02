@@ -152,6 +152,8 @@ vi.mock('../servers/tower-messages.js', async (importOriginal) => ({
   runningWorkspacePaths: (await importOriginal<typeof import('../servers/tower-messages.js')>()).runningWorkspacePaths,
   // Spec 1967: who sends to another Tower, read off the registry and the faked terminal map.
   peerSenderOf: (await importOriginal<typeof import('../servers/tower-messages.js')>()).peerSenderOf,
+  // Spec 2041: who is the Site Manager, read off the sender alone.
+  isSiteManagerSender: (await importOriginal<typeof import('../servers/tower-messages.js')>()).isSiteManagerSender,
   resolveTarget: (...args: unknown[]) => mockResolveTarget(...args),
   resolveAgentInRegistry: (...args: unknown[]) => mockResolveAgentInRegistry(...args),
   broadcastMessage: (...args: unknown[]) => mockBroadcastMessage(...args),
@@ -2817,11 +2819,11 @@ describe('tower-routes', () => {
           expect(writes['codev/main'].mock.calls.map((c) => c[0]).join('')).toContain('hello');
         });
 
-        it('bare manager is the Site Manager, not an id in the sender\'s workspace, and is not reachable yet', async () => {
+        it('bare manager is the Site Manager, not an id in the sender\'s workspace: unreachable on a Tower that runs none', async () => {
           const { status, body } = await send('manager', 'architect:main');
           expect(status).toBe(404);
           expect(body.error).toBe('NOT_FOUND');
-          expect(body.message).toBe('The Site Manager (`manager`) cannot be reached on this Tower yet.');
+          expect(body.message).toBe('The Site Manager (`manager`) cannot be reached: this Tower runs no Site Manager.');
           expect(allRows()).toHaveLength(0);
         });
       });

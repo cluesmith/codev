@@ -1,5 +1,6 @@
 import type { ServedAgentState } from './agent-state.js';
 import type { PeerCloudLimits, PeerListedSwitchState, PeerOutcome, PeerRequestKind } from './peer-wire.js';
+import type { SiteManagerState } from './site-manager.js';
 
 /**
  * Tower API response shapes.
@@ -860,8 +861,13 @@ export interface AddressBookSiteManager {
   address: string;
   /** Does it have a live terminal now? Mail to one that does not is held for it. */
   live: boolean;
-  /** Does `afx send manager`, run by this caller now, reach it? */
+  /**
+   * Does `afx send manager`, run by this caller now, reach it: delivered, or held for it? False
+   * while it is off, when mail to it is refused.
+   */
   sendable: boolean;
+  /** Its lifecycle state, as `GET /api/site-manager` reports it. */
+  state: SiteManagerState;
 }
 
 /**

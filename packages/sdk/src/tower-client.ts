@@ -1446,6 +1446,12 @@ export class TowerClient {
      * Tower binaries omit it.
      */
     unverifiedCause?: 'no-echo' | 'input-raced';
+    /**
+     * Spec 2041: beside a hold on mail to the Site Manager, why it cannot take mail now, in
+     * words for a person: not ready (waiting on a prompt in its terminal), starting, stopped
+     * or failed. The hold's `reason` is unchanged. Absent otherwise, and from older Towers.
+     */
+    recipientNote?: string;
   }> {
     const body = JSON.stringify({
       to,
@@ -1488,6 +1494,7 @@ export class TowerClient {
       verified?: boolean;
       unverifiedCause?: 'no-echo' | 'input-raced';
       remote?: RemoteSendAnswer;
+      recipientNote?: string;
     }>(
       '/api/send',
       { method: 'POST', body },
@@ -1524,6 +1531,7 @@ export class TowerClient {
       bodyLength: result.data!.bodyLength,
       verified: result.data!.verified,
       unverifiedCause: result.data!.unverifiedCause,
+      ...(typeof result.data!.recipientNote === 'string' ? { recipientNote: result.data!.recipientNote } : {}),
       ...(remote === undefined ? {} : { remote }),
     };
   }

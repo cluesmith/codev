@@ -32,6 +32,7 @@ import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
+import { readSiteManagerFlag } from '../utils/site-manager-identity.js';
 
 /** How a machine-scope row (mail to the Site Manager, Spec 2041) shows where a workspace would. */
 const MACHINE_SCOPE_LABEL = '(machine)';
@@ -300,6 +301,15 @@ function renderWaitingForPeer(outbox: PeerOutboxResponse, now: number): void {
 export async function inboxList(options: InboxListOptions = {}): Promise<void> {
   const client = getTowerClient(options.port || DEFAULT_TOWER_PORT);
 
+  // Spec 2041: in the Site Manager's terminal, with no --workspace, its own mail: machine
+  // scope, which no workspace holds. It sends to no other Tower, so it has no outbox to list.
+  if (options.workspace === undefined && readSiteManagerFlag().state === 'set') {
+    const machine = await client.request<InboxRow[]>('/api/inbox?scope=machine');
+    if (!machine.ok) fatal(machine.error || 'Failed to fetch inbox');
+    renderInbox(machine.data!, null);
+    return;
+  }
+
   // Decision 8: workspace-scoped. Default to the current workspace when no explicit
   // --workspace was given, so `afx inbox` shows this workspace's held mail — not
   // every workspace Tower knows about.
@@ -322,6 +332,12 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
     fatal(peerResult.error || 'Failed to fetch the mail waiting for a peer');
   }
 
+  renderInbox(rows, outbox);
+  if (outbox === null) logger.warn(olderTowerError('lists no mail waiting for a peer'));
+}
+
+/** The held rows in their groups, and the mail waiting for a peer when there is a list of it. */
+function renderInbox(rows: InboxRow[], outbox: PeerOutboxResponse | null): void {
   // The two kinds of mailbox row: held for release is its own group, and only there.
   const forRelease = rows.filter((row) => row.reason === 'held-for-release');
   const forAgent = rows.filter((row) => row.reason !== 'held-for-release');
@@ -337,7 +353,6 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
     logger.blank();
     logger.info('Show a message body: afx inbox show <id>   ·   Dismiss: afx inbox dismiss <id>');
   }
-  if (outbox === null) logger.warn(olderTowerError('lists no mail waiting for a peer'));
 }
 
 /**

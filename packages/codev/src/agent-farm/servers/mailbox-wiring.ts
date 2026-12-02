@@ -38,7 +38,18 @@ import { getGlobalDb } from '../db/index.js';
 import { getArchitectByName } from '../state.js';
 import { formatBuilderMessage } from '../utils/message-format.js';
 import { formatVerdict, isUnverifiableVerdict } from '@cluesmith/codev-sdk/hold-verdict';
-import { enqueue as enqueueMailbox, supersede as supersedeMailbox, dismissHeldWithKey, NOTICE_SUPERSEDE_PREFIX } from '../db/mailbox.js';
+import {
+  enqueue as enqueueMailbox,
+  supersede as supersedeMailbox,
+  dismissHeldWithKey,
+  dismissHeldWithKeyPrefix,
+  findHeldSenders,
+  NOTICE_SUPERSEDE_PREFIX,
+  type HeldSender,
+  type MailScope,
+} from '../db/mailbox.js';
+import { SITE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
+import { siteManagerHoldNote, siteManagerPresence } from './site-manager-presence.js';
 import path from 'node:path';
 import {
   MailboxDrainer,
@@ -53,6 +64,7 @@ import {
   type LivenessInfo,
   type HeldOwnerNoticeInfo,
   deliverAgentMailSerializedWithin,
+  scopeLabel,
 } from './mailbox-delivery.js';
 import type { MailboxEscalationPayload } from '@cluesmith/codev-types';
 
@@ -107,14 +119,28 @@ const NODE_FS_PORT: ContextFsPort = buildContextFsPort();
  * correct — and because rows address the AGENT, a respawned terminal (new id, same
  * builder id) transparently drains its predecessor's held mail.
  */
-export function resolveLiveSessionForAgent(workspacePath: string, toAgent: string): PtySession | null {
-  const entry = getWorkspaceTerminals().get(workspacePath);
-  if (!entry) return null;
-  const tid = entry.builders.get(toAgent) ?? entry.architects.get(toAgent) ?? entry.shells.get(toAgent);
+export function resolveLiveSessionForAgent(scope: MailScope, toAgent: string): PtySession | null {
+  const tid = scope === null ? siteManagerTerminalFor(toAgent) : workspaceTerminalFor(scope, toAgent);
   if (!tid) return null;
   const session = getTerminalManager().getSession(tid);
   if (!session || !session.writable) return null;
   return session;
+}
+
+/** An agent's terminal on the workspace map. */
+function workspaceTerminalFor(workspacePath: string, toAgent: string): string | undefined {
+  const entry = getWorkspaceTerminals().get(workspacePath);
+  if (!entry) return undefined;
+  return entry.builders.get(toAgent) ?? entry.architects.get(toAgent) ?? entry.shells.get(toAgent);
+}
+
+/**
+ * The machine-scope branch (Spec 2041): the one agent in machine scope is the Site Manager,
+ * whose live terminal its own module holds, never the workspace map.
+ */
+function siteManagerTerminalFor(toAgent: string): string | undefined {
+  if (toAgent !== SITE_MANAGER_ADDRESS) return undefined;
+  return siteManagerPresence()?.terminalId() ?? undefined;
 }
 
 /**
@@ -130,7 +156,9 @@ export function resolveLiveSessionForAgent(workspacePath: string, toAgent: strin
  */
 export function resolveAgentForSession(
   sessionId: string
-): { workspacePath: string; toAgent: string } | null {
+): { workspacePath: MailScope; toAgent: string } | null {
+  // The Site Manager's terminal is on no workspace's map (Spec 2041): its mail is machine scope.
+  if (siteManagerPresence()?.terminalId() === sessionId) return { workspacePath: null, toAgent: SITE_MANAGER_ADDRESS };
   for (const [workspacePath, entry] of getWorkspaceTerminals()) {
     for (const registry of [entry.builders, entry.architects, entry.shells]) {
       for (const [agent, tid] of registry) {
@@ -390,7 +418,7 @@ function noticeSupersedeKey(toAgent: string): string {
  * human was actively typing in. Prose that tells someone what to do to a live terminal is
  * behaviour, and gets tested like behaviour.
  */
-export function formatOwnerNoticeBody(info: HeldOwnerNoticeInfo): string {
+export function formatOwnerNoticeBody(info: HeldOwnerNoticeInfo & { workspacePath: string }): string {
   const mins = Math.max(1, Math.round(info.ageMs / 60_000));
   const plural = info.heldCount === 1 ? 'message' : 'messages';
   const confirmed = info.streak > 1 ? `, re-confirmed across ${info.streak} consecutive gate checks` : '';
@@ -482,6 +510,8 @@ export function formatOwnerNoticeBody(info: HeldOwnerNoticeInfo): string {
  * than silently suppressing the alarm for the episode.
  */
 function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
+  // The Site Manager has no owner: its senders are told instead (Spec 2041).
+  if (info.workspacePath === null) return escalateHeldToSenders({ ...info, workspacePath: null }, log);
   // An architect-addressed row gets no notice (it would starve in the same mailbox).
   if (getArchitectByName(info.workspacePath, info.toAgent)) return false;
   // The owner is the architect `afx send architect` from the starving builder would reach:
@@ -489,7 +519,7 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   // that has gone, in a workspace with no `main`) has no architect of its own, and its own send
   // is refused; this notice is Tower's, not the builder's, so it goes to the workspace's front
   // door, which is then the first registered. Someone must hear that mail is starving.
-  const workspace = info.workspacePath;
+  const workspace: string = info.workspacePath;
   let owner = resolveAgentInRegistry({ kind: 'architect' }, { id: info.toAgent, workspace });
   if (isResolveError(owner)) owner = resolveAgentInRegistry({ kind: 'architect' }, { workspace });
   if (isResolveError(owner)) {
@@ -497,7 +527,7 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
     return false;
   }
   if (owner.agent === info.toAgent) return false; // defensive: never notify an agent about itself
-  const body = formatOwnerNoticeBody(info);
+  const body = formatOwnerNoticeBody({ ...info, workspacePath: workspace });
   supersedeMailbox(getGlobalDb(), info.workspacePath, noticeSupersedeKey(info.toAgent), {
     workspacePath: info.workspacePath,
     toAgent: owner.agent,
@@ -516,6 +546,102 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
       `${info.streak > 1 ? `, streak ${info.streak}` : ''})`,
   );
   return true;
+}
+
+/**
+ * The supersede-key prefix of the notices about a machine-scope agent's held mail (Spec 2041):
+ * one notice per recipient, each in its own workspace, under this prefix and its name, so a
+ * second notice to the same sender replaces the first and every one of them can be cleared
+ * together once the mail drains.
+ */
+export function machineScopeNoticeKeyPrefix(toAgent: string): string {
+  return `${NOTICE_SUPERSEDE_PREFIX}${toAgent}@machine:`;
+}
+
+/**
+ * The held-mail notice for the Site Manager's mail (Spec 2041, R1 and "held-mail notices reach
+ * its senders"). Metadata only, never a body. `note` is why the Site Manager cannot take mail
+ * now ({@link siteManagerHoldNote}), and decides the text: while it is not ready, starting,
+ * stopped or failed, that is what the sender is told.
+ *
+ * Like the owner notice, it names no command that touches the Site Manager's terminal for an
+ * agent to run: a person answers its prompt, or starts it.
+ */
+export function formatSiteManagerNoticeBody(
+  info: Pick<HeldOwnerNoticeInfo, 'reason' | 'detail' | 'streak'> & { heldCount: number; ageMs: number },
+  note: string | null,
+): string {
+  const mins = Math.max(1, Math.round(info.ageMs / 60_000));
+  const plural = info.heldCount === 1 ? 'message' : 'messages';
+  const confirmed = info.streak > 1 ? `, re-confirmed across ${info.streak} consecutive gate checks` : '';
+  const head =
+    `Your mail to the Site Manager (${SITE_MANAGER_ADDRESS}) is held: ${info.heldCount} ${plural} ~${mins}m ` +
+    `(${formatVerdict(info.reason, info.detail)}${confirmed}).`;
+  const after = 'Nothing needs resending: held mail is delivered by itself once it can be. `afx manager status` shows its state.';
+  if (note !== null) return `${head} ${note} ${after}`;
+  if (isUnverifiableVerdict(info.reason, info.detail)) {
+    return (
+      `${head} The render gate cannot verify the Site Manager's composer, so this does not clear by itself; ` +
+      'a person can look at its terminal with `afx manager attach`.'
+    );
+  }
+  return `${head} Its prompt is in use; delivery resumes by itself when the line clears. ${after}`;
+}
+
+/**
+ * Who hears about held mail one sender wrote: the sender itself when Tower still has it on
+ * record, else its workspace's front door (as {@link noticeToSender} does); null when the
+ * sender gave no workspace or is not an agent, so there is nobody to tell.
+ */
+function senderNoticeRecipient(sender: HeldSender): { workspacePath: string; agent: string } | null {
+  if (sender.fromWorkspace === null || sender.fromAgent === null) return null;
+  const from = { workspace: sender.fromWorkspace };
+  const agent = senderAgent(sender.fromAgent);
+  let to = resolveAgentInRegistry(agent ?? { kind: 'architect' }, from);
+  if (isResolveError(to)) to = resolveAgentInRegistry({ kind: 'architect' }, from);
+  return isResolveError(to) ? null : { workspacePath: to.workspacePath, agent: to.agent };
+}
+
+/**
+ * Raise the held-mail notice for a machine-scope agent, the Site Manager (Spec 2041): it has no
+ * owner architect, so each agent that sent it mail now stuck is told, once per episode, in its
+ * own workspace, through the gate. A sender in no workspace has no one to tell, and the log
+ * says so. Returns true if any notice was enqueued, as {@link escalateHeldToOwner} does.
+ */
+function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null }, log: LogFn): boolean {
+  const db = getGlobalDb();
+  const now = Date.now();
+  const presence = siteManagerPresence();
+  const note = presence === null ? null : siteManagerHoldNote(presence.state());
+  let told = 0;
+  for (const sender of findHeldSenders(db, null, info.toAgent, now)) {
+    const to = senderNoticeRecipient(sender);
+    if (to === null) {
+      log('INFO', `[mailbox] held-mail notice for ${info.toAgent} skipped for sender ${sender.fromAgent ?? '?'}: it gave no workspace to reach it in`);
+      continue;
+    }
+    const body = formatSiteManagerNoticeBody(
+      { reason: info.reason, detail: info.detail, streak: info.streak, heldCount: sender.count, ageMs: now - sender.stuckSince },
+      note,
+    );
+    supersedeMailbox(db, to.workspacePath, `${machineScopeNoticeKeyPrefix(info.toAgent)}${to.agent}`, {
+      workspacePath: to.workspacePath,
+      toAgent: to.agent,
+      body,
+      formattedMessage: formatBuilderMessage(NOTICE_SENDER, to.agent, body),
+      fromAgent: NOTICE_SENDER,
+      fromWorkspace: to.workspacePath,
+    });
+    void ensureDrainer().scheduleDrain(to.workspacePath, to.agent);
+    told++;
+    log(
+      'WARN',
+      `[mailbox] held-mail notice → ${to.agent} @ ${path.basename(to.workspacePath)} about its mail to ${info.toAgent} ` +
+        `(${sender.count} held, ${formatVerdict(info.reason, info.detail)}${note === null ? '' : `; ${presence?.state().state}`})`,
+    );
+  }
+  if (told > 0) broadcastHeldStateChange();
+  return told > 0;
 }
 
 /**
@@ -552,8 +678,12 @@ export function noticeToSender(log: LogFn, sender: { workspacePath: string; agen
  * Clear (dismiss) any still-held owner notice about `toAgent` once its starvation is over
  * (Spec 1313 round 3). A no-op on an already-delivered notice — the architect already saw it.
  */
-function clearHeldOwnerNotice(workspacePath: string, toAgent: string): void {
-  const dismissed = dismissHeldWithKey(getGlobalDb(), workspacePath, noticeSupersedeKey(toAgent));
+function clearHeldOwnerNotice(scope: MailScope, toAgent: string): void {
+  // A machine-scope agent's notices sit in its senders' workspaces (Spec 2041).
+  const dismissed =
+    scope === null
+      ? dismissHeldWithKeyPrefix(getGlobalDb(), machineScopeNoticeKeyPrefix(toAgent))
+      : dismissHeldWithKey(getGlobalDb(), scope, noticeSupersedeKey(toAgent));
   if (dismissed > 0) broadcastHeldStateChange();
 }
 
@@ -579,6 +709,10 @@ function broadcastHeldStateChange(): void {
  * broadcaster is wired at boot.
  */
 function broadcastEscalation(info: EscalationInfo): void {
+  // Spec 2041: the event moves a workspace's held-mail indicator, and machine-scope mail (the
+  // Site Manager's) is in no workspace. Its escalation is flagged on the row (`afx inbox` shows
+  // it), logged, and its senders get the held-mail notice; the event is not raised for it.
+  if (info.workspacePath === null) return;
   const payload: MailboxEscalationPayload = {
     workspacePath: info.workspacePath,
     toAgent: info.toAgent,
@@ -614,7 +748,7 @@ function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
   if (!hasRecentOutput) return; // dormant unknown session → no loud alarm (still in `afx inbox`)
   const warning = formatLivenessWarning(info);
   log('WARN', warning.log);
-  mailboxBroadcaster?.({ type: 'notification', title: warning.title, body: warning.body, workspace: info.workspacePath });
+  mailboxBroadcaster?.({ type: 'notification', title: warning.title, body: warning.body, ...workspaceOf(info.workspacePath) });
 }
 
 /**
@@ -628,7 +762,7 @@ function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
  * profile was there and only out of date.
  */
 export function formatLivenessWarning(info: LivenessInfo): { log: string; title: string; body: string } {
-  const where = `${info.toAgent} @ ${path.basename(info.workspacePath)}`;
+  const where = `${info.toAgent} @ ${scopeLabel(info.workspacePath)}`;
   const held = `[mailbox] LIVENESS: ${where} held ${formatVerdict(info.reason, info.detail)} for ${info.streak} consecutive checks with recent output — `;
   if (info.reason === 'no-profile') {
     return {
@@ -658,7 +792,7 @@ export function formatLivenessWarning(info: LivenessInfo): { log: string; title:
  * will not be sent again.
  */
 function surfaceUnverifiedDelivery(info: UnverifiedDeliveryInfo): void {
-  const where = `${info.toAgent} @ ${path.basename(info.workspacePath)}`;
+  const where = `${info.toAgent} @ ${scopeLabel(info.workspacePath)}`;
   // Issue #1473: the body branches on the cause. The no-echo wording asserts the header never
   // appeared, and saying that about a delivery whose header DID appear — and whose tail a human
   // keystroke truncated or submitted early — points the reader at the wrong thing entirely.
@@ -676,8 +810,13 @@ function surfaceUnverifiedDelivery(info: UnverifiedDeliveryInfo): void {
       `${where} — the message was written to terminal ${info.terminalId.slice(0, 8)}… and ${what}. It is ` +
       `recorded as delivered and will NOT be sent again (mailbox id ${info.mailboxId.slice(0, 8)}…). ` +
       `Check the agent's transcript.`,
-    workspace: info.workspacePath,
+    ...workspaceOf(info.workspacePath),
   });
+}
+
+/** A notification's workspace field: absent for machine scope (Spec 2041), which is in none. */
+function workspaceOf(scope: MailScope): { workspace?: string } {
+  return scope === null ? {} : { workspace: scope };
 }
 
 // The single backstop drainer instance (replaces the retired SendBuffer). Created

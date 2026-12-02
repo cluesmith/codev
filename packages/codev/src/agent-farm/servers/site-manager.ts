@@ -67,6 +67,7 @@ import {
   saveSiteManagerSession,
 } from './tower-terminals.js';
 import type { DbTerminalSession } from './tower-types.js';
+import { setSiteManagerPresence } from './site-manager-presence.js';
 
 // ============================================================================
 // Names and switches
@@ -378,12 +379,15 @@ function onHarnessRelaunch(sessionKey: string): void {
 export function initSiteManager(deps: SiteManagerDeps): void {
   _deps = deps;
   for (const event of RELAUNCH_EVENTS) deps.shellperManager?.on(event, onHarnessRelaunch);
+  // The mail path finds it through this, not by importing this module (Spec 2041, phase 5).
+  setSiteManagerPresence({ terminalId: getSiteManagerTerminalId, state: getSiteManagerStatus });
 }
 
 /** Forget the module state. The Site Manager's shellper outlives Tower, as every agent's does. */
 export function shutdownSiteManager(): void {
   _live?.readiness?.cancel();
   for (const event of RELAUNCH_EVENTS) _deps?.shellperManager?.off(event, onHarnessRelaunch);
+  setSiteManagerPresence(null);
   _deps = null;
   _live = null;
   _queue = Promise.resolve();

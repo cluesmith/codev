@@ -88,6 +88,8 @@ export class HarnessTower {
    * null (the default) runs none. Teardown ends its shellper, which no deactivation reaches.
    */
   siteManagerCommand: string | null = null;
+  /** Spec 2041: more environment for this Tower's process, given by `startTwoTowers` (`env`). */
+  env: Record<string, string> = {};
 
   constructor(
     /** `a` or `b`, for messages. */
@@ -124,6 +126,7 @@ export class HarnessTower {
       ...(this.siteManagerCommand
         ? { CODEV_TOWER_SITE_MANAGER: '', CODEV_TOWER_SITE_MANAGER_COMMAND: this.siteManagerCommand }
         : {}),
+      ...this.env,
     };
   }
 
@@ -370,6 +373,8 @@ export interface TwoTowersOptions {
   ports?: [number, number];
   /** Spec 2041: a stub command to run as a Tower's Site Manager. Default: neither runs one. */
   siteManager?: { a?: string; b?: string };
+  /** Spec 2041: more environment for a Tower's process, on every start (a test-only knob). */
+  env?: { a?: Record<string, string>; b?: Record<string, string> };
 }
 
 /** How a process ended, or `null` while it runs. */
@@ -469,6 +474,8 @@ export async function startTwoTowers(options: TwoTowersOptions = {}): Promise<Tw
 
   a.siteManagerCommand = options.siteManager?.a ?? null;
   b.siteManagerCommand = options.siteManager?.b ?? null;
+  a.env = options.env?.a ?? {};
+  b.env = options.env?.b ?? {};
 
   try {
     [a.port, b.port] = options.ports ?? ((await freeLoopbackPorts(2)) as [number, number]);
@@ -549,6 +556,8 @@ export function dbModuleFor(actual: typeof DbModule): typeof DbModule {
 export interface CliAgent {
   cwd: string;
   architect?: string;
+  /** Spec 2041: the command runs in the Site Manager's terminal, which Tower marks so. */
+  siteManager?: boolean;
 }
 
 export interface CliRun {
@@ -589,6 +598,7 @@ async function runCliNow(tower: HarnessTower, agent: CliAgent, command: () => Pr
   cliTarget.dbPath = tower.dbPath;
   const cwd = process.cwd();
   const architectName = process.env.CODEV_ARCHITECT_NAME;
+  const siteManagerFlag = process.env.CODEV_SITE_MANAGER;
   const out: CliRun = { exitCode: null, result: undefined, stdout: [], stderr: [] };
   const log = vi.spyOn(console, 'log').mockImplementation((...args) => void out.stdout.push(printed(args)));
   const error = vi.spyOn(console, 'error').mockImplementation((...args) => void out.stderr.push(printed(args)));
@@ -603,6 +613,8 @@ async function runCliNow(tower: HarnessTower, agent: CliAgent, command: () => Pr
     process.chdir(agent.cwd);
     if (agent.architect === undefined) delete process.env.CODEV_ARCHITECT_NAME;
     else process.env.CODEV_ARCHITECT_NAME = agent.architect;
+    if (agent.siteManager === true) process.env.CODEV_SITE_MANAGER = '1';
+    else delete process.env.CODEV_SITE_MANAGER;
     out.result = await command();
   } catch (err) {
     if (!(err instanceof Exit)) throw err;
@@ -611,6 +623,8 @@ async function runCliNow(tower: HarnessTower, agent: CliAgent, command: () => Pr
     process.chdir(cwd);
     if (architectName === undefined) delete process.env.CODEV_ARCHITECT_NAME;
     else process.env.CODEV_ARCHITECT_NAME = architectName;
+    if (siteManagerFlag === undefined) delete process.env.CODEV_SITE_MANAGER;
+    else process.env.CODEV_SITE_MANAGER = siteManagerFlag;
     log.mockRestore();
     error.mockRestore();
     write.mockRestore();

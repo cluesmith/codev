@@ -40,6 +40,8 @@ import {
 import { SITE_MANAGER_ADDRESS, isAddressComponent, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import type { CrossWorkspaceOrigin, ReplyRoute } from '../utils/message-format.js';
 import type { PeerWireAddress, PeerWireSenderAddress } from '@cluesmith/codev-types';
+import type { MailScope } from '../db/mailbox.js';
+import { siteManagerPresence } from './site-manager-presence.js';
 import type { GrantWorld } from '../peer/grants.js';
 import type { RecipientLookup } from '../peer/receiver.js';
 import type { PeerSender } from '../peer/sender.js';
@@ -150,6 +152,16 @@ export interface ResolveResult {
 }
 
 /**
+ * The Site Manager, resolved to its live terminal (Spec 2041): machine scope, so no
+ * workspace, and its agent is always `manager`.
+ */
+export interface SiteManagerResolveResult {
+  terminalId: string;
+  workspacePath: null;
+  agent: typeof SITE_MANAGER_ADDRESS;
+}
+
+/**
  * Error from address resolution. `NOT_FOUND`, `AMBIGUOUS` and `NO_CONTEXT` are as they
  * were. Spec 1940 adds three: the text is not an address (`MALFORMED_ADDRESS`), this
  * sender may not name that recipient (`REFUSED`), and the address names a Tower, which
@@ -165,15 +177,60 @@ export interface ResolveError {
 export const LOCAL_ADDRESS_ONLY_MESSAGE = localAddressOnlyMessage('Finding an agent on this Tower');
 
 /**
- * What the resolvers say of the Site Manager (`manager`, Spec 2041) until it can be reached:
- * the address is reserved and read, but no agent answers to it on this Tower yet.
+ * What the resolvers say of the Site Manager (`manager`, Spec 2041) on a Tower that runs none:
+ * its module never started, so nothing answers to the address here.
  */
 export const SITE_MANAGER_NOT_REACHABLE_MESSAGE =
-  `The Site Manager (\`${SITE_MANAGER_ADDRESS}\`) cannot be reached on this Tower yet.`;
+  `The Site Manager (\`${SITE_MANAGER_ADDRESS}\`) cannot be reached: this Tower runs no Site Manager.`;
 
-/** The answer to an address that names the Site Manager, from either resolver. */
-function siteManagerNotReachable(): ResolveError {
-  return { code: 'NOT_FOUND', message: SITE_MANAGER_NOT_REACHABLE_MESSAGE };
+/** What a send to a Site Manager that is turned off is told: refused, never held. */
+export function siteManagerOffMessage(reason: string | null): string {
+  return (
+    `The Site Manager (\`${SITE_MANAGER_ADDRESS}\`) is off on this Tower${reason ? ` (${reason})` : ''}, so nothing ` +
+    'was sent. Start it for this Tower session with `afx manager start`.'
+  );
+}
+
+/**
+ * What the Site Manager is told when an address it writes names no workspace (Spec 2041, R3):
+ * it belongs to none, so there is no workspace to read the address in, and none is guessed.
+ */
+export const SITE_MANAGER_NAME_THE_WORKSPACE =
+  'The Site Manager belongs to no workspace, so an address it writes must name the workspace: ' +
+  '<workspace>:architect, <workspace>:architect:<name> or <workspace>:<id>. `afx workspace list` shows them.';
+
+/**
+ * Is this sender the Site Manager (Spec 2041)? It sends as `manager` and gives no workspace.
+ * A legacy agent whose id is `manager` sends with its workspace, and stays what it is.
+ */
+export function isSiteManagerSender(sender: SenderContext): boolean {
+  return sender.id === SITE_MANAGER_ADDRESS && sender.workspace === undefined;
+}
+
+/** The Site Manager's live terminal, as {@link resolveTarget} answers `manager`. */
+function resolveSiteManager(): SiteManagerResolveResult | ResolveError {
+  const presence = siteManagerPresence();
+  if (presence === null) return { code: 'NOT_FOUND', message: SITE_MANAGER_NOT_REACHABLE_MESSAGE };
+  const terminalId = presence.terminalId();
+  if (terminalId === null) {
+    // No live terminal: the registry answers, holding the mail `no-live-pty`, or refusing it
+    // when the Site Manager is off.
+    return { code: 'NOT_FOUND', message: `The Site Manager (\`${SITE_MANAGER_ADDRESS}\`) has no live terminal.` };
+  }
+  return { terminalId, workspacePath: null, agent: SITE_MANAGER_ADDRESS };
+}
+
+/**
+ * The Site Manager on record, as {@link resolveAgentInRegistry} answers `manager`: there is
+ * always one, between sessions or not, unless it is off, when mail to it is refused rather
+ * than held where nothing will deliver it.
+ */
+function registeredSiteManager(): SiteManagerRegistryResult | ResolveError {
+  const presence = siteManagerPresence();
+  if (presence === null) return { code: 'NOT_FOUND', message: SITE_MANAGER_NOT_REACHABLE_MESSAGE };
+  const state = presence.state();
+  if (state.state === 'off') return { code: 'NOT_FOUND', message: siteManagerOffMessage(state.reason) };
+  return { workspacePath: null, agent: SITE_MANAGER_ADDRESS, kind: 'site-manager' };
 }
 
 /**
@@ -274,6 +331,7 @@ function locateWorkspace(address: AgentAddress, sender: SenderContext): TargetWo
     };
   }
   if (!sendersWorkspace) {
+    if (isSiteManagerSender(sender)) return { code: 'NO_CONTEXT', message: SITE_MANAGER_NAME_THE_WORKSPACE };
     return {
       code: 'NO_CONTEXT',
       message:
@@ -294,7 +352,8 @@ function locateWorkspace(address: AgentAddress, sender: SenderContext): TargetWo
  * else.
  */
 function sendersSpawningArchitect(sender: SenderContext): string | null | undefined {
-  if (!sender.id) return undefined;
+  // The Site Manager is nobody's builder, whatever a legacy builder row named `manager` says.
+  if (!sender.id || isSiteManagerSender(sender)) return undefined;
   return lookupBuilderSpawningArchitect(sender.id, sender.workspace);
 }
 
@@ -377,8 +436,17 @@ function architectsHint(architectNames: string[], target: TargetWorkspace): stri
  * it, applies only inside the sender's own workspace: from anywhere else bare `architect`
  * is the front door, `main` or else the first registered, whoever sends.
  */
-export function resolveTarget(address: AgentAddress, from: SenderContext = {}): ResolveResult | ResolveError {
-  if (address.kind === 'site-manager') return siteManagerNotReachable();
+export function resolveTarget(address: WorkspaceAgentAddress, from?: SenderContext): ResolveResult | ResolveError;
+export function resolveTarget(
+  address: AgentAddress,
+  from?: SenderContext,
+): ResolveResult | SiteManagerResolveResult | ResolveError;
+export function resolveTarget(
+  address: AgentAddress,
+  from: SenderContext = {},
+): ResolveResult | SiteManagerResolveResult | ResolveError {
+  // The Site Manager (Spec 2041): machine scope, found by its own module, from any sender.
+  if (address.kind === 'site-manager') return resolveSiteManager();
   const sender = canonicalSender(from);
   const target = locateWorkspace(address, sender);
   if (isResolveError(target)) return target;
@@ -555,6 +623,13 @@ export interface RegistryResolveResult {
   kind: 'builder' | 'architect';
 }
 
+/** The Site Manager on record (Spec 2041): machine scope, agent `manager`. */
+export interface SiteManagerRegistryResult {
+  workspacePath: null;
+  agent: typeof SITE_MANAGER_ADDRESS;
+  kind: 'site-manager';
+}
+
 /**
  * Registry fallback for {@link resolveTarget}'s `NOT_FOUND` case (Spec 1313,
  * Phase 4). When no live terminal matches, resolve the address against the
@@ -581,11 +656,16 @@ export interface RegistryResolveResult {
  * correctly resolves to NOT_FOUND here — mail is only held for agents that still
  * exist in the registry.
  */
+export function resolveAgentInRegistry(address: WorkspaceAgentAddress, from?: SenderContext): RegistryResolveResult | ResolveError;
+export function resolveAgentInRegistry(
+  address: AgentAddress,
+  from?: SenderContext,
+): RegistryResolveResult | SiteManagerRegistryResult | ResolveError;
 export function resolveAgentInRegistry(
   address: AgentAddress,
   from: SenderContext = {},
-): RegistryResolveResult | ResolveError {
-  if (address.kind === 'site-manager') return siteManagerNotReachable();
+): RegistryResolveResult | SiteManagerRegistryResult | ResolveError {
+  if (address.kind === 'site-manager') return registeredSiteManager();
   const sender = canonicalSender(from);
   const target = locateWorkspace(address, sender);
   if (isResolveError(target)) return target;
@@ -755,7 +835,8 @@ export interface MessageSender {
 
 /** The agent a message is addressed to, as the mailbox row names it. */
 export interface MessageRecipient {
-  workspacePath: string;
+  /** null for the Site Manager (Spec 2041), which belongs to no workspace. */
+  workspacePath: MailScope;
   /** The canonical recipient: an architect's name, or a builder or shell id. */
   agent: string;
   isArchitect: boolean;
@@ -787,7 +868,7 @@ export function senderAgent(id: string): WorkspaceAgentAddress | null {
  * nobody.
  */
 function reachedByFrontDoor(
-  frontDoor: AgentAddress,
+  frontDoor: WorkspaceAgentAddress,
   recipient: SenderContext,
 ): { workspacePath: string; architect: string } | null {
   const live = resolveTarget(frontDoor, recipient);
@@ -824,7 +905,8 @@ function reachedByFrontDoor(
  * A builder that is allowed neither replies through its own architect.
  */
 export function crossWorkspaceOrigin(sender: MessageSender, recipient: MessageRecipient): CrossWorkspaceOrigin | null {
-  if (isSameWorkspace(sender.workspace, recipient.workspacePath)) return null;
+  // The Site Manager (a null scope) is in no workspace, so every sender is from another one.
+  if (recipient.workspacePath !== null && isSameWorkspace(sender.workspace, recipient.workspacePath)) return null;
   const agent = senderAgent(sender.id);
   if (agent === null) return null;
 
@@ -835,9 +917,10 @@ export function crossWorkspaceOrigin(sender: MessageSender, recipient: MessageRe
   // reads as a named architect, not as an id in a workspace called `architect`.
   if (!tryFormatAddress(senderAddress).ok) return { sender: agent, reply: { how: 'no-address' } };
 
+  // The Site Manager replies as itself, from no workspace (Spec 2041).
   const replier: SenderContext = {
     id: recipient.isArchitect ? `architect:${recipient.agent}` : recipient.agent,
-    workspace: recipient.workspacePath,
+    workspace: recipient.workspacePath ?? undefined,
   };
   const mayAddress = (address: AgentAddress): boolean =>
     refusalToAddress(address, sender.workspace, replier) === null;
@@ -845,7 +928,7 @@ export function crossWorkspaceOrigin(sender: MessageSender, recipient: MessageRe
   // recipient, which is never refused, costs no resolution here.
   const frontDoorToSender = (): AgentAddress | null => {
     if (agent.kind !== 'architect' || agent.name === undefined) return null;
-    const frontDoor: AgentAddress = { kind: 'architect', workspace: named.name };
+    const frontDoor: WorkspaceAgentAddress = { kind: 'architect', workspace: named.name };
     if (!mayAddress(frontDoor)) return null;
     const reached = reachedByFrontDoor(frontDoor, replier);
     const reachesSender =
@@ -893,6 +976,8 @@ export function peerSenderOf(
     agent: sender.id ?? null,
     address,
     isBuilder: sendersSpawningArchitect(canonical) !== undefined,
+    // Spec 2041: said only of the Site Manager, so every other sender is stated as before.
+    ...(isSiteManagerSender(canonical) ? { isSiteManager: true } : {}),
   };
 }
 
