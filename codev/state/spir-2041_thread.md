@@ -100,3 +100,16 @@ usage, disk usage etc." Right pane now has tabs, all machine-level, never a work
 (today's page, keeping a one-line machine summary linking to Machine) and Machine (`/api/site`),
 replacing the small machine panel. Plain tab bar inside tower.html's right column, extensible
 for later machine tabs; active tab remembered per browser, Home the fallback.
+
+### Spec approved (owner via main, 2026-12-02), iteration 4 folded in
+
+Owner: "main-85 approved. No need for me to review if the changes address the concern i raised."
+Condition from main: fold in the running consult round; stop if any point changes the approved
+shape. None did. Iteration 4 (codex REQUEST_CHANGES, claude COMMENT): lifecycle controls per
+state, idempotent start/stop, configured-off with a live persisted session (stop it, keep
+identity), root-level static route for the pane bundle (none exists today), image paste is the
+only Terminal opt-out (onFileOpen already optional), not-ready named in held-mail notices, Machine
+tab 10 s refresh, Windows volumes in test 8. Architect additions taken: repository per workspace
+(userinfo stripped), Codev version, harness installed/signed-in via doctor's checks moved into a
+shared module (they are spawnSync with 10 s timeouts today, so Tower runs them off the request
+path, cached ≤10 min); ?pane=manager / ?pane=tabs single-pane URL forms (a flag, so in).

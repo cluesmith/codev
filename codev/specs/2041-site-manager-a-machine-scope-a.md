@@ -235,7 +235,9 @@ The issue's R1–R8 stand as written; this section states what each means concre
   - `/api/status` carries the state, and Tower broadcasts one notification saying the same, which
     today's landing page already shows as a toast and browser notification (so pull request 1
     needs no page change for it);
-  - mail to it is held with the existing reason, as for any agent not at a clean prompt.
+  - mail to it is held with the existing reason, as for any agent not at a clean prompt, but the
+    sender's held response and the held-mail notice say that the Site Manager is not ready
+    (waiting on a prompt in its terminal), not merely busy.
   Once a ready prompt is seen it is *running*. For a harness with no screen profile (opencode) the
   state cannot be read, and status says "running (readiness not known)" rather than guessing.
   With the landing page of pull request 2 the prompt is simply visible in the left pane.
@@ -248,10 +250,22 @@ The issue's R1–R8 stand as written; this section states what each means concre
     measured cold-start times of each supported harness, with margin, not from trust screens
     alone (the plan fixes the figure; at most a minute). A slow boot must not raise the
     notification.
-- A person can start, stop and restart it from the landing page and from `afx manager
-  start|stop|restart|status`, and attach a terminal to it with `afx manager attach` (as
-  `afx attach` does for a builder; detaching leaves it running). Stopping it lasts until it is started again or Tower next
-  starts with it enabled.
+- A person can start, stop and restart it with `afx manager start|stop|restart|status` (pull
+  request 1) and from the left pane (pull request 2), and attach a terminal to it with
+  `afx manager attach` (as `afx attach` does for a builder; detaching leaves it running).
+  Stopping it lasts until it is started again or Tower next starts with it enabled.
+  - Which control applies in which state: *starting*, *running* and *not ready* offer Stop and
+    Restart; *stopped*, *off* and *failed* offer Start (for *off*, for this Tower session only;
+    the config is unchanged). Start leads to *starting*; Stop to *stopped*; Restart is a stop
+    followed by a start.
+  - Each is idempotent and never yields two Site Managers: Tower serialises them, so
+    `afx manager start` racing Tower's own start, or two browser tabs pressing Start, ends with one.
+    Start on a live Site Manager and Stop on one that is not live report the current state and
+    succeed. The command exits non-zero when Tower is not running or a start fails, with the
+    reason.
+- With `siteManager.enabled` false, a Tower that finds a persisted Site Manager session does not
+  reconnect it: it stops it (shellper ended, session row removed) and reports *off*. Its identity
+  record stays, so turning it back on resumes its conversation where the harness can.
 - A Tower started by Codev's own test helpers never starts a real-harness Site Manager, whatever
   the ambient `~/.codev/config.json` says: the test off switch is not the user's config file.
   Tests that need one turn it on with a stub harness.
@@ -344,8 +358,10 @@ inside the page.
   - **Machine**, second: what the site status route reports — load averages and CPU count;
     memory (total, free, fleet RSS, and by workspace where available); disk by volume, with the
     workspaces on each; and the per-workspace figures. An unreadable figure shows as unavailable
-    with its reason. It refreshes while it is shown, and Home's summary line refreshes no more
-    often than the page's existing status poll.
+    with its reason. It also shows the installed Codev version and one line per known harness
+    (installed or not, signed in or not). It refreshes every 10 s while it is shown, and not
+    while the browser tab is hidden. Home's summary line refreshes no more often than the page's
+    existing status poll.
   - The tab bar lives in the right column of `tower.html` beside today's content, in the page's
     own plain style, with no new framework. It is built so a further machine-level tab can be
     added later without reworking the page; only Home and Machine are built now.
@@ -361,19 +377,29 @@ inside the page.
 - Narrow screens (below 768 px, the dashboard's breakpoint): the same two panes shown one at a
   time, with a switch between them.
 - The left pane's states: starting, running and not ready (all three show the terminal, so a
-  folder-trust or sign-in prompt is answered right there), off by configuration (says so and how
-  to turn it on, with a Start button for this session), failed (the reason, and a Start button).
-  In every state the right pane works fully.
+  folder-trust or sign-in prompt is answered right there, with Stop and Restart), stopped (says
+  so, with Start), off by configuration (says so and how to turn it on, with a Start button for
+  this session), failed (the reason, and a Start button). In every state the right pane works
+  fully.
 - The left pane is built in `apps/web` from the shared `Terminal`, as a second build entry. Its
-  two workspace features are absent there: a clicked file path does not open a file tab, and
-  pasting an image does not upload it (from `/` the upload would go to a route with no workspace
-  and fail silently). `Terminal` therefore gains an opt-out for those two features that defaults
-  to today's behaviour, so the workspace dashboard is unchanged, and its existing tests prove it.
+  two workspace features are absent there: a clicked file path does not open a file tab (the pane
+  simply passes no `onFileOpen`, which is already optional), and pasting an image does not upload
+  it (from `/` the upload would go to a route with no workspace and fail silently). Image paste
+  is unconditional in `Terminal` today, so it gains an opt-out for that one feature, defaulting to
+  today's behaviour; the workspace dashboard is unchanged, and its existing tests prove it.
+- Tower serves the pane's built files from a new root-level static route; today dashboard assets
+  are served only under `/workspace/<b64>/`. The route is not under `/__tower/` and does not
+  collide with an existing route (the plan names it). The pane's entry is built under a stable
+  file name, so the static `tower.html` refers to it by a relative URL.
 - The left pane's terminal connects from `/`, from `/index.html`, and under a `/t/<tower>/`
   prefix: its socket path is built from the page's directory, not appended to the page's path
   (which at `/index.html` would give `/index.html/ws/terminal/…`).
 - The left pane reads the Site Manager's state from the status the page already polls every
   5 s; it opens no event stream of its own, so the page keeps one.
+- Two URL forms show one pane alone, in the style of `?fullscreen=1`, so another page can host
+  either piece: `?pane=manager` shows only the Site Manager's terminal, and `?pane=tabs` only the
+  right pane's tabs. Each hides the other column, the divider and the narrow-screen switch; any
+  other value shows both panes.
 - Accessible by keyboard and to assistive technology: the right pane's tabs are a tab list (arrow
   keys move between them, Enter or Space selects); the divider is a labelled separator that arrow
   keys move; on narrow screens the pane switch is a labelled control; a change in the Site
@@ -403,7 +429,19 @@ Most of it exists; the role prompt names it. New:
   - disk: free and total for each volume that holds a known workspace, and the volume holding
     agent-farm directory, each listed once with the workspaces on it. Volumes are told apart by the
     device id of a path on them (`stat().dev`), since `statfs` gives no volume identity;
-  - each workspace: running or not, and its agents (architects, builders, shells);
+  - each workspace: running or not, its agents (architects, builders, shells), and its
+    repository: git's `origin` URL, or none. A remote URL can carry a credential
+    (`https://user:token@host/…`), so any userinfo is removed before the URL is returned, in the
+    URL form and the scp form alike (`user@host:path` becomes `host:path`). Read without a
+    network call;
+  - the installed Codev version;
+  - for each known harness (claude, codex, opencode): whether it is installed and whether it is
+    signed in. This reuses `codev doctor`'s checks: they are moved into one module that doctor
+    and Tower both call, with doctor's output unchanged, never a second detector. Where doctor
+    does not check sign-in (opencode, which is multi-provider), it is reported as not checked.
+    The checks start each CLI and wait up to 10 s, so Tower runs them off the request path,
+    without blocking its event loop, at startup and then at most every 10 minutes, and reports
+    when each was last checked;
   - the Site Manager's own state.
   It reports numbers, not verdicts: judging "short of disk" is the Site Manager's job, guided by
   its role prompt. The route sits behind Tower's local key like every non-public route; what it
@@ -441,9 +479,11 @@ Most of it exists; the role prompt names it. New:
     `off` or `failed`).
   - *Site status* (`/api/site`, `afx site --json`): `load` (1, 5, 15 min) and `cpus`; `memory`
     (`total`, `free`, `fleetRss`, and `byWorkspace` where available); `volumes` (each with `free`,
-    `total` and the workspaces on it); `workspaces` (each with `path`, `name`, `running`, and its
-    live agents — the agents Tower holds terminals for now, not persisted rows); `siteManager` (the
-    state above). A metric that cannot be read is `null` with a `reason` beside it, never zero and
+    `total` and the workspaces on it); `workspaces` (each with `path`, `name`, `running`, its
+    live agents — the agents Tower holds terminals for now, not persisted rows — and `repository`,
+    the userinfo-free origin URL or null); `codevVersion`; `harnesses` (each with `name`,
+    `installed`, `signedIn` as true, false or null when not checked, and `checkedAt`);
+    `siteManager` (the state above). A metric that cannot be read is `null` with a `reason` beside it, never zero and
     never omitted.
   - *Address book machine-scope slot*: `address` (`manager`), `live`, `sendable` for this caller,
     and the state above; absent nothing else in the response changes.
@@ -493,7 +533,10 @@ From the issue's "Done means", made testable, grouped by the pull request that d
       `afx manager attach` as the remedy, and one notification reaches today's landing page;
       once answered it reports running.
 - [ ] Asked "what is running here and how loaded is this machine", the Site Manager answers from
-      `afx site`, including disk.
+      `afx site`, including disk, each workspace's repository (never with a credential in it), the
+      Codev version and which harnesses are installed and signed in.
+- [ ] `afx manager start|stop|restart` move it between states as R1 says, are idempotent, and
+      never leave two Site Managers.
 - [ ] Asked to set up a workspace from a repository URL, it does (`afx workspace setup`), and the
       workspace appears in `afx workspace list` and on today's landing page. Asked to tear one
       down, it stops it and asks before removing the directory; removal refuses a directory with
@@ -521,8 +564,8 @@ From the issue's "Done means", made testable, grouped by the pull request that d
 - [ ] After `afx tower start` on a machine with two workspaces, opening Tower shows the Site
       Manager's terminal on the left and the Home tab (today's page) on the right — on claude and
       codex, and on opencode where installed.
-- [ ] The Machine tab shows load, memory, disk by volume and the per-workspace figures from
-      `/api/site`; Home's one-line summary links to it; the active tab is remembered per browser,
+- [ ] The Machine tab shows load, memory, disk by volume, the per-workspace figures, the Codev
+      version and the harness lines from `/api/site`; Home's one-line summary links to it; the active tab is remembered per browser,
       with Home as the fallback.
 - [ ] Always exactly two panes; no workspace is shown inside the page. Each workspace link opens
       where it opens today (its dashboard in another browser tab), and the workspace dashboard
@@ -534,6 +577,7 @@ From the issue's "Done means", made testable, grouped by the pull request that d
       and the left pane says why.
 - [ ] The tabs, the divider and the narrow-screen switch work by keyboard, and Site Manager state
       changes are announced.
+- [ ] `?pane=manager` and `?pane=tabs` each show one pane alone.
 
 ## Constraints
 
@@ -748,7 +792,8 @@ Confirmed by the owner at the first spec review: it starts automatically, in bot
 
 ### Critical (blocks progress)
 
-- None beyond the five open points above, which are the owner's to decide at spec-approval.
+- None. Open points 1, 2, 4 and 5 were decided at spec-approval with the recommendations above;
+  open point 3 no longer arises.
 
 ### Important (shapes design)
 
@@ -784,6 +829,14 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 3. Harness exits: Tower restarts it; on Claude with a stored conversation id, the restart resumes
    it; a crash loop stops restarting as architects do.
 4. Configured off: Tower starts, no Site Manager; `afx manager start` starts one for the session.
+   Configured off with a persisted live session: Tower stops it, removes its row, reports *off*,
+   and keeps its identity record.
+4b. Lifecycle: `afx manager stop`, `start` and `restart` move through the states of R1; Start on a
+    live Site Manager and Stop on a stopped one succeed and change nothing; two concurrent starts
+    (CLI and Tower's own, or two requests) leave exactly one; each command exits non-zero with a
+    reason when Tower is down or the start fails.
+4c. Mail to a *not ready* Site Manager is held, and the sender's held response and the held-mail
+    notice say it is not ready.
 4a. Not ready: a stub harness that shows a trust-style prompt and never reaches its
     ready prompt is reported *not ready* after the grace period by `afx status`,
     `afx manager status` and `/api/status`, with one notification broadcast; when the stub then
@@ -798,7 +851,8 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
 7. Migration: a v21 database with architect, builder and shell sessions and held mail migrates;
    every row survives; the migrated schema equals a fresh install's; the CHECK accepts the new type
    and still rejects unknown types.
-8. Windows: home directory, spawn and reconnect work on the Windows workflow.
+8. Windows: home directory, spawn, reconnect and `/api/site`'s volumes (told apart by device id
+   there too) work on the Windows workflow.
 
 ### Identity and addressing
 
@@ -833,6 +887,11 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
     `null` with a reason; loads, CPU count, memory, fleet RSS, disk per volume
     (two workspaces on one volume listed once, by device id), workspaces and agents, Site Manager
     state; the route refuses a request without the key.
+16a. Each workspace's repository: the origin URL, or null with no origin; userinfo is stripped
+    from `https://user:token@host/…`, `ssh://user@host/…` and `user@host:path`, and a token never
+    appears anywhere in the response. The Codev version is reported. Harness lines come from the
+    shared doctor checks (a stub CLI that is installed and signed in, one installed and not signed
+    in, one missing); `codev doctor`'s output is unchanged; a slow check does not delay the route.
 17. `afx workspace setup <local bare repo>`: cloned into the given dir, launched, adopted when it
     has no `codev/`; refuses `ext::sh -c …`, another `<transport>::` form, an unlisted scheme and a
     source starting with `-`, before git runs; refuses an existing non-empty destination; refuses with no `<dir>` and no
@@ -859,7 +918,8 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
     an unreadable figure as unavailable with its reason; Home's summary line links to Machine; the
     active tab survives reload; malformed storage or an unknown remembered tab falls back to Home;
     a test-only third tab registered the way a future one would be appears without other changes
-    to the page.
+    to the page; the Machine tab shows the Codev version and harness lines, refreshes while shown
+    and stops while the browser tab is hidden.
 20. Today's landing-page tests pass (the 7 unit-test files and 4 Playwright files), plus one
     Playwright check per parity-inventory action not already covered.
 21. A workspace's links open where they do today (dashboard in a new browser tab, `?fullscreen=1`
@@ -869,12 +929,16 @@ harnesses are exercised by hand for acceptance (claude and codex; opencode where
     switch is reachable and labelled; a Site Manager state change is announced (accessibility-tree
     check).
 23. Narrow viewport: one pane at a time with a switch.
-24. Site Manager off / failed / not ready: the left pane shows the state and, for off and failed,
-    the reason and Start; the right pane works.
+24. Site Manager off / failed / stopped / not ready: the left pane shows the state; for off,
+    failed and stopped the reason (where there is one) and Start; Stop and Restart while live; the
+    right pane works.
+24a. `?pane=manager` shows only the terminal and `?pane=tabs` only the tabs, with no divider or
+    pane switch; an unknown value shows both panes.
 25. `/`, `/index.html`, `/workspace/<b64>/`, `?tab=`, `?fullscreen=1`, `/ide/` and the annotator
     still work; the left pane's terminal connects from both `/` and `/index.html`.
 26. Served under a `/t/<tower>/` prefix (a local proxy stand-in): every request the page makes,
-    including the left pane's script and its terminal socket, is relative and succeeds; no request
+    including the left pane's script (from its root-level static route) and its terminal socket,
+    is relative and succeeds; no request
     under `/__tower/`; no `eval`/`new Function` in the pane's bundle; no `data:` fonts.
 
 ## Risks and Mitigation
