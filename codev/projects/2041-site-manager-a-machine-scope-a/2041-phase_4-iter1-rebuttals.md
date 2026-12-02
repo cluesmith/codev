@@ -38,7 +38,7 @@ reach a builder with Tower down.
 - An e2e test covers it end to end: Tower stopped, attach, resize, detach, then Tower restarted
   and the Site Manager reconnected. The spec's attach paragraph is amended.
 
-### 3. Cold-start times not measured: **not changed**
+## Disputed: cold-start times not measured (codex 3, not changed)
 
 The plan defines the measurement as "claude and codex cold starts in a fresh directory", and that
 is what was measured. In a fresh directory, claude reaches its prompt in 407/412/408 ms and codex
