@@ -43,6 +43,8 @@ import { submitToSession, trySubmitToSession, resetSubmissionChains } from '../s
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 import { PeerSendHeldOnFaultError, type PeerSendRequest, type PeerSendResult, type Sender } from '../peer/sender.js';
 import { setSwitch } from '../peer/switch.js';
+import { setSiteManagerPresence } from '../servers/site-manager-presence.js';
+import type { SiteManagerState } from '@cluesmith/codev-types';
 
 // ============================================================================
 // Mocks
@@ -2781,8 +2783,9 @@ describe('tower-routes', () => {
       });
 
       // Spec 2041 (test 10): `manager` alone is the Site Manager, which belongs to no
-      // workspace. Until mail reaches it (plan phase 5) it is refused as not reachable, and a
-      // workspace-qualified `manager` is an id nobody can have, refused saying so.
+      // workspace. On this unit Tower no Site Manager is registered unless a test says so, so
+      // it is refused as not reachable; a workspace-qualified `manager` is an id nobody can
+      // have, refused saying so.
       describe('the Site Manager (Spec 2041)', () => {
         it('a workspace-qualified manager is refused: the Site Manager belongs to no workspace', async () => {
           for (const to of ['codev:manager', 'codev-cloud:manager']) {
@@ -2817,6 +2820,44 @@ describe('tower-routes', () => {
           expect(from.body).toMatchObject({ ok: true, delivered: true, resolvedTo: 'main' });
           await vi.waitFor(() => expect(writes['codev/main'].mock.calls.at(-1)?.[0]).toBe('\r'));
           expect(writes['codev/main'].mock.calls.map((c) => c[0]).join('')).toContain('hello');
+        });
+
+        /** The Site Manager as its module would register itself, with no live terminal. */
+        function siteManagerWithoutTerminal(state: SiteManagerState['state'], reason: string | null): void {
+          setSiteManagerPresence({
+            terminalId: () => null,
+            state: () => ({ state, reason, harness: null, terminalId: null }) as unknown as SiteManagerState,
+          });
+        }
+
+        it('a Site Manager that is off is refused with why and the remedy, sent now or with a delay, and nothing is held', async () => {
+          siteManagerWithoutTerminal('off', 'siteManager.enabled is false');
+          try {
+            for (const extra of [{}, { options: { deliverAfter: 30 } }]) {
+              const { status, body } = await send('manager', 'architect:main', extra);
+              expect(status, JSON.stringify(extra)).toBe(404);
+              expect(body.error).toBe('NOT_FOUND');
+              expect(body.message).toContain('is off on this Tower (siteManager.enabled is false)');
+              expect(body.message).toContain('afx manager start');
+            }
+            expect(allRows()).toHaveLength(0);
+          } finally {
+            setSiteManagerPresence(null);
+          }
+        });
+
+        it('a stopped Site Manager holds the mail `no-live-pty` in machine scope, and the sender is told it is stopped', async () => {
+          siteManagerWithoutTerminal('stopped', 'stopped by afx manager stop');
+          try {
+            const { status, body } = await send('manager', 'architect:main');
+            expect(status).toBe(200);
+            expect(body).toMatchObject({ ok: true, held: true, reason: 'no-live-pty', resolvedTo: 'manager' });
+            expect(body.recipientNote).toContain('The Site Manager is stopped: stopped by afx manager stop.');
+            expect(body.recipientNote).toContain('afx manager start');
+            expect(allRows()).toEqual([expect.objectContaining({ workspace_path: null, to_agent: 'manager', status: 'held' })]);
+          } finally {
+            setSiteManagerPresence(null);
+          }
         });
 
         it('bare manager is the Site Manager, not an id in the sender\'s workspace: unreachable on a Tower that runs none', async () => {

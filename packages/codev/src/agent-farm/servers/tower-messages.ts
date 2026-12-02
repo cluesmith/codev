@@ -213,8 +213,11 @@ function resolveSiteManager(): SiteManagerResolveResult | ResolveError {
   if (presence === null) return { code: 'NOT_FOUND', message: SITE_MANAGER_NOT_REACHABLE_MESSAGE };
   const terminalId = presence.terminalId();
   if (terminalId === null) {
-    // No live terminal: the registry answers, holding the mail `no-live-pty`, or refusing it
-    // when the Site Manager is off.
+    // Off: refused here with why and the remedy, as the registry refuses it, so the immediate
+    // and the delayed send say the same. Otherwise the registry answers, and the mail is held
+    // `no-live-pty` for it.
+    const state = presence.state();
+    if (state.state === 'off') return { code: 'NOT_FOUND', message: siteManagerOffMessage(state.reason) };
     return { code: 'NOT_FOUND', message: `The Site Manager (\`${SITE_MANAGER_ADDRESS}\`) has no live terminal.` };
   }
   return { terminalId, workspacePath: null, agent: SITE_MANAGER_ADDRESS };

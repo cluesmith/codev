@@ -601,3 +601,20 @@ Verification:
   (`remote_tower_id IS NULL`), as `dismissHeldWithKey` does, so it is registered as not
   mirrored, with the same reason. That is a real catch by a structural test, not a flake.
   porch's check then runs the suite a second time, as it must.
+
+### Phase 5 consultation, iteration 1 (codex REQUEST_CHANGES, claude COMMENT)
+
+- claude 1, **fixed**: with the Site Manager *off*, the immediate `afx send manager` said
+  "has no live terminal". Only the registry resolver checked for off, and the route falls back
+  to the live resolver's answer.
+  - The live resolver now gives the same off message as the registry ("…is off… `afx manager
+    start`").
+  - Route tests cover off (sent now and with `--delay`: refused, no row) and stopped (held
+    `no-live-pty` with the note).
+  - Two stale comments are fixed.
+  - The "Decisions worth knowing" line above is now true for both paths.
+- codex 1, **not changed, answered** (rebuttals file): `--interrupt` bypasses the gate to and from
+  the Site Manager. That is the documented operator bypass for every agent. The spec says the
+  mailbox and gate work "exactly as for any agent", and the interrupt path still writes a row and
+  takes the terminal's submit lock. Whether the Site Manager may interrupt a workspace's agent is
+  a policy question for the owner, raised with the architect.
