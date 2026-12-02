@@ -15,7 +15,7 @@
  */
 
 import { chromium, expect, test, type Page } from '@playwright/test';
-import { DATA_FONT_PATTERNS, startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
+import { CLIENT_CLOSED_REQUEST, DATA_FONT_PATTERNS, startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
 import {
   LIVE,
   launchWorkspaces,
@@ -151,7 +151,8 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     // Each one succeeded, as the browser saw it and as the proxy answered it.
     expect(answers.statuses.filter((answer) => answer.status >= 400)).toEqual([]);
     expect(answers.failed).toEqual([]);
-    expect(STAND_IN.requests.filter((request) => request.status >= 400)).toEqual([]);
+    // As above, a request the page abandoned (it navigates between the entries) is the page's, not the proxy's.
+    expect(STAND_IN.requests.filter((request) => request.status >= 400 && request.status !== CLIENT_CLOSED_REQUEST)).toEqual([]);
 
     // Nothing outside the prefix and nothing under /__tower/ reached the proxy.
     expect(STAND_IN.refused).toEqual([]);

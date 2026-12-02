@@ -51,6 +51,13 @@ export const DATA_FONT_PATTERNS: readonly RegExp[] = [
 /** The prefix the cloud refuses, wherever it appears in a path. */
 const REFUSED_SEGMENT = '/__tower/';
 
+/**
+ * The status recorded for a request the browser abandoned before its answer came (nginx's "client
+ * closed request"). The browser sees `ERR_ABORTED`, which is the page's doing, as when it navigates
+ * away mid-request; it is not a proxy failure and never a 502.
+ */
+export const CLIENT_CLOSED_REQUEST = 499;
+
 /** One request the stand-in received: its path as the browser sent it, and the status it answered. */
 export interface StandInRequest {
   method: string;
@@ -122,13 +129,22 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
       });
       answer.pipe(res);
     });
+    let browserLeft = false;
     upstream.on('error', () => {
+      // Destroyed below because the browser left first: that request was abandoned, not failed.
+      if (browserLeft) {
+        requests.push({ method, path, status: CLIENT_CLOSED_REQUEST });
+        return;
+      }
       requests.push({ method, path, status: 502 });
       if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain' });
       res.end();
     });
     // A long answer (the event stream) ends when the browser goes.
-    res.on('close', () => upstream.destroy());
+    res.on('close', () => {
+      if (!res.writableEnded) browserLeft = true;
+      upstream.destroy();
+    });
     req.pipe(upstream);
   });
 

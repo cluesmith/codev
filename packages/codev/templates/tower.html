@@ -1288,13 +1288,21 @@
 
     .machine-facts {
       display: grid;
-      grid-template-columns: max-content 1fr;
+      /* A label wraps past 18em rather than push the figures out of view. */
+      grid-template-columns: fit-content(18em) 1fr;
       gap: 6px 24px;
       font-size: 15px;
     }
 
     .machine-facts dt {
       color: var(--text-muted);
+    }
+
+    /* How a figure was measured, under its label. */
+    .machine-fact-basis {
+      display: block;
+      font-size: 12px;
+      line-height: 1.4;
     }
 
     .machine-table {
@@ -3063,7 +3071,7 @@
             <dt>Load (1, 5, 15 min)</dt><dd>${load === null ? unavailableHtml(site.loadReason) : escapeHtml(load)}</dd>
             <dt>CPUs</dt><dd>${escapeHtml(String(site.cpus))}</dd>
             <dt>Memory</dt><dd>${escapeHtml(formatBytes(memory.total))}</dd>
-            <dt>Available to new work, by ${escapeHtml(memory.availableBasis)}</dt><dd>${memory.available === null
+            <dt>Available to new work <span class="machine-fact-basis">by ${escapeHtml(memory.availableBasis)}</span></dt><dd>${memory.available === null
               ? `<span class="figure-unavailable">not known: ${escapeHtml(memory.availableReason || 'no reason given')}</span>`
               : escapeHtml(formatBytes(memory.available))}</dd>
             <dt>Free (as the OS reports it)</dt><dd>${escapeHtml(formatBytes(memory.free))}</dd>

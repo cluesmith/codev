@@ -70,8 +70,10 @@ test.describe('Spec 2041 — the machine tabs', () => {
     // The headline is memory available to new work, labelled with how it was measured; the raw
     // free figure stays as a detail.
     expect(site.memory.available).not.toBeNull();
-    await expect(facts).toContainText(`Available to new work, by ${site.memory.availableBasis}`);
+    await expect(facts).toContainText(`Available to new work by ${site.memory.availableBasis}`);
     await expect(facts).toContainText('Free (as the OS reports it)');
+    // Every figure is on screen beside its label: a long label wraps rather than push them out of view.
+    for (const value of await facts.locator('dd').all()) await expect(value).toBeInViewport();
     await expect(facts).toContainText("Tower's agents (fleet RSS)");
 
     // The disks: one row per volume, each with what it holds.
@@ -110,7 +112,8 @@ test.describe('Spec 2041 — the machine tabs', () => {
       site.loadReason = 'test: this machine keeps no load averages';
       site.memory = {
         ...site.memory, fleetRss: null, byWorkspace: null, reason: 'test: the process table could not be read',
-        available: null, availableReason: 'test: kern.memorystatus_level could not be read',
+        // As Tower sends a failed read: the basis without a level read.
+        available: null, availableBasis: 'test: how it would be measured', availableReason: 'test: kern.memorystatus_level could not be read',
       };
       site.volumes[0] = { ...site.volumes[0], free: null, total: null, reason: 'test: statfs failed' };
       await route.fulfill({ response, json: site });
@@ -124,6 +127,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await expect(panel).toContainText('unavailable: test: this machine keeps no load averages');
     await expect(panel).toContainText('unavailable: test: the process table could not be read');
     await expect(panel).toContainText('unavailable: test: statfs failed');
+    await expect(panel).toContainText('Available to new work by test: how it would be measured');
     await expect(panel).toContainText('not known: test: kern.memorystatus_level could not be read');
     // The workspaces' memory comes from the same unreadable figure.
     await expect(panel.locator(`tr[data-workspace="${WORKSPACES[0]}"]`)).toContainText('unavailable: test: the process table could not be read');

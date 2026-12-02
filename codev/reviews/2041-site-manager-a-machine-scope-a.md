@@ -46,7 +46,7 @@ Both lists follow the spec's success criteria in order. Where a criterion names 
   - **codex:** the reconnected codex session on the left (its update notice, welcome and empty composer), the pane reading *running*, readiness not known, with Stop and Restart.
 - [x] **Machine tab** shows load, memory, disk by volume, per-workspace figures, Codev version and harness lines. Home's one-line summary links to it, and the active tab is remembered with Home as the fallback. (Phase 10, `spec-2041-machine-tab` 6/6) Memory's headline, there, on Home and in `afx site`, is memory available to new work, corrected in the review phase (see Deviations).
 - [x] **Always exactly two panes; no workspace inside the page.** Workspace links open where they do today, and the dashboard app is unchanged (its tests pass). (Phase 10)
-- [ ] **Every action and link of today's page works, locally and through the cloud proxy at `/t/<tower>/`**; the 7 unit files and 4 Playwright files pass. (Phases 10, 11) Met locally and through `e2e/prefix-stand-in.ts`, which applies the cloud's CSP, `X-Frame-Options` and `/__tower/` refusal (tests 20, 25, 26). The carried-over unit and Playwright files pass, the three default-config files in CI (`dashboard-e2e.yml` run 46917055402). The check on the cloud's own staging environment is the architect's to arrange once PR 2 exists; until then this is met against a stand-in, not the real proxy.
+- [ ] **Every action and link of today's page works, locally and through the cloud proxy at `/t/<tower>/`**; the 7 unit files and 4 Playwright files pass. (Phases 10, 11) Met locally and through `e2e/prefix-stand-in.ts`, which applies the cloud's CSP, `X-Frame-Options` and `/__tower/` refusal (tests 20, 25, 26). The carried-over unit and Playwright files pass, the three default-config files in CI (`dashboard-e2e.yml` run 46917055402). The check through the cloud's real proxy is done on this Mac's live Tower straight after the page is installed there, on #2043's merge (the architect's arrangement, 2 Dec; the review Tower cannot be reached from outside this Mac). Until then this is met against a stand-in, not the real proxy.
 - [x] **A workspace set up by the Site Manager appears without a reload.** (Phase 10; the page's existing 5 s poll and SSE)
 - [x] **Off or failing to start, the page is fully usable and the left pane says why.** (Phases 9, 10; also when the pane's script is missing or its `update` throws)
 - [x] **Tabs, divider and narrow switch work by keyboard; state changes are announced.** (Phase 10, test 22)
@@ -132,6 +132,10 @@ Both lists follow the spec's success criteria in order. Where a criterion names 
     - Linux and Windows read `process.availableMemory()`;
     - a macOS-only check against the real `memory_pressure`;
     - the e2e and Playwright suites check the field and the page's wording.
+  - **Caught in the retaken screenshots:** the first version put the whole basis in the label. The facts grid's `max-content` label column grew to fit it and pushed every figure out of view. The Playwright test still passed, because `toContainText` finds text that is off-screen.
+    - Now the basis is a smaller line under the label, and the label column is `fit-content(18em)`, so labels wrap.
+    - The Machine test asserts that every figure is in the viewport.
+    - Mutation-checked on a reproduction of the original layout (the basis inline at full size, in a `max-content` column), where the assertion fails on the first figure. A weaker mutant, the old column with the basis on its own small line, still kept the figures on screen at 1280 wide, so it proved nothing.
 - **Review phase (PR 2): the screenshots are kept local, not attached to the PR** (the architect's ruling, 2 Dec, a recorded departure from the plan). Phase 10's plan said its Playwright screenshots would be attached to the PR. The architect changed that because the images show a private machine's paths and figures (load, memory, disk), and the PR is public.
   - They were retaken on the final head into one folder, kept in the builder's worktree and not committed. The images show:
     - the desktop layout with both panes;
@@ -153,6 +157,10 @@ Both lists follow the spec's success criteria in order. Where a criterion names 
   - The Machine tab's timer does not run under `?pane=manager`.
   - The static Home panel takes `tabindex="0"`, like the generated panels.
   - A Playwright suite removes its own leftover workspace folders from a crashed run (its prefix only, over a day old).
+- **Review phase (PR 2): the prefix stand-in no longer records a browser's abort as a 502.** Test 26 failed once on the final build. The stand-in logged `GET /t/stand-in-tower/api/site` as a 502, although the browser saw no failed answer.
+  - The page had abandoned that read when the test navigated from `/` to `/index.html`. The stand-in destroys its upstream request when the browser leaves, and it recorded the resulting upstream error as a 502.
+  - The page-side recorder already counts an `ERR_ABORTED` as the page's own doing. `/api/site` now also waits on `sysctl`, which widened the window.
+  - Now a request whose browser left before its answer is recorded as 499 ("client closed request"), and test 26 excludes it, as it excludes `ERR_ABORTED`. A real proxy failure still reaches the browser and is still caught.
 
 ## Consultation Feedback
 
@@ -368,7 +376,7 @@ At the architect's direction, specify iterations 2–4 were run by hand with por
 ### Review, PR 2 (Round 1)
 
 #### Codex — REQUEST_CHANGES
-- **Concern**: the real Codev Cloud staging check is incomplete → **N/A here**: the architect's to arrange, waiting on the owner's sign-in to staging. It stays open in Spec Compliance and Follow-up Items.
+- **Concern**: the real Codev Cloud staging check is incomplete → **N/A here**: the architect's. It is done on the live Tower straight after the page is installed there, on merge, and he records it that way. It stays open in Spec Compliance and Follow-up Items until then.
 - **Concern**: the review document had an uncommitted edit → **Addressed**: committed (it was this document's search-index defect, written while the lanes ran).
 - **Concern**: the screenshots are not attached to the PR → **Rebutted, on the architect's ruling**: they are kept local because they show a private machine's paths and figures (see Deviations).
 - **Concern**: the history has a `wip` commit and a cherry-picked probe commit → **Rebutted**. This repository merges with merge commits and keeps history, and rewriting pushed commits would break the IDs this review cites. Neither commit adds anything to the PR's diff beyond the page:
@@ -454,6 +462,7 @@ At the architect's direction, specify iterations 2–4 were run by hand with por
 - Routed: cold — Testing — test the launch a harness gets, not only the shell that resolves: build the real command, arguments and role injection for every harness, with a row-per-harness guard.
 - Routed: cold — Architecture — making a key nullable to add a scope means auditing every reader and writer (`= ?` never matches NULL). Hold the match to one predicate with a structural test, and shape the new type so that consumers fail to compile.
 - Routed: cold — Architecture — a read route must not create state: get-or-create on a read turned a path someone only asked about into a removal target.
+- Routed: cold — UI/UX — `toContainText` passes for text pushed out of view; for a layout that a long label or value can break, assert `toBeInViewport()` on the figures and look at the screenshot. (This review: the memory label pushed the Machine tab's figures off-screen.)
 - Routed: cold — Architecture — a machine figure's meaning differs by platform and runtime version: `os.freemem()` on macOS is free pages only, and so is `process.availableMemory()` under Node 22. Verify each platform from source before making a figure a headline, and label it with how it was measured. (This review, the architect's finding)
 - No hot-tier change: `lessons-critical.md` is at its cap (10). None of these is more cross-cutting than the entries there, and they are covered by the guard and tests this project added.
 
@@ -476,7 +485,7 @@ At the architect's direction, specify iterations 2–4 were run by hand with por
   - **Readiness and mail.** opencode has no render-gate profile, so its readiness reads unknown and `afx send manager` holds `no-profile` (pre-existing for any opencode agent).
   - **Model call at start: none.** opencode's log for the by-hand run shows no session created and no prompt; its process held two HTTPS connections, to a Cloudflare and a GitHub address, neither a model endpoint. This comes from the log with no model answering. A first turn's cost, and whether the role reaches the prompt, could not be exercised.
   - **whoami.** `afx whoami` run by the agent itself was not exercised.
-- **Cloud staging:** check PR 2's page through Codev Cloud's real `/t/<tower>/` proxy. The architect arranges it.
+- **Cloud staging:** check PR 2's page through Codev Cloud's real `/t/<tower>/` proxy. The architect does it on this Mac's live Tower straight after the page is installed there, on #2043's merge.
 - **Defect, for the architect to file: a PR looked up by branch waits on GitHub's search index.** `consult --type pr` finds the PR with the `pr-search` forge concept, `head:<branch>`, which `pr-search.sh` runs as `gh pr list --state all --search`. That is GitHub's search index, not the pulls API.
   - What happened: #2043 opened at 18:41:38Z and was not in the index until 19:03Z, about 22 minutes. Its number and title words found nothing either. In that window porch's review step stopped: both lanes exited 1 at once with "No PR found for branch: builder/spir-2041-page", and wrote no output.
   - Meanwhile porch's own `pr_exists` check passed in 0.6 s, because `pr-exists.sh` uses `gh pr list --head <branch>`, the pulls API.

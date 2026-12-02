@@ -623,6 +623,7 @@ Generalizable wisdom extracted from review documents, ordered by impact. Updated
 
 ## UI/UX
 
+- [From 2041] **`toContainText` passes for text pushed out of view.** The Machine tab's memory label, once it named its source, widened a `max-content` grid column until every figure left the screen, and the Playwright test still passed. Found by looking at the retaken screenshot. Where a long label or value can break a layout, assert `toBeInViewport()` on what must be seen, and cap label columns (`fit-content(18em)`) so they wrap.
 - [From #1963] **Theme-token coverage is not contrast.** A webview mapped every token to a VS Code
   variable and passed its coverage test, yet five mappings were wrong for text:
   - the button background, which high-contrast themes make black (the accent is also text);

@@ -1670,3 +1670,8 @@ cloud-staging check. Site Manager suite: 38/38.
   - Now: `kern.memorystatus_level` × total on macOS (matches `memory_pressure`), `process.availableMemory()` on Linux and Windows, and "not known" with the reason on a failed read.
   - Labelled with its basis; the free figure stays on the Machine tab as a detail.
 - The review Tower was restarted on the rebuilt branch. The Site Manager's shellper and alpha's survived the restart: *running (claude)*.
+- **Final-build checks:**
+  - unit tests pass: 52 in codev, including the real-Mac `memory_pressure` check, and 31 in apps/web;
+  - the site-status e2e passes, 4/4.
+- **Playwright on the final build: test 26 failed once.** The prefix stand-in logged a 502 for `/api/site` that the browser never saw. The page had abandoned the read when the test navigated, and the stand-in recorded its own destroyed upstream as a 502. Fixed in the stand-in: it now records 499, "client closed request", mirroring the page-side `ERR_ABORTED` rule. The suite was then rerun whole for the screenshots.
+- **The retaken Machine-tab screenshot showed a regression of mine.** The long "Available to new work, by …" label widened the facts grid's `max-content` column and pushed every figure off-screen. `toContainText` passed regardless. Fixed: the basis is a small line under the label, and the column is `fit-content(18em)`. A `toBeInViewport()` check on every figure was added and mutation-checked. The review Tower showed the broken layout from about 19:17Z until the fix (it re-reads the template on every request).
