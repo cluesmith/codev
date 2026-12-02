@@ -134,7 +134,8 @@ export interface SiteDecisionsWorkspace {
   /**
    * The configured path, relative to the workspace root, whenever it could be resolved: with a file,
    * without one, and when the file is there but cannot be read. Null when the configured path itself
-   * is invalid (then `reason` says why).
+   * is invalid (then `reason` says why). Whenever `open` is set, it equals `open.path`: both are the
+   * configured path as the Decisions tab displays it.
    */
   filePath: string | null;
   /** The file's open section, its version included; null when there is no file or it could not be read. */

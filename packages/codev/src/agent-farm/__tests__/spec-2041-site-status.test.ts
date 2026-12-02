@@ -11,7 +11,7 @@
  *   anywhere in the answer.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,6 +33,8 @@ import {
   type SiteWorkspaceSource,
 } from '../servers/site-status.js';
 import { readOriginUrl } from '../utils/git-origin.js';
+import { DecisionsParseCache, type DecisionsFileRead } from '../servers/decisions/parse-cache.js';
+import { DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
 import { machineAvailableMemoryDeps, readAvailableMemory, type AvailableMemoryDeps } from '../servers/available-memory.js';
 import { execFileSync } from 'node:child_process';
 
@@ -49,6 +51,7 @@ const VOLUME_FIELDS = Object.keys({
 } satisfies Record<keyof SiteVolume, true>).sort();
 const WORKSPACE_FIELDS = Object.keys({
   path: true, name: true, running: true, agents: true, repository: true, repositoryReason: true,
+  decisionsFile: true, openDecisions: true, decisionsReason: true,
 } satisfies Record<keyof SiteWorkspace, true>).sort();
 const AGENT_FIELDS = Object.keys({ kind: true, id: true, name: true } satisfies Record<keyof SiteAgent, true>).sort();
 const HARNESS_FIELDS = Object.keys({
@@ -90,7 +93,15 @@ interface Machine {
   fleet?: FleetMemory | Error;
   loadUnavailable?: string | null;
   available?: { bytes: number; basis: string } | Error;
+  /** Spec 2045: each workspace's Decisions file; by default none has one. */
+  decisions?: (workspacePaths: readonly string[]) => Promise<DecisionsFileRead[]>;
 }
+
+/** A workspace with no Decisions file, as the parse cache reads it. */
+const NO_DECISIONS_FILE: DecisionsFileRead = { hasFile: false, filePath: DEFAULT_DECISIONS_FILE, open: null, reason: null };
+const NO_DECISIONS_FIELDS = {
+  decisionsFile: false, openDecisions: null, decisionsReason: `there is no Decisions file at ${DEFAULT_DECISIONS_FILE}`,
+};
 
 /** Sources for a machine described by `m`, recording each `statfs` call. */
 function sources(m: Machine, statfsCalls: string[] = []): SiteStatusSources {
@@ -125,6 +136,7 @@ function sources(m: Machine, statfsCalls: string[] = []): SiteStatusSources {
       return s;
     },
     origin: readOriginUrl,
+    decisions: m.decisions ?? (async (paths) => paths.map(() => ({ ...NO_DECISIONS_FILE }))),
     codevVersion: '9.9.9',
     harnesses: () => HARNESSES.map((h) => ({ ...h })),
     siteManager: () => ({ ...SITE_MANAGER }),
@@ -265,10 +277,55 @@ describe('Spec 2041 — site status', () => {
           { kind: 'architect', id: 'architect:review', name: 'review' },
         ],
         repository: 'https://github.com/org/a.git', repositoryReason: null,
+        ...NO_DECISIONS_FIELDS,
       },
-      { path: b.workspacePath, name: 'b', running: false, agents: [], repository: null, repositoryReason: 'not a git repository' },
+      {
+        path: b.workspacePath, name: 'b', running: false, agents: [], repository: null, repositoryReason: 'not a git repository',
+        ...NO_DECISIONS_FIELDS,
+      },
     ]);
     expect(JSON.stringify(status)).not.toContain(TOKEN);
+  });
+
+  it("Spec 2045: every known workspace, running or stopped, carries its Decisions file's facts", async () => {
+    const origHome = process.env.HOME;
+    process.env.HOME = path.join(dir, 'home');
+    try {
+      const withFile = (name: string, running: boolean, items: string) => {
+        const w = workspace(name, { running });
+        fs.mkdirSync(path.join(w.workspacePath, 'codev', 'state'), { recursive: true });
+        fs.writeFileSync(path.join(w.workspacePath, DEFAULT_DECISIONS_FILE), `# Decisions\n\n## Open\n\n${items}\n## Ruled\n`);
+        return w;
+      };
+      const open = (id: string, ruling = '') => `### ${id} · Ship ${id}?\n\n**Your word:** \`yes\` / \`no\`\n${ruling ? `\n${ruling}\n` : ''}\n`;
+      const running = withFile('running', true, `${open('main-1')}${open('main-2', '\`yes\`')}${open('main-3')}`);
+      const stopped = withFile('stopped', false, open('main-4'));
+      const none = workspace('none');
+      fs.mkdirSync(none.workspacePath);
+      const invalid = workspace('invalid');
+      fs.mkdirSync(path.join(invalid.workspacePath, '.codev'), { recursive: true });
+      fs.writeFileSync(path.join(invalid.workspacePath, '.codev', 'config.json'), JSON.stringify({ dashboard: { decisionsFile: '/abs.md' } }));
+      const cache = new DecisionsParseCache();
+
+      const status = await readSiteStatus(sources({
+        workspaces: [running, stopped, none, invalid],
+        decisions: (paths) => cache.readMany(paths, paths),
+      }));
+      expect(status.workspaces.map(({ name, decisionsFile, openDecisions }) => [name, decisionsFile, openDecisions])).toEqual([
+        ['running', true, 2],
+        ['stopped', true, 1],
+        ['none', false, null],
+        ['invalid', null, null],
+      ]);
+      expect(status.workspaces.map((w) => w.decisionsReason)).toEqual([
+        null,
+        null,
+        `there is no Decisions file at ${DEFAULT_DECISIONS_FILE}`,
+        expect.stringMatching(/^the codev config could not be loaded: dashboard\.decisionsFile must be relative to the workspace root/),
+      ]);
+    } finally {
+      process.env.HOME = origHome;
+    }
   });
 });
 
@@ -311,8 +368,18 @@ describe('Spec 2041 — afx site, for a person', () => {
         { device: null, path: '/ws/b', free: null, total: null, reason: 'could not read the device of /ws/b: EACCES', agentFarm: false, workspaces: ['/ws/b'] },
       ],
       workspaces: [
-        { path: '/ws/a', name: 'a', running: true, agents: [{ kind: 'architect', id: 'architect', name: 'main' }], repository: 'https://github.com/org/a.git', repositoryReason: null },
-        { path: '/ws/b', name: 'b', running: false, agents: [], repository: null, repositoryReason: 'no origin remote' },
+        {
+          path: '/ws/a', name: 'a', running: true, agents: [{ kind: 'architect', id: 'architect', name: 'main' }],
+          repository: 'https://github.com/org/a.git', repositoryReason: null, decisionsFile: true, openDecisions: 3, decisionsReason: null,
+        },
+        {
+          path: '/ws/b', name: 'b', running: false, agents: [], repository: null, repositoryReason: 'no origin remote',
+          decisionsFile: false, openDecisions: null, decisionsReason: `there is no Decisions file at ${DEFAULT_DECISIONS_FILE}`,
+        },
+        {
+          path: '/ws/c', name: 'c', running: false, agents: [], repository: null, repositoryReason: 'no origin remote',
+          decisionsFile: null, openDecisions: null, decisionsReason: 'the codev config could not be loaded: bad JSON',
+        },
       ],
       codevVersion: '9.9.9',
       harnesses: HARNESSES,
@@ -335,8 +402,12 @@ describe('Spec 2041 — afx site, for a person', () => {
       '  a (running): /ws/a',
       '    repository: https://github.com/org/a.git',
       '    agents: architect main',
+      '    decisions: 3 open',
       '  b (stopped): /ws/b',
       '    repository: none (no origin remote)',
+      '  c (stopped): /ws/c',
+      '    repository: none (no origin remote)',
+      '    decisions: unknown (the codev config could not be loaded: bad JSON)',
       '',
       'Harnesses',
       expect.stringMatching(/^ {2}claude {4}installed, signed in \[checked .+\]$/),
@@ -345,6 +416,28 @@ describe('Spec 2041 — afx site, for a person', () => {
       '',
       'Site Manager: running (claude)',
     ]);
+  });
+
+  it('Spec 2045: afx site --json prints the report as served, the decisions fields included', async () => {
+    const served = {
+      path: '/ws/a', name: 'a', running: true, agents: [], repository: null, repositoryReason: 'no origin remote',
+      decisionsFile: true, openDecisions: 2, decisionsReason: null,
+    } satisfies SiteWorkspace;
+    vi.resetModules();
+    vi.doMock('../lib/tower-client.js', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../lib/tower-client.js')>()),
+      getTowerClient: () => ({ getSiteStatus: async () => ({ ok: true, site: { workspaces: [served] } }) }),
+    }));
+    const printed: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((...args) => { printed.push(args.join(' ')); });
+    try {
+      const { siteStatus } = await import('../commands/site.js');
+      await siteStatus({ json: true });
+    } finally {
+      log.mockRestore();
+      vi.doUnmock('../lib/tower-client.js');
+    }
+    expect(JSON.parse(printed.join('\n')).workspaces).toEqual([served]);
   });
 });
 

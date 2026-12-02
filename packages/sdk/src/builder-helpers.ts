@@ -483,6 +483,17 @@ export function formatAgeWords(iso: string | null, now: number = Date.now()): st
   return `${age.count} ${age.unit === 'm' ? 'min' : age.unit}`;
 }
 
+/** Spec 2045: an agent's activity as the Tower page's Site tab shows it; see {@link siteActivityState}. */
+export type SiteActivity = 'working' | 'asking' | 'idle' | 'exited';
+
+export interface SiteActivityReading {
+  state: SiteActivity;
+  /** When this state began, as well as it is known (ISO 8601); null when unknown. */
+  since: string | null;
+  /** What it asks; present only for `asking`, and only when the agent said. */
+  needsInput?: NeedsInputDetail;
+}
+
 /**
  * Spec 2045: what an agent is doing, as the Tower page's Site tab shows it. Four states, each with
  * the time it is aged from:
@@ -500,16 +511,6 @@ export function formatAgeWords(iso: string | null, now: number = Date.now()): st
  *   aged from `activityAt`, else from the gate's `since`.
  * - **No served state.** The PTY-silence rule: idle when silent past the threshold, else working.
  */
-export type SiteActivity = 'working' | 'asking' | 'idle' | 'exited';
-
-export interface SiteActivityReading {
-  state: SiteActivity;
-  /** When this state began, as well as it is known (ISO 8601); null when unknown. */
-  since: string | null;
-  /** What it asks; present only for `asking`, and only when the agent said. */
-  needsInput?: NeedsInputDetail;
-}
-
 export function siteActivityState(
   agentState: ServedAgentState | null | undefined,
   lastDataAt: string | null | undefined,

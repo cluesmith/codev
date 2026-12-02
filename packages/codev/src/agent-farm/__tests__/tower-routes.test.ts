@@ -44,7 +44,7 @@ import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 import { PeerSendHeldOnFaultError, type PeerSendRequest, type PeerSendResult, type Sender } from '../peer/sender.js';
 import { setSwitch } from '../peer/switch.js';
 import { setSiteManagerPresence } from '../servers/site-manager-presence.js';
-import type { SiteManagerState } from '@cluesmith/codev-types';
+import type { SiteDecisionsReport, SiteManagerState } from '@cluesmith/codev-types';
 
 // ============================================================================
 // Mocks
@@ -813,6 +813,64 @@ describe('tower-routes', () => {
       const env = (shellperCreate.mock.calls[0][0] as { env: Record<string, string> }).env;
       expect(env.CODEV_TOWER_PORT).toBe('4242');
       expect(env.CLAUDECODE).toBeUndefined();
+    });
+  });
+
+  // =========================================================================
+  // Spec 2045: the site's open decisions
+  // =========================================================================
+
+  describe('GET /api/site/decisions (Spec 2045)', () => {
+    let siteDir: string;
+    let origHome: string | undefined;
+
+    beforeEach(() => {
+      siteDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'site-decisions-route-')));
+      origHome = process.env.HOME;
+      process.env.HOME = path.join(siteDir, 'home');
+    });
+
+    afterEach(() => {
+      process.env.HOME = origHome;
+      fs.rmSync(siteDir, { recursive: true, force: true });
+    });
+
+    function decisionsWorkspace(name: string, running: boolean) {
+      const workspacePath = path.join(siteDir, name);
+      fs.mkdirSync(path.join(workspacePath, 'codev', 'state'), { recursive: true });
+      fs.writeFileSync(
+        path.join(workspacePath, 'codev', 'state', 'pending-decisions.md'),
+        `# Decisions\n\n## Open\n\n### ${name}-1 · Ship it?\n\n**Your word:** \`yes\` / \`no\`\n\n## Ruled\n`,
+      );
+      return { workspacePath, workspaceName: name, running, terminals: [] };
+    }
+
+    it("answers SiteDecisionsReport: each running workspace's open section; a stopped one is left out", async () => {
+      mockGetInstances.mockResolvedValue([decisionsWorkspace('main-ws', true), decisionsWorkspace('stopped-ws', false)]);
+
+      const { res, statusCode, body, headers } = makeRes();
+      await handleRequest(makeReq('GET', '/api/site/decisions'), res, makeCtx());
+
+      expect(statusCode()).toBe(200);
+      expect(headers()['Content-Type']).toBe('application/json');
+      const report = JSON.parse(body()) as SiteDecisionsReport;
+      expect(Object.keys(report).sort()).toEqual(['generatedAt', 'workspaces']);
+      expect(report.workspaces.map((w) => w.name)).toEqual(['main-ws']);
+      expect(report.workspaces[0]).toMatchObject({
+        path: path.join(siteDir, 'main-ws'), hasFile: true, filePath: 'codev/state/pending-decisions.md', reason: null,
+      });
+      expect(report.workspaces[0].open!.items.map((i) => i.id)).toEqual(['main-ws-1']);
+    });
+
+    it('is behind the key, like /api/site', async () => {
+      const { isPublicRoute, isRequestAllowed } = await import('../utils/server-utils.js');
+      expect(isPublicRoute('GET', '/api/site/decisions')).toBe(false);
+      (isRequestAllowed as any).mockReturnValueOnce(false);
+
+      const { res, statusCode } = makeRes();
+      await handleRequest(makeReq('GET', '/api/site/decisions'), res, makeCtx());
+      expect(statusCode()).toBe(401);
+      expect(mockGetInstances).not.toHaveBeenCalled();
     });
   });
 

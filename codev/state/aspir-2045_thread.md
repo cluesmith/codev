@@ -59,3 +59,14 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   `Pick<DecisionsDocument, 'path'|'version'|'items'|'problems'>`, not the full document.
 - Flaky (pre-existing, reported): `bugfix-2021-codex-isolation` › "runs the bundled CLI through its
   launcher" timed out at 5 s under the full unit suite; passed on re-run.
+- phase_2 (decisions read, parse cache, R12 fields): `DecisionsParseCache` keyed on canonical path,
+  display path, `mtimeNs`, size and inode (inode dropped when 0); a hit is a path resolution plus a
+  `stat`, no read and no parse; a file with a time-only stamp is parsed on every read. One cache per
+  Tower, shared by `GET /api/site/decisions` (running workspaces) and `/api/site`'s R12 fields (every
+  known workspace); entries are kept for known workspaces only, so the two reads do not evict each
+  other. Choice made: R12's `decisionsReason` is set for "no file" too ("there is no Decisions file
+  at …"), since the spec's rule is "why either is null" and `openDecisions` is null then; `afx site`
+  prints nothing for a workspace with no file. Budget, 50 known / 15 running, median of 5 warm reads:
+  `/api/site/decisions` 0.6 ms, `/api/site` with R12 1.7 ms (ceiling asserted: 1 s). Carried the
+  phase-1 notes: the `filePath` = `open.path` invariant is stated and asserted; `siteActivityState`'s
+  JSDoc moved onto the function.

@@ -196,6 +196,7 @@ import {
   startTimeLookupFor,
 } from './shellper-husk-sweep.js';
 import { fleetMemory, isTowerShellper, readSiteStatus, towerSiteStatusSources } from './site-status.js';
+import { readSiteDecisions, towerSiteDecisionsSources } from './site-decisions.js';
 import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
 import type { CronTask } from './tower-cron.js';
 import {
@@ -295,6 +296,9 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/site-manager/restart': (_req, res) => handleSiteManagerAction(res, 'restart'),
   // Spec 2041: how the machine stands (site status), behind the key like every non-public route.
   'GET /api/site':        (_req, res, _url, ctx) => handleSiteStatus(res, ctx),
+  // Spec 2045: every running workspace's open decisions, for the landing page's Site tab. Machine
+  // scope and behind the key, like `/api/site`.
+  'GET /api/site/decisions': (_req, res) => handleSiteDecisions(res),
   'POST /api/shutdown':   (req, res, _url, ctx) => handleShutdown(req, res, ctx),
   'GET /api/version':     (_req, res, _url, ctx) => handleVersion(res, ctx),
   'GET /api/overview':    (_req, res, url, ctx) => handleOverview(res, url, undefined, ctx),
@@ -1666,6 +1670,16 @@ async function handleSiteStatus(res: http.ServerResponse, ctx: RouteContext): Pr
   const status = await readSiteStatus(towerSiteStatusSources(() => ctx.getShellperManager()?.socketDir ?? null));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(status));
+}
+
+/**
+ * `GET /api/site/decisions` (Spec 2045): each running workspace's Decisions file, the shared
+ * `SiteDecisionsReport`. A file that has not changed since the last read is only stat'ed.
+ */
+async function handleSiteDecisions(res: http.ServerResponse): Promise<void> {
+  const report = await readSiteDecisions(towerSiteDecisionsSources());
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(report));
 }
 
 /** `GET /api/site-manager` (Spec 2041): the Site Manager's state, the shared `SiteManagerState`. */

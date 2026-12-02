@@ -1,13 +1,14 @@
 /**
  * Site status (Spec 2041): how the machine stands, for `GET /api/site`, `afx site` and the landing
  * page's Machine tab. One answer: load and CPUs, memory with fleet RSS by workspace, disk per
- * volume, the workspaces with their live agents and repositories, the Codev version, the
- * harnesses' install and sign-in state, and the Site Manager's state.
+ * volume, the workspaces with their live agents, repositories and open decisions (Spec 2045), the
+ * Codev version, the harnesses' install and sign-in state, and the Site Manager's state.
  *
  * Everything on the request path is a quick read: the process table (as `/health` reads it),
- * `statfs`, git config files. The harness checks start CLIs and can take seconds each, so they
- * never run on the request path: `HarnessRefresher` runs them in the background, at Tower's start
- * and then every 10 minutes, and the route reads its last results.
+ * `statfs`, git config files, and a `stat` of each Decisions file (a changed one is read and
+ * parsed). The harness checks start CLIs and can take seconds each, so they never run on the
+ * request path: `HarnessRefresher` runs them in the background, at Tower's start and then every
+ * 10 minutes, and the route reads its last results.
  *
  * Numbers, not verdicts. A figure that cannot be read is null with its reason beside it.
  */
@@ -37,6 +38,8 @@ import { listProcessCensus, type ProcessCensusEntry } from './process-census.js'
 import { SHELLPER_MARKER } from './shellper-husk-sweep.js';
 import { getInstances } from './tower-instances.js';
 import { getSiteManagerStatus } from './site-manager.js';
+import { siteWorkspaceDecisions, towerKnownDecisions } from './site-decisions.js';
+import type { DecisionsFileRead } from './decisions/parse-cache.js';
 import type { TerminalEntry } from './tower-types.js';
 
 // ============================================================================
@@ -122,6 +125,11 @@ export interface SiteStatusSources {
   /** Free and total bytes of the volume `p` is on. */
   statfs(p: string): Promise<{ free: number; total: number }>;
   origin(workspacePath: string): Promise<OriginRead>;
+  /**
+   * Spec 2045: each of `workspacePaths`' Decisions file, in order, from the parse cache the
+   * decisions read shares; never rejects for one workspace's file (its answer carries the reason).
+   */
+  decisions(workspacePaths: readonly string[]): Promise<DecisionsFileRead[]>;
   codevVersion: string;
   harnesses(): SiteHarness[];
   siteManager(): SiteManagerState;
@@ -202,11 +210,13 @@ export async function readSiteStatus(sources: SiteStatusSources): Promise<SiteSt
     sources.availableMemory().then((value) => ({ value, error: null }), (err: unknown) => ({ value: null, error: message(err) })),
   ]);
 
-  const [volumes, origins] = await Promise.all([
-    readVolumes(sources, workspaceList.map((w) => w.workspacePath)),
+  const workspacePaths = workspaceList.map((w) => w.workspacePath);
+  const [volumes, origins, decisions] = await Promise.all([
+    readVolumes(sources, workspacePaths),
     Promise.all(workspaceList.map((w) => (path.isAbsolute(w.workspacePath)
       ? sources.origin(w.workspacePath)
       : Promise.resolve<OriginRead>({ url: null, reason: 'not a local path' })))),
+    sources.decisions(workspacePaths),
   ]);
 
   const workspaces: SiteWorkspace[] = workspaceList.map((w, i) => ({
@@ -216,6 +226,7 @@ export async function readSiteStatus(sources: SiteStatusSources): Promise<SiteSt
     agents: agentsOf(w.terminals),
     repository: origins[i].url,
     repositoryReason: origins[i].reason,
+    ...siteWorkspaceDecisions(decisions[i]),
   }));
 
   const load = sources.loadUnavailable === null ? sources.loadavg() : null;
@@ -277,6 +288,7 @@ export function towerSiteStatusSources(shellperSocketDir: () => string | null): 
       return { free: s.bavail * s.bsize, total: s.blocks * s.bsize };
     },
     origin: (workspacePath) => readOriginUrl(workspacePath),
+    decisions: (workspacePaths) => towerKnownDecisions(workspacePaths),
     codevVersion,
     harnesses: () => harnessSnapshot(),
     siteManager: () => getSiteManagerStatus(),
