@@ -14,13 +14,24 @@
  *   with code 1 (the file is removed first); `screen:<name>` makes it draw that screen;
  * - `stub-mode` in its home holding `crash-resume` makes every resumed run exit 1 at once;
  * - `stub-screen` in its home names the screen each run draws first (`trust`, `ready` or
- *   `unreadable`, from `site-manager-stub-screens.mjs`) in place of its plain prompt.
+ *   `unreadable`, from `site-manager-stub-screens.mjs`) in place of its plain prompt;
+ * - `afx:<JSON array of arguments>` as a `stub-command` runs the built `afx` with exactly those
+ *   arguments in this terminal, as an agent would (no `--port` is added), under
+ *   `port-recorder.mjs`, and writes `{status, stdout, stderr, error, towerPort, ports}` to
+ *   `stub-afx.json` in its home, `ports` being every TCP port the command connected to.
  */
 
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { STUB_SCREENS } from './site-manager-stub-screens.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+/** The built `afx` (`pnpm build`), as an agent's PATH would give it. */
+const AFX = path.resolve(HERE, '../../../../bin/afx.js');
+const PORT_RECORDER = pathToFileURL(path.join(HERE, 'port-recorder.mjs')).href;
 
 const args = process.argv.slice(2);
 const cwd = process.cwd();
@@ -75,4 +86,29 @@ setInterval(() => {
   if (command === 'exit') process.exit(0);
   if (command === 'crash') process.exit(1);
   if (command.startsWith('screen:')) draw(command.slice('screen:'.length));
+  if (command.startsWith('afx:')) runAfx(JSON.parse(command.slice('afx:'.length)));
 }, 100);
+
+function runAfx(args) {
+  const portLog = path.join(cwd, 'stub-afx-ports.log');
+  fs.rmSync(portLog, { force: true });
+  fs.writeFileSync(portLog, '');
+  const run = spawnSync(process.execPath, ['--import', PORT_RECORDER, AFX, ...args], {
+    cwd,
+    encoding: 'utf8',
+    timeout: 60_000,
+    env: { ...process.env, CODEV_TEST_PORT_LOG: portLog, FORCE_COLOR: '0' },
+  });
+  const result = {
+    status: run.status,
+    stdout: run.stdout ?? '',
+    stderr: run.stderr ?? '',
+    error: run.error ? run.error.message : null,
+    towerPort: process.env.CODEV_TOWER_PORT ?? null,
+    ports: fs.readFileSync(portLog, 'utf8').split('\n').filter((line) => line !== ''),
+  };
+  // Whole or not at all: the test reads it as soon as it exists.
+  const out = path.join(cwd, 'stub-afx.json');
+  fs.writeFileSync(`${out}.tmp`, JSON.stringify(result));
+  fs.renameSync(`${out}.tmp`, out);
+}

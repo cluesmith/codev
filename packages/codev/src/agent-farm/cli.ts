@@ -13,16 +13,28 @@ import { ideStart, ideStop, ideStatus, ideInstall } from './commands/ide.js';
 import { towerRegister, towerDeregister, towerCloudStatus } from './commands/tower-cloud.js';
 import { logger } from './utils/logger.js';
 import { setCliOverrides } from './utils/config.js';
-import { getTowerClient, DEFAULT_TOWER_PORT } from './lib/tower-client.js';
+import { getTowerClient } from './lib/tower-client.js';
+import { towerPort } from './lib/tower-port.js';
 import { version } from '../version.js';
 import { parseIssueArg } from '../lib/issue-id.js';
 
 /**
  * Show tower daemon status and cloud connection info.
  */
+/** Every Tower-facing `--port`'s help: the order {@link towerPort} resolves it in. */
+const TOWER_PORT_HELP = 'Tower port (default: CODEV_TOWER_PORT, which Tower sets in its terminals, else 4100)';
+
+/**
+ * A `--port` as given, checked (Spec 2041): undefined when absent, so the port then comes
+ * from `CODEV_TOWER_PORT` or the default; an error when it is not a port.
+ */
+function portOption(raw: string | undefined): number | undefined {
+  return raw === undefined ? undefined : towerPort(raw);
+}
+
 async function towerStatus(port?: number): Promise<void> {
-  const towerPort = port || DEFAULT_TOWER_PORT;
-  const client = getTowerClient(towerPort);
+  const client = getTowerClient(port);
+  const towerPort = client.towerPort.port;
 
   logger.header('Tower Status');
 
@@ -103,9 +115,10 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   workspaceCmd
     .command('stop')
     .description('Stop all agent farm processes for this project')
-    .action(async () => {
+    .option('-p, --port <port>', TOWER_PORT_HELP)
+    .action(async (options: { port?: string }) => {
       try {
-        await stop();
+        await stop({ port: portOption(options.port) });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
         process.exit(1);
@@ -160,11 +173,11 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   workspaceCmd
     .command('setup <repo> [dir]')
     .description('Clone a repository (https://, ssh://, user@host:path or an absolute path) and launch it as a workspace; without [dir], into siteManager.workspacesDir')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (repo: string, dir: string | undefined, options: { port?: string }) => {
       const { workspaceSetup } = await import('./commands/workspace-setup.js');
       try {
-        await workspaceSetup({ repo, dir, port: options.port ? parseInt(options.port, 10) : undefined });
+        await workspaceSetup({ repo, dir, port: portOption(options.port) });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
         process.exit(1);
@@ -177,7 +190,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .description("Remove a stopped workspace's directory and Tower's records of it; without --yes, only report what would be deleted and what blocks it")
     .option('--yes', 'Delete; every check runs again first')
     .option('--force', 'Remove even with unsaved work (uncommitted, untracked, stashed or unpushed); never overrides the other refusals')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (workspace: string, options: { yes?: boolean; force?: boolean; port?: string }) => {
       const { workspaceRemove } = await import('./commands/workspace-remove.js');
       try {
@@ -185,7 +198,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
           workspace,
           yes: options.yes === true,
           force: options.force === true,
-          port: options.port ? parseInt(options.port, 10) : undefined,
+          port: portOption(options.port),
         });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
@@ -364,7 +377,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       process.exit(1);
     }
   };
-  const managerPort = (options: { port?: string }): number | undefined => (options.port ? parseInt(options.port, 10) : undefined);
+  const managerPort = (options: { port?: string }): number | undefined => portOption(options.port);
 
   for (const action of ['start', 'stop', 'restart'] as const) {
     const what = {
@@ -375,7 +388,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     managerCmd
       .command(action)
       .description(what)
-      .option('-p, --port <port>', 'Tower port (default: 4100)')
+      .option('-p, --port <port>', TOWER_PORT_HELP)
       .action((options) => runManager((manager) => manager.managerControl(action, { port: managerPort(options) })));
   }
 
@@ -383,13 +396,13 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .command('status')
     .description("Show the Site Manager's state: starting, running, not ready, stopped, off or failed")
     .option('--json', 'Output the state as JSON')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) => runManager((manager) => manager.managerStatus({ json: options.json, port: managerPort(options) })));
 
   managerCmd
     .command('attach')
     .description("Attach this terminal to the Site Manager's terminal (detach with Ctrl-\\; it keeps running)")
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) => runManager((manager) => manager.managerAttach({ port: managerPort(options) })));
 
   // Site status (Spec 2041) — how the machine stands, for the Site Manager and the person
@@ -397,11 +410,11 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .command('site')
     .description('Show how this machine stands: load, memory, disk, workspaces, harnesses and the Site Manager')
     .option('--json', 'Output the site status as JSON')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (options: { json?: boolean; port?: string }) => {
       const { siteStatus } = await import('./commands/site.js');
       try {
-        await siteStatus({ json: options.json, port: options.port ? parseInt(options.port, 10) : undefined });
+        await siteStatus({ json: options.json, port: portOption(options.port) });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
         process.exit(1);
@@ -921,14 +934,14 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .description('List configured cron tasks')
     .option('--all', 'Show tasks across all workspaces')
     .option('-w, --workspace <path>', 'Filter by workspace path')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (options) => {
       const { cronList } = await import('./commands/cron.js');
       try {
         await cronList({
           all: options.all,
           workspace: options.workspace,
-          port: options.port ? parseInt(options.port, 10) : undefined,
+          port: portOption(options.port),
         });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
@@ -940,13 +953,13 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .command('status <name>')
     .description('Show status and last run info for a task')
     .option('-w, --workspace <path>', 'Workspace path (required if task name is ambiguous)')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (name, options) => {
       const { cronStatus } = await import('./commands/cron.js');
       try {
         await cronStatus(name, {
           workspace: options.workspace,
-          port: options.port ? parseInt(options.port, 10) : undefined,
+          port: portOption(options.port),
         });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
@@ -958,13 +971,13 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .command('run <name>')
     .description('Trigger immediate execution of a task')
     .option('-w, --workspace <path>', 'Workspace path (required if task name is ambiguous)')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (name, options) => {
       const { cronRun } = await import('./commands/cron.js');
       try {
         await cronRun(name, {
           workspace: options.workspace,
-          port: options.port ? parseInt(options.port, 10) : undefined,
+          port: portOption(options.port),
         });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
@@ -976,13 +989,13 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .command('enable <name>')
     .description('Enable a disabled task')
     .option('-w, --workspace <path>', 'Workspace path (required if task name is ambiguous)')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (name, options) => {
       const { cronEnable } = await import('./commands/cron.js');
       try {
         await cronEnable(name, {
           workspace: options.workspace,
-          port: options.port ? parseInt(options.port, 10) : undefined,
+          port: portOption(options.port),
         });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
@@ -994,13 +1007,13 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .command('disable <name>')
     .description('Disable a task without deleting')
     .option('-w, --workspace <path>', 'Workspace path (required if task name is ambiguous)')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (name, options) => {
       const { cronDisable } = await import('./commands/cron.js');
       try {
         await cronDisable(name, {
           workspace: options.workspace,
-          port: options.port ? parseInt(options.port, 10) : undefined,
+          port: portOption(options.port),
         });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
@@ -1023,13 +1036,13 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       process.exit(1);
     }
   };
-  const portOf = (options: { port?: string }): number | undefined => (options.port ? parseInt(options.port, 10) : undefined);
+  const portOf = (options: { port?: string }): number | undefined => portOption(options.port);
 
   peerCmd
     .command('on')
     .description('Turn remote messaging on for this Tower (human only)')
     .option('--a-human-explicitly-approved-this', 'A human is turning remote messaging on')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) =>
       runPeer((peer) => peer.peerOn({ humanApproved: options.aHumanExplicitlyApprovedThis === true, port: portOf(options) })),
     );
@@ -1037,19 +1050,19 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   peerCmd
     .command('off')
     .description('Turn remote messaging off: this Tower sends nothing to other Towers and accepts nothing')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) => runPeer((peer) => peer.peerOff({ port: portOf(options) })));
 
   peerCmd
     .command('list')
     .description('List your other Towers: online or not, and what each may message here')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) => runPeer((peer) => peer.peerList({ port: portOf(options) })));
 
   peerCmd
     .command('grants [tower]')
     .description("List this Tower's grants, or one Tower's")
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((tower, options) => runPeer((peer) => peer.peerGrants({ tower, port: portOf(options) })));
 
   peerCmd
@@ -1063,7 +1076,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--deliver', 'Deliver its mail directly (the default)')
     .option('--hold', 'Hold its mail for release by a human (afx inbox release)')
     .option('--a-human-explicitly-approved-this', 'A human is adding this grant')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((tower, addresses, options) =>
       runPeer((peer) =>
         peer.peerGrant({
@@ -1084,7 +1097,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .description('Remove grants for a Tower: those named, or all of them when none are')
     .option('--workspace <name>', 'The grant of every architect in this workspace')
     .option('--all', 'The grant of everything on this Tower')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((tower, addresses, options) =>
       runPeer((peer) =>
         peer.peerRevoke({ tower, addresses, workspace: options.workspace, all: options.all === true, port: portOf(options) }),
@@ -1094,13 +1107,13 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   peerCmd
     .command('limits')
     .description('Show the limits this Tower enforces on messages from other Towers')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) => runPeer((peer) => peer.peerLimits({ port: portOf(options) })));
 
   peerCmd
     .command('show <tower>')
     .description('Ask another of your Towers what runs there that this Tower may message, as addresses')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((tower, options) => runPeer((peer) => peer.peerShow({ tower, port: portOf(options) })));
 
   peerCmd
@@ -1108,7 +1121,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .description('Show the record of cross-Tower attempts, in and out, with outcomes (never a body)')
     .option('--peer <tower>', 'Only the attempts to and from this Tower')
     .option('-n, --limit <count>', 'How many rows to show, newest first (default: 50)')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) =>
       runPeer((peer) =>
         peer.peerLog({ tower: options.peer, limit: options.limit === undefined ? undefined : Number(options.limit), port: portOf(options) }),
@@ -1120,13 +1133,13 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .command('inbox')
     .description('List held messages: waiting for a local agent, held for release, waiting for a peer')
     .option('-w, --workspace <path>', 'Workspace to list held messages for (default: current workspace)')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (options) => {
       const { inboxList } = await import('./commands/inbox.js');
       try {
         await inboxList({
           workspace: options.workspace,
-          port: options.port ? parseInt(options.port, 10) : undefined,
+          port: portOption(options.port),
         });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
@@ -1137,12 +1150,12 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   inboxCmd
     .command('show <id>')
     .description('Show a single message by id, including its body (metadata + body)')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (id, options) => {
       const { inboxShow } = await import('./commands/inbox.js');
       try {
         await inboxShow(id, {
-          port: options.port ? parseInt(options.port, 10) : undefined,
+          port: portOption(options.port),
         });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
@@ -1154,13 +1167,13 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .command('release <id>')
     .description('Release a message from another Tower held for release (human only): it is then delivered through the gate')
     .option('--a-human-explicitly-approved-this', 'A human is releasing this message')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (id, options) => {
       const { inboxRelease } = await import('./commands/inbox.js');
       try {
         await inboxRelease(id, {
           humanApproved: options.aHumanExplicitlyApprovedThis === true,
-          port: options.port ? parseInt(options.port, 10) : undefined,
+          port: portOption(options.port),
         });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
@@ -1171,12 +1184,12 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   inboxCmd
     .command('dismiss <id>')
     .description('Dismiss a held message by id (one waiting for a peer included): it is never delivered or sent')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (id, options) => {
       const { inboxDismiss } = await import('./commands/inbox.js');
       try {
         await inboxDismiss(id, {
-          port: options.port ? parseInt(options.port, 10) : undefined,
+          port: portOption(options.port),
         });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
@@ -1317,13 +1330,13 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   towerCmd
     .command('start')
     .description('Start the tower dashboard and wait for readiness by default')
-    .option('-p, --port <port>', 'Port to run on (default: 4100)')
+    .option('-p, --port <port>', 'Port to run on (default: CODEV_TOWER_PORT, else 4100)')
     .option('--wait', 'Deprecated no-op: tower start waits for readiness by default')
     .option('--dry-run-migration', 'Preview the one-time state.db→global.db migration and exit (Issue #1118)')
     .action(async (options) => {
       try {
         await towerStart({
-          port: options.port ? parseInt(options.port, 10) : undefined,
+          port: portOption(options.port),
           wait: true,
           dryRunMigration: options.dryRunMigration,
         });
@@ -1336,12 +1349,12 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   towerCmd
     .command('stop')
     .description('Stop the tower dashboard')
-    .option('-p, --port <port>', 'Port to stop (default: 4100)')
+    .option('-p, --port <port>', 'Port to stop (default: CODEV_TOWER_PORT, else 4100)')
     .option('--force-kill-all-child-processes', 'SIGKILL tower and every child process (builders, shells, everything)')
     .action(async (options) => {
       try {
         await towerStop({
-          port: options.port ? parseInt(options.port, 10) : undefined,
+          port: portOption(options.port),
           forceKillAllChildProcesses: options.forceKillAllChildProcesses,
         });
       } catch (error) {
@@ -1385,7 +1398,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   // Connect/disconnect handlers (shared with hidden backward-compat aliases)
   const connectAction = async (options: { reauth?: boolean; claim?: boolean; service?: string; port?: string }) => {
     try {
-      await towerRegister({ reauth: options.reauth, claim: options.claim, serviceUrl: options.service, port: options.port ? parseInt(options.port, 10) : undefined });
+      await towerRegister({ reauth: options.reauth, claim: options.claim, serviceUrl: options.service, port: portOption(options.port) });
       process.exit(0);
     } catch (error) {
       logger.error(error instanceof Error ? error.message : String(error));
@@ -1395,7 +1408,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   const disconnectAction = async (options: { port?: string }) => {
     try {
-      await towerDeregister({ port: options.port ? parseInt(options.port, 10) : undefined });
+      await towerDeregister({ port: portOption(options.port) });
       process.exit(0);
     } catch (error) {
       logger.error(error instanceof Error ? error.message : String(error));
@@ -1407,10 +1420,10 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--reauth', 'Update API key without changing tower name')
     .option('--claim', 'Take the name back from a disconnected tower you own, instead of registering as <name>-2')
     .option('--service <url>', 'CodevOS service URL (default: https://cloud.codevos.ai)')
-    .option('-p, --port <port>', 'Tower port to signal after connection (default: 4100)');
+    .option('-p, --port <port>', 'Tower port to signal after connection (default: CODEV_TOWER_PORT, else 4100)');
 
   const disconnectOptions = (cmd: Command) => cmd
-    .option('-p, --port <port>', 'Tower port to signal after disconnection (default: 4100)');
+    .option('-p, --port <port>', 'Tower port to signal after disconnection (default: CODEV_TOWER_PORT, else 4100)');
 
   connectOptions(
     towerCmd
@@ -1437,10 +1450,10 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   towerCmd
     .command('status')
     .description('Show tower daemon and cloud connection status')
-    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (options) => {
       try {
-        await towerStatus(options.port ? parseInt(options.port, 10) : undefined);
+        await towerStatus(portOption(options.port));
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
         process.exit(1);

@@ -60,6 +60,13 @@ afx workspace start --no-browser
 
 All workspaces share one Tower on port 4100; there are no per-project port blocks.
 
+**Which Tower.** Every command that talks to Tower takes `-p, --port`. Without it, afx uses
+`CODEV_TOWER_PORT`, which Tower sets to its own port in every terminal it starts (architects,
+builders, shells, the Site Manager, cron task commands), so an agent always talks to the Tower
+that started it; outside a Tower terminal it is unset, and the port is 4100. A `CODEV_TOWER_PORT`
+that is not a port is an error, and when no Tower answers on the port it names, the command fails
+saying so: afx never tries 4100 in its place.
+
 **Prerequisites:**
 - SSH server must be running on the remote machine
 - Agent Farm (`afx`) must be installed on the remote machine
@@ -89,8 +96,11 @@ The `--allow-insecure-remote` flag binds to `0.0.0.0` with no authentication. Us
 Stop all agent farm processes for this project.
 
 ```bash
-afx workspace stop
+afx workspace stop [-p <port>]
 ```
+
+**Options:**
+- `-p, --port <port>` - Tower port (default: `CODEV_TOWER_PORT`, else 4100)
 
 **Description:**
 
@@ -841,22 +851,22 @@ paused.
 
 **Options:**
 - `-w, --workspace <path>` - Workspace to list (default: current workspace — `afx inbox` is workspace-scoped, not Tower-wide)
-- `-p, --port <port>` - Tower port (default: 4100)
+- `-p, --port <port>` - Tower port (default: `CODEV_TOWER_PORT`, else 4100)
 
 **`afx inbox show <id>`** — display a single message by id, **including its body**. This is the one CLI surface that surfaces a body: the redaction rule keeps bodies out of logs, diagnostics, and telemetry — not out of this local operator view, which travels over the same local Tower connection the message already uses. `show` works on a row of **any** status (held / delivered / superseded / dismissed), so a resolved row stays inspectable by id for audit until it is pruned. Prints the metadata (status, why-held reason, from → to, workspace, timestamps) followed by the raw body. For mail from another Tower it also names the sender's full address (`afx://<tower>/…`) and its owner, and for mail held for release the command that releases it; for mail waiting for a peer, its attempts, when it expires, and why it is paused or when it is tried next; and for mail a peer accepted and held, why it held it.
 
 **Options:**
-- `-p, --port <port>` - Tower port (default: 4100)
+- `-p, --port <port>` - Tower port (default: `CODEV_TOWER_PORT`, else 4100)
 
 **`afx inbox release <id> --a-human-explicitly-approved-this`** — release a message from another Tower that is held for release: it is then delivered through the render gate, as a local message is. A human's decision, like `afx peer grant`: agents do not run it on their own initiative. A release stands: turning the switch off or removing the grant later does not take it back; `afx inbox dismiss` does.
 
 **Options:**
-- `-p, --port <port>` - Tower port (default: 4100)
+- `-p, --port <port>` - Tower port (default: `CODEV_TOWER_PORT`, else 4100)
 
 **`afx inbox dismiss <id>`** — mark a held message dismissed. A soft, auditable transition (the row is marked `dismissed`, not deleted) that **never delivers** the message. Any workspace operator may dismiss any held row (same local-human trust level as `afx send`). It also dismisses mail held for release, and mail waiting for a peer, which is then never sent.
 
 **Options:**
-- `-p, --port <port>` - Tower port (default: 4100)
+- `-p, --port <port>` - Tower port (default: `CODEV_TOWER_PORT`, else 4100)
 
 **Examples:**
 
@@ -895,7 +905,7 @@ afx peer log [--peer <tower>] [-n <count>]
 afx peer limits
 ```
 
-Every one takes `-p, --port <port>` (default: 4100). A refusal is printed and exits 1.
+Every one takes `-p, --port <port>` (default: `CODEV_TOWER_PORT`, else 4100). A refusal is printed and exits 1.
 
 **Human only.** `afx peer on` and `afx peer grant` widen who may write into an agent's prompt, so
 each requires `--a-human-explicitly-approved-this` (the flag `porch approve` takes), and agents do
@@ -1155,7 +1165,7 @@ afx tower start [options]
 ```
 
 **Options:**
-- `-p, --port <port>` - Port to run on (default: 4100)
+- `-p, --port <port>` - Port to run on (default: `CODEV_TOWER_PORT`, else 4100)
 
 #### afx tower stop
 
@@ -1166,7 +1176,7 @@ afx tower stop [options]
 ```
 
 **Options:**
-- `-p, --port <port>` - Port to stop (default: 4100)
+- `-p, --port <port>` - Port to stop (default: `CODEV_TOWER_PORT`, else 4100)
 
 #### afx tower register
 
@@ -1179,7 +1189,7 @@ afx tower register [options]
 **Options:**
 - `--reauth` - Re-authenticate without changing tower name
 - `--claim` - Take the name back from a disconnected tower you own, instead of registering as `<name>-2`
-- `-p, --port <port>` - Tower port to signal after registration (default: 4100)
+- `-p, --port <port>` - Tower port to signal after registration (default: `CODEV_TOWER_PORT`, else 4100)
 
 The cloud owns the routing name (the slug in `/t/<slug>/`). Tower stores the slug the cloud assigns (e.g. `<name>-2` when the name is taken) and follows a cloud-side rename on its next reconnect.
 
@@ -1192,7 +1202,7 @@ afx tower deregister [options]
 ```
 
 **Options:**
-- `-p, --port <port>` - Tower port to signal after deregistration (default: 4100)
+- `-p, --port <port>` - Tower port to signal after deregistration (default: `CODEV_TOWER_PORT`, else 4100)
 
 #### afx tower status
 
@@ -1203,7 +1213,7 @@ afx tower status [options]
 ```
 
 **Options:**
-- `-p, --port <port>` - Tower port (default: 4100)
+- `-p, --port <port>` - Tower port (default: `CODEV_TOWER_PORT`, else 4100)
 
 Shows the tower's slug, display name, connection state and the access URL built from the slug. If the cloud rejects the key after it had connected (tower deleted in the cloud, or key replaced), status says `deregistered`. The credentials are kept; run `afx tower connect` to register again.
 

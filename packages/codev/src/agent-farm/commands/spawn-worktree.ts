@@ -34,7 +34,8 @@ import { defaultSessionOptions } from '../../terminal/index.js';
 import { run, runStreaming, commandExists } from '../utils/shell.js';
 import { fetchIssueOrThrow, type ForgeIssue } from '../../lib/github.js';
 import { executeForgeCommand, type ForgeConfig } from '../../lib/forge.js';
-import { getTowerClient, DEFAULT_TOWER_PORT } from '../lib/tower-client.js';
+import { getTowerClient } from '../lib/tower-client.js';
+import { towerPort } from '../lib/tower-port.js';
 import { BUILDER_WORKTREE_ENV } from '../../lib/agent-env.js';
 import { isIssueKey } from '../../lib/issue-id.js';
 import type { Launch } from '../../lib/host-executable.js';
@@ -1188,8 +1189,8 @@ export async function startBuilderSession(
   if (roleContent) {
     // Write role to a file for harness-based injection
     const roleFile = resolve(worktreePath, '.builder-role.md');
-    // Inject the actual dashboard port into the role prompt
-    const roleWithPort = roleContent.replace(/\{PORT\}/g, String(DEFAULT_TOWER_PORT));
+    // Inject the port of the Tower this spawn talks to (Spec 2041: CODEV_TOWER_PORT, else the default)
+    const roleWithPort = roleContent.replace(/\{PORT\}/g, String(towerPort()));
     writeFileSync(roleFile, roleWithPort);
     logger.info(`Loaded role (${roleSource})`);
 
@@ -1300,7 +1301,7 @@ export function buildWorktreeLaunchScript(
 
   if (role) {
     const roleFile = resolve(worktreePath, '.builder-role.md');
-    const roleWithPort = role.content.replace(/\{PORT\}/g, String(DEFAULT_TOWER_PORT));
+    const roleWithPort = role.content.replace(/\{PORT\}/g, String(towerPort()));
     writeFileSync(roleFile, roleWithPort);
     logger.info(`Loaded role (${role.source})`);
 

@@ -20,8 +20,9 @@
  *   the CLI exits non-zero when Tower is down or a start fails.
  * - A Tower restart reconnects it and reads its readiness again.
  *
- * `afx status` always asks the Tower on 4100, the live one, so its Site Manager line is tested
- * in-process (`spec-2041-status-site-manager.test.ts`), never here.
+ * `afx status` has no `--port`: run from this test, outside any Tower terminal, it would ask the
+ * Tower on 4100, the live one, so its Site Manager line is tested in-process
+ * (`spec-2041-status-site-manager.test.ts`), never here.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

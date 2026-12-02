@@ -1,7 +1,7 @@
 // CLI handlers for `afx cron` subcommands (Spec 399 Phase 4).
 // Each function calls the Tower API via TowerClient and formats output.
 
-import { getTowerClient, DEFAULT_TOWER_PORT } from '../lib/tower-client.js';
+import { getTowerClient } from '../lib/tower-client.js';
 import { logger, fatal } from '../utils/logger.js';
 import { lastPathSegment } from '../../lib/host-paths.js';
 
@@ -46,7 +46,7 @@ interface CronTaskActionOptions {
 }
 
 export async function cronList(options: CronListOptions = {}): Promise<void> {
-  const client = getTowerClient(options.port || DEFAULT_TOWER_PORT);
+  const client = getTowerClient(options.port);
 
   let path = '/api/cron/tasks';
   if (!options.all && options.workspace) {
@@ -82,7 +82,7 @@ export async function cronList(options: CronListOptions = {}): Promise<void> {
 }
 
 export async function cronStatus(name: string, options: CronStatusOptions = {}): Promise<void> {
-  const client = getTowerClient(options.port || DEFAULT_TOWER_PORT);
+  const client = getTowerClient(options.port);
 
   let path = `/api/cron/tasks/${encodeURIComponent(name)}/status`;
   if (options.workspace) {
@@ -118,7 +118,7 @@ export async function cronStatus(name: string, options: CronStatusOptions = {}):
 }
 
 export async function cronRun(name: string, options: CronTaskActionOptions = {}): Promise<void> {
-  const client = getTowerClient(options.port || DEFAULT_TOWER_PORT);
+  const client = getTowerClient(options.port);
 
   let path = `/api/cron/tasks/${encodeURIComponent(name)}/run`;
   if (options.workspace) {
@@ -146,7 +146,7 @@ export async function cronRun(name: string, options: CronTaskActionOptions = {})
 }
 
 export async function cronEnable(name: string, options: CronTaskActionOptions = {}): Promise<void> {
-  const client = getTowerClient(options.port || DEFAULT_TOWER_PORT);
+  const client = getTowerClient(options.port);
 
   let path = `/api/cron/tasks/${encodeURIComponent(name)}/enable`;
   if (options.workspace) {
@@ -162,7 +162,7 @@ export async function cronEnable(name: string, options: CronTaskActionOptions = 
 }
 
 export async function cronDisable(name: string, options: CronTaskActionOptions = {}): Promise<void> {
-  const client = getTowerClient(options.port || DEFAULT_TOWER_PORT);
+  const client = getTowerClient(options.port);
 
   let path = `/api/cron/tasks/${encodeURIComponent(name)}/disable`;
   if (options.workspace) {

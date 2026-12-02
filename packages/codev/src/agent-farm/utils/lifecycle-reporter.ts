@@ -182,16 +182,20 @@ function towerKey() {
   }
 }
 
+// The Tower that started this terminal (Spec 2041): unset means the default Tower. A value
+// that is not a port reports nothing, never to the default Tower in its place.
 function towerPort() {
-  const port = Number.parseInt(process.env.CODEV_TOWER_PORT || '', 10);
-  if (Number.isInteger(port) && port > 0 && port < 65536) return port;
-  return DEFAULT_TOWER_PORT;
+  const raw = process.env.CODEV_TOWER_PORT;
+  if (raw === undefined) return DEFAULT_TOWER_PORT;
+  if (!/^[0-9]+$/.test(raw)) return null;
+  const port = Number(raw);
+  return port >= 1 && port <= 65535 ? port : null;
 }
 
-function post(body, key) {
+function post(body, key, port) {
   const req = http.request({
     host: '127.0.0.1',
-    port: towerPort(),
+    port: port,
     path: '/api/agent-lifecycle',
     method: 'POST',
     headers: {
@@ -240,7 +244,9 @@ function main(raw) {
 
   const body = JSON.stringify(event);
   if (Buffer.byteLength(body) > MAX_BODY_BYTES) return done();
-  post(body, key);
+  const port = towerPort();
+  if (port === null) return done();
+  post(body, key, port);
 }
 
 // A stdin that never closes must not keep the hook alive.

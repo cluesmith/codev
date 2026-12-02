@@ -1129,3 +1129,90 @@ PR #2042's first CI run had three failures. Two were mine, one is flaky:
   output…"). It assumes the check's stdout summary arrives after its stderr FAIL block, but two
   pipes are not ordered. On CI the summary came first and fell outside the printed tail. It
   passes 5/5 locally, and the branch does not touch porch. Left running; named under Flaky Tests.
+
+## Phase 8, end: Windows unit failures, and afx follows its own Tower (2 Dec)
+
+**The Windows links test ran and passed** on windows-latest (run 46889064991, head 3f0c1140c,
+status `passed` in the unit job's JSON report, not skipped). That met the architect's first
+condition on the links ruling.
+
+**The same run had 49 failures in this branch's tests**, all of them in tests never run on
+Windows:
+- `GIT_CONFIG_GLOBAL=os.devNull` in the fixtures: on Windows that is `\\.\nul`, which git cannot
+  read. 32 removal tests failed, and the setup suite's `beforeAll`. Fixed with an empty gitconfig
+  file, as `git-fixture.ts` already does. Temp roots now use `realpathSync.native`.
+- An open `global.db` handle at cleanup (EBUSY) in `spec-2041-whoami`: 13 tests.
+- `USERPROFILE` not set beside `HOME` in the controls test. On Windows `os.homedir()` reads
+  `USERPROFILE`, so the machine config was not found.
+- The machine-scope readers test canonicalized a path before the directory existed. On Windows
+  an 8.3 temp name expands only for an existing path.
+- A clone's README compared byte for byte. The runner's git checks text out with CRLF.
+- `spec-1134-whoami` and `peer-pipeline` (one test each) timed out. Both files ran about twice
+  as slow as on the baseline Windows run, and every other test in them passed. I'm watching
+  whether they recur on the full re-run.
+- Targeted re-run (`filter=spec-2041`, run 46892818429): 330 passed, the CRLF test the only
+  failure. Fixed after that run.
+
+**afx and `CODEV_TOWER_PORT`.** Before the by-hand pass I found that no afx command read
+`CODEV_TOWER_PORT`. Each used `--port`, else 4100, and `afx workspace stop` had no `--port`. So a
+Site Manager on a test Tower would have sent `afx site`, `workspace setup` and `workspace stop`
+to the live Tower on 4100. That is the same class of accident as this morning's. The architect
+chose option (1): fix it in this PR, as its own commit. The rules:
+- The order is `--port`, then `CODEV_TOWER_PORT`, then 4100. It is read when a command runs,
+  through one resolver (`agent-farm/lib/tower-port.ts`), never at import.
+- A set variable that is not a port is an error naming it. The empty string counts as set:
+  `env -u` unsets it.
+- When no Tower answers on the port the variable names, the command fails. A note on stderr,
+  written once per process, gives the port and why it was chosen. afx never tries 4100 instead.
+- `afx workspace stop` gained `--port`.
+
+What changed:
+- `lib/tower-client.ts`: the CLI's `TowerClient` resolves the port when it is constructed and
+  keeps it as `towerPort` (port and source). `getTowerClient()` reuses its client only for the
+  same port and source. Every `new TowerClient()`/`getTowerClient()` caller goes through this:
+  send, spawn, status, attach, cleanup, interrupt, open, reset, self-refresh, shell, workspace
+  *, manager, site, peer, tower-cloud, porch's notifications and overview refresh.
+- `cli.ts`: every Tower `--port` is checked by the resolver. `'12abc'` used to parse as 12; it is
+  now an error. The help text names the order.
+- `cron.ts` and `inbox.ts`: `options.port || 4100` became `options.port`.
+- `tower.ts`: start, stop and status resolve the port. `start.ts`, when it starts a Tower itself,
+  starts the one its client asked for.
+- `rename.ts` read `TOWER_PORT`, which nothing sets, so it always reached 4100. It now resolves.
+- `ide.ts`: its raw `/api/ide` request resolves the port, and the "not running" error names it.
+- `spawn-worktree.ts`: the role's `{PORT}` uses the resolved port. No shipped role contains
+  `{PORT}` today.
+- `tower-cron.ts`: task commands ran with Tower's own environment, without `CODEV_TOWER_PORT`. An
+  `afx` in a test Tower's cron task would have reached 4100. They now get `withTowerPort`, like
+  every other session.
+- `lifecycle-reporter.ts` (the hook script): it parsed leniently and fell back to 4100 on a bad
+  value. A value that is not a port now reports nothing: a hook must never fail its harness, and
+  must never report to another Tower.
+
+What was left, and why:
+- The VS Code extension keeps its own `towerPort` setting (4100), per the architect's
+  instruction. It is not launched by Tower and has no `CODEV_TOWER_PORT`.
+- The sdk `TowerClient` keeps `options.port ?? 4100`. The sdk is environment-agnostic (no
+  `process.env`); the CLI's wrapper always passes a resolved port. The sdk node adapter builds
+  no Tower URL.
+- `tower-server.ts` listens on the port it is given (`afx tower start` passes the resolved one).
+- `withTowerPort` in `agent-env.ts` writes the variable; it does not read it.
+- `codev doctor`'s Tower Environment check stays on 4100. It is a person's read-only
+  diagnostic of the machine's Tower's environment, and an invalid variable must not abort the
+  whole doctor run.
+- consult and codev-core never talk to Tower.
+
+Tests:
+- `spec-2041-tower-port.test.ts`: the resolver's three cases; invalid values (8 forms); an
+  invalid `--port`; the client reading the variable at call time; refusal on a bad variable;
+  only the variable's port asked, with one note.
+- `tower-cron.test.ts`: a task command gets the Tower's port over an inherited one.
+- `lifecycle-reporter.test.ts`: `<port>x` reports nothing.
+- `spec-2041-tower-port.e2e.test.ts`, on an isolated test Tower:
+  - the Site Manager's own terminal runs the built `afx manager status --json` with no
+    `--port`, under a port recorder (`helpers/port-recorder.mjs`, loaded with `--import`);
+  - it answers with that Tower's Site Manager terminal id, and the only port it connected to
+    was the test Tower's. 4100 was never contacted.
+  - Outside any Tower: a dead port named by the variable fails with the note and contacts
+    nothing else; a variable that is not a port fails before any connection. 3/3.
+- Docs: the afx skill (×4) has a "Which Tower" paragraph; `agent-farm.md` (×2) states the order
+  everywhere a default was stated; skill hashes regenerated.

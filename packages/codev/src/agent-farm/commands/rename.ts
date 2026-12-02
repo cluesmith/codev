@@ -5,7 +5,7 @@
  * calls the Tower API to rename the session, and displays the result.
  */
 
-import { TowerClient, DEFAULT_TOWER_PORT } from '../lib/tower-client.js';
+import { TowerClient } from '../lib/tower-client.js';
 import { logger, fatal } from '../utils/logger.js';
 
 interface RenameOptions {
@@ -22,11 +22,9 @@ export async function rename(options: RenameOptions): Promise<void> {
     fatal('Not running inside a shellper session');
   }
 
-  const rawPort = process.env.TOWER_PORT;
-  const parsedPort = rawPort ? parseInt(rawPort, 10) : NaN;
-  const port = Number.isFinite(parsedPort) ? parsedPort : DEFAULT_TOWER_PORT;
-
-  const client = new TowerClient(port);
+  // Spec 2041: this terminal's Tower (`CODEV_TOWER_PORT`), else the default. The
+  // `TOWER_PORT` read here before was set by nothing, so this always reached 4100.
+  const client = new TowerClient();
   const result = await client.renameTerminal(sessionId, options.name);
 
   if (result.ok && result.data) {

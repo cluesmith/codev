@@ -162,10 +162,11 @@ export class TestTower {
   }
 
   /**
-   * Tell the running stub to leave (`exit`: code 0; `crash`: code 1), or to draw one of its
-   * screens (`screen:<name>`, {@link StubScreen}).
+   * Tell the running stub to leave (`exit`: code 0; `crash`: code 1), to draw one of its
+   * screens (`screen:<name>`, {@link StubScreen}), or to run the built `afx` in its terminal
+   * (`afx:<JSON arguments>`, the result in `stub-afx.json`).
    */
-  command(what: 'exit' | 'crash' | `screen:${StubScreen}`): void {
+  command(what: 'exit' | 'crash' | `screen:${StubScreen}` | `afx:${string}`): void {
     fs.writeFileSync(path.join(this.siteManagerHome, 'stub-command'), what);
   }
 

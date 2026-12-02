@@ -5,6 +5,13 @@ description: Agent Farm CLI — the tool for spawning builders, managing Tower, 
 
 # Agent Farm CLI
 
+**Which Tower.** Every command that talks to Tower takes `-p, --port`. Without it, afx uses
+`CODEV_TOWER_PORT`, which Tower sets to its own port in every terminal it starts (architects,
+builders, shells, the Site Manager, cron task commands), so an agent always talks to the Tower
+that started it; outside a Tower terminal it is unset, and the port is 4100. A `CODEV_TOWER_PORT`
+that is not a port is an error, and when no Tower answers on the port it names, the command fails
+saying so: afx never tries 4100 in its place.
+
 ## afx spawn
 
 Spawns a new builder in an isolated git worktree.
@@ -382,7 +389,7 @@ folder-trust question, a sign-in): `afx manager attach` and answer it.
 ## afx tower
 
 ```bash
-afx tower start                 # Start Tower on port 4100
+afx tower start                 # Start Tower (-p, else CODEV_TOWER_PORT, else 4100)
 afx tower stop                  # Stop Tower
 afx tower log                   # Tail Tower logs
 afx tower status                # Daemon and cloud connection; this Tower's name and remote messaging
@@ -433,7 +440,7 @@ There is NO `afx ide restart` and NO `afx ide upgrade`. To upgrade, run `afx ide
 
 ```bash
 afx workspace start             # Start workspace for current project
-afx workspace stop              # Stop workspace processes
+afx workspace stop              # Stop workspace processes (takes -p, --port)
 afx workspace add-architect --name <name>   # Add a named sibling architect terminal
 afx workspace remove-architect <name>       # Remove a sibling architect (cannot remove main)
 afx workspace recover           # Revive builders whose shellper died (e.g. after reboot)

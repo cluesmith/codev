@@ -694,7 +694,7 @@ export interface WorkspaceRemoveOptions {
   workspace: string;
   yes?: boolean;
   force?: boolean;
-  /** Tower's port (default 4100). */
+  /** Tower's port; absent, `CODEV_TOWER_PORT`, else 4100 (Spec 2041). */
   port?: number;
 }
 
@@ -702,7 +702,7 @@ export type WorkspaceRemoveResult =
   | { outcome: 'dry-run'; report: RemovalReport }
   | { outcome: 'removed'; report: RemovalReport; purged: PurgeCounts };
 
-/** Tower's purge route on `port` (default 4100), as {@link TowerRemovalCall}. */
+/** Tower's purge route on `port` (absent: `CODEV_TOWER_PORT`, else 4100), as {@link TowerRemovalCall}. */
 export function towerRemovalCall(port?: number): TowerRemovalCall {
   return async (request) => {
     const result = await new TowerClient({ port }).request<RemoveRecordsResponse>(REMOVE_RECORDS_ROUTE, {

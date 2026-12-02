@@ -17,9 +17,15 @@ import {
 import { DEFAULT_TOWER_PORT } from '@cluesmith/codev-sdk/constants';
 import { ensureLocalKey } from '@cluesmith/codev-core/auth';
 import { assertTunnelMutationAllowedUnderTest } from '../../lib/test-env.js';
+import { describeTowerPort, resolveTowerPort, type ResolvedTowerPort } from './tower-port.js';
+
+/** Set once a note about a Tower that did not answer has been written, so it is written once. */
+let unansweredNoteWritten = false;
 
 export class TowerClient extends SdkTowerClient {
   private readonly targetsDefaultTowerPort: boolean;
+  /** The port this client talks to, and why (Spec 2041): an option, `CODEV_TOWER_PORT`, or the default. */
+  readonly towerPort: ResolvedTowerPort;
 
   constructor(portOrOptions?: number | TowerClientOptions) {
     let options: TowerClientOptions;
@@ -28,12 +34,16 @@ export class TowerClient extends SdkTowerClient {
     } else {
       options = portOrOptions ?? {};
     }
+    // Resolved here, when the client is made: never at import (Spec 2041).
+    const towerPort = resolveTowerPort(options.port);
     super({
       getAuthKey: ensureLocalKey,
       host: process.env.BRIDGE_TOWER_HOST,
       ...options,
+      port: towerPort.port,
     });
-    this.targetsDefaultTowerPort = (options.port ?? DEFAULT_TOWER_PORT) === DEFAULT_TOWER_PORT;
+    this.towerPort = towerPort;
+    this.targetsDefaultTowerPort = towerPort.port === DEFAULT_TOWER_PORT;
   }
 
   /**
@@ -47,7 +57,21 @@ export class TowerClient extends SdkTowerClient {
     timeoutMs?: number,
   ): Promise<TowerRequestResult<T>> {
     assertTunnelMutationAllowedUnderTest(path, this.targetsDefaultTowerPort);
-    return super.request<T>(path, options, timeoutMs);
+    const result = await super.request<T>(path, options, timeoutMs);
+    if (!result.ok && result.status === 0) this.noteUnanswered(result.error ?? 'no answer');
+    return result;
+  }
+
+  /**
+   * Spec 2041: when the port came from `CODEV_TOWER_PORT` and nothing answered there, say
+   * which port and why on stderr, once, before the command's own message. The command then
+   * fails as it would for any Tower that is not running; it never tries the default port.
+   */
+  private noteUnanswered(error: string): void {
+    if (this.towerPort.source !== 'env' || unansweredNoteWritten) return;
+    unansweredNoteWritten = true;
+    process.stderr.write(`Tower on ${describeTowerPort(this.towerPort)} did not answer (${error}). `
+      + `afx does not try ${DEFAULT_TOWER_PORT} instead; pass --port to choose another Tower.\n`);
   }
 }
 
@@ -74,8 +98,14 @@ export { AGENT_FARM_DIR } from '@cluesmith/codev-core/constants';
 
 let defaultClient: TowerClient | null = null;
 
+/**
+ * A client for `port` if given, else for the port {@link resolveTowerPort} chooses now
+ * (`CODEV_TOWER_PORT`, else the default). One is kept and reused while it answers for the
+ * same port and the same reason.
+ */
 export function getTowerClient(port?: number): TowerClient {
-  if (!defaultClient || (port && port !== DEFAULT_TOWER_PORT)) {
+  const wanted = resolveTowerPort(port);
+  if (!defaultClient || defaultClient.towerPort.port !== wanted.port || defaultClient.towerPort.source !== wanted.source) {
     defaultClient = new TowerClient({ port });
   }
   return defaultClient;

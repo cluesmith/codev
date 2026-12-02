@@ -223,7 +223,7 @@ export interface LaunchResult {
 export interface WorkspaceSetupOptions {
   repo: string;
   dir?: string;
-  /** Tower's port (default 4100). */
+  /** Tower's port; absent, `CODEV_TOWER_PORT`, else 4100 (Spec 2041). */
   port?: number;
 }
 

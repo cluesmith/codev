@@ -24,7 +24,7 @@
 //     `afx send` printed.
 
 import type { InboxDismissResponse, InboxReleaseResponse, PeerOutboxMessage, PeerOutboxResponse, PeerQueuePause } from '@cluesmith/codev-types';
-import { getTowerClient, DEFAULT_TOWER_PORT } from '../lib/tower-client.js';
+import { getTowerClient } from '../lib/tower-client.js';
 import { logger, fatal } from '../utils/logger.js';
 import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
@@ -299,7 +299,7 @@ function renderWaitingForPeer(outbox: PeerOutboxResponse, now: number): void {
  * still match. A `!` after the reason marks a row that has crossed the escalation age.
  */
 export async function inboxList(options: InboxListOptions = {}): Promise<void> {
-  const client = getTowerClient(options.port || DEFAULT_TOWER_PORT);
+  const client = getTowerClient(options.port);
 
   // Spec 2041: in the Site Manager's terminal, with no --workspace, its own mail: machine
   // scope, which no workspace holds. It sends to no other Tower, so it has no outbox to list.
@@ -365,7 +365,7 @@ function renderInbox(rows: InboxRow[], outbox: PeerOutboxResponse | null): void 
  * the id names no row.
  */
 export async function inboxShow(id: string, options: InboxShowOptions = {}): Promise<void> {
-  const client = getTowerClient(options.port || DEFAULT_TOWER_PORT);
+  const client = getTowerClient(options.port);
 
   const result = await client.request<InboxMessage | InboxOutboxMessage>(`/api/inbox/${encodeURIComponent(id)}`);
   if (!result.ok) {
@@ -482,7 +482,7 @@ export async function inboxRelease(id: string, options: InboxReleaseOptions = {}
   if (options.humanApproved !== true) {
     fatal(`Releasing a message is a human's decision. A human runs: afx inbox release ${id} ${HUMAN_APPROVAL_FLAG}`);
   }
-  const client = getTowerClient(options.port || DEFAULT_TOWER_PORT);
+  const client = getTowerClient(options.port);
 
   const result = await client.request<InboxReleaseResponse>(`/api/inbox/${encodeURIComponent(id)}/release`, {
     method: 'POST',
@@ -506,7 +506,7 @@ export async function inboxRelease(id: string, options: InboxReleaseOptions = {}
  * refused, since its answer decides it.
  */
 export async function inboxDismiss(id: string, options: InboxDismissOptions = {}): Promise<void> {
-  const client = getTowerClient(options.port || DEFAULT_TOWER_PORT);
+  const client = getTowerClient(options.port);
 
   const result = await client.request<InboxDismissResponse>(
     `/api/inbox/${encodeURIComponent(id)}/dismiss`,

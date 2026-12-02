@@ -17,14 +17,15 @@ import { checkTower } from '../lib/tower-check.js';
  * Phase 3 (Spec 0090): Uses tower API to deactivate workspace.
  * Does NOT stop the tower daemon - other workspaces may be using it.
  */
-export async function stop(): Promise<void> {
+export async function stop(options: { port?: number } = {}): Promise<void> {
   const config = getConfig();
   const workspacePath = config.workspaceRoot;
 
   logger.header('Stopping Agent Farm');
 
-  // Try tower API first (Phase 3 - Spec 0090)
-  const client = getTowerClient();
+  // Try tower API first (Phase 3 - Spec 0090). Spec 2041: `--port`, else this terminal's
+  // Tower (`CODEV_TOWER_PORT`), else the default.
+  const client = getTowerClient(options.port);
   // An unresponsive Tower is not a stopped one: the legacy path below would clear the
   // runtime state of builders that are still running (#1901).
   const tower = await checkTower(client);

@@ -918,6 +918,7 @@ async function bootSequence(): Promise<void> {
     log,
     getKnownWorkspacePaths,
     deliver: (task, message) => deliverCronMessage(task, message, log),
+    port,
   });
 
   // Issue #1261: dependency wiring is complete — open the gate. Everything
