@@ -60,8 +60,12 @@ See [codev.md](codev.md) for full documentation.
 |---------|-------------|
 | `afx workspace start` | Start the workspace |
 | `afx workspace stop` | Stop all agent farm processes |
+| `afx workspace setup` | Clone a repository and launch it as a workspace |
+| `afx workspace remove` | Remove a stopped workspace's directory and Tower's records of it (dry run unless `--yes`) |
 | `afx spawn` | Spawn a new builder (`--max-load <n>` refuses with exit 75 while the machine is loaded) |
 | `afx status` | Show status of all agents |
+| `afx site` | How the machine stands: load, memory, disk, workspaces, harnesses |
+| `afx manager` | The Site Manager, the machine's own agent: status, attach, start, stop, restart |
 | `afx cleanup` | Clean up a builder worktree (`--keep-ignored` copies its untracked and kept ignored files out first) |
 | `afx send` | Send instructions to a builder (`--message-file`, opt-in `--exit-code`, safe `--retry`) |
 | `afx inbox` | List/show/release/dismiss held (undelivered) messages |

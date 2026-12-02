@@ -171,6 +171,28 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
+  // Spec 2041: remove a stopped workspace — its directory, then Tower's records. Dry run unless --yes.
+  workspaceCmd
+    .command('remove <workspace>')
+    .description("Remove a stopped workspace's directory and Tower's records of it; without --yes, only report what would be deleted and what blocks it")
+    .option('--yes', 'Delete; every check runs again first')
+    .option('--force', 'Remove even with unsaved work (uncommitted, untracked, stashed or unpushed); never overrides the other refusals')
+    .option('-p, --port <port>', 'Tower port (default: 4100)')
+    .action(async (workspace: string, options: { yes?: boolean; force?: boolean; port?: string }) => {
+      const { workspaceRemove } = await import('./commands/workspace-remove.js');
+      try {
+        await workspaceRemove({
+          workspace,
+          yes: options.yes === true,
+          force: options.force === true,
+          port: options.port ? parseInt(options.port, 10) : undefined,
+        });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
   // Spec 1940: the workspace's explicit address name, for `<name>:architect` addresses.
   workspaceCmd
     .command('name [name]')

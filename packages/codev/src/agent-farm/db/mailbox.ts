@@ -904,6 +904,29 @@ export function dismissHeldForAgent(
 }
 
 /**
+ * Dismiss every still-`held` row addressed into a workspace, to any of its agents (Spec 2041:
+ * the workspace was removed, so none of them will ever drain). Audit-preserving, as
+ * {@link dismissHeldForAgent}: the rows stay as history, delivered rows are untouched, and a
+ * remote row's accepted-once row is told `dismissed` in the same transaction. Returns the
+ * number of rows dismissed.
+ */
+export function dismissHeldForWorkspace(
+  db: Database.Database,
+  workspacePath: string,
+  now: number = Date.now()
+): number {
+  return db.transaction(() => {
+    const changed = db
+      .prepare(
+        `UPDATE mailbox SET status = 'dismissed', release_hold = 0, updated_at = ?, resolved_at = ? WHERE workspace_path = ? AND status = 'held' ${RETURNING_CHANGED}`
+      )
+      .all(now, now, workspacePath) as ChangedRow[];
+    mirrorChanged(db, changed, now);
+    return changed.length;
+  })();
+}
+
+/**
  * Transition a held row to `dismissed` (operator-cleared via `afx inbox dismiss`).
  * The why-held reason is preserved for audit. Returns true if it transitioned;
  * a dismissed row is never delivered. Spec 1967: it clears `release_hold`, and a remote

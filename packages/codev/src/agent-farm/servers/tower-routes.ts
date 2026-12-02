@@ -196,6 +196,7 @@ import {
   startTimeLookupFor,
 } from './shellper-husk-sweep.js';
 import { fleetMemory, isTowerShellper, readSiteStatus, towerSiteStatusSources } from './site-status.js';
+import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
 import type { CronTask } from './tower-cron.js';
 import {
   getWorkspaceTerminals,
@@ -306,6 +307,10 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/create':     (req, res, _url, ctx) => handleCreateWorkspace(req, res, ctx),
   'POST /api/launch':     (req, res) => handleLaunchInstance(req, res),
   'POST /api/stop':       (req, res) => handleStopInstance(req, res),
+  // Spec 2041: the purge after `afx workspace remove` deleted the directory; refuses while it
+  // exists or anything runs. `dryRun` reports the same check without changing anything.
+  [`POST ${REMOVE_RECORDS_ROUTE}`]: (req, res, _url, ctx) =>
+    handleRemoveRecords(req, res, towerWorkspaceRemovalDeps(() => ctx.getShellperManager()?.socketDir ?? null)),
   'POST /api/send':       (req, res, _url, ctx) => handleSend(req, res, ctx),
   'GET /api/inbox':       (_req, res, url) => handleInboxList(res, url),
   'GET /api/address-book': (_req, res, url) => handleAddressBook(res, url),

@@ -1,0 +1,671 @@
+/**
+ * `afx workspace remove <workspace> [--yes] [--force]` (Spec 2041, open point 5): remove a stopped
+ * workspace's directory, then Tower's records of it.
+ *
+ * Without `--yes` it deletes nothing: it reports what it would delete (with a summary of the
+ * files git ignores, which are not counted as work) and everything that blocks it. With `--yes`
+ * it runs every check again, here and now, before deleting; an earlier dry run is never trusted.
+ *
+ * Refused always, whatever the flags:
+ * - a target Tower does not know as a workspace (a builder worktree never is; `afx cleanup`
+ *   owns those), and one that is running: a live terminal, a terminal-session row, or a shellper
+ *   of Tower's working in its tree (Tower answers this, see `servers/workspace-removal.ts`);
+ * - a target that is itself a symbolic link; a filesystem root, the home directory, the Site
+ *   Manager's home or the agent-farm directory, or anything inside or holding one of them;
+ * - a target inside another known workspace, or holding one;
+ * - a tree holding a mount point (an entry on another device than the root) or, on Windows, a
+ *   junction or other link (`lstat` reports both as links, and a mounted volume on its own device).
+ *
+ * Refused unless `--force`: unsaved work, judged from local state only (nothing is fetched).
+ * Uncommitted changes and untracked files; stashes; commits on a local branch or a detached HEAD
+ * that no remote-tracking ref reaches (with no remote, every commit); each in every worktree of
+ * the repository and every initialized submodule. A directory that is not the top of a git
+ * repository, or any git command that fails, counts as unsaved: work that cannot be checked.
+ *
+ * Deletion removes links as links, never what they point at, and never enters another device.
+ * Only once the tree is gone does Tower purge its records (and Tower checks that for itself). A
+ * deletion that fails part-way exits non-zero, lists what remains, and keeps the records.
+ */
+
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { isBuilderWorktreePath } from '@cluesmith/codev-sdk/builder-worktree';
+import { expandHomePath } from '../../lib/host-paths.js';
+import { formatBytes } from '../../lib/migration-backup-audit.js';
+import { TowerClient, AGENT_FARM_DIR } from '../lib/tower-client.js';
+import { removeWorktreeDirectory } from '../lib/worktree-links.js';
+import {
+  REMOVE_RECORDS_ROUTE,
+  isWithin,
+  type PurgeCounts,
+  type RemoveRecordsRequest,
+  type RemoveRecordsResponse,
+} from '../lib/workspace-removal-contract.js';
+import { logger } from '../utils/logger.js';
+import { siteManagerHome } from '../utils/site-manager-identity.js';
+import { workspaceKey } from '../utils/workspace-path.js';
+
+// ============================================================================
+// Git, read-only
+// ============================================================================
+
+export type GitResult = { ok: true; stdout: string } | { ok: false; error: string };
+
+/** Runs git in a directory with the given arguments. Never throws. */
+export type GitRunner = (cwd: string, args: string[]) => Promise<GitResult>;
+
+/** No repository setting may run a program while removal inspects it. */
+const GIT_INSPECT_CONFIG = ['-c', 'core.fsmonitor=false'];
+
+/** git with no shell, no optional locks (status may not write the index) and no prompt. */
+export const runGit: GitRunner = (cwd, args) =>
+  new Promise((resolve) => {
+    execFile(
+      'git',
+      ['-C', cwd, ...GIT_INSPECT_CONFIG, ...args],
+      {
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+        windowsHide: true,
+        env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' },
+      },
+      (err, stdout, stderr) => {
+        if (err) {
+          const detail = stderr.trim().split('\n')[0] || err.message;
+          resolve({ ok: false, error: `git ${args.join(' ')}: ${detail}` });
+        } else {
+          resolve({ ok: true, stdout });
+        }
+      },
+    );
+  });
+
+interface WorktreeEntry {
+  path: string;
+  head: string | null;
+  detached: boolean;
+  bare: boolean;
+  prunable: boolean;
+}
+
+/** `git worktree list --porcelain`: blocks separated by a blank line. */
+export function parseWorktreeList(output: string): WorktreeEntry[] {
+  const entries: WorktreeEntry[] = [];
+  for (const block of output.split(/\n\s*\n/)) {
+    const lines = block.split('\n').filter((line) => line !== '');
+    const first = lines[0];
+    if (!first?.startsWith('worktree ')) continue;
+    const head = lines.find((line) => line.startsWith('HEAD '))?.slice('HEAD '.length) ?? null;
+    entries.push({
+      path: first.slice('worktree '.length),
+      head,
+      detached: lines.includes('detached'),
+      bare: lines.includes('bare'),
+      prunable: lines.some((line) => line === 'prunable' || line.startsWith('prunable ')),
+    });
+  }
+  return entries;
+}
+
+/** `git status --porcelain=v1 -z`: the path of each entry (a rename's source is skipped). */
+export function parseStatusZ(output: string): string[] {
+  const fields = output.split('\0');
+  const paths: string[] = [];
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i];
+    if (field.length < 4) continue;
+    const xy = field.slice(0, 2);
+    paths.push(field.slice(3));
+    if (xy.includes('R') || xy.includes('C')) i++;
+  }
+  return paths;
+}
+
+/** `git ls-files --stage -z`: the paths whose mode is a gitlink (160000), the submodules. */
+export function parseGitlinks(output: string): string[] {
+  return output
+    .split('\0')
+    .filter((record) => record.startsWith('160000 '))
+    .map((record) => record.slice(record.indexOf('\t') + 1));
+}
+
+const SHOWN = 5;
+
+function sample(items: string[]): string {
+  const shown = items.slice(0, SHOWN).join(', ');
+  return items.length > SHOWN ? `${shown} (+${items.length - SHOWN} more)` : shown;
+}
+
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Files git ignores in one tree, which removal deletes but does not count as work. */
+export interface IgnoredSummary {
+  where: string;
+  entries: string[];
+}
+
+interface InspectContext {
+  git: GitRunner;
+  exists: (p: string) => boolean;
+  realpath: (p: string) => string;
+  /** The workspace root, for naming trees relative to it. */
+  workspaceRoot: string;
+  unsaved: string[];
+  ignored: IgnoredSummary[];
+  notes: Set<string>;
+  builderWorktrees: string[];
+}
+
+const MAX_SUBMODULE_DEPTH = 8;
+
+function samePath(a: string, b: string, realpath: (p: string) => string): boolean {
+  return workspaceKey(path.resolve(realpath(a))) === workspaceKey(path.resolve(realpath(b)));
+}
+
+/** How the report names a tree: relative to the workspace when inside it. */
+function nameOf(treePath: string, ctx: InspectContext): string {
+  const root = workspaceKey(ctx.workspaceRoot);
+  const tree = workspaceKey(path.resolve(ctx.realpath(treePath)));
+  if (tree === root) return 'the workspace';
+  return isWithin(root, tree) ? path.relative(root, tree) : tree;
+}
+
+async function countNotOnRemotes(ctx: InspectContext, repo: string, revision: string): Promise<number | string> {
+  const result = await ctx.git(repo, ['rev-list', '--count', revision, '--not', '--remotes']);
+  if (!result.ok) return result.error;
+  const count = Number.parseInt(result.stdout.trim(), 10);
+  return Number.isNaN(count) ? `git rev-list printed ${JSON.stringify(result.stdout.trim())}` : count;
+}
+
+/** One worktree's uncommitted work, detached commits, ignored files and submodules. */
+async function inspectWorktree(entry: WorktreeEntry, repo: string, ctx: InspectContext, depth: number): Promise<void> {
+  const where = nameOf(entry.path, ctx);
+
+  const status = await ctx.git(entry.path, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none']);
+  if (!status.ok) {
+    ctx.unsaved.push(`${where}: its changes cannot be checked (${status.error})`);
+  } else {
+    const changed = parseStatusZ(status.stdout);
+    if (changed.length > 0) {
+      ctx.unsaved.push(`${where}: ${plural(changed.length, 'uncommitted change or untracked file', 'uncommitted changes or untracked files')}: ${sample(changed)}`);
+    }
+  }
+
+  if (entry.detached && entry.head !== null) {
+    const count = await countNotOnRemotes(ctx, repo, entry.head);
+    if (typeof count === 'string') ctx.unsaved.push(`${where}: its detached HEAD cannot be checked (${count})`);
+    else if (count > 0) ctx.unsaved.push(`${where}: detached HEAD with ${plural(count, 'commit')} on no remote-tracking ref`);
+  }
+
+  const ignored = await ctx.git(entry.path, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z']);
+  if (ignored.ok) {
+    const entries = ignored.stdout.split('\0').filter((e) => e !== '');
+    if (entries.length > 0) ctx.ignored.push({ where, entries });
+  }
+
+  const staged = await ctx.git(entry.path, ['ls-files', '--stage', '-z']);
+  if (!staged.ok) {
+    ctx.unsaved.push(`${where}: its submodules cannot be listed (${staged.error})`);
+    return;
+  }
+  for (const gitlink of parseGitlinks(staged.stdout)) {
+    const submodule = path.join(entry.path, gitlink);
+    // An uninitialized submodule has no repository of its own: nothing in it to lose.
+    if (!ctx.exists(path.join(submodule, '.git'))) continue;
+    if (depth >= MAX_SUBMODULE_DEPTH) {
+      ctx.unsaved.push(`${nameOf(submodule, ctx)}: submodules nest deeper than ${MAX_SUBMODULE_DEPTH} levels and were not checked`);
+      continue;
+    }
+    await inspectRepository(submodule, ctx, depth + 1);
+  }
+}
+
+/** Every worktree, branch and stash of the repository whose top is `repo`, and its submodules. */
+async function inspectRepository(repo: string, ctx: InspectContext, depth: number): Promise<void> {
+  const where = nameOf(repo, ctx);
+  const top = await ctx.git(repo, ['rev-parse', '--show-toplevel']);
+  if (!top.ok) {
+    ctx.unsaved.push(`${where}: not a git repository, or git failed (${top.error}); work that cannot be checked counts as unsaved`);
+    return;
+  }
+  if (!samePath(top.stdout.trim(), repo, ctx.realpath)) {
+    ctx.unsaved.push(`${where}: lies inside the repository at ${top.stdout.trim()}, not at the top of its own, so its work cannot be checked on its own`);
+    return;
+  }
+
+  const remotes = await ctx.git(repo, ['remote']);
+  if (!remotes.ok) {
+    ctx.unsaved.push(`${where}: its remotes cannot be listed (${remotes.error})`);
+  } else if (remotes.stdout.trim() === '') {
+    ctx.notes.add(`${where === 'the workspace' ? 'The workspace' : where} has no remote, so every commit in it counts as unsaved.`);
+  }
+
+  const branches = await ctx.git(repo, ['for-each-ref', '--format=%(refname)', 'refs/heads']);
+  if (!branches.ok) {
+    ctx.unsaved.push(`${where}: its branches cannot be listed (${branches.error})`);
+  } else {
+    for (const ref of branches.stdout.split('\n').filter((line) => line !== '')) {
+      const count = await countNotOnRemotes(ctx, repo, ref);
+      const branch = ref.replace(/^refs\/heads\//, '');
+      if (typeof count === 'string') ctx.unsaved.push(`${where}: branch ${branch} cannot be checked (${count})`);
+      else if (count > 0) ctx.unsaved.push(`${where}: branch ${branch} has ${plural(count, 'commit')} on no remote-tracking ref`);
+    }
+  }
+
+  const stashes = await ctx.git(repo, ['stash', 'list']);
+  if (!stashes.ok) {
+    ctx.unsaved.push(`${where}: its stashes cannot be listed (${stashes.error})`);
+  } else {
+    const count = stashes.stdout.split('\n').filter((line) => line !== '').length;
+    if (count > 0) ctx.unsaved.push(`${where}: ${plural(count, 'stash entry', 'stash entries')}`);
+  }
+
+  const list = await ctx.git(repo, ['worktree', 'list', '--porcelain']);
+  if (!list.ok) {
+    ctx.unsaved.push(`${where}: its worktrees cannot be listed (${list.error})`);
+    return;
+  }
+  for (const entry of parseWorktreeList(list.stdout)) {
+    // A missing worktree has nothing left on disk to lose; a bare entry has no files.
+    if (entry.bare || entry.prunable || !ctx.exists(entry.path)) continue;
+    const isMain = samePath(entry.path, repo, ctx.realpath);
+    if (!isMain && depth === 0) {
+      const name = nameOf(entry.path, ctx);
+      if (isWithin(workspaceKey(ctx.workspaceRoot), workspaceKey(path.resolve(ctx.realpath(entry.path))))) {
+        ctx.builderWorktrees.push(name);
+      } else {
+        ctx.notes.add(`The worktree ${name} lies outside the workspace; removing the workspace deletes its git data, so it is checked too.`);
+      }
+    }
+    await inspectWorktree(entry, repo, ctx, depth);
+  }
+}
+
+// ============================================================================
+// The tree
+// ============================================================================
+
+/** The `lstat` and `readdir` the walk makes; injectable, so a test can stand in a mount point. */
+export interface TreeFs {
+  lstat(p: string): Promise<{ isDirectory(): boolean; isSymbolicLink(): boolean; dev: number; size: number }>;
+  readdir(p: string): Promise<string[]>;
+}
+
+const nodeTreeFs: TreeFs = { lstat: (p) => fsp.lstat(p), readdir: (p) => fsp.readdir(p) };
+
+/** What the walk found: what would be deleted, and every boundary deletion must not cross. */
+export interface TreeFacts {
+  files: number;
+  directories: number;
+  links: number;
+  bytes: number;
+  /** Directories on another device than the root: mount points. */
+  mountPoints: string[];
+  /** Windows only: junctions and links (reparse points). */
+  reparsePoints: string[];
+  /** Entries the walk could not read, so it cannot vouch for what is under them. */
+  unreadable: string[];
+}
+
+/** Walk the tree with `lstat` only: nothing is followed, and no other device is entered. */
+export async function walkTree(root: string, treeFs: TreeFs, platform: NodeJS.Platform): Promise<TreeFacts> {
+  const facts: TreeFacts = { files: 0, directories: 1, links: 0, bytes: 0, mountPoints: [], reparsePoints: [], unreadable: [] };
+  const rootDevice = (await treeFs.lstat(root)).dev;
+  const pending = [root];
+  while (pending.length > 0) {
+    const dir = pending.pop()!;
+    let names: string[];
+    try {
+      names = await treeFs.readdir(dir);
+    } catch (err) {
+      facts.unreadable.push(`${dir} (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})`);
+      continue;
+    }
+    const entries = await Promise.all(names.map(async (name) => {
+      const entryPath = path.join(dir, name);
+      try {
+        return { entryPath, stats: await treeFs.lstat(entryPath) };
+      } catch (err) {
+        return { entryPath, error: (err as NodeJS.ErrnoException).code ?? (err as Error).message };
+      }
+    }));
+    for (const entry of entries) {
+      if ('error' in entry) {
+        facts.unreadable.push(`${entry.entryPath} (${entry.error})`);
+      } else if (entry.stats.isSymbolicLink()) {
+        facts.links++;
+        if (platform === 'win32') facts.reparsePoints.push(entry.entryPath);
+      } else if (entry.stats.isDirectory()) {
+        if (entry.stats.dev !== rootDevice) {
+          facts.mountPoints.push(entry.entryPath);
+        } else {
+          facts.directories++;
+          pending.push(entry.entryPath);
+        }
+      } else {
+        facts.files++;
+        facts.bytes += entry.stats.size;
+      }
+    }
+  }
+  return facts;
+}
+
+// ============================================================================
+// The report
+// ============================================================================
+
+export interface RemovalReport {
+  /** The directory: its real path while it exists, else as given, made absolute. */
+  target: string;
+  exists: boolean;
+  /** The workspace as Tower keys its records; null when Tower does not know it. */
+  workspacePath: string | null;
+  /** Refused always, whatever the flags. */
+  refusals: string[];
+  /** Refused unless `--force`. */
+  unsaved: string[];
+  notes: string[];
+  tree: TreeFacts | null;
+  builderWorktrees: string[];
+  ignored: IgnoredSummary[];
+}
+
+/** Ask Tower: the check (`dryRun`), or the purge. Throws when Tower gives no answer of its own. */
+export type TowerRemovalCall = (request: RemoveRecordsRequest) => Promise<RemoveRecordsResponse>;
+
+export interface WorkspaceRemoveDeps {
+  tower?: TowerRemovalCall;
+  git?: GitRunner;
+  treeFs?: TreeFs;
+  /** Delete the tree. Default: link-safe, never crossing a device. */
+  removeTree?: (p: string) => Promise<void>;
+  cwd?: string;
+  platform?: NodeJS.Platform;
+  homeDir?: string;
+  agentFarmDir?: string;
+  siteManagerHome?: string;
+}
+
+function realpathOr(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
+function existsNoFollow(p: string): boolean {
+  try {
+    fs.lstatSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The protected directories a target may not be, lie in or hold. */
+function protectedRefusals(target: string, deps: Required<Pick<WorkspaceRemoveDeps, 'homeDir' | 'agentFarmDir' | 'siteManagerHome'>>): string[] {
+  const key = (p: string) => workspaceKey(path.resolve(realpathOr(p)));
+  const t = key(target);
+  const refusals: string[] = [];
+  if (path.parse(t).root === t) refusals.push(`${target} is a filesystem root`);
+
+  const home = key(deps.homeDir);
+  if (t === home) refusals.push(`${target} is the home directory`);
+  else if (isWithin(t, home)) refusals.push(`${target} holds the home directory`);
+
+  const protectedDirs: Array<[string, string]> = [
+    [key(deps.siteManagerHome), "the Site Manager's home"],
+    [key(deps.agentFarmDir), 'the agent-farm directory'],
+  ];
+  for (const [dir, what] of protectedDirs) {
+    if (t === dir) refusals.push(`${target} is ${what}`);
+    else if (isWithin(dir, t)) refusals.push(`${target} lies inside ${what} (${dir})`);
+    else if (isWithin(t, dir)) refusals.push(`${target} holds ${what} (${dir})`);
+  }
+  return refusals;
+}
+
+/**
+ * Every check, run now: what would be deleted, and everything that blocks it. Changes nothing.
+ * Throws only when Tower gives no answer, since then nothing can be said about what runs.
+ */
+export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDeps = {}): Promise<RemovalReport> {
+  const tower = deps.tower ?? towerRemovalCall();
+  const git = deps.git ?? runGit;
+  const platform = deps.platform ?? process.platform;
+  const given = path.resolve(deps.cwd ?? process.cwd(), expandHomePath(workspace));
+
+  const report: RemovalReport = {
+    target: given,
+    exists: false,
+    workspacePath: null,
+    refusals: [],
+    unsaved: [],
+    notes: [],
+    tree: null,
+    builderWorktrees: [],
+    ignored: [],
+  };
+
+  let stats: fs.Stats | null = null;
+  try {
+    stats = fs.lstatSync(given);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      report.refusals.push(`${given} cannot be checked (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})`);
+      return report;
+    }
+  }
+  if (stats !== null) {
+    report.exists = true;
+    if (stats.isSymbolicLink()) {
+      report.refusals.push(`${given} is a symbolic link; give the workspace's own directory`);
+      return report;
+    }
+    if (!stats.isDirectory()) {
+      report.refusals.push(`${given} is not a directory`);
+      return report;
+    }
+    report.target = fs.realpathSync(given);
+  }
+  const target = report.target;
+
+  const guarded = protectedRefusals(target, {
+    homeDir: deps.homeDir ?? os.homedir(),
+    agentFarmDir: deps.agentFarmDir ?? AGENT_FARM_DIR,
+    siteManagerHome: deps.siteManagerHome ?? siteManagerHome(deps.agentFarmDir ?? AGENT_FARM_DIR),
+  });
+  if (guarded.length > 0) {
+    report.refusals.push(...guarded);
+    report.notes.push('Nothing under it was inspected.');
+    return report;
+  }
+
+  const answer = await tower({ workspacePath: target, dryRun: true });
+  if (!answer.ok) throw new Error(`Tower refused the check: ${answer.error}`);
+  if (!answer.dryRun) throw new Error('Tower answered the check with a purge result');
+  const check = answer.check;
+  report.workspacePath = check.workspacePath;
+
+  if (check.workspacePath === null) {
+    report.refusals.push(
+      isBuilderWorktreePath(target)
+        ? `${target} is a builder worktree, never a workspace: \`afx cleanup\` removes builder worktrees`
+        : `${target} is not a workspace Tower knows (see \`afx workspace list\` or \`afx site\`)`,
+    );
+    report.notes.push('Nothing under it was inspected.');
+    return report;
+  }
+
+  for (const remain of check.remains) report.refusals.push(`still running: ${remain}`);
+  if (check.remains.length > 0) {
+    report.notes.push(`Stop it first (\`cd ${target} && afx workspace stop\`), then check again; anything a stop leaves behind is listed here.`);
+  }
+
+  const t = workspaceKey(target);
+  for (const other of check.otherWorkspaces) {
+    const o = workspaceKey(other);
+    if (isWithin(t, o)) report.refusals.push(`${target} holds another workspace, ${other}`);
+    else if (isWithin(o, t)) report.refusals.push(`${target} lies inside another workspace, ${other}`);
+  }
+
+  if (!report.exists) {
+    report.notes.push('The directory is already gone; only Tower\'s records of it remain.');
+    return report;
+  }
+
+  const tree = await walkTree(target, deps.treeFs ?? nodeTreeFs, platform);
+  report.tree = tree;
+  for (const mount of tree.mountPoints) report.refusals.push(`${mount} is a mount point (another file system); deletion never crosses one`);
+  for (const reparse of tree.reparsePoints) report.refusals.push(`${reparse} is a junction or link (a Windows reparse point); deletion never crosses one`);
+  for (const unreadable of tree.unreadable) report.refusals.push(`${unreadable} cannot be read, so what is under it cannot be checked`);
+
+  const ctx: InspectContext = {
+    git,
+    exists: existsNoFollow,
+    realpath: realpathOr,
+    workspaceRoot: target,
+    unsaved: report.unsaved,
+    ignored: report.ignored,
+    notes: new Set(),
+    builderWorktrees: report.builderWorktrees,
+  };
+  await inspectRepository(target, ctx, 0);
+  report.notes.push(...ctx.notes);
+  report.notes.push('Unsaved work is judged from local state only: nothing was fetched, so a remote-tracking ref may be behind its remote.');
+  return report;
+}
+
+/** The report as lines for a person. */
+export function formatReport(report: RemovalReport, options: { force?: boolean }): string[] {
+  const lines: string[] = [];
+  if (report.exists && report.tree !== null) {
+    const tree = report.tree;
+    lines.push(
+      `Would delete ${report.target}, the whole tree: ${plural(tree.files, 'file')}, ${plural(tree.directories, 'directory', 'directories')}, `
+      + `${plural(tree.links, 'link')} (removed as links, never followed), ${formatBytes(tree.bytes)}.`,
+    );
+    if (report.builderWorktrees.length > 0) lines.push(`  Including builder worktrees: ${report.builderWorktrees.join(', ')}.`);
+    for (const summary of report.ignored) {
+      lines.push(`  Ignored by git in ${summary.where} (deleted, not counted as work): ${sample(summary.entries)}.`);
+    }
+  } else if (report.workspacePath !== null && !report.exists) {
+    lines.push(`${report.target} is already gone; nothing on disk to delete.`);
+  }
+  if (report.workspacePath !== null) {
+    lines.push("Then Tower's records of it: its registry entry (it leaves Recent), architect and builder records, file tabs, cron state and peer grants; mail still held for its agents is dismissed.");
+  }
+  if (report.refusals.length > 0) {
+    lines.push('Refused (no flag overrides these):');
+    for (const refusal of report.refusals) lines.push(`  - ${refusal}`);
+  }
+  if (report.unsaved.length > 0) {
+    lines.push(options.force ? 'Unsaved work (deleted anyway: --force):' : 'Unsaved work (refused unless --force):');
+    for (const unsaved of report.unsaved) lines.push(`  - ${unsaved}`);
+  }
+  for (const note of report.notes) lines.push(note);
+  return lines;
+}
+
+/** Whether the report blocks removal under these flags. */
+export function isBlocked(report: RemovalReport, options: { force?: boolean }): boolean {
+  return report.refusals.length > 0 || (report.unsaved.length > 0 && options.force !== true);
+}
+
+// ============================================================================
+// The command
+// ============================================================================
+
+export interface WorkspaceRemoveOptions {
+  workspace: string;
+  yes?: boolean;
+  force?: boolean;
+  /** Tower's port (default 4100). */
+  port?: number;
+}
+
+export type WorkspaceRemoveResult =
+  | { outcome: 'dry-run'; report: RemovalReport }
+  | { outcome: 'removed'; report: RemovalReport; purged: PurgeCounts };
+
+/** Tower's purge route on `port` (default 4100), as {@link TowerRemovalCall}. */
+export function towerRemovalCall(port?: number): TowerRemovalCall {
+  return async (request) => {
+    const result = await new TowerClient({ port }).request<RemoveRecordsResponse>(REMOVE_RECORDS_ROUTE, {
+      method: 'POST',
+      body: JSON.stringify(request),
+    });
+    if (result.ok && result.data !== undefined) return result.data;
+    const body = result.errorBody;
+    if (body !== undefined && body.ok === false && typeof body.code === 'string' && typeof body.error === 'string') {
+      return body as RemoveRecordsResponse;
+    }
+    if (result.status === 0) {
+      throw new Error(`Tower is not answering (${result.error}); removal needs Tower, to check that nothing of the workspace runs`);
+    }
+    throw new Error(`Tower could not answer (${result.status}: ${result.error})`);
+  };
+}
+
+/** What is left of a tree after a deletion failed part-way, for the report. */
+function remainingEntries(target: string): string {
+  try {
+    const left = fs.readdirSync(target);
+    return left.length === 0 ? `${target} (empty)` : `${target}: ${sample(left)}`;
+  } catch {
+    return existsNoFollow(target) ? `${target} (cannot be listed)` : 'nothing';
+  }
+}
+
+/** `afx workspace remove <workspace> [--yes] [--force]`. Throws, with the reason, on any refusal or failure. */
+export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: WorkspaceRemoveDeps = {}): Promise<WorkspaceRemoveResult> {
+  const tower = deps.tower ?? towerRemovalCall(options.port);
+  const report = await inspectRemoval(options.workspace, { ...deps, tower });
+  for (const line of formatReport(report, options)) console.log(line);
+
+  if (isBlocked(report, options)) {
+    const n = report.refusals.length;
+    const reason = n > 0
+      ? `${plural(n, 'check')} ${n === 1 ? 'blocks' : 'block'} removing ${report.target}`
+      : `${report.target} has unsaved work (${plural(report.unsaved.length, 'item')}); --force removes it anyway, so ask its owner first`;
+    throw new Error(`Refused: ${reason}, listed above. Nothing was deleted.`);
+  }
+  if (!options.yes) {
+    logger.info('Dry run: nothing was deleted. Run it again with --yes to delete; every check runs again then.');
+    return { outcome: 'dry-run', report };
+  }
+
+  // Not null: an unknown workspace is refused above.
+  const workspacePath = report.workspacePath!;
+  if (report.exists) {
+    const removeTree = deps.removeTree ?? ((p: string) => removeWorktreeDirectory(p, { stayOnDevice: true }));
+    try {
+      await removeTree(report.target);
+    } catch (err) {
+      throw new Error(
+        `Deleting ${report.target} failed part-way: ${(err as Error).message}. What remains: ${remainingEntries(report.target)}. `
+        + "Tower's records are kept, so the workspace stays listed; deal with the cause and run this again.",
+      );
+    }
+  }
+
+  const answer = await tower({ workspacePath });
+  if (!answer.ok) {
+    throw new Error(`${report.target} was deleted, but Tower kept its records: ${answer.error}. Run this again once that is resolved.`);
+  }
+  if (answer.dryRun) throw new Error('Tower answered the purge with a check');
+  const p = answer.purged;
+  logger.success(`Removed ${report.target}.`);
+  logger.info(
+    `Tower's records removed: registry ${p.registry}, architects ${p.architects}, builders ${p.builders}, terminal sessions ${p.terminalSessions}, `
+    + `file tabs ${p.fileTabs}, cron tasks ${p.cronTasks}, peer grants ${p.peerGrants}; held mail dismissed ${p.heldMailDismissed}.`,
+  );
+  return { outcome: 'removed', report, purged: p };
+}

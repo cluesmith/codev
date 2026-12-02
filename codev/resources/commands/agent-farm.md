@@ -285,7 +285,7 @@ in an address. Tower holds the names; the change applies to the next address res
 
 - A name is letters, digits, `.`, `_` and `-`, starting with a letter or digit. It is stored
   lower-cased.
-- `architect`, `arch` and `builder` are reserved words in addresses and are refused.
+- `architect`, `arch`, `builder` and `manager` are reserved words in addresses and are refused.
 - A name that another workspace already answers to, as its explicit name or its directory name,
   is refused.
 - `--clear` removes the explicit name: the workspace is addressed by its directory name again,
@@ -299,6 +299,86 @@ $ afx workspace name cloud
 ```
 
 Needs Tower running, at this version (see `afx workspace list`).
+
+---
+
+#### afx workspace setup
+
+Clone a repository and launch it as a workspace, in one command (Spec 2041).
+
+```bash
+afx workspace setup <repo> [<dir>] [-p <port>]
+```
+
+**Description:**
+
+Clones `<repo>`, then launches the clone in Tower, which adopts a repository that has no
+`codev/`. The new workspace appears in `afx workspace list` and on the landing page.
+
+- `<repo>` must be `https://…`, `ssh://…`, the scp form `user@host:path`, or an absolute local
+  path. Anything else is refused before git runs: every remote-helper form (`ext::…`, which
+  makes git run a program, and any other `<transport>::…`), any other scheme, and anything
+  starting with `-`. The clone runs with no shell, with `--` before the source, with git's
+  protocols restricted to those transports and with git's credential prompt off.
+- The destination is `<dir>`, else `<siteManager.workspacesDir>/<repository name>` from
+  `~/.codev/config.json` (with neither, it refuses and says how to set one). It must not exist
+  at all; an empty directory is refused too.
+- A failed clone removes the destination and registers nothing. A clone that fails to launch is
+  left in place, and the command exits non-zero naming the path and the error; retry with
+  `cd <path> && afx workspace start`.
+
+---
+
+#### afx workspace remove
+
+Remove a stopped workspace: its directory, then Tower's records of it (Spec 2041).
+
+```bash
+afx workspace remove <workspace>                 # dry run: report only
+afx workspace remove <workspace> --yes           # delete
+afx workspace remove <workspace> --yes --force   # delete, even with unsaved work
+```
+
+**Description:**
+
+`<workspace>` is the workspace's directory. Stop the workspace first
+(`cd <path> && afx workspace stop`).
+
+Without `--yes` nothing is deleted: it reports what it would delete — the whole tree, its
+builder worktrees, and a summary of the files git ignores, which are not counted as work — and
+everything that blocks it. With `--yes`, every check runs again (an earlier dry run is never
+trusted), the tree is deleted, and then Tower removes its records: the registry entry (the
+workspace leaves Recent), architect and builder records, terminal-session rows, file tabs, cron
+state and peer grants. Mail still held for its agents is dismissed (kept as history, never
+delivered). Tower checks for itself that the directory is gone and nothing runs before it
+removes anything.
+
+Refused whatever the flags:
+
+- a directory Tower does not know as a workspace (a builder worktree never is: `afx cleanup`
+  removes those);
+- a workspace that is running: a live terminal, a terminal-session row, or a shellper of Tower's
+  working in its tree. Anything a stop left behind is listed;
+- a target that is itself a symbolic link;
+- a filesystem root, the home directory, the Site Manager's home or the agent-farm directory, or
+  anything inside or holding one of them;
+- a directory inside another known workspace, or holding one;
+- a tree holding a mount point (an entry on another device) or, on Windows, a junction or other
+  link. Deletion never crosses a file-system boundary.
+
+Refused unless `--force` (unsaved work, judged from local state only; nothing is fetched):
+
+- uncommitted changes or untracked (not ignored) files;
+- stashes;
+- commits on a local branch or a detached HEAD that no remote-tracking ref reaches (with no
+  remote, every commit);
+- each of these in any worktree of the repository and any initialized submodule;
+- a directory that is not the top of a git repository, or any git check that fails.
+
+Symbolic links inside the tree are removed as links, never followed. A deletion that fails
+part-way exits non-zero, lists what remains and keeps Tower's records, so the workspace stays
+listed; run the command again once the cause is dealt with. Exit code `1` for any refusal.
+Needs Tower running: without it, nothing can be said about what runs.
 
 ---
 
@@ -483,6 +563,9 @@ Resolves who the current terminal's agent is. Identity precedence:
 
 Works without Tower running (reads `global.db` read-only).
 
+In the Site Manager's terminal, where Tower sets `CODEV_SITE_MANAGER=1` (and nowhere else), it
+reports type `site-manager`, name and address `manager`, and no workspace.
+
 **Example output (architect terminal):**
 
 ```
@@ -525,6 +608,79 @@ On failure, `--json` prints `{"error":"..."}` to stdout (the human-readable
 explanation still goes to stderr) and exits 1.
 
 **Exit codes:** `0` identity resolved; `1` identity unknown or unverifiable.
+
+---
+
+### afx site
+
+How this machine stands, in one call (Spec 2041).
+
+```bash
+afx site [--json] [-p <port>]
+```
+
+**Description:**
+
+Prints Tower's site status (`GET /api/site`, which `--json` prints as is):
+
+- load averages (1, 5, 15 min) and the CPU count;
+- memory: total, free as the OS reports it, fleet RSS, and RSS by workspace;
+- disk: free and total for each volume that holds a known workspace or the agent-farm directory,
+  each volume once, with the workspaces on it;
+- each workspace: running or not, its live agents, and its repository (`origin`, with any
+  credential removed), read without a network call;
+- the installed Codev version;
+- each harness (claude, codex, opencode): installed, and signed in, from `codev doctor`'s checks.
+  Tower runs them off the request path at startup and at most every 10 minutes, and says when
+  each was last checked;
+- the Site Manager's state.
+
+It reports numbers, not verdicts. A figure that cannot be read is shown with the reason (`null`
+and a `reason` in JSON), never as zero.
+
+---
+
+### afx manager
+
+The Site Manager: this machine's own agent (Spec 2041).
+
+```bash
+afx manager status [--json]
+afx manager attach
+afx manager start
+afx manager stop
+afx manager restart
+```
+
+Each takes `-p, --port <port>`.
+
+**Description:**
+
+One Site Manager per Tower, in no workspace. It sets up and tears down workspaces, watches what
+they share (disk, load, memory), keeps Codev and the harnesses fit, and answers for the machine.
+It never approves a gate, and it asks the person before removing a directory, stopping Tower or
+upgrading Codev. Its role prompt is `roles/site-manager.md` (an override at
+`~/.codev/roles/site-manager.md`).
+
+- It runs in `~/.agent-farm/site-manager/`, its own directory, on the command in
+  `shell.siteManager` of `~/.codev/config.json`, else `shell.architect`, else the default.
+- Tower starts it when Tower starts, unless `siteManager.enabled` is `false`; Tower restarts it
+  when it exits, and reconnects it, conversation and all, after a Tower restart.
+- Its address is `manager`: `afx send manager "…"` from any agent on the Tower. It writes to
+  others with a workspace-qualified address (`<workspace>:architect`). In its terminal,
+  `afx whoami` reports type `site-manager`.
+
+| Command | Does |
+|---|---|
+| `status` | Its state: `starting`, `running`, `not-ready`, `stopped`, `off` or `failed`, with the reason and since when |
+| `attach` | Attaches this terminal to its terminal; `Ctrl-\` detaches and it keeps running |
+| `start` | Starts it, for this Tower session, even when the config turns it off |
+| `stop` | Stops it until it is started again or Tower next starts |
+| `restart` | Stops it and starts it again |
+
+Start, stop and restart are idempotent and never leave two Site Managers. `not-ready` means its
+harness waits at a prompt on its screen (a fresh directory's folder-trust question, a sign-in):
+`afx manager attach` and answer it.
 
 ---
 

@@ -22,7 +22,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { AGENT_FARM_DIR } from '../lib/tower-client.js';
 import { loadMachineConfig } from '../../lib/config.js';
 import { isUnderTestRunner } from '../../lib/test-env.js';
 import { isWindows } from '../../lib/platform.js';
@@ -32,7 +31,7 @@ import { getGlobalDb } from '../db/index.js';
 import { getSiteManagerRecord, setSiteManagerRecord } from '../state.js';
 import { resolveSiteManagerShell, type SiteManagerShell } from '../utils/config.js';
 import { findSiteManagerRolePath } from '../utils/roles.js';
-import { SITE_MANAGER_ENV, SITE_MANAGER_ENV_VALUE } from '../utils/site-manager-identity.js';
+import { SITE_MANAGER_ENV, SITE_MANAGER_ENV_VALUE, siteManagerHome } from '../utils/site-manager-identity.js';
 import { defaultSessionOptions } from '../../terminal/index.js';
 import {
   isIdentityRefused,
@@ -84,10 +83,8 @@ const SITE_MANAGER_LABEL = 'Site Manager';
 const RESTART_DELAY_MS = 2000;
 const MAX_RESTARTS = 50;
 
-/** The Site Manager's home: `site-manager/` under Tower's agent-farm directory (#1515). */
-export function siteManagerHome(agentFarmDir: string = AGENT_FARM_DIR): string {
-  return path.join(agentFarmDir, 'site-manager');
-}
+// The home lives with the identity variable, so a CLI command can name it without loading Tower.
+export { siteManagerHome };
 
 // ============================================================================
 // Settings

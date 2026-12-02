@@ -1,0 +1,484 @@
+/**
+ * Spec 2041 (plan phase 8, test 18): `afx workspace remove <workspace> [--yes] [--force]`.
+ *
+ * - Dry run by default: it reports what it would delete, ignored files included, and deletes
+ *   nothing. With `--yes` every check runs again; then the tree is deleted, then Tower purges.
+ * - Refused always: a workspace Tower does not know (a builder worktree included), one that is
+ *   running, a symbolic link, a filesystem root, the home directory, the Site Manager's home,
+ *   the agent-farm directory (inside or holding it), a target holding or inside another
+ *   workspace, and a tree holding a mount point (an injected `lstat`) or, on Windows, a junction.
+ * - Refused unless `--force`: uncommitted, untracked, stashed and unpushed work (no remote, a
+ *   branch ahead, a detached HEAD), in the workspace, a builder worktree and a submodule, and a
+ *   directory that is not a git repository.
+ * - Deletion removes links as links and never enters another device; a deletion that fails
+ *   part-way exits non-zero, lists what remains and keeps Tower's records.
+ *
+ * Tower is a stand-in here; `spec-2041-purge-route.test.ts` covers its side, and the e2e test
+ * runs both against a test Tower.
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import type { RemoveRecordsRequest, RemoveRecordsResponse } from '../lib/workspace-removal-contract.js';
+
+vi.mock('../utils/logger.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/logger.js')>();
+  const silent = Object.fromEntries(Object.keys(actual.logger).map((k) => [k, vi.fn()]));
+  return { ...actual, logger: silent };
+});
+
+const {
+  inspectRemoval,
+  workspaceRemove,
+  formatReport,
+  parseStatusZ,
+  parseWorktreeList,
+  parseGitlinks,
+} = await import('../commands/workspace-remove.js');
+const { removeWorktreeDirectory } = await import('../lib/worktree-links.js');
+const { runAgentFarm } = await import('../cli.js');
+const { logger } = await import('../utils/logger.js');
+
+/** git for building fixtures, untouched by the machine's own git config (signing, hooks). */
+function git(cwd: string, ...args: string[]): void {
+  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'protocol.file.allow=always', ...args], {
+    cwd,
+    stdio: 'ignore',
+    env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' },
+  });
+}
+
+function write(file: string, text = 'text\n'): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+}
+
+function escape(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function commitAll(repo: string, message: string): void {
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', message);
+}
+
+let root: string;
+let home: string;
+let agentFarm: string;
+let siteManagerHome: string;
+
+beforeEach(() => {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-remove-')));
+  home = path.join(root, 'home');
+  agentFarm = path.join(home, '.agent-farm');
+  siteManagerHome = path.join(agentFarm, 'site-manager');
+  fs.mkdirSync(siteManagerHome, { recursive: true });
+  vi.mocked(logger.error).mockClear();
+});
+
+afterEach(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+/** A workspace with one commit, pushed to a bare remote, `.builders/` and `node_modules/` ignored. */
+function cleanWorkspace(name = 'alpha'): string {
+  const remote = path.join(root, 'remotes', `${name}.git`);
+  fs.mkdirSync(remote, { recursive: true });
+  git(remote, 'init', '-q', '--bare', '-b', 'main');
+  const ws = path.join(root, 'ws', name);
+  fs.mkdirSync(ws, { recursive: true });
+  git(ws, 'init', '-q', '-b', 'main');
+  write(path.join(ws, 'README.md'));
+  write(path.join(ws, '.gitignore'), '.builders/\nnode_modules/\n');
+  commitAll(ws, 'initial');
+  git(ws, 'remote', 'add', 'origin', remote);
+  git(ws, 'push', '-q', '-u', 'origin', 'main');
+  return ws;
+}
+
+const NO_PURGE = { registry: 0, architects: 0, builders: 0, terminalSessions: 0, fileTabs: 0, cronTasks: 0, peerGrants: 0, heldMailDismissed: 0 };
+
+/** Tower, as far as removal asks it: which workspaces it knows, and what runs. */
+function standInTower(known: string[], remains: string[] = []) {
+  const calls: RemoveRecordsRequest[] = [];
+  const tower = async (request: RemoveRecordsRequest): Promise<RemoveRecordsResponse> => {
+    calls.push(request);
+    const match = known.find((k) => k === request.workspacePath) ?? null;
+    if (request.dryRun) {
+      return { ok: true, dryRun: true, check: { workspacePath: match, remains, otherWorkspaces: known.filter((k) => k !== request.workspacePath) } };
+    }
+    if (match === null) return { ok: false, code: 'NOT_KNOWN', error: 'unknown' };
+    if (fs.existsSync(match)) return { ok: false, code: 'DIRECTORY_EXISTS', error: `${match} still exists` };
+    return { ok: true, dryRun: false, workspacePath: match, purged: { ...NO_PURGE, registry: 1 } };
+  };
+  return { tower, calls };
+}
+
+function deps(tower: ReturnType<typeof standInTower>['tower'], extra: Record<string, unknown> = {}) {
+  return { tower, homeDir: home, agentFarmDir: agentFarm, siteManagerHome, cwd: root, ...extra };
+}
+
+describe('Spec 2041 — dry run, then --yes', () => {
+  it('reports what it would delete, ignored files included, and deletes nothing without --yes', async () => {
+    const ws = cleanWorkspace();
+    write(path.join(ws, 'node_modules', 'dep', 'index.js'));
+    const stand = standInTower([ws]);
+
+    const result = await workspaceRemove({ workspace: ws }, deps(stand.tower));
+
+    expect(result.outcome).toBe('dry-run');
+    expect(fs.existsSync(path.join(ws, 'README.md'))).toBe(true);
+    expect(stand.calls).toEqual([{ workspacePath: ws, dryRun: true }]);
+    expect(result.report.refusals).toEqual([]);
+    expect(result.report.unsaved).toEqual([]);
+    expect(result.report.ignored).toEqual([{ where: 'the workspace', entries: ['node_modules/'] }]);
+    const text = formatReport(result.report, {}).join('\n');
+    expect(text).toContain(`Would delete ${ws}, the whole tree:`);
+    expect(text).toContain('Ignored by git in the workspace (deleted, not counted as work): node_modules/.');
+    expect(text).toContain('judged from local state only: nothing was fetched');
+  });
+
+  it('with --yes deletes the tree, then has Tower purge its records', async () => {
+    const ws = cleanWorkspace();
+    const stand = standInTower([ws]);
+
+    const result = await workspaceRemove({ workspace: ws, yes: true }, deps(stand.tower));
+
+    expect(result.outcome).toBe('removed');
+    expect(fs.existsSync(ws)).toBe(false);
+    expect(stand.calls).toEqual([{ workspacePath: ws, dryRun: true }, { workspacePath: ws }]);
+  });
+
+  it('with --yes checks again and never trusts an earlier dry run', async () => {
+    const ws = cleanWorkspace();
+    const stand = standInTower([ws]);
+    expect((await workspaceRemove({ workspace: ws }, deps(stand.tower))).outcome).toBe('dry-run');
+
+    write(path.join(ws, 'notes.md'));
+    await expect(workspaceRemove({ workspace: ws, yes: true }, deps(stand.tower))).rejects.toThrow(/has unsaved work/);
+    expect(fs.existsSync(path.join(ws, 'notes.md'))).toBe(true);
+    expect(stand.calls.every((call) => call.dryRun === true)).toBe(true);
+  });
+
+  it('accepts a path relative to the current directory and resolves it', async () => {
+    const ws = cleanWorkspace();
+    const report = await inspectRemoval(path.join('ws', 'alpha'), deps(standInTower([ws]).tower));
+    expect(report.target).toBe(ws);
+    expect(report.refusals).toEqual([]);
+  });
+
+  it('removes only the records of a workspace whose directory is already gone', async () => {
+    const gone = path.join(root, 'ws', 'gone');
+    const stand = standInTower([gone]);
+    const result = await workspaceRemove({ workspace: gone, yes: true }, deps(stand.tower));
+    expect(result.outcome).toBe('removed');
+    expect(result.report.exists).toBe(false);
+    expect(result.report.notes).toContain("The directory is already gone; only Tower's records of it remain.");
+    expect(stand.calls).toEqual([{ workspacePath: gone, dryRun: true }, { workspacePath: gone }]);
+  });
+});
+
+describe('Spec 2041 — refused always, whatever the flags', () => {
+  async function refusals(target: string, tower = standInTower([target]).tower, extra: Record<string, unknown> = {}): Promise<string[]> {
+    return (await inspectRemoval(target, deps(tower, extra))).refusals;
+  }
+
+  it('a path Tower does not know, and a builder worktree', async () => {
+    const ws = cleanWorkspace();
+    expect(await refusals(ws, standInTower([]).tower)).toEqual([`${ws} is not a workspace Tower knows (see \`afx workspace list\` or \`afx site\`)`]);
+
+    git(ws, 'worktree', 'add', '-q', path.join(ws, '.builders', 'spir-7'), '-b', 'builder/spir-7');
+    const worktree = path.join(ws, '.builders', 'spir-7');
+    expect((await refusals(worktree, standInTower([ws]).tower))[0]).toMatch(/is a builder worktree, never a workspace: `afx cleanup` removes builder worktrees/);
+  });
+
+  it('a running workspace, listing what remains after a stop, and --force does not override it', async () => {
+    const ws = cleanWorkspace();
+    const stand = standInTower([ws], ['terminal-session record for builder spir-1 (terminal t-9, under x)', 'shellper process 777 running in y']);
+    const report = await inspectRemoval(ws, deps(stand.tower));
+    expect(report.refusals).toEqual([
+      'still running: terminal-session record for builder spir-1 (terminal t-9, under x)',
+      'still running: shellper process 777 running in y',
+    ]);
+    expect(report.notes[0]).toContain(`Stop it first (\`cd ${ws} && afx workspace stop\`)`);
+    await expect(workspaceRemove({ workspace: ws, yes: true, force: true }, deps(stand.tower))).rejects.toThrow(/2 checks block removing/);
+    expect(fs.existsSync(ws)).toBe(true);
+  });
+
+  it('a target that is itself a symbolic link', async () => {
+    const ws = cleanWorkspace();
+    const link = path.join(root, 'ws', 'alias');
+    fs.symlinkSync(ws, link, 'dir');
+    expect(await refusals(link, standInTower([ws, link]).tower)).toEqual([`${link} is a symbolic link; give the workspace's own directory`]);
+  });
+
+  it('a filesystem root, the home directory and a directory holding it, before asking Tower', async () => {
+    const stand = standInTower([]);
+    const fsRoot = path.parse(root).root;
+    expect((await refusals(fsRoot, stand.tower))[0]).toBe(`${fsRoot} is a filesystem root`);
+    expect(await refusals(home, stand.tower)).toContain(`${home} is the home directory`);
+    expect(await refusals(root, stand.tower)).toContain(`${root} holds the home directory`);
+    expect(stand.calls).toEqual([]);
+  });
+
+  it("the Site Manager's home, the agent-farm directory, and anything inside or holding one", async () => {
+    const stand = standInTower([]);
+    expect(await refusals(siteManagerHome, stand.tower)).toContain(`${siteManagerHome} is the Site Manager's home`);
+    expect(await refusals(agentFarm, stand.tower)).toContain(`${agentFarm} is the agent-farm directory`);
+    const inside = path.join(agentFarm, 'kept');
+    fs.mkdirSync(inside);
+    expect(await refusals(inside, stand.tower)).toContain(`${inside} lies inside the agent-farm directory (${agentFarm})`);
+
+    const holder = path.join(root, 'ws', 'holder');
+    const elsewhere = path.join(holder, 'agent-farm');
+    fs.mkdirSync(elsewhere, { recursive: true });
+    const held = await refusals(holder, stand.tower, { agentFarmDir: elsewhere, siteManagerHome: path.join(elsewhere, 'site-manager') });
+    expect(held).toContain(`${holder} holds the agent-farm directory (${elsewhere})`);
+    expect(stand.calls).toEqual([]);
+  });
+
+  it('a target holding another workspace, or inside one', async () => {
+    const ws = cleanWorkspace();
+    const nested = path.join(ws, 'nested');
+    fs.mkdirSync(nested);
+    const stand = standInTower([ws, nested]);
+    expect(await refusals(ws, stand.tower)).toContain(`${ws} holds another workspace, ${nested}`);
+    expect(await refusals(nested, stand.tower)).toContain(`${nested} lies inside another workspace, ${ws}`);
+  });
+
+  it('a tree holding a mount point, found by its device, and not walked into', async () => {
+    const ws = cleanWorkspace();
+    const mount = path.join(ws, 'mnt');
+    write(path.join(mount, 'on-another-volume.bin'));
+    const treeFs = {
+      lstat: async (p: string) => {
+        const stats = await fsp.lstat(p);
+        return p.startsWith(mount)
+          ? { isDirectory: () => stats.isDirectory(), isSymbolicLink: () => stats.isSymbolicLink(), dev: stats.dev + 1, size: stats.size }
+          : stats;
+      },
+      readdir: async (p: string) => {
+        if (p === mount) throw new Error('the walk entered the mount point');
+        return fsp.readdir(p);
+      },
+    };
+    const report = await inspectRemoval(ws, deps(standInTower([ws]).tower, { treeFs }));
+    expect(report.refusals).toEqual([`${mount} is a mount point (another file system); deletion never crosses one`]);
+  });
+
+  it('on Windows, a junction or link in the tree; elsewhere a link is removed as a link, never followed', async () => {
+    const ws = cleanWorkspace();
+    const outside = path.join(root, 'outside');
+    write(path.join(outside, 'keep.txt'));
+    const link = path.join(ws, 'node_modules');
+    fs.symlinkSync(outside, link, 'dir');
+
+    const onWindows = await inspectRemoval(ws, deps(standInTower([ws]).tower, { platform: 'win32' }));
+    expect(onWindows.refusals).toEqual([`${link} is a junction or link (a Windows reparse point); deletion never crosses one`]);
+
+    // --force: git sees a link as a file, so the `node_modules/` ignore rule does not cover it.
+    const stand = standInTower([ws]);
+    const result = await workspaceRemove({ workspace: ws, yes: true, force: true }, deps(stand.tower, { platform: 'linux' }));
+    expect(result.outcome).toBe('removed');
+    expect(fs.existsSync(ws)).toBe(false);
+    expect(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8')).toBe('text\n');
+  });
+});
+
+describe('Spec 2041 — unsaved work: refused unless --force', () => {
+  async function unsaved(ws: string): Promise<string[]> {
+    return (await inspectRemoval(ws, deps(standInTower([ws]).tower))).unsaved;
+  }
+
+  it('uncommitted changes and untracked files', async () => {
+    const ws = cleanWorkspace();
+    write(path.join(ws, 'README.md'), 'changed\n');
+    write(path.join(ws, 'new.md'));
+    expect(await unsaved(ws)).toEqual(['the workspace: 2 uncommitted changes or untracked files: README.md, new.md']);
+  });
+
+  it('a stash', async () => {
+    const ws = cleanWorkspace();
+    write(path.join(ws, 'README.md'), 'changed\n');
+    git(ws, 'stash', '-q');
+    expect(await unsaved(ws)).toEqual(['the workspace: 1 stash entry']);
+  });
+
+  it('a repository with no remote: every commit is unsaved', async () => {
+    const ws = path.join(root, 'ws', 'local-only');
+    fs.mkdirSync(ws, { recursive: true });
+    git(ws, 'init', '-q', '-b', 'main');
+    write(path.join(ws, 'a.md'));
+    commitAll(ws, 'one');
+    const report = await inspectRemoval(ws, deps(standInTower([ws]).tower));
+    expect(report.unsaved).toEqual(['the workspace: branch main has 1 commit on no remote-tracking ref']);
+    expect(report.notes).toContain('The workspace has no remote, so every commit in it counts as unsaved.');
+  });
+
+  it('a branch ahead of its remote-tracking ref, and a detached HEAD', async () => {
+    const ws = cleanWorkspace();
+    write(path.join(ws, 'b.md'));
+    commitAll(ws, 'ahead');
+    expect(await unsaved(ws)).toEqual(['the workspace: branch main has 1 commit on no remote-tracking ref']);
+
+    git(ws, 'push', '-q', 'origin', 'main');
+    git(ws, 'checkout', '-q', '--detach');
+    write(path.join(ws, 'c.md'));
+    commitAll(ws, 'detached');
+    expect(await unsaved(ws)).toEqual(['the workspace: detached HEAD with 1 commit on no remote-tracking ref']);
+  });
+
+  it('in a builder worktree', async () => {
+    const ws = cleanWorkspace();
+    const worktree = path.join(ws, '.builders', 'spir-7');
+    git(ws, 'worktree', 'add', '-q', worktree, '-b', 'builder/spir-7');
+    write(path.join(worktree, 'draft.md'));
+    const report = await inspectRemoval(ws, deps(standInTower([ws]).tower));
+    expect(report.unsaved).toEqual([`${path.join('.builders', 'spir-7')}: 1 uncommitted change or untracked file: draft.md`]);
+    expect(report.builderWorktrees).toEqual([path.join('.builders', 'spir-7')]);
+  });
+
+  it('in a submodule', async () => {
+    const subRemote = path.join(root, 'remotes', 'lib.git');
+    fs.mkdirSync(subRemote, { recursive: true });
+    git(subRemote, 'init', '-q', '--bare', '-b', 'main');
+    const subSource = path.join(root, 'lib-src');
+    fs.mkdirSync(subSource);
+    git(subSource, 'init', '-q', '-b', 'main');
+    write(path.join(subSource, 'lib.md'));
+    commitAll(subSource, 'lib');
+    git(subSource, 'push', '-q', subRemote, 'main');
+
+    const ws = cleanWorkspace();
+    git(ws, 'submodule', 'add', '-q', subRemote, 'vendor/lib');
+    commitAll(ws, 'add submodule');
+    git(ws, 'push', '-q', 'origin', 'main');
+    expect(await unsaved(ws)).toEqual([]);
+
+    const sub = path.join(ws, 'vendor', 'lib');
+    write(path.join(sub, 'patch.md'));
+    commitAll(sub, 'local patch');
+    expect(await unsaved(ws)).toContain(`${path.join('vendor', 'lib')}: branch main has 1 commit on no remote-tracking ref`);
+  });
+
+  it('a directory that is not a git repository; --force removes it', async () => {
+    const plain = path.join(root, 'ws', 'plain');
+    write(path.join(plain, 'data.txt'));
+    const stand = standInTower([plain]);
+    const report = await inspectRemoval(plain, deps(stand.tower));
+    expect(report.unsaved).toHaveLength(1);
+    expect(report.unsaved[0]).toMatch(/^the workspace: not a git repository, or git failed .*work that cannot be checked counts as unsaved$/);
+
+    await expect(workspaceRemove({ workspace: plain, yes: true }, deps(stand.tower))).rejects.toThrow(/has unsaved work \(1 item\); --force removes it anyway/);
+    expect(fs.existsSync(path.join(plain, 'data.txt'))).toBe(true);
+
+    const forced = await workspaceRemove({ workspace: plain, yes: true, force: true }, deps(stand.tower));
+    expect(forced.outcome).toBe('removed');
+    expect(fs.existsSync(plain)).toBe(false);
+  });
+});
+
+describe('Spec 2041 — deletion', () => {
+  it('failing part-way exits non-zero, lists what remains and keeps Tower\'s records', async () => {
+    const ws = cleanWorkspace();
+    write(path.join(ws, 'locked', 'held.txt'));
+    git(ws, 'add', '-A');
+    git(ws, 'commit', '-q', '-m', 'locked');
+    git(ws, 'push', '-q', 'origin', 'main');
+    const stand = standInTower([ws]);
+    const faulty = {
+      lstat: (p: string) => fsp.lstat(p),
+      readdir: (p: string) => fsp.readdir(p),
+      rmdir: (p: string) => fsp.rmdir(p),
+      chmod: (p: string, mode: number) => fsp.chmod(p, mode),
+      unlink: async (p: string) => {
+        if (p.endsWith('held.txt')) throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+        return fsp.unlink(p);
+      },
+    };
+    const removeTree = (p: string) => removeWorktreeDirectory(p, { stayOnDevice: true, fs: faulty, retryDelaysMs: [] });
+
+    await expect(workspaceRemove({ workspace: ws, yes: true }, deps(stand.tower, { removeTree }))).rejects.toThrow(
+      new RegExp(`Deleting ${escape(ws)} failed part-way: Could not remove .*held\\.txt \\(EACCES\\).*What remains: ${escape(ws)}: .*locked.*Tower's records are kept`),
+    );
+    expect(fs.existsSync(path.join(ws, 'locked', 'held.txt'))).toBe(true);
+    expect(stand.calls).toEqual([{ workspacePath: ws, dryRun: true }]);
+  });
+
+  it('never enters a directory on another device', async () => {
+    const tree = path.join(root, 'tree');
+    write(path.join(tree, 'a.txt'));
+    write(path.join(tree, 'mnt', 'b.txt'));
+    const onAnotherDevice = {
+      lstat: async (p: string) => {
+        const stats = await fsp.lstat(p);
+        return { isDirectory: () => stats.isDirectory(), isSymbolicLink: () => stats.isSymbolicLink(), dev: p.endsWith('mnt') ? stats.dev + 1 : stats.dev };
+      },
+      readdir: (p: string) => fsp.readdir(p),
+      rmdir: (p: string) => fsp.rmdir(p),
+      chmod: (p: string, mode: number) => fsp.chmod(p, mode),
+      unlink: (p: string) => fsp.unlink(p),
+    };
+    await expect(removeWorktreeDirectory(tree, { stayOnDevice: true, fs: onAnotherDevice, retryDelaysMs: [] })).rejects.toMatchObject({
+      code: 'EXDEV',
+      message: expect.stringContaining('it is on another file system, and removal never crosses into one'),
+    });
+    expect(fs.existsSync(path.join(tree, 'mnt', 'b.txt'))).toBe(true);
+  });
+});
+
+describe('Spec 2041 — the command line', () => {
+  it('refuses a filesystem root before asking Tower, and exits 1', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((code) => {
+      throw new Error(`exit ${code}`);
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await expect(runAgentFarm(['workspace', 'remove', path.parse(root).root, '--port', String(await closedPort())])).rejects.toThrow('exit 1');
+    } finally {
+      exit.mockRestore();
+      log.mockRestore();
+    }
+    expect(vi.mocked(logger.error).mock.calls[0][0]).toMatch(/^Refused: \d+ checks? blocks? removing .*, listed above\. Nothing was deleted\.$/);
+  });
+
+  it('fails loudly when Tower does not answer, since nothing can be said about what runs', async () => {
+    const ws = cleanWorkspace();
+    const exit = vi.spyOn(process, 'exit').mockImplementation((code) => {
+      throw new Error(`exit ${code}`);
+    });
+    try {
+      await expect(runAgentFarm(['workspace', 'remove', ws, '--yes', '--port', String(await closedPort())])).rejects.toThrow('exit 1');
+    } finally {
+      exit.mockRestore();
+    }
+    expect(vi.mocked(logger.error).mock.calls[0][0]).toMatch(/^Tower is not answering/);
+    expect(fs.existsSync(path.join(ws, 'README.md'))).toBe(true);
+  });
+});
+
+describe('Spec 2041 — reading git', () => {
+  it('parses worktree lists, status records and gitlinks', () => {
+    expect(parseWorktreeList('worktree /a\nHEAD 1\nbranch refs/heads/main\n\nworktree /a/.builders/x\nHEAD 2\ndetached\n\nworktree /gone\nHEAD 3\nprunable gitdir file points to non-existent location\n')).toEqual([
+      { path: '/a', head: '1', detached: false, bare: false, prunable: false },
+      { path: '/a/.builders/x', head: '2', detached: true, bare: false, prunable: false },
+      { path: '/gone', head: '3', detached: false, bare: false, prunable: true },
+    ]);
+    expect(parseStatusZ(' M a b.md\x00R  new.md\x00old.md\x00?? c.md\x00')).toEqual(['a b.md', 'new.md', 'c.md']);
+    expect(parseGitlinks('100644 abc 0\tREADME.md\x00160000 def 0\tvendor/lib\x00')).toEqual(['vendor/lib']);
+  });
+});
+
+/** A loopback port nothing listens on: one the OS just gave out and took back. */
+async function closedPort(): Promise<number> {
+  const server = net.createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as net.AddressInfo;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}

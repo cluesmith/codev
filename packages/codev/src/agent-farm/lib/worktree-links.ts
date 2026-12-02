@@ -126,7 +126,7 @@ export function createWorktreeLink(
 
 /** The file-system calls removal makes; injectable for tests. */
 export interface RemovalFs {
-  lstat(path: string): Promise<{ isDirectory(): boolean; isSymbolicLink(): boolean }>;
+  lstat(path: string): Promise<{ isDirectory(): boolean; isSymbolicLink(): boolean; dev?: number }>;
   readdir(path: string): Promise<string[]>;
   rmdir(path: string): Promise<void>;
   unlink(path: string): Promise<void>;
@@ -140,6 +140,12 @@ export interface RemoveWorktreeOptions {
   /** Waits between attempts on a busy entry, in milliseconds. */
   retryDelaysMs?: readonly number[];
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Never enter a directory on another device than the root's (a mount point; on Windows a
+   * mounted volume, which `lstat` reports on its own volume): removal stops there and fails
+   * naming it, code `EXDEV`. Spec 2041's workspace removal sets it.
+   */
+  stayOnDevice?: boolean;
 }
 
 /** About 6 seconds in all: long enough for a killed process's handles to close. */
@@ -156,6 +162,7 @@ export class WorktreeRemovalError extends Error {
   ) {
     let message = `Could not remove ${path} (${code ?? 'unknown error'})`;
     if (BUSY_CODES.has(code ?? '')) message += ': a process may still have it open';
+    if (code === CROSSES_DEVICE) message += ': it is on another file system, and removal never crosses into one';
     super(message);
     this.name = 'WorktreeRemovalError';
   }
@@ -165,7 +172,12 @@ interface RemovalContext {
   fs: RemovalFs;
   delays: readonly number[];
   sleep: (ms: number) => Promise<void>;
+  /** The root's device, when removal must stay on it. */
+  rootDevice?: number;
 }
+
+/** The code a removal that would cross onto another device fails with. */
+const CROSSES_DEVICE = 'EXDEV';
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -182,6 +194,12 @@ export async function removeWorktreeDirectory(path: string, options: RemoveWorkt
     delays: options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS,
     sleep: options.sleep ?? defaultSleep,
   };
+  if (options.stayOnDevice) {
+    const root = await lstatOrNull(path, context.fs);
+    if (root === null) return;
+    if (root.dev === undefined) throw new WorktreeRemovalError(path, CROSSES_DEVICE);
+    context.rootDevice = root.dev;
+  }
   await removeEntry(path, context);
 }
 
@@ -220,6 +238,9 @@ async function removeEntry(path: string, context: RemovalContext): Promise<void>
     return;
   }
   if (stats.isDirectory()) {
+    if (context.rootDevice !== undefined && stats.dev !== context.rootDevice) {
+      throw new WorktreeRemovalError(path, CROSSES_DEVICE);
+    }
     await withRetry(path, context, async () => {
       for (const child of await context.fs.readdir(path)) {
         await removeEntry(join(path, child), context);

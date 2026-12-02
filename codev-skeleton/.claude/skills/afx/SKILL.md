@@ -104,6 +104,7 @@ it is persisted and will deliver; a resend arrives twice.
 | `afx send <workspace>:architect "…"` | The **front door** of another workspace: its `main` architect, else the first registered. Any sender, builders included. |
 | `afx send <workspace>:architect:<name> "…"` | A named architect in **another workspace** on this Tower. Architects and humans only: a builder is refused, and the error names the front door to use instead. (A builder may still write its own workspace's name in front of its own spawning architect; that is the same as `architect:<name>`.) |
 | `afx send <workspace>:<builder-id> "…"` | A builder in another workspace. |
+| `afx send manager "…"` | The **Site Manager**, this machine's own agent (see `afx manager`). Any agent on the Tower. It belongs to no workspace, so `manager` is never read as `<workspace>:manager`. |
 | `afx send afx://<tower>/<workspace>:architect "…"` | An agent on **another of your own Towers**, through Codev Cloud. After the slash, any `<workspace>:` form above but a shell. Needs remote messaging on at both Towers and a grant on the receiving one (`afx peer`). A builder may not name an architect there, only the front door. |
 
 ```bash
@@ -336,10 +337,47 @@ with an explanation when identity cannot be determined — it never guesses and
 never defaults to `main` (issue #1094). Builders also get an `architect:`
 field naming their spawning architect when recorded. Works without Tower.
 
+In the Site Manager's terminal (Tower sets `CODEV_SITE_MANAGER=1` there and nowhere else) it
+reports type `site-manager`, name and address `manager`, with no workspace.
+
 The last line, `address:`, is this terminal's own address as another workspace on this Tower
 types it (`codev:architect:review`, `codev:builder-spir-42`); `address` in `--json`. When there is
 none it reads `address: none (<why, with the remedy>)` (`addressUnavailable` in `--json`): identity
 and exit code are unaffected.
+
+## afx site
+
+```bash
+afx site                        # How this machine stands, in one call
+afx site --json                 # The same figures as JSON (GET /api/site)
+```
+
+Load averages and CPUs; memory (free as the OS reports it), fleet RSS and RSS by workspace; disk
+free and total for each volume that holds a workspace or the agent-farm directory (each volume
+once); each workspace with its live agents and its repository (`origin`, never with a credential);
+the installed Codev version; each harness, installed and signed in, from `codev doctor`'s checks
+(Tower re-runs them at most every 10 minutes); and the Site Manager's state. It reports numbers,
+not verdicts. A figure that cannot be read says why.
+
+## afx manager
+
+The **Site Manager** is this machine's own agent: one per Tower, in no workspace, running in
+`~/.agent-farm/site-manager/` on the harness in `shell.siteManager` (else `shell.architect`) of
+`~/.codev/config.json`. Tower starts it when Tower starts, unless `siteManager.enabled` is false.
+It sets up and tears down workspaces, watches what they share, keeps Codev and the harnesses fit,
+and answers questions about the machine. Reach it with `afx send manager "…"`.
+
+```bash
+afx manager status [--json]     # starting, running, not ready, stopped, off or failed, with the reason
+afx manager attach              # Attach this terminal to its terminal (detach with Ctrl-\; it keeps running)
+afx manager start               # Start it (for this Tower session, even when the config turns it off)
+afx manager stop                # Stop it until it is started again or Tower next starts
+afx manager restart             # Stop it and start it again
+```
+
+Each takes `-p, --port`. Start, stop and restart are idempotent and never leave two Site Managers.
+`not ready` means its harness is waiting at a prompt on its screen (a fresh directory's
+folder-trust question, a sign-in): `afx manager attach` and answer it.
 
 ## afx tower
 
@@ -402,7 +440,33 @@ afx workspace recover           # Revive builders whose shellper died (e.g. afte
 afx workspace list [--json]     # Every workspace on this Tower and its agents, as addresses
 afx workspace name <name>       # Give the current workspace an explicit address name
 afx workspace name --clear      # Remove it: addressed by its directory name again
+afx workspace setup <repo> [<dir>]          # Clone a repository and launch it as a workspace
+afx workspace remove <workspace>            # Dry run: what removal would delete, and what blocks it
+afx workspace remove <workspace> --yes      # Delete the directory, then Tower's records of it
 ```
+
+**`afx workspace setup <repo> [<dir>]`** clones, then launches (a repository without `codev/`
+is adopted). `<repo>` must be `https://…`, `ssh://…`, `user@host:path` or an absolute local
+path; anything else (`ext::…` and every `<transport>::` form, other schemes, a leading `-`) is
+refused before git runs. Without `<dir>` it clones into `siteManager.workspacesDir/<repo name>`
+from `~/.codev/config.json`. The destination must not exist. A failed clone leaves nothing; a
+clone that fails to launch stays, and the error names the path to retry with
+`cd <path> && afx workspace start`. Takes `-p, --port`.
+
+**`afx workspace remove <workspace>`** takes the workspace's directory. Stop the workspace first.
+Without `--yes` it deletes nothing: it reports what it would delete (with the files git ignores,
+which are not counted as work) and everything that blocks it. With `--yes` every check runs
+again, then the tree is deleted, then Tower removes its records: registry entry (it leaves
+Recent), architect and builder records, file tabs, cron state and peer grants; mail still held
+for its agents is dismissed. Refused whatever the flags: a workspace Tower does not know (a
+builder worktree never is: use `afx cleanup`), one still running (anything a stop left behind is
+listed), a symbolic link, a filesystem root, the home directory, the Site Manager's home, the
+agent-farm directory, a directory inside or holding another workspace, and a tree holding a mount
+point or, on Windows, a junction. Refused unless `--force`: uncommitted or untracked files,
+stashes, and commits no remote-tracking ref reaches (with no remote, every commit), in the
+workspace, its worktrees and its submodules, and a directory that is not a git repository. It
+judges from local state only and never fetches. A deletion that fails part-way exits non-zero,
+lists what remains and keeps the records. Takes `-p, --port`.
 
 **`afx workspace list`** is how to find an address for `afx send`. One block per workspace, one
 address a line:
@@ -427,7 +491,7 @@ door). A workspace that is not running is listed with no agents. A workspace sho
 **`afx workspace name <name>`** sets the name other workspaces write before the colon. It is the
 remedy when two workspaces share a directory name (neither can be addressed until one is named)
 or when a directory name cannot be written in an address. Letters, digits, `.`, `_` and `-`,
-starting with a letter or digit, stored lower-cased; `architect`, `arch` and `builder` are
+starting with a letter or digit, stored lower-cased; `architect`, `arch`, `builder` and `manager` are
 reserved; a name another workspace already answers to is refused. Run it from the workspace to name (from a
 builder worktree it names the builder's workspace).
 

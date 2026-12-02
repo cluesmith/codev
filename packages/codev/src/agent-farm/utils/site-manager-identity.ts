@@ -8,6 +8,14 @@
  * value Tower never writes is reported, not read either way.
  */
 
+import path from 'node:path';
+import { AGENT_FARM_DIR } from '@cluesmith/codev-core/constants';
+
+/** The Site Manager's home: `site-manager/` under Tower's agent-farm directory (#1515). */
+export function siteManagerHome(agentFarmDir: string = AGENT_FARM_DIR): string {
+  return path.join(agentFarmDir, 'site-manager');
+}
+
 /** The variable Tower injects into the Site Manager's terminal, and only there. */
 export const SITE_MANAGER_ENV = 'CODEV_SITE_MANAGER';
 

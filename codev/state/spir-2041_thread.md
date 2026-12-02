@@ -790,3 +790,80 @@ Tests:
      change**. That is the caller's own terminal, as when running git by hand; nothing Tower
      returns carries it.
 - After the two changes: build green, unit 47/47, e2e 2/2.
+
+## Phase 8: Workspace removal (`afx workspace remove`, the purge route, command docs)
+
+What landed:
+- `commands/workspace-remove.ts`: `afx workspace remove <workspace> [--yes] [--force] [-p]`. Dry
+  run by default. The command does the filesystem and git checks and the deletion; Tower answers
+  what only it knows (is the workspace known, what still runs, the other workspaces) and purges.
+  - Refused always: unknown to Tower (a builder worktree gets its own wording, pointing at
+    `afx cleanup`); running; a symlinked target; a filesystem root, home, the Site Manager's
+    home, the agent-farm directory, or anything inside or holding one (checked before Tower is
+    asked, and nothing under such a target is walked); inside or holding another known
+    workspace; a mount point (an entry on another `dev`) and, on Windows, a link or junction,
+    found by a `lstat`-only walk that never enters another device; an unreadable entry.
+  - Refused unless `--force`, from local refs only: uncommitted/untracked files (`git status
+    --porcelain -z --untracked-files=all`), stashes, each local branch's commits not reachable
+    from `--remotes` (no remote counts every commit, with a note), detached HEADs, in every
+    worktree of the repository and every initialized submodule (gitlinks from `ls-files --stage
+    -z`, recursive); not the top of its own repository, or any git failure, counts as unsaved.
+    git runs with no shell, `-c core.fsmonitor=false`, `GIT_OPTIONAL_LOCKS=0`,
+    `GIT_TERMINAL_PROMPT=0`.
+  - The report gives files, directories, links and bytes, the builder worktrees, and a summary of
+    git-ignored entries per tree (not counted as work).
+  - `--yes` runs every check again in the same run, deletes, then calls the purge. A failed
+    deletion exits non-zero, names the entry and what remains, and never calls the purge.
+- `servers/workspace-removal.ts` and `POST /api/workspaces/remove-records` (exact route in
+  `tower-routes.ts`). It refuses `NOT_KNOWN` (404), `DIRECTORY_EXISTS` (409, `lstat`: anything
+  but ENOENT counts as present) and `RUNNING` (409), then purges in one transaction:
+  `known_workspaces`, `architect`, `builders`, `terminal_sessions`, `file_tabs`, `cron_tasks`,
+  peer grants (`removeGrantsForWorkspace`, new in `peer/store.ts`, the only writer), and held mail
+  dismissed (`dismissHeldForWorkspace`, new in `db/mailbox.ts`, mirroring accepted-once rows like
+  `dismissHeldForAgent`). "Running" is: a live terminal in `workspaceTerminals` whose entry is in
+  the tree, a `terminal_sessions` row in the tree, or a shellper of this Tower (census +
+  `isTowerShellper`) whose config `cwd` is in the tree; an unreadable process table counts as
+  running.
+- Docs: the afx skill (all four copies byte-identical) gains `afx send manager`, the whoami
+  site-manager type, `afx site`, `afx manager`, `afx workspace setup|remove`, and `manager` in the
+  reserved names; `agent-farm.md` and `overview.md` in both trees gain the same commands. Skill
+  hashes regenerated (2 lines; root-doc hashes unchanged).
+
+Deviations from the plan, all small:
+- The purge lives in a new `servers/workspace-removal.ts`, not in `tower-instances.ts`: one
+  module with injected deps, so the route is unit-tested on an in-memory database without Tower's
+  mocks. `tower-instances.ts` is unchanged.
+- The route also answers `{ dryRun: true }` with the check only. The command's "running" refusal
+  and the purge's then come from one computation; a second route was the alternative.
+- The contract (route name, types, `isWithin`) is in `lib/workspace-removal-contract.ts`, so the
+  command does not load Tower's server modules. For the same reason `siteManagerHome` moved to
+  `utils/site-manager-identity.ts`; `servers/site-manager.ts` re-exports it.
+- Deletion reuses `removeWorktreeDirectory` (link-safe, retries, Windows read-only files) with a
+  new `stayOnDevice` option (fails `EXDEV` at a directory on another device), not a second walker.
+- Windows reparse points: no separate attribute read. libuv's `lstat` reports symlinks and
+  junctions as links (refused on Windows), and a mounted volume, which it stats through, as on
+  its own device (refused as a mount point). Other reparse kinds (cloud placeholders, dedup) are
+  not boundaries. Inferred from libuv's source, not run on Windows; the unit tests simulate both.
+- Beyond the spec, worktrees of the repository that lie outside the workspace are checked too
+  (deleting the workspace deletes their git data), with a note in the report.
+
+Tests:
+- `spec-2041-workspace-remove.test.ts` 25/25: temp trees and real repositories for every refusal
+  and unsaved case in test 18 (dirty, untracked, stash, no remote, branch ahead, detached HEAD,
+  builder worktree, submodule, not git, `--force`); a mount point through an injected `lstat`;
+  a Windows junction through `platform: 'win32'` and a real symlink, which on POSIX is removed as
+  a link with its target intact; `--yes` re-checks after an earlier clean dry run; fault
+  injection (an `EACCES` unlink) leaves the purge uncalled and lists what remains; `stayOnDevice`
+  never enters the other device; through the CLI, a root is refused before Tower is asked, and a
+  closed port fails loudly.
+- `spec-2041-purge-route.test.ts` 8/8: refusals for an existing directory, a live terminal in a
+  builder worktree, a leftover session row, an in-tree shellper (a sibling-prefixed path is not
+  in the tree), an unreadable process table, unknown/relative paths; a dry run changes nothing; the
+  purge clears every kind, keeps the `all` grant and the other workspace's records, dismisses held
+  mail and keeps delivered history.
+- `spec-2041-workspace-remove.e2e.test.ts` 3/3 on an isolated test Tower: setup → refused while
+  running (a live architect terminal named) → stop → dry run clean and the purge route refuses
+  while the directory exists → `--yes`: directory gone, out of `/api/workspaces`, zero rows in
+  every record table, held mail dismissed. The fixture carries codev's own `.gitignore`, so a
+  launched workspace reads as clean.
+- Targeted: worktree-links, tower-routes, skill/doc sweeps, site-manager config: 440/440.
