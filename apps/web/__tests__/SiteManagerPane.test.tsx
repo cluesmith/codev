@@ -1,0 +1,265 @@
+/**
+ * Spec 2041 (plan phase 9): the Site Manager pane. Each state's view and controls; the terminal's
+ * socket path from `/`, `/index.html` and `/t/<tower>/`; Start, Stop and Restart through
+ * `/api/site-manager/<action>`; the live region; and the `window` API the landing page uses.
+ *
+ * The shared Terminal is stubbed to record its props: its own behaviour has its own tests.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, cleanup, act, fireEvent, waitFor } from '@testing-library/react';
+import type { SiteManagerState, SiteManagerStateName } from '@cluesmith/codev-types';
+
+const terminalProps = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+
+vi.mock('../src/components/Terminal.js', () => ({
+  Terminal: (props: Record<string, unknown>) => {
+    terminalProps.push(props);
+    return <div data-testid="terminal" data-ws-path={String(props.wsPath)} />;
+  },
+}));
+
+import { SiteManagerPane, paneSocketPath, describeSiteManager } from '../src/pane/SiteManagerPane.js';
+import { createSiteManagerStore, type SiteManagerStore } from '../src/pane/siteManagerStore.js';
+import { createSiteManagerPaneApi } from '../src/pane/paneApi.js';
+
+function siteManager(state: SiteManagerStateName, overrides: Partial<SiteManagerState> = {}): SiteManagerState {
+  const live = state === 'starting' || state === 'running' || state === 'not-ready';
+  const reasons: Partial<Record<SiteManagerStateName, string>> = {
+    'not-ready': 'it has not reached its ready prompt within 45 s of starting; run `afx manager attach` to answer it',
+    off: 'turned off in ~/.codev/config.json (siteManager.enabled: false); set it to true, or remove it, to start it with Tower',
+    failed: 'its command "claude" was not found on PATH',
+    stopped: 'stopped on request; `afx manager start` starts it again',
+  };
+  return {
+    state,
+    harness: state === 'off' ? null : 'claude',
+    reason: reasons[state] ?? null,
+    readinessKnown: true,
+    address: 'manager',
+    since: '2026-12-02T00:00:00.000Z',
+    terminalId: live ? 'term-1' : null,
+    ...overrides,
+  };
+}
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+function buttonNames(): string[] {
+  return screen.queryAllByRole('button').map((button) => button.textContent ?? '');
+}
+
+let fetchMock: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  terminalProps.length = 0;
+  fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  // The key Tower injects into the page it serves, which getWebKey reads first.
+  (window as unknown as { __CODEV_TOWER_KEY__?: string }).__CODEV_TOWER_KEY__ = 'pane-test-key';
+  window.history.replaceState({}, '', '/');
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  delete (window as unknown as { __CODEV_TOWER_KEY__?: string }).__CODEV_TOWER_KEY__;
+});
+
+function renderPane(state: SiteManagerState | null): SiteManagerStore {
+  const store = createSiteManagerStore();
+  store.set(state);
+  render(<SiteManagerPane store={store} />);
+  return store;
+}
+
+describe('Spec 2041 — the terminal socket path, from the page directory', () => {
+  it.each([
+    ['/', '/ws/terminal/term-1'],
+    ['/index.html', '/ws/terminal/term-1'],
+    ['/t/tower-a/', '/t/tower-a/ws/terminal/term-1'],
+    ['/t/tower-a/index.html', '/t/tower-a/ws/terminal/term-1'],
+  ])('from %s it is %s', (pagePath, expected) => {
+    expect(paneSocketPath(pagePath, 'term-1')).toBe(expected);
+  });
+
+  it('encodes the terminal id as one path segment', () => {
+    expect(paneSocketPath('/', 'a/b c')).toBe('/ws/terminal/a%2Fb%20c');
+  });
+
+  it.each(['/', '/index.html', '/t/tower-a/', '/t/tower-a/index.html'])('the pane at %s gives its terminal that path', (pagePath) => {
+    window.history.replaceState({}, '', pagePath);
+    renderPane(siteManager('running'));
+    expect(terminalProps.at(-1)?.wsPath).toBe(paneSocketPath(pagePath, 'term-1'));
+  });
+});
+
+describe("Spec 2041 — each state's view and controls", () => {
+  it.each([
+    ['starting', /^Starting \(claude\)\.$/],
+    ['running', /^Running \(claude\)\.$/],
+    ['not-ready', /^Not ready \(claude\): it has not reached its ready prompt\. Its terminal, below, is often showing a folder-trust or sign-in prompt: answer it there\.$/],
+  ] as const)('%s shows the terminal, Stop and Restart', (state, line) => {
+    renderPane(siteManager(state));
+    expect(screen.getByRole('status').textContent).toMatch(line);
+    expect(screen.getByTestId('terminal')).toBeTruthy();
+    expect(buttonNames()).toEqual(['Stop', 'Restart']);
+  });
+
+  it("the terminal it shows uploads no pasted image, and needs no file opener", () => {
+    renderPane(siteManager('running'));
+    const props = terminalProps.at(-1)!;
+    expect(props.allowImagePaste).toBe(false);
+    expect(props.onFileOpen).toBeUndefined();
+  });
+
+  it('running whose readiness cannot be read says so, with the reason', () => {
+    renderPane(siteManager('running', { readinessKnown: false, reason: 'opencode has no screen profile' }));
+    expect(screen.getByRole('status').textContent).toBe('Running (claude); whether it is ready is not known: opencode has no screen profile.');
+  });
+
+  it('stopped says so, with Start, and no terminal', () => {
+    renderPane(siteManager('stopped'));
+    expect(screen.getByRole('status').textContent).toBe('Stopped: stopped on request; `afx manager start` starts it again.');
+    expect(screen.queryByTestId('terminal')).toBeNull();
+    expect(buttonNames()).toEqual(['Start']);
+  });
+
+  it('off says so and how to turn it on, with Start for this session', () => {
+    renderPane(siteManager('off'));
+    expect(screen.getByRole('status').textContent).toBe(
+      'Off: turned off in ~/.codev/config.json (siteManager.enabled: false); set it to true, or remove it, to start it with Tower.',
+    );
+    expect(screen.queryByTestId('terminal')).toBeNull();
+    expect(buttonNames()).toEqual(['Start for this session']);
+  });
+
+  it('failed gives the reason, with Start', () => {
+    renderPane(siteManager('failed'));
+    expect(screen.getByRole('status').textContent).toBe('Failed (claude): its command "claude" was not found on PATH.');
+    expect(screen.queryByTestId('terminal')).toBeNull();
+    expect(buttonNames()).toEqual(['Start']);
+  });
+
+  it('before the first state arrives it says it is reading it, with no controls', () => {
+    renderPane(null);
+    expect(screen.getByRole('status').textContent).toBe("Reading the Site Manager's state…");
+    expect(buttonNames()).toEqual([]);
+    expect(screen.queryByTestId('terminal')).toBeNull();
+  });
+
+  it('a reason that already ends a sentence gets no second full stop', () => {
+    expect(describeSiteManager(siteManager('failed', { reason: 'it exited.' }))).toBe('Failed (claude): it exited.');
+  });
+});
+
+describe('Spec 2041 — the controls', () => {
+  it('Start posts to the relative action route with the key, and shows the state it answers with', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { action: 'start', changed: true, siteManager: siteManager('starting') }));
+    renderPane(siteManager('stopped'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Starting (claude).'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('./api/site-manager/start');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toEqual({ 'codev-tower-key': 'pane-test-key' });
+    expect(screen.getByTestId('terminal')).toBeTruthy();
+  });
+
+  it.each([['Stop', 'stop'], ['Restart', 'restart']])('%s posts to /api/site-manager/%s', async (label, action) => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { action, changed: true, siteManager: siteManager(action === 'stop' ? 'stopped' : 'starting') }));
+    renderPane(siteManager('running'));
+
+    fireEvent.click(screen.getByRole('button', { name: label }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls[0][0]).toBe(`./api/site-manager/${action}`);
+  });
+
+  it('while an action is in flight every control is disabled', async () => {
+    let answer!: (response: Response) => void;
+    fetchMock.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve; }));
+    renderPane(siteManager('running'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop…' })).toBeTruthy());
+    expect(screen.getAllByRole('button').every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
+    await act(async () => { answer(jsonResponse(200, { action: 'stop', changed: true, siteManager: siteManager('stopped') })); });
+    expect(buttonNames()).toEqual(['Start']);
+  });
+
+  it('a refused action says why, and the state stays as it was', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(409, { error: 'the Site Manager is being restarted' }));
+    renderPane(siteManager('running'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Restart failed: the Site Manager is being restarted'));
+    expect(screen.getByRole('status').textContent).toBe('Running (claude).');
+  });
+
+  it('a request that fails says so', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    renderPane(siteManager('stopped'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Start failed: Failed to fetch'));
+  });
+
+  it("when the terminal's session is gone, it reads the state once and follows the new terminal", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, siteManager('running', { terminalId: 'term-2' })));
+    renderPane(siteManager('running'));
+    const onPermanentClose = terminalProps.at(-1)!.onPermanentClose as () => void;
+
+    act(() => { onPermanentClose(); });
+
+    await waitFor(() => expect(screen.getByTestId('terminal').dataset.wsPath).toBe('/ws/terminal/term-2'));
+    expect(fetchMock).toHaveBeenCalledWith('./api/site-manager', { headers: { 'codev-tower-key': 'pane-test-key' } });
+  });
+});
+
+describe('Spec 2041 — the live region', () => {
+  it('the state line is a status region, and it changes as the state does', () => {
+    const store = renderPane(siteManager('running'));
+    const region = screen.getByRole('status');
+
+    act(() => { store.set(siteManager('not-ready')); });
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region.textContent).toMatch(/^Not ready/);
+
+    act(() => { store.set(siteManager('failed')); });
+    expect(region.textContent).toMatch(/^Failed/);
+
+    act(() => { store.set(siteManager('off')); });
+    expect(region.textContent).toMatch(/^Off/);
+  });
+});
+
+describe('Spec 2041 — window.codevSiteManagerPane', () => {
+  it('update before mount: the pane shows that state once mounted', () => {
+    const api = createSiteManagerPaneApi();
+    api.update(siteManager('failed'));
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+
+    act(() => { api.mount(host); });
+
+    expect(host.querySelector('[role="status"]')?.textContent).toMatch(/^Failed/);
+    act(() => { api.update(siteManager('running')); });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('Running (claude).');
+    host.remove();
+  });
+
+  it('mounting twice is an error', () => {
+    const api = createSiteManagerPaneApi();
+    const host = document.createElement('div');
+    act(() => { api.mount(host); });
+    expect(() => api.mount(document.createElement('div'))).toThrow('already mounted');
+  });
+});

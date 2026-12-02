@@ -43,7 +43,7 @@ import { DEFAULT_COLS, defaultSessionOptions } from '../../terminal/index.js';
 import type { SSEClient, WorkspaceTerminals } from './tower-types.js';
 import { isWorkspaceSession } from './tower-types.js';
 import type { TerminalManager } from '../../terminal/pty-manager.js';
-import { parseJsonBody, isRequestAllowed, isAllowedOrigin, isAllowedHost, getExpectedKey, escapeHtml, decideForwardAuthorization, ideForwardSetCookie } from '../utils/server-utils.js';
+import { parseJsonBody, isRequestAllowed, isAllowedOrigin, isAllowedHost, getExpectedKey, escapeHtml, decideForwardAuthorization, ideForwardSetCookie, PANE_ROUTE_PREFIX, PANE_FILES } from '../utils/server-utils.js';
 import {
   TOWER_KEY_HEADER,
   LEGACY_WEB_KEY_HEADER,
@@ -625,6 +625,11 @@ export async function handleRequest(
       return handleInboxShow(req, res, inboxShowMatch);
     }
 
+    // The Site Manager pane's two built files (Spec 2041), and nothing else under /pane/.
+    if (url.pathname.startsWith(PANE_ROUTE_PREFIX)) {
+      return handlePaneRoute(req, res, url, ctx);
+    }
+
     // Workspace routes: /workspace/:base64urlPath/* (Spec 0090 Phase 4)
     if (url.pathname.startsWith('/workspace/')) {
       return await handleWorkspaceRoutes(req, res, ctx, url);
@@ -646,6 +651,25 @@ export async function handleRequest(
 // ============================================================================
 // Global route handlers
 // ============================================================================
+
+/**
+ * `GET /pane/<name>` (Spec 2041): the Site Manager pane's script or stylesheet, built into
+ * `dashboard-dist/pane/` beside the dashboard. Only the names in `PANE_FILES` are served, so no
+ * part of a request's path reaches the filesystem; anything else is 404, as is a pane that was
+ * never built (a source checkout without a dashboard build), which the landing page reports.
+ * Any other method is 405.
+ */
+function handlePaneRoute(req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: RouteContext): void {
+  if (req.method !== 'GET') {
+    res.writeHead(405, { 'Content-Type': 'text/plain', Allow: 'GET' });
+    res.end('Method not allowed');
+    return;
+  }
+  const name = url.pathname.slice(PANE_ROUTE_PREFIX.length);
+  if (PANE_FILES.has(name) && serveStaticFile(path.join(ctx.reactDashboardPath, 'pane', name), res)) return;
+  res.writeHead(404, { 'Content-Type': 'text/plain' });
+  res.end('Not found');
+}
 
 /**
  * Issue #1227: fleet RSS + unregistered-shellper count, scoped to this Tower

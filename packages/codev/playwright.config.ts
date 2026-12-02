@@ -37,9 +37,16 @@ export const DECISIONS_SUITE = '**/decisions-tab.test.ts';
  */
 export const PEERS_SUITE = ['**/peers-panel.test.ts', '**/spec-1313-held-count-indicator.test.ts'];
 
+/**
+ * The Site Manager page suites (Spec 2041) start and stop a Site Manager, so they run only through
+ * `playwright.site-manager.config.ts`, which starts a fresh Tower with a stub Site Manager and
+ * directories of its own. This config may reuse the live Tower, whose Site Manager is real.
+ */
+export const SITE_MANAGER_SUITE = ['**/spec-2041-*.test.ts'];
+
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
-  testIgnore: [DECISIONS_SUITE, ...PEERS_SUITE],
+  testIgnore: [DECISIONS_SUITE, ...PEERS_SUITE, ...SITE_MANAGER_SUITE],
   timeout: 60_000,
   retries: 0,
   globalSetup: './src/agent-farm/__tests__/e2e/global-setup.ts',

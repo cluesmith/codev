@@ -24,8 +24,11 @@ function isRunning(pid: number): boolean {
   }
 }
 
-/** Ask the throwaway Tower to shut down, and wait for its process to exit. A Tower that is not listening is already stopped. */
-async function stopTower(port: string, agentFarmDir: string): Promise<void> {
+/**
+ * Ask the throwaway Tower to shut down, and wait for its process to exit. A Tower that is not
+ * listening is already stopped. The Site Manager suites' teardown uses it too (Spec 2041).
+ */
+export async function stopTower(port: string, agentFarmDir: string): Promise<void> {
   let key: string;
   try {
     key = readFileSync(path.join(agentFarmDir, 'local-key'), 'utf-8').trim();

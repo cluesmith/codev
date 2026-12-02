@@ -143,7 +143,8 @@ export function keysMatch(presented: string, expected: string): boolean {
  * - A path a *browser navigation* reaches — a top-level redirect, an iframe
  *   load, a `<script>`/`<link>` tag — none of which can attach the
  *   `codev-tower-key` header: the launcher shell, the dashboard's static
- *   assets, the annotator files, the OAuth callback. Each carries either no
+ *   assets, the Site Manager pane's two files, the annotator files, the OAuth
+ *   callback. Each carries either no
  *   secret or its own credential.
  * - A keyless probe: `/health`, `/health/live` and `/api/version`, which SDK and
  *   CLI clients ask to learn whether a Tower is up and which version it runs,
@@ -154,6 +155,16 @@ export function keysMatch(presented: string, expected: string): boolean {
  * The privileged workspace `file` reader and every `api/` or `ws/` subpath are
  * explicitly excluded so a static-asset carve-out never exposes a data route.
  */
+/** The Site Manager pane's route (Spec 2041): its built files, from `dashboard-dist/pane/`. */
+export const PANE_ROUTE_PREFIX = '/pane/';
+
+/**
+ * The only names the pane route serves, and the only ones `isPublicRoute` lets through keyless:
+ * the landing page loads them by `<script>` and `<link>` tags, which cannot carry the key. They
+ * hold no secret. Any other path under the prefix is keyed, and is answered 404.
+ */
+export const PANE_FILES: ReadonlySet<string> = new Set(['site-manager-pane.js', 'site-manager-pane.css']);
+
 export function isPublicRoute(method: string, pathname: string): boolean {
   if (method !== 'GET') return false;
 
@@ -172,6 +183,10 @@ export function isPublicRoute(method: string, pathname: string): boolean {
   // registers nothing. Exact match only — never widen this to an /api/tunnel/
   // prefix, which would expose the keyed status/disconnect routes.
   if (pathname === '/api/tunnel/connect/callback') return true;
+
+  // The Site Manager pane's script and stylesheet (Spec 2041), loaded by tags on the landing
+  // page. Exact names only: nothing else under /pane/ is public.
+  if (pathname.startsWith(PANE_ROUTE_PREFIX) && PANE_FILES.has(pathname.slice(PANE_ROUTE_PREFIX.length))) return true;
 
   // React SPA served under /workspace/<encoded>/... — static assets only. The
   // trailing subpath is optional: bare /workspace/<enc> serves the SPA shell,
