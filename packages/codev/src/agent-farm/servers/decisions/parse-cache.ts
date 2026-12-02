@@ -42,6 +42,7 @@ const DISK_DEPS: DecisionsParseCacheDeps = {
 
 interface Entry {
   key: string;
+  /** Handed out by reference on every hit, to both site reads: callers must not mutate it. */
   open: SiteDecisionsOpen;
   /** It holds a time-only stamp, so it is parsed on every read. */
   timeOnly: boolean;
@@ -52,7 +53,7 @@ function message(err: unknown): string {
 }
 
 function isMissing(err: unknown): boolean {
-  return (err as NodeJS.ErrnoException).code === 'ENOENT';
+  return (err as NodeJS.ErrnoException | null | undefined)?.code === 'ENOENT';
 }
 
 function cannotTell(reason: string): DecisionsFileRead {

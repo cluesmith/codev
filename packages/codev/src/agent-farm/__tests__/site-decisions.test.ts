@@ -206,17 +206,23 @@ describe('Spec 2045 — budget: 50 known and 15 running workspaces', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const cache = new DecisionsParseCache();
 
+    let started = performance.now();
     const decisions = await readSiteDecisions(sources(list, cache)); // cold: every running file read and parsed
+    const decisionsColdMs = performance.now() - started;
     expect(decisions.workspaces).toHaveLength(15);
     expect(decisions.workspaces.every((w) => w.open?.items.length === 8)).toBe(true);
-    const status: SiteStatus = await readSiteStatus(machine(list, cache)); // cold for the 35 stopped
+    // Cold for all 50, as the first `/api/site` after a Tower restart is.
+    started = performance.now();
+    const status: SiteStatus = await readSiteStatus(machine(list, new DecisionsParseCache()));
+    const siteColdMs = performance.now() - started;
     expect(status.workspaces).toHaveLength(50);
     expect(status.workspaces.every((w) => w.decisionsFile === true && w.openDecisions === 5)).toBe(true);
 
     const decisionsMs = await medianOfFive(() => readSiteDecisions(sources(list, cache)));
     const siteMs = await medianOfFive(() => readSiteStatus(machine(list, cache)));
     if (process.env.SPEC_2045_TIMINGS) {
-      console.info(`Spec 2045 budget, median of 5 warm reads: /api/site/decisions ${decisionsMs.toFixed(1)} ms; /api/site with R12 ${siteMs.toFixed(1)} ms`);
+      console.info(`Spec 2045 budget: /api/site/decisions cold ${decisionsColdMs.toFixed(1)} ms, warm ${decisionsMs.toFixed(1)} ms; ` +
+        `/api/site with R12 cold ${siteColdMs.toFixed(1)} ms, warm ${siteMs.toFixed(1)} ms (warm: median of 5)`);
     }
     // A generous ceiling, under the 2 s poll, so a loaded machine does not make it flaky.
     expect(decisionsMs).toBeLessThan(1_000);
@@ -226,4 +232,17 @@ describe('Spec 2045 — budget: 50 known and 15 running workspaces', () => {
     expect(connect).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
   }, 30_000);
+});
+
+describe('Spec 2045 — a decisions source that answers for the wrong number of workspaces', () => {
+  it('fails both reads loudly rather than serving a workspace with no answer', async () => {
+    const list = [workspace('a', true, null), workspace('b', true, null)];
+    const short = async () => [{ hasFile: false, filePath: DEFAULT_DECISIONS_FILE, open: null, reason: null }];
+    await expect(readSiteDecisions({ ...sources(list), decisions: short })).rejects.toThrow(
+      'the decisions source answered for 1 workspaces, not the 2 asked about',
+    );
+    await expect(readSiteStatus({ ...machine(list, new DecisionsParseCache()), decisions: short })).rejects.toThrow(
+      'the decisions source answered for 1 workspaces, not the 2 asked about',
+    );
+  });
 });

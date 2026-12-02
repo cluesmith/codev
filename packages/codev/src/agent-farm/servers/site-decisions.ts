@@ -33,10 +33,18 @@ export async function readSiteDecisions(sources: SiteDecisionsSources): Promise<
   const known = await sources.workspaces();
   const running = known.filter((w) => w.running);
   const reads = await sources.decisions(running.map((w) => w.workspacePath), known.map((w) => w.workspacePath));
+  assertOneReadEach(reads, running.length);
   return {
     generatedAt: sources.now().toISOString(),
     workspaces: running.map((w, i) => ({ path: w.workspacePath, name: w.workspaceName, ...reads[i] })),
   };
+}
+
+/** A decisions source answers each workspace asked about, in order; anything else is a bug, never a silent gap. */
+export function assertOneReadEach(reads: readonly DecisionsFileRead[], asked: number): void {
+  if (reads.length !== asked) {
+    throw new Error(`the decisions source answered for ${reads.length} workspaces, not the ${asked} asked about`);
+  }
 }
 
 /** Items still waiting on the person's word: those under `## Open` with nothing written below their `**Your word:**` line. */

@@ -67,6 +67,10 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   other. Choice made: R12's `decisionsReason` is set for "no file" too ("there is no Decisions file
   at …"), since the spec's rule is "why either is null" and `openDecisions` is null then; `afx site`
   prints nothing for a workspace with no file. Budget, 50 known / 15 running, median of 5 warm reads:
-  `/api/site/decisions` 0.6 ms, `/api/site` with R12 1.7 ms (ceiling asserted: 1 s). Carried the
+  `/api/site/decisions` 0.6 ms, `/api/site` with R12 1.7 ms (ceiling asserted: 1 s); cold (first read
+  after a Tower restart, every file parsed): 21 ms and 18 ms. Review (codex, claude): both APPROVE;
+  claude's sturdiness notes fixed in place (no-mutation note on the shared cached document, a
+  null-safe ENOENT check, a decisions source answering for the wrong number of workspaces now
+  fails both reads loudly, cold figures recorded). Carried the
   phase-1 notes: the `filePath` = `open.path` invariant is stated and asserted; `siteActivityState`'s
   JSDoc moved onto the function.

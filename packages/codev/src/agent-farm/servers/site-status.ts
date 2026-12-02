@@ -38,7 +38,7 @@ import { listProcessCensus, type ProcessCensusEntry } from './process-census.js'
 import { SHELLPER_MARKER } from './shellper-husk-sweep.js';
 import { getInstances } from './tower-instances.js';
 import { getSiteManagerStatus } from './site-manager.js';
-import { siteWorkspaceDecisions, towerKnownDecisions } from './site-decisions.js';
+import { assertOneReadEach, siteWorkspaceDecisions, towerKnownDecisions } from './site-decisions.js';
 import type { DecisionsFileRead } from './decisions/parse-cache.js';
 import type { TerminalEntry } from './tower-types.js';
 
@@ -218,6 +218,7 @@ export async function readSiteStatus(sources: SiteStatusSources): Promise<SiteSt
       : Promise.resolve<OriginRead>({ url: null, reason: 'not a local path' })))),
     sources.decisions(workspacePaths),
   ]);
+  assertOneReadEach(decisions, workspaceList.length);
 
   const workspaces: SiteWorkspace[] = workspaceList.map((w, i) => ({
     path: w.workspacePath,
