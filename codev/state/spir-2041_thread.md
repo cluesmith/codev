@@ -1384,3 +1384,28 @@ Phase 9, the Site Manager pane, on builder/spir-2041-page (cut from 69c51eb71, a
 - **Local `apps/web` tests under Node 26:** 96 failures, all `localStorage` undefined. Node
   26's built-in web storage hides jsdom's. With `--no-experimental-webstorage` all 514 pass.
   CI runs Node 22. Environment, not code.
+
+## 2026-12-02 15:30Z — #2042 gate check: two removal fixes (architect's rulings)
+
+An independent integration review of the whole PR found that removal could break a checkout
+outside the target; the architect checked it and ruled two fixes before taking #2042 to the
+owner.
+
+- **An outside worktree whose git data the target holds is refused, whatever the flags.** When
+  the target holds the repository's common git directory (`git rev-parse --git-common-dir`
+  inside it) and a non-prunable linked worktree lies outside it, the old code only added a note,
+  and a clean outside worktree let deletion go ahead: that checkout was left on disk with its
+  git data gone. The nesting check compares filesystem ancestry only, so it never saw it. Now
+  each such worktree is named with how to remove it first: `git worktree remove <path>`, or
+  `afx workspace remove <path>` when Tower knows it as a workspace. If the common directory
+  cannot be read, that counts as holding it (fail closed). Builder worktrees inside are
+  unaffected, and so is a target that is itself a linked worktree (main checkout elsewhere).
+- **The existence probe fails closed.** `existsNoFollow` read any failed `lstat` as missing.
+  Replaced with `presenceNoFollow`: only ENOENT and ENOTDIR mean missing; anything else is a
+  refusal naming the path and its code. Applied everywhere removal probed: the worktree loop, a
+  submodule's `.git`, and the argument read as a path when it is also a workspace's name. The
+  target's own lstat now takes ENOTDIR as missing too.
+- The git-failure tests used a detached worktree outside the workspace as a fixture; it is
+  refused outright now, so the fixture moved to `.builders/detached` inside it.
+- Spec open point 5 (always refused), `agent-farm.md` (×2) and the afx skill (×4, hashes
+  regenerated) list both refusals.
