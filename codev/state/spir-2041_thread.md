@@ -622,3 +622,15 @@ Verification:
   check; the rebuttal stands. The owner's brief asks for no permission matrix: a role prompt and
   sensible commands. The role doc now says plainly that the Site Manager does not interrupt an
   architect or builder unless the person asked it to.
+
+### Phase 5 consultation, iteration 2 (codex APPROVE, claude APPROVE)
+
+- Both approved with no issues. The `off` fix holds on both send paths, and the `--interrupt`
+  point is resolved by the architect's ruling.
+- claude's minor notes, left as they are (it marked them "no action"):
+  - In `formatMessageForTarget`, the real guard on the Site Manager branch is the adjacent
+    `sender.workspace === UNKNOWN_SENDER_WORKSPACE` check; `isSiteManagerSender({ id })` reads
+    obliquely.
+  - `escalateHeldToSenders` arms one once-per-episode guard for the whole machine scope. A
+    sender that cannot be resolved at that moment is not retried in that episode. The only such
+    sender exercised is one with no workspace, which has nobody to tell.
