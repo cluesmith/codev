@@ -24,6 +24,7 @@ import { isPortConflictError } from './db/errors.js';
 import { normalizeWorkspacePath as canonicalize, workspaceKey } from './utils/workspace-path.js';
 import { hostPaths } from '../lib/platform/host-paths.js';
 import type { RegisteredWorkspace } from './utils/workspace-address.js';
+import { agentIdReservationError } from './utils/agent-names.js';
 
 /**
  * Derive a builder's owning workspace from its worktree path (Issue #1118).
@@ -190,8 +191,12 @@ export function setArchitectSessionId(workspacePath: string, name: string, sessi
 /**
  * Add or update a builder
  * Note: This is now synchronous
+ *
+ * Spec 2041: refuses the id `manager`, the Site Manager's word, for a builder or a shell.
  */
 export function upsertBuilder(builder: Builder): void {
+  const reserved = agentIdReservationError(builder.id);
+  if (reserved) throw new Error(reserved);
   const db = getDb();
   // Issue #1118: derive the owning workspace from the worktree so the row is
   // keyed by (workspace_path, id) — letting the same id exist in two workspaces.

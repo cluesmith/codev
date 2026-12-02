@@ -1,5 +1,5 @@
 {
-  "$comment": "Spec 1940: the one table of address cases. Run by codev-sdk, packages/codev and apps/vscode, each through its own import of the parser, so the three cannot disagree. parse: input -> structured address, or the parse error code. format: address + reader context -> the shortest form correct for that reader; each row also round-trips (parse the text, fill what it leaves out from the reader, get the address back).",
+  "$comment": "Spec 1940: the one table of address cases. Run by codev-sdk, packages/codev and apps/vscode, each through its own import of the parser, so the three cannot disagree. parse: input -> structured address, or the parse error code. format: address + reader context -> the shortest form correct for that reader; each row also round-trips (parse the text, fill what it leaves out from the reader, get the address back). Spec 2041 adds the Site Manager: `manager` alone, and `afx://[owner@]tower/manager`, the one remote address with no workspace.",
   "parse": [
     {
       "note": "G short 1: my spawning architect",
@@ -721,6 +721,92 @@
       "note": "tower with a control character",
       "input": "afx://dev\u0007vm/codev:architect",
       "error": "INVALID_COMPONENT"
+    },
+    {
+      "note": "Spec 2041: the Site Manager",
+      "input": "manager",
+      "address": {
+        "kind": "site-manager"
+      }
+    },
+    {
+      "note": "Spec 2041: the Site Manager, any case and spacing",
+      "input": "  Manager ",
+      "address": {
+        "kind": "site-manager"
+      }
+    },
+    {
+      "note": "Spec 2041: another Tower's Site Manager",
+      "input": "afx://devvm/manager",
+      "address": {
+        "tower": "devvm",
+        "kind": "site-manager"
+      }
+    },
+    {
+      "note": "Spec 2041: another owner's Site Manager",
+      "input": "afx://sam@studio/manager",
+      "address": {
+        "owner": "sam",
+        "tower": "studio",
+        "kind": "site-manager"
+      }
+    },
+    {
+      "note": "Spec 2041: workspace-qualified, `manager` is an id",
+      "input": "codev:manager",
+      "address": {
+        "workspace": "codev",
+        "kind": "id",
+        "name": "manager"
+      }
+    },
+    {
+      "note": "Spec 2041: remote and workspace-qualified, `manager` is an id",
+      "input": "afx://devvm/codev:manager",
+      "address": {
+        "tower": "devvm",
+        "workspace": "codev",
+        "kind": "id",
+        "name": "manager"
+      }
+    },
+    {
+      "note": "Spec 2041: before `architect`, `manager` is a workspace's directory name",
+      "input": "manager:architect",
+      "address": {
+        "workspace": "manager",
+        "kind": "architect"
+      }
+    },
+    {
+      "note": "Spec 2041: before a named architect, `manager` is a workspace",
+      "input": "manager:architect:review",
+      "address": {
+        "workspace": "manager",
+        "kind": "architect",
+        "name": "review"
+      }
+    },
+    {
+      "note": "Spec 2041: before an id, `manager` is a workspace",
+      "input": "manager:builder-spir-42",
+      "address": {
+        "workspace": "manager",
+        "kind": "id",
+        "name": "builder-spir-42"
+      }
+    },
+    {
+      "note": "Spec 2041: reserved word as a remote workspace: manager",
+      "input": "afx://devvm/manager:architect",
+      "error": "RESERVED_WORKSPACE"
+    },
+    {
+      "note": "Spec 2041: reserved word as a remote workspace before an id: manager",
+      "input": "afx://sam@studio/manager:builder-spir-42",
+      "error": "RESERVED_WORKSPACE"
     }
   ],
   "format": [
@@ -969,6 +1055,88 @@
         "workspace": "codev"
       },
       "text": "afx://sam@studio/codev-cloud:architect:data"
+    },
+    {
+      "note": "Spec 2041: the Site Manager, read in a workspace",
+      "address": {
+        "kind": "site-manager"
+      },
+      "reader": {
+        "workspace": "codev"
+      },
+      "text": "manager"
+    },
+    {
+      "note": "Spec 2041: the Site Manager, read outside every workspace",
+      "address": {
+        "kind": "site-manager"
+      },
+      "reader": {},
+      "text": "manager"
+    },
+    {
+      "note": "Spec 2041: the Site Manager of my own connected Tower",
+      "address": {
+        "owner": "ana",
+        "tower": "mbp",
+        "kind": "site-manager"
+      },
+      "reader": {
+        "owner": "ana",
+        "tower": "mbp",
+        "workspace": "codev"
+      },
+      "text": "manager"
+    },
+    {
+      "note": "Spec 2041: the Site Manager of my other Tower",
+      "address": {
+        "owner": "ana",
+        "tower": "devvm",
+        "kind": "site-manager"
+      },
+      "reader": {
+        "owner": "ana",
+        "tower": "mbp",
+        "workspace": "codev"
+      },
+      "text": "afx://devvm/manager"
+    },
+    {
+      "note": "Spec 2041: another owner's Site Manager",
+      "address": {
+        "owner": "sam",
+        "tower": "studio",
+        "kind": "site-manager"
+      },
+      "reader": {
+        "owner": "ana",
+        "tower": "mbp"
+      },
+      "text": "afx://sam@studio/manager"
+    },
+    {
+      "note": "Spec 2041: a Tower named, reader has no Tower name",
+      "address": {
+        "tower": "devvm",
+        "kind": "site-manager"
+      },
+      "reader": {
+        "workspace": "codev"
+      },
+      "text": "afx://devvm/manager"
+    },
+    {
+      "note": "Spec 2041: a legacy id `manager` in my workspace keeps its workspace",
+      "address": {
+        "workspace": "codev",
+        "kind": "id",
+        "name": "manager"
+      },
+      "reader": {
+        "workspace": "codev"
+      },
+      "text": "codev:manager"
     }
   ]
 }

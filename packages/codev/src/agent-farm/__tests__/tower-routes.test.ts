@@ -737,6 +737,35 @@ describe('tower-routes', () => {
   // Terminal create: Tower's port on the final session env (Spec 1595)
   // =========================================================================
 
+  describe('POST /api/terminals refuses the Site Manager\'s word as an id (Spec 2041)', () => {
+    it.each(['builder', 'shell'])('a %s with id manager is refused, naming the reservation, and nothing starts', async (type) => {
+      const createSession = vi.fn(async () => ({ id: 'term-new', pid: 1 }));
+      mockGetTerminalManager.mockReturnValue({ createSession });
+      mockParseJsonBody.mockResolvedValueOnce({ command: 'bash', cwd: '/tmp', type, roleId: 'Manager', workspacePath: '/tmp/ws', persistent: true });
+
+      const { res, statusCode, body } = makeRes();
+      await handleRequest(makeReq('POST', '/api/terminals'), res, makeCtx());
+
+      expect(statusCode()).toBe(400);
+      expect(JSON.parse(body())).toEqual({
+        error: 'INVALID_PARAMS',
+        message: "'manager' cannot be a builder or shell id: it is reserved for the Site Manager.",
+      });
+      expect(createSession).not.toHaveBeenCalled();
+    });
+
+    it('another id, and a terminal of no kind, are not refused', async () => {
+      const createSession = vi.fn(async () => ({ id: 'term-new', pid: 1 }));
+      mockGetTerminalManager.mockReturnValue({ createSession });
+      for (const body of [{ type: 'shell', roleId: 'shell-manager' }, { roleId: 'manager' }]) {
+        mockParseJsonBody.mockResolvedValueOnce({ command: 'bash', cwd: '/tmp', ...body });
+        const { res, statusCode } = makeRes();
+        await handleRequest(makeReq('POST', '/api/terminals'), res, makeCtx());
+        expect(statusCode()).toBe(201);
+      }
+    });
+  });
+
   describe('POST /api/terminals sets CODEV_TOWER_PORT on the final env', () => {
     const inheritedEnv = { PATH: '/usr/bin', CODEV_TOWER_PORT: '1', CLAUDECODE: '1' };
 
@@ -2749,6 +2778,35 @@ describe('tower-routes', () => {
         });
       });
 
+      // Spec 2041 (test 10): `manager` alone is the Site Manager, which belongs to no
+      // workspace. Until mail reaches it (plan phase 5) it is refused as not reachable, and a
+      // workspace-qualified `manager` is an id nobody can have, refused saying so.
+      describe('the Site Manager (Spec 2041)', () => {
+        it('a workspace-qualified manager is refused: the Site Manager belongs to no workspace', async () => {
+          for (const to of ['codev:manager', 'codev-cloud:manager']) {
+            const { status, body } = await send(to, 'architect:main');
+            expect(status, to).toBe(404);
+            expect(body.error, to).toBe('NOT_FOUND');
+            expect(body.message, to).toContain('the Site Manager belongs to no workspace; address it as `manager`');
+          }
+          expect(allRows()).toHaveLength(0);
+        });
+
+        it('a builder id that merely ends in manager is not refused as the Site Manager', async () => {
+          const { status, body } = await send('codev:spir-manager', 'architect:main');
+          expect(status).toBe(404);
+          expect(body.message).not.toContain('Site Manager');
+        });
+
+        it('bare manager is the Site Manager, not an id in the sender\'s workspace, and is not reachable yet', async () => {
+          const { status, body } = await send('manager', 'architect:main');
+          expect(status).toBe(404);
+          expect(body.error).toBe('NOT_FOUND');
+          expect(body.message).toBe('The Site Manager (`manager`) cannot be reached on this Tower yet.');
+          expect(allRows()).toHaveLength(0);
+        });
+      });
+
       describe('malformed addresses are a 400 that names the expected shape', () => {
         it('a Tower written as a second workspace', async () => {
           const { status, body } = await send('devvm:codev:architect', 'architect:review');
@@ -2756,7 +2814,7 @@ describe('tower-routes', () => {
           expect(body.error).toBe('MALFORMED_ADDRESS');
           expect(body.message).toBe(
             'Malformed address: a local address has at most a workspace before `architect`. ' +
-              'Expected [<workspace>:]architect[:<name>] or [<workspace>:]<builder-or-shell-id>.',
+              'Expected [<workspace>:]architect[:<name>], [<workspace>:]<builder-or-shell-id> or manager.',
           );
         });
 
@@ -3672,6 +3730,8 @@ describe('tower-routes', () => {
           ['a reserved word', 'architect', 400, 'RESERVED_NAME'],
           ['a reserved word in another case', 'Builder', 400, 'RESERVED_NAME'],
           ['the alias arch', 'arch', 400, 'RESERVED_NAME'],
+          ['the Site Manager\'s word (Spec 2041)', 'manager', 400, 'RESERVED_NAME'],
+          ['the Site Manager\'s word in another case', 'Manager', 400, 'RESERVED_NAME'],
           ['a character outside the allowed set', 'my notes', 400, 'INVALID_NAME'],
           ['a colon', 'a:b', 400, 'INVALID_NAME'],
           ['an empty name', '', 400, 'INVALID_NAME'],

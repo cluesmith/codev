@@ -270,10 +270,12 @@ describe('helpers', () => {
     }
   });
 
-  it('isReservedWorkspaceName covers the three words, in any case', () => {
-    expect(RESERVED_WORKSPACE_NAMES).toEqual(['architect', 'arch', 'builder']);
-    for (const word of ['architect', 'arch', 'builder', 'Architect', 'BUILDER']) expect(isReservedWorkspaceName(word)).toBe(true);
-    for (const word of ['architects', 'builder-spir-1', 'codev']) expect(isReservedWorkspaceName(word)).toBe(false);
+  it('isReservedWorkspaceName covers the four words, in any case', () => {
+    expect(RESERVED_WORKSPACE_NAMES).toEqual(['architect', 'arch', 'builder', 'manager']);
+    for (const word of ['architect', 'arch', 'builder', 'manager', 'Architect', 'BUILDER', 'Manager']) {
+      expect(isReservedWorkspaceName(word)).toBe(true);
+    }
+    for (const word of ['architects', 'builder-spir-1', 'codev', 'managers']) expect(isReservedWorkspaceName(word)).toBe(false);
   });
 
   it('isRemoteAddress is true exactly when a Tower is named', () => {

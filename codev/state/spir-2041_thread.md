@@ -179,3 +179,62 @@ once (load ~4): 11434 passed, 2 failed (those two guards, since fixed and re-run
   **phase 2** makes the mailbox CHECK's `'manager'` come from the same constant as the address
   token, so the SQL and the enqueue path cannot drift; **phase 3** reconnects the Site Manager
   before the #341 orphan sweep.
+
+## Phase 2: address grammar, reservation and identity
+
+- **Grammar.** `manager` on its own is `{ kind: 'site-manager' }`, and `afx://[owner@]tower/manager`
+  is the one remote address with no workspace. When `manager` is qualified it stays what it was:
+  `manager:architect` is a workspace, and `codev:manager` is an id. Before a colon on another
+  Tower (`afx://t/manager:architect`) it is RESERVED_WORKSPACE. The word is
+  `SITE_MANAGER_ADDRESS` in `@cluesmith/codev-sdk/address`. The mailbox CHECK now builds its SQL
+  from that same constant, which closes phase 1's carried point.
+- **Types.** `AddressAgent` gains `{ kind: 'site-manager'; workspace?: never }`, which has no name.
+  Every `.name` read became a compile error until it was narrowed; that is how the consumers were
+  found. The new `WorkspaceAgentAddress` (`architect | id`) types the paths that only make sense
+  inside a workspace: `ownAddress`, `registeredAgentIn`, `senderAgent`, `CrossWorkspaceOrigin`
+  and `remoteAddressOf`. The address-book slot `AddressBookResponse.siteManager?` is added as a
+  type only; **phase 5 fills it**.
+- **Reservation.** `manager` is refused, with the reason named, as:
+  - a workspace name (it is in `RESERVED_WORKSPACE_NAMES`);
+  - an architect name (`validateArchitectName`, the CLI and Tower's `addArchitect`);
+  - a builder or shell id (`agentIdReservationError`, in `POST /api/terminals` and
+    `upsertBuilder`).
+  A directory called `manager`, and an explicit name set before the reservation, still resolve
+  in the workspace position.
+- **whoami.** The order is:
+  1. Conflicts first: `CODEV_SITE_MANAGER` set to anything but `1`, or set together with
+     `CODEV_ARCHITECT_NAME`, is an error.
+  2. Builder worktree.
+  3. `CODEV_SITE_MANAGER=1` gives `site-manager` / `manager`, with no workspace line.
+  4. Architect.
+  5. Today's refusal, word for word.
+
+  The constant is in `utils/site-manager-identity.ts`, for **phase 3**'s Tower injection,
+  which must also clear `CODEV_ARCHITECT_NAME` in that terminal. `vitest-setup.ts` deletes it
+  as it does the builder variable.
+- **Interim refusals, which phase 5 replaces with delivery:**
+  - `resolveTarget` and `resolveAgentInRegistry` answer NOT_FOUND "The Site Manager
+    (`manager`) cannot be reached on this Tower yet."
+  - `codev:manager` gets a not-found message that says the Site Manager belongs to no
+    workspace.
+  - `senderAgent('manager')` returns null, so **phase 5 must give the Site Manager's own sends
+    a frame and a reply route**.
+  - `localAddressOnlyMessage` is unchanged.
+- **Peer seams.** No contract revision.
+  - Outbound: the sender refuses `afx://<other>/manager` at check 0, after the self-name check,
+    with reason `address`, before any lookup or row. `afx://<self>/manager` comes back as local.
+  - Inbound: step 12 refuses a payload `to: { kind: 'site-manager' }` as `not-addressable`, an
+    existing receiver reason, after the malformed, expiry and size checks. With any extra key it
+    is malformed.
+  - Grants: `afx peer grant <t> manager` is NOT_GRANTABLE and says why, rather than "names no
+    workspace". Found by sweeping every `parseAddress` caller. The outbox and the late-end
+    notice can never hold the kind.
+- **Tests.**
+  - Shared fixture rows: parse, format and errors.
+  - `sdk/address-site-manager.test.ts`, plus a named Site Manager case in both conformance
+    suites.
+  - `spec-2041-whoami` (test 9), `spec-2041-reservation` (test 11) and `spec-2041-peer-seam`.
+  - Route cases in `tower-routes.test.ts` and an add-architect case in
+    `tower-instances.test.ts`.
+  - `tower-routes.test.ts` had pinned the malformed-address shape text; it now ends
+    "... or manager".

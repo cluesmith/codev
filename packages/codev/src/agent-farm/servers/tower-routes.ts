@@ -103,7 +103,7 @@ import { outboxMessageBody, outboxMessageView, peerNamer } from '../peer/surface
 import { getOutbox } from '../peer/store.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { PeerSendHeldOnFaultError, type PeerSendResult } from '../peer/sender.js';
-import { isRemoteAddress, localAddressOnlyMessage, namesATower } from '../utils/agent-names.js';
+import { agentIdReservationError, isRemoteAddress, localAddressOnlyMessage, namesATower } from '../utils/agent-names.js';
 import { formatAddress } from '@cluesmith/codev-sdk/address';
 import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
 import {
@@ -1264,6 +1264,13 @@ async function handleTerminalCreate(
     const termType = typeof body.type === 'string' && ['builder', 'shell'].includes(body.type) ? body.type as 'builder' | 'shell' : null;
     const roleId = typeof body.roleId === 'string' ? body.roleId : null;
     const requestPersistence = body.persistent === true;
+
+    // Spec 2041: `manager` is the Site Manager's word, never a builder's or a shell's id.
+    const reservedId = termType && roleId !== null ? agentIdReservationError(roleId) : null;
+    if (reservedId) {
+      sendJson(res, 400, { error: 'INVALID_PARAMS', message: reservedId });
+      return;
+    }
 
     // Spec 1658: on Windows a client's POSIX shell (`/bin/sh -lc ...`) runs in
     // the resolved Git Bash, never System32's WSL launcher.

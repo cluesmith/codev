@@ -32,6 +32,7 @@ import { realAgyOptIn, realClaudeOptIn, runTestResets } from './src/lib/test-env
 import { npmCmdShim } from './src/__tests__/helpers/npm-cmd-shim.js';
 import { BUILDER_WORKTREE_ENV, TOWER_PORT_ENV } from './src/lib/agent-env.js';
 import { SHELLPER_SESSION_ENV } from './src/terminal/shellper-endpoint.js';
+import { SITE_MANAGER_ENV } from './src/agent-farm/utils/site-manager-identity.js';
 
 /**
  * Stand-in for the Antigravity CLI: no network, no browser tab, no OAuth. It
@@ -195,6 +196,9 @@ if (!process.env.CODEV_AGENT_FARM_DIR) {
 // (`CODEV_BUILDER_WORKTREE`, Issue #1783), which would override every cwd the
 // identity tests set up. Tests that exercise it set it themselves.
 delete process.env[BUILDER_WORKTREE_ENV];
+// The Site Manager's identity variable (Spec 2041), for the same reason: a suite run from its
+// terminal would otherwise be the Site Manager wherever a test puts it.
+delete process.env[SITE_MANAGER_ENV];
 // The same session also exports its shellper marker and Tower port (#1922). With the
 // marker set, `afx tower start` on Windows takes the CIM branch, which no `spawn` mock
 // intercepts: the #1691 tests created a real tower-server process. The port aims

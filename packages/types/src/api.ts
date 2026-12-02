@@ -852,6 +852,19 @@ export interface AddressBookWorkspace {
 }
 
 /**
+ * The Site Manager in the address book (Spec 2041): the one agent that belongs to no
+ * workspace, so it is listed beside the workspaces and never as one of them.
+ */
+export interface AddressBookSiteManager {
+  /** Its address as the caller writes it: `manager`. */
+  address: string;
+  /** Does it have a live terminal now? Mail to one that does not is held for it. */
+  live: boolean;
+  /** Does `afx send manager`, run by this caller now, reach it? */
+  sendable: boolean;
+}
+
+/**
  * The 200 response of `GET /api/address-book?workspace=<path>&from=<id>`: every workspace
  * on this Tower and its agents, as addresses for the caller the query names. `workspace`
  * and `from` are the caller's, as `POST /api/send` takes them; both are optional, and a
@@ -859,6 +872,11 @@ export interface AddressBookWorkspace {
  */
 export interface AddressBookResponse {
   workspaces: AddressBookWorkspace[];
+  /**
+   * The machine-scope slot (Spec 2041). Additive: absent from a Tower that has no Site
+   * Manager to list, and a client that does not know it reads the workspaces as before.
+   */
+  siteManager?: AddressBookSiteManager;
 }
 
 // --- Peers: the remote-messaging switch, grants and the peer list (Spec 1967; /api/peer/…) ---

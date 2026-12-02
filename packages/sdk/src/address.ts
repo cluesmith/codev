@@ -9,13 +9,18 @@
  * The grammar (spec Decision 1, candidate G):
  *
  *   address = local | remote
- *   local   = [ workspace ":" ] agent
- *   remote  = "afx://" [ owner "@" ] tower "/" workspace ":" agent
+ *   local   = "manager" | [ workspace ":" ] agent
+ *   remote  = "afx://" [ owner "@" ] tower "/" ( "manager" | workspace ":" agent )
  *   agent   = "architect" [ ":" architect-name ]   ; bare "arch" = bare "architect"
  *           | local-id                             ; a builder id (or a tail), or a shell id
  *
  * Three boundaries, three marks: `@` follows an owner, `//…/` encloses the Tower, `:`
  * separates what is on it. Nothing is found by counting.
+ *
+ * `manager` alone is a Tower's Site Manager (Spec 2041, amending Spec 1940's grammar). It
+ * belongs to the machine and to no workspace, so it is the one agent written without one,
+ * and `afx://<tower>/manager` the one remote address with no workspace. Before a colon it
+ * is still a workspace name (`manager:architect`), and after one an id (`codev:manager`).
  *
  * This module only reads and writes text. It does not know which workspaces, Towers or
  * agents exist: whether an address reaches anyone is the resolver's business.
@@ -35,10 +40,17 @@ import type {
 export const ADDRESS_SCHEME = 'afx://';
 
 /**
+ * The word that addresses a Tower's Site Manager (Spec 2041): `manager` locally,
+ * `afx://<tower>/manager` from another Tower. The mailbox's machine-scope CHECK names its
+ * recipient with this same constant, so the SQL and the grammar cannot drift apart.
+ */
+export const SITE_MANAGER_ADDRESS = 'manager';
+
+/**
  * Words that cannot be an explicit workspace name, nor the workspace of a remote address:
  * each already means something in the agent position.
  */
-export const RESERVED_WORKSPACE_NAMES: readonly string[] = ['architect', 'arch', 'builder'];
+export const RESERVED_WORKSPACE_NAMES: readonly string[] = ['architect', 'arch', 'builder', SITE_MANAGER_ADDRESS];
 
 /** What a workspace name, an architect name or an id may be in a remote address. */
 const COMPONENT_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
@@ -62,9 +74,10 @@ export const MAX_ADDRESS_LENGTH = 512;
 /** The most of a refused value that a parse error quotes back. */
 const MAX_QUOTED_LENGTH = 64;
 
-const LOCAL_SHAPE = '[<workspace>:]architect[:<name>] or [<workspace>:]<builder-or-shell-id>';
+const LOCAL_SHAPE = `[<workspace>:]architect[:<name>], [<workspace>:]<builder-or-shell-id> or ${SITE_MANAGER_ADDRESS}`;
 const REMOTE_SHAPE =
-  'afx://[<owner>@]<tower>/<workspace>:architect[:<name>] or afx://[<owner>@]<tower>/<workspace>:<builder-id>';
+  'afx://[<owner>@]<tower>/<workspace>:architect[:<name>], afx://[<owner>@]<tower>/<workspace>:<builder-id> ' +
+  `or afx://[<owner>@]<tower>/${SITE_MANAGER_ADDRESS}`;
 
 /**
  * Does `text` fit the component rule (lower-case letters, digits, `.`, `_`, `-`, starting
@@ -83,6 +96,15 @@ export function isReservedWorkspaceName(text: string): boolean {
 /** Does this address leave the reader's Tower? */
 export function isRemoteAddress(address: AgentAddress): boolean {
   return address.tower !== undefined;
+}
+
+/**
+ * Is `id` a word that no builder or shell may have as its id (Spec 2041)? `manager` alone
+ * is the Site Manager, so an agent with that id could be reached only workspace-qualified.
+ * Ids are generated and none can be it; this is the check for anything that names one.
+ */
+export function isReservedAgentId(id: string): boolean {
+  return id.trim().toLowerCase() === SITE_MANAGER_ADDRESS;
 }
 
 /**
@@ -108,6 +130,12 @@ function parseAgentPath(path: string, expected: string): AddressParseResult {
   const parts = path.split(':');
   if (parts.some((part) => part.trim() === '')) {
     return fail('EMPTY_COMPONENT', 'an address cannot have an empty part between or beside its colons', expected);
+  }
+
+  // `manager` is the Site Manager only where it is the whole path: it belongs to no
+  // workspace. Qualified, it is an id (`codev:manager`) or a workspace (`manager:architect`).
+  if (parts.length === 1 && parts[0] === SITE_MANAGER_ADDRESS) {
+    return { ok: true, address: { kind: 'site-manager' } };
   }
 
   // The first `architect` is the kind word. `architect:<x>` therefore always means a
@@ -214,7 +242,11 @@ function parseRemote(rest: string): AddressParseResult {
   if (named) return named;
 
   if (path === '') {
-    return fail('REMOTE_NO_WORKSPACE', 'an afx:// address must name a workspace and an agent after the Tower', REMOTE_SHAPE);
+    return fail(
+      'REMOTE_NO_WORKSPACE',
+      `an afx:// address must name a workspace and an agent after the Tower, or the Tower's \`${SITE_MANAGER_ADDRESS}\``,
+      REMOTE_SHAPE,
+    );
   }
   if (path.includes('/')) {
     return fail(
@@ -226,9 +258,14 @@ function parseRemote(rest: string): AddressParseResult {
 
   const agent = parseAgentPath(path, REMOTE_SHAPE);
   if (!agent.ok) return agent;
+
+  // The Site Manager is the one agent on another Tower that is named without a workspace.
+  if (agent.address.kind === 'site-manager') {
+    return { ok: true, address: owner === undefined ? { kind: 'site-manager', tower } : { kind: 'site-manager', owner, tower } };
+  }
   const { workspace, kind, name } = agent.address;
 
-  // A remote address always names the workspace: there is no "sender's workspace" on
+  // Every other remote address names the workspace: there is no "sender's workspace" on
   // another Tower.
   if (workspace === undefined) {
     return fail('REMOTE_NO_WORKSPACE', 'an afx:// address must name the workspace before the agent', REMOTE_SHAPE);
@@ -341,7 +378,7 @@ export function parseTowerRef(text: string): TowerRefParseResult {
  * Fill in what an address leaves out, from where it is being read: no Tower means the
  * reader's Tower (and so the reader's owner), no owner means the reader's account, no
  * workspace means the reader's workspace. A part the reader does not have either stays
- * absent.
+ * absent. A Site Manager address is never given a workspace: it belongs to none.
  */
 export function completeAddress(address: AgentAddress, reader: AddressReader): AgentAddress {
   const out: AgentAddress = { ...address };
@@ -351,18 +388,28 @@ export function completeAddress(address: AgentAddress, reader: AddressReader): A
   } else if (out.owner === undefined && reader.owner !== undefined) {
     out.owner = reader.owner;
   }
-  if (out.workspace === undefined && reader.workspace !== undefined) out.workspace = reader.workspace;
+  if (out.kind !== 'site-manager' && out.workspace === undefined && reader.workspace !== undefined) {
+    out.workspace = reader.workspace;
+  }
   return out;
 }
 
-/** Do two addresses name the same thing, part for part? */
+/** The architect's name or the id; a Site Manager address has neither. */
+function agentName(address: AddressAgent): string | undefined {
+  return address.kind === 'site-manager' ? undefined : address.name;
+}
+
+/**
+ * Do two addresses name the same thing, part for part? Two Site Manager addresses on the
+ * same Tower are the same address.
+ */
 export function sameAddress(a: AgentAddress, b: AgentAddress): boolean {
   return (
     a.owner === b.owner &&
     a.tower === b.tower &&
     a.workspace === b.workspace &&
     a.kind === b.kind &&
-    a.name === b.name
+    agentName(a) === agentName(b)
   );
 }
 
@@ -371,6 +418,7 @@ export function sameAddress(a: AgentAddress, b: AgentAddress): boolean {
  * object read off the wire may not, so that is checked here and not assumed.
  */
 function loweredAgent(address: AddressAgent): AddressAgent {
+  if (address.kind === 'site-manager') return { kind: 'site-manager' };
   const name: unknown = address.name;
   if (address.kind === 'architect') {
     return typeof name === 'string' ? { kind: 'architect', name: name.toLowerCase() } : { kind: 'architect' };
@@ -382,6 +430,7 @@ function loweredAgent(address: AddressAgent): AddressAgent {
 }
 
 function agentText(agent: AddressAgent): string {
+  if (agent.kind === 'site-manager') return SITE_MANAGER_ADDRESS;
   if (agent.kind === 'id') return agent.name;
   return agent.name === undefined ? 'architect' : `architect:${agent.name}`;
 }
@@ -392,6 +441,8 @@ function agentText(agent: AddressAgent): string {
  * `afx://mbp/codev:architect:review` to another Tower of the same owner, and
  * `afx://ana@mbp/codev:architect:review` to anyone else. An owner is always printed when
  * the Tower is not the reader's own, even if the reader has a Tower of the same name.
+ * The Site Manager has no workspace tier: `manager` on the reader's Tower, and
+ * `afx://mbp/manager` or `afx://ana@mbp/manager` on another.
  *
  * The text is checked before it is returned: read back by {@link parseAddress} from the
  * same reader, it must give the address it was made from. An address that has no text
@@ -424,13 +475,21 @@ export type AddressTextResult =
  * the parser's own rules and limits, and none of its own.
  *
  * An address that cannot be laid out at all (an owner and no Tower, a Tower and no
- * workspace) still throws: that is a caller's mistake, not a property of a name.
+ * workspace, a Site Manager in a workspace) still throws: that is a caller's mistake, not
+ * a property of a name.
  */
 export function tryFormatAddress(address: AgentAddress, reader: AddressReader = {}): AddressTextResult {
+  // Checked on the value, not trusted to the type: an object read off the wire may carry one.
+  const workspace: unknown = address.workspace;
+  if (address.kind === 'site-manager' && workspace !== undefined) {
+    throw new Error('Cannot format a Site Manager address that names a workspace: it belongs to none.');
+  }
   const lowered: AgentAddress = loweredAgent(address);
   if (address.owner !== undefined) lowered.owner = address.owner.toLowerCase();
   if (address.tower !== undefined) lowered.tower = address.tower.toLowerCase();
-  if (address.workspace !== undefined) lowered.workspace = address.workspace.toLowerCase();
+  if (lowered.kind !== 'site-manager' && address.workspace !== undefined) {
+    lowered.workspace = address.workspace.toLowerCase();
+  }
 
   if (lowered.owner !== undefined && lowered.tower === undefined) {
     throw new Error('Cannot format an address that names an owner and no Tower.');
@@ -439,15 +498,21 @@ export function tryFormatAddress(address: AgentAddress, reader: AddressReader = 
   const agent = agentText(lowered);
   const showOwner = lowered.owner !== undefined && lowered.owner !== reader.owner;
   const showTower = lowered.tower !== undefined && (showOwner || lowered.tower !== reader.tower);
+  // A builder or shell whose id is `manager` (one from before the word was reserved) is
+  // written with its workspace even in that workspace: alone, the word is the Site Manager.
+  const qualifyId = lowered.kind === 'id' && lowered.name === SITE_MANAGER_ADDRESS;
 
   let text: string;
   if (showTower) {
-    if (lowered.workspace === undefined) {
-      throw new Error('Cannot format an address that names a Tower and no workspace.');
-    }
     const authority = showOwner ? `${lowered.owner}@${lowered.tower}` : lowered.tower;
-    text = `${ADDRESS_SCHEME}${authority}/${lowered.workspace}:${agent}`;
-  } else if (lowered.workspace !== undefined && lowered.workspace !== reader.workspace) {
+    if (lowered.kind === 'site-manager') {
+      text = `${ADDRESS_SCHEME}${authority}/${agent}`;
+    } else if (lowered.workspace === undefined) {
+      throw new Error('Cannot format an address that names a Tower and no workspace.');
+    } else {
+      text = `${ADDRESS_SCHEME}${authority}/${lowered.workspace}:${agent}`;
+    }
+  } else if (lowered.workspace !== undefined && (qualifyId || lowered.workspace !== reader.workspace)) {
     text = `${lowered.workspace}:${agent}`;
   } else {
     text = agent;

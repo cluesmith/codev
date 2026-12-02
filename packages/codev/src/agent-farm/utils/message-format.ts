@@ -13,7 +13,7 @@
  * optional: a frame that silently omits the recipient is exactly the defect.
  */
 
-import type { AgentAddress, PeerWireSenderAddress } from '@cluesmith/codev-types';
+import type { AgentAddress, PeerWireSenderAddress, WorkspaceAgentAddress } from '@cluesmith/codev-types';
 import { formatAddress, isAddressComponent, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import { normalizeRemoteBody, readWireSenderAddress, SLUG_PATTERN } from '../peer/contract.js';
 import { ARCHITECT_NAME_PATTERN, MAX_ARCHITECT_NAME_LENGTH } from './architect-name.js';
@@ -331,7 +331,7 @@ export type ReplyRoute =
  * (an ambiguous or shadowed directory name, or one that does not fit the component rule).
  */
 export interface CrossWorkspaceOrigin {
-  sender: AgentAddress;
+  sender: WorkspaceAgentAddress;
   reply: ReplyRoute;
 }
 
@@ -345,7 +345,9 @@ function addressForFrame(address: AgentAddress): string {
   if (address.tower !== undefined || address.owner !== undefined) {
     throw new Error('Cannot format a cross-workspace frame for an address that names a Tower.');
   }
-  for (const part of [address.workspace, address.name]) {
+  // The Site Manager (Spec 2041) has neither a workspace nor a name: it is written `manager`.
+  const name = address.kind === 'site-manager' ? undefined : address.name;
+  for (const part of [address.workspace, name]) {
     if (part !== undefined && !isAddressComponent(part)) {
       throw new Error('Cannot format a cross-workspace frame: a part of the address does not fit the address component rule.');
     }
@@ -455,10 +457,10 @@ export type RemoteReplyRoute =
   | { how: 'no-address'; why: 'no-agent' | 'no-workspace' | 'unwritable' };
 
 /** The sender's address on its own Tower, as the recipient writes it: with the Tower in front. */
-function remoteAddressOf(origin: RemoteOrigin): AgentAddress | null {
+function remoteAddressOf(origin: RemoteOrigin): WorkspaceAgentAddress | null {
   const { sender } = origin;
   if (sender === null || sender.workspace === undefined) return null;
-  const address: AgentAddress =
+  const address: WorkspaceAgentAddress =
     sender.kind === 'architect'
       ? { tower: origin.towerSlug, workspace: sender.workspace, kind: 'architect', ...(sender.name === undefined ? {} : { name: sender.name }) }
       : { tower: origin.towerSlug, workspace: sender.workspace, kind: 'id', name: sender.name };

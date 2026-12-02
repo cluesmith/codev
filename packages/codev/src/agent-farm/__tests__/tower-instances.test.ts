@@ -707,6 +707,32 @@ describe('tower-instances', () => {
   });
 
   // =========================================================================
+  // Spec 2041 — `manager` is reserved as an architect's name
+  // =========================================================================
+  describe('addArchitect refuses the Site Manager\'s word (Spec 2041)', () => {
+    it('an architect named manager is refused, naming the reservation, and no terminal starts', async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inst-add-manager-'));
+      const resolvedPath = workspaceKey(fs.realpathSync(tmpDir));
+      try {
+        const createSession = vi.fn();
+        const workspaceTerminals = new Map([
+          [resolvedPath, { architects: new Map([['main', { terminalId: 'main-t' }]]), builders: new Map(), shells: new Map() }],
+        ]);
+        initInstances(makeDeps({
+          workspaceTerminals: workspaceTerminals as any,
+          getTerminalManager: vi.fn().mockReturnValue({ createSession, createSessionRaw: vi.fn(), getSession: vi.fn(), listSessions: vi.fn().mockReturnValue([]) }) as any,
+        }));
+
+        const result = await addArchitect(tmpDir, 'manager');
+        expect(result).toEqual({ success: false, error: "Architect name 'manager' is reserved: `manager` addresses the Site Manager." });
+        expect(createSession).not.toHaveBeenCalled();
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  // =========================================================================
   // Spec 1595 — every architect launch carries its workspace and Tower's port
   // =========================================================================
   describe('architect launch env (Spec 1595)', () => {

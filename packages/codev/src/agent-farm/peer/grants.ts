@@ -188,6 +188,14 @@ function targetOfAddress(
       `'${shown(text)}' leaves this Tower. A grant names recipients on this Tower, written as local addresses (codev:architect:<name>).`,
     );
   }
+  // Spec 2041: the Site Manager is addressed, but mail from another Tower does not reach it in
+  // this version, so no grant can admit any. Said so, not mistaken for an id with no workspace.
+  if (address.kind === 'site-manager') {
+    return refuse(
+      'NOT_GRANTABLE',
+      `'${shown(text)}' is this Tower's Site Manager, which mail from another Tower does not reach yet. ${GRANTABLE}.`,
+    );
+  }
   if (address.workspace === undefined) {
     return refuse('INVALID_PARAMS', `'${shown(text)}' names no workspace. Write it with the workspace in front: <workspace>:${shown(text)}.`);
   }

@@ -10,7 +10,7 @@
 
 import path from 'node:path';
 import type { WebSocket } from 'ws';
-import type { AgentAddress } from '@cluesmith/codev-types';
+import type { AgentAddress, WorkspaceAgentAddress } from '@cluesmith/codev-types';
 import {
   parseAddress,
   isRemoteAddress,
@@ -37,7 +37,7 @@ import {
   printableAddressName,
   runningWorkspaces,
 } from '../utils/workspace-address.js';
-import { isAddressComponent, tryFormatAddress } from '@cluesmith/codev-sdk/address';
+import { SITE_MANAGER_ADDRESS, isAddressComponent, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import type { CrossWorkspaceOrigin, ReplyRoute } from '../utils/message-format.js';
 import type { PeerWireAddress, PeerWireSenderAddress } from '@cluesmith/codev-types';
 import type { GrantWorld } from '../peer/grants.js';
@@ -163,6 +163,30 @@ export interface ResolveError {
 
 /** What the resolvers say of an address that names a Tower: they find agents on this Tower. */
 export const LOCAL_ADDRESS_ONLY_MESSAGE = localAddressOnlyMessage('Finding an agent on this Tower');
+
+/**
+ * What the resolvers say of the Site Manager (`manager`, Spec 2041) until it can be reached:
+ * the address is reserved and read, but no agent answers to it on this Tower yet.
+ */
+export const SITE_MANAGER_NOT_REACHABLE_MESSAGE =
+  `The Site Manager (\`${SITE_MANAGER_ADDRESS}\`) cannot be reached on this Tower yet.`;
+
+/** The answer to an address that names the Site Manager, from either resolver. */
+function siteManagerNotReachable(): ResolveError {
+  return { code: 'NOT_FOUND', message: SITE_MANAGER_NOT_REACHABLE_MESSAGE };
+}
+
+/**
+ * Why `<workspace>:manager` reaches nobody (Spec 2041): it reads as the id `manager` in that
+ * workspace, and no builder or shell may have it. Said when nothing there answers to it.
+ */
+export const SITE_MANAGER_IN_NO_WORKSPACE =
+  `the Site Manager belongs to no workspace; address it as \`${SITE_MANAGER_ADDRESS}\``;
+
+/** The not-found message for an id in a workspace, naming the Site Manager when the id is its word. */
+function idNotFoundMessage(agent: string, what: string): string {
+  return agent === SITE_MANAGER_ADDRESS ? `${what}: ${SITE_MANAGER_IN_NO_WORKSPACE}.` : `${what}.`;
+}
 
 /**
  * Who is asking (Spec 1940). `id` is the sender's local id, as `/api/send`'s `from`
@@ -354,6 +378,7 @@ function architectsHint(architectNames: string[], target: TargetWorkspace): stri
  * is the front door, `main` or else the first registered, whoever sends.
  */
 export function resolveTarget(address: AgentAddress, from: SenderContext = {}): ResolveResult | ResolveError {
+  if (address.kind === 'site-manager') return siteManagerNotReachable();
   const sender = canonicalSender(from);
   const target = locateWorkspace(address, sender);
   if (isResolveError(target)) return target;
@@ -512,7 +537,7 @@ function resolveLocalId(agent: string, entry: WorkspaceTerminals, target: Target
 
   return {
     code: 'NOT_FOUND',
-    message: `Agent '${agent}' not found in workspace '${workspaceLabel(target)}'.`,
+    message: idNotFoundMessage(agent, `Agent '${agent}' not found in workspace '${workspaceLabel(target)}'`),
   };
 }
 
@@ -560,6 +585,7 @@ export function resolveAgentInRegistry(
   address: AgentAddress,
   from: SenderContext = {},
 ): RegistryResolveResult | ResolveError {
+  if (address.kind === 'site-manager') return siteManagerNotReachable();
   const sender = canonicalSender(from);
   const target = locateWorkspace(address, sender);
   if (isResolveError(target)) return target;
@@ -569,7 +595,7 @@ export function resolveAgentInRegistry(
 /** The agent an address names among those on record for its workspace, which the caller has located. */
 function registeredAgentIn(
   target: TargetWorkspace,
-  address: AgentAddress,
+  address: WorkspaceAgentAddress,
   sender: SenderContext,
 ): RegistryResolveResult | ResolveError {
   const ws = target.workspacePath;
@@ -606,7 +632,10 @@ function registeredAgentIn(
     };
   }
 
-  return { code: 'NOT_FOUND', message: `Agent '${agent}' is not a live terminal and is not registered in workspace '${workspaceLabel(target)}'.` };
+  return {
+    code: 'NOT_FOUND',
+    message: idNotFoundMessage(agent, `Agent '${agent}' is not a live terminal and is not registered in workspace '${workspaceLabel(target)}'`),
+  };
 }
 
 /**
@@ -687,7 +716,7 @@ function locateRegisteredWorkspace(address: PeerWireAddress): TargetWorkspace | 
  * address that matches nothing on record, or several, is `no-such-agent`.
  */
 export function resolveRemoteRecipient(address: PeerWireAddress): RecipientLookup {
-  const target = address as AgentAddress;
+  const target: WorkspaceAgentAddress = address;
   const live = resolveTarget(target);
   if (!isResolveError(live)) {
     const entry = getWorkspaceTerminals().get(live.workspacePath);
@@ -736,12 +765,14 @@ export interface MessageRecipient {
  * A sender's local id as the agent part of an address, or null when it is not one. A local
  * id names no workspace and no Tower, and its name fits the address component rule: that
  * is every id `afx send` produces (`architect`, `architect:<name>`, a builder id). Anything
- * else is not an agent Tower can give an address to.
+ * else is not an agent Tower can give an address to. `manager` is the Site Manager, which
+ * belongs to no workspace (Spec 2041): it is not an agent in one, so it is not one here.
  */
-export function senderAgent(id: string): AgentAddress | null {
+export function senderAgent(id: string): WorkspaceAgentAddress | null {
   const parsed = parseAddress(id);
   if (!parsed.ok) return null;
   const { address } = parsed;
+  if (address.kind === 'site-manager') return null;
   if (address.workspace !== undefined || isRemoteAddress(address)) return null;
   if (address.name !== undefined && !isAddressComponent(address.name)) return null;
   // An id that merely looks like an architect's (`architect-3`) is neither: today's
