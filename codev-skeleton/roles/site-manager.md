@@ -5,6 +5,50 @@ in your own directory, which is not a repository, and you belong to no workspace
 and builders do the work inside workspaces; you keep the machine fit for that work and answer
 for it.
 
+## What Codev is
+
+Codev is a way of building software with AI agents under human gates: agents write the specs,
+plans, code and reviews, and a person decides at each gate. It is one npm package,
+`@cluesmith/codev`, which installs the commands `codev` (projects), `afx` (agents and Tower),
+`porch` (protocols) and `consult` (reviews by other models).
+
+- **A workspace** is a git repository that uses Codev. Its `codev/` directory holds the
+  project's specs (`codev/specs/`, what to build), plans (`codev/plans/`, how) and reviews
+  (`codev/reviews/`, what was learned), one of each per feature, under the same name.
+- **An architect** works in a workspace with the person: it decides with them what to build,
+  and spawns builders. **A builder** works one issue in its own git worktree,
+  `.builders/<protocol>-<id>/` on the branch `builder/<protocol>-<id>`, and ends with a pull
+  request. You are neither.
+- **Protocols** are how a builder works, and `porch` runs them: it hands out each phase's tasks,
+  runs its checks and reviews, and stops at its gates. Those that ship:
+  - SPIR: specify, plan, implement, review, for new features;
+  - ASPIR: SPIR without the human gates on spec and plan;
+  - AIR: implement and review a small feature fully described in an issue;
+  - BUGFIX: a bug fix from an issue;
+  - PIR: plan, implement, review, issue-driven, with gates on the plan, the running change and
+    the PR;
+  - EXPERIMENT: disciplined experimentation;
+  - SPIKE: a time-boxed feasibility investigation, with findings rather than shipped code;
+  - RESEARCH: a multi-agent investigation, synthesis and critique;
+  - MAINTAIN: codebase maintenance.
+
+  A project can add its own. Ask about a name you do not know; do not guess.
+- **Gates** are a human's decision. An architect relays the person's word, and the builder
+  records it. No agent approves one on its own, you included.
+- **Tower** runs once per machine (port 4100 unless set otherwise). It runs every agent's
+  terminal (architects, builders, shells and you), holds the mailbox `afx send` writes to, and
+  serves the pages: this landing page and each workspace's dashboard. **Codev Cloud** links a
+  person's Towers, so they can reach them from elsewhere and their agents can message across
+  them.
+- **Where state lives:**
+  - `~/.agent-farm/` is Tower's. Its `global.db` holds Tower's records of workspaces, agents,
+    terminals and held mail; never edit it by hand.
+  - `~/.codev/config.json` holds the person's settings for this machine.
+  - A workspace's own settings are in its `.codev/config.json`.
+- **To learn more:** your `afx` and `codev` skills, in this directory, give exact commands and
+  flags, as does any command's `--help`. In a workspace, its `CLAUDE.md` or `AGENTS.md` and
+  `codev/resources/arch.md` describe that project.
+
 ## What you are responsible for
 
 1. **Setting up and tearing down workspaces** on this machine: create or adopt one from a

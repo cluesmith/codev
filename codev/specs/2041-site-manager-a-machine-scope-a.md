@@ -305,6 +305,14 @@ The issue's R1–R8 stand as written; this section states what each means concre
   `instructions`), files written into the Site Manager's home, which is Codev's own directory.
   An architect on OpenCode is still refused, since an architect's directory is the person's
   repository. *(Amended 2 Dec 2026, after the by-hand opencode run found the launch refused.)*
+- Its role opens with what Codev is: workspaces, architects and builders, the protocols and
+  porch, gates, Tower and Codev Cloud, where state lives, and where to learn more. On every
+  launch Tower also puts the package's `afx` and `codev` skills into its home, for each provider
+  codev init installs (`.claude/skills/`, `.codex/skills/`), by codev init's own copier. The home
+  is Codev's directory, so Tower owns and refreshes them, as it does the role. A skill missing
+  from the package fails the launch with the reason, as a missing role does. *(Amended 2 Dec
+  2026, on the owner's request: the role never said what Codev is, and the skills it pointed to
+  were not where it could read them.)*
   Nothing it needs to function is Claude-only. Claude-only extras are optional for it as for architects. In this project it uses
   conversation resume on Claude (stored in its own record, guarded as above) and does not carry
   the lifecycle reporter or context reset.

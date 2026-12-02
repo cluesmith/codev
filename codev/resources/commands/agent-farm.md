@@ -697,6 +697,9 @@ upgrading Codev. Its role prompt is `roles/site-manager.md` (an override at
 
 - It runs in `~/.agent-farm/site-manager/`, its own directory, on the command in
   `shell.siteManager` of `~/.codev/config.json`, else `shell.architect`, else the default.
+  On every launch Tower writes its role there, which opens with what Codev is, and the
+  package's `afx` and `codev` skills (`.claude/skills/`, `.codex/skills/`). A skill missing
+  from the package fails the launch with the reason.
 - Tower starts it when Tower starts, unless `siteManager.enabled` is `false`; Tower restarts it
   when it exits, and reconnects it, conversation and all, after a Tower restart.
 - Its address is `manager`: `afx send manager "…"` from any agent on the Tower. It writes to

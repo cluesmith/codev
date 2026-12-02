@@ -151,6 +151,27 @@ Both lists follow the spec's success criteria in order. Where a criterion names 
     - he typed into the left pane, answering the trust prompt, and ran a turn through it (`afx whoami`, `afx site`).
 
     There were no page errors. If the owner wants images in the PR, he can drag them in himself.
+- **Review phase (PR 2): the Site Manager is told what Codev is, and given its skills** (the owner's request, 2 Dec, relayed by the architect: "it should start with a claude.md file or a system that tells it what codev is"). The architect found on the review Tower that the role gave the agent its job and commands but never said what Codev is. Its "Check the afx and codev skills" pointed at nothing: its home held only the role file, and a person's `~/.claude/skills` has none of Codev's.
+  - **The role** (`codev-skeleton/roles/site-manager.md`, delivered as before, so it works on every harness) gains a section, "What Codev is", before the responsibilities. Its facts come from the shipped CLAUDE.md template and skills:
+    - what Codev is, and the four commands;
+    - a workspace and its `codev/`;
+    - architects, and builders in `.builders/` worktrees;
+    - the shipped protocols, which porch runs;
+    - gates as a human's decision;
+    - Tower and Codev Cloud;
+    - where state lives (`~/.agent-farm/` and its `global.db`, `~/.codev/config.json`, a workspace's `.codev/config.json`);
+    - where to learn more.
+  - **The skills:** on every launch `prepareSiteManagerHome` writes the role and puts the package's `afx` and `codev` skills into the home, for both providers codev init installs (`.claude/skills/`, `.codex/skills/`).
+    - It uses codev init's own `copySkills`, which gains a `names` filter; there is no second copier.
+    - The home is Codev's directory, so each launch refreshes the copies, as it does the role.
+    - A skill missing from the package fails the launch with the reason, before anything is copied.
+    - Spec R2 is amended.
+  - **Tests** (`spec-2041-site-manager-launch`): per built-in harness, the home gets exactly the two skills from the package, and with the package's own role and skills, the role carries the section before the responsibilities. The copies are also hash-equal to the package's. Further tests cover an edited copy being refreshed and a missing skill stopping the launch. Mutation-checked: without the skill write, 8 tests fail; without the section, 3 fail, one per harness.
+  - **By hand, on the review Tower with real claude** (2 Dec, 20:13Z). Tower was restarted on the build, then `afx manager restart`, which began a fresh session. Its home then held the role, `.claude/skills/{afx,codev}` and `.codex/skills/{afx,codev}`. Two questions were typed into the page's left pane:
+    - *"What is Codev, and what is a builder?"* It answered from the role alone, with no tool call: agents under human gates, the one package and its four commands, a workspace and its `codev/`; a builder working one issue in `.builders/<protocol>-<id>/` on `builder/<protocol>-<id>`, spawned by an architect, following a protocol that porch runs, waiting at gates for the person's decision.
+    - *"Which flags does afx workspace remove take?"* It invoked the **`afx` skill**, loaded from its home (`…/site-manager/.claude/skills/afx`; the person's `~/.claude/skills` has no Codev skill), then ran `afx workspace remove --help`. It answered `--yes`, `--force`, `-p, --port` and `-h, --help`, with what each does, and `<workspace>` as a name or a directory. That is correct.
+    - No page errors.
+  - **Not exercised by hand:** whether codex and opencode pick up skills from a home that is not a repository.
 - **Review phase (PR 2): claude's minor items, fixed in place.**
   - `/pane/<name>` is sent with `Cache-Control: no-cache`, since its names are stable across versions.
   - The not-ready line no longer implies a prompt Tower cannot see: Tower only knows that no ready prompt appeared in time.

@@ -1675,3 +1675,15 @@ cloud-staging check. Site Manager suite: 38/38.
   - the site-status e2e passes, 4/4.
 - **Playwright on the final build: test 26 failed once.** The prefix stand-in logged a 502 for `/api/site` that the browser never saw. The page had abandoned the read when the test navigated, and the stand-in recorded its own destroyed upstream as a 502. Fixed in the stand-in: it now records 499, "client closed request", mirroring the page-side `ERR_ABORTED` rule. The suite was then rerun whole for the screenshots.
 - **The retaken Machine-tab screenshot showed a regression of mine.** The long "Available to new work, by …" label widened the facts grid's `max-content` column and pushed every figure off-screen. `toContainText` passed regardless. Fixed: the basis is a small line under the label, and the column is `fit-content(18em)`. A `toBeInViewport()` check on every figure was added and mutation-checked. The review Tower showed the broken layout from about 19:17Z until the fix (it re-reads the template on every request).
+
+## The owner's addition: the Site Manager knows what Codev is (2 Dec, 20:05Z on)
+
+- The architect held the push for it.
+  - **(1)** The role gains "What Codev is", before the responsibilities, with its facts from the shipped CLAUDE.md template and skills.
+  - **(2)** `prepareSiteManagerHome` writes the role and the package's afx and codev skills into the home on every launch, using codev init's `copySkills` with a new `names` filter. A missing skill fails the launch.
+  - Spec R2 is amended; docs and skill hashes are updated.
+- Launch test: 15/15. Mutation-checked: no skill write fails 8 tests; no section fails 3. The scaffold and init tests are unchanged (22/22).
+- **By hand on the review Tower (real claude, fresh session after `afx manager restart`):**
+  - "What is Codev, and what is a builder?" was answered correctly from the role, with no tool call.
+  - "Which flags does afx workspace remove take?" invoked the afx Skill from its home (`…/site-manager/.claude/skills/afx`), then ran `--help`, and gave the right flags.
+  - My transcript waiter watched the old session file, since the restart began a new one; the answers were read from the new transcript.

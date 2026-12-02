@@ -502,6 +502,8 @@ function copyDirRecursive(src: string, dest: string): void {
 
 interface CopySkillsOptions {
   skipExisting?: boolean;
+  /** Only these skills (by directory name); every skill when absent. */
+  names?: readonly string[];
 }
 
 interface CopySkillsResult {
@@ -527,7 +529,7 @@ export function copySkills(
   skeletonDir: string,
   options: CopySkillsOptions = {}
 ): CopySkillsResult {
-  const { skipExisting = false } = options;
+  const { skipExisting = false, names } = options;
   const copied: string[] = [];
   const skipped: string[] = [];
   const directoriesCreated: string[] = [];
@@ -547,6 +549,7 @@ export function copySkills(
 
     for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
+      if (names && !names.includes(entry.name)) continue;
 
       const destSkillDir = path.join(skillsDir, entry.name);
       const relativeSkillDir = `${relativeSkillsDir}/${entry.name}/`;

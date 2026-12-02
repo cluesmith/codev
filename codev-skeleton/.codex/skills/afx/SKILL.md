@@ -372,6 +372,7 @@ not verdicts. A figure that cannot be read says why.
 The **Site Manager** is this machine's own agent: one per Tower, in no workspace, running in
 `~/.agent-farm/site-manager/` on the harness in `shell.siteManager` (else `shell.architect`) of
 `~/.codev/config.json`. Tower starts it when Tower starts, unless `siteManager.enabled` is false.
+On every launch Tower writes its role and the `afx` and `codev` skills into that directory.
 It sets up and tears down workspaces, watches what they share, keeps Codev and the harnesses fit,
 and answers questions about the machine. Reach it with `afx send manager "…"`.
 
