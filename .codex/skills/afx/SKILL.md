@@ -359,7 +359,8 @@ afx site                        # How this machine stands, in one call
 afx site --json                 # The same figures as JSON (GET /api/site)
 ```
 
-Load averages and CPUs; memory (free as the OS reports it), fleet RSS and RSS by workspace; disk
+Load averages and CPUs; memory available to new work (on macOS from the kernel's memory-status
+level, as `memory_pressure` reports it; never the free pages alone), fleet RSS and RSS by workspace; disk
 free and total for each volume that holds a workspace or the agent-farm directory (each volume
 once); each workspace with its live agents and its repository (`origin`, never with a credential);
 the installed Codev version; each harness, installed and signed in, from `codev doctor`'s checks
@@ -371,6 +372,7 @@ not verdicts. A figure that cannot be read says why.
 The **Site Manager** is this machine's own agent: one per Tower, in no workspace, running in
 `~/.agent-farm/site-manager/` on the harness in `shell.siteManager` (else `shell.architect`) of
 `~/.codev/config.json`. Tower starts it when Tower starts, unless `siteManager.enabled` is false.
+On every launch Tower writes its role and the `afx` and `codev` skills into that directory.
 It sets up and tears down workspaces, watches what they share, keeps Codev and the harnesses fit,
 and answers questions about the machine. Reach it with `afx send manager "…"`.
 

@@ -70,7 +70,7 @@ export function machineAvailableMemoryDeps(total: number): AvailableMemoryDeps {
     platform: process.platform,
     total,
     memorystatusLevel: async () =>
-      (await execFileAsync('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_level'], { timeout: 5000 })).stdout,
+      (await execFileAsync('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_level'], { timeout: 5000, windowsHide: true })).stdout,
     processAvailableMemory: () => process.availableMemory(),
   };
 }
