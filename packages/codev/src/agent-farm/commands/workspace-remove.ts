@@ -203,7 +203,10 @@ async function inspectWorktree(entry: WorktreeEntry, repo: string, ctx: InspectC
   }
 
   const ignored = await ctx.git(entry.path, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z']);
-  if (ignored.ok) {
+  if (!ignored.ok) {
+    // The report could not say what removal deletes beyond the tracked work: a git failure, so unsaved.
+    ctx.unsaved.push(`${where}: its ignored files cannot be listed (${ignored.error})`);
+  } else {
     const entries = ignored.stdout.split('\0').filter((e) => e !== '');
     if (entries.length > 0) ctx.ignored.push({ where, entries });
   }

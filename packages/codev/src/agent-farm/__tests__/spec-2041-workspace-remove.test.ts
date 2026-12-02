@@ -39,6 +39,7 @@ const {
   parseStatusZ,
   parseWorktreeList,
   parseGitlinks,
+  runGit,
 } = await import('../commands/workspace-remove.js');
 const { removeWorktreeDirectory } = await import('../lib/worktree-links.js');
 const { runAgentFarm } = await import('../cli.js');
@@ -380,6 +381,33 @@ describe('Spec 2041 — unsaved work: refused unless --force', () => {
     const forced = await workspaceRemove({ workspace: plain, yes: true, force: true }, deps(stand.tower));
     expect(forced.outcome).toBe('removed');
     expect(fs.existsSync(plain)).toBe(false);
+  });
+
+  // Every git command the inspection runs, failing alone on an otherwise clean workspace with a
+  // branch and a detached worktree outside it (so `rev-list` runs for both): each failure is
+  // unsaved work.
+  it.each([
+    ['rev-parse --show-toplevel', ['rev-parse'], /not a git repository, or git failed \(injected\)/],
+    ['remote', ['remote'], /its remotes cannot be listed \(injected\)/],
+    ['for-each-ref', ['for-each-ref'], /its branches cannot be listed \(injected\)/],
+    ['rev-list', ['rev-list'], /cannot be checked \(injected\)/],
+    ['stash list', ['stash'], /its stashes cannot be listed \(injected\)/],
+    ['worktree list', ['worktree'], /its worktrees cannot be listed \(injected\)/],
+    ['status', ['status'], /its changes cannot be checked \(injected\)/],
+    ['ls-files --ignored', ['ls-files', '--others', '--ignored'], /its ignored files cannot be listed \(injected\)/],
+    ['ls-files --stage', ['ls-files', '--stage'], /its submodules cannot be listed \(injected\)/],
+  ])('git %s failing counts as unsaved, and removal is refused without --force', async (_name, prefix, expected) => {
+    const ws = cleanWorkspace();
+    git(ws, 'worktree', 'add', '-q', '--detach', path.join(root, 'outside-worktree'));
+    const stand = standInTower([ws]);
+    expect((await inspectRemoval(ws, deps(stand.tower))).unsaved).toEqual([]);
+    const failing = async (cwd: string, args: string[]) =>
+      prefix.every((word, i) => args[i] === word) ? { ok: false as const, error: 'injected' } : runGit(cwd, args);
+
+    const report = await inspectRemoval(ws, deps(stand.tower, { git: failing }));
+    expect(report.unsaved.some((line) => expected.test(line))).toBe(true);
+    await expect(workspaceRemove({ workspace: ws, yes: true }, deps(stand.tower, { git: failing }))).rejects.toThrow(/has unsaved work .*; --force removes it anyway/);
+    expect(fs.existsSync(path.join(ws, 'README.md'))).toBe(true);
   });
 });
 

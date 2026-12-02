@@ -971,3 +971,29 @@ only.
 - Tower still keeps one value for its lifetime by reading it once at start, as its ownership claim
   already does.
 - The guard stays either way: it is what catches the next route nobody thought of.
+
+### Phase 8 consultation, iteration 1 (codex REQUEST_CHANGES, claude APPROVE)
+
+- porch's checks: the third full-suite run this phase passed (build 14 s, suite 232 s). The first
+  was the incident above; I stopped the second.
+- codex, REQUEST_CHANGES: a failing `git ls-files --others --ignored` was skipped silently, but the
+  spec counts any git failure as unsaved. **Changed.** It is now unsaved ("its ignored files cannot
+  be listed"). The test is table-driven over all nine git commands the inspection runs (rev-parse,
+  remote, for-each-ref, rev-list, stash, worktree list, status, ls-files --ignored, ls-files
+  --stage). Each case fails one command on an otherwise clean workspace that has a detached
+  worktree outside it, and checks it is unsaved and refused without `--force`. 34/34.
+- claude, APPROVE, with notes:
+  1. On Windows every link or junction in the tree is a refusal no flag overrides. Codev's runnable
+     worktrees (`createWorktreeLink`) and pnpm's `node_modules` make junctions there, so removal
+     would refuse such workspaces outright. **No change: this is the approved spec** (open point 5
+     and test 18 say "a junction or other reparse point", refused always). It goes to the
+     architect as a spec question. The alternative: treat Windows links as POSIX ones (removed as
+     links, never followed, which `removeWorktreeDirectory` already does), and keep refusing volume
+     mount points, which libuv stats through and so read as another device.
+  2. A target that is the Site Manager's home gets two refusal lines (its home, and inside the
+     agent-farm directory). No change: both are true, and each refuses on its own.
+  3. An entry that cannot be read is a refusal, so the check is sensitive to a file vanishing
+     mid-walk. No change: the workspace must be stopped first, and a refusal is the safe side.
+  4. The report goes to `console.log` while status lines go through `logger`. No change: the report
+     is the command's output on stdout, as with `afx site`.
+  5. PR, Windows workflow and the by-hand pass are still open, as expected at this point.
