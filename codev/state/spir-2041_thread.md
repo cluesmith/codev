@@ -113,3 +113,14 @@ tab 10 s refresh, Windows volumes in test 8. Architect additions taken: reposito
 (userinfo stripped), Codev version, harness installed/signed-in via doctor's checks moved into a
 shared module (they are spawnSync with 10 s timeouts today, so Tower runs them off the request
 path, cached ≤10 min); ?pane=manager / ?pane=tabs single-pane URL forms (a flag, so in).
+
+### Plan, iteration 1 (2026-12-02)
+
+Plan written: 10 phases → after review 11 (phase 7 split into setup / removal). PR 1 = phases
+1–8, PR 2 = phases 9–11 on builder/spir-2041-page cut from origin/main after PR 1 merges (role's
+sequential-PR rule; architect decides if phase 8 ends before the merge). Review catches worth
+remembering: getAllKnownWorkspacePaths also lists workspaceTerminals keys (so the SM handle must
+live outside that map); copy-dashboard does `rm -rf dashboard-dist` (pane built into
+apps/web/dist/pane/ after the dashboard build); editing afx SKILL.md needs regenerated
+shipped-skill-hashes; peer sender/receiver treat any non-architect kind as an id (new kind must be
+refused explicitly); doctor() is already async so the shared harness checks are async-only.

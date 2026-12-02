@@ -18,13 +18,20 @@ The spec's decided approaches, in build order:
   frame. The left column mounts a small pane built from `apps/web` (reusing `Terminal`). The
   right column holds a plain tab bar: Home (today's page) and Machine (`/api/site`).
 
-The work lands as **two pull requests**, as the spec requires.
-- **Pull request 1, the Site Manager:** phases 1–7 on `builder/spir-2041`. It opens after phase 7.
-- **Pull request 2, the landing page:** phases 8–10 on `builder/spir-2041-page`, cut from pull
-  request 1's head (`git checkout -b builder/spir-2041-page`) so work continues while pull
-  request 1 is reviewed. It is rebased onto `main` once pull request 1 merges (merged with
-  `--merge`, so the rebase is clean). When pull request 1 merges is the architect's and owner's
-  call; pull request 2 is not opened for review before then.
+The work lands as **two pull requests**, as the spec requires, under this one porch project.
+- **Pull request 1, the Site Manager:** phases 1–8 on `builder/spir-2041`. It opens after
+  phase 8 and is recorded with `porch done 2041 --pr N --branch builder/spir-2041`, which records
+  it without advancing a phase. Whether to merge it is the human's decision, relayed by the
+  architect. The merge is recorded with `porch done 2041 --merged N`.
+- **Pull request 2, the landing page:** phases 9–11. Its branch, `builder/spir-2041-page`, is cut
+  as the builder role prescribes for sequential pull requests:
+  `git fetch origin main && git checkout -b builder/spir-2041-page origin/main`, once pull
+  request 1 has merged. If pull request 1 is still in review when phase 8 ends, I tell the
+  architect and ask whether to wait or to stack the branch on pull request 1's head; that is the
+  architect's call. Porch's review phase and `pr` gate then cover pull request 2.
+
+Paths: bare `servers/`, `commands/`, `db/`, `utils/`, `lib/` and `peer/` are under
+`packages/codev/src/agent-farm/`; every other path is written in full.
 
 Machine care applies to every phase. The full suite runs at most once per phase, and only below
 load 12. Targeted test files run while working. Tower restarts are proven only in test Towers
@@ -39,9 +46,12 @@ and the two-Tower harness, never on the live Tower. UI is verified in a browser 
 | Test switch | `CODEV_TOWER_SITE_MANAGER=off` disables it whatever the config says. `CODEV_TOWER_SITE_MANAGER_COMMAND=<cmd>` replaces its command with a stub. Every test launcher sets `off` unless the test asks for a stub |
 | Grace period for *not ready* | 45 s from launch. Phase 4 measures claude and codex cold starts in a fresh directory and records them in the review. If a measured cold start plus 50% exceeds 45 s, the figure rises, never above 60 s |
 | Tower routes | `GET /api/site-manager` (state); `POST /api/site-manager/start`, `/stop`, `/restart`; `GET /api/site`; `POST /api/workspaces/remove-records` (purge after deletion; called only by `afx workspace remove`) |
-| Pane assets | A separate Vite build (`apps/web/vite.pane.config.ts`) emits one self-contained `site-manager-pane.js` and `site-manager-pane.css` (no code splitting) into `dashboard-dist/pane/`. They are served by a new route `GET /pane/<file>`, limited to that directory |
+| Pane assets | A second Vite build (`apps/web/vite.pane.config.ts`) runs after the dashboard's build. It emits one self-contained `site-manager-pane.js` and `site-manager-pane.css` (no code splitting) into `apps/web/dist/pane/` without emptying `dist`. `copy-dashboard` then carries them into `packages/codev/dashboard-dist/pane/`. They are served by a new route `GET /pane/<file>`, limited to that directory |
 | Pane API | The pane's script defines `window.codevSiteManagerPane = { mount(el), update(state) }`. `tower.html` calls `update` from its existing 5 s `/api/status` poll |
-| Harness checks | Move out of `commands/doctor.ts` into `packages/codev/src/lib/harness-checks.ts`, with a sync API (doctor, unchanged output) and an async one (Tower) over the same configs |
+| Harness checks | Move out of `packages/codev/src/commands/doctor.ts` into `packages/codev/src/lib/harness-checks.ts`, async only (doctor is already async). The caller passes `{ root, env }`: doctor passes its workspace root and dotenv env, keeping the #1323 guard; Tower passes no root and its own env |
+| Live terminal handle | The Site Manager's live terminal is held in `servers/site-manager.ts`, never in `workspaceTerminals`, whose keys `getAllKnownWorkspacePaths` lists as workspaces |
+| Role resolution | A dedicated two-step resolver: `~/.codev/roles/site-manager.md`, then the package skeleton. It never calls `resolveCodevFile(homedir)`, which would add `~/codev/` and a home-rooted cache, and no Site Manager code path calls `findWorkspaceRoot()` |
+| Readiness sampling | `servers/site-manager.ts` classifies the Site Manager terminal's screen mirror (the buffer the render gate reads, through `classifyBuffer`) every 1 s from each launch until it is ready. Once *not ready*, every 5 s, so it can flip to *running*. It stops sampling once running |
 | Machine refresh | Tower re-runs the harness checks at startup, then at most every 10 min. The Machine tab polls `/api/site` every 10 s while shown and visible |
 
 ## Phases (Machine Readable)
@@ -55,10 +65,11 @@ and the two-Tower harness, never on the live Tower. UI is verified in a browser 
     {"id": "phase_4", "title": "Lifecycle states and controls"},
     {"id": "phase_5", "title": "Mail to and from the Site Manager"},
     {"id": "phase_6", "title": "Site status"},
-    {"id": "phase_7", "title": "Workspace setup and removal"},
-    {"id": "phase_8", "title": "The Site Manager pane"},
-    {"id": "phase_9", "title": "Two-pane landing page with machine tabs"},
-    {"id": "phase_10", "title": "Cloud proxy and parity coverage"}
+    {"id": "phase_7", "title": "Workspace setup"},
+    {"id": "phase_8", "title": "Workspace removal"},
+    {"id": "phase_9", "title": "The Site Manager pane"},
+    {"id": "phase_10", "title": "Two-pane landing page with machine tabs"},
+    {"id": "phase_11", "title": "Cloud proxy and parity coverage"}
   ]
 }
 ```
@@ -79,8 +90,18 @@ safe with such rows present. Nothing creates them yet.
 - `packages/codev/src/agent-farm/db/migrations.ts`: v22, two table rebuilds and the
   `site_manager` table; `GLOBAL_CURRENT_VERSION = 22`.
 - `packages/codev/src/agent-farm/db/schema.ts`: fresh schema equal to the migrated one.
-- `packages/codev/src/agent-farm/db/types.ts`: `workspace_path: string | null` on session and
-  mail rows; `type` adds `'site-manager'`.
+- Row and type definitions:
+  - `servers/tower-types.ts`: `DbTerminalSession.workspace_path: string | null`;
+  - `packages/sdk/src/tower-client.ts`: `TerminalType` adds `'site-manager'`;
+  - the mailbox row type: `workspace_path: string | null`.
+- The nullable type forces compiler-driven edits beyond the audit, so this phase is larger than
+  its reader list:
+  - `servers/tower-routes.ts` (about 5 sites);
+  - `servers/mailbox-delivery.ts` (about 5);
+  - `peer/receiver.ts` (2);
+  - `state.ts`;
+  - `servers/tower-terminals.ts` (about 16).
+  Each becomes a filter or a narrowing, never a cast that hides NULL.
 - Reader audit, an explicit `workspace_path IS NOT NULL` filter or a machine-scope branch in each:
   - `servers/tower-instances.ts` (`getAllKnownWorkspacePaths`, `getKnownWorkspacePaths`);
   - `servers/tower-terminals.ts` (reconcile: a machine-scope row is left untouched until phase 3
@@ -89,10 +110,10 @@ safe with such rows present. Nothing creates them yet.
   - `lib/builder-lookup.ts`;
   - `db/canonicalize-workspace-paths.ts`;
   - `commands/attach.ts`;
-  - `db/consolidate.ts`;
   - `servers/shellper-husk-sweep.ts` (confirm pid-only; no change expected).
   - Plus any reader the audit finds: every `FROM terminal_sessions` and `FROM mailbox` outside
-    `WHERE workspace_path = ?` / `WHERE id = ?`.
+    `WHERE workspace_path = ?` / `WHERE id = ?`. Already checked and safe: `lib/builder-activity.ts`
+    (scoped by workspace). `db/consolidate.ts` reads neither table.
 - Tests:
   - `__tests__/spec-2041-migration-v22.test.ts`;
   - `__tests__/spec-2041-machine-scope-readers.test.ts`.
@@ -147,6 +168,10 @@ know it is the Site Manager.
     workspace; address it as `manager`". Delivery itself comes in phase 5; until then a
     `site-manager` address is refused as not yet deliverable.
   - `commands/send.ts` and the VS Code extension's address code: handle the kind, with no UI.
+  - The peer seam: `peer/sender.ts` (outbound) and `peer/receiver.ts` / `peer/contract.ts`
+    (inbound wire decoding). These branch `kind === 'architect' ? … : <id>` today. The new kind
+    is refused explicitly at both seams, as not yet deliverable across Towers, and never falls
+    into the id branch.
 - Reservation:
   - `commands/workspace-name.ts`;
   - `commands/workspace-add-architect.ts` / `sdk/architect-name.ts`;
@@ -157,7 +182,10 @@ know it is the Site Manager.
   - `packages/sdk/src/__tests__/address-site-manager.test.ts`;
   - `__tests__/spec-2041-reservation.test.ts`;
   - `__tests__/spec-2041-whoami.test.ts`;
-  - an `address-conformance.test.ts` row for the new kind.
+  - rows for the new kind in both conformance suites: `__tests__/address-conformance.test.ts` and
+    `apps/vscode/src/__tests__/address-conformance.test.ts`;
+  - a peer seam test: an outbound and an inbound `site-manager` address are refused with the
+    not-yet-deliverable message.
 
 #### Deliverables
 
@@ -193,6 +221,7 @@ resumes it, and never reaps it as a husk. Test Towers never start a real harness
     harness (`shell.siteManager` → `shell.architect` → default, and `shell.siteManagerHarness` →
     `shell.architectHarness` → detection, through `HarnessProvider`, from machine config only);
   - writes the role file and spawns the persistent terminal with the identity variable;
+  - holds the live terminal handle itself, never in `workspaceTerminals`;
   - persists the session row and the identity record;
   - applies the crash-loop guard architects use, and resumes on Claude from the stored id;
   - honours `siteManager.enabled` and the test switch.
@@ -204,13 +233,13 @@ resumes it, and never reaps it as a husk. Test Towers never start a real harness
   (`shellper-main.js` + session id + cwd = home + `CODEV_SITE_MANAGER`).
 - `servers/tower-server.ts`: start the Site Manager after `reconcileTerminalSessions()`, never
   blocking or failing Tower's start.
-- `utils/config.ts` / `lib/config.ts`: the keys `siteManager.enabled`,
+- `utils/config.ts` and `packages/codev/src/lib/config.ts`: the keys `siteManager.enabled`,
   `siteManager.workspacesDir`, `shell.siteManager` and `shell.siteManagerHarness`, read from
   machine config only.
-- `utils/roles.ts`: resolve `site-manager` from `~/.codev/roles/` and then the package skeleton,
-  with no workspace.
+- `utils/roles.ts`: the dedicated two-step resolver for `site-manager` (`~/.codev/roles/`, then
+  the package skeleton). It is not `resolveCodevFile`.
 - `codev-skeleton/roles/site-manager.md` (new): the role prompt the spec describes. It names
-  commands that phases 4–7 add in the same pull request.
+  commands that phases 4–8 add in the same pull request.
 - Test launchers set `CODEV_TOWER_SITE_MANAGER=off`:
   - `__tests__/helpers/tower-test-utils.ts`;
   - `__tests__/helpers/two-towers.ts`;
@@ -221,7 +250,14 @@ resumes it, and never reaps it as a husk. Test Towers never start a real harness
 - Tests:
   - `__tests__/spec-2041-site-manager-session.e2e.test.ts` (a stub harness script under
     `__tests__/helpers/`);
-  - `__tests__/spec-2041-session-holder.test.ts`.
+  - `__tests__/spec-2041-session-holder.test.ts`;
+  - `__tests__/spec-2041-site-manager-config.test.ts`. It covers the command and harness fallback
+    chains (`siteManager` → architect → default). A project's and a workspace-local config that
+    set `shell.architect` or `shell.siteManager` change nothing for the Site Manager. Neither the
+    role resolver nor the home's role file depends on a workspace;
+  - `packages/codev/src/__tests__/spec-2041-site-manager.windows.test.ts`, Windows-gated (after
+    `tower-lifecycle.windows.test.ts`): the home directory, spawn and reconnect (spec test 8's
+    first half).
 
 #### Deliverables
 
@@ -243,6 +279,9 @@ resumes it, and never reaps it as a husk. Test Towers never start a real harness
 - [ ] Test 6's Tower half (`/api/workspaces`, `/api/status`, `afx workspace list`).
 - [ ] Test 15b.
 - [ ] The test-switch conformance test.
+- [ ] The configuration-precedence test.
+- [ ] With a live Site Manager, neither `getAllKnownWorkspacePaths` nor the `workspaceTerminals`
+      keys contain its home or an empty key.
 - [ ] Build passes; the full suite passes once.
 
 #### Test Plan
@@ -267,8 +306,8 @@ from the CLI.
   - the states `starting | running | not-ready | stopped | off | failed`, with `reason`,
     `readinessKnown`, `since` and `terminalId`;
   - readiness through the render gate's screen classification (`empty` against
-    `no-composer-marker`), launch-scoped, with the grace period above and one notification
-    broadcast through the existing notifications;
+    `no-composer-marker`), sampled as fixed above and launch-scoped, with the grace period above
+    and one notification broadcast through the existing notifications;
   - start, stop and restart serialised behind one lock, and idempotent.
 - `servers/tower-routes.ts`: the `/api/site-manager` routes; `siteManager` in `/api/status`.
 - `commands/manager.ts` (new) and `cli.ts`: `afx manager start|stop|restart|status [--json]|attach`.
@@ -322,7 +361,8 @@ qualified address, and no machine-scope mail is ever stuck without a reason.
   - `afx://<this-tower>/manager` resolves locally, and another Tower's is refused as not yet
     deliverable.
 - `servers/mailbox-delivery.ts`, `mailbox-wiring.ts`, `session-submit.ts`: resolve the live
-  session for `(machine scope, manager)`; delivery goes through the gate and the submit lock as
+  session for `(machine scope, manager)` through `resolveLiveSessionForAgent`'s machine-scope
+  branch, which reads the handle held by `site-manager.ts`; delivery goes through the gate and the submit lock as
   for any agent.
 - The held response and held-mail notice add "not ready" detail while the Site Manager is not
   ready. The reason stays `busy`.
@@ -364,8 +404,10 @@ One call tells the Site Manager, and later the Machine tab, how the machine stan
 #### Files to Create / Modify
 
 - `packages/codev/src/lib/harness-checks.ts` (new): the claude, codex and opencode install and
-  sign-in checks, moved out of `commands/doctor.ts`, in sync and async forms.
-- `commands/doctor.ts`: calls the moved checks; its output is unchanged.
+  sign-in checks, moved out of `packages/codev/src/commands/doctor.ts`, async only. They take
+  `{ root, env }` and spawn without blocking the event loop.
+- `packages/codev/src/commands/doctor.ts`: awaits the moved checks with its workspace root and
+  dotenv env, as today; the #1323 test-isolation guard is kept; its output is unchanged.
 - `servers/site-status.ts` (new):
   - load and CPU count;
   - memory, fleet RSS and RSS by workspace from `process-census.ts`;
@@ -378,12 +420,14 @@ One call tells the Site Manager, and later the Machine tab, how the machine stan
   - the Site Manager's state.
   - An unreadable metric is `null` with a reason.
 - `servers/tower-routes.ts`: `GET /api/site`, behind the key.
-- `commands/site.ts` (new) and `cli.ts`: `afx site [--json]`.
+- `commands/site.ts` (new) and `packages/codev/src/agent-farm/cli.ts`: `afx site [--json]`.
 - Tests:
   - `__tests__/spec-2041-site-status.test.ts`;
   - `__tests__/spec-2041-strip-userinfo.test.ts`;
   - `__tests__/spec-2041-harness-checks.test.ts` (stub CLIs on `PATH`; doctor's output compared
-    before and after the move).
+    before and after the move);
+  - the Windows-gated test from phase 3 gains `/api/site`'s volumes, told apart by device id on
+    a real Windows volume (spec test 8's second half).
 
 #### Deliverables
 
@@ -406,39 +450,75 @@ device, an unreadable `statfs` and missing census data. The userinfo stripper is
 https, http, ssh and scp forms, and on ones with no userinfo. e2e test: `GET /api/site` on a
 test Tower, with and without the key.
 
-### Phase 7: Workspace setup and removal
+### Phase 7: Workspace setup
 
-**Dependencies**: Phase 6 (setup and removal take workspace facts from the same helpers)
+**Dependencies**: Phase 3 (config keys)
 
 #### Objective
 
-The Site Manager can set up a workspace from a repository and remove one safely. That completes
-pull request 1.
+The Site Manager can set up a workspace from a repository in one command, and no source it is
+handed can make git run a command.
 
 #### Files to Create / Modify
 
 - `commands/workspace-setup.ts` (new):
-  - the source allowlist, with refusals before git runs;
-  - the destination rules;
+  - the source allowlist (https, ssh, scp form, absolute local path), with refusals before git
+    runs: remote-helper forms, other schemes, a leading `-`;
+  - the destination rules (`<dir>` or `siteManager.workspacesDir/<name>`, a safe single
+    component inside it, and a destination that must not exist);
   - `git clone` through `spawn` in argument form, no shell, `--` before the source, and
     `GIT_ALLOW_PROTOCOL=https:ssh:file` plus `protocol.ext.allow=never`;
   - launch through `POST /api/launch`;
-  - failure handling as the spec states.
+  - failure handling as the spec states: a failed clone removes what it created and registers
+    nothing; a failed launch leaves the clone and exits non-zero with the path and error.
+- `packages/codev/src/agent-farm/cli.ts`: `afx workspace setup <repo> [<dir>]`.
+- Tests: `__tests__/spec-2041-workspace-setup.test.ts` (a local bare repository, every refusal
+  form, a spy on `spawn`).
+
+#### Deliverables
+
+- [ ] `afx workspace setup`, as the spec states.
+
+#### Acceptance Criteria
+
+- [ ] Test 17.
+- [ ] `ext::sh -c …`, another `<transport>::` form and a `-`-leading source never reach git
+      (asserted with the spy).
+- [ ] Build passes; the full suite passes once.
+
+#### Test Plan
+
+Unit tests on temporary directories and a local bare repository. An e2e test: setup → launched →
+appears in `afx workspace list` and `/api/workspaces`.
+
+### Phase 8: Workspace removal
+
+**Dependencies**: Phase 6, Phase 7
+
+#### Objective
+
+The Site Manager can remove a workspace without ever deleting work it should not, and Tower's
+records follow only once the directory is gone. That completes pull request 1.
+
+#### Files to Create / Modify
+
 - `commands/workspace-remove.ts` (new):
   - dry run by default;
   - the always-refused list: running (live terminal, session row or known process), symlinked
     target, home and root, the Site Manager's home, the agent-farm directory, a target nested in
     or containing another workspace, and mount points and reparse points found by walking the
     tree with `lstat`, comparing `dev` and checking reparse attributes on Windows;
-  - the unsaved-work checks from local refs only;
+  - the unsaved-work checks from local refs only, across builder worktrees and submodules;
   - re-checks at `--yes`;
   - deletion that never follows a link or crosses a device;
   - then `POST /api/workspaces/remove-records`;
   - partial-failure reporting.
-- `servers/tower-routes.ts` and `servers/tower-instances.ts`: the purge route. It removes the
-  registry entry, the architect and builder records, session rows, file tabs, cron state and
-  peer grants, and dismisses held mail. It refuses a workspace that is running.
-- `cli.ts`: `afx workspace setup <repo> [<dir>]` and
+- `servers/tower-routes.ts` and `servers/tower-instances.ts`: the purge route. It checks for
+  itself that the workspace's directory no longer exists and that the workspace is not running,
+  and refuses otherwise, whatever the caller did before. It removes the registry entry, the
+  architect and builder records, session rows, file tabs, cron state and peer grants, and
+  dismisses held mail.
+- `packages/codev/src/agent-farm/cli.ts`:
   `afx workspace remove <workspace> [--yes] [--force]`.
 - Documentation, mirrored in both trees:
   - `.claude/skills/afx/SKILL.md`, `.codex/skills/afx/SKILL.md` and their copies in
@@ -446,22 +526,23 @@ pull request 1.
   - `codev/resources/commands/agent-farm.md` and
     `codev-skeleton/resources/commands/agent-farm.md`.
   - They gain `afx manager`, `afx site` and `afx workspace setup|remove`.
+  - `packages/codev/src/lib/shipped-skill-hashes.ts`, regenerated with
+    `pnpm --filter @cluesmith/codev generate-skill-hashes`.
 - Tests:
-  - `__tests__/spec-2041-workspace-setup.test.ts` (a local bare repository; refusal forms);
-  - `__tests__/spec-2041-workspace-remove.test.ts` (temp trees with each refusal case; a mount
-    point is simulated by an injected `lstat` on platforms where a real one cannot be made in a
-    test).
+  - `__tests__/spec-2041-workspace-remove.test.ts` (temp trees for each refusal case; a mount
+    point is simulated by an injected `lstat` where a real one cannot be made in a test);
+  - `__tests__/spec-2041-purge-route.test.ts` (refuses while the directory exists or the
+    workspace runs; purges every record kind once it is gone).
 
 #### Deliverables
 
-- [ ] `afx workspace setup` and `afx workspace remove`, as the spec states.
-- [ ] The purge route.
-- [ ] Command documentation in both trees.
+- [ ] `afx workspace remove` and the purge route, as the spec states.
+- [ ] Command documentation in both trees, with regenerated skill hashes.
 
 #### Acceptance Criteria
 
-- [ ] Tests 17 and 18.
-- [ ] `ext::sh -c …` never reaches git (asserted with a spy on `spawn`).
+- [ ] Test 18.
+- [ ] The purge route refuses a workspace whose directory still exists.
 - [ ] Build passes; the full suite passes once.
 - [ ] **Pull request 1 is opened**, with the Windows workflow dispatched on its branch
       (`suites=true`) and linked. The architect is told, and `porch done 2041 --pr N --branch
@@ -474,11 +555,12 @@ pull request 1.
 
 Unit tests on temporary trees and repositories: dirty, stashed, unpushed, detached, no remote,
 not git, a submodule, and a builder worktree. A fault-injection test for part-way deletion. An
-e2e test of setup → appears in `afx workspace list` → stop → remove `--yes` → gone from Recent.
+e2e test of setup → stop → remove `--yes` → gone from Recent and from every record table.
 
-### Phase 8: The Site Manager pane
+### Phase 9: The Site Manager pane
 
-**Dependencies**: Phase 4 (state contract and routes). It lives on `builder/spir-2041-page`.
+**Dependencies**: Phase 4 (state contract and routes). It is the first commit on
+`builder/spir-2041-page`.
 
 #### Objective
 
@@ -494,8 +576,14 @@ its state and controls. Tower serves it, and the workspace dashboard is unchange
   - the terminal at `<page directory>ws/terminal/<terminalId>`;
   - a live region for state changes;
   - `window.codevSiteManagerPane`.
-- `apps/web/vite.pane.config.ts` (new); `apps/web/package.json` build script; the copy step
-  into `packages/codev/dashboard-dist/pane/`.
+- `apps/web/vite.pane.config.ts` (new): `outDir: dist/pane`, `emptyOutDir: false`, one entry,
+  no code splitting, stable file names.
+- `apps/web/package.json`: `build` becomes `tsc -b && vite build && vite build -c
+  vite.pane.config.ts`. The dashboard's build empties `dist` first; the pane's build adds to it.
+- `packages/codev/package.json`: `copy-dashboard` copies all of `apps/web/dist`, so the pane
+  travels with it. The order is checked and left as it is.
+- `packages/codev/src/agent-farm/__tests__/e2e/dashboard-terminals.test.ts`: its `npm pack`
+  assertion also covers `dashboard-dist/pane/site-manager-pane.js`.
 - `servers/tower-routes.ts`: `GET /pane/<file>`, limited to the pane directory, with no traversal.
 - Tests:
   - `apps/web/src/pane/__tests__/SiteManagerPane.test.tsx` (each state's view and controls;
@@ -506,7 +594,8 @@ its state and controls. Tower serves it, and the workspace dashboard is unchange
 #### Deliverables
 
 - [ ] The pane bundle, with a stable name and no `eval`, `new Function` or `data:` fonts.
-- [ ] The `/pane/` route.
+- [ ] The `/pane/` route; with no pane built (a source checkout without a dashboard build) it
+      returns 404, and phase 10's page handles that.
 - [ ] The paste opt-out, with dashboard behaviour unchanged.
 
 #### Acceptance Criteria
@@ -521,11 +610,11 @@ its state and controls. Tower serves it, and the workspace dashboard is unchange
 
 React component tests with a mocked `fetch` and socket. A route unit test. The pane is mounted on
 a bare test page in Playwright to confirm it renders and connects to a stub Site Manager before
-phase 9 hosts it.
+phase 10 hosts it.
 
-### Phase 9: Two-pane landing page with machine tabs
+### Phase 10: Two-pane landing page with machine tabs
 
-**Dependencies**: Phase 6, Phase 8
+**Dependencies**: Phase 6, Phase 9
 
 #### Objective
 
@@ -552,10 +641,14 @@ Machine) on the right.
     - the active tab is kept in `localStorage`, with Home as the fallback;
   - **status poll:** the existing 5 s `/api/status` poll calls
     `codevSiteManagerPane.update(state)`;
+  - **pane missing:** if the pane's script fails to load, the left column says the pane is not
+    built and gives `afx manager attach` as the way in. The right pane works fully, so a person
+    who never uses the Site Manager loses nothing;
   - CSS for all of the above, in the page's own style.
 - Existing landing-page tests: change only what a test needs to find the right pane.
 - Tests (Playwright, `__tests__/e2e/`):
-  - `spec-2041-two-pane.test.ts` (19, 21, 22, 23, 24, 24a);
+  - `spec-2041-two-pane.test.ts` (19, 21, 22, 23, 24, 24a, and the pane-missing case with the
+    script blocked);
   - `spec-2041-machine-tab.test.ts` (19a, including a test-only third tab registered through the
     registry).
 
@@ -578,9 +671,9 @@ Playwright against a test Tower with a stub Site Manager and two workspaces. The
 accessibility-tree checks cover the tab list, the separator, the switch and the live region. The
 off, failed and stopped states are driven through the test switch and `/api/site-manager/stop`.
 
-### Phase 10: Cloud proxy and parity coverage
+### Phase 11: Cloud proxy and parity coverage
 
-**Dependencies**: Phase 9
+**Dependencies**: Phase 10
 
 #### Objective
 
@@ -603,7 +696,7 @@ That completes pull request 2.
 
 - [ ] Proxy and parity tests.
 - [ ] The architecture document updated.
-- [ ] **Pull request 2 opened** after pull request 1 merges, rebased onto `main`, with the
+- [ ] **Pull request 2 opened** after pull request 1 merges, on a branch based on `main`, with the
       Windows workflow dispatched and linked. The architect is asked for a check on cloud
       staging (the spec's constraint).
 
@@ -625,16 +718,19 @@ call it makes, or the URL it opens.
 | A reader missed by the phase 1 audit lists or kills the Site Manager | Medium | High | The audit greps every `FROM terminal_sessions` and `FROM mailbox`, with a test per reader. Phase 3's e2e tests run with a real machine-scope row through restart |
 | A test launcher misses the switch and a real harness starts in CI | Medium | Medium | Conformance test over all test sources (phase 3); the default in shared helpers |
 | The mailbox's 8 `workspace_path = ?` sites drift as code is added later | Medium | High | Machine-scope matching goes through one helper in `mailbox.ts`, and the phase 5 test greps for direct scope predicates |
-| Harness checks block Tower (`spawnSync`) | High if reused as-is | High | Async form in `harness-checks.ts`, run off the request path; test with a 10 s stub |
+| Harness checks block Tower (`spawnSync`) | High if reused as-is | High | The shared module is async only; it is run off the request path; test with a 10 s stub |
 | Readiness misclassifies a real prompt | Medium | Medium | Recorded real screens as fixtures; grace figure from measurement |
 | The pane's styles or globals clash with `tower.html`'s | Medium | Medium | Self-contained bundle, CSS scoped to the pane's root, one global (`codevSiteManagerPane`); Playwright checks today's page behaviour |
-| Pull request 2 drifts from `main` while pull request 1 waits | Medium | Low | Branch from pull request 1's head; rebase after the merge; pull request 1 merged with `--merge` |
+| Pull request 2 waits on pull request 1's merge | Medium | Low | The branch is cut from `main` after the merge, as the role prescribes; if phase 8 ends first, the architect decides whether to wait or stack |
+| The Site Manager is listed as a workspace through the in-memory map | Medium | High | Its handle lives in `site-manager.ts`, never in `workspaceTerminals`; phase 3 asserts it |
+| The pane is missing from the package (`copy-dashboard` runs `rm -rf dashboard-dist`) | Medium | Medium | The pane is built into `apps/web/dist/pane/` after the dashboard; the `npm pack` assertion covers it |
+| Purge runs before the directory is gone | Low | High | The purge route checks the directory's absence itself and refuses otherwise |
 | Machine load during test runs | Medium | Medium | Targeted runs while working; full suite once per phase, only below load 12 |
 
 ## Documentation Updates
 
 - `codev-skeleton/roles/site-manager.md`: new, phase 3. The skeleton only; no `codev/roles` copy.
-- The afx skill files (`.claude/` and `.codex/`, in both trees) and `resources/commands/agent-farm.md`
-  in both trees: phase 7.
-- `codev/resources/arch.md`: phase 10. Lessons are routed at review time.
+- The afx skill files (`.claude/` and `.codex/`, in both trees, with regenerated skill hashes) and
+  `resources/commands/agent-farm.md` in both trees: phase 8.
+- `codev/resources/arch.md`: phase 11. Lessons are routed at review time.
 - No README change; CLAUDE.md and AGENTS.md are unchanged.
