@@ -1,16 +1,43 @@
 id: '2045'
 title: tower-page-redesign-the-right-
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: phase_1
+    title: Site read contracts and SDK state helpers
+    status: in_progress
+  - id: phase_2
+    title: The decisions read, its parse cache, and the report's decisions fields
+    status: pending
+  - id: phase_3
+    title: The agents read and the report's owner field
+    status: pending
+  - id: phase_4
+    title: Shared Decisions pieces and the item deep link
+    status: pending
+  - id: phase_5
+    title: The Site view's model and reads
+    status: pending
+  - id: phase_6
+    title: The Site view in the pane bundle
+    status: pending
+  - id: phase_7
+    title: The pane's files under hashed URLs, cached and gzipped
+    status: pending
+  - id: phase_8
+    title: The Tower page shows Site, with its escape hatch; Home's controls removed
+    status: pending
+  - id: phase_9
+    title: End-to-end suite, screenshots, docs and the Windows run
+    status: pending
+current_plan_phase: phase_1
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-02T21:50:32.196Z'
-updated_at: '2026-12-02T22:15:26.678Z'
+updated_at: '2026-12-02T22:25:20.853Z'
