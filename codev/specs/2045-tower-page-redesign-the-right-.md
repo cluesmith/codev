@@ -223,7 +223,10 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
   asking builder prints what it asks.
   - **Finished builders** (phase `verified` or `complete`, or exited with a merged PR) fold into one
     line per architect, "N finished builders", which expands in place.
-  - **Stopped workspaces** are one collapsed group at the bottom, "Stopped workspaces · N".
+  - **Stopped workspaces** are one collapsed group at the bottom, "Stopped workspaces · N". When
+    any of them has open decisions, the group's own line says so, collapsed or not ("Stopped
+    workspaces · 36 · 2 with open decisions"), so they are not hidden one level down (the
+    architect's addition).
     Expanded, each is a row with its name (path as tooltip), an "N decisions" chip when its file
     has open items (R2), and one **Start** button, which starts it as today's Start does; a failed
     start says why beside the button. This is the only action button on the panel.
