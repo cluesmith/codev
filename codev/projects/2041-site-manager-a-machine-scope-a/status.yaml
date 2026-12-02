@@ -101,7 +101,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_5-iter1-claude.txt
 started_at: '2026-12-02T00:25:51.268Z'
-updated_at: '2026-12-02T10:46:33.684Z'
+updated_at: '2026-12-02T10:46:39.950Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     at: '2026-12-02T06:46:50.288Z'
@@ -117,3 +117,4 @@ context_refreshes:
     acknowledged_at: '2026-12-02T09:52:52.388Z'
   - boundary: plan-phase:phase_6
     at: '2026-12-02T10:46:33.684Z'
+    acknowledged_at: '2026-12-02T10:46:39.949Z'
