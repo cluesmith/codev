@@ -71,3 +71,6 @@ so porch's own two consult commands were run by hand with iter2 output names.
 - codex: setup destination must not exist and derived names are constrained; contracts' fields
   and state enum named, unreadable metrics `null` + reason, agents are live; removal defines
   "running" and never assumes stop left nothing; keyboard/assistive-technology requirements.
+- main (2026-12-02) endorsed running porch's two consult commands by hand at the pending gate and
+  asked that the review file say so. TODO for codev/reviews/2041-…: record it, and that porch has
+  no re-review path while a gate is pending (candidate porch improvement).
