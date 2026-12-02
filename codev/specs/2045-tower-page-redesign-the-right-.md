@@ -152,19 +152,34 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
 
 - [ ] **R2. One list of every open decision on this Tower**: the unruled items (no text yet under
   the `**Your word:**` line) under `## Open` in each running workspace's Decisions file, parsed by
-  the same parser the Decisions tab uses, from all workspaces together, **oldest first** by the
-  item's stamp (items with no readable stamp after the dated ones, in file order). It is the only
-  list of things waiting on the person's word. Porch gates and agents' questions are **not** rows
-  in it: a gate shows in the tree (R6), an asking agent in the tree (R8).
+  the same parser the Decisions tab uses, from all workspaces together. It is the only list of
+  things waiting on the person's word. Porch gates and agents' questions are **not** rows in it: a
+  gate shows in the tree (R7), an asking agent in the tree (R8).
+  - **Identity.** An item is identified by its workspace and its id together: ids such as
+    `main-14` repeat across workspaces. Expansion is keyed by that pair, and draft state is kept
+    per workspace (one draft store per workspace's document, as the tab keeps one for its file).
+  - **Running workspaces only**, as the issue defines the list: a stopped workspace's hub is not
+    there to act on a ruling. So the list is not silent about them, a stopped workspace's row
+    carries "N decisions" when the R12 count says it has open items.
+  - **Order**, deterministic: oldest stamp instant first; items with no instant (no stamp, or one
+    the parser could not convert) after all dated ones. Ties, and items with no instant, by
+    workspace name, then by the item's position in its file, last first (the file is written
+    newest first, so its last item is its oldest).
   - A row shows `workspace › item id`, the item's question, the recommendation when the item has
     options ("main recommends approve": the parser's recommended option, the first word on the
     `**Your word:**` line, credited to the architect the id's prefix names), its age (`formatAge`
     from the stamp), and the two icons. The row's Dashboard target is that workspace's Decisions tab
     scrolled to this item (R10); its IDE target is the workspace.
   - The header reads "Decisions · N open". Empty: one muted line, "No decisions are open."
-  - A workspace with no Decisions file contributes nothing and is not an error. A file Tower cannot
-    read or whose configured path is invalid contributes one muted line naming the workspace and
-    the reason, never a silent omission.
+  - A workspace with no Decisions file contributes nothing and is not an error.
+  - **A file that is not well formed** is shown as the tab shows it, never silently dropped. A
+    file Tower cannot read, or whose configured path is invalid or outside the workspace,
+    contributes no items and one muted line naming the workspace and the reason. A file-level
+    problem (`open-missing`, `open-multiple`, `ruled-multiple`) adds one muted line naming the
+    workspace and the problem, in the tab's own words, beside whatever items the parser still
+    gives. An item with its own problem (missing or duplicate id, a missing or repeated
+    `**Your word:**` line) is listed like any other unruled item; expanded, its card shows the
+    problem and is read-only, exactly as in the tab.
 - [ ] **R3. A row expands in place** to the item's body (rendered markdown, images, its questions
   and answers) and its ruling controls, using the **same** card, ruling form and draft handling the
   dashboard's Decisions tab uses, and the same rule route for that workspace
@@ -172,8 +187,11 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
   as one made in the tab, with the same confirmation behaviour: choose a word and/or write a
   comment, then **Submit**; a refusal shows on the card and keeps the draft. There is no second
   ruling path. The first row is expanded when the list has one item; otherwise all start collapsed.
-  An unsent draft survives the list's refreshes; a draft whose item stopped being writable is held
-  and shown, as the tab holds it.
+  An unsent draft survives the list's refreshes. A draft whose item left the list or stopped being
+  writable before it was sent (ruled elsewhere, edited, the file gone) is **held**, as the tab holds
+  it: shown at the top of the Decisions list, naming its workspace and item, read-only, with a
+  Discard button, until the person discards it. The Decisions list stays on screen while it holds
+  a held draft, even with no item open.
 - [ ] **R4. The list stays current without a reload.** Tower has no change signal for a Decisions
   file today (a ruling notifies the hub through its mailbox; an edit by hand or by the hub signals
   nothing), so the list re-reads at the Decisions tab's own cadence (2 s) **only while the Site tab
@@ -188,7 +206,8 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
   ("3 architects · 4 builders"; "1 architect · no builders"), an "N decisions" chip when it has open
   decisions, an "N asking" chip when agents in it are asking, and the two icons. Its full path is the
   row's tooltip (shown in full in the Machine tab); it is not printed on the row. A collapsed row
-  adds "idle 2 d" when nothing in it has worked for a day or more.
+  adds "idle 2 d" when none of its agents is working and its activity time (R8a) is a day old or
+  more.
 - [ ] **R6. Architect rows** under their workspace: state glyph, name, the word "architect", the
   state in words with its age ("Working · 2 min"; "Asking · wants permission: npm run deploy:preview ·
   4 min"), and the two icons. `main` first, then by name. A running workspace with no architect
@@ -205,9 +224,9 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
   - **Finished builders** (phase `verified` or `complete`, or exited with a merged PR) fold into one
     line per architect, "N finished builders", which expands in place.
   - **Stopped workspaces** are one collapsed group at the bottom, "Stopped workspaces · N".
-    Expanded, each is a row with its name (path as tooltip) and one **Start** button, which starts it
-    as today's Start does; a failed start says why beside the button. This is the only action
-    button on the panel.
+    Expanded, each is a row with its name (path as tooltip), an "N decisions" chip when its file
+    has open items (R2), and one **Start** button, which starts it as today's Start does; a failed
+    start says why beside the button. This is the only action button on the panel.
 - [ ] **R8. States** come from the served agent state through the SDK's helpers, so this page, the
   dashboard and the VS Code sidebar never disagree, shown as a glyph **and** a word, the shapes
   different as well as the colours:
@@ -222,9 +241,13 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
   - An agent Tower serves no state for reads by the SDK's PTY-silence rule: idle when silent past
     its threshold, otherwise working.
 - [ ] **R8a. Order.** Workspaces: those with open decisions first, then those with an agent asking,
-  then by most recent activity: the newest served-state change of any of its agents (not PTY
-  output, which would reorder rows every second); ties by name. Architects: `main` first, then by
-  name. Builders: asking, then at a gate, then working, then idle, then by id.
+  then by most recent activity; ties by name. A workspace's **activity time** is *now* while any of
+  its agents is working; otherwise the newest served-state change of its agents
+  (`agentState.since`, the moment each went idle, asking or exited; `lastDataAt` for an agent Tower
+  serves no state for). So a workspace at work ranks above one that just went idle, and working
+  workspaces tie and order by name rather than reshuffling on every PTY frame (PTY output is never
+  the clock). Architects: `main` first, then by name. Builders: asking, then at a gate, then
+  working, then idle, then by id.
 - [ ] **R8b. Expansion.** Expanded by default: every running workspace with an open decision, an
   agent asking, or an agent working; the others start collapsed to their row. What the person
   expands or collapses (workspaces, finished-builder folds, the stopped group) is remembered in the
@@ -254,10 +277,18 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
     page: every link opens another tab.
   - When the IDE server is not available, the IDE icon is shown disabled with the reason as its
     tooltip, not hidden.
+  - A row with no live terminal behind it (the "no architect" row, an architect that is not
+    running, an agent that exited) keeps both icons: its Dashboard icon opens the workspace's
+    dashboard without a tab, and is named so ("Open codev's dashboard"); its IDE icon opens the
+    workspace, or the builder's worktree for a builder row.
   - Each target is one small, separately tested function, so a third surface or a change of target
     is a local change.
-- [ ] **R10.** The dashboard accepts `?tab=decisions&item=<id>`: it opens the Decisions tab and
-  scrolls that item's card into view (an unknown id opens the tab alone).
+- [ ] **R10.** The dashboard accepts `?tab=decisions&item=<id>`: it opens the Decisions tab and,
+  once the tab's first document has arrived, scrolls that item's card into view and focuses it.
+  The shared card carries a stable anchor derived from its item id for this (today its ids come
+  from `useId()`). The item target is kept until that first document arrives, though the tab's
+  deep-link handling removes `tab` from the URL at once; an id the first document does not hold
+  opens the tab alone, and a failed first read keeps the target for the next one.
 - [ ] **R11.** If the Codev IDE does not accept a builder's worktree as its folder (the workbench or
   its sidebar refuses it), the architect is told before any fallback is chosen. (Expected to work:
   the IDE's sidebar already handles a window rooted at a worktree, #1809.)
@@ -289,13 +320,35 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
     "not known" otherwise (a builder's title then falls back to its `status.yaml` title, as the
     dashboard's does on a cold cache).
   - **The decisions read**: for each running workspace, whether it has a Decisions file, its
-    version, its unruled open items as the tab's parser gives them (so the shared card can render
-    them), and the reason when it cannot be read. Tower caches each file's parse by its modified
-    time and size, so a read with nothing changed costs one `stat` per file and no read or parse.
-    The R12 counts in `/api/site` come from the same cache.
-  - Both are machine-scope routes, reachable through Codev Cloud's proxy by relative URL, and fast
-    with 50 workspaces known and 15 running (measured in a test: well under the 2 s poll, no
-    process spawn, no network).
+    path and version, every item under `## Open` as the tab's parser gives it (ruled ones
+    included, so the shared draft handling can tell an item ruled elsewhere from one that is gone,
+    and word a held draft exactly as the tab does), the file-level problems, and the reason when it
+    cannot be read. The list shows the unruled items.
+  - **Caching.** Tower caches each file's parse by its modification time at the file system's full
+    resolution, its size and its inode, so a read with nothing changed resolves the configured path
+    and stats the file, and neither reads nor parses it. A file holding a date-less stamp (which the
+    parser reads as *today*) is re-parsed on every read, as the tab's route does, so ages and order
+    stay right across midnight. An edit that leaves all three keys unchanged is missed until the
+    next edit; that is accepted. The R12 counts in `/api/site` come from the same cache.
+  - **Names and contracts**: `GET /api/site/agents` answers `SiteAgentsReport`, and
+    `GET /api/site/decisions` answers `SiteDecisionsReport`; both contracts live in
+    `packages/types` beside `SiteStatus`, so Tower and the page share them (#1189).
+  - Both are machine-scope routes, reachable through Codev Cloud's proxy by relative URL, spawn no
+    process and make no network call. Their budget is measured, not asserted from a syscall count:
+    with 50 workspaces known and 15 running, a test times each read and the R12 additions to
+    `/api/site`, and the plan sets the bound (well under the 2 s poll).
+- [ ] **R13a. When a read fails**, the panel says so and never shows an empty site as if it were
+  true:
+  - **First read fails**: the tree (or the Decisions list) shows one line, "Could not read the
+    site's agents: <reason>" (or "…the open decisions…"), and retries on its next turn.
+  - **A later read fails**: the last good data stays on screen, with one muted line saying it is
+    as read at a time and why the latest read failed (as Home's machine line does today); the next
+    good read clears it.
+  - **One workspace fails inside a read** (its builders cannot be discovered, its Decisions file
+    cannot be read): the read still answers for every other workspace; that workspace's row (or a
+    line in the Decisions list) carries the reason, and the others are unaffected. The contract
+    carries a per-workspace reason for this.
+  - An unreachable Tower (the event stream and both reads failing) is shown once, not per row.
 
 ### The rest of the page (R14–R18)
 
@@ -310,7 +363,12 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
 - [ ] **R16. The Site Manager pane** keeps its name and state. When the Site Manager is not running
   (`stopped`, `off`, `failed`) the header shows the reason and one Start button (for `off`, still
   labelled "Start for this session", since that is what it does). While it is starting, running or
-  not ready there is no button.
+  not ready there is no button. **This amends Spec 2041** for the pane only: its rule that
+  *starting*, *running* and *not ready* offer Stop and Restart, and its left-pane states "with Stop
+  and Restart", no longer hold for the page. The `afx manager start|stop|restart` commands and the
+  routes keep that rule unchanged; stopping or restarting a running Site Manager is now
+  `afx manager stop|restart`, which the docs say. The footer's "ask the Site Manager" is about
+  workspaces, not about itself.
 - [ ] **R17. The footer**: the state legend (● Working · ◆ Asking · ○ Idle · – Stopped) and "To add,
   stop, restart or remove a workspace, ask the Site Manager on the left."
 - [ ] **R18. Renamed tab**: "Site" in the tab strip; a remembered `home` from before reads as Site.
@@ -325,6 +383,13 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
   from another host. The tree uses an established, maintained, permissively licensed library for
   keyboard movement, expand/collapse and ARIA semantics, and icons come from an SVG icon set, both
   tree-shaken; no CSS framework. The PR states the bundle's size before and after.
+- [ ] **R19a. Item content stays inert.** Decision items from every workspace now render in the
+  Tower page, which holds Tower's key header and mints the IDE cookie. Their markdown goes through
+  the same renderer and sanitizer as the tab (`renderMarkdown`, DOMPurify the sole raw-HTML
+  guard), links in items open only `http(s)` URLs in a new tab with no opener (others inert), and
+  images load only through the workspace's decisions image route. Item content never reaches the
+  page's script scope or its auth helpers. A test renders an item carrying `<script>`, an `onerror`
+  handler and a `javascript:` link in the Site list and finds all three inert.
 - [ ] **R20. Accessible.** Tree semantics with arrow-key movement (up/down between rows, right/left
   to expand/collapse, Home/End), visible focus on every control, every icon button named, state
   never by colour alone, text contrast of at least 4.5:1 on the page's dark background (checked
@@ -341,8 +406,10 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
 - [ ] Unit tests for: ordering (workspaces, architects, builders), default expansion, the filter,
   remembered expansion (including malformed and unknown stored values), the owner fallback (no
   owner → `main` → "no architect"; owner not running), state mapping (each served state, stale
-  `working`, no served state), the Decisions list's membership, order and empty state, the machine
-  line's thresholds, and each icon target (locally and under a prefix).
+  `working`, no served state), the Decisions list's membership, order (with its tie-breakers) and
+  empty state, identity by workspace and id (duplicate ids across workspaces), held drafts, the
+  failure states of both reads (first, later, one workspace), the machine line's thresholds, and
+  each icon target (locally and under a prefix, and for rows with no live terminal).
 - [ ] The site reads are covered for: a workspace with no architect, a builder with no recorded
   owner, a stopped workspace, an overview cache that is cold, a workspace with no Decisions file, an
   unreadable or malformed one, and ruled items (left out). `afx site --json` carries the R12 fields.
@@ -387,7 +454,8 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
 - **"Needs you" is not defined here.** States come from the SDK helpers (`agentAttentionState`,
   `architectAttentionState`, `describeNeedsInput`, `formatAge`). A case the page needs that they
   lack is added to the helpers, not to the page. The age wording of the design ("12 min", "2 h")
-  is a word form of `formatAge`'s, added to the helper.
+  is a word form of `formatAge`'s, added to the helper **beside** the compact form, which the
+  dashboard and the VS Code sidebar keep ("12m", "2h").
 - **One ruling path**: `POST …/api/decisions/rule`, through the shared Decisions components.
 - **Codev Cloud's content policy** (`prefix-stand-in.ts`'s `CLOUD_CSP`): same-origin only, inline
   scripts and styles allowed, no `eval`, no `data:` fonts; every URL relative so the page works
@@ -475,7 +543,9 @@ package's import fails to tree-shake.
 Export, from `packages/workspace-views`, the pieces `DecisionsView` already has inside it (the item
 card, its markdown and ruling form, held drafts, and the draft reconciliation), and have both
 `DecisionsView` and the Site list compose them; each Site row gets a host bound to its workspace
-(read, rule and image routes under `workspace/<enc>/`). The tab's behaviour does not change; its
+(read, rule and image routes under `workspace/<enc>/`), and the Site list keeps one draft store
+per workspace, reconciled against that workspace's full `## Open` section, so a held draft is
+worded as the tab words it. The tab's behaviour does not change; its
 tests keep passing. The alternative, a second form that posts to the same route, would be a second
 ruling path and is excluded by the issue.
 
@@ -521,6 +591,15 @@ None open. The six questions of 2 Dec were answered by the architect (recorded u
    through `POST …/api/decisions/rule`; the item leaves the list without a reload; the same item in
    the dashboard's Decisions tab shows the ruling.
 3. A ruling refused (the item changed meanwhile) shows the refusal on the card and keeps the draft.
+3a. Two workspaces each with an open `main-1`: both are listed, each expands, and drafts and
+    rulings stay with their own workspace's item and file.
+3b. A draft is typed, then the item is ruled in the dashboard's tab: the draft is held at the top of
+    the Decisions list, naming workspace and item, until discarded.
+3c. Unstamped items, and equal stamps in two workspaces, order by workspace name, then by position
+    in the file, last first.
+3d. The agents read fails once after a good read: the tree stays, marked as of its time; the next
+    good read clears the mark. A failing first read shows the reason, not an empty tree. A
+    workspace whose builders cannot be discovered shows its reason on its row; the rest render.
 4. An agent moves working → asking → working: the row changes in place; an expanded workspace stays
    expanded; the scroll position and the focused row are kept.
 5. Filter "2044" shows only `air-2044` with its architect and workspace, expanded; clearing restores
@@ -541,8 +620,11 @@ None open. The six questions of 2 Dec were answered by the architect (recorded u
 - A running workspace with no architect but builders: "no architect" row.
 - A builder whose recorded architect has left: a Stopped row under that name.
 - Overview cache cold: titles from `status.yaml`, no draft marks, no errors.
-- No Decisions file; an unreadable file; a file with problems (`open-missing`); an invalid
-  `dashboard.decisionsFile`: nothing, or one muted line with the reason.
+- No Decisions file: nothing. An unreadable file or an invalid `dashboard.decisionsFile`: no items,
+  one muted line with the workspace and the reason. A file-level problem (`open-missing`,
+  `open-multiple`, `ruled-multiple`): one muted line in the tab's words, plus whatever items the
+  parser gives. An item with its own problem: listed; expanded, its card shows the problem and is
+  read-only.
 - Remembered expansion holding junk JSON, unknown keys, or non-boolean values: defaults.
 - 50 known / 15 running workspaces: both reads answer within budget.
 - An item id with no architect prefix; an item with no options; an item with no stamp.
