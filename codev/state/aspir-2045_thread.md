@@ -454,3 +454,18 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
     same gap), with one test per kind, all failing without the fix.
   - `main` merged clean (28 commits). packages/codev build plus 12,206 unit tests green on the
     merged tree; workspace-views and apps/web green.
+- PR review, round 2: codex and claude both REQUEST_CHANGES.
+  - Codex: an http(s) `<img>` loads directly. The architect ruled (a): R19a amended, as the Decisions
+    tab loads it (#1938), tradeoff stated, no host flag.
+  - Claude: `<style>` elements survive both sanitizer passes; my audit then also found SVG `url()`
+    attributes. The architect ruled to stop extending a strip list: the card now runs a second
+    DOMPurify pass with an allow list of what markdown writes.
+  - Inventory before cutting, agreed line by line: this workspace's Decisions file (64 KB), every
+    fixture and the protocol doc use only a, code, em, h1–h3, li, ol, p, pre, strong, ul and img.
+    Added: tabindex, s, ol start, h3–h6. Table alignment translated to `align`. Cut: data-line,
+    data-row, id.
+  - `dompurify` declared in workspace-views (same 3.4.8, no bundle growth from it). One test per
+    refused kind, plus unknown element/attribute and "everything markdown writes survives"; 28 fail
+    without the pass.
+  - workspace-views 259, apps/web 842, both typechecks and the build green. spec-2045-site-view 17
+    passed on a test Tower (14103). Pane JS now 317,218 B gzip, CSS 9,674 B.

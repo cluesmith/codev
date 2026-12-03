@@ -63,12 +63,15 @@ when the bundle is missing or fails. Nine plan phases, 45 `[Spec 2045]` commits,
 - [x] **R18** Tab renamed Site; a stored `home` reads as Site (phase 8).
 - [x] **R19** React view in the pane bundle, React Aria Components `Tree` and Lucide icons, pinned,
   tree-shaken; one script and one stylesheet; no eval, no `data:` font, no other host. Sizes:
-  JS 711,783 → 1,065,093 B raw, **191,826 → 316,696 B gzip**; CSS 7,605 → 51,517 B raw,
-  **2,680 → 9,574 B gzip** (phase 6).
+  JS 711,783 → 1,067,158 B raw, **191,826 → 317,218 B gzip**; CSS 7,605 → 52,256 B raw,
+  **2,680 → 9,674 B gzip** (phase 6, re-measured on the PR head).
 - [x] **R19a** Item content inert: `<script>`, `onerror` and a `javascript:` link proven inert in
   the Site list under the stand-in's CSP (phases 6, 9). The PR review found markup that fetched
-  images outside the workspace route (`<picture>` sources, media, `<table background>`, SVG
-  `<image>`, `<input type=image>`, inline `url()`); the shared renderer now drops it (review).
+  outside the workspace image route or restyled the page (`<picture>` sources, media, `<table
+  background>`, SVG, `<input type=image>`, inline `url()`, `<style>` elements). By the architect's
+  ruling the shared card now passes item HTML through an allow list of what markdown writes, so
+  `<img src>` is the only attribute that fetches, and R19a is amended: an http(s) `<img>` loads as
+  the Decisions tab loads it (#1938), the tradeoff stated (review).
 - [x] **R19b** The page's own escape hatch: running workspaces as dashboard links, stopped ones
   with Start, shown when the script is missing, has no `site`, or the view fails at mount, update,
   nudge or render (phase 8; Playwright with the script blocked, phases 8 and 9).
@@ -142,9 +145,10 @@ when the bundle is missing or fails. Nine plan phases, 45 `[Spec 2045]` commits,
 the guarded path (a throwing pane had aborted `mountPanes()`); the hatch no longer drops keyboard
 focus on every status poll; `afx workspace remove`'s dry-run said a workspace "leaves Recent", now
 "is no longer listed"; `testing-guide.md`'s example drove the removed Launch form on port 4100; the
-Decisions markdown renderer, shared with the dashboard's tab, let `<picture>` sources, media,
-`<table background>`, SVG `<image>`, `<input type=image>` and inline `url()` styles fetch outside
-the workspace image route (found in the PR review; one test per kind).
+Decisions card, shared with the dashboard's tab, let item markup fetch outside the workspace image
+route or restyle the page (`<picture>` sources, media, `<table background>`, SVG, `<input
+type=image>`, inline `url()`, `<style>` elements); it now passes item HTML through an allow list of
+what markdown writes (found in the PR review; one test per refused kind).
 
 ## Consultation Feedback
 
@@ -303,6 +307,20 @@ notes were checked against the tree afterwards; see Lessons.
   stopped workspace's choices, entries are tiny and a refused write is handled; merge gating → as
   Codex's; an empty diff file in its lane → **N/A**, noted (Codex's lane read the branch).
 
+### PR review (Round 2)
+
+- **Codex (REQUEST_CHANGES)**: an http(s) `<img>` loads directly, against R19a's letter →
+  **Addressed** by the architect's ruling: R19a amended (workspace paths only through the route; an
+  http(s) `<img>` as the Decisions tab loads it, #1938; the tradeoff stated: fetched on the local
+  page, refused by the cloud's `img-src 'self'`, authored by the person's own agent); no host flag.
+  Checks not on the head → **Addressed**: re-dispatched on the new head.
+- **Claude (REQUEST_CHANGES)**: `<style>` elements survive the renderer and the round-1 strip list →
+  **Addressed**, and the approach changed by the architect's ruling: a second DOMPurify pass with an
+  allow list of what markdown writes replaces the strip lists (an inventory of this workspace's
+  Decisions file, the fixtures and the protocol doc was agreed line by line before anything was
+  cut). The same audit found SVG `url()` attributes naming other files; SVG is outside the list.
+  `leaks()` blind to text → **Addressed**: it walks text too.
+
 ## Lessons Learned
 
 ### What Went Well
@@ -370,6 +388,8 @@ notes were checked against the tree afterwards; see Lessons.
   assertion.
 - Routed: cold — 3-Way Reviews — audit every field a consumer reads when a validator gap is found;
   wait for every lane before editing the tree.
+- Routed: cold — Security — sanitize untrusted markup with an allow list of what its source
+  format writes, not a strip list; two review rounds each found a hole in the strip list.
 - Hot: no change. The hot tier's "verify the real user path" lesson already covers the screenshot
   one; the rest are narrow.
 

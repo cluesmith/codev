@@ -421,9 +421,23 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
   Tower page, which holds Tower's key header and mints the IDE cookie. Their markdown goes through
   the same renderer and sanitizer as the tab (`renderMarkdown`, DOMPurify the sole raw-HTML
   guard), links in items open only `http(s)` URLs in a new tab with no opener (others inert), and
-  images load only through the workspace's decisions image route. Item content never reaches the
-  page's script scope or its auth helpers. A test renders an item carrying `<script>`, an `onerror`
-  handler and a `javascript:` link in the Site list and finds all three inert.
+  an image named by a workspace path loads only through the workspace's decisions image route; an
+  `http(s)` `<img>` loads as the Decisions tab loads it today (#1938), one card and one behaviour in
+  both places. Item content never reaches the page's script scope or its auth helpers. A test
+  renders an item carrying `<script>`, an `onerror` handler and a `javascript:` link in the Site
+  list and finds all three inert.
+  - **The tradeoff** (the architect's ruling of 3 Dec, PR review): on the local page an `http(s)`
+    image makes the browser fetch that third-party URL; under Codev Cloud the policy's
+    `img-src 'self'` refuses it. The item's author is the person's own agent.
+  - **An allow list, not a strip list** (the same ruling): after the renderer's own sanitizer, the
+    card passes the HTML through DOMPurify once more, allowing only what markdown writes (headings,
+    paragraphs, breaks and rules, emphasis, `s`/`del`, code, blocks, lists, links, images, table
+    parts, `details`/`summary`, `kbd`, `sub`, `sup`, `span`, `div`) and the attributes `href`,
+    `src`, `alt`, `title`, `class`, `colspan`, `rowspan`, `align`, `start`, `tabindex`. No
+    `<style>`, no `style` attribute, no SVG, `picture`, `source`, media or `id`; a table's markdown
+    alignment is carried as `align`. So `<img src>` is the only attribute that fetches, and the
+    image rule above is the whole rule. One test per refused kind, one for an unknown element and
+    attribute, and one that everything markdown writes survives.
 - [ ] **R20. Accessible.** Tree semantics with arrow-key movement (up/down between rows, right/left
   to expand/collapse, Home/End), visible focus on every control, every icon button named, state
   never by colour alone, text contrast of at least 4.5:1 on the page's dark background (checked
