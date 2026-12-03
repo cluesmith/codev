@@ -41,7 +41,7 @@ consult -m codex --model-id gpt-5.6-sol --prompt "Review this design"
 
 | Model | Alias | Backend | Shipped default model id | Notes |
 |-------|-------|---------|--------------------------|-------|
-| `gemini` | `pro` | Antigravity CLI (`agy`) | *(agy's own default — no pinned id)* | Agentic file access (`--sandbox --add-dir`), OAuth/subscription login. Skips non-blockingly if `agy` is missing/unauthed. |
+| `gemini` | `pro` | Antigravity CLI (`agy`) | *(agy's own default — no pinned id)* | Agentic file access (`--sandbox --add-dir`), OAuth/subscription login. Skips non-blockingly when it cannot review, saying why ([gemini lane failures](#consultgeminitimeoutminutes-and-gemini-lane-failures)). |
 | `codex` | `gpt` | @openai/codex | `gpt-5.6-sol` (medium reasoning effort) | Read-only sandbox, no apps, plugins or MCP servers, thorough. A code review that could not read the workspace fails ([Windows](#codex-on-windows)) |
 | `claude` | `opus` | Your installed `claude` CLI (`claude -p`) | `claude-opus-5` | Read-only (Read/Glob/Grep); your `claude` login by default ([auth](#claude-auth-subscription-vs-metered-api)) |
 | `hermes` | - | hermes CLI (`hermes chat -q`) | *(hermes' own default)* | Uses Hermes agent as consult backend |
@@ -197,6 +197,35 @@ reach the budget cap without any real spend. Raise either cap here:
 - A review that reaches a cap fails, and the message names the cap and the key to raise:
   `The review reached the $25 budget cap. To allow more, raise consult.claudeMaxBudgetUsd in .codev/config.json.`
 
+### `consult.geminiTimeoutMinutes` and gemini lane failures
+
+The gemini lane gives `agy` 10 minutes per review (`agy --print-timeout 10m`); Codev's own hard cap
+is one minute later. Raise it here (a positive number of minutes, fractions allowed; anything else
+is an error at config load):
+
+```json
+{ "consult": { "geminiTimeoutMinutes": 20 } }
+```
+
+When the lane cannot review it writes a non-blocking skip (`VERDICT: COMMENT`) that says which
+cause it detected, with `agy`'s exit code and the tail of its own output:
+
+| Cause | Skip says | Retried? |
+|---|---|---|
+| `agy` not installed (or it cannot start) | `agy CLI not found`, with the install advice | No |
+| Signed out | `agy not authenticated`, with the sign-in advice | No |
+| Ran past the limit | `agy stopped at the 10m limit with the review unfinished`, naming this setting | No |
+| Provider quota | `Gemini quota reached (resets in <N>h…, by the provider's message)` | No |
+| Any other failure | `agy failed (exit code N, after one retry)` | Once |
+
+A timeout is Codev's to know: a non-zero exit at the limit is a timeout whatever `agy` printed.
+With no `consult.models.gemini`, `agy` runs its own default model, which you set in `agy` itself;
+`agy` does not report which one it ran, so pin one with `consult.models.gemini` to know.
+
+Porch counts the reviewers that really ran: a phase whose gemini lane skipped reports
+`2 of 3 reviewers ran; gemini skipped: <reason>` with its verdicts, keeps it on the gate record
+(`reviewers` in `status.yaml`), and puts it in the `afx send architect` notice it hands the builder.
+
 ### `consult.pricing.codex`
 
 Per-1M-token rates for the codex lane. Set this when Codev has no rates for the model you run
@@ -301,6 +330,7 @@ offending key and the valid alternatives. Nothing falls back to a default on err
 | `codexPath` | **Codev**: absolute-path syntax, then `<path> --version` | Syntax at config load; a binary that doesn't run, when the codex lane starts |
 | `claudeAuth` | **Codev**, against a closed enum (`login`, `api-key`) | Config load, before anything runs |
 | `claudeMaxTurns`, `claudeMaxBudgetUsd` | **Codev**: a positive whole number, a positive number | Config load, before anything runs |
+| `geminiTimeoutMinutes` | **Codev**: a positive number | Config load, before anything runs |
 
 Codev checks a model id's *syntax* only (ASCII alphanumerics plus `. _ : / @ + -`, 1–200 characters,
 no leading punctuation) — never its existence. **There is no allowlist of model ids anywhere in
@@ -316,8 +346,8 @@ when `agy` is missing or unauthenticated (consultation is best-effort there). On
 resolved — from either `consult.models.gemini` **or** `--model-id` — a rejected model becomes a hard
 failure for that lane, because you asked for a specific model and did not get it. What still skips
 rather than fails, even with an id, are causes that are not the model's fault: `agy` absent,
-unauthenticated, timed out, killed by a signal, or exiting **successfully** having produced no
-output at all.
+unauthenticated, timed out, out of quota, killed by a signal, or exiting **successfully** having
+produced no output at all. Any other non-zero exit is retried once before it fails.
 
 ## Modes
 
@@ -467,7 +497,9 @@ Configure auth:
   [Claude auth](#claude-auth-subscription-vs-metered-api).
 - Codex: the stored `codex login`, or `CODEX_API_KEY` (codex ignores `OPENAI_API_KEY`)
 - Gemini (`agy`): **OAuth / subscription** — run `agy` once and sign in (no API key). If `agy`
-  is missing or unauthenticated, the gemini lane skips non-blockingly (the run proceeds without it).
+  is missing or unauthenticated, the gemini lane skips non-blockingly (the run proceeds without it);
+  so does a timeout, a quota refusal, or a run that fails twice — see
+  [gemini lane failures](#consultgeminitimeoutminutes-and-gemini-lane-failures).
 
 #### agy auth-state cache (unauthenticated tab burst)
 

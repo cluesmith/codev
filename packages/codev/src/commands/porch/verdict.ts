@@ -48,6 +48,36 @@ export function parseVerdict(output: string): Verdict {
 }
 
 /**
+ * Header field a consult lane writes when it skipped rather than reviewed (#2049). Its file still
+ * carries `VERDICT: COMMENT`, so the skip stays non-blocking; this field is what lets porch say
+ * how many reviewers really ran.
+ */
+export const LANE_SKIPPED_FIELD = 'LANE_SKIPPED:';
+
+/**
+ * The reason a lane skipped, or null for a review that ran. Read from the leading `---` header
+ * only, which the lane writes itself — never from review prose that might quote the field.
+ */
+export function parseLaneSkip(output: string): string | null {
+  const header = output.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!header) return null;
+  const line = header[1].split(/\r?\n/).find((l) => l.startsWith(LANE_SKIPPED_FIELD));
+  return line ? line.slice(LANE_SKIPPED_FIELD.length).trim() : null;
+}
+
+/**
+ * "2 of 3 reviewers ran; gemini skipped: <reason>" — what a person deciding a gate needs to know
+ * about the reviews it rests on, so nobody has to write it by hand (#2049).
+ */
+export function formatReviewerCount(reviews: Pick<ReviewResult, 'model' | 'skipped'>[]): string {
+  const skipped = reviews.filter(r => r.skipped !== undefined);
+  return [
+    `${reviews.length - skipped.length} of ${reviews.length} reviewers ran`,
+    ...skipped.map(r => `${r.model} skipped: ${r.skipped}`),
+  ].join('; ');
+}
+
+/**
  * Check if all reviewers approved (unanimity required).
  *
  * Returns true only if ALL reviewers explicitly APPROVE.
