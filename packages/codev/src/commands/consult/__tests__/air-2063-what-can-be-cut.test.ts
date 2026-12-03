@@ -21,7 +21,7 @@ const repoRoot = path.resolve(here, '../../../../../..');
 
 const CUT_LINES = {
   spec: '- **What can be cut** — name any requirement, mechanism or case the stated goal does not need, and say what would be lost by cutting it.',
-  plan: '- **What can be cut** — name any phase, mechanism or test the spec does not need, and say what would be lost by cutting it.',
+  plan: '- **What can be cut** — name any phase, mechanism or test the spec does not require, and say what would be lost by cutting it.',
 } as const;
 
 type ReviewType = keyof typeof CUT_LINES;

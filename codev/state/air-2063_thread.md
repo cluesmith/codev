@@ -26,3 +26,5 @@
   ones). Left the unmocked codex binary lookup (same real path the codex lane tests use). Flagged
   to the architect, not changed: the plan-review line says "the spec does not need" four lines
   above "do not re-litigate spec decisions". That is the owner's ruled wording.
+- Architect (main) ruled on the flagged wording: the four plan-review.md files now say "the spec
+  does not require" (spec-review line unchanged). Em-dash style accepted; no need to merge main.
