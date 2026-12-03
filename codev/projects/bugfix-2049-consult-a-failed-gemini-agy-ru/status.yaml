@@ -1,7 +1,7 @@
 id: bugfix-2049
 title: consult-a-failed-gemini-agy-ru
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-03T00:13:02.501Z'
-updated_at: '2026-12-03T00:18:54.812Z'
+updated_at: '2026-12-03T00:53:16.729Z'
