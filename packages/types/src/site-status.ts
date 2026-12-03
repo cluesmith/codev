@@ -111,6 +111,19 @@ export interface SiteWorkspace {
   repository: string | null;
   /** Why `repository` is null (no origin, not a git repository, unreadable); null when it is set. */
   repositoryReason: string | null;
+  /**
+   * Spec 2045: whether it has a Decisions file (`dashboard.decisionsFile`, by default
+   * `codev/state/pending-decisions.md`) at its configured path; null when that cannot be told (an
+   * invalid configured path, an unreadable directory, not a local path).
+   */
+  decisionsFile: boolean | null;
+  /**
+   * Spec 2045: its unruled items under `## Open`, as the Decisions tab's parser reads them; null
+   * when there is no file or it cannot be read.
+   */
+  openDecisions: number | null;
+  /** Spec 2045: why `decisionsFile` or `openDecisions` is null; null when both are set. */
+  decisionsReason: string | null;
 }
 
 export interface SiteAgent {
@@ -119,6 +132,11 @@ export interface SiteAgent {
   id: string;
   /** The architect's name, the builder's id, or the shell's label. */
   name: string;
+  /**
+   * Spec 2045: for a builder, the architect recorded as its spawner (the builders table); null for
+   * architects, shells, and a builder with none recorded.
+   */
+  spawnedByArchitect: string | null;
 }
 
 export type SiteHarnessName = 'claude' | 'codex' | 'opencode';

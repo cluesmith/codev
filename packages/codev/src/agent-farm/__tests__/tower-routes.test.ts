@@ -44,7 +44,7 @@ import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 import { PeerSendHeldOnFaultError, type PeerSendRequest, type PeerSendResult, type Sender } from '../peer/sender.js';
 import { setSwitch } from '../peer/switch.js';
 import { setSiteManagerPresence } from '../servers/site-manager-presence.js';
-import type { SiteManagerState } from '@cluesmith/codev-types';
+import type { SiteAgentsReport, SiteDecisionsReport, SiteManagerState } from '@cluesmith/codev-types';
 
 // ============================================================================
 // Mocks
@@ -199,14 +199,16 @@ vi.mock('../utils/server-utils.js', async (importActual) => ({
 }));
 
 // Issue #1869: the /ide session mint makes sure the IDE server is live first.
-const { mockEnsureIdeServerLive, mockIdeAvailability } = vi.hoisted(() => ({
+const { mockEnsureIdeServerLive, mockIdeAvailability, mockSiteIdeAvailability } = vi.hoisted(() => ({
   mockEnsureIdeServerLive: vi.fn(),
   mockIdeAvailability: vi.fn(async () => false),
+  mockSiteIdeAvailability: vi.fn(async (_viaTunnel: boolean) => ({ available: false, reason: 'stand-in: no IDE server' })),
 }));
 vi.mock('../servers/ide-server.js', async (importActual) => ({
   ...(await importActual<typeof import('../servers/ide-server.js')>()),
   ensureIdeServerLive: (...args: unknown[]) => mockEnsureIdeServerLive(...args),
   ideAvailability: (...args: unknown[]) => mockIdeAvailability(...args),
+  siteIdeAvailability: (viaTunnel: boolean) => mockSiteIdeAvailability(viaTunnel),
 }));
 
 vi.mock('../servers/analytics.js', () => ({
@@ -214,11 +216,23 @@ vi.mock('../servers/analytics.js', () => ({
   clearAnalyticsCache: vi.fn(),
 }));
 
-vi.mock('../servers/overview.js', () => ({
+// Spec 2045: the site's agents read takes the builder list and the held forge facts from here.
+const { mockListWorkspaceBuilders, mockPeekForgeFacts } = vi.hoisted(() => ({
+  mockListWorkspaceBuilders: vi.fn((): unknown[] => []),
+  mockPeekForgeFacts: vi.fn(() => ({ issueTitles: null, prDrafts: null })),
+}));
+vi.mock('../servers/overview.js', async (importActual) => ({
   OverviewCache: class {
     getOverview = mockOverviewGetOverview;
     invalidate = mockOverviewInvalidate;
+    dropSharedBuilds = vi.fn();
+    peekForgeFacts = mockPeekForgeFacts;
   },
+  listWorkspaceBuilders: mockListWorkspaceBuilders,
+  // What site-status.ts reads for /api/site's builder owners: the real key rule, and no stored rows
+  // (the builders table is never read from these tests).
+  builderRoleId: (await importActual<typeof import('../servers/overview.js')>()).builderRoleId,
+  loadStoredBuilderIdentities: () => new Map(),
 }));
 
 // ============================================================================
@@ -813,6 +827,143 @@ describe('tower-routes', () => {
       const env = (shellperCreate.mock.calls[0][0] as { env: Record<string, string> }).env;
       expect(env.CODEV_TOWER_PORT).toBe('4242');
       expect(env.CLAUDECODE).toBeUndefined();
+    });
+  });
+
+  // =========================================================================
+  // Spec 2045: the site's open decisions
+  // =========================================================================
+
+  describe('GET /api/site/decisions (Spec 2045)', () => {
+    let siteDir: string;
+    let origHome: string | undefined;
+
+    beforeEach(() => {
+      siteDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'site-decisions-route-')));
+      origHome = process.env.HOME;
+      process.env.HOME = path.join(siteDir, 'home');
+    });
+
+    afterEach(() => {
+      process.env.HOME = origHome;
+      fs.rmSync(siteDir, { recursive: true, force: true });
+    });
+
+    function decisionsWorkspace(name: string, running: boolean) {
+      const workspacePath = path.join(siteDir, name);
+      fs.mkdirSync(path.join(workspacePath, 'codev', 'state'), { recursive: true });
+      fs.writeFileSync(
+        path.join(workspacePath, 'codev', 'state', 'pending-decisions.md'),
+        `# Decisions\n\n## Open\n\n### ${name}-1 · Ship it?\n\n**Your word:** \`yes\` / \`no\`\n\n## Ruled\n`,
+      );
+      return { workspacePath, workspaceName: name, running, terminals: [] };
+    }
+
+    it("answers SiteDecisionsReport: each running workspace's open section; a stopped one is left out", async () => {
+      mockGetInstances.mockResolvedValue([decisionsWorkspace('main-ws', true), decisionsWorkspace('stopped-ws', false)]);
+
+      const { res, statusCode, body, headers } = makeRes();
+      await handleRequest(makeReq('GET', '/api/site/decisions'), res, makeCtx());
+
+      expect(statusCode()).toBe(200);
+      expect(headers()['Content-Type']).toBe('application/json');
+      const report = JSON.parse(body()) as SiteDecisionsReport;
+      expect(Object.keys(report).sort()).toEqual(['generatedAt', 'workspaces']);
+      expect(report.workspaces.map((w) => w.name)).toEqual(['main-ws']);
+      expect(report.workspaces[0]).toMatchObject({
+        path: path.join(siteDir, 'main-ws'), hasFile: true, filePath: 'codev/state/pending-decisions.md', reason: null,
+      });
+      expect(report.workspaces[0].open!.items.map((i) => i.id)).toEqual(['main-ws-1']);
+    });
+
+    it('is behind the key, like /api/site', async () => {
+      const { isPublicRoute, isRequestAllowed } = await import('../utils/server-utils.js');
+      expect(isPublicRoute('GET', '/api/site/decisions')).toBe(false);
+      (isRequestAllowed as any).mockReturnValueOnce(false);
+
+      const { res, statusCode } = makeRes();
+      await handleRequest(makeReq('GET', '/api/site/decisions'), res, makeCtx());
+      expect(statusCode()).toBe(401);
+      expect(mockGetInstances).not.toHaveBeenCalled();
+    });
+  });
+
+  // =========================================================================
+  // Spec 2045: the site's agents
+  // =========================================================================
+
+  describe('GET /api/site/agents (Spec 2045)', () => {
+    const builderRow = {
+      id: '7', issueId: '7', issueTitle: 'slug-of-7', phase: 'implement', protocolPhase: 'implement', mode: 'strict',
+      gates: {}, worktreePath: '/ws/a/.builders/spir-7', roleId: 'builder-spir-7', protocol: 'spir', planPhases: [],
+      progress: 40, blocked: null, blockedGate: null, blockedSince: null, startedAt: null, idleMs: 0, lastDataAt: null,
+      spawnedByArchitect: 'main', area: 'Uncategorized', prReady: false, pr: { number: 70, merged: false },
+    };
+
+    beforeEach(async () => {
+      // The read is shared for 1 s across callers: no test may see another's build.
+      const { dropSharedBuilds } = await import('../servers/tower-routes.js');
+      dropSharedBuilds();
+      mockGetInstances.mockResolvedValue([
+        { workspacePath: '/ws/a', workspaceName: 'a', running: true, terminals: [], lastUsed: '2026-12-01T00:00:00.000Z' },
+        { workspacePath: '/ws/b', workspaceName: 'b', running: false, terminals: [] },
+      ]);
+      mockGetRehydratedTerminalsEntry.mockResolvedValue({
+        architects: new Map([['main', 'term-main']]),
+        builders: new Map([['builder-spir-7', 'term-b7']]),
+        shells: new Map(),
+        fileTabs: new Map(),
+      });
+      mockGetSession.mockImplementation((id: string) => (id === 'term-main' || id === 'term-b7'
+        ? { lastDataAt: Date.parse('2026-12-02T11:00:00.000Z'), pid: 1, shellperBacked: true }
+        : undefined));
+      mockListWorkspaceBuilders.mockImplementation(() => [{ ...builderRow }]);
+      mockPeekForgeFacts.mockReturnValue({ issueTitles: new Map([['7', 'Make seven']]), prDrafts: new Map([[70, true]]) } as never);
+    });
+
+    it("answers SiteAgentsReport: every known workspace, each running one's agents, the IDE's availability", async () => {
+      const { res, statusCode, body, headers } = makeRes();
+      await handleRequest(makeReq('GET', '/api/site/agents'), res, makeCtx());
+
+      expect(statusCode()).toBe(200);
+      expect(headers()['Content-Type']).toBe('application/json');
+      const report = JSON.parse(body()) as SiteAgentsReport;
+      expect(Object.keys(report).sort()).toEqual(['generatedAt', 'ide', 'workspaces']);
+      expect(report.ide).toEqual({ available: false, reason: 'stand-in: no IDE server' });
+      expect(mockSiteIdeAvailability).toHaveBeenCalledWith(false);
+      expect(report.workspaces.map((w) => [w.name, w.running, w.lastUsed, w.error])).toEqual([
+        ['a', true, '2026-12-01T00:00:00.000Z', null],
+        ['b', false, null, null],
+      ]);
+      const [a] = report.workspaces;
+      expect(a.architects).toEqual([{ name: 'main', tabId: 'architect', agentState: null, lastDataAt: '2026-12-02T11:00:00.000Z' }]);
+      expect(a.builders).toEqual([expect.objectContaining({
+        id: 'spir-7', tabId: 'builder-spir-7', issueTitle: 'Make seven', spawnedByArchitect: 'main',
+        pr: { number: 70, merged: false, draft: true }, lastDataAt: '2026-12-02T11:00:00.000Z',
+      })]);
+      // Discovery is filtered to the live role ids; the builders directory is read loudly.
+      expect(mockListWorkspaceBuilders).toHaveBeenCalledWith('/ws/a', new Set(['builder-spir-7']), 'throw');
+      expect(mockOverviewGetOverview).not.toHaveBeenCalled();
+    });
+
+    it("through Codev Cloud, the IDE's availability is read as the tunnel sees it", async () => {
+      const { TUNNEL_PROXY_HEADER } = await import('../lib/tunnel-client.js');
+      const req = makeReq('GET', '/api/site/agents', { [TUNNEL_PROXY_HEADER]: '1' });
+      const { res, statusCode } = makeRes();
+      await handleRequest(req, res, makeCtx());
+      expect(statusCode()).toBe(200);
+      expect(mockSiteIdeAvailability).toHaveBeenCalledWith(true);
+    });
+
+    it('is behind the key, like /api/site', async () => {
+      const { isPublicRoute, isRequestAllowed } = await import('../utils/server-utils.js');
+      expect(isPublicRoute('GET', '/api/site/agents')).toBe(false);
+      (isRequestAllowed as any).mockReturnValueOnce(false);
+
+      const { res, statusCode } = makeRes();
+      await handleRequest(makeReq('GET', '/api/site/agents'), res, makeCtx());
+      expect(statusCode()).toBe(401);
+      expect(mockGetInstances).not.toHaveBeenCalled();
     });
   });
 

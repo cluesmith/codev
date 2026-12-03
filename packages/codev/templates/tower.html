@@ -99,29 +99,9 @@
       background: #2563eb;
     }
 
-    .btn-launch {
-      flex-shrink: 0;
-      min-width: 100px;
-    }
-
     .btn-small {
       padding: 6px 12px;
       font-size: 13px;
-    }
-
-    .btn-danger {
-      background: #dc2626;
-      border-color: #dc2626;
-      color: white;
-    }
-
-    .btn-danger:hover {
-      background: #b91c1c;
-    }
-
-    /* Main content - left aligned */
-    .main {
-      padding: 32px;
     }
 
     /* Section headers */
@@ -130,149 +110,6 @@
       font-weight: 600;
       margin-bottom: 16px;
       color: var(--text-secondary);
-    }
-
-    /* Empty state */
-    .empty-state {
-      padding: 48px 24px;
-      color: var(--text-muted);
-    }
-
-    .empty-state .icon {
-      font-size: 48px;
-      margin-bottom: 16px;
-    }
-
-    .empty-state h2 {
-      font-size: 20px;
-      font-weight: 500;
-      margin-bottom: 8px;
-      color: var(--text-secondary);
-    }
-
-    .empty-state p {
-      font-size: 16px;
-      margin-bottom: 24px;
-    }
-
-    .empty-state code {
-      background: var(--bg-tertiary);
-      padding: 4px 10px;
-      border-radius: 4px;
-      font-size: 15px;
-    }
-
-    /* Instance cards - dynamic grid based on count */
-    .instances {
-      display: grid;
-      gap: 16px;
-      margin-bottom: 32px;
-    }
-
-    .instances-1 {
-      grid-template-columns: 1fr;
-    }
-
-    .instances-2 {
-      grid-template-columns: repeat(2, 1fr);
-    }
-
-    .instances-3 {
-      grid-template-columns: repeat(3, 1fr);
-    }
-
-    .instances-many {
-      grid-template-columns: repeat(3, 1fr);
-    }
-
-    @media (max-width: 1200px) {
-      .instances-2,
-      .instances-3,
-      .instances-many {
-        grid-template-columns: repeat(2, 1fr);
-      }
-    }
-
-    @media (max-width: 800px) {
-      .instances-1,
-      .instances-2,
-      .instances-3,
-      .instances-many {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .instance {
-      background: var(--bg-secondary);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      overflow: hidden;
-    }
-
-    .instance-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 16px 20px;
-    }
-
-    .instance-title {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .instance-actions {
-      display: flex;
-      gap: 8px;
-    }
-
-    .instance-path-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 20px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .copy-btn {
-      background: none;
-      border: none;
-      color: var(--text-muted);
-      cursor: pointer;
-      padding: 4px;
-      font-size: 12px;
-      opacity: 0.6;
-      transition: opacity 0.15s;
-    }
-
-    .copy-btn:hover {
-      opacity: 1;
-    }
-
-    .instance-name {
-      font-size: 20px;
-      font-weight: 600;
-    }
-
-    .status-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 12px;
-      border-radius: 12px;
-      font-size: 14px;
-      font-weight: 500;
-    }
-
-    .status-badge.running {
-      background: rgba(34, 197, 94, 0.15);
-      color: var(--status-running);
-    }
-
-    .status-badge.stopped {
-      background: rgba(102, 102, 102, 0.15);
-      color: var(--status-stopped);
     }
 
     .status-dot {
@@ -295,170 +132,17 @@
       50% { opacity: 0.5; }
     }
 
-    .instance-path {
-      font-size: 12px;
-      color: var(--text-muted);
-      font-family: monospace;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      flex: 1;
-      min-width: 0;
+    /* Peers panel (Spec 1967): my other Towers, read-only. On the Machine tab, below its figures (Spec 2045 R14). */
+    .machine-peers {
+      padding: 0 32px 32px;
     }
 
-    .instance-body {
-      padding: 20px;
+    .machine-peers:empty {
+      display: none;
     }
 
-    .ports-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .port-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 16px;
-      background: var(--bg-tertiary);
-      border-radius: 6px;
-    }
-
-    .port-info {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      min-width: 0;
-      flex: 1;
-    }
-
-    .port-type {
-      font-size: 15px;
-      color: var(--text-secondary);
-      flex-shrink: 0;
-      min-width: 100px;
-    }
-
-    .port-url {
-      font-size: 15px;
-      font-family: monospace;
-      color: var(--text-muted);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .port-status {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-    }
-
-    .port-status.active {
-      background: var(--status-running);
-    }
-
-    .port-status.inactive {
-      background: var(--status-stopped);
-    }
-
-    .port-actions {
-      display: flex;
-      gap: 8px;
-      flex-shrink: 0;
-    }
-
-    .port-actions a {
-      padding: 6px 16px;
-      border-radius: 4px;
-      background: var(--bg-primary);
-      color: var(--accent);
-      text-decoration: none;
-      font-size: 14px;
-      transition: background 0.15s ease;
-    }
-
-    .port-actions a:hover {
-      background: #333;
-    }
-
-    .port-actions a.disabled {
-      color: var(--text-muted);
-      pointer-events: none;
-    }
-
-    .instance-meta {
-      margin-top: 16px;
-      padding-top: 16px;
-      border-top: 1px solid var(--border);
-      font-size: 14px;
-      color: var(--text-muted);
-      display: flex;
-      gap: 24px;
-    }
-
-    .new-shell-row {
-      margin-top: 8px;
-      padding-top: 8px;
-    }
-
-    /* Recents section */
-    .recents-section {
-      margin-top: 32px;
-      padding-top: 32px;
-      border-top: 1px solid var(--border);
-    }
-
-    .recents-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .recent-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 16px 20px;
-      background: var(--bg-secondary);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      cursor: pointer;
-      transition: background 0.15s ease, border-color 0.15s ease;
-    }
-
-    .recent-item:hover {
-      background: var(--bg-tertiary);
-      border-color: #444;
-    }
-
-    .recent-info {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .recent-name {
-      font-size: 16px;
-      font-weight: 500;
-    }
-
-    .recent-path {
-      font-size: 13px;
-      color: var(--text-muted);
-      font-family: monospace;
-    }
-
-    .recent-time {
-      font-size: 13px;
-      color: var(--text-muted);
-    }
-
-    /* Peers panel (Spec 1967): my other Towers, read-only */
     .peers-section {
-      margin-top: 32px;
-      padding-top: 32px;
+      padding-top: 28px;
       border-top: 1px solid var(--border);
     }
 
@@ -547,130 +231,6 @@
     .peers-foot {
       font-size: 13px;
       color: var(--text-muted);
-    }
-
-    /* Launch section */
-    .launch-section {
-      margin-top: 32px;
-      background: var(--bg-secondary);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 24px;
-    }
-
-    .launch-section h3 {
-      font-size: 18px;
-      font-weight: 600;
-      margin-bottom: 20px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .launch-form {
-      display: flex;
-      gap: 12px;
-      align-items: center;
-      width: 100%;
-    }
-
-    .launch-form input[type="text"] {
-      width: 100%;
-      padding: 12px 16px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--bg-tertiary);
-      color: var(--text-primary);
-      font-size: 16px;
-    }
-
-    .launch-form input[type="text"]:focus {
-      outline: none;
-      border-color: var(--accent);
-    }
-
-    .launch-form input[type="text"]::placeholder {
-      color: var(--text-muted);
-    }
-
-    /* Autocomplete dropdown */
-    .autocomplete-wrapper {
-      position: relative;
-      flex: 1 1 auto;
-      width: 100%;
-    }
-
-    .autocomplete-dropdown {
-      position: absolute;
-      top: 100%;
-      left: 0;
-      right: 0;
-      background: var(--bg-tertiary);
-      border: 1px solid var(--border);
-      border-top: none;
-      border-radius: 0 0 6px 6px;
-      max-height: 300px;
-      overflow-y: auto;
-      z-index: 100;
-      display: none;
-    }
-
-    .autocomplete-dropdown.show {
-      display: block;
-    }
-
-    .autocomplete-item {
-      padding: 10px 16px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 14px;
-      font-family: monospace;
-    }
-
-    .autocomplete-item:hover,
-    .autocomplete-item.selected {
-      background: var(--bg-secondary);
-    }
-
-    .autocomplete-item .project-badge {
-      background: var(--status-running);
-      color: white;
-      padding: 2px 6px;
-      border-radius: 4px;
-      font-size: 11px;
-      font-family: system-ui;
-    }
-
-    .autocomplete-item .folder-icon {
-      color: var(--text-muted);
-    }
-
-    .launch-hint {
-      margin-top: 16px;
-      font-size: 14px;
-      color: var(--text-muted);
-    }
-
-    /* Loading state */
-    .loading {
-      padding: 48px;
-      color: var(--text-muted);
-    }
-
-    .loading .spinner {
-      width: 32px;
-      height: 32px;
-      border: 3px solid var(--border);
-      border-top-color: var(--accent);
-      border-radius: 50%;
-      animation: spin 1s linear infinite;
-      margin-bottom: 16px;
-    }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
     }
 
     /* Toast notifications */
@@ -776,8 +336,7 @@
 
     /* Reduced motion */
     @media (prefers-reduced-motion: reduce) {
-      .status-dot.running,
-      .loading .spinner {
+      .status-dot.running {
         animation: none;
       }
     }
@@ -814,19 +373,8 @@
         display: none !important;
       }
 
-      /* 7. Reduce section spacing */
-      .main {
-        padding: 12px;
-        padding-left: calc(12px + env(safe-area-inset-left, 0));
-        padding-right: calc(12px + env(safe-area-inset-right, 0));
-      }
-
       .section-header {
         margin-bottom: 8px;
-      }
-
-      .instances {
-        gap: 10px;
       }
 
       .btn {
@@ -838,97 +386,6 @@
       .btn-small {
         min-height: 44px;
         padding: 10px 14px;
-      }
-
-      /* 2. Keep workspace name + status badge + Restart/Stop on one line */
-      .instance-header {
-        flex-wrap: wrap;
-        gap: 8px;
-        padding: 12px 16px;
-      }
-
-      .instance-actions {
-        margin-left: auto;
-      }
-
-      /* 3. Hide workspace path row on mobile */
-      .instance-path-row {
-        display: none;
-      }
-
-      /* 4. Compact terminal list (Overview, Architect, shells) */
-      .port-item {
-        flex-direction: row;
-        align-items: center;
-        padding: 8px 12px;
-        gap: 8px;
-      }
-
-      .port-actions {
-        width: auto;
-      }
-
-      .port-actions a {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 6px 12px;
-        flex: 0;
-        /* min-height handled by @media (pointer: coarse) at 44px */
-      }
-
-      .instance-body {
-        padding: 12px;
-      }
-
-      /* 5. Compact New Shell row */
-      .new-shell-row {
-        margin-top: 4px;
-        padding-top: 4px;
-      }
-
-      /* 6. Compact Recent Workspaces */
-      .recent-item {
-        flex-direction: row;
-        align-items: center;
-        padding: 12px 16px;
-        gap: 8px;
-      }
-
-      .recent-path {
-        display: none;
-      }
-
-      .recent-time {
-        font-size: 12px;
-      }
-
-      /* 7. Reduce section spacing (continued) */
-      .recents-section {
-        margin-top: 16px;
-        padding-top: 16px;
-      }
-
-      .instance-meta {
-        margin-top: 8px;
-        padding-top: 8px;
-      }
-
-      .launch-section {
-        padding: 16px;
-      }
-
-      .launch-form {
-        flex-direction: column;
-      }
-
-      .launch-form input[type="text"] {
-        min-height: 44px;
-      }
-
-      .btn-launch {
-        width: 100%;
-        min-height: 44px;
       }
 
       .dialog-box {
@@ -946,16 +403,8 @@
 
     /* Touch-friendly tap targets */
     @media (pointer: coarse) {
-      .btn, .port-actions a, .autocomplete-item, .recent-item {
+      .btn {
         min-height: 44px;
-      }
-
-      .copy-btn {
-        min-width: 44px;
-        min-height: 44px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
       }
     }
 
@@ -1022,7 +471,7 @@
 
     /* ======================================================================
        Two panes (Spec 2041): the Site Manager on the left, the machine's tabs
-       (Home, Machine) on the right, with a divider between them. Below 768px
+       (Site, Machine) on the right, with a divider between them. Below 768px
        one pane is shown at a time, behind the pane switch. ?pane=manager and
        ?pane=tabs show one pane alone (data-pane on the frame).
        ====================================================================== */
@@ -1153,37 +602,6 @@
       display: none;
     }
 
-    /* The running workspaces' grid follows the width of its pane as well as the window's. */
-    #content {
-      container-type: inline-size;
-    }
-
-    @container (max-width: 1100px) {
-      .instances-3,
-      .instances-many {
-        grid-template-columns: repeat(2, 1fr);
-      }
-    }
-
-    @container (max-width: 640px) {
-      .instances-2,
-      .instances-3,
-      .instances-many {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    /* A card narrower than its name, badge and buttons puts the buttons on a line of their own,
-       rather than breaking the name: with the Site Manager beside it, two cards share the pane. */
-    .instance-header {
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .instance-actions {
-      margin-left: auto;
-    }
-
     .pane-switch {
       display: none;
       gap: 8px;
@@ -1247,25 +665,53 @@
       }
     }
 
-    /* Home's one line about the machine, which links to the Machine tab. */
-    .machine-summary {
+    /* The Site tab's escape hatch (Spec 2045 R19b): the page's own plain list of the workspaces,
+       shown when the pane's Site view cannot be. */
+    .site-hatch {
+      padding: 24px 32px;
       display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      gap: 4px 16px;
-      padding: 16px 32px 0;
-      font-size: 14px;
-      color: var(--text-secondary);
+      flex-direction: column;
+      gap: 12px;
     }
 
-    .link-btn {
-      background: none;
-      border: none;
-      color: var(--accent);
-      cursor: pointer;
+    .site-hatch[hidden] {
+      display: none;
+    }
+
+    .site-hatch-reason {
+      color: #eab308;
       font-size: 14px;
-      padding: 0;
-      text-decoration: underline;
+    }
+
+    .site-hatch-note {
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+
+    .site-hatch-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .site-hatch-list li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      padding: 10px 16px;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow-wrap: anywhere;
+    }
+
+    .site-hatch-list a {
+      color: var(--accent);
+      font-weight: 500;
     }
 
     /* The Machine tab */
@@ -1336,16 +782,18 @@
     }
 
     @media (max-width: 600px) {
-      .machine-summary {
-        padding: 12px 12px 0;
-      }
-
+      .site-hatch,
       .machine {
         padding: 12px;
       }
+
+      .machine-peers {
+        padding: 0 12px 12px;
+      }
     }
   </style>
-  <!-- The Site Manager pane (Spec 2041), built from apps/web. Without it the left pane says how to reach the Site Manager. -->
+  <!-- The Site Manager pane (Spec 2041) and the Site tab's view (Spec 2045), built from apps/web. Without it the left pane
+       says how to reach the Site Manager, and the Site tab shows the page's own list of the workspaces. -->
   <link rel="stylesheet" href="pane/site-manager-pane.css">
   <script src="pane/site-manager-pane.js" defer></script>
 </head>
@@ -1380,42 +828,17 @@
     <div class="tabs-column" id="tabs-column">
       <div class="site-tabs" id="site-tabs" role="tablist" aria-label="Tower"></div>
 
-      <div class="site-tab-panel" id="site-tab-panel-home" role="tabpanel" aria-labelledby="site-tab-home" tabindex="0">
-        <p class="machine-summary" id="machine-summary">
-          <span id="machine-summary-text">Reading the machine's status…</span>
-          <button type="button" class="link-btn" onclick="openMachineTab()">Machine details</button>
-        </p>
+      <div class="site-tab-panel" id="site-tab-panel-site" role="tabpanel" aria-labelledby="site-tab-site" tabindex="0">
+        <div id="site-view"></div>
+        <section class="site-hatch" id="site-hatch" aria-labelledby="site-hatch-reason" hidden>
+          <p class="site-hatch-reason" id="site-hatch-reason"></p>
+          <div id="site-hatch-list"></div>
+        </section>
+      </div>
 
-        <main class="main">
-          <div id="content">
-            <div class="loading">
-              <div class="spinner"></div>
-              <p>Loading workspaces...</p>
-            </div>
-          </div>
-
-          <div id="recents-container"></div>
-
-          <div id="peers-container"></div>
-
-          <div class="launch-section">
-            <h3>
-              <span>+</span>
-              Launch New Workspace
-            </h3>
-            <div class="launch-form">
-              <div class="autocomplete-wrapper">
-                <input type="text" id="project-path" placeholder="Start typing a path (e.g., ~/Development/)" autocomplete="off" />
-                <div class="autocomplete-dropdown" id="autocomplete-dropdown"></div>
-              </div>
-              <button class="btn btn-primary btn-launch" onclick="launchInstance()">Launch</button>
-            </div>
-            <p class="launch-hint">
-              Type a path to see suggestions. Directories with <code>codev/</code> are highlighted as valid workspaces.
-              Non-codev directories will be initialized with <code>codev adopt</code> on first launch.
-            </p>
-          </div>
-        </main>
+      <div class="site-tab-panel" id="site-tab-panel-machine" role="tabpanel" aria-labelledby="site-tab-machine" tabindex="0" hidden>
+        <div class="machine" id="machine-content"></div>
+        <div class="machine-peers" id="peers-container"></div>
       </div>
     </div>
   </div>
@@ -1444,14 +867,12 @@
 
   <script>
     // State
-    let runningInstances = [];
-    let recentInstances = [];
-    // The IDE signal from GET /api/status (Issues #1869, #1914). Locally a
-    // recorded-but-dead server still counts: the cookie mint respawns it before
-    // the tab navigates. Over the tunnel Tower reports only a live server, since
-    // there is no mint there. ideViaTunnel is Tower's own answer to "did this
-    // page's requests come through Codev Cloud?", and picks the open path.
-    let ideAvailable = false;
+    // The workspaces from the latest GET /api/status, running and stopped; null before its first
+    // answer. Only the Site tab's escape hatch lists them (Spec 2045 R19b): the Site view reads its own.
+    let statusInstances = null;
+    // From GET /api/status (Issue #1914): Tower's own answer to "did this page's requests come
+    // through Codev Cloud?", which picks how openIde opens the workbench. Whether the IDE is
+    // available at all, the Site view reads with its agents (Spec 2045).
     let ideViaTunnel = false;
 
     // Auth helper: resolve the shared local key. Prefer the value Tower injects
@@ -1555,6 +976,7 @@
 
         if (!response.ok) {
           console.log('SSE connection failed:', response.status);
+          setStreamConnected(false);
           setTimeout(subscribeToEvents, 5000);
           return;
         }
@@ -1568,6 +990,7 @@
 
           if (done) {
             console.log('SSE stream ended, reconnecting...');
+            setStreamConnected(false);
             setTimeout(subscribeToEvents, 5000);
             return;
           }
@@ -1583,32 +1006,9 @@
             if (!dataMatch) continue;
 
             try {
-              const data = JSON.parse(dataMatch[1]);
-
-              if (data.type === 'connected') {
-                console.log('SSE connected:', data.id);
-                continue;
-              }
-
-              // Show browser notification. No icon: Tower serves no favicon file, and an
-              // absolute path would leave Codev Cloud's /t/<tower>/ prefix (Spec 2041).
-              if ('Notification' in window && Notification.permission === 'granted') {
-                const notification = new Notification(data.title, {
-                  body: data.body,
-                  tag: 'tower-notification-' + data.id,
-                });
-
-                // Auto-close after 5 seconds
-                setTimeout(() => notification.close(), 5000);
-              }
-
-              // Also show in-app toast
-              showToast(`${data.title}: ${data.body}`, data.type || 'info');
-
-              // Refresh to show updated status
-              refresh();
+              handleTowerEvent(JSON.parse(dataMatch[1]));
             } catch (e) {
-              console.error('SSE parse error:', e);
+              console.error('SSE event error:', e);
             }
           }
         }
@@ -1618,8 +1018,51 @@
           return;
         }
         console.error('SSE error:', e);
+        setStreamConnected(false);
         setTimeout(subscribeToEvents, 5000);
       }
+    }
+
+    // Whether the page's one event stream is up; null until it has connected or failed. The Site
+    // view says Tower cannot be reached only when the stream is down as well as its reads (R13a).
+    let streamConnected = null;
+
+    function setStreamConnected(connected) {
+      if (streamConnected === connected) return;
+      streamConnected = connected;
+      updateSiteView({ streamConnected });
+    }
+
+    // One event from Tower's stream. Any event may mean an agent or a workspace changed, so the Site
+    // view reads its agents again. overview-changed comes with every agent's state change and every
+    // held-mail change (Spec 1595): it refreshes the Site tab and nothing else, never a toast or a
+    // browser notification (Spec 2045 R15). Every other event is shown, as before.
+    function handleTowerEvent(data) {
+      if (data.type === 'connected') {
+        console.log('SSE connected:', data.id);
+        setStreamConnected(true);
+        return;
+      }
+      nudgeSiteView();
+      if (data.type === 'overview-changed') return;
+
+      // Show browser notification. No icon: Tower serves no favicon file, and an
+      // absolute path would leave Codev Cloud's /t/<tower>/ prefix (Spec 2041).
+      if ('Notification' in window && Notification.permission === 'granted') {
+        const notification = new Notification(data.title, {
+          body: data.body,
+          tag: 'tower-notification-' + data.id,
+        });
+
+        // Auto-close after 5 seconds
+        setTimeout(() => notification.close(), 5000);
+      }
+
+      // Also show in-app toast
+      showToast(`${data.title}: ${data.body}`, data.type || 'info');
+
+      // Refresh to show updated status
+      refresh();
     }
 
     // Refresh data from API
@@ -1633,60 +1076,17 @@
         if (!statusResponse.ok) throw new Error('Failed to fetch status');
 
         const data = await statusResponse.json();
-        // An older Tower sends no ide block: no IDE row, as before.
-        ideAvailable = !!(data.ide && data.ide.available);
+        // An older Tower sends no ide block: the workbench opens as it does locally.
         ideViaTunnel = !!(data.ide && data.ide.viaTunnel);
-        runningInstances = (data.instances || []).filter(i => i.running);
-        recentInstances = (data.instances || []).filter(i => !i.running);
-        render();
+        statusInstances = data.instances || [];
+        renderSiteHatch();
         renderCloudStatus(cloudStatus);
+        updateSiteView({ cloud: cloudForSiteView(cloudStatus) });
         // After today's page is drawn, and guarded: the pane cannot take the right pane down.
         updateSiteManagerPane(data.siteManager || null);
-        refreshSiteSummaryIfDue();
       } catch (err) {
         console.error('Refresh error:', err);
         showToast('Failed to refresh: ' + err.message, 'error');
-      }
-    }
-
-    // Render the UI
-    function render() {
-      const content = document.getElementById('content');
-
-      if (runningInstances.length === 0) {
-        content.innerHTML = `
-          <div class="empty-state">
-            <div class="icon">📭</div>
-            <h2>No running workspaces</h2>
-            <p>Start a new workspace below or run <code>afx workspace start</code> in a workspace directory.</p>
-          </div>
-        `;
-      } else {
-        const countClass = runningInstances.length === 1 ? 'instances-1'
-          : runningInstances.length === 2 ? 'instances-2'
-          : runningInstances.length === 3 ? 'instances-3'
-          : 'instances-many';
-        content.innerHTML = `
-          <h2 class="section-header">Running Workspaces</h2>
-          <div class="instances ${countClass}">
-            ${runningInstances.map(renderInstance).join('')}
-          </div>
-        `;
-      }
-
-      // Render recents
-      const recentsContainer = document.getElementById('recents-container');
-      if (recentInstances.length > 0) {
-        recentsContainer.innerHTML = `
-          <div class="recents-section">
-            <h2 class="section-header">Recent Workspaces</h2>
-            <div class="recents-list">
-              ${recentInstances.map(renderRecentItem).join('')}
-            </div>
-          </div>
-        `;
-      } else {
-        recentsContainer.innerHTML = '';
       }
     }
 
@@ -1746,409 +1146,32 @@
       }
     }
 
-    // Render a single workspace card
-    function renderInstance(instance) {
-      const statusClass = instance.running ? 'running' : 'stopped';
-      const statusText = instance.running ? 'Running' : 'Stopped';
+    // Start a stopped workspace (POST ./api/launch, as `afx workspace start` does): resolves with
+    // Tower's answer, rejects with why it could not start. The Site view's Start comes here and
+    // shows a refusal beside its button; the escape hatch's Start comes through launchPath.
+    async function startWorkspace(workspacePath) {
+      const response = await authFetch('./api/launch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspacePath })
+      });
 
-      // Render terminals list: the IDE first (when recorded), then Overview, then
-      // individual terminals
-      const terminals = instance.terminals || [];
-      let terminalsHtml = '';
+      const result = await response.json();
 
-      if (instance.running) {
-        // Open IDE first: the Codev IDE workbench for this workspace (Issue #1869).
-        // The path rides a data attribute, never an inline JS string.
-        if (ideAvailable) {
-          terminalsHtml += `
-            <div class="port-item">
-              <div class="port-info">
-                <span class="port-status active"></span>
-                <span class="port-type">IDE</span>
-              </div>
-              <div class="port-actions">
-                <a href="#" data-ide-path="${escapeHtml(instance.workspacePath)}" onclick="event.preventDefault(); openIde(this.dataset.idePath)" title="Open the Codev IDE for this workspace">Open IDE</a>
-              </div>
-            </div>
-          `;
-        }
-
-        // Then the Overview link (opens split view with Architect + Status panel)
-        terminalsHtml += `
-          <div class="port-item">
-            <div class="port-info">
-              <span class="port-status active"></span>
-              <span class="port-type">Overview</span>
-            </div>
-            <div class="port-actions">
-              <a href="${escapeHtml(relUrl(instance.proxyUrl))}" target="_blank">Open</a>
-            </div>
-          </div>
-        `;
-
-        // Then show individual terminals (open full-screen terminal view)
-        if (terminals.length > 0) {
-          terminalsHtml += terminals.map(terminal => `
-            <div class="port-item">
-              <div class="port-info">
-                <span class="port-status ${terminal.active ? 'active' : 'inactive'}"></span>
-                <span class="port-type">${escapeHtml(terminal.label)}</span>
-              </div>
-              <div class="port-actions">
-                <a href="${escapeHtml(relUrl(terminal.url))}&fullscreen=1" target="_blank">Open</a>
-              </div>
-            </div>
-          `).join('');
-        }
-
-        // Add "New Shell" button for this instance
-        terminalsHtml += `
-          <div class="port-item new-shell-row" style="border-top: 1px dashed var(--border);">
-            <div class="port-info">
-              <span class="port-status" style="background: var(--accent);"></span>
-              <span class="port-type">New Shell</span>
-            </div>
-            <div class="port-actions">
-              <button class="btn btn-small" data-workspace-path="${escapeHtml(instance.workspacePath)}" onclick="createShell(this.dataset.workspacePath)">+ Create</button>
-            </div>
-          </div>
-        `;
+      if (!result.success) {
+        throw new Error(result.error || 'Launch failed');
       }
-
-      const lastUsed = instance.lastUsed
-        ? formatDate(instance.lastUsed)
-        : 'Never';
-
-      return `
-        <div class="instance" data-project="${escapeHtml(instance.workspacePath)}">
-          <div class="instance-header">
-            <div class="instance-title">
-              <span class="instance-name">${escapeHtml(instance.workspaceName)}</span>
-              <span class="status-badge ${statusClass}">
-                <span class="status-dot ${statusClass}"></span>
-                ${statusText}
-              </span>
-            </div>
-            <div class="instance-actions">
-              ${instance.running ? `
-                <button class="btn btn-small" data-workspace-path="${escapeHtml(instance.workspacePath)}" onclick="restartInstance(this.dataset.workspacePath)">Restart</button>
-                <button class="btn btn-small btn-danger" data-workspace-path="${escapeHtml(instance.workspacePath)}" onclick="stopInstance(this.dataset.workspacePath)">Stop</button>
-              ` : `
-                <button class="btn btn-small btn-primary" data-workspace-path="${escapeHtml(instance.workspacePath)}" onclick="launchPath(this.dataset.workspacePath)">Start</button>
-              `}
-            </div>
-          </div>
-          <div class="instance-path-row">
-            <span class="instance-path" title="${escapeHtml(instance.workspacePath)}">
-              ${escapeHtml(instance.workspacePath)}
-            </span>
-            <button class="copy-btn" data-workspace-path="${escapeHtml(instance.workspacePath)}" onclick="copyPath(this.dataset.workspacePath)" title="Copy path">📋</button>
-          </div>
-          <div class="instance-body">
-            <div class="ports-list">
-              ${terminalsHtml}
-            </div>
-            <div class="instance-meta">
-              <span>Last active: ${lastUsed}</span>
-            </div>
-          </div>
-        </div>
-      `;
+      setTimeout(refresh, 2000);
+      return result;
     }
 
-    // Render a recent item
-    function renderRecentItem(instance) {
-      const lastUsed = instance.lastUsed ? formatDate(instance.lastUsed) : 'Never';
-
-      return `
-        <div class="recent-item" data-workspace-path="${escapeHtml(instance.workspacePath)}" onclick="launchPath(this.dataset.workspacePath)" title="Click to start ${escapeHtml(instance.workspaceName)}">
-          <div class="recent-info">
-            <span class="recent-name">${escapeHtml(instance.workspaceName)}</span>
-            <span class="recent-path">${escapeHtml(instance.workspacePath)}</span>
-          </div>
-          <div style="display: flex; align-items: center; gap: 16px;">
-            <span class="recent-time">${lastUsed}</span>
-            <button class="btn btn-primary" data-workspace-path="${escapeHtml(instance.workspacePath)}" onclick="event.stopPropagation(); launchPath(this.dataset.workspacePath)">Start</button>
-          </div>
-        </div>
-      `;
-    }
-
-    // Autocomplete state
-    let suggestions = [];
-    let selectedIndex = -1;
-    let debounceTimer = null;
-
-    // Setup autocomplete
-    const pathInput = document.getElementById('project-path');
-    const dropdown = document.getElementById('autocomplete-dropdown');
-
-    pathInput.addEventListener('input', (e) => {
-      // Debounce to avoid too many requests
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        fetchSuggestions(e.target.value);
-      }, 150);
-    });
-
-    pathInput.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        selectedIndex = Math.min(selectedIndex + 1, suggestions.length - 1);
-        renderDropdown();
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        selectedIndex = Math.max(selectedIndex - 1, -1);
-        renderDropdown();
-      } else if (e.key === 'Enter') {
-        if (selectedIndex >= 0 && suggestions[selectedIndex]) {
-          e.preventDefault();
-          selectSuggestion(suggestions[selectedIndex]);
-        } else if (pathInput.value.trim()) {
-          launchInstance();
-        }
-      } else if (e.key === 'Escape') {
-        hideDropdown();
-      } else if (e.key === 'Tab' && suggestions.length > 0) {
-        e.preventDefault();
-        // Tab completes to common prefix or first suggestion
-        if (selectedIndex >= 0) {
-          selectSuggestion(suggestions[selectedIndex]);
-        } else if (suggestions.length > 0) {
-          selectSuggestion(suggestions[0]);
-        }
-      }
-    });
-
-    pathInput.addEventListener('focus', () => {
-      if (pathInput.value) {
-        fetchSuggestions(pathInput.value);
-      }
-    });
-
-    // Hide dropdown when clicking outside
-    document.addEventListener('click', (e) => {
-      if (!e.target.closest('.autocomplete-wrapper')) {
-        hideDropdown();
-      }
-    });
-
-    async function fetchSuggestions(inputPath) {
-      if (!inputPath) {
-        hideDropdown();
-        return;
-      }
-
-      try {
-        const response = await authFetch('./api/browse?path=' + encodeURIComponent(inputPath));
-        const data = await response.json();
-        suggestions = data.suggestions || [];
-        selectedIndex = -1;
-        renderDropdown();
-      } catch (err) {
-        console.error('Fetch suggestions error:', err);
-        suggestions = [];
-        hideDropdown();
-      }
-    }
-
-    function renderDropdown() {
-      if (suggestions.length === 0) {
-        hideDropdown();
-        return;
-      }
-
-      dropdown.innerHTML = suggestions.map((s, i) => `
-        <div class="autocomplete-item ${i === selectedIndex ? 'selected' : ''}"
-             onclick="selectSuggestion(suggestions[${i}])">
-          <span class="folder-icon">📁</span>
-          <span>${escapeHtml(s.path)}</span>
-          ${s.isWorkspace ? '<span class="project-badge">codev</span>' : ''}
-        </div>
-      `).join('');
-
-      dropdown.classList.add('show');
-
-      // Scroll selected item into view
-      if (selectedIndex >= 0) {
-        const items = dropdown.querySelectorAll('.autocomplete-item');
-        if (items[selectedIndex]) {
-          items[selectedIndex].scrollIntoView({ block: 'nearest' });
-        }
-      }
-    }
-
-    function selectSuggestion(suggestion) {
-      pathInput.value = suggestion.path + '/';
-      hideDropdown();
-      // Fetch new suggestions for the selected directory
-      fetchSuggestions(pathInput.value);
-      pathInput.focus();
-    }
-
-    function hideDropdown() {
-      dropdown.classList.remove('show');
-      suggestions = [];
-      selectedIndex = -1;
-    }
-
-    // Launch a specific path (from recents)
+    // The escape hatch's Start: says in a toast how it went.
     async function launchPath(workspacePath) {
       try {
-        const response = await authFetch('./api/launch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspacePath })
-        });
-
-        const result = await response.json();
-
-        if (!result.success) {
-          throw new Error(result.error || 'Launch failed');
-        }
-
-        if (result.adopted) {
-          showToast('Codev adopted! Workspace launching...', 'success');
-        } else {
-          showToast('Workspace launching...', 'success');
-        }
-        setTimeout(refresh, 2000);
+        const result = await startWorkspace(workspacePath);
+        showToast(result.adopted ? 'Codev adopted! Workspace launching...' : 'Workspace launching...', 'success');
       } catch (err) {
         showToast('Failed to launch: ' + err.message, 'error');
-      }
-    }
-
-    // Stop a workspace by path
-    async function stopInstance(workspacePath) {
-      try {
-        const response = await authFetch('./api/stop', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspacePath })
-        });
-
-        const result = await response.json();
-
-        if (result.stopped && result.stopped.length > 0) {
-          showToast('Workspace stopped', 'success');
-        } else {
-          showToast('No processes found to stop', 'info');
-        }
-        setTimeout(refresh, 1000);
-      } catch (err) {
-        showToast('Failed to stop: ' + err.message, 'error');
-      }
-    }
-
-    // Restart a workspace dashboard (refresh UI state without touching terminals)
-    async function restartInstance(workspacePath) {
-      try {
-        showToast('Refreshing dashboard...', 'success');
-        await refresh();
-      } catch (err) {
-        showToast('Failed to refresh: ' + err.message, 'error');
-      }
-    }
-
-    // Launch a new workspace
-    async function launchInstance() {
-      const input = document.getElementById('project-path');
-      const workspacePath = input.value.trim();
-
-      if (!workspacePath) {
-        showToast('Please enter a workspace path', 'error');
-        return;
-      }
-
-      try {
-        const response = await authFetch('./api/launch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspacePath })
-        });
-
-        const result = await response.json();
-
-        if (!result.success) {
-          throw new Error(result.error || 'Launch failed');
-        }
-
-        input.value = '';
-        if (result.adopted) {
-          showToast('Codev adopted! Workspace launching...', 'success');
-        } else {
-          showToast('Workspace launching... Please wait a moment.', 'success');
-        }
-
-        // Refresh after a delay to allow instance to start
-        setTimeout(refresh, 2000);
-      } catch (err) {
-        showToast('Failed to launch: ' + err.message, 'error');
-      }
-    }
-
-    // Create a new shell for a running instance (via tower proxy)
-    async function createShell(workspacePath) {
-      try {
-        // Use tower proxy to route to the workspace's dashboard API
-        const encodedPath = toBase64URL(workspacePath);
-        const response = await authFetch(`./workspace/${encodedPath}/api/tabs/shell`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-        });
-
-        if (!response.ok) {
-          const errorText = await response.text();
-          throw new Error(errorText || 'Failed to create shell');
-        }
-
-        const result = await response.json();
-
-        if (result.success === false) {
-          throw new Error(result.error || 'Failed to create shell');
-        }
-
-        showToast(`Shell created: ${result.name || 'shell'}`, 'success');
-        setTimeout(refresh, 1000);
-      } catch (err) {
-        showToast('Failed to create shell: ' + err.message, 'error');
-      }
-    }
-
-    // Format date for display
-    function formatDate(isoString) {
-      const date = new Date(isoString);
-      const now = new Date();
-      const diff = now.getTime() - date.getTime();
-
-      // Less than a minute
-      if (diff < 60000) {
-        return 'Just now';
-      }
-
-      // Less than an hour
-      if (diff < 3600000) {
-        const mins = Math.floor(diff / 60000);
-        return `${mins} minute${mins === 1 ? '' : 's'} ago`;
-      }
-
-      // Less than a day
-      if (diff < 86400000) {
-        const hours = Math.floor(diff / 3600000);
-        return `${hours} hour${hours === 1 ? '' : 's'} ago`;
-      }
-
-      // Format as date
-      return date.toLocaleDateString() + ' ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    }
-
-    // Copy path to clipboard
-    async function copyPath(path) {
-      try {
-        await navigator.clipboard.writeText(path);
-        showToast('Path copied', 'success');
-      } catch (err) {
-        showToast('Failed to copy', 'error');
       }
     }
 
@@ -2168,23 +1191,6 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
-    }
-
-    // Base64URL encoding (RFC 4648) for workspace paths
-    // IMPORTANT: Use TextEncoder for Unicode support (btoa only handles Latin-1)
-    function toBase64URL(str) {
-      // Encode string to UTF-8 bytes, then to Base64, then to Base64URL
-      const bytes = new TextEncoder().encode(str);
-      const base64 = btoa(String.fromCharCode(...bytes));
-      return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    }
-
-    // Generate proxy URL for a workspace
-    // All terminals are now multiplexed on a single port via WebSocket (Spec 0085)
-    // The React dashboard handles tab selection internally
-    function getProxyUrl(instance, portType) {
-      const encodedPath = toBase64URL(instance.workspacePath);
-      return `./workspace/${encodedPath}/`;
     }
 
     // Toast notifications
@@ -2241,7 +1247,26 @@
       } catch (err) {
         state = { kind: 'error', why: err.message };
       }
-      if (generation === peersGeneration) renderPeers(state);
+      if (generation !== peersGeneration) return;
+      renderPeers(state);
+      // Its two warnings about this Tower are also in the Site tab's machine line (Spec 2045 R1, R14).
+      lastPeerWarnings = peerWarnings(state);
+      updateSiteView({ peers: lastPeerWarnings });
+    }
+
+    // The Peers panel's warnings about this Tower itself, as the panel shows them: its own tunnel is
+    // down (unless the panel already says it is not connected or not registered), and its clock may
+    // be off. null while the panel is not shown or its list could not be read.
+    let lastPeerWarnings = null;
+
+    function peerWarnings(state) {
+      if (state.kind !== 'ready' || !peersPanelShown(state.panel)) return null;
+      const panel = state.panel;
+      const problem = panel.listing ? panel.listing.problem : null;
+      return {
+        tunnelDown: panel.tunnel === 'down' && problem !== 'not-connected' && problem !== 'not-registered',
+        clockSkew: panel.clockSkewSince != null,
+      };
     }
 
     // A time as the panel shows it: the viewer's local time, with the exact instant on hover.
@@ -2383,11 +1408,11 @@
       if (listingNote) notes.push({ text: listingNote, warn: false });
       const relayNote = peersRelayNote(panel.relay);
       if (relayNote) notes.push({ text: relayNote, warn: false });
-      const problem = panel.listing ? panel.listing.problem : null;
-      if (panel.tunnel === 'down' && problem !== 'not-connected' && problem !== 'not-registered') {
+      const warnings = peerWarnings(state);
+      if (warnings.tunnelDown) {
         notes.push({ text: "This Tower's own tunnel is down: it can send, but cannot receive; mail for it waits at its senders.", warn: true });
       }
-      if (panel.clockSkewSince != null) {
+      if (warnings.clockSkew) {
         notes.push({
           text: `This Tower's clock may be out of range: it refused a request from another Tower as clock-skew at ${peerTime(panel.clockSkewSince)}, and Codev Cloud's clock is the reference. Check this machine's clock.`,
           warn: true,
@@ -2677,13 +1702,17 @@
     // The left pane is the Site Manager's own script (pane/site-manager-pane.js, built from
     // apps/web), which defines window.codevSiteManagerPane. It reads the Site Manager's state from
     // this page's status poll and opens no event stream of its own. Without that script the left
-    // pane says how to reach the Site Manager, and the right pane works as before.
+    // pane says how to reach the Site Manager.
     //
-    // The right pane is a tab bar over machine-level tabs, each one entry in SITE_TABS. Home is
-    // today's page with a one-line machine summary; Machine shows ./api/site.
+    // The right pane is a tab bar over machine-level tabs, each one entry in SITE_TABS. Site is the
+    // same script's Site view (Spec 2045), with the page's own escape hatch when it cannot be shown;
+    // Machine shows ./api/site, and the Peers panel below it.
 
     // ?pane=manager or ?pane=tabs shows that pane alone; any other value shows both.
     const PANE_MODES = ['manager', 'tabs'];
+
+    // Below this width one pane is shown at a time (the CSS's own breakpoint).
+    const NARROW_QUERY = '(max-width: 767px)';
 
     // The Site Manager pane's share of the width, in percent, remembered per browser.
     const PANE_SPLIT_KEY = 'codev-tower-pane-split';
@@ -2703,14 +1732,18 @@
       setPaneSplit(readPaneSplit(), false);
       initPaneDivider();
       initSiteTabs();
-      document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) onTabsShown();
-      });
+      document.addEventListener('visibilitychange', onTabsVisibilityChange);
+      // Crossing the narrow width shows or hides the tabs behind the pane switch.
+      window.matchMedia(NARROW_QUERY).addEventListener('change', onTabsVisibilityChange);
       // The pane's script is deferred: it has run by DOMContentLoaded, or it is not there.
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', mountSiteManagerPane);
-      } else {
+      const mountPanes = () => {
         mountSiteManagerPane();
+        mountSiteView();
+      };
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', mountPanes);
+      } else {
+        mountPanes();
       }
     }
 
@@ -2735,7 +1768,9 @@
         return;
       }
       siteManagerPaneMounted = true;
-      pane.update(siteManagerState);
+      // Through the guard, as every later update: a pane that throws here must not stop the Site
+      // view from mounting after it.
+      updateSiteManagerPane(siteManagerState);
     }
 
     function updateSiteManagerPane(state) {
@@ -2758,6 +1793,147 @@
       }
       document.getElementById('site-manager-pane').hidden = true;
       document.getElementById('site-manager-missing').hidden = false;
+    }
+
+    // --- The Site tab (Spec 2045) -----------------------------------------------
+    //
+    // The Site view is the pane script's second part (codevSiteManagerPane.site), mounted into the
+    // Site tab, also with ?pane=tabs where the Site Manager's own pane is not attached. The page
+    // hands it what the page already reads (the ./api/site reading, Codev Cloud's status, the Peers
+    // panel's warnings, whether the tab is shown, whether the event stream is up) and a nudge per
+    // event; the view reads the site's agents and open decisions itself.
+    //
+    // The escape hatch (R19b): this page is the person's way in to every workspace, and remotely
+    // their only door, so when the pane's script is missing, offers no Site view, or its mount or an
+    // update throws, the Site tab shows the page's own plain list instead: the running workspaces,
+    // each a link to its dashboard in another tab, and the stopped ones each with Start. No tree,
+    // no decisions, no icons. Nothing the view does can take the right pane down.
+
+    let siteViewMounted = false;
+    // Why the Site view could not be shown; null while it is (or before the pane's script is known).
+    let siteHatchReason = null;
+    // The hatch list's markup as last written, so a status poll that changes nothing leaves the list
+    // (and the keyboard focus on one of its links or buttons) alone.
+    let siteHatchListHtml = null;
+
+    function reasonOf(err) {
+      return err && err.message ? err.message : String(err);
+    }
+
+    function mountSiteView() {
+      // ?pane=manager never shows the tabs, so nothing there would use the view.
+      if (paneMode() === 'manager') return;
+      const pane = window.codevSiteManagerPane;
+      if (!pane) {
+        showSiteHatch("the pane's script did not load");
+        return;
+      }
+      const site = pane.site;
+      if (!site || typeof site.mount !== 'function' || typeof site.update !== 'function' || typeof site.nudge !== 'function') {
+        showSiteHatch("the pane's script has no Site view");
+        return;
+      }
+      try {
+        site.mount(document.getElementById('site-view'), {
+          openIde,
+          startWorkspace,
+          selectTab: showSiteTabFocused,
+          // A failure React reports after mounting (a render no section's boundary caught).
+          showFallback: showSiteHatch,
+        });
+      } catch (err) {
+        console.error('Site view mount failed:', err);
+        showSiteHatch(reasonOf(err));
+        return;
+      }
+      siteViewMounted = true;
+      updateSiteView(siteViewInput());
+    }
+
+    // Hand the view what changed. A view that throws is replaced by the hatch.
+    function updateSiteView(patch) {
+      if (!siteViewMounted) return;
+      try {
+        window.codevSiteManagerPane.site.update(patch);
+      } catch (err) {
+        console.error('Site view update failed:', err);
+        showSiteHatch(reasonOf(err));
+      }
+    }
+
+    function nudgeSiteView() {
+      if (!siteViewMounted) return;
+      try {
+        window.codevSiteManagerPane.site.nudge();
+      } catch (err) {
+        console.error('Site view nudge failed:', err);
+        showSiteHatch(reasonOf(err));
+      }
+    }
+
+    // Everything the view is handed, all at once: on mounting.
+    function siteViewInput() {
+      return {
+        reading: siteReading(),
+        readError: siteError,
+        cloud: cloudForSiteView(lastCloudStatus),
+        peers: lastPeerWarnings,
+        shown: siteTabShown(),
+        streamConnected,
+      };
+    }
+
+    // Codev Cloud's status as the machine line reads it; null when the page has none (served
+    // through the cloud, or no tunnel).
+    function cloudForSiteView(status) {
+      return status ? { registered: !!status.registered, state: status.state } : null;
+    }
+
+    function showSiteHatch(reason) {
+      if (siteViewMounted) {
+        // Take the view down, so its reads stop behind the hatch (best effort: it may be what failed).
+        try {
+          window.codevSiteManagerPane.site.unmount();
+        } catch (err) {
+          console.error('Site view unmount failed:', err);
+        }
+      }
+      siteViewMounted = false;
+      siteHatchReason = reason;
+      document.getElementById('site-view').hidden = true;
+      document.getElementById('site-hatch').hidden = false;
+      renderSiteHatch();
+    }
+
+    function renderSiteHatch() {
+      if (siteHatchReason === null) return;
+      document.getElementById('site-hatch-reason').textContent = `The Site view could not be shown: ${siteHatchReason}`;
+      const listHtml = siteHatchHtml(statusInstances);
+      if (listHtml === siteHatchListHtml) return;
+      siteHatchListHtml = listHtml;
+      document.getElementById('site-hatch-list').innerHTML = listHtml;
+    }
+
+    // The hatch's list from GET /api/status's instances (null before its first answer). Each path
+    // rides a data attribute, never an inline JS string (Spec 1658 M8).
+    function siteHatchHtml(instances) {
+      if (instances === null) return '<p class="site-hatch-note">Reading the workspaces…</p>';
+      const running = instances.filter((i) => i.running);
+      const stopped = instances.filter((i) => !i.running);
+      const runningList = running.length === 0
+        ? '<p class="site-hatch-note">No workspace is running.</p>'
+        : `<ul class="site-hatch-list">${running.map((i) => `
+          <li><a href="${escapeHtml(relUrl(i.proxyUrl))}" target="_blank" rel="noopener" title="${escapeHtml(i.workspacePath)}">${escapeHtml(i.workspaceName)}</a></li>`).join('')}
+        </ul>`;
+      const stoppedList = stopped.length === 0 ? '' : `
+        <h2 class="section-header">Stopped workspaces</h2>
+        <ul class="site-hatch-list">${stopped.map((i) => `
+          <li>
+            <span title="${escapeHtml(i.workspacePath)}">${escapeHtml(i.workspaceName)}</span>
+            <button type="button" class="btn btn-small btn-primary" aria-label="Start ${escapeHtml(i.workspaceName)}" data-workspace-path="${escapeHtml(i.workspacePath)}" onclick="launchPath(this.dataset.workspacePath)">Start</button>
+          </li>`).join('')}
+        </ul>`;
+      return `<h2 class="section-header">Running workspaces</h2>${runningList}${stoppedList}`;
     }
 
     // --- The divider and the narrow-screen switch -----------------------------
@@ -2827,7 +2003,7 @@
       document.getElementById('site-frame').dataset.narrowPane = which;
       document.getElementById('pane-switch-manager').setAttribute('aria-pressed', String(which === 'manager'));
       document.getElementById('pane-switch-tabs').setAttribute('aria-pressed', String(which === 'tabs'));
-      if (which === 'tabs') onTabsShown();
+      onTabsVisibilityChange();
     }
 
     // Whether the tabs can be seen: the browser tab is visible and the tabs column is laid out
@@ -2836,24 +2012,47 @@
       return !document.hidden && document.getElementById('tabs-column').getClientRects().length > 0;
     }
 
-    function onTabsShown() {
-      if (activeSiteTab === 'machine') refreshMachineIfShown();
-      else refreshSiteSummaryIfDue();
+    // The tabs came into view or left it (the browser tab, the pane switch, the window's width): a
+    // tab that reads the machine reads it at once, and the Site view learns whether it is shown.
+    function onTabsVisibilityChange() {
+      refreshSiteIfShown();
+      syncSiteShown();
+    }
+
+    // Whether the Site tab can be seen: the decisions read runs only while it can (R4).
+    function siteTabShown() {
+      return activeSiteTab === 'site' && tabsShown();
+    }
+
+    let siteShownSent = null;
+
+    function syncSiteShown() {
+      const shown = siteTabShown();
+      if (shown === siteShownSent) return;
+      siteShownSent = shown;
+      updateSiteView({ shown });
     }
 
     // --- The tabs ---------------------------------------------------------------
 
     // The machine-level tabs, in order: { id, label, render(panel), onShow(panel), onHide(panel) },
-    // each function optional. A later tab is one more entry. Home's panel is in the page; any other
-    // tab's panel is made when it is registered, and filled by its render when first shown.
+    // each function optional. A later tab is one more entry. Site's and Machine's panels are in the
+    // page; any other tab's panel is made when it is registered, and filled by its render when first
+    // shown.
     const SITE_TABS = [
-      { id: 'home', label: 'Home', onShow: renderSiteSummary },
+      { id: 'site', label: 'Site', onShow: showSiteTab, onHide: hideSiteTab },
       { id: 'machine', label: 'Machine', render: renderMachineTab, onShow: showMachineTab, onHide: hideMachineTab },
     ];
 
-    // The active tab, remembered per browser; Home when there is none, it cannot be read, or it
+    // The active tab, remembered per browser; Site when there is none, it cannot be read, or it
     // names a tab that no longer exists.
     const SITE_TAB_KEY = 'codev-tower-tab';
+
+    // Spec 2045 R18: Home is now Site, so a tab remembered from before the rename reads as Site.
+    function rememberedSiteTab(stored) {
+      return stored === 'home' ? 'site' : stored;
+    }
+
     const siteTabs = [];
     const renderedSiteTabs = new Set();
     let activeSiteTab = null;
@@ -2870,9 +2069,9 @@
       try {
         stored = localStorage.getItem(SITE_TAB_KEY);
       } catch (e) {
-        // Unreadable storage: Home.
+        // Unreadable storage: Site.
       }
-      selectSiteTab(stored);
+      selectSiteTab(rememberedSiteTab(stored));
     }
 
     function registerSiteTab(tab) {
@@ -2940,21 +2139,20 @@
       document.getElementById(`site-tab-${siteTabs[next].id}`).focus();
     }
 
-    // --- Site status: the Machine tab and Home's summary line -----------------
+    // --- Site status: the Site tab's machine line and the Machine tab -----------
 
-    // The Machine tab reads ./api/site this often while it is shown and the browser tab is
-    // visible. Home's summary line reads it on the status poll, and no more often than this.
+    // ./api/site is read at once when the Site tab or the Machine tab is shown, then this often while
+    // either is shown and the browser tab is visible, and never otherwise. The Site view's machine
+    // line and the Machine tab draw the same reading.
     const SITE_REFRESH_MS = 10000;
     let siteStatus = null;
     let siteStatusAt = null;
     let siteError = null;
-    let siteAskedAt = 0;
     let siteGeneration = 0;
-    let machineTimer = null;
+    let siteTimer = null;
 
     async function refreshSite() {
       const generation = ++siteGeneration;
-      siteAskedAt = Date.now();
       try {
         const response = await authFetch('./api/site');
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -2967,37 +2165,55 @@
         if (generation !== siteGeneration) return;
         siteError = err.message;
       }
-      renderSiteSummary();
-      if (renderedSiteTabs.has('machine')) renderMachineTab(document.getElementById('site-tab-panel-machine'));
+      updateSiteView({ reading: siteReading(), readError: siteError });
+      if (renderedSiteTabs.has('machine')) renderMachineTab();
     }
 
-    // Home's summary line links here: the Machine tab, with the focus on it.
-    function openMachineTab() {
-      selectSiteTab('machine');
-      document.getElementById('site-tab-machine').focus();
+    // The last good reading, as the Site view takes it; null before the first.
+    function siteReading() {
+      return siteStatus ? { site: siteStatus, readAt: siteStatusAt.toISOString() } : null;
     }
 
-    function refreshSiteSummaryIfDue() {
-      if (activeSiteTab !== 'home' || !tabsShown()) return;
-      if (Date.now() - siteAskedAt < SITE_REFRESH_MS) return;
-      refreshSite();
+    // A tab the view links to (its machine line's "Machine details"): that tab, with the focus on it.
+    function showSiteTabFocused(id) {
+      selectSiteTab(id);
+      const button = document.getElementById(`site-tab-${id}`);
+      if (button) button.focus();
     }
 
-    function refreshMachineIfShown() {
-      if (activeSiteTab === 'machine' && tabsShown()) refreshSite();
+    function refreshSiteIfShown() {
+      if ((activeSiteTab === 'site' || activeSiteTab === 'machine') && tabsShown()) refreshSite();
+    }
+
+    function startSitePolling() {
+      stopSitePolling();
+      // ?pane=manager never shows the tabs, so nothing there would use a reading.
+      if (paneMode() === 'manager') return;
+      refreshSiteIfShown();
+      siteTimer = setInterval(refreshSiteIfShown, SITE_REFRESH_MS);
+    }
+
+    function stopSitePolling() {
+      if (siteTimer !== null) clearInterval(siteTimer);
+      siteTimer = null;
+    }
+
+    function showSiteTab() {
+      startSitePolling();
+      syncSiteShown();
+    }
+
+    function hideSiteTab() {
+      stopSitePolling();
+      syncSiteShown();
     }
 
     function showMachineTab() {
-      hideMachineTab();
-      // ?pane=manager never shows the tabs, so nothing there would use a reading.
-      if (paneMode() === 'manager') return;
-      refreshMachineIfShown();
-      machineTimer = setInterval(refreshMachineIfShown, SITE_REFRESH_MS);
+      startSitePolling();
     }
 
     function hideMachineTab() {
-      if (machineTimer !== null) clearInterval(machineTimer);
-      machineTimer = null;
+      stopSitePolling();
     }
 
     function formatBytes(bytes) {
@@ -3016,34 +2232,9 @@
       return `<span class="figure-unavailable">unavailable: ${escapeHtml(reason || 'no reason given')}</span>`;
     }
 
-    function renderSiteSummary() {
-      const line = document.getElementById('machine-summary-text');
-      const site = siteStatus;
-      if (!site) {
-        line.textContent = siteError ? `The machine's status is unavailable: ${siteError}` : "Reading the machine's status…";
-        return;
-      }
-      const load = site.load
-        ? `Load ${site.load.one.toFixed(2)} on ${site.cpus} CPUs`
-        : `Load unavailable (${site.loadReason || 'no reason given'})`;
-      // The headline is memory available to new work, never os.freemem(): on macOS that is the free
-      // pages alone, which macOS keeps low by design (Spec 2041; see available-memory.ts).
-      const memory = site.memory.available === null
-        ? `Memory available not known (${site.memory.availableReason || 'no reason given'})`
-        : `Memory ${formatBytes(site.memory.available)} available of ${formatBytes(site.memory.total)}`;
-      const lowest = site.volumes
-        .filter((v) => v.free !== null)
-        .reduce((low, v) => (low === null || v.free < low.free ? v : low), null);
-      const disk = lowest ? `Lowest free disk ${formatBytes(lowest.free)} (${lowest.path})` : 'Disk space unavailable';
-      const parts = [load, memory, disk].map((part) => `<span>${escapeHtml(part)}</span>`);
-      // A later read failed: these figures are the last reading, and the line says so.
-      if (siteError) {
-        parts.push(`<span class="figure-unavailable">${escapeHtml(`as read at ${siteStatusAt.toLocaleTimeString()}; the latest read failed: ${siteError}`)}</span>`);
-      }
-      line.innerHTML = parts.join(' · ');
-    }
-
-    function renderMachineTab(panel) {
+    // The Machine tab's figures; the Peers panel below them is drawn by renderPeers.
+    function renderMachineTab() {
+      const content = document.getElementById('machine-content');
       const site = siteStatus;
       const parts = [];
       if (siteError) {
@@ -3051,7 +2242,7 @@
       }
       if (!site) {
         if (!siteError) parts.push(`<p class="machine-meta">Reading the machine's status…</p>`);
-        panel.innerHTML = `<div class="machine">${parts.join('')}</div>`;
+        content.innerHTML = parts.join('');
         return;
       }
       parts.push(`<p class="machine-meta">Read at ${escapeHtml(siteStatusAt.toLocaleTimeString())}; it refreshes every ${SITE_REFRESH_MS / 1000} seconds while this tab is shown.</p>`);
@@ -3148,7 +2339,7 @@
           </table>
         </section>`);
 
-      panel.innerHTML = `<div class="machine">${parts.join('')}</div>`;
+      content.innerHTML = parts.join('');
     }
 
     // Initialize

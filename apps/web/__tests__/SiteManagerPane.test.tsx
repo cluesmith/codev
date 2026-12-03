@@ -1,7 +1,10 @@
 /**
  * Spec 2041 (plan phase 9): the Site Manager pane. Each state's view and controls; the terminal's
- * socket path from `/`, `/index.html` and `/t/<tower>/`; Start, Stop and Restart through
- * `/api/site-manager/<action>`; the live region; and the `window` API the landing page uses.
+ * socket path from `/`, `/index.html` and `/t/<tower>/`; Start through `/api/site-manager/start`;
+ * the live region; and the `window` API the landing page uses.
+ *
+ * Spec 2045 R16 amends 2041's controls table: Start only while the Site Manager is stopped, off or
+ * failed; no Stop or Restart in any state (they are `afx manager stop|restart`).
  *
  * The shared Terminal is stubbed to record its props: its own behaviour has its own tests.
  */
@@ -18,7 +21,7 @@ vi.mock('../src/components/Terminal.js', () => ({
   },
 }));
 
-import { SiteManagerPane, paneSocketPath, describeSiteManager } from '../src/pane/SiteManagerPane.js';
+import { SiteManagerPane, paneSocketPath, describeSiteManager, startLabel } from '../src/pane/SiteManagerPane.js';
 import { createSiteManagerStore, type SiteManagerStore } from '../src/pane/siteManagerStore.js';
 import { createSiteManagerPaneApi } from '../src/pane/paneApi.js';
 
@@ -100,11 +103,11 @@ describe("Spec 2041 — each state's view and controls", () => {
     ['starting', /^Starting \(claude\)\.$/],
     ['running', /^Running \(claude\)\.$/],
     ['not-ready', /^Not ready \(claude\): it has not reached its ready prompt in the time Tower allows\. Its terminal, below, may be showing a folder-trust or sign-in prompt to answer there, or it may still be starting\.$/],
-  ] as const)('%s shows the terminal, Stop and Restart', (state, line) => {
+  ] as const)('%s shows the terminal and no button (Spec 2045 R16)', (state, line) => {
     renderPane(siteManager(state));
     expect(screen.getByRole('status').textContent).toMatch(line);
     expect(screen.getByTestId('terminal')).toBeTruthy();
-    expect(buttonNames()).toEqual(['Stop', 'Restart']);
+    expect(buttonNames()).toEqual([]);
   });
 
   it("the terminal it shows uploads no pasted image, and needs no file opener", () => {
@@ -142,11 +145,29 @@ describe("Spec 2041 — each state's view and controls", () => {
     expect(buttonNames()).toEqual(['Start']);
   });
 
-  it('a live state with no terminal yet says it is waiting for one, with Stop and Restart', () => {
+  it('a live state with no terminal yet says it is waiting for one, with no button', () => {
     renderPane(siteManager('starting', { terminalId: null }));
     expect(screen.queryByTestId('terminal')).toBeNull();
     expect(screen.getByText('Waiting for its terminal…')).toBeTruthy();
-    expect(buttonNames()).toEqual(['Stop', 'Restart']);
+    expect(buttonNames()).toEqual([]);
+  });
+
+  it('Spec 2045 R16: the controls table — Start only while not running, never Stop or Restart', () => {
+    const table: Record<SiteManagerStateName, string | null> = {
+      starting: null,
+      running: null,
+      'not-ready': null,
+      stopped: 'Start',
+      off: 'Start for this session',
+      failed: 'Start',
+    };
+    for (const [state, label] of Object.entries(table) as [SiteManagerStateName, string | null][]) {
+      expect(startLabel(siteManager(state)), state).toBe(label);
+      renderPane(siteManager(state));
+      expect(buttonNames(), state).toEqual(label === null ? [] : [label]);
+      cleanup();
+    }
+    expect(startLabel(null)).toBeNull();
   });
 
   it('before the first state arrives it says it is reading it, with no controls', () => {
@@ -177,51 +198,42 @@ describe('Spec 2041 — the controls', () => {
     expect(screen.getByTestId('terminal')).toBeTruthy();
   });
 
-  it.each([['Stop', 'stop'], ['Restart', 'restart']])('%s posts to /api/site-manager/%s', async (label, action) => {
-    fetchMock.mockResolvedValue(jsonResponse(200, { action, changed: true, siteManager: siteManager(action === 'stop' ? 'stopped' : 'starting') }));
-    renderPane(siteManager('running'));
-
-    fireEvent.click(screen.getByRole('button', { name: label }));
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(fetchMock.mock.calls[0][0]).toBe(`./api/site-manager/${action}`);
-  });
-
-  it('while an action is in flight every control is disabled', async () => {
+  it('while Start is in flight it is disabled, and the state it answers with replaces it', async () => {
     let answer!: (response: Response) => void;
     fetchMock.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve; }));
-    renderPane(siteManager('running'));
+    renderPane(siteManager('failed'));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop…' })).toBeTruthy());
-    expect(screen.getAllByRole('button').every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
-    await act(async () => { answer(jsonResponse(200, { action: 'stop', changed: true, siteManager: siteManager('stopped') })); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start…' })).toBeTruthy());
+    expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { answer(jsonResponse(200, { action: 'start', changed: true, siteManager: siteManager('starting') })); });
+    expect(buttonNames()).toEqual([]);
+  });
+
+  it('a refused Start says why, and the state stays as it was', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(409, { error: 'the Site Manager is being restarted' }));
+    renderPane(siteManager('stopped'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Start failed: the Site Manager is being restarted'));
+    expect(screen.getByRole('status').textContent).toBe('Stopped: stopped on request; `afx manager start` starts it again.');
     expect(buttonNames()).toEqual(['Start']);
   });
 
-  it('a refused action says why, and the state stays as it was', async () => {
+  it("a failed Start's message goes when the state changes, and stays while it does not", async () => {
     fetchMock.mockResolvedValue(jsonResponse(409, { error: 'the Site Manager is being restarted' }));
-    renderPane(siteManager('running'));
+    const store = renderPane(siteManager('stopped'));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
-
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Restart failed: the Site Manager is being restarted'));
-    expect(screen.getByRole('status').textContent).toBe('Running (claude).');
-  });
-
-  it("a failed action's message goes when the state changes, and stays while it does not", async () => {
-    fetchMock.mockResolvedValue(jsonResponse(409, { error: 'the Site Manager is being restarted' }));
-    const store = renderPane(siteManager('running'));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
 
     // The same state again, from the page's poll: the failure still applies.
-    act(() => { store.set(siteManager('running')); });
-    expect(screen.getByRole('alert').textContent).toBe('Stop failed: the Site Manager is being restarted');
+    act(() => { store.set(siteManager('stopped')); });
+    expect(screen.getByRole('alert').textContent).toBe('Start failed: the Site Manager is being restarted');
 
-    act(() => { store.set(siteManager('stopped', { since: '2026-12-02T00:01:00.000Z' })); });
+    act(() => { store.set(siteManager('starting', { since: '2026-12-02T00:01:00.000Z' })); });
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

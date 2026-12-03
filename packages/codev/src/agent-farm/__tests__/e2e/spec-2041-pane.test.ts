@@ -13,7 +13,9 @@
  *   (no `eval`, no `new Function`, same-origin socket);
  * - the pane shows the Site Manager's state, and its terminal connects to the stub's terminal,
  *   by a socket path built from the page's directory (not appended to the fixture's file name);
- * - Stop and Start work through `/api/site-manager/*`, and the terminal follows the new session;
+ * - Start works through `/api/site-manager/*`, and the terminal follows the new session. Spec 2045
+ *   (R16) took Stop and Restart off the pane: it offers Start only while the Site Manager is not
+ *   running, so the test stops it through the route, as `afx manager stop` does;
  * - the built pane is exactly its two files, and a static scan of them, as Tower serves them,
  *   finds no `eval`, no `Function` constructor and no `data:` font (the browser check above
  *   covers only the code that ran).
@@ -128,12 +130,14 @@ test.describe('Spec 2041 — the Site Manager pane on a bare page', () => {
     expect(js).not.toMatch(/\bimport\s*\(/);
   });
 
-  test('renders the state, connects its terminal to the stub, and Stop and Start work', async ({ page }) => {
+  test('renders the state, connects its terminal to the stub, offers no control while it runs, and Start works', async ({ page }) => {
     const observed = await openFixture(page);
     const pane = page.locator('.codev-sm-pane');
     // The pane's state line (the terminal's connection icon is a status region of its own).
     const status = pane.locator('.codev-sm-pane__status');
     await expect(status).toHaveAttribute('role', 'status');
+    // The pane's controls (its terminal has buttons of its own).
+    const controls = pane.locator('.codev-sm-pane__header').getByRole('button');
 
     // One global, and nothing the cloud's CSP refuses.
     expect(await page.evaluate(() => (window as unknown as { __globalsAdded: string[] }).__globalsAdded)).toEqual(['codevSiteManagerPane']);
@@ -150,10 +154,17 @@ test.describe('Spec 2041 — the Site Manager pane on a bare page', () => {
     await expect.poll(() => observed.frames.join(''), { timeout: 15_000 }).toContain('stub site manager');
     expect(observed.sockets.some((url) => url.includes(FIXTURE))).toBe(false);
 
-    // Stop: it says so, offers Start, and has no terminal.
-    await pane.getByRole('button', { name: 'Stop' }).click();
+    // Running: no control at all (R16).
+    await expect(controls).toHaveCount(0);
+
+    // Stopped through the route: the pane says so, offers Start, and has no terminal.
+    const stopped = await page.evaluate(async () => {
+      const response = await fetch('./api/site-manager/stop', { method: 'POST', headers: { 'codev-tower-key': localStorage.getItem('codev-tower-key') ?? '' } });
+      return response.status;
+    });
+    expect(stopped).toBe(200);
     await expect(status).toHaveText(/^Stopped/);
-    await expect(pane.getByRole('button', { name: 'Start' })).toBeVisible();
+    await expect(controls).toHaveText(['Start']);
     await expect(pane.locator('.terminal-container')).toHaveCount(0);
 
     // Start: a new session, and the terminal follows it.
@@ -166,6 +177,7 @@ test.describe('Spec 2041 — the Site Manager pane on a bare page', () => {
     expect(secondId).not.toBe(firstId);
     await expect.poll(() => observed.sockets).toContain(`ws://${origin}/ws/terminal/${secondId}`);
     await expect.poll(() => observed.frames.slice(framesBefore).join(''), { timeout: 15_000 }).toContain('stub site manager');
+    await expect(controls).toHaveCount(0);
 
     expect(await page.evaluate(() => (window as unknown as { __violations: string[] }).__violations)).toEqual([]);
     expect(observed.pageErrors).toEqual([]);

@@ -1,0 +1,147 @@
+// The Decisions files' parses, kept for the Site tab's machine-scope reads (Spec 2045).
+//
+// The Site tab polls every running workspace's Decisions file, and `GET /api/site` counts every
+// known workspace's open items. The dashboard's own route parses its one file on every read; across
+// a site that is wasted work, so each workspace's parse is kept, keyed by the file's canonical path,
+// its modification time at the file system's full resolution, its size and its inode. A read with
+// nothing changed resolves the configured path and stats the file: it neither reads nor parses it.
+//
+// - The configured path comes from `configuredDecisionsPath(…, { fresh: false })`, the memo the
+//   dashboard's state flag uses, so a changed `dashboard.decisionsFile` is picked up within
+//   CONFIGURED_PATH_MEMO_MS and the config is not read on every poll.
+// - Where the file system reports inode 0 (some Windows file systems), the key is the time and size.
+// - A file holding a time-only stamp is parsed on every read, as the tab's route parses it: the
+//   parser reads such a stamp as today, so the same bytes give other instants after midnight.
+// - An edit that leaves time, size and inode all unchanged is missed until the next edit (accepted
+//   by the spec).
+// Nothing here writes, and nothing here is the source of truth: the file is.
+
+import { promises as fsp, type BigIntStats } from 'node:fs';
+import path from 'node:path';
+import type { DecisionsDocument, SiteDecisionsOpen, SiteDecisionsWorkspace } from '@cluesmith/codev-types';
+import { configuredDecisionsPath, resolveDecisionsPath, type ResolvedDecisionsPath } from './file.js';
+import { parseDecisions, toDecisionsDocument } from './parse.js';
+
+/** One workspace's Decisions file, as the Site tab's reads report it. */
+export type DecisionsFileRead = Omit<SiteDecisionsWorkspace, 'path' | 'name'>;
+
+/** What the cache reads the disk and parses with, so tests can watch and steer it. */
+export interface DecisionsParseCacheDeps {
+  /** The file's identity at full resolution: `stat(…, { bigint: true })`. */
+  stat(canonicalPath: string): Promise<Pick<BigIntStats, 'mtimeNs' | 'size' | 'ino'>>;
+  readFile(canonicalPath: string): Promise<Buffer>;
+  /** The Decisions tab's parse of the file's text, displayed under `displayPath`. */
+  parse(text: string, displayPath: string): DecisionsDocument;
+}
+
+const DISK_DEPS: DecisionsParseCacheDeps = {
+  stat: (canonicalPath) => fsp.stat(canonicalPath, { bigint: true }),
+  readFile: (canonicalPath) => fsp.readFile(canonicalPath),
+  parse: (text, displayPath) => toDecisionsDocument(parseDecisions(text), displayPath),
+};
+
+interface Entry {
+  key: string;
+  /** Handed out by reference on every hit, to both site reads: callers must not mutate it. */
+  open: SiteDecisionsOpen;
+  /** It holds a time-only stamp, so it is parsed on every read. */
+  timeOnly: boolean;
+}
+
+function message(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function isMissing(err: unknown): boolean {
+  return (err as NodeJS.ErrnoException | null | undefined)?.code === 'ENOENT';
+}
+
+function cannotTell(reason: string): DecisionsFileRead {
+  return { hasFile: null, filePath: null, open: null, reason };
+}
+
+function noFile(displayPath: string): DecisionsFileRead {
+  return { hasFile: false, filePath: displayPath, open: null, reason: null };
+}
+
+function unreadable(displayPath: string, err: unknown): DecisionsFileRead {
+  return { hasFile: true, filePath: displayPath, open: null, reason: `${displayPath} could not be read: ${message(err)}` };
+}
+
+/** The cache key: the file and how it is displayed, its time at full resolution, size and inode. */
+function keyOf(resolved: { canonicalPath: string; displayPath: string }, stat: Pick<BigIntStats, 'mtimeNs' | 'size' | 'ino'>): string {
+  const inode = stat.ino === 0n ? '' : stat.ino.toString();
+  return [resolved.canonicalPath, resolved.displayPath, stat.mtimeNs.toString(), stat.size.toString(), inode].join('\0');
+}
+
+export class DecisionsParseCache {
+  private readonly entries = new Map<string, Entry>();
+
+  constructor(private readonly deps: DecisionsParseCacheDeps = DISK_DEPS) {}
+
+  /**
+   * Read `workspacePaths`' Decisions files, after dropping the entries of workspaces not in `known`.
+   * One workspace that cannot be read never fails the others: its answer carries the reason.
+   */
+  async readMany(workspacePaths: readonly string[], known: readonly string[]): Promise<DecisionsFileRead[]> {
+    const keep = new Set(known);
+    for (const workspacePath of this.entries.keys()) {
+      if (!keep.has(workspacePath)) this.entries.delete(workspacePath);
+    }
+    return Promise.all(workspacePaths.map((workspacePath) =>
+      this.read(workspacePath).catch((err: unknown) => {
+        this.entries.delete(workspacePath);
+        return cannotTell(`the Decisions file could not be read: ${message(err)}`);
+      })));
+  }
+
+  /** One workspace's Decisions file: from the cache when its key is unchanged, else read and parsed. */
+  async read(workspacePath: string): Promise<DecisionsFileRead> {
+    const drop = (read: DecisionsFileRead): DecisionsFileRead => {
+      this.entries.delete(workspacePath);
+      return read;
+    };
+    if (!path.isAbsolute(workspacePath)) return drop(cannotTell('not a local path'));
+
+    let configured: string;
+    try {
+      configured = configuredDecisionsPath(workspacePath, { fresh: false });
+    } catch (err) {
+      return drop(cannotTell(`the codev config could not be loaded: ${message(err)}`));
+    }
+    let resolved: ResolvedDecisionsPath;
+    try {
+      resolved = await resolveDecisionsPath(workspacePath, configured);
+    } catch (err) {
+      return drop(cannotTell(`whether there is a Decisions file at ${configured} could not be told: ${message(err)}`));
+    }
+    if (!resolved.inside) {
+      return drop(cannotTell(`the Decisions file ${configured} resolves to ${resolved.canonicalPath}, outside the workspace, so it was not read`));
+    }
+    const { canonicalPath, displayPath } = resolved;
+    if (!resolved.exists) return drop(noFile(displayPath));
+
+    let key: string;
+    try {
+      key = keyOf(resolved, await this.deps.stat(canonicalPath));
+    } catch (err) {
+      return drop(isMissing(err) ? noFile(displayPath) : unreadable(displayPath, err));
+    }
+    const cached = this.entries.get(workspacePath);
+    if (cached && cached.key === key && !cached.timeOnly) {
+      return { hasFile: true, filePath: displayPath, open: cached.open, reason: null };
+    }
+
+    // Stat before read: an edit landing between the two is stored under the older key, so the next
+    // read sees a changed key and parses again, never the reverse.
+    let bytes: Buffer;
+    try {
+      bytes = await this.deps.readFile(canonicalPath);
+    } catch (err) {
+      return drop(isMissing(err) ? noFile(displayPath) : unreadable(displayPath, err));
+    }
+    const { ruledMarkdown: _ruled, ...open } = this.deps.parse(bytes.toString('utf8'), displayPath);
+    this.entries.set(workspacePath, { key, open, timeOnly: open.items.some((item) => item.stamp?.timeOnly === true) });
+    return { hasFile: true, filePath: displayPath, open, reason: null };
+  }
+}

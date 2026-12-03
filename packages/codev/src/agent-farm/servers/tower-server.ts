@@ -63,7 +63,7 @@ import {
 import {
   setupUpgradeHandler,
 } from './tower-websocket.js';
-import { handleRequest, deliverCronMessage, dropSharedOverviewBuilds } from './tower-routes.js';
+import { handleRequest, deliverCronMessage, dropSharedBuilds } from './tower-routes.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
 import { shutdownDelayedSends } from './delayed-send.js';
 import { initSiteManager, shutdownSiteManager, adoptSiteManagerSessions, startSiteManager } from './site-manager.js';
@@ -312,11 +312,12 @@ function removeDeadSseClients(deadIds: string[]): void {
  * Detects and removes dead clients during broadcast.
  */
 function broadcastNotification(notification: { type: string; title: string; body: string; workspace?: string }): void {
-  // Every window refetches its overview on every broadcast, whatever its type (builder-spawned,
-  // architects-updated, ...), so no refetch may reuse a build from before this event (Issue #2036).
+  // Every window refetches its overview (and the landing page its site agents, Spec 2045) on every
+  // broadcast, whatever its type (builder-spawned, architects-updated, ...), so no refetch may reuse
+  // a build from before this event (Issue #2036).
   // Not scoped to `notification.workspace`: a shared build is keyed by the spelling the requesting
   // window used, which need not match the event's, and a missed drop would serve stale state.
-  dropSharedOverviewBuilds();
+  dropSharedBuilds();
   const id = ++notificationIdCounter;
   const data = JSON.stringify({ ...notification, id });
   const message = `id: ${id}\ndata: ${data}\n\n`;

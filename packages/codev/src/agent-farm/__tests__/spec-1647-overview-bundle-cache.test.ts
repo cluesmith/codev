@@ -542,3 +542,65 @@ describe('OverviewCache mode selection from .codev/config.json (Spec 1647)', () 
     expect(fourCall).toEqual(bundled);
   });
 });
+
+// Spec 2045: the site's agents read takes issue titles and PR draft flags from what the cache
+// already holds, in either mode, and never makes the cache fetch.
+describe('OverviewCache.peekForgeFacts (Spec 2045)', () => {
+  const DRAFT = { ...PR, number: 9, isDraft: true };
+  const UNTITLED = { ...ISSUE, number: 43, title: '' };
+
+  it('cold: nothing is known, and peeking dispatches no fetch', () => {
+    const ws = workspace('a');
+    const cache = new OverviewCache({ now });
+    expect(cache.peekForgeFacts(ws)).toEqual({ issueTitles: null, prDrafts: null });
+    expect(fake.calls).toEqual([]);
+  });
+
+  it('bundled: the open half the cache holds; an empty title is no title', async () => {
+    const ws = workspace('a');
+    fake.behaviour[OPEN] = async () => ok(openHalf({ prs: [PR, DRAFT], issues: [ISSUE, UNTITLED] }));
+    const cache = new OverviewCache({ now });
+    await cache.getOverview(ws);
+    const calls = fake.calls.length;
+    clock += LIST_TTL_MS * 10; // long expired: still what the cache holds
+    expect(cache.peekForgeFacts(ws)).toEqual({
+      issueTitles: new Map([['42', 'Widget is slow']]),
+      prDrafts: new Map([[7, false], [9, true]]),
+    });
+    expect(fake.calls).toHaveLength(calls);
+  });
+
+  it('four calls: the PR and issue lists the cache holds', async () => {
+    const ws = workspace('a', { 'overview-bundle': null });
+    fake.behaviour['pr-list'] = async () => ok([DRAFT]);
+    const cache = new OverviewCache({ now });
+    await cache.getOverview(ws);
+    expect(cache.peekForgeFacts(ws)).toEqual({
+      issueTitles: new Map([['42', 'Widget is slow']]),
+      prDrafts: new Map([[9, true]]),
+    });
+  });
+
+  it('a failed list, or a null section of the bundle, is not known', async () => {
+    const failed = workspace('failed');
+    const nullSection = workspace('null-section');
+    fake.behaviour[OPEN] = async (cwd) => (cwd === failed ? fail('boom') : ok(openHalf({ prs: null })));
+    const cache = new OverviewCache({ now });
+    await cache.getOverview(failed);
+    await cache.getOverview(nullSection);
+    expect(cache.peekForgeFacts(failed)).toEqual({ issueTitles: null, prDrafts: null });
+    expect(cache.peekForgeFacts(nullSection)).toEqual({ issueTitles: new Map([['42', 'Widget is slow']]), prDrafts: null });
+  });
+
+  it('when both modes hold a list (the configuration changed between them), the newer one is read', async () => {
+    const ws = workspace('a', { 'overview-bundle': null });
+    fake.behaviour['issue-list'] = async () => ok([{ ...ISSUE, title: 'From the four calls' }]);
+    const cache = unshared(new OverviewCache({ now }));
+    await cache.getOverview(ws); // four calls, at the start
+    clock += 1_000;
+    fs.writeFileSync(path.join(ws, '.codev', 'config.json'), JSON.stringify({ forge: {} }));
+    fake.behaviour[OPEN] = async () => ok(openHalf({ issues: [{ ...ISSUE, title: 'From the bundle' }] }));
+    await cache.getOverview(ws); // bundled, a second later
+    expect(cache.peekForgeFacts(ws).issueTitles).toEqual(new Map([['42', 'From the bundle']]));
+  });
+});

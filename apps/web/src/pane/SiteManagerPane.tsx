@@ -1,16 +1,20 @@
 /**
  * The Site Manager pane (Spec 2041, R5): the left pane of Tower's landing page. It shows the
- * Site Manager's state and its controls, and its terminal while it has one, so a folder-trust
- * or sign-in prompt is answered right there.
+ * Site Manager's state, and its terminal while it has one, so a folder-trust or sign-in prompt is
+ * answered right there.
+ *
+ * Its one control is Start, offered only while the Site Manager is not running (Spec 2045 R16,
+ * amending Spec 2041's Stop and Restart): there is then no agent to ask. Stopping or restarting a
+ * running Site Manager is `afx manager stop|restart`; the routes keep all three actions.
  *
  * It reads the state the page already polls (`update`), and opens no event stream of its own.
- * Start, Stop and Restart go to `/api/site-manager/<action>`, and their answer is the new state.
- * Every URL is relative to the page's directory, so the pane works from `/`, from `/index.html`
- * and under Codev Cloud's `/t/<tower>/` prefix.
+ * Start goes to `/api/site-manager/start`, and its answer is the new state. Every URL is relative
+ * to the page's directory, so the pane works from `/`, from `/index.html` and under Codev Cloud's
+ * `/t/<tower>/` prefix.
  */
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { SiteManagerAction, SiteManagerActionResponse, SiteManagerState } from '@cluesmith/codev-types';
+import type { SiteManagerActionResponse, SiteManagerState } from '@cluesmith/codev-types';
 import { Terminal } from '../components/Terminal.js';
 import { getAuthHeaders } from '../lib/api.js';
 import { getApiBase } from '../lib/constants.js';
@@ -56,31 +60,28 @@ export function describeSiteManager(state: SiteManagerState | null): string {
   }
 }
 
-/** The controls each state offers. Off offers Start for this Tower session only. */
-function controlsFor(state: SiteManagerState | null): { action: SiteManagerAction; label: string }[] {
+/**
+ * The Start button's label in a state that offers it: stopped and failed offer Start, off offers
+ * Start for this Tower session only. Starting, running and not ready offer nothing (R16).
+ */
+export function startLabel(state: SiteManagerState | null): string | null {
   switch (state?.state) {
-    case 'starting':
-    case 'running':
-    case 'not-ready':
-      return [{ action: 'stop', label: 'Stop' }, { action: 'restart', label: 'Restart' }];
     case 'stopped':
     case 'failed':
-      return [{ action: 'start', label: 'Start' }];
+      return 'Start';
     case 'off':
-      return [{ action: 'start', label: 'Start for this session' }];
+      return 'Start for this session';
     default:
-      return [];
+      return null;
   }
 }
 
 /** What the body says when there is no terminal to show. */
 function idleText(state: SiteManagerState | null): string {
   if (state === null) return '';
-  if (controlsFor(state).some(({ action }) => action === 'stop')) return 'Waiting for its terminal…';
+  if (state.state === 'starting' || state.state === 'running' || state.state === 'not-ready') return 'Waiting for its terminal…';
   return 'The Site Manager has no terminal while it is not running.';
 }
-
-const ACTION_NAMES: Record<SiteManagerAction, string> = { start: 'Start', stop: 'Stop', restart: 'Restart' };
 
 /** The error text of a refused request: its JSON `error`, else its HTTP status. */
 async function refusal(response: Response): Promise<string> {
@@ -95,28 +96,28 @@ async function refusal(response: Response): Promise<string> {
 
 export function SiteManagerPane({ store }: { store: SiteManagerStore }) {
   const state = useSyncExternalStore(store.subscribe, store.get);
-  const [pending, setPending] = useState<SiteManagerAction | null>(null);
+  const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // A failed action's message is about the state it was tried in: once the state changes, it goes.
+  // A failed start's message is about the state it was tried in: once the state changes, it goes.
   const stateName = state?.state;
   const stateSince = state?.since;
   useEffect(() => { setError(null); }, [stateName, stateSince]);
 
-  const act = async (action: SiteManagerAction) => {
-    setPending(action);
+  const start = async () => {
+    setPending(true);
     setError(null);
     try {
-      const response = await fetch(`${getApiBase()}api/site-manager/${action}`, { method: 'POST', headers: getAuthHeaders() });
+      const response = await fetch(`${getApiBase()}api/site-manager/start`, { method: 'POST', headers: getAuthHeaders() });
       if (!response.ok) {
-        setError(`${ACTION_NAMES[action]} failed: ${await refusal(response)}`);
+        setError(`Start failed: ${await refusal(response)}`);
         return;
       }
       store.set((await response.json() as SiteManagerActionResponse).siteManager);
     } catch (err) {
-      setError(`${ACTION_NAMES[action]} failed: ${(err as Error).message}`);
+      setError(`Start failed: ${(err as Error).message}`);
     } finally {
-      setPending(null);
+      setPending(false);
     }
   };
 
@@ -136,7 +137,7 @@ export function SiteManagerPane({ store }: { store: SiteManagerStore }) {
   };
 
   const terminalId = state?.terminalId ?? null;
-  const controls = controlsFor(state);
+  const label = startLabel(state);
 
   return (
     <section className="codev-sm-pane" aria-label="Site Manager">
@@ -145,19 +146,16 @@ export function SiteManagerPane({ store }: { store: SiteManagerStore }) {
         <p className="codev-sm-pane__status" role="status" data-state={state?.state ?? 'unknown'}>
           {describeSiteManager(state)}
         </p>
-        {controls.length > 0 && (
+        {label !== null && (
           <div className="codev-sm-pane__controls">
-            {controls.map(({ action, label }) => (
-              <button
-                key={action}
-                type="button"
-                className="codev-sm-pane__button"
-                disabled={pending !== null}
-                onClick={() => { void act(action); }}
-              >
-                {pending === action ? `${label}…` : label}
-              </button>
-            ))}
+            <button
+              type="button"
+              className="codev-sm-pane__button"
+              disabled={pending}
+              onClick={() => { void start(); }}
+            >
+              {pending ? `${label}…` : label}
+            </button>
           </div>
         )}
         {error !== null && <p className="codev-sm-pane__error" role="alert">{error}</p>}

@@ -362,8 +362,10 @@ afx site --json                 # The same figures as JSON (GET /api/site)
 Load averages and CPUs; memory available to new work (on macOS from the kernel's memory-status
 level, as `memory_pressure` reports it; never the free pages alone), fleet RSS and RSS by workspace; disk
 free and total for each volume that holds a workspace or the agent-farm directory (each volume
-once); each workspace with its live agents and its repository (`origin`, never with a credential);
-the installed Codev version; each harness, installed and signed in, from `codev doctor`'s checks
+once); each workspace with its live agents (a builder's spawning architect in JSON,
+`spawnedByArchitect`), its repository (`origin`, never with a credential) and its open decisions
+(`decisions: N open`, from its Decisions file; JSON `decisionsFile`, `openDecisions`,
+`decisionsReason`); the installed Codev version; each harness, installed and signed in, from `codev doctor`'s checks
 (Tower re-runs them at most every 10 minutes); and the Site Manager's state. It reports numbers,
 not verdicts. A figure that cannot be read says why.
 
@@ -468,8 +470,8 @@ something else is refused as ambiguous: pass the full path. The full path comes 
 output. Stop the workspace first.
 Without `--yes` it deletes nothing: it reports what it would delete (with the files git ignores,
 which are not counted as work) and everything that blocks it. With `--yes` every check runs
-again, then the tree is deleted, then Tower removes its records: registry entry (it leaves
-Recent), architect and builder records, file tabs, cron state and peer grants; mail still held
+again, then the tree is deleted, then Tower removes its records: registry entry (it is no
+longer listed), architect and builder records, file tabs, cron state and peer grants; mail still held
 for its agents is dismissed, and mail they sent that has not left (for another Tower, or a
 delayed send not yet due) is cancelled, counted in the dry run. Refused whatever the flags: a workspace Tower does not know (a
 builder worktree never is: use `afx cleanup`), one still running (anything a stop left behind is

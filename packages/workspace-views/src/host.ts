@@ -13,7 +13,8 @@
  * overview and so is a new object whenever that changes.
  *
  * Links. A link whose opening the host owns (`openExternal`) is handled entirely by the view: the
- * click's default is prevented and the event stops at the view, so nothing outside it (the page,
+ * click's default is prevented and the event stops inside the view (at the markdown that holds the
+ * link, so the rule holds for a card shown outside the Decisions view too), so nothing outside it (the page,
  * or a webview's own link handling) also opens the link. Of the external opens a view can make,
  * the host decides which it allows; a webview host must allow only http(s).
  */

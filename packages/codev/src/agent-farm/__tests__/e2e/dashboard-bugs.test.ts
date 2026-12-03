@@ -13,7 +13,7 @@
  */
 
 import { test, expect } from './tower-auth.js';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 
 const TOWER_URL = `http://localhost:${process.env.TOWER_TEST_PORT || '4100'}`;
 const WORKSPACE_PATH = resolve(import.meta.dirname, '../../../../../../');
@@ -28,6 +28,9 @@ const ENCODED_PATH = toBase64URL(WORKSPACE_PATH);
 const DASH_URL = `${TOWER_URL}/workspace/${ENCODED_PATH}/`;
 // API_URL without trailing slash for API calls
 const API_URL = `${TOWER_URL}/workspace/${ENCODED_PATH}`;
+// Spec 2045: the landing page lists running workspaces as rows of the Site tab's tree, each named by
+// its workspace (Home's cards are gone).
+const WORKSPACE_NAME = basename(WORKSPACE_PATH);
 
 test.describe('Bug #1: Tower proxy for workspaces', () => {
   test('tower front page loads and lists running instances', async ({ page }) => {
@@ -35,20 +38,20 @@ test.describe('Bug #1: Tower proxy for workspaces', () => {
     const header = page.locator('h1');
     await expect(header).toContainText('Control Tower', { timeout: 5_000 });
 
-    // At least one instance visible
-    const instance = page.locator('.instance');
-    await expect(instance.first()).toBeVisible({ timeout: 10_000 });
+    // The activated workspace is a row of the Site tab's tree.
+    const tree = page.getByRole('treegrid', { name: 'Workspaces' });
+    const row = tree.getByRole('row', { name: WORKSPACE_NAME, exact: true }).filter({ has: page.locator('.codev-site-row--workspace') });
+    await expect(row).toBeVisible({ timeout: 10_000 });
   });
 
-  test('clicking Open on a workspace opens proxied dashboard in new tab', async ({ page }) => {
+  test("clicking a workspace's dashboard icon opens the proxied dashboard in a new tab", async ({ page }) => {
     await page.goto(TOWER_URL);
-    await page.waitForTimeout(2000);
 
-    // Find an "Open" link inside an instance card (target="_blank")
-    const openBtn = page.locator('.instance a:has-text("Open")').first();
+    // The workspace row's dashboard icon (target="_blank", as every link on the Site tab).
+    const openBtn = page.getByRole('link', { name: `Open ${WORKSPACE_NAME}'s dashboard`, exact: true });
     await expect(openBtn).toBeVisible({ timeout: 10_000 });
 
-    // Click opens new tab (target="_blank" preserved for tower overview links)
+    // Click opens new tab
     const [newPage] = await Promise.all([
       page.context().waitForEvent('page'),
       openBtn.click(),

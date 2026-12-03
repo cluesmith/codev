@@ -1,0 +1,469 @@
+// @vitest-environment jsdom
+/**
+ * Spec 2045 (plan phase 8): the Tower page's right pane as the Site view. The template's own
+ * functions are evaluated against its own markup (jsdom), as `peer-panel-template.test.ts` and
+ * `pir-1914-ide-cloud-availability.test.ts` evaluate theirs:
+ *
+ * - the tab is Site, and a tab remembered as `home` reads as Site (R18);
+ * - an `overview-changed` event refreshes the Site tab and pops no toast or notification (R15);
+ * - the escape hatch (R19b) when the pane's script is missing, offers no Site view, or its mount,
+ *   an update or a nudge throws; and what it lists;
+ * - what R15 removes is gone from the page, and Peers is on the Machine tab (R14).
+ *
+ * The browser checks of the same (the hatch with the script blocked, Machine still working) are the
+ * migrated `spec-2041-two-pane` suite.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const towerHtmlPath = path.resolve(import.meta.dirname, '../../../templates/tower.html');
+const html = fs.readFileSync(towerHtmlPath, 'utf-8');
+const script = html.match(/<script>([\s\S]*?)<\/script>/)![1];
+
+function fnSource(signature: string): string {
+  const escaped = signature.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = script.match(new RegExp(`(async )?function ${escaped} \\{[\\s\\S]*?\\n    \\}`));
+  expect(match, signature).not.toBeNull();
+  return match![0];
+}
+
+/** The page's body as served, without its script. */
+function loadBody(): void {
+  const body = html.match(/<body>([\s\S]*)<\/body>/)![1].replace(/<script[\s\S]*?<\/script>/g, '');
+  document.body.innerHTML = body;
+}
+
+interface StatusInstance {
+  workspacePath: string;
+  workspaceName: string;
+  running: boolean;
+  proxyUrl: string;
+}
+
+interface SitePage {
+  mountSiteView(): void;
+  updateSiteView(patch: Record<string, unknown>): void;
+  nudgeSiteView(): void;
+  renderSiteHatch(): void;
+  setInstances(instances: StatusInstance[] | null): void;
+  mounted(): boolean;
+}
+
+/**
+ * The template's Site-tab functions, with the page state they read. `paneMode` and the host's
+ * functions are stand-ins: the host is checked by identity of its methods' names.
+ */
+function sitePage(mode = 'both'): SitePage {
+  const sources = [
+    'reasonOf(err)',
+    'mountSiteView()',
+    'updateSiteView(patch)',
+    'nudgeSiteView()',
+    'siteViewInput()',
+    'cloudForSiteView(status)',
+    'showSiteHatch(reason)',
+    'renderSiteHatch()',
+    'siteHatchHtml(instances)',
+    'siteReading()',
+    'siteTabShown()',
+    'escapeHtml(str)',
+    'relUrl(path)',
+  ].map(fnSource);
+  return new Function('mode', `
+    let siteViewMounted = false;
+    let siteHatchReason = null;
+    let siteHatchListHtml = null;
+    let statusInstances = null;
+    let siteStatus = null;
+    let siteStatusAt = null;
+    let siteError = null;
+    let lastCloudStatus = { registered: true, state: 'connected', towerName: 'x' };
+    let lastPeerWarnings = null;
+    let streamConnected = true;
+    let activeSiteTab = 'site';
+    const paneMode = () => mode;
+    const tabsShown = () => true;
+    function openIde() {}
+    function startWorkspace() {}
+    function showSiteTabFocused() {}
+    ${sources.join('\n')}
+    return {
+      mountSiteView, updateSiteView, nudgeSiteView, renderSiteHatch,
+      setInstances(instances) { statusInstances = instances; },
+      mounted: () => siteViewMounted,
+    };
+  `)(mode) as SitePage;
+}
+
+type PaneGlobal = { site?: Record<string, unknown> } & Record<string, unknown>;
+
+function setPane(pane: PaneGlobal | undefined): void {
+  (window as unknown as { codevSiteManagerPane?: PaneGlobal }).codevSiteManagerPane = pane;
+}
+
+/** A Site view stand-in that records what it is given. */
+function siteDouble(overrides: Record<string, unknown> = {}) {
+  const calls = { mount: [] as unknown[][], update: [] as unknown[], nudge: 0, unmount: 0 };
+  const site = {
+    mount: (element: unknown, host: unknown) => { calls.mount.push([element, host]); },
+    update: (patch: unknown) => { calls.update.push(patch); },
+    nudge: () => { calls.nudge++; },
+    unmount: () => { calls.unmount++; },
+    ...overrides,
+  };
+  return { site, calls };
+}
+
+const hatch = () => document.getElementById('site-hatch')!;
+const hatchReason = () => document.getElementById('site-hatch-reason')!.textContent;
+const view = () => document.getElementById('site-view')!;
+
+const INSTANCES: StatusInstance[] = [
+  { workspacePath: '/w/alpha', workspaceName: 'alpha', running: true, proxyUrl: '/workspace/L3cvYWxwaGE/' },
+  { workspacePath: '/w/beta', workspaceName: 'beta <b>', running: true, proxyUrl: '/workspace/L3cvYmV0YQ/' },
+  { workspacePath: '/w/gamma', workspaceName: 'gamma', running: false, proxyUrl: '/workspace/L3cvZ2FtbWE/' },
+];
+
+beforeEach(() => {
+  loadBody();
+  setPane(undefined);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+describe('Spec 2045 R18: the tab is Site', () => {
+  it('the tab list reads Site, then Machine', () => {
+    expect(script).toMatch(/\{ id: 'site', label: 'Site', onShow: showSiteTab, onHide: hideSiteTab \},\s*\{ id: 'machine', label: 'Machine'/);
+    expect(document.getElementById('site-tab-panel-site')).not.toBeNull();
+    expect(document.getElementById('site-tab-panel-home')).toBeNull();
+  });
+
+  it("a tab remembered as 'home' from before the rename reads as Site; others are as stored", () => {
+    const remembered = new Function(`${fnSource('rememberedSiteTab(stored)')}\nreturn rememberedSiteTab;`)() as (s: string | null) => string | null;
+    expect(remembered('home')).toBe('site');
+    expect(remembered('site')).toBe('site');
+    expect(remembered('machine')).toBe('machine');
+    expect(remembered(null)).toBeNull();
+    expect(remembered('no-such-tab')).toBe('no-such-tab');
+  });
+});
+
+describe('Spec 2045 R15: the event stream', () => {
+  function runEvent(data: Record<string, unknown>) {
+    const seen = { toasts: [] as string[], notifications: [] as string[], refreshes: 0, nudges: 0, connected: [] as boolean[] };
+    class FakeNotification {
+      static permission = 'granted';
+      constructor(title: string) { seen.notifications.push(title); }
+      close() {}
+    }
+    const fakeWindow = { Notification: FakeNotification };
+    const handle = new Function(
+      'window', 'Notification', 'showToast', 'refresh', 'nudgeSiteView', 'setStreamConnected', 'setTimeout',
+      `${fnSource('handleTowerEvent(data)')}\nreturn handleTowerEvent;`,
+    )(
+      fakeWindow,
+      FakeNotification,
+      (message: string) => seen.toasts.push(message),
+      () => { seen.refreshes++; },
+      () => { seen.nudges++; },
+      (connected: boolean) => seen.connected.push(connected),
+      () => 0,
+    ) as (d: Record<string, unknown>) => void;
+    handle(data);
+    return seen;
+  }
+
+  it('overview-changed refreshes the Site tab and nothing else: no toast, no notification', () => {
+    const seen = runEvent({ type: 'overview-changed', title: 'Agent state', body: 'main is idle', id: 1 });
+    expect(seen.nudges).toBe(1);
+    expect(seen.toasts).toEqual([]);
+    expect(seen.notifications).toEqual([]);
+    expect(seen.refreshes).toBe(0);
+  });
+
+  it('any other event still toasts and notifies as before, and also refreshes the Site tab', () => {
+    const seen = runEvent({ type: 'info', title: 'Builder spawned', body: 'aspir-2045', id: 2 });
+    expect(seen.toasts).toEqual(['Builder spawned: aspir-2045']);
+    expect(seen.notifications).toEqual(['Builder spawned']);
+    expect(seen.refreshes).toBe(1);
+    expect(seen.nudges).toBe(1);
+  });
+
+  it("the stream's own hello marks it connected, and is not an event to show", () => {
+    const seen = runEvent({ type: 'connected', id: 'c1' });
+    expect(seen.connected).toEqual([true]);
+    expect(seen.nudges).toBe(0);
+    expect(seen.toasts).toEqual([]);
+  });
+});
+
+describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when it cannot be', () => {
+  it('mounts the view into the Site tab with a host, and hands it everything at once', () => {
+    const { site, calls } = siteDouble();
+    setPane({ mount() {}, update() {}, site });
+    const page = sitePage();
+    page.mountSiteView();
+    expect(calls.mount).toHaveLength(1);
+    const [element, host] = calls.mount[0] as [HTMLElement, Record<string, unknown>];
+    expect(element).toBe(view());
+    expect(Object.keys(host).sort()).toEqual(['openIde', 'selectTab', 'showFallback', 'startWorkspace']);
+    expect(Object.values(host).every((fn) => typeof fn === 'function')).toBe(true);
+    expect(calls.update).toEqual([{
+      reading: null,
+      readError: null,
+      cloud: { registered: true, state: 'connected' },
+      peers: null,
+      shown: true,
+      streamConnected: true,
+    }]);
+    expect(page.mounted()).toBe(true);
+    expect(hatch().hidden).toBe(true);
+    expect(view().hidden).toBe(false);
+  });
+
+  it("shows the hatch when the view reports, after mounting, that it could not be drawn (host.showFallback), and hands it nothing after", () => {
+    const { site, calls } = siteDouble();
+    setPane({ mount() {}, update() {}, site });
+    const page = sitePage();
+    page.mountSiteView();
+    expect(hatch().hidden).toBe(true);
+    const host = calls.mount[0][1] as { showFallback(reason: string): void };
+    host.showFallback('test: a render failed');
+    expect(hatchReason()).toBe('The Site view could not be shown: test: a render failed');
+    expect(view().hidden).toBe(true);
+    expect(page.mounted()).toBe(false);
+    // The view is taken down, so its reads stop behind the hatch.
+    expect(calls.unmount).toBe(1);
+    const updates = calls.update.length;
+    page.updateSiteView({ shown: true });
+    page.nudgeSiteView();
+    expect(calls.update).toHaveLength(updates);
+    expect(calls.nudge).toBe(0);
+  });
+
+  it('is mounted with ?pane=tabs too, and not with ?pane=manager, where the tabs are never shown', () => {
+    const tabs = siteDouble();
+    setPane({ mount() {}, update() {}, site: tabs.site });
+    sitePage('tabs').mountSiteView();
+    expect(tabs.calls.mount).toHaveLength(1);
+
+    loadBody();
+    const manager = siteDouble();
+    setPane({ mount() {}, update() {}, site: manager.site });
+    sitePage('manager').mountSiteView();
+    expect(manager.calls.mount).toHaveLength(0);
+    expect(hatch().hidden).toBe(true);
+  });
+
+  it.each([
+    ['the pane\'s script is missing', undefined, "the pane's script did not load"],
+    ['its global lacks site (a 2041 pane)', { mount() {}, update() {} }, "the pane's script has no Site view"],
+    ['its site lacks nudge', { mount() {}, update() {}, site: { mount() {}, update() {} } }, "the pane's script has no Site view"],
+  ])('shows the hatch when %s', (_name, pane, reason) => {
+    setPane(pane as PaneGlobal | undefined);
+    const page = sitePage();
+    page.mountSiteView();
+    expect(hatch().hidden).toBe(false);
+    expect(view().hidden).toBe(true);
+    expect(hatchReason()).toBe(`The Site view could not be shown: ${reason}`);
+    expect(page.mounted()).toBe(false);
+  });
+
+  it('shows the hatch when mount throws, with its reason (nothing mounted, so nothing to take down)', () => {
+    const { site, calls } = siteDouble({ mount: () => { throw new Error('test: mount failed'); } });
+    setPane({ mount() {}, update() {}, site });
+    sitePage().mountSiteView();
+    expect(hatchReason()).toBe('The Site view could not be shown: test: mount failed');
+    expect(view().hidden).toBe(true);
+    expect(calls.unmount).toBe(0);
+  });
+
+  it('a view whose unmount throws too still leaves the hatch shown', () => {
+    const { site } = siteDouble({
+      update: () => { throw new Error('test: update failed'); },
+      unmount: () => { throw new Error('test: unmount failed'); },
+    });
+    setPane({ mount() {}, update() {}, site });
+    sitePage().mountSiteView();
+    expect(hatchReason()).toBe('The Site view could not be shown: test: update failed');
+    expect(hatch().hidden).toBe(false);
+  });
+
+  it('shows the hatch when the first update throws, right after mounting', () => {
+    const { site } = siteDouble({ update: () => { throw new TypeError('test: update failed'); } });
+    setPane({ mount() {}, update() {}, site });
+    const page = sitePage();
+    page.mountSiteView();
+    expect(hatchReason()).toBe('The Site view could not be shown: test: update failed');
+    expect(page.mounted()).toBe(false);
+  });
+
+  it('shows the hatch when a later update or a nudge throws, and hands the view nothing after', () => {
+    let failing = false;
+    const { site, calls } = siteDouble({
+      update: (patch: unknown) => {
+        if (failing) throw new TypeError('test: a later update failed');
+        calls.update.push(patch);
+      },
+    });
+    setPane({ mount() {}, update() {}, site });
+    const page = sitePage();
+    page.mountSiteView();
+    page.updateSiteView({ shown: false });
+    page.nudgeSiteView();
+    expect(calls.update).toHaveLength(2);
+    expect(calls.nudge).toBe(1);
+
+    failing = true;
+    page.updateSiteView({ shown: true });
+    expect(hatchReason()).toBe('The Site view could not be shown: test: a later update failed');
+    // Taken down once, so its reads stop behind the hatch.
+    expect(calls.unmount).toBe(1);
+    page.nudgeSiteView();
+    expect(calls.nudge).toBe(1);
+
+    loadBody();
+    const nudging = siteDouble({ nudge: () => { throw new Error('test: nudge failed'); } });
+    setPane({ mount() {}, update() {}, site: nudging.site });
+    const other = sitePage();
+    other.mountSiteView();
+    other.nudgeSiteView();
+    expect(hatchReason()).toBe('The Site view could not be shown: test: nudge failed');
+  });
+
+  it("a thrown value that is not an Error still gives a reason", () => {
+    const { site } = siteDouble({ mount: () => { throw 'a bare string'; } });
+    setPane({ mount() {}, update() {}, site });
+    sitePage().mountSiteView();
+    expect(hatchReason()).toBe('The Site view could not be shown: a bare string');
+  });
+});
+
+describe("Spec 2045 R19b: the Site Manager pane's failure does not stop the Site view", () => {
+  it("a Site Manager pane whose first update throws is shown missing, and the Site view still mounts", () => {
+    const sources = ['mountSiteManagerPane()', 'updateSiteManagerPane(state)'].map(fnSource);
+    const missing: Array<string | null> = [];
+    const page = new Function('showSiteManagerPaneMissing', `
+      let siteManagerPaneMounted = false;
+      let siteManagerState = null;
+      const paneMode = () => 'both';
+      ${sources.join('\n')}
+      return { mountSiteManagerPane, mounted: () => siteManagerPaneMounted };
+    `)((reason: string | null) => missing.push(reason)) as { mountSiteManagerPane(): void; mounted(): boolean };
+    const { site, calls } = siteDouble();
+    setPane({ mount() {}, update() { throw new Error('test: pane update failed'); }, site });
+
+    expect(() => page.mountSiteManagerPane()).not.toThrow();
+    expect(missing).toEqual(['test: pane update failed']);
+    expect(page.mounted()).toBe(false);
+    // The page mounts the Site view after the pane (mountPanes): it is reached, and mounts.
+    sitePage().mountSiteView();
+    expect(calls.mount).toHaveLength(1);
+    expect(hatch().hidden).toBe(true);
+  });
+});
+
+describe('Spec 2045 R19b: what the hatch lists', () => {
+  function hatchWith(instances: StatusInstance[] | null): HTMLElement {
+    setPane(undefined);
+    const page = sitePage();
+    page.setInstances(instances);
+    page.mountSiteView();
+    return document.getElementById('site-hatch-list')!;
+  }
+
+  it('says it is reading before the status poll has answered', () => {
+    expect(hatchWith(null).textContent).toContain('Reading the workspaces…');
+  });
+
+  it('the running workspaces, each a link to its dashboard in another tab with no opener', () => {
+    const list = hatchWith(INSTANCES);
+    const links = [...list.querySelectorAll('a')];
+    expect(links.map((a) => a.textContent)).toEqual(['alpha', 'beta <b>']);
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['./workspace/L3cvYWxwaGE/', './workspace/L3cvYmV0YQ/']);
+    for (const a of links) {
+      expect(a.getAttribute('target')).toBe('_blank');
+      expect(a.getAttribute('rel')).toBe('noopener');
+    }
+    expect(links[0].getAttribute('title')).toBe('/w/alpha');
+    // Escaped, never markup.
+    expect(list.querySelector('b')).toBeNull();
+  });
+
+  it('the stopped ones each with one Start, through launchPath with the path in a data attribute', () => {
+    const list = hatchWith(INSTANCES);
+    const buttons = [...list.querySelectorAll('button')];
+    expect(buttons.map((b) => b.textContent)).toEqual(['Start']);
+    expect(buttons[0].getAttribute('aria-label')).toBe('Start gamma');
+    expect(buttons[0].dataset.workspacePath).toBe('/w/gamma');
+    expect(buttons[0].getAttribute('onclick')).toBe('launchPath(this.dataset.workspacePath)');
+  });
+
+  it('no tree, no decisions, no icons: links and Start buttons only', () => {
+    const list = hatchWith(INSTANCES);
+    expect(list.querySelector('[role="treegrid"], [role="tree"], svg, img')).toBeNull();
+    expect(list.textContent).not.toMatch(/Decisions/);
+    expect([...list.querySelectorAll('a, button')]).toHaveLength(3);
+  });
+
+  it('says when no workspace is running', () => {
+    const list = hatchWith([INSTANCES[2]]);
+    expect(list.textContent).toContain('No workspace is running.');
+    expect(list.querySelectorAll('button')).toHaveLength(1);
+  });
+
+  it('follows the status poll while it is shown', () => {
+    setPane(undefined);
+    const page = sitePage();
+    page.mountSiteView();
+    page.setInstances([INSTANCES[0]]);
+    page.renderSiteHatch();
+    expect([...document.querySelectorAll('#site-hatch-list a')].map((a) => a.textContent)).toEqual(['alpha']);
+  });
+
+  it('leaves its list, and the keyboard focus in it, alone when a poll changes nothing', () => {
+    setPane(undefined);
+    const page = sitePage();
+    page.setInstances(INSTANCES);
+    page.mountSiteView();
+    const link = document.querySelector<HTMLAnchorElement>('#site-hatch-list a')!;
+    link.focus();
+    expect(document.activeElement).toBe(link);
+
+    // The same answer again, as a fresh array: the very same elements, focus kept.
+    page.setInstances(INSTANCES.map((i) => ({ ...i })));
+    page.renderSiteHatch();
+    expect(document.querySelector('#site-hatch-list a')).toBe(link);
+    expect(document.activeElement).toBe(link);
+
+    // A change re-renders it.
+    page.setInstances([INSTANCES[1], INSTANCES[2]]);
+    page.renderSiteHatch();
+    expect([...document.querySelectorAll('#site-hatch-list a')].map((a) => a.textContent)).toEqual(['beta <b>']);
+  });
+});
+
+describe('Spec 2045 R14, R15: what the page no longer has, and where Peers went', () => {
+  it('Peers is on the Machine tab, below its figures, and not on Site', () => {
+    const peers = document.getElementById('peers-container')!;
+    expect(peers.closest('#site-tab-panel-machine')).not.toBeNull();
+    expect(peers.closest('#site-tab-panel-site')).toBeNull();
+    expect(peers.previousElementSibling?.id).toBe('machine-content');
+  });
+
+  it('has no Stop, Restart, New Shell, copy path or Launch control in its markup or its script', () => {
+    const buttons = [...document.querySelectorAll('button')].map((b) => b.textContent?.trim());
+    for (const label of ['Stop', 'Restart', 'Launch', '+ Create']) expect(buttons).not.toContain(label);
+    expect(document.getElementById('project-path')).toBeNull();
+    expect(document.querySelector('.launch-section, .instance, .recent-item, .copy-btn, .new-shell-row')).toBeNull();
+    for (const gone of ['stopInstance', 'restartInstance', 'launchInstance', 'createShell', 'copyPath', 'renderInstance', 'renderRecentItem', 'renderSiteSummary', './api/browse', './api/stop', 'api/tabs/shell']) {
+      expect(script, gone).not.toContain(gone);
+    }
+  });
+
+  it('keeps what the view and the hatch start workspaces and open the IDE with', () => {
+    for (const kept of ['startWorkspace(workspacePath)', 'launchPath(workspacePath)', 'openIde(workspacePath)', 'ideTargetUrl(workspacePath)', 'ideFolderUriPath(workspacePath)']) {
+      expect(fnSource(kept)).toBeTruthy();
+    }
+  });
+});

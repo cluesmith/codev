@@ -763,7 +763,7 @@ export function formatReport(report: RemovalReport, options: { force?: boolean }
     lines.push(`${report.target} is already gone; nothing on disk to delete.`);
   }
   if (report.workspacePath !== null) {
-    lines.push("Then Tower's records of it: its registry entry (it leaves Recent), architect and builder records, file tabs, cron state and peer grants; mail still held for its agents is dismissed.");
+    lines.push("Then Tower's records of it: its registry entry (it is no longer listed), architect and builder records, file tabs, cron state and peer grants; mail still held for its agents is dismissed.");
     const unsent = formatUnsent(report.unsent);
     if (unsent !== null) lines.push(unsent);
   }

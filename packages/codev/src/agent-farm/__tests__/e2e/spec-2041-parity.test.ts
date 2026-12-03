@@ -9,15 +9,18 @@
  * Codev Cloud's `/t/<tower>/` prefix through the proxy stand-in (`prefix-stand-in.ts`), since
  * every action must work in both places. Already covered, and not repeated here:
  *
- * - Open (the dashboard), a terminal's full-screen link, Open IDE and nothing opening inside the
- *   page: `spec-2041-two-pane` (test 21), `tower-integration` and `pir-1914-ide-link-cloud`, with
- *   Open IDE's cloud-availability rules;
+ * - the dashboard, an agent's terminal, the Codev IDE and nothing opening inside the page:
+ *   `spec-2041-two-pane` (test 21), `tower-integration` and `pir-1914-ide-link-cloud`, with the
+ *   IDE's cloud-availability rules;
  * - the Peers panel: `peers-panel`; Codev Cloud's status, connect dialog, device-name validation and
  *   disconnect: `tower-cloud-connect`; cloud-served detection: `spec-2041-proxy-prefix`;
  * - the status poll and the one event stream: `spec-2041-two-pane` (test 19).
  *
- * Two inventory lines have no control to drive, on `main` as here: a recent workspace carries no
- * copy-path button (only a running one does), and `logout()` has no caller.
+ * Spec 2045 (R15) removed Home's Stop, Restart, New Shell, copy path, Launch and Recent controls:
+ * stopping, restarting, adding and removing a workspace are asked of the Site Manager, or done with
+ * `afx`. Their rows here now check that the controls are gone and that the routes behind them still
+ * answer, and that the Site tab's tree replaces Recent: a stopped workspace's Start launches it.
+ * Restart and copy path never had a route. `logout()` has no caller, on `main` as here.
  *
  * Test 25 opens Tower's URLs as they were before: `/` and `/index.html` (the left pane's terminal
  * connects from both), `/workspace/<b64>/` with `?tab=` and `?fullscreen=1`, `/ide/` (forwarded to a
@@ -32,7 +35,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
 import {
   LIVE,
+  expandRow,
   keyedJson,
+  siteTree,
+  workspaceRow,
   launchWorkspaces,
   makeWorkspaces,
   openTower,
@@ -47,13 +53,12 @@ import {
 
 test.describe.configure({ mode: 'serial' });
 
-// Made in beforeAll, removed in afterAll. ALPHA runs throughout; GAMMA is the one Launch starts.
+// Made in beforeAll, removed in afterAll. ALPHA runs throughout; GAMMA is the one the launch route starts.
 let MADE: Workspaces | undefined;
 let ALPHA = '';
 let GAMMA = '';
 let STAND_IN: PrefixStandIn;
 
-const card = (page: Page, name: string) => page.locator('.instance').filter({ hasText: name });
 const toast = (page: Page, text: string | RegExp) => page.locator('#toast-container .toast').filter({ hasText: text });
 
 function b64url(value: string): string {
@@ -103,121 +108,72 @@ const VIAS = [
 
 for (const via of VIAS) {
   test.describe(`Spec 2041 — test 20: today's landing-page actions, ${via.name}`, () => {
-    test('New Shell posts to the workspace\'s shell route; the shell is listed, and its link opens it full screen', async ({ page, context }) => {
+    test("Home's workspace controls are gone: no Stop, Restart, New Shell, copy path, Launch or Recent", async ({ page }) => {
       await openTower(page, via.base());
-      const alpha = card(page, 'parity-alpha');
-      const shellRoute = resolved(page, `./workspace/${b64url(ALPHA)}/api/tabs/shell`);
-
-      const [request] = await Promise.all([
-        page.waitForRequest((r) => r.url() === shellRoute && r.method() === 'POST'),
-        alpha.getByRole('button', { name: '+ Create' }).click(),
-      ]);
-      const response = (await request.response())!;
-      expect(response.status()).toBe(200);
-      const shell = await response.json() as { id: string; name: string };
-      await expect(toast(page, `Shell created: ${shell.name}`)).toBeVisible();
-
-      // Listed on the card once the page refreshes, with a full-screen link to it.
-      const link = alpha.locator(`.port-item a[href*="tab=${shell.id}"]`);
-      await expect(link).toBeVisible({ timeout: 15_000 });
-      await expect(link).toHaveAttribute('target', '_blank');
-      const href = new URL((await link.getAttribute('href'))!, page.url());
-      expect(`${href.origin}${href.pathname}`).toBe(resolved(page, `./workspace/${b64url(ALPHA)}/`));
-      expect(href.searchParams.get('fullscreen')).toBe('1');
-      const [fullscreen] = await Promise.all([context.waitForEvent('page'), link.click()]);
-      await expect(fullscreen.locator('.fullscreen-terminal .xterm')).toBeVisible({ timeout: 15_000 });
-      await fullscreen.close();
-
-      await closeTab(page, ALPHA, shell.id);
+      await expect(workspaceRow(page, 'parity-alpha')).toBeVisible({ timeout: 15_000 });
+      for (const name of ['Stop', 'Restart', '+ Create', 'Launch']) {
+        await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+      }
+      await expect(page.getByTitle('Copy path')).toHaveCount(0);
+      await expect(page.locator('#project-path')).toHaveCount(0);
+      await expect(page.getByText('Recent Workspaces')).toHaveCount(0);
+      await expect(page.getByText('Launch New Workspace')).toHaveCount(0);
+      // Where they went, said on the page.
+      await expect(page.getByText('To add, stop, restart or remove a workspace, ask the Site Manager on the left.')).toBeVisible();
     });
 
-    test('Restart refreshes the page and never calls the stop route (#430)', async ({ page }) => {
+    test("New Shell's route still answers: a shell posted to the workspace's shell route opens full screen", async ({ page, context }) => {
       await openTower(page, via.base());
-      const alpha = card(page, 'parity-alpha');
-      const links = async () => alpha.locator('.port-item a').evaluateAll((anchors) => anchors.map((a) => a.getAttribute('href')));
-      const before = await links();
-      const requests = recordRequests(page);
-
-      await Promise.all([
-        page.waitForRequest((r) => r.url() === resolved(page, './api/status')),
-        alpha.getByRole('button', { name: 'Restart' }).click(),
-      ]);
-      await expect(toast(page, 'Refreshing dashboard...')).toBeVisible();
-      expect(requests.filter((url) => new URL(url).pathname.endsWith('/api/stop'))).toEqual([]);
-      // Still running, with the same terminals.
-      await expect(alpha.locator('.status-badge.running')).toBeVisible();
-      expect(await links()).toEqual(before);
+      const shell = await keyedJson<{ id: string; name: string }>(page, `./workspace/${b64url(ALPHA)}/api/tabs/shell`, {});
+      expect(shell.status).toBe(200);
+      try {
+        const opened = await context.newPage();
+        await opened.goto(resolved(page, `./workspace/${b64url(ALPHA)}/?tab=${shell.json.id}&fullscreen=1`));
+        await expect(opened.locator('.fullscreen-terminal .xterm')).toBeVisible({ timeout: 15_000 });
+        await opened.close();
+      } finally {
+        await closeTab(page, ALPHA, shell.json.id);
+      }
     });
 
-    test('Copy path puts the workspace\'s path on the clipboard', async ({ page, context }) => {
+    test("Stop's route still answers: the workspace moves to the tree's stopped group, whose Start launches it again", async ({ page }) => {
       await openTower(page, via.base());
-      await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
-      await card(page, 'parity-alpha').getByTitle('Copy path').click();
-      await expect(toast(page, 'Path copied')).toBeVisible();
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ALPHA);
-    });
+      await expect(workspaceRow(page, 'parity-alpha')).toBeVisible({ timeout: 15_000 });
+      const stopped = await keyedJson<{ stopped: unknown[] }>(page, './api/stop', { workspacePath: ALPHA });
+      expect(stopped.status).toBe(200);
+      expect(stopped.json.stopped.length).toBeGreaterThan(0);
 
-    test('Stop posts the workspace to the stop route and it moves to Recent, whose Start launches it again', async ({ page }) => {
-      await openTower(page, via.base());
-      const alpha = card(page, 'parity-alpha');
-
-      const [stop] = await Promise.all([
-        page.waitForRequest((r) => r.url() === resolved(page, './api/stop') && r.method() === 'POST'),
-        alpha.getByRole('button', { name: 'Stop', exact: true }).click(),
-      ]);
-      expect(stop.postDataJSON()).toEqual({ workspacePath: ALPHA });
-      expect((await stop.response())!.status()).toBe(200);
-      await expect(toast(page, 'Workspace stopped')).toBeVisible();
-      const recent = page.locator('.recent-item').filter({ hasText: 'parity-alpha' });
-      await expect(recent).toBeVisible({ timeout: 15_000 });
-      await expect(alpha).toHaveCount(0);
+      // The tree reads its agents on the next event or its backstop: the workspace leaves the
+      // running rows and is under "Stopped workspaces", with its Start.
+      const group = siteTree(page).getByRole('row', { name: /^Stopped workspaces · \d+/ });
+      await expect(workspaceRow(page, 'parity-alpha')).toHaveCount(0, { timeout: 30_000 });
+      await expect(group).toBeVisible();
+      await expandRow(group);
+      const start = siteTree(page).getByRole('button', { name: 'Start parity-alpha', exact: true });
 
       const [launch] = await Promise.all([
         page.waitForRequest((r) => r.url() === resolved(page, './api/launch') && r.method() === 'POST'),
-        recent.getByRole('button', { name: 'Start' }).click(),
+        start.click(),
       ]);
       expect(launch.postDataJSON()).toEqual({ workspacePath: ALPHA });
       expect((await launch.response())!.status()).toBe(200);
-      await expect(toast(page, 'Workspace launching...')).toBeVisible();
-      await expect(alpha.locator('.status-badge.running')).toBeVisible({ timeout: 30_000 });
-      await expect(recent).toHaveCount(0);
+      await expect(workspaceRow(page, 'parity-alpha')).toBeVisible({ timeout: 30_000 });
+      await expect(start).toHaveCount(0);
     });
 
-    test('Launch New Workspace: the path autocompletes from the browse route, and Launch posts it to the launch route', async ({ page }) => {
+    test("Launch's routes still answer: the browse route suggests a workspace, and the launch route starts it", async ({ page }) => {
       await openTower(page, via.base());
-      const input = page.locator('#project-path');
-      const launchButton = page.getByRole('button', { name: 'Launch', exact: true });
-
-      // Nothing typed: it says so and asks Tower nothing.
-      const requests = recordRequests(page);
-      await launchButton.click();
-      await expect(toast(page, 'Please enter a workspace path')).toBeVisible();
-      expect(requests.filter((url) => new URL(url).pathname.endsWith('/api/launch'))).toEqual([]);
-
-      // A partial path: suggestions from the browse route, the workspace marked as one.
       const typed = path.join(MADE!.root, 'parity-g');
-      const [browse] = await Promise.all([
-        page.waitForRequest((r) => r.url().startsWith(resolved(page, './api/browse?'))),
-        input.fill(typed),
-      ]);
-      expect(new URL(browse.url()).searchParams.get('path')).toBe(typed);
-      const suggestion = page.locator('#autocomplete-dropdown.show .autocomplete-item').filter({ hasText: GAMMA });
-      await expect(suggestion).toBeVisible();
-      await expect(suggestion.locator('.project-badge')).toHaveText('codev');
+      const browse = await page.evaluate(async (url) => {
+        const response = await fetch(url, { headers: { 'codev-tower-key': localStorage.getItem('codev-tower-key') ?? '' } });
+        return { status: response.status, json: await response.json() as { suggestions: Array<{ path: string; isWorkspace: boolean }> } };
+      }, `./api/browse?path=${encodeURIComponent(typed)}`);
+      expect(browse.status).toBe(200);
+      expect(browse.json.suggestions).toContainEqual(expect.objectContaining({ path: GAMMA, isWorkspace: true }));
 
-      // Chosen by keyboard, then launched.
-      await input.press('ArrowDown');
-      await input.press('Enter');
-      await expect(input).toHaveValue(`${GAMMA}/`);
-      const [launch] = await Promise.all([
-        page.waitForRequest((r) => r.url() === resolved(page, './api/launch') && r.method() === 'POST'),
-        launchButton.click(),
-      ]);
-      expect(launch.postDataJSON()).toEqual({ workspacePath: `${GAMMA}/` });
-      expect((await launch.response())!.status()).toBe(200);
-      await expect(toast(page, 'Workspace launching... Please wait a moment.')).toBeVisible();
-      await expect(input).toHaveValue('');
-      await expect(card(page, 'parity-gamma').locator('.status-badge.running')).toBeVisible({ timeout: 30_000 });
+      const launched = await keyedJson<{ success: boolean; error?: string }>(page, './api/launch', { workspacePath: GAMMA });
+      expect(launched.json.success, launched.json.error).toBe(true);
+      await expect(workspaceRow(page, 'parity-gamma')).toBeVisible({ timeout: 30_000 });
 
       await stopWorkspaces(page, [GAMMA]);
     });
@@ -250,6 +206,17 @@ for (const via of VIAS) {
       expect(shown.title).toBe('Parity check');
       // Nothing it would fetch from outside the page's own place.
       expect(shown.icon).toBeUndefined();
+
+      // Spec 2045 R15: an overview-changed event (every agent's state change) refreshes the Site
+      // tab, and shows neither a toast nor a notification.
+      const quiet = `parity-quiet-${Date.now()}`;
+      const agentsReads = () => requests.filter((url) => new URL(url).pathname.endsWith('/api/site/agents')).length;
+      const readsBefore = agentsReads();
+      const changed = await keyedJson<{ success: boolean }>(page, './api/notify', { type: 'overview-changed', title: 'Overview changed', body: quiet });
+      expect(changed.json.success).toBe(true);
+      await expect.poll(agentsReads, { timeout: 10_000 }).toBeGreaterThan(readsBefore);
+      await expect(toast(page, quiet)).toHaveCount(0);
+      expect((await notifications()).filter((n) => n.body === quiet)).toEqual([]);
     });
   });
 }
@@ -262,7 +229,7 @@ test.describe("Spec 2041 — test 25: Tower's URLs work as before", () => {
       const urlsBefore = sockets.urls.length;
       const framesBefore = sockets.frames.length;
       await openTower(page, entry);
-      await expect(card(page, 'parity-alpha')).toBeVisible();
+      await expect(workspaceRow(page, 'parity-alpha')).toBeVisible({ timeout: 15_000 });
       await expect(page.locator('.codev-sm-pane__status')).toHaveText(LIVE, { timeout: 30_000 });
       const terminalId = await siteManagerTerminalId(page);
       expect(terminalId).not.toBeNull();
@@ -296,7 +263,7 @@ test.describe("Spec 2041 — test 25: Tower's URLs work as before", () => {
     }
   });
 
-  test('/ide/ forwards to the IDE server, opened from the Open IDE link', async ({ page, context }) => {
+  test("/ide/ forwards to the IDE server, opened from a workspace row's Codev IDE icon", async ({ page, context }) => {
     // A stand-in IDE server, recorded where Tower looks for the IDE, for this test only.
     const ide = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -313,8 +280,8 @@ test.describe("Spec 2041 — test 25: Tower's URLs work as before", () => {
     }));
     try {
       await openTower(page);
-      const openIde = card(page, 'parity-alpha').getByRole('link', { name: 'Open IDE' });
-      await expect(openIde).toBeVisible({ timeout: 15_000 });
+      const openIde = workspaceRow(page, 'parity-alpha').getByRole('button', { name: 'Open parity-alpha in the Codev IDE', exact: true });
+      await expect(openIde).toBeEnabled({ timeout: 30_000 });
       const [mint, opened] = await Promise.all([
         page.waitForRequest((r) => r.url() === resolved(page, './api/ide/session') && r.method() === 'POST'),
         context.waitForEvent('page'),

@@ -125,13 +125,20 @@ function stateFor(id: string, protocol: string, phase: string): ProjectState {
   } as unknown as ProjectState;
 }
 
+/**
+ * The text with CRLF line endings as LF. A Windows checkout writes the shipped Markdown with CRLF,
+ * and porch carries the checkout's line endings through an included list into the prompt; the
+ * expected text here is LF, so both sides are compared as LF.
+ */
+const lf = (text: string) => text.replace(/\r\n/g, '\n');
+
 /** Render a shipped prompt through porch, as a builder on `protocolsDir`'s protocol would get it. */
 async function render(workspace: string, protocolsDir: string, proto: string, file: string): Promise<string> {
   const phase = file.replace(/\.md$/, '');
   const shipped = JSON.parse(fs.readFileSync(path.join(protocolsDir, proto, 'protocol.json'), 'utf-8'))
     .phases.find((p: { id: string }) => p.id === phase);
   const id = proto === 'bugfix' ? 'bugfix-1234' : '1234';
-  return buildPhasePrompt(workspace, stateFor(id, proto, phase), protocolFor(proto, phase, file, shipped?.consultation));
+  return lf(await buildPhasePrompt(workspace, stateFor(id, proto, phase), protocolFor(proto, phase, file, shipped?.consultation)));
 }
 
 const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
@@ -157,7 +164,7 @@ describe('#2057 — the list files are the issue\'s text', () => {
   for (const tree of TREES) {
     for (const kind of ['spec', 'plan', 'implement'] as const) {
       it(`${tree}/protocols/pre-review-${kind}.md`, () => {
-        const file = fs.readFileSync(path.join(repoRoot, tree, 'protocols', `pre-review-${kind}.md`), 'utf-8');
+        const file = lf(fs.readFileSync(path.join(repoRoot, tree, 'protocols', `pre-review-${kind}.md`), 'utf-8'));
         expect(file).toBe(section(kind, tree));
       });
     }
@@ -168,7 +175,7 @@ describe('#2057 — the list files are the issue\'s text', () => {
     // skeleton's byte for byte, and every permitted rewording must change a line.
     for (const kind of ['spec', 'plan', 'implement'] as const) {
       const read = (tree: Tree) =>
-        fs.readFileSync(path.join(repoRoot, tree, 'protocols', `pre-review-${kind}.md`), 'utf-8').split('\n');
+        lf(fs.readFileSync(path.join(repoRoot, tree, 'protocols', `pre-review-${kind}.md`), 'utf-8')).split('\n');
       const reworded = new Set<string>();
       const ours = read('codev').map(line => {
         const permitted = SKELETON_WORDING[kind][Number(line.split('.')[0])];

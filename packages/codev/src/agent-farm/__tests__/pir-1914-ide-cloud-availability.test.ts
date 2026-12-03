@@ -34,7 +34,14 @@ vi.mock('@cluesmith/codev-core/auth', () => ({
   readLocalKey: vi.fn(() => KEY),
 }));
 
-import { ideAvailability } from '../servers/ide-server.js';
+import {
+  HeldPortCheck,
+  SITE_IDE_PROBE_TTL_MS,
+  ideAvailability,
+  ideAvailabilityWithReason,
+  siteIdeAvailability,
+} from '../servers/ide-server.js';
+import { SharedSiteAgentsRead, siteAgentsReport, type SiteAgentsSources } from '../servers/site-agents.js';
 import { writeIdeRecord, deleteIdeRecord, type IdeServerRecord } from '../lib/ide-record.js';
 import { isRequestAllowed, resetExpectedKeyCache } from '../utils/server-utils.js';
 
@@ -86,6 +93,150 @@ describe('ideAvailability (Issue #1914)', () => {
 
     writeIdeRecord(recordFor(livePort));
     expect(await ideAvailability(true)).toBe(true);
+  });
+
+  // Spec 2045: the Site tab's IDE icons carry the reason. The same rule: locally the record is
+  // read and nothing is connected to; over the tunnel, one loopback connect to the recorded port.
+  describe('with its reason (Spec 2045)', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('no record: not available, and why, locally and over the tunnel', async () => {
+      const expected = { available: false, reason: 'The Codev IDE server is not set up on this machine (afx ide start).' };
+      expect(await ideAvailabilityWithReason(false)).toEqual(expected);
+      expect(await ideAvailabilityWithReason(true)).toEqual(expected);
+    });
+
+    it('locally: a recorded server is available, read without any connect', async () => {
+      writeIdeRecord(recordFor(await deadPort()));
+      const connect = vi.spyOn(net.Socket.prototype, 'connect');
+      expect(await ideAvailabilityWithReason(false)).toEqual({ available: true, reason: null });
+      expect(connect).not.toHaveBeenCalled();
+    });
+
+    it('over the tunnel: exactly one loopback connect, and the reason when nothing accepts it', async () => {
+      writeIdeRecord(recordFor(livePort));
+      const connect = vi.spyOn(net.Socket.prototype, 'connect');
+      expect(await ideAvailabilityWithReason(true)).toEqual({ available: true, reason: null });
+      expect(connect).toHaveBeenCalledTimes(1);
+
+      writeIdeRecord(recordFor(await deadPort()));
+      connect.mockClear();
+      expect(await ideAvailabilityWithReason(true)).toEqual({
+        available: false,
+        reason: 'The Codev IDE server is not running, and it cannot be started through Codev Cloud.',
+      });
+      expect(connect).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+// Spec 2045, the architect's ruling on R13: the site's agents read runs on every event and on a
+// backstop, so the tunnel's port check is held for a short period: one check per period, never one
+// per read, and a dead port's connect timeout paid at most once per period.
+describe('HeldPortCheck: the IDE port check held for the site read (Spec 2045)', () => {
+  function counted(answer = false) {
+    const ports: number[] = [];
+    let release: (accepting: boolean) => void = () => {};
+    const check = (port: number) => {
+      ports.push(port);
+      return new Promise<boolean>((resolve) => { release = resolve; });
+    };
+    return { ports, check, settle: () => release(answer) };
+  }
+
+  it('holds its answer for ten seconds', () => {
+    expect(SITE_IDE_PROBE_TTL_MS).toBe(10_000);
+  });
+
+  it('callers while a check is in flight join it: ten concurrent calls, one check', async () => {
+    const c = counted();
+    const held = new HeldPortCheck(c.check, () => 0);
+    const answers = Array.from({ length: 10 }, () => held.accepting(4242));
+    c.settle();
+    expect(await Promise.all(answers)).toEqual(Array(10).fill(false));
+    expect(c.ports).toEqual([4242]);
+  });
+
+  it('a settled answer serves the period after it settles; at its end the port is checked again', async () => {
+    let now = 1_000;
+    const c = counted(true);
+    const held = new HeldPortCheck(c.check, () => now);
+    const first = held.accepting(4242);
+    now += 900; // a slow check: the period runs from when it settles
+    c.settle();
+    expect(await first).toBe(true);
+
+    now += SITE_IDE_PROBE_TTL_MS - 1;
+    expect(await held.accepting(4242)).toBe(true);
+    expect(c.ports).toHaveLength(1);
+
+    now += 1;
+    const again = held.accepting(4242);
+    c.settle();
+    expect(await again).toBe(true);
+    expect(c.ports).toHaveLength(2);
+  });
+
+  it('another port (the IDE server restarted elsewhere) is checked afresh', async () => {
+    const c = counted(true);
+    const held = new HeldPortCheck(c.check, () => 0);
+    const a = held.accepting(4242);
+    c.settle();
+    await a;
+    const b = held.accepting(4343);
+    c.settle();
+    await b;
+    expect(c.ports).toEqual([4242, 4343]);
+  });
+
+  it('a check that throws is not held: the next call checks again', async () => {
+    let calls = 0;
+    const held = new HeldPortCheck(async () => { calls += 1; if (calls === 1) throw new Error('boom'); return true; }, () => 0);
+    await expect(held.accepting(4242)).rejects.toThrow('boom');
+    expect(await held.accepting(4242)).toBe(true);
+    expect(calls).toBe(2);
+  });
+});
+
+describe('the site agents report through Codev Cloud: the IDE port checked once per period (Spec 2045)', () => {
+  /** A Tower with no workspaces: the report's IDE field is what is under test. */
+  const sources: SiteAgentsSources = {
+    workspaces: async () => [],
+    terminals: async () => { throw new Error('not reached'); },
+    sessions: () => { throw new Error('not reached'); },
+    forgeFacts: () => ({ issueTitles: null, prDrafts: null }),
+    now: () => new Date('2026-12-02T12:00:00.000Z'),
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    deleteIdeRecord();
+  });
+
+  it('locally: the report connects to nothing', async () => {
+    writeIdeRecord(recordFor(await deadPort()));
+    const connect = vi.spyOn(net.Socket.prototype, 'connect');
+    const report = await siteAgentsReport(new SharedSiteAgentsRead(sources), () => siteIdeAvailability(false));
+    expect(report.ide).toEqual({ available: true, reason: null });
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it('tunneled: ten concurrent reports and ten more after them make one loopback connect between them', async () => {
+    writeIdeRecord(recordFor(await deadPort()));
+    const connect = vi.spyOn(net.Socket.prototype, 'connect');
+    const shared = new SharedSiteAgentsRead(sources);
+    const unavailable = {
+      available: false,
+      reason: 'The Codev IDE server is not running, and it cannot be started through Codev Cloud.',
+    };
+
+    const burst = await Promise.all(Array.from({ length: 10 }, () => siteAgentsReport(shared, () => siteIdeAvailability(true))));
+    expect(burst.map((r) => r.ide)).toEqual(Array(10).fill(unavailable));
+    for (let i = 0; i < 10; i++) {
+      shared.drop(); // as a broadcast does: the build is fresh each time, the port check still held
+      expect((await siteAgentsReport(shared, () => siteIdeAvailability(true))).ide).toEqual(unavailable);
+    }
+    expect(connect).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -208,11 +359,12 @@ describe('dashboard source pins (Issue #1914)', () => {
     expect(mint).toBeGreaterThan(guard);
   });
 
-  it('the IDE signal comes from the /api/status poll; the dashboard no longer fetches ./api/ide', () => {
+  it('the open path comes from the /api/status poll; the dashboard no longer fetches ./api/ide', () => {
     expect(html).not.toContain("authFetch('./api/ide')");
     expect(html).not.toContain('refreshIdeStatus');
+    // Spec 2045: whether the IDE is available, the Site view reads with its agents; the page keeps
+    // only how to open it (through Codev Cloud, or after the local mint).
     const refresh = fnSource('refresh()');
-    expect(refresh).toContain('data.ide.available');
     expect(refresh).toContain('data.ide.viaTunnel');
   });
 });

@@ -147,13 +147,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * Spec 2045: where a workspace's decisions routes are, and the headers that authorize a request to
+ * them. The dashboard's own workspace is at its page's base; the Tower page reaches each running
+ * workspace at `./workspace/<enc>/`, with the pane's key.
+ */
+export interface DecisionsEndpoint {
+  /** The workspace's base URL, ending in `/`; the routes are `api/decisions…` under it. */
+  base: string;
+  /** Read on every request, so a key stored after the host was made is still sent. */
+  authHeaders: () => Record<string, string>;
+}
+
+/** The dashboard's own workspace. */
+const DASHBOARD_DECISIONS: DecisionsEndpoint = { base: getApiBase(), authHeaders: getAuthHeaders };
+
+/**
  * Spec 1819: one request to a decisions route. Every decisions response carries `ok`;
  * anything else (a 401's plain-text body, a dispatcher `{ error }`) is an error.
  */
-async function requestDecisions(path: string, init: RequestInit): Promise<DecisionRulingResult> {
+async function requestDecisions(endpoint: DecisionsEndpoint, path: string, init: RequestInit): Promise<DecisionRulingResult> {
   let res: Response;
   try {
-    res = await fetch(apiUrl(path), init);
+    res = await fetch(endpoint.base + path, init);
   } catch (err) {
     return { kind: 'error', message: `Could not reach Tower: ${err instanceof Error ? err.message : String(err)}` };
   }
@@ -173,9 +188,9 @@ async function requestDecisions(path: string, init: RequestInit): Promise<Decisi
   return { kind: 'error', message: `Unexpected response from Tower (HTTP ${res.status})` };
 }
 
-/** Spec 1819: read the decisions document. */
-export async function fetchDecisions(): Promise<DecisionsFetchResult> {
-  const result = await requestDecisions('api/decisions', { headers: getAuthHeaders() });
+/** Spec 1819: read the decisions document (Spec 2045: of the workspace at `endpoint`, the dashboard's by default). */
+export async function fetchDecisions(endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS): Promise<DecisionsFetchResult> {
+  const result = await requestDecisions(endpoint, 'api/decisions', { headers: endpoint.authHeaders() });
   if (result.kind !== 'refused') return result;
   return result.code === 'not-found'
     ? { kind: 'not-found', message: result.message }
@@ -186,9 +201,13 @@ export async function fetchDecisions(): Promise<DecisionsFetchResult> {
  * #1938: fetch an image from the workspace with the key, which an `<img>` request cannot carry.
  * `path` is as written in the item: relative to the decisions file, or `/`-rooted at the workspace.
  */
-export async function fetchDecisionImage(path: string, signal: AbortSignal): Promise<DecisionImageResult> {
+export async function fetchDecisionImage(
+  path: string,
+  signal: AbortSignal,
+  endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
+): Promise<DecisionImageResult> {
   try {
-    const res = await fetch(apiUrl(`api/decisions/image?path=${encodeURIComponent(path)}`), { headers: getAuthHeaders(), signal });
+    const res = await fetch(`${endpoint.base}api/decisions/image?path=${encodeURIComponent(path)}`, { headers: endpoint.authHeaders(), signal });
     if (res.ok && res.headers.get('Content-Type')?.startsWith('image/')) {
       return { kind: 'image', blob: await res.blob() };
     }
@@ -203,10 +222,13 @@ export async function fetchDecisionImage(path: string, signal: AbortSignal): Pro
 }
 
 /** Spec 1819: write the owner's ruling into the decisions file; success carries the re-parsed document. */
-export async function postDecisionRuling(request: DecisionsRuleRequest): Promise<DecisionRulingResult> {
-  return requestDecisions('api/decisions/rule', {
+export async function postDecisionRuling(
+  request: DecisionsRuleRequest,
+  endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
+): Promise<DecisionRulingResult> {
+  return requestDecisions(endpoint, 'api/decisions/rule', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    headers: { 'Content-Type': 'application/json', ...endpoint.authHeaders() },
     body: JSON.stringify(request),
   });
 }

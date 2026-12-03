@@ -1,0 +1,85 @@
+id: '2045'
+title: tower-page-redesign-the-right-
+protocol: aspir
+phase: review
+plan_phases:
+  - id: phase_1
+    title: Site read contracts and SDK state helpers
+    status: complete
+  - id: phase_2
+    title: The decisions read, its parse cache, and the report's decisions fields
+    status: complete
+  - id: phase_3
+    title: The agents read and the report's owner field
+    status: complete
+  - id: phase_4
+    title: Shared Decisions pieces and the item deep link
+    status: complete
+  - id: phase_5
+    title: The Site view's model and reads
+    status: complete
+  - id: phase_6
+    title: The Site view in the pane bundle
+    status: complete
+  - id: phase_7
+    title: The pane's files under hashed URLs, cached and gzipped
+    status: complete
+  - id: phase_8
+    title: The Tower page shows Site, with its escape hatch; Home's controls removed
+    status: complete
+  - id: phase_9
+    title: End-to-end suite, screenshots, docs and the Windows run
+    status: complete
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-03T07:23:17.738Z'
+    approved_at: '2026-12-03T20:43:45.255Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-02T21:50:32.196Z'
+updated_at: '2026-12-03T20:43:45.256Z'
+context_refreshes:
+  - boundary: plan-phase:phase_2
+    at: '2026-12-02T22:59:26.736Z'
+    acknowledged_at: '2026-12-02T22:59:32.962Z'
+  - boundary: plan-phase:phase_3
+    at: '2026-12-02T23:27:35.954Z'
+    acknowledged_at: '2026-12-02T23:27:42.682Z'
+  - boundary: plan-phase:phase_4
+    at: '2026-12-03T00:26:05.042Z'
+    acknowledged_at: '2026-12-03T00:26:52.666Z'
+  - boundary: plan-phase:phase_5
+    at: '2026-12-03T01:00:23.794Z'
+    acknowledged_at: '2026-12-03T01:01:14.191Z'
+  - boundary: plan-phase:phase_6
+    at: '2026-12-03T02:24:36.656Z'
+    acknowledged_at: '2026-12-03T02:25:42.539Z'
+  - boundary: plan-phase:phase_7
+    at: '2026-12-03T03:24:34.900Z'
+    acknowledged_at: '2026-12-03T03:25:29.843Z'
+  - boundary: plan-phase:phase_8
+    at: '2026-12-03T03:41:43.440Z'
+    acknowledged_at: '2026-12-03T03:42:36.740Z'
+  - boundary: plan-phase:phase_9
+    at: '2026-12-03T05:11:27.841Z'
+    acknowledged_at: '2026-12-03T05:11:36.510Z'
+  - boundary: enter:review
+    at: '2026-12-03T06:27:16.225Z'
+    acknowledged_at: '2026-12-03T06:28:10.249Z'
+force_advanced:
+  phase: review
+  iteration: 3
+  max_iterations: 3
+  rebuttal_file: 2045-review-iter3-rebuttals.md
+  at: '2026-12-03T07:23:15.674Z'
+pr_history:
+  - phase: review
+    pr_number: 2059
+    branch: builder/aspir-2045
+    created_at: '2026-12-03T06:33:23.843Z'
+pr_ready_for_human: false

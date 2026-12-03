@@ -323,7 +323,7 @@ afx workspace setup <repo> [<dir>] [-p <port>]
 **Description:**
 
 Clones `<repo>`, then launches the clone in Tower, which adopts a repository that has no
-`codev/`. The new workspace appears in `afx workspace list` and on the landing page.
+`codev/`. The new workspace appears in `afx workspace list` and in the Site view on the landing page.
 
 - `<repo>` must be `https://…`, `ssh://…`, the scp form `user@host:path`, or an absolute local
   path. Anything else is refused before git runs: every remote-helper form (`ext::…`, which
@@ -362,7 +362,7 @@ Without `--yes` nothing is deleted: it reports what it would delete — the whol
 builder worktrees, and a summary of the files git ignores, which are not counted as work — and
 everything that blocks it. With `--yes`, every check runs again (an earlier dry run is never
 trusted), the tree is deleted, and then Tower removes its records: the registry entry (the
-workspace leaves Recent), architect and builder records, terminal-session rows, file tabs, cron
+workspace is no longer listed), architect and builder records, terminal-session rows, file tabs, cron
 state and peer grants. Mail still held for its agents is dismissed (kept as history, never
 delivered). Mail its agents sent that has not left yet is cancelled the same way, since no
 sender is left to answer: messages waiting for another Tower, and delayed sends not yet due.
@@ -660,8 +660,15 @@ Prints Tower's site status (`GET /api/site`, which `--json` prints as is):
   free as the OS reports it, a detail; fleet RSS, and RSS by workspace;
 - disk: free and total for each volume that holds a known workspace or the agent-farm directory,
   each volume once, with the workspaces on it;
-- each workspace: running or not, its live agents, and its repository (`origin`, with any
+- each workspace: running or not, its live agents (for a builder, the architect recorded as its
+  spawner: `spawnedByArchitect`, null when none is), and its repository (`origin`, with any
   credential removed), read without a network call;
+- each workspace's open decisions (Spec 2045): the unruled items under `## Open` in its Decisions
+  file (`dashboard.decisionsFile`, default `codev/state/pending-decisions.md`), as the dashboard's
+  Decisions tab parses it, printed as `decisions: N open`. In JSON: `decisionsFile` (whether the
+  file is there), `openDecisions` (the count) and `decisionsReason` (why either is null). A
+  workspace with no Decisions file prints no decisions line; one whose file cannot be read prints
+  the reason;
 - the installed Codev version;
 - each harness (claude, codex, opencode): installed, and signed in, from `codev doctor`'s checks.
   Tower runs them off the request path at startup and at most every 10 minutes, and says when
@@ -670,6 +677,11 @@ Prints Tower's site status (`GET /api/site`, which `--json` prints as is):
 
 It reports numbers, not verdicts. A figure that cannot be read is shown with the reason (`null`
 and a `reason` in JSON), never as zero.
+
+The landing page's Site view reads the same report for its machine line, and two machine-scope
+reads beside it for its tree and its Decisions list: `GET /api/site/agents` (every workspace with
+its architects and builders, as the workspace overview knows them) and `GET /api/site/decisions`
+(each running workspace's Decisions file). Neither calls the forge.
 
 ---
 
@@ -1106,7 +1118,7 @@ afx send afx://devvm/codev:architect:local "CI is green on the tunnel branch"
 On devvm, `local` receives the frame shown under `afx send` and replies with the command on its
 last line.
 
-**The dashboard.** Tower's home page has a read-only Peers section: the switch, your other Towers,
+**The dashboard.** Tower's landing page has a read-only Peers section, on its Machine tab: the switch, your other Towers,
 what each may message here, and the marks and notes `afx peer list` prints. It has no control;
 through Codev Cloud it says that turning remote messaging on and granting a peer are done at the
 Tower's own machine. The section appears once the Tower is connected to Codev Cloud or the switch
@@ -1440,13 +1452,16 @@ Manage the Codev IDE server: a Codev-branded VS Code server-web build that Tower
 and forwards at the `/ide/` prefix. One server serves any folder. These commands drive Tower's
 local-only `/api/ide` endpoint, so Tower must be running.
 
-**Opening the IDE locally:** on the Tower dashboard (`http://localhost:4100/`), each running
-workspace card shows an **IDE** row first, with an **Open IDE** link, once an IDE server is
-recorded (`afx ide start`). It opens the workbench for that workspace, with the Codev sidebar, in a new tab
-at `http://localhost:4100/ide/?folder=<absolute path>`. No Codev Cloud session or hand-built URL
-is needed. The link sets a browser-session cookie scoped to `/ide`, so after the first click that
-browser can also open or reload `http://localhost:4100/ide/?folder=<absolute path>` directly. A
-browser that has not used the link gets `401` there. Use the same host the dashboard is on: a
+**Opening the IDE locally:** on the Tower page (`http://localhost:4100/`), every workspace,
+architect, builder and Decisions row of the Site view has a **Codev IDE** icon, enabled once an IDE
+server is recorded (`afx ide start`) and otherwise shown disabled with the reason as its tooltip.
+It opens the workbench, with the Codev sidebar, in a new tab at
+`http://localhost:4100/ide/?folder=<absolute path>`: the workspace for a workspace, architect or
+Decisions row, and the builder's worktree for a builder row. A workspace's dashboard has the same
+**Open IDE** link. No Codev Cloud session or hand-built URL is needed. The icon (or link) sets a
+browser-session cookie scoped to `/ide`, so after the first click that browser can also open or
+reload `http://localhost:4100/ide/?folder=<absolute path>` directly. A browser that has not used
+either gets `401` there. Use the same host the dashboard is on: a
 cookie set on `localhost` is not sent to `127.0.0.1`.
 
 **Trust notes for the `/ide` session cookie:**
@@ -1460,7 +1475,7 @@ cookie set on `localhost` is not sent to `127.0.0.1`.
   change `CODEV_TOWER_KEY`); every keyed client re-keys. There is no finer revocation.
 - Never build a `?tkn=` URL by hand (for example `http://127.0.0.1:8200/ide/?tkn=…`): it puts the
   IDE server's own token in the browser's cookie jar for 7 days, for every `localhost` port,
-  and the IDE server does no Origin check on it. Use the Open IDE link; Tower hands the
+  and the IDE server does no Origin check on it. Use the IDE icon or the Open IDE link; Tower hands the
   workbench its token without a cookie, replaces any stale browser copy, and issues a fresh
   token every time it starts the IDE server.
 - Tower's loopback trust boundary is the single-user machine; on a multi-user host another local

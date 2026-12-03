@@ -7,25 +7,33 @@
  *
  * It proves that every request the page makes, from `/` and from `/index.html` under the prefix,
  * stays under the prefix and succeeds: the pane's script and styles (from their root-level static
- * route), its terminal socket, the event stream, the polls, the Machine tab's reading. That none
+ * route), its terminal socket, the event stream, the polls, the Site tab's reads and the Machine
+ * tab's reading. That none
  * goes under `/__tower/`, and nothing breaks the cloud's CSP. That the page's links resolve under
  * the prefix and open through it. That the pane's bundle and the page, as the proxy serves them,
  * hold no `eval`, no `Function` constructor and no `data:` font. And that the page knows when
  * Codev Cloud serves it (a `codevos.ai` host), and then asks nothing of the tunnel.
+ *
+ * Spec 2045: the workspace is a row of the Site tab's tree, its links are the row's icons, and the
+ * pane's one control is Start (R16), so the pane's test stops the Site Manager through the route.
  */
 
 import { chromium, expect, test, type Page } from '@playwright/test';
 import { CLIENT_CLOSED_REQUEST, DATA_FONT_PATTERNS, startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
 import {
   LIVE,
+  expandRow,
   launchWorkspaces,
   makeWorkspaces,
   openTower,
   recordRequests,
   recordSockets,
   removeWorkspaces,
+  siteManagerAction,
   siteManagerTerminalId,
+  siteTree,
   stopWorkspaces,
+  workspaceRow,
   type Workspaces,
 } from './site-manager-page.js';
 
@@ -41,7 +49,6 @@ let WORKSPACE = '';
 let STAND_IN: PrefixStandIn;
 
 const paneStatus = (page: Page) => page.locator('.codev-sm-pane__status');
-const card = (page: Page, name: string) => page.locator('.instance').filter({ hasText: name });
 
 test.beforeAll(async ({ browser }) => {
   MADE = makeWorkspaces('spec-2041-proxy', ['proxy-alpha']);
@@ -121,7 +128,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
       const urlsBefore = sockets.urls.length;
       const framesBefore = sockets.frames.length;
       await openTower(page, `${STAND_IN.base}${entry}`);
-      await expect(card(page, 'proxy-alpha')).toBeVisible();
+      await expect(workspaceRow(page, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
 
       // The left pane: its state, and its terminal through the prefix, carrying the stub's output.
       await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
@@ -133,7 +140,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
       // The Machine tab's reading, through the prefix.
       await page.getByRole('tab', { name: 'Machine' }).click();
       await expect(page.getByRole('tabpanel', { name: 'Machine' }).getByRole('heading', { name: 'Disks' })).toBeVisible();
-      await page.getByRole('tab', { name: 'Home' }).click();
+      await page.getByRole('tab', { name: 'Site' }).click();
     }
     // One more status poll after all that, so the polls are in the record too.
     const statusPolls = () => requests.filter((url) => new URL(url).pathname.endsWith('/api/status')).length;
@@ -144,7 +151,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     expect(requests.filter((url) => !underPrefix(url))).toEqual([]);
     expect(sockets.urls.filter((url) => !underPrefix(url))).toEqual([]);
     const asked = new Set(requests.map((url) => new URL(url).pathname.slice(new URL(STAND_IN.base).pathname.length)));
-    for (const route of ['', 'index.html', 'pane/site-manager-pane.js', 'pane/site-manager-pane.css', 'api/status', 'api/events', 'api/site', 'api/peer/panel', 'api/tunnel/status']) {
+    for (const route of ['', 'index.html', 'pane/site-manager-pane.js', 'pane/site-manager-pane.css', 'api/status', 'api/events', 'api/site', 'api/site/agents', 'api/site/decisions', 'api/peer/panel', 'api/tunnel/status']) {
       expect(asked, route).toContain(route);
     }
 
@@ -163,7 +170,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     expect(answers.pageErrors).toEqual([]);
   });
 
-  test("test 26: the left pane's controls work through the prefix: Restart posts under it, and the terminal follows the new session", async ({ page }) => {
+  test("test 26: the left pane's control works through the prefix: Start posts under it, and the terminal follows the new session", async ({ page }) => {
     await recordViolations(page);
     const sockets = recordSockets(page);
     await openTower(page, STAND_IN.base);
@@ -171,12 +178,15 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
     const before = await siteManagerTerminalId(page);
 
-    // The control routes are reachable through Codev Cloud on purpose (plan, "Cloud reach").
-    const [restart] = await Promise.all([
-      page.waitForRequest((r) => r.url() === `${STAND_IN.base}api/site-manager/restart` && r.method() === 'POST'),
-      pane.getByRole('button', { name: 'Restart' }).click(),
+    // The control routes are reachable through Codev Cloud on purpose (plan, "Cloud reach"). Stop is
+    // asked of the route under the prefix (the pane offers no Stop, R16), then the pane's Start.
+    expect(await siteManagerAction(page, 'stop')).toBe(200);
+    await expect(paneStatus(page)).toHaveText(/^Stopped/, { timeout: 15_000 });
+    const [start] = await Promise.all([
+      page.waitForRequest((r) => r.url() === `${STAND_IN.base}api/site-manager/start` && r.method() === 'POST'),
+      pane.getByRole('button', { name: 'Start', exact: true }).click(),
     ]);
-    expect((await restart.response())!.status()).toBe(200);
+    expect((await start.response())!.status()).toBe(200);
     await expect.poll(() => siteManagerTerminalId(page), { timeout: 30_000 }).not.toBe(before);
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
     const after = await siteManagerTerminalId(page);
@@ -188,15 +198,15 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     expect(await violations(page)).toEqual([]);
   });
 
-  test("test 26: the page's links resolve under the prefix and open through it: the dashboard, and a terminal full screen", async ({ page, context }) => {
+  test("test 26: the page's links resolve under the prefix and open through it: the dashboard, and an agent's terminal in it", async ({ page, context }) => {
     await recordViolations(page);
     await openTower(page, STAND_IN.base);
-    const alpha = card(page, 'proxy-alpha');
+    await expect(workspaceRow(page, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
     const encoded = b64url(WORKSPACE);
     const dashboardBase = `${STAND_IN.base}workspace/${encoded}/`;
 
-    // The dashboard (Overview), in another browser tab, under the prefix.
-    const overview = alpha.locator('.port-item').filter({ hasText: 'Overview' }).getByRole('link', { name: 'Open' });
+    // The workspace row's dashboard icon, in another browser tab, under the prefix.
+    const overview = workspaceRow(page, 'proxy-alpha').getByRole('link', { name: "Open proxy-alpha's dashboard", exact: true });
     const [dashboard] = await Promise.all([context.waitForEvent('page'), overview.click()]);
     const dashboardRequests = recordRequests(dashboard);
     await dashboard.waitForLoadState();
@@ -205,18 +215,21 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     expect(dashboardRequests.filter((url) => !underPrefix(url))).toEqual([]);
     await dashboard.close();
 
-    // The architect's terminal, full screen in another browser tab, its socket under the prefix.
-    const terminal = alpha.locator('.port-item').filter({ has: page.locator('.port-type', { hasText: /^main$/ }) }).getByRole('link', { name: 'Open' });
-    const [fullscreen] = await Promise.all([context.waitForEvent('page'), terminal.click()]);
-    const fullscreenSockets = recordSockets(fullscreen);
-    await fullscreen.waitForLoadState();
-    const fullscreenUrl = new URL(fullscreen.url());
-    expect(`${fullscreenUrl.origin}${fullscreenUrl.pathname}`).toBe(dashboardBase);
-    expect(fullscreenUrl.searchParams.get('fullscreen')).toBe('1');
-    await expect(fullscreen.locator('.fullscreen-terminal .xterm')).toBeVisible({ timeout: 15_000 });
-    await expect.poll(() => fullscreenSockets.urls.length, { timeout: 15_000 }).toBeGreaterThan(0);
-    expect(fullscreenSockets.urls.filter((url) => !underPrefix(url))).toEqual([]);
-    await fullscreen.close();
+    // The architect row's dashboard icon: its terminal's tab in the dashboard, in another browser tab,
+    // the terminal's socket under the prefix.
+    await expandRow(workspaceRow(page, 'proxy-alpha'));
+    const terminal = siteTree(page).getByRole('link', { name: "Open main's terminal in the dashboard", exact: true });
+    await expect(terminal).toBeVisible({ timeout: 15_000 });
+    const [agentTab] = await Promise.all([context.waitForEvent('page'), terminal.click()]);
+    const agentSockets = recordSockets(agentTab);
+    await agentTab.waitForLoadState();
+    const agentUrl = new URL(agentTab.url());
+    expect(`${agentUrl.origin}${agentUrl.pathname}`).toBe(dashboardBase);
+    expect(agentUrl.searchParams.get('tab')).toBeTruthy();
+    await expect(agentTab.locator('.xterm').first()).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => agentSockets.urls.length, { timeout: 15_000 }).toBeGreaterThan(0);
+    expect(agentSockets.urls.filter((url) => !underPrefix(url))).toEqual([]);
+    await agentTab.close();
 
     expect(STAND_IN.refused).toEqual([]);
     expect(await violations(page)).toEqual([]);
@@ -257,7 +270,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
       const cloudPage = await browser.newPage();
       const cloudRequests = recordRequests(cloudPage);
       await openTower(cloudPage, cloudUrl.href);
-      await expect(card(cloudPage, 'proxy-alpha')).toBeVisible();
+      await expect(workspaceRow(cloudPage, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
       // Two status polls: the cloud status is asked for beside each.
       const statusPolls = () => cloudRequests.filter((url) => new URL(url).pathname.endsWith('/api/status')).length;
       await expect.poll(statusPolls, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);

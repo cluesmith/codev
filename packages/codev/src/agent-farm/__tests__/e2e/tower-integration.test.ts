@@ -3,7 +3,7 @@
  * Verifies the full flow: tower UI loads, proxy to dashboard works,
  * terminals work through proxy, mobile and desktop layouts correct.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import path from 'node:path';
 import { towerAuthHeaders } from './tower-key.js';
 
@@ -17,6 +17,13 @@ function toBase64URL(str: string): string {
 
 const WORKSPACE_PATH = path.resolve(import.meta.dirname, '../../../../../../');
 const ENCODED_PATH = toBase64URL(WORKSPACE_PATH);
+const WORKSPACE_NAME = path.basename(WORKSPACE_PATH);
+
+/** The workspace's row in the Site tab's tree (Spec 2045: Home's cards are gone), named by the workspace. */
+function workspaceRow(page: Page) {
+  return page.getByRole('treegrid', { name: 'Workspaces' }).getByRole('row', { name: WORKSPACE_NAME, exact: true })
+    .filter({ has: page.locator('.codev-site-row--workspace') });
+}
 
 test.describe('Tower Desktop', () => {
   test('tower UI loads and shows running instance', async ({ page }) => {
@@ -27,15 +34,8 @@ test.describe('Tower Desktop', () => {
     const header = page.locator('h1');
     await expect(header).toContainText('Control Tower');
 
-    // Should show the workspace name (derived from directory basename)
-    const instance = page.locator('.instance');
-    await expect(instance.first()).toBeVisible({ timeout: 10_000 });
-    const expectedName = path.basename(WORKSPACE_PATH);
-    await expect(instance.first()).toContainText(expectedName);
-
-    // Should show Running badge
-    const runningBadge = page.locator('.status-badge.running');
-    await expect(runningBadge.first()).toBeVisible();
+    // The running workspace: a row of the Site tab's tree, named by its directory's basename.
+    await expect(workspaceRow(page)).toBeVisible({ timeout: 10_000 });
   });
 
   test('tower proxy serves React dashboard', async ({ page }) => {
@@ -106,9 +106,8 @@ test.describe('Tower Mobile', () => {
     const header = page.locator('h1');
     await expect(header).toContainText('Control Tower');
 
-    // Instance card should be visible
-    const instance = page.locator('.instance');
-    await expect(instance.first()).toBeVisible({ timeout: 10_000 });
+    // The workspace's row, in the tabs the narrow page shows first.
+    await expect(workspaceRow(page)).toBeVisible({ timeout: 10_000 });
   });
 
   test('dashboard through tower proxy works on mobile', async ({ page }) => {
@@ -137,83 +136,9 @@ test.describe('Tower Mobile Compaction (Spec 0094)', () => {
     await expect(shareBtn).toBeHidden();
   });
 
-  test('project path row is hidden on mobile', async ({ page }) => {
-    await page.goto(TOWER_URL);
-    const instance = page.locator('.instance');
-    await expect(instance.first()).toBeVisible({ timeout: 10_000 });
-
-    const pathRow = page.locator('.instance-path-row');
-    if (await pathRow.count() > 0) {
-      await expect(pathRow.first()).toBeHidden();
-    }
-  });
-
-  test('port items use row layout on mobile', async ({ page }) => {
-    await page.goto(TOWER_URL);
-    const instance = page.locator('.instance');
-    await expect(instance.first()).toBeVisible({ timeout: 10_000 });
-
-    const portItem = page.locator('.port-item').first();
-    if (await portItem.count() > 0) {
-      const flexDirection = await portItem.evaluate(
-        el => window.getComputedStyle(el).flexDirection
-      );
-      expect(flexDirection).toBe('row');
-    }
-  });
-
-  test('instance header uses row wrap layout on mobile', async ({ page }) => {
-    await page.goto(TOWER_URL);
-    const instance = page.locator('.instance');
-    await expect(instance.first()).toBeVisible({ timeout: 10_000 });
-
-    const header = page.locator('.instance-header').first();
-    const styles = await header.evaluate(el => {
-      const cs = window.getComputedStyle(el);
-      return { flexDirection: cs.flexDirection, flexWrap: cs.flexWrap };
-    });
-    expect(styles.flexDirection).toBe('row');
-    expect(styles.flexWrap).toBe('wrap');
-  });
-
-  test('recent projects path is hidden on mobile', async ({ page }) => {
-    await page.goto(TOWER_URL);
-    await page.waitForTimeout(1000);
-
-    const recentPath = page.locator('.recent-path');
-    if (await recentPath.count() > 0) {
-      await expect(recentPath.first()).toBeHidden();
-    }
-  });
-
-  test('recent items use row layout on mobile', async ({ page }) => {
-    await page.goto(TOWER_URL);
-    await page.waitForTimeout(1000);
-
-    const recentItem = page.locator('.recent-item');
-    if (await recentItem.count() > 0) {
-      const flexDirection = await recentItem.first().evaluate(
-        el => window.getComputedStyle(el).flexDirection
-      );
-      expect(flexDirection).toBe('row');
-    }
-  });
-
-  test('all buttons meet minimum touch target size', async ({ page }) => {
-    await page.goto(TOWER_URL);
-    const instance = page.locator('.instance');
-    await expect(instance.first()).toBeVisible({ timeout: 10_000 });
-
-    // Check action buttons meet 36px minimum
-    const buttons = page.locator('.instance-actions .btn');
-    const count = await buttons.count();
-    for (let i = 0; i < count; i++) {
-      const box = await buttons.nth(i).boundingBox();
-      if (box) {
-        expect(box.height).toBeGreaterThanOrEqual(36);
-      }
-    }
-  });
+  // Spec 2045 removed Home's cards, and with them this block's checks of their compact layout (the
+  // path row, port items, card header, recent items and card buttons). The Site tab's layout at
+  // 360 px, its icons on the right and no sideways scroll, is checked by `spec-2045-site-view`.
 });
 
 test.describe('Tower Desktop Unchanged (Spec 0094)', () => {
@@ -237,30 +162,5 @@ test.describe('Tower Desktop Unchanged (Spec 0094)', () => {
       return cssDisplay === 'none';
     });
     expect(hasCSSHidden).toBe(false);
-  });
-
-  test('project path row is visible on desktop', async ({ page }) => {
-    await page.goto(TOWER_URL);
-    const instance = page.locator('.instance');
-    await expect(instance.first()).toBeVisible({ timeout: 10_000 });
-
-    const pathRow = page.locator('.instance-path-row');
-    if (await pathRow.count() > 0) {
-      await expect(pathRow.first()).toBeVisible();
-    }
-  });
-
-  test('port items use default layout on desktop', async ({ page }) => {
-    await page.goto(TOWER_URL);
-    const instance = page.locator('.instance');
-    await expect(instance.first()).toBeVisible({ timeout: 10_000 });
-
-    const portItem = page.locator('.port-item').first();
-    if (await portItem.count() > 0) {
-      const flexDirection = await portItem.evaluate(
-        el => window.getComputedStyle(el).flexDirection
-      );
-      expect(flexDirection).toBe('row');
-    }
   });
 });

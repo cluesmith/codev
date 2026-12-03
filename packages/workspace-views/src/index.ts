@@ -15,3 +15,26 @@ export type {
 export { WorkView } from './components/WorkView.js';
 export type { FilePanelState, WorkViewSlots } from './components/WorkView.js';
 export { DecisionsView } from './components/DecisionsView.js';
+
+// Spec 2045: the Decisions view's pieces, for a page that lists items from several workspaces (the
+// Tower page's Site list) and rules them exactly as the tab does.
+export { DecisionCard, decisionCardDomId, decisionCardKeys } from './components/decisions/DecisionCard.js';
+export type { DecisionCardProps } from './components/decisions/DecisionCard.js';
+export { HeldDrafts } from './components/decisions/HeldDrafts.js';
+export type { HeldDraftsProps } from './components/decisions/HeldDrafts.js';
+export { DecisionsHostProvider } from './components/decisions/HostContext.js';
+export { DECISIONS_FILE_PROBLEM_TEXT } from './components/decisions/fileProblems.js';
+// Spec 2045: the Tower page's Site tab reads the open decisions at the Decisions tab's own cadence.
+export { DECISIONS_POLL_MS } from './hooks/useDecisions.js';
+export { useRulingState } from './components/decisions/rulingState.js';
+export type {
+  Draft,
+  DocumentGone,
+  DraftEdit,
+  HeldDraft,
+  HeldReason,
+  RulingDocument,
+  RulingHandlers,
+  RulingState,
+  RulingStore,
+} from './components/decisions/rulingState.js';

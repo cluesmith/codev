@@ -3,11 +3,20 @@
  * (`vite.pane.config.ts`) that Tower's landing page loads from `pane/site-manager-pane.js`.
  * Its one global is `window.codevSiteManagerPane`; its styles are scoped to `.codev-sm-pane`,
  * beside the shared Terminal's own (`terminal.css`, xterm's).
+ *
+ * Spec 2045: the same global carries the Site tab's view (`codevSiteManagerPane.site`), styled by
+ * `site.css` under `.codev-site`, with the Decisions tab's own card and its markdown, whose styles
+ * are the shared ones (`workspace-views/styles.css`, the renderer's default theme), imported whole.
+ * Every class those stylesheets style is theirs alone: none is one the Tower page uses (a test
+ * checks the built stylesheet against the page).
  */
 
 import { createSiteManagerPaneApi, type CodevSiteManagerPaneApi } from './paneApi.js';
 import '../components/terminal.css';
+import '@cluesmith/codev-artifact-canvas/default-theme.css';
+import '@cluesmith/codev-workspace-views/styles.css';
 import './pane.css';
+import '../site/site.css';
 
 declare global {
   interface Window {

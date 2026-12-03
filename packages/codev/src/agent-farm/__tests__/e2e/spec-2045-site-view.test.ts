@@ -1,0 +1,1052 @@
+/**
+ * Spec 2045 (plan phase 9): the Tower page's Site tab, end to end in a real browser. Runs only
+ * through `playwright.site-manager.config.ts`: a fresh Tower on a throwaway port, running the stub
+ * Site Manager, with workspace architects that run a stub (never a harness).
+ *
+ * - **The real path.** Three workspaces made here: `site-alpha` and `site-beta` running, each with a
+ *   Decisions file (`main-1` in both, so the ids collide), and `site-gamma` known and stopped. A
+ *   Decisions row expands and rules through the dashboard's own card and route; a refusal keeps the
+ *   draft; an item ruled in the dashboard's tab holds the Site list's draft; Start on a stopped
+ *   workspace moves it into the tree; the escape hatch (R19b) lists and starts workspaces; the
+ *   Site Manager's pane offers Start only while it is not running, and nothing offers Stop or Restart.
+ * - **Tree states.** `page.route` answers the agents and decisions reads with fixed reports, for the
+ *   states a stub cannot produce: builders at a gate, working, idle, finished, asking and exited; two
+ *   architects; no architect; an owner that is not running. Against them: keyboard use of the tree,
+ *   a live update that keeps place, the filter, each icon's target in another tab (locally and
+ *   under the prefix stand-in), the disabled IDE icon, a refused Start, and 360 px.
+ * - **Under Codev Cloud's policy** (the prefix stand-in): item content stays inert (R19a), a
+ *   Decisions image is refused and the item can still be ruled, and the pane's files are hashed,
+ *   cached and gzipped (R19c).
+ * - **Screenshots** at 1440, 1024, 700 and 360 px, only when `CODEV_2045_SCREENSHOTS` names a folder
+ *   outside the repository. They show this machine's paths, so they stay local.
+ */
+
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import type {
+  DecisionItem,
+  ServedAgentState,
+  SiteAgentsReport,
+  SiteAgentsWorkspace,
+  SiteArchitectRow,
+  SiteBuilderRow,
+  SiteDecisionsReport,
+  SiteDecisionsWorkspace,
+} from '@cluesmith/codev-types';
+import { startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
+import {
+  LIVE,
+  expandRow,
+  keyedJson,
+  launchWorkspaces,
+  makeWorkspaces,
+  openTower,
+  removeWorkspaces,
+  siteManagerAction,
+  siteTree,
+  stopWorkspaces,
+  stoppedWorkspaceRow,
+  workspaceRow,
+  type Workspaces,
+} from './site-manager-page.js';
+
+test.describe.configure({ mode: 'serial' });
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../../../../../');
+const DECISIONS_FILE = 'codev/state/pending-decisions.md';
+const TOWER = 'site-view-tower';
+/** The pane's script, bare or at its hashed URL (R19c): a glob would not match the query. */
+const PANE_SCRIPT_URL = /\/pane\/site-manager-pane\.js(\?|$)/;
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+// Made in beforeAll, removed in afterAll.
+let MADE: Workspaces | undefined;
+let ALPHA = '';
+let BETA = '';
+let GAMMA = '';
+let STAND_IN: PrefixStandIn;
+
+function b64url(value: string): string {
+  return Buffer.from(value).toString('base64url');
+}
+
+// ---------------------------------------------------------------------------
+// Decisions files
+// ---------------------------------------------------------------------------
+
+/** A stamp the parser converts: `YYYY-MM-DD HH:mm UTC`, `ago` before now. */
+function stamp(ago: number): string {
+  return new Date(Date.now() - ago).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+}
+
+const YOUR_WORD = '**Your word:** `approve` = merge it / `check-first` = look again first / `hold`';
+
+interface FileItem {
+  id: string;
+  ago: number;
+  question: string;
+  body?: string;
+}
+
+/** A Decisions file holding `items` under `## Open`, newest first as the hub writes it. */
+function decisionsFile(items: FileItem[]): string {
+  const open = [...items].sort((a, b) => a.ago - b.ago).map((item) => `### ${item.id} · ${stamp(item.ago)} · ${item.question}
+
+${item.body ?? `- **Problem:** ${item.question.toLowerCase()}`}
+- **Recommendation (main):** approve.
+
+${YOUR_WORD}
+`);
+  return `# Pending owner decisions (hub: main)
+
+Newest first.
+
+## Open
+
+${open.join('\n')}
+## Ruled
+`;
+}
+
+const QUESTION = {
+  alpha1: 'Merge the alpha cache fix?',
+  alpha2: 'Ship the alpha release notes?',
+  beta1: 'Merge the beta refund rounding fix?',
+};
+
+function writeDecisions(workspace: string, text: string): void {
+  const file = path.join(workspace, DECISIONS_FILE);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+}
+
+function readDecisions(workspace: string): string {
+  return fs.readFileSync(path.join(workspace, DECISIONS_FILE), 'utf8');
+}
+
+/** `text` with `inserted` on the lines after the Your-word line of the item headed `heading`: what a ruling writes. */
+function withRuling(text: string, heading: string, inserted: string): string {
+  const start = text.indexOf(heading);
+  expect(start, `the item ${heading}`).toBeGreaterThanOrEqual(0);
+  const anchor = text.indexOf(`${YOUR_WORD}\n`, start) + YOUR_WORD.length + 1;
+  return `${text.slice(0, anchor)}${inserted}${text.slice(anchor)}`;
+}
+
+// ---------------------------------------------------------------------------
+// The Site tab
+// ---------------------------------------------------------------------------
+
+const decisionsSection = (page: Page) => page.getByRole('region', { name: 'Decisions' });
+const decisionRows = (page: Page) => decisionsSection(page).locator('li.codev-site-decision');
+const decisionRefs = (page: Page) => decisionsSection(page).locator('.codev-site-decision__ref');
+/** A Decisions row by its `workspace › id`. */
+const decisionRow = (page: Page, ref: string) => decisionRows(page).filter({ has: page.locator('.codev-site-decision__ref', { hasText: ref }) });
+const card = (scope: Locator, question: string) => scope.getByRole('article', { name: question, exact: true });
+const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Comment or question' });
+const hatch = (page: Page) => page.locator('#site-hatch');
+const paneControls = (page: Page) => page.locator('.codev-sm-pane__header').getByRole('button');
+const paneStatus = (page: Page) => page.locator('.codev-sm-pane__status');
+
+/** A tree row by its name (a workspace, architect, builder, fold or group); `first` among rows of the same name. */
+function treeRow(page: Page, name: string): Locator {
+  return siteTree(page).getByRole('row', { name, exact: true }).first();
+}
+
+/**
+ * The stopped group on the real Tower, whatever its count: Tower also knows any workspace an earlier
+ * suite in this run left behind (a crashed one keeps its folder until the sweep), and this suite's own
+ * stopped workspace is checked by name.
+ */
+function realStoppedGroup(page: Page): Locator {
+  return siteTree(page).getByRole('row', { name: /^Stopped workspaces · \d+$/ }).first();
+}
+
+/** The names of the tree's rows on screen, top to bottom. */
+async function rowNames(page: Page): Promise<string[]> {
+  return siteTree(page).getByRole('row').evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label') ?? ''));
+}
+
+/** The name of the tree row holding keyboard focus (the row itself, not a control in it), or null. */
+async function focusedRow(page: Page): Promise<string | null> {
+  return page.evaluate(() => {
+    const active = document.activeElement;
+    return active && active.getAttribute('role') === 'row' ? active.getAttribute('aria-label') : null;
+  });
+}
+
+/** Collect the CSP violations the page reports, from its first script on. */
+async function recordViolations(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { __violations: string[] }).__violations = seen;
+    document.addEventListener('securitypolicyviolation', (event) => seen.push(`${event.violatedDirective} ${event.blockedURI}`));
+  });
+}
+
+async function violations(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { __violations: string[] }).__violations);
+}
+
+/** Ask the Site view to read again, as the page does on each event from Tower (the pane's own API). */
+async function nudge(page: Page): Promise<void> {
+  await page.evaluate(() => (window as unknown as { codevSiteManagerPane: { site: { nudge(): void } } }).codevSiteManagerPane.site.nudge());
+}
+
+// ---------------------------------------------------------------------------
+// The fixed reports, for the states a stub cannot produce
+// ---------------------------------------------------------------------------
+
+/** Where the fixture's workspaces claim to be: nothing is there, and nothing reads it. */
+const FIXTURE_ROOT = '/srv/site-fixture';
+const fixturePath = (name: string) => `${FIXTURE_ROOT}/${name}`;
+
+function iso(ago: number): string {
+  return new Date(Date.now() - ago).toISOString();
+}
+
+function served(state: ServedAgentState['state'], ago: number, extra: Partial<ServedAgentState> = {}): ServedAgentState {
+  const activity = state === 'working' || state === 'needs-input' || state === 'idle' ? state : null;
+  return { state, since: iso(ago), source: 'harness', alive: state !== 'dead', activity, activityAt: iso(ago), backgroundWork: false, ...extra };
+}
+
+function architect(name: string, tabId: string, agentState: ServedAgentState): SiteArchitectRow {
+  return { name, tabId, agentState, lastDataAt: iso(10_000) };
+}
+
+function builder(workspace: string, id: string, extra: Partial<SiteBuilderRow>): SiteBuilderRow {
+  const issueId = /(\d+)$/.exec(id)![1];
+  return {
+    id,
+    tabId: `builder-${id}`,
+    issueId,
+    issueTitle: `Issue ${issueId}`,
+    protocol: id.split('-')[0],
+    phase: 'implement',
+    protocolPhase: 'implement',
+    planPhases: [],
+    progress: 50,
+    blockedGate: null,
+    blockedSince: null,
+    spawnedByArchitect: 'main',
+    worktreePath: `${fixturePath(workspace)}/.builders/${id}`,
+    pr: null,
+    agentState: served('idle', 20 * MIN),
+    lastDataAt: iso(20 * MIN),
+    ...extra,
+  };
+}
+
+function running(name: string, architects: SiteArchitectRow[], builders: SiteBuilderRow[]): SiteAgentsWorkspace {
+  return { path: fixturePath(name), name, running: true, lastUsed: iso(HOUR), error: null, architects, builders };
+}
+
+function stopped(name: string, lastUsedAgo: number): SiteAgentsWorkspace {
+  return { path: fixturePath(name), name, running: false, lastUsed: iso(lastUsedAgo), error: null, architects: [], builders: [] };
+}
+
+/** `air-2044`'s served state, which the live-update test changes. */
+type AirState = 'working' | 'asking';
+
+/**
+ * The site: `codev` with architects `main` and `review` (and builders owned by `ide`, which is not
+ * running), `shop-api` with no architect, `docs-site` whose architect is asking, `mobile-app` idle
+ * for two days, and three stopped workspaces.
+ */
+function agentsFixture(air: AirState = 'working', ide = { available: true, reason: null as string | null }): SiteAgentsReport {
+  const airState = air === 'working'
+    ? served('working', 2 * MIN)
+    : served('needs-input', 30_000, { needsInput: { kind: 'permission', tool: 'Bash', summary: 'npm test' } });
+  const codevBuilders = [
+    builder('codev', 'aspir-2045', {
+      issueTitle: 'Tower page: the right panel as a Site view',
+      phase: 'review',
+      protocolPhase: 'review',
+      blockedGate: 'pr',
+      blockedSince: iso(12 * MIN),
+      pr: { number: 2051, merged: false, draft: false },
+      agentState: served('blocked', 12 * MIN, { activity: 'idle' }),
+    }),
+    builder('codev', 'air-2044', {
+      issueTitle: 'Afx send: quote the target in errors',
+      phase: 'phase_2',
+      planPhases: [
+        { id: 'phase_1', title: 'One', status: 'complete' },
+        { id: 'phase_2', title: 'Two', status: 'in_progress' },
+        { id: 'phase_3', title: 'Three', status: 'pending' },
+      ],
+      agentState: airState,
+      lastDataAt: iso(2_000),
+    }),
+    builder('codev', 'bugfix-2039', { issueTitle: 'Overview cache drops a title', spawnedByArchitect: null }),
+    builder('codev', 'spir-2010', { phase: 'verified', protocolPhase: 'verified', progress: 100 }),
+    builder('codev', 'bugfix-2001', { pr: { number: 2002, merged: true, draft: false }, agentState: served('dead', 3 * HOUR) }),
+    builder('codev', 'aspir-1990', {
+      issueTitle: 'Caching designs for the overview read',
+      spawnedByArchitect: 'review',
+      pr: { number: 1998, merged: false, draft: true },
+      agentState: served('idle', 40 * MIN),
+    }),
+    builder('codev', 'aspir-2033', { spawnedByArchitect: 'review', agentState: served('dead', 2 * HOUR) }),
+    builder('codev', 'pir-1980', { issueTitle: 'IDE: open a builder worktree', spawnedByArchitect: 'ide' }),
+  ];
+  return {
+    generatedAt: new Date().toISOString(),
+    ide,
+    workspaces: [
+      running('codev', [
+        architect('main', 'architect', served('working', 2 * MIN)),
+        architect('review', 'architect:review', served('idle', 40 * MIN)),
+      ], codevBuilders),
+      running('shop-api', [], [builder('shop-api', 'bugfix-321', { spawnedByArchitect: null, pr: { number: 321, merged: false, draft: null } })]),
+      running('docs-site', [
+        architect('main', 'architect', served('needs-input', 4 * MIN, { needsInput: { kind: 'permission', tool: 'Bash', summary: 'npm run deploy:preview' } })),
+      ], []),
+      running('mobile-app', [architect('main', 'architect', served('idle', 2 * DAY + HOUR))], []),
+      stopped('old-api', 3 * DAY),
+      stopped('blog', 9 * DAY),
+      stopped('infra', 20 * DAY),
+    ],
+  };
+}
+
+function item(id: string, ago: number, question: string, body: string): DecisionItem {
+  return {
+    id,
+    stamp: { raw: stamp(ago), instant: iso(ago) },
+    question,
+    bodyMarkdown: body,
+    options: [
+      { word: 'approve', description: 'merge it', recommended: true },
+      { word: 'check-first', description: 'look again first', recommended: false },
+    ],
+    currentRuling: '',
+    qa: [],
+    fingerprint: `fp-${id}`,
+    problems: [],
+    writable: true,
+  };
+}
+
+function decisionsWorkspace(name: string, items: DecisionItem[]): SiteDecisionsWorkspace {
+  return {
+    path: fixturePath(name),
+    name,
+    hasFile: true,
+    filePath: DECISIONS_FILE,
+    open: { path: DECISIONS_FILE, version: `v-${name}`, items, problems: [] },
+    reason: null,
+  };
+}
+
+/** Open decisions in two workspaces: `codev` (two) and `shop-api` (one). */
+function decisionsFixture(): SiteDecisionsReport {
+  return {
+    generatedAt: new Date().toISOString(),
+    workspaces: [
+      decisionsWorkspace('codev', [
+        item('main-96', 12 * MIN, 'Merge PR #2051, the Site view for the Tower page?', '- **Problem:** the right panel answers what exists, not what needs you.\n- **Fix:** the Site view.'),
+        item('review-7', DAY, 'Which of two caching designs for the overview read?', '- **Options:** (a) `approve` = design B (b) `check-first` = compare again'),
+      ]),
+      decisionsWorkspace('shop-api', [item('main-14', 2 * HOUR, 'Merge PR #321, the refund rounding fix?', '- **Problem:** refunds round down.')]),
+      decisionsWorkspace('docs-site', []),
+      decisionsWorkspace('mobile-app', []),
+    ],
+  };
+}
+
+interface Fixture {
+  agents: SiteAgentsReport;
+  decisions: SiteDecisionsReport;
+}
+
+/**
+ * Answer the page's two site reads from `fixture` (read at each request, so a test changes what the
+ * next read sees), and every navigation to a fixture workspace's dashboard or to the IDE with a
+ * stand-in page, so a new tab's URL can be checked without a real workspace behind it.
+ */
+async function serveFixture(page: Page, context: BrowserContext, fixture: Fixture): Promise<void> {
+  await page.route('**/api/site/agents', (route) => route.fulfill({ json: fixture.agents }));
+  await page.route('**/api/site/decisions', (route) => route.fulfill({ json: fixture.decisions }));
+  await page.route('**/api/ide/session', (route) => route.fulfill({ status: 200, json: { ok: true } }));
+  await context.route(
+    (url) => url.pathname.includes('/workspace/') || url.pathname.endsWith('/ide/'),
+    (route) => (route.request().isNavigationRequest()
+      ? route.fulfill({ status: 200, contentType: 'text/html', body: '<title>stand-in</title>' })
+      : route.continue()),
+  );
+}
+
+/** The URL of the tab a click on `target` opens, the tab closed after. */
+async function openedUrl(context: BrowserContext, target: Locator): Promise<URL> {
+  const [opened] = await Promise.all([context.waitForEvent('page'), target.click()]);
+  await expect.poll(() => opened.url()).not.toBe('about:blank');
+  const url = new URL(opened.url());
+  await opened.close();
+  return url;
+}
+
+// ---------------------------------------------------------------------------
+// Setup
+// ---------------------------------------------------------------------------
+
+test.beforeAll(async ({ browser }) => {
+  MADE = makeWorkspaces('spec-2045-site-view', ['site-alpha', 'site-beta', 'site-gamma']);
+  [ALPHA, BETA, GAMMA] = MADE.paths;
+  writeDecisions(ALPHA, decisionsFile([
+    { id: 'main-1', ago: 3 * HOUR, question: QUESTION.alpha1 },
+    { id: 'main-2', ago: HOUR, question: QUESTION.alpha2 },
+  ]));
+  writeDecisions(BETA, decisionsFile([{ id: 'main-1', ago: 2 * HOUR, question: QUESTION.beta1 }]));
+  STAND_IN = await startPrefixStandIn({ towerPort: Number(process.env.TOWER_TEST_PORT), tower: TOWER });
+  const page = await browser.newPage();
+  await openTower(page);
+  // Gamma is launched once, so Tower knows it, and stopped: the stopped workspace of these tests.
+  await launchWorkspaces(page, [ALPHA, BETA, GAMMA]);
+  await stopWorkspaces(page, [GAMMA]);
+  await expectRunning(page, GAMMA, false);
+  await page.close();
+});
+
+test.afterAll(async ({ browser }) => {
+  const page = await browser.newPage();
+  await openTower(page);
+  try {
+    await stopWorkspaces(page, [ALPHA, BETA, GAMMA]);
+  } finally {
+    await page.close();
+    await STAND_IN?.close();
+    removeWorkspaces(MADE);
+  }
+});
+
+/** Wait until the page's Tower lists `workspace` as running, or as not running. */
+async function expectRunning(page: Page, workspace: string, isRunning: boolean): Promise<void> {
+  await expect.poll(async () => {
+    const status = await keyedJson<{ instances: Array<{ workspacePath: string; running: boolean }> }>(page, './api/status');
+    return status.json.instances.some((i) => i.workspacePath === workspace && i.running);
+  }, { timeout: 30_000 }).toBe(isRunning);
+}
+
+// ---------------------------------------------------------------------------
+// The real path
+// ---------------------------------------------------------------------------
+
+test.describe('Spec 2045 — the Site tab on a real Tower', () => {
+  test('Decisions lists every open item of every running workspace, oldest first, ids colliding across workspaces; a row rules through the shared card and leaves the list', async ({ page }) => {
+    await openTower(page);
+    await expect(decisionRefs(page)).toHaveText(['site-alpha › main-1', 'site-beta › main-1', 'site-alpha › main-2'], { timeout: 15_000 });
+    await expect(decisionsSection(page).locator('.codev-site-decisions__count')).toHaveText('· 3 open');
+    for (const row of await decisionRows(page).all()) await expect(row).toContainText('main recommends approve');
+    // Three rows: all start collapsed.
+    await expect(decisionsSection(page).getByRole('article')).toHaveCount(0);
+    // The workspaces' rows carry their counts.
+    await expect(workspaceRow(page, 'site-alpha')).toContainText('2 decisions');
+    await expect(workspaceRow(page, 'site-beta')).toContainText('1 decision');
+
+    // Beta's main-1 opens in place to the Decisions tab's own card and form.
+    const beta = decisionRow(page, 'site-beta › main-1');
+    await beta.getByRole('button', { name: 'Show site-beta › main-1' }).click();
+    const betaCard = card(beta, QUESTION.beta1);
+    await expect(betaCard).toBeVisible();
+    await expect(betaCard.getByRole('radio', { name: /^approve/ })).toBeVisible();
+    await expect(betaCard.getByRole('button', { name: 'Submit' })).toBeDisabled();
+
+    // Rule it: the word lands under beta's item, and nothing in alpha's file (whose main-1 shares the id).
+    const alphaBefore = readDecisions(ALPHA);
+    const betaBefore = readDecisions(BETA);
+    const text = 'approve; the rounding test covers it.';
+    await betaCard.getByRole('radio', { name: /^approve/ }).check();
+    await comment(betaCard).fill(text);
+    await betaCard.getByRole('button', { name: 'Submit' }).click();
+
+    // It leaves the list without a reload; the file holds exactly the inserted lines.
+    await expect(decisionRefs(page)).toHaveText(['site-alpha › main-1', 'site-alpha › main-2'], { timeout: 15_000 });
+    await expect(decisionsSection(page).locator('.codev-site-decisions__count')).toHaveText('· 2 open');
+    expect(readDecisions(BETA)).toBe(withRuling(betaBefore, `### main-1 · `, `approve\n\n${text}\n`));
+    expect(readDecisions(ALPHA)).toBe(alphaBefore);
+    // Its workspace's row loses its chip.
+    await expect(workspaceRow(page, 'site-beta')).not.toContainText('decision');
+  });
+
+  test("a refused ruling shows on the card and keeps the draft", async ({ page }) => {
+    await openTower(page);
+    const alpha = decisionRow(page, 'site-alpha › main-1');
+    await expect(alpha).toBeVisible({ timeout: 15_000 });
+    await alpha.getByRole('button', { name: 'Show site-alpha › main-1' }).click();
+    const alphaCard = card(alpha, QUESTION.alpha1);
+    await alphaCard.getByRole('radio', { name: /^check-first/ }).check();
+    const draft = 'check the cache keys first.';
+    await comment(alphaCard).fill(draft);
+
+    // The route refuses an item that changed since it was shown. The request carries a fingerprint
+    // the item no longer has, as if it had changed meanwhile, so Tower itself refuses it.
+    const before = readDecisions(ALPHA);
+    await page.route('**/api/decisions/rule', async (route) => {
+      const body = JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>;
+      await route.continue({ postData: JSON.stringify({ ...body, fingerprint: 'a-fingerprint-from-before' }) });
+    }, { times: 1 });
+    const [ruled] = await Promise.all([
+      page.waitForResponse((response) => response.url().endsWith('/api/decisions/rule')),
+      alphaCard.getByRole('button', { name: 'Submit' }).click(),
+    ]);
+    expect(ruled.status()).toBe(409);
+    await expect(alphaCard.getByRole('alert')).toHaveText('Item main-1 changed since it was shown; review it and submit again.');
+    await expect(alphaCard.getByRole('radio', { name: /^check-first/ })).toBeChecked();
+    await expect(comment(alphaCard)).toHaveValue(draft);
+    expect(readDecisions(ALPHA)).toBe(before);
+    // The draft survives the list's re-reads (every 2 s).
+    await page.waitForTimeout(4_500);
+    await expect(comment(alphaCard)).toHaveValue(draft);
+  });
+
+  test("an item ruled in the dashboard's Decisions tab holds the Site list's draft, named with its workspace, until discarded", async ({ page, context }) => {
+    await openTower(page);
+    const row = decisionRow(page, 'site-alpha › main-2');
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await row.getByRole('button', { name: 'Show site-alpha › main-2' }).click();
+    const siteCard = card(row, QUESTION.alpha2);
+    await siteCard.getByRole('radio', { name: /^check-first/ }).check();
+    await comment(siteCard).fill('hold the notes for the review.');
+
+    // The same item, ruled in the workspace's dashboard (its Decisions tab).
+    const dashboard = await context.newPage();
+    await dashboard.goto(`/workspace/${b64url(ALPHA)}/?tab=decisions`);
+    const tabCard = card(dashboard.locator('.decisions-view'), QUESTION.alpha2);
+    await expect(tabCard).toBeVisible({ timeout: 15_000 });
+    await tabCard.getByRole('radio', { name: /^approve/ }).check();
+    await tabCard.getByRole('button', { name: 'Submit' }).click();
+    await expect(tabCard.locator('pre.decisions-ruling-text')).toHaveText('approve');
+    await dashboard.close();
+
+    // The Site list holds the draft at its top, read-only, and the item has left the list.
+    const held = decisionsSection(page).getByRole('article', { name: 'Held draft for main-2 in site-alpha' });
+    await expect(held).toBeVisible({ timeout: 15_000 });
+    await expect(held.getByRole('note')).toHaveText('Text has been written under main-2 since you started this draft, so the tab no longer writes to it, and this draft was not sent.');
+    await expect(held.locator('pre')).toHaveText('check-first\n\nhold the notes for the review.');
+    await expect(decisionRefs(page)).toHaveText(['site-alpha › main-1']);
+    await held.getByRole('button', { name: 'Discard' }).click();
+    await expect(held).toHaveCount(0);
+  });
+
+  test('Start on a stopped workspace launches it, and it moves into the running tree', async ({ page }) => {
+    await openTower(page);
+    const group = realStoppedGroup(page);
+    await expect(group).toBeVisible({ timeout: 15_000 });
+    await expandRow(group);
+    const gamma = stoppedWorkspaceRow(page, 'site-gamma');
+    // Its path is its tooltip.
+    await expect(gamma.locator('.codev-site-row')).toHaveAttribute('title', GAMMA);
+    await gamma.getByRole('button', { name: 'Start site-gamma' }).click();
+    await expect(workspaceRow(page, 'site-gamma')).toBeVisible({ timeout: 30_000 });
+    await expect(stoppedWorkspaceRow(page, 'site-gamma')).toHaveCount(0);
+    await stopWorkspaces(page, [GAMMA]);
+    await expectRunning(page, GAMMA, false);
+  });
+
+  test("with the pane's script blocked, the hatch lists the running workspaces: a link opens a dashboard in another tab, and Start starts a stopped one (R19b)", async ({ page, context }) => {
+    await page.route(PANE_SCRIPT_URL, (route) => route.fulfill({ status: 404, body: 'not found' }));
+    await openTower(page);
+    await expect(hatch(page)).toBeVisible();
+    await expect(page.locator('#site-hatch-reason')).toHaveText("The Site view could not be shown: the pane's script did not load");
+    for (const name of ['site-alpha', 'site-beta']) await expect(hatch(page).getByRole('link', { name, exact: true })).toBeVisible({ timeout: 15_000 });
+
+    const home = page.url();
+    const [dashboard] = await Promise.all([context.waitForEvent('page'), hatch(page).getByRole('link', { name: 'site-beta', exact: true }).click()]);
+    await dashboard.waitForLoadState();
+    expect(new URL(dashboard.url()).pathname).toBe(`/workspace/${b64url(BETA)}/`);
+    await dashboard.close();
+    expect(page.url()).toBe(home);
+
+    await hatch(page).getByRole('button', { name: 'Start site-gamma' }).click();
+    await expectRunning(page, GAMMA, true);
+    // The hatch follows the status poll: gamma becomes a link.
+    await expect(hatch(page).getByRole('link', { name: 'site-gamma', exact: true })).toBeVisible({ timeout: 15_000 });
+    await stopWorkspaces(page, [GAMMA]);
+    await expectRunning(page, GAMMA, false);
+  });
+
+  test('nothing on the page offers Stop or Restart; the Site Manager pane offers Start only while the Site Manager is not running (R15, R16)', async ({ page }) => {
+    await openTower(page);
+    await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
+    await expect(paneControls(page)).toHaveCount(0);
+    // Every row open, so every control the tree has is on the page.
+    for (const name of ['site-alpha', 'site-beta']) await expandRow(workspaceRow(page, name));
+    await expandRow(realStoppedGroup(page));
+    await expect(page.getByRole('button', { name: /^(Stop|Restart)\b/ })).toHaveCount(0);
+
+    expect(await siteManagerAction(page, 'stop')).toBe(200);
+    await expect(paneStatus(page)).toHaveText(/^Stopped/, { timeout: 15_000 });
+    await expect(paneControls(page)).toHaveText(['Start']);
+    await expect(page.getByRole('button', { name: /^(Stop|Restart)\b/ })).toHaveCount(0);
+    await paneControls(page).click();
+    await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
+    await expect(paneControls(page)).toHaveCount(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tree states, from fixed reports
+// ---------------------------------------------------------------------------
+
+test.describe('Spec 2045 — the tree, from fixed reports', () => {
+  test('the rows, their states and their order, with the default expansion', async ({ page, context }) => {
+    const fixture = { agents: agentsFixture(), decisions: decisionsFixture() };
+    await serveFixture(page, context, fixture);
+    await openTower(page);
+    await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
+
+    // Workspaces: decisions first, then asking, then activity; open where something needs or does
+    // work. Architects: main, then by name (`ide`, not running, included). Builders: asking, gate,
+    // working, idle, exited.
+    expect(await rowNames(page)).toEqual([
+      'codev', 'main', 'aspir-2045', 'air-2044', 'bugfix-2039', '2 finished builders',
+      'ide', 'pir-1980', 'review', 'aspir-1990', 'aspir-2033',
+      'shop-api', 'no architect', 'bugfix-321',
+      'docs-site', 'main',
+      'mobile-app',
+      'Stopped workspaces · 3',
+    ]);
+    await expect(treeRow(page, 'codev')).toContainText('2 architects · 8 builders');
+    await expect(treeRow(page, 'codev')).toContainText('2 decisions');
+    await expect(treeRow(page, 'docs-site')).toContainText('1 asking');
+    await expect(treeRow(page, 'mobile-app')).toHaveAttribute('aria-expanded', 'false');
+    await expect(treeRow(page, 'mobile-app')).toContainText('idle 2 d');
+    await expect(treeRow(page, 'main')).toContainText('Working · 2 min');
+    await expect(treeRow(page, 'ide')).toContainText('Stopped');
+    await expect(siteTree(page).getByRole('row', { name: 'main', exact: true }).nth(1)).toContainText('Asking · at a permission prompt: Bash npm run deploy:preview · 4 min');
+    const gated = treeRow(page, 'aspir-2045');
+    await expect(gated).toContainText('at pr gate · 12 min');
+    await expect(gated).toContainText('PR #2051');
+    await expect(gated.getByRole('img')).toHaveAttribute('aria-label', /^Idle/);
+    await expect(treeRow(page, 'air-2044')).toContainText('implement 2 of 3');
+    await expect(treeRow(page, 'aspir-1990')).toContainText('PR #1998 · draft');
+    await expect(treeRow(page, 'aspir-2033').getByRole('img')).toHaveAttribute('aria-label', /^Exited/);
+
+    // The fold opens in place to the finished builders.
+    await expandRow(treeRow(page, '2 finished builders'));
+    await expect(treeRow(page, 'spir-2010')).toBeVisible();
+    await expect(treeRow(page, 'bugfix-2001')).toContainText('PR #2002 · merged');
+
+    // The Decisions list: oldest first, credited recommendations.
+    await expect(decisionRefs(page)).toHaveText(['codev › review-7', 'shop-api › main-14', 'codev › main-96']);
+    await expect(decisionRow(page, 'codev › review-7')).toContainText('review recommends approve');
+    // The footer: the legend, and where workspace actions are asked for.
+    await expect(page.getByRole('list', { name: 'States' })).toHaveText(/Working.*Asking.*Idle.*Stopped/);
+    await expect(page.getByText('To add, stop, restart or remove a workspace, ask the Site Manager on the left.')).toBeVisible();
+  });
+
+  test('keyboard: arrows move between rows, Right and Left open and close, Home and End, and Tab enters a row', async ({ page, context }) => {
+    await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
+    await openTower(page);
+    await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
+
+    // From the filter, Tab enters the tree at its first row.
+    await page.getByRole('searchbox').focus();
+    await page.keyboard.press('Tab');
+    expect(await focusedRow(page)).toBe('codev');
+    await page.keyboard.press('ArrowDown');
+    expect(await focusedRow(page)).toBe('main');
+    await page.keyboard.press('ArrowDown');
+    expect(await focusedRow(page)).toBe('aspir-2045');
+    await page.keyboard.press('ArrowUp');
+    expect(await focusedRow(page)).toBe('main');
+
+    // Left closes an open row; Right opens it again.
+    await page.keyboard.press('ArrowLeft');
+    await expect(treeRow(page, 'main')).toHaveAttribute('aria-expanded', 'false');
+    await expect(treeRow(page, 'aspir-2045')).toHaveCount(0);
+    await page.keyboard.press('ArrowRight');
+    await expect(treeRow(page, 'main')).toHaveAttribute('aria-expanded', 'true');
+    // Left on a leaf moves to its parent.
+    await page.keyboard.press('ArrowDown');
+    expect(await focusedRow(page)).toBe('aspir-2045');
+    await page.keyboard.press('ArrowLeft');
+    expect(await focusedRow(page)).toBe('main');
+
+    // End and Home: the last row (the stopped group) and the first.
+    await page.keyboard.press('End');
+    expect(await focusedRow(page)).toBe('Stopped workspaces · 3');
+    await page.keyboard.press('ArrowRight');
+    await expect(treeRow(page, 'Stopped workspaces · 3')).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('ArrowDown');
+    expect(await focusedRow(page)).toBe('old-api');
+    await page.keyboard.press('Home');
+    expect(await focusedRow(page)).toBe('codev');
+
+    // Tab enters the row's own links and buttons; focus is visible there.
+    await page.keyboard.press('Tab');
+    const inRow = await page.evaluate(() => {
+      const active = document.activeElement;
+      const row = active?.closest('[role="row"]');
+      return { row: row?.getAttribute('aria-label') ?? null, isRow: active?.getAttribute('role') === 'row', tag: active?.tagName ?? null };
+    });
+    expect(inRow.row).toBe('codev');
+    expect(inRow.isRow).toBe(false);
+    const outline = await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle);
+    expect(outline).not.toBe('none');
+  });
+
+  test('a live update (working → asking → working) changes the row in place, keeping expansion, scroll and the focused row', async ({ page, context }) => {
+    const fixture = { agents: agentsFixture(), decisions: decisionsFixture() };
+    await serveFixture(page, context, fixture);
+    await page.setViewportSize({ width: 1280, height: 520 });
+    await openTower(page);
+    await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
+
+    // What the person opened and closed, focus on a row, and a scroll position.
+    await expandRow(treeRow(page, '2 finished builders'));
+    await treeRow(page, 'docs-site').locator('.codev-site-chevron').click();
+    await expect(treeRow(page, 'docs-site')).toHaveAttribute('aria-expanded', 'false');
+    await treeRow(page, 'review').focus();
+    const panel = page.locator('#site-tab-panel-site');
+    await panel.evaluate((el) => { el.scrollTop = 180; });
+    const scrollTop = await panel.evaluate((el) => el.scrollTop);
+    expect(scrollTop).toBeGreaterThan(100);
+    const rowsBefore = await rowNames(page);
+
+    for (const [air, glyph] of [['asking', /^Asking/], ['working', /^Working/]] as const) {
+      fixture.agents = agentsFixture(air);
+      await nudge(page);
+      await expect(treeRow(page, 'air-2044').getByRole('img')).toHaveAttribute('aria-label', glyph, { timeout: 10_000 });
+      if (air === 'asking') {
+        await expect(treeRow(page, 'air-2044')).toContainText('at a permission prompt: Bash npm test');
+        // An asking builder sorts first under its architect.
+        expect((await rowNames(page)).slice(2, 4)).toEqual(['air-2044', 'aspir-2045']);
+      }
+      expect(await focusedRow(page)).toBe('review');
+      expect(await panel.evaluate((el) => el.scrollTop)).toBe(scrollTop);
+      await expect(treeRow(page, '2 finished builders')).toHaveAttribute('aria-expanded', 'true');
+      await expect(treeRow(page, 'docs-site')).toHaveAttribute('aria-expanded', 'false');
+    }
+    expect(await rowNames(page)).toEqual(rowsBefore);
+  });
+
+  test('the filter narrows the tree, opening the ancestors of a match; clearing it restores what was open', async ({ page, context }) => {
+    await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
+    await openTower(page);
+    await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
+    // Closed by the person, so remembered closed.
+    await treeRow(page, 'codev').locator('.codev-site-chevron').click();
+    await expect(treeRow(page, 'codev')).toHaveAttribute('aria-expanded', 'false');
+
+    const filter = page.getByRole('searchbox');
+    await filter.fill('2044');
+    await expect.poll(() => rowNames(page)).toEqual(['codev', 'main', 'air-2044']);
+    await expect(treeRow(page, 'codev')).toHaveAttribute('aria-expanded', 'true');
+    // By issue title, case-insensitive; a finished builder that matches is shown unfolded.
+    await filter.fill('ISSUE 2010');
+    await expect.poll(() => rowNames(page)).toEqual(['codev', 'main', '2 finished builders', 'spir-2010']);
+    // By architect name: the architect and its workspace.
+    await filter.fill('review');
+    await expect.poll(() => rowNames(page)).toContain('review');
+    await filter.fill('no-such-thing');
+    await expect(page.getByText('Nothing matches “no-such-thing”.')).toBeVisible();
+
+    await filter.fill('');
+    await expect(treeRow(page, 'codev')).toHaveAttribute('aria-expanded', 'false');
+    await expect(treeRow(page, 'docs-site')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  for (const where of ['locally', 'under the prefix stand-in'] as const) {
+    test(`each icon opens its target in another tab, ${where}; a builder's IDE icon opens its worktree`, async ({ page, context }) => {
+      await recordViolations(page);
+      await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
+      const root = where === 'locally' ? `http://localhost:${process.env.TOWER_TEST_PORT}/` : STAND_IN.base;
+      await openTower(page, root);
+      await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
+      const home = page.url();
+      const dashboard = (name: string) => `${new URL(root).pathname}workspace/${b64url(fixturePath(name))}/`;
+      const expectTarget = async (target: Locator, pathname: string, params: Record<string, string>) => {
+        const url = await openedUrl(context, target);
+        expect(url.origin).toBe(new URL(root).origin);
+        expect(url.pathname).toBe(pathname);
+        expect(Object.fromEntries(url.searchParams)).toEqual(params);
+      };
+      const icon = (row: Locator, name: string) => row.getByRole('link', { name, exact: true }).or(row.getByRole('button', { name, exact: true }));
+
+      // Workspace row: its dashboard, and the workspace in the IDE.
+      await expectTarget(icon(treeRow(page, 'codev'), "Open codev's dashboard"), dashboard('codev'), {});
+      await expectTarget(icon(treeRow(page, 'codev'), 'Open codev in the Codev IDE'), `${new URL(root).pathname}ide/`, { folder: fixturePath('codev') });
+      // Its name is a link with the same target.
+      await expectTarget(treeRow(page, 'codev').getByRole('link', { name: 'codev', exact: true }), dashboard('codev'), {});
+      // Architect rows: their terminals; a second architect's tab carries its name.
+      await expectTarget(icon(treeRow(page, 'main'), "Open main's terminal in the dashboard"), dashboard('codev'), { tab: 'architect' });
+      await expectTarget(icon(treeRow(page, 'review'), "Open review's terminal in the dashboard"), dashboard('codev'), { tab: 'architect:review' });
+      await expectTarget(icon(treeRow(page, 'review'), 'Open codev in the Codev IDE'), `${new URL(root).pathname}ide/`, { folder: fixturePath('codev') });
+      // An architect that is not running and the "no architect" row: the workspace's dashboard, named so.
+      await expectTarget(icon(treeRow(page, 'ide'), "Open codev's dashboard"), dashboard('codev'), {});
+      await expectTarget(icon(treeRow(page, 'no architect'), "Open shop-api's dashboard"), dashboard('shop-api'), {});
+      // Builder rows: the builder's terminal, and its worktree in the IDE.
+      await expectTarget(icon(treeRow(page, 'air-2044'), "Open air-2044's terminal in the dashboard"), dashboard('codev'), { tab: 'builder-air-2044' });
+      await expectTarget(
+        icon(treeRow(page, 'air-2044'), "Open air-2044's worktree in the Codev IDE"),
+        `${new URL(root).pathname}ide/`,
+        { folder: `${fixturePath('codev')}/.builders/air-2044` },
+      );
+      // An exited builder has no terminal: its workspace's dashboard; its worktree still opens.
+      await expectTarget(icon(treeRow(page, 'aspir-2033'), "Open codev's dashboard"), dashboard('codev'), {});
+      await expectTarget(
+        icon(treeRow(page, 'aspir-2033'), "Open aspir-2033's worktree in the Codev IDE"),
+        `${new URL(root).pathname}ide/`,
+        { folder: `${fixturePath('codev')}/.builders/aspir-2033` },
+      );
+      // A Decisions row: the Decisions tab at its item, and its workspace in the IDE.
+      const decision = decisionRow(page, 'shop-api › main-14');
+      await expectTarget(icon(decision, "Open main-14 in shop-api's Decisions tab"), dashboard('shop-api'), { tab: 'decisions', item: 'main-14' });
+      await expectTarget(decision.getByRole('link', { name: 'shop-api › main-14', exact: true }), dashboard('shop-api'), { tab: 'decisions', item: 'main-14' });
+      await expectTarget(icon(decision, 'Open shop-api in the Codev IDE'), `${new URL(root).pathname}ide/`, { folder: fixturePath('shop-api') });
+
+      // Nothing replaced the page.
+      expect(page.url()).toBe(home);
+      await expect(page.locator('iframe')).toHaveCount(0);
+      if (where !== 'locally') {
+        expect(STAND_IN.refused).toEqual([]);
+        expect(await violations(page)).toEqual([]);
+      }
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    });
+  }
+
+  test('with no IDE server the IDE icon is disabled with the reason, keeping the row its shape; a refused Start says why', async ({ page, context }) => {
+    const reason = 'The Codev IDE server is not running.';
+    await serveFixture(page, context, { agents: agentsFixture('working', { available: false, reason }), decisions: decisionsFixture() });
+    await openTower(page);
+    await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
+    for (const [row, label] of [
+      [treeRow(page, 'codev'), 'Open codev in the Codev IDE'],
+      [treeRow(page, 'air-2044'), "Open air-2044's worktree in the Codev IDE"],
+      [decisionRow(page, 'codev › main-96'), 'Open codev in the Codev IDE'],
+    ] as const) {
+      const ide = row.getByRole('button', { name: `${label} (not available: ${reason})`, exact: true });
+      await expect(ide).toBeVisible();
+      await expect(ide).toBeDisabled();
+      await expect(row.locator('.codev-site-icon-tip').nth(1)).toHaveAttribute('title', `Not available: ${reason}`);
+      await expect(row.getByRole('link', { name: /dashboard|Decisions tab/ })).toBeEnabled();
+    }
+
+    // A stopped workspace that is not there: Start asks Tower, and says beside the button why it could not.
+    await expandRow(treeRow(page, 'Stopped workspaces · 3'));
+    const oldApi = stoppedWorkspaceRow(page, 'old-api');
+    await oldApi.getByRole('button', { name: 'Start old-api' }).click();
+    await expect(oldApi.getByRole('alert')).toContainText('Could not start it:');
+  });
+
+  test('at 360 px nothing scrolls sideways, and every row keeps its icons on its right', async ({ page, context }) => {
+    await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
+    await page.setViewportSize({ width: 360, height: 800 });
+    await openTower(page);
+    await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
+    await expandRow(treeRow(page, '2 finished builders'));
+    await decisionRow(page, 'codev › main-96').getByRole('button', { name: 'Show codev › main-96' }).click();
+    await expect(card(decisionRow(page, 'codev › main-96'), 'Merge PR #2051, the Site view for the Tower page?')).toBeVisible();
+
+    const overflow = await page.evaluate(() => {
+      const panel = document.getElementById('site-tab-panel-site')!;
+      const doc = document.scrollingElement!;
+      return { doc: doc.scrollWidth - doc.clientWidth, panel: panel.scrollWidth - panel.clientWidth };
+    });
+    expect(overflow).toEqual({ doc: 0, panel: 0 });
+
+    const rows = await page.locator('.codev-site-row:has(.codev-site-icons), .codev-site-decision__row').evaluateAll((elements) => elements.map((row) => {
+      const box = row.getBoundingClientRect();
+      const icons = row.querySelector('.codev-site-icons')!.getBoundingClientRect();
+      return { row: row.textContent?.slice(0, 40), rowRight: box.right, rowTop: box.top, rowBottom: box.bottom, height: box.height, left: icons.left, right: icons.right, top: icons.top, bottom: icons.bottom };
+    }));
+    expect(rows.length).toBeGreaterThan(10);
+    for (const row of rows) {
+      expect(row.right, `${row.row}: icons at the right edge`).toBeGreaterThan(row.rowRight - 12);
+      expect(row.right, `${row.row}: icons inside the row`).toBeLessThanOrEqual(row.rowRight + 0.5);
+      expect(row.left, `${row.row}: icons on the right`).toBeGreaterThan(360 / 2);
+      expect(row.top, `${row.row}: icons within the row`).toBeGreaterThanOrEqual(row.rowTop - 0.5);
+      expect(row.bottom, `${row.row}: icons within the row`).toBeLessThanOrEqual(row.rowBottom + 0.5);
+    }
+    // Some rows wrap to a second line rather than widening the panel.
+    const lineHeight = Math.min(...rows.map((row) => row.height));
+    expect(rows.some((row) => row.height > lineHeight * 1.5)).toBe(true);
+  });
+
+  test('screenshots at 1440, 1024, 700 and 360 px (only with CODEV_2045_SCREENSHOTS)', async ({ page, context }) => {
+    const folder = process.env.CODEV_2045_SCREENSHOTS;
+    test.skip(!folder, 'Set CODEV_2045_SCREENSHOTS to a folder outside the repository to take them.');
+    const out = path.resolve(folder!);
+    if (!path.relative(REPO_ROOT, out).startsWith('..')) throw new Error(`Screenshots show this machine's paths; refusing a folder inside the repository: ${out}`);
+    fs.mkdirSync(out, { recursive: true });
+
+    // A builder working (air-2044) and an architect asking (docs-site's main); the asking builder is
+    // its own shot below.
+    const fixture = { agents: agentsFixture(), decisions: decisionsFixture() };
+    await serveFixture(page, context, fixture);
+    for (const [width, height] of [[1440, 2000], [1024, 2100], [700, 2400], [360, 3000]] as const) {
+      await page.setViewportSize({ width, height });
+      await openTower(page);
+      await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
+      await decisionRow(page, 'codev › main-96').getByRole('button', { name: 'Show codev › main-96' }).click();
+      await expandRow(treeRow(page, '2 finished builders'));
+      await expandRow(treeRow(page, 'Stopped workspaces · 3'));
+      // Opening rows at the bottom scrolls the panel: show it from its top.
+      await page.locator('#site-tab-panel-site').evaluate((el) => { el.scrollTop = 0; });
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: path.join(out, `site-${width}.png`) });
+    }
+    // The filter matching a workspace by its own name (it has no ancestors to open), and a builder.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const query of ['mobile', '2044']) {
+      await page.getByRole('searchbox').fill(query);
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: path.join(out, `site-1440-filter-${query}.png`) });
+    }
+    // The builder asking, at a width where its prompt wraps.
+    await page.getByRole('searchbox').fill('');
+    await page.setViewportSize({ width: 700, height: 1400 });
+    fixture.agents = agentsFixture('asking');
+    await nudge(page);
+    await expect(treeRow(page, 'air-2044').getByRole('img')).toHaveAttribute('aria-label', /^Asking/, { timeout: 10_000 });
+    await page.locator('#site-tab-panel-site').evaluate((el) => { el.scrollTop = 0; });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(out, 'site-700-asking-builder.png') });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Under Codev Cloud's policy (the prefix stand-in)
+// ---------------------------------------------------------------------------
+
+test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
+  test("an item's content stays inert: no script, no handler, no javascript: link runs, and no CSP violation (R19a)", async ({ page }) => {
+    writeDecisions(ALPHA, decisionsFile([]));
+    writeDecisions(BETA, decisionsFile([{
+      id: 'main-5',
+      ago: HOUR,
+      question: 'Is this item inert?',
+      body: [
+        '- **Problem:** <script>window.__siteXss = "script"</script> a script.',
+        '- **Image:** <img src="" onerror="window.__siteXss = \'onerror\'"> a handler.',
+        '- **Links:** [a javascript link](javascript:window.__siteXss=\'link\') and <a href="javascript:window.__siteXss=\'raw\'">a raw link</a>.',
+      ].join('\n'),
+    }]));
+    await recordViolations(page);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await openTower(page, STAND_IN.base);
+    // One item: open at first.
+    const row = decisionRow(page, 'site-beta › main-5');
+    const itemCard = card(row, 'Is this item inert?');
+    await expect(itemCard).toBeVisible({ timeout: 15_000 });
+    await expect(itemCard).toContainText('a script.');
+
+    const markdown = itemCard.locator('.decisions-markdown');
+    expect(await markdown.locator('script').count()).toBe(0);
+    expect(await markdown.locator('[onerror], [onclick], [onload]').count()).toBe(0);
+    expect(await markdown.locator('a[href^="javascript:" i]').count()).toBe(0);
+    for (const text of ['a javascript link', 'a raw link']) {
+      const link = markdown.getByText(text, { exact: true });
+      if (await link.count() > 0) await link.click();
+    }
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => (window as unknown as { __siteXss?: string }).__siteXss)).toBeUndefined();
+    expect(page.url()).toBe(STAND_IN.base);
+    expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+    expect(STAND_IN.refused).toEqual([]);
+  });
+
+  test("a Decisions image is refused under the cloud's img-src: the card says Image not loaded, and the item can still be ruled", async ({ page }) => {
+    // Today Codev Cloud's policy is `img-src 'self' data:` (CLOUD_CSP), and the card shows a workspace
+    // image as a `blob:` URL, which that refuses. The cloud's proposed change adds `blob:` to its
+    // img-src; when it lands, this image will load and this test flips (the architect's ruling: the
+    // fix is the cloud's, and the card's loading does not change here).
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    fs.mkdirSync(path.join(ALPHA, 'codev/state/decision-assets'), { recursive: true });
+    fs.writeFileSync(path.join(ALPHA, 'codev/state/decision-assets/site-layout.png'), png);
+    writeDecisions(BETA, decisionsFile([]));
+    writeDecisions(ALPHA, decisionsFile([{
+      id: 'main-6',
+      ago: HOUR,
+      question: 'Take the stacked layout?',
+      body: '- **Layout:** ![Stacked layout](decision-assets/site-layout.png)',
+    }]));
+    await recordViolations(page);
+    await openTower(page, STAND_IN.base);
+    const row = decisionRow(page, 'site-alpha › main-6');
+    const itemCard = card(row, 'Take the stacked layout?');
+    await expect(itemCard).toBeVisible({ timeout: 15_000 });
+
+    const note = itemCard.locator('.decisions-image-missing');
+    await expect(note).toHaveText('Image not loaded Stacked layout decision-assets/site-layout.png', { timeout: 10_000 });
+    await expect(note).toHaveAttribute('title', 'The browser did not show this image.');
+    await expect.poll(() => violations(page)).toEqual([expect.stringMatching(/^img-src blob/)]);
+
+    const before = readDecisions(ALPHA);
+    await itemCard.getByRole('radio', { name: /^approve/ }).check();
+    await itemCard.getByRole('button', { name: 'Submit' }).click();
+    await expect(decisionsSection(page).getByText('No decisions are open.')).toBeVisible({ timeout: 15_000 });
+    expect(readDecisions(ALPHA)).toBe(withRuling(before, '### main-6 · ', 'approve\n'));
+  });
+
+  test("the pane's files at their hashed URLs answer immutable, gzipped when accepted, plain otherwise; the bare URLs answer no-cache; never 304 or 204 (R19c)", async () => {
+    const page = await get(STAND_IN.base, {});
+    expect(page.status).toBe(200);
+    const html = page.body.toString('utf8');
+    for (const file of ['site-manager-pane.js', 'site-manager-pane.css']) {
+      const match = new RegExp(`"(pane/${file.replace('.', '\\.')}\\?v=[0-9a-f]+)"`).exec(html);
+      expect(match, `the page references ${file} at a hashed URL`).not.toBeNull();
+      const hashed = `${STAND_IN.base}${match![1]}`;
+
+      const gzipped = await get(hashed, { 'accept-encoding': 'gzip, deflate, br' });
+      const plain = await get(hashed, { 'accept-encoding': 'identity' });
+      const none = await get(hashed, {});
+      for (const answer of [gzipped, plain, none]) {
+        expect(answer.status).toBe(200);
+        expect(answer.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+        expect(String(answer.headers.vary)).toMatch(/Accept-Encoding/i);
+        expect(answer.headers.etag).toBeUndefined();
+        // Through the stand-in, under the cloud's policy.
+        expect(answer.headers['content-security-policy']).toContain("default-src 'self'");
+      }
+      expect(gzipped.headers['content-encoding']).toBe('gzip');
+      expect(plain.headers['content-encoding']).toBeUndefined();
+      expect(none.headers['content-encoding']).toBeUndefined();
+      expect(zlib.gunzipSync(gzipped.body).equals(plain.body)).toBe(true);
+      expect(gzipped.body.length).toBeLessThan(plain.body.length);
+      expect(Number(plain.headers['content-length'])).toBe(plain.body.length);
+
+      // A conditional request still gets the whole file: the cloud's proxy cannot pass a 304.
+      const conditional = await get(hashed, { 'if-none-match': '*', 'if-modified-since': new Date().toUTCString() });
+      expect(conditional.status).toBe(200);
+      expect(conditional.body.length).toBeGreaterThan(0);
+
+      for (const stale of [`${STAND_IN.base}pane/${file}`, `${STAND_IN.base}pane/${file}?v=0000000000000000`]) {
+        for (const encoding of ['gzip', 'identity']) {
+          const answer = await get(stale, { 'accept-encoding': encoding });
+          expect(answer.status).toBe(200);
+          expect(answer.headers['cache-control']).toBe('no-cache');
+          expect(answer.headers['content-encoding']).toBe(encoding === 'gzip' ? 'gzip' : undefined);
+        }
+      }
+    }
+  });
+});
+
+interface RawAnswer {
+  status: number;
+  headers: http.IncomingHttpHeaders;
+  body: Buffer;
+}
+
+/** A GET with exactly `headers`, its body as sent (never decompressed). */
+function get(url: string, headers: Record<string, string>): Promise<RawAnswer> {
+  return new Promise((resolve, reject) => {
+    const request = http.get(url, { headers }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('end', () => resolve({ status: response.statusCode ?? 0, headers: response.headers, body: Buffer.concat(chunks) }));
+      response.on('error', reject);
+    });
+    request.on('error', reject);
+  });
+}

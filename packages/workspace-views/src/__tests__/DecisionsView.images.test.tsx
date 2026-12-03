@@ -169,6 +169,177 @@ describe('DecisionsView images (#1938)', () => {
     ]);
   });
 
+  /**
+   * Everything left in the rendered markup that names one of the test's `leak-` files: attribute
+   * values, and text (a `<style>` element's sheet is text).
+   */
+  function leaks(container: HTMLElement): string[] {
+    const attributes = Array.from(container.querySelectorAll('*')).flatMap(element =>
+      element.getAttributeNames()
+        .map(name => `${element.localName} ${name}="${element.getAttribute(name)}"`)
+        .filter(attribute => attribute.includes('leak-')));
+    const text: string[] = [];
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.textContent?.includes('leak-')) text.push(`${node.parentElement?.localName} text "${node.textContent}"`);
+    }
+    return [...attributes, ...text];
+  }
+
+  // The sanitizer keeps each of these, and each would make the browser fetch the URL itself, outside
+  // the workspace image route (R19a). One case per element kind.
+  it.each([
+    ['a <picture> <source srcset>', '<picture><source srcset="leak-srcset.png"><img alt="pictured" src="shot.png"></picture>'],
+    ['a <picture> <source src>', '<picture><source src="leak-source.png" type="image/png"><img alt="pictured" src="shot.png"></picture>'],
+    ['<video poster> and <video src>', '<video poster="leak-poster.png" src="leak-video.mp4"></video>'],
+    ['a <video> <source src>', '<video><source src="leak-video-source.mp4"></video>'],
+    ['<audio src>', '<audio src="leak-audio.mp3"></audio>'],
+    ['<track src>', '<video><track src="leak-track.vtt"></video>'],
+    ['<table background>', '<table background="leak-table.png"><tr><td>cell</td></tr></table>'],
+    ['SVG <image href>', '<svg><image href="leak-svg.png"></image></svg>'],
+    ['SVG <image xlink:href>', '<svg><image xlink:href="leak-xlink.png"></image></svg>'],
+    ['<input type="image" src>', '<input type="image" src="leak-input.png" alt="input">'],
+    ['a style with url()', '<div style="background-image: url(leak-url.png)">a</div>'],
+    ['a style that spells url() with a CSS escape', '<div style="background: \\75 rl(leak-escaped.png)">b</div>'],
+    // A <style> element is kept by the sanitizer unless it opens the item, so each follows a line of text.
+    ['a <style> element', 'Text.\n\n<style>body { background: url(leak-style.png) }</style>'],
+    ['a <style> element\'s @import', 'Text.\n\n<div><style>@import url(leak-import.css);</style></div>'],
+    ['an SVG <style> element', 'Text.\n\n<svg><style>circle { fill: url(leak-svg-style.png) }</style></svg>'],
+    ['SVG fill naming another file', '<svg><rect fill="url(leak-fill.svg#p)"></rect></svg>'],
+    ['SVG filter naming another file', '<svg><rect filter="url(leak-filter.svg#f)"></rect></svg>'],
+    ['SVG mask naming another file', '<svg><rect mask="url(leak-mask.svg#m)"></rect></svg>'],
+    ['SVG clip-path naming another file', '<svg><rect clip-path="url(leak-clip.svg#c)"></rect></svg>'],
+    ['SVG marker-start naming another file', '<svg><path marker-start="url(leak-marker.svg#k)"></path></svg>'],
+    ['an SVG value spelling url() with a CSS escape', '<svg><rect fill="\\75 rl(leak-svg-escaped.svg#p)"></rect></svg>'],
+    ['SVG <feImage href>', '<svg><filter id="f"><feImage href="leak-feimage.png"></feImage></filter></svg>'],
+  ])('fetches nothing %s names', (_kind, html) => {
+    const { container } = show({ bodyMarkdown: html });
+    expect(leaks(container)).toEqual([]);
+  });
+
+  it('leaves no <style> element to restyle the page, HTML\'s or SVG\'s', () => {
+    const { container } = show({ bodyMarkdown: 'Text.\n\n<style>body { color: red }</style>\n\n<svg><style>rect { fill: red }</style></svg>' });
+    expect(container.querySelectorAll('style')).toHaveLength(0);
+    expect(screen.getByText('Text.')).toBeInTheDocument();
+  });
+
+  it('loads a <picture>\'s own <img> through the host, its sources dropped', async () => {
+    const { container } = show({
+      bodyMarkdown: '<picture><source srcset="leak-srcset.png"><source src="leak-source.png"><img alt="pictured" src="shot.png"></picture>',
+    });
+    expect(leaks(container)).toEqual([]);
+    await waitFor(() => expect(screen.getByRole('img', { name: 'pictured' })).toHaveAttribute('src', 'blob:http://dashboard.test/1'));
+    expect(requestedPaths()).toEqual(['shot.png']);
+  });
+
+  describe('the allow list (R19a): what markdown writes, and nothing else', () => {
+    it('keeps a table column\'s alignment as align, and no style attribute at all', () => {
+      const { container } = show({
+        bodyMarkdown: [
+          '<p style="color: red">styled</p>',
+          '',
+          '| left | middle | right |',
+          '|:-----|:------:|------:|',
+          '| 1    | 2      | 3     |',
+        ].join('\n'),
+      });
+      expect(container.querySelectorAll('[style]')).toHaveLength(0);
+      expect(screen.getByText('styled')).toBeInTheDocument();
+      expect(screen.getByRole('columnheader', { name: 'left' })).toHaveAttribute('align', 'left');
+      expect(screen.getByRole('columnheader', { name: 'middle' })).toHaveAttribute('align', 'center');
+      expect(screen.getByRole('columnheader', { name: 'right' })).toHaveAttribute('align', 'right');
+      expect(screen.getByRole('cell', { name: '3' })).toHaveAttribute('align', 'right');
+    });
+
+    it('drops an unknown element and an unknown attribute, keeping the text', () => {
+      const { container } = show({
+        bodyMarkdown: '<p id="site-hatch" data-x="1" foo="bar" class="kept">para <custom-tag foo="bar">custom text</custom-tag> <marquee>moving text</marquee></p>',
+      });
+      const para = screen.getByText(/^para/);
+      expect(para.getAttributeNames()).toEqual([]);
+      expect(para).toHaveTextContent('para custom text moving text');
+      const markdown = container.querySelector('.decisions-markdown');
+      expect(markdown).not.toBeNull();
+      expect(markdown!.querySelector('custom-tag, marquee, [id], [data-x], [foo]')).toBeNull();
+    });
+
+    it('keeps only the class markdown writes, a code block\'s language, so an item cannot dress up as the page', () => {
+      const { container } = show({
+        bodyMarkdown: [
+          '<div class="confirm-dialog-backdrop">a fake dialog</div>',
+          '',
+          '<p><code class="language-ts confirm-dialog">x</code> <span class="language-ts">y</span></p>',
+          '',
+          '```c++',
+          'int x;',
+          '```',
+        ].join('\n'),
+      });
+      const markdown = container.querySelector('.decisions-markdown')!;
+      expect(screen.getByText('a fake dialog')).not.toHaveAttribute('class');
+      expect(screen.getByText('x')).toHaveAttribute('class', 'language-ts');
+      expect(screen.getByText('y')).not.toHaveAttribute('class');
+      expect(markdown.querySelector('pre code')).toHaveAttribute('class', 'language-c++');
+      // The item's own HTML sits inside the renderer's wrapper, which is the card's, not the item's.
+      expect(markdown.querySelector('.codev-artifact-canvas-rendered')!.querySelectorAll('[class]')).toHaveLength(2);
+    });
+
+    it('keeps everything markdown writes', () => {
+      const { container } = show({
+        bodyMarkdown: [
+          '# h1', '## h2', '### h3', '#### h4', '##### h5', '###### h6',
+          '',
+          'A *soft* and **strong** line with ~~gone~~ and `code`,  ',
+          'broken here.',
+          '',
+          '---',
+          '',
+          '> quoted',
+          '',
+          '- one',
+          '  - nested',
+          '',
+          '3. three',
+          '4. four',
+          '',
+          '[a link](https://example.com/page "Link title") and ![remote](https://example.com/x.png "Image title")',
+          '',
+          '```ts',
+          'const wide = 1;',
+          '```',
+          '',
+          '| a | b |',
+          '|---|--:|',
+          '| 1 | 2 |',
+          '',
+          '<details><summary>More</summary><div><span>inside</span> <kbd>Ctrl</kbd> H<sub>2</sub>O x<sup>2</sup> <del>old</del></div></details>',
+        ].join('\n'),
+      });
+      for (const level of [1, 2, 3, 4, 5, 6]) {
+        expect(screen.getByRole('heading', { level, name: `h${level}` })).toBeInTheDocument();
+      }
+      for (const tag of ['em', 's', 'strong', 'code', 'br', 'hr', 'blockquote', 'ul', 'li', 'pre', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'details', 'summary', 'div', 'span', 'kbd', 'sub', 'sup', 'del']) {
+        expect(container.querySelector(tag), tag).not.toBeNull();
+      }
+      expect(container.querySelector('ul ul li')).toHaveTextContent('nested');
+      expect(container.querySelector('ol')).toHaveAttribute('start', '3');
+      const link = screen.getByRole('link', { name: 'a link' });
+      expect(link).toHaveAttribute('href', 'https://example.com/page');
+      expect(link).toHaveAttribute('title', 'Link title');
+      const image = screen.getByRole('img', { name: 'remote' });
+      expect(image).toHaveAttribute('src', 'https://example.com/x.png');
+      expect(image).toHaveAttribute('title', 'Image title');
+      const code = container.querySelector('pre code');
+      expect(code).toHaveClass('language-ts');
+      // A wide code block stays scrollable by keyboard, and blocks stay focusable, as markdown makes them.
+      expect(code).toHaveAttribute('tabindex', '0');
+      expect(container.querySelector('pre')).toHaveAttribute('tabindex', '0');
+      expect(screen.getByRole('columnheader', { name: 'b' })).toHaveAttribute('align', 'right');
+      // The canvas's own row hooks are not part of a decision card.
+      expect(container.querySelector('[data-line], [data-row]')).toBeNull();
+    });
+  });
+
   it('leaves an http(s) image to the browser, as before', () => {
     show({ bodyMarkdown: '![remote](https://example.com/shot.png)' });
     expect(screen.getByRole('img', { name: 'remote' })).toHaveAttribute('src', 'https://example.com/shot.png');

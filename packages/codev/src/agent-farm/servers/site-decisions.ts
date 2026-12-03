@@ -1,0 +1,79 @@
+/**
+ * The site's open decisions (Spec 2045), for `GET /api/site/decisions` and the decisions fields of
+ * `GET /api/site`. Each running workspace's Decisions file, as the dashboard's Decisions tab parses
+ * it, in one machine-scope read, so the landing page's Site tab never calls a workspace's own route.
+ *
+ * Both reads share one {@link DecisionsParseCache} per Tower process: a poll with nothing changed
+ * resolves each configured path and stats each file, and neither reads nor parses one. Neither read
+ * spawns a process or makes a network call.
+ */
+
+import type { SiteDecisionsOpen, SiteDecisionsReport, SiteWorkspace } from '@cluesmith/codev-types';
+import { DecisionsParseCache, type DecisionsFileRead } from './decisions/parse-cache.js';
+import { getInstances } from './tower-instances.js';
+
+/** A workspace as Tower lists it (the fields the decisions read uses). */
+export interface SiteDecisionsWorkspaceSource {
+  workspacePath: string;
+  workspaceName: string;
+  running: boolean;
+}
+
+/** What the decisions read reads, so tests can stand in for Tower. */
+export interface SiteDecisionsSources {
+  /** Every workspace Tower knows, running or not. */
+  workspaces(): Promise<SiteDecisionsWorkspaceSource[]>;
+  /** Each of `workspacePaths`' Decisions file; the cache keeps entries only for those in `known`. */
+  decisions(workspacePaths: readonly string[], known: readonly string[]): Promise<DecisionsFileRead[]>;
+  now(): Date;
+}
+
+/** The decisions read: each running workspace's Decisions file. Stopped workspaces are left out. */
+export async function readSiteDecisions(sources: SiteDecisionsSources): Promise<SiteDecisionsReport> {
+  const known = await sources.workspaces();
+  const running = known.filter((w) => w.running);
+  const reads = await sources.decisions(running.map((w) => w.workspacePath), known.map((w) => w.workspacePath));
+  assertOneReadEach(reads, running.length);
+  return {
+    generatedAt: sources.now().toISOString(),
+    workspaces: running.map((w, i) => ({ path: w.workspacePath, name: w.workspaceName, ...reads[i] })),
+  };
+}
+
+/** A decisions source answers each workspace asked about, in order; anything else is a bug, never a silent gap. */
+export function assertOneReadEach(reads: readonly DecisionsFileRead[], asked: number): void {
+  if (reads.length !== asked) {
+    throw new Error(`the decisions source answered for ${reads.length} workspaces, not the ${asked} asked about`);
+  }
+}
+
+/** Items still waiting on the person's word: those under `## Open` with nothing written below their `**Your word:**` line. */
+export function unruledCount(open: SiteDecisionsOpen): number {
+  return open.items.filter((item) => item.currentRuling === '').length;
+}
+
+/** The machine report's decisions fields (R12) for one workspace's read. */
+export function siteWorkspaceDecisions(read: DecisionsFileRead): Pick<SiteWorkspace, 'decisionsFile' | 'openDecisions' | 'decisionsReason'> {
+  if (read.open) return { decisionsFile: true, openDecisions: unruledCount(read.open), decisionsReason: null };
+  if (read.hasFile === false) {
+    return { decisionsFile: false, openDecisions: null, decisionsReason: `there is no Decisions file at ${read.filePath}` };
+  }
+  return { decisionsFile: read.hasFile, openDecisions: null, decisionsReason: read.reason ?? 'no reason given' };
+}
+
+/** The one parse cache of this Tower process, shared by `/api/site` and `/api/site/decisions`. */
+const towerDecisionsCache = new DecisionsParseCache();
+
+/** Every known workspace's Decisions file (the machine report reads them all), from Tower's cache. */
+export function towerKnownDecisions(workspacePaths: readonly string[]): Promise<DecisionsFileRead[]> {
+  return towerDecisionsCache.readMany(workspacePaths, workspacePaths);
+}
+
+/** Tower's workspaces and its parse cache, as the decisions read reads them. */
+export function towerSiteDecisionsSources(): SiteDecisionsSources {
+  return {
+    workspaces: () => getInstances(),
+    decisions: (workspacePaths, known) => towerDecisionsCache.readMany(workspacePaths, known),
+    now: () => new Date(),
+  };
+}

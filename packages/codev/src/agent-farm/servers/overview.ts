@@ -42,6 +42,9 @@ import { CANONICAL_KEY_SOURCE, ISSUE_KEY_SOURCE, canonicalIssueId, isIssueKey } 
 import { resolveIssueIdKind, loadForgeConfig } from '../../lib/forge.js';
 import { LIST_TTL_MS, SEARCH_TTL_MS, USER_TTL_MS, INVALIDATE_DEBOUNCE_MS } from '../../lib/overview-budget.js';
 import { buildAgentName } from '../utils/agent-names.js';
+import { SharedBuilds } from './shared-builds.js';
+
+export { SHARED_BUILD_REUSE_MS, SHARED_BUILD_INFLIGHT_LIMIT_MS } from './shared-builds.js';
 
 // =============================================================================
 // Status YAML parser (lightweight, no library dependency)
@@ -78,6 +81,11 @@ interface ParsedStatus {
    * `pr_history` is absent or its last entry has no `merged: true`.
    */
   merged: boolean;
+  /**
+   * Spec 2045: the `pr_number` of the LAST `pr_history` entry, the entry `merged` is read from;
+   * `null` when `pr_history` is absent or its last entry has no number.
+   */
+  prNumber: number | null;
 }
 
 /**
@@ -98,6 +106,7 @@ export function parseStatusYaml(content: string): ParsedStatus {
     startedAt: '',
     prReadyForHuman: null,
     merged: false,
+    prNumber: null,
   };
 
   const lines = content.split('\n');
@@ -209,25 +218,35 @@ export function parseStatusYaml(content: string): ParsedStatus {
     }
 
     // pr_history section (#966). Each list item is one PR/stage. We only need the
-    // merged status of the LAST entry (the PR the current `pr` gate was requested
-    // for). On a new list item we reset to its default (`false`); a `merged: true`
-    // line within the entry flips it. The final value therefore reflects the last
-    // entry — so an earlier merged checkpoint PR followed by a later still-open PR
-    // correctly reads as not-merged.
+    // merged status and number (Spec 2045) of the LAST entry (the PR the current
+    // `pr` gate was requested for). On a new list item we reset both to their
+    // defaults (`false`, `null`); a `merged: true` or `pr_number: N` line within the
+    // entry sets them. The final values therefore reflect the last entry — so an
+    // earlier merged checkpoint PR followed by a later still-open PR correctly
+    // reads as not-merged, with the later PR's number.
     if (section === 'pr_history') {
       const itemStartMatch = line.match(/^\s{2}-\s+(.*)$/);
       if (itemStartMatch) {
         result.merged = false;
+        result.prNumber = null;
         // The dash line carries the entry's first key/value; handle the (unusual)
-        // case where that first key is `merged` itself.
+        // case where that first key is `merged` or `pr_number` itself.
         const firstKv = itemStartMatch[1].match(/^merged:\s*(true|false)\s*$/);
         if (firstKv) result.merged = firstKv[1] === 'true';
+        const firstNumber = itemStartMatch[1].match(/^pr_number:\s*'?(\d+)'?\s*$/);
+        if (firstNumber) result.prNumber = Number(firstNumber[1]);
         continue;
       }
 
       const mergedMatch = line.match(/^\s{4}merged:\s*(true|false)\s*$/);
       if (mergedMatch) {
         result.merged = mergedMatch[1] === 'true';
+        continue;
+      }
+
+      const numberMatch = line.match(/^\s{4}pr_number:\s*'?(\d+)'?\s*$/);
+      if (numberMatch) {
+        result.prNumber = Number(numberMatch[1]);
         continue;
       }
     }
@@ -735,11 +754,19 @@ function issueIdKindFor(workspaceRoot: string): IssueIdKind | undefined {
 }
 
 /**
+ * What discovery does when a workspace's `.builders/` exists but cannot be read: the overview
+ * lists no builders (`'empty'`); the site's agents read (Spec 2045) reports it as that workspace's
+ * error (`'throw'`), so an unreadable directory is never shown as a workspace with no builders.
+ */
+export type UnreadableBuildersDir = 'empty' | 'throw';
+
+/**
  * Discover builders by scanning .builders/ directory and reading status.yaml.
  */
 export function discoverBuilders(
   workspaceRoot: string,
   stored: ReadonlyMap<string, StoredBuilderIdentity> = new Map(),
+  ifUnreadable: UnreadableBuildersDir = 'empty',
 ): OverviewBuilder[] {
   const buildersDir = path.join(workspaceRoot, '.builders');
   if (!fs.existsSync(buildersDir)) return [];
@@ -749,7 +776,10 @@ export function discoverBuilders(
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(buildersDir, { withFileTypes: true });
-  } catch {
+  } catch (err) {
+    if (ifUnreadable === 'throw') {
+      throw new Error(`could not read its builders directory: ${err instanceof Error ? err.message : String(err)}`);
+    }
     return [];
   }
 
@@ -790,6 +820,7 @@ export function discoverBuilders(
         spawnedByArchitect: null,
         area: UNCATEGORIZED_AREA,
         prReady: false,
+        pr: null,
       });
       continue;
     }
@@ -851,6 +882,7 @@ export function discoverBuilders(
             spawnedByArchitect: null,
             area: UNCATEGORIZED_AREA,
             prReady: derivePrReady(parsed),
+            pr: parsed.prNumber === null ? null : { number: parsed.prNumber, merged: parsed.merged },
           });
           found = true;
           break;
@@ -885,10 +917,45 @@ export function discoverBuilders(
         spawnedByArchitect: null,
         area: UNCATEGORIZED_AREA,
         prReady: false,
+        pr: null,
       });
     }
   }
 
+  return builders;
+}
+
+/**
+ * A workspace's builders as the overview lists them (shared with the site's agents read, Spec
+ * 2045): discovered from `.builders/`, filtered to `activeBuilderRoleIds` when given (the lowercased
+ * role ids of live sessions; omitted, every discovered worktree is listed), with each one's issue id
+ * and spawner taken from the builders table where it records them.
+ *
+ * One read of the builders table (#1740) feeds both discovery (role id, project id) and that
+ * enrichment, protocol-agnostic (fixes #664 for issueId; adds spawnedByArchitect per Spec 823).
+ * Issue #1118: builders live in the single shared global.db, scoped by workspace_path; it is read
+ * read-only and scoped to this workspace. Spec 823: soft-mode builders (issue_number=null) also
+ * take their spawnedByArchitect; each field is applied only where its row's value is non-null.
+ */
+export function listWorkspaceBuilders(
+  workspaceRoot: string,
+  activeBuilderRoleIds?: Set<string>,
+  ifUnreadable: UnreadableBuildersDir = 'empty',
+): OverviewBuilder[] {
+  const stored = loadStoredBuilderIdentities(workspaceRoot);
+  let builders = discoverBuilders(workspaceRoot, stored, ifUnreadable);
+  if (activeBuilderRoleIds) {
+    // roleId is precomputed by discoverBuilders — no regex per call.
+    builders = builders.filter(b => b.roleId !== null && activeBuilderRoleIds.has(b.roleId));
+  }
+  for (const [worktree, row] of stored) {
+    const builder = builders.find(b => b.worktreePath === worktree);
+    if (!builder) continue;
+    // Canonical spelling (#1740): a row written before spawn canonicalized keys
+    // holds `eng-123`, which would fail to match the forge's `ENG-123`.
+    if (row.issueNumber != null) builder.issueId = canonicalIssueId(String(row.issueNumber));
+    if (row.spawnedByArchitect != null) builder.spawnedByArchitect = row.spawnedByArchitect;
+  }
   return builders;
 }
 
@@ -1095,25 +1162,31 @@ const FAILURE_WINDOW_MIN_MS = 60_000;
 const FAILURE_WINDOW_MAX_MS = 15 * 60_000;
 
 /**
- * How long a settled overview build keeps serving requests for the same workspace and active set
- * (Issue #2036). Long enough to cover every window's refetch after one broadcast, which arrive
- * within a few milliseconds of each other; short enough that anything Tower does not broadcast
- * (an edit to a builder's status.yaml outside porch) shows on the next request after it.
+ * Spec 2045: what only the forge knows about a workspace's builders, as far as an `OverviewCache`
+ * already holds it (`peekForgeFacts`). A map is null when the cache holds no such list for the
+ * workspace (never fetched, its last fetch failed, or the concept is disabled): those facts are not
+ * known. A key absent from a held map is not known either (a closed issue, a PR no longer open).
  */
-export const SHARED_BUILD_REUSE_MS = 1_000;
+export interface HeldForgeFacts {
+  /** Open issues' titles, keyed as the overview matches a builder's `issueId` (`String(number)`). */
+  issueTitles: ReadonlyMap<string, string> | null;
+  /** Open PRs' draft flags, by PR number, read as the overview reads them. */
+  prDrafts: ReadonlyMap<number, boolean> | null;
+}
 
 /**
- * How long an in-flight build is shared before later requests stop joining it (Issue #2036). A
- * build that never settles (a hung forge call) would otherwise be joined by every request for its
- * key until the next broadcast; past this, a request starts its own build, as before sharing.
+ * The newer of a list's own entry and the bundle's copy of it, among those that hold data; null
+ * when neither does. Both cache modes are read, so a configuration change between modes never
+ * hides a list the cache still holds.
  */
-export const SHARED_BUILD_INFLIGHT_LIMIT_MS = 10 * SHARED_BUILD_REUSE_MS;
-
-/** A build shared across callers: in flight while `settledAt` is null. */
-interface SharedBuild {
-  build: Promise<OverviewData>;
-  startedAt: number;
-  settledAt: number | null;
+function newestHeldList<T>(
+  own: CacheEntry<T[]> | undefined,
+  bundle: CacheEntry<OverviewBundleOpen> | undefined,
+  pick: (open: OverviewBundleOpen) => T[] | null,
+): T[] | null {
+  const fromBundle = bundle?.data ? pick(bundle.data) : null;
+  if (own?.data && fromBundle) return bundle!.fetchedAt > own.fetchedAt ? fromBundle : own.data;
+  return own?.data ?? fromBundle;
 }
 
 /** The sharing key of one overview build: the workspace and its active builder set. */
@@ -1143,13 +1216,14 @@ export class OverviewCache {
   /** Epoch of the last invalidate(); open-list entries fetched before it are stale once debounced. */
   private invalidatedAt = 0;
   /** Builds shared across callers, keyed by `overviewBuildKey` (Issue #2036). */
-  private sharedBuilds = new Map<string, SharedBuild>();
+  private readonly sharedBuilds: SharedBuilds<OverviewData>;
   private readonly limiter: ForgeRateLimiter;
   private readonly now: () => number;
 
   constructor(options: OverviewCacheOptions = {}) {
     this.now = options.now ?? (() => Date.now());
     this.limiter = new ForgeRateLimiter(options.probe);
+    this.sharedBuilds = new SharedBuilds<OverviewData>(this.now);
   }
   // Cache of issue-derived builder fields (today: `area`) keyed by worktreePath,
   // so they survive refreshes where the source issue is unreachable rather than
@@ -1189,37 +1263,7 @@ export class OverviewCache {
    */
   getOverview(workspaceRoot: string, activeBuilderRoleIds?: Set<string>): Promise<OverviewData> {
     const key = overviewBuildKey(workspaceRoot, activeBuilderRoleIds);
-    this.pruneSharedBuilds();
-    const shared = this.sharedBuilds.get(key);
-    if (shared !== undefined) {
-      return shared.build.then(copyForCaller);
-    }
-    const build = this.buildOverview(workspaceRoot, activeBuilderRoleIds);
-    const entry: SharedBuild = { build, startedAt: this.now(), settledAt: null };
-    this.sharedBuilds.set(key, entry);
-    build.then(
-      () => { if (this.sharedBuilds.get(key) === entry) entry.settledAt = this.now(); },
-      () => { if (this.sharedBuilds.get(key) === entry) this.sharedBuilds.delete(key); },
-    );
-    return build.then(copyForCaller);
-  }
-
-  /**
-   * Drop settled builds past the reuse window, and in-flight builds past
-   * `SHARED_BUILD_INFLIGHT_LIMIT_MS`. Run on every request, so the map only ever holds builds
-   * started or settled recently: it is bounded by the distinct workspaces and active sets requested
-   * lately, not by Tower's lifetime. A rejected build removes itself as it settles and is never
-   * shared.
-   */
-  private pruneSharedBuilds(): void {
-    const now = this.now();
-    for (const [key, entry] of this.sharedBuilds) {
-      const expiredSettled = entry.settledAt !== null && now - entry.settledAt >= SHARED_BUILD_REUSE_MS;
-      const stuckInFlight = entry.settledAt === null && now - entry.startedAt >= SHARED_BUILD_INFLIGHT_LIMIT_MS;
-      if (expiredSettled || stuckInFlight) {
-        this.sharedBuilds.delete(key);
-      }
-    }
+    return this.sharedBuilds.get(key, () => this.buildOverview(workspaceRoot, activeBuilderRoleIds)).then(copyForCaller);
   }
 
   /**
@@ -1227,38 +1271,15 @@ export class OverviewCache {
    * SSE broadcast, since clients refetch on each (Issue #2036).
    */
   dropSharedBuilds(): void {
-    this.sharedBuilds.clear();
+    this.sharedBuilds.drop();
   }
 
   private async buildOverview(workspaceRoot: string, activeBuilderRoleIds?: Set<string>): Promise<OverviewData> {
     const errors: { prs?: string; issues?: string } = {};
 
-    // 1. Discover builders from .builders/ directory, then filter to live sessions
-    // One read of the builders table (#1740) feeds both discovery (role id,
-    // project id) and the issueId / spawnedByArchitect enrichment below.
-    const stored = loadStoredBuilderIdentities(workspaceRoot);
-    let builders = discoverBuilders(workspaceRoot, stored);
-    if (activeBuilderRoleIds) {
-      // roleId is precomputed by discoverBuilders — no regex per call.
-      builders = builders.filter(b => b.roleId !== null && activeBuilderRoleIds.has(b.roleId));
-    }
-
-    // Enrich issueId and spawnedByArchitect from the builders table (read once above), protocol-
-    // agnostic (fixes #664 for issueId; adds spawnedByArchitect per Spec 823).
-    // Issue #1118: builders now live in the single shared global.db, scoped by
-    // workspace_path; read that file (read-only) and scope to this workspace.
-    //
-    // Spec 823: dropped the `WHERE issue_number IS NOT NULL` filter so soft-mode
-    // builders (issue_number=null) also enrich their spawnedByArchitect. Each
-    // field is applied conditionally on per-row non-nullness.
-    for (const [worktree, row] of stored) {
-      const builder = builders.find(b => b.worktreePath === worktree);
-      if (!builder) continue;
-      // Canonical spelling (#1740): a row written before spawn canonicalized keys
-      // holds `eng-123`, which would fail to match the forge's `ENG-123`.
-      if (row.issueNumber != null) builder.issueId = canonicalIssueId(String(row.issueNumber));
-      if (row.spawnedByArchitect != null) builder.spawnedByArchitect = row.spawnedByArchitect;
-    }
+    // 1. Discover builders from .builders/ directory, filtered to live sessions,
+    // with the builders table's issue id and spawner applied.
+    const builders = listWorkspaceBuilders(workspaceRoot, activeBuilderRoleIds);
 
     // Spec 1313 Phase 7: workspace held-mail summary, folded into the overview so the
     // dashboard/VSCode indicator renders count + attention state straight off
@@ -1452,8 +1473,8 @@ export class OverviewCache {
 
     // `architects` defaults to `[]` here — the filesystem/git-derived overview
     // has no view of the live terminal sessions. `handleOverview` (tower-routes.ts)
-    // injects the real architect list via `liveArchitects` before serialization,
-    // mirroring how it enriches `lastDataAt`.
+    // injects the real architect list before serialization, with each builder's
+    // `lastDataAt` and served state (`applyLiveAgentFacts`, live-agents.ts).
     const result: OverviewData = { builders, pendingPRs, backlog, recentlyClosed, architects: [], heldCount, mailboxEscalated, heldForReleaseCount, waitingForPeerCount, queuedFeedback, feedbackMode, forgeStatus };
     if (forgeResetAt) {
       result.forgeResetAt = forgeResetAt;
@@ -1471,6 +1492,26 @@ export class OverviewCache {
       result.errors = errors;
     }
     return result;
+  }
+
+  /**
+   * Spec 2045: the issue titles and open-PR draft flags this cache already holds for
+   * `workspaceRoot`, for the site's agents read, which never waits on the forge. It reads the
+   * four-section and the bundled entries alike, and never dispatches a fetch, consults the rate
+   * limiter or touches a shared build. A held list is served whatever its age: the overview's own
+   * reads refresh it, and a failed refresh replaces it with nothing, which reads as not known.
+   */
+  peekForgeFacts(workspaceRoot: string): HeldForgeFacts {
+    const bundle = this.bundleOpenCache.get(workspaceRoot);
+    const issues = newestHeldList(this.issueCache.get(workspaceRoot), bundle, open => open.issues);
+    const prs = newestHeldList(this.prCache.get(workspaceRoot), bundle, open => open.prs);
+    return {
+      // As the overview's own title enrichment: an empty title is no title.
+      issueTitles: issues === null
+        ? null
+        : new Map(issues.filter(issue => issue.title).map(issue => [String(issue.number), issue.title])),
+      prDrafts: prs === null ? null : new Map(prs.map(pr => [pr.number, pr.isDraft ?? false])),
+    };
   }
 
   /**

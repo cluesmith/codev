@@ -1,0 +1,154 @@
+/**
+ * Spec 2045 (R13a): whether an answer from Tower's two site reads, or the machine reading the page
+ * hands the view (`GET /api/site`), is the contract the Site view's models rely on, down to each
+ * row. An answer that is not is a failed read ("not in the expected form"), shown as any failed read
+ * is; it never reaches a model, so a bad entry cannot throw inside the view. Every field a model
+ * reads is checked, and nothing it does not.
+ */
+
+import type { SiteAgentsReport, SiteDecisionsReport, SiteStatus } from '@cluesmith/codev-types';
+
+type Check = (value: unknown) => boolean;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+const isString: Check = (value) => typeof value === 'string';
+const isBoolean: Check = (value) => typeof value === 'boolean';
+const isNumber: Check = (value) => typeof value === 'number' && Number.isFinite(value);
+const nullOr = (check: Check): Check => (value) => value === null || check(value);
+const oneOf = (...allowed: string[]): Check => (value) => typeof value === 'string' && allowed.includes(value);
+const arrayOf = (check: Check): Check => (value) => Array.isArray(value) && value.every(check);
+const optional = (check: Check): Check => (value) => value === undefined || check(value);
+
+/** A record whose listed fields each pass their check (absent fields are `undefined`). */
+function shape(fields: Record<string, Check>): Check {
+  return (value) => isRecord(value) && Object.entries(fields).every(([name, check]) => check(value[name]));
+}
+
+const isNeedsInput = shape({
+  kind: oneOf('permission', 'question', 'other'),
+  tool: optional(isString),
+  summary: optional(isString),
+});
+
+const isServedAgentState = shape({
+  state: oneOf('working', 'needs-input', 'idle', 'blocked', 'dead'),
+  since: isString,
+  alive: nullOr(isBoolean),
+  activity: nullOr(oneOf('working', 'needs-input', 'idle')),
+  activityAt: nullOr(isString),
+  backgroundWork: isBoolean,
+  needsInput: optional(isNeedsInput),
+});
+
+const isArchitectRow = shape({
+  name: isString,
+  tabId: isString,
+  agentState: nullOr(isServedAgentState),
+  lastDataAt: nullOr(isString),
+});
+
+const isBuilderRow = shape({
+  id: isString,
+  tabId: nullOr(isString),
+  issueId: nullOr(isString),
+  issueTitle: nullOr(isString),
+  phase: isString,
+  protocolPhase: isString,
+  planPhases: arrayOf(shape({ id: isString, status: isString })),
+  blockedGate: nullOr(isString),
+  blockedSince: nullOr(isString),
+  spawnedByArchitect: nullOr(isString),
+  worktreePath: isString,
+  pr: nullOr(shape({ number: isNumber, merged: isBoolean, draft: nullOr(isBoolean) })),
+  agentState: nullOr(isServedAgentState),
+  lastDataAt: nullOr(isString),
+});
+
+const isAgentsWorkspace = shape({
+  path: isString,
+  name: isString,
+  running: isBoolean,
+  lastUsed: nullOr(isString),
+  error: nullOr(isString),
+  architects: arrayOf(isArchitectRow),
+  builders: arrayOf(isBuilderRow),
+});
+
+const isAgentsReport = shape({
+  generatedAt: isString,
+  ide: shape({ available: isBoolean, reason: nullOr(isString) }),
+  workspaces: arrayOf(isAgentsWorkspace),
+});
+
+const isStamp = shape({
+  raw: isString,
+  instant: nullOr(isString),
+  timeOnly: optional((v) => v === true),
+  unconvertedReason: optional(oneOf('unknown-zone', 'nonexistent-time', 'ambiguous-time')),
+});
+
+/** One entry of an item's questions and answers: what the person asked, or an architect's answer. */
+const isQaEntry: Check = (value) => isRecord(value) && (
+  value.kind === 'asked'
+    ? shape({ time: isString, markdown: isString, answered: isBoolean })(value)
+    : value.kind === 'answer' && shape({ name: isString, time: isString, markdown: isString })(value)
+);
+
+const isDecisionItem = shape({
+  id: isString,
+  stamp: nullOr(isStamp),
+  question: isString,
+  bodyMarkdown: isString,
+  options: arrayOf(shape({ word: isString, description: isString, recommended: isBoolean })),
+  currentRuling: isString,
+  qa: arrayOf(isQaEntry),
+  fingerprint: isString,
+  problems: arrayOf(oneOf('id-missing', 'duplicate-id', 'your-word-missing', 'your-word-multiple')),
+  writable: isBoolean,
+});
+
+const isDecisionsWorkspace = shape({
+  path: isString,
+  name: isString,
+  hasFile: nullOr(isBoolean),
+  filePath: nullOr(isString),
+  open: nullOr(shape({
+    path: isString,
+    version: isString,
+    items: arrayOf(isDecisionItem),
+    problems: arrayOf(oneOf('open-missing', 'open-multiple', 'ruled-multiple')),
+  })),
+  reason: nullOr(isString),
+});
+
+const isDecisionsReport = shape({
+  generatedAt: isString,
+  workspaces: arrayOf(isDecisionsWorkspace),
+});
+
+/** What the machine line (`machineLine.ts`) and the decisions counts (`openDecisionCounts`) read. */
+const isMachineReading = shape({
+  cpus: isNumber,
+  load: nullOr(shape({ one: isNumber })),
+  loadReason: nullOr(isString),
+  memory: shape({ total: isNumber, available: nullOr(isNumber), availableReason: nullOr(isString) }),
+  volumes: arrayOf(shape({ path: isString, free: nullOr(isNumber), total: nullOr(isNumber), reason: nullOr(isString) })),
+  codevVersion: isString,
+  harnesses: arrayOf(shape({ name: isString, installed: nullOr(isBoolean), signedIn: nullOr(isBoolean), reason: nullOr(isString) })),
+  workspaces: arrayOf(shape({ path: isString, openDecisions: nullOr(isNumber) })),
+});
+
+export function isSiteStatus(body: unknown): body is SiteStatus {
+  return isMachineReading(body);
+}
+
+export function isSiteAgentsReport(body: unknown): body is SiteAgentsReport {
+  return isAgentsReport(body);
+}
+
+export function isSiteDecisionsReport(body: unknown): body is SiteDecisionsReport {
+  return isDecisionsReport(body);
+}

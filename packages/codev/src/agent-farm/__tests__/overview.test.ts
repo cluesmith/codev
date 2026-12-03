@@ -505,6 +505,50 @@ describe('overview', () => {
       const result = parseStatusYaml(yaml);
       expect(result.merged).toBe(false);
     });
+
+    // Spec 2045: the latest PR's number rides beside its merged flag, from the same LAST entry.
+    it('reads the LAST pr_history entry\'s pr_number, beside its merged flag (Spec 2045)', () => {
+      const yaml = [
+        "id: '0100'",
+        'protocol: spir',
+        'phase: review',
+        'pr_history:',
+        '  - phase: implement',
+        '    pr_number: 40',
+        '    merged: true',
+        '  - phase: implement',
+        '    pr_number: 41',
+        '    merged: false',
+        '  - phase: review',
+        '    pr_number: 42',
+        '    branch: builder/spir-100',
+        '    merged: true',
+        "    merged_at: '2026-06-03T01:00:00.000Z'",
+        'pr_ready_for_human: true',
+      ].join('\n');
+
+      const result = parseStatusYaml(yaml);
+      expect(result.prNumber).toBe(42);
+      expect(result.merged).toBe(true);
+    });
+
+    it('pr_number is null without pr_history, and when the last entry has none (Spec 2045)', () => {
+      expect(parseStatusYaml("id: '0100'\nprotocol: spir\nphase: review").prNumber).toBeNull();
+      const yaml = [
+        "id: '0100'",
+        'pr_history:',
+        '  - phase: implement',
+        '    pr_number: 40',
+        '  - phase: review',
+        '    branch: builder/spir-100',
+      ].join('\n');
+      expect(parseStatusYaml(yaml).prNumber).toBeNull();
+    });
+
+    it('reads pr_number when it is the entry\'s first key, on the dash line (Spec 2045)', () => {
+      const yaml = ["id: '0100'", 'pr_history:', '  - pr_number: 77', '    merged: false'].join('\n');
+      expect(parseStatusYaml(yaml).prNumber).toBe(77);
+    });
   });
 
   // ==========================================================================
@@ -968,6 +1012,7 @@ describe('overview', () => {
         startedAt: '2026-05-26T00:00:00.000Z',
         prReadyForHuman: null,
         merged: false,
+        prNumber: null,
         ...overrides,
       };
     }
@@ -1352,6 +1397,29 @@ describe('overview', () => {
   describe('discoverBuilders', () => {
     it('returns empty array when .builders/ does not exist', () => {
       expect(discoverBuilders(tmpDir)).toEqual([]);
+    });
+
+    // Spec 2045: the overview lists none; the site's agents read reports the workspace's error.
+    it('an unreadable .builders/ lists none, or throws with why when asked to (Spec 2045)', () => {
+      fs.writeFileSync(path.join(tmpDir, '.builders'), 'not a directory');
+      expect(discoverBuilders(tmpDir)).toEqual([]);
+      expect(discoverBuilders(tmpDir, new Map(), 'empty')).toEqual([]);
+      expect(() => discoverBuilders(tmpDir, new Map(), 'throw')).toThrow(/^could not read its builders directory: ENOTDIR/);
+    });
+
+    it("sets pr from the last pr_history entry, null without one or for a soft builder (Spec 2045)", () => {
+      createBuilderWorktree(tmpDir, 'spir-126-x', [
+        "id: '0126'", 'protocol: spir', 'phase: review', 'pr_history:',
+        '  - phase: implement', '    pr_number: 200', '    merged: true',
+        '  - phase: review', '    pr_number: 201',
+      ].join('\n'), '0126-x');
+      createBuilderWorktree(tmpDir, 'spir-127-y', ["id: '0127'", 'protocol: spir', 'phase: implement'].join('\n'), '0127-y');
+      createBuilderWorktree(tmpDir, 'task-AbCd');
+
+      const byId = new Map(discoverBuilders(tmpDir).map(b => [b.id, b.pr]));
+      expect(byId.get('0126')).toEqual({ number: 201, merged: false });
+      expect(byId.get('0127')).toBeNull();
+      expect(byId.get('task-AbCd')).toBeNull();
     });
 
     it('discovers strict mode builder with matching project dir', () => {
@@ -2020,7 +2088,7 @@ describe('overview', () => {
 
       it('the shared map holds only builds inside the window, however many keys were requested', async () => {
         const cache = new OverviewCache({ now });
-        const size = () => (cache as unknown as { sharedBuilds: Map<string, unknown> }).sharedBuilds.size;
+        const size = () => (cache as unknown as { sharedBuilds: { size: number } }).sharedBuilds.size;
         for (let i = 0; i < 50; i++) {
           await cache.getOverview(tmpDir, new Set([`builder-spir-${i}`]));
         }

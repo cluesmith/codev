@@ -1,11 +1,12 @@
 /**
  * `afx site [--json]` (Spec 2041): how the machine stands, in one call. It prints Tower's site
  * status (`GET /api/site`): load, memory and fleet RSS, disk per volume, the workspaces with their
- * live agents and repositories, the Codev version, the harnesses and the Site Manager. Numbers,
- * not verdicts. Named for the site so it is not confused with `afx manager`, the agent.
+ * live agents, repositories and open decisions, the Codev version, the harnesses and the Site
+ * Manager. Numbers, not verdicts. Named for the site so it is not confused with `afx manager`, the
+ * agent.
  */
 
-import type { SiteHarness, SiteStatus } from '@cluesmith/codev-types';
+import type { SiteHarness, SiteStatus, SiteWorkspace } from '@cluesmith/codev-types';
 import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
 import { formatBytes } from '../../lib/migration-backup-audit.js';
 import { getTowerClient } from '../lib/tower-client.js';
@@ -37,6 +38,16 @@ function harnessLine(h: SiteHarness): string {
   }
   if (h.error) parts.push(`[last check failed: ${h.error}]`);
   return parts.join(' ');
+}
+
+/**
+ * A workspace's open decisions (Spec 2045): the count, or why it is not known. None for a workspace
+ * with no Decisions file, which is not an error.
+ */
+function decisionsLine(w: SiteWorkspace): string | null {
+  if (w.openDecisions !== null) return `${w.openDecisions} open`;
+  if (w.decisionsFile === false) return null;
+  return orReason(null, w.decisionsReason);
 }
 
 /** The status as lines for a person. Pure. */
@@ -73,6 +84,8 @@ export function renderSiteStatus(site: SiteStatus): string[] {
     lines.push(`  ${w.name} (${w.running ? 'running' : 'stopped'}): ${w.path}`);
     lines.push(`    repository: ${w.repository ?? `none (${w.repositoryReason ?? 'no reason given'})`}`);
     if (w.agents.length > 0) lines.push(`    agents: ${w.agents.map((a) => `${a.kind} ${a.name}`).join(', ')}`);
+    const decisions = decisionsLine(w);
+    if (decisions !== null) lines.push(`    decisions: ${decisions}`);
   }
 
   lines.push('');
