@@ -211,7 +211,8 @@ describe('listCodexMcpServers', () => {
     expect(launch.command).toBe(process.execPath);
     const version = execFileSync(launch.command, [...launch.args, '--version'], { encoding: 'utf-8' }).trim();
     expect(version).toBe(`codex-cli ${bundledCodexVersion()}`);
-  });
+    // Starts the real bundled codex: under full-suite load that has taken 6.7s, past the 5s default.
+  }, 30_000);
 });
 
 describe('the command to run by hand', () => {
