@@ -1,7 +1,7 @@
 id: '2063'
 title: spec-and-plan-reviewers-ask-wh
 protocol: air
-phase: implement
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-03T22:58:57.719Z'
-updated_at: '2026-12-03T22:58:57.721Z'
+updated_at: '2026-12-03T23:16:52.176Z'
