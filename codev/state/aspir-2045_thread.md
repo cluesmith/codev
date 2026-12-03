@@ -231,3 +231,12 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   - Fixed in place: phase 5's `siteReads.ts` defined its own `DECISIONS_POLL_MS`, which workspace-views'
     one-copy test forbids outside the package (porch's checks run only packages/codev, so it went
     unseen). workspace-views now exports the constant and the reads take it from there.
+- phase_6 review, iteration 1. Codex (REQUEST_CHANGES): a workspace that stopped and left the decisions
+  read kept its unsent drafts as active drafts with no row to show them: invisible, with no Discard,
+  against R3 (a draft whose item left the list is held). My "its drafts wait for it" was wrong. Now held:
+  the ruling store's second argument says why there is no document when it is known to be gone
+  (`'file-missing' | 'workspace-stopped'`, null otherwise), and a new held reason, reachable only from
+  the Site list, reads "Its workspace is no longer running, so this draft was not sent." The two existing
+  wordings ("the decisions file is gone", "no longer under ## Open") would be untrue here. The tab's
+  behaviour is unchanged. An unreadable file still keeps drafts waiting (a passing read error should not
+  hold someone's draft); its note line says why the items are gone.

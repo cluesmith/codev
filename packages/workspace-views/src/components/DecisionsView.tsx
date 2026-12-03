@@ -70,7 +70,7 @@ export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }
     : state.status === 'error' ? state.lastDocument
       : null;
 
-  const { ruling, handlers, onDiscard, heldDomId } = useRulingState(doc, state.status === 'not-found', host, applyDocument);
+  const { ruling, handlers, onDiscard, heldDomId } = useRulingState(doc, state.status === 'not-found' ? 'file-missing' : null, host, applyDocument);
 
   // R10: the deep link's item, once a document is on screen. Each target is acted on once, so a
   // host that keeps passing it does not have focus pulled back to the card on every re-read.

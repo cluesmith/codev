@@ -10,7 +10,8 @@
  * - **Held drafts** of every workspace sit at the top of the list, named with their workspace.
  * - **After a ruling** the document the rule route returns stands in for that workspace until the
  *   next read (asked for at once), so the ruled item leaves the list without waiting for it.
- * - A workspace that leaves the read (it stopped) keeps its store: its unsent drafts wait for it.
+ * - A workspace that leaves the read (it stopped) keeps its store, and its unsent drafts are held at
+ *   the top with Discard (R3): its items left the list.
  */
 
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
@@ -122,9 +123,8 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, expanded, slo
   heldSlot: HTMLElement | undefined;
   onDocument: (doc: DecisionsDocument) => void;
 }) {
-  // Gone from the read: neither a document nor a missing file, so its drafts wait (reconcile keeps them).
-  const inputs = workspace ? rulingInputs(workspace) : { doc: null, fileMissing: false };
-  const store = useRulingState(inputs.doc, inputs.fileMissing, host, onDocument);
+  const inputs = rulingInputs(workspace);
+  const store = useRulingState(inputs.doc, inputs.gone, host, onDocument);
   return (
     <DecisionsHostProvider host={host}>
       {heldSlot && store.ruling.held.length > 0 && createPortal(

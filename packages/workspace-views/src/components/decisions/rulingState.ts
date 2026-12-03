@@ -22,7 +22,14 @@ export interface Draft {
 
 export type DraftEdit = Partial<Pick<Draft, 'word' | 'comment'>>;
 
-export type HeldReason = 'file-missing' | 'gone' | 'duplicate' | 'ruled' | 'not-writable';
+export type HeldReason = 'file-missing' | 'workspace-stopped' | 'gone' | 'duplicate' | 'ruled' | 'not-writable';
+
+/**
+ * Why there is no document to reconcile against, when it is known to be gone (every draft is then
+ * held): the file is missing, or (Spec 2045, on a page listing several workspaces) the workspace is
+ * no longer running, so its items left the list.
+ */
+export type DocumentGone = 'file-missing' | 'workspace-stopped';
 
 /** A draft whose item stopped being writable: kept, read-only, until the owner discards it. */
 export interface HeldDraft {
@@ -69,8 +76,8 @@ export function withDraft(ruling: RulingState, id: string, draft: Draft | null, 
 }
 
 /** The writable item a draft is for, or why the draft must be held instead. */
-export function draftTarget(doc: RulingDocument | null, id: string): DecisionItem | HeldReason {
-  if (!doc) return 'file-missing';
+export function draftTarget(doc: RulingDocument | null, id: string, gone: DocumentGone = 'file-missing'): DecisionItem | HeldReason {
+  if (!doc) return gone;
   const matches = doc.items.filter(item => item.id === id);
   if (matches.length === 0) return 'gone';
   if (matches.length > 1) return 'duplicate';
@@ -85,14 +92,14 @@ export function draftTarget(doc: RulingDocument | null, id: string): DecisionIte
  * named. A draft whose submit is in flight waits for the reply. Returns `ruling` itself when nothing
  * changes, so calling it on its own result changes nothing.
  */
-export function reconcile(ruling: RulingState, doc: RulingDocument | null, fileMissing: boolean): RulingState {
-  if (!doc && !fileMissing) return ruling;
+export function reconcile(ruling: RulingState, doc: RulingDocument | null, gone: DocumentGone | null): RulingState {
+  if (!doc && !gone) return ruling;
   let drafts: Map<string, Draft> | null = null;
   const held = [...ruling.held];
   let nextHeldKey = ruling.nextHeldKey;
   for (const [id, draft] of ruling.drafts) {
     if (ruling.submitting.has(id)) continue;
-    const target = draftTarget(doc, id);
+    const target = draftTarget(doc, id, gone ?? undefined);
     if (typeof target === 'string') {
       drafts ??= new Map(ruling.drafts);
       drafts.delete(id);
@@ -122,8 +129,9 @@ export interface RulingStore {
 
 /**
  * Spec 2045: one document's draft store, as the Decisions tab keeps it, for any page that shows its
- * cards. `doc` is the latest document read (null while there is none); `fileMissing` says the file is
- * gone, which holds every draft. A ruling is written through `host.rule`; the document it returns is
+ * cards. `doc` is the latest document read (null while there is none); `gone` says why there is none
+ * when it is known to be gone (the file is missing; the workspace stopped), which holds every draft;
+ * null while there is simply nothing read yet, which keeps them. A ruling is written through `host.rule`; the document it returns is
  * handed to `onDocument` before the draft is cleared, so the card the ruling came from re-renders
  * from that document.
  *
@@ -131,14 +139,14 @@ export interface RulingStore {
  */
 export function useRulingState(
   doc: RulingDocument | null,
-  fileMissing: boolean,
+  gone: DocumentGone | null,
   host: Pick<DecisionsViewHost, 'rule'>,
   onDocument: (doc: DecisionsDocument) => void,
 ): RulingStore {
   const [stored, setRuling] = useState<RulingState>(NO_RULINGS);
   // Adjusting state during render (React's pattern for state derived from new input): the
   // re-render happens before anything is committed, so no frame shows a stale draft.
-  const ruling = reconcile(stored, doc, fileMissing);
+  const ruling = reconcile(stored, doc, gone);
   if (ruling !== stored) setRuling(ruling);
 
   // Edits only reach a card that is not submitting: its controls are read-only while it is.

@@ -29,6 +29,7 @@ export { DECISIONS_POLL_MS } from './hooks/useDecisions.js';
 export { useRulingState } from './components/decisions/rulingState.js';
 export type {
   Draft,
+  DocumentGone,
   DraftEdit,
   HeldDraft,
   HeldReason,

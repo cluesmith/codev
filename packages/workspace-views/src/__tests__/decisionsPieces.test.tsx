@@ -20,7 +20,7 @@ import {
   decisionCardKeys,
   useRulingState,
 } from '../index.js';
-import type { DecisionsViewHost, RulingDocument } from '../index.js';
+import type { DecisionsViewHost, DocumentGone, RulingDocument } from '../index.js';
 import { fakeDecisionsHost } from './fakeHost.js';
 
 afterEach(() => {
@@ -59,11 +59,11 @@ function fullDocument(version: string, ...items: DecisionItem[]): DecisionsDocum
 const setters = new Map<string, (doc: RulingDocument | null) => void>();
 
 /** One workspace's items as a page outside the view would list them: its own host, store and held drafts. */
-function Workspace({ name, host, initial }: { name: string; host: DecisionsViewHost; initial: RulingDocument }) {
+function Workspace({ name, host, initial, gone = 'file-missing' }: { name: string; host: DecisionsViewHost; initial: RulingDocument; gone?: DocumentGone }) {
   const [doc, setDoc] = useState<RulingDocument | null>(initial);
   setters.set(name, setDoc);
   const onDocument = useCallback((next: DecisionsDocument) => setDoc(next), []);
-  const { ruling, handlers, onDiscard, heldDomId } = useRulingState(doc, doc === null, host, onDocument);
+  const { ruling, handlers, onDiscard, heldDomId } = useRulingState(doc, doc === null ? gone : null, host, onDocument);
   return (
     <DecisionsHostProvider host={host}>
       <section aria-label={name}>
@@ -212,6 +212,19 @@ describe('two workspaces with the same item id', () => {
     expect(card('codev', 'Merge PR 51?')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Held drafts in codev' })).not.toBeInTheDocument();
 
+    fireEvent.click(within(held).getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByRole('article', { name: 'Held draft for main-1 in shop api' })).not.toBeInTheDocument();
+  });
+
+  it('holds a draft when its workspace stops, saying so, until it is discarded', () => {
+    render(<Workspace name="shop api" host={fakeDecisionsHost()} initial={openSection('v1', makeItem('main-1', 'Merge PR 321?'))} gone="workspace-stopped" />);
+    fireEvent.change(comment(card('shop api', 'Merge PR 321?')), { target: { value: 'wait for CI' } });
+    // The page's read no longer lists the workspace: there is no document, and it is known to be gone.
+    act(() => setters.get('shop api')?.(null));
+
+    const held = screen.getByRole('article', { name: 'Held draft for main-1 in shop api' });
+    expect(within(held).getByRole('note')).toHaveTextContent('Its workspace is no longer running, so this draft was not sent.');
+    expect(held.querySelector('pre')?.textContent).toBe('wait for CI');
     fireEvent.click(within(held).getByRole('button', { name: 'Discard' }));
     expect(screen.queryByRole('article', { name: 'Held draft for main-1 in shop api' })).not.toBeInTheDocument();
   });

@@ -167,10 +167,12 @@ describe('open decision counts', () => {
 });
 
 describe('ruling inputs', () => {
-  it('reconciles drafts against the whole open section, and holds them when the file is gone', () => {
+  it('reconciles drafts against the whole open section, and holds them when the file or the workspace is gone', () => {
     const ws = decisionsWorkspace('codev', [item('main-1', { currentRuling: 'approve' })]);
-    expect(rulingInputs(ws)).toEqual({ doc: ws.open, fileMissing: false });
-    expect(rulingInputs(decisionsWorkspace('codev', [], { hasFile: false, open: null }))).toEqual({ doc: null, fileMissing: true });
-    expect(rulingInputs(decisionsWorkspace('codev', [], { hasFile: true, open: null, reason: 'EACCES' }))).toEqual({ doc: null, fileMissing: false });
+    expect(rulingInputs(ws)).toEqual({ doc: ws.open, gone: null });
+    expect(rulingInputs(decisionsWorkspace('codev', [], { hasFile: false, open: null }))).toEqual({ doc: null, gone: 'file-missing' });
+    expect(rulingInputs(decisionsWorkspace('codev', [], { hasFile: true, open: null, reason: 'EACCES' }))).toEqual({ doc: null, gone: null });
+    // No longer in the read: it stopped, and its items left the list.
+    expect(rulingInputs(null)).toEqual({ doc: null, gone: 'workspace-stopped' });
   });
 });

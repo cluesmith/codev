@@ -169,6 +169,24 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expect(screen.queryByRole('region', { name: 'Held drafts in alpha' })).toBeNull();
   });
 
+  it('holds an unsent draft when its workspace stops and leaves the read, until discarded', () => {
+    const { rerender, props } = renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1')]),
+      decisionsWorkspace('beta', [item('review-7')]),
+    ]));
+    expand('beta › review-7');
+    act(() => { fireEvent.change(within(rowFor('beta › review-7')).getByRole('textbox'), { target: { value: 'wait for CI' } }); });
+    // beta stopped: the next read lists only alpha.
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]))} />);
+    expect(rows().map((r) => r.querySelector('.codev-site-decision__ref')?.textContent)).toEqual(['alpha › main-1']);
+    const held = screen.getByRole('region', { name: 'Held drafts in beta' });
+    expect(within(held).getByText('beta ›')).toBeInTheDocument();
+    expect(within(held).getByRole('note')).toHaveTextContent('Its workspace is no longer running, so this draft was not sent.');
+    expect(within(held).getByText('wait for CI')).toBeInTheDocument();
+    act(() => { fireEvent.click(within(held).getByRole('button', { name: 'Discard' })); });
+    expect(screen.queryByRole('region', { name: 'Held drafts in beta' })).toBeNull();
+  });
+
   it('says when the first read failed, and when a later one did over the last good list', () => {
     const { rerender, props } = renderPanel(null, {
       snapshot: { data: null, readAt: null, failure: { kind: 'refused', reason: 'Tower answered 500', at: NOW } },

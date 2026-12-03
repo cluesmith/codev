@@ -24,6 +24,7 @@ import type {
   SiteStatus,
 } from '@cluesmith/codev-types';
 import { formatAgeWords } from '@cluesmith/codev-sdk/builder-helpers';
+import type { DocumentGone } from '@cluesmith/codev-workspace-views';
 import { compareText } from './siteOrder.js';
 
 export interface SiteDecisionRow {
@@ -155,9 +156,12 @@ export function openDecisionCounts(decisions: SiteDecisionsReport | null, site: 
 /**
  * What a workspace's draft store (`useRulingState`) is reconciled against: its whole `## Open`
  * section, ruled items included, so a draft whose item was ruled elsewhere is held and worded as
- * the tab words it. `fileMissing` when the read found no file, which holds every draft; an
- * unreadable file is neither, so its drafts wait for the next good read.
+ * the tab words it. `ws` is the workspace's entry in the latest read, or null when the read no
+ * longer lists it (it stopped): its items left the list, so its drafts are held (R3), as they are
+ * when the read found no file. An unreadable file is neither, so its drafts wait for the next good
+ * read.
  */
-export function rulingInputs(ws: SiteDecisionsWorkspace): { doc: Pick<DecisionsDocument, 'items'> | null; fileMissing: boolean } {
-  return { doc: ws.open, fileMissing: ws.hasFile === false };
+export function rulingInputs(ws: SiteDecisionsWorkspace | null): { doc: Pick<DecisionsDocument, 'items'> | null; gone: DocumentGone | null } {
+  if (ws === null) return { doc: null, gone: 'workspace-stopped' };
+  return { doc: ws.open, gone: ws.hasFile === false ? 'file-missing' : null };
 }
