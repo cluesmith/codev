@@ -256,11 +256,32 @@ describe('DecisionsView images (#1938)', () => {
         bodyMarkdown: '<p id="site-hatch" data-x="1" foo="bar" class="kept">para <custom-tag foo="bar">custom text</custom-tag> <marquee>moving text</marquee></p>',
       });
       const para = screen.getByText(/^para/);
-      expect(para.getAttributeNames()).toEqual(['class']);
+      expect(para.getAttributeNames()).toEqual([]);
       expect(para).toHaveTextContent('para custom text moving text');
       const markdown = container.querySelector('.decisions-markdown');
       expect(markdown).not.toBeNull();
       expect(markdown!.querySelector('custom-tag, marquee, [id], [data-x], [foo]')).toBeNull();
+    });
+
+    it('keeps only the class markdown writes, a code block\'s language, so an item cannot dress up as the page', () => {
+      const { container } = show({
+        bodyMarkdown: [
+          '<div class="confirm-dialog-backdrop">a fake dialog</div>',
+          '',
+          '<p><code class="language-ts confirm-dialog">x</code> <span class="language-ts">y</span></p>',
+          '',
+          '```c++',
+          'int x;',
+          '```',
+        ].join('\n'),
+      });
+      const markdown = container.querySelector('.decisions-markdown')!;
+      expect(screen.getByText('a fake dialog')).not.toHaveAttribute('class');
+      expect(screen.getByText('x')).toHaveAttribute('class', 'language-ts');
+      expect(screen.getByText('y')).not.toHaveAttribute('class');
+      expect(markdown.querySelector('pre code')).toHaveAttribute('class', 'language-c++');
+      // The item's own HTML sits inside the renderer's wrapper, which is the card's, not the item's.
+      expect(markdown.querySelector('.codev-artifact-canvas-rendered')!.querySelectorAll('[class]')).toHaveLength(2);
     });
 
     it('keeps everything markdown writes', () => {

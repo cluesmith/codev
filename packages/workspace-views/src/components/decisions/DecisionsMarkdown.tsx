@@ -60,6 +60,13 @@ const ITEM_HTML = {
   ALLOW_DATA_ATTR: false,
 };
 
+/**
+ * The one class markdown writes: a fenced code block's language (`language-ts`), on `<code>`. Any
+ * other class is dropped, so an item cannot take one of the page's own (a fixed, full-screen
+ * dialog backdrop, say) and dress up as the page.
+ */
+const LANGUAGE_CLASS_RE = /^language-/;
+
 /** A table cell's alignment as markdown writes it (`|--:|` → `style="text-align:right"`). */
 const CELL_ALIGN_RE = /^\s*text-align\s*:\s*(left|center|right)\s*;?\s*$/i;
 
@@ -79,6 +86,11 @@ function decisionsHtml(source: string): string {
     if (align) cell.setAttribute('align', align.toLowerCase());
   }
   const page = new DOMParser().parseFromString(DOMPurify.sanitize(rendered.body.innerHTML, ITEM_HTML), 'text/html');
+  for (const element of page.body.querySelectorAll('[class]')) {
+    const kept = element.localName === 'code' ? [...element.classList].filter(name => LANGUAGE_CLASS_RE.test(name)) : [];
+    if (kept.length > 0) element.className = kept.join(' ');
+    else element.removeAttribute('class');
+  }
   for (const image of page.querySelectorAll('img')) {
     const src = image.getAttribute('src')?.trim() ?? '';
     if (EXTERNAL_LINK_RE.test(src)) continue;
