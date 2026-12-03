@@ -20,7 +20,8 @@
   "dependencies": {
     "@cluesmith/codev-artifact-canvas": "workspace:*",
     "@cluesmith/codev-sdk": "workspace:*",
-    "@cluesmith/codev-types": "workspace:*"
+    "@cluesmith/codev-types": "workspace:*",
+    "dompurify": "^3.2.0"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.6.0",
