@@ -26,6 +26,8 @@ Run `porch next {{project_id}}`. If the response is `gate_pending`, you have alr
 
 Otherwise (`tasks` response — this is your first run), continue with the steps below.
 
+{{> protocols/pre-review-plan.md}}
+
 ## Process
 
 ### 1. Read the Issue

@@ -20,6 +20,8 @@ Fix the bug with the minimum change, and add a regression test that pins it.
 
 Commit with explicit staged paths and the messages `[Bugfix #{{issue.number}}] Fix: <brief description>` and `[Bugfix #{{issue.number}}] Test: <what the regression test pins>`.
 
+{{> protocols/pre-review-implement.md}}
+
 ## When you finish
 
 - **Fix and tests committed and passing:** run the `porch done` command porch gives you below.
