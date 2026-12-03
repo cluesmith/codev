@@ -36,13 +36,13 @@ const readLf = (file: string) => fs.readFileSync(file, 'utf-8').replace(/\r\n/g,
 
 const countLine = (text: string, line: string) => text.split('\n').filter((l) => l === line).length;
 
-/** The `- **Name** — …` items of the `## Focus Areas` section, in order. */
+/** The top-level `- ` items of the `## Focus Areas` section, in order, bold or not. */
 function focusAreaItems(text: string): string[] {
   const start = text.indexOf('\n## Focus Areas\n');
   if (start === -1) throw new Error('no "## Focus Areas" section');
   const body = text.slice(start + 1).split('\n').slice(1);
   const end = body.findIndex((l) => /^#{1,6}\s/.test(l));
-  return (end === -1 ? body : body.slice(0, end)).filter((l) => l.startsWith('- **'));
+  return (end === -1 ? body : body.slice(0, end)).filter((l) => l.startsWith('- '));
 }
 
 describe('#2063 the spec and plan review prompts ask what can be cut', () => {

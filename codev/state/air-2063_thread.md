@@ -15,3 +15,14 @@
   The SDK is mocked; no real review runs. Everything is read as LF.
 - Existing guards on these files (Spec 1280 no-deletion baselines, Spec 746 baked-decisions) only
   forbid deletions, so the addition passes them without touching baselines.
+
+## PR #2064
+
+- CMAP: codex REQUEST_CHANGES, claude APPROVE.
+- Codex's only issue: branch seven commits behind main. Not acted on: those commits are Tower-page
+  work (#2060) with no overlap with consult or the prompts, and GitHub reports the PR MERGEABLE
+  (BLOCKED on review, not BEHIND).
+- Claude's notes: took the third (Focus Areas helper now counts every `- ` item, not only bold
+  ones). Left the unmocked codex binary lookup (same real path the codex lane tests use). Flagged
+  to the architect, not changed: the plan-review line says "the spec does not need" four lines
+  above "do not re-litigate spec decisions". That is the owner's ruled wording.
