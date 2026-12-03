@@ -118,7 +118,9 @@ const LAST_DATA = Date.parse('2026-12-02T11:59:00.000Z');
 let tmpDir: string;
 
 beforeEach(() => {
-  tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'site-agents-')));
+  // Tower's own spelling of a workspace (on Windows the long name of the runner's 8.3 temp folder,
+  // RUNNER~1), so the builders rows, worktree paths and expectations all match what Tower registers.
+  tmpDir = normalizeWorkspacePath(fs.mkdtempSync(path.join(os.tmpdir(), 'site-agents-')));
   dbState.globalDbPath = path.join(tmpDir, 'global.db');
   spawned.calls.length = 0;
   forge.calls.length = 0;
@@ -209,8 +211,7 @@ function writeBuilderRows(workspacePath: string, rows: Array<{ worktree: string;
 }
 
 function sources(list: StandInWorkspace[], cache = new OverviewCache()): SiteAgentsSources {
-  // Keyed the way Tower keys its terminals (workspaceKey): on Windows that expands a temp folder's
-  // 8.3 short name (RUNNER~1), so a raw path would miss.
+  // Keyed the way Tower keys its terminals (workspaceKey).
   const byPath = new Map(list.map((w) => [workspaceKey(w.source.workspacePath), w.terminals]));
   return {
     workspaces: async () => list.map((w) => w.source),
