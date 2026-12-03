@@ -1,7 +1,7 @@
 id: bugfix-2066
 title: architect-on-its-first-launch-
 protocol: bugfix
-phase: investigate
+phase: fix
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-03T23:48:29.375Z'
-updated_at: '2026-12-03T23:48:29.376Z'
+updated_at: '2026-12-03T23:56:27.438Z'
