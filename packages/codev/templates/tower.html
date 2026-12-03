@@ -592,6 +592,24 @@
       outline-offset: -2px;
     }
 
+    /* What a tab's label carries (Issue #2060): the open decisions' count, the teams' "N asking" chip. */
+    .site-tab-count {
+      display: inline-block;
+      margin-left: 2px;
+      padding: 0 7px;
+      border-radius: 9px;
+      background: var(--bg-tertiary);
+      color: var(--text-primary);
+      font-size: 12px;
+      line-height: 18px;
+      white-space: nowrap;
+    }
+
+    .site-tab-count--asking {
+      background: #3a2c12;
+      color: #f2b04a;
+    }
+
     .site-tab-panel {
       flex: 1 1 auto;
       min-height: 0;
@@ -665,16 +683,32 @@
       }
     }
 
-    /* The Site tab's escape hatch (Spec 2045 R19b): the page's own plain list of the workspaces,
-       shown when the pane's Site view cannot be. */
-    .site-hatch {
+    /* Four tabs fit at 360px without scrolling sideways (Issue #2060); a label too long still wraps. */
+    @media (max-width: 480px) {
+      .site-tabs {
+        flex-wrap: wrap;
+        gap: 0;
+        padding: 0 4px;
+      }
+
+      .site-tab {
+        padding: 10px 7px;
+        font-size: 14px;
+      }
+    }
+
+    /* The escape hatch (Spec 2045 R19b): the page's own plain list of the teams, on Overview, shown
+       when the pane's Site view cannot be; the Decisions and Teams tabs then say where it is. */
+    .site-hatch,
+    .site-hatch-elsewhere {
       padding: 24px 32px;
       display: flex;
       flex-direction: column;
       gap: 12px;
     }
 
-    .site-hatch[hidden] {
+    .site-hatch[hidden],
+    .site-hatch-elsewhere[hidden] {
       display: none;
     }
 
@@ -777,6 +811,39 @@
       overflow-wrap: anywhere;
     }
 
+    /* At a phone's width a table row's cells stack, each after its column's name (`data-label`), so
+       no table is wider than its tab (Issue #2060: no tab scrolls sideways at 360px). */
+    @media (max-width: 480px) {
+      .machine-table thead {
+        display: none;
+      }
+
+      .machine-table,
+      .machine-table tbody,
+      .machine-table tr,
+      .machine-table td {
+        display: block;
+      }
+
+      .machine-table tr {
+        padding: 6px 0;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .machine-table td {
+        padding: 2px 4px;
+        border-bottom: none;
+        overflow-wrap: anywhere;
+      }
+
+      .machine-table td[data-label]::before {
+        content: attr(data-label) ": ";
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+    }
+
     .figure-unavailable {
       color: #eab308;
     }
@@ -792,8 +859,9 @@
       }
     }
   </style>
-  <!-- The Site Manager pane (Spec 2041) and the Site tab's view (Spec 2045), built from apps/web. Without it the left pane
-       says how to reach the Site Manager, and the Site tab shows the page's own list of the workspaces. -->
+  <!-- The Site Manager pane (Spec 2041) and the Site view (Spec 2045, Issue #2060: the Overview, Decisions and Teams tabs),
+       built from apps/web. Without it the left pane says how to reach the Site Manager, and Overview shows the page's own
+       list of the teams. -->
   <link rel="stylesheet" href="pane/site-manager-pane.css">
   <script src="pane/site-manager-pane.js" defer></script>
 </head>
@@ -828,12 +896,22 @@
     <div class="tabs-column" id="tabs-column">
       <div class="site-tabs" id="site-tabs" role="tablist" aria-label="Tower"></div>
 
-      <div class="site-tab-panel" id="site-tab-panel-site" role="tabpanel" aria-labelledby="site-tab-site" tabindex="0">
+      <div class="site-tab-panel" id="site-tab-panel-overview" role="tabpanel" aria-labelledby="site-tab-overview" tabindex="0">
         <div id="site-view"></div>
         <section class="site-hatch" id="site-hatch" aria-labelledby="site-hatch-reason" hidden>
           <p class="site-hatch-reason" id="site-hatch-reason"></p>
           <div id="site-hatch-list"></div>
         </section>
+      </div>
+
+      <div class="site-tab-panel" id="site-tab-panel-decisions" role="tabpanel" aria-labelledby="site-tab-decisions" tabindex="0" hidden>
+        <div id="site-decisions-view"></div>
+        <section class="site-hatch-elsewhere" hidden><p class="site-hatch-reason"></p></section>
+      </div>
+
+      <div class="site-tab-panel" id="site-tab-panel-workspaces" role="tabpanel" aria-labelledby="site-tab-workspaces" tabindex="0" hidden>
+        <div id="site-workspaces-view"></div>
+        <section class="site-hatch-elsewhere" hidden><p class="site-hatch-reason"></p></section>
       </div>
 
       <div class="site-tab-panel" id="site-tab-panel-machine" role="tabpanel" aria-labelledby="site-tab-machine" tabindex="0" hidden>
@@ -866,9 +944,18 @@
   <div class="toast-container" id="toast-container"></div>
 
   <script>
+    // The noun the page shows for a workspace (Issue #2060, the owner's ruling: a workspace's
+    // architects and builders are a team). Its twin is SITE_NOUN in apps/web/src/site/siteNoun.ts,
+    // which words the Site view; apps/web's siteNoun.test.ts fails when the two disagree.
+    const SITE_NOUN = { one: 'team', many: 'teams' };
+
+    function capitalized(word) {
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    }
+
     // State
     // The workspaces from the latest GET /api/status, running and stopped; null before its first
-    // answer. Only the Site tab's escape hatch lists them (Spec 2045 R19b): the Site view reads its own.
+    // answer. Only the escape hatch lists them (Spec 2045 R19b): the Site view reads its own.
     let statusInstances = null;
     // From GET /api/status (Issue #1914): Tower's own answer to "did this page's requests come
     // through Codev Cloud?", which picks how openIde opens the workbench. Whether the IDE is
@@ -1035,7 +1122,7 @@
 
     // One event from Tower's stream. Any event may mean an agent or a workspace changed, so the Site
     // view reads its agents again. overview-changed comes with every agent's state change and every
-    // held-mail change (Spec 1595): it refreshes the Site tab and nothing else, never a toast or a
+    // held-mail change (Spec 1595): it refreshes the Site view and nothing else, never a toast or a
     // browser notification (Spec 2045 R15). Every other event is shown, as before.
     function handleTowerEvent(data) {
       if (data.type === 'connected') {
@@ -1169,7 +1256,8 @@
     async function launchPath(workspacePath) {
       try {
         const result = await startWorkspace(workspacePath);
-        showToast(result.adopted ? 'Codev adopted! Workspace launching...' : 'Workspace launching...', 'success');
+        const launching = `${capitalized(SITE_NOUN.one)} launching...`;
+        showToast(result.adopted ? `Codev adopted! ${launching}` : launching, 'success');
       } catch (err) {
         showToast('Failed to launch: ' + err.message, 'error');
       }
@@ -1249,7 +1337,7 @@
       }
       if (generation !== peersGeneration) return;
       renderPeers(state);
-      // Its two warnings about this Tower are also in the Site tab's machine line (Spec 2045 R1, R14).
+      // Its two warnings about this Tower are also in the Overview's machine line (Spec 2045 R1, R14).
       lastPeerWarnings = peerWarnings(state);
       updateSiteView({ peers: lastPeerWarnings });
     }
@@ -1704,8 +1792,9 @@
     // this page's status poll and opens no event stream of its own. Without that script the left
     // pane says how to reach the Site Manager.
     //
-    // The right pane is a tab bar over machine-level tabs, each one entry in SITE_TABS. Site is the
-    // same script's Site view (Spec 2045), with the page's own escape hatch when it cannot be shown;
+    // The right pane is a tab bar over machine-level tabs, each one entry in SITE_TABS. Overview,
+    // Decisions and Teams are the same script's Site view (Spec 2045, Issue #2060), one view drawn
+    // into the three panels, with the page's own escape hatch on Overview when it cannot be shown;
     // Machine shows ./api/site, and the Peers panel below it.
 
     // ?pane=manager or ?pane=tabs shows that pane alone; any other value shows both.
@@ -1795,19 +1884,24 @@
       document.getElementById('site-manager-missing').hidden = false;
     }
 
-    // --- The Site tab (Spec 2045) -----------------------------------------------
+    // --- The Site view: Overview, Decisions and Teams (Spec 2045, Issue #2060) ---------
     //
     // The Site view is the pane script's second part (codevSiteManagerPane.site), mounted into the
-    // Site tab, also with ?pane=tabs where the Site Manager's own pane is not attached. The page
-    // hands it what the page already reads (the ./api/site reading, Codev Cloud's status, the Peers
-    // panel's warnings, whether the tab is shown, whether the event stream is up) and a nudge per
-    // event; the view reads the site's agents and open decisions itself.
+    // three tabs' panels, also with ?pane=tabs where the Site Manager's own pane is not attached. The
+    // page hands it what the page already reads (the ./api/site reading, Codev Cloud's status, the
+    // Peers panel's warnings, which tab is selected and whether the tabs are shown, whether the
+    // event stream is up) and a nudge per event; the view reads the site's agents and open
+    // decisions itself, and says what the Decisions and Teams labels carry (showSiteTabCounts).
     //
-    // The escape hatch (R19b): this page is the person's way in to every workspace, and remotely
-    // their only door, so when the pane's script is missing, offers no Site view, or its mount or an
-    // update throws, the Site tab shows the page's own plain list instead: the running workspaces,
-    // each a link to its dashboard in another tab, and the stopped ones each with Start. No tree,
-    // no decisions, no icons. Nothing the view does can take the right pane down.
+    // The escape hatch (R19b): this page is the person's way in to every team, and remotely their
+    // only door, so when the pane's script is missing, offers no Site view, or its mount or an
+    // update throws, Overview shows the page's own plain list instead: the running teams, each a
+    // link to its dashboard in another tab, and the stopped ones each with Start. No tree, no
+    // decisions, no icons; the Decisions and Teams tabs say why, and that the list is on Overview.
+    // Nothing the view does can take the right pane down.
+
+    // The tabs the view draws, and the element each is drawn into.
+    const VIEW_TABS = ['overview', 'decisions', 'workspaces'];
 
     let siteViewMounted = false;
     // Why the Site view could not be shown; null while it is (or before the pane's script is known).
@@ -1834,10 +1928,15 @@
         return;
       }
       try {
-        site.mount(document.getElementById('site-view'), {
+        site.mount({
+          overview: document.getElementById('site-view'),
+          decisions: document.getElementById('site-decisions-view'),
+          workspaces: document.getElementById('site-workspaces-view'),
+        }, {
           openIde,
           startWorkspace,
           selectTab: showSiteTabFocused,
+          showTabCounts: showSiteTabCounts,
           // A failure React reports after mounting (a render no section's boundary caught).
           showFallback: showSiteHatch,
         });
@@ -1879,6 +1978,7 @@
         cloud: cloudForSiteView(lastCloudStatus),
         peers: lastPeerWarnings,
         shown: siteTabShown(),
+        tab: activeSiteTab,
         streamConnected,
       };
     }
@@ -1900,14 +2000,21 @@
       }
       siteViewMounted = false;
       siteHatchReason = reason;
-      document.getElementById('site-view').hidden = true;
+      for (const id of ['site-view', 'site-decisions-view', 'site-workspaces-view']) document.getElementById(id).hidden = true;
       document.getElementById('site-hatch').hidden = false;
+      for (const elsewhere of document.querySelectorAll('.site-hatch-elsewhere')) elsewhere.hidden = false;
+      // The labels' counts were the view's: with it gone, they are not known.
+      showSiteTabCounts({ decisions: null, workspaces: null });
       renderSiteHatch();
     }
 
     function renderSiteHatch() {
       if (siteHatchReason === null) return;
-      document.getElementById('site-hatch-reason').textContent = `The Site view could not be shown: ${siteHatchReason}`;
+      const why = `The Site view could not be shown: ${siteHatchReason}`;
+      document.getElementById('site-hatch-reason').textContent = why;
+      for (const note of document.querySelectorAll('.site-hatch-elsewhere .site-hatch-reason')) {
+        note.textContent = `${why}. Overview lists the ${SITE_NOUN.many}.`;
+      }
       const listHtml = siteHatchHtml(statusInstances);
       if (listHtml === siteHatchListHtml) return;
       siteHatchListHtml = listHtml;
@@ -1917,23 +2024,23 @@
     // The hatch's list from GET /api/status's instances (null before its first answer). Each path
     // rides a data attribute, never an inline JS string (Spec 1658 M8).
     function siteHatchHtml(instances) {
-      if (instances === null) return '<p class="site-hatch-note">Reading the workspaces…</p>';
+      if (instances === null) return `<p class="site-hatch-note">Reading the ${SITE_NOUN.many}…</p>`;
       const running = instances.filter((i) => i.running);
       const stopped = instances.filter((i) => !i.running);
       const runningList = running.length === 0
-        ? '<p class="site-hatch-note">No workspace is running.</p>'
+        ? `<p class="site-hatch-note">No ${SITE_NOUN.one} is running.</p>`
         : `<ul class="site-hatch-list">${running.map((i) => `
           <li><a href="${escapeHtml(relUrl(i.proxyUrl))}" target="_blank" rel="noopener" title="${escapeHtml(i.workspacePath)}">${escapeHtml(i.workspaceName)}</a></li>`).join('')}
         </ul>`;
       const stoppedList = stopped.length === 0 ? '' : `
-        <h2 class="section-header">Stopped workspaces</h2>
+        <h2 class="section-header">Stopped ${SITE_NOUN.many}</h2>
         <ul class="site-hatch-list">${stopped.map((i) => `
           <li>
             <span title="${escapeHtml(i.workspacePath)}">${escapeHtml(i.workspaceName)}</span>
             <button type="button" class="btn btn-small btn-primary" aria-label="Start ${escapeHtml(i.workspaceName)}" data-workspace-path="${escapeHtml(i.workspacePath)}" onclick="launchPath(this.dataset.workspacePath)">Start</button>
           </li>`).join('')}
         </ul>`;
-      return `<h2 class="section-header">Running workspaces</h2>${runningList}${stoppedList}`;
+      return `<h2 class="section-header">Running ${SITE_NOUN.many}</h2>${runningList}${stoppedList}`;
     }
 
     // --- The divider and the narrow-screen switch -----------------------------
@@ -2019,38 +2126,45 @@
       syncSiteShown();
     }
 
-    // Whether the Site tab can be seen: the decisions read runs only while it can (R4).
+    // Whether one of the view's tabs can be seen: with the selected tab, what the view needs to
+    // run its decisions read only on Overview and Decisions (R4).
     function siteTabShown() {
-      return activeSiteTab === 'site' && tabsShown();
+      return VIEW_TABS.includes(activeSiteTab) && tabsShown();
     }
 
     let siteShownSent = null;
+    let siteTabSent = null;
 
     function syncSiteShown() {
       const shown = siteTabShown();
-      if (shown === siteShownSent) return;
+      if (shown === siteShownSent && activeSiteTab === siteTabSent) return;
       siteShownSent = shown;
-      updateSiteView({ shown });
+      siteTabSent = activeSiteTab;
+      updateSiteView({ shown, tab: activeSiteTab });
     }
 
     // --- The tabs ---------------------------------------------------------------
 
-    // The machine-level tabs, in order: { id, label, render(panel), onShow(panel), onHide(panel) },
-    // each function optional. A later tab is one more entry. Site's and Machine's panels are in the
-    // page; any other tab's panel is made when it is registered, and filled by its render when first
-    // shown.
+    // The machine-level tabs, in order: { id, label, count, countKind, render(panel), onShow(panel),
+    // onHide(panel) }, each but id and label optional. A later tab is one more entry. The panels of
+    // the view's three tabs and Machine's are in the page; any other tab's panel is made when it is
+    // registered, and filled by its render when first shown. `count` is what the label carries
+    // (showSiteTabCounts), drawn as a number or, with countKind 'asking', as the asking chip.
     const SITE_TABS = [
-      { id: 'site', label: 'Site', onShow: showSiteTab, onHide: hideSiteTab },
+      { id: 'overview', label: 'Overview', onShow: showSiteTab, onHide: hideSiteTab },
+      { id: 'decisions', label: 'Decisions', count: null, onShow: showSiteTab, onHide: hideSiteTab },
+      { id: 'workspaces', label: capitalized(SITE_NOUN.many), count: null, countKind: 'asking', onShow: showSiteTab, onHide: hideSiteTab },
       { id: 'machine', label: 'Machine', render: renderMachineTab, onShow: showMachineTab, onHide: hideMachineTab },
     ];
 
-    // The active tab, remembered per browser; Site when there is none, it cannot be read, or it
+    // The active tab, remembered per browser; Overview when there is none, it cannot be read, or it
     // names a tab that no longer exists.
     const SITE_TAB_KEY = 'codev-tower-tab';
 
-    // Spec 2045 R18: Home is now Site, so a tab remembered from before the rename reads as Site.
+    // Spec 2045 R18, Issue #2060: Home became Site, and Site became Overview, so a tab remembered
+    // from before either reads as Overview.
     function rememberedSiteTab(stored) {
-      return stored === 'home' ? 'site' : stored;
+      return stored === 'home' || stored === 'site' ? 'overview' : stored;
     }
 
     const siteTabs = [];
@@ -2093,8 +2207,27 @@
       document.getElementById('site-tabs').innerHTML = siteTabs.map((t) => {
         const selected = t.id === activeSiteTab;
         return `<button type="button" role="tab" class="site-tab" id="site-tab-${t.id}" data-site-tab="${t.id}"
-          aria-controls="site-tab-panel-${t.id}" aria-selected="${selected}" tabindex="${selected ? 0 : -1}">${escapeHtml(t.label)}</button>`;
+          aria-controls="site-tab-panel-${t.id}" aria-selected="${selected}" tabindex="${selected ? 0 : -1}">${siteTabLabelHtml(t)}</button>`;
       }).join('');
+    }
+
+    // A tab's label, with what it carries: "Decisions 3", "Teams" and the "2 asking" chip.
+    function siteTabLabelHtml(tab) {
+      if (!tab.count) return escapeHtml(tab.label);
+      const kind = tab.countKind === 'asking' ? ' site-tab-count--asking' : '';
+      return `${escapeHtml(tab.label)} <span class="site-tab-count${kind}">${escapeHtml(tab.count)}</span>`;
+    }
+
+    // What the Decisions and Teams labels carry, from the Site view (Issue #2060): null for nothing.
+    // Only a label that changes is redrawn, so a focused tab keeps its focus.
+    function showSiteTabCounts(counts) {
+      for (const id of ['decisions', 'workspaces']) {
+        const tab = siteTabs.find((t) => t.id === id);
+        const count = typeof counts[id] === 'string' && counts[id] !== '' ? counts[id] : null;
+        if (!tab || tab.count === count) continue;
+        tab.count = count;
+        document.getElementById(`site-tab-${id}`).innerHTML = siteTabLabelHtml(tab);
+      }
     }
 
     function selectSiteTab(id) {
@@ -2116,6 +2249,7 @@
         if (tab.render) tab.render(panel);
       }
       if (tab.onShow) tab.onShow(panel);
+      syncSiteShown();
       try {
         localStorage.setItem(SITE_TAB_KEY, tab.id);
       } catch (e) {
@@ -2139,11 +2273,12 @@
       document.getElementById(`site-tab-${siteTabs[next].id}`).focus();
     }
 
-    // --- Site status: the Site tab's machine line and the Machine tab -----------
+    // --- Site status: the Overview's machine line and the Machine tab -----------
 
-    // ./api/site is read at once when the Site tab or the Machine tab is shown, then this often while
-    // either is shown and the browser tab is visible, and never otherwise. The Site view's machine
-    // line and the Machine tab draw the same reading.
+    // ./api/site is read at once when one of the view's tabs or the Machine tab is shown, then this
+    // often while one is shown and the browser tab is visible, and never otherwise. The Overview's
+    // machine line and the Machine tab draw the same reading, and the Teams tab's stopped teams take
+    // their open decisions from it.
     const SITE_REFRESH_MS = 10000;
     let siteStatus = null;
     let siteStatusAt = null;
@@ -2182,7 +2317,7 @@
     }
 
     function refreshSiteIfShown() {
-      if ((activeSiteTab === 'site' || activeSiteTab === 'machine') && tabsShown()) refreshSite();
+      if ((VIEW_TABS.includes(activeSiteTab) || activeSiteTab === 'machine') && tabsShown()) refreshSite();
     }
 
     function startSitePolling() {
@@ -2200,12 +2335,10 @@
 
     function showSiteTab() {
       startSitePolling();
-      syncSiteShown();
     }
 
     function hideSiteTab() {
       stopSitePolling();
-      syncSiteShown();
     }
 
     function showMachineTab() {
@@ -2276,9 +2409,9 @@
           ...v.workspaces.map(workspaceName),
         ];
         const space = v.free === null || v.total === null
-          ? `<td colspan="2">${unavailableHtml(v.reason)}</td>`
-          : `<td>${escapeHtml(formatBytes(v.free))}</td><td>${escapeHtml(formatBytes(v.total))}</td>`;
-        return `<tr><td class="path">${escapeHtml(v.path)}</td>${space}<td>${escapeHtml(holds.join(', ') || 'nothing known')}</td></tr>`;
+          ? `<td colspan="2" data-label="Free and size">${unavailableHtml(v.reason)}</td>`
+          : `<td data-label="Free">${escapeHtml(formatBytes(v.free))}</td><td data-label="Size">${escapeHtml(formatBytes(v.total))}</td>`;
+        return `<tr><td class="path" data-label="Volume">${escapeHtml(v.path)}</td>${space}<td data-label="Holds">${escapeHtml(holds.join(', ') || 'nothing known')}</td></tr>`;
       }).join('');
       parts.push(`
         <section aria-labelledby="machine-disks-heading">
@@ -2300,19 +2433,19 @@
           ? escapeHtml(w.repository)
           : `none (${escapeHtml(w.repositoryReason || 'no reason given')})`;
         return `<tr data-workspace="${escapeHtml(w.path)}">
-          <td>${escapeHtml(w.name)}<div class="path">${escapeHtml(w.path)}</div></td>
-          <td>${w.running ? 'running' : 'stopped'}</td>
-          <td>${escapeHtml(agents)}</td>
-          <td>${rssOf(w.path)}</td>
-          <td class="path">${repository}</td>
+          <td data-label="${capitalized(SITE_NOUN.one)}">${escapeHtml(w.name)}<div class="path">${escapeHtml(w.path)}</div></td>
+          <td data-label="State">${w.running ? 'running' : 'stopped'}</td>
+          <td data-label="Agents">${escapeHtml(agents)}</td>
+          <td data-label="Memory">${rssOf(w.path)}</td>
+          <td class="path" data-label="Repository">${repository}</td>
         </tr>`;
       }).join('');
       parts.push(`
         <section aria-labelledby="machine-workspaces-heading">
-          <h2 class="section-header" id="machine-workspaces-heading">Workspaces</h2>
-          ${site.workspaces.length === 0 ? '<p class="machine-meta">Tower knows no workspaces.</p>' : `
+          <h2 class="section-header" id="machine-workspaces-heading">${capitalized(SITE_NOUN.many)}</h2>
+          ${site.workspaces.length === 0 ? `<p class="machine-meta">Tower knows no ${SITE_NOUN.many}.</p>` : `
           <table class="machine-table">
-            <thead><tr><th>Workspace</th><th>State</th><th>Agents</th><th>Memory</th><th>Repository</th></tr></thead>
+            <thead><tr><th>${capitalized(SITE_NOUN.one)}</th><th>State</th><th>Agents</th><th>Memory</th><th>Repository</th></tr></thead>
             <tbody>${workspaceRows}</tbody>
           </table>`}
         </section>`);
@@ -2325,7 +2458,7 @@
         else signedIn = `not checked${h.reason && h.installed !== null ? ` (${escapeHtml(h.reason)})` : ''}`;
         const checked = h.checkedAt ? escapeHtml(new Date(h.checkedAt).toLocaleString()) : 'not yet';
         const failed = h.error ? `<div class="figure-unavailable">last check failed: ${escapeHtml(h.error)}</div>` : '';
-        return `<tr data-harness="${escapeHtml(h.name)}"><td>${escapeHtml(h.name)}</td><td>${installed}</td><td>${signedIn}</td><td>${checked}${failed}</td></tr>`;
+        return `<tr data-harness="${escapeHtml(h.name)}"><td data-label="Harness">${escapeHtml(h.name)}</td><td data-label="Installed">${installed}</td><td data-label="Signed in">${signedIn}</td><td data-label="Checked">${checked}${failed}</td></tr>`;
       }).join('');
       parts.push(`
         <section aria-labelledby="machine-codev-heading">

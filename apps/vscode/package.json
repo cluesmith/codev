@@ -285,7 +285,7 @@
       },
       {
         "command": "codev.refreshTeam",
-        "title": "Codev: Refresh Team",
+        "title": "Codev: Refresh People",
         "icon": "$(refresh)"
       },
       {
@@ -1389,7 +1389,7 @@
         { "id": "codev.backlog", "name": "Backlog", "when": "codev.hasWorkspace" },
         { "id": "codev.pullRequests", "name": "Pull Requests", "when": "codev.hasWorkspace", "visibility": "collapsed" },
         { "id": "codev.recentlyClosed", "name": "Recently Closed", "when": "codev.hasWorkspace", "visibility": "collapsed" },
-        { "id": "codev.team", "name": "Team", "when": "codev.teamEnabled && codev.hasWorkspace", "visibility": "collapsed" },
+        { "id": "codev.team", "name": "People", "when": "codev.teamEnabled && codev.hasWorkspace", "visibility": "collapsed" },
         { "id": "codev.status", "name": "Status", "when": "codev.hasWorkspace || codev.ideMode", "visibility": "collapsed" }
       ],
       "codevPanel": [

@@ -1,10 +1,12 @@
 /**
- * Spec 2045 Phase 6: the Site view put together, and the pane API's `site` methods.
+ * Spec 2045 Phase 6, Issue #2060: the Site view put together, and the pane API's `site` methods.
  *
- * - The layout, top to bottom: the machine line, Decisions, Workspaces, the footer (R17).
- * - "Machine details" selects the page's Machine tab (R1); Start goes through the page and re-reads.
- * - Tower unreachable (the page's stream down and the latest read reaching nothing) is said once,
- *   not by each read (R13a).
+ * - Overview in the view's own element; Decisions, and Teams with the footer (R17), in the page's
+ *   panels; the decisions read on Overview and Decisions only; the tab labels' counts.
+ * - Each Overview row lands on its row in its tab; headings and "Machine details" select tabs (R1);
+ *   Start goes through the page and re-reads.
+ * - Tower unreachable (the page's stream down and the latest read reaching nothing) is said once on
+ *   each tab, not by each read (R13a).
  * - A section that cannot be drawn says so, and the others stay.
  * - `codevSiteManagerPane.site`: mount, update, nudge, and their refusals.
  */
@@ -21,7 +23,7 @@ import type { SiteReads, SiteReadsState } from '../../src/site/siteReads.js';
 import type { AgeClock } from '../../src/site/ageClock.js';
 import { createExpansionMemory } from '../../src/site/siteExpansion.js';
 import { createSiteManagerPaneApi } from '../../src/pane/paneApi.js';
-import { agentsReport, decisionsReport, decisionsWorkspace, item, NOW, workspace } from './fixtures.js';
+import { agentsReport, ago, architect, DAY, decisionsReport, decisionsWorkspace, item, NOW, served, workspace } from './fixtures.js';
 
 /** A `SiteReads` whose state the test sets. */
 function fakeReads(initial: Partial<SiteReadsState> = {}) {
@@ -58,6 +60,7 @@ function hostDouble() {
     openIde: vi.fn<(folder: string) => void>(),
     startWorkspace: vi.fn<(path: string) => Promise<void>>(async () => {}),
     selectTab: vi.fn<(id: string) => void>(),
+    showTabCounts: vi.fn<SiteViewHost['showTabCounts']>(),
     showFallback: vi.fn<(reason: string) => void>(),
   } satisfies SiteViewHost;
 }
@@ -79,62 +82,175 @@ function siteStatus(): SiteStatus {
   } as unknown as SiteStatus;
 }
 
+/** The page's panels for the Decisions and Teams tabs, in the document as the page's are. */
+function pagePanels() {
+  const decisions = document.createElement('div');
+  const workspaces = document.createElement('div');
+  document.body.append(decisions, workspaces);
+  return { decisions, workspaces };
+}
+
 function renderView(reads = fakeReads(), input: SiteInputStore = createSiteInputStore()) {
   const host = hostDouble();
+  const panels = pagePanels();
   const view = render(
-    <SiteView host={host} input={input} reads={reads} clock={fixedClock} expansion={createExpansionMemory(null)} />,
+    <SiteView host={host} input={input} reads={reads} clock={fixedClock} expansion={createExpansionMemory(null)} panels={panels} />,
   );
-  return { ...view, host, reads, input };
+  return { ...view, host, reads, input, panels, overview: view.container };
 }
 
 afterEach(() => {
   cleanup();
+  document.body.innerHTML = '';
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
-describe('Spec 2045 Phase 6: the Site view', () => {
-  it('lays out the machine line, Decisions, Workspaces and the footer, top to bottom', () => {
+/** alpha (its architect asking, one decision open), beta (idle), gamma stopped with an open decision. */
+function siteReads(): ReturnType<typeof fakeReads> {
+  return fakeReads({
+    agents: {
+      data: agentsReport([
+        workspace('alpha', { architects: [architect('main', { agentState: served('needs-input', { needsInput: { kind: 'permission', tool: 'Bash', summary: 'npm test' } }) })] }),
+        workspace('beta', { architects: [architect('main', { agentState: served('idle', { since: ago(2 * DAY) }), lastDataAt: ago(2 * DAY) })] }),
+        workspace('gamma', { running: false }),
+      ]),
+      readAt: NOW,
+      failure: null,
+    },
+    decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1')]), decisionsWorkspace('beta', [])]), readAt: NOW, failure: null },
+  });
+}
+
+describe('Issue #2060: the Site view across the Overview, Decisions and Teams tabs', () => {
+  it('draws Overview in its own element, and Decisions and Teams (with the footer) into the page\'s panels', () => {
     const reads = fakeReads({
       agents: { data: agentsReport([workspace('alpha')]), readAt: NOW, failure: null },
       decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]), readAt: NOW, failure: null },
     });
     const input = createSiteInputStore();
     input.update({ reading: { site: siteStatus(), readAt: new Date(NOW).toISOString() }, shown: true });
-    const { container } = renderView(reads, input);
-    const order = [...container.querySelectorAll('.codev-site-machine, .codev-site-decisions, .codev-site-workspaces, .codev-site-footer')]
-      .map((el) => el.className.split(' ')[0]);
-    expect(order).toEqual(['codev-site-machine', 'codev-site-decisions', 'codev-site-workspaces', 'codev-site-footer']);
-    expect(screen.getByRole('list', { name: 'The machine' })).toHaveTextContent('Load 5.6 of 18 CPUs');
-    expect(screen.getByRole('list', { name: 'States' })).toHaveTextContent('WorkingAskingIdleStopped');
-    expect(screen.getByText('To add, stop, restart or remove a workspace, ask the Site Manager on the left.')).toBeInTheDocument();
+    const { overview, panels } = renderView(reads, input);
+    const headings = [...overview.querySelectorAll('.codev-site-overview__block h2')].map((h) => h.textContent);
+    expect(headings).toEqual(['Decisions · 1 open', 'Teams · 1 running · 0 stopped', 'Machine']);
+    expect(within(overview).getByRole('list', { name: 'The machine' })).toHaveTextContent('Load 5.6 of 18 CPUs');
+    expect(overview.querySelector('.codev-site-decisions, .codev-site-workspaces, .codev-site-footer')).toBeNull();
+    expect(panels.decisions.querySelector('.codev-site-decisions')).not.toBeNull();
+    const order = [...panels.workspaces.querySelectorAll('.codev-site-workspaces, .codev-site-footer')].map((el) => el.className);
+    expect(order).toEqual(['codev-site-workspaces', 'codev-site-footer']);
+    expect(within(panels.workspaces).getByRole('treegrid', { name: 'Teams' })).toBeInTheDocument();
+    expect(within(panels.workspaces).getByRole('list', { name: 'States' })).toHaveTextContent('WorkingAskingIdleStopped');
+    expect(within(panels.workspaces).getByText('To add, stop, restart or remove a team, ask the Site Manager on the left.')).toBeInTheDocument();
   });
 
-  it('starts its reads on mounting, follows whether the tab is shown, and stops on unmounting', () => {
+  it('starts its reads on mounting, runs the decisions read on Overview and Decisions only, and stops on unmounting', () => {
     const { reads, input, unmount } = renderView();
     expect(reads.start).toHaveBeenCalledTimes(1);
     expect(reads.setSiteShown).toHaveBeenLastCalledWith(false);
-    act(() => { input.update({ shown: true }); });
+    act(() => { input.update({ shown: true, tab: 'overview' }); });
     expect(reads.setSiteShown).toHaveBeenLastCalledWith(true);
+    act(() => { input.update({ tab: 'decisions' }); });
+    expect(reads.setSiteShown).toHaveBeenLastCalledWith(true);
+    act(() => { input.update({ tab: 'workspaces' }); });
+    expect(reads.setSiteShown).toHaveBeenLastCalledWith(false);
+    act(() => { input.update({ tab: 'machine', shown: false }); });
+    expect(reads.setSiteShown).toHaveBeenLastCalledWith(false);
+    act(() => { input.update({ tab: 'decisions', shown: true }); });
+    expect(reads.setSiteShown).toHaveBeenLastCalledWith(true);
+    // Overview selected, but the tabs not seen (the browser tab hidden, the narrow pane switch): off.
+    act(() => { input.update({ tab: 'overview', shown: false }); });
+    expect(reads.setSiteShown).toHaveBeenLastCalledWith(false);
     unmount();
     expect(reads.stop).toHaveBeenCalledTimes(1);
   });
 
-  it('selects the Machine tab from "Machine details"', () => {
+  it('selects the Machine tab from "Machine details" and from the Machine heading', () => {
     const { host } = renderView();
     act(() => { fireEvent.click(screen.getByRole('button', { name: 'Machine details' })); });
-    expect(host.selectTab).toHaveBeenCalledWith('machine');
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Machine' })); });
+    expect(host.selectTab.mock.calls).toEqual([['machine'], ['machine']]);
   });
 
-  it('starts a stopped workspace through the page, then reads the agents again', async () => {
-    const reads = fakeReads({ agents: { data: agentsReport([workspace('gamma', { running: false })]), readAt: NOW, failure: null } });
+  it('tells the page what the Decisions and Teams labels carry, and drops each on a live update', () => {
+    const reads = siteReads();
     const { host } = renderView(reads);
-    act(() => { fireEvent.click(screen.getByRole('button', { name: /^Expand Stopped workspaces/ })); });
-    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Start gamma' })); });
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', workspaces: '1 asking' });
+    act(() => {
+      reads.set({
+        agents: { data: agentsReport([workspace('alpha'), workspace('beta')]), readAt: NOW, failure: null },
+        decisions: { data: decisionsReport([decisionsWorkspace('alpha', [])]), readAt: NOW, failure: null },
+      });
+    });
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: null, workspaces: null });
+    const calls = host.showTabCounts.mock.calls.length;
+    // A read that changes neither count tells the page nothing.
+    act(() => { reads.set({ agents: { data: agentsReport([workspace('alpha'), workspace('beta')]), readAt: NOW, failure: null } }); });
+    expect(host.showTabCounts).toHaveBeenCalledTimes(calls);
+  });
+
+  it('a heading switches to its tab; nothing on Overview rules, starts, expands or filters', () => {
+    const { host, overview } = renderView(siteReads());
+    act(() => { fireEvent.click(within(overview).getByRole('button', { name: 'Decisions · 1 open' })); });
+    act(() => { fireEvent.click(within(overview).getByRole('button', { name: 'Teams · 2 running · 1 stopped' })); });
+    expect(host.selectTab.mock.calls).toEqual([['decisions'], ['workspaces']]);
+    expect(within(overview).queryByRole('textbox')).toBeNull();
+    expect(within(overview).queryByRole('searchbox')).toBeNull();
+    expect(within(overview).queryByRole('treegrid')).toBeNull();
+    expect(within(overview).queryAllByRole('button').filter((b) => /^(Start|Submit|Show|Hide)/.test(b.textContent ?? ''))).toEqual([]);
+    expect(within(overview).queryAllByRole('link')).toEqual([]);
+  });
+
+  it('a decision row switches to Decisions with that item open, in view and focused', async () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const { host, overview, panels } = renderView(siteReads());
+    act(() => { fireEvent.click(within(overview).getByRole('button', { name: /^alpha › main-1/ })); });
+    expect(host.selectTab).toHaveBeenLastCalledWith('decisions');
+    const chevron = within(panels.decisions).getByRole('button', { name: 'Hide alpha › main-1' });
+    expect(chevron).toHaveAttribute('aria-expanded', 'true');
+    expect(document.activeElement).toBe(chevron);
+    expect(scroll.mock.contexts).toContain(chevron.closest('li'));
+  });
+
+  it('an asking line switches to Teams with that agent\'s row in view and focused; a team line opens the team; the stopped line opens the group', async () => {
+    const { host, overview, panels, input } = renderView(siteReads());
+    const focusedRowText = () => (document.activeElement?.getAttribute('role') === 'row' ? document.activeElement.textContent ?? '' : null);
+
+    act(() => { fireEvent.click(within(overview).getByRole('button', { name: /^Asking alpha › main/ })); });
+    expect(host.selectTab).toHaveBeenLastCalledWith('workspaces');
+    await waitFor(() => expect(focusedRowText()).toMatch(/^main/));
+
+    act(() => { input.update({ tab: 'overview' }); });
+    act(() => { input.update({ tab: 'workspaces' }); });
+    const betaRow = () => within(panels.workspaces).getAllByRole('row').find((row) => row.textContent?.startsWith('beta'))!;
+    expect(betaRow()).toHaveAttribute('aria-expanded', 'false');
+    act(() => { input.update({ tab: 'overview' }); });
+    act(() => { fireEvent.click(within(overview).getByRole('button', { name: /^beta/ })); });
+    act(() => { input.update({ tab: 'workspaces' }); });
+    expect(betaRow()).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(focusedRowText()).toMatch(/^beta/));
+
+    // The visit ends with the tab: beta is closed again.
+    act(() => { input.update({ tab: 'overview' }); });
+    expect(betaRow()).toHaveAttribute('aria-expanded', 'false');
+
+    // gamma's open decisions come from the machine reading (R12), which this view has not been handed.
+    act(() => { fireEvent.click(within(overview).getByRole('button', { name: '1 stopped' })); });
+    act(() => { input.update({ tab: 'workspaces' }); });
+    const group = within(panels.workspaces).getAllByRole('row').find((row) => row.textContent?.startsWith('Stopped teams'))!;
+    expect(group).toHaveAttribute('aria-expanded', 'true');
+    expect(within(panels.workspaces).getByRole('button', { name: 'Start gamma' })).toBeInTheDocument();
+  });
+
+  it('starts a stopped team through the page from the Teams tab, then reads the agents again', async () => {
+    const reads = fakeReads({ agents: { data: agentsReport([workspace('gamma', { running: false })]), readAt: NOW, failure: null } });
+    const { host, panels } = renderView(reads);
+    act(() => { fireEvent.click(within(panels.workspaces).getByRole('button', { name: /^Expand Stopped teams/ })); });
+    act(() => { fireEvent.click(within(panels.workspaces).getByRole('button', { name: 'Start gamma' })); });
     await waitFor(() => expect(reads.nudge).toHaveBeenCalledTimes(1));
     expect(host.startWorkspace).toHaveBeenCalledWith('/Users/dev/gamma');
   });
 
-  it('says once that Tower cannot be reached when the stream is down and the reads reach nothing', () => {
+  it('says once on each tab that Tower cannot be reached when the stream is down and the reads reach nothing', () => {
     const failure = { kind: 'unreachable' as const, reason: 'Tower could not be reached: Failed to fetch', at: NOW };
     const reads = fakeReads({
       agents: { data: agentsReport([workspace('alpha')]), readAt: NOW - 60_000, failure },
@@ -143,19 +259,24 @@ describe('Spec 2045 Phase 6: the Site view', () => {
     });
     const input = createSiteInputStore();
     input.update({ streamConnected: false });
-    renderView(reads, input);
-    const alerts = screen.getAllByRole('alert');
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0]).toHaveTextContent(/^Tower cannot be reached: Tower could not be reached: Failed to fetch\. What is shown is as read at /);
+    const { overview, panels } = renderView(reads, input);
+    for (const tab of [overview, panels.decisions, panels.workspaces]) {
+      const alerts = within(tab).getAllByRole('alert');
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]).toHaveTextContent(/^Tower cannot be reached: Tower could not be reached: Failed to fetch\. What is shown is as read at /);
+    }
     expect(screen.queryByText(/Could not read the open decisions/)).toBeNull();
     expect(screen.queryByText(/latest read failed/)).toBeNull();
-    // The last good tree stays.
-    expect(screen.getByRole('treegrid')).toBeInTheDocument();
-    // With the stream up, the reads say their own lines instead.
+    // The last good tree stays, on Teams and on Overview.
+    expect(within(panels.workspaces).getByRole('treegrid')).toBeInTheDocument();
+    expect(within(overview).getByRole('button', { name: /^alpha/ })).toBeInTheDocument();
+    // With the stream up, the reads say their own lines instead, on each tab that shows them.
     act(() => { input.update({ streamConnected: true }); });
     expect(screen.queryByText(/^Tower cannot be reached/)).toBeNull();
-    expect(screen.getByText(/Could not read the open decisions: Tower could not be reached/)).toBeInTheDocument();
-    expect(screen.getByText(/the latest read failed: Tower could not be reached/)).toBeInTheDocument();
+    expect(within(panels.decisions).getByText(/Could not read the open decisions: Tower could not be reached/)).toBeInTheDocument();
+    expect(within(overview).getByText(/Could not read the open decisions: Tower could not be reached/)).toBeInTheDocument();
+    expect(within(panels.workspaces).getByText(/the latest read failed: Tower could not be reached/)).toBeInTheDocument();
+    expect(within(overview).getByText(/the latest read failed: Tower could not be reached/)).toBeInTheDocument();
   });
 
   it('keeps the rest of the view when one section cannot be drawn', () => {
@@ -165,9 +286,10 @@ describe('Spec 2045 Phase 6: the Site view', () => {
     // reading as a failed read (below), so this one stands in for a fault the store did not foresee.
     const badReading = { ...INITIAL_SITE_INPUT, reading: { site: {} as SiteStatus, readAt: new Date(NOW).toISOString() } };
     const input: SiteInputStore = { get: () => badReading, update: () => {}, subscribe: () => () => {} };
-    renderView(reads, input);
-    expect(screen.getByRole('alert')).toHaveTextContent(/^The machine line could not be shown: /);
-    expect(screen.getByRole('treegrid')).toBeInTheDocument();
+    const { overview, panels } = renderView(reads, input);
+    expect(within(overview).getByRole('alert')).toHaveTextContent(/^The machine line could not be shown: /);
+    expect(within(overview).getByRole('button', { name: /^alpha/ })).toBeInTheDocument();
+    expect(within(panels.workspaces).getByRole('treegrid')).toBeInTheDocument();
   });
 
   it("a reading that is not /api/site's contract shows as a failed read, keeping the last good one", () => {
@@ -201,17 +323,19 @@ describe('Spec 2045 Phase 6: codevSiteManagerPane.site', () => {
     expect(Object.keys(api.site).sort()).toEqual(['mount', 'nudge', 'unmount', 'update']);
   });
 
-  it('mounts the view once, with a host that has what it needs, and reads the agents', async () => {
+  it('mounts the view once, into its three panels, with a host that has what it needs, and reads the agents', async () => {
     const api = createSiteManagerPaneApi();
-    const element = document.createElement('div');
-    document.body.append(element);
-    expect(() => api.site.mount(element, { openIde: () => {} } as unknown as SiteViewHost)).toThrow(/lacks startWorkspace, selectTab, showFallback/);
+    const panels = { overview: document.createElement('div'), ...pagePanels() };
+    document.body.append(panels.overview);
+    expect(() => api.site.mount(panels, { openIde: () => {} } as unknown as SiteViewHost)).toThrow(/lacks startWorkspace, selectTab, showTabCounts, showFallback/);
+    expect(() => api.site.mount({ overview: panels.overview } as never, hostDouble())).toThrow(/panels lack decisions, workspaces/);
+    expect(() => api.site.mount(panels.overview as never, hostDouble())).toThrow(/panels lack overview, decisions, workspaces/);
     api.site.update({ shown: true });
-    act(() => { api.site.mount(element, hostDouble()); });
-    expect(() => api.site.mount(element, hostDouble())).toThrow(/already mounted/);
-    await waitFor(() => expect(within(element).getByRole('treegrid', { name: 'Workspaces' })).toBeInTheDocument());
+    act(() => { api.site.mount(panels, hostDouble()); });
+    expect(() => api.site.mount(panels, hostDouble())).toThrow(/already mounted/);
+    await waitFor(() => expect(within(panels.workspaces).getByRole('treegrid', { name: 'Teams' })).toBeInTheDocument());
+    expect(within(panels.overview).getByRole('heading', { name: 'Teams · 1 running · 0 stopped' })).toBeInTheDocument();
     expect(fetchMock.mock.calls.map(([url]) => url)).toContain('./api/site/agents');
-    element.remove();
   });
 
   it('refuses an update it does not understand, and takes a nudge before mounting', () => {

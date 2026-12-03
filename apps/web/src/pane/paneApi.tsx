@@ -9,18 +9,20 @@ import { createSiteInputStore } from '../site/siteInput.js';
 import type { SiteViewHost, SiteViewInput } from '../site/siteInput.js';
 import { createSiteReads } from '../site/siteReads.js';
 import { SiteView } from '../site/SiteView.js';
+import type { SiteViewPanels } from '../site/SiteView.js';
 import { SiteManagerPane } from './SiteManagerPane.js';
 import { createSiteManagerStore } from './siteManagerStore.js';
 
 /**
- * Spec 2045: the Site tab's view, mounted by the Tower page into the tab's panel. `host` is what the
- * view does through the page; `update` hands it what the page reads (any part of `SiteViewInput`,
- * before or after mounting); `nudge` says an event arrived on the page's one stream, so the agents
- * may have changed; `unmount` takes the view down once the page has replaced it with its fallback
- * (R19b), so its reads stop.
+ * Spec 2045, Issue #2060: the Site view, mounted by the Tower page into its Overview, Decisions and
+ * Teams tabs' panels (`panels`), one view with one set of reads. `host` is what the view does
+ * through the page; `update` hands it what the page reads (any part of `SiteViewInput`, before or
+ * after mounting); `nudge` says an event arrived on the page's one stream, so the agents may have
+ * changed; `unmount` takes the view down once the page has replaced it with its fallback (R19b), so
+ * its reads stop.
  */
 export interface CodevSitePaneApi {
-  mount(element: HTMLElement, host: SiteViewHost): void;
+  mount(panels: SiteViewMountPanels, host: SiteViewHost): void;
   update(input: Partial<SiteViewInput>): void;
   nudge(): void;
   unmount(): void;
@@ -30,7 +32,7 @@ export interface CodevSitePaneApi {
  * What the pane's script gives the page that hosts it (Spec 2041), as `window.codevSiteManagerPane`,
  * the bundle's one global: `mount` renders the Site Manager's pane into an element, once; `update`
  * hands it the Site Manager's state from the page's status poll (`/api/status`'s `siteManager`),
- * before or after mounting; `site` is the Site tab's view (Spec 2045).
+ * before or after mounting; `site` is the Site view (Spec 2045; its three tabs since #2060).
  */
 export interface CodevSiteManagerPaneApi {
   mount(element: HTMLElement): void;
@@ -38,7 +40,19 @@ export interface CodevSiteManagerPaneApi {
   site: CodevSitePaneApi;
 }
 
-const HOST_METHODS = ['openIde', 'startWorkspace', 'selectTab', 'showFallback'] as const;
+/** The page's panels for the view's three tabs. */
+export interface SiteViewMountPanels extends SiteViewPanels {
+  overview: HTMLElement;
+}
+
+const HOST_METHODS = ['openIde', 'startWorkspace', 'selectTab', 'showTabCounts', 'showFallback'] as const;
+const PANEL_NAMES = ['overview', 'decisions', 'workspaces'] as const;
+
+function checkPanels(panels: unknown): asserts panels is SiteViewMountPanels {
+  if (panels === null || typeof panels !== 'object') throw new TypeError("The Site view needs its tabs' panels");
+  const missing = PANEL_NAMES.filter((name) => !((panels as Record<string, unknown>)[name] instanceof HTMLElement));
+  if (missing.length > 0) throw new TypeError(`The Site view's panels lack ${missing.join(', ')}`);
+}
 
 function checkHost(host: unknown): asserts host is SiteViewHost {
   if (host === null || typeof host !== 'object') throw new TypeError('The Site view needs a host object');
@@ -62,8 +76,9 @@ function createSitePaneApi(): CodevSitePaneApi {
   // React has taken the view down after a failure nothing caught (and the page is told).
   let failed = false;
   return {
-    mount(element, host) {
+    mount(panels, host) {
       if (root !== null) throw new Error('The Site view is already mounted');
+      checkPanels(panels);
       checkHost(host);
       const reads = createSiteReads({
         fetch: (url, init) => window.fetch(url, init),
@@ -71,7 +86,7 @@ function createSitePaneApi(): CodevSitePaneApi {
         baseUrl: getApiBase(),
       });
       nudge = () => reads.nudge();
-      root = createRoot(element, {
+      root = createRoot(panels.overview, {
         // A failure no section's boundary catches unmounts the whole view (its reads stop with it).
         // React reports it here, after `mount` has returned, so the page's try/catch around `mount`,
         // `update` and `nudge` never sees it: the page is told, and shows its fallback (R19b).
@@ -89,6 +104,7 @@ function createSitePaneApi(): CodevSitePaneApi {
           reads={reads}
           clock={createAgeClock()}
           expansion={createExpansionMemory(browserStorage())}
+          panels={{ decisions: panels.decisions, workspaces: panels.workspaces }}
         />,
       );
     },

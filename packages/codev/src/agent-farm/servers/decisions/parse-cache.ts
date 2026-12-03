@@ -1,6 +1,6 @@
-// The Decisions files' parses, kept for the Site tab's machine-scope reads (Spec 2045).
+// The Decisions files' parses, kept for the Site view's machine-scope reads (Spec 2045).
 //
-// The Site tab polls every running workspace's Decisions file, and `GET /api/site` counts every
+// The Site view polls every running workspace's Decisions file, and `GET /api/site` counts every
 // known workspace's open items. The dashboard's own route parses its one file on every read; across
 // a site that is wasted work, so each workspace's parse is kept, keyed by the file's canonical path,
 // its modification time at the file system's full resolution, its size and its inode. A read with
@@ -22,7 +22,7 @@ import type { DecisionsDocument, SiteDecisionsOpen, SiteDecisionsWorkspace } fro
 import { configuredDecisionsPath, resolveDecisionsPath, type ResolvedDecisionsPath } from './file.js';
 import { parseDecisions, toDecisionsDocument } from './parse.js';
 
-/** One workspace's Decisions file, as the Site tab's reads report it. */
+/** One workspace's Decisions file, as the Site view's reads report it. */
 export type DecisionsFileRead = Omit<SiteDecisionsWorkspace, 'path' | 'name'>;
 
 /** What the cache reads the disk and parses with, so tests can watch and steer it. */

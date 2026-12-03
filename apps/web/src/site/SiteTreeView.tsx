@@ -20,6 +20,7 @@ import type { Key } from 'react-aria-components';
 import ChevronRight from 'lucide-react/icons/chevron-right';
 import type { SiteIdeAvailability } from '@cluesmith/codev-types';
 import { filterSiteTree, normalizeSiteFilter } from './siteFilter.js';
+import { capitalized, SITE_NOUN } from './siteNoun.js';
 import { isRememberedRowKey, siteExpandedKeys } from './siteExpansion.js';
 import type { ExpansionMemory } from './siteExpansion.js';
 import type {
@@ -32,6 +33,7 @@ import type {
   SiteTree as SiteTreeModel,
   SiteWorkspaceNode,
 } from './siteTree.js';
+import { siteRowPlace } from './siteTree.js';
 import {
   architectDashboardTarget,
   architectIdeTarget,
@@ -55,7 +57,9 @@ interface StartState {
 }
 
 /** A row's layout: the chevron (or its space), then what wraps, then the icons, kept on the right (R21). */
-function Row({ kind, level, title, children, icons }: {
+function Row({ rowKey, kind, level, title, children, icons }: {
+  /** The tree row's key, so the row can be found to bring it into view (Issue #2060). */
+  rowKey: string;
   kind: string;
   level: number;
   title?: string;
@@ -63,7 +67,7 @@ function Row({ kind, level, title, children, icons }: {
   icons?: ReactNode;
 }) {
   return (
-    <div className={`codev-site-row codev-site-row--${kind}`} data-level={level} title={title}>
+    <div className={`codev-site-row codev-site-row--${kind}`} data-level={level} data-row-key={rowKey} title={title}>
       {children}
       {icons}
     </div>
@@ -97,6 +101,7 @@ function BuilderItem({ ws, builder, ctx }: { ws: SiteWorkspaceNode; builder: Sit
       <TreeItemContent>
         {({ level }) => (
           <Row
+            rowKey={builder.key}
             kind="builder"
             level={level}
             icons={<OpenIcons dashboard={dashboard} ide={builderIdeTarget(builder, ctx.ide)} onOpenIde={ctx.onOpenIde} />}
@@ -126,7 +131,7 @@ function FinishedFoldItem({ ws, fold, ctx }: { ws: SiteWorkspaceNode; fold: Site
     <TreeItem id={fold.key} textValue={fold.label} className="codev-site-tree__item">
       <TreeItemContent>
         {({ level, hasChildItems }) => (
-          <Row kind="fold" level={level}>
+          <Row rowKey={fold.key} kind="fold" level={level}>
             <Chevron hasChildItems={hasChildItems} />
             <span className="codev-site-row__main codev-site-muted">{fold.label}</span>
           </Row>
@@ -145,6 +150,7 @@ function ArchitectItem({ ws, architect, ctx }: { ws: SiteWorkspaceNode; architec
       <TreeItemContent>
         {({ level, hasChildItems }) => (
           <Row
+            rowKey={architect.key}
             kind="architect"
             level={level}
             icons={<OpenIcons dashboard={dashboard} ide={architectIdeTarget(ws, ctx.ide)} onOpenIde={ctx.onOpenIde} />}
@@ -177,6 +183,7 @@ function WorkspaceItem({ ws, ctx }: { ws: SiteWorkspaceNode; ctx: RowContext }) 
       <TreeItemContent>
         {({ level, hasChildItems, isExpanded }) => (
           <Row
+            rowKey={ws.key}
             kind="workspace"
             level={level}
             title={ws.path}
@@ -206,7 +213,7 @@ function StoppedWorkspaceItem({ ws, ctx }: { ws: SiteStoppedWorkspaceNode; ctx: 
     <TreeItem id={ws.key} textValue={ws.name} className="codev-site-tree__item">
       <TreeItemContent>
         {({ level }) => (
-          <Row kind="stopped-workspace" level={level} title={ws.path}>
+          <Row rowKey={ws.key} kind="stopped-workspace" level={level} title={ws.path}>
             <span className="codev-site-chevron-space" aria-hidden="true" />
             <div className="codev-site-row__main">
               <span className="codev-site-row__name">{ws.name}</span>
@@ -233,7 +240,7 @@ function StoppedGroupItem({ group, ctx }: { group: SiteStoppedGroup; ctx: RowCon
     <TreeItem id={group.key} textValue={group.label} className="codev-site-tree__item">
       <TreeItemContent>
         {({ level, hasChildItems }) => (
-          <Row kind="stopped-group" level={level}>
+          <Row rowKey={group.key} kind="stopped-group" level={level}>
             <Chevron hasChildItems={hasChildItems} />
             <span className="codev-site-row__main codev-site-muted">{group.label}</span>
           </Row>
@@ -258,6 +265,20 @@ export interface SiteTreeSectionProps {
   onOpenIde: (folder: string) => void;
   /** Start a stopped workspace; rejects with why it could not. */
   onStartWorkspace: (path: string) => Promise<void>;
+  /**
+   * Issue #2060: a row the Overview sent the person to, for this visit (null once they leave the
+   * tab): its ancestors open, and it too when it has rows under it, without touching what is
+   * remembered; a filter that would hide it is cleared; it comes into view and takes the focus,
+   * once for each `seq`.
+   */
+  reveal?: { key: string; seq: number } | null;
+}
+
+/** A visit from the Overview: the rows it opens on top of the rest, until the person leaves the tab. */
+interface Landing {
+  seq: number;
+  key: string;
+  open: ReadonlySet<string>;
 }
 
 /** The keys of the rows that have rows under them: the only ones that can be open. */
@@ -278,11 +299,22 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export function SiteTreeSection({ tree, problemText, firstReadFailed, showReading, ide, memory, onOpenIde, onStartWorkspace }: SiteTreeSectionProps) {
+export function SiteTreeSection({ tree, problemText, firstReadFailed, showReading, ide, memory, onOpenIde, onStartWorkspace, reveal = null }: SiteTreeSectionProps) {
   const headingId = useId();
   const filterId = useId();
+  const sectionRef = useRef<HTMLElement>(null);
   const [query, setQuery] = useState('');
   const remembered = useSyncExternalStore(memory.subscribe, memory.get);
+
+  const [landing, setLanding] = useState<Landing | null>(null);
+  if (reveal === null && landing !== null) setLanding(null);
+  if (reveal !== null && reveal.seq !== landing?.seq && tree !== null) {
+    const place = siteRowPlace(tree, reveal.key);
+    const filteredNow = filterSiteTree(tree, query);
+    if (place !== null && filteredNow !== null && siteRowPlace(filteredNow.tree, reveal.key) === null) setQuery('');
+    const open = place === null ? [] : [...place.ancestors, ...(place.hasChildren ? [reveal.key] : [])];
+    setLanding({ seq: reveal.seq, key: reveal.key, open: new Set(open) });
+  }
 
   const filtered = useMemo(() => (tree === null ? null : filterSiteTree(tree, query)), [tree, query]);
   const shown = filtered?.tree ?? tree;
@@ -294,8 +326,8 @@ export function SiteTreeSection({ tree, problemText, firstReadFailed, showReadin
 
   // Rows open on screen without the filter, so a live update never closes one (R8d).
   const onScreen = useRef<ReadonlySet<string>>(new Set());
-  const expanded = useMemo(() => {
-    if (shown === null) return new Set<string>();
+  const { expanded, base } = useMemo(() => {
+    if (shown === null) return { expanded: new Set<string>(), base: new Set<string>() };
     let open: Set<string>;
     if (filtered) {
       open = siteExpandedKeys(shown, remembered, filtered.expand);
@@ -312,14 +344,48 @@ export function SiteTreeSection({ tree, problemText, firstReadFailed, showReadin
     // Only a row with rows under it is open: an architect with no builders is a leaf, so Left from
     // it moves to its workspace rather than closing nothing.
     const parents = rowsWithChildren(shown);
-    return new Set([...open].filter((key) => parents.has(key)));
-  }, [shown, filtered, remembered, choices]);
+    const withParents = (keys: Iterable<string>) => new Set([...keys].filter((key) => parents.has(key)));
+    // What a visit from the Overview opens is on top, and is not kept on screen after the visit.
+    return { expanded: withParents([...open, ...(landing?.open ?? [])]), base: withParents(open) };
+  }, [shown, filtered, remembered, choices, landing]);
   useEffect(() => {
-    if (!filtered) onScreen.current = expanded;
-  }, [filtered, expanded]);
+    if (!filtered) onScreen.current = base;
+  }, [filtered, base]);
+
+  // The row the Overview sent the person to comes into view and takes the focus, once it is on
+  // screen: React Aria draws a tree's rows a render after the tree itself, so this waits for it.
+  const focusedLanding = useRef<number | null>(null);
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (landing === null || focusedLanding.current === landing.seq || section === null) return;
+    const land = (): boolean => {
+      const marker = [...section.querySelectorAll<HTMLElement>('[data-row-key]')].find((element) => element.dataset.rowKey === landing.key);
+      const row = marker?.closest<HTMLElement>('[role="row"]') ?? null;
+      if (row === null) return false;
+      focusedLanding.current = landing.seq;
+      row.scrollIntoView({ block: 'start' });
+      row.focus({ preventScroll: true });
+      return true;
+    };
+    if (land()) return;
+    // A row the tree no longer has (it stopped, or its agent left): the tab alone is shown.
+    if (shown === null || siteRowPlace(shown, landing.key) === null) {
+      focusedLanding.current = landing.seq;
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (land()) observer.disconnect();
+    });
+    observer.observe(section, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [landing, shown]);
 
   const onExpandedChange = (keys: Set<Key>) => {
     const changed = [...new Set([...expanded, ...keys as Set<string>])].filter((key) => expanded.has(key) !== keys.has(key));
+    // A row the visit opened that the person opens or closes is theirs from then on.
+    if (landing !== null && changed.some((key) => landing.open.has(key))) {
+      setLanding({ ...landing, open: new Set([...landing.open].filter((key) => !changed.includes(key))) });
+    }
     if (filtered) {
       const open = new Map(choices);
       for (const key of changed) open.set(key, keys.has(key));
@@ -355,9 +421,9 @@ export function SiteTreeSection({ tree, problemText, firstReadFailed, showReadin
   const nothingRunning = shown !== null && !filtered && shown.running.length === 0;
 
   return (
-    <section className="codev-site-workspaces" aria-labelledby={headingId}>
+    <section className="codev-site-workspaces" aria-labelledby={headingId} ref={sectionRef}>
       <header className="codev-site-workspaces__header">
-        <h2 id={headingId} className="codev-site-heading">Workspaces</h2>
+        <h2 id={headingId} className="codev-site-heading">{capitalized(SITE_NOUN.many)}</h2>
         {tree && <span className="codev-site-muted">{tree.counts}</span>}
         <span className="codev-site-spacer" />
         <label className="codev-site-filter" htmlFor={filterId}>
@@ -366,7 +432,7 @@ export function SiteTreeSection({ tree, problemText, firstReadFailed, showReadin
             id={filterId}
             className="codev-site-filter__input"
             type="search"
-            placeholder="workspace, agent or issue"
+            placeholder={`${SITE_NOUN.one}, agent or issue`}
             autoComplete="off"
             spellCheck={false}
             value={query}
@@ -381,7 +447,7 @@ export function SiteTreeSection({ tree, problemText, firstReadFailed, showReadin
       {nothingMatches && <p className="codev-site-empty" role="status">Nothing matches “{query.trim()}”.</p>}
       {nothingRunning && (
         <p className="codev-site-empty">
-          No workspace is running. To start one, ask the Site Manager on the left
+          No {SITE_NOUN.one} is running. To start one, ask the Site Manager on the left
           {shown.stopped.count > 0 ? ', or use its Start button below.' : '.'}
         </p>
       )}

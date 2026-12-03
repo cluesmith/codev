@@ -27,7 +27,7 @@ M Waleed Kadous   waleedkadous    Lead Architect
 Jane Doe          jdoe            Developer
 ```
 
-Warns if fewer than 2 members (Team tab requires 2+).
+Warns if fewer than 2 members (the dashboard's People tab requires 2+).
 
 ### team message \<text\>
 
@@ -149,4 +149,4 @@ timeout: 30
 
 - [Overview](overview.md) — All CLI tools
 - [Agent Farm](agent-farm.md) — `afx` commands (deprecated `afx team`)
-- [Architecture](../arch.md) — Team Tab architecture
+- [Architecture](../arch.md) — People tab (Team View) architecture

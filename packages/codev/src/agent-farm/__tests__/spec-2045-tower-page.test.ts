@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 /**
- * Spec 2045 (plan phase 8): the Tower page's right pane as the Site view. The template's own
- * functions are evaluated against its own markup (jsdom), as `peer-panel-template.test.ts` and
- * `pir-1914-ide-cloud-availability.test.ts` evaluate theirs:
+ * Spec 2045 (plan phase 8), Issue #2060: the Tower page's right pane as the Site view. The
+ * template's own functions are evaluated against its own markup (jsdom), as
+ * `peer-panel-template.test.ts` and `pir-1914-ide-cloud-availability.test.ts` evaluate theirs:
  *
- * - the tab is Site, and a tab remembered as `home` reads as Site (R18);
- * - an `overview-changed` event refreshes the Site tab and pops no toast or notification (R15);
- * - the escape hatch (R19b) when the pane's script is missing, offers no Site view, or its mount,
- *   an update or a nudge throws; and what it lists;
+ * - the tabs are Overview, Decisions, Teams and Machine, and a tab remembered as `home` or `site`
+ *   reads as Overview (R18, #2060); the Decisions and Teams labels carry what the view says;
+ * - an `overview-changed` event refreshes the Site view and pops no toast or notification (R15);
+ * - the escape hatch (R19b) on Overview when the pane's script is missing, offers no Site view, or
+ *   its mount, an update or a nudge throws; what it lists; and what Decisions and Teams then say;
+ * - the page words a workspace as a team (the owner's ruling): the tab, the Machine tab, the hatch;
  * - what R15 removes is gone from the page, and Peers is on the Machine tab (R14).
  *
  * The browser checks of the same (the hatch with the script blocked, Machine still working) are the
@@ -54,8 +56,20 @@ interface SitePage {
  * The template's Site-tab functions, with the page state they read. `paneMode` and the host's
  * functions are stand-ins: the host is checked by identity of its methods' names.
  */
+/** A `const NAME = …;` declaration of the page's script, as written. */
+function constSource(name: string): string {
+  const match = script.match(new RegExp(`const ${name} = [^;]*;`));
+  expect(match, name).not.toBeNull();
+  return match![0];
+}
+
 function sitePage(mode = 'both'): SitePage {
   const sources = [
+    constSource('SITE_NOUN'),
+    constSource('VIEW_TABS'),
+    'capitalized(word)',
+    'showSiteTabCounts(counts)',
+    'siteTabLabelHtml(tab)',
     'reasonOf(err)',
     'mountSiteView()',
     'updateSiteView(patch)',
@@ -69,7 +83,7 @@ function sitePage(mode = 'both'): SitePage {
     'siteTabShown()',
     'escapeHtml(str)',
     'relUrl(path)',
-  ].map(fnSource);
+  ].map((source) => (source.startsWith('const ') ? source : fnSource(source)));
   return new Function('mode', `
     let siteViewMounted = false;
     let siteHatchReason = null;
@@ -81,7 +95,8 @@ function sitePage(mode = 'both'): SitePage {
     let lastCloudStatus = { registered: true, state: 'connected', towerName: 'x' };
     let lastPeerWarnings = null;
     let streamConnected = true;
-    let activeSiteTab = 'site';
+    let activeSiteTab = 'overview';
+    const siteTabs = [];
     const paneMode = () => mode;
     const tabsShown = () => true;
     function openIde() {}
@@ -118,6 +133,10 @@ function siteDouble(overrides: Record<string, unknown> = {}) {
 const hatch = () => document.getElementById('site-hatch')!;
 const hatchReason = () => document.getElementById('site-hatch-reason')!.textContent;
 const view = () => document.getElementById('site-view')!;
+/** The view's three elements, one per tab: Overview's, Decisions', Teams'. */
+const views = () => ['site-view', 'site-decisions-view', 'site-workspaces-view'].map((id) => document.getElementById(id)!);
+/** What the Decisions and Teams tabs say while the hatch is on Overview. */
+const elsewhere = () => [...document.querySelectorAll<HTMLElement>('.site-hatch-elsewhere')];
 
 const INSTANCES: StatusInstance[] = [
   { workspacePath: '/w/alpha', workspaceName: 'alpha', running: true, proxyUrl: '/workspace/L3cvYWxwaGE/' },
@@ -131,20 +150,101 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
-describe('Spec 2045 R18: the tab is Site', () => {
-  it('the tab list reads Site, then Machine', () => {
-    expect(script).toMatch(/\{ id: 'site', label: 'Site', onShow: showSiteTab, onHide: hideSiteTab \},\s*\{ id: 'machine', label: 'Machine'/);
-    expect(document.getElementById('site-tab-panel-site')).not.toBeNull();
+interface TabsPage {
+  initSiteTabs(): void;
+  selectSiteTab(id: string): void;
+  showSiteTabCounts(counts: Record<string, unknown>): void;
+  synced: string[];
+}
+
+/** The page's tab strip, from its own SITE_TABS, registration and selection. */
+function tabsPage(): TabsPage {
+  const sources = [
+    constSource('SITE_NOUN'),
+    constSource('SITE_TAB_KEY'),
+    'capitalized(word)',
+    'rememberedSiteTab(stored)',
+    'initSiteTabs()',
+    'registerSiteTab(tab)',
+    'siteTabLabelHtml(tab)',
+    'showSiteTabCounts(counts)',
+    'selectSiteTab(id)',
+    'onSiteTabKeydown(event)',
+    'escapeHtml(str)',
+  ].map((source) => (source.startsWith('const ') ? source : fnSource(source)));
+  const tabs = script.match(/const SITE_TABS = \[[\s\S]*?\n    \];/);
+  expect(tabs, 'SITE_TABS').not.toBeNull();
+  return new Function(`
+    const synced = [];
+    const showSiteTab = () => {};
+    const hideSiteTab = () => {};
+    const renderMachineTab = () => {};
+    const showMachineTab = () => {};
+    const hideMachineTab = () => {};
+    const syncSiteShown = () => { synced.push(activeSiteTab); };
+    const siteTabs = [];
+    const renderedSiteTabs = new Set();
+    let activeSiteTab = null;
+    ${sources.join('\n')}
+    ${tabs![0]}
+    return { initSiteTabs, selectSiteTab, showSiteTabCounts, synced };
+  `)() as TabsPage;
+}
+
+const tabButtons = () => [...document.querySelectorAll<HTMLButtonElement>('#site-tabs [role="tab"]')];
+
+describe('Issue #2060: the tabs are Overview, Decisions, Teams and Machine', () => {
+  it('in that order, each with its panel, Overview shown by default', () => {
+    tabsPage().initSiteTabs();
+    expect(tabButtons().map((b) => b.textContent)).toEqual(['Overview', 'Decisions', 'Teams', 'Machine']);
+    expect(tabButtons().map((b) => b.getAttribute('aria-controls'))).toEqual([
+      'site-tab-panel-overview', 'site-tab-panel-decisions', 'site-tab-panel-workspaces', 'site-tab-panel-machine',
+    ]);
+    expect(tabButtons()[0].getAttribute('aria-selected')).toBe('true');
+    expect(document.getElementById('site-tab-panel-overview')!.hidden).toBe(false);
+    for (const id of ['decisions', 'workspaces', 'machine']) expect(document.getElementById(`site-tab-panel-${id}`)!.hidden).toBe(true);
+    expect(document.getElementById('site-tab-panel-site')).toBeNull();
     expect(document.getElementById('site-tab-panel-home')).toBeNull();
   });
 
-  it("a tab remembered as 'home' from before the rename reads as Site; others are as stored", () => {
+  it("a tab remembered as 'home' or 'site' from before either rename reads as Overview; others are as stored", () => {
     const remembered = new Function(`${fnSource('rememberedSiteTab(stored)')}\nreturn rememberedSiteTab;`)() as (s: string | null) => string | null;
-    expect(remembered('home')).toBe('site');
-    expect(remembered('site')).toBe('site');
+    expect(remembered('home')).toBe('overview');
+    expect(remembered('site')).toBe('overview');
     expect(remembered('machine')).toBe('machine');
+    expect(remembered('workspaces')).toBe('workspaces');
     expect(remembered(null)).toBeNull();
     expect(remembered('no-such-tab')).toBe('no-such-tab');
+  });
+
+  it('tells the Site view each change of tab', () => {
+    const page = tabsPage();
+    page.initSiteTabs();
+    page.selectSiteTab('workspaces');
+    page.selectSiteTab('machine');
+    page.selectSiteTab('machine');
+    expect(page.synced).toEqual(['overview', 'workspaces', 'machine']);
+  });
+
+  it('the Decisions label carries the open count and the Teams label the asking chip, and each drops it', () => {
+    const page = tabsPage();
+    page.initSiteTabs();
+    const [, decisions, teams] = tabButtons();
+    decisions.focus();
+    page.showSiteTabCounts({ decisions: '3', workspaces: '2 asking' });
+    expect(decisions.textContent).toBe('Decisions 3');
+    expect(teams.textContent).toBe('Teams 2 asking');
+    expect(teams.querySelector('.site-tab-count--asking')?.textContent).toBe('2 asking');
+    expect(decisions.querySelector('.site-tab-count--asking')).toBeNull();
+    // The very same button, so a focused tab keeps its focus.
+    expect(document.activeElement).toBe(decisions);
+    page.showSiteTabCounts({ decisions: null, workspaces: '1 asking' });
+    expect(decisions.textContent).toBe('Decisions');
+    expect(teams.textContent).toBe('Teams 1 asking');
+    page.showSiteTabCounts({ decisions: '<b>', workspaces: '' });
+    expect(decisions.querySelector('b')).toBeNull();
+    expect(decisions.textContent).toBe('Decisions <b>');
+    expect(teams.textContent).toBe('Teams');
   });
 });
 
@@ -173,7 +273,7 @@ describe('Spec 2045 R15: the event stream', () => {
     return seen;
   }
 
-  it('overview-changed refreshes the Site tab and nothing else: no toast, no notification', () => {
+  it('overview-changed refreshes the Site view and nothing else: no toast, no notification', () => {
     const seen = runEvent({ type: 'overview-changed', title: 'Agent state', body: 'main is idle', id: 1 });
     expect(seen.nudges).toBe(1);
     expect(seen.toasts).toEqual([]);
@@ -181,7 +281,7 @@ describe('Spec 2045 R15: the event stream', () => {
     expect(seen.refreshes).toBe(0);
   });
 
-  it('any other event still toasts and notifies as before, and also refreshes the Site tab', () => {
+  it('any other event still toasts and notifies as before, and also refreshes the Site view', () => {
     const seen = runEvent({ type: 'info', title: 'Builder spawned', body: 'aspir-2045', id: 2 });
     expect(seen.toasts).toEqual(['Builder spawned: aspir-2045']);
     expect(seen.notifications).toEqual(['Builder spawned']);
@@ -198,15 +298,18 @@ describe('Spec 2045 R15: the event stream', () => {
 });
 
 describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when it cannot be', () => {
-  it('mounts the view into the Site tab with a host, and hands it everything at once', () => {
+  it("mounts the view into the Overview, Decisions and Teams tabs' panels with a host, and hands it everything at once", () => {
     const { site, calls } = siteDouble();
     setPane({ mount() {}, update() {}, site });
     const page = sitePage();
     page.mountSiteView();
     expect(calls.mount).toHaveLength(1);
-    const [element, host] = calls.mount[0] as [HTMLElement, Record<string, unknown>];
-    expect(element).toBe(view());
-    expect(Object.keys(host).sort()).toEqual(['openIde', 'selectTab', 'showFallback', 'startWorkspace']);
+    const [panels, host] = calls.mount[0] as [Record<string, HTMLElement>, Record<string, unknown>];
+    expect(panels).toEqual({ overview: view(), decisions: views()[1], workspaces: views()[2] });
+    expect(panels.overview.closest('#site-tab-panel-overview')).not.toBeNull();
+    expect(panels.decisions.closest('#site-tab-panel-decisions')).not.toBeNull();
+    expect(panels.workspaces.closest('#site-tab-panel-workspaces')).not.toBeNull();
+    expect(Object.keys(host).sort()).toEqual(['openIde', 'selectTab', 'showFallback', 'showTabCounts', 'startWorkspace']);
     expect(Object.values(host).every((fn) => typeof fn === 'function')).toBe(true);
     expect(calls.update).toEqual([{
       reading: null,
@@ -214,11 +317,13 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
       cloud: { registered: true, state: 'connected' },
       peers: null,
       shown: true,
+      tab: 'overview',
       streamConnected: true,
     }]);
     expect(page.mounted()).toBe(true);
     expect(hatch().hidden).toBe(true);
-    expect(view().hidden).toBe(false);
+    expect(views().every((v) => !v.hidden)).toBe(true);
+    expect(elsewhere().every((e) => e.hidden)).toBe(true);
   });
 
   it("shows the hatch when the view reports, after mounting, that it could not be drawn (host.showFallback), and hands it nothing after", () => {
@@ -230,7 +335,12 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     const host = calls.mount[0][1] as { showFallback(reason: string): void };
     host.showFallback('test: a render failed');
     expect(hatchReason()).toBe('The Site view could not be shown: test: a render failed');
-    expect(view().hidden).toBe(true);
+    expect(views().every((v) => v.hidden)).toBe(true);
+    // Decisions and Teams say why, and where the list is.
+    expect(elsewhere().map((e) => [e.hidden, e.textContent])).toEqual([
+      [false, 'The Site view could not be shown: test: a render failed. Overview lists the teams.'],
+      [false, 'The Site view could not be shown: test: a render failed. Overview lists the teams.'],
+    ]);
     expect(page.mounted()).toBe(false);
     // The view is taken down, so its reads stop behind the hatch.
     expect(calls.unmount).toBe(1);
@@ -264,8 +374,10 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     const page = sitePage();
     page.mountSiteView();
     expect(hatch().hidden).toBe(false);
-    expect(view().hidden).toBe(true);
+    expect(hatch().closest('#site-tab-panel-overview')).not.toBeNull();
+    expect(views().every((v) => v.hidden)).toBe(true);
     expect(hatchReason()).toBe(`The Site view could not be shown: ${reason}`);
+    expect(elsewhere().every((e) => !e.hidden && e.textContent === `The Site view could not be shown: ${reason}. Overview lists the teams.`)).toBe(true);
     expect(page.mounted()).toBe(false);
   });
 
@@ -373,7 +485,12 @@ describe('Spec 2045 R19b: what the hatch lists', () => {
   }
 
   it('says it is reading before the status poll has answered', () => {
-    expect(hatchWith(null).textContent).toContain('Reading the workspaces…');
+    expect(hatchWith(null).textContent).toContain('Reading the teams…');
+  });
+
+  it('heads its lists with the page\'s noun: Running teams, Stopped teams', () => {
+    const headings = [...hatchWith(INSTANCES).querySelectorAll('h2')].map((h) => h.textContent);
+    expect(headings).toEqual(['Running teams', 'Stopped teams']);
   });
 
   it('the running workspaces, each a link to its dashboard in another tab with no opener', () => {
@@ -406,9 +523,9 @@ describe('Spec 2045 R19b: what the hatch lists', () => {
     expect([...list.querySelectorAll('a, button')]).toHaveLength(3);
   });
 
-  it('says when no workspace is running', () => {
+  it('says when no team is running', () => {
     const list = hatchWith([INSTANCES[2]]);
-    expect(list.textContent).toContain('No workspace is running.');
+    expect(list.textContent).toContain('No team is running.');
     expect(list.querySelectorAll('button')).toHaveLength(1);
   });
 
@@ -444,10 +561,10 @@ describe('Spec 2045 R19b: what the hatch lists', () => {
 });
 
 describe('Spec 2045 R14, R15: what the page no longer has, and where Peers went', () => {
-  it('Peers is on the Machine tab, below its figures, and not on Site', () => {
+  it("Peers is on the Machine tab, below its figures, and on none of the Site view's tabs", () => {
     const peers = document.getElementById('peers-container')!;
     expect(peers.closest('#site-tab-panel-machine')).not.toBeNull();
-    expect(peers.closest('#site-tab-panel-site')).toBeNull();
+    expect(peers.closest('#site-tab-panel-overview, #site-tab-panel-decisions, #site-tab-panel-workspaces')).toBeNull();
     expect(peers.previousElementSibling?.id).toBe('machine-content');
   });
 
@@ -465,5 +582,75 @@ describe('Spec 2045 R14, R15: what the page no longer has, and where Peers went'
     for (const kept of ['startWorkspace(workspacePath)', 'launchPath(workspacePath)', 'openIde(workspacePath)', 'ideTargetUrl(workspacePath)', 'ideFolderUriPath(workspacePath)']) {
       expect(fnSource(kept)).toBeTruthy();
     }
+  });
+});
+
+describe("Issue #2060: the page words a workspace as a team (the owner's ruling)", () => {
+  /** The Machine tab drawn from `site`, with the page's own functions. */
+  function machineTab(site: Record<string, unknown>): HTMLElement {
+    const sources = [constSource('SITE_NOUN'), 'capitalized(word)', 'renderMachineTab()', 'unavailableHtml(reason)', 'formatBytes(bytes)', 'escapeHtml(str)']
+      .map((source) => (source.startsWith('const ') ? source : fnSource(source)));
+    new Function('siteStatus', `
+      const siteStatusAt = new Date();
+      const siteError = null;
+      const SITE_REFRESH_MS = 10000;
+      ${sources.join('\n')}
+      renderMachineTab();
+    `)(site);
+    return document.getElementById('machine-content')!;
+  }
+
+  const SITE = {
+    load: { one: 1, five: 1, fifteen: 1 },
+    loadReason: null,
+    cpus: 8,
+    memory: { total: 1024, available: 512, availableBasis: 'the OS', availableReason: null, free: 256, fleetRss: 128, reason: null, byWorkspace: [] },
+    volumes: [],
+    harnesses: [],
+    codevVersion: '3.3.8',
+  };
+
+  it("the Machine tab's section heads Teams, its column Team, and its empty line says teams", () => {
+    const content = machineTab({ ...SITE, workspaces: [{ path: '/w/alpha', name: 'alpha', running: true, agents: [], repository: null, repositoryReason: 'none' }] });
+    const section = content.querySelector('section[aria-labelledby="machine-workspaces-heading"]')!;
+    expect(section.querySelector('h2')!.textContent).toBe('Teams');
+    expect(section.querySelector('th')!.textContent).toBe('Team');
+    expect(machineTab({ ...SITE, workspaces: [] }).textContent).toContain('Tower knows no teams.');
+  });
+
+  it("each Machine tab cell names its column, so a phone's narrow layout can stack a row's cells under their names", () => {
+    const content = machineTab({
+      ...SITE,
+      volumes: [
+        { path: '/', free: 1, total: 2, reason: null, agentFarm: true, workspaces: [] },
+        { path: '/Volumes/x', free: null, total: null, reason: 'statfs failed', agentFarm: false, workspaces: [] },
+      ],
+      workspaces: [{ path: '/w/alpha', name: 'alpha', running: true, agents: [], repository: null, repositoryReason: 'none' }],
+      harnesses: [{ name: 'claude', installed: true, signedIn: true, reason: null, checkedAt: null, error: null }],
+    });
+    const tables = [...content.querySelectorAll('table.machine-table')];
+    expect(tables).toHaveLength(3);
+    for (const table of tables) {
+      const headings = [...table.querySelectorAll('th')].map((th) => th.textContent);
+      for (const row of table.querySelectorAll('tbody tr')) {
+        const labels = [...row.querySelectorAll('td')].map((td) => td.getAttribute('data-label'));
+        expect(labels.every((label) => label !== null && label !== '')).toBe(true);
+        if (labels.length === headings.length) expect(labels.map((l, i) => headings[i]!.startsWith(l!))).toEqual(labels.map(() => true));
+      }
+    }
+    expect([...tables[0].querySelectorAll('tbody tr')[1].querySelectorAll('td')].map((td) => td.getAttribute('data-label'))).toEqual(['Volume', 'Free and size', 'Holds']);
+    expect(tables[1].querySelector('td')!.getAttribute('data-label')).toBe('Team');
+  });
+
+  it("the hatch's Start says a team is launching", async () => {
+    const toasts: string[] = [];
+    const launchPath = new Function('startWorkspace', 'showToast', `
+      ${constSource('SITE_NOUN')}
+      ${fnSource('capitalized(word)')}
+      ${fnSource('launchPath(workspacePath)')}
+      return launchPath;
+    `)(async () => ({ adopted: false }), (message: string) => toasts.push(message)) as (path: string) => Promise<void>;
+    await launchPath('/w/gamma');
+    expect(toasts).toEqual(['Team launching...']);
   });
 });

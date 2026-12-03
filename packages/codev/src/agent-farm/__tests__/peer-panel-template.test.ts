@@ -6,7 +6,7 @@
  * does for `openIde()`. The browser check of the hidden side is `e2e/peers-panel.test.ts`.
  *
  * Spec 2045 (R14, R1): the panel is on the Machine tab, below its figures, and its two warnings
- * about this Tower (`peerWarnings()`) are also handed to the Site tab's machine line.
+ * about this Tower (`peerWarnings()`) are also handed to the Overview's machine line.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -84,7 +84,7 @@ describe('Spec 1967: when the Peers section is shown', () => {
   });
 });
 
-describe("Spec 2045: the panel's place, and its warnings in the Site tab's machine line", () => {
+describe("Spec 2045: the panel's place, and its warnings in the Overview's machine line", () => {
   const peerWarnings = new Function(
     `${fnSource('peersPanelShown(panel)')}\n${fnSource('peerWarnings(state)')}\nreturn peerWarnings;`,
   )() as (state: { kind: 'ready'; panel: PeerPanelResponse } | { kind: 'error'; why: string }) => { tunnelDown: boolean; clockSkew: boolean } | null;
@@ -95,13 +95,15 @@ describe("Spec 2045: the panel's place, and its warnings in the Site tab's machi
     ...over,
   });
 
-  it('the Peers container is in the Machine tab, after its figures, and not in the Site tab', () => {
+  it("the Peers container is in the Machine tab, after its figures, and not in the Site view's tabs", () => {
     const machine = html.match(/<div class="site-tab-panel" id="site-tab-panel-machine"[^>]*>([\s\S]*?)\n      <\/div>/);
     expect(machine).not.toBeNull();
     expect(machine![1]).toMatch(/id="machine-content"[\s\S]*id="peers-container"/);
-    const site = html.match(/<div class="site-tab-panel" id="site-tab-panel-site"[^>]*>([\s\S]*?)\n      <\/div>/);
-    expect(site).not.toBeNull();
-    expect(site![1]).not.toContain('peers-container');
+    for (const tab of ['overview', 'decisions', 'workspaces']) {
+      const panel = html.match(new RegExp(`<div class="site-tab-panel" id="site-tab-panel-${tab}"[^>]*>([\\s\\S]*?)\\n      <\\/div>`));
+      expect(panel, tab).not.toBeNull();
+      expect(panel![1]).not.toContain('peers-container');
+    }
     expect(html.match(/id="peers-container"/g)).toHaveLength(1);
   });
 

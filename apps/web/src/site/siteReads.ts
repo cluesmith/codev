@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (R4, R8d, R13a): the Site tab's two reads, `GET api/site/agents` and
+ * Spec 2045 (R4, R8d, R13a): the Site view's two reads, `GET api/site/agents` and
  * `GET api/site/decisions`. Each is coalesced (a read asked for while one runs becomes one more
  * read after it), generation-guarded (an answer that started before a stop, or before a ruling, is
  * dropped) and never overlapping.
@@ -7,7 +7,7 @@
  * - **Agents**: read at start; then on a nudge (an event on the page's one stream), at most once
  *   per second however many nudges arrive: a nudge after a quiet second reads at once, those
  *   within the second read once on its trailing edge; and every 15 s as a backstop.
- * - **Decisions**: every 2 s (the Decisions tab's cadence), only while the Site tab is shown and the
+ * - **Decisions**: every 2 s (the Decisions tab's cadence), only while Overview or Decisions is shown and the
  *   page is visible; at once when either becomes true again, and at once after a ruling.
  * - **Failures** (R13a): a failed read keeps the last good data, with its time and the reason; the
  *   first read failing leaves no data and the reason. Tower being unreachable (the latest read of
@@ -88,7 +88,7 @@ export interface SiteReads {
   stop(): void;
   /** An event arrived on the page's stream: the agents may have changed. */
   nudge(): void;
-  /** Whether the Site tab is shown: the decisions read runs only while it is and the page is visible. */
+  /** Whether a tab showing the open decisions (Overview or Decisions) is shown: the decisions read runs only while one is and the page is visible. */
   setSiteShown(shown: boolean): void;
   /** A ruling was written: read the decisions at once, dropping any answer that started before it. */
   decisionsChanged(): void;

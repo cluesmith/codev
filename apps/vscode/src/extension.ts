@@ -762,7 +762,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(connectionManager.onStateChange(() => updateActivityBadge()));
 	const teamProvider = new TeamProvider(connectionManager);
 	// A tree view (not a bare provider registration) so the provider can skip
-	// fetches while the Team view is hidden (#1919).
+	// fetches while the People view (`codev.team`) is hidden (#1919).
 	const teamView = vscode.window.createTreeView('codev.team', { treeDataProvider: teamProvider });
 	teamProvider.attachView(teamView);
 	// Spec 786 Phase 6: hold the WorkspaceProvider so commands like

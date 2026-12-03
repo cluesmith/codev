@@ -1,9 +1,9 @@
 /**
- * The Site tab's two reads (Spec 2045), beside the machine report `SiteStatus`. Both are machine
- * scope, answered by Tower, and read by the landing page's Site tab:
+ * The Site view's two reads (Spec 2045), beside the machine report `SiteStatus`. Both are machine
+ * scope, answered by Tower, and read by the landing page's Site view:
  *
  * - `GET /api/site/agents` → `SiteAgentsReport`: every known workspace and, for each running one,
- *   its architects and builders with exactly the facts the Site tab's tree shows. Built from the
+ *   its architects and builders with exactly the facts the Site view's tree shows. Built from the
  *   same functions the workspace overview uses, so a builder's phase, gate, owner, served state and
  *   PR are the same facts everywhere. It never waits on the forge: what only the forge knows (an
  *   issue's title, a PR's draft flag) comes from what Tower already holds, or is reported unknown.
@@ -127,7 +127,7 @@ export interface SiteDecisionsReport {
 /**
  * A Decisions file's `## Open` section, as the Decisions tab's parser gives it: every item, ruled
  * ones included, so a held draft can be worded as the tab words it. The `## Ruled` history is left
- * out: the Site tab never shows it, and it is the bulk of a long-lived file.
+ * out: the Site view never shows it, and it is the bulk of a long-lived file.
  */
 export type SiteDecisionsOpen = Omit<DecisionsDocument, 'ruledMarkdown'>;
 

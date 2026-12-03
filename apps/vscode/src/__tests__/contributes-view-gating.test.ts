@@ -166,3 +166,16 @@ describe('viewsWelcome (empty-window surfaces)', () => {
     }
   });
 });
+
+// Issue #2060 (the owner's ruling): the people view is labelled People, so "team" means one thing on
+// screen. Labels only: the view's id and the command's id stay `team`.
+describe('the people view is labelled People', () => {
+  it('names the codev.team view People', () => {
+    expect((viewById('codev.team') as ViewContribution & { name?: string }).name).toBe('People');
+  });
+
+  it('titles codev.refreshTeam "Codev: Refresh People"', () => {
+    const commands: Array<{ command: string; title: string }> = PKG.contributes.commands;
+    expect(commands.find(c => c.command === 'codev.refreshTeam')?.title).toBe('Codev: Refresh People');
+  });
+});

@@ -26,7 +26,7 @@ port 4100. The Playwright suites in `packages/codev/src/agent-farm/__tests__/e2e
 TOWER_TEST_PORT=14103 npx playwright test --config playwright.site-manager.config.ts spec-2045-site-view
 ```
 
-Example test pattern (the landing page's Site view: start a stopped workspace):
+Example test pattern (the landing page's Teams tab: start a stopped workspace):
 ```javascript
 const { chromium } = require('playwright');
 
@@ -36,7 +36,9 @@ const { chromium } = require('playwright');
 
   // A throwaway Tower, as above.
   await page.goto(`http://localhost:${process.env.TOWER_TEST_PORT}/`);
-  const tree = page.getByRole('treegrid', { name: 'Workspaces' });
+  // The tree is on the Teams tab; its label may carry a count ("Teams 1 asking").
+  await page.getByRole('tab', { name: /^Teams\b/ }).click();
+  const tree = page.getByRole('treegrid', { name: 'Teams' });
   const row = tree.getByRole('row', { name: 'my-project', exact: true });
   await row.getByRole('button', { name: 'Start my-project' }).click();
 

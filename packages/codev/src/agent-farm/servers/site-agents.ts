@@ -1,6 +1,6 @@
 /**
  * The site's agents (Spec 2045), for `GET /api/site/agents`: every workspace Tower knows and, for
- * each running one, its architects and builders with exactly the facts the landing page's Site tab
+ * each running one, its architects and builders with exactly the facts the landing page's Site view
  * shows in its tree, in one machine-scope read, so the page never calls a workspace's overview.
  *
  * Built from the functions the workspace overview runs, so a builder's phase, gate, owner, served

@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (R5–R8): the Site tab's tree, workspace → architect → builder, built from the agents
+ * Spec 2045 (R5–R8): the Teams tab's tree, workspace → architect → builder, built from the agents
  * read (`SiteAgentsReport`) and each workspace's open-decision count. Pure: no React, no DOM. The
  * component renders what this returns; ordering is `siteOrder.ts`, expansion `siteExpansion.ts`,
  * the filter `siteFilter.ts`, and the open icons' targets `targets.ts`.
@@ -24,6 +24,7 @@ import {
   compareWorkspaces,
   workspaceActivityTime,
 } from './siteOrder.js';
+import { SITE_NOUN } from './siteNoun.js';
 
 // ---------------------------------------------------------------------------
 // Row keys
@@ -183,6 +184,8 @@ export interface SiteWorkspaceNode {
   askingChip: string | null;
   /** Whether any of its agents is working. */
   working: boolean;
+  /** Its agents on show (live architects, builders not folded away) in each state: what `asking` and `working` count. */
+  activity: Record<'working' | 'asking' | 'idle', number>;
   /** R8a's activity time (epoch ms); null when unknown. */
   activityAt: number | null;
   /** "idle 2 d", for its collapsed row: none of its agents works and its activity is a day old or more. */
@@ -207,7 +210,7 @@ export interface SiteStoppedGroup {
   count: number;
   /** How many of them have open decisions (the R12 count). */
   withDecisions: number;
-  /** "Stopped workspaces · 36", and " · 2 with open decisions" when any have them. */
+  /** "Stopped teams · 36", and " · 2 with open decisions" when any have them. */
   label: string;
   workspaces: SiteStoppedWorkspaceNode[];
 }
@@ -232,6 +235,11 @@ function plural(n: number, one: string, many: string): string {
 
 function countOrNone(n: number, one: string, many: string): string {
   return n === 0 ? `no ${many}` : plural(n, one, many);
+}
+
+/** "2 asking": the chip on a workspace's row, and on the Workspaces tab's label (Issue #2060); null for none. */
+export function askingChip(asking: number): string | null {
+  return asking > 0 ? `${asking} asking` : null;
 }
 
 /** "implement 2 of 3": the protocol phase, with the active plan phase's place among those not skipped. */
@@ -353,8 +361,13 @@ function runningWorkspaceNode(ws: SiteAgentsWorkspace, decisions: number, now: n
     ...[...live.values()].map((a) => a.reading),
     ...builderReadings.filter((_, i) => !builders[i].finished),
   ];
-  const asking = readings.filter((r) => r.state === 'asking').length;
-  const working = readings.some((r) => r.state === 'working');
+  const activity = {
+    working: readings.filter((r) => r.state === 'working').length,
+    asking: readings.filter((r) => r.state === 'asking').length,
+    idle: readings.filter((r) => r.state === 'idle').length,
+  };
+  const asking = activity.asking;
+  const working = activity.working > 0;
   const activityAt = workspaceActivityTime(readings, now);
   const idleAge = !working && activityAt !== null && now - activityAt >= DAY_MS
     ? formatAgeWords(new Date(activityAt).toISOString(), now)
@@ -368,8 +381,9 @@ function runningWorkspaceNode(ws: SiteAgentsWorkspace, decisions: number, now: n
     decisions,
     decisionsChip: decisions > 0 ? plural(decisions, 'decision', 'decisions') : null,
     asking,
-    askingChip: asking > 0 ? `${asking} asking` : null,
+    askingChip: askingChip(asking),
     working,
+    activity,
     activityAt,
     idle: idleAge === null ? null : `idle ${idleAge}`,
     error: ws.error,
@@ -412,9 +426,36 @@ export function buildSiteTree({ agents, openDecisions, now }: SiteTreeInput): Si
       key: siteRowKey.stoppedGroup,
       count: stoppedWorkspaces.length,
       withDecisions,
-      label: `Stopped workspaces · ${stoppedWorkspaces.length}${withDecisions > 0 ? ` · ${withDecisions} with open decisions` : ''}`,
+      label: `Stopped ${SITE_NOUN.many} · ${stoppedWorkspaces.length}${withDecisions > 0 ? ` · ${withDecisions} with open decisions` : ''}`,
       workspaces: stoppedWorkspaces,
     },
     counts: `${running.length} running · ${stoppedWorkspaces.length} stopped`,
   };
+}
+
+/** Where a row sits in a tree: the rows above it, outermost first, and whether it has rows under it. */
+export interface SiteRowPlace {
+  ancestors: string[];
+  hasChildren: boolean;
+}
+
+/** The place of the row `key` in `tree`; null when the tree has no such row. */
+export function siteRowPlace(tree: SiteTree, key: string): SiteRowPlace | null {
+  if (key === tree.stopped.key) return { ancestors: [], hasChildren: tree.stopped.workspaces.length > 0 };
+  if (tree.stopped.workspaces.some((ws) => ws.key === key)) return { ancestors: [tree.stopped.key], hasChildren: false };
+  for (const ws of tree.running) {
+    if (ws.key === key) return { ancestors: [], hasChildren: ws.architects.length > 0 };
+    for (const architect of ws.architects) {
+      if (architect.key === key) {
+        return { ancestors: [ws.key], hasChildren: architect.builders.length > 0 || architect.finished !== null };
+      }
+      if (architect.builders.some((b) => b.key === key)) return { ancestors: [ws.key, architect.key], hasChildren: false };
+      if (architect.finished === null) continue;
+      if (architect.finished.key === key) return { ancestors: [ws.key, architect.key], hasChildren: true };
+      if (architect.finished.builders.some((b) => b.key === key)) {
+        return { ancestors: [ws.key, architect.key, architect.finished.key], hasChildren: false };
+      }
+    }
+  }
+  return null;
 }

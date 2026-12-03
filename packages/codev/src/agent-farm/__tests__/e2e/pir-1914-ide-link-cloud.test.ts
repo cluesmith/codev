@@ -2,7 +2,8 @@
  * E2E for Issue #1914: the dashboard's Open IDE link, locally and over Codev
  * Cloud, driven in a real browser against a real Tower's dashboard shell.
  *
- * Spec 2045: the link is now the Site tab's IDE icon on a workspace's row.
+ * Spec 2045: the link is now the IDE icon on a workspace's row of the tree (on the Teams tab
+ * since Issue #2060).
  * `/api/site/agents` is intercepted to present one running workspace and whether
  * the IDE is available (`ide: { available, reason }`), and `/api/status` to carry
  * how the page opens it (`ide.viaTunnel`); the cookie mint and the `/ide/`
@@ -72,6 +73,7 @@ async function setup(page: Page, context: BrowserContext, ide: { available: bool
     return route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>workbench</body></html>' });
   });
   await page.goto(TOWER_URL);
+  await page.getByRole('tab', { name: /^Teams\b/ }).click();
   return seen;
 }
 

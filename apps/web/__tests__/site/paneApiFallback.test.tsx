@@ -30,11 +30,14 @@ function hostDouble() {
     openIde: vi.fn<(folder: string) => void>(),
     startWorkspace: vi.fn<(path: string) => Promise<void>>(async () => {}),
     selectTab: vi.fn<(id: string) => void>(),
+    showTabCounts: vi.fn<SiteViewHost['showTabCounts']>(),
     showFallback: vi.fn<(reason: string) => void>(),
   } satisfies SiteViewHost;
 }
 
 let element: HTMLElement;
+/** The page's three panels for the view's tabs; the view's own root is Overview's. */
+let panels: { overview: HTMLElement; decisions: HTMLElement; workspaces: HTMLElement };
 const reactGlobal = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
 let actEnvironment: boolean | undefined;
 
@@ -43,6 +46,7 @@ beforeEach(() => {
   reactGlobal.IS_REACT_ACT_ENVIRONMENT = false;
   element = document.createElement('div');
   document.body.append(element);
+  panels = { overview: element, decisions: document.createElement('div'), workspaces: document.createElement('div') };
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -58,7 +62,7 @@ describe('Spec 2045 R19b: a view that fails while rendering hands the page its f
     const api = createSiteManagerPaneApi();
     const host = hostDouble();
     api.site.update({ readError: 'test: fail on first render' });
-    expect(() => api.site.mount(element, host)).not.toThrow();
+    expect(() => api.site.mount(panels, host)).not.toThrow();
     await waitFor(() => expect(host.showFallback).toHaveBeenCalledWith('test: the view failed'));
     expect(host.showFallback).toHaveBeenCalledTimes(1);
     expect(element.textContent).toBe('');
@@ -67,7 +71,7 @@ describe('Spec 2045 R19b: a view that fails while rendering hands the page its f
   it('on a later update: the update returns, then the page is told; later updates and nudges are harmless', async () => {
     const api = createSiteManagerPaneApi();
     const host = hostDouble();
-    api.site.mount(element, host);
+    api.site.mount(panels, host);
     await waitFor(() => expect(element.textContent).toBe('the view'));
     expect(host.showFallback).not.toHaveBeenCalled();
 
@@ -89,7 +93,7 @@ describe('Spec 2045 R19b: a view that fails while rendering hands the page its f
     const host = hostDouble();
     host.showFallback.mockImplementation(() => { api.site.unmount(); });
     api.site.update({ readError: 'test: fail on first render' });
-    api.site.mount(element, host);
+    api.site.mount(panels, host);
     await waitFor(() => expect(host.showFallback).toHaveBeenCalledTimes(1));
     expect(element.textContent).toBe('');
     const warnings = vi.mocked(console.error).mock.calls.map((call) => String(call[0]));
@@ -99,7 +103,7 @@ describe('Spec 2045 R19b: a view that fails while rendering hands the page its f
   it('unmount takes a working view down; nudges after it are harmless', async () => {
     const api = createSiteManagerPaneApi();
     const host = hostDouble();
-    api.site.mount(element, host);
+    api.site.mount(panels, host);
     await waitFor(() => expect(element.textContent).toBe('the view'));
     api.site.unmount();
     await waitFor(() => expect(element.textContent).toBe(''));
@@ -114,6 +118,6 @@ describe('Spec 2045 R19b: a view that fails while rendering hands the page its f
     const api = createSiteManagerPaneApi();
     const host: Partial<SiteViewHost> = hostDouble();
     delete host.showFallback;
-    expect(() => api.site.mount(element, host as SiteViewHost)).toThrow(/lacks showFallback/);
+    expect(() => api.site.mount(panels, host as SiteViewHost)).toThrow(/lacks showFallback/);
   });
 });

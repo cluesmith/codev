@@ -7,14 +7,14 @@
  *
  * It proves that every request the page makes, from `/` and from `/index.html` under the prefix,
  * stays under the prefix and succeeds: the pane's script and styles (from their root-level static
- * route), its terminal socket, the event stream, the polls, the Site tab's reads and the Machine
+ * route), its terminal socket, the event stream, the polls, the Site view's reads and the Machine
  * tab's reading. That none
  * goes under `/__tower/`, and nothing breaks the cloud's CSP. That the page's links resolve under
  * the prefix and open through it. That the pane's bundle and the page, as the proxy serves them,
  * hold no `eval`, no `Function` constructor and no `data:` font. And that the page knows when
  * Codev Cloud serves it (a `codevos.ai` host), and then asks nothing of the tunnel.
  *
- * Spec 2045: the workspace is a row of the Site tab's tree, its links are the row's icons, and the
+ * Spec 2045: the workspace is a row of the Teams tab's tree (Issue #2060), its links are the row's icons, and the
  * pane's one control is Start (R16), so the pane's test stops the Site Manager through the route.
  */
 
@@ -31,6 +31,7 @@ import {
   removeWorkspaces,
   siteManagerAction,
   siteManagerTerminalId,
+  showSiteTab,
   siteTree,
   stopWorkspaces,
   workspaceRow,
@@ -128,6 +129,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
       const urlsBefore = sockets.urls.length;
       const framesBefore = sockets.frames.length;
       await openTower(page, `${STAND_IN.base}${entry}`);
+      await showSiteTab(page, 'Teams');
       await expect(workspaceRow(page, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
 
       // The left pane: its state, and its terminal through the prefix, carrying the stub's output.
@@ -140,7 +142,8 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
       // The Machine tab's reading, through the prefix.
       await page.getByRole('tab', { name: 'Machine' }).click();
       await expect(page.getByRole('tabpanel', { name: 'Machine' }).getByRole('heading', { name: 'Disks' })).toBeVisible();
-      await page.getByRole('tab', { name: 'Site' }).click();
+      // Back to the Overview, where the decisions read runs.
+      await showSiteTab(page, 'Overview');
     }
     // One more status poll after all that, so the polls are in the record too.
     const statusPolls = () => requests.filter((url) => new URL(url).pathname.endsWith('/api/status')).length;
@@ -201,6 +204,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
   test("test 26: the page's links resolve under the prefix and open through it: the dashboard, and an agent's terminal in it", async ({ page, context }) => {
     await recordViolations(page);
     await openTower(page, STAND_IN.base);
+    await showSiteTab(page, 'Teams');
     await expect(workspaceRow(page, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
     const encoded = b64url(WORKSPACE);
     const dashboardBase = `${STAND_IN.base}workspace/${encoded}/`;
@@ -270,6 +274,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
       const cloudPage = await browser.newPage();
       const cloudRequests = recordRequests(cloudPage);
       await openTower(cloudPage, cloudUrl.href);
+      await showSiteTab(cloudPage, 'Teams');
       await expect(workspaceRow(cloudPage, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
       // Two status polls: the cloud status is asked for beside each.
       const statusPolls = () => cloudRequests.filter((url) => new URL(url).pathname.endsWith('/api/status')).length;

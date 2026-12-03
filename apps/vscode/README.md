@@ -4,7 +4,7 @@ Bring Codev's Agent Farm into VS Code — monitor builders, open terminals, appr
 
 ## Features
 
-- **Unified sidebar** — Workspace, Agents, Pull Requests, Backlog, Recently Closed, Team, and Status in a single pane. Blocked builders are flagged inline in Agents; live item counts appear in view titles.
+- **Unified sidebar** — Workspace, Agents, Pull Requests, Backlog, Recently Closed, People, and Status in a single pane. Blocked builders are flagged inline in Agents; live item counts appear in view titles.
 - **Native terminals** — Architect / builder / shell terminals in the editor area; dev processes in the bottom panel.
 - **One-click dev** — Start / Stop the dev process for the current workspace or any builder worktree from the sidebar (`Cmd/Ctrl+Alt+R` / `Cmd/Ctrl+Alt+S`). One runs at a time and swaps on demand. Configurable via `worktree.devCommand` in `.codev/config.json` — see the **Dev and runnable worktrees** section below.
 - **Open Dev URL rows** — surface staging / preview / tunnel links as one-click rows in the Workspace view via `worktree.devUrls`.
@@ -37,7 +37,7 @@ The Codev sidebar contains seven collapsible views:
 - **Pull Requests** — open PRs in the repo, with a live count in the title.
 - **Backlog** — open issues without a builder. Inline row actions drop the issue's `#<id>` into the architect input, preview the issue, spawn a builder for it, open it in the browser, or copy the issue number.
 - **Recently Closed** — recently closed PRs; manual refresh from the title bar.
-- **Team** — per-member counts (`Assigned: N`, `Open PRs: N`, `Last 7d: X merged, Y closed`). Manual refresh from the title bar.
+- **People** — per-member counts (`Assigned: N`, `Open PRs: N`, `Last 7d: X merged, Y closed`). Manual refresh from the title bar.
 - **Status** — connection state; click to reconnect if Tower drops.
 
 ## Codev Cockpit
@@ -203,7 +203,7 @@ The pnpm example above adapts directly to npm / yarn / bun / cargo / poetry / go
 | - PRs      | group          | group          |
 | - Backlog  |                |                |
 | - Recent   |                |                |
-| - Team     |                |                |
+| - People   |                |                |
 | - Status   |                |                |
 +------------+----------------+----------------+
 | Bottom panel: dev (when running)             |
@@ -232,7 +232,7 @@ All actions are also reachable via the Command Palette (`Cmd/Ctrl+Shift+P`):
 | Codev: New Shell | Create a persistent shell terminal |
 | Codev: Spawn Builder | Issue number + protocol (SPIR / ASPIR / AIR / BUGFIX / PIR / …) + optional branch |
 | Codev: Cleanup Builder | Remove a completed builder's worktree |
-| Codev: Refresh Overview / Refresh Team | Manually refresh sidebar data |
+| Codev: Refresh Overview / Refresh People | Manually refresh sidebar data |
 | Codev: Reconnect to Tower | Re-establish the WebSocket if Tower drops |
 | Codev: Connect / Disconnect Tunnel | Cloud tunnel for remote access |
 | Codev: Cron Tasks | List, run, enable, or disable cron tasks |

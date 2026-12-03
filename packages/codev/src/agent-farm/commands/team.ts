@@ -45,7 +45,7 @@ export async function teamList(options: { cwd?: string }): Promise<void> {
   }
 
   if (result.items.length < 2) {
-    console.warn('⚠ Team requires 2+ members for the Team tab to appear.');
+    console.warn('⚠ Team requires 2+ members for the dashboard\'s People tab to appear.');
   }
 
   // Print table

@@ -126,4 +126,4 @@ team add first-member --name "First Member" --role "Architect"
 team add second-member --name "Second Member" --role "Developer"
 ```
 
-The Team tab appears in Tower when 2+ valid members exist.
+The People tab appears in the workspace's dashboard when 2+ valid members exist.

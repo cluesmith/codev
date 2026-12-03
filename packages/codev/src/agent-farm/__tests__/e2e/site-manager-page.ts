@@ -89,16 +89,33 @@ export function removeWorkspaces(workspaces: Workspaces | undefined): void {
 export async function openTower(page: Page, url = '/'): Promise<void> {
   await page.goto(url);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('codev-tower-key') !== null)).toBe(true);
-  await expect(page.getByRole('tab', { name: 'Site', includeHidden: true })).toBeAttached();
+  await expect(page.getByRole('tab', { name: 'Overview', includeHidden: true })).toBeAttached();
 }
 
-/** The Site tab's tree of workspaces (Spec 2045). */
+/** The Tower page's tabs (Issue #2060): the Site view's three, and Machine. */
+export type SiteTabName = 'Overview' | 'Decisions' | 'Teams' | 'Machine';
+
+/**
+ * A tab of the Tower page, by its label (which may carry a count after it: `Decisions 3`,
+ * `Teams 1 asking`).
+ */
+export function siteTab(page: Page, name: SiteTabName): Locator {
+  return page.getByRole('tab', { name: new RegExp(`^${name}\\b`) });
+}
+
+/** Select a tab of the Tower page, and wait until it is shown. */
+export async function showSiteTab(page: Page, name: SiteTabName): Promise<void> {
+  await siteTab(page, name).click();
+  await expect(siteTab(page, name)).toHaveAttribute('aria-selected', 'true');
+}
+
+/** The Teams tab's tree (Spec 2045; on its own tab since Issue #2060). */
 export function siteTree(page: Page): Locator {
-  return page.getByRole('treegrid', { name: 'Workspaces' });
+  return page.getByRole('treegrid', { name: 'Teams' });
 }
 
 /**
- * A running workspace's row in the Site tab's tree, by the workspace's name (a tree row is named by
+ * A running workspace's row in the Teams tab's tree, by the workspace's name (a tree row is named by
  * its item's text). An architect or builder of the same name is a row of another kind.
  */
 export function workspaceRow(page: Page, name: string): Locator {
@@ -113,7 +130,7 @@ export async function expandRow(row: Locator): Promise<void> {
   await expect(row).toHaveAttribute('aria-expanded', 'true');
 }
 
-/** A stopped workspace's row, under the tree's "Stopped workspaces" group (open the group first). */
+/** A stopped workspace's row, under the tree's "Stopped teams" group (open the group first). */
 export function stoppedWorkspaceRow(page: Page, name: string): Locator {
   return siteTree(page).getByRole('row', { name, exact: true }).filter({ has: page.locator('.codev-site-row--stopped-workspace') });
 }

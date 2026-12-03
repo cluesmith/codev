@@ -1,16 +1,20 @@
 /**
- * Spec 2045 Phase 6: a section of the Site view that cannot be drawn says so in a line, and the
- * others stay. The machine line's case is driven with a bad reading in `SiteView.test.tsx`; here the
- * Decisions list and the Workspaces tree are made to throw.
+ * Spec 2045 Phase 6, Issue #2060: a section of the Site view that cannot be drawn says so in a line,
+ * and the others stay. The machine line's case is driven with a bad reading in `SiteView.test.tsx`;
+ * here the Decisions list, the Teams tree and the Overview's Teams block are made to throw.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, cleanup, within } from '@testing-library/react';
 
 vi.mock('../../src/site/DecisionsPanel.js', () => ({
   DecisionsPanel: () => { throw new Error('the decisions broke'); },
 }));
 vi.mock('../../src/site/SiteTreeView.js', () => ({
   SiteTreeSection: () => { throw new Error('the tree broke'); },
+}));
+vi.mock('../../src/site/overview.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../src/site/overview.js')>(),
+  overviewTeams: () => { throw new Error('the teams block broke'); },
 }));
 
 import { SiteView } from '../../src/site/SiteView.js';
@@ -39,22 +43,28 @@ function idleReads(): SiteReads {
 }
 
 describe('Spec 2045 Phase 6: the Site view\'s section boundaries', () => {
-  it('says which section could not be shown, and keeps the machine line and the footer', () => {
+  it('says which section could not be shown, on its own tab, and keeps the rest', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    render(
+    const panels = { decisions: document.createElement('div'), workspaces: document.createElement('div') };
+    document.body.append(panels.decisions, panels.workspaces);
+    const { container: overview } = render(
       <SiteView
-        host={{ openIde: () => {}, startWorkspace: async () => {}, selectTab: () => {}, showFallback: () => {} }}
+        host={{ openIde: () => {}, startWorkspace: async () => {}, selectTab: () => {}, showTabCounts: () => {}, showFallback: () => {} }}
         input={createSiteInputStore()}
         reads={idleReads()}
         clock={{ now: () => NOW, subscribe: () => () => {} }}
         expansion={createExpansionMemory(null)}
+        panels={panels}
       />,
     );
-    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
-      'The Decisions list could not be shown: the decisions broke',
-      'The workspace tree could not be shown: the tree broke',
-    ]);
-    expect(screen.getByRole('button', { name: 'Machine details' })).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'States' })).toBeInTheDocument();
+    const alerts = (element: HTMLElement) => within(element).queryAllByRole('alert').map((alert) => alert.textContent);
+    expect(alerts(overview)).toEqual(['The Teams block could not be shown: the teams block broke']);
+    expect(alerts(panels.decisions)).toEqual(['The Decisions list could not be shown: the decisions broke']);
+    expect(alerts(panels.workspaces)).toEqual(['The team tree could not be shown: the tree broke']);
+    expect(within(overview).getByRole('heading', { name: 'Decisions' })).toBeInTheDocument();
+    expect(within(overview).getByRole('button', { name: 'Machine details' })).toBeInTheDocument();
+    expect(within(panels.workspaces).getByRole('list', { name: 'States' })).toBeInTheDocument();
+    panels.decisions.remove();
+    panels.workspaces.remove();
   });
 });

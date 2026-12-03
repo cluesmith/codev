@@ -4,7 +4,7 @@
  * Its one global is `window.codevSiteManagerPane`; its styles are scoped to `.codev-sm-pane`,
  * beside the shared Terminal's own (`terminal.css`, xterm's).
  *
- * Spec 2045: the same global carries the Site tab's view (`codevSiteManagerPane.site`), styled by
+ * Spec 2045: the same global carries the Site view (`codevSiteManagerPane.site`, the Overview, Decisions and Teams tabs), styled by
  * `site.css` under `.codev-site`, with the Decisions tab's own card and its markdown, whose styles
  * are the shared ones (`workspace-views/styles.css`, the renderer's default theme), imported whole.
  * Every class those stylesheets style is theirs alone: none is one the Tower page uses (a test

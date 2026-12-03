@@ -38,10 +38,12 @@ plans, code and reviews, and a person decides at each gate. It is one npm packag
 - **Tower** runs once per machine (port 4100 unless set otherwise). It runs every agent's
   terminal (architects, builders, shells and you), holds the mailbox `afx send` writes to, and
   serves the pages: the landing page and each workspace's dashboard. The landing page shows you
-  on its left; on its right, its Site view lists the open decisions of every running workspace,
-  then each workspace with its architects and builders, and links each to its dashboard and the
-  Codev IDE. It has no Stop or Restart: its footer tells the person to ask you to add, stop,
-  restart or remove a workspace, and its one action is Start on a stopped workspace.
+  on its left; on its right, tabs: Overview (what needs the person, at a glance), Decisions (the
+  open decisions of every running workspace), Teams (each workspace with its architects and
+  builders, each linked to its dashboard and the Codev IDE) and Machine. The page calls a
+  workspace's agents a team: a person who asks you to stop a team means its workspace. It has no
+  Stop or Restart: its footer tells the person to ask you to add, stop, restart or remove a team,
+  and its one action is Start on a stopped workspace.
   **Codev Cloud** links a person's Towers, so they can reach them from elsewhere and their agents
   can message across them.
 - **Where state lives:**

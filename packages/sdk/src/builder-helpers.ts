@@ -483,7 +483,7 @@ export function formatAgeWords(iso: string | null, now: number = Date.now()): st
   return `${age.count} ${age.unit === 'm' ? 'min' : age.unit}`;
 }
 
-/** Spec 2045: an agent's activity as the Tower page's Site tab shows it; see {@link siteActivityState}. */
+/** Spec 2045: an agent's activity as the Tower page's Site view shows it; see {@link siteActivityState}. */
 export type SiteActivity = 'working' | 'asking' | 'idle' | 'exited';
 
 export interface SiteActivityReading {
@@ -495,7 +495,7 @@ export interface SiteActivityReading {
 }
 
 /**
- * Spec 2045: what an agent is doing, as the Tower page's Site tab shows it. Four states, each with
+ * Spec 2045: what an agent is doing, as the Tower page's Site view shows it. Four states, each with
  * the time it is aged from:
  *
  * - `working`: a served `working` that is not stale (the {@link IDLE_WAITING_THRESHOLD_MS} rule);
@@ -570,7 +570,7 @@ function gatedReading(agentState: ServedAgentState, lastDataAt: string | null, n
 }
 
 /**
- * Spec 2045: whether the Site tab folds a builder into its architect's "N finished builders" line:
+ * Spec 2045: whether the Site view folds a builder into its architect's "N finished builders" line:
  * its phase is `complete` or `verified`, or its agent exited with its PR merged. A separate rule from
  * the attention classifier's own (`isFinished`, phase only), which it leaves unchanged.
  */
