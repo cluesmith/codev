@@ -743,6 +743,16 @@ a.attention-row {
   min-width: 0;
 }
 
+/* Spec 2045: a card a deep link focused shows where focus is; a click inside one shows nothing. */
+.decisions-card:focus {
+  outline: none;
+}
+
+.decisions-card:focus-visible {
+  outline: 2px solid var(--codev-wv-accent, #3b82f6);
+  outline-offset: 2px;
+}
+
 .decisions-card-meta {
   display: flex;
   flex-wrap: wrap;
@@ -754,6 +764,11 @@ a.attention-row {
 .decisions-item-id {
   font-family: var(--codev-wv-font-mono, monospace);
   color: var(--codev-wv-accent, #3b82f6);
+}
+
+/* Spec 2045: the workspace a held draft comes from, on a page listing several. */
+.decisions-scope {
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
 .decisions-stamp {

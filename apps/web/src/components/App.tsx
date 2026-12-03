@@ -39,7 +39,7 @@ export function App() {
   // so heldCount / mailboxEscalated stay live without extra wiring. Spec 1967 adds the two
   // counts of mail from and for other Towers, from the same overview.
   const { data: overview } = useOverview();
-  const { tabs, activeTab, activeTabId, selectTab } = useTabs(state);
+  const { tabs, activeTab, activeTabId, selectTab, decisionsFocusItem, consumeDecisionsFocusItem } = useTabs(state);
   const isMobile = useMediaQuery(`(max-width: ${MOBILE_BREAKPOINT}px)`);
   const [collapsedPane, setCollapsedPane] = useState<'left' | 'right' | null>(null);
   // Spec 761: desktop left-pane architect selection is independent of the
@@ -203,7 +203,11 @@ export function App() {
         {/* Spec 1819: mounted for as long as the tab exists, so drafts survive tab switches. */}
         {tabs.some(t => t.type === 'decisions') && (
           <div style={{ display: activeTab?.type === 'decisions' ? undefined : 'none', height: '100%' }}>
-            <DecisionsView isActive={activeTab?.type === 'decisions'} />
+            <DecisionsView
+              isActive={activeTab?.type === 'decisions'}
+              focusItem={decisionsFocusItem}
+              onFocusItemConsumed={consumeDecisionsFocusItem}
+            />
           </div>
         )}
         {activeTab?.type === 'file' && renderAnnotation(activeTab)}

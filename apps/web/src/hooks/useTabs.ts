@@ -136,6 +136,9 @@ export function useTabs(state: DashboardState | null) {
   // vanishing. A reload of a workspace without the file shows no tab.
   const [decisionsSeen, setDecisionsSeen] = useState(false);
   if (state?.decisionsEnabled === true && !decisionsSeen) setDecisionsSeen(true);
+  // Spec 2045 (R10): the item a `?tab=decisions&item=<id>` link names, kept after the URL's
+  // params are removed until the Decisions view has brought it into view.
+  const [decisionsFocusItem, setDecisionsFocusItem] = useState<string | null>(null);
   const tabs = buildTabs(state, decisionsSeen || state?.decisionsEnabled === true);
 
   // Handle URL ?tab= parameter on initial load (for deep linking from tower).
@@ -177,6 +180,11 @@ export function useTabs(state: DashboardState | null) {
         urlTabHandled.current = true;
         const url = new URL(window.location.href);
         url.searchParams.delete('tab');
+        if (matchingTab.type === 'decisions') {
+          const item = url.searchParams.get('item');
+          if (item) setDecisionsFocusItem(item);
+          url.searchParams.delete('item');
+        }
         window.history.replaceState({}, '', url.toString());
         return;
       }
@@ -228,7 +236,11 @@ export function useTabs(state: DashboardState | null) {
     setActiveTabId(id);
   }, []);
 
+  const consumeDecisionsFocusItem = useCallback(() => {
+    setDecisionsFocusItem(null);
+  }, []);
+
   const activeTab = tabs.find(t => t.id === activeTabId) ?? tabs[0];
 
-  return { tabs, activeTab, activeTabId, selectTab };
+  return { tabs, activeTab, activeTabId, selectTab, decisionsFocusItem, consumeDecisionsFocusItem };
 }

@@ -1,0 +1,273 @@
+/**
+ * Spec 2045 Phase 4: the Decisions view's pieces, shown outside the view as the Tower page's Site
+ * list shows them. A card in another tree rules through its own store and host exactly as the tab
+ * does; two workspaces' items with the same id keep their drafts, their rulings and their DOM ids
+ * apart; held drafts name their workspace; and the anchor a deep link scrolls to.
+ */
+import { useCallback, useState } from 'react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, cleanup, within, fireEvent, act, waitFor } from '@testing-library/react';
+import type { DecisionItem, DecisionsDocument, DecisionsRuleRequest } from '@cluesmith/codev-types';
+import {
+  DecisionCard,
+  DecisionsHostProvider,
+  DecisionsView,
+  HeldDrafts,
+  decisionCardDomId,
+  useRulingState,
+} from '../index.js';
+import type { DecisionsViewHost, RulingDocument } from '../index.js';
+import { fakeDecisionsHost } from './fakeHost.js';
+
+afterEach(() => {
+  cleanup();
+});
+
+function makeItem(id: string, question: string, overrides: Partial<DecisionItem> = {}): DecisionItem {
+  return {
+    id,
+    stamp: null,
+    question,
+    bodyMarkdown: '',
+    options: [
+      { word: 'approve', description: 'merge it', recommended: true },
+      { word: 'rework', description: 'send it back', recommended: false },
+    ],
+    currentRuling: '',
+    qa: [],
+    fingerprint: `fp-${id}`,
+    problems: [],
+    writable: true,
+    ...overrides,
+  };
+}
+
+/** A document as the Site read gives it: the open section only, no `## Ruled` history. */
+function openSection(version: string, ...items: DecisionItem[]): Omit<DecisionsDocument, 'ruledMarkdown'> {
+  return { path: 'codev/state/pending-decisions.md', version, items, problems: [] };
+}
+
+function fullDocument(version: string, ...items: DecisionItem[]): DecisionsDocument {
+  return { ...openSection(version, ...items), ruledMarkdown: '' };
+}
+
+/** Each workspace's latest document, settable from a test as a re-read would set it. */
+const setters = new Map<string, (doc: RulingDocument | null) => void>();
+
+/** One workspace's items as a page outside the view would list them: its own host, store and held drafts. */
+function Workspace({ name, host, initial }: { name: string; host: DecisionsViewHost; initial: RulingDocument }) {
+  const [doc, setDoc] = useState<RulingDocument | null>(initial);
+  setters.set(name, setDoc);
+  const onDocument = useCallback((next: DecisionsDocument) => setDoc(next), []);
+  const { ruling, handlers, onDiscard, heldDomId } = useRulingState(doc, doc === null, host, onDocument);
+  return (
+    <DecisionsHostProvider host={host}>
+      <section aria-label={name}>
+        {ruling.held.length > 0 && <HeldDrafts held={ruling.held} domId={heldDomId} onDiscard={onDiscard} scope={name} />}
+        {doc?.items.map(item => <DecisionCard key={item.id} item={item} ruling={ruling} handlers={handlers} scope={name} />)}
+      </section>
+    </DecisionsHostProvider>
+  );
+}
+
+function card(scope: string, question: string): HTMLElement {
+  return within(screen.getByRole('region', { name: scope })).getByRole('article', { name: question });
+}
+
+function comment(within_: HTMLElement): HTMLElement {
+  return within(within_).getByRole('textbox', { name: 'Comment or question' });
+}
+
+describe('a DecisionCard in another tree', () => {
+  it('rules through its host and hands the returned document on, clearing the draft', async () => {
+    const host = fakeDecisionsHost();
+    const merge = makeItem('main-1', 'Merge PR 51?');
+    host.rule.mockResolvedValueOnce({ kind: 'document', document: fullDocument('v2') });
+    render(<Workspace name="codev" host={host} initial={openSection('v1', merge)} />);
+
+    const mergeCard = card('codev', 'Merge PR 51?');
+    fireEvent.click(within(mergeCard).getByRole('radio', { name: /approve/ }));
+    fireEvent.change(comment(mergeCard), { target: { value: '  ship it  ' } });
+    await act(async () => {
+      fireEvent.click(within(mergeCard).getByRole('button', { name: 'Submit' }));
+    });
+
+    expect(host.rule).toHaveBeenCalledWith({ id: 'main-1', fingerprint: 'fp-main-1', word: 'approve', comment: 'ship it' });
+    // The returned document has no items, so the card left and its draft with it: nothing is held.
+    expect(screen.queryByRole('article', { name: 'Merge PR 51?' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Held drafts in codev' })).not.toBeInTheDocument();
+  });
+
+  it('shows a refusal on the card and keeps the draft', async () => {
+    const host = fakeDecisionsHost();
+    host.rule.mockResolvedValueOnce({ kind: 'refused', code: 'item-changed', message: 'The item changed; read it again.' });
+    render(<Workspace name="codev" host={host} initial={openSection('v1', makeItem('main-1', 'Merge PR 51?'))} />);
+
+    const mergeCard = card('codev', 'Merge PR 51?');
+    fireEvent.change(comment(mergeCard), { target: { value: 'not yet' } });
+    await act(async () => {
+      fireEvent.click(within(mergeCard).getByRole('button', { name: 'Submit' }));
+    });
+
+    expect(within(mergeCard).getByRole('alert')).toHaveTextContent('The item changed; read it again.');
+    expect(comment(mergeCard)).toHaveValue('not yet');
+  });
+
+  it('renders its markdown through the provider\'s host: links open there and stop at the card', async () => {
+    const host = fakeDecisionsHost();
+    host.image.mockResolvedValue({ kind: 'not-loaded', message: 'no such file' });
+    render(
+      <Workspace
+        name="codev"
+        host={host}
+        initial={openSection('v1', makeItem('main-1', 'Merge PR 51?', { bodyMarkdown: 'See https://example.com/pr/51\n\n![Shot](shot.png)' }))}
+      />,
+    );
+
+    const outside = vi.fn();
+    window.addEventListener('click', outside);
+    try {
+      const notPrevented = fireEvent.click(screen.getByRole('link', { name: 'https://example.com/pr/51' }));
+      expect(notPrevented).toBe(false);
+      expect(host.openExternal).toHaveBeenCalledWith('https://example.com/pr/51');
+      expect(outside).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('click', outside);
+    }
+    await waitFor(() => expect(host.image).toHaveBeenCalledWith('shot.png', expect.any(AbortSignal)));
+    expect((await screen.findByText('Image not loaded')).parentElement).toHaveAttribute('title', 'no such file');
+  });
+
+  it('refuses to render its markdown outside a DecisionsHostProvider', () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), nextHeldKey: 0 };
+      const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onShowHeld: vi.fn() };
+      expect(() => render(
+        <DecisionCard item={makeItem('main-1', 'Q?', { bodyMarkdown: 'text' })} ruling={ruling} handlers={handlers} />,
+      )).toThrow('DecisionsView markdown rendered outside its host');
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+});
+
+describe('two workspaces with the same item id', () => {
+  function showBoth() {
+    const codev = fakeDecisionsHost();
+    const shop = fakeDecisionsHost();
+    render(
+      <>
+        <Workspace name="codev" host={codev} initial={openSection('v1', makeItem('main-1', 'Merge PR 51?'))} />
+        <Workspace name="shop api" host={shop} initial={openSection('v1', makeItem('main-1', 'Merge PR 321?'))} />
+      </>,
+    );
+    return { codev, shop };
+  }
+
+  it('keeps their drafts apart', () => {
+    showBoth();
+    fireEvent.change(comment(card('codev', 'Merge PR 51?')), { target: { value: 'codev word' } });
+    expect(comment(card('shop api', 'Merge PR 321?'))).toHaveValue('');
+    fireEvent.change(comment(card('shop api', 'Merge PR 321?')), { target: { value: 'shop word' } });
+    expect(comment(card('codev', 'Merge PR 51?'))).toHaveValue('codev word');
+  });
+
+  it('rules each through its own workspace\'s host', async () => {
+    const { codev, shop } = showBoth();
+    shop.rule.mockResolvedValueOnce({ kind: 'document', document: fullDocument('v2') });
+    const shopCard = card('shop api', 'Merge PR 321?');
+    fireEvent.click(within(shopCard).getByRole('radio', { name: /rework/ }));
+    await act(async () => {
+      fireEvent.click(within(shopCard).getByRole('button', { name: 'Submit' }));
+    });
+    expect(shop.rule).toHaveBeenCalledWith(expect.objectContaining({ id: 'main-1', word: 'rework' } satisfies Partial<DecisionsRuleRequest>));
+    expect(codev.rule).not.toHaveBeenCalled();
+    expect(card('codev', 'Merge PR 51?')).toBeInTheDocument();
+  });
+
+  it('gives their cards different DOM ids, each the anchor of its scope', () => {
+    showBoth();
+    const codevCard = card('codev', 'Merge PR 51?');
+    const shopCard = card('shop api', 'Merge PR 321?');
+    expect(codevCard.id).toBe(decisionCardDomId('main-1', 'codev'));
+    expect(shopCard.id).toBe(decisionCardDomId('main-1', 'shop api'));
+    expect(document.getElementById(decisionCardDomId('main-1', 'shop api'))).toBe(shopCard);
+  });
+
+  it('holds a draft whose item left, naming its workspace, until it is discarded', () => {
+    showBoth();
+    fireEvent.change(comment(card('shop api', 'Merge PR 321?')), { target: { value: 'wait for CI' } });
+    act(() => setters.get('shop api')?.(openSection('v2')));
+
+    const held = screen.getByRole('article', { name: 'Held draft for main-1 in shop api' });
+    expect(within(held).getByText('shop api ›')).toBeInTheDocument();
+    expect(held.querySelector('pre')?.textContent).toBe('wait for CI');
+    expect(screen.getByRole('region', { name: 'Held drafts in shop api' })).toContainElement(held);
+    // The other workspace's item of the same id is untouched.
+    expect(card('codev', 'Merge PR 51?')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Held drafts in codev' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(held).getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByRole('article', { name: 'Held draft for main-1 in shop api' })).not.toBeInTheDocument();
+  });
+});
+
+describe('decisionCardDomId', () => {
+  it('is the item id alone without a scope, and both with one', () => {
+    expect(decisionCardDomId('main-3')).toBe('decisions-item:main-3');
+    expect(decisionCardDomId('main-3', 'codev')).toBe('decisions-item:codev:main-3');
+  });
+
+  it('keeps every pair of scope and id apart, and holds no whitespace', () => {
+    const ids = [
+      decisionCardDomId('b-c', 'a'),
+      decisionCardDomId('c', 'a-b'),
+      decisionCardDomId('b:c', 'a'),
+      decisionCardDomId('c', 'a:b'),
+      decisionCardDomId('a:main-1'),
+      decisionCardDomId('main-1', 'a'),
+    ];
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(decisionCardDomId('main 1', 'my shop')).not.toMatch(/\s/);
+  });
+
+  it('is the anchor of the Decisions tab\'s cards: unscoped, once per id, focusable by script only', async () => {
+    const host = fakeDecisionsHost();
+    host.read.mockResolvedValue({
+      kind: 'document',
+      document: fullDocument(
+        'v1',
+        makeItem('main-3', 'First?'),
+        makeItem('main-3', 'Second with the same id?', { problems: ['duplicate-id'], writable: false }),
+        makeItem('', 'No id?', { problems: ['id-missing'], writable: false }),
+      ),
+    });
+    render(<DecisionsView host={host} isActive />);
+
+    const first = await screen.findByRole('article', { name: 'First?' });
+    expect(first.id).toBe(decisionCardDomId('main-3'));
+    expect(first).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('article', { name: 'Second with the same id?' })).not.toHaveAttribute('id');
+    expect(screen.getByRole('article', { name: 'No id?' })).not.toHaveAttribute('id');
+    expect(screen.getByRole('article', { name: 'No id?' })).not.toHaveAttribute('tabindex');
+  });
+});
+
+describe('a workspace image the browser refuses', () => {
+  it('keeps the "Image not loaded" note, with a tooltip that claims no cause', async () => {
+    // jsdom has no object URLs (as in DecisionsView.images.test.tsx).
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:shot'), revokeObjectURL: vi.fn() });
+    const host = fakeDecisionsHost();
+    host.image.mockResolvedValue({ kind: 'image', blob: new Blob([new Uint8Array([0x89, 0x50])], { type: 'image/png' }) });
+    render(<Workspace name="codev" host={host} initial={openSection('v1', makeItem('main-1', 'Q?', { bodyMarkdown: '![Shot](shot.png)' }))} />);
+
+    const image = screen.getByRole('img', { name: 'Shot' });
+    await waitFor(() => expect(image).toHaveAttribute('src', 'blob:shot'));
+    // A page whose content policy refuses `blob:` images, like a file that is not an image, fires `error`.
+    fireEvent.error(image);
+    const note = screen.getByText('Image not loaded').parentElement;
+    expect(note).toHaveTextContent('Image not loaded Shot shot.png');
+    expect(note).toHaveAttribute('title', 'The browser did not show this image.');
+  });
+});

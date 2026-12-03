@@ -108,3 +108,23 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   overview mock now carries what site-status.ts imports; `HeldPortCheck` guards both settle paths).
   For phase 5: `SiteAgentsWorkspace.path` is `getInstances`' spelling, as `/api/status` hands the page,
   while the reads key by `workspaceKey`; build dashboard targets from `path` consistently (Windows).
+- phase_4 (shared Decisions pieces, R10 deep link, createDecisionsHost): `DecisionsView.tsx` split into
+  `components/decisions/` (`DecisionCard`, `DecisionsMarkdown`, `HeldDrafts`, `rulingState` with
+  `useRulingState`, `HostContext` with `DecisionsHostProvider`), all exported; a line-by-line check against
+  the old file shows only intended changes. Choices: the link/image click handler moved from the view's
+  root onto `DecisionsMarkdown`'s root, so a card shown outside the view still routes links through its
+  host (only markdown holds links or images, so the tab behaves the same); `useRulingState(doc,
+  fileMissing, host, onDocument)` takes a fourth argument for the document a ruling returns (the tab
+  applies it; the Site list will re-read); the store is typed on `Pick<DecisionsDocument,'items'>`, so
+  the Site read's open section fits; `HeldDrafts` takes `scope` (shown as "codev ›" and in its accessible
+  names). Anchor: `decisionCardDomId(id, scope?)` = `decisions-item:[<scope>:]<id>`, each part
+  URI-encoded; only the first card of a repeated id carries it, an id-less card none; anchored cards
+  have `tabIndex=-1`, with a `:focus-visible` ring. `focusItem` acts once per target, only while the
+  view is shown and a document is there. `?tab=decisions&item=` also removes `item` from the URL.
+  `createDecisionsHost(base, authHeaders)` refuses a base without a trailing `/`; the dashboard's host is
+  that function at `./`. Tooltip wording changed as approved. All pre-existing Decisions tests pass
+  unedited (the image tooltip had no assertion).
+- Environment note (not this change): on Node 26 the apps/web suite shows 96 failures in 11 terminal,
+  keyboard and Work-view files: Node's own `localStorage` global (unavailable without
+  `--localstorage-file`) hides jsdom's. With `NODE_OPTIONS=--no-experimental-webstorage` the whole
+  suite passes (534 passed, 1 skipped). Porch's checks run packages/codev, so they are unaffected.

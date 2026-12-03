@@ -1,10 +1,14 @@
 /**
  * The dashboard as the Decisions view's host (Spec 1963): the decisions routes through lib/api.ts,
- * with the key, and links and full-size images in new browser tabs.
+ * with the key, and links and full-size images in new browser tabs. Spec 2045: the same host for
+ * any workspace's routes, so the Tower page's Site list rules each workspace's items as its
+ * dashboard does.
  */
 
 import type { DecisionsViewHost } from '@cluesmith/codev-workspace-views';
-import { fetchDecisionImage, fetchDecisions, postDecisionRuling } from './api.js';
+import { fetchDecisionImage, fetchDecisions, getAuthHeaders, postDecisionRuling } from './api.js';
+import type { DecisionsEndpoint } from './api.js';
+import { getApiBase } from './constants.js';
 
 const EXTERNAL_LINK_RE = /^https?:\/\//i;
 
@@ -36,10 +40,23 @@ function openFullSize({ src, alt }: { src: string; alt: string }) {
   setTimeout(() => URL.revokeObjectURL(pageUrl), FULL_SIZE_PAGE_MS);
 }
 
-export const dashboardDecisionsHost: DecisionsViewHost = {
-  read: fetchDecisions,
-  rule: postDecisionRuling,
-  image: fetchDecisionImage,
-  openExternal: openInNewTab,
-  showImage: openFullSize,
-};
+/**
+ * Spec 2045: the Decisions host for the workspace whose routes are under `baseUrl` (ending in `/`:
+ * the dashboard's own `./`, or `./workspace/<enc>/` from the Tower page), sending `authHeaders()`
+ * with each request. Make one per workspace and keep it: the view keys its effects on the host.
+ */
+export function createDecisionsHost(baseUrl: string, authHeaders: () => Record<string, string>): DecisionsViewHost {
+  if (!baseUrl.endsWith('/')) {
+    throw new Error(`A decisions host's base URL must end in "/": ${JSON.stringify(baseUrl)}`);
+  }
+  const endpoint: DecisionsEndpoint = { base: baseUrl, authHeaders };
+  return {
+    read: () => fetchDecisions(endpoint),
+    rule: request => postDecisionRuling(request, endpoint),
+    image: (path, signal) => fetchDecisionImage(path, signal, endpoint),
+    openExternal: openInNewTab,
+    showImage: openFullSize,
+  };
+}
+
+export const dashboardDecisionsHost: DecisionsViewHost = createDecisionsHost(getApiBase(), getAuthHeaders);
