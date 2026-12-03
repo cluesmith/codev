@@ -2,10 +2,12 @@
  * E2E for Issue #1914: the dashboard's Open IDE link, locally and over Codev
  * Cloud, driven in a real browser against a real Tower's dashboard shell.
  *
- * `/api/status` is intercepted to present one running workspace plus the IDE
- * signal Tower now carries (`ide: { available, viaTunnel }`); the cookie mint
- * and the `/ide/` navigation are intercepted at the context level, so the
- * popup tab is covered too and no IDE server is needed.
+ * Spec 2045: the link is now the Site tab's IDE icon on a workspace's row.
+ * `/api/site/agents` is intercepted to present one running workspace and whether
+ * the IDE is available (`ide: { available, reason }`), and `/api/status` to carry
+ * how the page opens it (`ide.viaTunnel`); the cookie mint and the `/ide/`
+ * navigation are intercepted at the context level, so the popup tab is covered
+ * too and no IDE server is needed.
  *
  * Run (throwaway Tower, shares nothing with a live one):
  *   TOWER_TEST_PORT=14114 CODEV_AGENT_FARM_DIR="$(mktemp -d)" SHELLPER_SOCKET_DIR="$(mktemp -d)" \
@@ -28,6 +30,8 @@ if (!TOWER_PORT) {
 const TOWER_URL = `http://localhost:${TOWER_PORT}`;
 const WORKSPACE = '/home/dev/proj';
 const IDE_PATH = `/ide/?folder=${encodeURIComponent(WORKSPACE)}`;
+const IDE_ICON = 'Open proj in the Codev IDE';
+const NOT_AVAILABLE = 'test: the Codev IDE is not installed';
 
 interface Intercepts {
   mints: number;
@@ -46,6 +50,17 @@ async function setup(page: Page, context: BrowserContext, ide: { available: bool
       }),
     }),
   );
+  await context.route('**/api/site/agents', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        generatedAt: new Date().toISOString(),
+        ide: { available: ide.available, reason: ide.available ? null : NOT_AVAILABLE },
+        workspaces: [{ path: WORKSPACE, name: 'proj', running: true, lastUsed: null, error: null, architects: [], builders: [] }],
+      }),
+    }),
+  );
   // Matched by exact pathname: a `**/ide/**` glob would also catch /api/ide/session.
   await context.route((url) => url.pathname === '/api/ide/session', (route) => {
     seen.mints += 1;
@@ -61,10 +76,10 @@ async function setup(page: Page, context: BrowserContext, ide: { available: bool
 }
 
 test.describe('Issue #1914: Open IDE link', () => {
-  test('locally: the link shows, the click mints the forward cookie, then opens /ide/?folder=', async ({ page, context }) => {
+  test('locally: the icon is enabled, the click mints the forward cookie, then opens /ide/?folder=', async ({ page, context }) => {
     const seen = await setup(page, context, { available: true, viaTunnel: false });
-    const link = page.locator('a[data-ide-path]');
-    await expect(link).toBeVisible({ timeout: 10_000 });
+    const link = page.getByRole('button', { name: IDE_ICON, exact: true });
+    await expect(link).toBeEnabled({ timeout: 10_000 });
 
     const [popup] = await Promise.all([context.waitForEvent('page'), link.click()]);
     await popup.waitForURL(`**${IDE_PATH}`);
@@ -72,10 +87,10 @@ test.describe('Issue #1914: Open IDE link', () => {
     expect(seen.ideRequests).toContain(IDE_PATH);
   });
 
-  test('over the tunnel: the link shows and opens /ide/?folder= with no mint request', async ({ page, context }) => {
+  test('over the tunnel: the icon is enabled and opens /ide/?folder= with no mint request', async ({ page, context }) => {
     const seen = await setup(page, context, { available: true, viaTunnel: true });
-    const link = page.locator('a[data-ide-path]');
-    await expect(link).toBeVisible({ timeout: 10_000 });
+    const link = page.getByRole('button', { name: IDE_ICON, exact: true });
+    await expect(link).toBeEnabled({ timeout: 10_000 });
 
     const [popup] = await Promise.all([context.waitForEvent('page'), link.click()]);
     await popup.waitForURL(`**${IDE_PATH}`);
@@ -83,9 +98,13 @@ test.describe('Issue #1914: Open IDE link', () => {
     expect(seen.ideRequests).toContain(IDE_PATH);
   });
 
-  test('no IDE available: no link', async ({ page, context }) => {
-    await setup(page, context, { available: false, viaTunnel: true });
-    await expect(page.locator('.port-type', { hasText: 'Overview' })).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator('a[data-ide-path]')).toHaveCount(0);
+  test('no IDE available: the icon is disabled and says why, and nothing opens', async ({ page, context }) => {
+    const seen = await setup(page, context, { available: false, viaTunnel: true });
+    await expect(page.getByRole('link', { name: "Open proj's dashboard", exact: true })).toBeVisible({ timeout: 10_000 });
+    const icon = page.getByRole('button', { name: `${IDE_ICON} (not available: ${NOT_AVAILABLE})`, exact: true });
+    await expect(icon).toBeDisabled();
+    await expect(page.getByRole('button', { name: IDE_ICON, exact: true })).toHaveCount(0);
+    expect(seen.mints).toBe(0);
+    expect(seen.ideRequests).toEqual([]);
   });
 });

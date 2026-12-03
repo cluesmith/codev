@@ -359,11 +359,12 @@ describe('dashboard source pins (Issue #1914)', () => {
     expect(mint).toBeGreaterThan(guard);
   });
 
-  it('the IDE signal comes from the /api/status poll; the dashboard no longer fetches ./api/ide', () => {
+  it('the open path comes from the /api/status poll; the dashboard no longer fetches ./api/ide', () => {
     expect(html).not.toContain("authFetch('./api/ide')");
     expect(html).not.toContain('refreshIdeStatus');
+    // Spec 2045: whether the IDE is available, the Site view reads with its agents; the page keeps
+    // only how to open it (through Codev Cloud, or after the local mint).
     const refresh = fnSource('refresh()');
-    expect(refresh).toContain('data.ide.available');
     expect(refresh).toContain('data.ide.viaTunnel');
   });
 });

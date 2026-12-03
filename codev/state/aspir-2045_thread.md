@@ -280,3 +280,58 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   proxy can show it); an existing but unreadable pane file now answers 500 where it was 404. Left as they are:
   the first request after boot or a rebuild gzips synchronously (once per version, like the old route's
   `readFileSync`), and the landing page logs a WARN on each load while a pane file is unreadable.
+- phase_8 (the page swap). tower.html: Home's markup, cards, Launch form, `/api/browse` autocomplete,
+  Stop, Restart, copy path, New Shell and the summary line are gone, with their CSS and functions; kept
+  `launchPath`, `openIde`, `ideTargetUrl`, `ideFolderUriPath`, and added `startWorkspace` (rejects with
+  Tower's reason; the view's Start shows it beside the button, the hatch's Start goes through
+  `launchPath` and toasts). The first tab is Site (a stored `home` reads as `site`); it mounts
+  `codevSiteManagerPane.site` (also under `?pane=tabs`; not under `?pane=manager`, which never shows the
+  tabs) and feeds it the `/api/site` reading with its time and error, Codev Cloud's status, the Peers
+  panel's two warnings (`peerWarnings()`, shared with the panel's own notes), whether it is shown, and
+  whether the event stream is up. Every event nudges it; `overview-changed` does only that (no toast, no
+  notification, and no `/api/status` refresh either). `/api/site` is read while Site or Machine is shown
+  and the page visible: at once on each show, then every 10 s; the narrow switch and the breakpoint
+  (`matchMedia`) count as showing or hiding. Peers moved under Machine's figures.
+- phase_8 hatch (R19b): `#site-hatch` in the Site panel, shown when the pane's global is missing, has
+  no `site` (or `site` lacks mount, update or nudge), or mount, an update or a nudge throws; after it
+  shows, the view is handed nothing more. It lists the running workspaces as links to their dashboards
+  (new tab, no opener) and the stopped ones with Start, from `/api/status`, re-rendered on each poll.
+- phase_8 carry-forward done: `/api/site`'s shape is checked in the bundle's input store
+  (`reportShapes.isSiteStatus`, `siteInput.checkReading`): a reading that is not the contract becomes a
+  failed read ("Tower's answer was not in the expected form") and the last good reading stays.
+- phase_8 R16: the pane offers only Start (stopped, failed: "Start"; off: "Start for this session");
+  starting, running and not ready offer nothing. `afx manager stop|restart` and the routes keep all three.
+- phase_8 deviation, noted for the architect: the plan has the page pass the IDE's availability from
+  `/api/status`; since phase 6 the view takes it from the agents read, so the page passes none (it keeps
+  only `viaTunnel`, for `openIde`).
+- phase_8 tests: template unit tests (new `spec-2045-tower-page.test.ts`, jsdom, the page's own functions
+  on its own markup: the rename, no toast for `overview-changed`, every hatch guard, what the hatch lists,
+  Peers' place, nothing of Home left); `spec-1658-dashboard-workspace-path` now checks the hatch's Start
+  (the only inline handler left that takes a path); `bugfix-430` now checks no stop or restart on the
+  page at all; `pir-1914` pin and `peer-panel-template` (Machine placement, `peerWarnings`) updated. The
+  e2e suites that drove Home, the pane's Stop or the `/api/site` cadence moved to the tree (rows are
+  named by their workspace; shared `siteTree`, `workspaceRow`, `expandRow`, `siteManagerAction`), the
+  hatch, and the route for stop/restart. Parity's rows for the removed controls now check that they are
+  gone and that `/api/stop`, `/api/launch`, `/api/browse` and the shell route still answer, and the
+  stopped group's Start replaces Recent's. The Spec 0094 mobile checks of the cards' layout in
+  `tower-integration` went with the cards (Phase 9 covers 360 px). Small fix in place: a doc comment in
+  SiteParts.tsx sat above the wrong constant.
+- phase_8 e2e, one suite at a time on throwaway Towers (stub Site Manager; `bash` architect; own
+  agent-farm and socket folders; never 4100): spec-2041-pane 2/2, spec-2041-machine-tab 7/7 (the new
+  cadence test included), spec-2041-two-pane 8/8 (the hatch with the script blocked and with a throwing
+  view, a hatch link opening the dashboard, Machine working), spec-2041-parity 14/14 (controls gone,
+  routes answer, locally and under the prefix stand-in), spec-2041-proxy-prefix 5/5, peers-panel 9/9,
+  pir-1914-ide-link-cloud 3/3. spec-1313-held-count-indicator drives the workspace dashboard, not Home:
+  unchanged. site-manager-off-tower, peers-isolation and peers-teardown hold no page selectors: unchanged.
+- phase_8 e2e not runnable from a builder worktree: tower-integration and dashboard-bugs run through the
+  default config, whose global setup activates the checkout it runs from; Tower refuses a `.builders/`
+  path ("Refusing to activate a builder worktree"). Of tower-integration, the 4 tests that need no
+  workspace pass; the 3 that do fail here (one of them, the proxied terminal socket, untouched by this
+  phase). Carry-forward: once the branch is pushed, dispatch `dashboard-e2e.yml` on it (it has
+  workflow_dispatch) and link the run in the PR.
+- phase_8 bug found by the e2e and fixed in place: `mountSiteManagerPane()` handed the pane its first
+  state unguarded (`pane.update(...)`), so a pane whose update throws aborted `mountPanes()` before the
+  Site view was mounted. It now goes through `updateSiteManagerPane()`, as every later update does (a
+  template unit test covers it). Also from the e2e: a stop or restart through the route reaches the pane
+  on the page's next status poll (5 s), where the old buttons set it from Tower's answer at once; the
+  tests wait for the poll.

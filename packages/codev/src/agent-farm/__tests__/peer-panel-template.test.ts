@@ -4,6 +4,9 @@
  * case. The template's own `peersPanelShown()` and `renderPeers()` are evaluated from
  * `templates/tower.html` with a stubbed `document`, as `pir-1914-ide-cloud-availability.test.ts`
  * does for `openIde()`. The browser check of the hidden side is `e2e/peers-panel.test.ts`.
+ *
+ * Spec 2045 (R14, R1): the panel is on the Machine tab, below its figures, and its two warnings
+ * about this Tower (`peerWarnings()`) are also handed to the Site tab's machine line.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -53,6 +56,7 @@ function render(state: { kind: 'ready'; panel: PeerPanelResponse }, before: stri
     'peersListingNote(panel)',
     'peersRelayNote(relay)',
     'peersPanelShown(panel)',
+    'peerWarnings(state)',
     'renderPeers(state)',
   ].map(fnSource);
   const run = new Function('document', `${helpers.join('\n')}\nreturn renderPeers;`)(document) as (s: typeof state) => void;
@@ -77,5 +81,51 @@ describe('Spec 1967: when the Peers section is shown', () => {
     const shownOn = render({ kind: 'ready', panel: unregisteredOn }, '');
     expect(shownOn).toContain('data-testid="peers-panel"');
     expect(shownOn).toContain('This Tower is not connected to Codev Cloud');
+  });
+});
+
+describe("Spec 2045: the panel's place, and its warnings in the Site tab's machine line", () => {
+  const peerWarnings = new Function(
+    `${fnSource('peersPanelShown(panel)')}\n${fnSource('peerWarnings(state)')}\nreturn peerWarnings;`,
+  )() as (state: { kind: 'ready'; panel: PeerPanelResponse } | { kind: 'error'; why: string }) => { tunnelDown: boolean; clockSkew: boolean } | null;
+  const registered = (over: Partial<PeerPanelResponse>) => panel({
+    towerName: 'ana-s-mbp',
+    tunnel: 'up',
+    listing: { fresh: true, refreshedAt: 1, problem: null, retryAfterSec: null },
+    ...over,
+  });
+
+  it('the Peers container is in the Machine tab, after its figures, and not in the Site tab', () => {
+    const machine = html.match(/<div class="site-tab-panel" id="site-tab-panel-machine"[^>]*>([\s\S]*?)\n      <\/div>/);
+    expect(machine).not.toBeNull();
+    expect(machine![1]).toMatch(/id="machine-content"[\s\S]*id="peers-container"/);
+    const site = html.match(/<div class="site-tab-panel" id="site-tab-panel-site"[^>]*>([\s\S]*?)\n      <\/div>/);
+    expect(site).not.toBeNull();
+    expect(site![1]).not.toContain('peers-container');
+    expect(html.match(/id="peers-container"/g)).toHaveLength(1);
+  });
+
+  it('says nothing while the panel is hidden or its list could not be read', () => {
+    expect(peerWarnings({ kind: 'ready', panel: panel({}) })).toBeNull();
+    expect(peerWarnings({ kind: 'error', why: 'HTTP 500' })).toBeNull();
+  });
+
+  it('all well: neither warning', () => {
+    expect(peerWarnings({ kind: 'ready', panel: registered({}) })).toEqual({ tunnelDown: false, clockSkew: false });
+  });
+
+  it("this Tower's tunnel down, and its clock off, as the panel's own notes say them", () => {
+    expect(peerWarnings({ kind: 'ready', panel: registered({ tunnel: 'down', clockSkewSince: 5 }) })).toEqual({ tunnelDown: true, clockSkew: true });
+    const shown = render({ kind: 'ready', panel: registered({ tunnel: 'down', clockSkewSince: 5 }) }, '');
+    expect(shown).toContain("This Tower's own tunnel is down");
+    expect(shown).toContain('data-testid="peers-clock"');
+  });
+
+  it('a tunnel down is not a warning when the panel already says the Tower is not connected or not registered', () => {
+    for (const problem of ['not-connected', 'not-registered'] as const) {
+      const state = { kind: 'ready' as const, panel: registered({ tunnel: 'down', listing: { fresh: false, refreshedAt: 1, problem, retryAfterSec: null } }) };
+      expect(peerWarnings(state)?.tunnelDown, problem).toBe(false);
+      expect(render(state, '')).not.toContain("This Tower's own tunnel is down");
+    }
   });
 });

@@ -171,9 +171,11 @@ describe('Spec 2045 Phase 6: the pane bundle', () => {
   it('has no rule that can reach the Tower page, nor the page one that can reach the panel', () => {
     const html = readFileSync(TOWER_HTML, 'utf8');
     const page = pageClasses(html);
-    expect(page.size).toBeGreaterThan(80);
-    // A spot check that the page's classes are found: its tabs, its toasts, its dynamic states.
-    for (const cls of ['site-tab-panel', 'toast', 'peer-row--marked', 'active', 'inactive']) expect(page.has(cls)).toBe(true);
+    // (Phase 8 removed Home's cards, and their classes with them.)
+    expect(page.size).toBeGreaterThan(60);
+    // A spot check that the page's classes are found: its tabs, its toasts, its dynamic states, the
+    // Site tab's escape hatch.
+    for (const cls of ['site-tab-panel', 'toast', 'peer-row--marked', 'running', 'stopped', 'site-hatch-list']) expect(page.has(cls)).toBe(true);
     const css = file('site-manager-pane.css');
     const bundleParts = selectorParts(css);
     expect(bundleParts.length).toBeGreaterThan(300);
@@ -184,12 +186,12 @@ describe('Spec 2045 Phase 6: the pane bundle', () => {
     expect(bundle.has('codev-site')).toBe(true);
     const pageParts = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].flatMap((style) => selectorParts(style[1]));
     const pageClassParts = pageParts.filter((part) => /\.-?[A-Za-z_]/.test(part.replace(/\[[^\]]*\]/g, ' ')));
-    expect(pageClassParts.length).toBeGreaterThan(80);
+    expect(pageClassParts.length).toBeGreaterThan(60);
     expect(pageClassParts.filter((part) => !needsClassOutside(part, bundle))).toEqual([]);
     // Nor an animation of the same name, which would replace the page's.
     const keyframes = (text: string) => new Set([...text.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]));
     const pageKeyframes = keyframes(html);
-    expect(pageKeyframes.has('spin')).toBe(true);
+    expect(pageKeyframes.has('pulse')).toBe(true);
     expect([...keyframes(css)].filter((name) => pageKeyframes.has(name))).toEqual([]);
   });
 

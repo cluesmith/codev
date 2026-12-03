@@ -6,6 +6,7 @@
 
 import type { SiteStatus, TunnelStatus } from '@cluesmith/codev-types';
 import type { MachinePeerWarnings } from './machineLine.js';
+import { isSiteStatus } from './reportShapes.js';
 
 /** What the view asks of the page. */
 export interface SiteViewHost {
@@ -49,12 +50,33 @@ export const INITIAL_SITE_INPUT: SiteViewInput = {
 
 export interface SiteInputStore {
   get(): SiteViewInput;
-  /** Merge `patch` into what the page last handed over. */
+  /** Merge `patch` into what the page last handed over; a malformed reading is taken as a failed read. */
   update(patch: Partial<SiteViewInput>): void;
   subscribe(listener: () => void): () => void;
 }
 
 const INPUT_KEYS = new Set<string>(Object.keys(INITIAL_SITE_INPUT));
+
+/** What the machine line says of a reading that is not `/api/site`'s contract, as of a failed site read. */
+export const MALFORMED_READING = "Tower's answer was not in the expected form";
+
+/**
+ * A reading whose site is not the contract, or whose time is not a time, is a failed read: the
+ * view keeps the last good reading and says why the latest failed, as for any failed read (R13a),
+ * so one bad figure cannot throw inside the view.
+ */
+function checkReading(patch: Partial<SiteViewInput>): Partial<SiteViewInput> {
+  if (!('reading' in patch) || patch.reading === null) return patch;
+  const reading: unknown = patch.reading;
+  const good = reading !== null && typeof reading === 'object'
+    && isSiteStatus((reading as { site?: unknown }).site)
+    && typeof (reading as { readAt?: unknown }).readAt === 'string'
+    && !Number.isNaN(Date.parse((reading as { readAt: string }).readAt));
+  if (good) return patch;
+  const rest: Partial<SiteViewInput> = { ...patch, readError: MALFORMED_READING };
+  delete rest.reading;
+  return rest;
+}
 
 export function createSiteInputStore(): SiteInputStore {
   let current = INITIAL_SITE_INPUT;
@@ -67,7 +89,7 @@ export function createSiteInputStore(): SiteInputStore {
       }
       const unknown = Object.keys(patch).filter((key) => !INPUT_KEYS.has(key));
       if (unknown.length > 0) throw new TypeError(`The Site view does not take ${unknown.join(', ')}`);
-      current = { ...current, ...patch };
+      current = { ...current, ...checkReading(patch) };
       for (const listener of listeners) listener();
     },
     subscribe(listener) {

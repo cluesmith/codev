@@ -15,7 +15,7 @@ import type { SiteStatus } from '@cluesmith/codev-types';
 vi.mock('../../src/components/Terminal.js', () => ({ Terminal: () => null }));
 
 import { SiteView } from '../../src/site/SiteView.js';
-import { createSiteInputStore } from '../../src/site/siteInput.js';
+import { createSiteInputStore, INITIAL_SITE_INPUT } from '../../src/site/siteInput.js';
 import type { SiteInputStore, SiteViewHost } from '../../src/site/siteInput.js';
 import type { SiteReads, SiteReadsState } from '../../src/site/siteReads.js';
 import type { AgeClock } from '../../src/site/ageClock.js';
@@ -160,12 +160,24 @@ describe('Spec 2045 Phase 6: the Site view', () => {
   it('keeps the rest of the view when one section cannot be drawn', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const reads = fakeReads({ agents: { data: agentsReport([workspace('alpha')]), readAt: NOW, failure: null } });
-    const input = createSiteInputStore();
-    // A reading that is not a SiteStatus (the page passes on what /api/site answered).
-    input.update({ reading: { site: {} as SiteStatus, readAt: new Date(NOW).toISOString() } });
+    // A store that hands the view a reading the machine line cannot draw: the real store takes such a
+    // reading as a failed read (below), so this one stands in for a fault the store did not foresee.
+    const badReading = { ...INITIAL_SITE_INPUT, reading: { site: {} as SiteStatus, readAt: new Date(NOW).toISOString() } };
+    const input: SiteInputStore = { get: () => badReading, update: () => {}, subscribe: () => () => {} };
     renderView(reads, input);
     expect(screen.getByRole('alert')).toHaveTextContent(/^The machine line could not be shown: /);
     expect(screen.getByRole('treegrid')).toBeInTheDocument();
+  });
+
+  it("a reading that is not /api/site's contract shows as a failed read, keeping the last good one", () => {
+    const reads = fakeReads({ agents: { data: agentsReport([workspace('alpha')]), readAt: NOW, failure: null } });
+    const input = createSiteInputStore();
+    input.update({ reading: { site: siteStatus(), readAt: new Date(NOW).toISOString() } });
+    renderView(reads, input);
+    act(() => { input.update({ reading: { site: {} as SiteStatus, readAt: new Date(NOW).toISOString() }, readError: null }); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(/Load 5\.6 of 18 CPUs/)).toBeInTheDocument();
+    expect(screen.getByText(/the latest read failed: Tower's answer was not in the expected form/)).toBeInTheDocument();
   });
 });
 

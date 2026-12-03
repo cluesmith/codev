@@ -1,5 +1,6 @@
 /**
  * Spec 1967, plan phase 12: the read-only Peers panel on Tower's home page, in a real browser.
+ * Spec 2045 (R14) moved it to the home page's Machine tab, below the machine's figures.
  *
  * Runs only through `playwright.peers.config.ts`, on a fresh throwaway Tower with directories of
  * its own (never port 4100, never reused). The marked states come from route-mocking the panel's
@@ -81,7 +82,8 @@ async function showPanel(page: Page, body?: PeerPanelResponse | { status: number
     );
   }
   await page.goto(`${TOWER_URL}/`);
-  await expect(page.getByTestId('peers-panel')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Machine' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Machine' }).getByTestId('peers-panel')).toBeVisible({ timeout: 15_000 });
 }
 
 test.describe('Spec 1967: the Peers panel on Tower home', () => {
@@ -108,8 +110,10 @@ test.describe('Spec 1967: the Peers panel on Tower home', () => {
       viaTunnel: false,
     });
 
-    // The page rendered that answer: the home page is up, and the Peers section is not on it.
-    await expect(page.locator('#peers-container')).toBeAttached();
+    // The page rendered that answer: the home page is up, and the Peers section is not on it (nor on
+    // the Machine tab, where it would be).
+    await page.getByRole('tab', { name: 'Machine' }).click();
+    await expect(page.getByRole('tabpanel', { name: 'Machine' }).locator('#peers-container')).toBeAttached();
     await expect(page.locator('#peers-container')).toBeEmpty();
     await expect(page.getByTestId('peers-panel')).toHaveCount(0);
     await expect(page.getByText('Remote messaging:')).toHaveCount(0);

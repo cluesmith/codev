@@ -1,11 +1,12 @@
 /**
- * Spec 2045 (R13a): whether an answer from Tower's two site reads is the contract the Site view's
- * models rely on, down to each row. An answer that is not is a failed read ("not in the expected
- * form"), shown as any failed read is; it never reaches a model, so a bad entry cannot throw inside
- * the view. Every field a model reads is checked, and nothing it does not.
+ * Spec 2045 (R13a): whether an answer from Tower's two site reads, or the machine reading the page
+ * hands the view (`GET /api/site`), is the contract the Site view's models rely on, down to each
+ * row. An answer that is not is a failed read ("not in the expected form"), shown as any failed read
+ * is; it never reaches a model, so a bad entry cannot throw inside the view. Every field a model
+ * reads is checked, and nothing it does not.
  */
 
-import type { SiteAgentsReport, SiteDecisionsReport } from '@cluesmith/codev-types';
+import type { SiteAgentsReport, SiteDecisionsReport, SiteStatus } from '@cluesmith/codev-types';
 
 type Check = (value: unknown) => boolean;
 
@@ -127,6 +128,22 @@ const isDecisionsReport = shape({
   generatedAt: isString,
   workspaces: arrayOf(isDecisionsWorkspace),
 });
+
+/** What the machine line (`machineLine.ts`) and the decisions counts (`openDecisionCounts`) read. */
+const isMachineReading = shape({
+  cpus: isNumber,
+  load: nullOr(shape({ one: isNumber })),
+  loadReason: nullOr(isString),
+  memory: shape({ total: isNumber, available: nullOr(isNumber), availableReason: nullOr(isString) }),
+  volumes: arrayOf(shape({ path: isString, free: nullOr(isNumber), total: nullOr(isNumber), reason: nullOr(isString) })),
+  codevVersion: isString,
+  harnesses: arrayOf(shape({ name: isString, installed: nullOr(isBoolean), signedIn: nullOr(isBoolean), reason: nullOr(isString) })),
+  workspaces: arrayOf(shape({ path: isString, openDecisions: nullOr(isNumber) })),
+});
+
+export function isSiteStatus(body: unknown): body is SiteStatus {
+  return isMachineReading(body);
+}
 
 export function isSiteAgentsReport(body: unknown): body is SiteAgentsReport {
   return isAgentsReport(body);

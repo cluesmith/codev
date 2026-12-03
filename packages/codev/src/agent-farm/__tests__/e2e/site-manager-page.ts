@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { peersDirs } from './peers-isolation.js';
 import { SITE_MANAGER_RUN_ROOT } from './site-manager-teardown.js';
 
@@ -89,7 +89,33 @@ export function removeWorkspaces(workspaces: Workspaces | undefined): void {
 export async function openTower(page: Page, url = '/'): Promise<void> {
   await page.goto(url);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('codev-tower-key') !== null)).toBe(true);
-  await expect(page.getByRole('tab', { name: 'Home', includeHidden: true })).toBeAttached();
+  await expect(page.getByRole('tab', { name: 'Site', includeHidden: true })).toBeAttached();
+}
+
+/** The Site tab's tree of workspaces (Spec 2045). */
+export function siteTree(page: Page): Locator {
+  return page.getByRole('treegrid', { name: 'Workspaces' });
+}
+
+/**
+ * A running workspace's row in the Site tab's tree, by the workspace's name (a tree row is named by
+ * its item's text). An architect or builder of the same name is a row of another kind.
+ */
+export function workspaceRow(page: Page, name: string): Locator {
+  return siteTree(page).getByRole('row', { name, exact: true }).filter({ has: page.locator('.codev-site-row--workspace') });
+}
+
+/** Open a tree row (a workspace, or the stopped group) by its chevron, if it is not open already. */
+export async function expandRow(row: Locator): Promise<void> {
+  await expect(row).toHaveAttribute('aria-expanded', /^(true|false)$/);
+  if ((await row.getAttribute('aria-expanded')) === 'true') return;
+  await row.locator('.codev-site-chevron').click();
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** A stopped workspace's row, under the tree's "Stopped workspaces" group (open the group first). */
+export function stoppedWorkspaceRow(page: Page, name: string): Locator {
+  return siteTree(page).getByRole('row', { name, exact: true }).filter({ has: page.locator('.codev-site-row--stopped-workspace') });
 }
 
 /** A request to the page's Tower with the page's key; its JSON answer. */
@@ -129,6 +155,18 @@ export async function stopWorkspaces(page: Page, workspaces: string[]): Promise<
   for (const workspacePath of workspaces) {
     await keyedJson(page, './api/stop', { workspacePath });
   }
+}
+
+/**
+ * Ask the page's Tower to start, stop or restart its Site Manager, through the route `afx manager`
+ * uses (Spec 2045 R16: the pane offers only Start, and only while the Site Manager is not running).
+ * Resolves with the HTTP status.
+ */
+export async function siteManagerAction(page: Page, action: 'start' | 'stop' | 'restart'): Promise<number> {
+  return page.evaluate(async (action) => {
+    const response = await fetch(`./api/site-manager/${action}`, { method: 'POST', headers: { 'codev-tower-key': localStorage.getItem('codev-tower-key') ?? '' } });
+    return response.status;
+  }, action);
 }
 
 /** The Site Manager's terminal id, as its Tower reports it. */

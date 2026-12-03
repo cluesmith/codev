@@ -3,7 +3,7 @@
  * entry the models read is the contract; one bad entry makes the whole answer a malformed read.
  */
 import { describe, it, expect } from 'vitest';
-import { isSiteAgentsReport, isSiteDecisionsReport } from '../../src/site/reportShapes.js';
+import { isSiteAgentsReport, isSiteDecisionsReport, isSiteStatus } from '../../src/site/reportShapes.js';
 import {
   agentsReport,
   architect,
@@ -115,5 +115,46 @@ describe('the decisions read', () => {
   ])('refuses %s', (_name, path, value) => {
     const body = path === null ? value : withValue(fullDecisions(), path, value);
     expect(isSiteDecisionsReport(body)).toBe(false);
+  });
+});
+
+/** A machine reading as `GET /api/site` answers, with each field the view reads. */
+const fullSite = () => ({
+  generatedAt: '2026-12-02T12:00:00.000Z',
+  cpus: 18,
+  load: { one: 5.6, five: 5, fifteen: 4 },
+  loadReason: null,
+  memory: { total: 64, available: null, availableBasis: 'test', availableReason: 'unreadable', free: 2, fleetRss: null, byWorkspace: null, reason: null },
+  volumes: [{ path: '/', device: null, free: 148, total: null, reason: null, agentFarm: true, workspaces: [] }],
+  workspaces: [{ path: '/w/codev', name: 'codev', running: true, openDecisions: null }, { path: '/w/off', name: 'off', running: false, openDecisions: 2 }],
+  codevVersion: '3.3.8',
+  harnesses: [{ name: 'claude', installed: true, signedIn: null, reason: null }],
+  siteManager: null,
+});
+
+describe('the machine reading (GET /api/site), as the page hands it to the view', () => {
+  it('accepts the contract, every nullable field the view reads included', () => {
+    expect(isSiteStatus(fullSite())).toBe(true);
+    expect(isSiteStatus({ ...fullSite(), load: null, loadReason: 'none kept' })).toBe(true);
+  });
+
+  it.each([
+    ['no answer', null, null],
+    ['a CPU count that is text', ['cpus'], '18'],
+    ['a load with no one-minute figure', ['load'], { five: 5 }],
+    ['no memory', ['memory'], null],
+    ['a memory total that is null', ['memory', 'total'], null],
+    ['a volume list that is not a list', ['volumes'], {}],
+    ['a volume with no path', ['volumes', 0, 'path'], undefined],
+    ['a volume whose free space is text', ['volumes', 0, 'free'], '148'],
+    ['no Codev version', ['codevVersion'], undefined],
+    ['a harness that is null', ['harnesses', 0], null],
+    ['a harness whose sign-in is text', ['harnesses', 0, 'signedIn'], 'yes'],
+    ['a workspace list that is not a list', ['workspaces'], 'none'],
+    ['a workspace whose open decisions are text', ['workspaces', 1, 'openDecisions'], '2'],
+    ['a workspace with no open-decisions count', ['workspaces', 0, 'openDecisions'], undefined],
+  ])('refuses %s', (_name, path, value) => {
+    const body = path === null ? value : withValue(fullSite(), path, value);
+    expect(isSiteStatus(body)).toBe(false);
   });
 });
