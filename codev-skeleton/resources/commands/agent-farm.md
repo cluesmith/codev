@@ -240,7 +240,7 @@ Without `--yes` nothing is deleted: it reports what it would delete — the whol
 builder worktrees, and a summary of the files git ignores, which are not counted as work — and
 everything that blocks it. With `--yes`, every check runs again (an earlier dry run is never
 trusted), the tree is deleted, and then Tower removes its records: the registry entry (the
-workspace leaves Recent), architect and builder records, terminal-session rows, file tabs, cron
+workspace is no longer listed), architect and builder records, terminal-session rows, file tabs, cron
 state and peer grants. Mail still held for its agents is dismissed (kept as history, never
 delivered). Mail its agents sent that has not left yet is cancelled the same way, since no
 sender is left to answer: messages waiting for another Tower, and delayed sends not yet due.
@@ -973,7 +973,7 @@ afx send afx://devvm/codev:architect:local "CI is green on the tunnel branch"
 On devvm, `local` receives the frame shown under `afx send` and replies with the command on its
 last line.
 
-**The dashboard.** Tower's home page has a read-only Peers section: the switch, your other Towers,
+**The dashboard.** Tower's landing page has a read-only Peers section, on its Machine tab: the switch, your other Towers,
 what each may message here, and the marks and notes `afx peer list` prints. It has no control;
 through Codev Cloud it says that turning remote messaging on and granting a peer are done at the
 Tower's own machine. The section appears once the Tower is connected to Codev Cloud or the switch

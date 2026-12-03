@@ -144,7 +144,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx workspace remov
     expect(recordCounts().known_workspaces).toBe(1);
   }, 60_000);
 
-  it('with --yes deletes the tree; the workspace leaves Recent and every record table, its held mail dismissed', async () => {
+  it('with --yes deletes the tree; the workspace is no longer listed and leaves every record table, its held mail dismissed', async () => {
     // Records of every kind the purge removes, written as Tower would have.
     const db = new Database(tower.dbPath);
     try {

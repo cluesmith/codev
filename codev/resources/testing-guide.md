@@ -18,30 +18,32 @@ See the **Local Build Testing** section in `CLAUDE.md` for the build/install pro
 const browser = await chromium.launch({ headless: true });
 ```
 
-**Test the actual user flow**, not just the API:
+**Test the actual user flow**, not just the API, and against a throwaway Tower, never the real one on
+port 4100. The Playwright suites in `packages/codev/src/agent-farm/__tests__/e2e/` start one:
 
 ```bash
-# From packages/codev directory
-node test-launch-ui.cjs
+# From packages/codev; TOWER_TEST_PORT is the throwaway Tower's port
+TOWER_TEST_PORT=14103 npx playwright test --config playwright.site-manager.config.ts spec-2045-site-view
 ```
 
-Example test pattern:
+Example test pattern (the landing page's Site view: start a stopped workspace):
 ```javascript
 const { chromium } = require('playwright');
 
 (async () => {
   const browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext();
-  const page = await context.newPage();
+  const page = await browser.newPage();
 
-  await page.goto('http://localhost:4100');
-  await page.fill('#project-path', '/path/to/project');
-  await page.click('button:has-text("Launch")');
+  // A throwaway Tower, as above.
+  await page.goto(`http://localhost:${process.env.TOWER_TEST_PORT}/`);
+  const tree = page.getByRole('treegrid', { name: 'Workspaces' });
+  const row = tree.getByRole('row', { name: 'my-project', exact: true });
+  await row.getByRole('button', { name: 'Start my-project' }).click();
 
-  // Wait and check for errors
-  const errorToast = await page.$('.toast.error');
-  if (errorToast) {
-    console.error('ERROR:', await errorToast.textContent());
+  // A refused start is reported on its row
+  const refusal = row.getByRole('alert');
+  if (await refusal.count()) {
+    console.error('ERROR:', await refusal.textContent());
     process.exit(1);
   }
 

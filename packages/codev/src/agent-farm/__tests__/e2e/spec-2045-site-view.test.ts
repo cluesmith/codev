@@ -157,6 +157,15 @@ function treeRow(page: Page, name: string): Locator {
   return siteTree(page).getByRole('row', { name, exact: true }).first();
 }
 
+/**
+ * The stopped group on the real Tower, whatever its count: Tower also knows any workspace an earlier
+ * suite in this run left behind (a crashed one keeps its folder until the sweep), and this suite's own
+ * stopped workspace is checked by name.
+ */
+function realStoppedGroup(page: Page): Locator {
+  return siteTree(page).getByRole('row', { name: /^Stopped workspaces · \d+$/ }).first();
+}
+
 /** The names of the tree's rows on screen, top to bottom. */
 async function rowNames(page: Page): Promise<string[]> {
   return siteTree(page).getByRole('row').evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label') ?? ''));
@@ -526,7 +535,7 @@ test.describe('Spec 2045 — the Site tab on a real Tower', () => {
 
   test('Start on a stopped workspace launches it, and it moves into the running tree', async ({ page }) => {
     await openTower(page);
-    const group = treeRow(page, 'Stopped workspaces · 1');
+    const group = realStoppedGroup(page);
     await expect(group).toBeVisible({ timeout: 15_000 });
     await expandRow(group);
     const gamma = stoppedWorkspaceRow(page, 'site-gamma');
@@ -567,7 +576,7 @@ test.describe('Spec 2045 — the Site tab on a real Tower', () => {
     await expect(paneControls(page)).toHaveCount(0);
     // Every row open, so every control the tree has is on the page.
     for (const name of ['site-alpha', 'site-beta']) await expandRow(workspaceRow(page, name));
-    await expandRow(treeRow(page, 'Stopped workspaces · 1'));
+    await expandRow(realStoppedGroup(page));
     await expect(page.getByRole('button', { name: /^(Stop|Restart)\b/ })).toHaveCount(0);
 
     expect(await siteManagerAction(page, 'stop')).toBe(200);

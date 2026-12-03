@@ -10,7 +10,7 @@
  *   is listed for the person to see.
  * - **The purge.** `POST /api/workspaces/remove-records` checks for itself that the directory no
  *   longer exists and that nothing runs, whatever the caller did before, and refuses otherwise.
- *   Then, in one transaction, it removes the registry entry (the workspace leaves Recent), the
+ *   Then, in one transaction, it removes the registry entry (the workspace is no longer listed), the
  *   architect and builder records, terminal-session rows, file tabs, cron state and peer grants,
  *   and dismisses the mail still held for its agents (kept as history, never delivered).
  * - **Unsent mail** (architect's ruling, 2 Dec 2026): what its agents sent that has not left yet

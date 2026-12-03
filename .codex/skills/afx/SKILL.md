@@ -470,8 +470,8 @@ something else is refused as ambiguous: pass the full path. The full path comes 
 output. Stop the workspace first.
 Without `--yes` it deletes nothing: it reports what it would delete (with the files git ignores,
 which are not counted as work) and everything that blocks it. With `--yes` every check runs
-again, then the tree is deleted, then Tower removes its records: registry entry (it leaves
-Recent), architect and builder records, file tabs, cron state and peer grants; mail still held
+again, then the tree is deleted, then Tower removes its records: registry entry (it is no
+longer listed), architect and builder records, file tabs, cron state and peer grants; mail still held
 for its agents is dismissed, and mail they sent that has not left (for another Tower, or a
 delayed send not yet due) is cancelled, counted in the dry run. Refused whatever the flags: a workspace Tower does not know (a
 builder worktree never is: use `afx cleanup`), one still running (anything a stop left behind is
