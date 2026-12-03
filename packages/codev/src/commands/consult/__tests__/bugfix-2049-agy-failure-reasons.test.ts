@@ -201,7 +201,8 @@ describe('a timeout is known from Codev\'s clock', () => {
     expect(content).toContain('agy: run ended');
     expect(content).not.toMatch(/install the CLI/);
     expect(spawnCount()).toBe(1);
-  });
+    // 3s of agy plus a node spawn would crowd vitest's 5s POSIX default under load.
+  }, 15_000);
 
   it('passes the configured limit to agy --print-timeout', async () => {
     writeConfig({ geminiTimeoutMinutes: 0.05 });
@@ -268,6 +269,18 @@ describe('a quota refusal', () => {
 
     await expect(_runAgyConsultation('q', 'role', dir, outputPath)).resolves.toBeUndefined();
     expect(review()).toContain('Gemini quota reached');
+  });
+});
+
+describe('consult.geminiTimeoutMinutes', () => {
+  it.each([0, -1, '10', true])('fails the lane before agy runs on a bad value: %j', async (value) => {
+    writeConfig({ geminiTimeoutMinutes: value });
+    process.env.FAKE_AGY_MODE = 'fail';
+
+    await expect(_runAgyConsultation('q', 'role', dir, outputPath)).rejects.toThrow(
+      `Invalid consult.geminiTimeoutMinutes in Codev config: expected a positive number of minutes, got ${JSON.stringify(value)}.`,
+    );
+    expect(spawnCount()).toBe(0);
   });
 });
 

@@ -199,9 +199,9 @@ reach the budget cap without any real spend. Raise either cap here:
 
 ### `consult.geminiTimeoutMinutes` and gemini lane failures
 
-The gemini lane gives `agy` 10 minutes per review (`agy --print-timeout 10m`); Codev's own hard cap
-is one minute later. Raise it here (a positive number of minutes, fractions allowed; anything else
-is an error at config load):
+The gemini lane gives `agy` 10 minutes per attempt (`agy --print-timeout 10m`); Codev's own hard
+cap is one minute later. The one retry below gets its own limit. Raise it here (a positive number of
+minutes, fractions allowed; anything else is an error at config load):
 
 ```json
 { "consult": { "geminiTimeoutMinutes": 20 } }
@@ -216,6 +216,7 @@ cause it detected, with `agy`'s exit code and the tail of its own output:
 | Signed out | `agy not authenticated`, with the sign-in advice | No |
 | Ran past the limit | `agy stopped at the 10m limit with the review unfinished`, naming this setting | No |
 | Provider quota | `Gemini quota reached (resets in <N>h…, by the provider's message)` | No |
+| Exits 0 with no output | `agy produced no review output (after one retry)` | Once |
 | Any other failure | `agy failed (exit code N, after one retry)` | Once |
 
 A timeout is Codev's to know: a non-zero exit at the limit is a timeout whatever `agy` printed.

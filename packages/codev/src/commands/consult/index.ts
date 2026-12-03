@@ -1848,8 +1848,8 @@ function classifyAgyExit(
   if (atLimit || AGY_TIMEOUT_MARKERS.some((m) => raw.includes(m) || outputTail.includes(m))) {
     return { kind: 'timeout', exitCode: code, outputTail };
   }
-  if (AGY_QUOTA_PATTERN.test(outputTail)) {
-    const resetsIn = outputTail.match(AGY_QUOTA_RESET_PATTERN)?.[1] ?? null;
+  if (AGY_QUOTA_PATTERN.test(raw) || AGY_QUOTA_PATTERN.test(outputTail)) {
+    const resetsIn = (outputTail.match(AGY_QUOTA_RESET_PATTERN) ?? raw.match(AGY_QUOTA_RESET_PATTERN))?.[1] ?? null;
     return { kind: 'quota', resetsIn, exitCode: code, outputTail };
   }
   return { kind: 'failed', exitCode: code, outputTail };
@@ -1900,7 +1900,8 @@ function runAgyOnce(
       }
       // A real review is conclusive proof agy is signed in. Any other ending tells us nothing
       // about auth — release without a verdict and let the next call re-probe. (The OAuth-marker
-      // path has already published `unauth`, so this is a no-op there.)
+      // path has already published `unauth`, so this is a no-op there. So is a retry's review:
+      // the first attempt's release closed the probe, which is fail-open and harmless.)
       if (attempt.kind === 'review') publishAuth('auth');
       else publishAuth();
       resolve(attempt);
