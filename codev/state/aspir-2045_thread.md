@@ -177,3 +177,7 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   deploy:preview · 4 min".
   For phase 6: R13a's once-only "unreachable" needs the event stream down as well as a failed read. The
   reads module sees only the reads, so the view combines its `unreachable` with the page's stream state.
+- Flaky (pre-existing, reported): `tunnel-edge-cases.test.ts` > "handles 10 rapid connect/disconnect cycles
+  without resource leaks": Node's `ERR_INTERNAL_ASSERTION` in `ClientHttp2Session.destroy`, from
+  `MockTunnelServer.stop`, as an unhandled error with every test passing. It failed porch's tests check
+  once on phase 5's rebuttal run; this phase touches only apps/web.
