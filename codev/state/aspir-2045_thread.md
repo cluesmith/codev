@@ -427,3 +427,15 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   in six docs plus `afx workspace remove`'s own dry-run output, Peers' place) and a nit on the real
   Tower's stopped count: all taken (0137cf116). R11's real-workbench check stays open for the PR,
   done only with the architect's go-ahead.
+
+## Review (3 Dec)
+
+- Context refreshed at the review boundary; resumed from the state file. Review written at
+  `codev/reviews/2045-tower-page-redesign-the-right-.md`: every R accounted for, with R11's real
+  workbench check open (architect's go-ahead) and the stopped-row icons (R7 vs R9) put to the
+  architect. Five cold lessons added (React's uncaught-error path, porch's checks covering
+  `packages/codev` only, Playwright route globs and query strings, screenshots by eye, validator
+  audits and waiting for every lane); no hot-tier change, both hot files are at their caps.
+- The PR carries the sizes, the contract change, the not-re-reviewed commits (e1d1bdfe3,
+  23e097b02), the deviations and the flaky tests. Windows and dashboard-e2e are re-dispatched on the
+  PR head, since commits after the green runs touch CSS, docs, a dry-run string and an e2e fixture.
