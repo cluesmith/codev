@@ -8,8 +8,8 @@ store and route), and a workspace → architect → builder tree with two open i
 (dashboard, Codev IDE), built as a React view in the Site Manager's pane bundle and fed by two new
 machine-scope reads, `GET /api/site/agents` and `GET /api/site/decisions`. Home's cards, Stop,
 Restart, New Shell, the Launch form and Recent are gone; the page keeps an escape hatch of its own
-when the bundle is missing or fails. Nine plan phases, 45 `[Spec 2045]` commits, 137 files
-(+18,121 / −2,714, of which tests +8,734).
+when the bundle is missing or fails. Nine plan phases and three PR review rounds, 52 `[Spec 2045]`
+commits, 144 files (+19,004 / −2,717, of which tests +8,914), as of code head 6a54a845b.
 
 ## Spec Compliance
 
@@ -71,7 +71,10 @@ when the bundle is missing or fails. Nine plan phases, 45 `[Spec 2045]` commits,
   background>`, SVG, `<input type=image>`, inline `url()`, `<style>` elements). By the architect's
   ruling the shared card now passes item HTML through an allow list of what markdown writes, so
   `<img src>` is the only attribute that fetches, and R19a is amended: an http(s) `<img>` loads as
-  the Decisions tab loads it (#1938), the tradeoff stated (review).
+  the Decisions tab loads it (#1938), the tradeoff stated. The only class kept is a code block's
+  `language-*`, so an item cannot take one of the page's own. Raw presentational tags outside the
+  list (`b`, `i`, `u`, `mark`, `small`, `abbr`, `figure`, `dl`) lose their formatting and keep their
+  text; nothing uses them today, and adding one later is a one-word change (review).
 - [x] **R19b** The page's own escape hatch: running workspaces as dashboard links, stopped ones
   with Start, shown when the script is missing, has no `site`, or the view fails at mount, update,
   nudge or render (phase 8; Playwright with the script blocked, phases 8 and 9).
@@ -92,9 +95,11 @@ when the bundle is missing or fails. Nine plan phases, 45 `[Spec 2045]` commits,
   loaded" and the item still ruled (phase 9).
 - [x] **Screenshots** at the four widths plus two filtered views and an asking builder at 700 px,
   taken locally and not attached (they show this machine's paths) (phase 9).
-- [x] **Windows workflow** on the branch: run 47046346597 green on 47981d7ab (phase 9). To be
-  re-dispatched on the PR head with `dashboard-e2e.yml`, as later commits touch CSS, docs, a
-  dry-run string and an e2e fixture.
+- [x] **Windows workflow** on the branch: run 47046346597 green on 47981d7ab (phase 9). On the
+  code head 6a54a845b, which carries every code change of the PR reviews and the `main` merge:
+  Windows run 47055145791 green (unit tests, CLI tests, install verification, both probes), and
+  dashboard-e2e run 47055149871 green (`tower-integration`, `dashboard-bugs`), with the PR's own
+  checks green. Commits after 6a54a845b touch only docs and porch's `status.yaml`.
 
 ## Deviations from Plan
 
@@ -147,8 +152,11 @@ focus on every status poll; `afx workspace remove`'s dry-run said a workspace "l
 "is no longer listed"; `testing-guide.md`'s example drove the removed Launch form on port 4100; the
 Decisions card, shared with the dashboard's tab, let item markup fetch outside the workspace image
 route or restyle the page (`<picture>` sources, media, `<table background>`, SVG, `<input
-type=image>`, inline `url()`, `<style>` elements); it now passes item HTML through an allow list of
-what markdown writes (found in the PR review; one test per refused kind).
+type=image>`, inline `url()`, `<style>` elements, page classes); it now passes item HTML through an
+allow list of what markdown writes (found in the PR review; one test per refused kind). And the
+pre-review lists test that `main` gained in PR #2058 compared checked-out Markdown with LF, so it
+failed on every Windows checkout (CRLF); it now compares as LF, test only, in its own commit
+(9cb274745, the architect's ruling).
 
 ## Consultation Feedback
 
@@ -320,6 +328,19 @@ notes were checked against the tree afterwards; see Lessons.
   Decisions file, the fixtures and the protocol doc was agreed line by line before anything was
   cut). The same audit found SVG `url()` attributes naming other files; SVG is outside the list.
   `leaks()` blind to text → **Addressed**: it walks text too.
+
+### PR review (Round 3)
+
+- **Codex (REQUEST_CHANGES)**: Windows and dashboard-e2e not green on the head → **Addressed**: the
+  Windows failure was `main`'s pre-review lists test on CRLF (PR #2058), fixed here by the architect's
+  ruling; both workflows green on 6a54a845b. Stale figures in the review → **Addressed** (this
+  document).
+- **Claude (COMMENT)**: `class` allowed on any element, so an item could take a page class such as
+  the dashboard's fixed confirm-dialog backdrop → **Addressed**: only `language-*` on `<code>` is
+  kept, tested; presentational raw tags outside the list lose formatting → **Rebutted**: unused
+  today, the list is what markdown writes, noted under R19a; CI on the head → as Codex's; commit
+  format and freshness unverifiable from its lane → **N/A**, checked here (every code commit carries
+  `[Spec 2045]`; `main` merged, none behind).
 
 ## Lessons Learned
 

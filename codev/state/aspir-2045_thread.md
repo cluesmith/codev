@@ -469,3 +469,12 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
     without the pass.
   - workspace-views 259, apps/web 842, both typechecks and the build green. spec-2045-site-view 17
     passed on a test Tower (14103). Pane JS now 317,218 B gzip, CSS 9,674 B.
+- PR review, round 3: codex REQUEST_CHANGES, but only for CI on the head and stale review figures;
+  claude COMMENT.
+  - Windows had failed on `main`'s new pre-review lists test (PR #2058) under CRLF. Per the
+    architect it is fixed here, test only, in its own commit (9cb274745); 85/85 pass with every
+    protocol .md converted to CRLF locally.
+  - Class narrowed to `language-*` on `<code>` (6a54a845b), so an item cannot take a page class
+    such as the confirm-dialog backdrop.
+  - On 6a54a845b: Windows 47055145791 green, dashboard-e2e 47055149871 green, and every PR check
+    green. Later commits are docs and porch status only.
