@@ -60,7 +60,8 @@ import {
   type CheckLogTarget,
 } from './checks.js';
 import { loadCheckOverrides, resolveConsultationModels } from './config.js';
-import { notifyTerminal, gateApprovedMessage } from './notify.js';
+import { parseLaneSkip, formatReviewerCount } from './verdict.js';
+import { notifyTerminal, gateApprovedMessage, gateNoticeCommand } from './notify.js';
 import { loadConfig } from '../../lib/config.js';
 import { version } from '../../version.js';
 
@@ -575,10 +576,23 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
       if (gate === 'pr') {
         state.pr_ready_for_human = true;
       }
+      const reviewers = phaseReviewerCount(workspaceRoot, state, protocol);
+      if (reviewers) state.gates[gate].reviewers = reviewers;
       await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} ${gate} gate-requested`);
+    } else {
+      // A builder-run review may finish after the first `done` (#2049): keep the count current.
+      const reviewers = phaseReviewerCount(workspaceRoot, state, protocol);
+      if (reviewers && reviewers !== state.gates[gate].reviewers) {
+        state.gates[gate].reviewers = reviewers;
+        await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} ${gate} reviewers updated`);
+      }
     }
     console.log('');
     console.log(chalk.yellow(`GATE REQUIRED: ${gate}`));
+    if (state.gates[gate].reviewers) {
+      console.log(`\n  Reviews: ${state.gates[gate].reviewers}`);
+      console.log(`  Tell the architect: ${gateNoticeCommand(state.id, gate, state.gates[gate].reviewers)}`);
+    }
     console.log(`\n  Run: porch gate ${state.id}`);
     console.log('  Wait for human approval before advancing.');
     return;
@@ -607,6 +621,29 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
 
   // Advance to next protocol phase
   await advanceProtocolPhase(workspaceRoot, state, protocol, statusPath, scopedResolver);
+}
+
+/**
+ * How many of a phase's reviewers really ran, for a gate `done` requests directly — a once phase's
+ * builder-run review, which no verify loop has collected (#2049). Reads each lane's latest review
+ * file; a lane with none on file counts as skipped. Null when the phase runs no consultation.
+ */
+function phaseReviewerCount(workspaceRoot: string, state: ProjectState, protocol: Protocol): string | null {
+  const phaseConfig = getPhaseConfig(protocol, state.phase);
+  const consultation = phaseConfig?.verify ?? phaseConfig?.consultation;
+  if (!consultation) return null;
+  const { models, mode } = resolveConsultationModels(workspaceRoot, consultation.models, state.protocol, consultation.type);
+  if (mode !== 'normal' || models.length === 0) return null;
+  const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
+  const phase = state.current_plan_phase || state.phase;
+  const lanes = models.map((model) => {
+    const latest = globSync(`${state.id}-${phase}-iter*-${model}.txt`, { cwd: projectDir })
+      .sort((a, b) => Number(b.match(/-iter(\d+)-/)?.[1]) - Number(a.match(/-iter(\d+)-/)?.[1]))[0];
+    if (!latest) return { model, skipped: 'no review on file' };
+    const skipped = parseLaneSkip(fs.readFileSync(path.join(projectDir, latest), 'utf-8'));
+    return skipped !== null ? { model, skipped } : { model };
+  });
+  return formatReviewerCount(lanes);
 }
 
 async function advanceProtocolPhase(workspaceRoot: string, state: ProjectState, protocol: Protocol, statusPath: string, resolver?: ArtifactResolver): Promise<void> {

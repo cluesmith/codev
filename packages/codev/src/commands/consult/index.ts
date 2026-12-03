@@ -26,6 +26,7 @@ import {
 } from '../../lib/consult-lanes.js';
 import type { ModelReasoningEffort } from '@openai/codex-sdk';
 import { getResolver, GitRefResolver, type ArtifactResolver } from '../porch/artifacts.js';
+import { LANE_SKIPPED_FIELD } from '../porch/verdict.js';
 import { MetricsDB } from './metrics.js';
 import {
   buildCodexReviewConfig,
@@ -52,7 +53,7 @@ import {
 import { windowsZeroCommandsMessage } from './windows/codex-sandbox.js';
 import { extractUsage, extractReviewText, type ClaudeResultLike, type UsageData } from './usage-extractor.js';
 import { executeForgeCommandSync } from '../../lib/forge.js';
-import { preflightAgyAuth, recordAgyAuthState, type AgyAuthState } from './agy-auth-cache.js';
+import { preflightAgyAuth, recordAgyAuthState, type AgyAuthPreflight, type AgyAuthState } from './agy-auth-cache.js';
 import { assertAgyLaneAllowedUnderTest } from '../../lib/test-env.js';
 import { readDotenvFile } from '../../lib/dotenv.js';
 import {
@@ -1588,8 +1589,13 @@ export const AGY_OAUTH_MARKERS = [
   'paste the authorization code',
   'Waiting for authentication',
 ];
-const AGY_PRINT_TIMEOUT = '5m';                 // passed to `agy --print-timeout`
-const AGY_TIMEOUT_MS = 6 * 60 * 1000;           // Codev-owned hard cap (> agy's own timeout)
+/** The gemini lane's time limit per review; `consult.geminiTimeoutMinutes` overrides it (#2049). */
+export const DEFAULT_GEMINI_TIMEOUT_MINUTES = 10;
+// Codev's own hard cap runs this long past the limit passed to `agy --print-timeout`.
+const AGY_HARD_CAP_GRACE_MS = 60 * 1000;
+// A run that exits non-zero within this much of the limit stopped AT the limit. Codev set the
+// timer, so it knows a timeout without agy saying so: agy's wording changes under us (#2049).
+const AGY_TIMEOUT_SLACK_MS = 5000;
 // OAuth banner appears before any review text; only scan the early stream.
 const AGY_MARKER_SCAN_LIMIT = 8192;
 // Bounded tail of agy's own output retained for a configured-lane hard failure. agy's rejection
@@ -1604,10 +1610,31 @@ const AGY_FAILURE_TAIL_MAX_CHARS = 2000;
  * review that may run for minutes.
  */
 const AGY_AUTH_GRACE_MS = 3000;
-// agy's own print-timeout message: on an agentic task that outruns --print-timeout,
-// it returns this (often with a "monitoring the task" note) instead of a review.
+// An older agy's print-timeout message: on an agentic task that outruns --print-timeout,
+// it returned this (often with a "monitoring the task" note) instead of a review.
 // Treat it as a non-response → non-blocking skip rather than a garbage "review".
 const AGY_NONRESPONSE_MARKER = 'timed out waiting for response';
+// agy's words for a print timeout — a SECOND signal; the clock is the first. agy 1.5.22, captured
+// live: exit 3, stderr `[agy] print timeout after 8s with turn in progress; returning partial
+// output` and `AGY_ERROR: {…,"status":"DEADLINE_EXCEEDED",…,"reason":"print_timeout"}`.
+const AGY_TIMEOUT_MARKERS = [AGY_NONRESPONSE_MARKER, 'print timeout after', '"reason":"print_timeout"'];
+// The provider's quota refusal as agy relays it, verbatim from agy's log: `Individual quota
+// reached. Please upgrade your subscription to increase your limits. Resets in 116h44m59s.`
+// (transport error `ResourceExhausted, HTTP 429`). Waiting is the only cure, so it is never retried.
+const AGY_QUOTA_PATTERN = /quota reached|RESOURCE_EXHAUSTED|ResourceExhausted/i;
+const AGY_QUOTA_RESET_PATTERN = /Resets in ((?:\d+[hms])+)/i;
+
+/** `consult.geminiTimeoutMinutes`, or the default, in milliseconds. Config load validates it. */
+export function resolveGeminiTimeoutMs(workspaceRoot: string): number {
+  const minutes = loadConfig(workspaceRoot).consult?.geminiTimeoutMinutes ?? DEFAULT_GEMINI_TIMEOUT_MINUTES;
+  return Math.round(minutes * 60_000);
+}
+
+/** A limit as a Go duration agy accepts and a person reads: `10m`, or `90s` off the minute. */
+function formatAgyLimit(ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  return seconds % 60 === 0 ? `${seconds / 60}m` : `${seconds}s`;
+}
 
 /**
  * Verify a path is the real headless `agy` CLI, not the Antigravity IDE
@@ -1693,20 +1720,51 @@ export function resolveAgyBin(): string | null {
   return null;
 }
 
-/** Non-blocking skip artifact: porch's verdict parser treats COMMENT as non-blocking. */
-function agySkipContent(reason: string): string {
-  return [
+/** What a skip artifact says beyond its reason. Advice is given only for the cause detected. */
+interface AgySkipDetail {
+  advice?: 'install' | 'sign-in';
+  /** Paragraphs explaining the cause (the setting to raise, the model that ran). */
+  notes?: string[];
+  /** agy's exit code, when it ran and exited. */
+  exitCode?: number | null;
+  /** The tail of agy's own stdout and stderr, when it ran. */
+  outputTail?: string;
+}
+
+const AGY_ADVICE = {
+  install: 'To enable the Gemini lane, install the CLI (https://antigravity.google/cli/install.sh) and run `agy` once to sign in.',
+  'sign-in': 'To enable the Gemini lane, run `agy` once in a terminal and sign in.',
+} as const;
+
+/**
+ * Non-blocking skip artifact: porch's verdict parser treats COMMENT as non-blocking, and reads the
+ * `LANE_SKIPPED:` line to count the lane as one that did not run (#2049).
+ */
+function agySkipContent(reason: string, detail: AgySkipDetail = {}): string {
+  const lines = [
     '---',
     'VERDICT: COMMENT',
     `SUMMARY: Gemini lane skipped — ${reason}`,
+    `${LANE_SKIPPED_FIELD} ${reason}`,
     'CONFIDENCE: LOW',
     '---',
     '',
     `The Gemini (Antigravity \`agy\`) reviewer was skipped: ${reason}.`,
-    'This is a non-blocking skip; the remaining reviewers still apply. To enable the',
-    'Gemini lane, install the CLI (https://antigravity.google/cli/install.sh) and run',
-    '`agy` once to sign in.',
-  ].join('\n');
+    'This is a non-blocking skip; the remaining reviewers still apply.',
+  ];
+  if (detail.advice) lines.push('', AGY_ADVICE[detail.advice]);
+  for (const note of detail.notes ?? []) lines.push('', note);
+  if (detail.exitCode !== undefined) {
+    lines.push('', detail.exitCode === null ? 'agy was killed by a signal.' : `agy exit code: ${detail.exitCode}`);
+  }
+  const tail = detail.outputTail?.trim();
+  if (tail) {
+    // Quoted line by line: a partial review in the tail may carry its own `VERDICT:` line, and
+    // porch's parser reads the LAST one — it must find this artifact's COMMENT, never agy's.
+    lines.push('', `agy output (last ${AGY_FAILURE_TAIL_MAX_CHARS} chars):`, '');
+    lines.push(...tail.split('\n').map((l) => `> ${l}`));
+  }
+  return lines.join('\n');
 }
 
 /**
@@ -1760,10 +1818,147 @@ function recordAgyMetrics(
 }
 
 /**
+ * How one agy run ended. Only `failed` earns a second attempt: a missing binary, a signed-out agy,
+ * a timeout and a quota refusal would all fail again the same way (#2049).
+ */
+type AgyAttempt =
+  | { kind: 'review'; text: string }
+  | { kind: 'spawn-error'; message: string }
+  | { kind: 'unauth' }
+  | { kind: 'timeout'; exitCode: number | null; outputTail: string }
+  | { kind: 'quota'; resetsIn: string | null; exitCode: number | null; outputTail: string }
+  | { kind: 'failed'; exitCode: number | null; outputTail: string };
+
+/** Classify a run that exited on its own. Environment causes are told apart BEFORE "failed". */
+function classifyAgyExit(
+  code: number | null,
+  raw: string,
+  outputTail: string,
+  elapsedMs: number,
+  limitMs: number,
+): AgyAttempt {
+  if (code === 0) {
+    // An older agy exited 0 with its non-response notice in place of a review.
+    if (raw.includes(AGY_NONRESPONSE_MARKER)) return { kind: 'timeout', exitCode: code, outputTail };
+    return raw ? { kind: 'review', text: raw } : { kind: 'failed', exitCode: code, outputTail };
+  }
+  // Codev set the limit, so a non-zero exit at it IS a timeout, whatever agy printed. agy's own
+  // words (checked against both streams: `outputTail` is capped, `raw` is stdout) are a second signal.
+  const atLimit = elapsedMs >= limitMs - Math.min(AGY_TIMEOUT_SLACK_MS, limitMs / 10);
+  if (atLimit || AGY_TIMEOUT_MARKERS.some((m) => raw.includes(m) || outputTail.includes(m))) {
+    return { kind: 'timeout', exitCode: code, outputTail };
+  }
+  if (AGY_QUOTA_PATTERN.test(raw) || AGY_QUOTA_PATTERN.test(outputTail)) {
+    const resetsIn = (outputTail.match(AGY_QUOTA_RESET_PATTERN) ?? raw.match(AGY_QUOTA_RESET_PATTERN))?.[1] ?? null;
+    return { kind: 'quota', resetsIn, exitCode: code, outputTail };
+  }
+  return { kind: 'failed', exitCode: code, outputTail };
+}
+
+/** One spawn of agy, resolved (never rejected) with how it ended. */
+function runAgyOnce(
+  bin: string,
+  args: string[],
+  workspaceRoot: string,
+  preflight: AgyAuthPreflight,
+  limitMs: number,
+): Promise<AgyAttempt> {
+  const startTime = Date.now();
+  return new Promise<AgyAttempt>((resolve) => {
+    const proc = commandLaunch().spawn(bin, args, {
+      cwd: workspaceRoot,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const outChunks: Buffer[] = [];
+    let scanBuf = '';
+    let settled = false;
+    // A bounded tail of BOTH streams: agy's own text is the only thing that explains why a run
+    // failed (a rejected model, a quota refusal, a timeout), and it lands in a skip artifact or an
+    // error message, so it must not be unbounded.
+    let outputTail = '';
+
+    // When we hold the probe lock, other consult processes are polling the cache
+    // for our verdict — publish it as soon as it is knowable, and always release
+    // the lock, whatever this run turns into. Both are idempotent, so a retry's
+    // second attempt publishes nothing.
+    const graceTimer = preflight.isProber
+      ? setTimeout(() => preflight.publish('auth'), AGY_AUTH_GRACE_MS)
+      : null;
+    const publishAuth = (state?: AgyAuthState) => {
+      if (graceTimer) clearTimeout(graceTimer);
+      if (state) preflight.publish(state);
+      else preflight.release();
+    };
+
+    const settle = (attempt: AgyAttempt, kill = false) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (kill) {
+        try { proc.kill('SIGTERM'); } catch { /* already gone */ }
+      }
+      // A real review is conclusive proof agy is signed in. Any other ending tells us nothing
+      // about auth — release without a verdict and let the next call re-probe. (The OAuth-marker
+      // path has already published `unauth`, so this is a no-op there. So is a retry's review:
+      // the first attempt's release closed the probe, which is fail-open and harmless.)
+      if (attempt.kind === 'review') publishAuth('auth');
+      else publishAuth();
+      resolve(attempt);
+    };
+
+    // Codev's own hard cap, a minute past the limit agy was given: agy normally stops first.
+    const timer = setTimeout(
+      () => settle({ kind: 'timeout', exitCode: null, outputTail }, true),
+      limitMs + AGY_HARD_CAP_GRACE_MS,
+    );
+
+    const watch = (buf: Buffer, isStdout: boolean) => {
+      if (isStdout) outChunks.push(buf);
+      outputTail = (outputTail + buf.toString('utf-8')).slice(-AGY_FAILURE_TAIL_MAX_CHARS);
+      if (scanBuf.length < AGY_MARKER_SCAN_LIMIT) {
+        scanBuf += buf.toString('utf-8');
+        if (AGY_OAUTH_MARKERS.some((m) => scanBuf.includes(m))) {
+          // The one place we have positive proof of being signed out, so it is
+          // written unconditionally rather than through the once-only publish:
+          //   - If our own grace timer already guessed `auth` (agy took longer
+          //     than AGY_AUTH_GRACE_MS to emit its banner), that guess would
+          //     otherwise stand for the full auth TTL and every burst in that
+          //     window would spawn tabs again.
+          //   - A non-prober that failed open and spawned holds real evidence
+          //     too; discarding it would leave a misfired guess uncorrected
+          //     until the TTL lapsed, instead of on the very next spawn.
+          // recordAgyAuthState carries its own disabled-guard, so this is safe
+          // on every path.
+          recordAgyAuthState('unauth', bin);
+          publishAuth('unauth');
+          settle({ kind: 'unauth' }, true);
+        }
+      }
+    };
+    proc.stdout?.on('data', (b: Buffer) => watch(b, true));
+    proc.stderr?.on('data', (b: Buffer) => watch(b, false));
+
+    proc.on('error', (err) => settle({ kind: 'spawn-error', message: err.message }, true));
+
+    proc.on('close', (code) => {
+      if (settled) return;
+      const raw = Buffer.concat(outChunks).toString('utf-8').trim();
+      settle(classifyAgyExit(code, raw, outputTail, Date.now() - startTime, limitMs));
+    });
+  });
+}
+
+function describeAgyExit(code: number | null): string {
+  return code === null ? 'killed by a signal' : `exit code ${code}`;
+}
+
+/**
  * Run the `gemini` consult lane via the Antigravity CLI (`agy --print`).
  * Preserves agentic file-reading (--sandbox --add-dir), folds the role into the
- * prompt, and NEVER blocks the run: a missing/unauthed/invalid CLI or a
- * timeout/error produces a non-blocking COMMENT skip instead of throwing.
+ * prompt, and NEVER blocks the run on an environment cause: a missing or signed-out
+ * CLI, a timeout, a quota refusal, or a run that fails twice produces a non-blocking
+ * COMMENT skip that says which it was, with agy's own output (#2049).
  */
 async function runAgyConsultation(
   queryText: string,
@@ -1780,6 +1975,16 @@ async function runAgyConsultation(
   const choice = modelChoice === undefined
     ? resolveOptionalLaneModelChoice(workspaceRoot, 'gemini')
     : modelChoice;
+  const limitMs = resolveGeminiTimeoutMs(workspaceRoot);
+  const limit = formatAgyLimit(limitMs);
+
+  const skip = (reason: string, detail: AgySkipDetail, exitCode: number, how = 'skipped') => {
+    const content = agySkipContent(reason, detail);
+    process.stdout.write(content);
+    writeConsultOutput(outputPath, content);
+    recordAgyMetrics(metricsCtx, startTime, exitCode, reason, choice?.id ?? null);
+    console.error(`\n[gemini (agy) ${how}: ${reason}]`);
+  };
 
   // The test-isolation guard (#1323) lives inside resolveAgyBin, at the point
   // where an unpinned lookup would reach the real install. It throws rather than
@@ -1788,12 +1993,7 @@ async function runAgyConsultation(
   // agy installed while spawning the real CLI on one that does.
   const bin = resolveAgyBin();
   if (!bin) {
-    const reason = 'agy CLI not found (install: https://antigravity.google/cli/install.sh)';
-    const content = agySkipContent(reason);
-    process.stdout.write(content);
-    writeConsultOutput(outputPath, content);
-    recordAgyMetrics(metricsCtx, startTime, 0, reason, choice?.id ?? null);
-    console.error(`\n[gemini (agy) skipped: ${reason}]`);
+    skip('agy CLI not found (install: https://antigravity.google/cli/install.sh)', { advice: 'install' }, 0);
     return;
   }
 
@@ -1803,12 +2003,7 @@ async function runAgyConsultation(
   // CMAP burst this collapses N stranded tabs into at most one per TTL window.
   const preflight = await preflightAgyAuth(bin);
   if (preflight.action === 'skip') {
-    const reason = preflight.reason ?? 'agy unauthenticated (cached)';
-    const content = agySkipContent(reason);
-    process.stdout.write(content);
-    writeConsultOutput(outputPath, content);
-    recordAgyMetrics(metricsCtx, startTime, 0, reason, choice?.id ?? null);
-    console.error(`\n[gemini (agy) skipped without spawning: ${reason}]`);
+    skip(preflight.reason ?? 'agy unauthenticated (cached)', { advice: 'sign-in' }, 0, 'skipped without spawning');
     return;
   }
 
@@ -1843,7 +2038,7 @@ async function runAgyConsultation(
     ].join('\n\n');
   }
 
-  const args = ['--sandbox', '--print-timeout', AGY_PRINT_TIMEOUT];
+  const args = ['--sandbox', '--print-timeout', limit];
   for (const d of addDirs) args.push('--add-dir', d);
   // Omitted entirely when unconfigured, so an unconfigured lane's argv is byte-identical to
   // pre-1286 and agy keeps choosing its own model. Must precede --print: agy parses --print as a
@@ -1853,169 +2048,92 @@ async function runAgyConsultation(
   // immediately follow the flag rather than another option such as --sandbox.
   args.push('--print', promptArg);
 
-  const cleanup = () => {
+  let attempt: AgyAttempt;
+  try {
+    attempt = await runAgyOnce(bin, args, workspaceRoot, preflight, limitMs);
+    if (attempt.kind === 'failed') {
+      console.error(`\n[gemini (agy) failed (${describeAgyExit(attempt.exitCode)}); retrying once]`);
+      attempt = await runAgyOnce(bin, args, workspaceRoot, preflight, limitMs);
+    }
+  } finally {
     if (tempFile && fs.existsSync(tempFile)) {
       try { fs.unlinkSync(tempFile); } catch { /* best-effort */ }
     }
-  };
+  }
 
-  return new Promise<void>((resolve, reject) => {
-    const proc = commandLaunch().spawn(bin, args, {
-      cwd: workspaceRoot,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+  // agy reports the model it used in neither its text nor its JSON output (1.5.22), so an
+  // unconfigured lane can only say whose default it was and how to pin one.
+  const modelNote = choice
+    ? `This lane ran the model ${choice.id}${choice.key ? ` (from ${choice.key})` : ''}.`
+    : 'No model is configured for this lane, so agy ran its own default model, which you set in ' +
+      'agy itself. To pin a model for reviews, set consult.models.gemini in .codev/config.json.';
 
-    const outChunks: Buffer[] = [];
-    let scanBuf = '';
-    let settled = false;
-    // stderr is watched for auth markers but otherwise discarded today, so a hard failure would
-    // have nothing but an exit code to report. Retain a bounded tail of BOTH streams: agy's own
-    // text is the only thing that explains *why* a model was rejected, and this lands in an error
-    // message, so it must not be unbounded.
-    let outputTail = '';
-
-    // When we hold the probe lock, other consult processes are polling the cache
-    // for our verdict — publish it as soon as it is knowable, and always release
-    // the lock, whatever this run turns into.
-    const graceTimer = preflight.isProber
-      ? setTimeout(() => preflight.publish('auth'), AGY_AUTH_GRACE_MS)
-      : null;
-    const publishAuth = (state?: AgyAuthState) => {
-      if (graceTimer) clearTimeout(graceTimer);
-      if (state) preflight.publish(state);
-      else preflight.release();
-    };
-
-    const settleSkip = (reason: string, exitCode = 0) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      try { proc.kill('SIGTERM'); } catch { /* already gone */ }
-      cleanup();
-      // No-op if a verdict was already published (e.g. the OAuth-marker path);
-      // otherwise this just releases the lock — a timeout or a spawn failure is
-      // not evidence either way about authentication.
-      publishAuth();
-      const content = agySkipContent(reason);
-      process.stdout.write(content);
-      writeConsultOutput(outputPath, content);
-      recordAgyMetrics(metricsCtx, startTime, exitCode, reason, choice?.id ?? null);
-      console.error(`\n[gemini (agy) skipped: ${reason}]`);
-      resolve();
-    };
-
-    const timer = setTimeout(
-      () => settleSkip('agy timed out (no response)', 1),
-      AGY_TIMEOUT_MS,
-    );
-
-    const watch = (buf: Buffer, isStdout: boolean) => {
-      if (isStdout) outChunks.push(buf);
-      outputTail = (outputTail + buf.toString('utf-8')).slice(-AGY_FAILURE_TAIL_MAX_CHARS);
-      if (scanBuf.length < AGY_MARKER_SCAN_LIMIT) {
-        scanBuf += buf.toString('utf-8');
-        if (AGY_OAUTH_MARKERS.some((m) => scanBuf.includes(m))) {
-          // The one place we have positive proof of being signed out, so it is
-          // written unconditionally rather than through the once-only publish:
-          //   - If our own grace timer already guessed `auth` (agy took longer
-          //     than AGY_AUTH_GRACE_MS to emit its banner), that guess would
-          //     otherwise stand for the full auth TTL and every burst in that
-          //     window would spawn tabs again.
-          //   - A non-prober that failed open and spawned holds real evidence
-          //     too; discarding it would leave a misfired guess uncorrected
-          //     until the TTL lapsed, instead of on the very next spawn.
-          // recordAgyAuthState carries its own disabled-guard, so this is safe
-          // on every path.
-          recordAgyAuthState('unauth', bin);
-          publishAuth('unauth');
-          settleSkip('agy not authenticated — run `agy` once to sign in (OAuth)', 1);
-        }
-      }
-    };
-    proc.stdout?.on('data', (b: Buffer) => watch(b, true));
-    proc.stderr?.on('data', (b: Buffer) => watch(b, false));
-
-    proc.on('error', (err) => {
-      settleSkip(`agy failed to start: ${err.message}`, 1);
-    });
-
-    proc.on('close', (code) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      cleanup();
-      const raw = Buffer.concat(outChunks).toString('utf-8').trim();
-
+  switch (attempt.kind) {
+    case 'review':
+      // Plain-text stdout IS the review.
+      process.stdout.write(attempt.text);
+      writeConsultOutput(outputPath, attempt.text);
+      recordAgyMetrics(metricsCtx, startTime, 0, null, choice?.id ?? null);
+      console.error(`\n[gemini (agy) completed in ${((Date.now() - startTime) / 1000).toFixed(1)}s]`);
+      return;
+    case 'spawn-error':
+      skip(`agy failed to start: ${attempt.message}`, { advice: 'install' }, 1);
+      return;
+    case 'unauth':
+      skip('agy not authenticated — run `agy` once to sign in (OAuth)', { advice: 'sign-in' }, 1);
+      return;
+    case 'timeout':
+      skip(`agy stopped at the ${limit} limit with the review unfinished`, {
+        notes: [
+          `Codev gives the Gemini lane ${limit} per review. To allow longer, raise ` +
+            'consult.geminiTimeoutMinutes in .codev/config.json.',
+          modelNote,
+        ],
+        exitCode: attempt.exitCode,
+        outputTail: attempt.outputTail,
+      }, attempt.exitCode ?? 1);
+      return;
+    case 'quota': {
+      const resets = attempt.resetsIn ? `resets in ${attempt.resetsIn}, ` : '';
+      skip(`Gemini quota reached (${resets}by the provider's message)`, {
+        notes: [modelNote],
+        exitCode: attempt.exitCode,
+        outputTail: attempt.outputTail,
+      }, attempt.exitCode ?? 1);
+      return;
+    }
+    case 'failed': {
+      const { exitCode, outputTail } = attempt;
       // THE PHASE 3 INVARIANT: a skip may only be reached for an ENVIRONMENT cause.
       //
       // Configuring `consult.models.gemini` is opting out of "quietly proceed without this lane" —
       // a non-zero exit then means the model was probably rejected, and swallowing that as a
       // COMMENT skip would let a typo'd model id silently reduce every review to two lanes.
       //
-      // Deliberately narrow: ONLY a non-zero exit hard-fails. Auth, timeout, non-response and
-      // empty output stay skips even when configured, because those are environment causes and the
-      // degraded-agy lane (#1032/#1033) must keep its non-blocking property. Widening this to
-      // "any failure" would wedge phases for workspaces whose agy is merely unauthenticated.
-      // Environment causes are classified FIRST. agy can emit its non-response marker *and* exit
-      // non-zero, and checking the exit code before the marker would misfile that timeout as a
-      // configuration failure — breaking the "timeout stays a skip in both cases" half of the
-      // invariant for exactly the degraded lane it exists to protect. (Found by codex at review.)
-      // ONLY the non-response marker, deliberately — NOT empty stdout. A rejected model id writes
-      // its error to stderr and exits non-zero with empty stdout, so treating "no stdout" as an
-      // environment cause would make the hard failure unreachable for the exact case it exists to
-      // catch. (My own stale-review test caught that overcorrection.) Empty stdout still means
-      // "no review" on the zero-exit path below.
-      // Checked against BOTH streams: agy may print its timeout notice to stderr, and matching
-      // stdout alone would hard-fail a configured lane on a plain timeout — the same invariant hole
-      // twice over. `outputTail` is capped, but a timeout notice is by nature near the end of the
-      // stream, so the tail is where it lands. (Found by claude at review.)
-      const timedOutProducing =
-        raw.includes(AGY_NONRESPONSE_MARKER) || outputTail.includes(AGY_NONRESPONSE_MARKER);
-
-      // `code === null` means agy was killed by a signal (OOM, external kill) — an environment
-      // cause, not a rejected model, so it must not hard-fail either. `code !== 0` alone is true
-      // for null and would misfile it. (Found by claude at review.)
-      if (code !== null && code !== 0 && choice && !timedOutProducing) {
-        publishAuth();
-        recordAgyMetrics(metricsCtx, startTime, code, `agy exited with code ${code}`, choice?.id ?? null);
+      // Deliberately narrow: ONLY a non-zero exit that is neither a timeout nor a quota refusal
+      // hard-fails — those were classified above, so a degraded agy (#1032/#1033) keeps its
+      // non-blocking property. Auth and empty output stay skips too. Widening this to "any
+      // failure" would wedge phases for workspaces whose agy is merely unauthenticated.
+      // `exitCode === null` means agy was killed by a signal (OOM, external kill) — an environment
+      // cause, not a rejected model, so it must not hard-fail either.
+      if (choice && exitCode !== null && exitCode !== 0) {
+        recordAgyMetrics(metricsCtx, startTime, exitCode, `agy exited with code ${exitCode}`, choice.id);
         console.error(`\n[gemini (agy) FAILED: configured model "${choice.id}" — see error]`);
         // "No review file" must mean none EXISTS, not merely that this run wrote none.
         discardStaleOutput(outputPath);
         const providerError = new Error(
-          `agy exited with code ${code}.` +
+          `agy exited with code ${exitCode}.` +
           (outputTail.trim() ? `\n\nagy output (last ${AGY_FAILURE_TAIL_MAX_CHARS} chars):\n${outputTail.trim()}` : '')
         );
-        reject(annotateModelError(providerError, 'gemini', choice));
-        return;
+        throw annotateModelError(providerError, 'gemini', choice);
       }
-
-      if (code !== 0 || raw.length === 0 || timedOutProducing) {
-        // A broken run tells us nothing about auth — release without a verdict
-        // and let the next call re-probe.
-        publishAuth();
-        const reason = code !== 0
-          ? `agy exited with code ${code}`
-          : raw.includes(AGY_NONRESPONSE_MARKER)
-            ? 'agy timed out producing the review'
-            : 'agy produced no review output';
-        const content = agySkipContent(reason);
-        process.stdout.write(content);
-        writeConsultOutput(outputPath, content);
-        recordAgyMetrics(metricsCtx, startTime, code ?? 1, reason, choice?.id ?? null);
-        console.error(`\n[gemini (agy) skipped: ${reason}]`);
-        resolve();
-        return;
-      }
-      // A real review is conclusive proof agy is signed in.
-      publishAuth('auth');
-      // Plain-text stdout IS the review.
-      process.stdout.write(raw);
-      writeConsultOutput(outputPath, raw);
-      recordAgyMetrics(metricsCtx, startTime, 0, null, choice?.id ?? null);
-      console.error(`\n[gemini (agy) completed in ${((Date.now() - startTime) / 1000).toFixed(1)}s]`);
-      resolve();
-    });
-  });
+      const reason = exitCode === 0
+        ? 'agy produced no review output (after one retry)'
+        : `agy failed (${describeAgyExit(exitCode)}, after one retry)`;
+      skip(reason, { notes: [modelNote], exitCode, outputTail }, exitCode ?? 1);
+      return;
+    }
+  }
 }
 
 /**

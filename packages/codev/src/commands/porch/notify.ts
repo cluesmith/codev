@@ -39,6 +39,16 @@ export function gateApprovedMessage(gateName: string): string {
 }
 
 /**
+ * The `afx send` a builder runs at a gate, carrying how many reviewers really ran (#2049). The
+ * count quotes skip reasons, which may hold backticks; it lands inside a double-quoted shell
+ * string, so anything the shell would expand there is dropped.
+ */
+export function gateNoticeCommand(projectId: string, gateName: string, reviewers?: string): string {
+  const count = reviewers ? ` — ${reviewers.replace(/[`$\\]/g, '').replace(/"/g, "'")}` : '';
+  return `afx send architect "Project ${projectId}: ${gateName} ready for approval${count}"`;
+}
+
+/**
  * Fire-and-forget notification to a terminal.
  * Uses `afx send <target>` via execFile (no shell, no injection risk).
  * Errors are logged but never thrown — notification is best-effort.

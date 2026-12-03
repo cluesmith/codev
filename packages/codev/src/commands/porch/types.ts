@@ -146,6 +146,8 @@ export interface GateStatus {
   status: 'pending' | 'approved';
   requested_at?: string;
   approved_at?: string;
+  /** How many reviewers really ran for the phase this gate closes, and why any skipped (#2049). */
+  reviewers?: string;
 }
 
 /**
@@ -181,6 +183,7 @@ export interface ReviewResult {
   model: string;
   verdict: Verdict;
   file: string;           // Path to review output file
+  skipped?: string;       // Why the lane skipped instead of reviewing (#2049); absent when it ran
 }
 
 /**

@@ -137,7 +137,7 @@ describe('porch progression with a skipped agy/gemini lane (drives next())', () 
     expect(res.gate).toBe('pr');
     const subjects = (res.tasks ?? []).map(t => t.subject).join(' | ');
     expect(subjects).not.toMatch(/rebuttal/i);
-    expect((res.tasks ?? []).map(t => t.description).join('\n')).toMatch(/All reviewers approved/);
+    expect((res.tasks ?? []).map(t => t.description).join('\n')).toMatch(/All reviewers that ran approved/);
   });
 
   it('does NOT mask a genuine REQUEST_CHANGES (gemini skipped, codex blocks)', async () => {
