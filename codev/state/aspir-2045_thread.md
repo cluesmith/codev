@@ -352,3 +352,15 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   rows, as the shared helper does. (4) the plan's "IDE availability from /api/status" is left as
   written and named in the review and PR as the phase 6 deviation; the dashboard-e2e dispatch stays a
   carry-forward for when the branch is pushed.
+- phase_8 iteration 2, porch's tests check failed once: spec-2041-workspace-remove.test.ts, "in a
+  submodule" and "git stash list failing counts as unsaved, and removal is refused without --force",
+  both 5 s timeouts while the machine's load averaged ~28. The file passes 53/53 alone and this branch
+  touches nothing it tests. Flaky under load; left running, named in the PR, architect told; check rerun.
+- phase_8 iteration 2: codex APPROVE (no issues), Claude APPROVE. Claude's notes: (1) the hatch rewrites
+  its list on every 5 s status poll, so a keyboard user's focus on a link or Start drops to <body>:
+  carried into phase 9 as a fix (skip the re-render when nothing changed). (2) The hatch's edge, for the
+  architect: React 19 routes render, effect and lifecycle failures to onUncaughtError (and so to the
+  hatch), but an error thrown in an event handler goes to window only: the view stays on screen, usable,
+  and that one action fails (console only). Judged right: the view still works. (3) `shown` may be sent
+  twice at mount: harmless. (4) The dashboard-e2e dispatch for tower-integration and dashboard-bugs stays
+  the PR's carry-forward.
