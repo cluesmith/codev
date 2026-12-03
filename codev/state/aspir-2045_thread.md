@@ -274,3 +274,9 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   The two Playwright `page.route('**/pane/site-manager-pane.js')` globs in spec-2041-two-pane would no
   longer match the hashed URL (a glob sees the query); they are a regex now. Phase 9 adds both encodings
   through the prefix stand-in.
+- phase_7 review, iteration 1: codex APPROVE, Claude APPROVE. Claude's non-blocking notes, kept for the PR
+  body rather than changed: Tower now answers `Content-Encoding: gzip` on `/pane/*`, so Codev Cloud's proxy
+  must pass that body as is and not compress it again (the stand-in copies headers verbatim, so only the real
+  proxy can show it); an existing but unreadable pane file now answers 500 where it was 404. Left as they are:
+  the first request after boot or a rebuild gzips synchronously (once per version, like the old route's
+  `readFileSync`), and the landing page logs a WARN on each load while a pane file is unreadable.
