@@ -17,10 +17,10 @@ plan_phases:
     status: complete
   - id: phase_5
     title: The Site view's model and reads
-    status: in_progress
+    status: complete
   - id: phase_6
     title: The Site view in the pane bundle
-    status: pending
+    status: in_progress
   - id: phase_7
     title: The pane's files under hashed URLs, cached and gzipped
     status: pending
@@ -30,14 +30,14 @@ plan_phases:
   - id: phase_9
     title: End-to-end suite, screenshots, docs and the Windows run
     status: pending
-current_plan_phase: phase_5
+current_plan_phase: phase_6
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
-iteration: 3
-build_complete: true
+iteration: 1
+build_complete: false
 history:
   - iteration: 1
     plan_phase: phase_1
@@ -100,7 +100,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/aspir-2045/codev/projects/2045-tower-page-redesign-the-right-/2045-phase_5-iter3-claude.txt
 started_at: '2026-12-02T21:50:32.196Z'
-updated_at: '2026-12-03T02:24:34.331Z'
+updated_at: '2026-12-03T02:24:36.656Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     at: '2026-12-02T22:59:26.736Z'
@@ -114,6 +114,8 @@ context_refreshes:
   - boundary: plan-phase:phase_5
     at: '2026-12-03T01:00:23.794Z'
     acknowledged_at: '2026-12-03T01:01:14.191Z'
+  - boundary: plan-phase:phase_6
+    at: '2026-12-03T02:24:36.656Z'
 force_advanced:
   phase: phase_5
   iteration: 3
