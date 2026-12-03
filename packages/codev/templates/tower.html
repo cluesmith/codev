@@ -1812,6 +1812,9 @@
     let siteViewMounted = false;
     // Why the Site view could not be shown; null while it is (or before the pane's script is known).
     let siteHatchReason = null;
+    // The hatch list's markup as last written, so a status poll that changes nothing leaves the list
+    // (and the keyboard focus on one of its links or buttons) alone.
+    let siteHatchListHtml = null;
 
     function reasonOf(err) {
       return err && err.message ? err.message : String(err);
@@ -1905,7 +1908,10 @@
     function renderSiteHatch() {
       if (siteHatchReason === null) return;
       document.getElementById('site-hatch-reason').textContent = `The Site view could not be shown: ${siteHatchReason}`;
-      document.getElementById('site-hatch-list').innerHTML = siteHatchHtml(statusInstances);
+      const listHtml = siteHatchHtml(statusInstances);
+      if (listHtml === siteHatchListHtml) return;
+      siteHatchListHtml = listHtml;
+      document.getElementById('site-hatch-list').innerHTML = listHtml;
     }
 
     // The hatch's list from GET /api/status's instances (null before its first answer). Each path

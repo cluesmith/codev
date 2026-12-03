@@ -73,6 +73,7 @@ function sitePage(mode = 'both'): SitePage {
   return new Function('mode', `
     let siteViewMounted = false;
     let siteHatchReason = null;
+    let siteHatchListHtml = null;
     let statusInstances = null;
     let siteStatus = null;
     let siteStatusAt = null;
@@ -418,6 +419,27 @@ describe('Spec 2045 R19b: what the hatch lists', () => {
     page.setInstances([INSTANCES[0]]);
     page.renderSiteHatch();
     expect([...document.querySelectorAll('#site-hatch-list a')].map((a) => a.textContent)).toEqual(['alpha']);
+  });
+
+  it('leaves its list, and the keyboard focus in it, alone when a poll changes nothing', () => {
+    setPane(undefined);
+    const page = sitePage();
+    page.setInstances(INSTANCES);
+    page.mountSiteView();
+    const link = document.querySelector<HTMLAnchorElement>('#site-hatch-list a')!;
+    link.focus();
+    expect(document.activeElement).toBe(link);
+
+    // The same answer again, as a fresh array: the very same elements, focus kept.
+    page.setInstances(INSTANCES.map((i) => ({ ...i })));
+    page.renderSiteHatch();
+    expect(document.querySelector('#site-hatch-list a')).toBe(link);
+    expect(document.activeElement).toBe(link);
+
+    // A change re-renders it.
+    page.setInstances([INSTANCES[1], INSTANCES[2]]);
+    page.renderSiteHatch();
+    expect([...document.querySelectorAll('#site-hatch-list a')].map((a) => a.textContent)).toEqual(['beta <b>']);
   });
 });
 
