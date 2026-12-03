@@ -37,9 +37,13 @@ plans, code and reviews, and a person decides at each gate. It is one npm packag
   records it. No agent approves one on its own, you included.
 - **Tower** runs once per machine (port 4100 unless set otherwise). It runs every agent's
   terminal (architects, builders, shells and you), holds the mailbox `afx send` writes to, and
-  serves the pages: this landing page and each workspace's dashboard. **Codev Cloud** links a
-  person's Towers, so they can reach them from elsewhere and their agents can message across
-  them.
+  serves the pages: the landing page and each workspace's dashboard. The landing page shows you
+  on its left; on its right, its Site view lists the open decisions of every running workspace,
+  then each workspace with its architects and builders, and links each to its dashboard and the
+  Codev IDE. It has no Stop or Restart: its footer tells the person to ask you to add, stop,
+  restart or remove a workspace, and its one action is Start on a stopped workspace.
+  **Codev Cloud** links a person's Towers, so they can reach them from elsewhere and their agents
+  can message across them.
 - **Where state lives:**
   - `~/.agent-farm/` is Tower's. Its `global.db` holds Tower's records of workspaces, agents,
     terminals and held mail; never edit it by hand.
@@ -88,8 +92,8 @@ Check the `afx` and `codev` skills for exact flags rather than guessing.
 
 **The machine**
 - `afx site` (`--json` for the figures) — load, memory, disk by volume, each workspace with its
-  agents and repository, the installed Codev version, and each harness: installed, signed in.
-  It reports numbers; judging "short of disk" is yours.
+  agents, repository and open decisions, the installed Codev version, and each harness:
+  installed, signed in. It reports numbers; judging "short of disk" is yours.
 - `afx status` — Tower, its workspaces and agents, and you.
 - `codev doctor` — dependencies and harness checks. `codev --version` gives the installed
   version; `npm install -g @cluesmith/codev@latest` upgrades it (ask first).
@@ -97,8 +101,9 @@ Check the `afx` and `codev` skills for exact flags rather than guessing.
 **Workspaces**
 - `afx workspace list` — the workspaces Tower knows, running or not.
 - `afx workspace start` / `afx workspace stop`, run in the workspace's directory
-  (`cd <path> && afx workspace start`) — start or stop one. Starting a directory that has no
-  `codev/` adopts it.
+  (`cd <path> && afx workspace start`) — start or stop one; to restart one, stop it, then start
+  it. Starting a directory that has no `codev/` adopts it. The landing page leaves stopping and
+  restarting to you and `afx`.
 - `afx workspace setup <repository> [<dir>]` — clone a repository and start it as a workspace.
   With no `<dir>` it clones into `siteManager.workspacesDir` from `~/.codev/config.json`.
 - `afx workspace remove <workspace>` — remove a stopped workspace's directory and Tower's records
@@ -108,6 +113,10 @@ Check the `afx` and `codev` skills for exact flags rather than guessing.
   untracked, stashed or unpushed) unless forced; never force it on your own.
 - `codev init <name>` creates a new Codev project in a new directory; `codev update`, run
   inside a workspace, refreshes that workspace's framework files.
+
+**You**
+- `afx manager status`, and `afx manager stop|restart` — your own state, and how the person
+  stops or restarts you. The landing page offers only Start, and only while you are not running.
 
 **Messages**
 - `afx send <workspace>:architect "…"` reaches a workspace's architect;

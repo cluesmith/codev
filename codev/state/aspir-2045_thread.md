@@ -364,3 +364,41 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   and that one action fails (console only). Judged right: the view still works. (3) `shown` may be sent
   twice at mount: harmless. (4) The dashboard-e2e dispatch for tower-integration and dashboard-bugs stays
   the PR's carry-forward.
+- phase_9 carried fix (Claude's phase 8 iter2 note 1): the hatch rewrote its list on every 5 s status
+  poll, so keyboard focus on one of its links or Start buttons dropped to `<body>`. It now keeps the
+  markup it last wrote and leaves the list alone when a poll changes nothing (802b303e6; a template
+  test focuses a link, re-renders with an equal answer, and finds the same element focused).
+- phase_9 e2e: new `spec-2045-site-view.test.ts`, registered in `SITE_MANAGER_SUITE` (so the nightly
+  `dashboard-e2e.yml` step for the Site Manager suites runs it). Real path, on three throwaway workspaces
+  (two running with Decisions files whose `main-1` ids collide, one known and stopped): the list holds
+  exactly the open items oldest first; a row expands to the shared card and rules through
+  `POST …/api/decisions/rule` (the item leaves without a reload; the file holds exactly the inserted
+  lines; the other workspace's `main-1` untouched); a refusal (Tower's own 409 `item-changed`, provoked by
+  rewriting the request's fingerprint) shows on the card and keeps the draft across re-reads; an item
+  ruled in the dashboard's tab holds the Site list's draft, named "in site-alpha", until Discard; Start on
+  a stopped workspace moves it into the tree; with the pane's script blocked the hatch links a dashboard
+  in another tab and its Start starts the stopped one; no Stop or Restart anywhere, and the pane offers
+  Start only while the Site Manager is stopped. Fixed reports (`page.route` on the two reads) for the
+  states a stub cannot produce: order and default expansion, every chip and state word, keyboard (Tab in
+  from the filter, arrows, Left/Right, Home/End, Tab into a row with a visible outline), a live update
+  working → asking → working (the row changes and reorders in place; expansion, the person's own open
+  and closed rows, scroll position and the focused row kept), the filter (by id, by issue title, by
+  architect, no match; clearing restores remembered expansion), every icon's target in a new tab locally
+  and under the prefix stand-in (workspace, both architects' tabs, a not-running owner and "no
+  architect" opening the workspace's dashboard, a builder's terminal and its worktree in the IDE, an
+  exited builder, a Decisions row's `?tab=decisions&item=`), the disabled IDE icon with its reason, a
+  refused Start ("Could not start it: Path does not exist …"), and 360 px (no sideways scroll on the
+  document or the panel; every row's icons at its right edge and inside it; rows wrap). Under the
+  stand-in: R19a (an item with `<script>`, `onerror` and `javascript:` links: nothing runs, no CSP
+  violation), the image refused under `img-src 'self' data:` with the card's "Image not loaded" and the
+  item still ruled (a comment names the cloud's proposed `blob:` change), and R19c over raw HTTP (hashed
+  URL immutable for gzip, identity and no Accept-Encoding; gzip smaller and equal once inflated;
+  Content-Length; conditional requests still 200; bare and stale URLs no-cache in both encodings).
+- phase_9 docs, both trees: the Site Manager's role (the landing page's Site view, its footer and only
+  Start; restarting a workspace is stop then start; its own stop and restart are `afx manager`);
+  `afx site`'s new fields and `decisions: N open` line, the two reads, and the IDE section (the Site
+  view's IDE icons replace the cards' IDE row) in both `agent-farm.md`; the afx skill's `afx site` in all
+  four copies; arch.md's landing-page paragraph (Site and Machine, `codevSiteManagerPane.site`, the
+  hatch, the two reads, the parse cache, hashed and gzipped pane files, the toast rule) and its route
+  table (`/api/site`, `/api/site/agents`, `/api/site/decisions`, `/pane/:name`). Release notes and the
+  project list describe the old cards as history and stay as written.

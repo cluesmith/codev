@@ -362,8 +362,10 @@ afx site --json                 # The same figures as JSON (GET /api/site)
 Load averages and CPUs; memory available to new work (on macOS from the kernel's memory-status
 level, as `memory_pressure` reports it; never the free pages alone), fleet RSS and RSS by workspace; disk
 free and total for each volume that holds a workspace or the agent-farm directory (each volume
-once); each workspace with its live agents and its repository (`origin`, never with a credential);
-the installed Codev version; each harness, installed and signed in, from `codev doctor`'s checks
+once); each workspace with its live agents (a builder's spawning architect in JSON,
+`spawnedByArchitect`), its repository (`origin`, never with a credential) and its open decisions
+(`decisions: N open`, from its Decisions file; JSON `decisionsFile`, `openDecisions`,
+`decisionsReason`); the installed Codev version; each harness, installed and signed in, from `codev doctor`'s checks
 (Tower re-runs them at most every 10 minutes); and the Site Manager's state. It reports numbers,
 not verdicts. A figure that cannot be read says why.
 
