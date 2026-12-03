@@ -38,7 +38,13 @@ function controlledFetch() {
   const fetch = vi.fn((url: string, init: RequestInit) => new Promise<Response>((resolve, reject) => {
     open++;
     mostOpen = Math.max(mostOpen, open);
-    const settle = <T,>(fn: (value: T) => void) => (value: T) => { open--; fn(value); };
+    let settled = false;
+    const settle = <T,>(fn: (value: T) => void) => (value: T) => {
+      if (settled) return;
+      settled = true;
+      open--;
+      fn(value);
+    };
     calls.push({ url, init, resolve: settle(resolve), reject: settle(reject) });
     init.signal?.addEventListener('abort', settle(() => reject(new DOMException('The operation was aborted.', 'AbortError'))));
   }));
@@ -209,7 +215,7 @@ describe('the decisions read', () => {
     expect(callsTo(fetch, 'decisions')).toBe(5);
   });
 
-  it('reads at once after a ruling, dropping an answer that started before it', async () => {
+  it('reads at once after a ruling, aborting the read that started before it', async () => {
     const control = controlledFetch();
     const r = make(control.fetch);
     r.start();
@@ -217,20 +223,45 @@ describe('the decisions read', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(control.of('decisions')).toHaveLength(1);
 
+    // The read before the ruling hangs: the read after it starts at once all the same, not when the
+    // old one would time out, and the two are never open together.
     r.decisionsChanged();
+    expect(control.of('decisions')[0].init.signal?.aborted).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
-    expect(control.of('decisions')).toHaveLength(1);
+    expect(control.of('decisions')).toHaveLength(2);
+    expect(r.getState().decisions).toMatchObject({ data: null, failure: null });
+    expect(r.getState().unreachable).toBeNull();
+
+    // An answer the old read still delivers is dropped.
     const before = decisionsReport([decisionsWorkspace('codev', [item('main-1')])]);
     control.of('decisions')[0].resolve(json(before));
     await vi.advanceTimersByTimeAsync(0);
     expect(r.getState().decisions.data).toBeNull();
-    expect(control.of('decisions')).toHaveLength(2);
 
     const after = decisionsReport([decisionsWorkspace('codev', [item('main-1', { currentRuling: 'approve' })])]);
     control.of('decisions')[1].resolve(json(after));
     await vi.advanceTimersByTimeAsync(0);
     expect(r.getState().decisions.data).toEqual(after);
+    expect(control.of('decisions')).toHaveLength(2);
+    // One agents read and one decisions read at most, at any moment.
     expect(control.mostOpen()).toBeLessThanOrEqual(2);
+  });
+
+  it('after a ruling, polls on from the new read and not from the aborted one', async () => {
+    const control = controlledFetch();
+    const r = make(control.fetch);
+    r.start();
+    r.setSiteShown(true);
+    await vi.advanceTimersByTimeAsync(0);
+    r.decisionsChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(control.of('decisions')).toHaveLength(2);
+
+    control.of('decisions')[1].resolve(json(DECISIONS));
+    await vi.advanceTimersByTimeAsync(DECISIONS_POLL_MS - 1);
+    expect(control.of('decisions')).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(control.of('decisions')).toHaveLength(3);
   });
 
   it('reads at once after a ruling between polls', async () => {

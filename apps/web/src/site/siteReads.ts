@@ -135,8 +135,11 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
   /** The reads on their way, aborted by `stop` (their answers would be dropped in any case). */
   const inFlight = new Set<AbortController>();
 
-  async function read<T>(path: string, isValid: (body: unknown) => body is T): Promise<ReadResult<T>> {
-    const controller = new AbortController();
+  async function read<T>(
+    path: string,
+    isValid: (body: unknown) => body is T,
+    controller = new AbortController(),
+  ): Promise<ReadResult<T>> {
     inFlight.add(controller);
     const timeout = timers.setTimeout(() => controller.abort(), READ_TIMEOUT_MS);
     try {
@@ -229,7 +232,8 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
   // --- Decisions ------------------------------------------------------------
 
   let decisionsGeneration = 0;
-  let decisionsInFlight = false;
+  /** The decisions read on its way, if any: one at a time. */
+  let decisionsRead: AbortController | null = null;
   let decisionsWanted = false;
   let decisionsTimer: unknown = null;
 
@@ -242,16 +246,17 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
   }
 
   function pumpDecisions() {
-    if (!decisionsActive() || decisionsInFlight || decisionsTimer !== null || !decisionsWanted) return;
+    if (!decisionsActive() || decisionsRead !== null || decisionsTimer !== null || !decisionsWanted) return;
     void readDecisions();
   }
 
   async function readDecisions() {
     decisionsWanted = false;
-    decisionsInFlight = true;
+    const controller = new AbortController();
+    decisionsRead = controller;
     const generation = decisionsGeneration;
-    const result = await read('api/site/decisions', isSiteDecisionsReport);
-    decisionsInFlight = false;
+    const result = await read('api/site/decisions', isSiteDecisionsReport, controller);
+    if (decisionsRead === controller) decisionsRead = null;
     if (generation === decisionsGeneration) {
       applyResult('decisions', result);
       if (decisionsActive() && !decisionsWanted) {
@@ -319,6 +324,10 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
     decisionsChanged() {
       decisionsGeneration++;
       clearDecisionsTimer();
+      // A read on its way began before the ruling: abort it (its answer would be dropped anyway) so
+      // the read after the ruling starts now, not when the old one answers or times out.
+      decisionsRead?.abort();
+      decisionsRead = null;
       decisionsWanted = true;
       pumpDecisions();
     },

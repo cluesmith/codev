@@ -164,6 +164,14 @@ describe('figures that cannot be read', () => {
     const none = line({}, { harnesses: [harness('claude', false, null), harness('codex', false, null)] });
     expect(none.figures.some((f) => f.key.startsWith('harness'))).toBe(false);
   });
+
+  it('say "not known" for a harness not checked yet beside checked ones', () => {
+    const reason = 'not checked yet: Tower checks its harnesses when it starts and every 10 minutes';
+    const l = line({}, { harnesses: [harness('claude', true, true), harness('codex', null, null, reason), harness('opencode', false, null)] });
+    expect(l.figures.filter((f) => f.key.startsWith('harness')).map((f) => [f.text, f.tone, f.detail]))
+      .toEqual([['Harnesses claude signed in', 'normal', null], ['codex not known', 'unknown', reason]]);
+    expect(l.attention).toBe(false);
+  });
 });
 
 describe('reads', () => {

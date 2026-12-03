@@ -188,3 +188,12 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   (`protocol`, `progress`); export the Decisions tab's file-problem words from workspace-views rather than
   restating them; `openDecisionCounts` gives 0 for a running workspace whose file cannot be read (its note
   says why).
+- phase_5 iteration 3 (codex REQUEST_CHANGES, claude APPROVE). Codex: after a ruling, `decisionsChanged()` waited
+  for the decisions read already on its way (up to its 10 s timeout if it hung) before reading afresh; now it
+  aborts that read and starts the new one at once, never two open together. Agents reads keep their
+  coalescing: aborting on a nudge would undo the one-per-second limit. Claude: a harness not checked yet beside
+  checked ones now reads "codex not known" (R1's general rule) rather than vanishing. For phases 8 and 9
+  (claude's notes): `/api/site` (the machine line's `SiteStatus`) has no shape check, so a malformed answer
+  would blank the tab rather than one figure: guard it when the page wires the line in; a workspace matched by
+  its name is not opened by the filter (R8c opens only the ancestors of a match): look at it by eye in the
+  phase 9 screenshots.

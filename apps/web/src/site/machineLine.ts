@@ -148,6 +148,10 @@ function harnessFigures(harnesses: readonly SiteHarness[]): MachineFigure[] {
     if (h.signedIn === false) figures.push(figure(`harness-${h.name}`, `${h.name} signed out`, 'warning', h.reason));
     else if (h.signedIn === null) figures.push(figure(`harness-${h.name}`, `${h.name} sign-in not known`, 'unknown', h.reason));
   }
+  // One not checked yet beside checked ones: whether it is installed cannot be read (R1: "not known").
+  for (const h of harnesses) {
+    if (h.installed === null) figures.push(figure(`harness-${h.name}`, `${h.name} not known`, 'unknown', h.reason));
+  }
   return figures;
 }
 
