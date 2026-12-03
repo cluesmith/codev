@@ -128,3 +128,10 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   keyboard and Work-view files: Node's own `localStorage` global (unavailable without
   `--localstorage-file`) hides jsdom's. With `NODE_OPTIONS=--no-experimental-webstorage` the whole
   suite passes (534 passed, 1 skipped). Porch's checks run packages/codev, so they are unaffected.
+- phase_4 review (codex APPROVE, claude COMMENT). Claude's four points taken in place: the markdown
+  theme and image clamp were keyed on `.decisions-view`, so a card outside the view would get neither;
+  now keyed on the markdown's own wrapper `.decisions-markdown`. A scoped card's held-draft pointer says
+  "at the top of the Decisions list" (the tab's wording is unchanged). The repeated-id anchoring rule
+  is the exported `decisionCardKeys(items)`, which the view uses, for phase 6. A deep-linked card is
+  marked `data-linked` and ringed until focus leaves it, since a browser does not reliably count a
+  script's focus as `:focus-visible`.

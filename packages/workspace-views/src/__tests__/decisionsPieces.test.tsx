@@ -5,6 +5,9 @@
  * apart; held drafts name their workspace; and the anchor a deep link scrolls to.
  */
 import { useCallback, useState } from 'react';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, within, fireEvent, act, waitFor } from '@testing-library/react';
 import type { DecisionItem, DecisionsDocument, DecisionsRuleRequest } from '@cluesmith/codev-types';
@@ -14,6 +17,7 @@ import {
   DecisionsView,
   HeldDrafts,
   decisionCardDomId,
+  decisionCardKeys,
   useRulingState,
 } from '../index.js';
 import type { DecisionsViewHost, RulingDocument } from '../index.js';
@@ -211,6 +215,15 @@ describe('two workspaces with the same item id', () => {
     fireEvent.click(within(held).getByRole('button', { name: 'Discard' }));
     expect(screen.queryByRole('article', { name: 'Held draft for main-1 in shop api' })).not.toBeInTheDocument();
   });
+
+  it('points from a card still shown to its held draft at the top of the Decisions list, not the tab', () => {
+    showBoth();
+    fireEvent.change(comment(card('codev', 'Merge PR 51?')), { target: { value: 'my draft' } });
+    act(() => setters.get('codev')?.(openSection('v2', makeItem('main-1', 'Merge PR 51?', { currentRuling: 'approve', writable: false }))));
+
+    expect(within(card('codev', 'Merge PR 51?')).getByText(/^An unsent draft for this item is held at the top of the Decisions list\./))
+      .toBeInTheDocument();
+  });
 });
 
 describe('decisionCardDomId', () => {
@@ -251,6 +264,36 @@ describe('decisionCardDomId', () => {
     expect(screen.getByRole('article', { name: 'Second with the same id?' })).not.toHaveAttribute('id');
     expect(screen.getByRole('article', { name: 'No id?' })).not.toHaveAttribute('id');
     expect(screen.getByRole('article', { name: 'No id?' })).not.toHaveAttribute('tabindex');
+  });
+});
+
+describe('decisionCardKeys', () => {
+  it('keys each item by its id and occurrence, and anchors the first card of each id', () => {
+    const items = [makeItem('main-3', 'A?'), makeItem('main-4', 'B?'), makeItem('main-3', 'C?'), makeItem('', 'D?'), makeItem('', 'E?')];
+    expect(decisionCardKeys(items)).toEqual([
+      { key: 'main-3#0', anchored: true },
+      { key: 'main-4#0', anchored: true },
+      { key: 'main-3#1', anchored: false },
+      { key: '#0', anchored: true },
+      { key: '#1', anchored: false },
+    ]);
+  });
+});
+
+describe('the markdown\'s styles outside the Decisions view', () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'styles.css'), 'utf8');
+
+  it('key the renderer\'s theme and image clamp on the markdown\'s own wrapper, not the view', () => {
+    expect(css).not.toMatch(/\.decisions-view\s+\.codev-artifact-canvas-rendered/);
+    expect(css).toMatch(/\.decisions-markdown \.codev-artifact-canvas-rendered \{[^}]*--codev-canvas-foreground/);
+    expect(css).toMatch(/\.decisions-markdown \.codev-artifact-canvas-rendered img \{[^}]*max-width: 100%;[^}]*max-height: 480px;/);
+  });
+
+  it('apply to a card in another tree, whose markdown carries that wrapper', () => {
+    render(<Workspace name="codev" host={fakeDecisionsHost()} initial={openSection('v1', makeItem('main-1', 'Q?', { bodyMarkdown: 'Some *text*' }))} />);
+    const rendered = card('codev', 'Q?').querySelector('.codev-artifact-canvas-rendered');
+    expect(rendered?.parentElement).toHaveClass('decisions-markdown');
+    expect(card('codev', 'Q?').closest('.decisions-view')).toBeNull();
   });
 });
 

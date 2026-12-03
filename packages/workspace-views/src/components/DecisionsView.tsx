@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import type { DecisionItem, DecisionsDocument, DecisionsFileProblem } from '@cluesmith/codev-types';
+import type { DecisionsDocument, DecisionsFileProblem } from '@cluesmith/codev-types';
 import { useDecisions } from '../hooks/useDecisions.js';
 import type { DecisionsViewHost } from '../host.js';
-import { DecisionCard, decisionCardDomId } from './decisions/DecisionCard.js';
+import { DecisionCard, decisionCardDomId, decisionCardKeys } from './decisions/DecisionCard.js';
 import { DecisionsMarkdown } from './decisions/DecisionsMarkdown.js';
 import { HeldDrafts } from './decisions/HeldDrafts.js';
 import { DecisionsHostProvider } from './decisions/HostContext.js';
@@ -32,18 +32,8 @@ const FILE_PROBLEM_TEXT: Record<DecisionsFileProblem, ReactNode> = {
   'ruled-multiple': <>This file has more than one <code>## Ruled</code> section; only the first is read.</>,
 };
 
-/** React keys that stay with an item when items re-order: its id, plus a count for duplicate ids. */
-function itemKeys(items: DecisionItem[]): string[] {
-  const seen = new Map<string, number>();
-  return items.map(item => {
-    const n = seen.get(item.id) ?? 0;
-    seen.set(item.id, n + 1);
-    return `${item.id}#${n}`;
-  });
-}
-
 function DecisionsBody({ doc, ruling, handlers }: { doc: DecisionsDocument; ruling: RulingState; handlers: RulingHandlers }) {
-  const keys = itemKeys(doc.items);
+  const keys = decisionCardKeys(doc.items);
   return (
     <>
       {doc.problems.map(problem => (
@@ -53,11 +43,11 @@ function DecisionsBody({ doc, ruling, handlers }: { doc: DecisionsDocument; ruli
         <div className="decisions-cards">
           {doc.items.map((item, index) => (
             <DecisionCard
-              key={keys[index]}
+              key={keys[index].key}
               item={item}
               ruling={ruling}
               handlers={handlers}
-              anchored={keys[index] === `${item.id}#0`}
+              anchored={keys[index].anchored}
             />
           ))}
         </div>
@@ -100,6 +90,9 @@ export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }
     handledFocusItem.current = focusItem;
     const card = document.getElementById(decisionCardDomId(focusItem));
     if (card) {
+      // Ringed until focus leaves it (styles.css): the only sign, besides the scroll, of where the link went.
+      card.setAttribute('data-linked', '');
+      card.addEventListener('blur', () => card.removeAttribute('data-linked'), { once: true });
       card.scrollIntoView({ block: 'start' });
       card.focus({ preventScroll: true });
     }

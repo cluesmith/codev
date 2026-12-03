@@ -684,8 +684,10 @@ a.attention-row {
 }
 
 /* The shared markdown renderer, re-themed to the dashboard. The tokens are declared on the
-   renderer's own root, so the override must target that root, not an ancestor. */
-.decisions-view .codev-artifact-canvas-rendered {
+   renderer's own root, so the override must target that root, not an ancestor. Keyed on the
+   Decisions markdown's own wrapper (Spec 2045), so a card shown outside the view (the Tower page's
+   Site list) is themed and its images clamped as in the tab. */
+.decisions-markdown .codev-artifact-canvas-rendered {
   --codev-canvas-foreground: var(--codev-wv-fg, #e0e0e0);
   --codev-canvas-background: transparent;
   --codev-canvas-accent: var(--codev-wv-accent, #3b82f6);
@@ -701,7 +703,7 @@ a.attention-row {
 
 /* An image in an item (#1938) never widens the card and keeps its aspect ratio; a click opens it
    full size in a new tab. */
-.decisions-view .codev-artifact-canvas-rendered img {
+.decisions-markdown .codev-artifact-canvas-rendered img {
   max-width: 100%;
   max-height: 480px;
   object-fit: contain;
@@ -709,7 +711,7 @@ a.attention-row {
   cursor: zoom-in;
 }
 
-.decisions-view .codev-artifact-canvas-rendered a img {
+.decisions-markdown .codev-artifact-canvas-rendered a img {
   cursor: pointer;
 }
 
@@ -743,12 +745,14 @@ a.attention-row {
   min-width: 0;
 }
 
-/* Spec 2045: a card a deep link focused shows where focus is; a click inside one shows nothing. */
+/* Spec 2045: the card a deep link focused is ringed until focus leaves it (`data-linked`, set by
+   the view, since a browser does not reliably count a script's focus as visible); a click inside a
+   card shows nothing. */
 .decisions-card:focus {
   outline: none;
 }
 
-.decisions-card:focus-visible {
+.decisions-card[data-linked]:focus {
   outline: 2px solid var(--codev-wv-accent, #3b82f6);
   outline-offset: 2px;
 }

@@ -93,6 +93,15 @@ describe('DecisionsView focusItem (R10)', () => {
     expect(consumed).toHaveBeenCalledOnce();
   });
 
+  it('rings the card it focused until focus leaves it', () => {
+    show(READY, 'main-3');
+    expect(card('Merge PR 51?')).toHaveAttribute('data-linked');
+    expect(card('Raise the timeout?')).not.toHaveAttribute('data-linked');
+
+    within(card('Raise the timeout?')).getByRole('textbox', { name: 'Comment or question' }).focus();
+    expect(card('Merge PR 51?')).not.toHaveAttribute('data-linked');
+  });
+
   it('does nothing without a target', () => {
     show(READY, undefined);
     show(READY, null);

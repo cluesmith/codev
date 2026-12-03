@@ -56,6 +56,21 @@ export function decisionCardDomId(itemId: string, scope?: string): string {
   return scope === undefined ? `decisions-item:${id}` : `decisions-item:${encodeURIComponent(scope)}:${id}`;
 }
 
+/**
+ * Spec 2045: for each of one file's items, in order, its React key and whether its card carries the
+ * anchor. The key is the id plus a count for repeated ids, so it stays with an item when items
+ * re-order; the anchor goes to the first card of each id, so the page's ids stay unique (an id-less
+ * card carries none in any case).
+ */
+export function decisionCardKeys(items: readonly DecisionItem[]): Array<{ key: string; anchored: boolean }> {
+  const seen = new Map<string, number>();
+  return items.map(item => {
+    const n = seen.get(item.id) ?? 0;
+    seen.set(item.id, n + 1);
+    return { key: `${item.id}#${n}`, anchored: n === 0 };
+  });
+}
+
 function Stamp({ stamp }: { stamp: DecisionStamp }) {
   if (stamp.instant) {
     return (
@@ -212,11 +227,15 @@ export interface DecisionCardProps {
   /** The draft store of the item's document (`useRulingState`). */
   ruling: RulingState;
   handlers: RulingHandlers;
-  /** Spec 2045: the card's file, for its DOM id ({@link decisionCardDomId}); the Decisions tab passes none. */
+  /**
+   * Spec 2045: the card's file (its workspace), on a page listing several, as for `HeldDrafts`. It
+   * keys the card's DOM id ({@link decisionCardDomId}), and the card then points to its held draft as
+   * at the top of the Decisions list rather than of the tab. The Decisions tab passes none.
+   */
   scope?: string;
   /**
-   * Whether the card carries its DOM id (default true). False for a later item with the same id as
-   * an earlier one, so the page's ids stay unique; an item with no id never carries one.
+   * Whether the card carries its DOM id (default true): {@link decisionCardKeys}' `anchored`, false for
+   * a later item with the same id as an earlier one. An item with no id never carries one.
    */
   anchored?: boolean;
 }
@@ -262,7 +281,7 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
       {item.currentRuling && <CurrentRuling text={item.currentRuling} />}
       {heldDraft && (
         <div className="decisions-notice decisions-held-pointer" role="note">
-          An unsent draft for this item is held at the top of the tab.{' '}
+          An unsent draft for this item is held at the top of the {scope === undefined ? 'tab' : 'Decisions list'}.{' '}
           <button type="button" className="decisions-link-btn" onClick={() => handlers.onShowHeld(heldDraft.key)}>
             Show it
           </button>

@@ -18,7 +18,7 @@ export { DecisionsView } from './components/DecisionsView.js';
 
 // Spec 2045: the Decisions view's pieces, for a page that lists items from several workspaces (the
 // Tower page's Site list) and rules them exactly as the tab does.
-export { DecisionCard, decisionCardDomId } from './components/decisions/DecisionCard.js';
+export { DecisionCard, decisionCardDomId, decisionCardKeys } from './components/decisions/DecisionCard.js';
 export type { DecisionCardProps } from './components/decisions/DecisionCard.js';
 export { HeldDrafts } from './components/decisions/HeldDrafts.js';
 export type { HeldDraftsProps } from './components/decisions/HeldDrafts.js';

@@ -147,7 +147,7 @@ export function DecisionsMarkdown({ source }: { source: string }) {
   }, [markup, host]);
   const onClick = useCallback((event: MouseEvent<HTMLDivElement>) => handleLinkClick(host, event), [host]);
   return (
-    <div ref={ref} onClick={onClick}>
+    <div ref={ref} className="decisions-markdown" onClick={onClick}>
       <div className="codev-artifact-canvas-rendered" dangerouslySetInnerHTML={markup} />
     </div>
   );
