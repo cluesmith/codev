@@ -1,0 +1,7 @@
+{
+  "_source": "NOT a live capture: the quota was not exhausted when this was written (`agy usage`: 79% of the weekly Gemini limit left), so it cannot be reproduced on demand (#2049). The message is VERBATIM from agy's own log of a real refusal (23 Nov 2026: `Print mode: run ended with error and no response: Individual quota reached. ...`, transport error `ResourceExhausted, HTTP 429`). The stderr envelope follows agy 1.5.22's AGY_ERROR line as captured in agy-print-timeout.json; its fields are the ones seen in that capture, with the status the log names (RESOURCE_EXHAUSTED). Exit code 3 is agy's documented code for a turn ending on a model or API error (its changelog). Detection keys on the provider's message, not on the envelope.",
+  "agyVersion": "1.5.22",
+  "exitCode": 3,
+  "stdout": "",
+  "stderr": "error: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 116h44m59s.\nAGY_ERROR: {\"short_error\":\"Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 116h44m59s.\",\"status\":\"RESOURCE_EXHAUSTED\",\"retryable\":false}\n"
+}
