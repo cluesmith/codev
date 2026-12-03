@@ -1,0 +1,370 @@
+/**
+ * Spec 2045 Phase 5 (R4, R8d, R13a): the Site tab's two reads, with fake timers and an injected
+ * fetch: the agents read's nudge limit and backstop, the decisions read's visible-only cadence,
+ * the generation guard, and the failure states.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  AGENTS_BACKSTOP_MS,
+  DECISIONS_POLL_MS,
+  READ_TIMEOUT_MS,
+  createSiteReads,
+  isSiteAgentsReport,
+  isSiteDecisionsReport,
+  readProblem,
+  readProblemText,
+} from '../../src/site/siteReads.js';
+import type { PageVisibility, SiteReads } from '../../src/site/siteReads.js';
+import { agentsReport, decisionsReport, decisionsWorkspace, item, workspace } from './fixtures.js';
+
+const AGENTS = agentsReport([workspace('codev')]);
+const DECISIONS = decisionsReport([decisionsWorkspace('codev', [item('main-1')])]);
+const KEY = { 'codev-tower-key': 'k' };
+
+function json(body: unknown, status = 200): Response {
+  return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
+}
+
+interface Call {
+  url: string;
+  init: RequestInit;
+  resolve: (response: Response) => void;
+  reject: (err: unknown) => void;
+}
+
+/** A fetch whose answers the test gives, one call at a time; it counts how many are open at once. */
+function controlledFetch() {
+  const calls: Call[] = [];
+  let open = 0;
+  let mostOpen = 0;
+  const fetch = vi.fn((url: string, init: RequestInit) => new Promise<Response>((resolve, reject) => {
+    open++;
+    mostOpen = Math.max(mostOpen, open);
+    const settle = <T,>(fn: (value: T) => void) => (value: T) => { open--; fn(value); };
+    calls.push({ url, init, resolve: settle(resolve), reject: settle(reject) });
+    init.signal?.addEventListener('abort', settle(() => reject(new DOMException('The operation was aborted.', 'AbortError'))));
+  }));
+  return { fetch, calls, mostOpen: () => mostOpen, of: (path: string) => calls.filter((c) => c.url.endsWith(path)) };
+}
+
+/** A fetch that answers every read at once. */
+function answeringFetch(answer: (url: string) => Response | Promise<Response> = (url) => json(url.endsWith('agents') ? AGENTS : DECISIONS)) {
+  return vi.fn(async (url: string, _init: RequestInit) => answer(url));
+}
+
+function fakeVisibility(initial = true) {
+  let visible = initial;
+  const listeners = new Set<() => void>();
+  const visibility: PageVisibility = {
+    visible: () => visible,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  return {
+    visibility,
+    set(next: boolean) {
+      visible = next;
+      for (const listener of listeners) listener();
+    },
+    listeners,
+  };
+}
+
+const callsTo = (fetch: ReturnType<typeof vi.fn>, path: string) => fetch.mock.calls.filter(([url]) => String(url).endsWith(path)).length;
+
+let reads: SiteReads | null = null;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-02T12:00:00.000Z'));
+});
+
+afterEach(() => {
+  reads?.stop();
+  reads = null;
+  vi.useRealTimers();
+});
+
+function make(fetch: (url: string, init: RequestInit) => Promise<Response>, visibility = fakeVisibility().visibility) {
+  reads = createSiteReads({ fetch, authHeaders: () => KEY, visibility });
+  return reads;
+}
+
+describe('the agents read', () => {
+  it('reads at start, relative to the page, with the pane key', async () => {
+    const fetch = answeringFetch();
+    const r = make(fetch);
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe('./api/site/agents');
+    expect(init.headers).toEqual(KEY);
+    expect(r.getState().agents).toEqual({ data: AGENTS, readAt: Date.now(), failure: null });
+  });
+
+  it('makes at most two reads for fifty nudges within one second', async () => {
+    const fetch = answeringFetch();
+    const r = make(fetch);
+    r.start();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(callsTo(fetch, 'agents')).toBe(1);
+    for (let i = 0; i < 50; i++) {
+      r.nudge();
+      await vi.advanceTimersByTimeAsync(19);
+    }
+    expect(callsTo(fetch, 'agents') - 1).toBeLessThanOrEqual(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(callsTo(fetch, 'agents') - 1).toBe(2);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(callsTo(fetch, 'agents') - 1).toBe(2);
+  });
+
+  it('reads once more after a read in flight, never two at once', async () => {
+    const control = controlledFetch();
+    const r = make(control.fetch);
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(control.of('agents')).toHaveLength(1);
+    r.nudge();
+    r.nudge();
+    r.nudge();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(control.of('agents')).toHaveLength(1);
+    control.of('agents')[0].resolve(json(AGENTS));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(control.of('agents')).toHaveLength(2);
+    expect(control.mostOpen()).toBe(1);
+  });
+
+  it('reads every 15 s with no nudge (the backstop)', async () => {
+    const fetch = answeringFetch();
+    const r = make(fetch);
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(AGENTS_BACKSTOP_MS - 1);
+    expect(callsTo(fetch, 'agents')).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(callsTo(fetch, 'agents')).toBe(2);
+    await vi.advanceTimersByTimeAsync(AGENTS_BACKSTOP_MS);
+    expect(callsTo(fetch, 'agents')).toBe(3);
+  });
+
+  it('drops an answer that arrives after stop, and reads afresh on a new start', async () => {
+    const control = controlledFetch();
+    const r = make(control.fetch);
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    r.stop();
+    control.of('agents')[0].resolve(json(AGENTS));
+    await vi.advanceTimersByTimeAsync(AGENTS_BACKSTOP_MS * 2);
+    expect(r.getState().agents.data).toBeNull();
+    expect(control.of('agents')).toHaveLength(1);
+
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(control.of('agents')).toHaveLength(2);
+  });
+});
+
+describe('the decisions read', () => {
+  it('reads only while the Site tab is shown and the page visible, every 2 s', async () => {
+    const page = fakeVisibility(true);
+    const fetch = answeringFetch();
+    const r = make(fetch, page.visibility);
+    r.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(callsTo(fetch, 'decisions')).toBe(0);
+
+    r.setSiteShown(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsTo(fetch, 'decisions')).toBe(1);
+    expect(fetch.mock.calls.find(([url]) => url.endsWith('decisions'))![0]).toBe('./api/site/decisions');
+    await vi.advanceTimersByTimeAsync(DECISIONS_POLL_MS * 3);
+    expect(callsTo(fetch, 'decisions')).toBe(4);
+
+    page.set(false);
+    await vi.advanceTimersByTimeAsync(DECISIONS_POLL_MS * 5);
+    expect(callsTo(fetch, 'decisions')).toBe(4);
+
+    page.set(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsTo(fetch, 'decisions')).toBe(5);
+
+    r.setSiteShown(false);
+    await vi.advanceTimersByTimeAsync(DECISIONS_POLL_MS * 5);
+    expect(callsTo(fetch, 'decisions')).toBe(5);
+  });
+
+  it('reads at once after a ruling, dropping an answer that started before it', async () => {
+    const control = controlledFetch();
+    const r = make(control.fetch);
+    r.start();
+    r.setSiteShown(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(control.of('decisions')).toHaveLength(1);
+
+    r.decisionsChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(control.of('decisions')).toHaveLength(1);
+    const before = decisionsReport([decisionsWorkspace('codev', [item('main-1')])]);
+    control.of('decisions')[0].resolve(json(before));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.getState().decisions.data).toBeNull();
+    expect(control.of('decisions')).toHaveLength(2);
+
+    const after = decisionsReport([decisionsWorkspace('codev', [item('main-1', { currentRuling: 'approve' })])]);
+    control.of('decisions')[1].resolve(json(after));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.getState().decisions.data).toEqual(after);
+    expect(control.mostOpen()).toBeLessThanOrEqual(2);
+  });
+
+  it('reads at once after a ruling between polls', async () => {
+    const fetch = answeringFetch();
+    const r = make(fetch);
+    r.start();
+    r.setSiteShown(true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(callsTo(fetch, 'decisions')).toBe(1);
+    r.decisionsChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsTo(fetch, 'decisions')).toBe(2);
+  });
+
+  it('stops polling when the reads stop', async () => {
+    const page = fakeVisibility(true);
+    const fetch = answeringFetch();
+    const r = make(fetch, page.visibility);
+    r.start();
+    r.setSiteShown(true);
+    await vi.advanceTimersByTimeAsync(0);
+    r.stop();
+    expect(page.listeners.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(DECISIONS_POLL_MS * 5);
+    expect(callsTo(fetch, 'decisions')).toBe(1);
+  });
+});
+
+describe('failures (R13a)', () => {
+  it('says why when the first read fails, and retries on its next turn', async () => {
+    let fail = true;
+    const fetch = answeringFetch((url) => (fail ? json({ error: 'boom' }, 500) : json(url.endsWith('agents') ? AGENTS : DECISIONS)));
+    const r = make(fetch);
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const { agents } = r.getState();
+    expect(agents.data).toBeNull();
+    expect(agents.failure).toMatchObject({ kind: 'refused', reason: 'Tower answered 500' });
+    expect(readProblem(agents)).toEqual({ kind: 'first-failed', reason: 'Tower answered 500' });
+
+    fail = false;
+    await vi.advanceTimersByTimeAsync(AGENTS_BACKSTOP_MS);
+    expect(r.getState().agents.data).toEqual(AGENTS);
+    expect(readProblem(r.getState().agents)).toBeNull();
+  });
+
+  it('keeps the last good data, with its time and why the latest read failed; the next good read clears it', async () => {
+    let fail = false;
+    const fetch = answeringFetch((url) => (fail ? json(null, 502) : json(url.endsWith('agents') ? AGENTS : DECISIONS)));
+    const r = make(fetch);
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const readAt = r.getState().agents.readAt!;
+
+    fail = true;
+    r.nudge();
+    await vi.advanceTimersByTimeAsync(1000);
+    const agents = r.getState().agents;
+    expect(agents.data).toEqual(AGENTS);
+    expect(agents.readAt).toBe(readAt);
+    expect(readProblem(agents)).toEqual({ kind: 'stale', readAt, reason: 'Tower answered 502' });
+
+    fail = false;
+    r.nudge();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(r.getState().agents.failure).toBeNull();
+  });
+
+  it('reports an unreachable Tower once, for both reads, until any read is answered', async () => {
+    let reachable = false;
+    const fetch = answeringFetch((url) => {
+      if (!reachable) throw new TypeError('Failed to fetch');
+      return json(url.endsWith('agents') ? AGENTS : DECISIONS);
+    });
+    const r = make(fetch);
+    r.start();
+    r.setSiteShown(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const state = r.getState();
+    expect(state.unreachable).toMatchObject({ kind: 'unreachable', reason: 'Tower could not be reached: Failed to fetch' });
+    expect(state.agents.failure?.kind).toBe('unreachable');
+    expect(state.decisions.failure?.kind).toBe('unreachable');
+
+    reachable = true;
+    await vi.advanceTimersByTimeAsync(DECISIONS_POLL_MS);
+    expect(r.getState().unreachable).toBeNull();
+  });
+
+  it('counts an error answer as Tower being there', async () => {
+    const fetch = answeringFetch(() => json(null, 500));
+    const r = make(fetch);
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.getState().unreachable).toBeNull();
+  });
+
+  it('fails a read with no answer within the timeout, and keeps reading', async () => {
+    const control = controlledFetch();
+    const r = make(control.fetch);
+    r.start();
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+    expect(r.getState().agents.failure).toMatchObject({ kind: 'unreachable', reason: 'Tower did not answer within 10 s' });
+    await vi.advanceTimersByTimeAsync(AGENTS_BACKSTOP_MS);
+    expect(control.of('agents')).toHaveLength(2);
+  });
+
+  it('refuses an answer that is not JSON or not the contract', async () => {
+    const notJson = { ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token <'); } } as unknown as Response;
+    const r = make(answeringFetch(() => notJson));
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.getState().agents.failure).toMatchObject({ kind: 'malformed', reason: "Tower's answer was not JSON: Unexpected token <" });
+
+    r.stop();
+    const r2 = make(answeringFetch(() => json({ workspaces: 'none' })));
+    r2.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r2.getState().agents.failure).toMatchObject({ kind: 'malformed', reason: "Tower's answer was not in the expected form" });
+  });
+});
+
+describe('contract checks', () => {
+  it('accept the reports and refuse what the views could not use', () => {
+    expect(isSiteAgentsReport(AGENTS)).toBe(true);
+    expect(isSiteDecisionsReport(DECISIONS)).toBe(true);
+    expect(isSiteDecisionsReport(decisionsReport([decisionsWorkspace('x', [], { open: null })]))).toBe(true);
+    expect(isSiteAgentsReport({ ...AGENTS, ide: null })).toBe(false);
+    expect(isSiteAgentsReport({ ...AGENTS, workspaces: [{ path: '/x', name: 'x', running: true }] })).toBe(false);
+    expect(isSiteDecisionsReport({ ...DECISIONS, workspaces: [{ path: '/x', name: 'x', open: { items: 'no' } }] })).toBe(false);
+    expect(isSiteDecisionsReport(null)).toBe(false);
+  });
+});
+
+describe('the problem line', () => {
+  it('says what could not be read, or the last reading and why the latest failed', () => {
+    const at = (ms: number) => `T${ms}`;
+    expect(readProblemText("the site's agents", { kind: 'first-failed', reason: 'Tower answered 500' }, at))
+      .toBe("Could not read the site's agents: Tower answered 500");
+    expect(readProblemText('the open decisions', { kind: 'stale', readAt: 7, reason: 'Tower answered 502' }, at))
+      .toBe('As read at T7; the latest read failed: Tower answered 502');
+  });
+});
+
+describe('construction', () => {
+  it('refuses a base URL that does not end in "/"', () => {
+    expect(() => createSiteReads({ fetch: answeringFetch(), authHeaders: () => ({}), baseUrl: '.' })).toThrow(/must end in "\/"/);
+  });
+});

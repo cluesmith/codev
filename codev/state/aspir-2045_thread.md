@@ -135,3 +135,31 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   is the exported `decisionCardKeys(items)`, which the view uses, for phase 6. A deep-linked card is
   marked `data-linked` and ringed until focus leaves it, since a browser does not reliably count a
   script's focus as `:focus-visible`.
+- phase_5 (the Site view's model and reads): pure modules under `apps/web/src/site/`, no React:
+  `siteOrder`, `siteTree`, `siteExpansion`, `siteFilter`, `decisionsList`, `machineLine`, `targets`,
+  `siteReads` (fetch, timers, clock and page visibility injected) and `ageClock`; one test file each under
+  `apps/web/__tests__/site/`, with shared fixtures. Choices made where the spec is silent:
+  - Row keys are a kind plus their parts as JSON (`ws:["/path"]`, `arch:["/path","main"]`,
+    `fold:[…]`), so no path or name can collide. Remembered kinds: workspace, architect, fold, stopped
+    group (the spec's list plus architect rows, which a tree can also close). Junk JSON, keys of no known
+    shape and non-booleans are dropped on read; storage that refuses to read or write keeps choices for
+    the page.
+  - "no architect" sorts last among architect rows; a recorded owner that is not running sorts by name.
+    Builders: asking, gate, working, idle, then exited. Stopped workspaces (no order in the spec): open
+    decisions first, then most recently used, then name. The workspace summary counts all live builders,
+    finished ones included.
+  - An asking agent is worded by `describeNeedsInput` ("at a permission prompt: Bash npm run …"), as the
+    spec says, not the mockup's "wants permission:".
+  - Decisions: a file-level problem note carries the problem code; phase 6 renders the tab's own words.
+    Chip counts: the decisions read for running workspaces, `/api/site`'s R12 count for the rest (and
+    before the first decisions read).
+  - Machine line: GiB units; a low disk names the lowest low volume, and its tooltip counts the others;
+    "Harnesses not checked" when no harness has been checked (a test Tower); an installed harness whose
+    login is not checked reads "<name> sign-in not known", muted; Codev Cloud `auth_failed` reads "Codev
+    Cloud disconnected: auth failed"; `connecting` is no warning.
+  - Reads: a nudge after a quiet second reads at once; nudges within the second read once at its trailing
+    edge (fifty nudges in a second: two reads); 15 s backstop; each read fails after 10 s without an answer.
+    Decisions every 2 s while the Site tab is shown and the page visible, at once when either returns,
+    and at once after a ruling, dropping an answer that started before it. "Unreachable" is said once:
+    the latest read of either kind reached nothing; any answer, even an error, clears it.
+  - IDE targets are the folder handed to the page's own `openIde` (cookie mint and URI form stay there).
