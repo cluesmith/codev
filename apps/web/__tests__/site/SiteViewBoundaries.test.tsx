@@ -43,7 +43,7 @@ describe('Spec 2045 Phase 6: the Site view\'s section boundaries', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     render(
       <SiteView
-        host={{ openIde: () => {}, startWorkspace: async () => {}, selectTab: () => {} }}
+        host={{ openIde: () => {}, startWorkspace: async () => {}, selectTab: () => {}, showFallback: () => {} }}
         input={createSiteInputStore()}
         reads={idleReads()}
         clock={{ now: () => NOW, subscribe: () => () => {} }}

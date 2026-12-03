@@ -19,6 +19,12 @@ export interface SiteViewHost {
   startWorkspace(path: string): Promise<void>;
   /** Show the page's tab `id` (the machine line's "Machine details" selects `machine`). */
   selectTab(id: string): void;
+  /**
+   * The view could not be drawn and is gone (R19b): the page shows its own fallback, the escape
+   * hatch, with `reason`. Called at most once, after `mount` has returned (React reports such a
+   * failure on its own schedule, so it never reaches the page's try/catch around `mount`).
+   */
+  showFallback(reason: string): void;
 }
 
 export interface SiteViewInput {

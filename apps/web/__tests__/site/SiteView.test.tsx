@@ -58,6 +58,7 @@ function hostDouble() {
     openIde: vi.fn<(folder: string) => void>(),
     startWorkspace: vi.fn<(path: string) => Promise<void>>(async () => {}),
     selectTab: vi.fn<(id: string) => void>(),
+    showFallback: vi.fn<(reason: string) => void>(),
   } satisfies SiteViewHost;
 }
 
@@ -197,14 +198,14 @@ describe('Spec 2045 Phase 6: codevSiteManagerPane.site', () => {
   it('is part of the one global the bundle adds, beside the Site Manager pane\'s mount and update', () => {
     const api = createSiteManagerPaneApi();
     expect(Object.keys(api).sort()).toEqual(['mount', 'site', 'update']);
-    expect(Object.keys(api.site).sort()).toEqual(['mount', 'nudge', 'update']);
+    expect(Object.keys(api.site).sort()).toEqual(['mount', 'nudge', 'unmount', 'update']);
   });
 
   it('mounts the view once, with a host that has what it needs, and reads the agents', async () => {
     const api = createSiteManagerPaneApi();
     const element = document.createElement('div');
     document.body.append(element);
-    expect(() => api.site.mount(element, { openIde: () => {} } as unknown as SiteViewHost)).toThrow(/lacks startWorkspace, selectTab/);
+    expect(() => api.site.mount(element, { openIde: () => {} } as unknown as SiteViewHost)).toThrow(/lacks startWorkspace, selectTab, showFallback/);
     api.site.update({ shown: true });
     act(() => { api.site.mount(element, hostDouble()); });
     expect(() => api.site.mount(element, hostDouble())).toThrow(/already mounted/);

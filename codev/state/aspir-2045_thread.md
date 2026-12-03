@@ -335,3 +335,20 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   template unit test covers it). Also from the e2e: a stop or restart through the route reaches the pane
   on the page's next status poll (5 s), where the old buttons set it from Tower's answer at once; the
   tests wait for the poll.
+- phase_8 review, iteration 1, codex REQUEST_CHANGES: a render failure that no section boundary
+  catches reaches React's uncaught-error path after `site.mount`/`site.update` return, so the page's
+  try/catch never saw it and the Site panel went blank instead of showing the hatch. Fixed: the view's
+  root is created with `onUncaughtError`, which tells the page through a new host method,
+  `showFallback(reason)` (required, at most once); the page passes `showSiteHatch`. Tests: the real
+  pane API with a view that fails on its first render and after a later update, run outside `act()` as
+  a browser runs it (`paneApiFallback.test.tsx`); the page's host wiring (template test). Contract
+  change, named for the PR: the host is now `{openIde, startWorkspace, selectTab, showFallback}`.
+- phase_8 review, iteration 1, Claude APPROVE; its notes taken in place: (1) a view replaced by the hatch
+  kept its reads running behind it: the pane API gains `site.unmount()` (the view's reads stop with
+  it), which `showSiteHatch` calls best effort when a view was mounted; after a failure React already
+  took down, `unmount` does not touch the root (the page may be asking from within that report);
+  (2) the same gap codex raised, fixed by `showFallback`; (3) a stale comment in siteManagerStore.ts
+  (Start, Stop or Restart) now says Start; (5) dashboard-bugs' row lookup now filters to workspace
+  rows, as the shared helper does. (4) the plan's "IDE availability from /api/status" is left as
+  written and named in the review and PR as the phase 6 deviation; the dashboard-e2e dispatch stays a
+  carry-forward for when the branch is pushed.

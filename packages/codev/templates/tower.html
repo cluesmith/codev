@@ -1835,6 +1835,8 @@
           openIde,
           startWorkspace,
           selectTab: showSiteTabFocused,
+          // A failure React reports after mounting (a render no section's boundary caught).
+          showFallback: showSiteHatch,
         });
       } catch (err) {
         console.error('Site view mount failed:', err);
@@ -1885,6 +1887,14 @@
     }
 
     function showSiteHatch(reason) {
+      if (siteViewMounted) {
+        // Take the view down, so its reads stop behind the hatch (best effort: it may be what failed).
+        try {
+          window.codevSiteManagerPane.site.unmount();
+        } catch (err) {
+          console.error('Site view unmount failed:', err);
+        }
+      }
       siteViewMounted = false;
       siteHatchReason = reason;
       document.getElementById('site-view').hidden = true;

@@ -103,11 +103,12 @@ function setPane(pane: PaneGlobal | undefined): void {
 
 /** A Site view stand-in that records what it is given. */
 function siteDouble(overrides: Record<string, unknown> = {}) {
-  const calls = { mount: [] as unknown[][], update: [] as unknown[], nudge: 0 };
+  const calls = { mount: [] as unknown[][], update: [] as unknown[], nudge: 0, unmount: 0 };
   const site = {
     mount: (element: unknown, host: unknown) => { calls.mount.push([element, host]); },
     update: (patch: unknown) => { calls.update.push(patch); },
     nudge: () => { calls.nudge++; },
+    unmount: () => { calls.unmount++; },
     ...overrides,
   };
   return { site, calls };
@@ -204,7 +205,7 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     expect(calls.mount).toHaveLength(1);
     const [element, host] = calls.mount[0] as [HTMLElement, Record<string, unknown>];
     expect(element).toBe(view());
-    expect(Object.keys(host).sort()).toEqual(['openIde', 'selectTab', 'startWorkspace']);
+    expect(Object.keys(host).sort()).toEqual(['openIde', 'selectTab', 'showFallback', 'startWorkspace']);
     expect(Object.values(host).every((fn) => typeof fn === 'function')).toBe(true);
     expect(calls.update).toEqual([{
       reading: null,
@@ -217,6 +218,26 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     expect(page.mounted()).toBe(true);
     expect(hatch().hidden).toBe(true);
     expect(view().hidden).toBe(false);
+  });
+
+  it("shows the hatch when the view reports, after mounting, that it could not be drawn (host.showFallback), and hands it nothing after", () => {
+    const { site, calls } = siteDouble();
+    setPane({ mount() {}, update() {}, site });
+    const page = sitePage();
+    page.mountSiteView();
+    expect(hatch().hidden).toBe(true);
+    const host = calls.mount[0][1] as { showFallback(reason: string): void };
+    host.showFallback('test: a render failed');
+    expect(hatchReason()).toBe('The Site view could not be shown: test: a render failed');
+    expect(view().hidden).toBe(true);
+    expect(page.mounted()).toBe(false);
+    // The view is taken down, so its reads stop behind the hatch.
+    expect(calls.unmount).toBe(1);
+    const updates = calls.update.length;
+    page.updateSiteView({ shown: true });
+    page.nudgeSiteView();
+    expect(calls.update).toHaveLength(updates);
+    expect(calls.nudge).toBe(0);
   });
 
   it('is mounted with ?pane=tabs too, and not with ?pane=manager, where the tabs are never shown', () => {
@@ -247,12 +268,24 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     expect(page.mounted()).toBe(false);
   });
 
-  it('shows the hatch when mount throws, with its reason', () => {
-    const { site } = siteDouble({ mount: () => { throw new Error('test: mount failed'); } });
+  it('shows the hatch when mount throws, with its reason (nothing mounted, so nothing to take down)', () => {
+    const { site, calls } = siteDouble({ mount: () => { throw new Error('test: mount failed'); } });
     setPane({ mount() {}, update() {}, site });
     sitePage().mountSiteView();
     expect(hatchReason()).toBe('The Site view could not be shown: test: mount failed');
     expect(view().hidden).toBe(true);
+    expect(calls.unmount).toBe(0);
+  });
+
+  it('a view whose unmount throws too still leaves the hatch shown', () => {
+    const { site } = siteDouble({
+      update: () => { throw new Error('test: update failed'); },
+      unmount: () => { throw new Error('test: unmount failed'); },
+    });
+    setPane({ mount() {}, update() {}, site });
+    sitePage().mountSiteView();
+    expect(hatchReason()).toBe('The Site view could not be shown: test: update failed');
+    expect(hatch().hidden).toBe(false);
   });
 
   it('shows the hatch when the first update throws, right after mounting', () => {
@@ -283,6 +316,8 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     failing = true;
     page.updateSiteView({ shown: true });
     expect(hatchReason()).toBe('The Site view could not be shown: test: a later update failed');
+    // Taken down once, so its reads stop behind the hatch.
+    expect(calls.unmount).toBe(1);
     page.nudgeSiteView();
     expect(calls.nudge).toBe(1);
 

@@ -40,7 +40,8 @@ test.describe('Bug #1: Tower proxy for workspaces', () => {
 
     // The activated workspace is a row of the Site tab's tree.
     const tree = page.getByRole('treegrid', { name: 'Workspaces' });
-    await expect(tree.getByRole('row', { name: WORKSPACE_NAME, exact: true })).toBeVisible({ timeout: 10_000 });
+    const row = tree.getByRole('row', { name: WORKSPACE_NAME, exact: true }).filter({ has: page.locator('.codev-site-row--workspace') });
+    await expect(row).toBeVisible({ timeout: 10_000 });
   });
 
   test("clicking a workspace's dashboard icon opens the proxied dashboard in a new tab", async ({ page }) => {

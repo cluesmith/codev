@@ -16,12 +16,14 @@ import { createSiteManagerStore } from './siteManagerStore.js';
  * Spec 2045: the Site tab's view, mounted by the Tower page into the tab's panel. `host` is what the
  * view does through the page; `update` hands it what the page reads (any part of `SiteViewInput`,
  * before or after mounting); `nudge` says an event arrived on the page's one stream, so the agents
- * may have changed.
+ * may have changed; `unmount` takes the view down once the page has replaced it with its fallback
+ * (R19b), so its reads stop.
  */
 export interface CodevSitePaneApi {
   mount(element: HTMLElement, host: SiteViewHost): void;
   update(input: Partial<SiteViewInput>): void;
   nudge(): void;
+  unmount(): void;
 }
 
 /**
@@ -36,7 +38,7 @@ export interface CodevSiteManagerPaneApi {
   site: CodevSitePaneApi;
 }
 
-const HOST_METHODS = ['openIde', 'startWorkspace', 'selectTab'] as const;
+const HOST_METHODS = ['openIde', 'startWorkspace', 'selectTab', 'showFallback'] as const;
 
 function checkHost(host: unknown): asserts host is SiteViewHost {
   if (host === null || typeof host !== 'object') throw new TypeError('The Site view needs a host object');
@@ -57,6 +59,8 @@ function createSitePaneApi(): CodevSitePaneApi {
   const input = createSiteInputStore();
   let root: Root | null = null;
   let nudge: (() => void) | null = null;
+  // React has taken the view down after a failure nothing caught (and the page is told).
+  let failed = false;
   return {
     mount(element, host) {
       if (root !== null) throw new Error('The Site view is already mounted');
@@ -67,7 +71,17 @@ function createSitePaneApi(): CodevSitePaneApi {
         baseUrl: getApiBase(),
       });
       nudge = () => reads.nudge();
-      root = createRoot(element);
+      root = createRoot(element, {
+        // A failure no section's boundary catches unmounts the whole view (its reads stop with it).
+        // React reports it here, after `mount` has returned, so the page's try/catch around `mount`,
+        // `update` and `nudge` never sees it: the page is told, and shows its fallback (R19b).
+        onUncaughtError: (error) => {
+          console.error('The Site view failed:', error);
+          if (failed) return;
+          failed = true;
+          host.showFallback(error instanceof Error ? error.message : String(error));
+        },
+      });
       root.render(
         <SiteView
           host={host}
@@ -84,6 +98,12 @@ function createSitePaneApi(): CodevSitePaneApi {
     nudge() {
       // Before mounting there is nothing to read yet: the first read happens on mounting.
       nudge?.();
+    },
+    unmount() {
+      // The view's reads stop with it (its effects' cleanup). It is not mounted again. After a
+      // failure React has already taken it down, and the page may be asking from within that report.
+      if (!failed) root?.unmount();
+      nudge = null;
     },
   };
 }
