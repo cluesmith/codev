@@ -17,6 +17,7 @@ If the baked decisions themselves contradict each other (e.g., two different lan
 - **Feasibility** — implementable within the stated tools and constraints, with no obvious blockers.
 - **Clarity** — a builder would know what to build; acceptance criteria are testable; terminology is consistent.
 - **Structure** — the spec follows the SPIR spec template that the specify prompt inlines. A spec that ignores the template's headings — usually because the builder pattern-matched an older spec in `codev/specs/` — is a defect: `REQUEST_CHANGES` for a wholesale departure (most headings missing or renamed). A single genuinely-inapplicable section reduced to a one-line "N/A — [reason]" with its heading kept is fine, not grounds for `REQUEST_CHANGES`.
+- **What can be cut** — name any requirement, mechanism or case the stated goal does not need, and say what would be lost by cutting it.
 
 You are reviewing the specification (WHAT is built), not code or implementation (HOW) — that is the plan and implementation reviews. Be constructive: name the issue and suggest a fix.
 
