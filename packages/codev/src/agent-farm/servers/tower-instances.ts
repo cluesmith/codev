@@ -506,8 +506,10 @@ function builderWorktreeRefusal(workspacePath: string): string | null {
  * Launch a new agent-farm instance.
  * Phase 4 (Spec 0090): Tower manages terminals directly, no dashboard-server.
  * Auto-adopts non-codev directories and creates architect terminal.
+ * On success `workspacePath` is the workspace's key as Tower lists it (real path, `workspaceKey`),
+ * so a caller finds it in Tower's own reports by key, not by the path it typed (Issue #2061).
  */
-export async function launchInstance(workspacePath: string): Promise<{ success: boolean; error?: string; adopted?: boolean }> {
+export async function launchInstance(workspacePath: string): Promise<{ success: boolean; error?: string; adopted?: boolean; workspacePath?: string }> {
   if (!_deps) return { success: false, error: 'Tower is still starting up. Try again shortly.' };
 
   // #1809: a builder worktree is never a workspace. Refuse before anything is
@@ -902,7 +904,7 @@ export async function launchInstance(workspacePath: string): Promise<{ success: 
       _deps.log('WARN', `Sibling reconciliation failed: ${(siblingErr as Error).message}`);
     }
 
-    return { success: true, adopted };
+    return { success: true, adopted, workspacePath: resolvedPath };
   } catch (err) {
     return { success: false, error: `Failed to launch: ${(err as Error).message}` };
   }

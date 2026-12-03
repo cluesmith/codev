@@ -88,6 +88,12 @@ export interface SiteReads {
   stop(): void;
   /** An event arrived on the page's stream: the agents may have changed. */
   nudge(): void;
+  /**
+   * Issue #2061: read the agents as soon as the once-a-second limit allows, and resolve with the
+   * agents' snapshot once a read that began after this call has answered or failed (a read already
+   * on its way may predate what the caller just did). Rejects if the reads stop first.
+   */
+  readAgentsAgain(): Promise<ReadSnapshot<SiteAgentsReport>>;
   /** Whether a tab showing the open decisions (Overview or Decisions) is shown: the decisions read runs only while one is and the page is visible. */
   setSiteShown(shown: boolean): void;
   /** A ruling was written: read the decisions at once, dropping any answer that started before it. */
@@ -193,6 +199,9 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
   let agentsLastStart = -Infinity;
   let agentsTimer: unknown = null;
   let agentsBackstop: unknown = null;
+  /** Agents reads begun so far: a waiter is answered by the first read numbered past its `after`. */
+  let agentsBegun = 0;
+  let agentsWaiters: Array<{ after: number; resolve: (snapshot: ReadSnapshot<SiteAgentsReport>) => void; reject: (err: Error) => void }> = [];
 
   /** Read now if a read is wanted and the last began a second ago or more; else on that second's trailing edge. */
   function pumpAgents() {
@@ -217,10 +226,14 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
       agentsBackstop = null;
     }
     const generation = agentsGeneration;
+    const number = ++agentsBegun;
     const result = await read('api/site/agents', isSiteAgentsReport);
     agentsInFlight = false;
     if (generation === agentsGeneration) {
       applyResult('agents', result);
+      const answered = agentsWaiters.filter((waiter) => waiter.after < number);
+      agentsWaiters = agentsWaiters.filter((waiter) => waiter.after >= number);
+      for (const waiter of answered) waiter.resolve(state.agents);
       agentsBackstop = timers.setTimeout(() => {
         agentsBackstop = null;
         agentsWanted = true;
@@ -312,10 +325,21 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
       unsubscribeVisibility?.();
       unsubscribeVisibility = null;
       for (const controller of inFlight) controller.abort();
+      const waiters = agentsWaiters;
+      agentsWaiters = [];
+      for (const waiter of waiters) waiter.reject(new Error("The Site view stopped reading the site's agents"));
     },
     nudge() {
       agentsWanted = true;
       pumpAgents();
+    },
+    readAgentsAgain() {
+      if (!running) return Promise.reject(new Error("The Site view is not reading the site's agents"));
+      return new Promise((resolve, reject) => {
+        agentsWaiters.push({ after: agentsBegun, resolve, reject });
+        agentsWanted = true;
+        pumpAgents();
+      });
     },
     setSiteShown(shown) {
       if (shown === siteShown) return;

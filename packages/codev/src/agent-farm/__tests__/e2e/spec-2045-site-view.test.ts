@@ -9,7 +9,12 @@
  *   Decisions row expands and rules through the dashboard's own card and route; a refusal keeps the
  *   draft; an item ruled in the dashboard's tab holds the Site list's draft; Start on a stopped
  *   workspace moves it into the tree; the escape hatch (R19b) lists and starts workspaces; the
- *   Site Manager's pane offers Start only while it is not running, and nothing offers Stop or Restart.
+ *   Site Manager's pane offers Start only while it is not running, and nothing offers Restart.
+ * - **Add and Stop (#2061).** `site-delta` is added through the Teams tab's form (a refused path keeps
+ *   the form and says why) and lands open, in view and focused; its Stop asks in the row (Cancel,
+ *   Escape and moving away leave it running), a refusal and a stop the next read does not show are
+ *   said on the row, and a confirmed stop moves it to the stopped group with Start. Stop exists only
+ *   on running teams' rows. `site-epsilon` is added and stopped the same way under the prefix stand-in.
  * - **Tree states.** `page.route` answers the agents and decisions reads with fixed reports, for the
  *   states a stub cannot produce: builders at a gate, working, idle, finished, asking and exited; two
  *   architects; no architect; an owner that is not running. Against them: keyboard use of the tree,
@@ -22,7 +27,8 @@
  *   view; an agent, a team or the stopped group open, in view and focused), clearing a filter that
  *   hides the target and leaving the remembered expansion as it was; the tab labels carry the counts
  *   and drop them on a live update; the decisions read runs on Overview and Decisions only.
- * - **Screenshots** of the four tabs at 1440, 1024, 700 and 360 px, only when
+ * - **Screenshots** of the four tabs at 1440, 1024, 700 and 360 px, and of the open Add form and a row
+ *   asking to stop at 1440 and 360 px (#2061), only when
  *   `CODEV_2045_SCREENSHOTS` names a folder outside the repository. They show this machine's paths,
  *   so they stay local.
  */
@@ -77,6 +83,9 @@ let MADE: Workspaces | undefined;
 let ALPHA = '';
 let BETA = '';
 let GAMMA = '';
+/** Added and stopped through the page (#2061), locally and under the prefix stand-in. */
+let DELTA = '';
+let EPSILON = '';
 let STAND_IN: PrefixStandIn;
 
 function b64url(value: string): string {
@@ -167,6 +176,12 @@ const teamLine = (block: Locator, name: string) => overviewLine(block, new RegEx
 /** The Overview's asking lines. */
 const askingLines = (block: Locator) => block.getByRole('listitem').filter({ has: block.page().getByRole('img', { name: 'Asking' }) });
 const paneControls = (page: Page) => page.locator('.codev-sm-pane__header').getByRole('button');
+/** The Teams tab's Add, its form and the form's field (#2061). */
+const addButton = (page: Page) => page.getByRole('button', { name: 'Add a team' });
+const addForm = (page: Page) => page.getByRole('form', { name: 'Add a team' });
+const addField = (page: Page) => addForm(page).getByRole('textbox', { name: "Directory on Tower's machine" });
+/** A running team's question before a stop, by the start of its words. */
+const stopQuestion = (row: Locator, name: string) => row.getByRole('group', { name: new RegExp(`^Stop ${name}\\?`) });
 const paneStatus = (page: Page) => page.locator('.codev-sm-pane__status');
 
 /** A tree row by its name (a workspace, architect, builder, fold or group); `first` among rows of the same name. */
@@ -412,8 +427,8 @@ async function openedUrl(context: BrowserContext, target: Locator): Promise<URL>
 // ---------------------------------------------------------------------------
 
 test.beforeAll(async ({ browser }) => {
-  MADE = makeWorkspaces('spec-2045-site-view', ['site-alpha', 'site-beta', 'site-gamma']);
-  [ALPHA, BETA, GAMMA] = MADE.paths;
+  MADE = makeWorkspaces('spec-2045-site-view', ['site-alpha', 'site-beta', 'site-gamma', 'site-delta', 'site-epsilon']);
+  [ALPHA, BETA, GAMMA, DELTA, EPSILON] = MADE.paths;
   writeDecisions(ALPHA, decisionsFile([
     { id: 'main-1', ago: 3 * HOUR, question: QUESTION.alpha1 },
     { id: 'main-2', ago: HOUR, question: QUESTION.alpha2 },
@@ -433,7 +448,7 @@ test.afterAll(async ({ browser }) => {
   const page = await browser.newPage();
   await openTower(page);
   try {
-    await stopWorkspaces(page, [ALPHA, BETA, GAMMA]);
+    await stopWorkspaces(page, [ALPHA, BETA, GAMMA, DELTA, EPSILON]);
   } finally {
     await page.close();
     await STAND_IN?.close();
@@ -605,7 +620,123 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
     await expectRunning(page, GAMMA, false);
   });
 
-  test('nothing on the page offers Stop or Restart; the Site Manager pane offers Start only while the Site Manager is not running (R15, R16)', async ({ page }) => {
+  test("Add: a refused path keeps the form and says why; an added directory's row lands open, in view and focused, noting its adoption for the visit (#2061)", async ({ page }) => {
+    await openTower(page);
+    await showSiteTab(page, 'Teams');
+    await expect(workspaceRow(page, 'site-alpha')).toBeVisible({ timeout: 15_000 });
+    // By keyboard: Add sits just before the filter.
+    await page.getByRole('searchbox').focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(addButton(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(addField(page)).toBeFocused();
+    await expect(addForm(page)).toContainText("A directory without codev/ is adopted: Codev's files are added to it.");
+    await expect(addForm(page)).toContainText('To clone a repository first, ask the Site Manager.');
+    // Escape cancels, the focus back on Add.
+    await page.keyboard.press('Escape');
+    await expect(addForm(page)).toHaveCount(0);
+    await expect(addButton(page)).toBeFocused();
+
+    // A path that is not there: Tower refuses it; the form stays, with the path, and says why.
+    await page.keyboard.press('Enter');
+    const missing = path.join(MADE!.root, 'not-there');
+    await addField(page).fill(missing);
+    await page.keyboard.press('Enter');
+    await expect(addForm(page).getByRole('alert')).toHaveText(`Could not add it: Path does not exist: ${missing}`, { timeout: 15_000 });
+    await expect(addField(page)).toHaveValue(missing);
+    await expect(addField(page)).toBeFocused();
+
+    // A directory Tower launches. Its answer is the route's own, marked adopted as Tower marks a
+    // directory it adopts (this one has codev/, so nothing is run in it).
+    await page.route('**/api/launch', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), adopted: true } });
+    }, { times: 1 });
+    await addField(page).fill(DELTA);
+    await page.keyboard.press('Enter');
+    await expect(addForm(page)).toHaveCount(0, { timeout: 30_000 });
+    const delta = workspaceRow(page, 'site-delta');
+    await expect(delta).toBeFocused({ timeout: 30_000 });
+    await expect(delta).toHaveAttribute('aria-expanded', 'true');
+    await expect(delta).toBeInViewport();
+    await expect(delta).toContainText("Adopted: Codev's files were added to it.");
+    await expectRunning(page, DELTA, true);
+    // The note is for the visit.
+    await showSiteTab(page, 'Overview');
+    await showSiteTab(page, 'Teams');
+    await expect(delta).toBeVisible();
+    await expect(delta).not.toContainText('Adopted');
+  });
+
+  test('Stop asks in the row first: Cancel, Escape and moving away leave it running; a refusal and an unseen stop are said on the row; confirmed, the team moves to the stopped group with Start (#2061)', async ({ page }) => {
+    await openTower(page);
+    await showSiteTab(page, 'Teams');
+    const delta = workspaceRow(page, 'site-delta');
+    await expect(delta).toBeVisible({ timeout: 15_000 });
+    const stop = delta.getByRole('button', { name: 'Stop site-delta' });
+    const question = stopQuestion(delta, 'site-delta');
+    const confirm = question.getByRole('button', { name: 'Stop', exact: true });
+    const posted: string[] = [];
+    page.on('request', (request) => { if (request.url().endsWith('/api/stop')) posted.push(request.url()); });
+
+    // The tree's own counts: one architect, no builders.
+    await stop.click();
+    await expect(question).toHaveAccessibleName('Stop site-delta? Its 1 architect stops.');
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(question).toHaveCount(0);
+    await expect(stop).toBeFocused();
+    // By keyboard: Enter asks, Escape puts the row back.
+    await page.keyboard.press('Enter');
+    await expect(question).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(question).toHaveCount(0);
+    await expect(stop).toBeFocused();
+    // Moving away puts it back.
+    await stop.click();
+    await expect(question).toBeVisible();
+    await page.getByRole('searchbox').focus();
+    await expect(question).toHaveCount(0);
+    await page.waitForTimeout(500);
+    expect(posted).toEqual([]);
+    await expectRunning(page, DELTA, true);
+
+    // A refusal: said on the row, which stays running.
+    await page.route('**/api/stop', (route) => route.fulfill({ json: { success: false, error: 'Tower is still starting up. Try again shortly.' } }), { times: 1 });
+    await stop.click();
+    await confirm.click();
+    await expect(delta.getByRole('alert')).toHaveText('Could not stop it: Tower is still starting up. Try again shortly.');
+    await expect(stop).toBeEnabled();
+    // Tower says it stopped, but the next read shows it running: the page reports no stop it has not seen.
+    await page.route('**/api/stop', (route) => route.fulfill({ json: { success: true, stopped: [] } }), { times: 1 });
+    await stop.click();
+    await confirm.click();
+    await expect(delta.getByRole('alert')).toHaveText('Tower answered the stop, but the next read still shows it running.', { timeout: 15_000 });
+    await expectRunning(page, DELTA, true);
+
+    // Confirmed by keyboard: the row says Stopping… with its Stop disabled until Tower answers, then
+    // the team is in the stopped group, with Start, focused.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/api/stop', async (route) => { await held; await route.continue(); }, { times: 1 });
+    await stop.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Shift+Tab');
+    await expect(confirm).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(stop).toHaveText('Stopping…');
+    await expect(stop).toBeDisabled();
+    await expect(delta).toBeFocused();
+    release();
+    const stopped = stoppedWorkspaceRow(page, 'site-delta');
+    await expect(stopped).toBeFocused({ timeout: 30_000 });
+    await expect(stopped).toBeInViewport();
+    await expect(stopped.getByRole('button', { name: 'Start site-delta' })).toBeVisible();
+    await expect(delta).toHaveCount(0);
+    await expectRunning(page, DELTA, false);
+  });
+
+  test("Stop is only on running teams' rows and acts only after its confirmation; nothing offers Restart; the Site Manager pane offers Start only while the Site Manager is not running (R15, R16, #2061)", async ({ page }) => {
     await openTower(page);
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
     await expect(paneControls(page)).toHaveCount(0);
@@ -613,12 +744,29 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
     await showSiteTab(page, 'Teams');
     for (const name of ['site-alpha', 'site-beta']) await expandRow(workspaceRow(page, name));
     await expandRow(realStoppedGroup(page));
-    await expect(page.getByRole('button', { name: /^(Stop|Restart)\b/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Restart\b/ })).toHaveCount(0);
+    const stops = page.getByRole('button', { name: /^Stop\b/ });
+    const running = siteTree(page).locator('.codev-site-row--workspace');
+    expect(await stops.count()).toBe(await running.count());
+    for (const button of await stops.all()) {
+      expect(await button.evaluate((el) => el.closest('[data-row-key]')?.classList.contains('codev-site-row--workspace'))).toBe(true);
+    }
+    // Asking does nothing: no stop is posted until it is confirmed.
+    const posted: string[] = [];
+    page.on('request', (request) => { if (request.url().endsWith('/api/stop')) posted.push(request.url()); });
+    const alpha = workspaceRow(page, 'site-alpha');
+    await alpha.getByRole('button', { name: 'Stop site-alpha' }).click();
+    await expect(stopQuestion(alpha, 'site-alpha')).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(posted).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(stopQuestion(alpha, 'site-alpha')).toHaveCount(0);
+    await expectRunning(page, ALPHA, true);
 
     expect(await siteManagerAction(page, 'stop')).toBe(200);
     await expect(paneStatus(page)).toHaveText(/^Stopped/, { timeout: 15_000 });
     await expect(paneControls(page)).toHaveText(['Start']);
-    await expect(page.getByRole('button', { name: /^(Stop|Restart)\b/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Restart\b/ })).toHaveCount(0);
     await paneControls(page).click();
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
     await expect(paneControls(page)).toHaveCount(0);
@@ -671,7 +819,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
 
     // The footer: the legend, and where team actions are asked for.
     await expect(page.getByRole('list', { name: 'States' })).toHaveText(/Working.*Asking.*Idle.*Stopped/);
-    await expect(page.getByText('To add, stop, restart or remove a team, ask the Site Manager on the left.')).toBeVisible();
+    await expect(page.getByText('To restart or remove a team, ask the Site Manager on the left.')).toBeVisible();
     await expect(page.getByRole('searchbox')).toHaveAttribute('placeholder', 'team, agent or issue');
 
     // The Decisions list: oldest first, credited recommendations.
@@ -1003,6 +1151,35 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
   });
 });
 
+test.describe('Issue #2061 — screenshots of Add and Stop, from fixed reports', () => {
+  test('the open Add form and a row asking to stop, at 1440 and 360 px (only with CODEV_2045_SCREENSHOTS)', async ({ page, context }) => {
+    const folder = process.env.CODEV_2045_SCREENSHOTS;
+    test.skip(!folder, 'Set CODEV_2045_SCREENSHOTS to a folder outside the repository to take them.');
+    const out = path.resolve(folder!);
+    if (!path.relative(REPO_ROOT, out).startsWith('..')) throw new Error(`Screenshots show this machine's paths; refusing a folder inside the repository: ${out}`);
+    fs.mkdirSync(out, { recursive: true });
+    // Fixed reports: nothing here reaches a real team, and the stop is asked, never confirmed.
+    await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
+    for (const [width, height] of [[1440, 900], [360, 1200]] as const) {
+      await page.setViewportSize({ width, height });
+      await openTower(page);
+      await showSiteTab(page, 'Teams');
+      await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
+      await addButton(page).click();
+      await addField(page).fill('~/Development/new-project');
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: path.join(out, `teams-${width}-add-form.png`) });
+      await page.keyboard.press('Escape');
+      const codev = treeRow(page, 'codev');
+      await codev.getByRole('button', { name: 'Stop codev' }).click();
+      await expect(stopQuestion(codev, 'codev')).toBeVisible();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: path.join(out, `teams-${width}-stop-question.png`) });
+      await page.keyboard.press('Escape');
+    }
+  });
+});
+
 // ---------------------------------------------------------------------------
 // The Overview (Issue #2060), from fixed reports
 // ---------------------------------------------------------------------------
@@ -1237,6 +1414,33 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
 // ---------------------------------------------------------------------------
 
 test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
+  test('Add and Stop work through the prefix: each posts under it, and the tree follows (#2061)', async ({ page }) => {
+    await recordViolations(page);
+    await openTower(page, STAND_IN.base);
+    await showSiteTab(page, 'Teams');
+    await expect(workspaceRow(page, 'site-alpha')).toBeVisible({ timeout: 15_000 });
+    await addButton(page).click();
+    await addField(page).fill(EPSILON);
+    const [launch] = await Promise.all([
+      page.waitForRequest((r) => r.url() === `${STAND_IN.base}api/launch` && r.method() === 'POST'),
+      addForm(page).getByRole('button', { name: 'Add', exact: true }).click(),
+    ]);
+    expect((await launch.response())!.status()).toBe(200);
+    const epsilon = workspaceRow(page, 'site-epsilon');
+    await expect(epsilon).toBeFocused({ timeout: 30_000 });
+
+    await epsilon.getByRole('button', { name: 'Stop site-epsilon' }).click();
+    const [stop] = await Promise.all([
+      page.waitForRequest((r) => r.url() === `${STAND_IN.base}api/stop` && r.method() === 'POST'),
+      stopQuestion(epsilon, 'site-epsilon').getByRole('button', { name: 'Stop', exact: true }).click(),
+    ]);
+    expect((await stop.response())!.status()).toBe(200);
+    await expect(stoppedWorkspaceRow(page, 'site-epsilon')).toBeFocused({ timeout: 30_000 });
+    await expectRunning(page, EPSILON, false);
+    expect(STAND_IN.refused).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+  });
+
   test("an item's content stays inert: no script, no handler, no javascript: link runs, and no CSP violation (R19a)", async ({ page }) => {
     writeDecisions(ALPHA, decisionsFile([]));
     writeDecisions(BETA, decisionsFile([{

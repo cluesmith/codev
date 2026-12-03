@@ -1233,23 +1233,40 @@
       }
     }
 
-    // Start a stopped workspace (POST ./api/launch, as `afx workspace start` does): resolves with
-    // Tower's answer, rejects with why it could not start. The Site view's Start comes here and
-    // shows a refusal beside its button; the escape hatch's Start comes through launchPath.
-    async function startWorkspace(workspacePath) {
-      const response = await authFetch('./api/launch', {
+    // POST a workspace path to one of Tower's workspace routes: resolves with Tower's answer once it
+    // says it succeeded, rejects with the reason it gave (or its status, for an answer that is not
+    // the route's JSON).
+    async function postWorkspace(route, workspacePath) {
+      const response = await authFetch(route, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workspacePath })
       });
-
-      const result = await response.json();
-
-      if (!result.success) {
-        throw new Error(result.error || 'Launch failed');
+      let result = null;
+      try {
+        result = await response.json();
+      } catch {
+        // Not the route's JSON: said below by its status.
+      }
+      if (!result || result.success !== true) {
+        throw new Error((result && result.error) || `Tower answered ${response.status}`);
       }
       setTimeout(refresh, 2000);
       return result;
+    }
+
+    // Launch a workspace (POST ./api/launch, as `afx workspace start` does): resolves with Tower's
+    // answer ({ adopted, workspacePath }), rejects with why it could not. The Site view's Start and
+    // its Add (Issue #2061) come here and show a refusal on the page; the escape hatch's Start comes
+    // through launchPath.
+    function startWorkspace(workspacePath) {
+      return postWorkspace('./api/launch', workspacePath);
+    }
+
+    // Stop a running workspace (POST ./api/stop, as `afx workspace stop` does): only the Site view's
+    // Stop, after its row's confirmation (Issue #2061), comes here. Rejects with why it could not.
+    async function stopWorkspace(workspacePath) {
+      await postWorkspace('./api/stop', workspacePath);
     }
 
     // The escape hatch's Start: says in a toast how it went.
@@ -1935,6 +1952,7 @@
         }, {
           openIde,
           startWorkspace,
+          stopWorkspace,
           selectTab: showSiteTabFocused,
           showTabCounts: showSiteTabCounts,
           // A failure React reports after mounting (a render no section's boundary caught).

@@ -41,9 +41,11 @@ plans, code and reviews, and a person decides at each gate. It is one npm packag
   on its left; on its right, tabs: Overview (what needs the person, at a glance), Decisions (the
   open decisions of every running workspace), Teams (each workspace with its architects and
   builders, each linked to its dashboard and the Codev IDE) and Machine. The page calls a
-  workspace's agents a team: a person who asks you to stop a team means its workspace. It has no
-  Stop or Restart: its footer tells the person to ask you to add, stop, restart or remove a team,
-  and its one action is Start on a stopped workspace.
+  workspace's agents a team: a person who asks you to stop a team means its workspace. Its Teams
+  tab can add a team (a directory on this machine, adopted when it has no `codev/`), stop a running
+  one (after the person confirms it in the row) and start a stopped one. It has no Restart or
+  Remove and does not clone: its footer tells the person to ask you to restart or remove a team,
+  and its Add form to ask you to clone a repository first.
   **Codev Cloud** links a person's Towers, so they can reach them from elsewhere and their agents
   can message across them.
 - **Where state lives:**

@@ -49,7 +49,7 @@ describe('Spec 2045 Phase 6: the Site view\'s section boundaries', () => {
     document.body.append(panels.decisions, panels.workspaces);
     const { container: overview } = render(
       <SiteView
-        host={{ openIde: () => {}, startWorkspace: async () => {}, selectTab: () => {}, showTabCounts: () => {}, showFallback: () => {} }}
+        host={{ openIde: () => {}, startWorkspace: async () => ({}), stopWorkspace: async () => {}, selectTab: () => {}, showTabCounts: () => {}, showFallback: () => {} }}
         input={createSiteInputStore()}
         reads={idleReads()}
         clock={{ now: () => NOW, subscribe: () => () => {} }}

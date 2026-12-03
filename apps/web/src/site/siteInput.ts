@@ -8,6 +8,14 @@ import type { SiteStatus, TunnelStatus } from '@cluesmith/codev-types';
 import type { MachinePeerWarnings } from './machineLine.js';
 import { isSiteStatus } from './reportShapes.js';
 
+/** Tower's answer to a launch, as `POST api/launch` gives it. */
+export interface WorkspaceLaunch {
+  /** Whether Tower adopted the directory first (added Codev's files to it). */
+  adopted?: boolean;
+  /** The workspace's key as Tower's reports list it (its real path), whatever spelling was sent. */
+  workspacePath?: string;
+}
+
 /** What the view asks of the page. */
 export interface SiteViewHost {
   /**
@@ -15,8 +23,16 @@ export interface SiteViewHost {
    * key-gated cookie mint (and the cloud's direct path) in one place.
    */
   openIde(folder: string): void;
-  /** Start the stopped workspace at `path`, as the page's Start does. Rejects with the reason a start failed. */
-  startWorkspace(path: string): Promise<void>;
+  /**
+   * Launch the workspace at `path` (`POST api/launch`): the Start of a stopped one, and the Teams
+   * tab's Add (Issue #2061). Resolves with Tower's answer; rejects with the reason it refused.
+   */
+  startWorkspace(path: string): Promise<WorkspaceLaunch>;
+  /**
+   * Stop the running workspace at `path` (`POST api/stop`), after the row's confirmation (Issue
+   * #2061). Resolves once Tower has answered that it stopped it; rejects with the reason it refused.
+   */
+  stopWorkspace(path: string): Promise<void>;
   /**
    * Show the page's tab `id`, with the focus on it: `machine` from the machine line's "Machine
    * details", and `decisions`, `workspaces` or `machine` from the Overview's headings and rows.

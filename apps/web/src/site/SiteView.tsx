@@ -1,8 +1,9 @@
 /**
  * Spec 2045, Issue #2060: the Tower page's view of the site, across three of its tabs. Overview (the
  * root's own element) holds the critical lines of the others: the open decisions, the teams, the
- * machine line (R1). Decisions holds the Decisions list (R2–R4); Teams the tree with its filter
- * (R5–R8d) and the footer with the state legend and where team actions are asked for (R17). Both are
+ * machine line (R1). Decisions holds the Decisions list (R2–R4); Teams the tree with its filter, Add
+ * and each running team's Stop (R5–R8d, Issue #2061), and the footer with the state legend and
+ * where the other team actions are asked for (R17). Both are
  * drawn into the page's own panels for those tabs, through portals, so the three share one set of
  * reads and one clock.
  *
@@ -22,6 +23,7 @@ import { DecisionsPanel } from './DecisionsPanel.js';
 import { OverviewView } from './OverviewView.js';
 import type { OverviewTab } from './OverviewView.js';
 import { siteTabCounts } from './overview.js';
+import { stopRefusedText, stopSeenProblem } from './siteActions.js';
 import type { OverviewTarget } from './overview.js';
 import type { AgeClock } from './ageClock.js';
 import type { ExpansionMemory } from './siteExpansion.js';
@@ -29,7 +31,7 @@ import type { SiteInputStore, SiteViewHost } from './siteInput.js';
 import { SITE_NOUN } from './siteNoun.js';
 import { readProblem, readProblemText } from './siteReads.js';
 import type { SiteReads } from './siteReads.js';
-import { buildSiteTree } from './siteTree.js';
+import { buildSiteTree, siteRowKey } from './siteTree.js';
 import { SiteTreeSection } from './SiteTreeView.js';
 import { formatReadTime, SectionBoundary, StateGlyph } from './SiteParts.js';
 
@@ -42,7 +44,7 @@ function Legend() {
         <li><StateGlyph glyph="idle" label={null} />Idle</li>
         <li><StateGlyph glyph="stopped" label={null} />Stopped</li>
       </ul>
-      <p className="codev-site-footer__ask">To add, stop, restart or remove a {SITE_NOUN.one}, ask the Site Manager on the left.</p>
+      <p className="codev-site-footer__ask">To restart or remove a {SITE_NOUN.one}, ask the Site Manager on the left.</p>
     </footer>
   );
 }
@@ -113,14 +115,21 @@ export function SiteView({ host, input, reads, clock, expansion, panels }: SiteV
   // A row the Overview sent the person to, for the visit to its tab: it ends when another tab is selected.
   const seq = useRef(0);
   const [landing, setLanding] = useState<(OverviewTarget & { seq: number }) | null>(null);
+  // Issue #2061: a team added on this visit to the Teams tab: its row's key, whether Tower adopted
+  // its directory, and whether a read has shown it running yet (its row is then landed on).
+  const [added, setAdded] = useState<{ key: string; adopted: boolean; shown: boolean } | null>(null);
   const [visitTab, setVisitTab] = useState(page.tab);
   if (page.tab !== visitTab) {
     setVisitTab(page.tab);
     if (landing !== null && page.tab !== landing.tab) setLanding(null);
+    if (added !== null) setAdded(null);
   }
-  const go = (target: OverviewTarget) => {
+  const land = (target: OverviewTarget) => {
     seq.current += 1;
     setLanding({ ...target, seq: seq.current });
+  };
+  const go = (target: OverviewTarget) => {
+    land(target);
     host.selectTab(target.tab);
   };
   const showTab = (tab: OverviewTab) => host.selectTab(tab);
@@ -140,6 +149,33 @@ export function SiteView({ host, input, reads, clock, expansion, panels }: SiteV
   const startWorkspace = async (path: string) => {
     await host.startWorkspace(path);
     reads.nudge();
+  };
+
+  // Add: the route's answer names the workspace by its key, and its row is landed on (open, in view,
+  // focused) once a read shows it running, on this visit only.
+  const addWorkspace = async (path: string) => {
+    const answer = await host.startWorkspace(path);
+    if (typeof answer?.workspacePath !== 'string') throw new Error("Tower's answer did not name the workspace it added");
+    if (input.get().tab === 'workspaces') setAdded({ key: siteRowKey.workspace(answer.workspacePath), adopted: answer.adopted === true, shown: false });
+    reads.nudge();
+  };
+  useEffect(() => {
+    if (added === null || added.shown || tree === null || !tree.running.some((ws) => ws.key === added.key)) return;
+    setAdded({ ...added, shown: true });
+    land({ tab: 'workspaces', key: added.key });
+  }, [added, tree]);
+
+  // Stop: settled only by the first agents read begun after Tower answered. Seen stopped, its row in
+  // the stopped group is landed on; otherwise the promise rejects with the row's line.
+  const stopWorkspace = async (path: string) => {
+    try {
+      await host.stopWorkspace(path);
+    } catch (err) {
+      throw new Error(stopRefusedText(err instanceof Error ? err.message : String(err)));
+    }
+    const problem = stopSeenProblem(await reads.readAgentsAgain(), path);
+    if (problem !== null) throw new Error(problem);
+    if (input.get().tab === 'workspaces') land({ tab: 'workspaces', key: siteRowKey.stoppedWorkspace(path) });
   };
 
   return (
@@ -192,6 +228,9 @@ export function SiteView({ host, input, reads, clock, expansion, panels }: SiteV
                 memory={expansion}
                 onOpenIde={(folder) => host.openIde(folder)}
                 onStartWorkspace={startWorkspace}
+                onAddWorkspace={addWorkspace}
+                onStopWorkspace={stopWorkspace}
+                adoptedKey={added?.adopted ? added.key : null}
                 reveal={landing?.tab === 'workspaces' ? landing : null}
               />
             </SectionBoundary>

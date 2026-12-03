@@ -28,7 +28,8 @@ vi.mock('../../src/site/SiteView.js', () => ({
 function hostDouble() {
   return {
     openIde: vi.fn<(folder: string) => void>(),
-    startWorkspace: vi.fn<(path: string) => Promise<void>>(async () => {}),
+    startWorkspace: vi.fn(async () => ({})),
+    stopWorkspace: vi.fn(async () => {}),
     selectTab: vi.fn<(id: string) => void>(),
     showTabCounts: vi.fn<SiteViewHost['showTabCounts']>(),
     showFallback: vi.fn<(reason: string) => void>(),
