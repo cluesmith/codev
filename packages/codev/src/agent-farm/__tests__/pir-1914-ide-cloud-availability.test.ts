@@ -34,7 +34,7 @@ vi.mock('@cluesmith/codev-core/auth', () => ({
   readLocalKey: vi.fn(() => KEY),
 }));
 
-import { ideAvailability } from '../servers/ide-server.js';
+import { ideAvailability, ideAvailabilityWithReason } from '../servers/ide-server.js';
 import { writeIdeRecord, deleteIdeRecord, type IdeServerRecord } from '../lib/ide-record.js';
 import { isRequestAllowed, resetExpectedKeyCache } from '../utils/server-utils.js';
 
@@ -86,6 +86,40 @@ describe('ideAvailability (Issue #1914)', () => {
 
     writeIdeRecord(recordFor(livePort));
     expect(await ideAvailability(true)).toBe(true);
+  });
+
+  // Spec 2045: the Site tab's IDE icons carry the reason. The same rule: locally the record is
+  // read and nothing is connected to; over the tunnel, one loopback connect to the recorded port.
+  describe('with its reason (Spec 2045)', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('no record: not available, and why, locally and over the tunnel', async () => {
+      const expected = { available: false, reason: 'The Codev IDE server is not set up on this machine (afx ide start).' };
+      expect(await ideAvailabilityWithReason(false)).toEqual(expected);
+      expect(await ideAvailabilityWithReason(true)).toEqual(expected);
+    });
+
+    it('locally: a recorded server is available, read without any connect', async () => {
+      writeIdeRecord(recordFor(await deadPort()));
+      const connect = vi.spyOn(net.Socket.prototype, 'connect');
+      expect(await ideAvailabilityWithReason(false)).toEqual({ available: true, reason: null });
+      expect(connect).not.toHaveBeenCalled();
+    });
+
+    it('over the tunnel: exactly one loopback connect, and the reason when nothing accepts it', async () => {
+      writeIdeRecord(recordFor(livePort));
+      const connect = vi.spyOn(net.Socket.prototype, 'connect');
+      expect(await ideAvailabilityWithReason(true)).toEqual({ available: true, reason: null });
+      expect(connect).toHaveBeenCalledTimes(1);
+
+      writeIdeRecord(recordFor(await deadPort()));
+      connect.mockClear();
+      expect(await ideAvailabilityWithReason(true)).toEqual({
+        available: false,
+        reason: 'The Codev IDE server is not running, and it cannot be started through Codev Cloud.',
+      });
+      expect(connect).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

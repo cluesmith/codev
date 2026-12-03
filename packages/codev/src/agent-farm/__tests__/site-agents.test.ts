@@ -407,8 +407,10 @@ describe('Spec 2045 — the site agents read', () => {
     fs.writeFileSync(path.join(list[3].source.workspacePath, '.builders'), 'not a directory');
     const report = await readSiteAgents(sources(list));
     const broken = report.workspaces[3];
-    expect(broken).toMatchObject({ name: 'broken', running: true, architects: [], builders: [] });
+    expect(broken).toMatchObject({ name: 'broken', running: true, builders: [] });
     expect(broken.error).toMatch(/^could not read its builders directory: ENOTDIR/);
+    // Its live architect, the way into it, is still listed.
+    expect(broken.architects.map((a) => [a.name, a.tabId])).toEqual([['main', 'architect']]);
     expect(report.workspaces.slice(0, 3).map((w) => w.error)).toEqual([null, null, null]);
     expect(report.workspaces[0].builders).toHaveLength(4);
   });
@@ -424,6 +426,7 @@ describe('Spec 2045 — the site agents read', () => {
     };
     const report = await readSiteAgents(failing);
     expect(report.workspaces.map((w) => w.error)).toEqual([null, 'shellper reconnect failed', null, null]);
+    expect(report.workspaces[1]).toMatchObject({ architects: [], builders: [] });
   });
 });
 

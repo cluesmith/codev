@@ -46,7 +46,8 @@ export interface SiteAgentsWorkspace {
   lastUsed: string | null;
   /**
    * Why its agents could not be read (its builders could not be discovered, its terminals not
-   * rehydrated); null when they were. The rest of the report is unaffected.
+   * rehydrated); null when they were. When only its builders could not be discovered, its live
+   * architects are still listed. The rest of the report is unaffected.
    */
   error: string | null;
   /** Its live architects, `main` first. Empty for a stopped workspace. */
@@ -58,7 +59,11 @@ export interface SiteAgentsWorkspace {
 export interface SiteArchitectRow {
   /** The architect's name (`main`, `review`, …). */
   name: string;
-  /** Its tab in the workspace's dashboard: `architect` for `main`, else `architect:<name>`. */
+  /**
+   * Its tab in the workspace's dashboard, as the dashboard names it: `architect` for the first
+   * architect listed (`main` whenever it is running; another when it is not), `architect:<name>`
+   * for the others. Use this id as given; do not derive it from the name.
+   */
   tabId: string;
   /** Its served attention state (Spec 1595); null when Tower serves none. */
   agentState: ServedAgentState | null;

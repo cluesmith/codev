@@ -16,7 +16,8 @@
  * no process and makes no network call.
  *
  * One workspace that cannot be read (its builders directory, its terminals) never fails the read:
- * its own `error` says why, and every other workspace is answered as usual.
+ * its own `error` says why, and every other workspace is answered as usual. When only its builders
+ * cannot be read, its live architects are still listed.
  */
 
 import path from 'node:path';
@@ -93,13 +94,22 @@ async function readWorkspaceAgents(sources: SiteAgentsSources, source: SiteAgent
     // Spec 1658 (M6): the spelling the overview keys its reads and its cache by.
     const root = workspaceKey(source.workspacePath);
     const entry = await sources.terminals(root);
-    const builders = listWorkspaceBuilders(root, liveBuilderRoleIds(entry), 'throw');
+    let builders: OverviewBuilder[] = [];
+    try {
+      builders = listWorkspaceBuilders(root, liveBuilderRoleIds(entry), 'throw');
+    } catch (err) {
+      // Its builders cannot be read: that is the workspace's error, and its live architects,
+      // the way into it, are still listed.
+      workspace.error = message(err);
+    }
     const live = applyLiveAgentFacts(builders, entry, sources.sessions(), root);
     const forge = sources.forgeFacts(root);
     workspace.architects = live.architects.map(architectRow);
     workspace.builders = builders.map((builder) => builderRow(builder, live.builderTabIds, forge));
   } catch (err) {
     workspace.error = message(err);
+    workspace.architects = [];
+    workspace.builders = [];
   }
   return workspace;
 }
