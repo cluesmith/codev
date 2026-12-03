@@ -171,7 +171,9 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   a workspace's asking, working or activity (no "1 asking" chip with nothing to see); the 10 GB disk rule
   no longer needs the volume's size; the cloud states that stay silent (`error`, `deregistered`) are
   named and tested; `stop()` aborts reads in flight. Told the architect that asking rows use
-  `describeNeedsInput`'s words (R8), not the mockup's "wants permission:"; no answer needed unless he
-  wants the helper changed.
+  `describeNeedsInput`'s words (R8), not the mockup's "wants permission:". His ruling (3 Dec): keep the
+  helper's words (one wording across page, dashboard and VS Code; it names the tool); the spec's R6
+  example and the Desired State block now read "Asking · at a permission prompt: Bash npm run
+  deploy:preview · 4 min".
   For phase 6: R13a's once-only "unreachable" needs the event stream down as well as a failed read. The
   reads module sees only the reads, so the view combines its `unreachable` with the page's stream state.

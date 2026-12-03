@@ -115,7 +115,7 @@ Workspaces  4 running · 36 stopped                                   Filter [ w
         ○ aspir-1990  <issue title>   review   (PR #1998)                                       [D][I]
     ○ ide         architect   Idle · 3 h                                                        [D][I]
 ▾ docs-site    1 architect · no builders   (1 asking)                                           [D][I]
-    ◆ main        architect   Asking · wants permission: npm run deploy:preview · 4 min        [D][I]
+    ◆ main        architect   Asking · at a permission prompt: Bash npm run deploy:preview · 4 min [D][I]
 ▸ mobile-app   1 architect · 1 builder · idle 2 d                                               [D][I]
 ▸ Stopped workspaces · 36
 
@@ -209,9 +209,10 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
   adds "idle 2 d" when none of its agents is working and its activity time (R8a) is a day old or
   more.
 - [ ] **R6. Architect rows** under their workspace: state glyph, name, the word "architect", the
-  state in words with its age ("Working · 2 min"; "Asking · wants permission: npm run deploy:preview ·
-  4 min"), and the two icons. `main` first, then by name. A running workspace with no architect
-  shows a row "no architect" for any builders it has.
+  state in words with its age ("Working · 2 min"; "Asking · at a permission prompt: Bash npm run
+  deploy:preview · 4 min", what it asks worded by `describeNeedsInput` as everywhere else: the
+  architect's ruling of 3 Dec), and the two icons. `main` first, then by name. A running workspace
+  with no architect shows a row "no architect" for any builders it has.
 - [ ] **R7. Builder rows** nested under the architect that spawned it (`spawnedByArchitect`). A
   builder with no recorded owner goes under `main`, or under "no architect" when there is no `main`.
   A builder whose recorded architect is not running goes under a row for that name, in the Stopped
