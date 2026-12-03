@@ -33,3 +33,24 @@ sign in`, with none of agy's text in it.
 **Scope:** consult lane classification + retry + configurable limit (`consult.geminiTimeoutMinutes`,
 default 10) + porch reviewer count at the phase and in the gate notice. Prescribed in the issue;
 ~300 LOC of code, at the BUGFIX guideline.
+
+## 2026-12-02 — fix
+
+Done as prescribed in the issue. Decisions worth knowing:
+- **Skip marker:** skip artifacts carry `LANE_SKIPPED: <reason>` in their `---` header; porch reads
+  it only from that header (`parseLaneSkip`, porch/verdict.ts), never from review prose.
+- **Count location:** `2 of 3 reviewers ran; gemini skipped: <reason>` goes in the gate task, the
+  rebuttal task, the gate record (`gates.<gate>.reviewers` in status.yaml) and the `afx send
+  architect` command porch prints (`gateNoticeCommand`, porch/notify.ts — strips backticks/`$`/`\`
+  so a pasted notice cannot execute a skip reason). For once phases (BUGFIX/AIR PR), `porch done`
+  reads each lane's latest review file; a lane with none on file counts as skipped, and a later
+  `done` refreshes the count.
+- **Partial output safety:** the output tail is quoted line by line (`> `), because a timed-out
+  partial review can contain its own `VERDICT:` line and porch reads the LAST one.
+- **Adjacent bug fixed:** a configured gemini lane HARD-FAILED on the real agy's 5m timeout (exit 3,
+  no `timed out waiting for response`), breaking the "timeout stays a skip" invariant. Timeout and
+  quota are now classified before the configured-lane hard-fail.
+- **Not done:** printing the model agy reports — agy 1.5.22 reports it in neither text nor JSON
+  output, only in its own log file. The skip text says agy chose its default and how to pin one.
+- **Flaky under full-suite load, unrelated (pass alone, passed in porch's run):**
+  `bugfix-2021-codex-isolation.test.ts` (5s timeout) and `bugfix-1853-check-output.test.ts`.
