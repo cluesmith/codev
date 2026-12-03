@@ -255,7 +255,10 @@ per-workspace reason).
     role ids, then the shared enrichment.
   - Titles from `peekForgeFacts`, else `status.yaml`'s title.
   - Each workspace inside its own `try`, so one failure becomes that workspace's `error`.
-  - `ideAvailability(viaTunnel)` for the report's `ide` field.
+  - `ideAvailability(viaTunnel)` for the report's `ide` field. Amended in review (the architect's
+    ruling on R13): outside the shared build, per request; over the tunnel, its loopback port check is
+    held for 10 s (`siteIdeAvailability`), so it runs at most once per period; locally it connects to
+    nothing. `/api/status` keeps its own unheld check.
   - **Shared across callers**: one build in flight at a time, and a settled result reused for 1 s, as
     #2036 does for the overview. So several open pages, or a burst of nudges, cost one build.
 - `packages/codev/src/agent-farm/servers/site-status.ts`:
@@ -290,6 +293,8 @@ per-workspace reason).
 - [ ] Budget: 50 known and 15 running temp workspaces with builders; the warm read's time is recorded,
   with a 1 s ceiling (median of 5).
 - [ ] `afx site --json` carries `spawnedByArchitect` for builders and `null` for others.
+- [ ] The report's IDE check (amended in review): locally no connect; through the tunnel exactly one
+  loopback connect per held period, however many reports; ten concurrent checks join one.
 
 #### Test Plan
 

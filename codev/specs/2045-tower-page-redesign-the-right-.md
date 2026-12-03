@@ -337,7 +337,13 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
     `GET /api/site/decisions` answers `SiteDecisionsReport`; both contracts live in
     `packages/types` beside `SiteStatus`, so Tower and the page share them (#1189).
   - Both are machine-scope routes, reachable through Codev Cloud's proxy by relative URL, spawn no
-    process and make no network call. Their budget is measured, not asserted from a syscall count:
+    process and make no call off this machine (no forge, no cloud). One loopback check of the IDE
+    server's recorded port is allowed, for requests that came through Codev Cloud only, as
+    `/api/status` already makes for the dashboard's IDE link (#1914): there a dead IDE server would
+    fail the first click, since the cloud path cannot restart it. Its answer is held for about 10 s, so
+    a dead port costs its 1 s connect timeout at most once per period, never once per read (the
+    architect's ruling in the phase 3 review, amending "make no network call"). Their budget is
+    measured, not asserted from a syscall count:
     with 50 workspaces known and 15 running, a test times each read and the R12 additions to
     `/api/site`, and the plan sets the bound (well under the 2 s poll).
 - [ ] **R13a. When a read fails**, the panel says so and never shows an empty site as if it were

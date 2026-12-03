@@ -95,3 +95,12 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   connect, no fetch, no forge call. The #2036 e2e (one test Tower, port 14936, temp HOME) passes with
   the renamed hook. Note: the budget injects terminals, so it does not include rehydration
   (`getRehydratedTerminalsEntry`), which `getInstances` also runs per workspace on the same request.
+- phase_3 review (codex REQUEST_CHANGES, claude APPROVE). Codex: through Codev Cloud the report's IDE
+  check is a loopback connect, against R13's "no network call". The architect's ruling (3 Dec): R13
+  meant no call off this machine; one loopback check of the IDE's port is allowed for tunneled requests
+  only, its answer held about 10 s so a dead port costs its 1 s timeout at most once per period. Done:
+  spec R13 and the plan amended; `HeldPortCheck` + `siteIdeAvailability` (the route's IDE field);
+  `/api/status` keeps its unheld check. Tests: the held check's rules, and the full tunneled report
+  path over a real socket (twenty reports, one connect). Claude's notes taken: an unreadable
+  `.builders/` no longer hides the live architects; the architect tab id's doc states the dashboard's
+  rule.

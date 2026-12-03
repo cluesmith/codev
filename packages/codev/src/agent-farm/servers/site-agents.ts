@@ -12,8 +12,10 @@
  *
  * It never waits on the forge. Issue titles and PR draft flags come from what the overview cache
  * already holds (`OverviewCache.peekForgeFacts`); otherwise a title falls back to the builder's
- * `status.yaml` title, as the dashboard's does on a cold cache, and a draft flag is null. It spawns
- * no process and makes no network call.
+ * `status.yaml` title, as the dashboard's does on a cold cache, and a draft flag is null. The build
+ * spawns no process and makes no network call. The report's IDE field is read per request, outside
+ * it: through Codev Cloud that is one loopback check of the IDE's port, its answer held for 10 s
+ * (`siteIdeAvailability`).
  *
  * One workspace that cannot be read (its builders directory, its terminals) never fails the read:
  * its own `error` says why, and every other workspace is answered as usual. When only its builders

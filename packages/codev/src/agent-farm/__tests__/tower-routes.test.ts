@@ -199,16 +199,16 @@ vi.mock('../utils/server-utils.js', async (importActual) => ({
 }));
 
 // Issue #1869: the /ide session mint makes sure the IDE server is live first.
-const { mockEnsureIdeServerLive, mockIdeAvailability, mockIdeAvailabilityWithReason } = vi.hoisted(() => ({
+const { mockEnsureIdeServerLive, mockIdeAvailability, mockSiteIdeAvailability } = vi.hoisted(() => ({
   mockEnsureIdeServerLive: vi.fn(),
   mockIdeAvailability: vi.fn(async () => false),
-  mockIdeAvailabilityWithReason: vi.fn(async (_viaTunnel: boolean) => ({ available: false, reason: 'stand-in: no IDE server' })),
+  mockSiteIdeAvailability: vi.fn(async (_viaTunnel: boolean) => ({ available: false, reason: 'stand-in: no IDE server' })),
 }));
 vi.mock('../servers/ide-server.js', async (importActual) => ({
   ...(await importActual<typeof import('../servers/ide-server.js')>()),
   ensureIdeServerLive: (...args: unknown[]) => mockEnsureIdeServerLive(...args),
   ideAvailability: (...args: unknown[]) => mockIdeAvailability(...args),
-  ideAvailabilityWithReason: (viaTunnel: boolean) => mockIdeAvailabilityWithReason(viaTunnel),
+  siteIdeAvailability: (viaTunnel: boolean) => mockSiteIdeAvailability(viaTunnel),
 }));
 
 vi.mock('../servers/analytics.js', () => ({
@@ -926,7 +926,7 @@ describe('tower-routes', () => {
       const report = JSON.parse(body()) as SiteAgentsReport;
       expect(Object.keys(report).sort()).toEqual(['generatedAt', 'ide', 'workspaces']);
       expect(report.ide).toEqual({ available: false, reason: 'stand-in: no IDE server' });
-      expect(mockIdeAvailabilityWithReason).toHaveBeenCalledWith(false);
+      expect(mockSiteIdeAvailability).toHaveBeenCalledWith(false);
       expect(report.workspaces.map((w) => [w.name, w.running, w.lastUsed, w.error])).toEqual([
         ['a', true, '2026-12-01T00:00:00.000Z', null],
         ['b', false, null, null],
@@ -948,7 +948,7 @@ describe('tower-routes', () => {
       const { res, statusCode } = makeRes();
       await handleRequest(req, res, makeCtx());
       expect(statusCode()).toBe(200);
-      expect(mockIdeAvailabilityWithReason).toHaveBeenCalledWith(true);
+      expect(mockSiteIdeAvailability).toHaveBeenCalledWith(true);
     });
 
     it('is behind the key, like /api/site', async () => {

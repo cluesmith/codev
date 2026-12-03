@@ -69,7 +69,7 @@ import {
 import { handleTunnelEndpoint } from './tower-tunnel.js';
 import { TUNNEL_PROXY_HEADER } from '../lib/tunnel-client.js';
 import { logSafe } from '../utils/log-safe.js';
-import { handleIdeApi, ensureIdeServerLive, ideAvailability, ideAvailabilityWithReason } from './ide-server.js';
+import { handleIdeApi, ensureIdeServerLive, ideAvailability, siteIdeAvailability } from './ide-server.js';
 import { matchIdePrefix, forwardIdeHttp } from './ide-forward.js';
 import { getWorktreeConfig, getActivityHooks, getResolvedCommands } from '../utils/config.js';
 import { windowsShellRequest } from '../../lib/platform/windows/git-bash-launch.js';
@@ -1697,7 +1697,7 @@ async function handleSiteDecisions(res: http.ServerResponse): Promise<void> {
  */
 async function handleSiteAgents(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   const viaTunnel = req.headers[TUNNEL_PROXY_HEADER] === '1';
-  const report = await siteAgentsReport(siteAgentsRead, () => ideAvailabilityWithReason(viaTunnel));
+  const report = await siteAgentsReport(siteAgentsRead, () => siteIdeAvailability(viaTunnel));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(report));
 }

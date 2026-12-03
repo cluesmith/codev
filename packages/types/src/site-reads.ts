@@ -25,7 +25,10 @@ import type { ServedAgentState } from './agent-state.js';
 export interface SiteAgentsReport {
   /** When Tower built this answer (ISO 8601). */
   generatedAt: string;
-  /** Whether the Codev IDE can be opened from this page now. */
+  /**
+   * Whether the Codev IDE can be opened from this page now. Through Codev Cloud this needs the IDE
+   * server to be answering on its port, and that check's answer is held for about 10 s.
+   */
   ide: SiteIdeAvailability;
   /** Every workspace Tower knows, running or not. */
   workspaces: SiteAgentsWorkspace[];
