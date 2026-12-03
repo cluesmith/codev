@@ -197,3 +197,6 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   would blank the tab rather than one figure: guard it when the page wires the line in; a workspace matched by
   its name is not opened by the filter (R8c opens only the ancestors of a match): look at it by eye in the
   phase 9 screenshots.
+- phase_5 closed by porch's force-advance at its 3-iteration ceiling (80aef638f); e1d1bdfe3 (a ruling aborts
+  the decisions read in flight and re-reads at once) was not re-reviewed by codex. Architect's order (3 Dec):
+  list e1d1bdfe3 in the PR body under "not re-reviewed at its phase", so the PR-level review and he look at it.
