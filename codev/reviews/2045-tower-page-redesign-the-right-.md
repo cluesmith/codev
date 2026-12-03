@@ -34,12 +34,17 @@ when the bundle is missing or fails. Nine plan phases, 45 `[Spec 2045]` commits,
   live and keyboard behaviour in a browser, phase 9).
 - [x] **R9** Two icons on every workspace, architect, builder and Decisions row, named, each target
   one tested function; disabled IDE icon with its reason; rows with no terminal keep both
-  (phases 5, 6). **Open for the architect's ruling:** stopped-workspace rows carry no icons (R7
-  lists name, chip and Start; R9 says every workspace row has both). See Deviations.
+  (phases 5, 6). Stopped-workspace rows carry none: the architect ruled (3 Dec, PR review) that a
+  stopped row is name, chips and Start, as the issue says, and R7 and R9 are amended to say so.
 - [x] **R10** `?tab=decisions&item=<id>` on the dashboard, with a stable card anchor (phase 4).
-- [ ] **R11** A builder's worktree as the IDE's folder: the target is built and tested (the IDE
-  icon opens the worktree, locally and under the prefix stand-in), but the hand check on a real
-  workbench is **open**. It needs the owner's Tower, so it waits for the architect's go-ahead.
+- [x] **R11** A builder's worktree as the IDE's folder: the target is built and tested (the IDE
+  icon opens the worktree, locally and under the prefix stand-in), and the hand check on the real
+  workbench passed (3 Dec, with the architect's go-ahead and limits). Opened through the owner's Tower
+  by the page's own mint and `ideTargetUrl`, the workbench took this builder's worktree as its folder:
+  the window is titled `aspir-2045 — Codev`, the Explorer lists the worktree, the Codev sidebar
+  reads "Connected", and it opened in Restricted Mode with no trust prompt and no error. Own
+  Playwright profile; no terminal, extension or setting; nothing started or stopped; screenshot kept
+  local.
 - [x] **R12** `decisionsFile`, `openDecisions`, `decisionsReason` per workspace and
   `spawnedByArchitect` per builder agent in `SiteStatus`, `afx site --json` and `afx site`
   (phases 2, 3).
@@ -61,7 +66,9 @@ when the bundle is missing or fails. Nine plan phases, 45 `[Spec 2045]` commits,
   JS 711,783 → 1,065,093 B raw, **191,826 → 316,696 B gzip**; CSS 7,605 → 51,517 B raw,
   **2,680 → 9,574 B gzip** (phase 6).
 - [x] **R19a** Item content inert: `<script>`, `onerror` and a `javascript:` link proven inert in
-  the Site list under the stand-in's CSP (phases 6, 9).
+  the Site list under the stand-in's CSP (phases 6, 9). The PR review found markup that fetched
+  images outside the workspace route (`<picture>` sources, media, `<table background>`, SVG
+  `<image>`, `<input type=image>`, inline `url()`); the shared renderer now drops it (review).
 - [x] **R19b** The page's own escape hatch: running workspaces as dashboard links, stopped ones
   with Start, shown when the script is missing, has no `site`, or the view fails at mount, update,
   nudge or render (phase 8; Playwright with the script blocked, phases 8 and 9).
@@ -124,9 +131,9 @@ when the bundle is missing or fails. Nine plan phases, 45 `[Spec 2045]` commits,
   mobile checks of Home's cards in `tower-integration` went with the cards; phase 9 covers 360 px.
 - **Phase 9.** None from the plan. Fixes found while doing it: the hatch's focus on a status poll,
   wrapped-row alignment (by eye), and stale docs (below).
-- **Stopped-workspace rows have no icons** (R7 vs R9). The rows follow R7: a stopped workspace has
-  no dashboard to open, and R19b's hatch also links only running ones. Named in the PR for the
-  architect to rule on.
+- **Stopped-workspace rows have no icons.** Built to R7; the architect ruled (PR review, 3 Dec) that
+  R9's "every workspace row" was loose wording, and R7 and R9 now say a stopped row is name, chips
+  and Start.
 - **Not re-reviewed at their phase**: e1d1bdfe3 (phase 5's last fix, landed at porch's
   3-iteration ceiling; listed by the architect's order) and 23e097b02 (Claude's small phase 6
   notes, taken after its approval).
@@ -134,7 +141,10 @@ when the bundle is missing or fails. Nine plan phases, 45 `[Spec 2045]` commits,
 **Adjacent fixes made in place**: `mountSiteManagerPane()`'s first `pane.update` now goes through
 the guarded path (a throwing pane had aborted `mountPanes()`); the hatch no longer drops keyboard
 focus on every status poll; `afx workspace remove`'s dry-run said a workspace "leaves Recent", now
-"is no longer listed"; `testing-guide.md`'s example drove the removed Launch form on port 4100.
+"is no longer listed"; `testing-guide.md`'s example drove the removed Launch form on port 4100; the
+Decisions markdown renderer, shared with the dashboard's tab, let `<picture>` sources, media,
+`<table background>`, SVG `<image>`, `<input type=image>` and inline `url()` styles fetch outside
+the workspace image route (found in the PR review; one test per kind).
 
 ## Consultation Feedback
 
@@ -277,6 +287,22 @@ notes were checked against the tree afterwards; see Lessons.
 - **Round 2**: both APPROVE. Claude's nits (no working builder in the screenshots, `arch.md:2117`)
   → **Addressed** (dff44e45e).
 
+### PR review (Round 1)
+
+- **Codex (REQUEST_CHANGES)**: stopped rows without icons against R9 → **Addressed** by the
+  architect's ruling (R9 amended to running workspaces, R7 and R9 say a stopped row is name, chips
+  and Start, citing the issue's "a row with its name and one Start button"; no code change); R11 open
+  → **Addressed**: the hand check passed with the architect's go-ahead; branch 28 behind `main` and CI
+  unfinished → **Addressed**: `main` merged (clean), checks rerun on the new head; a blank line at a
+  test file's end → **Addressed**.
+- **Claude (APPROVE)**: `<picture><source srcset>` bypasses the image route → **Addressed**, as the
+  whole class (sources, media, track, table background, SVG image, image input, fetching inline
+  styles), one test per kind, each failing without the fix; decision row keys counting ruled
+  duplicates → **Rebutted**: duplicate-id items are read-only problem cards, and no positional key is
+  stable under every edit; expansion entries never pruned → **Rebutted**: pruning would forget a
+  stopped workspace's choices, entries are tiny and a refused write is handled; merge gating → as
+  Codex's; an empty diff file in its lane → **N/A**, noted (Codex's lane read the branch).
+
 ## Lessons Learned
 
 ### What Went Well
@@ -363,9 +389,6 @@ All pre-existing, unrelated to this change, left running; the architect was told
 
 ## Follow-up Items
 
-- **R11**: a hand check that the Codev IDE workbench accepts a builder's worktree as its folder,
-  on the owner's Tower, with the architect's go-ahead.
-- **Architect's ruling**: icons on stopped-workspace rows (R7 vs R9).
 - **Codev Cloud** (not this repository): add `blob:` to `img-src` so decision images load through
   the proxy; confirm the proxy passes `/pane/*`'s `Content-Encoding: gzip` body without
   compressing it again.

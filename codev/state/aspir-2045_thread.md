@@ -439,3 +439,18 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
 - The PR carries the sizes, the contract change, the not-re-reviewed commits (e1d1bdfe3,
   23e097b02), the deviations and the flaky tests. Windows and dashboard-e2e are re-dispatched on the
   PR head, since commits after the green runs touch CSS, docs, a dry-run string and an e2e fixture.
+- PR review, round 1 (PR #2059): codex REQUEST_CHANGES, claude APPROVE.
+  - The architect ruled (3 Dec):
+    - Stopped rows stay name, chips and Start, citing the issue. Spec R7/R9 are amended; no code
+      change.
+    - R11 hand check approved within limits. It passed: the real workbench opened this worktree
+      (`aspir-2045 — Codev`, Explorer listing it, sidebar Connected, Restricted Mode, no prompt and
+      no errors). The Tower page was loaded with every request but its document, status and mint
+      aborted, so no terminal socket reached the live Site Manager. `ide.available` was checked
+      before minting, since the mint would start a stopped server.
+  - Claude's `<picture>` finding was the tip of a class: DOMPurify's default keeps `<source>`
+    src/srcset, video poster/src, audio/track src, table background, SVG image href, image inputs
+    and inline `url()` styles. The shared `decisionsHtml` now drops them (the Decisions tab had the
+    same gap), with one test per kind, all failing without the fix.
+  - `main` merged clean (28 commits). packages/codev build plus 12,206 unit tests green on the
+    merged tree; workspace-views and apps/web green.

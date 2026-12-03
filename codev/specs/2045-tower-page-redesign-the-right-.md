@@ -230,7 +230,9 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
     architect's addition).
     Expanded, each is a row with its name (path as tooltip), an "N decisions" chip when its file
     has open items (R2), and one **Start** button, which starts it as today's Start does; a failed
-    start says why beside the button. This is the only action button on the panel.
+    start says why beside the button. This is the only action button on the panel. A stopped
+    workspace's row is name, chips and Start, with **no open icons**: the issue's "a row with its
+    name and one Start button" (the architect's ruling of 3 Dec, in the PR review).
 - [ ] **R8. States** come from the served agent state through the SDK's helpers, so this page, the
   dashboard and the VS Code sidebar never disagree, shown as a glyph **and** a word, the shapes
   different as well as the colours:
@@ -267,8 +269,8 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
 
 ### The open icons (R9–R11)
 
-- [ ] **R9.** Every workspace, architect and builder row and every Decisions row has the same two
-  icon buttons, in the same order, each with a tooltip and an accessible name naming its target
+- [ ] **R9.** Every running workspace's row, every architect and builder row and every Decisions row
+  has the same two icon buttons, in the same order, each with a tooltip and an accessible name naming its target
   ("Open main's terminal in the dashboard", "Open aspir-2045's worktree in the Codev IDE"):
   1. **Dashboard**: Codev's dashboard for that workspace in another browser tab, at that agent's
      terminal for an architect or builder row (`?tab=architect`, `?tab=architect:<name>`,
@@ -287,6 +289,9 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
     workspace, or the builder's worktree for a builder row.
   - Each target is one small, separately tested function, so a third surface or a change of target
     is a local change.
+  - A stopped workspace's row has no open icons: it is name, chips and Start (R7). "Every workspace
+    row" in the first draft was loose wording; the issue gives a stopped row only its name and one
+    Start button (the architect's ruling of 3 Dec, in the PR review).
 - [ ] **R10.** The dashboard accepts `?tab=decisions&item=<id>`: it opens the Decisions tab and,
   once the tab's first document has arrived, scrolls that item's card into view and focuses it.
   The shared card carries a stable anchor derived from its item id for this (today its ids come
