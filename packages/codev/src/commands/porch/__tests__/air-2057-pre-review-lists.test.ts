@@ -163,12 +163,21 @@ describe('#2057 — the list files are the issue\'s text', () => {
     }
   }
 
-  it('the trees differ only on the permitted lines', () => {
+  it('the trees differ on disk only by the permitted wording', () => {
+    // Read both files: applying the permitted rewording to codev/'s copy must yield the
+    // skeleton's byte for byte, and every permitted rewording must change a line.
     for (const kind of ['spec', 'plan', 'implement'] as const) {
-      const ours = section(kind, 'codev').split('\n');
-      const theirs = section(kind, 'codev-skeleton').split('\n');
-      const differing = ours.flatMap((line, i) => (line === theirs[i] ? [] : [line.split('.')[0]]));
-      expect(differing, kind).toEqual(Object.keys(SKELETON_WORDING[kind]));
+      const read = (tree: Tree) =>
+        fs.readFileSync(path.join(repoRoot, tree, 'protocols', `pre-review-${kind}.md`), 'utf-8').split('\n');
+      const reworded = new Set<string>();
+      const ours = read('codev').map(line => {
+        const permitted = SKELETON_WORDING[kind][Number(line.split('.')[0])];
+        if (permitted === undefined || permitted === line) return line;
+        reworded.add(line.split('.')[0]);
+        return permitted;
+      });
+      expect(ours.join('\n'), kind).toBe(read('codev-skeleton').join('\n'));
+      expect([...reworded], kind).toEqual(Object.keys(SKELETON_WORDING[kind]));
     }
   });
 });
@@ -208,16 +217,46 @@ describe('#2057 — every shipped prompt renders through porch with the right li
         // part of the template. PIR's prompts have neither heading: the list precedes "## Process",
         // the steps that end in `porch done`.
         const at = headingAt(prompt, HEADING);
-        const mustBeTrue = headingAt(prompt, '## What must be true when you finish');
-        if (mustBeTrue >= 0) expect(at).toBeGreaterThan(mustBeTrue);
         for (const later of ['## Output', '## When you finish', '## Process']) {
           const next = headingAt(prompt, later);
           if (next >= 0) expect(at, `${rel}: list must precede ${later}`).toBeLessThan(next);
         }
-        if (proto === 'pir') expect(headingAt(prompt, '## Process')).toBeGreaterThan(at);
+        if (proto === 'pir') {
+          expect(headingAt(prompt, '## Process')).toBeGreaterThan(at);
+        } else {
+          // Unconditional: renaming the heading must fail here, not quietly skip the order check.
+          const mustBeTrue = headingAt(prompt, '## What must be true when you finish');
+          expect(mustBeTrue, `${rel}: "What must be true when you finish" heading`).toBeGreaterThanOrEqual(0);
+          expect(at).toBeGreaterThan(mustBeTrue);
+        }
       });
     });
   }
+});
+
+describe('#2057 — the reviewers\' prompts are unchanged (one change at a time)', () => {
+  /** Every consult-type, protocol-specific or shared, in both trees. */
+  const consultTypes = TREES.flatMap(tree => {
+    const root = path.join(repoRoot, tree);
+    const protocolsDir = path.join(root, 'protocols');
+    const dirs = [
+      path.join(root, 'consult-types'),
+      ...fs.readdirSync(protocolsDir, { withFileTypes: true })
+        .filter(d => d.isDirectory())
+        .map(d => path.join(protocolsDir, d.name, 'consult-types')),
+    ].filter(d => fs.existsSync(d));
+    return dirs.flatMap(d => fs.readdirSync(d).filter(f => f.endsWith('.md')).map(f => path.join(d, f)));
+  });
+
+  it('found the consult-types', () => {
+    expect(consultTypes.length).toBeGreaterThan(0);
+  });
+
+  it.each(consultTypes.map(f => [path.relative(repoRoot, f)]))('%s carries no list', (rel) => {
+    const content = fs.readFileSync(path.join(repoRoot, rel), 'utf-8');
+    expect(content).not.toContain(HEADING);
+    expect(content).not.toContain('pre-review-');
+  });
 });
 
 describe('#2057 — a project with no local protocols gets the skeleton\'s lists (pnpm build)', () => {
