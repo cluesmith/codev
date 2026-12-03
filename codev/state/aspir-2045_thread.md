@@ -260,3 +260,17 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   `filePath` equal to `open.path`; a test drives the Decisions and tree error boundaries. Kept by design:
   the per-workspace hosts and document callbacks live for the page's life, like the workspace's draft
   store (bounded by the workspaces seen).
+- phase_7 (R19c, pane files hashed, cached, gzipped). New `servers/pane-assets.ts`: `PaneAssets` holds each
+  pane file's bytes, hash (SHA-256, 16 hex) and gzip, made once per version (mtime, size, inode; one
+  `stat` a request), so a rebuilt pane is noticed without a Tower restart. The route answers `?v=<current
+  hash>` immutable and anything else no-cache, gzips when Accept-Encoding allows (q-values honoured, `*`
+  too), always `Vary: Accept-Encoding` (kept beside the front door's `Vary: Origin`), sets
+  Content-Length, no ETag, never 304/204. The landing page's two quoted references (`"pane/<name>"`) are
+  rewritten to carry `?v=`; the prose mention in tower.html is left alone. A missing file leaves its
+  reference bare (404 as before); a file that exists but cannot be read leaves it bare too, is logged, and
+  its route answers a plain 500 that does not print the path (the route is keyless). Before, any read
+  error was a 404. Choice of shape: a module-level map of `PaneAssets` by pane directory in
+  tower-routes, rather than a new `RouteContext` field every test context would have to carry.
+  The two Playwright `page.route('**/pane/site-manager-pane.js')` globs in spec-2041-two-pane would no
+  longer match the hashed URL (a glob sees the query); they are a regex now. Phase 9 adds both encodings
+  through the prefix stand-in.

@@ -65,7 +65,9 @@ import {
   serveStaticFile,
   persistableCommand,
   logSessionIdentity,
+  MIME_TYPES,
 } from './tower-utils.js';
+import { PaneAssets, acceptsGzip, PANE_IMMUTABLE_CACHE } from './pane-assets.js';
 import { handleTunnelEndpoint } from './tower-tunnel.js';
 import { TUNNEL_PROXY_HEADER } from '../lib/tunnel-client.js';
 import { logSafe } from '../utils/log-safe.js';
@@ -664,14 +666,31 @@ export async function handleRequest(
 // Global route handlers
 // ============================================================================
 
+/** One `PaneAssets` per built pane directory: one in a running Tower. */
+const paneAssetsByDir = new Map<string, PaneAssets>();
+
+function paneAssetsFor(ctx: RouteContext): PaneAssets {
+  const paneDir = path.join(ctx.reactDashboardPath, 'pane');
+  let assets = paneAssetsByDir.get(paneDir);
+  if (!assets) {
+    assets = new PaneAssets(paneDir);
+    paneAssetsByDir.set(paneDir, assets);
+  }
+  return assets;
+}
+
 /**
  * `GET /pane/<name>` (Spec 2041): the Site Manager pane's script or stylesheet, built into
  * `dashboard-dist/pane/` beside the dashboard. Only the names in `PANE_FILES` are served, so no
  * part of a request's path reaches the filesystem; anything else is 404, as is a pane that was
  * never built (a source checkout without a dashboard build), which the landing page reports.
- * Any other method is 405. The names are stable across versions (unlike the dashboard's hashed
- * assets), so each is sent with `Cache-Control: no-cache`: a browser re-checks it rather than run a
- * cached pane from before an upgrade.
+ * Any other method is 405.
+ *
+ * Caching (Spec 2045 R19c): the landing page asks for each file at `?v=<hash of its bytes>`. That
+ * URL answers `immutable`; a bare or stale one answers `no-cache`, so a page from before an upgrade
+ * never pins new bytes under an old URL. The answer is gzipped when the request accepts it, from a
+ * gzip made once per version of the file, and always carries `Vary: Accept-Encoding`. It is never
+ * a 304 or a 204: the cloud's proxy cannot pass either.
  */
 function handlePaneRoute(req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: RouteContext): void {
   if (req.method !== 'GET') {
@@ -680,9 +699,54 @@ function handlePaneRoute(req: http.IncomingMessage, res: http.ServerResponse, ur
     return;
   }
   const name = url.pathname.slice(PANE_ROUTE_PREFIX.length);
-  if (PANE_FILES.has(name) && serveStaticFile(path.join(ctx.reactDashboardPath, 'pane', name), res, { 'Cache-Control': 'no-cache' })) return;
-  res.writeHead(404, { 'Content-Type': 'text/plain' });
-  res.end('Not found');
+  let asset: ReturnType<PaneAssets['get']>;
+  try {
+    asset = paneAssetsFor(ctx).get(name);
+  } catch (err) {
+    // Logged with its path; answered without it, since this route is keyless.
+    ctx.log('ERROR', `Pane file ${name} could not be read: ${(err as Error).message}`);
+    res.writeHead(500, { 'Content-Type': 'text/plain' });
+    res.end('Pane file could not be read');
+    return;
+  }
+  if (!asset) {
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('Not found');
+    return;
+  }
+  const gzip = acceptsGzip(req.headers['accept-encoding']);
+  const body = gzip ? asset.gzip : asset.plain;
+  // The front door may already vary on Origin (an allowlisted CORS origin); keep it.
+  const varyOn = res.getHeader('Vary');
+  res.writeHead(200, {
+    'Content-Type': MIME_TYPES[path.extname(name)],
+    'Content-Length': body.length,
+    'Cache-Control': url.searchParams.get('v') === asset.hash ? PANE_IMMUTABLE_CACHE : 'no-cache',
+    Vary: varyOn ? `${String(varyOn)}, Accept-Encoding` : 'Accept-Encoding',
+    ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
+  });
+  res.end(body);
+}
+
+/**
+ * The landing page with each pane file's reference carrying its current hash (Spec 2045 R19c), so
+ * the browser keeps that version for good and fetches again only when the bytes change. A pane
+ * file that is missing, or cannot be read, leaves its reference bare: the page's missing-script
+ * handling then applies, as before.
+ */
+function withPaneVersions(html: string, ctx: RouteContext): string {
+  let page = html;
+  for (const name of PANE_FILES) {
+    let asset: ReturnType<PaneAssets['get']>;
+    try {
+      asset = paneAssetsFor(ctx).get(name);
+    } catch (err) {
+      ctx.log('WARN', `Pane file ${name} could not be read; the landing page references it bare: ${(err as Error).message}`);
+      continue;
+    }
+    if (asset) page = page.replaceAll(`"pane/${name}"`, `"pane/${name}?v=${asset.hash}"`);
+  }
+  return page;
 }
 
 /**
@@ -3629,7 +3693,7 @@ function handleDashboard(res: http.ServerResponse, ctx: RouteContext): void {
 
   try {
     const template = fs.readFileSync(ctx.templatePath, 'utf-8');
-    sendKeyInjectedHtml(res, template);
+    sendKeyInjectedHtml(res, withPaneVersions(template, ctx));
   } catch (err) {
     res.writeHead(500, { 'Content-Type': 'text/plain' });
     res.end('Error loading template: ' + (err as Error).message);

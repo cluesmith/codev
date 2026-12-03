@@ -31,6 +31,8 @@ let MADE: Workspaces | undefined;
 let WORKSPACES: string[] = [];
 let OFF: OffTower;
 const NARROW = { width: 390, height: 844 };
+/** The pane's script, bare or at its hashed URL (Spec 2045 R19c): a glob would not match the query. */
+const PANE_SCRIPT_URL = /\/pane\/site-manager-pane\.js(\?|$)/;
 
 function b64url(value: string): string {
   return Buffer.from(value).toString('base64url');
@@ -372,7 +374,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
   });
 
   test("without the pane's script the left pane says how to reach the Site Manager, and the right pane works", async ({ page }) => {
-    await page.route('**/pane/site-manager-pane.js', (route) => route.fulfill({ status: 404, body: 'not found' }));
+    await page.route(PANE_SCRIPT_URL, (route) => route.fulfill({ status: 404, body: 'not found' }));
     await openTower(page);
     const missing = page.locator('#site-manager-missing');
     await expect(missing).toBeVisible();
@@ -384,7 +386,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
   });
 
   test("a pane whose update throws cannot take the right pane down: the left pane says how to reach the Site Manager", async ({ page }) => {
-    await page.route('**/pane/site-manager-pane.js', (route) => route.fulfill({
+    await page.route(PANE_SCRIPT_URL, (route) => route.fulfill({
       contentType: 'text/javascript',
       body: 'window.codevSiteManagerPane = { mount() {}, update() { throw new Error("test: update failed"); } };',
     }));
