@@ -42,7 +42,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-02T21:50:32.196Z'
-updated_at: '2026-12-03T20:43:45.256Z'
+updated_at: '2026-12-03T20:50:40.729Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     at: '2026-12-02T22:59:26.736Z'
@@ -82,4 +82,6 @@ pr_history:
     pr_number: 2059
     branch: builder/aspir-2045
     created_at: '2026-12-03T06:33:23.843Z'
+    merged: true
+    merged_at: '2026-12-03T20:50:40.728Z'
 pr_ready_for_human: false
