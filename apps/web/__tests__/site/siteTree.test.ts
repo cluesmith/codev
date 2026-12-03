@@ -239,6 +239,17 @@ describe('workspace rows (R5)', () => {
     expect(quiet).toMatchObject({ decisionsChip: '1 decision', askingChip: null });
   });
 
+  it('leaves folded (finished) builders out of its asking, working and activity figures', () => {
+    const ws = only(tree([workspace('codev', {
+      architects: [architect('main', { agentState: served('idle', { since: ago(3 * DAY) }) })],
+      builders: [
+        builder('done-ask', { phase: 'verified', protocolPhase: 'verified', agentState: served('needs-input') }),
+        builder('done-work', { phase: 'complete', protocolPhase: 'complete' }),
+      ],
+    })]));
+    expect(ws).toMatchObject({ asking: 0, askingChip: null, working: false, activityAt: NOW - 3 * DAY, idle: 'idle 3 d' });
+  });
+
   it('says "idle 2 d" when none of its agents works and its activity is a day old', () => {
     const idle = only(tree([workspace('mobile', {
       architects: [architect('main', { agentState: served('idle', { since: ago(2 * DAY + HOUR) }), lastDataAt: ago(2 * DAY + HOUR) })],

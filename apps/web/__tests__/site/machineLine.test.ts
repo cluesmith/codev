@@ -91,6 +91,11 @@ describe('thresholds', () => {
     expect(disk).toMatchObject({ text: 'Disk 9.5 GB free on /small', tone: 'warning', detail: '1 more volume low on space' });
   });
 
+  it('names a volume under 10 GB free whose size is not known', () => {
+    expect(warnings(line({}, { volumes: [volume('/Users/dev', 148), { ...volume('/Volumes/y', 3), total: null }] })))
+      .toEqual(['Disk 3 GB free on /Volumes/y']);
+  });
+
   it('leaves a volume at the thresholds alone', () => {
     expect(warnings(line({}, { volumes: [volume('/v', 10, 200)] }))).toEqual([]);
   });
@@ -118,6 +123,9 @@ describe('thresholds', () => {
     expect(warnings(line({ cloud: { registered: true, state: 'connected' } }))).toEqual([]);
     expect(warnings(line({ cloud: { registered: true, state: 'connecting' } }))).toEqual([]);
     expect(warnings(line({ cloud: { registered: false, state: 'disconnected' } }))).toEqual([]);
+    // Silent, as the page header is: a status that could not be read, and a deregistered Tower.
+    expect(warnings(line({ cloud: { registered: true, state: 'error' } }))).toEqual([]);
+    expect(warnings(line({ cloud: { registered: false, state: 'deregistered' } }))).toEqual([]);
   });
 
   it("carries the Peers panel's tunnel and clock warnings", () => {
@@ -149,12 +157,12 @@ describe('figures that cannot be read', () => {
     expect(l.figures.find((f) => f.key === 'harnesses')).toEqual({ key: 'harnesses', text: 'Harnesses not checked', tone: 'unknown', detail: reason });
   });
 
-  it('say when a harness is installed but its sign-in is not known, and when none is installed', () => {
+  it('say when a harness is installed but its sign-in is not known, and leave out every one not installed', () => {
     const l = line({}, { harnesses: [harness('claude', true, true), harness('opencode', true, null, 'not checked for opencode')] });
     expect(l.figures.filter((f) => f.key.startsWith('harness')).map((f) => [f.text, f.tone]))
       .toEqual([['Harnesses claude signed in', 'normal'], ['opencode sign-in not known', 'unknown']]);
     const none = line({}, { harnesses: [harness('claude', false, null), harness('codex', false, null)] });
-    expect(texts(none)).toContain('No harness installed');
+    expect(none.figures.some((f) => f.key.startsWith('harness'))).toBe(false);
   });
 });
 

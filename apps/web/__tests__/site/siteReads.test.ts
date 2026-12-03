@@ -9,8 +9,6 @@ import {
   DECISIONS_POLL_MS,
   READ_TIMEOUT_MS,
   createSiteReads,
-  isSiteAgentsReport,
-  isSiteDecisionsReport,
   readProblem,
   readProblemText,
 } from '../../src/site/siteReads.js';
@@ -150,6 +148,19 @@ describe('the agents read', () => {
     expect(callsTo(fetch, 'agents')).toBe(2);
     await vi.advanceTimersByTimeAsync(AGENTS_BACKSTOP_MS);
     expect(callsTo(fetch, 'agents')).toBe(3);
+  });
+
+  it('aborts the reads on their way when stopped', async () => {
+    const control = controlledFetch();
+    const r = make(control.fetch);
+    r.start();
+    r.setSiteShown(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(control.calls).toHaveLength(2);
+    r.stop();
+    expect(control.calls.map((c) => c.init.signal?.aborted)).toEqual([true, true]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.getState()).toMatchObject({ agents: { data: null, failure: null }, decisions: { data: null, failure: null }, unreachable: null });
   });
 
   it('drops an answer that arrives after stop, and reads afresh on a new start', async () => {
@@ -339,17 +350,17 @@ describe('failures (R13a)', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(r2.getState().agents.failure).toMatchObject({ kind: 'malformed', reason: "Tower's answer was not in the expected form" });
   });
-});
 
-describe('contract checks', () => {
-  it('accept the reports and refuse what the views could not use', () => {
-    expect(isSiteAgentsReport(AGENTS)).toBe(true);
-    expect(isSiteDecisionsReport(DECISIONS)).toBe(true);
-    expect(isSiteDecisionsReport(decisionsReport([decisionsWorkspace('x', [], { open: null })]))).toBe(true);
-    expect(isSiteAgentsReport({ ...AGENTS, ide: null })).toBe(false);
-    expect(isSiteAgentsReport({ ...AGENTS, workspaces: [{ path: '/x', name: 'x', running: true }] })).toBe(false);
-    expect(isSiteDecisionsReport({ ...DECISIONS, workspaces: [{ path: '/x', name: 'x', open: { items: 'no' } }] })).toBe(false);
-    expect(isSiteDecisionsReport(null)).toBe(false);
+  it('refuses an answer with a bad entry inside it, keeping the last good data', async () => {
+    let bad = false;
+    const broken = agentsReport([workspace('codev', { architects: [null as never] })]);
+    const r = make(answeringFetch((url) => json(url.endsWith('agents') ? (bad ? broken : AGENTS) : DECISIONS)));
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    bad = true;
+    r.nudge();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(r.getState().agents).toMatchObject({ data: AGENTS, failure: { kind: 'malformed' } });
   });
 });
 

@@ -18,6 +18,7 @@
  */
 
 import type { SiteAgentsReport, SiteDecisionsReport } from '@cluesmith/codev-types';
+import { isSiteAgentsReport, isSiteDecisionsReport } from './reportShapes.js';
 
 /** At most one agents read per this long, however many nudges arrive. */
 export const AGENTS_MIN_INTERVAL_MS = 1000;
@@ -82,7 +83,7 @@ export interface SiteReads {
   subscribe(listener: () => void): () => void;
   /** Read the agents now and keep both reads current; again after a `stop`. */
   start(): void;
-  /** Stop every timer; an answer still on its way is dropped. */
+  /** Stop every timer, and abort the reads on their way: their answers are dropped. */
   stop(): void;
   /** An event arrived on the page's stream: the agents may have changed. */
   nudge(): void;
@@ -109,29 +110,6 @@ const globalTimers: SiteTimers = {
 
 type ReadResult<T> = { ok: true; data: T } | { ok: false; kind: ReadFailureKind; reason: string };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function isWorkspaceList(value: unknown, check: (w: Record<string, unknown>) => boolean): boolean {
-  return Array.isArray(value) && value.every((w) => isRecord(w) && typeof w.path === 'string' && typeof w.name === 'string' && check(w));
-}
-
-/** The agents read's shape, as far as the tree relies on it. */
-export function isSiteAgentsReport(body: unknown): body is SiteAgentsReport {
-  return isRecord(body)
-    && typeof body.generatedAt === 'string'
-    && isRecord(body.ide) && typeof body.ide.available === 'boolean'
-    && isWorkspaceList(body.workspaces, (w) => typeof w.running === 'boolean' && Array.isArray(w.architects) && Array.isArray(w.builders));
-}
-
-/** The decisions read's shape, as far as the list relies on it. */
-export function isSiteDecisionsReport(body: unknown): body is SiteDecisionsReport {
-  return isRecord(body)
-    && typeof body.generatedAt === 'string'
-    && isWorkspaceList(body.workspaces, (w) => w.open === null || (isRecord(w.open) && Array.isArray(w.open.items) && Array.isArray(w.open.problems)));
-}
-
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -154,8 +132,12 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
     for (const listener of listeners) listener();
   }
 
+  /** The reads on their way, aborted by `stop` (their answers would be dropped in any case). */
+  const inFlight = new Set<AbortController>();
+
   async function read<T>(path: string, isValid: (body: unknown) => body is T): Promise<ReadResult<T>> {
     const controller = new AbortController();
+    inFlight.add(controller);
     const timeout = timers.setTimeout(() => controller.abort(), READ_TIMEOUT_MS);
     try {
       let response: Response;
@@ -180,6 +162,7 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
       return { ok: true, data: body };
     } finally {
       timers.clearTimeout(timeout);
+      inFlight.delete(controller);
     }
   }
 
@@ -322,6 +305,7 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
       decisionsWanted = false;
       unsubscribeVisibility?.();
       unsubscribeVisibility = null;
+      for (const controller of inFlight) controller.abort();
     },
     nudge() {
       agentsWanted = true;

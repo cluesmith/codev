@@ -259,8 +259,7 @@ function prChip(b: SiteBuilderRow): SitePrChip | null {
   return { ...b.pr, text: `PR #${b.pr.number}${mark}` };
 }
 
-function builderNode(path: string, b: SiteBuilderRow, now: number): SiteBuilderNode {
-  const reading = siteActivityState(b.agentState, b.lastDataAt, now);
+function builderNode(path: string, b: SiteBuilderRow, reading: SiteActivityReading, now: number): SiteBuilderNode {
   const status = agentStatus(reading, now);
   return {
     kind: 'builder',
@@ -284,15 +283,21 @@ function builderNode(path: string, b: SiteBuilderRow, now: number): SiteBuilderN
   };
 }
 
+/** A live architect's row with its reading, computed once per tree. */
+interface LiveArchitect {
+  row: SiteArchitectRow;
+  reading: SiteActivityReading;
+}
+
 function architectNode(
   path: string,
   name: string | null,
-  live: SiteArchitectRow | null,
+  live: LiveArchitect | null,
   builders: SiteBuilderNode[],
   now: number,
 ): SiteArchitectNode {
   const status = live !== null
-    ? agentStatus(siteActivityState(live.agentState, live.lastDataAt, now), now)
+    ? agentStatus(live.reading, now)
     : name === null ? null : STOPPED_ARCHITECT_STATUS;
   const orderFacts = (b: SiteBuilderNode) => ({ id: b.id, activity: b.status.activity, atGate: b.gate !== null });
   const active = builders.filter((b) => !b.finished).sort((a, b) => compareBuilders(orderFacts(a), orderFacts(b)));
@@ -302,7 +307,7 @@ function architectNode(
     key: siteRowKey.architect(path, name),
     name,
     running: live !== null,
-    tabId: live?.tabId ?? null,
+    tabId: live?.row.tabId ?? null,
     status,
     hasTerminal: live !== null && status?.activity !== 'exited',
     builders: active,
@@ -319,8 +324,12 @@ function architectNode(
  * "no architect" when `main` is not running. A recorded owner that is not running: under a row for
  * that name, in the Stopped state.
  */
-function architectNodes(ws: SiteAgentsWorkspace, builders: SiteBuilderNode[], now: number): SiteArchitectNode[] {
-  const live = new Map(ws.architects.map((a) => [a.name, a]));
+function architectNodes(
+  ws: SiteAgentsWorkspace,
+  live: ReadonlyMap<string, LiveArchitect>,
+  builders: SiteBuilderNode[],
+  now: number,
+): SiteArchitectNode[] {
   const owned = new Map<string | null, SiteBuilderNode[]>();
   for (const a of ws.architects) owned.set(a.name, []);
   ws.builders.forEach((row, index) => {
@@ -335,10 +344,14 @@ function architectNodes(ws: SiteAgentsWorkspace, builders: SiteBuilderNode[], no
 }
 
 function runningWorkspaceNode(ws: SiteAgentsWorkspace, decisions: number, now: number): SiteWorkspaceNode {
-  const builders = ws.builders.map((b) => builderNode(ws.path, b, now));
+  const live = new Map(ws.architects.map((row) => [row.name, { row, reading: siteActivityState(row.agentState, row.lastDataAt, now) }]));
+  const builderReadings = ws.builders.map((b) => siteActivityState(b.agentState, b.lastDataAt, now));
+  const builders = ws.builders.map((b, i) => builderNode(ws.path, b, builderReadings[i], now));
+  // The workspace's own figures (asking, working, activity) are its rows on show: a finished builder
+  // is folded away, so it neither puts "1 asking" on the row nor opens it with nothing to see.
   const readings = [
-    ...ws.architects.map((a) => siteActivityState(a.agentState, a.lastDataAt, now)),
-    ...ws.builders.map((b) => siteActivityState(b.agentState, b.lastDataAt, now)),
+    ...[...live.values()].map((a) => a.reading),
+    ...builderReadings.filter((_, i) => !builders[i].finished),
   ];
   const asking = readings.filter((r) => r.state === 'asking').length;
   const working = readings.some((r) => r.state === 'working');
@@ -360,7 +373,7 @@ function runningWorkspaceNode(ws: SiteAgentsWorkspace, decisions: number, now: n
     activityAt,
     idle: idleAge === null ? null : `idle ${idleAge}`,
     error: ws.error,
-    architects: architectNodes(ws, builders, now),
+    architects: architectNodes(ws, live, builders, now),
   };
 }
 

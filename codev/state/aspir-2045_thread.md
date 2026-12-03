@@ -163,3 +163,15 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
     and at once after a ruling, dropping an answer that started before it. "Unreachable" is said once:
     the latest read of either kind reached nothing; any answer, even an error, clears it.
   - IDE targets are the folder handed to the page's own `openIde` (cookie mint and URI form stay there).
+- phase_5 review (codex REQUEST_CHANGES, claude APPROVE). Codex: the reads checked only the outer shape,
+  so a bad nested entry (`architects: [null]`) would throw inside the models; now `reportShapes.ts`
+  checks every field the models read, and a bad entry is a malformed read (last good data kept).
+  "No harness installed" removed: R1 leaves out every harness not installed. Claude's notes taken in
+  place: each agent's reading computed once per tree; folded (finished) builders no longer count toward
+  a workspace's asking, working or activity (no "1 asking" chip with nothing to see); the 10 GB disk rule
+  no longer needs the volume's size; the cloud states that stay silent (`error`, `deregistered`) are
+  named and tested; `stop()` aborts reads in flight. Told the architect that asking rows use
+  `describeNeedsInput`'s words (R8), not the mockup's "wants permission:"; no answer needed unless he
+  wants the helper changed.
+  For phase 6: R13a's once-only "unreachable" needs the event stream down as well as a failed read. The
+  reads module sees only the reads, so the view combines its `unreachable` with the page's stream state.

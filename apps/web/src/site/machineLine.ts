@@ -103,9 +103,11 @@ function memoryFigure(site: SiteStatus): MachineFigure {
   return figure('memory', `Memory ${formatSize(available)} available`);
 }
 
-function isLowVolume(v: SiteVolume): v is SiteVolume & { free: number; total: number } {
-  if (v.free === null || v.total === null) return false;
-  return v.free < MACHINE_THRESHOLDS.diskFreeBytes || v.free < v.total * MACHINE_THRESHOLDS.diskFreeFraction;
+/** Under 10 GB free (whatever its size), or under 5% of its size when that is known. */
+function isLowVolume(v: SiteVolume): v is SiteVolume & { free: number } {
+  if (v.free === null) return false;
+  if (v.free < MACHINE_THRESHOLDS.diskFreeBytes) return true;
+  return v.total !== null && v.free < v.total * MACHINE_THRESHOLDS.diskFreeFraction;
 }
 
 /** The lowest free disk; a low one, when any is, named with its path. */
@@ -137,8 +139,8 @@ function harnessFigures(harnesses: readonly SiteHarness[]): MachineFigure[] {
   if (harnesses.length > 0 && harnesses.every((h) => h.installed === null)) {
     return [figure('harnesses', 'Harnesses not checked', 'unknown', harnesses[0].reason)];
   }
+  // Harnesses not installed are left out, every one of them included (R1).
   const installed = harnesses.filter((h) => h.installed === true);
-  if (installed.length === 0) return [figure('harnesses', 'No harness installed', 'unknown')];
   const figures: MachineFigure[] = [];
   const signedIn = installed.filter((h) => h.signedIn === true).map((h) => h.name);
   if (signedIn.length > 0) figures.push(figure('harnesses', `Harnesses ${signedIn.join(', ')} signed in`));
@@ -149,6 +151,12 @@ function harnessFigures(harnesses: readonly SiteHarness[]): MachineFigure[] {
   return figures;
 }
 
+/**
+ * The states of a registered Tower's tunnel that warn. The others are silent here, as in the page
+ * header: `connected` and `connecting` are well; `error` means the status itself could not be read
+ * (the header shows nothing then either); `deregistered` arrives with `registered: false` and the
+ * header's own Connect control.
+ */
 const CLOUD_TROUBLE: Partial<Record<TunnelStatus['state'], string>> = {
   disconnected: 'Codev Cloud disconnected',
   auth_failed: 'Codev Cloud disconnected: auth failed',
