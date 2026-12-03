@@ -18,14 +18,15 @@
  */
 
 import type { SiteAgentsReport, SiteDecisionsReport } from '@cluesmith/codev-types';
+import { DECISIONS_POLL_MS } from '@cluesmith/codev-workspace-views';
 import { isSiteAgentsReport, isSiteDecisionsReport } from './reportShapes.js';
 
 /** At most one agents read per this long, however many nudges arrive. */
 export const AGENTS_MIN_INTERVAL_MS = 1000;
 /** The agents read's backstop: a read this long after the last, whatever the stream says. */
 export const AGENTS_BACKSTOP_MS = 15_000;
-/** The decisions read's cadence while shown: the Decisions tab's own (`DECISIONS_POLL_MS` in workspace-views). */
-export const DECISIONS_POLL_MS = 2000;
+/** The decisions read's cadence while shown: the Decisions tab's own. */
+export { DECISIONS_POLL_MS };
 /** A read with no complete answer by then has failed. */
 export const READ_TIMEOUT_MS = 10_000;
 

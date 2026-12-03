@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
-import type { ReactNode } from 'react';
-import type { DecisionsDocument, DecisionsFileProblem } from '@cluesmith/codev-types';
+import type { DecisionsDocument } from '@cluesmith/codev-types';
 import { useDecisions } from '../hooks/useDecisions.js';
 import type { DecisionsViewHost } from '../host.js';
 import { DecisionCard, decisionCardDomId, decisionCardKeys } from './decisions/DecisionCard.js';
 import { DecisionsMarkdown } from './decisions/DecisionsMarkdown.js';
+import { DECISIONS_FILE_PROBLEM_TEXT } from './decisions/fileProblems.js';
 import { HeldDrafts } from './decisions/HeldDrafts.js';
 import { DecisionsHostProvider } from './decisions/HostContext.js';
 import { useRulingState } from './decisions/rulingState.js';
@@ -26,18 +26,12 @@ interface DecisionsViewProps {
   onFocusItemConsumed?: () => void;
 }
 
-const FILE_PROBLEM_TEXT: Record<DecisionsFileProblem, ReactNode> = {
-  'open-missing': <>This file has no <code>## Open</code> section, so there is nothing to rule on.</>,
-  'open-multiple': <>This file has more than one <code>## Open</code> section. Every item is read-only until there is one.</>,
-  'ruled-multiple': <>This file has more than one <code>## Ruled</code> section; only the first is read.</>,
-};
-
 function DecisionsBody({ doc, ruling, handlers }: { doc: DecisionsDocument; ruling: RulingState; handlers: RulingHandlers }) {
   const keys = decisionCardKeys(doc.items);
   return (
     <>
       {doc.problems.map(problem => (
-        <div key={problem} className="decisions-notice" role="status">{FILE_PROBLEM_TEXT[problem]}</div>
+        <div key={problem} className="decisions-notice" role="status">{DECISIONS_FILE_PROBLEM_TEXT[problem]}</div>
       ))}
       {doc.items.length > 0 ? (
         <div className="decisions-cards">

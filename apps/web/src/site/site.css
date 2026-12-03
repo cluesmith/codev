@@ -1,0 +1,640 @@
+/*
+ * Spec 2045: the Tower page's Site tab. Every rule is scoped to .codev-site, so the page keeps its
+ * own styles (a test checks the built stylesheet against the classes tower.html uses).
+ *
+ * The palette is the architect's mockup's, on the page's dark background. Colours are tokens, and
+ * the contrast test (R20) reads them from here:
+ * - text: --site-fg*, --site-link, --site-accent, --site-working, --site-attention, --site-error;
+ *   each at least 4.5:1 against every --site-bg-* surface below, except the two tints (the card
+ *   writes an item's id in the accent);
+ * - the tints carry only their own status text: --site-bg-notice the attention colour,
+ *   --site-bg-error the error colour;
+ * - --site-on-accent is text on --site-accent and --site-accent-hover only (the Submit button).
+ * Every `color` here is a text token and every `background` a surface token, so nothing escapes it.
+ * The one exception is a state glyph's fill: a shape with no text on it, in a text colour (which
+ * is past the 3:1 a shape needs, being past 4.5:1).
+ *
+ * The shared Decisions card (workspace-views/styles.css) reads --codev-wv-* tokens; they are mapped
+ * to this palette below, so the card is checked by the same test.
+ */
+
+.codev-site {
+  --site-bg: #1a1a1a;
+  --site-bg-raised: #222222;
+  --site-bg-control: #1d1d1d;
+  --site-bg-tertiary: #2a2a2a;
+  --site-bg-card: #252525;
+  --site-bg-decisions: #1b2230;
+  --site-bg-attention: #3a2c12;
+  --site-bg-hover: #333333;
+  --site-bg-notice: #3a3329;
+  --site-bg-error: #3a2d2d;
+
+  --site-fg: #e8e8e8;
+  --site-fg-secondary: #a3a3a3;
+  --site-fg-muted: #9e9e9e;
+  --site-link: #6aa5f8;
+  --site-working: #3fcf7a;
+  --site-attention: #f2b04a;
+  --site-error: #f87171;
+
+  --site-accent: #6aa5f8;
+  --site-accent-hover: #9cc4ff;
+  --site-on-accent: #10151c;
+
+  --site-border: #343434;
+  --site-border-soft: #2c2c2c;
+  --site-border-decisions: #3b4a63;
+  /* A field's edge, at least 3:1 against the page (WCAG 1.4.11). */
+  --site-border-field: #6b6b6b;
+
+  --site-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --site-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* The indent of each level of the tree. */
+  --site-indent: 28px;
+
+  /* The shared Decisions card's tokens (workspace-views/styles.css), mapped to this palette. */
+  --codev-wv-bg: var(--site-bg);
+  --codev-wv-bg-secondary: var(--site-bg-card);
+  --codev-wv-bg-tertiary: var(--site-bg-tertiary);
+  --codev-wv-bg-hover: var(--site-bg-hover);
+  --codev-wv-fg: var(--site-fg);
+  --codev-wv-fg-secondary: var(--site-fg-secondary);
+  --codev-wv-fg-muted: var(--site-fg-muted);
+  --codev-wv-border: var(--site-border);
+  --codev-wv-accent: var(--site-accent);
+  --codev-wv-accent-hover: var(--site-accent-hover);
+  --codev-wv-on-accent: var(--site-on-accent);
+  --codev-wv-link: var(--site-link);
+  --codev-wv-font-family: var(--site-font);
+  --codev-wv-font-mono: var(--site-font-mono);
+  --codev-wv-status-active: var(--site-working);
+  --codev-wv-status-waiting: var(--site-attention);
+  --codev-wv-status-error: var(--site-error);
+  --codev-wv-status-waiting-tint: var(--site-bg-notice);
+  --codev-wv-status-error-tint: var(--site-bg-error);
+
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--site-bg);
+  color: var(--site-fg);
+  font-family: var(--site-font);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.codev-site,
+.codev-site * {
+  box-sizing: border-box;
+}
+
+/* --- Shared pieces --------------------------------------------------------------------------- */
+
+.codev-site .codev-site-muted {
+  color: var(--site-fg-secondary);
+}
+
+.codev-site .codev-site-nowrap {
+  white-space: nowrap;
+}
+
+.codev-site .codev-site-mono {
+  font-family: var(--site-font-mono);
+}
+
+.codev-site .codev-site-spacer {
+  flex: 1 1 auto;
+}
+
+.codev-site .codev-site-heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--site-fg);
+}
+
+.codev-site .codev-site-note {
+  margin: 0;
+  padding: 6px 12px;
+  color: var(--site-fg-secondary);
+  overflow-wrap: anywhere;
+}
+
+.codev-site .codev-site-note--error {
+  color: var(--site-error);
+}
+
+.codev-site .codev-site-note__scope {
+  color: var(--site-fg);
+}
+
+.codev-site .codev-site-empty {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--site-fg-secondary);
+}
+
+.codev-site a {
+  color: var(--site-link);
+}
+
+.codev-site .codev-site-link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--site-link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.codev-site .codev-site-button {
+  padding: 3px 12px;
+  border: 1px solid var(--site-border-field);
+  border-radius: 6px;
+  background: var(--site-bg-tertiary);
+  color: var(--site-fg);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.codev-site .codev-site-button[data-hovered]:not([data-disabled]) {
+  background: var(--site-bg-hover);
+}
+
+.codev-site .codev-site-button[data-disabled] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Visible focus on every control (R20): React Aria's controls mark keyboard focus with
+   data-focus-visible, native ones match :focus-visible. */
+.codev-site :is(a, button, input, [role='row']):focus-visible,
+.codev-site [data-focus-visible] {
+  outline: 2px solid var(--site-accent);
+  outline-offset: 1px;
+}
+
+.codev-site [role='row'][data-focus-visible] {
+  outline-offset: -2px;
+}
+
+.codev-site .codev-site-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 9px;
+  background: var(--site-bg-tertiary);
+  color: var(--site-fg-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.codev-site .codev-site-chip[data-tone='attention'] {
+  background: var(--site-bg-attention);
+  color: var(--site-attention);
+}
+
+/* The two open icons, the same pair in the same order on every row (R9). */
+.codev-site .codev-site-icons {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.codev-site .codev-site-icon-tip {
+  display: inline-flex;
+}
+
+.codev-site .codev-site-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--site-border);
+  border-radius: 6px;
+  background: var(--site-bg-control);
+  color: var(--site-link);
+  cursor: pointer;
+}
+
+.codev-site .codev-site-icon[data-hovered]:not([data-disabled]) {
+  background: var(--site-bg-hover);
+}
+
+.codev-site .codev-site-icon[data-disabled] {
+  color: var(--site-fg-muted);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* The state glyphs: shape and colour both differ (R8). */
+.codev-site .codev-site-glyph,
+.codev-site .codev-site-glyph-space {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+}
+
+.codev-site .codev-site-glyph--working {
+  border-radius: 50%;
+  background: var(--site-working);
+}
+
+.codev-site .codev-site-glyph--asking {
+  background: var(--site-attention);
+  transform: rotate(45deg) scale(0.9);
+}
+
+.codev-site .codev-site-glyph--idle {
+  border: 2px solid var(--site-fg-secondary);
+  border-radius: 50%;
+}
+
+.codev-site .codev-site-glyph--stopped {
+  height: 2px;
+  background: var(--site-fg-muted);
+}
+
+.codev-site .codev-site-chevron,
+.codev-site .codev-site-chevron-space {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+}
+
+.codev-site .codev-site-chevron {
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--site-fg-secondary);
+  cursor: pointer;
+}
+
+.codev-site .codev-site-chevron svg {
+  transition: transform 0.1s ease;
+}
+
+.codev-site .codev-site-decision[data-expanded] .codev-site-chevron svg,
+.codev-site [role='row'][data-expanded] .codev-site-chevron svg {
+  transform: rotate(90deg);
+}
+
+/* --- The machine line (R1) ------------------------------------------------------------------ */
+
+.codev-site .codev-site-machine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--site-border);
+  color: var(--site-fg-secondary);
+}
+
+.codev-site .codev-site-machine__figures {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.codev-site .codev-site-machine__figure[data-tone='warning'] {
+  color: var(--site-attention);
+  font-weight: 600;
+}
+
+.codev-site .codev-site-machine__note {
+  flex-basis: 100%;
+  order: 3;
+  margin: 0;
+  color: var(--site-fg-secondary);
+}
+
+.codev-site .codev-site-machine__details {
+  flex: none;
+}
+
+/* --- The body -------------------------------------------------------------------------------- */
+
+.codev-site .codev-site-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 16px;
+  min-width: 0;
+}
+
+/* --- Decisions (R2–R4) ----------------------------------------------------------------------- */
+
+.codev-site .codev-site-decisions {
+  overflow: hidden;
+  border: 1px solid var(--site-border-decisions);
+  border-radius: 8px;
+  background: var(--site-bg-decisions);
+}
+
+.codev-site .codev-site-decisions__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 9px 12px;
+}
+
+.codev-site .codev-site-decisions__count {
+  color: var(--site-link);
+}
+
+.codev-site .codev-site-decisions__about {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.codev-site .codev-site-decisions__held:empty {
+  display: none;
+}
+
+.codev-site .codev-site-decisions__held .decisions-held {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 12px 8px;
+}
+
+.codev-site .codev-site-decisions__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.codev-site .codev-site-decision {
+  border-top: 1px solid var(--site-border-decisions);
+}
+
+.codev-site .codev-site-decision__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+}
+
+.codev-site .codev-site-decision__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.codev-site .codev-site-decision__ref {
+  flex: none;
+  font-family: var(--site-font-mono);
+  text-decoration: none;
+}
+
+.codev-site .codev-site-decision__question {
+  flex: 1 1 14em;
+  min-width: 0;
+  color: var(--site-fg);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.codev-site .codev-site-decision__main .codev-site-muted {
+  font-size: 12px;
+}
+
+.codev-site .codev-site-decision__body {
+  padding: 0 12px 12px 42px;
+}
+
+/* --- Workspaces (R5–R8d) --------------------------------------------------------------------- */
+
+.codev-site .codev-site-workspaces {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.codev-site .codev-site-workspaces__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.codev-site .codev-site-filter {
+  display: flex;
+  flex: 0 1 280px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.codev-site .codev-site-filter__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 10px;
+  border: 1px solid var(--site-border-field);
+  border-radius: 6px;
+  background: var(--site-bg-control);
+  color: var(--site-fg);
+  font: inherit;
+  font-size: 13px;
+}
+
+.codev-site .codev-site-filter__input::placeholder {
+  color: var(--site-fg-muted);
+}
+
+.codev-site .codev-site-tree {
+  overflow: hidden;
+  border: 1px solid var(--site-border);
+  border-radius: 8px;
+}
+
+.codev-site .codev-site-tree__item {
+  border-top: 1px solid var(--site-border-soft);
+}
+
+.codev-site .codev-site-tree__item:first-child {
+  border-top: none;
+}
+
+.codev-site .codev-site-tree__item[data-level='1'] {
+  border-top-color: var(--site-border);
+  background: var(--site-bg-raised);
+}
+
+.codev-site .codev-site-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 12px 6px calc(12px + (var(--site-row-level, 1) - 1) * var(--site-indent));
+}
+
+.codev-site .codev-site-row[data-level='2'] { --site-row-level: 2; }
+.codev-site .codev-site-row[data-level='3'] { --site-row-level: 3; }
+.codev-site .codev-site-row[data-level='4'] { --site-row-level: 4; }
+
+.codev-site .codev-site-row__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.codev-site .codev-site-row__name {
+  color: var(--site-fg);
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.codev-site .codev-site-row__name.codev-site-mono {
+  color: var(--site-link);
+  font-weight: 400;
+}
+
+.codev-site .codev-site-row__name--workspace {
+  font-size: 15px;
+}
+
+.codev-site .codev-site-row__title {
+  flex: 1 1 12em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.codev-site .codev-site-row__facts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-left: auto;
+}
+
+.codev-site .codev-site-row__error {
+  flex-basis: 100%;
+  color: var(--site-error);
+  overflow-wrap: anywhere;
+}
+
+.codev-site .codev-site-role {
+  color: var(--site-fg-muted);
+  font-size: 12px;
+}
+
+.codev-site .codev-site-state__word[data-glyph='working'] {
+  color: var(--site-working);
+}
+
+.codev-site .codev-site-state__word[data-glyph='asking'],
+.codev-site .codev-site-asking {
+  color: var(--site-attention);
+}
+
+.codev-site .codev-site-asking {
+  overflow-wrap: anywhere;
+}
+
+/* --- The footer (R17) ------------------------------------------------------------------------ */
+
+.codev-site .codev-site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  color: var(--site-fg-secondary);
+  font-size: 12px;
+}
+
+.codev-site .codev-site-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.codev-site .codev-site-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.codev-site .codev-site-footer__ask {
+  margin: 0 0 0 auto;
+}
+
+/* --- The shared Decisions card, inside the Site list ----------------------------------------- */
+
+.codev-site .codev-site-decision__body .decisions-card,
+.codev-site .codev-site-decisions__held .decisions-card {
+  margin: 0;
+}
+
+/* --- Narrow widths (R21): rows wrap, icons stay on the right, nothing scrolls sideways ------- */
+
+@media (max-width: 600px) {
+  .codev-site {
+    --site-indent: 14px;
+  }
+
+  .codev-site .codev-site-body {
+    padding: 12px 8px;
+  }
+
+  .codev-site .codev-site-machine {
+    padding: 8px;
+  }
+
+  .codev-site .codev-site-row,
+  .codev-site .codev-site-decision__row {
+    align-items: flex-start;
+    padding-right: 8px;
+  }
+
+  .codev-site .codev-site-row {
+    padding-left: calc(6px + (var(--site-row-level, 1) - 1) * var(--site-indent));
+  }
+
+  .codev-site .codev-site-decision__row {
+    padding-left: 6px;
+  }
+
+  .codev-site .codev-site-decision__body {
+    padding: 0 8px 10px;
+  }
+
+  .codev-site .codev-site-decisions__about {
+    margin-left: 0;
+  }
+
+  .codev-site .codev-site-footer__ask {
+    margin-left: 0;
+  }
+}

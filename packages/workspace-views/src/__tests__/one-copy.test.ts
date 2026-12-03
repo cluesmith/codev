@@ -33,6 +33,7 @@ const MOVED = [
   'HeldDrafts.tsx',
   'rulingState.ts',
   'HostContext.tsx',
+  'fileProblems.tsx',
 ];
 
 /** The two dashboard wrappers, which keep their names and their place in App.tsx. */

@@ -1,0 +1,319 @@
+/**
+ * Spec 2045 (R2–R4): the Site tab's one list of every open decision on this Tower, oldest first,
+ * each row expanding in place to the Decisions tab's own card and ruling form.
+ *
+ * - **One draft store per workspace.** Each workspace's items are ruled through that workspace's
+ *   host (`./workspace/<enc>/api/decisions/…`) with the tab's own `useRulingState`, held by one
+ *   `WorkspaceRulingScope` per workspace. Rows from different workspaces interleave (oldest first),
+ *   so a scope renders its cards into its rows' bodies through portals: the card, its form and its
+ *   draft live in the component that owns the store, and sit in the page where the row is.
+ * - **Held drafts** of every workspace sit at the top of the list, named with their workspace.
+ * - **After a ruling** the document the rule route returns stands in for that workspace until the
+ *   next read (asked for at once), so the ruled item leaves the list without waiting for it.
+ * - A workspace that leaves the read (it stopped) keeps its store: its unsent drafts wait for it.
+ */
+
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import ChevronRight from 'lucide-react/icons/chevron-right';
+import type { DecisionsDocument, SiteDecisionsReport, SiteDecisionsWorkspace, SiteIdeAvailability } from '@cluesmith/codev-types';
+import {
+  DECISIONS_FILE_PROBLEM_TEXT,
+  DecisionCard,
+  DecisionsHostProvider,
+  HeldDrafts,
+  useRulingState,
+} from '@cluesmith/codev-workspace-views';
+import type { DecisionsViewHost } from '@cluesmith/codev-workspace-views';
+import { getAuthHeaders } from '../lib/api.js';
+import { createDecisionsHost } from '../lib/decisionsHost.js';
+import { buildDecisionsList, initialDecisionExpansion, rulingInputs } from './decisionsList.js';
+import type { SiteDecisionRow, SiteDecisionsNote } from './decisionsList.js';
+import { readProblem, readProblemText } from './siteReads.js';
+import type { ReadSnapshot } from './siteReads.js';
+import { dashboardBase, decisionDashboardTarget, decisionIdeTarget } from './targets.js';
+import { formatReadTime, NEW_TAB, OpenIcons } from './SiteParts.js';
+
+/** The IDE's availability before the agents read has said it. */
+export const IDE_NOT_KNOWN_YET: SiteIdeAvailability = {
+  available: false,
+  reason: 'Whether the Codev IDE is available is not known yet.',
+};
+
+export interface DecisionsPanelProps {
+  snapshot: ReadSnapshot<SiteDecisionsReport>;
+  /** The time ages are worded against (epoch ms). */
+  now: number;
+  /** From the agents read; null before it has answered. */
+  ide: SiteIdeAvailability | null;
+  onOpenIde: (folder: string) => void;
+  /** A ruling was written: read the decisions again at once. */
+  onRuled: () => void;
+  /** False while the page says once that Tower cannot be reached: the read's own line is then not repeated. */
+  showReadProblem: boolean;
+  /** The Tower page's base for workspace routes, ending in `/`; default `./`. */
+  baseUrl?: string;
+}
+
+/** A row with what its card needs beyond the list's model. */
+interface PanelRow extends SiteDecisionRow {
+  /** Whether its card carries the item's anchor: the first card of its id in its file (`decisionCardKeys`). */
+  anchored: boolean;
+}
+
+/** The report, with a workspace's open section replaced by the document a ruling returned. */
+function patchedReport(report: SiteDecisionsReport, patch: ReadonlyMap<string, DecisionsDocument>): SiteDecisionsReport {
+  if (patch.size === 0) return report;
+  return {
+    ...report,
+    workspaces: report.workspaces.map((ws) => {
+      const doc = patch.get(ws.path);
+      if (!doc) return ws;
+      const { ruledMarkdown: _ruled, ...open } = doc;
+      return { ...ws, hasFile: true, open, reason: null };
+    }),
+  };
+}
+
+function panelRows(report: SiteDecisionsReport, now: number): { rows: PanelRow[]; notes: SiteDecisionsNote[] } {
+  const list = buildDecisionsList(report, now);
+  const items = new Map(report.workspaces.map((ws) => [ws.path, ws.open?.items ?? []]));
+  return {
+    notes: list.notes,
+    rows: list.rows.map((row) => ({
+      ...row,
+      anchored: (items.get(row.workspacePath) ?? []).findIndex((item) => item.id === row.item.id) === row.position,
+    })),
+  };
+}
+
+/** Stable ref callbacks that record where each keyed element is, for the portals. */
+function useSlots() {
+  const [slots, setSlots] = useState<ReadonlyMap<string, HTMLElement>>(() => new Map());
+  const callbacks = useRef(new Map<string, (element: HTMLElement | null) => void>());
+  const refFor = useCallback((key: string) => {
+    let callback = callbacks.current.get(key);
+    if (!callback) {
+      callback = (element) => setSlots((prev) => {
+        if (element === null) {
+          if (!prev.has(key)) return prev;
+          const next = new Map(prev);
+          next.delete(key);
+          return next;
+        }
+        return prev.get(key) === element ? prev : new Map(prev).set(key, element);
+      });
+      callbacks.current.set(key, callback);
+    }
+    return callback;
+  }, []);
+  return { slots, refFor };
+}
+
+function WorkspaceRulingScope({ path, name, workspace, host, rows, expanded, slots, heldSlot, onDocument }: {
+  path: string;
+  name: string;
+  /** Its entry in the latest read; null after it left the read (it stopped). */
+  workspace: SiteDecisionsWorkspace | null;
+  host: DecisionsViewHost;
+  rows: readonly PanelRow[];
+  expanded: ReadonlySet<string>;
+  slots: ReadonlyMap<string, HTMLElement>;
+  heldSlot: HTMLElement | undefined;
+  onDocument: (doc: DecisionsDocument) => void;
+}) {
+  // Gone from the read: neither a document nor a missing file, so its drafts wait (reconcile keeps them).
+  const inputs = workspace ? rulingInputs(workspace) : { doc: null, fileMissing: false };
+  const store = useRulingState(inputs.doc, inputs.fileMissing, host, onDocument);
+  return (
+    <DecisionsHostProvider host={host}>
+      {heldSlot && store.ruling.held.length > 0 && createPortal(
+        <HeldDrafts held={store.ruling.held} domId={store.heldDomId} onDiscard={store.onDiscard} scope={name} />,
+        heldSlot,
+      )}
+      {rows.map((row) => {
+        const slot = expanded.has(row.key) ? slots.get(row.key) : undefined;
+        if (!slot) return null;
+        return createPortal(
+          <DecisionCard item={row.item} ruling={store.ruling} handlers={store.handlers} scope={path} anchored={row.anchored} />,
+          slot,
+          row.key,
+        );
+      })}
+    </DecisionsHostProvider>
+  );
+}
+
+function DecisionRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
+  row: PanelRow;
+  expanded: boolean;
+  onToggle: () => void;
+  bodyRef: (element: HTMLElement | null) => void;
+  ide: SiteIdeAvailability;
+  onOpenIde: (folder: string) => void;
+}) {
+  const bodyId = useId();
+  const ref = `${row.workspaceName} › ${row.item.id || '(no id)'}`;
+  const dashboard = decisionDashboardTarget({ workspacePath: row.workspacePath, workspaceName: row.workspaceName, itemId: row.item.id });
+  return (
+    <li className="codev-site-decision" data-expanded={expanded ? 'true' : undefined}>
+      <div className="codev-site-decision__row">
+        <button
+          type="button"
+          className="codev-site-chevron"
+          aria-expanded={expanded}
+          aria-controls={expanded ? bodyId : undefined}
+          aria-label={`${expanded ? 'Hide' : 'Show'} ${ref}`}
+          onClick={onToggle}
+        >
+          <ChevronRight aria-hidden="true" focusable="false" size={14} />
+        </button>
+        <div className="codev-site-decision__main">
+          <a className="codev-site-decision__ref" href={dashboard.href} {...NEW_TAB} title={dashboard.label}>{ref}</a>
+          {/* The question opens the row too, for a pointer; the button before it is the control. */}
+          <span className="codev-site-decision__question" onClick={onToggle}>{row.item.question}</span>
+          {row.recommendation && <span className="codev-site-muted codev-site-nowrap">{row.recommendation}</span>}
+          {row.age && <span className="codev-site-muted codev-site-nowrap">{row.age}</span>}
+        </div>
+        <OpenIcons
+          dashboard={dashboard}
+          ide={decisionIdeTarget({ workspacePath: row.workspacePath, workspaceName: row.workspaceName }, ide)}
+          onOpenIde={onOpenIde}
+        />
+      </div>
+      {expanded && <div id={bodyId} className="codev-site-decision__body" ref={bodyRef} />}
+    </li>
+  );
+}
+
+function NoteLine({ note }: { note: SiteDecisionsNote }) {
+  return (
+    <p className="codev-site-note" role="note">
+      <span className="codev-site-note__scope">{note.workspaceName}:</span>{' '}
+      {note.kind === 'unreadable'
+        ? <>its Decisions file could not be read: {note.reason}</>
+        : DECISIONS_FILE_PROBLEM_TEXT[note.problem]}
+    </p>
+  );
+}
+
+export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showReadProblem, baseUrl = './' }: DecisionsPanelProps) {
+  const headingId = useId();
+  const report = snapshot.data;
+
+  // After a ruling, the returned document for that workspace, until the next read replaces the report.
+  const [patch, setPatch] = useState<{ report: SiteDecisionsReport; docs: ReadonlyMap<string, DecisionsDocument> } | null>(null);
+  const effective = useMemo(
+    () => (report === null ? null : patchedReport(report, patch?.report === report ? patch.docs : new Map())),
+    [report, patch],
+  );
+  const view = useMemo(() => (effective === null ? null : panelRows(effective, now)), [effective, now]);
+
+  // Every workspace seen while the page is open, so a store outlives its workspace's absence from a read.
+  const [known, setKnown] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const unseen = (report?.workspaces ?? []).filter((ws) => known.get(ws.path) !== ws.name);
+  if (unseen.length > 0) {
+    const next = new Map(known);
+    for (const ws of unseen) next.set(ws.path, ws.name);
+    setKnown(next);
+  }
+
+  // The first row is open when the first list holds one item; after that, what the person opens.
+  const [expanded, setExpanded] = useState<ReadonlySet<string> | null>(null);
+  if (expanded === null && view !== null) setExpanded(initialDecisionExpansion(view));
+  const open = expanded ?? new Set<string>();
+  const toggle = (key: string) => setExpanded((prev) => {
+    const next = new Set(prev ?? []);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
+
+  // One host per workspace, kept: the card keys its effects on its host.
+  const hosts = useRef(new Map<string, DecisionsViewHost>());
+  const hostFor = (path: string) => {
+    let host = hosts.current.get(path);
+    if (!host) {
+      host = createDecisionsHost(dashboardBase(path).replace(/^\.\//, baseUrl), getAuthHeaders);
+      hosts.current.set(path, host);
+    }
+    return host;
+  };
+
+  const reportRef = useRef(report);
+  reportRef.current = report;
+  const onRuledRef = useRef(onRuled);
+  onRuledRef.current = onRuled;
+  const documentCallbacks = useRef(new Map<string, (doc: DecisionsDocument) => void>());
+  const onDocumentFor = (path: string) => {
+    let callback = documentCallbacks.current.get(path);
+    if (!callback) {
+      callback = (doc) => {
+        const current = reportRef.current;
+        if (current !== null) {
+          setPatch((prev) => ({
+            report: current,
+            docs: new Map(prev?.report === current ? prev.docs : []).set(path, doc),
+          }));
+        }
+        onRuledRef.current();
+      };
+      documentCallbacks.current.set(path, callback);
+    }
+    return callback;
+  };
+
+  const { slots, refFor } = useSlots();
+  const problem = readProblem(snapshot);
+  const shownIde = ide ?? IDE_NOT_KNOWN_YET;
+  const byName = [...known.entries()].sort(([pathA, a], [pathB, b]) => a.localeCompare(b) || pathA.localeCompare(pathB));
+  const workspaces = new Map((effective?.workspaces ?? []).map((ws) => [ws.path, ws]));
+
+  return (
+    <section className="codev-site-decisions" aria-labelledby={headingId}>
+      <header className="codev-site-decisions__header">
+        <h2 id={headingId} className="codev-site-heading">Decisions</h2>
+        {view && <span className="codev-site-decisions__count">· {view.rows.length} open</span>}
+        <span className="codev-site-muted codev-site-decisions__about">everything waiting on your word, oldest first</span>
+      </header>
+      {showReadProblem && problem && (
+        <p className="codev-site-note" role={problem.kind === 'first-failed' ? 'alert' : 'status'}>
+          {readProblemText('the open decisions', problem, formatReadTime)}
+        </p>
+      )}
+      {view === null && problem === null && showReadProblem && <p className="codev-site-note">Reading the open decisions…</p>}
+      {byName.map(([path]) => <div key={path} className="codev-site-decisions__held" ref={refFor(`held:${path}`)} />)}
+      {view && view.notes.map((note) => <NoteLine key={note.key} note={note} />)}
+      {view && view.rows.length === 0 && <p className="codev-site-empty">No decisions are open.</p>}
+      {view && view.rows.length > 0 && (
+        <ul className="codev-site-decisions__list">
+          {view.rows.map((row) => (
+            <DecisionRowView
+              key={row.key}
+              row={row}
+              expanded={open.has(row.key)}
+              onToggle={() => toggle(row.key)}
+              bodyRef={refFor(row.key)}
+              ide={shownIde}
+              onOpenIde={onOpenIde}
+            />
+          ))}
+        </ul>
+      )}
+      {byName.map(([path, name]) => (
+        <WorkspaceRulingScope
+          key={path}
+          path={path}
+          name={name}
+          workspace={workspaces.get(path) ?? null}
+          host={hostFor(path)}
+          rows={view?.rows.filter((row) => row.workspacePath === path) ?? []}
+          expanded={open}
+          slots={slots}
+          heldSlot={slots.get(`held:${path}`)}
+          onDocument={onDocumentFor(path)}
+        />
+      ))}
+    </section>
+  );
+}

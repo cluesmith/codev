@@ -23,6 +23,9 @@ export type { DecisionCardProps } from './components/decisions/DecisionCard.js';
 export { HeldDrafts } from './components/decisions/HeldDrafts.js';
 export type { HeldDraftsProps } from './components/decisions/HeldDrafts.js';
 export { DecisionsHostProvider } from './components/decisions/HostContext.js';
+export { DECISIONS_FILE_PROBLEM_TEXT } from './components/decisions/fileProblems.js';
+// Spec 2045: the Tower page's Site tab reads the open decisions at the Decisions tab's own cadence.
+export { DECISIONS_POLL_MS } from './hooks/useDecisions.js';
 export { useRulingState } from './components/decisions/rulingState.js';
 export type {
   Draft,

@@ -200,3 +200,34 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
 - phase_5 closed by porch's force-advance at its 3-iteration ceiling (80aef638f); e1d1bdfe3 (a ruling aborts
   the decisions read in flight and re-reads at once) was not re-reviewed by codex. Architect's order (3 Dec):
   list e1d1bdfe3 in the PR body under "not re-reviewed at its phase", so the PR-level review and he look at it.
+- phase_6 (the Site view in the pane bundle). React Aria Components 1.23.0 and lucide-react 1.86.0 pinned
+  exactly; Lucide imported icon by icon. Bundle, built by `vite.pane.config.ts`: JS 711,783 → 1,065,093
+  bytes raw, 191,826 → 316,696 gzip (-6), +125 KB gzip, at the plan's estimate (about +115–130 KB, to about
+  320 KB); CSS 7,605 → 51,517 raw, 2,680 → 9,574 gzip (workspace-views/styles.css and the canvas theme come
+  in whole). Still one script and one stylesheet; no eval, no Function constructor, no data: font, no other
+  host. Choices:
+  - IDE availability comes from the agents read (`ide` in `/api/site/agents`), not from `update()`: one
+    source, read on the same cadence as the rows it sits on. `site.nudge()` takes no argument.
+  - The Decisions card keeps one `useRulingState` per workspace (drafts, held drafts, the ruling in flight)
+    while rows from different workspaces interleave by age: one component per workspace holds the store
+    and renders its cards into the rows through portals. A workspace's store lives for the page's life, so
+    a stopped workspace's held drafts stay until discarded.
+  - Rows the person sees open stay open across live updates (R8d): what is open on screen is carried into
+    the next tree unless the person closed it. Only rows with rows under them are passed as open, so Left
+    on an architect with no builders moves to its workspace.
+  - Each section (machine line, Decisions, Workspaces) has its own error boundary: one that cannot be
+    drawn says so in a line and the others stay.
+  - The Decisions tab's file-problem words are exported from workspace-views
+    (`DECISIONS_FILE_PROBLEM_TEXT`) rather than restated. `artifact-canvas/default-theme.css` is imported
+    so item bodies render as on the dashboard; its tokens are mapped onto the site palette.
+  - Component files are `MachineLineView.tsx` and `SiteTreeView.tsx`: `MachineLine.tsx` / `SiteTree.tsx`
+    differ from phase 5's `machineLine.ts` / `siteTree.ts` only in case, which macOS treats as one file.
+  - Tests: the contrast test (R20) reads the palette from `site.css`; the card uses the accent as text
+    (an item's id), so it is held as text too. The bundle test builds the pane in memory and checks each
+    selector of its stylesheet against the classes tower.html uses (a selector is safe only if it requires
+    a class the page never uses), the page's class rules the other way, and keyframe names. It runs in the
+    node environment (esbuild refuses jsdom), so the shared test setup now skips its window stubs when
+    there is no window.
+  - Fixed in place: phase 5's `siteReads.ts` defined its own `DECISIONS_POLL_MS`, which workspace-views'
+    one-copy test forbids outside the package (porch's checks run only packages/codev, so it went
+    unseen). workspace-views now exports the constant and the reads take it from there.
