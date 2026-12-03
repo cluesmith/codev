@@ -17,8 +17,16 @@ export interface SiteViewHost {
   openIde(folder: string): void;
   /** Start the stopped workspace at `path`, as the page's Start does. Rejects with the reason a start failed. */
   startWorkspace(path: string): Promise<void>;
-  /** Show the page's tab `id` (the machine line's "Machine details" selects `machine`). */
+  /**
+   * Show the page's tab `id`, with the focus on it: `machine` from the machine line's "Machine
+   * details", and `decisions`, `workspaces` or `machine` from the Overview's headings and rows.
+   */
   selectTab(id: string): void;
+  /**
+   * What the Decisions and Teams tabs' labels carry (Issue #2060): the open decisions' count ("3")
+   * and the asking chip ("2 asking"); null for nothing. Called whenever either changes.
+   */
+  showTabCounts(counts: { decisions: string | null; workspaces: string | null }): void;
   /**
    * The view could not be drawn and is gone (R19b): the page shows its own fallback, the escape
    * hatch, with `reason`. Called at most once, after `mount` has returned (React reports such a
@@ -36,8 +44,14 @@ export interface SiteViewInput {
   cloud: Pick<TunnelStatus, 'registered' | 'state'> | null;
   /** The Peers panel's warnings; null when it has not read them (or is not shown). */
   peers: MachinePeerWarnings | null;
-  /** Whether the Site tab is the one shown: the decisions read runs only while it is. */
+  /** Whether one of the view's tabs (Overview, Decisions, Teams) is selected and can be seen. */
   shown: boolean;
+  /**
+   * The page's selected tab: `overview`, `decisions`, `workspaces` or `machine`. The decisions read
+   * runs only while Overview or Decisions is shown (R4), and a visit from the Overview ends when
+   * another tab is selected.
+   */
+  tab: string | null;
   /**
    * Whether the page's event stream is connected; null while not known. With it down and the
    * latest site read reaching nothing, the view says once that Tower cannot be reached (R13a).
@@ -51,6 +65,7 @@ export const INITIAL_SITE_INPUT: SiteViewInput = {
   cloud: null,
   peers: null,
   shown: false,
+  tab: 'overview',
   streamConnected: null,
 };
 

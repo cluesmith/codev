@@ -19,10 +19,18 @@ const WORKSPACE_PATH = path.resolve(import.meta.dirname, '../../../../../../');
 const ENCODED_PATH = toBase64URL(WORKSPACE_PATH);
 const WORKSPACE_NAME = path.basename(WORKSPACE_PATH);
 
-/** The workspace's row in the Site tab's tree (Spec 2045: Home's cards are gone), named by the workspace. */
+/**
+ * The workspace's row in the Teams tab's tree (Spec 2045: Home's cards are gone; Issue #2060: the
+ * tree is on its own tab), named by the workspace. Select the Teams tab first ({@link showTeams}).
+ */
 function workspaceRow(page: Page) {
-  return page.getByRole('treegrid', { name: 'Workspaces' }).getByRole('row', { name: WORKSPACE_NAME, exact: true })
+  return page.getByRole('treegrid', { name: 'Teams' }).getByRole('row', { name: WORKSPACE_NAME, exact: true })
     .filter({ has: page.locator('.codev-site-row--workspace') });
+}
+
+/** Select the Tower page's Teams tab, where the tree is. */
+async function showTeams(page: Page): Promise<void> {
+  await page.getByRole('tab', { name: /^Teams\b/ }).click();
 }
 
 test.describe('Tower Desktop', () => {
@@ -34,7 +42,8 @@ test.describe('Tower Desktop', () => {
     const header = page.locator('h1');
     await expect(header).toContainText('Control Tower');
 
-    // The running workspace: a row of the Site tab's tree, named by its directory's basename.
+    // The running workspace: a row of the Teams tab's tree, named by its directory's basename.
+    await showTeams(page);
     await expect(workspaceRow(page)).toBeVisible({ timeout: 10_000 });
   });
 
@@ -107,6 +116,7 @@ test.describe('Tower Mobile', () => {
     await expect(header).toContainText('Control Tower');
 
     // The workspace's row, in the tabs the narrow page shows first.
+    await showTeams(page);
     await expect(workspaceRow(page)).toBeVisible({ timeout: 10_000 });
   });
 
@@ -137,8 +147,8 @@ test.describe('Tower Mobile Compaction (Spec 0094)', () => {
   });
 
   // Spec 2045 removed Home's cards, and with them this block's checks of their compact layout (the
-  // path row, port items, card header, recent items and card buttons). The Site tab's layout at
-  // 360 px, its icons on the right and no sideways scroll, is checked by `spec-2045-site-view`.
+  // path row, port items, card header, recent items and card buttons). The Site view's layout at
+  // 360 px, its icons on the right and no sideways scroll on any tab, is checked by `spec-2045-site-view`.
 });
 
 test.describe('Tower Desktop Unchanged (Spec 0094)', () => {

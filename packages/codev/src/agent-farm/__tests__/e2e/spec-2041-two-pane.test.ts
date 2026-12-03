@@ -6,10 +6,11 @@
  * Manager is off by its machine config (`site-manager-off-tower.ts`), which this suite walks
  * through off, failed, not ready and stopped.
  *
- * Spec 2045 (plan phase 8): the right pane's first tab is Site, the tree of workspaces; its links are
- * the rows' icons; the pane's one control is Start, offered only while the Site Manager is not running
- * (R16), so a stop or restart here goes through the route `afx manager` uses; and without the pane's
- * script, or with one that throws, the Site tab shows its escape hatch (R19b).
+ * Spec 2045 (plan phase 8), Issue #2060: the right pane's tabs are Overview, Decisions, Teams (the
+ * tree of workspaces) and Machine; the tree's links are the rows' icons; the pane's one control is
+ * Start, offered only while the Site Manager is not running (R16), so a stop or restart here goes
+ * through the route `afx manager` uses; and without the pane's script, or with one that throws, the
+ * Overview shows the escape hatch (R19b).
  */
 
 import { test, expect, type Page } from '@playwright/test';
@@ -26,6 +27,8 @@ import {
   screenshot,
   siteManagerAction,
   siteManagerTerminalId,
+  showSiteTab,
+  siteTab,
   siteTree,
   stopWorkspaces,
   workspaceRow,
@@ -88,10 +91,11 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
     await expect(managerColumn(page).locator('.terminal-container')).toBeVisible();
 
-    // Right: the tabs, Site first and selected, showing the tree of workspaces.
+    // Right: the tabs, Overview first and selected; Teams shows the tree of workspaces.
     const tabs = page.getByRole('tablist', { name: 'Tower' }).getByRole('tab');
-    await expect(tabs).toHaveText(['Site', 'Machine']);
+    await expect(tabs).toHaveText(['Overview', /^Decisions\b/, /^Teams\b/, 'Machine']);
     await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+    await showSiteTab(page, 'Teams');
     for (const name of ['two-pane-alpha', 'two-pane-beta']) await expect(workspaceRow(page, name)).toBeVisible({ timeout: 15_000 });
     await expect(hatch(page)).toBeHidden();
     const left = await managerColumn(page).boundingBox();
@@ -159,6 +163,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     await context.route('**/ide/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>ide</title>' }));
     await openTower(page);
     const home = page.url();
+    await showSiteTab(page, 'Teams');
     await expect(workspaceRow(page, 'two-pane-alpha')).toBeVisible({ timeout: 15_000 });
     const encoded = b64url(WORKSPACES[0]);
 
@@ -203,30 +208,44 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
 
   test('test 22: keyboard and assistive technology — tabs, divider, pane switch, and the announced state', async ({ page }) => {
     await openTower(page);
-    const site = page.getByRole('tab', { name: 'Site' });
-    const machine = page.getByRole('tab', { name: 'Machine' });
+    const overview = siteTab(page, 'Overview');
+    const decisions = siteTab(page, 'Decisions');
+    const teams = siteTab(page, 'Teams');
+    const machine = siteTab(page, 'Machine');
 
     // The tabs: arrow keys move between them; Enter or Space selects.
-    await site.focus();
+    await overview.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(decisions).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(teams).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(machine).toBeFocused();
-    await expect(site).toHaveAttribute('aria-selected', 'true');
+    await expect(overview).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Enter');
     await expect(machine).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('tabpanel', { name: 'Machine' })).toBeVisible();
-    await expect(page.getByRole('tabpanel', { name: 'Site' })).toBeHidden();
+    await expect(page.getByRole('tabpanel', { name: 'Overview' })).toBeHidden();
     await page.keyboard.press('ArrowRight');
-    await expect(site).toBeFocused();
-    await page.keyboard.press('End');
+    await expect(overview).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
     await expect(machine).toBeFocused();
     await page.keyboard.press('Home');
-    await expect(site).toBeFocused();
+    await expect(overview).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(machine).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(teams).toBeFocused();
     await page.keyboard.press('Space');
-    await expect(site).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tabpanel', { name: 'Site' })).toBeVisible();
+    await expect(teams).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#site-tab-panel-workspaces')).toBeVisible();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Enter');
+    await expect(overview).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel', { name: 'Overview' })).toBeVisible();
     // Only the selected tab is in the Tab order.
-    await expect(site).toHaveAttribute('tabindex', '0');
-    await expect(machine).toHaveAttribute('tabindex', '-1');
+    await expect(overview).toHaveAttribute('tabindex', '0');
+    for (const other of [decisions, teams, machine]) await expect(other).toHaveAttribute('tabindex', '-1');
     // A generated panel is reachable by Tab, so the Machine figures, which hold no control, can be.
     await expect(page.getByRole('tabpanel', { name: 'Machine', includeHidden: true })).toHaveAttribute('tabindex', '0');
 
@@ -281,11 +300,13 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     const toManager = paneSwitch(page).getByRole('button', { name: 'Site Manager' });
     const toTabs = paneSwitch(page).getByRole('button', { name: 'Tabs' });
 
-    // The tabs first: the Site tab, as a person on a phone had the landing page.
+    // The tabs first: the Overview, as a person on a phone had the landing page.
     await expect(tabsColumn(page)).toBeVisible();
     await expect(managerColumn(page)).toBeHidden();
     await expect(divider(page)).toBeHidden();
     await expect(toTabs).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('tabpanel', { name: 'Overview' })).toBeVisible();
+    await showSiteTab(page, 'Teams');
     await expect(workspaceRow(page, 'two-pane-alpha')).toBeVisible({ timeout: 15_000 });
     await screenshot(page, 'narrow-tabs');
 
@@ -381,6 +402,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     const opened = terminalSockets();
     await openTower(page, '/?pane=tabs');
     await expect(tabsColumn(page)).toBeVisible();
+    await showSiteTab(page, 'Teams');
     await expect(workspaceRow(page, 'two-pane-alpha')).toBeVisible({ timeout: 15_000 });
     await expect(managerColumn(page)).toBeHidden();
     await expect(divider(page)).toBeHidden();
@@ -397,7 +419,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     await expect(divider(page)).toBeVisible();
   });
 
-  test("without the pane's script the left pane says how to reach the Site Manager, and the Site tab shows its escape hatch (R19b)", async ({ page, context }) => {
+  test("without the pane's script the left pane says how to reach the Site Manager, and the Overview shows the escape hatch (R19b)", async ({ page, context }) => {
     await page.route(PANE_SCRIPT_URL, (route) => route.fulfill({ status: 404, body: 'not found' }));
     await openTower(page);
     const missing = page.locator('#site-manager-missing');
@@ -417,13 +439,13 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     await dashboard.close();
     expect(page.url()).toBe(home);
 
-    // Machine works, and Site comes back with the hatch.
+    // Machine works, and the Overview comes back with the hatch.
     await expectMachineWorks(page);
     await expect(hatch(page)).toBeVisible();
     await screenshot(page, 'pane-missing');
   });
 
-  test("a pane whose updates throw cannot take the page down: the left pane says how to reach the Site Manager, the Site tab shows its escape hatch", async ({ page }) => {
+  test("a pane whose updates throw cannot take the page down: the left pane says how to reach the Site Manager, the Overview shows the escape hatch", async ({ page }) => {
     await page.route(PANE_SCRIPT_URL, (route) => route.fulfill({
       contentType: 'text/javascript',
       body: 'window.codevSiteManagerPane = { mount() {}, update() { throw new Error("test: update failed"); }, '
@@ -441,36 +463,45 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
 });
 
 /**
- * The right pane, whatever the left shows: Site lists the running workspaces in its tree (or says
- * none is running), the Machine tab reads the machine, and Site comes back.
+ * The right pane, whatever the left shows: the Overview is drawn (saying no team is running, if none
+ * is), Teams lists the running workspaces in its tree, the Machine tab reads the machine, and the
+ * Overview comes back.
  */
 async function expectRightPaneWorks(page: Page, running: string[]): Promise<void> {
-  await page.getByRole('tab', { name: 'Site' }).click();
+  await showSiteTab(page, 'Overview');
   await expect(hatch(page)).toBeHidden();
   if (running.length === 0) {
-    await expect(page.getByText(/^No workspace is running\./)).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#site-tab-panel-overview').getByText('No team is running.', { exact: true })).toBeVisible({ timeout: 15_000 });
+  }
+  await showSiteTab(page, 'Teams');
+  if (running.length === 0) {
+    await expect(page.getByText(/^No team is running\. To start one/)).toBeVisible({ timeout: 15_000 });
   }
   for (const name of running) await expect(workspaceRow(page, name)).toBeVisible({ timeout: 15_000 });
   await expectMachineWorks(page);
 }
 
-/** The Machine tab reads the machine, and the Site tab comes back. */
+/** The Machine tab reads the machine, and the Overview comes back. */
 async function expectMachineWorks(page: Page): Promise<void> {
-  await page.getByRole('tab', { name: 'Machine' }).click();
+  await showSiteTab(page, 'Machine');
   await expect(page.getByRole('tabpanel', { name: 'Machine' }).getByRole('heading', { name: 'Disks' })).toBeVisible();
-  await page.getByRole('tab', { name: 'Site' }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Site' })).toBeVisible();
+  await showSiteTab(page, 'Overview');
+  await expect(page.getByRole('tabpanel', { name: 'Overview' })).toBeVisible();
 }
 
 /**
- * The Site tab's escape hatch (R19b) in place of the view: why, each running workspace a link, and
- * no tree.
+ * The escape hatch (R19b) on the Overview in place of the view: why, each running workspace a link,
+ * and no tree; Decisions and Teams say why, and that the Overview lists the teams.
  */
 async function expectHatch(page: Page, reason: string, running: string[]): Promise<void> {
-  await page.getByRole('tab', { name: 'Site' }).click();
+  for (const [name, id] of [['Decisions', 'decisions'], ['Teams', 'workspaces']] as const) {
+    await showSiteTab(page, name);
+    await expect(page.locator(`#site-tab-panel-${id} .site-hatch-elsewhere`)).toHaveText(`The Site view could not be shown: ${reason}. Overview lists the teams.`);
+  }
+  await showSiteTab(page, 'Overview');
   await expect(hatch(page)).toBeVisible();
   await expect(page.locator('#site-hatch-reason')).toHaveText(`The Site view could not be shown: ${reason}`);
-  await expect(page.locator('#site-view')).toBeHidden();
+  for (const id of ['site-view', 'site-decisions-view', 'site-workspaces-view']) await expect(page.locator(`#${id}`)).toBeHidden();
   await expect(siteTree(page)).toHaveCount(0);
   for (const name of running) {
     await expect(hatch(page).getByRole('link', { name, exact: true })).toBeVisible({ timeout: 15_000 });

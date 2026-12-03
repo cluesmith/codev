@@ -1,5 +1,5 @@
 /**
- * E2E tests for Team tab (Spec 587).
+ * E2E tests for Team tab (Spec 587), labelled People since Issue #2060.
  *
  * Tests the /api/team endpoint response shape and the /api/state
  * teamEnabled field. These tests work regardless of whether a team
@@ -101,7 +101,8 @@ test.describe('Team tab: UI visibility', () => {
     // Wait for tabs to render
     await page.locator('.tab-bar').waitFor({ state: 'visible', timeout: 10_000 });
 
-    const teamTab = page.locator('button[role="tab"]:has-text("Team")');
+    // The people view's tab, labelled People since Issue #2060 (its id is still `team`).
+    const teamTab = page.locator('button[role="tab"]:has-text("People")');
 
     if (state.teamEnabled) {
       await expect(teamTab).toBeVisible({ timeout: 5_000 });
@@ -196,7 +197,8 @@ test.describe('Team tab: review-blocking rendering (spec 694)', () => {
     await page.locator('#root').waitFor({ state: 'attached', timeout: 10_000 });
     await page.locator('.tab-bar').waitFor({ state: 'visible', timeout: 10_000 });
 
-    const teamTab = page.locator('button[role="tab"]:has-text("Team")');
+    // The people view's tab, labelled People since Issue #2060 (its id is still `team`).
+    const teamTab = page.locator('button[role="tab"]:has-text("People")');
     await expect(teamTab).toBeVisible({ timeout: 5_000 });
     await teamTab.click();
     await page.locator('.team-review-blocking').first().waitFor({ state: 'visible', timeout: 5_000 });

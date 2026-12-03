@@ -573,7 +573,7 @@ exports[`existing containers, views and menus are unchanged > their views 1`] = 
   },
   {
     "id": "codev.team",
-    "name": "Team",
+    "name": "People",
     "visibility": "collapsed",
     "when": "codev.teamEnabled && codev.hasWorkspace",
   },

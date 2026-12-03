@@ -28,8 +28,8 @@ const ENCODED_PATH = toBase64URL(WORKSPACE_PATH);
 const DASH_URL = `${TOWER_URL}/workspace/${ENCODED_PATH}/`;
 // API_URL without trailing slash for API calls
 const API_URL = `${TOWER_URL}/workspace/${ENCODED_PATH}`;
-// Spec 2045: the landing page lists running workspaces as rows of the Site tab's tree, each named by
-// its workspace (Home's cards are gone).
+// Spec 2045: the landing page lists running workspaces as rows of its tree (on the Teams tab since
+// Issue #2060), each named by its workspace (Home's cards are gone).
 const WORKSPACE_NAME = basename(WORKSPACE_PATH);
 
 test.describe('Bug #1: Tower proxy for workspaces', () => {
@@ -38,16 +38,18 @@ test.describe('Bug #1: Tower proxy for workspaces', () => {
     const header = page.locator('h1');
     await expect(header).toContainText('Control Tower', { timeout: 5_000 });
 
-    // The activated workspace is a row of the Site tab's tree.
-    const tree = page.getByRole('treegrid', { name: 'Workspaces' });
+    // The activated workspace is a row of the Teams tab's tree.
+    await page.getByRole('tab', { name: /^Teams\b/ }).click();
+    const tree = page.getByRole('treegrid', { name: 'Teams' });
     const row = tree.getByRole('row', { name: WORKSPACE_NAME, exact: true }).filter({ has: page.locator('.codev-site-row--workspace') });
     await expect(row).toBeVisible({ timeout: 10_000 });
   });
 
   test("clicking a workspace's dashboard icon opens the proxied dashboard in a new tab", async ({ page }) => {
     await page.goto(TOWER_URL);
+    await page.getByRole('tab', { name: /^Teams\b/ }).click();
 
-    // The workspace row's dashboard icon (target="_blank", as every link on the Site tab).
+    // The workspace row's dashboard icon (target="_blank", as every link in the Site view).
     const openBtn = page.getByRole('link', { name: `Open ${WORKSPACE_NAME}'s dashboard`, exact: true });
     await expect(openBtn).toBeVisible({ timeout: 10_000 });
 

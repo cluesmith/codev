@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (R8a): the order of the Site tab's rows. Pure; each rule is one comparator, so a change
+ * Spec 2045 (R8a): the order of the Teams tab's rows. Pure; each rule is one comparator, so a change
  * the owner asks for once he sees the page stays local.
  *
  * - Workspaces: those with open decisions first, then those with an agent asking, then by most

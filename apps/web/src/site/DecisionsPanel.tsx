@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (R2–R4): the Site tab's one list of every open decision on this Tower, oldest first,
+ * Spec 2045 (R2–R4): the Decisions tab's one list of every open decision on this Tower, oldest first,
  * each row expanding in place to the Decisions tab's own card and ruling form.
  *
  * - **One draft store per workspace.** Each workspace's items are ruled through that workspace's
@@ -14,7 +14,7 @@
  *   the top with Discard (R3): its items left the list.
  */
 
-import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import ChevronRight from 'lucide-react/icons/chevron-right';
 import type { DecisionsDocument, SiteDecisionsReport, SiteDecisionsWorkspace, SiteIdeAvailability } from '@cluesmith/codev-types';
@@ -28,7 +28,7 @@ import {
 import type { DecisionsViewHost } from '@cluesmith/codev-workspace-views';
 import { getAuthHeaders } from '../lib/api.js';
 import { createDecisionsHost } from '../lib/decisionsHost.js';
-import { buildDecisionsList, initialDecisionExpansion, rulingInputs } from './decisionsList.js';
+import { buildDecisionsList, decisionRef, initialDecisionExpansion, rulingInputs } from './decisionsList.js';
 import type { SiteDecisionRow, SiteDecisionsNote } from './decisionsList.js';
 import { readProblem, readProblemText } from './siteReads.js';
 import type { ReadSnapshot } from './siteReads.js';
@@ -48,6 +48,11 @@ export interface DecisionsPanelProps {
   showReadProblem: boolean;
   /** The Tower page's base for workspace routes, ending in `/`; default `./`. */
   baseUrl?: string;
+  /**
+   * Issue #2060: a row the Overview sent the person to: it opens, comes into view and takes the
+   * focus, once for each `seq`.
+   */
+  reveal?: { key: string; seq: number } | null;
 }
 
 /** A row with what its card needs beyond the list's model. */
@@ -156,10 +161,10 @@ function DecisionRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
   onOpenIde: (folder: string) => void;
 }) {
   const bodyId = useId();
-  const ref = `${row.workspaceName} › ${row.item.id || '(no id)'}`;
+  const ref = decisionRef(row);
   const dashboard = decisionDashboardTarget({ workspacePath: row.workspacePath, workspaceName: row.workspaceName, itemId: row.item.id });
   return (
-    <li className="codev-site-decision" data-expanded={expanded ? 'true' : undefined}>
+    <li className="codev-site-decision" data-row-key={row.key} data-expanded={expanded ? 'true' : undefined}>
       <div className="codev-site-decision__row">
         <button
           type="button"
@@ -204,8 +209,9 @@ function NoteLine({ note }: { note: SiteDecisionsNote }) {
   );
 }
 
-export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showReadProblem, baseUrl = './' }: DecisionsPanelProps) {
+export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showReadProblem, baseUrl = './', reveal = null }: DecisionsPanelProps) {
   const headingId = useId();
+  const sectionRef = useRef<HTMLElement>(null);
   const report = snapshot.data;
 
   // After a ruling, the returned document for that workspace, until the next read replaces the report.
@@ -229,6 +235,21 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
   // on an empty list opens; after that, what the person opens.
   const [expanded, setExpanded] = useState<ReadonlySet<string> | null>(null);
   if (expanded === null && view !== null && view.rows.length > 0) setExpanded(initialDecisionExpansion(view));
+  // A row the Overview sent the person to opens, beside what is open already.
+  const [revealed, setRevealed] = useState<{ key: string; seq: number } | null>(null);
+  if (reveal !== null && reveal.seq !== revealed?.seq) {
+    setRevealed(reveal);
+    setExpanded((prev) => new Set(prev ?? []).add(reveal.key));
+  }
+  useEffect(() => {
+    if (revealed === null) return;
+    const row = [...sectionRef.current?.querySelectorAll<HTMLElement>('[data-row-key]') ?? []]
+      .find((element) => element.dataset.rowKey === revealed.key);
+    // An item ruled or gone since the Overview listed it: the tab alone is shown.
+    if (!row) return;
+    row.scrollIntoView({ block: 'start' });
+    row.querySelector<HTMLElement>('.codev-site-chevron')?.focus({ preventScroll: true });
+  }, [revealed]);
   const open = expanded ?? new Set<string>();
   const toggle = (key: string) => setExpanded((prev) => {
     const next = new Set(prev ?? []);
@@ -278,7 +299,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
   const workspaces = new Map((effective?.workspaces ?? []).map((ws) => [ws.path, ws]));
 
   return (
-    <section className="codev-site-decisions" aria-labelledby={headingId}>
+    <section className="codev-site-decisions" aria-labelledby={headingId} ref={sectionRef}>
       <header className="codev-site-decisions__header">
         <h2 id={headingId} className="codev-site-heading">Decisions</h2>
         {view && <span className="codev-site-decisions__count">· {view.rows.length} open</span>}

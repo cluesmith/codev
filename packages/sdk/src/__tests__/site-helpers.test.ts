@@ -1,5 +1,5 @@
 /**
- * Spec 2045: the helpers behind the Tower page's Site tab — the age in words, what an agent is doing
+ * Spec 2045: the helpers behind the Tower page's Site view — the age in words, what an agent is doing
  * (including at a porch gate, where Tower serves `blocked` ahead of the agent's own activity), and
  * when a builder counts as finished. Pure — no host.
  */

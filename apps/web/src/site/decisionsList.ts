@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (R2): the Site tab's one list of every open decision on this Tower, from the decisions
+ * Spec 2045 (R2): the Decisions tab's one list of every open decision on this Tower, from the decisions
  * read (`SiteDecisionsReport`). Pure: no React, no DOM.
  *
  * - **Membership.** The unruled items (nothing yet under `**Your word:**`) under `## Open` in each
@@ -51,6 +51,11 @@ export interface SiteDecisionsList {
   rows: SiteDecisionRow[];
   /** One muted line each, by workspace name. */
   notes: SiteDecisionsNote[];
+}
+
+/** "alpha › main-14": a row's workspace and item id, as the list and the Overview name it. */
+export function decisionRef(row: Pick<SiteDecisionRow, 'workspaceName' | 'item'>): string {
+  return `${row.workspaceName} › ${row.item.id || '(no id)'}`;
 }
 
 /** The architect an item id names: `<architect>-<n>`; null for an id that does not follow it. */

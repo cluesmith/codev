@@ -5,7 +5,7 @@
  * rides a data-workspace-path attribute, read back through this.dataset.
  *
  * Spec 2045 removed Home's cards (Stop, Restart, + Create, copy path); the one inline handler left
- * that takes a path is the Site tab's escape hatch's Start (`siteHatchHtml`). The test renders it
+ * that takes a path is the escape hatch's Start (on Overview) (`siteHatchHtml`). The test renders it
  * from tower.html and checks the markup, without a DOM.
  */
 
@@ -22,7 +22,10 @@ function loadHatch(): (instances: Array<Record<string, unknown>>) => string {
     expect(match, name).not.toBeNull();
     return match![0];
   });
-  return new Function(`${sources.join('\n')}\nreturn siteHatchHtml;`)() as (instances: Array<Record<string, unknown>>) => string;
+  // Issue #2060: the hatch words a workspace with the page's noun.
+  const noun = html.match(/const SITE_NOUN = [^;]*;/);
+  expect(noun, 'SITE_NOUN').not.toBeNull();
+  return new Function(`${noun![0]}\n${sources.join('\n')}\nreturn siteHatchHtml;`)() as (instances: Array<Record<string, unknown>>) => string;
 }
 
 /** The value a browser's dataset returns for an attribute escapeHtml wrote. */

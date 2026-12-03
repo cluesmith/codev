@@ -3,7 +3,7 @@
  * the stopped group and the order.
  */
 import { describe, it, expect } from 'vitest';
-import { agentStatus, buildSiteTree, builderPhaseText, siteRowKey } from '../../src/site/siteTree.js';
+import { agentStatus, askingChip, buildSiteTree, builderPhaseText, siteRowKey, siteRowPlace } from '../../src/site/siteTree.js';
 import type { SiteArchitectNode, SiteTree, SiteWorkspaceNode } from '../../src/site/siteTree.js';
 import { siteActivityState } from '@cluesmith/codev-sdk/builder-helpers';
 import { DAY, HOUR, MIN, NOW, agentsReport, ago, architect, builder, served, workspace } from './fixtures.js';
@@ -292,7 +292,7 @@ describe('stopped workspaces', () => {
       workspace('new', { running: false, lastUsed: ago(DAY) }),
     ], { pending: 2 });
     expect(t.counts).toBe('1 running · 3 stopped');
-    expect(t.stopped).toMatchObject({ key: 'stopped', count: 3, withDecisions: 1, label: 'Stopped workspaces · 3 · 1 with open decisions' });
+    expect(t.stopped).toMatchObject({ key: 'stopped', count: 3, withDecisions: 1, label: 'Stopped teams · 3 · 1 with open decisions' });
     expect(t.stopped.workspaces.map((w) => [w.name, w.decisionsChip])).toEqual([
       ['pending', '2 decisions'],
       ['new', null],
@@ -302,7 +302,7 @@ describe('stopped workspaces', () => {
 
   it('says no more than the count when none has open decisions', () => {
     const t = tree([workspace('off', { running: false })]);
-    expect(t.stopped.label).toBe('Stopped workspaces · 1');
+    expect(t.stopped.label).toBe('Stopped teams · 1');
     expect(tree([]).stopped).toMatchObject({ count: 0, workspaces: [] });
   });
 });
@@ -313,5 +313,51 @@ describe('row keys', () => {
     expect(siteRowKey.architect('/a', 'main')).not.toBe(siteRowKey.architect('/a', null));
     expect(siteRowKey.architect('/a","b', 'c')).not.toBe(siteRowKey.architect('/a', 'b","c'));
     expect(siteRowKey.finished('/a', 'main')).not.toBe(siteRowKey.architect('/a', 'main'));
+  });
+});
+
+describe('Issue #2060: what the Overview reads from the tree', () => {
+  const codev = () => tree([
+    workspace('codev', {
+      architects: [architect('main', { agentState: served('working'), lastDataAt: ago(5_000) }), architect('review')],
+      builders: [
+        builder('air-1', { agentState: served('needs-input', { needsInput: { kind: 'question' } }) }),
+        builder('air-2', { spawnedByArchitect: 'review', agentState: served('idle') }),
+        builder('spir-3', { phase: 'verified', protocolPhase: 'verified', agentState: served('working') }),
+        builder('bugfix-4', { agentState: served('dead') }),
+      ],
+    }),
+    workspace('old', { running: false }),
+  ]);
+
+  it("counts a team's agents on show in each state: what its asking and working say", () => {
+    const ws = codev().running[0];
+    // main working; review idle; air-1 asking; air-2 idle; spir-3 folded away; bugfix-4 exited.
+    expect(ws.activity).toEqual({ working: 1, asking: 1, idle: 2 });
+    expect(ws.asking).toBe(ws.activity.asking);
+    expect(ws.working).toBe(true);
+  });
+
+  it('words the asking chip once, for the row and the tab label', () => {
+    expect(askingChip(0)).toBeNull();
+    expect(askingChip(2)).toBe('2 asking');
+    expect(codev().running[0].askingChip).toBe('1 asking');
+  });
+
+  it("finds a row's place: its ancestors, outermost first, and whether rows sit under it", () => {
+    const t = codev();
+    const ws = siteRowKey.workspace('/Users/dev/codev');
+    const main = siteRowKey.architect('/Users/dev/codev', 'main');
+    const fold = siteRowKey.finished('/Users/dev/codev', 'main');
+    expect(siteRowPlace(t, ws)).toEqual({ ancestors: [], hasChildren: true });
+    expect(siteRowPlace(t, main)).toEqual({ ancestors: [ws], hasChildren: true });
+    expect(siteRowPlace(t, siteRowKey.builder('/Users/dev/codev', 'air-1'))).toEqual({ ancestors: [ws, main], hasChildren: false });
+    expect(siteRowPlace(t, fold)).toEqual({ ancestors: [ws, main], hasChildren: true });
+    expect(siteRowPlace(t, siteRowKey.builder('/Users/dev/codev', 'spir-3'))).toEqual({ ancestors: [ws, main, fold], hasChildren: false });
+    expect(siteRowPlace(t, siteRowKey.stoppedGroup)).toEqual({ ancestors: [], hasChildren: true });
+    expect(siteRowPlace(t, siteRowKey.stoppedWorkspace('/Users/dev/old'))).toEqual({ ancestors: [siteRowKey.stoppedGroup], hasChildren: false });
+    expect(siteRowPlace(t, siteRowKey.workspace('/Users/dev/gone'))).toBeNull();
+    // No stopped team (none at all, or none a filter shows): no group row.
+    expect(siteRowPlace(tree([workspace('a')]), siteRowKey.stoppedGroup)).toBeNull();
   });
 });

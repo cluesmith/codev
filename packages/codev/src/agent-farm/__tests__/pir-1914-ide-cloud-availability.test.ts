@@ -95,7 +95,7 @@ describe('ideAvailability (Issue #1914)', () => {
     expect(await ideAvailability(true)).toBe(true);
   });
 
-  // Spec 2045: the Site tab's IDE icons carry the reason. The same rule: locally the record is
+  // Spec 2045: the Site view's IDE icons carry the reason. The same rule: locally the record is
   // read and nothing is connected to; over the tunnel, one loopback connect to the recorded port.
   describe('with its reason (Spec 2045)', () => {
     afterEach(() => vi.restoreAllMocks());

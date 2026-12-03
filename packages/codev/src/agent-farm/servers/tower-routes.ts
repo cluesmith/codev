@@ -303,10 +303,10 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/site-manager/restart': (_req, res) => handleSiteManagerAction(res, 'restart'),
   // Spec 2041: how the machine stands (site status), behind the key like every non-public route.
   'GET /api/site':        (_req, res, _url, ctx) => handleSiteStatus(res, ctx),
-  // Spec 2045: every running workspace's open decisions, for the landing page's Site tab. Machine
+  // Spec 2045: every running workspace's open decisions, for the landing page's Site view. Machine
   // scope and behind the key, like `/api/site`.
   'GET /api/site/decisions': (_req, res) => handleSiteDecisions(res),
-  // Spec 2045: every known workspace's architects and builders, for the Site tab's tree. Machine
+  // Spec 2045: every known workspace's architects and builders, for the Site view's tree. Machine
   // scope and behind the key, like `/api/site`.
   'GET /api/site/agents': (req, res) => handleSiteAgents(req, res),
   'POST /api/shutdown':   (req, res, _url, ctx) => handleShutdown(req, res, ctx),

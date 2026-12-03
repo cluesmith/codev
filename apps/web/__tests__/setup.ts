@@ -14,6 +14,10 @@ if (typeof window !== 'undefined') {
   }
   Object.defineProperty(window, 'EventSource', { writable: true, configurable: true, value: EventSourceStub });
 
+  // jsdom lays nothing out, so it has no scrollIntoView; the Site view's landings from its Overview
+  // call it (Issue #2060), and their tests spy on this one.
+  if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+
   // Mock window.matchMedia for components that use useMediaQuery (e.g., Terminal)
   Object.defineProperty(window, 'matchMedia', {
     writable: true,

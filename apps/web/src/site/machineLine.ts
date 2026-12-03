@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (R1): the Site tab's one machine line, from what the page already reads: `/api/site`
+ * Spec 2045 (R1): the Overview's one machine line, from what the page already reads: `/api/site`
  * (what `afx site` reads), Codev Cloud's status as the page header reads it, and the Peers panel's
  * own warnings (R14). Pure: no React, no DOM.
  *

@@ -1,5 +1,5 @@
 /*
- * Spec 2045: the Tower page's Site tab. Every rule is scoped to .codev-site, so the page keeps its
+ * Spec 2045, Issue #2060: the Tower page's Overview, Decisions and Teams tabs. Every rule is scoped to .codev-site, so the page keeps its
  * own styles (a test checks the built stylesheet against the classes tower.html uses).
  *
  * The palette is the architect's mockup's, on the page's dark background. Colours are tokens, and
@@ -141,16 +141,6 @@
 
 .codev-site a {
   color: var(--site-link);
-}
-
-.codev-site .codev-site-link-button {
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--site-link);
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
 }
 
 .codev-site .codev-site-button {
@@ -595,6 +585,88 @@
   overflow-wrap: anywhere;
 }
 
+/* --- The Overview (Issue #2060): each heading and row is a link to its tab ------------------- */
+
+.codev-site .codev-site-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.codev-site .codev-site-overview__block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.codev-site .codev-site-overview__link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.codev-site .codev-site-overview__link:hover {
+  color: var(--site-link);
+  text-decoration: underline;
+}
+
+.codev-site .codev-site-overview__lines {
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--site-border);
+  border-radius: 8px;
+  list-style: none;
+}
+
+.codev-site .codev-site-overview__lines li + li {
+  border-top: 1px solid var(--site-border-soft);
+}
+
+.codev-site .codev-site-overview__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+  padding: 7px 12px;
+  color: var(--site-fg);
+  text-decoration: none;
+}
+
+.codev-site .codev-site-overview__line:hover {
+  background: var(--site-bg-hover);
+}
+
+.codev-site .codev-site-overview__ref {
+  flex: none;
+  color: var(--site-link);
+  font-family: var(--site-font-mono);
+}
+
+.codev-site .codev-site-overview__text {
+  flex: 1 1 14em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.codev-site .codev-site-overview__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.codev-site .codev-site-overview .codev-site-asking {
+  flex: 1 1 14em;
+  min-width: 0;
+}
+
+/* On the Overview the machine line is a block of its own, not a strip under the tabs. */
+.codev-site .codev-site-overview .codev-site-machine {
+  padding: 0;
+  border-bottom: none;
+}
+
 /* --- The footer (R17) ------------------------------------------------------------------------ */
 
 .codev-site .codev-site-footer {
@@ -645,6 +717,10 @@
 
   .codev-site .codev-site-machine {
     padding: 8px;
+  }
+
+  .codev-site .codev-site-overview .codev-site-machine {
+    padding: 0;
   }
 
   .codev-site .codev-site-row,

@@ -367,7 +367,7 @@ test.describe('Spec 1819: Decisions tab', () => {
     await expect(contentTabLabels(page)).toHaveText(['Work', 'Analytics']);
   });
 
-  test('the Decisions tab sits second, right after Work, ahead of Analytics and Team (#1861)', async ({ page }) => {
+  test('the Decisions tab sits second, right after Work, ahead of Analytics and People (#1861, #2060)', async ({ page }) => {
     const member = (name: string) => `---\nname: ${name}\ngithub: ${name.toLowerCase()}\n---\n`;
     const ws = makeWorkspace({
       [DEFAULT_FILE]: FIXTURE,
@@ -376,7 +376,7 @@ test.describe('Spec 1819: Decisions tab', () => {
     });
     await page.goto(ws.url);
     await expect(page.getByRole('tab', { name: /Decisions/ })).toBeVisible({ timeout: 15_000 });
-    await expect(contentTabLabels(page)).toHaveText(['Work', 'Decisions', 'Analytics', 'Team']);
+    await expect(contentTabLabels(page)).toHaveText(['Work', 'Decisions', 'Analytics', 'People']);
     await screenshot(page, 'decisions-tab-order');
   });
 

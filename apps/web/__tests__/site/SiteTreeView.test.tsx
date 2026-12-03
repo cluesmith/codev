@@ -12,7 +12,7 @@ import type { SiteAgentsReport } from '@cluesmith/codev-types';
 import { encodeWorkspacePath } from '@cluesmith/codev-sdk/workspace';
 import { SiteTreeSection } from '../../src/site/SiteTreeView.js';
 import type { SiteTreeSectionProps } from '../../src/site/SiteTreeView.js';
-import { buildSiteTree } from '../../src/site/siteTree.js';
+import { buildSiteTree, siteRowKey } from '../../src/site/siteTree.js';
 import { createExpansionMemory, SITE_EXPANSION_STORAGE_KEY } from '../../src/site/siteExpansion.js';
 import type { ExpansionStorage } from '../../src/site/siteExpansion.js';
 import { agentsReport, ago, architect, builder, DAY, MIN, NOW, served, workspace } from './fixtures.js';
@@ -95,9 +95,9 @@ function press(key: string) {
 }
 
 describe('Spec 2045 Phase 6: the tree as rendered', () => {
-  it('is a treegrid named Workspaces, with rows in R8a order, open as R8b says', () => {
+  it('is a treegrid named Teams (Issue #2060), with rows in R8a order, open as R8b says', () => {
     renderTree();
-    const tree = screen.getByRole('treegrid', { name: 'Workspaces' });
+    const tree = screen.getByRole('treegrid', { name: 'Teams' });
     expect(tree).toBeInTheDocument();
     const texts = rowTexts();
     // alpha is open (an agent works); beta (idle 2 days) is closed and says so; the stopped group is closed.
@@ -105,7 +105,7 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
     expect(texts.some((t) => t.startsWith('main') && t.includes('Working'))).toBe(true);
     expect(texts.some((t) => t.includes('aspir-2045'))).toBe(true);
     expect(texts.find((t) => t.startsWith('beta'))).toMatch(/1 architect · no builders · idle 2 d/);
-    expect(texts.at(-1)).toBe('Stopped workspaces · 2');
+    expect(texts.at(-1)).toBe('Stopped teams · 2');
     expect(texts.some((t) => t.startsWith('gamma'))).toBe(false);
   });
 
@@ -175,7 +175,7 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
       press('ArrowDown');
       expect(document.activeElement).toBe(screen.getAllByRole('row')[1]);
       press('End');
-      expect(document.activeElement?.textContent).toMatch(/^Stopped workspaces/);
+      expect(document.activeElement?.textContent).toMatch(/^Stopped teams/);
       press('Home');
       expect(document.activeElement?.textContent).toMatch(/^alpha/);
       press('ArrowUp');
@@ -290,7 +290,7 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
         if (path.endsWith('gamma')) throw new Error('not a codev workspace');
       });
       renderTree({ onStartWorkspace });
-      act(() => { fireEvent.click(within(rowNamed('Stopped workspaces')).getByRole('button')); });
+      act(() => { fireEvent.click(within(rowNamed('Stopped teams')).getByRole('button')); });
       const gamma = rowNamed(/^gamma/);
       expect(gamma.getAttribute('title') ?? gamma.querySelector('[title]')?.getAttribute('title')).toBe('/Users/dev/gamma');
       act(() => { fireEvent.click(within(gamma).getByRole('button', { name: 'Start gamma' })); });
@@ -302,7 +302,7 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
 
     it('is the only kind of action button: no Stop or Restart anywhere', () => {
       renderTree();
-      act(() => { fireEvent.click(within(rowNamed('Stopped workspaces')).getByRole('button')); });
+      act(() => { fireEvent.click(within(rowNamed('Stopped teams')).getByRole('button')); });
       const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent ?? '');
       expect(names.filter((n) => /stop|restart/i.test(n) && !/^Start/.test(n))).toEqual([]);
     });
@@ -318,7 +318,73 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
   it('says when no workspace is running, pointing to the Site Manager', () => {
     const report = agentsReport([workspace('gamma', { running: false })]);
     renderTree({ ide: report.ide, tree: buildSiteTree({ agents: report, openDecisions: new Map(), now: NOW }) }, report);
-    expect(screen.getByText(/No workspace is running\. To start one, ask the Site Manager on the left, or use its Start button below\./)).toBeInTheDocument();
-    expect(rowNamed('Stopped workspaces · 1')).toBeInTheDocument();
+    expect(screen.getByText(/No team is running\. To start one, ask the Site Manager on the left, or use its Start button below\./)).toBeInTheDocument();
+    expect(rowNamed('Stopped teams · 1')).toBeInTheDocument();
+  });
+});
+
+describe('Issue #2060: a visit from the Overview', () => {
+  const beta = '/Users/dev/beta';
+
+  /** The tree row holding the focus, by the key of the row drawn in it. */
+  function focusedRowKey(): string | null {
+    const active = document.activeElement;
+    if (active?.getAttribute('role') !== 'row') return null;
+    return active.querySelector<HTMLElement>('[data-row-key]')?.dataset.rowKey ?? null;
+  }
+
+  it("opens an agent's ancestors for the visit, brings its row into view with the focus, and remembers nothing", async () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const key = siteRowKey.architect(beta, 'main');
+    const { storage, rerender, props } = renderTree({ reveal: { key, seq: 1 } });
+    expect(rowNamed(/^beta/)).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(focusedRowKey()).toBe(key));
+    expect(scroll.mock.contexts).toContain(document.activeElement);
+    expect(storage.data.has(SITE_EXPANSION_STORAGE_KEY)).toBe(false);
+    // The visit ends when the person leaves the tab: beta is closed again, as it was.
+    rerender(<SiteTreeSection {...props} reveal={null} />);
+    expect(rowNamed(/^beta/)).toHaveAttribute('aria-expanded', 'false');
+    scroll.mockRestore();
+  });
+
+  it('opens a team for a visit to its row, and the stopped group for a visit to it', async () => {
+    const { rerender, props } = renderTree({ reveal: { key: siteRowKey.workspace(beta), seq: 1 } });
+    expect(rowNamed(/^beta/)).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(focusedRowKey()).toBe(siteRowKey.workspace(beta)));
+    rerender(<SiteTreeSection {...props} reveal={{ key: siteRowKey.stoppedGroup, seq: 2 }} />);
+    expect(rowNamed('Stopped teams')).toHaveAttribute('aria-expanded', 'true');
+    expect(rowNamed(/^gamma/)).toBeInTheDocument();
+    await waitFor(() => expect(focusedRowKey()).toBe(siteRowKey.stoppedGroup));
+  });
+
+  it('clears a filter that would hide the row, and keeps one that shows it', async () => {
+    const { rerender, props } = renderTree();
+    const box = screen.getByRole('searchbox');
+    act(() => { fireEvent.change(box, { target: { value: 'beta' } }); });
+    rerender(<SiteTreeSection {...props} reveal={{ key: siteRowKey.architect(beta, 'main'), seq: 1 }} />);
+    expect(box).toHaveValue('beta');
+    await waitFor(() => expect(focusedRowKey()).toBe(siteRowKey.architect(beta, 'main')));
+    rerender(<SiteTreeSection {...props} reveal={{ key: siteRowKey.workspace('/Users/dev/alpha'), seq: 2 }} />);
+    expect(box).toHaveValue('');
+    await waitFor(() => expect(focusedRowKey()).toBe(siteRowKey.workspace('/Users/dev/alpha')));
+  });
+
+  it('a row the visit opened, closed by the person, is theirs: it closes and is remembered closed', () => {
+    const { storage } = renderTree({ reveal: { key: siteRowKey.workspace(beta), seq: 1 } });
+    act(() => { fireEvent.click(within(rowNamed(/^beta/)).getAllByRole('button')[0]); });
+    expect(rowNamed(/^beta/)).toHaveAttribute('aria-expanded', 'false');
+    expect(JSON.parse(storage.data.get(SITE_EXPANSION_STORAGE_KEY) ?? '{}')).toEqual({ [siteRowKey.workspace(beta)]: false });
+  });
+
+  it('shows the tab alone for a row the tree no longer has', async () => {
+    renderTree({ reveal: { key: siteRowKey.workspace('/Users/dev/gone'), seq: 1 } });
+    await act(async () => {});
+    expect(focusedRowKey()).toBeNull();
+    expect(rowNamed(/^beta/)).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it("names the filter's placeholder with the page's noun", () => {
+    renderTree();
+    expect(screen.getByRole('searchbox')).toHaveAttribute('placeholder', 'team, agent or issue');
   });
 });

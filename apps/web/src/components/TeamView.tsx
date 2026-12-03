@@ -211,7 +211,7 @@ export function TeamView({ isActive }: TeamViewProps) {
   const { data, error, loading, refresh } = useTeam(isActive);
 
   if (loading && !data) {
-    return <div className="team-view"><div className="team-loading">Loading team data...</div></div>;
+    return <div className="team-view"><div className="team-loading">Loading people...</div></div>;
   }
 
   if (error && !data) {
@@ -235,7 +235,7 @@ export function TeamView({ isActive }: TeamViewProps) {
     <div className="team-view">
       <div className="team-content">
         <div className="team-header">
-          <h2 className="team-title">Team</h2>
+          <h2 className="team-title">People</h2>
           <button className="team-refresh-btn" onClick={refresh} disabled={loading}>
             {loading ? 'Refreshing...' : 'Refresh'}
           </button>

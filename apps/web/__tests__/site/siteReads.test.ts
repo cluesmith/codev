@@ -1,5 +1,5 @@
 /**
- * Spec 2045 Phase 5 (R4, R8d, R13a): the Site tab's two reads, with fake timers and an injected
+ * Spec 2045 Phase 5 (R4, R8d, R13a): the Site view's two reads, with fake timers and an injected
  * fetch: the agents read's nudge limit and backstop, the decisions read's visible-only cadence,
  * the generation guard, and the failure states.
  */
@@ -187,7 +187,7 @@ describe('the agents read', () => {
 });
 
 describe('the decisions read', () => {
-  it('reads only while the Site tab is shown and the page visible, every 2 s', async () => {
+  it('reads only while a tab showing the decisions is shown and the page visible, every 2 s', async () => {
     const page = fakeVisibility(true);
     const fetch = answeringFetch();
     const r = make(fetch, page.visibility);

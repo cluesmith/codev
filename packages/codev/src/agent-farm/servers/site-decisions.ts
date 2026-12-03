@@ -1,7 +1,7 @@
 /**
  * The site's open decisions (Spec 2045), for `GET /api/site/decisions` and the decisions fields of
  * `GET /api/site`. Each running workspace's Decisions file, as the dashboard's Decisions tab parses
- * it, in one machine-scope read, so the landing page's Site tab never calls a workspace's own route.
+ * it, in one machine-scope read, so the landing page's Site view never calls a workspace's own route.
  *
  * Both reads share one {@link DecisionsParseCache} per Tower process: a poll with nothing changed
  * resolves each configured path and stats each file, and neither reads nor parses one. Neither read

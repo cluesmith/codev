@@ -7,6 +7,8 @@
  * on a span around it.
  */
 
+import { Component } from 'react';
+import type { ErrorInfo, ReactNode } from 'react';
 import { Button, Link } from 'react-aria-components';
 import CodeXml from 'lucide-react/icons/code-xml';
 import SquareTerminal from 'lucide-react/icons/square-terminal';
@@ -69,4 +71,31 @@ export function StateGlyph({ glyph, label }: { glyph: SiteGlyph; label: string |
 /** A time of day for "As read at 14:02", in the viewer's locale. */
 export function formatReadTime(epochMs: number): string {
   return new Date(epochMs).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
+/**
+ * One section of the view behind its own error boundary: a section that cannot be drawn says so in
+ * a line, and the others stay usable (the page is the person's way in to every team).
+ */
+export class SectionBoundary extends Component<{ name: string; children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error(`The Site view's ${this.props.name} could not be shown:`, error, info.componentStack);
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <p className="codev-site-note codev-site-note--error" role="alert">
+          The {this.props.name} could not be shown: {this.state.error.message}
+        </p>
+      );
+    }
+    return this.props.children;
+  }
 }

@@ -80,7 +80,7 @@ function buildTabs(state: DashboardState | null, showDecisions: boolean): Tab[] 
   tabs.push({ id: 'analytics', type: 'analytics', label: 'Analytics', closable: false, persistent: true });
 
   if (state?.teamEnabled) {
-    tabs.push({ id: 'team', type: 'team', label: 'Team', closable: false });
+    tabs.push({ id: 'team', type: 'team', label: 'People', closable: false });
   }
 
   tabs.push(...buildArchitectTabs(state));
