@@ -1,0 +1,7 @@
+{
+  "_source": "Captured live 2026-12-02 from the installed agy 1.5.22: `agy --sandbox --print-timeout 8s --add-dir <dir> --print <a long essay prompt>` (#2049). Returned after 11s.",
+  "agyVersion": "1.5.22",
+  "exitCode": 3,
+  "stdout": "# The Architecture of Permanence: A Comprehensive History of the Printing Press\n\n## Introduction\n\nFew technological developments in human history rival ",
+  "stderr": "[agy] print timeout after 8s with turn in progress; returning partial output\nerror: print timeout after 8s with the turn still in progress; the response is partial\nAGY_ERROR: {\"short_error\":\"print timeout after 8s with the turn still in progress; the response is partial\",\"status\":\"DEADLINE_EXCEEDED\",\"retryable\":false,\"reason\":\"print_timeout\"}\n"
+}

@@ -27,6 +27,7 @@ import {
   validateClaudeAuth,
   validateClaudeMaxTurns,
   validateClaudeMaxBudgetUsd,
+  validateGeminiTimeoutMinutes,
   validateConsultationConfig,
   type CodexPricing,
   type ClaudeAuthMode,
@@ -132,6 +133,11 @@ export interface CodevConfig {
      * without any spend.
      */
     claudeMaxBudgetUsd?: number;
+    /**
+     * The gemini lane's time limit per review, in minutes (#2049): passed to `agy --print-timeout`,
+     * with Codev's own hard cap one minute later. A positive number; default 10.
+     */
+    geminiTimeoutMinutes?: number;
   };
   forge?: Record<string, string | null> & { provider?: string };
   /**
@@ -490,6 +496,7 @@ export function loadConfig(workspaceRoot: string): CodevConfig {
   validateClaudeAuth(merged.consult?.claudeAuth);
   validateClaudeMaxTurns(merged.consult?.claudeMaxTurns);
   validateClaudeMaxBudgetUsd(merged.consult?.claudeMaxBudgetUsd);
+  validateGeminiTimeoutMinutes(merged.consult?.geminiTimeoutMinutes);
   validateConsultationConfig(merged.porch?.consultation, workspaceRoot);
 
   return merged;

@@ -1,7 +1,7 @@
 id: '2041'
 title: site-manager-a-machine-scope-a
 protocol: spir
-phase: review
+phase: verified
 plan_phases:
   - id: phase_1
     title: Machine scope in the database
@@ -47,74 +47,18 @@ gates:
     requested_at: '2026-12-02T05:02:56.128Z'
     approved_at: '2026-12-02T06:19:40.377Z'
   pr:
-    status: pending
+    status: approved
     requested_at: '2026-12-02T20:26:20.125Z'
+    approved_at: '2026-12-02T21:36:51.746Z'
   verify-approval:
-    status: pending
+    status: approved
+    requested_at: '2026-12-02T21:37:46.451Z'
+    approved_at: '2026-12-02T21:53:47.101Z'
 iteration: 1
 build_complete: true
-history:
-  - iteration: 1
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-plan-iter1-codex.txt
-      - model: claude
-        verdict: COMMENT
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-plan-iter1-claude.txt
-  - iteration: 1
-    plan_phase: phase_3
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_3-iter1-codex.txt
-      - model: claude
-        verdict: APPROVE
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_3-iter1-claude.txt
-  - iteration: 1
-    plan_phase: phase_4
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_4-iter1-codex.txt
-      - model: claude
-        verdict: APPROVE
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_4-iter1-claude.txt
-  - iteration: 1
-    plan_phase: phase_5
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_5-iter1-codex.txt
-      - model: claude
-        verdict: COMMENT
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_5-iter1-claude.txt
-  - iteration: 1
-    plan_phase: phase_8
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_8-iter1-codex.txt
-      - model: claude
-        verdict: APPROVE
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-2041/codev/projects/2041-site-manager-a-machine-scope-a/2041-phase_8-iter1-claude.txt
+history: []
 started_at: '2026-12-02T00:25:51.268Z'
-updated_at: '2026-12-02T20:26:20.125Z'
+updated_at: '2026-12-02T21:53:49.177Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     at: '2026-12-02T06:46:50.288Z'
@@ -160,4 +104,6 @@ pr_history:
     pr_number: 2043
     branch: builder/spir-2041-page
     created_at: '2026-12-02T18:41:42.292Z'
-pr_ready_for_human: true
+    merged: true
+    merged_at: '2026-12-02T21:36:54.384Z'
+pr_ready_for_human: false

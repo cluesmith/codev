@@ -1687,3 +1687,17 @@ cloud-staging check. Site Manager suite: 38/38.
   - "What is Codev, and what is a builder?" was answered correctly from the role, with no tool call.
   - "Which flags does afx workspace remove take?" invoked the afx Skill from its home (`…/site-manager/.claude/skills/afx`), then ran `--help`, and gave the right flags.
   - My transcript waiter watched the old session file, since the restart began a new one; the answers were read from the new transcript.
+
+## #2043 green, approved and merged (2 Dec, 20:45Z–21:37Z)
+
+- **First CI on d8299d035: Unit Tests failed 4 guards.**
+  - The new `sysctl` `execFile` lacked `windowsHide`.
+  - The repo root's `.codex/skills/afx/SKILL.md` had missed both of this review's afx skill edits; the other three copies had them.
+  - Fixed in 7b1f081b2. The whole unit suite then passed locally: codev 11968 tests in 523 files, apps/web 516, the types contracts and tmp-residue.
+- **On 7b1f081b2:**
+  - all 8 PR checks and Dashboard E2E passed;
+  - Windows attempt 1 failed only the two named Windows flakes: peer-pipeline "drains in order against R's own limit…" (0 of 30 accepted), and the spec-1134-whoami schema-19 test, which timed out at 30 s;
+  - the rerun of that job passed.
+- **The owner approved the merge** ("approve", main-94, relayed by the architect). He also decided that the real cloud proxy check is done on his live Tower straight after install.
+- **#2043 merged** with `gh pr merge --merge --admin` on head 7b1f081b2. The admin flag was given for this PR on the same grounds as #2042. Merge commit 8688681b4, at 21:36:41Z.
+- Then `porch approve 2041 pr` and `porch done 2041 --merged 2043`. Porch is in verify. The review Tower stays up for the owner.

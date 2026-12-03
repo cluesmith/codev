@@ -26,6 +26,8 @@ If two baked decisions contradict each other, do not pick one — pause, flag th
 
 Commit with an explicit staged path and the message `[Air #{{issue.number}}] feat: <brief description>`.
 
+{{> protocols/pre-review-implement.md}}
+
 ## When you finish
 
 - **Implementation and tests committed and passing:** run the `porch done` command porch gives you below.

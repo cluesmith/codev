@@ -276,6 +276,20 @@ export function validateClaudeMaxBudgetUsd(maxBudgetUsd: unknown): void {
   }
 }
 
+/**
+ * `consult.geminiTimeoutMinutes` — the gemini lane's time limit, passed to `agy --print-timeout`
+ * (#2049). A positive number of minutes (fractions allowed); unset → the lane's default.
+ */
+export function validateGeminiTimeoutMinutes(minutes: unknown): void {
+  if (minutes === undefined) return;
+  if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes <= 0) {
+    fail(
+      `Invalid consult.geminiTimeoutMinutes in Codev config: expected a positive number of minutes, ` +
+      `got ${JSON.stringify(minutes)}.`
+    );
+  }
+}
+
 export function validatePricing(pricing: unknown): void {
   if (pricing === undefined) return;
   if (typeof pricing !== 'object' || pricing === null || Array.isArray(pricing)) {

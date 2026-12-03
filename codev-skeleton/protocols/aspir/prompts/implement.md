@@ -26,6 +26,8 @@ When the phase is done, **commit it yourself** — porch commits only `status.ya
 - **Build and tests pass.** Confirm the actual project commands (check `package.json` rather than assuming `npm run build` / `npm test` exist) and run them; fix failures before signaling.
 - **The change is clean.** Self-documenting names, explicit error handling, no commented-out or debug code, only the files this phase touches — the simplest solution that satisfies the phase, not more.
 
+{{> protocols/pre-review-implement.md}}
+
 ## When you finish
 
 - **Implementation and tests complete and passing:** stage this phase's files by path and commit

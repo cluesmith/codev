@@ -34,6 +34,8 @@ Run `porch next {{project_id}}`. If the response is `gate_pending` on `dev-appro
 
 Otherwise (`tasks` response — first run), continue below.
 
+{{> protocols/pre-review-implement.md}}
+
 ## Process
 
 ### 1. Re-Read the Plan

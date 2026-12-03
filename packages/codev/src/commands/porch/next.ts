@@ -33,7 +33,8 @@ import {
   allPlanPhasesComplete,
 } from './plan.js';
 import { buildPhasePrompt } from './prompts.js';
-import { parseVerdict, allApprove } from './verdict.js';
+import { parseVerdict, parseLaneSkip, formatReviewerCount, allApprove } from './verdict.js';
+import { gateNoticeCommand } from './notify.js';
 import { loadCheckOverrides, resolveConsultationModels } from './config.js';
 import { getResolver, type ArtifactResolver } from './artifacts.js';
 import {
@@ -80,7 +81,8 @@ function findReviewFiles(
     if (fs.existsSync(filePath)) {
       const content = fs.readFileSync(filePath, 'utf-8');
       const verdict = parseVerdict(content);
-      results.push({ model, verdict, file: filePath });
+      const skipped = parseLaneSkip(content);
+      results.push({ model, verdict, file: filePath, ...(skipped !== null ? { skipped } : {}) });
     }
   }
 
@@ -352,7 +354,7 @@ export async function next(workspaceRoot: string, projectId: string): Promise<Po
           subject: `Request human approval: ${gateName}`,
           activeForm: `Requesting ${gateName} approval`,
           // Porch does not notify the architect at a gate (notify.ts) — the builder does.
-          description: `Gate ${gateName} is pending. Porch does not notify the architect; if you have not told them yet, run:\n\nafx send architect "Project ${state.id}: ${gateName} ready for approval"\n\nSTOP and wait for human approval before proceeding. When the architect relays it, run: porch approve ${state.id} ${gateName} --a-human-explicitly-approved-this`,
+          description: `Gate ${gateName} is pending. Porch does not notify the architect; if you have not told them yet, run:\n\n${gateNoticeCommand(state.id, gateName, gateStatus.reviewers)}\n\nSTOP and wait for human approval before proceeding. When the architect relays it, run: porch approve ${state.id} ${gateName} --a-human-explicitly-approved-this`,
         }],
       };
     }
@@ -715,7 +717,7 @@ async function handleBuildVerify(
     const reviewInfo = reviews.map(r => {
       const phase = state.current_plan_phase || state.phase;
       const fileName = `${state.id}-${phase}-iter${state.iteration}-${r.model}.txt`;
-      return `- ${fileName} (${r.verdict})`;
+      return `- ${fileName} (${r.skipped !== undefined ? `SKIPPED: ${r.skipped}` : r.verdict})`;
     }).join('\n');
 
     const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
@@ -732,7 +734,7 @@ async function handleBuildVerify(
         {
           subject: `Write rebuttal for review feedback (iteration ${state.iteration})`,
           activeForm: `Writing rebuttal for iteration ${state.iteration}`,
-          description: `Reviews requested changes. Read the feedback and write a rebuttal.\n\nReview files:\n${reviewInfo}\n\nWrite your rebuttal to:\n  ${rebuttalPath}\n\nIn the rebuttal:\n- Address each REQUEST_CHANGES point\n- Note what you changed (if anything)\n- Explain why you disagree (if applicable)\n\nThen run: porch done ${state.id}`,
+          description: `Reviews requested changes. Read the feedback and write a rebuttal.\n\n${formatReviewerCount(reviews)}.\n\nReview files:\n${reviewInfo}\n\nWrite your rebuttal to:\n  ${rebuttalPath}\n\nIn the rebuttal:\n- Address each REQUEST_CHANGES point\n- Note what you changed (if anything)\n- Explain why you disagree (if applicable)\n\nThen run: porch done ${state.id}`,
           sequential: true,
         },
         {
@@ -832,7 +834,12 @@ async function handleVerifyApproved(
 
   // Request gate (for non-phased phases like specify, plan, review)
   if (gateName) {
-    state.gates[gateName] = { status: 'pending', requested_at: new Date().toISOString() };
+    const reviewers = reviews.length > 0 ? formatReviewerCount(reviews) : undefined;
+    state.gates[gateName] = {
+      status: 'pending',
+      requested_at: new Date().toISOString(),
+      ...(reviewers ? { reviewers } : {}),
+    };
     state.build_complete = false;
     state.iteration = 1;
     state.history = [];
@@ -853,7 +860,11 @@ async function handleVerifyApproved(
       tasks: [{
         subject: `Request human approval: ${gateName}`,
         activeForm: `Requesting ${gateName} approval`,
-        description: `All reviewers approved!\n\nReviewer verdicts:\n${formatVerdicts(reviews)}\n\nSTOP and wait for human approval.`,
+        description:
+          `${reviews.some(r => r.skipped !== undefined) ? 'All reviewers that ran approved.' : 'All reviewers approved!'}` +
+          `${reviewers ? ` ${reviewers}.` : ''}\n\nReviewer verdicts:\n${formatVerdicts(reviews)}\n\n` +
+          `Porch does not notify the architect; run:\n\n${gateNoticeCommand(state.id, gateName, reviewers)}\n\n` +
+          'STOP and wait for human approval.',
       }],
     };
   }
@@ -967,6 +978,6 @@ async function handleOncePhase(
  */
 function formatVerdicts(reviews: ReviewResult[]): string {
   return reviews
-    .map(r => `  ${r.model}: ${r.verdict}`)
+    .map(r => `  ${r.model}: ${r.skipped !== undefined ? `SKIPPED (${r.skipped})` : r.verdict}`)
     .join('\n');
 }

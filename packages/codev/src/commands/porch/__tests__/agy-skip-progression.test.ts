@@ -47,7 +47,7 @@ describe('agy skip is non-blocking for porch progression', () => {
   });
 
   it('skip artifact is self-describing (names the lane and the remediation)', () => {
-    const content = _agySkipContent('authentication required');
+    const content = _agySkipContent('agy CLI not found', { advice: 'install' });
     expect(content).toMatch(/Gemini lane skipped/);
     expect(content).toMatch(/non-blocking/);
     expect(content).toMatch(/antigravity\.google/);
