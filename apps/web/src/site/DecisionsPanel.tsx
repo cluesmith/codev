@@ -33,13 +33,7 @@ import type { SiteDecisionRow, SiteDecisionsNote } from './decisionsList.js';
 import { readProblem, readProblemText } from './siteReads.js';
 import type { ReadSnapshot } from './siteReads.js';
 import { dashboardBase, decisionDashboardTarget, decisionIdeTarget } from './targets.js';
-import { formatReadTime, NEW_TAB, OpenIcons } from './SiteParts.js';
-
-/** The IDE's availability before the agents read has said it. */
-export const IDE_NOT_KNOWN_YET: SiteIdeAvailability = {
-  available: false,
-  reason: 'Whether the Codev IDE is available is not known yet.',
-};
+import { formatReadTime, IDE_NOT_KNOWN_YET, NEW_TAB, OpenIcons } from './SiteParts.js';
 
 export interface DecisionsPanelProps {
   snapshot: ReadSnapshot<SiteDecisionsReport>;
@@ -71,7 +65,7 @@ function patchedReport(report: SiteDecisionsReport, patch: ReadonlyMap<string, D
       const doc = patch.get(ws.path);
       if (!doc) return ws;
       const { ruledMarkdown: _ruled, ...open } = doc;
-      return { ...ws, hasFile: true, open, reason: null };
+      return { ...ws, hasFile: true, filePath: open.path, open, reason: null };
     }),
   };
 }
@@ -98,15 +92,21 @@ function useSlots() {
   const refFor = useCallback((key: string) => {
     let callback = callbacks.current.get(key);
     if (!callback) {
-      callback = (element) => setSlots((prev) => {
-        if (element === null) {
-          if (!prev.has(key)) return prev;
-          const next = new Map(prev);
-          next.delete(key);
-          return next;
-        }
-        return prev.get(key) === element ? prev : new Map(prev).set(key, element);
-      });
+      const own: (element: HTMLElement | null) => void = (element) => {
+        // A row that is gone drops its callback, so the map holds only rows on screen. (Only its own:
+        // a later callback for the same key, made after this one was let go, stays.)
+        if (element === null && callbacks.current.get(key) === own) callbacks.current.delete(key);
+        setSlots((prev) => {
+          if (element === null) {
+            if (!prev.has(key)) return prev;
+            const next = new Map(prev);
+            next.delete(key);
+            return next;
+          }
+          return prev.get(key) === element ? prev : new Map(prev).set(key, element);
+        });
+      };
+      callback = own;
       callbacks.current.set(key, callback);
     }
     return callback;

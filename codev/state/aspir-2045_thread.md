@@ -253,3 +253,10 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   its row as name, chip and Start; R9 says every workspace row has the two icons. The rows follow R7
   (a stopped workspace has no dashboard to open, and R19b's hatch also links only running ones). The PR
   names this for the architect to rule on.
+- phase_6 review, iteration 2: codex COMMENT (only the stopped-row icons, kept for the PR), Claude APPROVE.
+  Claude's small notes taken in place after that approval, so not re-reviewed at their phase (list in the
+  PR body beside e1d1bdfe3): `IDE_NOT_KNOWN_YET` moved to SiteParts (the tree no longer imports the
+  Decisions panel); a row slot's ref callback is dropped when its row goes; a ruling's patch keeps
+  `filePath` equal to `open.path`; a test drives the Decisions and tree error boundaries. Kept by design:
+  the per-workspace hosts and document callbacks live for the page's life, like the workspace's draft
+  store (bounded by the workspaces seen).

@@ -40,8 +40,7 @@ import {
   workspaceDashboardTarget,
   workspaceIdeTarget,
 } from './targets.js';
-import { IDE_NOT_KNOWN_YET } from './DecisionsPanel.js';
-import { NEW_TAB, OpenIcons, StateGlyph } from './SiteParts.js';
+import { IDE_NOT_KNOWN_YET, NEW_TAB, OpenIcons, StateGlyph } from './SiteParts.js';
 
 interface RowContext {
   ide: SiteIdeAvailability;

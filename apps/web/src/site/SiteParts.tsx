@@ -10,10 +10,17 @@
 import { Button, Link } from 'react-aria-components';
 import CodeXml from 'lucide-react/icons/code-xml';
 import SquareTerminal from 'lucide-react/icons/square-terminal';
+import type { SiteIdeAvailability } from '@cluesmith/codev-types';
 import type { SiteGlyph } from './siteTree.js';
 import type { DashboardTarget, IdeTarget } from './targets.js';
 
 /** Every link on the panel opens another tab, never this one (R9), and leaves it no opener. */
+/** The IDE's availability before the agents read has said it. */
+export const IDE_NOT_KNOWN_YET: SiteIdeAvailability = {
+  available: false,
+  reason: 'Whether the Codev IDE is available is not known yet.',
+};
+
 export const NEW_TAB = { target: '_blank', rel: 'noopener' } as const;
 
 /** The IDE icon's accessible name while it is disabled: the target, then why it cannot be opened. */
