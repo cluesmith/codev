@@ -33,7 +33,21 @@ const fullAgents = () => agentsReport([
 ], { available: false, reason: 'not running' });
 
 const fullDecisions = () => decisionsReport([
-  decisionsWorkspace('codev', [item('main-1'), item('main-2', { stamp: null, currentRuling: 'approve', writable: false })]),
+  decisionsWorkspace('codev', [
+    item('main-1', {
+      qa: [
+        { kind: 'asked', time: '11:02', markdown: 'Why B?', answered: true },
+        { kind: 'answer', name: 'main', time: '11:05', markdown: 'Cheaper.' },
+      ],
+    }),
+    item('main-2', { stamp: null, currentRuling: 'approve', writable: false }),
+    item('main-3', {
+      stamp: { raw: '9:00 PST?', instant: null, unconvertedReason: 'unknown-zone' },
+      problems: ['your-word-missing'],
+      writable: false,
+    }),
+    item('main-4', { stamp: { raw: '9:00', instant: '2026-12-02T09:00:00.000Z', timeOnly: true } }),
+  ]),
   decisionsWorkspace('bare', [], { hasFile: false, open: null }),
   decisionsWorkspace('bad', [], { hasFile: null, filePath: null, open: null, reason: 'invalid path' }),
 ]);
@@ -87,6 +101,15 @@ describe('the decisions read', () => {
     ['an item whose stamp has no raw text', ['workspaces', 0, 'open', 'items', 0, 'stamp'], { instant: null }],
     ['an option that is null', ['workspaces', 0, 'open', 'items', 0, 'options', 0], null],
     ['an item with no ruling text', ['workspaces', 0, 'open', 'items', 0, 'currentRuling'], undefined],
+    ['a Q&A entry that is null', ['workspaces', 0, 'open', 'items', 0, 'qa', 0], null],
+    ['a Q&A entry of no known kind', ['workspaces', 0, 'open', 'items', 0, 'qa', 0, 'kind'], 'remark'],
+    ['a question with no markdown', ['workspaces', 0, 'open', 'items', 0, 'qa', 0, 'markdown'], undefined],
+    ['a question with no answered flag', ['workspaces', 0, 'open', 'items', 0, 'qa', 0, 'answered'], 'yes'],
+    ['an answer with no name', ['workspaces', 0, 'open', 'items', 0, 'qa', 1, 'name'], null],
+    ['an answer with no time', ['workspaces', 0, 'open', 'items', 0, 'qa', 1, 'time'], 5],
+    ['an item problem of no known kind', ['workspaces', 0, 'open', 'items', 2, 'problems'], ['odd']],
+    ['an unconverted stamp with no known reason', ['workspaces', 0, 'open', 'items', 2, 'stamp', 'unconvertedReason'], 'late'],
+    ['a time-only flag that is not true', ['workspaces', 0, 'open', 'items', 3, 'stamp', 'timeOnly'], false],
     ['a file problem of no known kind', ['workspaces', 0, 'open', 'problems'], ['on-fire']],
     ['a workspace with no file flag', ['workspaces', 1, 'hasFile'], 'no'],
   ])('refuses %s', (_name, path, value) => {

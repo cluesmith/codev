@@ -181,3 +181,10 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   without resource leaks": Node's `ERR_INTERNAL_ASSERTION` in `ClientHttp2Session.destroy`, from
   `MockTunnelServer.stop`, as an unhandled error with every test passing. It failed porch's tests check
   once on phase 5's rebuttal run; this phase touches only apps/web.
+- phase_5 iteration 2 (codex REQUEST_CHANGES, claude APPROVE). Codex: an item's `qa` entries were checked only
+  as a list, while the shared card reads each entry's kind, time, markdown, name and answered flag; now each
+  entry is checked as the `DecisionQaEntry` union, and also a stamp's `timeOnly` / `unconvertedReason` and
+  each item problem's kind. For phase 6 (claude's notes): grow `reportShapes` if the view reads more fields
+  (`protocol`, `progress`); export the Decisions tab's file-problem words from workspace-views rather than
+  restating them; `openDecisionCounts` gives 0 for a running workspace whose file cannot be read (its note
+  says why).

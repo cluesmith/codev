@@ -19,6 +19,7 @@ const isNumber: Check = (value) => typeof value === 'number' && Number.isFinite(
 const nullOr = (check: Check): Check => (value) => value === null || check(value);
 const oneOf = (...allowed: string[]): Check => (value) => typeof value === 'string' && allowed.includes(value);
 const arrayOf = (check: Check): Check => (value) => Array.isArray(value) && value.every(check);
+const optional = (check: Check): Check => (value) => value === undefined || check(value);
 
 /** A record whose listed fields each pass their check (absent fields are `undefined`). */
 function shape(fields: Record<string, Check>): Check {
@@ -27,8 +28,8 @@ function shape(fields: Record<string, Check>): Check {
 
 const isNeedsInput = shape({
   kind: oneOf('permission', 'question', 'other'),
-  tool: (v) => v === undefined || isString(v),
-  summary: (v) => v === undefined || isString(v),
+  tool: optional(isString),
+  summary: optional(isString),
 });
 
 const isServedAgentState = shape({
@@ -38,7 +39,7 @@ const isServedAgentState = shape({
   activity: nullOr(oneOf('working', 'needs-input', 'idle')),
   activityAt: nullOr(isString),
   backgroundWork: isBoolean,
-  needsInput: (v) => v === undefined || isNeedsInput(v),
+  needsInput: optional(isNeedsInput),
 });
 
 const isArchitectRow = shape({
@@ -81,16 +82,30 @@ const isAgentsReport = shape({
   workspaces: arrayOf(isAgentsWorkspace),
 });
 
+const isStamp = shape({
+  raw: isString,
+  instant: nullOr(isString),
+  timeOnly: optional((v) => v === true),
+  unconvertedReason: optional(oneOf('unknown-zone', 'nonexistent-time', 'ambiguous-time')),
+});
+
+/** One entry of an item's questions and answers: what the person asked, or an architect's answer. */
+const isQaEntry: Check = (value) => isRecord(value) && (
+  value.kind === 'asked'
+    ? shape({ time: isString, markdown: isString, answered: isBoolean })(value)
+    : value.kind === 'answer' && shape({ name: isString, time: isString, markdown: isString })(value)
+);
+
 const isDecisionItem = shape({
   id: isString,
-  stamp: nullOr(shape({ raw: isString, instant: nullOr(isString) })),
+  stamp: nullOr(isStamp),
   question: isString,
   bodyMarkdown: isString,
   options: arrayOf(shape({ word: isString, description: isString, recommended: isBoolean })),
   currentRuling: isString,
-  qa: Array.isArray,
+  qa: arrayOf(isQaEntry),
   fingerprint: isString,
-  problems: arrayOf(isString),
+  problems: arrayOf(oneOf('id-missing', 'duplicate-id', 'your-word-missing', 'your-word-multiple')),
   writable: isBoolean,
 });
 
