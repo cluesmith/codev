@@ -2333,12 +2333,15 @@
       siteTimer = null;
     }
 
+    // The view's three tabs share one poll: they were Spec 2045's one Site tab (Issue #2060). Moving
+    // among them leaves it on its 10 s; coming to them from another tab reads at once, as Machine does.
     function showSiteTab() {
-      startSitePolling();
+      if (siteTimer === null) startSitePolling();
     }
 
     function hideSiteTab() {
-      stopSitePolling();
+      // `activeSiteTab` is already the tab being shown.
+      if (!VIEW_TABS.includes(activeSiteTab)) stopSitePolling();
     }
 
     function showMachineTab() {

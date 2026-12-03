@@ -143,16 +143,6 @@
   color: var(--site-link);
 }
 
-.codev-site .codev-site-link-button {
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--site-link);
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
 .codev-site .codev-site-button {
   padding: 3px 12px;
   border: 1px solid var(--site-border-field);
@@ -612,13 +602,8 @@
 }
 
 .codev-site .codev-site-overview__link {
-  padding: 0;
-  border: none;
-  background: none;
   color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  text-decoration: none;
 }
 
 .codev-site .codev-site-overview__link:hover {
@@ -644,15 +629,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 2px 10px;
-  width: 100%;
   min-width: 0;
   padding: 7px 12px;
-  border: none;
-  background: none;
   color: var(--site-fg);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  text-decoration: none;
 }
 
 .codev-site .codev-site-overview__line:hover {

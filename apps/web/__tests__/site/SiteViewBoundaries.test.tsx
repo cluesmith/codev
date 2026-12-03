@@ -62,7 +62,7 @@ describe('Spec 2045 Phase 6: the Site view\'s section boundaries', () => {
     expect(alerts(panels.decisions)).toEqual(['The Decisions list could not be shown: the decisions broke']);
     expect(alerts(panels.workspaces)).toEqual(['The team tree could not be shown: the tree broke']);
     expect(within(overview).getByRole('heading', { name: 'Decisions' })).toBeInTheDocument();
-    expect(within(overview).getByRole('button', { name: 'Machine details' })).toBeInTheDocument();
+    expect(within(overview).getByRole('link', { name: 'Machine details' })).toBeInTheDocument();
     expect(within(panels.workspaces).getByRole('list', { name: 'States' })).toBeInTheDocument();
     panels.decisions.remove();
     panels.workspaces.remove();

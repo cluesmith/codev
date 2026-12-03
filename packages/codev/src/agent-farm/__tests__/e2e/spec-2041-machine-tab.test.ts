@@ -166,7 +166,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await expect(figures.nth(1)).toHaveText(/^(Memory \S+ \S+ available( of \S+ \S+)?|Memory not known)$/);
     await expect(figures.nth(2)).toHaveText(/^(Disk \S+ \S+ free( on .+)?|Disk not known)$/);
     await expect(figures.nth(3)).toHaveText(/^Codev \S+$/);
-    await sitePanel(page).getByRole('button', { name: 'Machine details' }).click();
+    await sitePanel(page).getByRole('link', { name: 'Machine details' }).click();
     await expect(tab(page, 'Machine')).toHaveAttribute('aria-selected', 'true');
     await expect(tab(page, 'Machine')).toBeFocused();
     await expect(machinePanel(page).getByRole('heading', { name: 'Disks' })).toBeVisible();
@@ -287,22 +287,32 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await page.clock.runFor(10_000);
     await expect.poll(() => siteReads(requests)).toBe(9);
 
+    // Moving among the Site view's tabs (one tab before Issue #2060) reads nothing; the poll goes on
+    // on its 10 s.
+    await page.getByRole('tab', { name: /^Decisions\b/ }).click();
+    await tab(page, 'Overview').click();
+    await page.getByRole('tab', { name: /^Teams\b/ }).click();
+    await settle();
+    expect(siteReads(requests)).toBe(9);
+    await page.clock.runFor(10_000);
+    await expect.poll(() => siteReads(requests)).toBe(10);
+
     // The window made narrow, the tabs still in view: they are looked at again, and read once.
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect.poll(() => siteReads(requests)).toBe(10);
+    await expect.poll(() => siteReads(requests)).toBe(11);
     // The narrow window showing the Site Manager hides the tabs: no reads; the tabs back, a read at once.
     await page.getByRole('group', { name: 'Pane shown' }).getByRole('button', { name: 'Site Manager' }).click();
     await page.clock.runFor(60_000);
     await settle();
-    expect(siteReads(requests)).toBe(10);
+    expect(siteReads(requests)).toBe(11);
     await page.getByRole('group', { name: 'Pane shown' }).getByRole('button', { name: 'Tabs' }).click();
-    await expect.poll(() => siteReads(requests)).toBe(11);
+    await expect.poll(() => siteReads(requests)).toBe(12);
 
     // Hidden on Teams, as on Machine: no reads.
     await setDocumentHidden(page, true);
     await page.clock.runFor(60_000);
     await settle();
-    expect(siteReads(requests)).toBe(11);
+    expect(siteReads(requests)).toBe(12);
   });
 });
 

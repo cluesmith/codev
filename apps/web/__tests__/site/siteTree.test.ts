@@ -357,6 +357,7 @@ describe('Issue #2060: what the Overview reads from the tree', () => {
     expect(siteRowPlace(t, siteRowKey.stoppedGroup)).toEqual({ ancestors: [], hasChildren: true });
     expect(siteRowPlace(t, siteRowKey.stoppedWorkspace('/Users/dev/old'))).toEqual({ ancestors: [siteRowKey.stoppedGroup], hasChildren: false });
     expect(siteRowPlace(t, siteRowKey.workspace('/Users/dev/gone'))).toBeNull();
-    expect(siteRowPlace(tree([workspace('a')]), siteRowKey.stoppedGroup)).toEqual({ ancestors: [], hasChildren: false });
+    // No stopped team (none at all, or none a filter shows): no group row.
+    expect(siteRowPlace(tree([workspace('a')]), siteRowKey.stoppedGroup)).toBeNull();
   });
 });

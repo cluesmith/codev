@@ -439,9 +439,12 @@ export interface SiteRowPlace {
   hasChildren: boolean;
 }
 
-/** The place of the row `key` in `tree`; null when the tree has no such row. */
+/**
+ * The place of the row `key` in `tree`; null when the tree has no such row. The stopped group is a
+ * row only while it holds a team (a filter can leave it with none).
+ */
 export function siteRowPlace(tree: SiteTree, key: string): SiteRowPlace | null {
-  if (key === tree.stopped.key) return { ancestors: [], hasChildren: tree.stopped.workspaces.length > 0 };
+  if (key === tree.stopped.key) return tree.stopped.workspaces.length > 0 ? { ancestors: [], hasChildren: true } : null;
   if (tree.stopped.workspaces.some((ws) => ws.key === key)) return { ancestors: [tree.stopped.key], hasChildren: false };
   for (const ws of tree.running) {
     if (ws.key === key) return { ancestors: [], hasChildren: ws.architects.length > 0 };

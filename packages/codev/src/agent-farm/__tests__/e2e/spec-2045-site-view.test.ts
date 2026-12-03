@@ -161,7 +161,7 @@ const hatch = (page: Page) => page.locator('#site-hatch');
 /** One of the Overview's blocks, by the start of its heading ("Decisions · 3 open", "Teams · …", "Machine"). */
 const overviewBlock = (page: Page, heading: 'Decisions' | 'Teams' | 'Machine') => panel(page, 'overview').getByRole('region', { name: new RegExp(`^${heading}\\b`) });
 /** A line of an Overview block, by its text. */
-const overviewLine = (block: Locator, text: string | RegExp) => block.getByRole('listitem').filter({ hasText: text }).getByRole('button');
+const overviewLine = (block: Locator, text: string | RegExp) => block.getByRole('listitem').filter({ hasText: text }).getByRole('link');
 /** A team's line in the Overview's Teams block (not an asking line, which starts `team › agent`). */
 const teamLine = (block: Locator, name: string) => overviewLine(block, new RegExp(`^${name}(?! ›)`));
 /** The Overview's asking lines. */
@@ -1060,15 +1060,23 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     // Nothing of the Decisions card, the tree or the footer is on the Overview.
     await expect(panel(page, 'overview').getByRole('treegrid')).toHaveCount(0);
     await expect(panel(page, 'overview').getByRole('article')).toHaveCount(0);
+    // Every heading and row is an ordinary link to one of the page's tabs, and nothing else is a
+    // control: no Dashboard or IDE link, no button.
+    await expect(panel(page, 'overview').getByRole('button')).toHaveCount(0);
+    const hrefs = await panel(page, 'overview').getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+    expect(hrefs).toHaveLength(13);
+    for (const href of hrefs) expect(href).toMatch(/^#site-tab-panel-(decisions|workspaces|machine)$/);
 
     for (const [heading, tab] of [['Decisions', 'Decisions'], ['Teams', 'Teams'], ['Machine', 'Machine']] as const) {
       await showSiteTab(page, 'Overview');
-      await overviewBlock(page, heading).getByRole('heading').getByRole('button').click();
+      await overviewBlock(page, heading).getByRole('heading').getByRole('link').click();
       await expect(siteTab(page, tab)).toHaveAttribute('aria-selected', 'true');
     }
     await showSiteTab(page, 'Overview');
-    await overviewBlock(page, 'Machine').getByRole('button', { name: 'Machine details' }).click();
+    await overviewBlock(page, 'Machine').getByRole('link', { name: 'Machine details' }).click();
     await expect(siteTab(page, 'Machine')).toHaveAttribute('aria-selected', 'true');
+    // Following one switches tabs in place: the page's address is unchanged.
+    expect(new URL(page.url()).hash).toBe('');
   });
 
   test('a decision line lands on the Decisions tab with the item open and in view; "and N more" opens the tab', async ({ page, context }) => {
@@ -1112,7 +1120,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await showSiteTab(page, 'Overview');
     const teams = overviewBlock(page, 'Teams');
     await expect(teams.getByRole('listitem')).toHaveCount(7);
-    await teams.getByRole('heading').getByRole('button').focus();
+    await teams.getByRole('heading').getByRole('link').focus();
     await page.keyboard.press('Tab');
     await expect(overviewLine(teams, 'codev › air-2044')).toBeFocused();
     await page.keyboard.press('Enter');
@@ -1129,7 +1137,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await expect(treeRow(page, 'codev')).toHaveAttribute('aria-expanded', 'false');
   });
 
-  test('a team line opens its team, in view and focused; a filter that hides it is cleared, one that shows it is kept; the stopped line opens the stopped group', async ({ page, context }) => {
+  test('a team line opens its team, in view and focused; a filter that hides it is cleared, one that shows it is kept; the stopped line opens the stopped group, clearing a filter that hides it', async ({ page, context }) => {
     await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
     await page.setViewportSize({ width: 1280, height: 520 });
     await openTower(page);
@@ -1162,9 +1170,13 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await expect.poll(() => focusedRow(page)).toBe('shop-api');
     await expect(treeRow(page, 'shop-api')).toBeInViewport();
 
-    // The stopped line: the group, open, in view and focused.
+    // The stopped line, under a filter that hides every stopped team: the filter is cleared, and the
+    // group is open, in view and focused.
+    await filter.fill('docs');
+    await expect.poll(() => rowNames(page)).toEqual(['docs-site', 'main']);
     await showSiteTab(page, 'Overview');
     await overviewLine(teams, '3 stopped').click();
+    await expect(filter).toHaveValue('');
     await expect(treeRow(page, 'Stopped teams · 3')).toHaveAttribute('aria-expanded', 'true');
     await expect(treeRow(page, 'old-api')).toBeVisible();
     await expect(treeRow(page, 'Stopped teams · 3')).toBeInViewport();

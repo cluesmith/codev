@@ -96,6 +96,9 @@ export function SiteView({ host, input, reads, clock, expansion, panels }: SiteV
     () => (state.agents.data === null ? null : buildSiteTree({ agents: state.agents.data, openDecisions: counts, now: agentsNow })),
     [state.agents.data, counts, agentsNow],
   );
+  // The Overview's block and the Decisions label count the open decisions as last read, without the
+  // Decisions tab's ruled document laid over them (deliberately: one list, from the read). A ruling
+  // shows in them on the read it starts (`onRuled` below), a moment later.
   const decisionsList = useMemo(
     () => (state.decisions.data === null ? null : buildDecisionsList(state.decisions.data, decisionsNow)),
     [state.decisions.data, decisionsNow],

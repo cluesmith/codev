@@ -53,6 +53,22 @@ Builder log for issue #2060 (AIR). Base: PR #2059 (Spec 2045) merged as bbc7432e
   dispatch), which I dispatched on this branch. The Site Manager suites (60) and the Decisions
   suite (14) pass locally on their isolated Towers.
 
+## CMAP (PR #2062)
+
+- **codex: REQUEST_CHANGES.** The issue says every Overview heading and row is an ordinary link; I had
+  built buttons (and a unit test asserting no links, meant to keep the Dashboard and IDE icons off
+  Overview). Fixed: headings, rows and "Machine details" are `<a href="#site-tab-panel-<tab>">`,
+  following one switches tabs in place (the address is unchanged); the tests now assert links only,
+  each to one of the page's tabs, in order, no button.
+- **claude: COMMENT.** (1) A real bug: under a filter that hides every stopped team, the "N stopped"
+  line neither cleared the filter nor showed the group, because `siteRowPlace` placed the stopped
+  group even when it was empty (and so not drawn). Fixed there: the group is a row only while it holds
+  a team; e2e case added. (2) Moving among the three view tabs restarted `/api/site`'s poll with a read
+  each time, where the one Site tab did not: fixed in `tower.html` (the poll runs on among them), with
+  the read-count test extended. (3) A comment on why the Overview and the Decisions label count from
+  the read, not the ruled overlay. Its other points (the Teams/People naming, the size) are the
+  owner's and architect's rulings.
+
 ## Left for #2061
 
 The Teams tab header (`.codev-site-workspaces__header`: heading, spacer, filter) and the workspace

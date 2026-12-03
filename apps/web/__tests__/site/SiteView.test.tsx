@@ -166,8 +166,8 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
 
   it('selects the Machine tab from "Machine details" and from the Machine heading', () => {
     const { host } = renderView();
-    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Machine details' })); });
-    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Machine' })); });
+    act(() => { fireEvent.click(screen.getByRole('link', { name: 'Machine details' })); });
+    act(() => { fireEvent.click(screen.getByRole('link', { name: 'Machine' })); });
     expect(host.selectTab.mock.calls).toEqual([['machine'], ['machine']]);
   });
 
@@ -190,20 +190,37 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
 
   it('a heading switches to its tab; nothing on Overview rules, starts, expands or filters', () => {
     const { host, overview } = renderView(siteReads());
-    act(() => { fireEvent.click(within(overview).getByRole('button', { name: 'Decisions · 1 open' })); });
-    act(() => { fireEvent.click(within(overview).getByRole('button', { name: 'Teams · 2 running · 1 stopped' })); });
+    act(() => { fireEvent.click(within(overview).getByRole('link', { name: 'Decisions · 1 open' })); });
+    act(() => { fireEvent.click(within(overview).getByRole('link', { name: 'Teams · 2 running · 1 stopped' })); });
     expect(host.selectTab.mock.calls).toEqual([['decisions'], ['workspaces']]);
     expect(within(overview).queryByRole('textbox')).toBeNull();
     expect(within(overview).queryByRole('searchbox')).toBeNull();
     expect(within(overview).queryByRole('treegrid')).toBeNull();
-    expect(within(overview).queryAllByRole('button').filter((b) => /^(Start|Submit|Show|Hide)/.test(b.textContent ?? ''))).toEqual([]);
-    expect(within(overview).queryAllByRole('link')).toEqual([]);
+    expect(within(overview).queryAllByRole('button')).toEqual([]);
+  });
+
+  it('every heading and row on Overview is an ordinary link, in tab order, to one of the page\'s tabs', () => {
+    const { overview } = renderView(siteReads());
+    const links = within(overview).getAllByRole('link');
+    // In the page's order, each reached by Tab; none leads off the page (no Dashboard or IDE link here).
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Decisions · 1 open', '#site-tab-panel-decisions'],
+      ['alpha › main-1Question main-1?1 h', '#site-tab-panel-decisions'],
+      ['Teams · 2 running · 1 stopped', '#site-tab-panel-workspaces'],
+      ['alpha › mainat a permission prompt: Bash npm test · 2 min', '#site-tab-panel-workspaces'],
+      ['alpha1 decision1 asking', '#site-tab-panel-workspaces'],
+      ['beta1 idle', '#site-tab-panel-workspaces'],
+      ['1 stopped', '#site-tab-panel-workspaces'],
+      ['Machine', '#site-tab-panel-machine'],
+      ['Machine details', '#site-tab-panel-machine'],
+    ]);
+    for (const link of links) expect(link.tabIndex).toBe(0);
   });
 
   it('a decision row switches to Decisions with that item open, in view and focused', async () => {
     const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
     const { host, overview, panels } = renderView(siteReads());
-    act(() => { fireEvent.click(within(overview).getByRole('button', { name: /^alpha › main-1/ })); });
+    act(() => { fireEvent.click(within(overview).getByRole('link', { name: /^alpha › main-1/ })); });
     expect(host.selectTab).toHaveBeenLastCalledWith('decisions');
     const chevron = within(panels.decisions).getByRole('button', { name: 'Hide alpha › main-1' });
     expect(chevron).toHaveAttribute('aria-expanded', 'true');
@@ -215,7 +232,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     const { host, overview, panels, input } = renderView(siteReads());
     const focusedRowText = () => (document.activeElement?.getAttribute('role') === 'row' ? document.activeElement.textContent ?? '' : null);
 
-    act(() => { fireEvent.click(within(overview).getByRole('button', { name: /^Asking alpha › main/ })); });
+    act(() => { fireEvent.click(within(overview).getByRole('link', { name: /^Asking alpha › main/ })); });
     expect(host.selectTab).toHaveBeenLastCalledWith('workspaces');
     await waitFor(() => expect(focusedRowText()).toMatch(/^main/));
 
@@ -224,7 +241,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     const betaRow = () => within(panels.workspaces).getAllByRole('row').find((row) => row.textContent?.startsWith('beta'))!;
     expect(betaRow()).toHaveAttribute('aria-expanded', 'false');
     act(() => { input.update({ tab: 'overview' }); });
-    act(() => { fireEvent.click(within(overview).getByRole('button', { name: /^beta/ })); });
+    act(() => { fireEvent.click(within(overview).getByRole('link', { name: /^beta/ })); });
     act(() => { input.update({ tab: 'workspaces' }); });
     expect(betaRow()).toHaveAttribute('aria-expanded', 'true');
     await waitFor(() => expect(focusedRowText()).toMatch(/^beta/));
@@ -234,7 +251,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     expect(betaRow()).toHaveAttribute('aria-expanded', 'false');
 
     // gamma's open decisions come from the machine reading (R12), which this view has not been handed.
-    act(() => { fireEvent.click(within(overview).getByRole('button', { name: '1 stopped' })); });
+    act(() => { fireEvent.click(within(overview).getByRole('link', { name: '1 stopped' })); });
     act(() => { input.update({ tab: 'workspaces' }); });
     const group = within(panels.workspaces).getAllByRole('row').find((row) => row.textContent?.startsWith('Stopped teams'))!;
     expect(group).toHaveAttribute('aria-expanded', 'true');
@@ -269,7 +286,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     expect(screen.queryByText(/latest read failed/)).toBeNull();
     // The last good tree stays, on Teams and on Overview.
     expect(within(panels.workspaces).getByRole('treegrid')).toBeInTheDocument();
-    expect(within(overview).getByRole('button', { name: /^alpha/ })).toBeInTheDocument();
+    expect(within(overview).getByRole('link', { name: /^alpha/ })).toBeInTheDocument();
     // With the stream up, the reads say their own lines instead, on each tab that shows them.
     act(() => { input.update({ streamConnected: true }); });
     expect(screen.queryByText(/^Tower cannot be reached/)).toBeNull();
@@ -288,7 +305,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     const input: SiteInputStore = { get: () => badReading, update: () => {}, subscribe: () => () => {} };
     const { overview, panels } = renderView(reads, input);
     expect(within(overview).getByRole('alert')).toHaveTextContent(/^The machine line could not be shown: /);
-    expect(within(overview).getByRole('button', { name: /^alpha/ })).toBeInTheDocument();
+    expect(within(overview).getByRole('link', { name: /^alpha/ })).toBeInTheDocument();
     expect(within(panels.workspaces).getByRole('treegrid')).toBeInTheDocument();
   });
 

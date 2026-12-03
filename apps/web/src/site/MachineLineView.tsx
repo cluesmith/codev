@@ -1,9 +1,10 @@
 /**
- * Spec 2045 (R1): the machine line under the tabs. Muted when all is well; a figure that needs
- * attention is in the warning colour and says in words what is wrong (`machineLine.ts`). "Machine
- * details" selects the page's Machine tab.
+ * Spec 2045 (R1): the machine line. Muted when all is well; a figure that needs attention is in the
+ * warning colour and says in words what is wrong (`machineLine.ts`). Issue #2060: it is the
+ * Overview's Machine block, and `details` is that block's "Machine details" link to the Machine tab.
  */
 
+import type { ReactNode } from 'react';
 import { buildMachineLine } from './machineLine.js';
 import type { MachineLine as MachineLineModel, MachineLineInput } from './machineLine.js';
 import { formatReadTime } from './SiteParts.js';
@@ -19,7 +20,7 @@ function noteText(note: NonNullable<MachineLineModel['note']>): string {
   }
 }
 
-export function MachineLine({ input, onMachineDetails }: { input: MachineLineInput; onMachineDetails: () => void }) {
+export function MachineLine({ input, details }: { input: MachineLineInput; details: ReactNode }) {
   const line = buildMachineLine(input);
   return (
     <div className="codev-site-machine" data-attention={line.attention ? 'true' : undefined}>
@@ -36,9 +37,7 @@ export function MachineLine({ input, onMachineDetails }: { input: MachineLineInp
         ))}
       </ul>
       {line.note && <p className="codev-site-machine__note" role="status">{noteText(line.note)}</p>}
-      <button type="button" className="codev-site-link-button codev-site-machine__details" onClick={onMachineDetails}>
-        Machine details
-      </button>
+      {details}
     </div>
   );
 }
