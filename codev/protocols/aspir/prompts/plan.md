@@ -27,6 +27,8 @@ Turn the spec into an executable plan at `codev/plans/{{artifact_name}}.md`: a p
 - **Each phase carries its own contract:** objective, the specific files it creates or modifies, which earlier phases it depends on, its success criteria, and how it will be tested.
 - **Phases are ordered so dependencies are satisfied before the phase that needs them.**
 
+{{> protocols/pre-review-plan.md}}
+
 ## Output
 
 Write the plan to `codev/plans/{{artifact_name}}.md` using the template below as its interface:

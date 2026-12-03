@@ -22,6 +22,8 @@ Produce a specification at `codev/specs/{{artifact_name}}.md` that explores the 
 - **Open questions are surfaced and ranked** by whether they block progress, shape the design, or are merely nice to know.
 - **Success is measurable.** Acceptance criteria are concrete enough to test against.
 
+{{> protocols/pre-review-spec.md}}
+
 ## Output
 
 Write the spec to `codev/specs/{{artifact_name}}.md` using the template below as its interface — these headings, in this order. A section that genuinely does not apply keeps its heading with a one-line `N/A — [reason]` rather than being deleted. Do not pattern-match an older spec in `codev/specs/` that predates this template.
