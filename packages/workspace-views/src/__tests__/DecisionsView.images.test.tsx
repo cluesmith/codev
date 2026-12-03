@@ -169,6 +169,50 @@ describe('DecisionsView images (#1938)', () => {
     ]);
   });
 
+  /** Every attribute value left in the rendered markup that names one of the test's `leak-` files. */
+  function leaks(container: HTMLElement): string[] {
+    return Array.from(container.querySelectorAll('*')).flatMap(element =>
+      element.getAttributeNames()
+        .map(name => `${element.localName} ${name}="${element.getAttribute(name)}"`)
+        .filter(attribute => attribute.includes('leak-')));
+  }
+
+  it('loads nothing a picture source, a medium, a table, SVG or an input names; the picture\'s own img loads through the host', async () => {
+    const { container } = show({
+      bodyMarkdown: [
+        '<picture><source srcset="leak-srcset.png"><source src="leak-source.png" type="image/png"><img alt="pictured" src="shot.png"></picture>',
+        '',
+        '<video poster="leak-poster.png" src="leak-video.mp4"><track src="leak-track.vtt"></video> <audio src="leak-audio.mp3"></audio>',
+        '',
+        '<table background="leak-table.png"><tr><td>cell</td></tr></table>',
+        '',
+        '<svg><image href="leak-svg.png"></image><image xlink:href="leak-xlink.png"></image></svg>',
+        '',
+        '<input type="image" src="leak-input.png" alt="input">',
+      ].join('\n'),
+    });
+    expect(leaks(container)).toEqual([]);
+    await waitFor(() => expect(screen.getByRole('img', { name: 'pictured' })).toHaveAttribute('src', 'blob:http://dashboard.test/1'));
+    expect(requestedPaths()).toEqual(['shot.png']);
+  });
+
+  it('drops an inline style that could fetch (a CSS function or escape), and keeps one that cannot', () => {
+    const { container } = show({
+      bodyMarkdown: [
+        '<div style="background-image: url(leak-url.png)">a</div>',
+        '<div style="background: \\75 rl(leak-escaped.png)">b</div>',
+        '<p style="color: red">kept</p>',
+        '',
+        '| left | right |',
+        '|------|------:|',
+        '| 1    | 2     |',
+      ].join('\n'),
+    });
+    expect(leaks(container)).toEqual([]);
+    expect(screen.getByText('kept')).toHaveAttribute('style', 'color: red');
+    expect(screen.getByRole('columnheader', { name: 'right' })).toHaveAttribute('style', 'text-align:right');
+  });
+
   it('leaves an http(s) image to the browser, as before', () => {
     show({ bodyMarkdown: '![remote](https://example.com/shot.png)' });
     expect(screen.getByRole('img', { name: 'remote' })).toHaveAttribute('src', 'https://example.com/shot.png');

@@ -322,4 +322,3 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
     expect(rowNamed('Stopped workspaces · 1')).toBeInTheDocument();
   });
 });
-

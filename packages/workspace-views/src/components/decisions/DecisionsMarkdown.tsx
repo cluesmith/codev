@@ -39,14 +39,36 @@ const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 const MAX_SHOWN_SOURCE = 200;
 
 /**
+ * Attributes the sanitizer keeps that make the browser fetch a URL by itself: a `<picture>`'s or a
+ * medium's `<source>`, `<video poster>`, `<audio src>`, `<track src>`, `<table background>`, SVG's
+ * `<image href>`, `<input type="image" src>`. On any element but an `<img>` (whose source is parked
+ * below) and a link (whose `href` is decided on click), they are dropped: an item's pictures load
+ * only as `<img>`, through the rule below.
+ */
+const FETCHING_ATTRIBUTES = ['src', 'srcset', 'poster', 'background', 'href', 'xlink:href'];
+/**
+ * An inline style that could fetch: any CSS function (`url()`, `image-set()`, `image()`, …) or a CSS
+ * escape, which could spell one (`\75 rl(`). The styles markdown writes (`text-align: right`) have
+ * neither.
+ */
+const FETCHING_STYLE_RE = /[(\\]/;
+
+/**
  * The item markdown as HTML, with every image source that is not an http(s) URL parked in
  * {@link PARKED_SRC}: the browser would resolve a workspace path against the page's own URL,
  * which does not serve workspace files (the host's `image` does), and must not show a `data:`
- * image at all.
+ * image at all. Every other way the markup could fetch a URL itself is removed
+ * ({@link FETCHING_ATTRIBUTES}, {@link FETCHING_STYLE_RE}).
  * Parsed in an inert document, so nothing loads before the source is parked.
  */
 function decisionsHtml(source: string): string {
   const page = new DOMParser().parseFromString(renderMarkdown(source), 'text/html');
+  for (const element of page.body.querySelectorAll('*')) {
+    const style = element.getAttribute('style');
+    if (style !== null && FETCHING_STYLE_RE.test(style)) element.removeAttribute('style');
+    if (element.localName === 'img' || element.localName === 'a') continue;
+    for (const name of FETCHING_ATTRIBUTES) element.removeAttribute(name);
+  }
   for (const image of page.querySelectorAll('img')) {
     image.removeAttribute('srcset');
     const src = image.getAttribute('src')?.trim() ?? '';
