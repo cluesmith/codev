@@ -1,0 +1,14 @@
+id: '2060'
+title: tower-page-split-the-site-tab-
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-03T20:50:53.318Z'
+updated_at: '2026-12-03T20:50:53.322Z'
