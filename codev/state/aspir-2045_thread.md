@@ -410,3 +410,20 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   Decisions row keeps its recommendation and age together at its right (`.codev-site-decision__meta`).
   Screenshots at 1440, 1024, 700 and 360 px, and two filtered views, are in a local folder outside the
   repo; the PR describes them and attaches none.
+- phase_9 Windows workflow, first run (47042575671, on 4798e9a9a): Unit tests failed, two files, both
+  in this project's tests. `skill-refresh`: the afx skill's new version was not in the shipped skill
+  history (`generate-skill-hashes`, f3146b2a4; macOS caught it too). `site-agents`: 10 of 15, because
+  the test's terminals fake keyed by the raw temp path (`RUNNER~1`) and the read asks under
+  `workspaceKey()`, which expands it; Tower's own map uses `workspaceKey()` on both sides, so the
+  product was right (1f84a0aa0). Re-dispatched on the fixed head: 47044722733. dashboard-e2e
+  (47042579420, tower-integration and dashboard-bugs, which a worktree cannot run): green.
+- phase_9 Windows, second and third runs: 47044722733 (on 1f84a0aa0) still had `site-agents` 4 of 15,
+  for a second reason in the same fixture: its temp folder kept the 8.3 short name, so the worktree
+  paths it wrote into the builders table did not match the read's long-name listing (owners null).
+  The test now creates its folder with `normalizeWorkspacePath()`, as the repo's other Windows-run
+  tests do (47981d7ab). 47046346597 (on 47981d7ab): green, every job.
+- phase_9 iter1 reviews: Codex REQUEST_CHANGES only for the then-unfinished Windows run (now green);
+  Claude COMMENT with three stale docs (testing-guide's Launch example on port 4100, "leaves Recent"
+  in six docs plus `afx workspace remove`'s own dry-run output, Peers' place) and a nit on the real
+  Tower's stopped count: all taken (0137cf116). R11's real-workbench check stays open for the PR,
+  done only with the architect's go-ahead.
