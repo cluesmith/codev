@@ -1,7 +1,7 @@
 id: '2060'
 title: tower-page-split-the-site-tab-
 protocol: air
-phase: implement
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-03T20:50:53.318Z'
-updated_at: '2026-12-03T20:50:53.322Z'
+updated_at: '2026-12-03T22:00:36.678Z'
