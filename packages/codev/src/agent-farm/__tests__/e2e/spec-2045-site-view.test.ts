@@ -877,7 +877,10 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     if (!path.relative(REPO_ROOT, out).startsWith('..')) throw new Error(`Screenshots show this machine's paths; refusing a folder inside the repository: ${out}`);
     fs.mkdirSync(out, { recursive: true });
 
-    await serveFixture(page, context, { agents: agentsFixture('asking'), decisions: decisionsFixture() });
+    // A builder working (air-2044) and an architect asking (docs-site's main); the asking builder is
+    // its own shot below.
+    const fixture = { agents: agentsFixture(), decisions: decisionsFixture() };
+    await serveFixture(page, context, fixture);
     for (const [width, height] of [[1440, 2000], [1024, 2100], [700, 2400], [360, 3000]] as const) {
       await page.setViewportSize({ width, height });
       await openTower(page);
@@ -897,6 +900,15 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
       await page.waitForTimeout(300);
       await page.screenshot({ path: path.join(out, `site-1440-filter-${query}.png`) });
     }
+    // The builder asking, at a width where its prompt wraps.
+    await page.getByRole('searchbox').fill('');
+    await page.setViewportSize({ width: 700, height: 1400 });
+    fixture.agents = agentsFixture('asking');
+    await nudge(page);
+    await expect(treeRow(page, 'air-2044').getByRole('img')).toHaveAttribute('aria-label', /^Asking/, { timeout: 10_000 });
+    await page.locator('#site-tab-panel-site').evaluate((el) => { el.scrollTop = 0; });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(out, 'site-700-asking-builder.png') });
   });
 });
 
