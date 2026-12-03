@@ -26,18 +26,18 @@ plan_phases:
     status: complete
   - id: phase_8
     title: The Tower page shows Site, with its escape hatch; Home's controls removed
-    status: in_progress
+    status: complete
   - id: phase_9
     title: End-to-end suite, screenshots, docs and the Windows run
-    status: pending
-current_plan_phase: phase_8
+    status: in_progress
+current_plan_phase: phase_9
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
-iteration: 2
-build_complete: true
+iteration: 1
+build_complete: false
 history:
   - iteration: 1
     plan_phase: phase_1
@@ -124,7 +124,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/aspir-2045/codev/projects/2045-tower-page-redesign-the-right-/2045-phase_8-iter1-claude.txt
 started_at: '2026-12-02T21:50:32.196Z'
-updated_at: '2026-12-03T05:07:11.094Z'
+updated_at: '2026-12-03T05:11:27.841Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     at: '2026-12-02T22:59:26.736Z'
@@ -147,6 +147,8 @@ context_refreshes:
   - boundary: plan-phase:phase_8
     at: '2026-12-03T03:41:43.440Z'
     acknowledged_at: '2026-12-03T03:42:36.740Z'
+  - boundary: plan-phase:phase_9
+    at: '2026-12-03T05:11:27.841Z'
 force_advanced:
   phase: phase_5
   iteration: 3
