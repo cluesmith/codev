@@ -240,3 +240,16 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   wordings ("the decisions file is gone", "no longer under ## Open") would be untrue here. The tab's
   behaviour is unchanged. An unreadable file still keeps drafts waiting (a passing read error should not
   hold someone's draft); its note line says why the items are gone.
+- phase_6 review, iteration 1, Claude (APPROVE), notes taken in place:
+  - The tree was rebuilt on every decisions read (every 2 s while shown): each read is a new object,
+    so the counts changed identity. The counts are now kept while their content is the same.
+  - A duplicated id whose first occurrence was ruled had no listed row carrying its anchor; the anchor
+    is now the id's first listed row in its workspace.
+  - The Decisions list's initial expansion is decided when the list first holds items, so a lone
+    decision arriving on an empty list opens (R3); once decided, what the person opens or closes stands.
+  - A test now shows an item with its own problem (a duplicated id) read-only in the Site list, worded
+    as the tab words it.
+  For the PR body (Claude's note 1): a stopped workspace's row has no Dashboard or IDE icon. R7 lists
+  its row as name, chip and Start; R9 says every workspace row has the two icons. The rows follow R7
+  (a stopped workspace has no dashboard to open, and R19b's hatch also links only running ones). The PR
+  names this for the architect to rule on.

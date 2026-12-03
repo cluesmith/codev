@@ -153,6 +153,15 @@ export function openDecisionCounts(decisions: SiteDecisionsReport | null, site: 
   return counts;
 }
 
+/** Whether two `openDecisionCounts` results hold the same counts. */
+export function sameDecisionCounts(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [path, count] of a) {
+    if (b.get(path) !== count) return false;
+  }
+  return true;
+}
+
 /**
  * What a workspace's draft store (`useRulingState`) is reconciled against: its whole `## Open`
  * section, ruled items included, so a draft whose item was ruled elsewhere is held and worded as

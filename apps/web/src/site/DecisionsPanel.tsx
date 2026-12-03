@@ -78,13 +78,16 @@ function patchedReport(report: SiteDecisionsReport, patch: ReadonlyMap<string, D
 
 function panelRows(report: SiteDecisionsReport, now: number): { rows: PanelRow[]; notes: SiteDecisionsNote[] } {
   const list = buildDecisionsList(report, now);
-  const items = new Map(report.workspaces.map((ws) => [ws.path, ws.open?.items ?? []]));
+  // The anchor of an id is its first row listed in its workspace (a ruled first occurrence is not listed).
+  const anchorKey = (row: SiteDecisionRow) => JSON.stringify([row.workspacePath, row.item.id]);
+  const firstListed = new Map<string, number>();
+  for (const row of list.rows) {
+    const first = firstListed.get(anchorKey(row));
+    if (first === undefined || row.position < first) firstListed.set(anchorKey(row), row.position);
+  }
   return {
     notes: list.notes,
-    rows: list.rows.map((row) => ({
-      ...row,
-      anchored: (items.get(row.workspacePath) ?? []).findIndex((item) => item.id === row.item.id) === row.position,
-    })),
+    rows: list.rows.map((row) => ({ ...row, anchored: firstListed.get(anchorKey(row)) === row.position })),
   };
 }
 
@@ -218,9 +221,10 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
     setKnown(next);
   }
 
-  // The first row is open when the first list holds one item; after that, what the person opens.
+  // The first row is open when the first list with items holds one (R3), so a lone decision arriving
+  // on an empty list opens; after that, what the person opens.
   const [expanded, setExpanded] = useState<ReadonlySet<string> | null>(null);
-  if (expanded === null && view !== null) setExpanded(initialDecisionExpansion(view));
+  if (expanded === null && view !== null && view.rows.length > 0) setExpanded(initialDecisionExpansion(view));
   const open = expanded ?? new Set<string>();
   const toggle = (key: string) => setExpanded((prev) => {
     const next = new Set(prev ?? []);

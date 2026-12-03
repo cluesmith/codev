@@ -9,6 +9,7 @@ import {
   decisionRecommendation,
   initialDecisionExpansion,
   openDecisionCounts,
+  sameDecisionCounts,
   rulingInputs,
 } from '../../src/site/decisionsList.js';
 import type { SiteStatus, SiteWorkspace } from '@cluesmith/codev-types';
@@ -163,6 +164,14 @@ describe('open decision counts', () => {
   it('uses /api/site alone before the first decisions read', () => {
     expect(Object.fromEntries(openDecisionCounts(null, site([siteWorkspace('codev', 3)])))).toEqual({ '/Users/dev/codev': 3 });
     expect(openDecisionCounts(null, null).size).toBe(0);
+  });
+
+  it('tells counts that are the same from counts that differ, whatever their order', () => {
+    const counts = (entries: Array<[string, number]>) => new Map(entries);
+    expect(sameDecisionCounts(counts([['/a', 1], ['/b', 0]]), counts([['/b', 0], ['/a', 1]]))).toBe(true);
+    expect(sameDecisionCounts(counts([['/a', 1]]), counts([['/a', 2]]))).toBe(false);
+    expect(sameDecisionCounts(counts([['/a', 1]]), counts([['/a', 1], ['/b', 0]]))).toBe(false);
+    expect(sameDecisionCounts(counts([['/a', 0]]), counts([['/b', 0]]))).toBe(false);
   });
 });
 

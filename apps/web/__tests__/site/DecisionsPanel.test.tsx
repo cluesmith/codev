@@ -110,6 +110,37 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expect(rowFor('alpha › main-1').querySelector('.decisions-card')).not.toBeNull();
   });
 
+  it('opens a lone item that arrives on an empty list, and leaves later items as the person set them', () => {
+    const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [])]));
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]))} />);
+    expect(rowFor('alpha › main-1').querySelector('.decisions-card')).not.toBeNull();
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')])]))} />);
+    expect(rowFor('alpha › main-1').querySelector('.decisions-card')).not.toBeNull();
+    expect(rowFor('alpha › main-2').querySelector('.decisions-card')).toBeNull();
+  });
+
+  it('shows an item with its own problem read-only, saying why, as the tab does', () => {
+    renderPanel(decisionsReport([decisionsWorkspace('alpha', [
+      item('main-1', { problems: ['duplicate-id'], writable: false }),
+      item('main-1', { problems: ['duplicate-id'], writable: false, question: 'The other main-1?' }),
+    ])]));
+    const [first] = rows();
+    act(() => { fireEvent.click(within(first).getByRole('button', { name: 'Show alpha › main-1' })); });
+    const card = first.querySelector('.decisions-card') as HTMLElement;
+    expect(card).toHaveTextContent('Another open item has the same id. Items that share an id are read-only until the ids differ.');
+    expect(within(card).queryByRole('button', { name: 'Submit' })).toBeNull();
+    for (const radio of within(card).queryAllByRole('radio')) expect(radio).toBeDisabled();
+  });
+
+  it('anchors an id at its first listed row when its first occurrence is ruled', () => {
+    renderPanel(decisionsReport([decisionsWorkspace('alpha', [
+      item('main-1', { currentRuling: 'approve', writable: false }),
+      item('main-1', { question: 'Second main-1?' }),
+    ])]));
+    // The only listed row: open, and carrying the id's anchor.
+    expect(document.getElementById(`decisions-item:${encodeURIComponent(ALPHA)}:main-1`)).toHaveTextContent('Second main-1?');
+  });
+
   it('says "No decisions are open." when there are none', () => {
     renderPanel(decisionsReport([decisionsWorkspace('alpha', [])]));
     expect(screen.getByText('No decisions are open.')).toBeInTheDocument();

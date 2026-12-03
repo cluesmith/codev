@@ -11,9 +11,9 @@
  * the others stay usable: the page is the person's way in to every workspace.
  */
 
-import { Component, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { Component, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
-import { openDecisionCounts } from './decisionsList.js';
+import { openDecisionCounts, sameDecisionCounts } from './decisionsList.js';
 import { DecisionsPanel } from './DecisionsPanel.js';
 import { MachineLine } from './MachineLineView.js';
 import type { AgeClock } from './ageClock.js';
@@ -88,10 +88,14 @@ export function SiteView({ host, input, reads, clock, expansion }: SiteViewProps
   const agentsNow = Math.max(tick, state.agents.readAt ?? 0);
   const decisionsNow = Math.max(tick, state.decisions.readAt ?? 0);
 
-  const counts = useMemo(
+  // Each decisions read (every 2 s while shown) is a new object; the counts it gives are kept while
+  // they are the same, so the tree is not rebuilt for a read that changed nothing.
+  const freshCounts = useMemo(
     () => openDecisionCounts(state.decisions.data, page.reading?.site ?? null),
     [state.decisions.data, page.reading],
   );
+  const [counts, setCounts] = useState(freshCounts);
+  if (counts !== freshCounts && !sameDecisionCounts(counts, freshCounts)) setCounts(freshCounts);
   const tree = useMemo(
     () => (state.agents.data === null ? null : buildSiteTree({ agents: state.agents.data, openDecisions: counts, now: agentsNow })),
     [state.agents.data, counts, agentsNow],
