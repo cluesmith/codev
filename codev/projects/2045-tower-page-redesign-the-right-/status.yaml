@@ -136,7 +136,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/aspir-2045/codev/projects/2045-tower-page-redesign-the-right-/2045-phase_9-iter1-claude.txt
 started_at: '2026-12-02T21:50:32.196Z'
-updated_at: '2026-12-03T06:28:10.249Z'
+updated_at: '2026-12-03T06:33:23.844Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     at: '2026-12-02T22:59:26.736Z'
@@ -171,3 +171,8 @@ force_advanced:
   max_iterations: 3
   rebuttal_file: 2045-phase_5-iter3-rebuttals.md
   at: '2026-12-03T02:24:34.331Z'
+pr_history:
+  - phase: review
+    pr_number: 2059
+    branch: builder/aspir-2045
+    created_at: '2026-12-03T06:33:23.843Z'
