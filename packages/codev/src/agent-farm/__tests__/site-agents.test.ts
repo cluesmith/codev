@@ -94,6 +94,7 @@ import {
 import { SHARED_BUILD_REUSE_MS } from '../servers/shared-builds.js';
 import { agentStateStore } from '../servers/agent-state/store.js';
 import { normalizeWorkspacePath } from '../servers/tower-utils.js';
+import { workspaceKey } from '../utils/workspace-path.js';
 import type { WorkspaceTerminals } from '../servers/tower-types.js';
 
 /** Each type's fields, each named once: the compiler fails these if one is added or dropped. */
@@ -208,7 +209,9 @@ function writeBuilderRows(workspacePath: string, rows: Array<{ worktree: string;
 }
 
 function sources(list: StandInWorkspace[], cache = new OverviewCache()): SiteAgentsSources {
-  const byPath = new Map(list.map((w) => [w.source.workspacePath, w.terminals]));
+  // Keyed the way Tower keys its terminals (workspaceKey): on Windows that expands a temp folder's
+  // 8.3 short name (RUNNER~1), so a raw path would miss.
+  const byPath = new Map(list.map((w) => [workspaceKey(w.source.workspacePath), w.terminals]));
   return {
     workspaces: async () => list.map((w) => w.source),
     terminals: async (root) => {
@@ -420,7 +423,7 @@ describe('Spec 2045 — the site agents read', () => {
     const failing: SiteAgentsSources = {
       ...sources(list),
       terminals: async (root) => {
-        if (root === list[1].source.workspacePath) throw new Error('shellper reconnect failed');
+        if (root === workspaceKey(list[1].source.workspacePath)) throw new Error('shellper reconnect failed');
         return sources(list).terminals(root);
       },
     };
