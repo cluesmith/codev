@@ -52,6 +52,10 @@
   --site-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   /* The indent of each level of the tree. */
   --site-indent: 28px;
+  /* A row's open icons, and how far its first line of text sits below its top so that the line's
+     centre meets theirs. */
+  --site-icon-height: 28px;
+  --site-line-offset: 4px;
 
   /* The shared Decisions card's tokens (workspace-views/styles.css), mapped to this palette. */
   --codev-wv-bg: var(--site-bg);
@@ -214,7 +218,7 @@
   align-items: center;
   justify-content: center;
   width: 32px;
-  height: 28px;
+  height: var(--site-icon-height);
   padding: 0;
   border: 1px solid var(--site-border);
   border-radius: 6px;
@@ -388,7 +392,7 @@
 
 .codev-site .codev-site-decision__row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   padding: 7px 12px;
 }
@@ -400,6 +404,17 @@
   align-items: baseline;
   gap: 2px 10px;
   min-width: 0;
+  padding-top: var(--site-line-offset);
+}
+
+/* The recommendation and the age go together, at the row's right, onto a line of their own when
+   the question needs the room. */
+.codev-site .codev-site-decision__meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-left: auto;
 }
 
 .codev-site .codev-site-decision__ref {
@@ -487,7 +502,7 @@
 
 .codev-site .codev-site-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   min-width: 0;
   padding: 6px 12px 6px calc(12px + (var(--site-row-level, 1) - 1) * var(--site-indent));
@@ -504,6 +519,26 @@
   align-items: baseline;
   gap: 2px 10px;
   min-width: 0;
+  padding-top: var(--site-line-offset);
+}
+
+/* A row's parts sit at its top, each lowered so that its centre meets the centre of the row's first
+   line and of its icons, however many lines the row wraps to (R21). */
+.codev-site .codev-site-row > :is(.codev-site-chevron, .codev-site-chevron-space),
+.codev-site .codev-site-decision__row > .codev-site-chevron {
+  margin-top: calc((var(--site-icon-height) - 22px) / 2);
+}
+
+.codev-site .codev-site-row > :is(.codev-site-glyph, .codev-site-glyph-space) {
+  margin-top: calc((var(--site-icon-height) - 9px) / 2);
+}
+
+.codev-site .codev-site-row > .codev-site-glyph--stopped {
+  margin-top: calc((var(--site-icon-height) - 2px) / 2);
+}
+
+.codev-site .codev-site-row > .codev-site-button {
+  margin-top: 1px;
 }
 
 .codev-site .codev-site-row__name {
@@ -614,7 +649,6 @@
 
   .codev-site .codev-site-row,
   .codev-site .codev-site-decision__row {
-    align-items: flex-start;
     padding-right: 8px;
   }
 

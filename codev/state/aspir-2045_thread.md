@@ -402,3 +402,11 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   hatch, the two reads, the parse cache, hashed and gzipped pane files, the toast rule) and its route
   table (`/api/site`, `/api/site/agents`, `/api/site/decisions`, `/pane/:name`). Release notes and the
   project list describe the old cards as history and stay as written.
+- phase_9 found by eye in the screenshots (not by any test): rows centred their parts vertically, so
+  when a row wrapped (a long title, or at 700 and 360 px) the chevron, glyph and icons sat at the
+  middle of the block, away from the line they belong to, and a Decisions row could strand its age
+  alone on a line under its recommendation. Rows now sit their parts at the top, each lowered to meet
+  the centre of the first line and of the icons (`--site-icon-height`, `--site-line-offset`), and a
+  Decisions row keeps its recommendation and age together at its right (`.codev-site-decision__meta`).
+  Screenshots at 1440, 1024, 700 and 360 px, and two filtered views, are in a local folder outside the
+  repo; the PR describes them and attaches none.

@@ -175,8 +175,12 @@ function DecisionRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
           <a className="codev-site-decision__ref" href={dashboard.href} {...NEW_TAB} title={dashboard.label}>{ref}</a>
           {/* The question opens the row too, for a pointer; the button before it is the control. */}
           <span className="codev-site-decision__question" onClick={onToggle}>{row.item.question}</span>
-          {row.recommendation && <span className="codev-site-muted codev-site-nowrap">{row.recommendation}</span>}
-          {row.age && <span className="codev-site-muted codev-site-nowrap">{row.age}</span>}
+          {(row.recommendation || row.age) && (
+            <span className="codev-site-decision__meta">
+              {row.recommendation && <span className="codev-site-muted codev-site-nowrap">{row.recommendation}</span>}
+              {row.age && <span className="codev-site-muted codev-site-nowrap">{row.age}</span>}
+            </span>
+          )}
         </div>
         <OpenIcons
           dashboard={dashboard}

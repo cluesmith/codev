@@ -869,13 +869,15 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     fs.mkdirSync(out, { recursive: true });
 
     await serveFixture(page, context, { agents: agentsFixture('asking'), decisions: decisionsFixture() });
-    for (const [width, height] of [[1440, 1200], [1024, 1400], [700, 1700], [360, 2800]] as const) {
+    for (const [width, height] of [[1440, 2000], [1024, 2100], [700, 2400], [360, 3000]] as const) {
       await page.setViewportSize({ width, height });
       await openTower(page);
       await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
       await decisionRow(page, 'codev › main-96').getByRole('button', { name: 'Show codev › main-96' }).click();
       await expandRow(treeRow(page, '2 finished builders'));
       await expandRow(treeRow(page, 'Stopped workspaces · 3'));
+      // Opening rows at the bottom scrolls the panel: show it from its top.
+      await page.locator('#site-tab-panel-site').evaluate((el) => { el.scrollTop = 0; });
       await page.waitForTimeout(500);
       await page.screenshot({ path: path.join(out, `site-${width}.png`) });
     }
