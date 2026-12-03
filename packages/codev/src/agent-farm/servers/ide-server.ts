@@ -707,7 +707,7 @@ export class HeldPortCheck {
     };
     this.held = entry;
     entry.result.then(
-      () => { entry.settledAt = this.now(); },
+      () => { if (this.held === entry) entry.settledAt = this.now(); },
       () => { if (this.held === entry) this.held = null; },
     );
     return entry.result;

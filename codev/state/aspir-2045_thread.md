@@ -104,3 +104,7 @@ Issue #2045. ASPIR, strict. Builds on Spec 2041 (#2042, #2043).
   path over a real socket (twenty reports, one connect). Claude's notes taken: an unreadable
   `.builders/` no longer hides the live architects; the architect tab id's doc states the dashboard's
   rule.
+- phase_3 iteration 2: codex APPROVE, claude APPROVE. Claude's nits fixed in place (the route tests'
+  overview mock now carries what site-status.ts imports; `HeldPortCheck` guards both settle paths).
+  For phase 5: `SiteAgentsWorkspace.path` is `getInstances`' spelling, as `/api/status` hands the page,
+  while the reads key by `workspaceKey`; build dashboard targets from `path` consistently (Windows).

@@ -221,7 +221,7 @@ const { mockListWorkspaceBuilders, mockPeekForgeFacts } = vi.hoisted(() => ({
   mockListWorkspaceBuilders: vi.fn((): unknown[] => []),
   mockPeekForgeFacts: vi.fn(() => ({ issueTitles: null, prDrafts: null })),
 }));
-vi.mock('../servers/overview.js', () => ({
+vi.mock('../servers/overview.js', async (importActual) => ({
   OverviewCache: class {
     getOverview = mockOverviewGetOverview;
     invalidate = mockOverviewInvalidate;
@@ -229,6 +229,10 @@ vi.mock('../servers/overview.js', () => ({
     peekForgeFacts = mockPeekForgeFacts;
   },
   listWorkspaceBuilders: mockListWorkspaceBuilders,
+  // What site-status.ts reads for /api/site's builder owners: the real key rule, and no stored rows
+  // (the builders table is never read from these tests).
+  builderRoleId: (await importActual<typeof import('../servers/overview.js')>()).builderRoleId,
+  loadStoredBuilderIdentities: () => new Map(),
 }));
 
 // ============================================================================
