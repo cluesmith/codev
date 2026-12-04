@@ -107,11 +107,26 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
       const recommendation = b.split('\n').find(line => line.startsWith('- **Recommendation ('))!;
       // Exactly one option in backticks, and it is the first on the word line.
       expect([...recommendation.matchAll(/`([^`]+)`/g)].map(m => m[1])).toEqual([item.options[0].word]);
-      const links = b.split('\n').find(line => line.startsWith('- **Links:**'))!;
-      const urls = links.match(/https:\/\/\S+/g) ?? [];
-      expect(urls.length).toBeGreaterThan(0);
-      for (const url of urls) expect(url, url).toMatch(/\/(?:blob|commits)\/[0-9a-f]{7,40}(?:\/|;?$)/);
     }
+  });
+
+  it('each worked example links every artifact it rests on, each pinned to a commit or a fixed run, never a branch (#2070)', () => {
+    const REPO_URL = 'https://github.com/example/app/';
+    const urlsIn = (text: string) => (text.match(/https:\/\/\S+/g) ?? []).map(url => url.replace(/[;,.]$/, ''));
+    const linksOf = (b: string) => b.split('\n').find(line => line.startsWith('- **Links:**'))!;
+    // Read from each item: what its Testing/Measured and Hub's check name as read or relied on.
+    const restsOn: [string, string[]][] = [
+      [example, ['pull/412/commits/3f2c1ab', 'blob/3f2c1ab/codev/specs/412-session-expiry.md', 'actions/runs/7351', 'actions/runs/7352']],
+      [choice, ['blob/9e41d0c/ops/backup-usage.csv', 'blob/9e41d0c/ops/restore-log.csv', 'blob/9e41d0c/ops/backup-price.md', 'blob/9e41d0c/ops/backup.yaml']],
+    ];
+    for (const [b, artifacts] of restsOn) {
+      expect(urlsIn(linksOf(b))).toEqual(artifacts.map(artifact => REPO_URL + artifact));
+      // Every URL in the item, Links or not, is pinned.
+      for (const url of urlsIn(b)) {
+        expect(url, url).toMatch(/^https:\/\/github\.com\/example\/app\/(?:blob\/[0-9a-f]{7,40}\/\S+|pull\/\d+\/commits\/[0-9a-f]{7,40}|actions\/runs\/\d+)$/);
+      }
+    }
+    expect(example).toContain('Both runs are linked.');
   });
 
   it('two options sit on the word line only; three or more also get a table whose rows are the options (#2070)', () => {
@@ -164,6 +179,22 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
       const line = waiting.split('\n').find(l => l.includes(`(${item.id}):`));
       expect(line, item.id).toMatch(new RegExp(`: ${item.options.map(o => `\`${o.word}\``).join(' / ')}$`));
     }
+  });
+
+  it('the flow rules of #2070 are stated: file intake, the hub checks and lints before posting, named corrections, chat', () => {
+    const prose = doc.replace(/\s+/g, ' ');
+    // Section 1: the file form beside the quoted one.
+    expect(doc).toContain("afx send architect:main 'DECISION <name>-<n>: <question>\n<path to the file holding the item>'");
+    expect(doc).toContain("afx send architect:main 'DECISION <name>-<n>: <question>\n<the item, exactly as it should appear>'");
+    // Section 3 step 1: check, then lint, then post.
+    expect(prose).toMatch(/1\. \*\*Check\.\*\* Before posting.*`afx decisions lint <file>`.*posts only when the lint reports nothing to fix\. 2\. \*\*Post\.\*\*/);
+    // 3d and 3e.
+    expect(prose).toContain('"Earlier you were told X. That was mine and it was wrong; this replaces it."');
+    expect(prose).toContain('A departure from something the owner approved is named as one');
+    expect(prose).toContain('A plain "ok"** approves only when exactly one thing is waiting. With several, the hub asks which, in one line, and touches nothing.');
+    expect(prose).toContain('ends with a "Waiting on you" list');
+    // Before an item at all.
+    expect(prose).toContain('ask what the owner could notice that the agents could not');
   });
 
   it('the old fixed-label rule is gone: labels between Context and Recommendation fit the item', () => {

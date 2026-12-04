@@ -85,10 +85,12 @@ fit it:
 - **Hub's check.** One paragraph by the hub: what it read or ran itself, what it did not, and
   anything that must happen before the decision is carried out. Each claim says who checked it:
   "read by me", "the architect's figure, not re-checked by me".
-- **Options.** Every word on the word line is an option, `hold` included. Two options are on
-  the word line only. Three or more also get a table whose rows are the options and whose
-  columns are what differs for the owner (what happens, what it costs, what a person sees),
-  never mechanisms.
+- **Options.** Every word on the word line is an option, `hold` included, so an item that
+  offers `hold` beside two other words has three options. Two options are on the word line
+  only. Three or more also get a table whose rows are the options and whose columns are what
+  differs for the owner (what happens, what it costs, what a person sees), never mechanisms.
+  The table sits between `Context` and `Recommendation`, with no label: `**Options:**` is the
+  older form for descriptions (see What the tab reads), not a heading for the table.
 - **Recommendation.** Exactly one option, in backticks, owned by the architect that wrote the
   item, in one or two sentences. A hub that disagrees says so in its check; it does not swap the
   recommendation.
@@ -121,11 +123,11 @@ A fix with two options:
 - **Impact:** on production, after the next deploy: a person whose session expires while editing keeps the page and the draft, and sees nothing unless the sign-in cannot be refreshed. Nothing changes for anyone whose session does not expire.
 - **Context:** when a session expires, the editor reloads the page and the unsaved draft is lost; two people reported lost work this month. Your ruling on the lost-drafts report (web-2) on 2026-10-15 was `fix`, for a fix that never loses a draft.
 - **Cause:** the editor treats an expired session as a signed-out person and reloads at once. `retry` removes the cause: it refreshes the sign-in in the background and reloads only if that fails. `signout` tolerates it: the reload still happens, with the draft kept on the device first.
-- **Testing:** login tests, 41 before the change and 42 after, all passing; the new one expires a session during an edit. A forced expiry on staging lost the draft before the change and kept it after. The first staging run after the change failed on a timeout in the page load, unrelated to sign-in; the second passed. Both runs are in the log.
+- **Testing:** login tests, 41 before the change and 42 after, all passing; the new one expires a session during an edit. A forced expiry on staging lost the draft before the change and kept it after. The first staging run after the change failed on a timeout in the page load, unrelated to sign-in; the second passed. Both runs are linked.
 - **Not checked:** a session that expires while the person is offline. How often sessions expire on production shows only after the deploy.
 - **Hub's check:** read by me: the new test and the logs of both staging runs. The 41 and 42 are web's figures, not re-run by me. Nothing has to happen before the merge.
 - **Recommendation (web):** `retry`: it removes the cause, and nobody sees a sign-in page they did not ask for.
-- **Links:** the login fix, pull request 412, at commit `3f2c1ab`: https://github.com/example/app/pull/412/commits/3f2c1ab; its spec at that commit: https://github.com/example/app/blob/3f2c1ab/codev/specs/412-session-expiry.md
+- **Links:** the login fix, pull request 412, at commit `3f2c1ab`: https://github.com/example/app/pull/412/commits/3f2c1ab; its spec at that commit: https://github.com/example/app/blob/3f2c1ab/codev/specs/412-session-expiry.md; both staging runs of that commit: https://github.com/example/app/actions/runs/7351 and https://github.com/example/app/actions/runs/7352
 
 **Your word:** `retry` = merge the fix as built: refresh the sign-in in the background and keep the page / `signout` = rework the fix to sign the person out and keep the draft on this device
 ```
@@ -136,7 +138,7 @@ A choice among three, with its table:
 ### ops-3 · 2026-10-20 16:05 UTC · Backups stop on 2026-11-02 when their storage fills: pay for more, keep fewer days, or leave out uploaded files
 
 - **Impact:** decides what a restore of production can bring back. With `storage` nothing changes but the bill; with `fewer` a restore reaches back 14 days instead of 30; with `noattach` it brings back every record but no uploaded file.
-- **Context:** production is backed up every night, and each backup is kept 30 days: your ruling on backup retention (ops-1) on 2026-03-02 was `30days`. Uploads have grown fourfold since; the storage holding the backups is 91% full and fills on 2026-11-02, after which the nightly backup fails.
+- **Context:** production is backed up every night, and each backup is kept 30 days: your ruling on backup retention (ops-1) on 2026-03-02 was `30days`. Uploads have grown fourfold since; the storage holding the backups is 90% full and fills on 2026-11-02, after which the nightly backup fails.
 
 | Option | What happens | What it costs | What a person sees |
 |---|---|---|---|
@@ -144,11 +146,11 @@ A choice among three, with its table:
 | `fewer` | Backups kept 14 days instead of 30 | Nothing | A restore cannot reach back past 14 days |
 | `noattach` | Uploaded files left out of backups | Nothing | A restored record shows its uploads as missing |
 
-- **Measured:** backup storage in use, read once a day: 2.7 TB on 2026-09-20 and 3.6 TB on 2026-10-20, of 4 TB; at that rate it is full on 2026-11-02. A restore of last night's backup into a scratch copy took 40 minutes and matched production row for row.
+- **Measured:** backup storage in use, read once a day: 2.7 TB on 2026-09-20 and 3.6 TB on 2026-10-20, of 4 TB; at that rate it is full on 2026-11-02. A restore of last night's backup into a scratch copy took 40 minutes and matched production row for row; it is the restore log's last entry.
 - **Not checked:** whether anyone has needed a restore from further back than 14 days. The restore log keeps 90 days and shows none in that time; nothing older is known.
-- **Hub's check:** read by me: the storage readings and the restore log. The $40 a month is ops' figure from the provider's price page, not re-checked by me. Before `storage` is bought, the card on the account needs room for the new charge.
+- **Hub's check:** read by me: the storage readings and the restore log. The $40 a month is ops' figure, copied from the provider's price page on 2026-10-20, not re-checked by me. Before `storage` is bought, the card on the account needs room for the new charge.
 - **Recommendation (ops):** `storage`: it is the only option nobody notices, and $40 a month is inside the operations budget you set.
-- **Links:** the storage readings at commit `9e41d0c`: https://github.com/example/app/blob/9e41d0c/ops/backup-usage.csv; the backup settings at that commit: https://github.com/example/app/blob/9e41d0c/ops/backup.yaml
+- **Links:** all at commit `9e41d0c`: the storage readings: https://github.com/example/app/blob/9e41d0c/ops/backup-usage.csv; the restore log: https://github.com/example/app/blob/9e41d0c/ops/restore-log.csv; the price as ops copied it: https://github.com/example/app/blob/9e41d0c/ops/backup-price.md; the backup settings: https://github.com/example/app/blob/9e41d0c/ops/backup.yaml
 
 **Your word:** `storage` = buy double the storage and keep 30 days / `fewer` = keep 14 days, from tonight / `noattach` = leave uploaded files out of backups, from tonight
 ```
@@ -192,7 +194,7 @@ per option and a comment box.
   on the word line, and the tab also reads this older form: a word written without ` = …` on
   the word line is described by the body's `**Options:**` entry for the same word: ``(a) `word` = …``
   or ``(a) `word`: …`` after the label, or ``- `word` = …`` list items under it. A
-  description on the word line wins; a word with neither (`hold`) shows bare.
+  description on the word line wins; a word with neither shows bare.
 - **Questions and answers** are body lines above the word line, `- **You asked (<time>):** …`
   and `- **<Name>'s answer (<time>):** …`, continued on lines indented two spaces. The tab shows
   them on the card as a thread (section 3c).

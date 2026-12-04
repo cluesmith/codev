@@ -24,3 +24,19 @@
   to `parseDecisions` and checks no problems + a description on every option, plus section 2's
   shape, the table rows, the "(recommended)" warning, the rewrite refusal (fingerprint), and the
   chat example's "Waiting on you" words.
+
+## 2026-12-04 — PR #2078 and CMAP
+
+- Full suite under porch: run 1 had 3 load timeouts in files outside this change
+  (spec-2041-harness-checks, agy-lane-model); both pass alone. The architect filed them under
+  #2076 and said not to fix them here. Run 2 passed (build 38 s, tests 764 s).
+- codex REQUEST_CHANGES, and it was right: the worked examples relied on artifacts their
+  Links did not link (staging runs, restore log, price figure). All are now linked and pinned,
+  and the test checks each example's Links against what the item rests on.
+- claude APPROVE, with nits I fixed: where the options table goes (between Context and
+  Recommendation, no `**Options:**` label); "91% full" → 90% (3.6 of 4 TB); "What the tab reads"
+  no longer gives `hold` as the bare-word example; the flow rules (file intake, check→lint→post,
+  named corrections, plain "ok", Waiting on you) are now pinned by a test.
+- Its point about #2071 (an architect linting before the hub's check exists): #2071's checks as
+  written don't require a hub's check, so linting an author's file works. Passed on to the
+  architect anyway.
