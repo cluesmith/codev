@@ -110,8 +110,20 @@ describe('heldMailNotice: the one line at start', () => {
       .toContain('shell.builderHarness names "mystery", which the mailbox has no screen profile for');
   });
 
-  it('is null for a command that names a harness without a profile: no setting changes that', () => {
-    expect(heldMailNotice('builder', 'builder x', sources({ command: 'opencode' }))).toBeNull();
+  it('names a harness its command identifies but the mailbox has no profile for, and offers no setting', () => {
+    // The identified command wins over config (PIR #1475), so naming a harness in config cannot
+    // help here; the notice must not promise that it does.
+    const notice = heldMailNotice('builder', 'builder x', sources({ command: 'opencode', configuredHarness: () => 'claude' }));
+    expect(notice).toBe(
+      'Mail to builder x will be held (no-profile): the mailbox has no screen profile for opencode ' +
+      "(only claude, codex and agy), so it cannot tell when its prompt is ready. No setting changes that; 'afx inbox' lists the held mail.",
+    );
+  });
+
+  it('says the same when the launch script identifies the profile-less harness', () => {
+    const notice = heldMailNotice('builder', 'builder x', sources({ command: '/bin/bash', scriptHarness: () => 'opencode' }));
+    expect(notice).toContain('the mailbox has no screen profile for opencode');
+    expect(notice).not.toContain('shell.builderHarness');
   });
 
   it("points the Site Manager at the machine config", () => {
@@ -375,6 +387,17 @@ describe('the live seam: sessions, config files, delivery (#2083)', () => {
       expect(line).not.toContain('/bin/bash');
       expect(line).toContain('shell.builderHarness');
     });
+
+    it('warns at start for a builder whose launch script runs a harness with no profile', () => {
+      const worktree = path.join(tmp, 'oc');
+      fs.mkdirSync(worktree);
+      fs.writeFileSync(path.join(worktree, '.builder-start.sh'), '#!/bin/bash\nopencode\n');
+      const { s } = session('/bin/bash', ['.builder-start.sh'], worktree);
+      const log = vi.fn();
+      const line = warnIfMailWillBeHeld(log, s, { kind: 'builder', scope: workspace }, 'builder oc-1');
+      expect(line).toContain('Mail to builder oc-1 will be held (no-profile): the mailbox has no screen profile for opencode');
+      expect(log).toHaveBeenCalledWith('WARN', `[mailbox] ${line}`);
+    });
   });
 });
 
@@ -401,6 +424,13 @@ describe('configuredMailNotices: what codev doctor reports (#2083)', () => {
     expect(configuredMailNotices({ shell: { builder: 'claude-wrapper.sh', builderHarness: 'claude' } }, {})).toEqual([]);
   });
 
+  it('reports a configured harness the mailbox has no profile for', () => {
+    expect(configuredMailNotices({ shell: { builder: 'opencode' } }, {})).toEqual([
+      'Mail to builders will be held (no-profile): the mailbox has no screen profile for opencode ' +
+      "(only claude, codex and agy), so it cannot tell when its prompt is ready. No setting changes that; 'afx inbox' lists the held mail.",
+    ]);
+  });
+
   it('reports the Site Manager from the machine config, unless it is off', () => {
     const machine = { shell: { architect: '~/bin/agent.sh' } };
     expect(configuredMailNotices({}, machine)).toEqual([
@@ -423,7 +453,10 @@ describe('no-profile notices name the setting (#2083)', () => {
       streak: 120,
     });
     expect(body).toContain("Mailbox delivery is STUCK for builder 'bugfix-7' @ codev. 2 messages held ~3m (no-profile");
-    expect(body).toContain('name the harness it starts in shell.builderHarness (.codev/config.json)');
+    // Both causes: the notice cannot tell a wrapper from a harness without a profile, and only
+    // the first is fixed by the setting.
+    expect(body).toContain('either it is started through a wrapper script, and naming the harness it starts in shell.builderHarness (.codev/config.json) delivers the held mail');
+    expect(body).toContain('or it runs a harness the mailbox has no screen profile for (only claude, codex and agy), which no setting changes');
     expect(body).not.toContain('afx interrupt');
   });
 
@@ -431,8 +464,9 @@ describe('no-profile notices name the setting (#2083)', () => {
     getWorkspaceTerminals().set('/ws/2083', { architects: new Map([['main', 't1']]), builders: new Map(), shells: new Map(), fileTabs: new Map() });
     try {
       const w = formatLivenessWarning({ workspacePath: '/ws/2083', toAgent: 'main', streak: 10, reason: 'no-profile' });
-      expect(w.log).toContain('name the harness it starts in shell.architectHarness (.codev/config.json)');
-      expect(w.body).toContain('If it is started through a wrapper script');
+      expect(w.log).toContain('naming the harness it starts in shell.architectHarness (.codev/config.json)');
+      expect(w.log).toContain('which no setting changes');
+      expect(w.body).toContain('Either it is started through a wrapper script');
     } finally {
       getWorkspaceTerminals().delete('/ws/2083');
     }

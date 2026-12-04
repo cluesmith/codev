@@ -28,7 +28,7 @@ import {
   type GateProfile,
   type GateVerdict,
 } from './render-gate.js';
-import { HARNESS_SETTING, resolveAgentProfile, type ConfiguredAgentKind } from './gate-profiles.js';
+import { noProfileCauses, resolveAgentProfile, type ConfiguredAgentKind } from './gate-profiles.js';
 import { sessionProfileSources, type SessionAgent } from './agent-profile.js';
 import { getGlobalDb } from '../db/index.js';
 import { getArchitectByName } from '../state.js';
@@ -474,13 +474,12 @@ export function formatOwnerNoticeBody(info: HeldOwnerNoticeInfo & { workspacePat
   if (info.reason === 'no-profile') {
     // Issue #2083: no profile matches the app, so the gate never reads its screen at all. Nothing
     // at the terminal changes that — `afx interrupt` only ends the builder's turn — so this names
-    // the setting that does. The owner notice reaches builders only (architect rows get none).
-    const { key, file } = HARNESS_SETTING.builder;
+    // what does, for each of the two causes. The owner notice reaches builders only (architect
+    // rows get none).
     return (
-      `${head} Tower cannot tell which app runs in that terminal, so its screen is never read and ` +
-      `the mail will never deliver on its own. The usual cause is a builder started through a ` +
-      `wrapper script: name the harness it starts in ${key} (${file}), and the held mail ` +
-      `delivers on the next pass, with no restart. 'afx inbox' inspects the queue.`
+      `${head} The mailbox has no screen profile for the app in that terminal, so its screen is ` +
+      `never read and the mail will never deliver on its own: ${noProfileCauses('builder')}. ` +
+      `'afx inbox' inspects the queue.`
     );
   }
   if (isUnverifiableVerdict(info.reason, info.detail)) {
@@ -776,12 +775,10 @@ export function formatLivenessWarning(info: LivenessInfo): { log: string; title:
   const where = `${info.toAgent} @ ${scopeLabel(info.workspacePath)}`;
   const held = `[mailbox] LIVENESS: ${where} held ${formatVerdict(info.reason, info.detail)} for ${info.streak} consecutive checks with recent output — `;
   if (info.reason === 'no-profile') {
-    // Issue #2083: the commonest cause is not a TUI update but an agent started through a wrapper
-    // script, whose command names no harness; its kind's harness setting is the fix.
+    // Issue #2083: the causes are an agent started through a wrapper script, whose command names
+    // no harness (its kind's harness setting fixes it), or a harness with no profile (nothing does).
     const kind = agentKindOf(info.workspacePath, info.toAgent);
-    const fix = kind
-      ? `if it is started through a wrapper script, name the harness it starts in ${HARNESS_SETTING[kind].key} (${HARNESS_SETTING[kind].file})`
-      : 'check for a TUI update';
+    const fix = kind ? noProfileCauses(kind) : 'check for a TUI update';
     return {
       log: `${held}unrecognized app; its mail will not deliver until a classifier profile matches (${fix})`,
       title: 'Mailbox: delivery blocked (unrecognized app)',

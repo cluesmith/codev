@@ -303,12 +303,16 @@ export function resolveAgentProfile(sources: AgentProfileSources): GateProfile |
   return configured ? resolveProfile({ command: configured }) : null;
 }
 
+/** The harnesses the mailbox has a screen profile for, as a notice names them. */
+const PROFILED_HARNESSES = 'claude, codex and agy';
+
 /**
- * The one line for whoever starts an agent whose mail will be held `no-profile` because nothing
- * identifies its app (Issue #2083): what could not be identified, that mail to it will be held,
- * and the setting that fixes it. `null` when its mail can be delivered, and when its command or
- * launch script names a harness the gate has no profile for, which no setting changes.
- * `shown` names what starts the agent, for the reader: its command unless a caller knows better.
+ * The one line for whoever starts an agent whose mail will be held `no-profile` (Issue #2083):
+ * what could not be identified, that mail to it will be held, and what fixes it. Two cases:
+ * nothing identifies the agent (a wrapper script), which the kind's harness setting fixes; or its
+ * command or launch script names a harness the mailbox has no screen profile for (opencode),
+ * which no setting changes, since an identified command wins over config. `null` when its mail
+ * can be delivered. `shown` names what starts the agent: its command unless a caller knows better.
  */
 export function heldMailNotice(
   kind: ConfiguredAgentKind,
@@ -317,11 +321,28 @@ export function heldMailNotice(
   shown = `"${sources.command}"`,
 ): string | null {
   if (resolveAgentProfile(sources)) return null;
-  if (detectHarnessFromCommand(sources.command) || sources.scriptHarness()) return null;
+  const held = `Mail to ${who} will be held (no-profile)`;
+  const identified = detectHarnessFromCommand(sources.command) ?? sources.scriptHarness();
+  if (identified) {
+    return `${held}: the mailbox has no screen profile for ${identified} (only ${PROFILED_HARNESSES}), ` +
+      "so it cannot tell when its prompt is ready. No setting changes that; 'afx inbox' lists the held mail.";
+  }
   const { key, file } = HARNESS_SETTING[kind];
   const configured = sources.configuredHarness();
   const why = configured
     ? `${key} names "${configured}", which the mailbox has no screen profile for`
     : `Tower cannot identify the agent that ${shown} starts`;
-  return `Mail to ${who} will be held (no-profile): ${why}. Set ${key} in ${file} to the harness it starts (claude or codex).`;
+  return `${held}: ${why}. Set ${key} in ${file} to the harness it starts (claude or codex).`;
+}
+
+/**
+ * The two causes of a `no-profile` hold, for a notice that cannot tell which applies (Issue #2083):
+ * an agent started through a wrapper script, which its kind's harness setting fixes, or a harness
+ * the mailbox has no screen profile for, which no setting changes.
+ */
+export function noProfileCauses(kind: ConfiguredAgentKind): string {
+  const { key, file } = HARNESS_SETTING[kind];
+  return `either it is started through a wrapper script, and naming the harness it starts in ${key} (${file}) ` +
+    `delivers the held mail on the next pass with no restart, or it runs a harness the mailbox has no screen ` +
+    `profile for (only ${PROFILED_HARNESSES}), which no setting changes`;
 }
