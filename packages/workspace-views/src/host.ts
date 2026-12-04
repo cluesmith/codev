@@ -98,8 +98,8 @@ export interface DecisionsViewHost {
   /** Open an http(s) link from an item. Without it, links in items are inert. */
   openExternal?(url: string): void;
   /**
-   * Show an image full size: an http(s) URL, or the `blob:` URL of a workspace image the view
-   * loaded. Without it, clicking an image does nothing.
+   * Show an image full size: an http(s) URL, or the URL of a workspace image the view loaded: a
+   * `blob:` URL, or for an SVG a `data:` URL (#2084). Without it, clicking an image does nothing.
    */
   showImage?(image: { src: string; alt: string }): void;
 }

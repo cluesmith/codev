@@ -6,6 +6,9 @@ import type { DecisionsViewHost } from '../../host.js';
 import { useHost } from './HostContext.js';
 
 const EXTERNAL_LINK_RE = /^https?:\/\//i;
+const SVG_TYPE = 'image/svg+xml';
+/** How a workspace SVG's source begins: {@link readAsDataUrl}'s URL of its bytes. */
+const SVG_DATA_URL_PREFIX = `data:${SVG_TYPE};`;
 
 /**
  * One handler for every link and image the markdown renders, since item bodies are injected HTML:
@@ -19,9 +22,12 @@ function handleLinkClick(host: DecisionsViewHost, event: MouseEvent<HTMLDivEleme
   const anchor = event.target.closest('a');
   if (!anchor) {
     if (event.target instanceof HTMLImageElement) {
-      // An image still loading has no source yet; a workspace image shows from its object URL.
+      // An image still loading has no source yet; a workspace image shows from its object URL,
+      // or an SVG from its data: URL.
       const src = event.target.getAttribute('src') ?? '';
-      if (EXTERNAL_LINK_RE.test(src) || src.startsWith('blob:')) host.showImage?.({ src, alt: event.target.alt });
+      if (EXTERNAL_LINK_RE.test(src) || src.startsWith('blob:') || src.startsWith(SVG_DATA_URL_PREFIX)) {
+        host.showImage?.({ src, alt: event.target.alt });
+      }
     }
     return;
   }
@@ -112,6 +118,21 @@ function workspaceImagePath(src: string): string | null {
   }
 }
 
+/**
+ * The `data:` URL of a workspace SVG's bytes, which the view shows it from instead of an object URL
+ * (#2084). An object URL belongs to the page's origin, so the SVG opened from it as a page ("Open
+ * image in new tab") would run its scripts as the page: on the dashboard, Tower's origin, which
+ * holds Tower's key. A `data:` URL opens in an origin of its own, and no page can open one.
+ */
+function readAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error ?? new Error('The image could not be read.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 /** Put a note in place of an image that was not loaded: its alt text and its source as written. */
 function showNotLoaded(image: HTMLImageElement, source: string, reason: string) {
   const note = document.createElement('span');
@@ -132,7 +153,8 @@ function showNotLoaded(image: HTMLImageElement, source: string, reason: string) 
  * middle-click, the context menu or the keyboard. An http(s) image loads as the browser would, and
  * one it refuses becomes a note; any
  * other image source is a workspace path the host's `image` loads and the view shows as an object
- * URL, revoked when the markdown changes or leaves, or it is a note saying the image was not loaded.
+ * URL, revoked when the markdown changes or leaves (an SVG as a `data:` URL, see
+ * {@link readAsDataUrl}), or it is a note saying the image was not loaded.
  */
 export function DecisionsMarkdown({ source }: { source: string }) {
   const host = useHost();
@@ -169,14 +191,25 @@ export function DecisionsMarkdown({ source }: { source: string }) {
         showNotLoaded(image, written, 'Only an http(s) URL or a path in the workspace is shown.');
         continue;
       }
-      void host.image(path, controller.signal).then(result => {
+      void host.image(path, controller.signal).then(async result => {
         if (controller.signal.aborted) return;
         if (result.kind === 'not-loaded') {
           showNotLoaded(image, path, result.message);
           return;
         }
-        const url = URL.createObjectURL(result.blob);
-        objectUrls.push(url);
+        let url: string;
+        if (result.blob.type === SVG_TYPE) {
+          try {
+            url = await readAsDataUrl(result.blob);
+          } catch {
+            if (!controller.signal.aborted) showNotLoaded(image, path, 'The view could not read this image.');
+            return;
+          }
+          if (controller.signal.aborted) return;
+        } else {
+          url = URL.createObjectURL(result.blob);
+          objectUrls.push(url);
+        }
         // A file that is not an image and a page whose content policy refuses `blob:` images both
         // land here; the browser does not say which, so the tooltip claims neither.
         image.addEventListener('error', () => showNotLoaded(image, path, 'The browser did not show this image.'), { once: true });

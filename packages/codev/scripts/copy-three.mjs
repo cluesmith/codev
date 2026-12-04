@@ -13,11 +13,13 @@
  * and ship in the npm tarball via the package's `files` allowlist (the same
  * mechanism skeleton/ and dashboard-dist/ already rely on).
  *
- * Output is byte-identical to three@0.160.0's published files, except one line
+ * Output is byte-identical to three@0.160.0's published files, except two lines
  * in 3MFLoader: its `../libs/fflate.module.js` relative import is rewritten to
  * the bare `fflate` specifier so it resolves through the page's importmap
- * (which maps `fflate` -> vendor/three-fflate.module.js). Do not edit the
- * generated files — edit this script or bump the `three` devDependency.
+ * (which maps `fflate` -> vendor/three-fflate.module.js), and a texture's
+ * object URL is typed PNG or JPEG instead of the type the file claims (#2084).
+ * Do not edit the generated files — edit this script or bump the `three`
+ * devDependency.
  */
 
 import { createRequire } from 'node:module';
@@ -63,18 +65,35 @@ for (const [src, dest] of VERBATIM) {
   copyFileSync(join(threeRoot, src), join(vendorDir, dest));
 }
 
-// 3MFLoader: rewrite the one relative fflate import to the importmap specifier.
+/** `text` with its one `from` replaced by `to`; fails when `from` is not there exactly once. */
+function rewriteOnce(text, from, to, what) {
+  const parts = text.split(from);
+  if (parts.length !== 2) {
+    throw new Error(
+      `copy-three: expected ${what} to rewrite once in 3MFLoader.js but found it ${parts.length - 1} times — ` +
+        'the `three` version may have changed it.',
+    );
+  }
+  return parts.join(to);
+}
+
 const mfSrc = readFileSync(join(threeRoot, 'examples/jsm/loaders/3MFLoader.js'), 'utf8');
-const mfRewritten = mfSrc.replace(
+// The one relative fflate import, to the importmap specifier.
+let mfRewritten = rewriteOnce(
+  mfSrc,
   "import * as fflate from '../libs/fflate.module.js';",
   "import * as fflate from 'fflate';",
+  'the fflate import',
 );
-if (mfRewritten === mfSrc) {
-  throw new Error(
-    "copy-three: expected fflate import to rewrite in 3MFLoader.js but no match was found — " +
-      'the `three` version may have changed its import path.',
-  );
-}
+// A texture's object URL takes its type from the 3MF file. One typed image/svg+xml, made by the
+// 3D viewer in Tower's origin, would run its scripts if opened as a page (#2084). A 3MF texture is
+// a PNG or a JPEG; anything else is typed PNG, which no browser runs as script.
+mfRewritten = rewriteOnce(
+  mfRewritten,
+  'const type = texture2d.contenttype;',
+  "const type = texture2d.contenttype === 'image/jpeg' ? 'image/jpeg' : 'image/png'; // codev #2084: never a type that runs script",
+  'the texture type',
+);
 writeFileSync(join(vendorDir, 'three-3MFLoader.js'), mfRewritten);
 
 const version = JSON.parse(readFileSync(join(threeRoot, 'package.json'), 'utf8')).version;

@@ -587,17 +587,28 @@
       if (key) headers['codev-tower-key'] = key;
       return headers;
     }
-    function setMediaSrc(el, objectUrl) {
+    function setMediaSrc(el, url) {
       if (el.__objUrl) URL.revokeObjectURL(el.__objUrl);
-      el.__objUrl = objectUrl;
-      el.src = objectUrl;
+      el.__objUrl = url.startsWith('blob:') ? url : null;
+      el.src = url;
+    }
+    // An SVG is shown from a data: URL, never an object URL (#2084). An object URL belongs to this
+    // page's origin, Tower's, so the SVG opened from it as a page ("Open image in new tab") would
+    // run its scripts as Tower. A data: URL opens in an origin of its own, and no page can open one.
+    function readAsDataUrl(blob) {
+      return new Promise(function(resolve, reject) {
+        const reader = new FileReader();
+        reader.onload = function() { resolve(reader.result); };
+        reader.onerror = function() { reject(reader.error); };
+        reader.readAsDataURL(blob);
+      });
     }
     async function loadMedia(el, path) {
       try {
         const res = await fetch(path, { headers: authHeaders() });
         if (!res.ok) throw new Error('status ' + res.status);
         const blob = await res.blob();
-        setMediaSrc(el, URL.createObjectURL(blob));
+        setMediaSrc(el, blob.type === 'image/svg+xml' ? await readAsDataUrl(blob) : URL.createObjectURL(blob));
       } catch (e) {
         if (typeof el.onerror === 'function') el.onerror();
       }
