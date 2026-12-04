@@ -1,7 +1,7 @@
 id: bugfix-2083
 title: mailbox-holds-all-mail-to-an-a
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-04T18:38:58.044Z'
-updated_at: '2026-12-04T18:44:37.901Z'
+updated_at: '2026-12-04T19:41:25.931Z'
