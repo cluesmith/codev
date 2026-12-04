@@ -47,3 +47,9 @@ the issue stays open for the follow-up.
 
 The architect is not watching. `afx send architect "..."` at each of: gate reached, PR ready, PR
 merged, blocked.
+
+---
+
+## Protocol Reference (full text)
+
+{{protocol_reference}}

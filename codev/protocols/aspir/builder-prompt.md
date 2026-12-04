@@ -89,3 +89,9 @@ If verification is not needed: `porch verify {{project_id}} --skip "reason"`
 
 The architect is not watching. `afx send architect "..."` at each of: gate reached, PR ready, PR
 merged, blocked.
+
+---
+
+## Protocol Reference (full text)
+
+{{protocol_reference}}
