@@ -20,7 +20,11 @@ import { check, CheckCommandError, describeRuns, notRun, summarizeRuns, type Che
 import type { Runner } from './runner.js';
 import { isFullSha } from './validate.js';
 
-/** Porch state lives here; a commit that changes only paths under it is porch-only. */
+/**
+ * Porch state lives here; a commit that changes only paths under it is porch-only. CI's
+ * push-kind (scripts/ci/push-kind.mjs, #2073) skips jobs on a narrower rule, status.yaml
+ * files only: do not widen that one to match this.
+ */
 export const PORCH_STATE_DIR = 'codev/projects/';
 /** More porch-only commits than this above the code, and the check is not run. */
 export const MAX_PORCH_ONLY = 10;

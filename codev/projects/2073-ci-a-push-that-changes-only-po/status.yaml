@@ -1,0 +1,23 @@
+id: '2073'
+title: ci-a-push-that-changes-only-po
+protocol: air
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-04T09:38:06.681Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-04T10:13:49.733Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-04T08:07:03.385Z'
+updated_at: '2026-12-04T10:13:54.034Z'
+pr_history:
+  - phase: pr
+    pr_number: 2081
+    branch: builder/air-2073
+    created_at: '2026-12-04T09:29:23.683Z'
+pr_ready_for_human: false
