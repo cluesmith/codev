@@ -80,7 +80,8 @@ for (const tree of ['codev-skeleton', 'codev']) {
         );
         expect(template.split('{{protocol_reference}}').length - 1).toBe(1);
         expect(template.match(new RegExp(HEADING.source, 'gm'))).toHaveLength(1);
-        expect(template).toMatch(/^## Protocol Reference \(full text\)\n\s*\{\{protocol_reference\}\}/m);
+        // `\r?`: a Windows checkout gives the template CRLF line endings.
+        expect(template).toMatch(/^## Protocol Reference \(full text\)\r?\n\s*\{\{protocol_reference\}\}/m);
       });
 
       it(`${protocol}: the rendered prompt inlines protocol.md under the heading`, () => {
