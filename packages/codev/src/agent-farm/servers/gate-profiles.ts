@@ -19,6 +19,7 @@
 
 import { basename } from 'node:path';
 import { detectHarnessFromCommand } from '../utils/harness.js';
+import type { CodevConfig } from '../../lib/config.js';
 import type { GateProfile } from './render-gate.js';
 
 /**
@@ -235,10 +236,10 @@ export interface AppIdentity {
  * extend that resolver — its claude fallback is exactly the misidentification the
  * gate must avoid (constraint 10). claude/codex resolve via that helper. Wrapped
  * launches — a builder run through `.builder-start.sh` whose `command` is the
- * shell, not the agent — resolve to `null` here; the delivery wiring (Phase 4)
- * supplies the resolved agent command for those (it already reads the launch
- * script to identify the harness, as `afx refresh` does). Fail-safe by
- * construction: an unresolved identity is held and surfaced, never guessed.
+ * shell, not the agent — resolve to `null` here; {@link resolveAgentProfile}
+ * then reads the launch script (as `afx refresh` does) and, failing that, the
+ * configured harness. Fail-safe by construction: an unresolved identity is held
+ * and surfaced, never guessed.
  */
 export function resolveProfile(identity: AppIdentity): GateProfile | null {
   const base = basename(identity.command).toLowerCase();
@@ -246,4 +247,81 @@ export function resolveProfile(identity: AppIdentity): GateProfile | null {
   const harness = detectHarnessFromCommand(identity.command);
   if (harness && harness in PROFILES_BY_HARNESS) return PROFILES_BY_HARNESS[harness];
   return null;
+}
+
+/** The kinds of agent whose harness the owner's config can name (Issue #2083). */
+export type ConfiguredAgentKind = 'architect' | 'builder' | 'site-manager';
+
+/** Where each kind's harness is named: the setting that makes its mail deliverable. */
+export const HARNESS_SETTING: Record<ConfiguredAgentKind, { key: string; file: string }> = {
+  architect: { key: 'shell.architectHarness', file: '.codev/config.json' },
+  builder: { key: 'shell.builderHarness', file: '.codev/config.json' },
+  'site-manager': { key: 'shell.siteManagerHarness', file: '~/.codev/config.json' },
+};
+
+/**
+ * The harness `config` names for a kind of agent, or null. The Site Manager's falls back to the
+ * architect's, as its launch does (`resolveSiteManagerShell`). Read from the config the launch
+ * reads: a workspace's for an architect or builder, the machine's for the Site Manager.
+ */
+export function configuredHarnessIn(config: Pick<CodevConfig, 'shell'>, kind: ConfiguredAgentKind): string | null {
+  const shell = config.shell;
+  if (kind === 'site-manager') return shell?.siteManagerHarness ?? shell?.architectHarness ?? null;
+  return (kind === 'architect' ? shell?.architectHarness : shell?.builderHarness) ?? null;
+}
+
+/**
+ * Everything that can identify an agent's app, in precedence order (Issue #2083). The two
+ * file-backed sources are read on demand, only when the sources before them identified nothing.
+ */
+export interface AgentProfileSources {
+  /** The running command — authoritative (PIR #1475). */
+  command: string;
+  args?: string[];
+  /** The harness the agent's launch script (`.builder-start.sh`) runs, or null. */
+  scriptHarness: () => string | null;
+  /** The harness the owner's config names for this kind of agent, or null. */
+  configuredHarness: () => string | null;
+}
+
+/**
+ * The classifier profile for an agent: its running command, then the harness its launch script
+ * runs, then — only when neither identifies a harness — the harness the owner's config names
+ * for that kind of agent (Issue #2083). That last tier is what an agent started through a
+ * wrapper script (`./start-agent.sh claude`) resolves by: the launch side already trusts the
+ * same setting. A command that names a harness, with or without a profile, is never overridden
+ * by config. A wrong declaration stays safe: a profile from another family fails the
+ * composer-marker test, so the mail is held, not misdelivered.
+ */
+export function resolveAgentProfile(sources: AgentProfileSources): GateProfile | null {
+  const direct = resolveProfile({ command: sources.command, args: sources.args });
+  if (direct) return direct;
+  const scripted = sources.scriptHarness();
+  if (scripted) return resolveProfile({ command: scripted });
+  if (detectHarnessFromCommand(sources.command)) return null;
+  const configured = sources.configuredHarness();
+  return configured ? resolveProfile({ command: configured }) : null;
+}
+
+/**
+ * The one line for whoever starts an agent whose mail will be held `no-profile` because nothing
+ * identifies its app (Issue #2083): what could not be identified, that mail to it will be held,
+ * and the setting that fixes it. `null` when its mail can be delivered, and when its command or
+ * launch script names a harness the gate has no profile for, which no setting changes.
+ * `shown` names what starts the agent, for the reader: its command unless a caller knows better.
+ */
+export function heldMailNotice(
+  kind: ConfiguredAgentKind,
+  who: string,
+  sources: AgentProfileSources,
+  shown = `"${sources.command}"`,
+): string | null {
+  if (resolveAgentProfile(sources)) return null;
+  if (detectHarnessFromCommand(sources.command) || sources.scriptHarness()) return null;
+  const { key, file } = HARNESS_SETTING[kind];
+  const configured = sources.configuredHarness();
+  const why = configured
+    ? `${key} names "${configured}", which the mailbox has no screen profile for`
+    : `Tower cannot identify the agent that ${shown} starts`;
+  return `Mail to ${who} will be held (no-profile): ${why}. Set ${key} in ${file} to the harness it starts (claude or codex).`;
 }

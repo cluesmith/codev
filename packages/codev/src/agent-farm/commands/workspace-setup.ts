@@ -218,6 +218,8 @@ export interface LaunchResult {
   ok: boolean;
   adopted?: boolean;
   error?: string;
+  /** Issue #2083: one line per architect started whose mail Tower will hold `no-profile`. */
+  mailNotices?: string[];
 }
 
 export interface WorkspaceSetupOptions {
@@ -281,5 +283,6 @@ export async function workspaceSetup(options: WorkspaceSetupOptions, deps: Works
   const adopted = launched.adopted === true;
   logger.success(`Workspace set up: ${target}`);
   if (adopted) logger.info('It had no codev/, so it was adopted (codev/ created).');
+  for (const notice of launched.mailNotices ?? []) logger.warn(notice);
   return { path: target, adopted };
 }

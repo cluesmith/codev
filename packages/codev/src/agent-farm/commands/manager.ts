@@ -116,6 +116,8 @@ export async function managerControl(action: SiteManagerAction, options: Manager
     return;
   }
   logger.success(`Site Manager ${action === 'restart' ? 'restarted' : 'started'}: ${described}`);
+  // Issue #2083: why its readiness cannot be read, which names the setting when its mail will be held.
+  if (!sm.readinessKnown && sm.reason) logger.warn(`  ${sm.reason}`);
   if (sm.state === 'starting') {
     logger.info(`  If it stops at a folder-trust or sign-in prompt, answer it with \`afx manager attach\``);
   }

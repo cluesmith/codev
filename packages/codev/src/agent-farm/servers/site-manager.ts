@@ -58,6 +58,7 @@ import { SITE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 import type { GateProfile } from './render-gate.js';
 import { resolveProfile } from './gate-profiles.js';
 import { classifyAgentScreen, resolveProfileForSession } from './mailbox-wiring.js';
+import { warnIfMailWillBeHeld, type SessionAgent } from './agent-profile.js';
 import { reconcileArchitectSessionHolder } from './architect-session-holder.js';
 import { persistableCommand } from './tower-utils.js';
 import {
@@ -211,6 +212,9 @@ const NO_REGION_END_REASON =
 
 /** Why there is no reading at all: the render gate has no screen profile for the harness. */
 const NO_PROFILE_REASON = 'the render gate has no screen profile for it';
+
+/** The Site Manager, as the mailbox's profile resolution knows it: machine scope, its own harness setting. */
+const SITE_MANAGER_AGENT: SessionAgent & { kind: 'site-manager' } = { kind: 'site-manager', scope: null };
 
 export interface ReadinessWatchOptions {
   graceMs: number;
@@ -446,7 +450,7 @@ function goLive(terminalId: string, sessionKey: string, harness: string | null, 
   let profile: GateProfile | null = null;
   let profileFailure: string | null = null;
   try {
-    profile = ptySession ? resolveProfileForSession(ptySession) : null;
+    profile = ptySession ? resolveProfileForSession(ptySession, SITE_MANAGER_AGENT) : null;
   } catch (err) {
     // Readiness is a report, never a reason to fail a live Site Manager.
     profileFailure = `its screen profile could not be resolved: ${(err as Error).message}`;
@@ -454,7 +458,10 @@ function goLive(terminalId: string, sessionKey: string, harness: string | null, 
   const live: LiveSiteManager = { terminalId, sessionKey, harness, profile, ptySession: ptySession ?? null, readiness: null };
   _live = live;
   if (!ptySession || !profile) {
-    setState('running', { harness, reason: unknownReadinessReason(profileFailure ?? NO_PROFILE_REASON) });
+    // Issue #2083: its mail will be held too; say so, and what fixes it, where its state is read.
+    const notice = profileFailure || !_deps ? null : warnIfMailWillBeHeld(_deps.log, ptySession, SITE_MANAGER_AGENT, 'the Site Manager');
+    const reason = unknownReadinessReason(profileFailure ?? NO_PROFILE_REASON);
+    setState('running', { harness, reason: notice ? `${reason}. ${notice}` : reason });
     return;
   }
   watchLaunch(live, ptySession, profile, null);

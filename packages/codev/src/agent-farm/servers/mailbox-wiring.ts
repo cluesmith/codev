@@ -28,12 +28,8 @@ import {
   type GateProfile,
   type GateVerdict,
 } from './render-gate.js';
-import { resolveProfile } from './gate-profiles.js';
-import {
-  buildContextFsPort,
-  harnessFromLaunchScript,
-  type ContextFsPort,
-} from '../commands/reset/context.js';
+import { HARNESS_SETTING, resolveAgentProfile, type ConfiguredAgentKind } from './gate-profiles.js';
+import { sessionProfileSources, type SessionAgent } from './agent-profile.js';
 import { getGlobalDb } from '../db/index.js';
 import { getArchitectByName } from '../state.js';
 import { formatBuilderMessage } from '../utils/message-format.js';
@@ -97,15 +93,6 @@ let mailboxBroadcaster: MailboxBroadcastFn | undefined;
 export function setMailboxBroadcaster(fn: MailboxBroadcastFn): void {
   mailboxBroadcaster = fn;
 }
-
-/**
- * The shared node-fs adapter for {@link ContextFsPort}.
- *
- * Was a hand-rolled copy — one of three identical ones. A stub in any copy
- * silently nulls the porch context for that path, and a regression test can only
- * observe the copy it imports, so the implementations are now one.
- */
-const NODE_FS_PORT: ContextFsPort = buildContextFsPort();
 
 /**
  * The live, writable {@link PtySession} for an agent in a workspace, or `null`
@@ -172,11 +159,14 @@ export function resolveAgentForSession(
 /**
  * The classifier profile for a session, resolving the wrapped-launch case. A real
  * builder runs through `.builder-start.sh`, so `session.command` is the shell, not
- * the agent, and the pure {@link resolveProfile} returns `null`. We then read the
+ * the agent, and the command alone resolves no profile. We then read the
  * launch script (exactly as `afx refresh` does) to recover the underlying harness
- * command and resolve against that. Still `null` → the delivery holds `no-profile`
- * (fail-safe by construction: an unknown agent is held and surfaced, never guessed
- * — this is what correctly trips on wrapper/boot/relaunch screens too).
+ * command and resolve against that. When neither names a harness — an agent started
+ * through a wrapper script — the harness the owner's config names for that kind of
+ * agent decides, as it does on the launch side (Issue #2083; `agent` says which kind,
+ * and callers without one skip that tier). Still `null` → the delivery holds
+ * `no-profile` (fail-safe by construction: an unknown agent is held and surfaced,
+ * never guessed). See {@link resolveAgentProfile}.
  *
  * Identity precedence (PIR #1475): `session.command` is AUTHORITATIVE where it can
  * be — it reads through to the identity the attached shellper states in its WELCOME
@@ -198,12 +188,17 @@ export function resolveAgentForSession(
  * TABLE, not of the design. It matters less now that the authoritative tier exists,
  * but it is still what protects the fallback the day codex/claude markers diverge.
  */
-export function resolveProfileForSession(session: DeliverySession): GateProfile | null {
-  const direct = resolveProfile({ command: session.command, args: session.launchArgs });
-  if (direct) return direct;
-  const harness = harnessFromLaunchScript(NODE_FS_PORT, session.cwd);
-  if (!harness) return null;
-  return resolveProfile({ command: harness });
+export function resolveProfileForSession(session: DeliverySession, agent?: SessionAgent): GateProfile | null {
+  return resolveAgentProfile(sessionProfileSources(session, agent));
+}
+
+/** The kind of agent `toAgent` is in `scope`, by the registry Tower routes mail on (Issue #2083). */
+export function agentKindOf(scope: MailScope, toAgent: string): ConfiguredAgentKind | null {
+  if (scope === null) return toAgent === SITE_MANAGER_ADDRESS ? 'site-manager' : null;
+  const entry = getWorkspaceTerminals().get(scope);
+  if (entry?.builders.has(toAgent)) return 'builder';
+  if (entry?.architects.has(toAgent)) return 'architect';
+  return null;
 }
 
 /**
@@ -361,7 +356,8 @@ function broadcastDelivered(frame: DeliveredBroadcast): void {
 export function makeDeliveryPorts(log: LogFn): DeliveryPorts {
   return {
     getSessionForAgent: (ws, agent) => resolveLiveSessionForAgent(ws, agent),
-    resolveProfile: (session) => resolveProfileForSession(session),
+    resolveProfile: (session, scope, toAgent) =>
+      resolveProfileForSession(session, { kind: agentKindOf(scope, toAgent), scope }),
     classify: (session, profile) => classifyAgentScreen(session, profile),
     // Issue #1664: the composer-stability signal that replaced whole-screen output quiescence.
     // Same mirror as `classify`, read synchronously so the in-lock precheck can use it too.
@@ -473,6 +469,18 @@ export function formatOwnerNoticeBody(info: HeldOwnerNoticeInfo & { workspacePat
       `Remedy: usually none — delivery resumes on its own. 'afx inbox' inspects the queue ` +
       `(metadata only, never bodies); if it truly never clears, what to look at is whatever ` +
       `keeps touching that terminal, not the composer.`
+    );
+  }
+  if (info.reason === 'no-profile') {
+    // Issue #2083: no profile matches the app, so the gate never reads its screen at all. Nothing
+    // at the terminal changes that — `afx interrupt` only ends the builder's turn — so this names
+    // the setting that does. The owner notice reaches builders only (architect rows get none).
+    const { key, file } = HARNESS_SETTING.builder;
+    return (
+      `${head} Tower cannot tell which app runs in that terminal, so its screen is never read and ` +
+      `the mail will never deliver on its own. The usual cause is a builder started through a ` +
+      `wrapper script: name the harness it starts in ${key} (${file}), and the held mail ` +
+      `delivers on the next pass, with no restart. 'afx inbox' inspects the queue.`
     );
   }
   if (isUnverifiableVerdict(info.reason, info.detail)) {
@@ -768,10 +776,16 @@ export function formatLivenessWarning(info: LivenessInfo): { log: string; title:
   const where = `${info.toAgent} @ ${scopeLabel(info.workspacePath)}`;
   const held = `[mailbox] LIVENESS: ${where} held ${formatVerdict(info.reason, info.detail)} for ${info.streak} consecutive checks with recent output — `;
   if (info.reason === 'no-profile') {
+    // Issue #2083: the commonest cause is not a TUI update but an agent started through a wrapper
+    // script, whose command names no harness; its kind's harness setting is the fix.
+    const kind = agentKindOf(info.workspacePath, info.toAgent);
+    const fix = kind
+      ? `if it is started through a wrapper script, name the harness it starts in ${HARNESS_SETTING[kind].key} (${HARNESS_SETTING[kind].file})`
+      : 'check for a TUI update';
     return {
-      log: `${held}unrecognized app; its mail will not deliver until a classifier profile matches (check for a TUI update)`,
+      log: `${held}unrecognized app; its mail will not deliver until a classifier profile matches (${fix})`,
       title: 'Mailbox: delivery blocked (unrecognized app)',
-      body: `${where} — its screen never classifies as a ready prompt, so held messages will not deliver. A classifier profile may need updating.`,
+      body: `${where} — its screen never classifies as a ready prompt, so held messages will not deliver. ${fix[0].toUpperCase()}${fix.slice(1)}.`,
     };
   }
   const missing =

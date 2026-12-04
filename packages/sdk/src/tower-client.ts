@@ -338,6 +338,12 @@ export interface TowerTerminal {
    * must handle absence rather than assume `false`.
    */
   writable?: boolean;
+  /**
+   * Set only on the answer to creating a builder whose mail Tower will hold `no-profile`
+   * (Issue #2083): one line naming what it cannot identify and the setting that fixes it, for
+   * the client to show the person who started the builder.
+   */
+  mailNotice?: string;
 }
 
 // ── Client Options ─────────────────────────────────────────────
@@ -764,11 +770,15 @@ export class TowerClient {
     return result.ok ? result.data!.workspaces : [];
   }
 
+  /**
+   * `mailNotices` (Issue #2083): one line per architect this activation started whose mail Tower
+   * will hold `no-profile`, naming the setting that fixes it — for the caller to show.
+   */
   async activateWorkspace(
     workspacePath: string
-  ): Promise<{ ok: boolean; adopted?: boolean; error?: string }> {
+  ): Promise<{ ok: boolean; adopted?: boolean; error?: string; mailNotices?: string[] }> {
     const encoded = encodeWorkspacePath(workspacePath);
-    const result = await this.request<{ success: boolean; adopted?: boolean; error?: string }>(
+    const result = await this.request<{ success: boolean; adopted?: boolean; error?: string; mailNotices?: string[] }>(
       `/api/workspaces/${encoded}/activate`,
       { method: 'POST' }
     );
@@ -781,6 +791,7 @@ export class TowerClient {
       ok: result.data?.success ?? true,
       adopted: result.data?.adopted,
       error: result.data?.error,
+      mailNotices: result.data?.mailNotices,
     };
   }
 
@@ -795,14 +806,14 @@ export class TowerClient {
   async addArchitect(
     workspacePath: string,
     name?: string,
-  ): Promise<{ ok: boolean; name?: string; terminalId?: string; error?: string }> {
+  ): Promise<{ ok: boolean; name?: string; terminalId?: string; error?: string; mailNotice?: string }> {
     const encoded = encodeWorkspacePath(workspacePath);
     // Spec 755: distinguish `undefined` (auto-number) from `""` (server
     // must reject as invalid). Truthiness check would swallow the empty
     // string and silently auto-number — wrong. Send the name iff it was
     // explicitly supplied.
     const body = name === undefined ? {} : { name };
-    const result = await this.request<{ success: boolean; name?: string; terminalId?: string; error?: string }>(
+    const result = await this.request<{ success: boolean; name?: string; terminalId?: string; error?: string; mailNotice?: string }>(
       `/api/workspaces/${encoded}/architects`,
       {
         method: 'POST',
@@ -820,6 +831,8 @@ export class TowerClient {
       name: result.data?.name,
       terminalId: result.data?.terminalId,
       error: result.data?.error,
+      // Issue #2083: set when Tower will hold this architect's mail `no-profile`.
+      mailNotice: result.data?.mailNotice,
     };
   }
 

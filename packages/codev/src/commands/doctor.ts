@@ -1264,7 +1264,7 @@ export async function doctor(): Promise<number> {
 
   // Warn if OpenCode is configured as architect shell (unsupported)
   try {
-    const { loadConfig } = await import('../lib/config.js');
+    const { loadConfig, loadMachineConfig } = await import('../lib/config.js');
     const root = findWorkspaceRoot();
     if (root) {
       const config = loadConfig(root) as Record<string, unknown>;
@@ -1355,6 +1355,17 @@ export async function doctor(): Promise<number> {
           // ever retired (RETIRED_HARNESSES is extensible).
           recommendation: `Set shell.builder / shell.builderHarness to a supported harness (claude, codex, or opencode) in .codev/config.json, or define a custom "${builder.name}" harness and select it explicitly via shell.builderHarness (a bare shell.builder command stays retired)`,
         });
+      }
+
+      // --- Mailbox (#2083) ---
+      // An agent whose app Tower cannot identify — one started through a wrapper script, with no
+      // harness named beside it — has every message to it held. Each notice names the setting.
+      const { configuredMailNotices } = await import('../agent-farm/servers/agent-profile.js');
+      for (const notice of configuredMailNotices(config as CodevConfig, loadMachineConfig())) {
+        console.log('');
+        console.log(chalk.yellow('  ⚠') + ` ${notice}`);
+        warnings++;
+        warningDetails.push({ name: 'Mailbox', issue: notice });
       }
     }
   } catch {
