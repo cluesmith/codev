@@ -1,7 +1,7 @@
 id: '2073'
 title: ci-a-push-that-changes-only-po
 protocol: air
-phase: implement
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-04T08:07:03.385Z'
-updated_at: '2026-12-04T08:07:03.386Z'
+updated_at: '2026-12-04T09:09:58.137Z'
