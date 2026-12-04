@@ -10,6 +10,11 @@ const SVG_TYPE = 'image/svg+xml';
 /** How a workspace SVG's source begins: {@link readAsDataUrl}'s URL of its bytes. */
 const SVG_DATA_URL_PREFIX = `data:${SVG_TYPE};`;
 
+/** Whether a type is SVG's, with or without parameters such as a charset: an SVG must never be missed. */
+function isSvgType(type: string): boolean {
+  return type.split(';')[0].trim().toLowerCase() === SVG_TYPE;
+}
+
 /**
  * One handler for every link and image the markdown renders, since item bodies are injected HTML:
  * an http(s) link goes to the host's `openExternal`, any other link is inert, an image (outside a
@@ -198,7 +203,7 @@ export function DecisionsMarkdown({ source }: { source: string }) {
           return;
         }
         let url: string;
-        if (result.blob.type === SVG_TYPE) {
+        if (isSvgType(result.blob.type)) {
           try {
             url = await readAsDataUrl(result.blob);
           } catch {

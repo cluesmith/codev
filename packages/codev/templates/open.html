@@ -608,7 +608,8 @@
         const res = await fetch(path, { headers: authHeaders() });
         if (!res.ok) throw new Error('status ' + res.status);
         const blob = await res.blob();
-        setMediaSrc(el, blob.type === 'image/svg+xml' ? await readAsDataUrl(blob) : URL.createObjectURL(blob));
+        const isSvg = blob.type.split(';')[0].trim().toLowerCase() === 'image/svg+xml';
+        setMediaSrc(el, isSvg ? await readAsDataUrl(blob) : URL.createObjectURL(blob));
       } catch (e) {
         if (typeof el.onerror === 'function') el.onerror();
       }
