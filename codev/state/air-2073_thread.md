@@ -23,3 +23,21 @@
 - Empty commits are code commits: an empty push is how people ask CI to run again.
 - `codev check pr` counts skipped as passed (Spec 1951), so a skipped head reads `ok`, not
   "not run". Confirm on the live demo before deciding whether it needs a change.
+
+## 2026-12-04 — PR #2081
+
+- porch's full-suite check failed twice under load (~24, ~32) on tests this PR does not touch
+  (spec-2041-harness-checks, pir-1233 session-launch-loop, spec-1647 posix-script-exec); all
+  pass in isolation; architect filed them on #2076 and had me wait for load < 10 (22 min)
+  before one more run, which passed.
+- Backtest of `decide()` on the last 50 status-only PR pushes (test.yml and e2e.yml alike):
+  24 would skip, 15 ran in full because the earlier run was still going, 11 had no run on
+  the same code (push carried the code commit under a status head), 0 failed.
+- CMAP: codex REQUEST_CHANGES (commit file-list pagination: fixed with per_page=300 + Link
+  rel="next"; live demo missing), claude REQUEST_CHANGES (PR body claimed the demo while
+  pending; anchor/required checks need live proof). Both resolved.
+- Live: `porch done --pr` pushed status-only f562b29 over green 5836ad2. Both workflows
+  finished in 9 s / 17 s, every heavy job skipped, all six required checks reported
+  SKIPPED with rollup SUCCESS; mergeState BLOCKED only on review. `codev check pr` reads
+  `ok  checks  head f562b29: porch-only, 10 passed` (skipped counted as passed), so no
+  change there.
