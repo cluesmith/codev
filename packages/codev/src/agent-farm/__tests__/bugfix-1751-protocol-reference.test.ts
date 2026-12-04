@@ -73,7 +73,17 @@ for (const tree of ['codev-skeleton', 'codev']) {
     });
 
     for (const protocol of protocols) {
-      it(protocol, () => {
+      it(`${protocol}: the template carries the placeholder exactly once, under the heading`, () => {
+        const template = fs.readFileSync(
+          path.join(repoRoot, tree, 'protocols', protocol, 'builder-prompt.md'),
+          'utf-8',
+        );
+        expect(template.split('{{protocol_reference}}').length - 1).toBe(1);
+        expect(template.match(new RegExp(HEADING.source, 'gm'))).toHaveLength(1);
+        expect(template).toMatch(/^## Protocol Reference \(full text\)\n\s*\{\{protocol_reference\}\}/m);
+      });
+
+      it(`${protocol}: the rendered prompt inlines protocol.md under the heading`, () => {
         const root = workspaceFrom(tree);
         const config = {
           workspaceRoot: root,
@@ -100,8 +110,7 @@ for (const tree of ['codev-skeleton', 'codev']) {
           prompt.indexOf(title, headingAt),
           `${protocol}: protocol.md ("${title}") is not inlined under the heading`,
         ).toBeGreaterThan(headingAt);
-        expect(prompt).not.toContain('{{protocol_reference}}');
-        expect(prompt).not.toContain('{{>');
+        expect(prompt).not.toContain('{{');
       });
     }
   });
