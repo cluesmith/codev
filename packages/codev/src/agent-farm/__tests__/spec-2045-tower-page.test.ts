@@ -101,6 +101,7 @@ function sitePage(mode = 'both'): SitePage {
     const tabsShown = () => true;
     function openIde() {}
     function startWorkspace() {}
+    function stopWorkspace() {}
     function showSiteTabFocused() {}
     ${sources.join('\n')}
     return {
@@ -309,7 +310,7 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     expect(panels.overview.closest('#site-tab-panel-overview')).not.toBeNull();
     expect(panels.decisions.closest('#site-tab-panel-decisions')).not.toBeNull();
     expect(panels.workspaces.closest('#site-tab-panel-workspaces')).not.toBeNull();
-    expect(Object.keys(host).sort()).toEqual(['openIde', 'selectTab', 'showFallback', 'showTabCounts', 'startWorkspace']);
+    expect(Object.keys(host).sort()).toEqual(['openIde', 'selectTab', 'showFallback', 'showTabCounts', 'startWorkspace', 'stopWorkspace']);
     expect(Object.values(host).every((fn) => typeof fn === 'function')).toBe(true);
     expect(calls.update).toEqual([{
       reading: null,
@@ -568,20 +569,69 @@ describe('Spec 2045 R14, R15: what the page no longer has, and where Peers went'
     expect(peers.previousElementSibling?.id).toBe('machine-content');
   });
 
-  it('has no Stop, Restart, New Shell, copy path or Launch control in its markup or its script', () => {
+  it('has no Stop, Restart, New Shell, copy path or Launch control in its own markup or script; Stop and Add are the view\'s (Issue #2061)', () => {
     const buttons = [...document.querySelectorAll('button')].map((b) => b.textContent?.trim());
     for (const label of ['Stop', 'Restart', 'Launch', '+ Create']) expect(buttons).not.toContain(label);
     expect(document.getElementById('project-path')).toBeNull();
     expect(document.querySelector('.launch-section, .instance, .recent-item, .copy-btn, .new-shell-row')).toBeNull();
-    for (const gone of ['stopInstance', 'restartInstance', 'launchInstance', 'createShell', 'copyPath', 'renderInstance', 'renderRecentItem', 'renderSiteSummary', './api/browse', './api/stop', 'api/tabs/shell']) {
+    for (const gone of ['stopInstance', 'restartInstance', 'launchInstance', 'createShell', 'copyPath', 'renderInstance', 'renderRecentItem', 'renderSiteSummary', './api/browse', 'api/restart', 'api/tabs/shell']) {
       expect(script, gone).not.toContain(gone);
     }
+    // The page posts a stop only from the host function the view's Stop calls after its confirmation.
+    expect(script.split("'./api/stop'")).toHaveLength(2);
+    expect(fnSource('stopWorkspace(workspacePath)')).toContain("postWorkspace('./api/stop', workspacePath)");
   });
 
   it('keeps what the view and the hatch start workspaces and open the IDE with', () => {
     for (const kept of ['startWorkspace(workspacePath)', 'launchPath(workspacePath)', 'openIde(workspacePath)', 'ideTargetUrl(workspacePath)', 'ideFolderUriPath(workspacePath)']) {
       expect(fnSource(kept)).toBeTruthy();
     }
+  });
+
+  describe("Issue #2061: the host's launch and stop", () => {
+    type Answer = { status: number; body: string };
+    /** The page's three functions over a stand-in `authFetch` answering `answer`; the posts it saw. */
+    function workspaceRoutes(answer: Answer) {
+      const posts: Array<{ url: string; body: unknown }> = [];
+      const refreshes: number[] = [];
+      const fns = new Function('authFetch', 'setTimeout', 'refresh', `
+        ${fnSource('postWorkspace(route, workspacePath)')}
+        ${fnSource('startWorkspace(workspacePath)')}
+        ${fnSource('stopWorkspace(workspacePath)')}
+        return { startWorkspace, stopWorkspace };
+      `)(
+        async (url: string, init: { body: string }) => {
+          posts.push({ url, body: JSON.parse(init.body) });
+          return new Response(answer.body, { status: answer.status });
+        },
+        (fn: () => void, ms: number) => { refreshes.push(ms); },
+        () => {},
+      ) as { startWorkspace(path: string): Promise<unknown>; stopWorkspace(path: string): Promise<void> };
+      return { ...fns, posts, refreshes };
+    }
+
+    it("stop posts the path to ./api/stop and resolves on Tower's success, refreshing the page's status", async () => {
+      const page = workspaceRoutes({ status: 200, body: JSON.stringify({ success: true, stopped: [101] }) });
+      await expect(page.stopWorkspace('/w/alpha')).resolves.toBeUndefined();
+      expect(page.posts).toEqual([{ url: './api/stop', body: { workspacePath: '/w/alpha' } }]);
+      expect(page.refreshes).toEqual([2000]);
+    });
+
+    it("rejects with Tower's reason, or its status for an answer that is not the route's JSON", async () => {
+      await expect(workspaceRoutes({ status: 200, body: JSON.stringify({ success: false, error: 'Tower is still starting up.' }) }).stopWorkspace('/w/a'))
+        .rejects.toThrow('Tower is still starting up.');
+      await expect(workspaceRoutes({ status: 502, body: '<html>Bad gateway</html>' }).stopWorkspace('/w/a')).rejects.toThrow('Tower answered 502');
+      const refused = workspaceRoutes({ status: 400, body: JSON.stringify({ success: false, error: 'Path does not exist: /nowhere' }) });
+      await expect(refused.startWorkspace('/nowhere')).rejects.toThrow('Path does not exist: /nowhere');
+      expect(refused.refreshes).toEqual([]);
+    });
+
+    it("launch resolves with Tower's answer, which names the workspace by its key", async () => {
+      const answer = { success: true, adopted: true, workspacePath: '/Volumes/work/fresh' };
+      const page = workspaceRoutes({ status: 200, body: JSON.stringify(answer) });
+      await expect(page.startWorkspace('/work/fresh')).resolves.toEqual(answer);
+      expect(page.posts).toEqual([{ url: './api/launch', body: { workspacePath: '/work/fresh' } }]);
+    });
   });
 });
 

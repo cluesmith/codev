@@ -1,0 +1,17 @@
+id: '2061'
+title: tower-page-add-a-workspace-and
+protocol: air
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-04T00:08:50.889Z'
+    approved_at: '2026-12-04T01:37:16.550Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-03T23:05:28.723Z'
+updated_at: '2026-12-04T01:37:27.852Z'
+pr_ready_for_human: false

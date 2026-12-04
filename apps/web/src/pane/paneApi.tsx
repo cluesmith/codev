@@ -45,7 +45,7 @@ export interface SiteViewMountPanels extends SiteViewPanels {
   overview: HTMLElement;
 }
 
-const HOST_METHODS = ['openIde', 'startWorkspace', 'selectTab', 'showTabCounts', 'showFallback'] as const;
+const HOST_METHODS = ['openIde', 'startWorkspace', 'stopWorkspace', 'selectTab', 'showTabCounts', 'showFallback'] as const;
 const PANEL_NAMES = ['overview', 'decisions', 'workspaces'] as const;
 
 function checkPanels(panels: unknown): asserts panels is SiteViewMountPanels {

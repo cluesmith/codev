@@ -110,19 +110,20 @@ const VIAS = [
 
 for (const via of VIAS) {
   test.describe(`Spec 2041 — test 20: today's landing-page actions, ${via.name}`, () => {
-    test("Home's workspace controls are gone: no Stop, Restart, New Shell, copy path, Launch or Recent", async ({ page }) => {
+    test("Home's workspace controls are gone: no bare Stop, Restart, New Shell, copy path, Launch or Recent (each team's own Stop is #2061's)", async ({ page }) => {
       await openTower(page, via.base());
       await showSiteTab(page, 'Teams');
       await expect(workspaceRow(page, 'parity-alpha')).toBeVisible({ timeout: 15_000 });
       for (const name of ['Stop', 'Restart', '+ Create', 'Launch']) {
         await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
       }
+      await expect(workspaceRow(page, 'parity-alpha').getByRole('button', { name: 'Stop parity-alpha' })).toBeVisible();
       await expect(page.getByTitle('Copy path')).toHaveCount(0);
       await expect(page.locator('#project-path')).toHaveCount(0);
       await expect(page.getByText('Recent Workspaces')).toHaveCount(0);
       await expect(page.getByText('Launch New Workspace')).toHaveCount(0);
       // Where they went, said on the page.
-      await expect(page.getByText('To add, stop, restart or remove a team, ask the Site Manager on the left.')).toBeVisible();
+      await expect(page.getByText('To restart or remove a team, ask the Site Manager on the left.')).toBeVisible();
     });
 
     test("New Shell's route still answers: a shell posted to the workspace's shell route opens full screen", async ({ page, context }) => {

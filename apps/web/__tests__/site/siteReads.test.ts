@@ -186,6 +186,52 @@ describe('the agents read', () => {
   });
 });
 
+describe('readAgentsAgain (Issue #2061)', () => {
+  it('answers with the first read begun after the call, not the one already on its way', async () => {
+    const control = controlledFetch();
+    const r = make(control.fetch);
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const answered = vi.fn();
+    void r.readAgentsAgain().then(answered);
+    const before = agentsReport([workspace('codev'), workspace('shop')]);
+    control.of('agents')[0].resolve(json(before));
+    await vi.advanceTimersByTimeAsync(0);
+    // The read on its way when asked may predate what the caller did: it does not answer.
+    expect(answered).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(control.of('agents')).toHaveLength(2);
+    const after = agentsReport([workspace('codev'), workspace('shop', { running: false })]);
+    control.of('agents')[1].resolve(json(after));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(answered).toHaveBeenCalledWith({ data: after, readAt: Date.now(), failure: null });
+  });
+
+  it('answers with a failed read too, keeping the last good data beside the failure', async () => {
+    const control = controlledFetch();
+    const r = make(control.fetch);
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    control.of('agents')[0].resolve(json(AGENTS));
+    await vi.advanceTimersByTimeAsync(0);
+    const answer = r.readAgentsAgain();
+    await vi.advanceTimersByTimeAsync(1000);
+    control.of('agents')[1].resolve(json({}, 500));
+    await expect(answer).resolves.toMatchObject({ data: AGENTS, failure: { kind: 'refused', reason: 'Tower answered 500' } });
+  });
+
+  it('rejects when the reads stop first, and when they are not running', async () => {
+    const control = controlledFetch();
+    const r = make(control.fetch);
+    await expect(r.readAgentsAgain()).rejects.toThrow("The Site view is not reading the site's agents");
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const answer = r.readAgentsAgain();
+    r.stop();
+    await expect(answer).rejects.toThrow("The Site view stopped reading the site's agents");
+  });
+});
+
 describe('the decisions read', () => {
   it('reads only while a tab showing the decisions is shown and the page visible, every 2 s', async () => {
     const page = fakeVisibility(true);

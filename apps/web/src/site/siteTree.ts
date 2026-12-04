@@ -172,6 +172,9 @@ export interface SiteWorkspaceNode {
   key: string;
   path: string;
   name: string;
+  /** Its live architects and its builders (finished ones too): what `summary` counts. */
+  architectCount: number;
+  builderCount: number;
   /** "3 architects · 4 builders", "1 architect · no builders". */
   summary: string;
   /** Its open decisions. */
@@ -377,6 +380,8 @@ function runningWorkspaceNode(ws: SiteAgentsWorkspace, decisions: number, now: n
     key: siteRowKey.workspace(ws.path),
     path: ws.path,
     name: ws.name,
+    architectCount: ws.architects.length,
+    builderCount: ws.builders.length,
     summary: `${countOrNone(ws.architects.length, 'architect', 'architects')} · ${countOrNone(ws.builders.length, 'builder', 'builders')}`,
     decisions,
     decisionsChip: decisions > 0 ? plural(decisions, 'decision', 'decisions') : null,

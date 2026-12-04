@@ -53,6 +53,8 @@ function renderTree(overrides: Partial<SiteTreeSectionProps> = {}, report = site
   const memory = createExpansionMemory(storage);
   const onOpenIde = vi.fn();
   const onStartWorkspace = vi.fn(async () => {});
+  const onAddWorkspace = vi.fn(async (_path: string) => {});
+  const onStopWorkspace = vi.fn(async (_path: string) => {});
   const props: SiteTreeSectionProps = {
     tree: buildSiteTree({ agents: report, openDecisions: new Map(), now: NOW }),
     problemText: null,
@@ -62,6 +64,8 @@ function renderTree(overrides: Partial<SiteTreeSectionProps> = {}, report = site
     memory,
     onOpenIde,
     onStartWorkspace,
+    onAddWorkspace,
+    onStopWorkspace,
     ...overrides,
   };
   const view = render(<SiteTreeSection {...props} />);
@@ -300,11 +304,15 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
       await waitFor(() => expect(within(rowNamed(/^delta/)).queryByRole('alert')).toBeNull());
     });
 
-    it('is the only kind of action button: no Stop or Restart anywhere', () => {
+    it('Start and Stop are the only actions: Stop only on running teams\' rows, and no Restart anywhere (Issue #2061)', () => {
       renderTree();
       act(() => { fireEvent.click(within(rowNamed('Stopped teams')).getByRole('button')); });
       const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent ?? '');
-      expect(names.filter((n) => /stop|restart/i.test(n) && !/^Start/.test(n))).toEqual([]);
+      expect(names.filter((n) => /restart/i.test(n))).toEqual([]);
+      expect(names.filter((n) => /stop/i.test(n) && !/^Start/.test(n))).toEqual(['Stop alpha', 'Stop beta']);
+      for (const button of screen.getAllByRole('button', { name: /^Stop / })) {
+        expect(button.closest('[data-row-key]')).toHaveClass('codev-site-row--workspace');
+      }
     });
   });
 
@@ -318,7 +326,7 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
   it('says when no workspace is running, pointing to the Site Manager', () => {
     const report = agentsReport([workspace('gamma', { running: false })]);
     renderTree({ ide: report.ide, tree: buildSiteTree({ agents: report, openDecisions: new Map(), now: NOW }) }, report);
-    expect(screen.getByText(/No team is running\. To start one, ask the Site Manager on the left, or use its Start button below\./)).toBeInTheDocument();
+    expect(screen.getByText(/No team is running\. To start one, use Add above or ask the Site Manager on the left, or use its Start button below\./)).toBeInTheDocument();
     expect(rowNamed('Stopped teams · 1')).toBeInTheDocument();
   });
 });
@@ -386,5 +394,159 @@ describe('Issue #2060: a visit from the Overview', () => {
   it("names the filter's placeholder with the page's noun", () => {
     renderTree();
     expect(screen.getByRole('searchbox')).toHaveAttribute('placeholder', 'team, agent or issue');
+  });
+});
+
+describe('Issue #2061: Stop on a running team asks in its row first', () => {
+  const alpha = '/Users/dev/alpha';
+  const question = 'Stop alpha? Its 2 architects and 4 builders stop.';
+
+  function ask() {
+    const view = renderTree();
+    act(() => { fireEvent.click(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop alpha' })); });
+    return view;
+  }
+
+  it("asks with the row's own counts, the focus on Cancel, and does nothing yet", () => {
+    const { props } = ask();
+    const group = within(rowNamed(/^alpha/)).getByRole('group', { name: question });
+    expect(within(group).getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    expect(document.activeElement).toBe(within(group).getByRole('button', { name: 'Cancel' }));
+    expect(within(rowNamed(/^alpha/)).queryByRole('button', { name: 'Stop alpha' })).toBeNull();
+    expect(props.onStopWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('Cancel and Escape put the row back, with the focus on its Stop; moving away puts it back too', async () => {
+    const { props } = ask();
+    act(() => { fireEvent.click(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Cancel' })); });
+    expect(within(rowNamed(/^alpha/)).queryByRole('group')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop alpha' })));
+
+    act(() => { fireEvent.click(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop alpha' })); });
+    await waitFor(() => expect(document.activeElement).toBe(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Cancel' })));
+    press('Escape');
+    expect(within(rowNamed(/^alpha/)).queryByRole('group')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop alpha' })));
+
+    act(() => { fireEvent.click(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop alpha' })); });
+    act(() => { screen.getByRole('searchbox').focus(); });
+    expect(within(rowNamed(/^alpha/)).queryByRole('group')).toBeNull();
+    expect(props.onStopWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('confirmed, it stops through the page: "Stopping…" with its buttons disabled, until the page settles it', async () => {
+    let settle!: () => void;
+    const onStopWorkspace = vi.fn(() => new Promise<void>((resolve) => { settle = resolve; }));
+    renderTree({ onStopWorkspace });
+    act(() => { fireEvent.click(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop alpha' })); });
+    act(() => { fireEvent.click(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop' })); });
+    expect(onStopWorkspace).toHaveBeenCalledWith(alpha);
+    const row = rowNamed(/^alpha/);
+    const stop = within(row).getByRole('button', { name: 'Stop alpha' });
+    expect(stop).toHaveTextContent('Stopping…');
+    expect(stop).toBeDisabled();
+    expect(within(row).getByRole('button', { name: /^Open alpha in the Codev IDE \(not available: The team is stopping\.\)$/ })).toBeDisabled();
+    // The focus is on the row, not lost with the question.
+    await waitFor(() => expect(document.activeElement).toBe(rowNamed(/^alpha/)));
+    await act(async () => { settle(); });
+    expect(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop alpha' })).toHaveTextContent('Stop');
+  });
+
+  it("says on the row why a stop was not done, and Stop asks again", async () => {
+    const onStopWorkspace = vi.fn(async () => { throw new Error('Could not stop it: Tower is still starting up. Try again shortly.'); });
+    renderTree({ onStopWorkspace });
+    act(() => { fireEvent.click(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop alpha' })); });
+    act(() => { fireEvent.click(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop' })); });
+    await waitFor(() => expect(within(rowNamed(/^alpha/)).getByRole('alert')).toHaveTextContent('Could not stop it: Tower is still starting up. Try again shortly.'));
+    const stop = within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop alpha' });
+    expect(stop).toBeEnabled();
+    act(() => { fireEvent.click(stop); });
+    expect(within(rowNamed(/^alpha/)).queryByRole('alert')).toBeNull();
+    expect(within(rowNamed(/^alpha/)).getByRole('group', { name: question })).toBeInTheDocument();
+  });
+
+  it("a question or a refusal does not outlive its team's run: stopped some other way and started again, the row asks and says nothing", async () => {
+    const treeOf = (alphaRunning: boolean) => {
+      const report = siteReport();
+      report.workspaces = report.workspaces.map((ws) => (ws.name === 'alpha' && !alphaRunning ? { ...ws, running: false, architects: [], builders: [] } : ws));
+      return buildSiteTree({ agents: report, openDecisions: new Map(), now: NOW });
+    };
+    const onStopWorkspace = vi.fn(async () => { throw new Error('Could not stop it: busy'); });
+    const { rerender, props } = renderTree({ onStopWorkspace });
+    // alpha's stop was refused; beta asks.
+    act(() => { fireEvent.click(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop alpha' })); });
+    act(() => { fireEvent.click(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop' })); });
+    await waitFor(() => expect(within(rowNamed(/^alpha/)).getByRole('alert')).toHaveTextContent('Could not stop it: busy'));
+    act(() => { fireEvent.click(within(rowNamed(/^beta/)).getByRole('button', { name: 'Stop beta' })); });
+    expect(within(rowNamed(/^beta/)).getByRole('group', { name: /^Stop beta\?/ })).toBeInTheDocument();
+
+    const withoutBoth = treeOf(false);
+    withoutBoth.running = withoutBoth.running.filter((ws) => ws.name !== 'beta');
+    rerender(<SiteTreeSection {...props} tree={withoutBoth} />);
+    rerender(<SiteTreeSection {...props} tree={treeOf(true)} />);
+    expect(within(rowNamed(/^alpha/)).queryByRole('alert')).toBeNull();
+    expect(within(rowNamed(/^beta/)).queryByRole('group')).toBeNull();
+    expect(within(rowNamed(/^beta/)).getByRole('button', { name: 'Stop beta' })).toBeInTheDocument();
+  });
+});
+
+describe("Issue #2061: Add in the Teams tab's header", () => {
+  const addButton = () => screen.getByRole('button', { name: 'Add a team' });
+  const form = () => screen.getByRole('form', { name: 'Add a team' });
+  const field = () => screen.getByRole('textbox', { name: "Directory on Tower's machine" });
+
+  it('opens a form in place, the focus in its field, with the two lines under it; Escape closes it and the focus returns to Add', () => {
+    renderTree();
+    act(() => { fireEvent.click(addButton()); });
+    expect(document.activeElement).toBe(field());
+    expect(field()).toHaveAccessibleDescription("A directory without codev/ is adopted: Codev's files are added to it. To clone a repository first, ask the Site Manager.");
+    expect(within(form()).getByRole('button', { name: 'Add' })).toBeDisabled();
+    press('Escape');
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(document.activeElement).toBe(addButton());
+  });
+
+  it('Cancel closes it, the focus back on Add', () => {
+    renderTree();
+    act(() => { fireEvent.click(addButton()); });
+    act(() => { fireEvent.click(within(form()).getByRole('button', { name: 'Cancel' })); });
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(document.activeElement).toBe(addButton());
+  });
+
+  it("a refusal keeps the form and the path, and says Tower's reason", async () => {
+    // The view words the refusal ("Could not add it: …"); the form says what it was given.
+    const onAddWorkspace = vi.fn(async () => { throw new Error('Could not add it: Path does not exist: /nowhere'); });
+    renderTree({ onAddWorkspace });
+    act(() => { fireEvent.click(addButton()); });
+    act(() => { fireEvent.change(field(), { target: { value: '  /nowhere ' } }); });
+    act(() => { fireEvent.submit(form()); });
+    expect(onAddWorkspace).toHaveBeenCalledWith('/nowhere');
+    await waitFor(() => expect(within(form()).getByRole('alert')).toHaveTextContent('Could not add it: Path does not exist: /nowhere'));
+    expect(field()).toHaveValue('  /nowhere ');
+    expect(field()).toHaveAttribute('aria-invalid', 'true');
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('while adding, says so and cannot be closed; added, the form closes and the focus returns to Add', async () => {
+    let settle!: () => void;
+    const onAddWorkspace = vi.fn(() => new Promise<void>((resolve) => { settle = resolve; }));
+    renderTree({ onAddWorkspace });
+    act(() => { fireEvent.click(addButton()); });
+    act(() => { fireEvent.change(field(), { target: { value: '/Users/dev/new' } }); });
+    act(() => { fireEvent.submit(form()); });
+    expect(within(form()).getByRole('button', { name: /Adding…/ })).toBeInTheDocument();
+    expect(within(form()).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    press('Escape');
+    expect(screen.getByRole('form')).toBeInTheDocument();
+    await act(async () => { settle(); });
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(document.activeElement).toBe(addButton());
+  });
+
+  it("notes on the added row, for the visit, that its directory was adopted", () => {
+    renderTree({ adoptedKey: siteRowKey.workspace('/Users/dev/beta') });
+    expect(rowNamed(/^beta/)).toHaveTextContent("Adopted: Codev's files were added to it.");
+    expect(rowNamed(/^alpha/)).not.toHaveTextContent('Adopted');
   });
 });

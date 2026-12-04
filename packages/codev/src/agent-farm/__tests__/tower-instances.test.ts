@@ -530,6 +530,33 @@ describe('tower-instances', () => {
       }
     });
 
+    it("names the workspace by its key, its real path, whatever spelling was sent (Issue #2061)", async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tower-launch-key-'));
+      const real = path.join(tmpDir, 'real');
+      const link = path.join(tmpDir, 'link');
+      fs.mkdirSync(path.join(real, 'codev'), { recursive: true });
+      // A junction on Windows needs no privilege; elsewhere the type is ignored.
+      fs.symlinkSync(real, link, 'junction');
+
+      try {
+        initInstances(makeDeps({
+          getTerminalManager: vi.fn().mockReturnValue({
+            getSession: vi.fn(),
+            killSession: vi.fn(),
+            createSession: vi.fn().mockResolvedValue({ id: 'test-session', pid: 1234 }),
+            createSessionRaw: vi.fn(),
+            listSessions: vi.fn().mockReturnValue([]),
+          }) as any,
+        }));
+
+        const result = await launchInstance(link);
+        expect(result).toEqual({ success: true, adopted: false, workspacePath: workspaceKey(fs.realpathSync(real)) });
+        expect(result.workspacePath).not.toBe(link);
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true });
+      }
+    });
+
     it('uses TOWER_ARCHITECT_CMD env var when set (Bugfix #473)', async () => {
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tower-launch-env-'));
       fs.mkdirSync(path.join(tmpDir, 'codev'));
