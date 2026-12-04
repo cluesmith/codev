@@ -30,7 +30,7 @@ import { pathToFileURL } from 'node:url';
 const STATUS_FILE = /^codev\/projects\/[^/]+\/status\.yaml$/;
 /** Longer status chains than this are not walked: the head runs everything. */
 export const MAX_CHAIN = 30;
-/** The API lists at most this many files of a commit on one page; a full page may be cut. */
+/** The API lists at most 300 files of a commit per page: a full page may have been cut. */
 const FILES_PAGE = 300;
 
 /** A read of history or runs that failed: the run goes ahead in full, saying why. */
@@ -142,7 +142,14 @@ function makeApi(env) {
       throw new ReadError(`GET ${path}: ${err.message}`);
     }
     if (!res.ok) throw new ReadError(`GET ${path}: HTTP ${res.status}`);
-    return res.json();
+    let data;
+    try {
+      data = await res.json();
+    } catch (err) {
+      throw new ReadError(`GET ${path}: ${err.message}`);
+    }
+    // A next page means this one does not hold the whole list (a commit's files, for one).
+    return { data, more: /\brel="next"/.test(res.headers.get('link') ?? '') };
   };
 }
 
@@ -151,8 +158,11 @@ function shaOf(value, what) {
   return value;
 }
 
-/** A commit as `isStatusOnly` reads it, from GET /repos/{repo}/commits/{sha}. */
-export function parseCommit(data, sha) {
+/**
+ * A commit as `isStatusOnly` reads it, from GET /repos/{repo}/commits/{sha}. `more`: the
+ * response has a next page, so its file list is incomplete.
+ */
+export function parseCommit(data, sha, more = false) {
   if (!Array.isArray(data?.parents) || !Array.isArray(data?.files)) throw new ReadError(`commit ${sha}: no parents or files in the response`);
   const parents = data.parents.map((p, i) => shaOf(p?.sha, `commit ${sha} parent ${i + 1}`));
   const files = [];
@@ -161,7 +171,7 @@ export function parseCommit(data, sha) {
     files.push(file.filename);
     if (typeof file.previous_filename === 'string') files.push(file.previous_filename);
   }
-  return { sha, parents, files: data.files.length >= FILES_PAGE ? null : files };
+  return { sha, parents, files: more || data.files.length >= FILES_PAGE ? null : files };
 }
 
 /** Runs as `decide` reads them, from GET /repos/{repo}/actions/workflows/{file}/runs. */
@@ -193,12 +203,15 @@ async function classify(env) {
   const currentRunId = Number(need(env.GITHUB_RUN_ID, 'GITHUB_RUN_ID'));
 
   const compare = await api(`/repos/${repo}/compare/${encodeURIComponent(baseRef)}...${head}?per_page=1`);
-  const mergeBase = shaOf(compare?.merge_base_commit?.sha, 'merge base');
-  const walk = await walkStatusChain(head, mergeBase, async (sha) => parseCommit(await api(`/repos/${repo}/commits/${sha}`), sha));
+  const mergeBase = shaOf(compare.data?.merge_base_commit?.sha, 'merge base');
+  const walk = await walkStatusChain(head, mergeBase, async (sha) => {
+    const commit = await api(`/repos/${repo}/commits/${sha}?per_page=${FILES_PAGE}`);
+    return parseCommit(commit.data, sha, commit.more);
+  });
   const runs = [];
   if (!walk.tooLong && walk.statusChain.length > 0) {
     for (const sha of [walk.codeCommit, ...walk.statusChain.slice(1)]) {
-      runs.push(...parseRuns(await api(`/repos/${repo}/actions/workflows/${encodeURIComponent(workflow)}/runs?head_sha=${sha}&per_page=100`), sha));
+      runs.push(...parseRuns((await api(`/repos/${repo}/actions/workflows/${encodeURIComponent(workflow)}/runs?head_sha=${sha}&per_page=100`)).data, sha));
     }
   }
   return decide(walk, runs, currentRunId);

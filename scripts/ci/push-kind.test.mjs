@@ -184,17 +184,18 @@ describe('main', () => {
 
   const routes = {
     '/repos/o/r/compare/main...0000000000000000000000000000000000000002?per_page=1': { merge_base_commit: { sha: MERGE_BASE } },
-    [`/repos/o/r/commits/${sha(2)}`]: { parents: [{ sha: sha(1) }], files: [{ filename: STATUS }] },
-    [`/repos/o/r/commits/${sha(1)}`]: { parents: [{ sha: MERGE_BASE }], files: [{ filename: 'src/a.ts' }] },
+    [`/repos/o/r/commits/${sha(2)}?per_page=300`]: { parents: [{ sha: sha(1) }], files: [{ filename: STATUS }] },
+    [`/repos/o/r/commits/${sha(1)}?per_page=300`]: { parents: [{ sha: MERGE_BASE }], files: [{ filename: 'src/a.ts' }] },
     [`/repos/o/r/actions/workflows/test.yml/runs?head_sha=${sha(1)}&per_page=100`]: {
       total_count: 1,
       workflow_runs: [{ id: 10, head_sha: sha(1), status: 'completed', conclusion: 'success', html_url: 'https://github.com/o/r/actions/runs/10' }],
     },
   };
 
-  const serve = (table) => async (url) => {
-    const body = table[url.replace('https://api.test', '')];
-    return body ? { ok: true, status: 200, json: async () => body } : { ok: false, status: 404, json: async () => ({}) };
+  const response = (status, body, link = null) => ({ ok: status === 200, status, json: async () => body, headers: { get: (h) => (h === 'link' ? link : null) } });
+  const serve = (table, links = {}) => async (url) => {
+    const path = url.replace('https://api.test', '');
+    return table[path] ? response(200, table[path], links[path]) : response(404, {});
   };
 
   it('skips a status-only head over a green run and writes skip=true', async () => {
@@ -206,6 +207,13 @@ describe('main', () => {
     assert.equal(readFileSync(e.GITHUB_OUTPUT, 'utf8'), 'skip=true\n');
   });
 
+  it('a commit whose files run onto a next page is a code commit', async () => {
+    globalThis.fetch = serve(routes, { [`/repos/o/r/commits/${sha(2)}?per_page=300`]: '<https://api.test/x?page=2>; rel="next", <https://api.test/x?page=4>; rel="last"' });
+    const { skip, line } = await main(env());
+    assert.equal(skip, false);
+    assert.match(line, /code push: head 000000000000 changes more than porch status files/);
+  });
+
   it('runs everything on a non-pull_request event, reading nothing', async () => {
     globalThis.fetch = async () => assert.fail('no read expected');
     const e = env({ GITHUB_EVENT_NAME: 'push' });
@@ -214,7 +222,7 @@ describe('main', () => {
   });
 
   it('runs everything when the runs cannot be read (a fork token without access)', async () => {
-    globalThis.fetch = async (url) => (url.includes('/actions/') ? { ok: false, status: 403, json: async () => ({}) } : serve(routes)(url));
+    globalThis.fetch = async (url) => (url.includes('/actions/') ? response(403, {}) : serve(routes)(url));
     const e = env();
     const { skip, line } = await main(e);
     assert.equal(skip, false);
