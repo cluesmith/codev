@@ -627,10 +627,10 @@ describe('Spec 2045 R14, R15: what the page no longer has, and where Peers went'
     });
 
     it("launch resolves with Tower's answer, which names the workspace by its key", async () => {
-      const answer = { success: true, adopted: true, workspacePath: '/private/tmp/fresh' };
+      const answer = { success: true, adopted: true, workspacePath: '/Volumes/work/fresh' };
       const page = workspaceRoutes({ status: 200, body: JSON.stringify(answer) });
-      await expect(page.startWorkspace('/tmp/fresh')).resolves.toEqual(answer);
-      expect(page.posts).toEqual([{ url: './api/launch', body: { workspacePath: '/tmp/fresh' } }]);
+      await expect(page.startWorkspace('/work/fresh')).resolves.toEqual(answer);
+      expect(page.posts).toEqual([{ url: './api/launch', body: { workspacePath: '/work/fresh' } }]);
     });
   });
 });

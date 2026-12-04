@@ -46,6 +46,12 @@ export function addRefusedText(reason: string): string {
   return `Could not add it: ${reason}`;
 }
 
+/**
+ * The Add form's line when Tower added the directory but its answer did not name the workspace:
+ * the add happened, so this says so rather than refusing it; its row shows once a read lists it.
+ */
+export const ADDED_UNNAMED_TEXT = 'Tower added it, but its answer did not name it, so its row is not opened here.';
+
 /** The added row's note, for the visit, when Tower adopted the directory first. */
 export const ADOPTED_TEXT = "Adopted: Codev's files were added to it.";
 

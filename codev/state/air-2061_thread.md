@@ -41,3 +41,26 @@ Builder log for issue #2061 (AIR). Base: PR #2062 (#2060's tabs) merged as 22989
 
 - Unit tests asserting focus after Cancel/Escape must wait (`waitFor`): the observer answers in a
   microtask, after `act` returns.
+
+## Review round (PR #2065)
+
+- **codex** REQUEST_CHANGES only for the Windows run's link (dispatched, linked in the PR body).
+- **claude** APPROVE with polish, taken:
+  - an answer without `workspacePath` no longer reads "Could not add it": the launch happened, so the
+    form says Tower added it but did not name it. The "Could not add it: …" wording moved to the view
+    (as the stop's refusal already was); the form shows the view's words as given.
+  - a landing after Add or Stop (settled by a read, up to ~11 s later) takes the focus only if it is
+    still free: nowhere, or on the Teams section's own buttons and rows; never from a text field (the
+    filter, the Add form) or from elsewhere (the Site Manager's terminal). It still opens and scrolls.
+  - `focusAfter` drops a target the tree no longer shows, as the landing does.
+  - a test for the prune effect (a question/refusal does not outlive its team's run).
+  - the empty state names Add; the #430 guard counts call sites, not mentions, and catches
+    hyphenated restart routes; `AddForm`'s unused `onClose` argument is gone.
+- CI's tmp-residue check caught a `/tmp/fresh` stand-in path in the page test: now `/work/fresh`.
+
+## Surprises (2)
+
+- React Aria refocuses the row it remembers as focused when the focus enters the tree from outside
+  with keyboard modality: a question opened by a click from outside (jsdom's modality) lost its focus
+  to that row and closed on the blur. Not reachable by a person (a mouse sets pointer modality; a
+  keyboard user is already in the tree), so the test starts on the row, as a keyboard user does.

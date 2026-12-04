@@ -23,7 +23,7 @@ import { Button, Link, Tree, TreeItem, TreeItemContent } from 'react-aria-compon
 import type { Key } from 'react-aria-components';
 import ChevronRight from 'lucide-react/icons/chevron-right';
 import type { SiteIdeAvailability } from '@cluesmith/codev-types';
-import { ADOPTED_TEXT, addRefusedText, stopQuestion } from './siteActions.js';
+import { ADOPTED_TEXT, stopQuestion } from './siteActions.js';
 import { filterSiteTree, normalizeSiteFilter } from './siteFilter.js';
 import { capitalized, SITE_NOUN } from './siteNoun.js';
 import { isRememberedRowKey, siteExpandedKeys } from './siteExpansion.js';
@@ -322,9 +322,10 @@ function StoppedGroupItem({ group, ctx }: { group: SiteStoppedGroup; ctx: RowCon
 
 /**
  * Issue #2061: the header's Add form, in place: a directory on Tower's machine, Add and Cancel. A
- * refusal keeps the form and the path and says why; Escape or Cancel closes it (not while adding).
+ * refusal keeps the form and the path and says, in the view's words, why; Escape or Cancel closes it
+ * (not while adding).
  */
-function AddForm({ onAdd, onClose }: { onAdd: (path: string) => Promise<void>; onClose: (added: boolean) => void }) {
+function AddForm({ onAdd, onClose }: { onAdd: (path: string) => Promise<void>; onClose: () => void }) {
   const fieldId = useId();
   const adoptId = useId();
   const cloneId = useId();
@@ -342,10 +343,10 @@ function AddForm({ onAdd, onClose }: { onAdd: (path: string) => Promise<void>; o
     setPending(true);
     setError(null);
     onAdd(typed).then(
-      () => onClose(true),
+      () => onClose(),
       (err: unknown) => {
         setPending(false);
-        setError(addRefusedText(errorMessage(err)));
+        setError(errorMessage(err));
         field.current?.focus();
       },
     );
@@ -358,7 +359,7 @@ function AddForm({ onAdd, onClose }: { onAdd: (path: string) => Promise<void>; o
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || pending) return;
         event.preventDefault();
-        onClose(false);
+        onClose();
       }}
     >
       <label className="codev-site-add__label" htmlFor={fieldId}>Directory on Tower's machine</label>
@@ -379,7 +380,7 @@ function AddForm({ onAdd, onClose }: { onAdd: (path: string) => Promise<void>; o
         <Button type="submit" className="codev-site-button" isPending={pending} isDisabled={!pending && path.trim() === ''}>
           {pending ? 'Adding…' : 'Add'}
         </Button>
-        <Button className="codev-site-button" isDisabled={pending} onPress={() => onClose(false)}>Cancel</Button>
+        <Button className="codev-site-button" isDisabled={pending} onPress={onClose}>Cancel</Button>
       </div>
       <p id={adoptId} className="codev-site-add__hint">A directory without codev/ is adopted: Codev's files are added to it.</p>
       <p id={cloneId} className="codev-site-add__hint">To clone a repository first, ask the Site Manager.</p>
@@ -415,9 +416,10 @@ export interface SiteTreeSectionProps {
    * Issue #2060: a row the Overview sent the person to, for this visit (null once they leave the
    * tab): its ancestors open, and it too when it has rows under it, without touching what is
    * remembered; a filter that would hide it is cleared; it comes into view and takes the focus,
-   * once for each `seq`.
+   * once for each `seq`. Issue #2061: with `focusIfFree` (a landing after Add or Stop, which a read
+   * settles later) it takes the focus only if the person has not moved it on meanwhile.
    */
-  reveal?: { key: string; seq: number } | null;
+  reveal?: { key: string; seq: number; focusIfFree?: boolean } | null;
 }
 
 /** A visit from the Overview: the rows it opens on top of the rest, until the person leaves the tab. */
@@ -425,6 +427,19 @@ interface Landing {
   seq: number;
   key: string;
   open: ReadonlySet<string>;
+  focusIfFree: boolean;
+}
+
+/**
+ * Whether a landing that follows a later answer may take the focus: only when the focus is nowhere,
+ * or on this section's own buttons and rows, where the act left it. Not from a text field (the
+ * filter, the Add form) or from elsewhere on the page (the Site Manager's terminal).
+ */
+function focusIsFree(section: HTMLElement): boolean {
+  const active = section.ownerDocument.activeElement;
+  if (active === null || active === section.ownerDocument.body) return true;
+  if (!section.contains(active)) return false;
+  return !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || (active instanceof HTMLElement && active.isContentEditable));
 }
 
 /** The keys of the rows that have rows under them: the only ones that can be open. */
@@ -462,7 +477,7 @@ export function SiteTreeSection({
     const filteredNow = filterSiteTree(tree, query);
     if (place !== null && filteredNow !== null && siteRowPlace(filteredNow.tree, reveal.key) === null) setQuery('');
     const open = place === null ? [] : [...place.ancestors, ...(place.hasChildren ? [reveal.key] : [])];
-    setLanding({ seq: reveal.seq, key: reveal.key, open: new Set(open) });
+    setLanding({ seq: reveal.seq, key: reveal.key, open: new Set(open), focusIfFree: reveal.focusIfFree === true });
   }
 
   const filtered = useMemo(() => (tree === null ? null : filterSiteTree(tree, query)), [tree, query]);
@@ -513,7 +528,7 @@ export function SiteTreeSection({
       if (row === null) return false;
       focusedLanding.current = landing.seq;
       row.scrollIntoView({ block: 'start' });
-      row.focus({ preventScroll: true });
+      if (!landing.focusIfFree || focusIsFree(section)) row.focus({ preventScroll: true });
       return true;
     };
     if (land()) return;
@@ -567,6 +582,12 @@ export function SiteTreeSection({
   useEffect(() => {
     const section = sectionRef.current;
     if (focusAfter.current === null || section === null) return;
+    // A row the tree no longer shows (it stopped meanwhile, or the filter hides it) takes nothing:
+    // left armed, a later row with that key would take the focus long after the act.
+    if (shown === null || siteRowPlace(shown, focusAfter.current.key) === null) {
+      focusAfter.current = null;
+      return;
+    }
     const focus = (): boolean => {
       const want = focusAfter.current;
       if (want === null) return true;
@@ -674,7 +695,7 @@ export function SiteTreeSection({
       {nothingMatches && <p className="codev-site-empty" role="status">Nothing matches “{query.trim()}”.</p>}
       {nothingRunning && (
         <p className="codev-site-empty">
-          No {SITE_NOUN.one} is running. To start one, ask the Site Manager on the left
+          No {SITE_NOUN.one} is running. To start one, use Add above or ask the Site Manager on the left
           {shown.stopped.count > 0 ? ', or use its Start button below.' : '.'}
         </p>
       )}

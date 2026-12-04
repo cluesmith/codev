@@ -326,7 +326,7 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
   it('says when no workspace is running, pointing to the Site Manager', () => {
     const report = agentsReport([workspace('gamma', { running: false })]);
     renderTree({ ide: report.ide, tree: buildSiteTree({ agents: report, openDecisions: new Map(), now: NOW }) }, report);
-    expect(screen.getByText(/No team is running\. To start one, ask the Site Manager on the left, or use its Start button below\./)).toBeInTheDocument();
+    expect(screen.getByText(/No team is running\. To start one, use Add above or ask the Site Manager on the left, or use its Start button below\./)).toBeInTheDocument();
     expect(rowNamed('Stopped teams · 1')).toBeInTheDocument();
   });
 });
@@ -464,6 +464,30 @@ describe('Issue #2061: Stop on a running team asks in its row first', () => {
     expect(within(rowNamed(/^alpha/)).queryByRole('alert')).toBeNull();
     expect(within(rowNamed(/^alpha/)).getByRole('group', { name: question })).toBeInTheDocument();
   });
+
+  it("a question or a refusal does not outlive its team's run: stopped some other way and started again, the row asks and says nothing", async () => {
+    const treeOf = (alphaRunning: boolean) => {
+      const report = siteReport();
+      report.workspaces = report.workspaces.map((ws) => (ws.name === 'alpha' && !alphaRunning ? { ...ws, running: false, architects: [], builders: [] } : ws));
+      return buildSiteTree({ agents: report, openDecisions: new Map(), now: NOW });
+    };
+    const onStopWorkspace = vi.fn(async () => { throw new Error('Could not stop it: busy'); });
+    const { rerender, props } = renderTree({ onStopWorkspace });
+    // alpha's stop was refused; beta asks.
+    act(() => { fireEvent.click(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop alpha' })); });
+    act(() => { fireEvent.click(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Stop' })); });
+    await waitFor(() => expect(within(rowNamed(/^alpha/)).getByRole('alert')).toHaveTextContent('Could not stop it: busy'));
+    act(() => { fireEvent.click(within(rowNamed(/^beta/)).getByRole('button', { name: 'Stop beta' })); });
+    expect(within(rowNamed(/^beta/)).getByRole('group', { name: /^Stop beta\?/ })).toBeInTheDocument();
+
+    const withoutBoth = treeOf(false);
+    withoutBoth.running = withoutBoth.running.filter((ws) => ws.name !== 'beta');
+    rerender(<SiteTreeSection {...props} tree={withoutBoth} />);
+    rerender(<SiteTreeSection {...props} tree={treeOf(true)} />);
+    expect(within(rowNamed(/^alpha/)).queryByRole('alert')).toBeNull();
+    expect(within(rowNamed(/^beta/)).queryByRole('group')).toBeNull();
+    expect(within(rowNamed(/^beta/)).getByRole('button', { name: 'Stop beta' })).toBeInTheDocument();
+  });
 });
 
 describe("Issue #2061: Add in the Teams tab's header", () => {
@@ -491,7 +515,8 @@ describe("Issue #2061: Add in the Teams tab's header", () => {
   });
 
   it("a refusal keeps the form and the path, and says Tower's reason", async () => {
-    const onAddWorkspace = vi.fn(async () => { throw new Error('Path does not exist: /nowhere'); });
+    // The view words the refusal ("Could not add it: …"); the form says what it was given.
+    const onAddWorkspace = vi.fn(async () => { throw new Error('Could not add it: Path does not exist: /nowhere'); });
     renderTree({ onAddWorkspace });
     act(() => { fireEvent.click(addButton()); });
     act(() => { fireEvent.change(field(), { target: { value: '  /nowhere ' } }); });

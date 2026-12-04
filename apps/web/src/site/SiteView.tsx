@@ -23,11 +23,11 @@ import { DecisionsPanel } from './DecisionsPanel.js';
 import { OverviewView } from './OverviewView.js';
 import type { OverviewTab } from './OverviewView.js';
 import { siteTabCounts } from './overview.js';
-import { stopRefusedText, stopSeenProblem } from './siteActions.js';
+import { ADDED_UNNAMED_TEXT, addRefusedText, stopRefusedText, stopSeenProblem } from './siteActions.js';
 import type { OverviewTarget } from './overview.js';
 import type { AgeClock } from './ageClock.js';
 import type { ExpansionMemory } from './siteExpansion.js';
-import type { SiteInputStore, SiteViewHost } from './siteInput.js';
+import type { SiteInputStore, SiteViewHost, WorkspaceLaunch } from './siteInput.js';
 import { SITE_NOUN } from './siteNoun.js';
 import { readProblem, readProblemText } from './siteReads.js';
 import type { SiteReads } from './siteReads.js';
@@ -114,7 +114,9 @@ export function SiteView({ host, input, reads, clock, expansion, panels }: SiteV
 
   // A row the Overview sent the person to, for the visit to its tab: it ends when another tab is selected.
   const seq = useRef(0);
-  const [landing, setLanding] = useState<(OverviewTarget & { seq: number }) | null>(null);
+  // `focusIfFree`: a landing that follows an act answered later (Add, Stop) takes the focus only if
+  // the person has not moved it on meanwhile; a visit from the Overview always takes it.
+  const [landing, setLanding] = useState<(OverviewTarget & { seq: number; focusIfFree: boolean }) | null>(null);
   // Issue #2061: a team added on this visit to the Teams tab: its row's key, whether Tower adopted
   // its directory, and whether a read has shown it running yet (its row is then landed on).
   const [added, setAdded] = useState<{ key: string; adopted: boolean; shown: boolean } | null>(null);
@@ -124,9 +126,9 @@ export function SiteView({ host, input, reads, clock, expansion, panels }: SiteV
     if (landing !== null && page.tab !== landing.tab) setLanding(null);
     if (added !== null) setAdded(null);
   }
-  const land = (target: OverviewTarget) => {
+  const land = (target: OverviewTarget, focusIfFree = false) => {
     seq.current += 1;
-    setLanding({ ...target, seq: seq.current });
+    setLanding({ ...target, seq: seq.current, focusIfFree });
   };
   const go = (target: OverviewTarget) => {
     land(target);
@@ -152,17 +154,22 @@ export function SiteView({ host, input, reads, clock, expansion, panels }: SiteV
   };
 
   // Add: the route's answer names the workspace by its key, and its row is landed on (open, in view,
-  // focused) once a read shows it running, on this visit only.
+  // focused if the focus is still free) once a read shows it running, on this visit only.
   const addWorkspace = async (path: string) => {
-    const answer = await host.startWorkspace(path);
-    if (typeof answer?.workspacePath !== 'string') throw new Error("Tower's answer did not name the workspace it added");
-    if (input.get().tab === 'workspaces') setAdded({ key: siteRowKey.workspace(answer.workspacePath), adopted: answer.adopted === true, shown: false });
+    let answer: WorkspaceLaunch;
+    try {
+      answer = await host.startWorkspace(path);
+    } catch (err) {
+      throw new Error(addRefusedText(err instanceof Error ? err.message : String(err)));
+    }
     reads.nudge();
+    if (typeof answer?.workspacePath !== 'string') throw new Error(ADDED_UNNAMED_TEXT);
+    if (input.get().tab === 'workspaces') setAdded({ key: siteRowKey.workspace(answer.workspacePath), adopted: answer.adopted === true, shown: false });
   };
   useEffect(() => {
     if (added === null || added.shown || tree === null || !tree.running.some((ws) => ws.key === added.key)) return;
     setAdded({ ...added, shown: true });
-    land({ tab: 'workspaces', key: added.key });
+    land({ tab: 'workspaces', key: added.key }, true);
   }, [added, tree]);
 
   // Stop: settled only by the first agents read begun after Tower answered. Seen stopped, its row in
@@ -175,7 +182,7 @@ export function SiteView({ host, input, reads, clock, expansion, panels }: SiteV
     }
     const problem = stopSeenProblem(await reads.readAgentsAgain(), path);
     if (problem !== null) throw new Error(problem);
-    if (input.get().tab === 'workspaces') land({ tab: 'workspaces', key: siteRowKey.stoppedWorkspace(path) });
+    if (input.get().tab === 'workspaces') land({ tab: 'workspaces', key: siteRowKey.stoppedWorkspace(path) }, true);
   };
 
   return (

@@ -368,12 +368,49 @@ describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents
     expect(within(panels.workspaces).queryByText(/Adopted/)).toBeNull();
   });
 
-  it("refuses an answer that does not name the workspace, keeping the form", async () => {
+  it("a refusal says Tower's reason, keeping the form; an answer that does not name the workspace says it was added, not refused", async () => {
     const reads = fakeReads({ agents: agents([workspace('alpha')]) });
-    const { panels } = onTeams(reads);
-    await add(panels.workspaces, '/Users/dev/fresh');
-    await waitFor(() => expect(within(panels.workspaces).getByRole('alert')).toHaveTextContent("Could not add it: Tower's answer did not name the workspace it added"));
+    const { host, panels } = onTeams(reads);
+    host.startWorkspace.mockRejectedValueOnce(new Error('Path does not exist: /Users/dev/nowhere'));
+    await add(panels.workspaces, '/Users/dev/nowhere');
+    await waitFor(() => expect(within(panels.workspaces).getByRole('alert')).toHaveTextContent('Could not add it: Path does not exist: /Users/dev/nowhere'));
     expect(within(panels.workspaces).getByRole('form')).toBeInTheDocument();
+    expect(reads.nudge).not.toHaveBeenCalled();
+
+    act(() => { fireEvent.change(within(panels.workspaces).getByRole('textbox', { name: "Directory on Tower's machine" }), { target: { value: '/Users/dev/fresh' } }); });
+    act(() => { fireEvent.submit(within(panels.workspaces).getByRole('form', { name: 'Add a team' })); });
+    await waitFor(() => expect(within(panels.workspaces).getByRole('alert')).toHaveTextContent('Tower added it, but its answer did not name it, so its row is not opened here.'));
+    expect(reads.nudge).toHaveBeenCalledTimes(1);
+  });
+
+  it('a landing after Add or Stop leaves the focus where the person moved it meanwhile: the row opens, the focus stays', async () => {
+    const reads = fakeReads({ agents: agents([workspace('alpha'), workspace('gamma', { running: false })]) });
+    const { host, panels } = onTeams(reads);
+    const elsewhere = document.body.appendChild(document.createElement('textarea'));
+    try {
+      host.startWorkspace.mockResolvedValue({ success: true, workspacePath: '/Users/dev/fresh' } as WorkspaceLaunch);
+      await add(panels.workspaces, '/Users/dev/fresh');
+      await waitFor(() => expect(within(panels.workspaces).queryByRole('form')).toBeNull());
+      // Typing in the Site Manager's terminal when the read shows the team running.
+      act(() => { elsewhere.focus(); });
+      act(() => { reads.set({ agents: agents([workspace('alpha'), workspace('fresh', { builders: [builder('air-1')] }), workspace('gamma', { running: false })]) }); });
+      await waitFor(() => expect(row(panels.workspaces, /^fresh/)).toHaveAttribute('aria-expanded', 'true'));
+      expect(document.activeElement).toBe(elsewhere);
+
+      // From alpha's row, as a keyboard user reaches its Stop (a click on it sets pointer modality instead).
+      act(() => { row(panels.workspaces, /^alpha/).focus(); });
+      stopAlpha(panels.workspaces);
+      await waitFor(() => expect(focusedRowText()).toMatch(/^alpha/));
+      // Typing in the filter when the read shows it stopped.
+      const filter = within(panels.workspaces).getByRole('searchbox');
+      act(() => { filter.focus(); });
+      act(() => { reads.answerAgain(agents([workspace('alpha', { running: false }), workspace('fresh', { builders: [builder('air-1')] }), workspace('gamma', { running: false })])); });
+      await waitFor(() => expect(row(panels.workspaces, /^Stopped teams/)).toHaveAttribute('aria-expanded', 'true'));
+      expect(within(panels.workspaces).getByRole('button', { name: 'Start alpha' })).toBeInTheDocument();
+      expect(document.activeElement).toBe(filter);
+    } finally {
+      elsewhere.remove();
+    }
   });
 
   function stopAlpha(panel: HTMLElement) {
