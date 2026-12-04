@@ -465,6 +465,16 @@ describe('DecisionsView images (#1938)', () => {
       expect(revokeObjectURL).not.toHaveBeenCalled();
     });
 
+    it('treats an SVG type with parameters as an SVG too', async () => {
+      host.image.mockImplementation(async () => ({ kind: 'image', blob: new Blob([SVG], { type: 'Image/SVG+XML; charset=utf-8' }) }));
+      show({ bodyMarkdown: '![Stacked](stacked.svg)' });
+      const image = screen.getByRole('img', { name: 'Stacked' });
+      await waitFor(() => expect(image.getAttribute('src')).toMatch(/^data:image\/svg\+xml;/));
+      expect(createObjectURL).not.toHaveBeenCalled();
+      fireEvent.click(image);
+      expect(host.showImage).toHaveBeenCalledOnce();
+    });
+
     it('shows a note when the SVG cannot be read', async () => {
       vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) {
         queueMicrotask(() => this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>));

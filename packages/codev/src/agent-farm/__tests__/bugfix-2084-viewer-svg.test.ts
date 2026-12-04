@@ -50,6 +50,14 @@ describe('Bugfix #2084: the annotation viewer never shows an SVG from an object 
     expect(createObjectURL).not.toHaveBeenCalled();
   });
 
+  it('treats an SVG type with parameters as an SVG too', async () => {
+    const loadMedia = viewerLoadMedia(() => new Blob([SVG], { type: 'Image/SVG+XML; charset=utf-8' }));
+    const img = document.createElement('img');
+    await loadMedia(img, 'api/image');
+    expect(img.src).toMatch(/^data:image\/svg\+xml;/);
+    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
   it('shows any other image, a video or a PDF from an object URL, as before', async () => {
     for (const [tag, type] of [['img', 'image/png'], ['video', 'video/mp4'], ['embed', 'application/pdf']]) {
       const loadMedia = viewerLoadMedia(() => new Blob([PNG], { type }));

@@ -4,9 +4,10 @@
  *
  * Each route's response is tested where the route is (tower-routes.test.ts for the file and
  * annotate routes, decisions-routes.test.ts for the Decisions image). This file holds the rule
- * itself, and the guard that keeps every route on it: the only place Tower names a type from a
- * file's name is `workspaceFileHeaders`, so a route that sends a workspace file with such a type
- * cannot leave the headers out.
+ * itself, and a guard on the way a route has named a file's type: `getMimeTypeForFile`, the type
+ * from a file's name, is called only inside `workspaceFileHeaders`, so a route that takes its type
+ * from the name gets the headers with it. The guard does not catch a route that writes a type by
+ * hand; none sends workspace bytes that way today.
  */
 
 import { describe, it, expect } from 'vitest';
