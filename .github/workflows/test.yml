@@ -6,8 +6,36 @@ on:
     branches: [main]
 
 jobs:
+  # #2073: a pull_request head whose commits change only porch's status files, over code that
+  # already passed this workflow, skips the jobs below; scripts/ci/push-kind.mjs prints why.
+  # Every heavy job runs unless push-kind said skip=true, so a push-kind that fails or cannot
+  # read history runs everything.
+  push-kind:
+    name: push-kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.classify.outputs.skip }}
+    steps:
+      - name: Checkout scripts/ci
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+
+      - name: Classify the head
+        id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/push-kind.mjs
+
   unit:
     name: Unit Tests
+    needs: push-kind
+    if: ${{ !cancelled() && needs.push-kind.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     # Healthy runs finish in ~2-3 min; bound well above that so a stall fails
     # visibly instead of pending for GitHub's 6-hour default (see #1502).
@@ -32,6 +60,9 @@ jobs:
       # runs there is explained (runtime POSIX notes, test allowlist).
       - name: Check /tmp residue
         run: node scripts/tmp-residue-check.mjs
+
+      - name: Run CI script unit tests
+        run: node --test 'scripts/ci/*.test.mjs'
 
       - name: Build sdk package
         working-directory: packages/sdk
@@ -136,6 +167,8 @@ jobs:
 
   canvas-browser:
     name: Artifact-Canvas Browser Tests
+    needs: push-kind
+    if: ${{ !cancelled() && needs.push-kind.outputs.skip != 'true' }}
     # #1935: pinned, not ubuntu-latest. The floating label rolled to ubuntu-26.04, and the
     # Playwright this repo resolves (1.59.x) ships no Chromium build for it (support landed in
     # 1.61). Move this pin only together with a Playwright bump, verified on the new image.
@@ -179,6 +212,8 @@ jobs:
 
   web-browser:
     name: Web Terminal Browser Tests
+    needs: push-kind
+    if: ${{ !cancelled() && needs.push-kind.outputs.skip != 'true' }}
     # #1935: pinned, not ubuntu-latest. The floating label rolled to ubuntu-26.04, and the
     # Playwright this repo resolves (1.59.x) ships no Chromium build for it (support landed in
     # 1.61). Move this pin only together with a Playwright bump, verified on the new image.
@@ -233,6 +268,8 @@ jobs:
 
   integration:
     name: Tower Integration Tests
+    needs: push-kind
+    if: ${{ !cancelled() && needs.push-kind.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     # Healthy runs finish in ~2 min; bound above that so a stall fails visibly (#1502).
     timeout-minutes: 10
@@ -270,6 +307,8 @@ jobs:
 
   cli:
     name: CLI Integration Tests
+    needs: push-kind
+    if: ${{ !cancelled() && needs.push-kind.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     # Healthy runs finish in ~1 min; bound above that so a stall fails visibly (#1502).
     timeout-minutes: 10
@@ -307,6 +346,8 @@ jobs:
 
   package:
     name: Package Install Verification
+    needs: push-kind
+    if: ${{ !cancelled() && needs.push-kind.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     # Healthy runs finish in ~2 min; bound above that so a stall fails visibly (#1502).
     timeout-minutes: 10
