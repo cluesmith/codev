@@ -231,6 +231,8 @@ describe('check 3: words', () => {
     };
     expect(errorOf('# Words\n')).toEqual({ line: 1, message: 'no | Do not write | Write instead | table' });
     expect(errorOf('| Do not write | Write instead |\n| a | b |\n')).toEqual({ line: 2, message: expect.stringContaining('| --- | --- | row') });
+    expect(errorOf('| Do not write | Write instead |\n| --- |\n| a | b |\n')).toEqual({ line: 2, message: expect.stringContaining('| --- | --- | row') });
+    expect(errorOf('| Do not write | Write instead |\n| --- | --- | --- |\n')).toEqual({ line: 2, message: expect.stringContaining('| --- | --- | row') });
     expect(errorOf('| Do not write | Write instead |\n| --- | --- |\n| a |\n')).toEqual({ line: 3, message: expect.stringContaining('a row needs two cells') });
     expect(errorOf('| Do not write | Write instead |\n| --- | --- |\n| /a(/ | b |\n')).toEqual({
       line: 3,
@@ -250,6 +252,25 @@ describe('check 4: links', () => {
       { line: 7, message: expect.stringContaining('the link decision-assets/missing.png names a path that does not exist') },
     ]);
     expect(linkTarget.mock.calls.map(call => call[0])).toEqual(['decision-assets/missing.png', '/codev/specs/my spec.md']);
+  });
+
+  it('decodes a path as the tab decodes an image source, and leaves a //-link to the URL checks', () => {
+    const linkTarget = vi.fn(() => 'exists' as const);
+    const text = withLine('- **Links:**', '- **Links:** [q](docs/a%3Fb%23c.md?x=1#top) [cdn](//github.com/o/r/blob/main/a.ts)');
+    expect(lint(text, { linkTarget })).toEqual([{ line: 7, message: expect.stringContaining('names `main`, which can move') }]);
+    expect(linkTarget.mock.calls.map(call => call[0])).toEqual(['docs/a?b#c.md']);
+  });
+
+  it('checks a reference definition as a link, and keeps its target out of the words check', () => {
+    const linkTarget = vi.fn((p: string) => (p === 'decision-assets/builder.png' ? 'missing' : 'exists') as 'missing' | 'exists');
+    const text = withLine(
+      '- **Links:**',
+      '- **Links:** ![shot][img] [code][src]\n\n[img]: decision-assets/builder.png\n[src]: <https://github.com/o/r/blob/main/a.ts> "the code"',
+    );
+    expect(lint(text, { linkTarget })).toEqual([
+      { line: 9, message: expect.stringContaining('the link decision-assets/builder.png names a path that does not exist') },
+      { line: 10, message: expect.stringContaining('the link https://github.com/o/r/blob/main/a.ts names `main`') },
+    ]);
   });
 
   it('reports a broken %-escape instead of guessing the path', () => {

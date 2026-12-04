@@ -60,6 +60,7 @@ const WORD_LINE_FORM = '**Your word:** `<word>` = <what happens> / `<word>` = <w
 const BULLET_RE = /^ {0,3}[-*+][ \t]+/;
 const LABEL_RE = /^ {0,3}[-*+][ \t]+\*\*([^*\n]+?):\*\*/;
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+const LINK_DEFINITION_RE = /^( {0,3}\[[^\]]+\]:[ \t]*)(<[^>\n]*>|\S+)/;
 const AUTOLINK_RE = /<([a-z][a-z0-9+.-]{1,31}:[^\s<>]*)>/gi;
 const BARE_URL_RE = /\bhttps?:\/\/[^\s<>]+/gi;
 const URL_TRAILING_RE = /[.,;:!?'")\]*_]+$/;
@@ -194,8 +195,8 @@ function lintItem(
       }
     }
     for (const target of scan.targets) {
-      if (SCHEME_RE.test(target)) {
-        if (/^https?:/i.test(target)) checkForgeLink(target, line.index, report);
+      if (SCHEME_RE.test(target) || target.startsWith('//')) {
+        if (/^(?:https?:)?\/\//i.test(target)) checkForgeLink(target, line.index, report);
       } else if (!target.startsWith('#')) {
         checkPath(target, line.index, options, report);
       }
@@ -209,7 +210,8 @@ function checkPath(target: string, lineIndex: number, options: LintOptions, repo
   if (written === '') return;
   let linkPath: string;
   try {
-    linkPath = decodeURI(written);
+    // Decoded as the tab decodes an image source.
+    linkPath = decodeURIComponent(written);
   } catch {
     report(lineIndex, `the link ${target} has a broken %-escape; write the path as it is on disk`);
     return;
@@ -307,6 +309,13 @@ function scanLine(text: string): LineScan {
   for (const span of codeSpans(text)) blank(span.from, span.to);
 
   const targets: string[] = [];
+  // A reference definition, `[ref]: target`, is where a `[text][ref]` link or image leads.
+  const definition = LINK_DEFINITION_RE.exec(prose);
+  if (definition) {
+    const written = definition[2];
+    targets.push(written.startsWith('<') ? written.slice(1, -1) : written);
+    blank(definition[1].length, definition[1].length + written.length);
+  }
   for (let i = prose.indexOf(']('); i !== -1; i = prose.indexOf('](', i + 1)) {
     let depth = 0;
     let close = i + 2;
@@ -343,7 +352,8 @@ export function parseWordList(text: string): WordEntry[] {
   const lines = classifyLines(text);
   const header = lines.findIndex(l => !l.fenced && isWordListHeader(l.text));
   if (header === -1) throw new WordListError(1, 'no | Do not write | Write instead | table');
-  if (!lines[header + 1] || lines[header + 1].fenced || !isDelimiterRow(lines[header + 1].text)) {
+  const delimiter = lines[header + 1];
+  if (!delimiter || delimiter.fenced || !isDelimiterRow(delimiter.text) || splitCells(delimiter.text).length !== 2) {
     throw new WordListError(header + 2, 'the table header is not followed by a | --- | --- | row');
   }
   const entries: WordEntry[] = [];
