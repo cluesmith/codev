@@ -47,12 +47,14 @@ describe('Issue #2083: mail to an architect behind a wrapper script (scratch Tow
   let tower: TowerHandle;
   let home: string;
   const workspaces: string[] = [];
+  /** Tower's own output, for the message when a wait below runs out. */
+  let towerLog = '';
 
   beforeAll(async () => {
     // Its own HOME: the machine config (~/.codev/config.json) is a layer of every workspace's
     // config, and the developer's own must not name an architect harness for this test.
     home = mkdtempSync(join(tmpdir(), 'bugfix-2083-home-'));
-    tower = await startTower(PORT, { HOME: home });
+    tower = await startTower(PORT, { HOME: home }, { onOutput: (chunk) => { towerLog += chunk; } });
   }, 60_000);
 
   afterAll(async () => {
@@ -81,17 +83,12 @@ describe('Issue #2083: mail to an architect behind a wrapper script (scratch Tow
     }));
   }
 
-  /** Activate, returning the activate answer's body and the architect's terminal id. */
-  async function activate(ws: string): Promise<{ mailNotices?: string[]; terminalId: string }> {
+  /** Activate, returning the activate answer's mail notices. */
+  async function activate(ws: string): Promise<{ mailNotices?: string[] }> {
     const res = await fetch(`http://localhost:${PORT}/api/workspaces/${encodeWorkspacePath(ws)}/activate`, { method: 'POST' });
     expect(res.ok).toBe(true);
     const body = (await res.json()) as { mailNotices?: string[] };
-    let terminalId: string | undefined;
-    expect(await waitFor(async () => {
-      terminalId = (await getWorkspaceState(PORT, ws)).architect?.terminalId;
-      return terminalId !== undefined;
-    }, 15_000)).toBe(true);
-    return { mailNotices: body.mailNotices, terminalId: terminalId! };
+    return { mailNotices: body.mailNotices };
   }
 
   async function write(terminalId: string, data: string): Promise<void> {
@@ -103,11 +100,27 @@ describe('Issue #2083: mail to an architect behind a wrapper script (scratch Tow
     expect(res.ok).toBe(true);
   }
 
-  /** Draw a clean composer once the wrapper is up, and give the input settle (300 ms) room to pass. */
-  async function drawCleanComposer(terminalId: string): Promise<void> {
-    expect(await waitFor(() => terminalShows(terminalId, WRAPPER_READY), 10_000)).toBe(true);
-    await write(terminalId, CLEAN_COMPOSER);
+  /**
+   * Wait for the architect's wrapper to be up, draw a clean composer on it, and give the input
+   * settle (300 ms) room to pass; returns its terminal id. The id is read again on every check, so
+   * a terminal Tower replaced while starting is followed, and a timeout says what was seen.
+   */
+  async function drawCleanComposer(ws: string): Promise<string> {
+    let terminalId: string | undefined;
+    const up = await waitFor(async () => {
+      terminalId = (await getWorkspaceState(PORT, ws)).architect?.terminalId;
+      return terminalId !== undefined && terminalShows(terminalId, WRAPPER_READY);
+    }, 30_000);
+    if (!up) {
+      const output = terminalId ? await outputOf(terminalId) : '(no architect terminal)';
+      throw new Error(
+        `the wrapper never printed '${WRAPPER_READY}' (terminal ${terminalId ?? 'none'}).\n` +
+        `terminal output:\n${output}\nTower log (tail):\n${towerLog.slice(-4000)}`,
+      );
+    }
+    await write(terminalId!, CLEAN_COMPOSER);
     await new Promise((r) => setTimeout(r, 1500));
+    return terminalId!;
   }
 
   async function send(ws: string, message: string): Promise<SendAnswer> {
@@ -120,19 +133,23 @@ describe('Issue #2083: mail to an architect behind a wrapper script (scratch Tow
     return (await res.json()) as SendAnswer;
   }
 
-  async function terminalShows(terminalId: string, text: string): Promise<boolean> {
+  async function outputOf(terminalId: string): Promise<string> {
     const res = await fetch(`http://localhost:${PORT}/api/terminals/${terminalId}/output?lines=200`);
-    if (!res.ok) return false;
+    if (!res.ok) return `(output: HTTP ${res.status})`;
     const { lines } = (await res.json()) as { lines: string[] };
-    return lines.join('\n').includes(text);
+    return lines.join('\n');
+  }
+
+  async function terminalShows(terminalId: string, text: string): Promise<boolean> {
+    return (await outputOf(terminalId)).includes(text);
   }
 
   it('with shell.architectHarness set, `afx send architect` answers delivered', async () => {
     const { ws } = wrapperWorkspace('claude');
-    const { mailNotices, terminalId } = await activate(ws);
+    const { mailNotices } = await activate(ws);
     expect(mailNotices).toBeUndefined();
 
-    await drawCleanComposer(terminalId);
+    const terminalId = await drawCleanComposer(ws);
     const answer = await send(ws, 'wrapped architect, configured harness');
 
     expect(answer).toMatchObject({ ok: true, delivered: true, held: false });
@@ -141,13 +158,13 @@ describe('Issue #2083: mail to an architect behind a wrapper script (scratch Tow
 
   it('without it, activation says the mail will be held, the send holds no-profile, and naming the harness later delivers it with no restart', async () => {
     const { ws, wrapper } = wrapperWorkspace();
-    const { mailNotices, terminalId } = await activate(ws);
+    const { mailNotices } = await activate(ws);
     expect(mailNotices).toEqual([
       `Mail to architect 'main' will be held (no-profile): Tower cannot identify the agent that "${wrapper}" starts. ` +
       'Set shell.architectHarness in .codev/config.json to the harness it starts (claude or codex).',
     ]);
 
-    await drawCleanComposer(terminalId);
+    const terminalId = await drawCleanComposer(ws);
     const answer = await send(ws, 'held until the harness is named');
     expect(answer).toMatchObject({ ok: true, delivered: false, held: true, reason: 'no-profile' });
 
