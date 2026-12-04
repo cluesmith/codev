@@ -123,9 +123,13 @@ describe('Issue #1482 — owner starvation notice: the DEFECT branches still do 
     },
   );
 
-  it('offers it for no-profile, which is also unverifiable', () => {
-    expect(formatOwnerNoticeBody(notice({ reason: 'no-profile', detail: null })))
-      .toContain('afx interrupt pir-1482');
+  it('not for no-profile: ESC reaches the terminal, not the missing profile (Issue #2083)', () => {
+    // A no-profile hold is never cleared at the terminal: the gate cannot read that app's screen
+    // at all. `afx interrupt` would only end the builder's turn. Its remedy is the setting that
+    // names the harness, which the notice now carries instead.
+    const body = formatOwnerNoticeBody(notice({ reason: 'no-profile', detail: null }));
+    expect(body).not.toContain('afx interrupt');
+    expect(body).toContain('shell.builderHarness');
   });
 
   it('offers it on the bare fallback (a reason with no detail at all)', () => {
