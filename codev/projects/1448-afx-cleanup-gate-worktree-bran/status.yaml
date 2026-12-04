@@ -1,0 +1,20 @@
+id: '1448'
+title: afx-cleanup-gate-worktree-bran
+protocol: spir
+phase: specify
+plan_phases: []
+current_plan_phase: null
+gates:
+  spec-approval:
+    status: pending
+  plan-approval:
+    status: pending
+  pr:
+    status: pending
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-04T18:38:24.428Z'
+updated_at: '2026-12-04T18:38:24.429Z'
