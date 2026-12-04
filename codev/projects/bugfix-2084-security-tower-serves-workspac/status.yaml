@@ -1,7 +1,7 @@
 id: bugfix-2084
 title: security-tower-serves-workspac
 protocol: bugfix
-phase: investigate
+phase: fix
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-04T18:40:36.371Z'
-updated_at: '2026-12-04T18:40:36.373Z'
+updated_at: '2026-12-04T18:47:42.282Z'
