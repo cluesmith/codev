@@ -519,7 +519,8 @@ ${YOUR_WORD_IMAGES}
       await expect.poll(() => naturalWidth(image), { message: `${name} loads`, timeout: 10_000 }).toBeGreaterThan(0);
     }
     await expect(web.getByRole('img', { name: 'Compact layout' })).toHaveAttribute('src', /^blob:/);
-    await expect(web.getByRole('img', { name: 'Stacked layout' })).toHaveAttribute('src', /^blob:/);
+    // An SVG is shown from a data: URL, never an object URL of the dashboard's origin (#2084).
+    await expect(web.getByRole('img', { name: 'Stacked layout' })).toHaveAttribute('src', /^data:image\/svg\+xml;/);
     await expect(web.getByRole('img', { name: 'Remote layout' })).toHaveAttribute('src', REMOTE_IMAGE);
 
     // A 1600px image never widens the card.

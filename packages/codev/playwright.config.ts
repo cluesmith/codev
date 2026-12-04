@@ -29,6 +29,12 @@ const port = Number(process.env.TOWER_TEST_PORT || '4100');
 export const DECISIONS_SUITE = '**/decisions-tab.test.ts';
 
 /**
+ * The workspace SVG suite (#2084) writes throwaway workspaces too, and drives no activated one, so
+ * it runs through `playwright.decisions.config.ts` with the Decisions tab suite.
+ */
+export const WORKSPACE_SVG_SUITE = '**/bugfix-2084-workspace-svg.test.ts';
+
+/**
  * The Peers panel suite and the held-count suite (Spec 1967) run only through
  * `playwright.peers.config.ts`, which starts a fresh Tower on a throwaway port with directories of
  * its own. Both route-mock what they assert, but the page comes from whatever Tower serves it, and
@@ -47,7 +53,7 @@ export const SITE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.tes
 
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
-  testIgnore: [DECISIONS_SUITE, ...PEERS_SUITE, ...SITE_MANAGER_SUITE],
+  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, ...PEERS_SUITE, ...SITE_MANAGER_SUITE],
   timeout: 60_000,
   retries: 0,
   globalSetup: './src/agent-farm/__tests__/e2e/global-setup.ts',
