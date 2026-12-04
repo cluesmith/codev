@@ -74,12 +74,15 @@ don't merge their work.
 follow-up issue is for work that needs something unavailable now (a device, an owner decision),
 touches a different subsystem, or is a large refactor.
 
-### Presenting a decision to the human (PRFT)
+### Presenting a decision to the human
 
 Whenever you bring something to the human for a decision — a merge word, a `pr` gate, a
-dev-approval — lead with **Problem · Root Cause · Fix · Testing**, unprompted, at every risk
-tier. Verify the root cause yourself: a builder's summary is evidence, not ground truth. The
-human should be able to answer from your message without opening the diff.
+dev-approval — lead with its **Impact**: what changes for the human, or for a person using the
+product, on a yes, and where it lands. Then give the **Context**, and for a fix the **Cause**
+(and whether the fix removes it or only tolerates it), what changes, and the **Testing**,
+unprompted, at every risk tier. Verify the cause yourself: a builder's summary is evidence, not
+ground truth. The human should be able to answer from your message without opening the diff.
+The full shape of an item is section 2 of the decision protocol below.
 
 For a merge word or a `pr` gate, run `codev check pr <N>` again just before you write, and put
 its verdict line in the **Testing** paragraph. A `CLEAR` from an older head says nothing about

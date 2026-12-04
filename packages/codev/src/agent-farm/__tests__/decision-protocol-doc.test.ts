@@ -37,13 +37,18 @@ function block(marker: string): string {
 }
 
 const fileSkeleton = block('## Ruled');
-const template = block('<first word, recommended>');
+const template = block('<recommended word>');
 const example = block('### web-4');
+const choice = block('### ops-3');
 const qaPair = block('**You asked');
 const zoned = block('### web-6');
+/** Every example item: each block with a word line (the zoned block shows headings only). */
+const itemBlocks = blocks.filter(b => /^\*\*Your word:\*\*/m.test(b));
 
 /** The file skeleton with `item` posted at the top of `## Open`. */
 const posted = (item: string) => fileSkeleton.replace('## Open\n', `## Open\n\n${item}\n`);
+/** An item block's `**Your word:**` line. */
+const wordLineOf = (item: string) => item.split('\n').find(line => line.startsWith('**Your word:**'))!;
 
 describe('decision-protocol.md — its examples are what the tab parses', () => {
   it('the file skeleton parses with no problems and no items', () => {
@@ -59,31 +64,143 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
     expect(section4.indexOf('`afx decisions init`')).toBeLessThan(section4.indexOf('```markdown'));
   });
 
-  it('the item template reads its id, question and options; the first option is recommended', () => {
+  it('the item template reads its id, question and options; the first option is recommended and each carries its description', () => {
     const [item] = parseDecisions(posted(template)).items;
     expect(item.id).toBe('<name>-<n>');
     // The stamp placeholder is not a stamp, so it stays in the question as written.
     expect(item.stamp).toBeNull();
-    expect(item.question).toMatch(/^<YYYY-MM-DD HH:mm UTC> · <The question the owner answers/);
+    expect(item.question).toMatch(/^<YYYY-MM-DD HH:mm UTC> · <The decision and its consequence, in plain words>$/);
     expect(item.options).toEqual([
-      { word: '<first word, recommended>', description: '', recommended: true },
-      { word: '<second word>', description: '', recommended: false },
-      { word: 'hold', description: '', recommended: false },
+      { word: '<recommended word>', description: '<what happens on that word>', recommended: true },
+      { word: '<other word>', description: '<what happens on that word>', recommended: false },
     ]);
   });
 
-  it('the worked example is one writable item whose bare words take their descriptions from **Options:**', () => {
-    const parsed = parseDecisions(posted(example));
-    expect(parsed.problems).toEqual([]);
-    expect(parsed.items).toHaveLength(1);
-    const [item] = parsed.items;
-    expect(item).toMatchObject({ id: 'web-4', problems: [], writable: true, currentRuling: '', qa: [] });
-    expect(item.question).toBe('When a session expires mid-edit, should the login fix keep the page or sign the user out?');
+  it('every example item parses with no problems and yields its options with descriptions (#2070)', () => {
+    // The template and both worked examples.
+    expect(itemBlocks).toEqual([template, example, choice]);
+    for (const b of itemBlocks) {
+      const parsed = parseDecisions(posted(b));
+      expect(parsed.problems).toEqual([]);
+      expect(parsed.items).toHaveLength(1);
+      const [item] = parsed.items;
+      expect(item).toMatchObject({ problems: [], writable: true, currentRuling: '' });
+      expect(item.options.length, item.id).toBeGreaterThanOrEqual(2);
+      for (const option of item.options) expect(option.description, `${item.id} ${option.word}`).not.toBe('');
+      // Every description is on the word line, not borrowed from a body **Options:** entry.
+      expect(b).not.toContain('**Options:**');
+    }
+  });
+
+  it("every example item has section 2's shape: Impact, Context, the hub's check, one recommendation, pinned links, the word line last (#2070)", () => {
+    for (const b of itemBlocks) {
+      const lines = b.split('\n');
+      const labels = lines.filter(line => line.startsWith('- **')).map(line => /^- \*\*([^*]+?):\*\*/.exec(line)?.[1]);
+      expect(labels.slice(0, 2)).toEqual(['Impact', 'Context']);
+      expect(labels.slice(-3)).toEqual(["Hub's check", expect.stringMatching(/^Recommendation \(.+\)$/), 'Links']);
+      expect(lines.at(-1)).toBe(wordLineOf(b));
+      expect(lines.at(-2)).toBe('');
+      expect(wordLineOf(b)).not.toMatch(/recommended\)/i);
+    }
+    for (const b of [example, choice]) {
+      const [item] = parseDecisions(posted(b)).items;
+      const recommendation = b.split('\n').find(line => line.startsWith('- **Recommendation ('))!;
+      // Exactly one option in backticks, and it is the first on the word line.
+      expect([...recommendation.matchAll(/`([^`]+)`/g)].map(m => m[1])).toEqual([item.options[0].word]);
+    }
+  });
+
+  it('each worked example links every artifact it rests on, each pinned to a commit or a fixed run, never a branch (#2070)', () => {
+    const REPO_URL = 'https://github.com/example/app/';
+    const urlsIn = (text: string) => (text.match(/https:\/\/\S+/g) ?? []).map(url => url.replace(/[;,.]$/, ''));
+    const linksOf = (b: string) => b.split('\n').find(line => line.startsWith('- **Links:**'))!;
+    // Read from each item: what its Testing/Measured and Hub's check name as read or relied on.
+    const restsOn: [string, string[]][] = [
+      [example, ['pull/412/commits/3f2c1ab', 'blob/3f2c1ab/codev/specs/412-session-expiry.md', 'actions/runs/7351', 'actions/runs/7352']],
+      [choice, ['blob/9e41d0c/ops/backup-usage.csv', 'blob/9e41d0c/ops/restore-log.csv', 'blob/9e41d0c/ops/backup-price.md', 'blob/9e41d0c/ops/backup.yaml']],
+    ];
+    for (const [b, artifacts] of restsOn) {
+      expect(urlsIn(linksOf(b))).toEqual(artifacts.map(artifact => REPO_URL + artifact));
+      // Every URL in the item, Links or not, is pinned.
+      for (const url of urlsIn(b)) {
+        expect(url, url).toMatch(/^https:\/\/github\.com\/example\/app\/(?:blob\/[0-9a-f]{7,40}\/\S+|pull\/\d+\/commits\/[0-9a-f]{7,40}|actions\/runs\/\d+)$/);
+      }
+    }
+    expect(example).toContain('Both runs are linked.');
+  });
+
+  it('two options sit on the word line only; three or more also get a table whose rows are the options (#2070)', () => {
+    const [two] = parseDecisions(posted(example)).items;
+    expect(two.options.map(o => o.word)).toEqual(['retry', 'signout']);
+    expect(example).not.toMatch(/^\|/m);
+
+    const [three] = parseDecisions(posted(choice)).items;
+    expect(three.question).toBe('Backups stop on 2026-11-02 when their storage fills: pay for more, keep fewer days, or leave out uploaded files');
+    expect(three.options.map(o => o.word)).toEqual(['storage', 'fewer', 'noattach']);
+    const table = choice.split('\n').filter(line => line.startsWith('|'));
+    expect(table[0]).toBe('| Option | What happens | What it costs | What a person sees |');
+    expect(table.slice(2).map(row => /^\| `([^`]+)` \|/.exec(row)?.[1])).toEqual(three.options.map(o => o.word));
+  });
+
+  it('the worked example reads its question and options from the heading and the word line', () => {
+    const [item] = parseDecisions(posted(example)).items;
+    expect(item).toMatchObject({ id: 'web-4', qa: [] });
+    expect(item.question).toBe('Keep the page when a session expires mid-edit, so nobody loses a draft?');
     expect(item.options).toEqual([
-      { word: 'retry', description: 'refresh the sign-in in the background and keep the page', recommended: true },
-      { word: 'signout', description: 'sign the user out and keep the draft on this device', recommended: false },
-      { word: 'hold', description: '', recommended: false },
+      { word: 'retry', description: 'merge the fix as built: refresh the sign-in in the background and keep the page', recommended: true },
+      { word: 'signout', description: 'rework the fix to sign the person out and keep the draft on this device', recommended: false },
     ]);
+  });
+
+  it('"(recommended)" between a word and its ` = ` stops the tab reading the description, as section 2 warns', () => {
+    expect(doc).toContain('Do not write "(recommended)"');
+    const wordLine = wordLineOf(example);
+    const marked = wordLine.replace('`retry` =', '`retry` (recommended) =');
+    const [item] = parseDecisions(posted(example.replace(wordLine, marked))).items;
+    expect(item.options[0]).toEqual({ word: 'retry', description: '', recommended: true });
+  });
+
+  it('a rewrite in place (same id, new stamp) refuses a submit started on the old text (3d)', () => {
+    const text = posted(example);
+    const [before] = parseDecisions(text).items;
+    const rewritten = posted(example.replace('2026-10-18 01:40 UTC', '2026-10-18 03:15 UTC'));
+    const [after] = parseDecisions(rewritten).items;
+    expect(after.id).toBe(before.id);
+    const result = spliceRuling(rewritten, { id: 'web-4', word: 'retry', fingerprint: before.fingerprint });
+    expect(result).toMatchObject({ ok: false, code: 'item-changed' });
+    expect(doc.replace(/\s+/g, ' ')).toContain('a submit the owner started on the old text is refused');
+  });
+
+  it("the chat example's Waiting on you list gives each worked example's words, the recommended one first (3e)", () => {
+    const chat = doc.match(/^```text\n([\s\S]*?)^```$/m)?.[1] ?? '';
+    const waiting = chat.slice(chat.indexOf('Waiting on you:\n'));
+    for (const b of [example, choice]) {
+      const [item] = parseDecisions(posted(b)).items;
+      const line = waiting.split('\n').find(l => l.includes(`(${item.id}):`));
+      expect(line, item.id).toMatch(new RegExp(`: ${item.options.map(o => `\`${o.word}\``).join(' / ')}$`));
+    }
+  });
+
+  it('the flow rules of #2070 are stated: file intake, the hub checks and lints before posting, named corrections, chat', () => {
+    const prose = doc.replace(/\s+/g, ' ');
+    // Section 1: the file form beside the quoted one.
+    expect(doc).toContain("afx send architect:main 'DECISION <name>-<n>: <question>\n<path to the file holding the item>'");
+    expect(doc).toContain("afx send architect:main 'DECISION <name>-<n>: <question>\n<the item, exactly as it should appear>'");
+    // Section 3 step 1: check, then lint, then post.
+    expect(prose).toMatch(/1\. \*\*Check\.\*\* Before posting.*`afx decisions lint <file>`.*posts only when the lint reports nothing to fix\. 2\. \*\*Post\.\*\*/);
+    // 3d and 3e.
+    expect(prose).toContain('"Earlier you were told X. That was mine and it was wrong; this replaces it."');
+    expect(prose).toContain('A departure from something the owner approved is named as one');
+    expect(prose).toContain('A plain "ok"** approves only when exactly one thing is waiting. With several, the hub asks which, in one line, and touches nothing.');
+    expect(prose).toContain('ends with a "Waiting on you" list');
+    // Before an item at all.
+    expect(prose).toContain('ask what the owner could notice that the agents could not');
+  });
+
+  it('the old fixed-label rule is gone: labels between Context and Recommendation fit the item', () => {
+    expect(doc).not.toContain('never rename them');
+    expect(doc).not.toContain('**Root cause:**');
+    expect(doc.replace(/\s+/g, ' ')).toContain('The labels between `Context` and `Recommendation` are chosen to fit the item');
   });
 
   it("the worked example's stamp converts using only the zone it carries", () => {
@@ -108,7 +225,7 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
     const result = spliceRuling(text, request);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.text).toContain('**Your word:** `retry` / `signout` / `hold`\nretry\n\nShip it after the release.\n');
+    expect(result.text).toContain(`${wordLineOf(example)}\nretry\n\nShip it after the release.\n`);
     const [after] = parseDecisions(result.text).items;
     expect(after.currentRuling).toBe('retry\n\nShip it after the release.');
     expect(after.writable).toBe(false);
@@ -147,12 +264,12 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
       },
     ]);
     expect(item.bodyMarkdown).not.toContain('You asked');
-    expect(item.options.map(o => o.description)[0]).toBe('refresh the sign-in in the background and keep the page');
+    expect(item.options.map(o => o.description)[0]).toBe('merge the fix as built: refresh the sign-in in the background and keep the page');
   });
 
   it("a word typed by hand where the file's header says rules the item; on the word line itself it does not", () => {
     expect(fileSkeleton).toContain("one word on the line under an item's **Your word:** line");
-    const wordLine = '**Your word:** `retry` / `signout` / `hold`';
+    const wordLine = wordLineOf(example);
     const under = parseDecisions(posted(example.replace(wordLine, `${wordLine}\nretry`))).items[0];
     expect(under).toMatchObject({ currentRuling: 'retry', writable: false });
     const onLine = parseDecisions(posted(example.replace(wordLine, `${wordLine} retry`))).items[0];
@@ -242,6 +359,12 @@ describe('decision-protocol.md — reaches both trees and is linked where adopte
     it(`${tree}: the architect role points at the doc`, () => {
       expect(read(`${tree}/roles/architect.md`)).toContain('`codev/resources/decision-protocol.md`');
       expect(read(`${tree}/roles/architect.md`)).toContain('run `afx decisions init` and follow `codev/resources/decision-protocol.md`');
+    });
+
+    it(`${tree}: the architect role leads a decision with its impact, not the old fixed labels (#2070)`, () => {
+      const role = read(`${tree}/roles/architect.md`);
+      expect(role).not.toContain('Problem · Root Cause · Fix · Testing');
+      expect(role).toMatch(/lead with its \*\*Impact\*\*/);
     });
   }
 
