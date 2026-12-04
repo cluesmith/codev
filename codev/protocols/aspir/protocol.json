@@ -140,8 +140,8 @@
           "description": "Review must include '## Lessons Learned Updates' section (what changed in lessons-learned.md, or why no changes needed)"
         },
         "e2e_tests": {
-          "command": "npm run test:e2e --if-present",
-          "description": "Full e2e test suite (npm run test:e2e), review phase only. Skipped when package.json has no test:e2e script; a project with no package.json sets porch.checks.e2e_tests.skip in .codev/config.json",
+          "command": "if [ -f package.json ]; then npm run test:e2e --if-present; else echo 'e2e tests skipped (no package.json)'; fi",
+          "description": "Full e2e test suite (npm run test:e2e), review phase only. Skipped when package.json has no test:e2e script, and with a printed notice when the project has no package.json",
           "optional": true
         }
       },

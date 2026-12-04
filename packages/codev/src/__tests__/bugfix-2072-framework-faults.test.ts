@@ -3,8 +3,9 @@
  * both trees.
  *
  * 1. The `e2e_tests` check ran `npm run test:e2e 2>&1 || echo '…'`, so a failing e2e suite
- *    passed. The check is run here through porch's own `runCheck`, against packages with no
- *    `test:e2e` script, one that fails and one that passes.
+ *    passed. The check is run here through porch's own `runCheck`, against a directory with no
+ *    package.json (a non-Node project: skipped with a notice), and packages with no `test:e2e`
+ *    script, one that fails and one that passes.
  * 2. The consultant role lacked the rule against searching from the filesystem root that the
  *    architect and builder roles carry.
  * 3. The PR review prompts asked for every commit in the protocol's format and the branch
@@ -70,14 +71,18 @@ describe('#2072 the e2e_tests check carries the e2e script\'s exit code', () => 
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version: '1.0.0', scripts }));
     return dir;
   };
-  let cases: Array<{ label: string; cwd: string; passes: boolean }>;
+  let cases: Array<{ label: string; cwd: string; passes: boolean; notice: boolean }>;
+  const NOTICE = 'e2e tests skipped (no package.json)';
 
   beforeAll(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'bugfix-2072-'));
+    const noPackageJson = path.join(root, 'no-package-json');
+    fs.mkdirSync(noPackageJson);
     cases = [
-      { label: 'no test:e2e script', cwd: pkg('none', {}), passes: true },
-      { label: 'a test:e2e script that exits 1', cwd: pkg('fails', { 'test:e2e': 'node -e "process.exit(1)"' }), passes: false },
-      { label: 'a test:e2e script that exits 0', cwd: pkg('passes', { 'test:e2e': 'node -e "process.exit(0)"' }), passes: true },
+      { label: 'no package.json', cwd: noPackageJson, passes: true, notice: true },
+      { label: 'no test:e2e script', cwd: pkg('none', {}), passes: true, notice: false },
+      { label: 'a test:e2e script that exits 1', cwd: pkg('fails', { 'test:e2e': 'node -e "process.exit(1)"' }), passes: false, notice: false },
+      { label: 'a test:e2e script that exits 0', cwd: pkg('passes', { 'test:e2e': 'node -e "process.exit(0)"' }), passes: true, notice: false },
     ];
   });
   afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -85,15 +90,18 @@ describe('#2072 the e2e_tests check carries the e2e script\'s exit code', () => 
   // The six copies share one command today; each distinct command is run once.
   const distinct = [...new Set(e2eCommands.map((c) => c.command).filter((c): c is string => !!c))];
 
-  it.each(distinct)('`%s` passes only when the script is absent or succeeds', async (command) => {
+  it.each(distinct)('`%s` passes only when there is nothing to run or the script succeeds', async (command) => {
     for (const c of cases) {
       const result = await runCheck('e2e_tests', command, c.cwd, { PROJECT_ID: '2072', PROJECT_TITLE: '2072-test' });
       expect(result.passed, `${c.label}: ${result.error ?? ''}`).toBe(c.passes);
+      expect(result.output.includes(NOTICE), `${c.label}: notice printed`).toBe(c.notice);
     }
   }, 60_000);
 
-  it.each(e2eCommands)('$f says the check is skipped without a test:e2e script', ({ f }) => {
-    expect(e2eCheck(f)?.description).toMatch(/skipped when package\.json has no test:e2e script/i);
+  it.each(e2eCommands)('$f says when the check is skipped', ({ f }) => {
+    const description = e2eCheck(f)?.description;
+    expect(description).toMatch(/skipped when package\.json has no test:e2e script/i);
+    expect(description).toMatch(/notice when the project has no package\.json/i);
   });
 });
 
