@@ -60,6 +60,24 @@ describe('Bugfix #2084: the annotation viewer never shows an SVG from an object 
     expect(createObjectURL).toHaveBeenCalledTimes(3);
   });
 
+  it('an SVG it cannot read shows the load error, never an object URL', async () => {
+    const read = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) {
+      queueMicrotask(() => this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>));
+    });
+    try {
+      const loadMedia = viewerLoadMedia(() => new Blob([SVG], { type: 'image/svg+xml' }));
+      const img = document.createElement('img');
+      const onerror = vi.fn();
+      img.onerror = onerror;
+      await loadMedia(img, 'api/image');
+      expect(onerror).toHaveBeenCalledOnce();
+      expect(img.getAttribute('src')).toBeNull();
+      expect(createObjectURL).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it('revokes only object URLs when the image is reloaded', async () => {
     let next: Blob = new Blob([PNG], { type: 'image/png' });
     const loadMedia = viewerLoadMedia(() => next);
