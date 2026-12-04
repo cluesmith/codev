@@ -65,8 +65,8 @@
           "description": "PR must be created before signaling completion"
         },
         "e2e_tests": {
-          "command": "npm run test:e2e 2>&1 || echo 'e2e tests skipped (not configured)'",
-          "description": "Full e2e test suite",
+          "command": "npm run test:e2e --if-present",
+          "description": "Full e2e test suite (npm run test:e2e). Skipped when package.json has no test:e2e script; a project with no package.json sets porch.checks.e2e_tests.skip in .codev/config.json",
           "optional": true
         }
       },
