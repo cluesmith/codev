@@ -62,7 +62,7 @@ const SEPARATOR = ' · ';
 const ZONE_LINE_RE = /^ {0,3}_Zone:[ \t]*(\S+?)\.?_[ \t]*$/;
 const ASKED_RE = /^ {0,3}- \*\*You asked \(([^)]*)\):\*\*[ \t]*(.*)$/;
 const ANSWER_RE = /^ {0,3}- \*\*(.+?)['’]s answer \(([^)]*)\):\*\*[ \t]*(.*)$/;
-const CONTINUATION_INDENT_RE = /^(?: {2}|\t)/;
+export const CONTINUATION_INDENT_RE = /^(?: {2}|\t)/;
 const LEADING_SPAN_RE = /^`([^`\n]+)`/;
 const OPTIONS_LABEL = '**Options:**';
 // An entry of a body `**Options:**` list: a backticked word after an `(a)`-style marker
@@ -117,13 +117,13 @@ function splitHeading(headingText: string, zone: string | null): { id: string; s
 }
 
 /**
- * Options from a `**Your word:**` line. An option starts at a backticked span at the
- * start of the text after the label, or at a backticked span immediately preceded by
- * ` / `. Its description is the text after its `=`, if any, up to the next ` / ` that
- * is followed by a backtick, or end of line. Any other ` / ` is part of the
- * description. Text that is not an option, or not after an `=`, is not read.
+ * The option segments of a `**Your word:**` line: each option's word and the text after its
+ * backticked span. An option starts at a backticked span at the start of the text after the
+ * label, or at a backticked span immediately preceded by ` / `; its segment runs to the next
+ * ` / ` that is followed by a backtick, or end of line. Any other ` / ` is part of the
+ * segment. Text that is not an option is not read.
  */
-export function parseOptions(yourWordLineText: string): DecisionOption[] {
+export function optionSegments(yourWordLineText: string): Array<{ word: string; after: string }> {
   const labelAt = yourWordLineText.indexOf(YOUR_WORD_LABEL);
   if (labelAt === -1) return [];
   const rest = yourWordLineText.slice(labelAt + YOUR_WORD_LABEL.length).trim();
@@ -133,7 +133,7 @@ export function parseOptions(yourWordLineText: string): DecisionOption[] {
     starts.push(i + ' / '.length);
   }
 
-  const options: DecisionOption[] = [];
+  const segments: Array<{ word: string; after: string }> = [];
   for (let k = 0; k < starts.length; k++) {
     const segmentEnd = k + 1 < starts.length ? starts[k + 1] - ' / '.length : rest.length;
     const segment = rest.slice(starts[k], segmentEnd);
@@ -141,11 +141,21 @@ export function parseOptions(yourWordLineText: string): DecisionOption[] {
     if (!span) continue;
     const word = span[1].trim();
     if (!word) continue;
-    const after = segment.slice(span[0].length).trim();
-    const description = after.startsWith('=') ? after.slice(1).trim() : '';
-    options.push({ word, description, recommended: options.length === 0 });
+    segments.push({ word, after: segment.slice(span[0].length).trim() });
   }
-  return options;
+  return segments;
+}
+
+/**
+ * Options from a `**Your word:**` line ({@link optionSegments}). An option's description is
+ * the text after its `=`, if the segment's text starts with one; the first is recommended.
+ */
+export function parseOptions(yourWordLineText: string): DecisionOption[] {
+  return optionSegments(yourWordLineText).map(({ word, after }, k) => ({
+    word,
+    description: after.startsWith('=') ? after.slice(1).trim() : '',
+    recommended: k === 0,
+  }));
 }
 
 /**
@@ -191,10 +201,14 @@ function bodyOptionDescriptions(bodyLines: SourceLine[]): Map<string, string> {
   return descriptions;
 }
 
-/** Separate Q&A entries from the rest of an item's body lines. */
-function extractQa(bodyLines: SourceLine[]): { qa: DecisionQaEntry[]; rest: SourceLine[] } {
+/**
+ * Separate Q&A entries from the rest of an item's body lines. `askedLines` holds the line
+ * indices of the owner's own `You asked` entries, continuation lines included.
+ */
+export function extractQa(bodyLines: SourceLine[]): { qa: DecisionQaEntry[]; rest: SourceLine[]; askedLines: Set<number> } {
   const qa: DecisionQaEntry[] = [];
   const rest: SourceLine[] = [];
+  const askedLines = new Set<number>();
 
   for (let i = 0; i < bodyLines.length; i++) {
     const line = bodyLines[i];
@@ -208,6 +222,7 @@ function extractQa(bodyLines: SourceLine[]): { qa: DecisionQaEntry[]; rest: Sour
     // Continuation: the following indented (2+ spaces or a tab), non-blank, unfenced
     // lines that are neither headings nor the start of another entry.
     const parts = [asked ? asked[2] : answer![3]];
+    if (asked) askedLines.add(line.index);
     while (i + 1 < bodyLines.length) {
       const next = bodyLines[i + 1];
       const continues =
@@ -219,6 +234,7 @@ function extractQa(bodyLines: SourceLine[]): { qa: DecisionQaEntry[]; rest: Sour
         !ANSWER_RE.test(next.text);
       if (!continues) break;
       parts.push(next.text.trim());
+      if (asked) askedLines.add(next.index);
       i++;
     }
     const markdown = parts.join('\n').trim();
@@ -242,7 +258,7 @@ function extractQa(bodyLines: SourceLine[]): { qa: DecisionQaEntry[]; rest: Sour
     }
   }
 
-  return { qa, rest };
+  return { qa, rest, askedLines };
 }
 
 /** Parse the decisions file's text into its read model. */

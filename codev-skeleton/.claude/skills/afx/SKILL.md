@@ -567,6 +567,7 @@ afx shell                       # Spawn utility shell
 afx attach                      # Attach to running builder terminal
 afx rename <name>               # Rename current shell session
 afx decisions init              # Create the decisions file; turns on the Decisions tab
+afx decisions lint [file]       # Check decision items before posting: exit 0 clean, 1 findings, 2 unreadable
 afx architect                   # Start architect session in current terminal
 afx dev [builder-id]            # Run a builder's dev server (see the runnable-worktrees skill)
 afx setup [builder-id]          # Re-run worktree.postSpawn for an existing builder
