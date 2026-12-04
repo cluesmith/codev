@@ -13,7 +13,7 @@ You are performing the final self-check during the PR phase of the **BUGFIX prot
 - **Scope discipline** — focused on the root cause, no unrelated refactors or features. A small adjacent bug fixed in the same PR is expected (BUGFIX fixes in place) as long as the PR body names it. ~300 LOC net diff is a guideline; a change that turned architectural should have escalated to SPIR.
 - **Code cleanliness** — no debug code, `console.log`, commented-out blocks, or stray TODOs; follows project conventions.
 - **Test status** — existing tests and the build pass; no new flaky tests.
-- **PR hygiene** — every commit starts with `[Bugfix #<N>]` — `Fix:` / `Test:` for the fix and the regression test, a short label such as `CMAP:` or `Thread:` for the rest (**not** `[Spec <N>][Phase]`), the branch is current with its base, and the PR is linked to the issue.
+- **PR hygiene** — the builder's own commits start with `[Bugfix #<N>]` — `Fix:` / `Test:` for the fix and the regression test, a short label such as `CMAP:` or `Thread:` for the rest (**not** `[Spec <N>][Phase]`); porch's own `chore(porch): …` commits are expected and accepted. The PR merges cleanly into its base and is linked to the issue.
 
 ## Out of Scope (Do NOT request changes for)
 
@@ -23,6 +23,8 @@ These are **not** part of the BUGFIX protocol and must **not** be cited as `REQU
 - Missing `codev/plans/<N>-*.md` — BUGFIX has no plan.
 - Missing `codev/reviews/<N>-*.md` — BUGFIX has no review document; the review lives in the PR body.
 - Commit format `[Spec <N>][Phase]` — BUGFIX intentionally uses `[Bugfix #<N>] Fix:` / `[Bugfix #<N>] Test:`.
+- Porch's `chore(porch): …` commits — porch writes them when it records project state; they are expected on every branch.
+- Commit history — renaming, squashing or reordering commits, or rebasing onto the base when the PR merges cleanly. A real merge conflict is in scope.
 - `status.yaml` fields like `build_complete: false` — porch manages `status.yaml`; the builder is **forbidden** from editing it directly. Treat porch state as informational, not a fixable issue.
 - Phase-scoping concerns — BUGFIX is a single-phase protocol; there are no plan phases to scope against.
 - The syntax of `git diff` examples in review-file prose (e.g. `git diff ci..HEAD` in a "Files Changed" caption) — quoted diff syntax is documentation, not a command. Apply two-dot/three-dot scrutiny only to diffs you compute yourself.

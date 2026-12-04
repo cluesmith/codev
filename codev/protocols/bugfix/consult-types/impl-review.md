@@ -28,6 +28,7 @@ These are **not** part of the BUGFIX protocol and must **not** be cited as `REQU
 
 - Missing `codev/specs/<N>-*.md`, `codev/plans/<N>-*.md`, or `codev/reviews/<N>-*.md` — BUGFIX produces none of these. The GitHub Issue is the spec; the PR body is the review.
 - Commit format `[Spec <N>][Phase]` — BUGFIX uses `[Bugfix #<N>] Fix: ...` / `[Bugfix #<N>] Test: ...`. That is the protocol-mandated format, **not** a bug.
+- Porch's `chore(porch): …` commits, and commit history — renaming, squashing or reordering commits, or rebasing onto the base when the branch merges cleanly. A real merge conflict is in scope.
 - `status.yaml` fields such as `build_complete: false` — porch manages `status.yaml`; the builder is **forbidden** from editing it manually. Treat porch state as informational, not a fixable issue.
 - "Plan Alignment" or "Spec Adherence" — there is no plan and no spec to align with.
 - Phase-scoping concerns — BUGFIX is single-phase by design; there are no plan phases to scope against.
