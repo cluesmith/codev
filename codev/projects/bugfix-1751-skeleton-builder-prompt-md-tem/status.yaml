@@ -1,7 +1,7 @@
 id: bugfix-1751
 title: skeleton-builder-prompt-md-tem
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-04T07:54:05.247Z'
-updated_at: '2026-12-04T07:54:59.016Z'
+updated_at: '2026-12-04T08:13:31.493Z'
