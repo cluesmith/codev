@@ -396,6 +396,11 @@ export interface ArchitectLaunchFallback {
   sessionId: string;
 }
 
+/** Issue #1149's emergency hatch: `CODEV_SKIP_RESUME=1` forces every architect launch fresh. */
+function skipResumeRequested(): boolean {
+  return process.env['CODEV_SKIP_RESUME'] === '1';
+}
+
 export function resolveArchitectLaunch(opts: {
   workspacePath: string;
   name: string;
@@ -430,7 +435,7 @@ export function resolveArchitectLaunch(opts: {
   // existence check but is unresumable in practice (corrupted transcript),
   // restarting Tower with CODEV_SKIP_RESUME=1 forces every architect to a
   // fresh launch without waiting for the automatic crash-loop fallback.
-  const skipResume = process.env['CODEV_SKIP_RESUME'] === '1';
+  const skipResume = skipResumeRequested();
 
   // 2. Resume the persisted conversation (role injection skipped) — but only
   // when the session still exists on disk for this workspace (Issue #1145: a
@@ -645,6 +650,9 @@ export function buildArchitectFreshLaunch(opts: {
  * than fixed at launch: the #1264 clean-exit rerun and the #1149 crash-loop
  * fallback persist the id they start there, so the row names the conversation
  * the harness is running. A failed read is logged and keeps the current args.
+ *
+ * No #1224 live-holder check, deliberately, as in `resolveArchitectRestart`: the
+ * holder of this conversation was the child that just exited.
  */
 export function buildArchitectCrashRelaunch(opts: {
   workspacePath: string;
@@ -706,10 +714,22 @@ export function buildArchitectReconnectRestartOptions(opts: {
   const baseArgs = cmdParts.slice(1);
   try {
     // Issue #832: revive the same conversation on auto-restart via the stored id.
-    const { args: architectArgs, env: harnessEnv, resumed, storedSessionId, fallback } =
+    const { args: architectArgs, env: harnessEnv, sessionId, resumed, storedSessionId, fallback } =
       resolveArchitectRestart(workspacePath, architectName, baseArgs);
     if (resumed && storedSessionId) {
       log('INFO', `Resuming architect '${architectName}' session ${storedSessionId.slice(0, 8)}… on shellper restart in ${workspacePath}`);
+    }
+    // Issue #2066: the crash relaunch below resumes the conversation on the row. Under
+    // the #1149 hatch the row must name the fresh id baked here, or the first crash
+    // would resume the conversation the operator asked to skip. Without the hatch a
+    // fresh bake means the stored conversation has no file yet, and the reconnected
+    // harness may still be the one that writes it, so its id stays on the row.
+    if (skipResumeRequested() && sessionId && sessionId !== storedSessionId) {
+      try {
+        setArchitectSessionId(workspacePath, architectName, sessionId);
+      } catch (err) {
+        log('WARN', `Failed to persist the fresh session id for architect '${architectName}' under CODEV_SKIP_RESUME: ${err instanceof Error ? err.message : err}`);
+      }
     }
     const restartOptions: ReconnectRestartOptions = {
       command,

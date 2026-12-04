@@ -1562,8 +1562,11 @@ export class SessionManager extends EventEmitter {
       // Issue #2066: a failing exit asks the caller for the relaunch args (a
       // pinned conversation that now exists must be resumed, not re-pinned).
       // Asked before the crash-loop check, so a #1149 fallback applied on this
-      // same exit replaces them.
-      this.applyCrashRelaunch(session, sessionId);
+      // same exit replaces them, and not on the exit that gives up below, which
+      // relaunches nothing.
+      if (session.restartCount < (session.options.maxRestarts ?? 50)) {
+        this.applyCrashRelaunch(session, sessionId);
+      }
 
       // Issue #1149: a fast-failing process (e.g. an unresumable `--resume`
       // replayed verbatim) never lives long enough for the reset timer to
