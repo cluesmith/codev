@@ -75,3 +75,25 @@ Neighbours checked:
   bake mints `--session-id N` without persisting N; a crash after talking in N would still be
   refused. Persisting N would instead lose a conversation held by the reconnected child. Left
   as is; named in the PR.
+
+## Real run and PR (2026-12-04)
+
+- Isolated Tower (port 4791, own agent-farm and socket dirs), workspace path `…/ws_2066+x y` so
+  the encoder fix was exercised too. One message, then `kill -9` on the harness:
+  - main: came back once as `claude --resume 007dd7ed…`; a second message asking for its earlier
+    reply got `ok`, same jsonl.
+  - Site Manager: `claude --resume 20c54865…`.
+  - sibling `sib`: killed before any message → same `--session-id` (accepted); spoken to and
+    killed again → `--resume b38e590c…`.
+  - main after `/exit`: fresh rerun `--session-id 28acad1e…`, spoken to, killed → `--resume
+    28acad1e…` (the new conversation). Isolated Tower torn down, no shellpers left.
+- PR #2067 opened; Windows suites run dispatched (47236110350).
+- CMAP: codex APPROVE, claude APPROVE. Claude's non-blocking notes, acted on:
+  - `CODEV_SKIP_RESUME=1`: the reconnect bake now puts its fresh id on the row under the hatch,
+    else the first crash would resume the conversation the operator asked to skip. Without the
+    hatch the row is left alone (the residual above stands).
+  - No #1224 live-holder check on the relaunch: deliberate (the holder just exited); now said in
+    the doc comment.
+  - The exit that gives up no longer asks `crashRelaunch` (no "Resuming…" line before "giving up").
+  - Not acted on: if the #1149 fallback's persist throws, the row keeps the unresumable id and the
+    next failing exit resumes it again. Needs a failed (logged) DB write; named in the PR.

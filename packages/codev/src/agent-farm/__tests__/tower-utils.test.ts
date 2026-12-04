@@ -1010,6 +1010,34 @@ describe('buildArchitectCrashRelaunch (Issue #2066)', () => {
     expect(log).toHaveBeenCalledWith('WARN', expect.stringMatching(/retired/i));
   });
 
+  it('under CODEV_SKIP_RESUME the reconnect bake puts its fresh id on the row, so a crash never resumes the skipped conversation', () => {
+    writeSessionFixture(fakeHome, workspace, 'skipped-1');
+    rowSessionId = 'skipped-1';
+    const saved = process.env.CODEV_SKIP_RESUME;
+    process.env.CODEV_SKIP_RESUME = '1';
+    try {
+      const opts = buildArchitectReconnectRestartOptions({
+        workspacePath: workspace, architectName: 'main', cmdParts: ['claude'], cleanEnv: {}, includeFreshLaunch: false, log: vi.fn(),
+      })!;
+      expect(opts.args).not.toContain('--resume');
+      expect(rowSessionId).not.toBe('skipped-1');
+      expect(opts.args).toEqual(expect.arrayContaining(['--session-id', rowSessionId]));
+    } finally {
+      if (saved === undefined) delete process.env.CODEV_SKIP_RESUME;
+      else process.env.CODEV_SKIP_RESUME = saved;
+    }
+  });
+
+  it('without the hatch the reconnect bake leaves the row alone', () => {
+    rowSessionId = 'not-yet-written-1';   // its conversation has no file yet: the bake goes fresh
+    const opts = buildArchitectReconnectRestartOptions({
+      workspacePath: workspace, architectName: 'main', cmdParts: ['claude'], cleanEnv: {}, includeFreshLaunch: false, log: vi.fn(),
+    })!;
+    expect(opts.args).toContain('--session-id');
+    expect(mockSet).not.toHaveBeenCalled();
+    expect(rowSessionId).toBe('not-yet-written-1');
+  });
+
   it('is wired into the reconnect restart options, with or without the clean-exit rerun', () => {
     const base = { workspacePath: workspace, architectName: 'main', cmdParts: ['claude'], cleanEnv: {}, log: vi.fn() };
     expect(buildArchitectReconnectRestartOptions({ ...base, includeFreshLaunch: true })!.crashRelaunch).toBeDefined();

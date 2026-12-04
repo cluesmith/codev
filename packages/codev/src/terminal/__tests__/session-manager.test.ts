@@ -3169,6 +3169,27 @@ describe('failing exits ask crashRelaunch for the relaunch args (Bugfix #2066)',
     }
   });
 
+  it('is not asked on the exit that gives up, which relaunches nothing', async () => {
+    forceHostPlatform('linux');
+    const crashRelaunch = { next: vi.fn(() => ({ args: RESUME })) };
+    const { manager, session, socketDir, logs } = setup({ crashRelaunch, maxRestarts: 1 });
+    session.restartCount = 1;   // at the cap: this failing exit gives up
+    const originalKill = process.kill;
+    process.kill = (() => true) as typeof process.kill;   // the give-up reaps the (fake) shellper group
+    try {
+      session.client.emit('exit', { code: 1, signal: null });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(crashRelaunch.next).not.toHaveBeenCalled();
+      expect(session.client.spawn).not.toHaveBeenCalled();
+      expect((manager as any).sessions.has('crash-1')).toBe(false);
+      expect(logs.some((m) => m.includes('exhausted max restarts'))).toBe(true);
+    } finally {
+      process.kill = originalKill;
+      resetHostPlatformForTests();
+      rmrf(socketDir);
+    }
+  });
+
   it('is carried across reconnect, so a crash after a Tower restart asks it too', async () => {
     const socketDir = tmpDir();
     let capturedPty: MockPty | null = null;
