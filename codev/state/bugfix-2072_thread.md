@@ -56,3 +56,14 @@ trees), regression test `packages/codev/src/__tests__/bugfix-2072-framework-faul
   on `spec-2041-harness-checks.test.ts` (timeouts, and a `codev doctor` output-parse assertion),
   different cases than run 1. Passes alone. Load average ~20 throughout. Reported to the
   architect as flaky; left running.
+
+## PR (2026-12-04)
+
+- Porch `tests` check passed on its third run (load still ~20). Architect: if a rerun fails on
+  load again, wait in a background task for 1-min load < 10 (check each minute, 40-min cap),
+  then run once. Flakes are on #2076.
+- PR #2080 opened. CMAP: codex APPROVE (no issues), claude APPROVE (non-blocking: R10 needs owner
+  sign-off; `optional: true` on e2e_tests is unread by porch, so the check now blocks despite
+  the label, suggested as a follow-up, out of scope here; 60s timeout around three npm spawns).
+- Targeted Windows run of the new test: 55/55 pass (actions run 47301555673).
+- PR CI all green on db8a803c5.
