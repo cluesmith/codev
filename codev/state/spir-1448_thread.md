@@ -42,3 +42,19 @@ word, spec NOT to be changed until then): cleanup never deletes the remote branc
 merge-time-head logic), and keep `--keep-worktree`.
 Plan note from architect: `git worktree list --porcelain` prints a lock reason C-quoted (JSON comes
 back with escaped quotes) — the hold reader must unquote; test a reason holding quotes and a backslash.
+
+## 2026-12-04 — Spec approved, plan written
+
+Owner approved the spec at 19:10 UTC with one cut ("approve-lean"): `afx cleanup` never deletes
+the remote branch (merge-time-head logic removed; success line always says `remote branch kept`).
+`--keep-worktree` stays. Spec amended (febe5168e), spec-approval recorded.
+
+Plan: four phases (hold → read-only verdict → cleanup action → docs); Windows workflow run in
+phase 3. Plan review round (codex REQUEST_CHANGES, claude COMMENT), all points taken except the
+four `codev` skill edits (cut unless the grep finds false text). Main changes: `WhoamiError.kind`
+so only "no identity" is `human`; CLI pre-flight exits become 2 via `process.exitCode`;
+`CleanupTarget.key` (worktree dir name) as the kept-folder identity for rowless targets; file-tab
+deletion kept; kept-folder mismatch moved into the verdict (exit 1); classifier returns census
+entries (Windows job teardown); `killShellperProcesses` / `hasUncommittedChanges` keep their
+contracts so existing suites pass unchanged; non-global UNPRINTABLE; detached HEAD exit 2.
+Porch force-advanced to plan-approval after the one round, as the trial intends.
