@@ -22,3 +22,15 @@ Decisions taken in the spec draft:
 - `--force` waives part 1 only. New `--keep-worktree` for "stop session, keep folder".
 - Left-behind worktrees reachable via selector fallback to registered `.builders/<dir>` worktrees.
 - Folds in #1713, #1721, #1545, #1445 (same command, fix in place).
+
+### Spec review round (codex + claude, both REQUEST_CHANGES) — addressed, at spec-approval gate
+
+Valid points taken: kept-folder re-run trap (record file beside the folder), resume when the
+worktree is already gone, verify-before-deregister ordering, honest race guarantee (residual
+stated), no-`origin` repos (fail fast, named), submodules (part 2 reason), process cwd is new
+capability with fail-closed 15 s read, hold `by` = `architect:<name>`|`human`, argv-only git,
+one keep-list definition, branch always from `git worktree list`, exit codes 0/1/2.
+Rebutted: "ignored node_modules blocks non-force removal" (verified false in scratch repo);
+"missing template sections" (older template). Verified GitHub `headRefOid` is frozen at merge
+(PR #2079: 2e005f6 vs live tip d40de28) but guarded with merge-commit second parent anyway.
+Porch went straight to spec-approval after one round, as the trial intends.
