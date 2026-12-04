@@ -1,0 +1,24 @@
+# spir-1448 thread — afx cleanup: gate removal on completion + hold
+
+## 2026-12-04 — Specify
+
+Brief: the owner's ruling on #1448 (2026-12-04, "build it, with the hold"). The four-part rule and the
+hold are decided; the spec settles the "For the spec to settle" list. Project is in the owner's
+review trial (one spec round, one plan round; architect placed `.codev/config.local.json` and
+`.codev/protocols/spir/protocol.json` untracked in the worktree — not to be committed or touched).
+Testing only in scratch repos and scratch agent-farm state.
+
+Decisions taken in the spec draft:
+- Hold = `git worktree lock` with a JSON reason (`codevHold`, `by`, `at`, `reason`). Chosen over a
+  global.db row or a marker file because git itself honours it (`remove --force` refuses, prune
+  skips) and a builder's `git clean`/`stash -u` cannot remove it. Verified in a scratch repo: a
+  locked worktree refuses `git worktree remove --force`; `git worktree list` shows `locked`.
+- Cleanup = read-only evaluation of all four parts (every reason printed), then action only if all
+  pass; refusal changes nothing (session + row stay). Re-check after stopping the session; non-force
+  `git worktree remove` after deleting spawn's scaffold (verified: ignored files don't block, untracked do).
+- Part 2 shares `codev check worktree`'s data checks (refactor, not a copy), ignoring `check.skip`.
+- Remote branch kept whenever it holds a commit found nowhere else (porch post-merge bookkeeping);
+  verified `builder/air-2071` carries two such commits today.
+- `--force` waives part 1 only. New `--keep-worktree` for "stop session, keep folder".
+- Left-behind worktrees reachable via selector fallback to registered `.builders/<dir>` worktrees.
+- Folds in #1713, #1721, #1545, #1445 (same command, fix in place).
