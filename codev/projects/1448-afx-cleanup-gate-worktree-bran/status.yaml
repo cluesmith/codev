@@ -1,7 +1,7 @@
 id: '1448'
 title: afx-cleanup-gate-worktree-bran
 protocol: spir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -17,7 +17,7 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-04T18:38:24.428Z'
-updated_at: '2026-12-04T19:12:00.402Z'
+updated_at: '2026-12-04T19:12:06.933Z'
