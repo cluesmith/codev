@@ -35,3 +35,17 @@ that renders each shipped template through the real resolver. Well inside BUGFIX
 - Fix: appended `---` / heading / `{{protocol_reference}}` to all 18 files; twins byte-identical.
 - Checked by rendering a real bugfix spawn prompt from this checkout: full BUGFIX protocol.md,
   `protocol.json` expanded, no `{{` left.
+
+## PR (2026-12-04)
+
+- PR #2077. I opened it before reading the owner ruling posted on #1751, and codex round 1 caught
+  the gap: the ruling wanted a template-level "exactly one placeholder, under the heading" check
+  and a strict "no `{{`" check on the rendered prompt. Both are added. The ruling also asked for a
+  re-read of the `validateProtocol` warning: it is accurate again, so its wording is unchanged.
+- Merged origin/main (12 behind, no overlap with changed files).
+- Final CMAP on head 45eab26: claude APPROVE. Codex REQUEST_CHANGES, on commit subjects only
+  (porch's `chore(porch):` commits and the merge). I declined: that is porch's standard format on
+  main, and renaming needs a force-push.
+- Lesson for next time: read the issue's comments, not only its body, before opening a PR. The
+  owner ruling was there.
+- `pr` gate pending human approval.
