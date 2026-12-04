@@ -1,0 +1,18 @@
+id: bugfix-1751
+title: skeleton-builder-prompt-md-tem
+protocol: bugfix
+phase: pr
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-04T08:20:47.004Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-04T10:12:52.947Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-04T07:54:05.247Z'
+updated_at: '2026-12-04T10:12:52.948Z'
+pr_ready_for_human: false
