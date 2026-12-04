@@ -67,3 +67,9 @@ trees), regression test `packages/codev/src/__tests__/bugfix-2072-framework-faul
   the label, suggested as a follow-up, out of scope here; 60s timeout around three npm spawns).
 - Targeted Windows run of the new test: 55/55 pass (actions run 47301555673).
 - PR CI all green on db8a803c5.
+- Architect review of #2080: with no package.json the bare `--if-present` command exits 254, so
+  every non-Node adopter would hit a new failing check at the PR phase on upgrade. Check is now
+  `if [ -f package.json ]; then npm run test:e2e --if-present; else echo 'e2e tests skipped (no
+  package.json)'; fi` in all six files; test gains the no-package.json case (passes, notice
+  printed; fails on the bare command). PR body updated. Not re-run through CMAP (small, asked
+  for by the architect).
