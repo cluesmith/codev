@@ -41,6 +41,7 @@ import {
   isIdentityRefused,
   isShellperPidReused,
   type CrashLoopFallback,
+  type CrashRelaunch,
   type FreshLaunch,
   type ReconnectRestartOptions,
   type SessionManager,
@@ -705,8 +706,7 @@ export function resolveSiteManagerLaunch(opts: {
     const fallbackSessionId = crypto.randomUUID();
     const fresh = withRole(shell, [...baseArgs, ...session.newSessionArgs(fallbackSessionId)], role, home);
     return {
-      args: [...baseArgs, ...session.resumeArgs(storedSessionId!)],
-      env: {},
+      ...resumeLaunch(shell, session, storedSessionId!),
       sessionId: storedSessionId,
       resumed: true,
       fallback: { args: fresh.args, env: fresh.env, sessionId: fallbackSessionId },
@@ -714,6 +714,16 @@ export function resolveSiteManagerLaunch(opts: {
   }
   const sessionId = crypto.randomUUID();
   return { ...withRole(shell, [...baseArgs, ...session.newSessionArgs(sessionId)], role, home), sessionId, resumed: false };
+}
+
+/** The launch that resumes conversation `sessionId`: no role, the conversation holds it. */
+function resumeLaunch(
+  shell: SiteManagerShell,
+  session: NonNullable<SiteManagerShell['harness']['session']>,
+  sessionId: string,
+): { args: string[]; env: Record<string, string> } {
+  const { baseArgs } = splitCommand(shell.command);
+  return { args: [...baseArgs, ...session.resumeArgs(sessionId)], env: {} };
 }
 
 function persistSessionId(sessionId: string | null, harness: string, log: Log): void {
@@ -761,6 +771,32 @@ function freshLaunchFor(shell: SiteManagerShell, home: string, role: { content: 
 }
 
 /**
+ * #2066: a failing exit (a crash or a kill) resumes the recorded conversation once it exists,
+ * since the harness refuses a replayed `--session-id` then; until it exists the current args
+ * stand. The id is read at each exit, because the clean-exit rerun and the crash-loop fallback
+ * record the conversation they start. A failed read is logged and keeps the current args.
+ */
+function crashRelaunchFor(shell: SiteManagerShell, home: string, baseEnv: Record<string, string>, log: Log): CrashRelaunch {
+  return {
+    next: () => {
+      const session = shell.harness.session;
+      if (!session) return null;
+      let sessionId: string | null;
+      try {
+        sessionId = getSiteManagerRecord()?.sessionId ?? null;
+      } catch (err) {
+        log('WARN', `Site Manager crash relaunch could not read its conversation id (${(err as Error).message}); relaunching with the current args`);
+        return null;
+      }
+      if (!sessionId || !sessionIsOwned(shell, sessionId, home)) return null;
+      log('INFO', `Site Manager exited abnormally; resuming session ${sessionId.slice(0, 8)}… in ${home}`);
+      const resume = resumeLaunch(shell, session, sessionId);
+      return { args: resume.args, env: { ...baseEnv, ...resume.env } };
+    },
+  };
+}
+
+/**
  * The restart options for a reconnected Site Manager: when its harness exits, the shellper
  * reruns it resuming the stored conversation (no live-holder check: the holder at this point
  * is its own child, as for architects), with the crash-loop fallback and, when asked, the
@@ -788,6 +824,7 @@ export function buildSiteManagerRestartOptions(opts: {
     maxRestarts: MAX_RESTARTS,
   };
   if (opts.includeFreshLaunch) restart.freshLaunch = freshLaunchFor(shell, home, role, baseEnv, log);
+  restart.crashRelaunch = crashRelaunchFor(shell, home, baseEnv, log);
   const crashLoopFallback = crashLoopFallbackFor(launch, baseEnv, shell, log);
   if (crashLoopFallback) restart.crashLoopFallback = crashLoopFallback;
   return restart;
@@ -1076,6 +1113,7 @@ async function spawnSiteManager(deps: SiteManagerDeps, shell: SiteManagerShell):
     env,
     crashLoopFallback: crashLoopFallbackFor(launch, baseEnv, shell, deps.log),
     freshLaunch: freshLaunchFor(shell, home, role, baseEnv, deps.log),
+    crashRelaunch: crashRelaunchFor(shell, home, baseEnv, deps.log),
     ...defaultSessionOptions({ restartOnExit: true, restartDelay: RESTART_DELAY_MS, maxRestarts: MAX_RESTARTS }),
   });
   // From here on a failure must not leave a shellper running untracked: the next start would

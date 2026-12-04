@@ -32,6 +32,7 @@ import {
   resolveArchitectLaunch,
   siblingRegistrationIsLive,
   buildArchitectCrashLoopFallback,
+  buildArchitectCrashRelaunch,
   buildArchitectFreshLaunch,
   persistableCommand,
   logSessionIdentity,
@@ -697,6 +698,15 @@ export async function launchInstance(workspacePath: string): Promise<{ success: 
                 baseEnv: cleanEnv,
                 log: _deps.log,
               }),
+              // Issue #2066: a crash or kill resumes the conversation once it
+              // exists; replaying a fresh launch's `--session-id` is refused then.
+              crashRelaunch: buildArchitectCrashRelaunch({
+                workspacePath: resolvedPath,
+                architectName: DEFAULT_ARCHITECT_NAME,
+                baseArgs: cmdParts.slice(1),
+                baseEnv: cleanEnv,
+                log: _deps.log,
+              }),
               ...defaultSessionOptions({ restartOnExit: true, restartDelay: 2000, maxRestarts: 50 }),
             });
 
@@ -1227,6 +1237,14 @@ export async function addArchitect(
         // Issue #1264: see the `main` launch path — same rule for siblings,
         // built from baseArgs so a `--resume` can never leak into the rerun.
         freshLaunch: buildArchitectFreshLaunch({
+          workspacePath: resolvedPath,
+          architectName: name,
+          baseArgs: cmdParts.slice(1),
+          baseEnv: cleanEnv,
+          log: _deps.log,
+        }),
+        // Issue #2066: see the `main` launch path.
+        crashRelaunch: buildArchitectCrashRelaunch({
           workspacePath: resolvedPath,
           architectName: name,
           baseArgs: cmdParts.slice(1),

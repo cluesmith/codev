@@ -106,6 +106,22 @@ export interface FreshLaunch {
   next: () => { args: string[]; env?: Record<string, string> } | { stop: true } | null;
 }
 
+/**
+ * Issue #2066: how to relaunch the harness after a *failing* exit (a crash or
+ * a kill), asked again on every failing exit.
+ *
+ * A launch that pins a new conversation id is refused by its harness once that
+ * conversation exists: Claude rejects `--session-id <id>` after the first
+ * message and accepts only `--resume <id>`. Whether the conversation exists is
+ * known only at exit time, so the caller decides then. This layer stays
+ * agnostic of what the args mean.
+ *
+ * Returning null means "relaunch with the args as they stand".
+ */
+export interface CrashRelaunch {
+  next: () => { args: string[]; env?: Record<string, string> } | null;
+}
+
 export interface CreateSessionOptions {
   sessionId: string;
   command: string;
@@ -120,6 +136,7 @@ export interface CreateSessionOptions {
   restartResetAfter?: number;
   crashLoopFallback?: CrashLoopFallback;
   freshLaunch?: FreshLaunch;
+  crashRelaunch?: CrashRelaunch;
 }
 
 /**
@@ -159,6 +176,7 @@ export interface ReconnectRestartOptions {
   restartResetAfter?: number;
   crashLoopFallback?: CrashLoopFallback;
   freshLaunch?: FreshLaunch;
+  crashRelaunch?: CrashRelaunch;
 }
 
 /**
@@ -775,6 +793,9 @@ export class SessionManager extends EventEmitter {
         // after a Tower restart relaunch INTO the conversation the user just
         // quit — the exact thing the fix exists to prevent.
         freshLaunch: restartOptions?.freshLaunch,
+        // #2066: carried for the same reason — a clean-exit rerun after a Tower
+        // restart pins a new conversation id, which a later crash must resume.
+        crashRelaunch: restartOptions?.crashRelaunch,
       },
       restartCount: 0,
       restartResetTimer: null,
@@ -1538,6 +1559,12 @@ export class SessionManager extends EventEmitter {
         return;
       }
 
+      // Issue #2066: a failing exit asks the caller for the relaunch args (a
+      // pinned conversation that now exists must be resumed, not re-pinned).
+      // Asked before the crash-loop check, so a #1149 fallback applied on this
+      // same exit replaces them.
+      this.applyCrashRelaunch(session, sessionId);
+
       // Issue #1149: a fast-failing process (e.g. an unresumable `--resume`
       // replayed verbatim) never lives long enough for the reset timer to
       // clear the counter, so it would burn all restarts on identical args.
@@ -1613,6 +1640,27 @@ export class SessionManager extends EventEmitter {
         this.startRestartResetTimer(session);
       }, delay);
     });
+  }
+
+  /**
+   * Issue #2066: swap the session's launch options to what the caller's
+   * `crashRelaunch` returns for this failing exit; null keeps them. A throw is
+   * logged and keeps them too: it runs inside the exit handler, where an
+   * escaped error would skip the respawn altogether.
+   */
+  private applyCrashRelaunch(session: ManagedSession, sessionId: string): void {
+    const relaunch = session.options.crashRelaunch;
+    if (!relaunch) return;
+    let next: ReturnType<CrashRelaunch['next']>;
+    try {
+      next = relaunch.next();
+    } catch (err) {
+      this.log(`Session ${sessionId} crash relaunch failed: ${(err as Error).message}; relaunching with the current args`);
+      return;
+    }
+    if (!next) return;
+    session.options.args = next.args;
+    if (next.env) session.options.env = next.env;
   }
 
   /**
