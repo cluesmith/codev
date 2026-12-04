@@ -34,7 +34,7 @@ const CLEAN = [
 ].join('\n');
 
 function lint(text: string, options: Partial<LintOptions> = {}) {
-  return lintDecisions(text, { target: 'items', words: WORDS, pathExists: () => true, ...options });
+  return lintDecisions(text, { target: 'items', words: WORDS, linkTarget: () => 'exists', ...options });
 }
 
 /** Replace the one line of CLEAN that starts with `prefix`. */
@@ -218,7 +218,7 @@ describe('check 3: words', () => {
     ]);
     const list = parseWordList('| Do not write | Write instead |\n|:--|--|\n| `pull request` | the change |\n| a \\| b | c |\n');
     expect(list.map(w => w.entry)).toEqual(['pull request', 'a | b']);
-    expect('a  Pull\nRequest'.match(list[0].pattern)).toEqual(['Pull\nRequest']);
+    expect('a  Pull  Request'.match(list[0].pattern)).toEqual(['Pull  Request']);
 
     const errorOf = (text: string) => {
       try {
@@ -241,30 +241,36 @@ describe('check 3: words', () => {
 
 describe('check 4: links', () => {
   it('checks that a relative or /-rooted path exists, as written and decoded', () => {
-    const pathExists = vi.fn((p: string) => p !== 'decision-assets/missing.png');
+    const linkTarget = vi.fn((p: string) => (p === 'decision-assets/missing.png' ? 'missing' : 'exists') as 'missing' | 'exists');
     const text = withLine(
       '- **Links:**',
       '- **Links:** ![shot](decision-assets/missing.png) [spec](/codev/specs/my%20spec.md#goal) [top](#top) [mail](mailto:a@b.c)',
     );
-    expect(lint(text, { pathExists })).toEqual([
+    expect(lint(text, { linkTarget })).toEqual([
       { line: 7, message: expect.stringContaining('the link decision-assets/missing.png names a path that does not exist') },
     ]);
-    expect(pathExists.mock.calls.map(call => call[0])).toEqual(['decision-assets/missing.png', '/codev/specs/my spec.md']);
+    expect(linkTarget.mock.calls.map(call => call[0])).toEqual(['decision-assets/missing.png', '/codev/specs/my spec.md']);
   });
 
   it('reports a broken %-escape instead of guessing the path', () => {
-    const pathExists = vi.fn(() => true);
-    expect(lint(withLine('- **Links:**', '- **Links:** [spec](docs/100%.md)'), { pathExists })).toEqual([
+    const linkTarget = vi.fn(() => 'exists' as const);
+    expect(lint(withLine('- **Links:**', '- **Links:** [spec](docs/100%.md)'), { linkTarget })).toEqual([
       { line: 7, message: 'the link docs/100%.md has a broken %-escape; write the path as it is on disk' },
     ]);
-    expect(pathExists).not.toHaveBeenCalled();
+    expect(linkTarget).not.toHaveBeenCalled();
+  });
+
+  it('reports a link that leads outside the workspace', () => {
+    expect(lint(withLine('- **Links:**', '- **Links:** [x](../../../etc/hosts)'), { linkTarget: () => 'outside' })).toEqual([
+      { line: 7, message: 'the link ../../../etc/hosts leads outside the workspace, where the tab does not read; link to a file inside the workspace' },
+    ]);
   });
 
   it('does not check a path in a code span, or the owner\'s own question', () => {
-    const pathExists = vi.fn(() => false);
+    const linkTarget = vi.fn(() => 'missing' as const);
     const text = withLine('- **Links:**', '- **Links:** `[spec](missing.md)`\n- **You asked (02:05 UTC):** what about [this](missing.md)?');
-    expect(lint(text, { pathExists })).toEqual([]);
-    expect(pathExists).not.toHaveBeenCalled();
+    expect(lint(text, { linkTarget })).toEqual([]);
+    expect(linkTarget).not.toHaveBeenCalled();
   });
 
   it('needs a forge link to name a commit, in a link and as a bare URL', () => {
@@ -343,6 +349,25 @@ describe('the command: reading the file, the config and the word list', () => {
       }
     },
   );
+
+  it('holds links to the workspace as the tab does: by .., by a /-rooted .., and through a symlink', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'outside.md'), '');
+    write('codev/state/inside.md', '');
+    fs.symlinkSync(path.join(tmpDir, 'outside.md'), path.join(workspace, 'codev', 'state', 'escape.md'));
+    write(
+      'item.md',
+      withLine('- **Links:**', '- **Links:** [a](../../../outside.md) [b](/../outside.md) [c](escape.md) [d](inside.md) [e](/) [f](inside.md/x)'),
+    );
+    const report = await lintDecisionsFile({ file: 'item.md', workspaceRoot: workspace, cwd: workspace });
+    expect(report.lines.filter(line => line.includes('leads outside the workspace')).map(line => line.split(' ')[3])).toEqual([
+      '../../../outside.md',
+      '/../outside.md',
+      'escape.md',
+    ]);
+    // A path that runs on past a file (ENOTDIR) is a missing path, a finding, not a failure.
+    expect(report.lines.filter(line => line.includes('names a path that does not exist')).map(line => line.split(' ')[3])).toEqual(['inside.md/x']);
+    expect(report.toFix).toBe(4);
+  });
 
   it('init refuses to write the word list through a symlink that leaves the workspace', async () => {
     fs.mkdirSync(path.join(tmpDir, 'elsewhere'));

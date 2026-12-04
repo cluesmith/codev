@@ -1014,9 +1014,9 @@ afx decisions lint item.md && <post>   # posts only a clean item
 It checks:
 
 - **What the tab reads,** through the tab's own parser: every problem the parser reports; a heading with an id, a stamp and a question; exactly one `**Your word:**` line with at least two options, each described (on the word line or under `**Options:**`). In an item file the word line is the item's last non-blank line; in the decisions file, text under it is the owner's ruling and is not a finding.
-- **The item's shape** ([decision-protocol.md](../decision-protocol.md) section 2): the first bullet's label is `Impact`; a `Recommendation` bullet names exactly one option in backticks, the first on the word line; three or more options need a markdown table; no text between an option's backticked word and its ` = ` (the tab would not read the description).
+- **The item's shape:** the first bullet's label is `Impact`; a `Recommendation` bullet names exactly one option in backticks, the first on the word line; three or more options need a markdown table; no text between an option's backticked word and its ` = ` (the tab would not read the description).
 - **Words,** from `codev/resources/decision-words.md`: a table `| Do not write | Write instead |`. An entry is a word or phrase, matched on word boundaries whatever its case, or a regular expression written `/…/`, also matched whatever its case. Nothing inside code spans, code blocks, link targets, URLs or the owner's own `**You asked` lines is matched. The list is the project's own and grows when the owner flags a word. Without it, one line says the words check did not run, and it is not counted.
-- **Links:** a relative or `/`-rooted path, in a link or an image, must exist; it is read as the tab reads it, relative to the decisions file's folder or from the workspace root. A forge link to a file (`/blob/` or `/tree/`) must name a commit, not a branch. No network requests are made in this version: a link is never fetched.
+- **Links:** a relative or `/`-rooted path, in a link or an image, must exist inside the workspace (symlinks followed); it is read as the tab reads it, relative to the decisions file's folder or from the workspace root. A forge link to a file (`/blob/` or `/tree/`) must name a commit, not a branch. No network requests are made in this version: a link is never fetched.
 
 ---
 

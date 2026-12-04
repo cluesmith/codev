@@ -11,11 +11,12 @@
  * with the checks of `servers/decisions/lint.ts`.
  */
 
-import { promises as fsp, statSync } from 'node:fs';
+import { promises as fsp, realpathSync } from 'node:fs';
 import path from 'node:path';
 import {
   DECISION_WORDS_FILE,
   configuredDecisionsPath,
+  isInside,
   resolveDecisionsPath,
 } from '../servers/decisions/file.js';
 import { WordListError, isDecisionsFileText, lintDecisions, parseWordList, type WordEntry } from '../servers/decisions/lint.js';
@@ -94,18 +95,20 @@ async function initWordList(workspaceRoot: string): Promise<void> {
 }
 
 export async function decisionsInit(options: DecisionsInitOptions = {}): Promise<void> {
-  const workspaceRoot = options.workspaceRoot ?? getConfig().workspaceRoot;
   let result: DecisionsInitResult;
   try {
-    result = await createDecisionsFile({ ...options, workspaceRoot });
+    result = await createDecisionsFile(options);
   } catch (err) {
-    // A workspace that already has its decisions file still gets the word list.
-    if (err instanceof DecisionsFileExistsError) await initWordList(workspaceRoot);
+    // A workspace that already has its decisions file still gets the word list. The refusal
+    // stays the error init ends with; a word-list failure is reported beside it.
+    if (err instanceof DecisionsFileExistsError) {
+      await initWordList(options.workspaceRoot ?? getConfig().workspaceRoot).catch((listErr: Error) => logger.error(listErr.message));
+    }
     throw err;
   }
   const { displayPath, configuredPath } = result;
   logger.success(`Created ${displayPath}`);
-  await initWordList(workspaceRoot);
+  await initWordList(options.workspaceRoot ?? getConfig().workspaceRoot);
   if (displayPath === configuredPath) {
     logger.info('The Decisions tab appears in the dashboard within a few seconds.');
   } else {
@@ -169,7 +172,7 @@ export async function lintDecisionsFile(options: DecisionsLintOptions = {}): Pro
   const findings = lintDecisions(text, {
     target: options.file === undefined || isDecisionsFileText(text) ? 'decisions-file' : 'items',
     words,
-    pathExists: linkPath => pathExists(linkPath.startsWith('/') ? path.join(root, linkPath) : path.resolve(decisionsDir, linkPath)),
+    linkTarget: linkPath => linkTarget(root, linkPath.startsWith('/') ? path.join(root, linkPath) : path.resolve(decisionsDir, linkPath)),
   });
 
   const lines = findings.map(finding => `${display}:${finding.line}: ${finding.message}`);
@@ -178,16 +181,25 @@ export async function lintDecisionsFile(options: DecisionsLintOptions = {}): Pro
   return { lines, toFix: findings.length };
 }
 
-/** Whether `target` exists. Only its absence is false: any other failure to look throws. */
-function pathExists(target: string): boolean {
+/**
+ * Where a link leads, held to the tab's rule: inside the canonical workspace `root`, checked
+ * before the path touches the disk and again with symlinks followed. Only absence is
+ * `missing`: any other failure to look throws.
+ */
+function linkTarget(root: string, linkPath: string): 'exists' | 'missing' | 'outside' {
+  // `path.resolve` drops the trailing separator `path.join` keeps, so `/` is the root itself.
+  const target = path.resolve(linkPath);
+  const within = (candidate: string) => candidate === root || isInside(root, candidate);
+  if (!within(target)) return 'outside';
+  let canonical: string;
   try {
-    statSync(target);
-    return true;
+    canonical = realpathSync(target);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing';
     throw new Error(`Cannot check the link target ${target}: ${(err as Error).message}`);
   }
+  return within(canonical) ? 'exists' : 'outside';
 }
 
 /** The workspace's word list; null when it has none. Throws when it cannot be read or used. */

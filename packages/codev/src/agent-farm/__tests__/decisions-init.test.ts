@@ -147,6 +147,17 @@ describe('afx decisions init', () => {
     expect(log.mock.calls.map(call => call.join(' ')).join('\n')).toContain(`Created ${DECISION_WORDS_FILE}`);
   });
 
+  it('a word list init cannot write is reported beside the refusal, which stays the error', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fs.mkdirSync(path.join(workspace, 'codev', 'state'), { recursive: true });
+    fs.writeFileSync(path.join(workspace, DEFAULT_DECISIONS_FILE), 'the owner rulings\n');
+    fs.mkdirSync(path.join(tmpDir, 'elsewhere'));
+    fs.symlinkSync(path.join(tmpDir, 'elsewhere'), path.join(workspace, 'codev', 'resources'));
+    await expect(decisionsInit({ workspaceRoot: workspace })).rejects.toThrow('already exists; init never replaces it');
+    expect(error.mock.calls.map(call => call.join(' ')).join('\n')).toContain(`${DECISION_WORDS_FILE} resolves outside the workspace`);
+    expect(fs.readdirSync(path.join(tmpDir, 'elsewhere'))).toEqual([]);
+  });
+
   it('a refusal for a path outside the workspace writes no word list either', async () => {
     await expect(decisionsInit({ workspaceRoot: workspace, path: '../outside.md' })).rejects.toThrow('resolves outside the workspace');
     expect(fs.existsSync(path.join(workspace, DECISION_WORDS_FILE))).toBe(false);

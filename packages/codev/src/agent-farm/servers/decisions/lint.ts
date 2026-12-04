@@ -1,5 +1,5 @@
 // Decision item lint (Issue #2071): what `afx decisions lint` reports before the hub posts
-// an item. Text in, findings out; the file system enters only through `pathExists`, so the
+// an item. Text in, findings out; the file system enters only through `linkTarget`, so the
 // tab could show the same findings later.
 //
 // Structure is the parser's (`parse.ts`, `grammar.ts`), never a second grammar. A file of
@@ -9,8 +9,8 @@
 //     `Recommendation` naming the first option, a table for three or more options, and no
 //     text between an option's word and its ` = ` on the word line;
 //   - the project's word list, matched outside code, link targets and `You asked` lines;
-//   - links: a relative or `/`-rooted path must exist, and a forge `/blob/` or `/tree/` link
-//     must name a commit. Nothing is fetched.
+//   - links: a relative or `/`-rooted path must exist inside the workspace, and a forge
+//     `/blob/` or `/tree/` link must name a commit. Nothing is fetched.
 
 import { classifyLines, type SourceLine } from './grammar.js';
 import { CONTINUATION_INDENT_RE, extractQa, optionSegments, parseDecisions, type ParsedItem } from './parse.js';
@@ -37,10 +37,12 @@ export interface LintOptions {
   /** The project's word list; null when there is none, and the words check does not run. */
   words: WordEntry[] | null;
   /**
-   * Whether a link's path exists, decoded and without its query or fragment. A path starting
-   * with `/` is read from the workspace root, any other from the decisions file's folder.
+   * Where a link's path leads, decoded and without its query or fragment: an existing file or
+   * folder inside the workspace, nothing, or outside the workspace (symlinks followed), where
+   * the tab does not read. A path starting with `/` is read from the workspace root, any
+   * other from the decisions file's folder.
    */
-  pathExists: (linkPath: string) => boolean;
+  linkTarget: (linkPath: string) => 'exists' | 'missing' | 'outside';
 }
 
 /** A word list that cannot be used: the line it is on and what is wrong. */
@@ -212,11 +214,14 @@ function checkPath(target: string, lineIndex: number, options: LintOptions, repo
     report(lineIndex, `the link ${target} has a broken %-escape; write the path as it is on disk`);
     return;
   }
-  if (!options.pathExists(linkPath)) {
+  const state = options.linkTarget(linkPath);
+  if (state === 'missing') {
     report(
       lineIndex,
       `the link ${target} names a path that does not exist (a relative path is read from the decisions file's folder, a /-rooted one from the workspace root); fix the path`,
     );
+  } else if (state === 'outside') {
+    report(lineIndex, `the link ${target} leads outside the workspace, where the tab does not read; link to a file inside the workspace`);
   }
 }
 
