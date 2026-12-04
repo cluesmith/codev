@@ -55,3 +55,18 @@ setting.
   ready line and the test waits for it. Both e2e cases fail with the config tier disabled.
 - Diff ~450 production lines (much of it comments), above the ~300 guideline: the notices and
   doctor touch every start path. Flagging in the PR.
+
+## 2026-12-04 — PR #2087
+
+- CMAP codex round 1 REQUEST_CHANGES: a recognised harness with no profile (opencode) got no start
+  notice; owner/liveness notices promised the setting for every no-profile. Fixed: own notice
+  ("no setting changes that"), both causes named in owner/liveness/Site Manager notices.
+- CMAP claude APPROVE with comments: Site Manager sender notice still offered `afx manager attach`
+  (fixed); doctor didn't expand env vars (fixed, `expandEnvVars` exported); "(claude or codex)"
+  kept on purpose: agy is not a launch harness, so naming it in architectHarness breaks launch.
+- Codex round 2: command naming a profile-less harness fell through to the launch script
+  (pre-existing; contradicts PIR #1475). Command's harness now checked before the script.
+- Codex round 3: Windows workflow not run. First run failed: #1751 template test (CRLF; landed
+  after the last green Windows run, never ran there; fixed in place with `\r?\n`) and
+  peer-pipeline backlog drain (Windows timing, flaky, untouched code; architect told). Rerun green.
+- Codex round 4 APPROVE. All CI green on 7261d22f8.
