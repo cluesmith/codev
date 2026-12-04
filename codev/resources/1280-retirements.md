@@ -502,7 +502,8 @@ disk for it.
 
 ## R10 — re-baseline air/pir pr-review.md for Bugfix #2072 (rebase and commit-rename requests)
 
-**Status: applied in the Bugfix #2072 PR; awaits the owner's sign-off at its `pr` gate.** Issue
+**Status: APPROVED by the owner, 2026-12-04, at PR #2080's `pr` gate (decision main-118, relayed
+by the architect, main). Applied in PR #2080.** Issue
 #2072 asks for the AIR change by name ("the AIR equivalents"); the PIR line carries the same
 demand and is fixed in place, named in the PR body.
 
