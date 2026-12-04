@@ -94,7 +94,7 @@ Kept .builders/air-2071 (builder-air-2071). Nothing was changed.
   - PR not merged: #2079 is OPEN
   - 3 uncommitted files: src/a.ts, src/b.ts, notes.md
   - process 4121 running from it: node dist/server.js
-  - hold set by codev:architect:streamdeck at 2026-12-04T18:00:00Z: Elgato sideload target
+  - hold set by architect:streamdeck at 2026-12-04T18:00:00Z: Elgato sideload target
 ```
 
 It then exits 1. The builder's session, registry row, worktree, local and remote branches, porch
@@ -102,36 +102,85 @@ state and mailbox are all left exactly as they were. This is a change from today
 non-bugfix worktree still loses its session and registry row. Keeping the row means a re-run, or
 `afx status`, still reaches the builder.
 
-**Action** runs in this order. Each step is checked before the next one starts.
+**Action** runs in this order. Each step is checked before the next one starts. Every git
+invocation passes its arguments as an argv array, never through a shell string. This matters
+because a hold's reason and a branch name are user text.
 
-1. Settle the kept folder. If `~/.agent-farm/kept/<workspace>/<builder-id>/` already exists,
-   cleanup stops with that reason before touching anything, as `--keep-ignored` does today.
-2. Stop the builder's own session: its recorded terminal, plus any orphaned shellper in the
-   worktree (today's #389 behaviour; see Part 3 below). Wait for those processes to exit.
-3. **Re-check before removal.** Read the hold again, the processes running from the worktree, the
-   uncommitted files and the branch tip. If anything changed since evaluation (a new file, a new
-   commit, a new process, a hold), cleanup stops: the session is already stopped, but the row,
-   worktree and branches remain. It names the change and exits 1.
-4. Copy the keep-list files out, checksum-verified (#1950's copy). This now happens on every
+1. **Settle the kept folder** (see "The kept folder" below). If a kept folder for this builder
+   exists and is not this worktree's own earlier copy, cleanup stops before touching anything.
+2. **Stop the builder's own session:** its recorded terminal, plus any orphaned shellper in the
+   worktree (today's #389 behaviour; see Part 3 below). Wait for those processes to exit, with a
+   time limit. Processes still alive at the limit make the re-check in step 3 fail.
+3. **Re-check, as close to removal as possible.** Read the hold again, the processes running from
+   the worktree, the uncommitted files and the branch tip. If anything changed since evaluation
+   (a new file, a new commit, a new process, a hold), cleanup stops. The session is already
+   stopped, but the row, worktree and branches remain. It names the change and exits 1.
+4. **Copy the keep-list files out**, checksum-verified (#1950's copy). This now happens on every
    removal. A failed copy stops cleanup with nothing removed.
-5. Delete spawn's files. These are exactly the paths classified as scaffold. A link is unlinked,
-   never followed.
-6. Remove the worktree **without** `--force`. On POSIX, git's own refusal of untracked, modified
-   or locked worktrees is a final guard against anything missed. On Windows the existing
-   link-safe directory removal runs instead, preceded by the re-check in step 3.
-7. Delete the local branch, but only if its tip is still the commit the rule judged.
-8. Apply the remote-branch rule (below).
-9. Dismiss held mail and remove the registry row (as today), clean the porch artifacts (as today),
-   prune, and refresh Tower's overview.
-10. **Verify** the post-conditions: the worktree path is gone, git no longer lists it, and the
-    local branch is gone. Only then print the success line. It names what was done to each
-    artifact, for example:
-    `Removed .builders/air-2071: worktree removed, local branch deleted, remote branch kept (2 commits made after PR #2079 merged), 6 files kept in ~/.agent-farm/kept/codev/builder-air-2071`.
-    If any post-condition fails, cleanup prints what remains and exits 1. If the worktree
-    is still on disk, it keeps the row.
+5. **Delete spawn's files.** These are exactly the paths classified as scaffold. A link is
+   unlinked, never followed.
+6. **Remove the worktree without `--force`.** Ignored files (`node_modules/`, build output) do not
+   block this; verified in a scratch repository that a worktree holding only ignored files is
+   removed by plain `git worktree remove`. On POSIX, git refuses an untracked file, a modified
+   file or a lock, and that refusal is the final guard after step 3. On Windows the existing
+   link-safe directory removal runs instead, and step 3 is the last check before it.
+7. **Delete the local branch**, but only if its tip is still the commit the rule judged.
+8. **Verify the post-conditions:** the worktree path is gone, git no longer lists it, and the local
+   branch is gone. If any fails, cleanup prints what remains, keeps the row and exits 2.
+9. **Apply the remote-branch rule** (below).
+10. **Finish:** dismiss held mail and remove the registry row (as today), call porch-state cleanup
+    unchanged (see the note below), prune, refresh Tower's overview, and only then print the
+    success line. The line names what was done to each artifact, for example:
+    `Removed .builders/air-2071: worktree removed, local branch deleted, remote branch kept (2 commits made after PR #2079 merged); kept 1 keep-list file and 5 spawn files in ~/.agent-farm/kept/codev/builder-air-2071`.
 
-The row is removed (step 9) only after the worktree and local branch are gone. So a cleanup that
-fails partway always leaves the builder reachable for a re-run (#1713, #1721).
+The row is removed (step 10) only after step 8 has verified that the worktree and local branch
+are gone. A cleanup that fails partway therefore always leaves the builder reachable for a re-run,
+and the re-run resumes (see "Resuming" below) (#1713, #1721).
+
+**What the re-check guarantees, and what it does not.** Step 3 catches anything that changed
+between evaluation and step 3. On POSIX, git's own refusal in step 6 also catches an untracked or
+modified file, or a hold, that appears after step 3. Some gaps remain uncaught: a process started
+after step 3, and on Windows a file or hold that appears after step 3. Cleanup takes no lock that
+keeps other actors out of the worktree. A worktree whose builder session cleanup has just stopped,
+and which nothing else references, is not expected to change in that window. This residual is
+recorded under Risks.
+
+**The kept folder.** It is `~/.agent-farm/kept/<workspace>/<builder-id>/`, as today. When cleanup
+copies into it, it also writes a record file beside the folder, at
+`~/.agent-farm/kept/<workspace>/<builder-id>.kept.json`. The record holds the worktree path, the
+branch, the branch tip and the time. Because it sits outside the folder, it cannot collide with a
+copied file. On a later run:
+
+- No folder: copy as normal.
+- The folder exists and its record names this worktree path and this branch tip: this is the
+  run's own earlier copy. Copy again into it, overwriting, checksum-verified.
+- Anything else (no record, or a record for another worktree or tip): stop with
+  `kept folder already exists: <path> (not from this worktree)`. Nothing is changed.
+
+What is copied: the keep-list files from Part 2's `ignored` check (ignored files matching
+`cleanup.keepIgnored`, minus dependency and build output, minus spawn's links), plus spawn's
+**regular** scaffold files (`.builder-prompt.txt`, `.builder-role.md` and the rest). Those are
+kept because they record what the builder was told. Links are never copied. The success line
+counts the two groups separately, so its keep-list count matches what `codev check worktree`
+reports.
+
+**Resuming.** When a re-run finds that part of a previous run already happened:
+
+- **The worktree is gone** (the path does not exist and `git worktree list` does not list it, or
+  lists it only as prunable and not locked). Parts 3 and 4 have nothing to judge. Cleanup prunes,
+  then judges the remaining **local branch**, if there is one, by parts 1 and 2's commits
+  condition, run against the branch tip (`--force` waives part 1 here too). It deletes the
+  branch when the condition holds. If the condition fails, it keeps the branch and the row,
+  names the reason and exits 1. Once no local branch remains, it applies the remote-branch rule,
+  removes the row and exits 0. This also serves rows whose worktree was removed by hand.
+- **A git entry is still listed as locked for a missing path.** That is still a hold. Cleanup
+  keeps the row and branch and names the hold.
+- **The kept folder already holds this worktree's earlier copy.** Covered above.
+
+**Porch state.** Today's `cleanupPorchState(builder.id, …)` matches directories named
+`<builder-id>-*`, but porch directories are `<N>-<slug>`, so the call does nothing for current
+builder ids. This spec keeps the call exactly as it is and makes no claim that porch state is
+cleaned. Changing it would start deleting files in the main checkout, which is out of scope.
 
 ### Part 1: the PR is merged
 
@@ -164,10 +213,24 @@ skipped check cannot vouch for data, so cleanup always runs `uncommitted`, `comm
 `ignored`, and reads the PR whenever part 1 is not waived. This rule is enforced by the shared
 evaluation taking an explicit "no skips" argument from cleanup.
 
-Requirements carried over from `codev check worktree`: `origin` must exist, the target must be a
-registered, non-main git worktree on a branch (not a detached HEAD), and git must be 2.29 or later
-for the commits check. When the remote cannot be read, `commits` cannot run and part 2 fails
-closed.
+Requirements carried over from `codev check worktree`:
+
+- The target must be a registered, non-main git worktree on a branch (not a detached HEAD).
+- Git must be 2.29 or later for the commits check.
+- When the remote cannot be read, `commits` cannot run and part 2 fails closed.
+
+**A repository with no `origin` remote.** Part 2 requires "every commit on the remote", so
+there is nothing to verify it against. Cleanup keeps the worktree with
+`no origin remote: cannot verify that commits are saved`. This is a deliberate fail-fast and a
+change for local-only repositories, where bugfix and task cleanup used to remove anyway. The
+remaining paths there are `--keep-worktree` and a human's hand removal after checking. No
+fallback rule is invented for that case.
+
+**Initialized submodules.** Git refuses non-force removal of a worktree that contains an
+initialized submodule, and this spec does not reintroduce `--force`. So an initialized
+submodule in the worktree is a part 2 reason, `initialized submodule <path>: remove by hand
+after checking`, reported at evaluation rather than as a late git failure. This repository has
+no submodules.
 
 ### Part 3: nothing uses the worktree
 
@@ -192,6 +255,21 @@ Platform limits:
 |---|---|---|
 | macOS, Linux | read for every process the user can read | yes |
 | Windows | only for Codev-recorded terminals: Windows does not expose another process's working directory without native code | yes |
+
+This is **new capability**. The existing process census (`lib/platform/processes.ts`) carries
+pid, ppid, rss and command line but no working directory, and on POSIX it resolves `[]` when
+`ps` fails. That reads as "no processes", which is fail-open. Part 3 must not use that
+behaviour. It needs:
+
+- **a working-directory source per platform.** On Linux, each process's `/proc/<pid>/cwd`. On
+  macOS, one `lsof` call that lists only working-directory entries (`-d cwd`) for every process.
+  A recursive scan of the worktree (`lsof +D`) is not used, because it walks `node_modules`.
+- **a read that tells "could not read" apart from "nothing found".** Processes the user cannot
+  inspect (other users') are skipped and do not count as a failure. A failed or timed-out read
+  of the table itself is a failure.
+- **a time limit.** A table read that exceeds 15 seconds fails part 3 closed
+  (`process check could not run: timed out after 15s`), and the worktree is kept. A slow
+  machine then refuses rather than guessing. This trade-off is listed under Risks.
 
 If the process table cannot be read, part 3 fails closed (`process check could not run: <why>`).
 Processes of other users that cannot be read are out of reach, as are editor windows and file
@@ -228,14 +306,19 @@ on POSIX.
 The lock reason is a single-line JSON object:
 
 ```json
-{"codevHold":1,"by":"codev:architect:streamdeck","at":"2026-12-04T18:00:00Z","reason":"Elgato sideload target"}
+{"codevHold":1,"by":"architect:streamdeck","at":"2026-12-04T18:00:00Z","reason":"Elgato sideload target"}
 ```
 
-- `by`: the setter's address as `afx whoami` gives it, or `human` when no agent identity resolves
-  (the owner in a plain terminal).
+- `by`: who set the hold, spelled `architect:<name>` (the name `afx whoami` resolves) or `human`
+  when no agent identity resolves (the owner in a plain terminal). The workspace is not part of
+  it: a hold belongs to one workspace's worktree, so the name is enough. A workspace rename or an
+  unavailable address (`addressUnavailable` in whoami) therefore never changes the spelling, and
+  never locks a setter out of their own hold.
 - `at`: ISO-8601 UTC time of setting.
 - `reason`: required. 1 to 200 characters, one line, no control characters. It is validated on
-  input because it is printed in `afx status`.
+  input because it is printed in `afx status`. Quotes, `$` and backticks are allowed. The reason
+  reaches git only as one argv element (`git worktree lock --reason <json> <path>`), never through
+  a shell.
 
 A lock whose reason is not this shape (set with plain `git worktree lock`, or empty) is a
 **foreign hold**. It blocks cleanup the same way, and is shown as `locked outside Codev: <reason>`.
@@ -248,10 +331,12 @@ A lock whose reason is not this shape (set with plain `git worktree lock`, or em
 | `afx unhold <target>` | Lifts a hold if the caller is its setter (same `by`). Otherwise refuses and names the setter, unless `--a-human-explicitly-approved-this` is given. A foreign hold always needs that flag. |
 
 `<target>` resolves exactly as cleanup's `-p` does (below), including worktrees with no registry
-row. A hold can be set at any time after spawn, on a running or deregistered builder, by an
-architect or the owner. A **builder** caller (whoami type `builder`) is refused for both
-commands, because the ruling gives the hold to architects and the owner. Like every afx command,
-both run from the main workspace root.
+row. A target with no worktree (a `shell` builder) is refused:
+`<id> has no worktree to hold`. A hold can be set at any time after spawn, on a running or
+deregistered builder, by an architect or the owner. The ruling gives the hold to those two
+alone, so a **builder** caller (whoami type `builder`) and the **Site Manager** are refused for
+both commands. `afx unhold` compares the caller's `by` spelling with the hold's, as an exact
+string. Like every afx command, both run from the main workspace root.
 
 **Architects in other workspaces.** afx resolves its workspace from where it is run, so an
 architect in another workspace has no path to this workspace's worktrees. Inside the workspace,
@@ -263,13 +348,17 @@ That is the repository's existing convention for human-gated acts.
 
 ```
 Holds:
-  .builders/pir-1463  by codev:architect:streamdeck  since 2026-12-04 18:00Z  Elgato sideload target
+  .builders/pir-1463  by architect:streamdeck  since 2026-12-04 18:00Z  Elgato sideload target
   .builders/air-1709  locked outside Codev: kept for bisect
 ```
 
-`afx status --json` gains `holds: [{ worktree, builderId|null, by|null, at|null, reason, foreign }]`.
-The owner filters (`--mine` etc.) do not hide holds. A hold matters to whoever might remove the
-worktree.
+`afx status --json` gains `holds: [{ worktree, builderId|null, by|null, at|null, reason, foreign }]`,
+plus `holdsError: string|null`. The owner filters (`--mine` etc.) do not hide holds, because a
+hold matters to whoever might remove the worktree. Holds are read with one
+`git worktree list --porcelain` call in the main checkout, which is local and needs no network.
+If that read fails, the text output says `Holds: could not be read: <why>`, and the JSON sets
+`holds: null` and `holdsError`. So a missing `Holds:` section always means there are no holds,
+never that the read failed.
 
 `--force` never waives part 4.
 
@@ -278,8 +367,20 @@ worktree.
 Cleanup deletes `origin/<branch>` only when **both** hold:
 
 - part 1 holds without `--force`, meaning the PR is merged; and
-- every commit on `origin/<branch>` is on the PR's base branch or reachable from the PR's merged
-  head. So nothing on it exists only there.
+- the live tip of `origin/<branch>` is on the PR's base branch, or is the PR's **merge-time
+  head**. In either case nothing on the branch exists only there.
+
+The **merge-time head** is the commit the PR pointed to when it was merged, never the branch's
+current tip. It is established in this order:
+
+1. If the merge commit has a second parent, that parent is the merge-time head. This is
+   forge-independent and checked with git.
+2. Otherwise (a squash or rebase merge), the forge's reported head for the merged PR. On GitHub
+   that is `headRefOid`, verified to stay frozen at merge: PR #2079's `headRefOid` is `2e005f6`
+   while `origin/builder/air-2071` has since moved on to `d40de28`.
+3. If neither can be established, or the forge's reported head cannot be shown to be merge-time
+   (a forge other than GitHub with no merge commit parent to check against), the remote branch
+   is **kept** with `remote branch kept: cannot tell the merge-time head from the live tip`.
 
 Otherwise it keeps the remote branch and says why. Two typical reasons are
 `remote branch kept: 2 commits made after PR #2079 merged (d40de28 chore(porch): 2071 PR #2079 merged, …)`
@@ -305,9 +406,15 @@ is out of scope here.
    `<protocol>-<id>[-<slug>]` for the given id (for `-i`, `bugfix-<issue>`). More than one match
    refuses and lists them.
 
+**The branch always comes from git.** For a worktree that exists, cleanup judges and deletes the
+branch `git worktree list` reports as checked out in it. The registry row's `branch` field is
+never used. (Tower's fallback in `builder-lookup` can rebuild a row with an empty branch.) For an
+already-gone worktree, the row's branch is used only if a local branch of that name exists. An
+empty or missing branch means there is no branch to judge.
+
 A worktree found through step 2 is a **left-behind worktree** with no registry row. The same
-four-part rule applies. Its branch is the one git lists for it, there is no recorded session to
-stop (orphaned shellpers in it are stopped as in Part 3), and no row is removed. A directory under
+four-part rule applies. There is no recorded session to stop (orphaned shellpers in it are stopped
+as in Part 3), and no row is removed. A directory under
 `.builders/` that git does not list as a worktree is refused (`not a git worktree; afx cleanup
 removes only worktrees`) and never deleted.
 
@@ -317,7 +424,8 @@ removes only worktrees`) and never deleted.
   row and cleans porch artifacts. It does **not** evaluate the rule and never touches the worktree
   or any branch. The worktree becomes left-behind and stays reachable through the selector
   fallback. This is today's non-bugfix behaviour, now chosen explicitly. Its main use is a held
-  worktree whose builder is finished. Combining it with `--force` is refused.
+  worktree whose builder is finished. `--force` has no effect with it, because nothing is
+  evaluated.
 - `--keep-ignored`: still accepted. Copying the keep list is now the default, so the flag only
   prints `keep-list files are always kept now; --keep-ignored is no longer needed`.
 - `--force`: waives part 1 only. It never waives part 2, a running process, an integration path
@@ -328,10 +436,18 @@ removes only worktrees`) and never deleted.
 
 ### Exit codes
 
-- `0`: the worktree and local branch were removed and verified gone. Also `0` for a `shell`
-  builder and for `--keep-worktree`.
-- `1`: anything else, meaning the rule kept the worktree, a step failed, a post-condition failed,
-  or the target could not be resolved.
+The codes follow `codev check`'s convention, so a script or a future sweep can tell a working
+refusal from a failure:
+
+- `0`: done. The worktree and local branch were removed and verified gone, or the builder was a
+  `shell`, or `--keep-worktree` ran, or a resume finished.
+- `1`: **kept by the rule.** Evaluation, the re-check, or the resume's branch judgement kept it,
+  and each reason is printed. Nothing was removed, though in the re-check case the session was
+  stopped.
+- `2`: **the command failed.** Bad arguments, a target that cannot be resolved, a refused
+  working directory, invalid configuration that prevents evaluation (as opposed to an
+  integration-path setting, which is a part 3 reason), or a removal step or post-condition that
+  failed after action began. What remains is printed.
 
 ### Documentation (both trees)
 
@@ -344,8 +460,12 @@ removes only worktrees`) and never deleted.
   - **the hold**: set `afx hold <id> --reason …` the moment a worktree becomes load-bearing, even
     after its lane is finished. Lift your own hold with `afx unhold`; lift another architect's only
     on a human's word. Name `cleanup.integrationPaths` for paths that are known in advance.
-- The `afx` skill (`.claude/skills/afx/SKILL.md`, `codev-skeleton/.claude/skills/afx/SKILL.md`,
-  `codev-skeleton/.codex/skills/afx/SKILL.md`) and the agent-farm command references
+  - The line that today recommends `afx cleanup --keep-ignored` as the remedy for
+    `REMOVABLE AFTER KEEPING` (line 109 in both copies) is rewritten: cleanup now keeps those
+    files itself.
+- The `afx` skill, in all four copies (`.claude/skills/afx/SKILL.md`, `.codex/skills/afx/SKILL.md`,
+  `codev-skeleton/.claude/skills/afx/SKILL.md`, `codev-skeleton/.codex/skills/afx/SKILL.md`),
+  and the agent-farm command references
   (`codev/resources/commands/agent-farm.md` and its skeleton twin) describe the new rule,
   `afx hold`/`afx unhold`, `--keep-worktree`, `--force`'s narrower meaning and
   `cleanup.integrationPaths`. Any other `afx cleanup` mention that states the old type-based
@@ -366,7 +486,9 @@ removes only worktrees`) and never deleted.
       folder created): PR open; PR closed unmerged; no PR; PR state unreadable; an uncommitted
       non-scaffold file; a commit on no remote branch; a keep-list symlink; a process with its
       working directory in the worktree; an `afx dev` server in the worktree; an integration
-      path resolving into it; a Codev hold; a foreign `git worktree lock`; an existing kept folder.
+      path resolving into it; a Codev hold; a foreign `git worktree lock`; a kept folder that is
+      not this worktree's own earlier copy; no `origin` remote; an initialized submodule; a
+      process table that cannot be read or times out.
 - [ ] With several failing parts, every reason is printed, not only the first.
 - [ ] `--force` removes a builder whose PR is unmerged or missing when parts 2–4 hold, and keeps
       its remote branch. `--force` does not remove a held worktree, one with a running process,
@@ -376,20 +498,33 @@ removes only worktrees`) and never deleted.
       and a left-behind worktree. `afx cleanup` then keeps the worktree, naming the hold. After
       `afx unhold <id>` by the setter, the same `afx cleanup` removes it.
 - [ ] `afx unhold` by a different identity is refused, naming the setter. With
-      `--a-human-explicitly-approved-this` it succeeds. A builder caller is refused for both
-      `afx hold` and `afx unhold`. A reason that is empty, multi-line, has control characters
-      or exceeds 200 characters is refused.
+      `--a-human-explicitly-approved-this` it succeeds. A builder caller and the Site Manager are
+      refused for both `afx hold` and `afx unhold`, and so is a target with no worktree. A
+      reason that is empty, multi-line, has control characters or exceeds 200 characters is
+      refused. A reason containing quotes, `$(…)` and backticks is stored and shown verbatim,
+      and nothing in it is executed.
+- [ ] `afx status` shows `Holds: could not be read: <why>` (JSON: `holds: null`, `holdsError`)
+      when the worktree list cannot be read.
 - [ ] A left-behind worktree (no registry row) is reached by `afx cleanup -p <dir-name>` and by
       `-p <id>`, and is removed under the same rule. A plain directory under `.builders/` that is
       not a git worktree is refused and left on disk.
 - [ ] `afx cleanup -i <n>` finds every bugfix builder `afx cleanup -p <n>` finds (#1445).
-- [ ] Remote branch: deleted when the PR is merged and all its commits are on the base or the
-      merged head. Kept, with the reason, when it carries commits made after the merge, when
-      `--force` waived part 1, or when it cannot be read.
-- [ ] A change between evaluation and removal (a file written or a hold set after evaluation,
-      simulated in tests) stops cleanup before removal, with the row kept and exit 1.
-- [ ] A removal step that fails (simulated) leaves the registry row, prints what remains, and
-      exits 1. The success line never prints over a worktree still on disk (#1713, #1721).
+- [ ] Remote branch: deleted when the PR is merged and the live tip is on the base or is the
+      merge-time head. Kept, with the reason, when it carries commits made after the merge
+      (including when a forge-reported head equals the live tip but the merge commit's second
+      parent does not), when `--force` waived part 1, when the merge-time head cannot be
+      established, or when it cannot be read.
+- [ ] A change between evaluation and the re-check (a file written, a commit made, a hold set or
+      a process started, simulated in tests) stops cleanup before removal, with the row kept and
+      exit 1.
+- [ ] A removal step that fails after action began (simulated) leaves the registry row, prints
+      what remains, and exits 2. The success line never prints over a worktree still on disk
+      (#1713, #1721).
+- [ ] Resume: after a run that copied the keep-list files and then failed, a re-run reuses its own
+      kept folder and completes. When the worktree is already gone but the row and branch remain,
+      a re-run judges and deletes the branch, removes the row and exits 0. With the branch holding
+      a commit on no remote branch, it keeps branch and row and exits 1. A row whose worktree was
+      removed by hand and which has no branch is removed with exit 0.
 - [ ] `--keep-worktree` stops the session and removes the row, leaving the worktree and branches
       untouched. The worktree is then reachable through the left-behind fallback.
 - [ ] `codev check worktree` output and exit codes are unchanged by the refactor that shares its
@@ -544,9 +679,10 @@ modified tracked file; a local commit not pushed; a keep-list symlink; `origin` 
 process whose working directory is a subdirectory of the worktree; a process whose command line
 names a file in it; a recorded `afx dev` terminal; an integration path symlinked into the
 worktree; a dangling integration symlink into it; an unreadable integration path; an invalid
-`cleanup.integrationPaths`; a Codev hold; a foreign lock; an existing kept folder. Each case
-asserts the reason text, exit 1, and that the session-stop call, row, worktree, branches and kept
-folder are untouched.
+`cleanup.integrationPaths`; a Codev hold; a foreign lock; a kept folder with no record or another
+worktree's record; no `origin` remote; an initialized submodule; a process table read that fails;
+a process table read that times out. Each case asserts the reason text, exit 1, and that the
+session-stop call, row, worktree, branches and kept folder are untouched.
 
 **Combinations**: three blockers, so three reasons are printed. `--force` with an open PR and
 clean data → removed, remote branch kept. `--force` with a hold → kept. `--force` with dirty data
@@ -556,15 +692,25 @@ clean data → removed, remote branch kept. `--force` with a hold → kept. `--f
 blockers and are stopped. A shellper owned by a live dev terminal is a blocker.
 
 **Races**: a file written, a commit made, a hold set, or a process started between evaluation and
-removal → stopped at the re-check, row kept, exit 1. With the re-check bypassed in a test,
-git's non-force removal refuses (POSIX) and cleanup reports failure without the success line.
+the re-check → stopped at the re-check, row kept, exit 1. A file written or a hold set after the
+re-check (the re-check bypassed in a test) → git's non-force removal refuses (POSIX), and cleanup
+exits 2 without the success line, with the row kept.
 
-**Partial failure**: worktree removal fails (simulated) → row kept, remaining artifacts named,
-exit 1. Local branch deletion fails → same.
+**Partial failure and resume**: worktree removal fails (simulated) → row kept, remaining artifacts
+named, exit 2; a re-run reuses the kept folder (its record matches) and completes. Local branch
+deletion fails → row kept, exit 2; a re-run takes the already-gone-worktree path and completes. A
+row whose worktree was removed by hand: with a pushed branch → branch deleted, row removed, exit 0;
+with an unpushed commit → branch and row kept, exit 1; with no branch → row removed, exit 0. A
+missing path still listed as locked → kept as a hold.
 
-**Remote branch**: merged, no extra commits → deleted. Merged with porch's post-merge commit →
-kept, reason names the commit. Squash-merged with the branch tip equal to the merged head →
-deleted. Remote unreadable → kept, reason printed.
+**Remote branch**: merge-commit merge with no extra commits → deleted. Merge-commit merge with
+porch's post-merge commit → kept, and the reason names the commit. Squash merge on a stubbed
+GitHub forge whose head equals the live tip → deleted. Squash merge where the forge reports the
+live tip as the head but a later commit exists (a forge that tracks the live ref, simulated) →
+kept. Merge-time head not establishable → kept. Remote unreadable → kept, reason printed.
+
+**Argv safety**: a hold reason and a branch name containing quotes, `$(…)` and backticks pass
+through unchanged, and nothing in them is executed.
 
 **Left-behind worktrees**: no row, finished → removed by `-p <dir>` and `-p <id>`. Two directories
 match an id → refused with both listed. A plain directory → refused, still on disk. Detached HEAD
@@ -596,6 +742,9 @@ present; command-line process detection; a held worktree is kept.
 | Remote builder branches accumulate (bugfix/task now kept) | High | Low | Visible and lossless. Porch's #1446 decides whether those commits belong on the base branch. |
 | Lock reason parsing breaks on a foreign or older format | Low | Low | Any unrecognised lock is a foreign hold, which fails closed. |
 | Concurrent `afx cleanup` runs on the same builder | Low | Low | Not coordinated. Removal happens only after evaluation and the re-check, git refuses a missing or locked worktree, and the success line requires verified post-conditions, so the second run fails without claiming success and loses nothing. |
+| Something changes after the re-check: a process started on any platform, or a file or hold set on Windows | Low | Medium | Stated, not hidden. The window is short, and the builder session has just been stopped by cleanup itself. On POSIX, git's non-force removal still refuses new files and locks. No worktree lock is taken during cleanup, because a crashed cleanup would then leave something indistinguishable from a hold. |
+| The process-table read is slow and part 3 times out (fail-closed refusal) | Low | Low | 15-second limit. The refusal names the timeout, and a re-run is safe because nothing was changed. |
+| Local-only repositories (no `origin`) can no longer remove builder worktrees through `afx cleanup` | Low | Medium | Deliberate fail-fast: part 2 cannot be verified. Named in the refusal. `--keep-worktree` still deregisters. |
 
 ## References
 
