@@ -5,6 +5,9 @@
  * the database) must end that shellper, drop its terminal and any row, and leave nothing live:
  * otherwise the shellper runs untracked and the next start makes a second Site Manager.
  * In-process, with the shellper and terminal managers as fakes and a real global.db schema.
+ *
+ * Also Bugfix #2066: the relaunch after a crash or kill resumes the recorded conversation once
+ * it exists, since Claude refuses a replayed `--session-id` then.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -44,8 +47,11 @@ vi.mock('../servers/tower-terminals.js', async (importOriginal) => {
   };
 });
 
-const { initSiteManager, shutdownSiteManager, startSiteManager, getSiteManagerStatus, getSiteManagerTerminalId, isSiteManagerTerminal } =
+const { initSiteManager, shutdownSiteManager, startSiteManager, getSiteManagerStatus, getSiteManagerTerminalId, isSiteManagerTerminal, buildSiteManagerRestartOptions } =
   await import('../servers/site-manager.js');
+const { getSiteManagerRecord } = await import('../state.js');
+const { resolveSiteManagerShell } = await import('../utils/config.js');
+const { encodeClaudeProjectDir } = await import('../utils/claude-session-discovery.js');
 
 const SHELLPER_INFO = { pid: 424_242, startTime: 1, socketPath: '/var/run/codev/sm.sock', shellperSessionId: 'shellper-sm', secret: 'k' };
 
@@ -175,5 +181,48 @@ describe('Spec 2041 — a failed Site Manager spawn is rolled back', () => {
     expect(shellper.killSession).toHaveBeenCalledTimes(1);
     expect(getSiteManagerStatus().state).toBe('running');
     expect(smRows()).toEqual([{ id: 'sm-terminal' }]);
+  });
+});
+
+describe('Bugfix #2066 — a crash or kill resumes the Site Manager\'s conversation once it exists', () => {
+  let savedProfile: string | undefined;
+  beforeEach(() => {
+    // The conversation store is found under os.homedir(): HOME on POSIX, USERPROFILE on Windows.
+    savedProfile = process.env.USERPROFILE;
+    process.env.USERPROFILE = process.env.HOME;
+  });
+  afterEach(() => {
+    if (savedProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = savedProfile;
+  });
+
+  function writeConversation(cwd: string, id: string): void {
+    const dir = path.join(process.env.HOME!, '.claude', 'projects', encodeClaudeProjectDir(cwd));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${id}.jsonl`), `{"sessionId":"${id}"}\n`);
+  }
+
+  it('the first launch pins --session-id; its relaunch keeps it until the conversation exists, then resumes', async () => {
+    await startSiteManager();
+    const opts = shellper.createSession.mock.calls[0][0] as {
+      args: string[];
+      cwd: string;
+      crashRelaunch: { next: () => { args: string[] } | null };
+    };
+    const id = getSiteManagerRecord()!.sessionId!;
+    expect(opts.args.slice(0, 2)).toEqual(['--session-id', id]);
+
+    expect(opts.crashRelaunch.next()).toBeNull();
+    writeConversation(opts.cwd, id);
+    expect(opts.crashRelaunch.next()!.args).toEqual(['--resume', id]);
+  });
+
+  it('the restart options for a reconnected Site Manager carry it too', async () => {
+    await startSiteManager();
+    const shell = resolveSiteManagerShell({}, process.execPath);
+    const restart = buildSiteManagerRestartOptions({
+      shell, home: (shellper.createSession.mock.calls[0][0] as { cwd: string }).cwd, towerPort: undefined, includeFreshLaunch: false, log,
+    });
+    expect(restart.crashRelaunch).toBeDefined();
   });
 });

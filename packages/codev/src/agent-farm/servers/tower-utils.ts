@@ -18,7 +18,7 @@ import { getArchitectHarness } from '../utils/config.js';
 import { RetiredHarnessError, type HarnessProvider } from '../utils/harness.js';
 import { resolveLifecycleReporterInjection } from '../utils/lifecycle-reporter.js';
 import { getArchitectByName, setArchitectSessionId } from '../state.js';
-import type { CrashLoopFallback, FreshLaunch, ReconnectRestartOptions } from '../../terminal/session-manager.js';
+import type { CrashLoopFallback, CrashRelaunch, FreshLaunch, ReconnectRestartOptions } from '../../terminal/session-manager.js';
 import { cmdlineHoldsSession } from './architect-session-holder.js';
 import { isWindows } from '../../lib/platform.js';
 import { isHostPathUnder } from '../../lib/host-paths.js';
@@ -396,6 +396,11 @@ export interface ArchitectLaunchFallback {
   sessionId: string;
 }
 
+/** Issue #1149's emergency hatch: `CODEV_SKIP_RESUME=1` forces every architect launch fresh. */
+function skipResumeRequested(): boolean {
+  return process.env['CODEV_SKIP_RESUME'] === '1';
+}
+
 export function resolveArchitectLaunch(opts: {
   workspacePath: string;
   name: string;
@@ -430,7 +435,7 @@ export function resolveArchitectLaunch(opts: {
   // existence check but is unresumable in practice (corrupted transcript),
   // restarting Tower with CODEV_SKIP_RESUME=1 forces every architect to a
   // fresh launch without waiting for the automatic crash-loop fallback.
-  const skipResume = process.env['CODEV_SKIP_RESUME'] === '1';
+  const skipResume = skipResumeRequested();
 
   // 2. Resume the persisted conversation (role injection skipped) — but only
   // when the session still exists on disk for this workspace (Issue #1145: a
@@ -450,10 +455,8 @@ export function resolveArchitectLaunch(opts: {
       [...baseArgs, ...harness.session.newSessionArgs(fallbackSessionId)],
       workspacePath,
     );
-    const reporter = lifecycleReporterLaunch(harness);
     return {
-      args: [...baseArgs, ...harness.session.resumeArgs(storedSessionId), ...reporter.args],
-      env: reporter.env,
+      ...architectResumeLaunch(harness, harness.session, baseArgs, storedSessionId),
       sessionId: storedSessionId,
       resumed: true,
       fallback: { args: fresh.args, env: fresh.env, sessionId: fallbackSessionId },
@@ -464,6 +467,22 @@ export function resolveArchitectLaunch(opts: {
   const sessionId = crypto.randomUUID();
   const built = buildArchitectArgs([...baseArgs, ...harness.session.newSessionArgs(sessionId)], workspacePath);
   return { ...built, sessionId, resumed: false };
+}
+
+/**
+ * The args and env that resume conversation `sessionId`, for both the launch-time
+ * resume above and the #2066 crash relaunch. No role injection: the conversation
+ * already holds the role. Spec 1595's reporter is applied here, since this
+ * bypasses `buildArchitectArgs`.
+ */
+function architectResumeLaunch(
+  harness: HarnessProvider,
+  session: NonNullable<HarnessProvider['session']>,
+  baseArgs: string[],
+  sessionId: string,
+): { args: string[]; env: Record<string, string> } {
+  const reporter = lifecycleReporterLaunch(harness);
+  return { args: [...baseArgs, ...session.resumeArgs(sessionId), ...reporter.args], env: reporter.env };
 }
 
 /**
@@ -617,6 +636,55 @@ export function buildArchitectFreshLaunch(opts: {
 }
 
 /**
+ * Issue #2066: the relaunch factory a shellper session asks on every *failing*
+ * exit (a crash or a kill) of an architect's harness.
+ *
+ * A launch that pins a new conversation (`--session-id <id>`) cannot be replayed
+ * once that conversation has a message: Claude refuses the id as already in use,
+ * and the restart loop spends its whole budget on the refusal. So each failing
+ * exit resumes the architect's conversation when the harness confirms it exists
+ * (the #1145 ownership check `resolveArchitectLaunch` uses), and otherwise keeps
+ * the current args: a pinned id with no conversation yet is still accepted.
+ *
+ * The conversation is the one on the architect row, read at each exit rather
+ * than fixed at launch: the #1264 clean-exit rerun and the #1149 crash-loop
+ * fallback persist the id they start there, so the row names the conversation
+ * the harness is running. A failed read is logged and keeps the current args.
+ *
+ * No #1224 live-holder check, deliberately, as in `resolveArchitectRestart`: the
+ * holder of this conversation was the child that just exited.
+ */
+export function buildArchitectCrashRelaunch(opts: {
+  workspacePath: string;
+  architectName: string;
+  baseArgs: string[];
+  baseEnv: Record<string, string>;
+  /** Test seam: pins the home dir the ownership check resolves the session store under. */
+  homeDir?: string;
+  log: (level: 'INFO' | 'ERROR' | 'WARN', message: string) => void;
+}): CrashRelaunch {
+  const { workspacePath, architectName, baseArgs, baseEnv, homeDir, log } = opts;
+  return {
+    next: () => {
+      let harness: HarnessProvider;
+      let sessionId: string | null;
+      try {
+        harness = getArchitectHarness(workspacePath);
+        sessionId = getArchitectByName(workspacePath, architectName)?.sessionId ?? null;
+      } catch (err) {
+        log('WARN', `Architect '${architectName}' crash relaunch could not resolve its harness or conversation (${err instanceof Error ? err.message : err}); relaunching with the current args in ${workspacePath}`);
+        return null;
+      }
+      if (!harness.session || !sessionId) return null;
+      if (!sessionIsOwned(harness, sessionId, workspacePath, homeDir)) return null;
+      log('INFO', `Resuming architect '${architectName}' session ${sessionId.slice(0, 8)}… after a failing exit in ${workspacePath}`);
+      const resume = architectResumeLaunch(harness, harness.session, baseArgs, sessionId);
+      return { args: resume.args, env: { ...baseEnv, ...resume.env } };
+    },
+  };
+}
+
+/**
  * Issue #832 / #1149 / #1264 / #1338: resolve the shellper auto-restart options for
  * an architect session being reconciled at startup or reconnected on the fly.
  * Consolidates the two previously-duplicated blocks in tower-terminals.ts;
@@ -646,10 +714,22 @@ export function buildArchitectReconnectRestartOptions(opts: {
   const baseArgs = cmdParts.slice(1);
   try {
     // Issue #832: revive the same conversation on auto-restart via the stored id.
-    const { args: architectArgs, env: harnessEnv, resumed, storedSessionId, fallback } =
+    const { args: architectArgs, env: harnessEnv, sessionId, resumed, storedSessionId, fallback } =
       resolveArchitectRestart(workspacePath, architectName, baseArgs);
     if (resumed && storedSessionId) {
       log('INFO', `Resuming architect '${architectName}' session ${storedSessionId.slice(0, 8)}… on shellper restart in ${workspacePath}`);
+    }
+    // Issue #2066: the crash relaunch below resumes the conversation on the row. Under
+    // the #1149 hatch the row must name the fresh id baked here, or the first crash
+    // would resume the conversation the operator asked to skip. Without the hatch a
+    // fresh bake means the stored conversation has no file yet, and the reconnected
+    // harness may still be the one that writes it, so its id stays on the row.
+    if (skipResumeRequested() && sessionId && sessionId !== storedSessionId) {
+      try {
+        setArchitectSessionId(workspacePath, architectName, sessionId);
+      } catch (err) {
+        log('WARN', `Failed to persist the fresh session id for architect '${architectName}' under CODEV_SKIP_RESUME: ${err instanceof Error ? err.message : err}`);
+      }
     }
     const restartOptions: ReconnectRestartOptions = {
       command,
@@ -666,6 +746,11 @@ export function buildArchitectReconnectRestartOptions(opts: {
         workspacePath, architectName, baseArgs, baseEnv: cleanEnv, log,
       });
     }
+    // Issue #2066: a failing exit resumes the row's conversation once it exists
+    // (after a clean-exit rerun the harness runs a newly pinned id).
+    restartOptions.crashRelaunch = buildArchitectCrashRelaunch({
+      workspacePath, architectName, baseArgs, baseEnv: cleanEnv, log,
+    });
     // Issue #1149: degrade a fast-failing resume to a fresh launch.
     if (resumed && storedSessionId && fallback) {
       restartOptions.crashLoopFallback = buildArchitectCrashLoopFallback({

@@ -3,8 +3,8 @@
 //
 // Claude Code automatically persists every interactive session to
 //   ~/.claude/projects/<encoded-cwd>/<session-uuid>.jsonl
-// where the encoding replaces both '/' and '.' in the absolute path with '-'
-// (on Windows, every character that is not [A-Za-z0-9], see below).
+// where the encoding replaces every character of the absolute path that is not
+// [A-Za-z0-9] with '-' (see encodeClaudeProjectDir for the measured rule).
 // We use the newest jsonl by mtime as a stand-in for "the last conversation
 // that ran in this directory" so reviving a dead builder can resume via
 // `claude --resume <uuid>` without any spawn-time bookkeeping.
@@ -21,26 +21,58 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { isWindows } from '../../lib/platform.js';
 
 const JSONL_EXT = '.jsonl';
 
+/** Longest encoded name Claude Code keeps whole; a longer one is cut and given a hash. */
+const CLAUDE_PROJECT_DIR_MAX = 200;
+
 /**
- * Encode an absolute path to the directory name Claude uses under
- * ~/.claude/projects/. The scheme is: replace every '/' and '.' with '-'.
+ * Encode an absolute path to the directory name Claude Code uses under
+ * ~/.claude/projects/. One rule on every platform (Issue #2066), as measured
+ * with the real binary (Claude Code 2.1.336, macOS, isolated HOME, 2026-12-03):
  *
- * Example: '/Users/x/repos/foo/.builders/pir-1' → '-Users-x-repos-foo--builders-pir-1'
+ *   1. The path is NFC-normalized: a decomposed 'é' (e + U+0301) maps like the
+ *      precomposed one.
+ *   2. Every UTF-16 code unit that is not [A-Za-z0-9] becomes '-': non-ASCII
+ *      letters included, and an astral character (two code units) becomes '--'.
+ *   3. A result longer than 200 characters keeps its first 200 and gains '-'
+ *      plus the base-36 absolute value of a 32-bit string hash of the
+ *      normalized path (step 1's output, before step 2): `hash * 31 + unit`
+ *      over its UTF-16 code units, wrapped to a signed 32-bit integer. This
+ *      hash is reverse-engineered: it reproduces the three over-200 folder
+ *      names Claude Code 2.1.336 wrote, and nothing more is known of it. If a
+ *      later release hashes differently, the folder computed here is absent,
+ *      which every caller reads as "no stored conversation" (a fresh launch),
+ *      never as an error.
  *
- * On Windows (Spec 1658) Claude replaces every character that is not
- * [A-Za-z0-9], so the drive colon and backslashes become '-' too:
- * 'C:\Users\x\repo' → 'C--Users-x-repo'. Without this the raw drive path
- * lands inside the directory name and no stored session ever verifies.
+ * Measured, last path segment → its encoding:
+ *   'u_s' → 'u-s'   's p' → 's-p'   'p+p' → 'p-p'   'a@b' → 'a-b'
+ *   'cé' (NFC) → 'c-'   'dé' (NFD) → 'd-'   'über' → '-ber'   '漢x' → '-x'
+ *   'x😀y' → 'x--y'   "t~(h#)%=,'q" → 't--h------q'   'Ab-9.Z' → 'Ab-9-Z'
+ *   'u_s sp+p@aé' → 'u-s-sp-p-a-'
+ *   a 200-character encoding is kept whole; at 201 it is cut to 200 + '-9glovy'.
+ *
+ * Before #2066 the POSIX branch replaced only '/' and '.', so a workspace path
+ * holding any other such character never found its conversations. A path of
+ * only letters, digits, '/', '.' and '-' (at most 200 characters) maps exactly
+ * as before. Windows (Spec 1658) already replaced every non-[A-Za-z0-9]
+ * character: 'C:\Users\x\repo' → 'C--Users-x-repo'.
  */
 export function encodeClaudeProjectDir(absolutePath: string): string {
-  if (isWindows()) {
-    return absolutePath.replace(/[^A-Za-z0-9]/g, '-');
+  const normalized = absolutePath.normalize('NFC');
+  const encoded = normalized.replace(/[^A-Za-z0-9]/g, '-');
+  if (encoded.length <= CLAUDE_PROJECT_DIR_MAX) return encoded;
+  return `${encoded.slice(0, CLAUDE_PROJECT_DIR_MAX)}-${Math.abs(pathHash(normalized)).toString(36)}`;
+}
+
+/** `hash * 31 + unit` over the UTF-16 code units, wrapped to signed 32 bits (step 3 above). */
+function pathHash(value: string): number {
+  let hash = 0;
+  for (let i = 0; i < value.length; i++) {
+    hash = ((hash << 5) - hash + value.charCodeAt(i)) | 0;
   }
-  return absolutePath.replace(/[/.]/g, '-');
+  return hash;
 }
 
 export function getClaudeProjectDir(absolutePath: string): string {
