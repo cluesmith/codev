@@ -1,0 +1,14 @@
+id: '2070'
+title: decision-items-impact-first-th
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-04T08:06:47.307Z'
+updated_at: '2026-12-04T08:06:47.309Z'
