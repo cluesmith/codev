@@ -17,6 +17,7 @@ If the baked decisions themselves contradict each other, do not pick one — `RE
 - **Technical approach** — the approach is sound, the right files/modules are targeted, and no obviously better approach is being missed.
 - **Testability** — each phase has clear test criteria and the spec's edge cases are addressable.
 - **Risk** — blockers and cross-system dependencies are identified; the plan is realistic given the constraints.
+- **What can be cut** — name any phase, mechanism or test the spec does not require, and say what would be lost by cutting it.
 
 The spec is already approved — do not re-litigate spec decisions. Judge the plan as a guide a builder can follow successfully; verify referenced file paths look accurate.
 

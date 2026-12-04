@@ -1,0 +1,22 @@
+id: '2063'
+title: spec-and-plan-reviewers-ask-wh
+protocol: air
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-03T23:27:26.024Z'
+    approved_at: '2026-12-04T01:38:23.144Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-03T22:58:57.719Z'
+updated_at: '2026-12-04T01:38:57.479Z'
+pr_ready_for_human: false
+pr_history:
+  - phase: verified
+    pr_number: 2064
+    branch: builder/air-2063
+    created_at: '2026-12-04T01:38:57.473Z'
