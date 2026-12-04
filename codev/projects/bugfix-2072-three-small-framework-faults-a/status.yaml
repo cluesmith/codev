@@ -1,7 +1,7 @@
 id: bugfix-2072
 title: three-small-framework-faults-a
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-04T08:06:57.903Z'
-updated_at: '2026-12-04T10:13:34.512Z'
+updated_at: '2026-12-04T10:13:41.057Z'
 pr_history:
   - phase: pr
     pr_number: 2080
