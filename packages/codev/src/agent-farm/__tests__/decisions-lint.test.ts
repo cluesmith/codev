@@ -273,6 +273,16 @@ describe('check 4: links', () => {
     ]);
   });
 
+  it('reads ]( as a link only after an unescaped [ that opens its text', () => {
+    const linkTarget = vi.fn(() => 'missing' as const);
+    const text = withLine('- **Links:**', '- **Links:** \\[example](missing.md), see ](missing.md), [a \\] b](found.md), [[x]](nested.md)');
+    expect(lint(text, { linkTarget }).map(f => f.message)).toEqual([
+      expect.stringContaining('the link found.md names a path that does not exist'),
+      expect.stringContaining('the link nested.md names a path that does not exist'),
+    ]);
+    expect(linkTarget.mock.calls.map(call => call[0])).toEqual(['found.md', 'nested.md']);
+  });
+
   it('reports a broken %-escape instead of guessing the path', () => {
     const linkTarget = vi.fn(() => 'exists' as const);
     expect(lint(withLine('- **Links:**', '- **Links:** [spec](docs/100%.md)'), { linkTarget })).toEqual([

@@ -317,6 +317,7 @@ function scanLine(text: string): LineScan {
     blank(definition[1].length, definition[1].length + written.length);
   }
   for (let i = prose.indexOf(']('); i !== -1; i = prose.indexOf('](', i + 1)) {
+    if (!endsLinkText(prose, i)) continue;
     let depth = 0;
     let close = i + 2;
     for (; close < prose.length; close++) {
@@ -340,6 +341,19 @@ function scanLine(text: string): LineScan {
     blank(match.index, match.index + match[0].length);
   }
   return { prose, targets, urls };
+}
+
+/** Whether the `]` at `close` ends link text: it and an earlier `[` that opens it are unescaped. */
+function endsLinkText(prose: string, close: number): boolean {
+  const escaped = (at: number) => prose[at - 1] === '\\';
+  if (escaped(close)) return false;
+  let depth = 0;
+  for (let k = close - 1; k >= 0; k--) {
+    if (escaped(k)) continue;
+    if (prose[k] === ']') depth++;
+    else if (prose[k] === '[' && depth-- === 0) return true;
+  }
+  return false;
 }
 
 /**
