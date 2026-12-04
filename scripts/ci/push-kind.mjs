@@ -26,7 +26,11 @@
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-/** The one kind of path a status-only commit may change. */
+/**
+ * The one kind of path a status-only commit may change. Deliberately narrower than
+ * `codev check pr`'s porch-only (anything under `codev/projects/`, packages/codev/src/commands/
+ * check/porch-only.ts): that one only reads CI results, this one decides whether CI runs.
+ */
 const STATUS_FILE = /^codev\/projects\/[^/]+\/status\.yaml$/;
 /** Longer status chains than this are not walked: the head runs everything. */
 export const MAX_CHAIN = 30;
