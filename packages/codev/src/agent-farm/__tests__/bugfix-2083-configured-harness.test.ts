@@ -69,6 +69,12 @@ describe('resolveAgentProfile: the configured harness is the last tier (#2083)',
     expect(resolveAgentProfile(sources({ command: 'opencode', configuredHarness: () => 'claude' }))).toBeNull();
   });
 
+  it('nor by a launch script naming another harness: the running command is authoritative (PIR #1475)', () => {
+    const scriptHarness = vi.fn(() => 'claude');
+    expect(resolveAgentProfile(sources({ command: 'opencode', scriptHarness }))).toBeNull();
+    expect(scriptHarness).not.toHaveBeenCalled();
+  });
+
   it("a builder's launch script wins over config", () => {
     const resolved = resolveAgentProfile(sources({
       command: '/bin/bash',

@@ -290,15 +290,16 @@ export interface AgentProfileSources {
  * for that kind of agent (Issue #2083). That last tier is what an agent started through a
  * wrapper script (`./start-agent.sh claude`) resolves by: the launch side already trusts the
  * same setting. A command that names a harness, with or without a profile, is never overridden
- * by config. A wrong declaration stays safe: a profile from another family fails the
- * composer-marker test, so the mail is held, not misdelivered.
+ * by the launch script or by config (PIR #1475: the running command is authoritative). A wrong
+ * declaration stays safe: a profile from another family fails the composer-marker test, so the
+ * mail is held, not misdelivered.
  */
 export function resolveAgentProfile(sources: AgentProfileSources): GateProfile | null {
   const direct = resolveProfile({ command: sources.command, args: sources.args });
   if (direct) return direct;
+  if (detectHarnessFromCommand(sources.command)) return null;
   const scripted = sources.scriptHarness();
   if (scripted) return resolveProfile({ command: scripted });
-  if (detectHarnessFromCommand(sources.command)) return null;
   const configured = sources.configuredHarness();
   return configured ? resolveProfile({ command: configured }) : null;
 }
