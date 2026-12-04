@@ -34,3 +34,11 @@ Rebutted: "ignored node_modules blocks non-force removal" (verified false in scr
 "missing template sections" (older template). Verified GitHub `headRefOid` is frozen at merge
 (PR #2079: 2e005f6 vs live tip d40de28) but guarded with merge-commit second parent anyway.
 Porch went straight to spec-approval after one round, as the trial intends.
+
+### 2026-12-04 — waiting at spec-approval
+
+Architect (main) read the spec against the brief: matches. Recommending to the owner (pending his
+word, spec NOT to be changed until then): cleanup never deletes the remote branch (drop the
+merge-time-head logic), and keep `--keep-worktree`.
+Plan note from architect: `git worktree list --porcelain` prints a lock reason C-quoted (JSON comes
+back with escaped quotes) — the hold reader must unquote; test a reason holding quotes and a backslash.

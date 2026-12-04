@@ -49,9 +49,11 @@ nobody knows that a worktree can be load-bearing.
 - `git worktree remove` without `--force` refuses every builder worktree, because spawn's own files
   (`.builder-prompt.txt`, `.builder-role.md`, `.builder-session-id`, `.builder-start.sh`,
   `.claude/hooks/…`) are untracked (#1721).
-- Bugfix cleanup deletes the remote branch once the PR is merged. Porch's post-merge bookkeeping
-  commits (`chore(porch): <id> PR #<n> merged`), which are on no other branch, go with it.
-  Observed on `builder/air-2071`: two such commits exist only on the remote branch.
+- Bugfix cleanup deletes the remote branch once the PR is merged, and task cleanup deletes it
+  unconditionally. Porch's post-merge bookkeeping commits (`chore(porch): <id> PR #<n> merged`),
+  which are on no other branch, go with it. Observed on `builder/air-2071`: two such commits exist
+  only on the remote branch. This spec ends remote deletion entirely (owner's ruling at the spec
+  gate; see "The remote branch").
 - `afx cleanup -i <n>` resolves builders differently from `-p <n>` and misses ones `-p` finds
   (#1445).
 
@@ -127,11 +129,11 @@ because a hold's reason and a branch name are user text.
 7. **Delete the local branch**, but only if its tip is still the commit the rule judged.
 8. **Verify the post-conditions:** the worktree path is gone, git no longer lists it, and the local
    branch is gone. If any fails, cleanup prints what remains, keeps the row and exits 2.
-9. **Apply the remote-branch rule** (below).
+9. **Leave the remote branch alone.** Cleanup never deletes it (see "The remote branch").
 10. **Finish:** dismiss held mail and remove the registry row (as today), call porch-state cleanup
     unchanged (see the note below), prune, refresh Tower's overview, and only then print the
     success line. The line names what was done to each artifact, for example:
-    `Removed .builders/air-2071: worktree removed, local branch deleted, remote branch kept (2 commits made after PR #2079 merged); kept 1 keep-list file and 5 spawn files in ~/.agent-farm/kept/codev/builder-air-2071`.
+    `Removed .builders/air-2071: worktree removed, local branch deleted, remote branch kept; kept 1 keep-list file and 5 spawn files in ~/.agent-farm/kept/codev/builder-air-2071`.
 
 The row is removed (step 10) only after step 8 has verified that the worktree and local branch
 are gone. A cleanup that fails partway therefore always leaves the builder reachable for a re-run,
@@ -171,8 +173,8 @@ reports.
   then judges the remaining **local branch**, if there is one, by parts 1 and 2's commits
   condition, run against the branch tip (`--force` waives part 1 here too). It deletes the
   branch when the condition holds. If the condition fails, it keeps the branch and the row,
-  names the reason and exits 1. Once no local branch remains, it applies the remote-branch rule,
-  removes the row and exits 0. This also serves rows whose worktree was removed by hand.
+  names the reason and exits 1. Once no local branch remains, it removes the row and exits 0.
+  The remote branch is left alone. This also serves rows whose worktree was removed by hand.
 - **A git entry is still listed as locked for a missing path.** That is still a hold. Cleanup
   keeps the row and branch and names the hold.
 - **The kept folder already holds this worktree's earlier copy.** Covered above.
@@ -364,36 +366,15 @@ never that the read failed.
 
 ### The remote branch
 
-Cleanup deletes `origin/<branch>` only when **both** hold:
+**`afx cleanup` never deletes the remote branch**, for any builder type and with any flag
+(owner's ruling at the spec gate, 2026-12-04). The success line always says `remote branch kept`.
+Deleting a remote branch is left to the forge's own setting (for example GitHub's "automatically
+delete head branches") or to a person.
 
-- part 1 holds without `--force`, meaning the PR is merged; and
-- the live tip of `origin/<branch>` is on the PR's base branch, or is the PR's **merge-time
-  head**. In either case nothing on the branch exists only there.
-
-The **merge-time head** is the commit the PR pointed to when it was merged, never the branch's
-current tip. It is established in this order:
-
-1. If the merge commit has a second parent, that parent is the merge-time head. This is
-   forge-independent and checked with git.
-2. Otherwise (a squash or rebase merge), the forge's reported head for the merged PR. On GitHub
-   that is `headRefOid`, verified to stay frozen at merge: PR #2079's `headRefOid` is `2e005f6`
-   while `origin/builder/air-2071` has since moved on to `d40de28`.
-3. If neither can be established, or the forge's reported head cannot be shown to be merge-time
-   (a forge other than GitHub with no merge commit parent to check against), the remote branch
-   is **kept** with `remote branch kept: cannot tell the merge-time head from the live tip`.
-
-Otherwise it keeps the remote branch and says why. Two typical reasons are
-`remote branch kept: 2 commits made after PR #2079 merged (d40de28 chore(porch): 2071 PR #2079 merged, …)`
-and `remote branch kept: PR not merged (--force)`. If the remote or forge cannot be read, the
-remote branch is kept and the reason is printed. A kept remote branch does not make cleanup fail:
-the local removal has already passed the rule.
-
-This answers the owner's question about porch's post-merge commits: **they are kept, on the remote
-branch itself, because cleanup never deletes the only copy of a commit.** For spir, aspir, air
-and pir lanes nothing changes, since their remote branches are never deleted today. For bugfix
-and task lanes the remote branch now survives whenever porch wrote bookkeeping after the merge.
-Whether those commits should reach the base branch at all is porch's design question (#1446) and
-is out of scope here.
+So porch's post-merge bookkeeping commits are kept, on the remote branch itself. For spir, aspir,
+air and pir lanes nothing changes, since cleanup never deletes their remote branches today. For
+bugfix and task lanes the remote branch now survives cleanup. Whether those commits should reach
+the base branch at all is porch's design question (#1446) and is out of scope here.
 
 ### Selecting the target, including worktrees already left behind
 
@@ -429,8 +410,9 @@ removes only worktrees`) and never deleted.
 - `--keep-ignored`: still accepted. Copying the keep list is now the default, so the flag only
   prints `keep-list files are always kept now; --keep-ignored is no longer needed`.
 - `--force`: waives part 1 only. It never waives part 2, a running process, an integration path
-  or a hold. It no longer deletes a remote branch of an unmerged PR. It skips the PR lookup, so it
-  works when the forge is unreachable.
+  or a hold. It no longer deletes any remote branch (today it deletes a bugfix builder's without
+  checking the PR); cleanup never deletes one. It skips the PR lookup, so it works when the forge
+  is unreachable.
 - `-p`/`-i`/`-t` remain mutually exclusive. `shell` builders (no worktree) keep today's behaviour:
   stop the terminal and remove the row.
 
@@ -509,11 +491,8 @@ refusal from a failure:
       `-p <id>`, and is removed under the same rule. A plain directory under `.builders/` that is
       not a git worktree is refused and left on disk.
 - [ ] `afx cleanup -i <n>` finds every bugfix builder `afx cleanup -p <n>` finds (#1445).
-- [ ] Remote branch: deleted when the PR is merged and the live tip is on the base or is the
-      merge-time head. Kept, with the reason, when it carries commits made after the merge
-      (including when a forge-reported head equals the live tip but the merge commit's second
-      parent does not), when `--force` waived part 1, when the merge-time head cannot be
-      established, or when it cannot be read.
+- [ ] The remote branch is never deleted, for any builder type (bugfix and task included) and
+      with any flag (`--force` included). The success line says `remote branch kept`.
 - [ ] A change between evaluation and the re-check (a file written, a commit made, a hold set or
       a process started, simulated in tests) stops cleanup before removal, with the row kept and
       exit 1.
@@ -554,8 +533,8 @@ refusal from a failure:
 - **One data rule.** Part 2 reuses `codev check worktree`'s evaluation. No second copy.
 - **Hold and rule ship in one PR.** The hold is not deferred.
 - **Never touch what Codev did not create.** Cleanup deletes only spawn's scaffold (by the shared
-  classifier), the worktree git lists, that worktree's branch, and the remote branch under the
-  rule above. It never removes a plain directory, never follows a link out of the worktree, and
+  classifier), the worktree git lists, and that worktree's local branch. It never deletes a
+  remote branch. It never removes a plain directory, never follows a link out of the worktree, and
   never modifies a lock it did not set, except through `afx unhold` with the human flag.
 - **Fail closed.** Every read that cannot be completed (forge, remote, process table,
   integration path, config) keeps the worktree and names the cause.
@@ -610,19 +589,6 @@ row alive. The architect can message the builder to commit or push, and re-run. 
 **B. Stop the session and deregister, keep the folder (today's non-bugfix behaviour).** This
 manufactures left-behind worktrees and kills a builder that could have fixed the problem.
 
-### The remote branch
-
-**A. Keep it whenever it holds a commit found nowhere else (recommended).** Never loses a commit
-and needs nothing new. Spir/air/pir lanes are unchanged. Bugfix and task lanes now keep their
-remote branch when porch committed after the merge.
-
-**B. Archive those commits (a tag or custom ref), then delete the branch.** This needs a new
-namespace, push permissions and forge behaviour that varies, and it clutters tags. It does not
-remove the remote clutter; it only moves it.
-
-**C. Delete as bugfix cleanup does today.** Rejected: it destroys the only copy of porch's
-post-merge commits, contrary to part 2's principle.
-
 ### Sharing the data rule
 
 **A. Factor the data checks out of `buildWorktreeReport` into a function that both
@@ -639,21 +605,18 @@ express "ignore `check.skip`".
 ruling left open, as follows:
 
 - one data rule (shared evaluation);
-- the remote branch (kept whenever it holds a commit found nowhere else);
+- the remote branch (never deleted by cleanup; owner's ruling at the spec gate);
 - spawn's files (cleanup deletes them, with no `--force`);
 - left-behind worktrees (selector fallback, same rule);
 - `--force` (part 1 only);
 - other architects (lift with the human flag; other workspaces have no path);
 - the role doc (pre-removal check and hold, both trees).
 
-**Important (owner may want to adjust at the gate):**
+**Important (ruled by the owner at the spec gate, 2026-12-04):**
 
-1. Bugfix and task lanes will now usually keep their remote branch, because porch writes
-   post-merge commits to it. If the owner prefers those commits discarded for bugfix lanes, that
-   is a one-line exception, but it reverses part 2's "never the only copy" principle.
-2. `--keep-worktree` is new surface, added so a held or deliberately kept worktree's builder can
-   still be stopped and deregistered. It could be dropped if the owner prefers a refused cleanup
-   to leave the builder running until the hold lifts.
+1. The remote branch: **ruled, never deleted** by `afx cleanup`, for any builder type or flag.
+   Deleting it is left to the forge's own setting or a person.
+2. `--keep-worktree`: **ruled, kept.**
 
 **Nice-to-know:**
 
@@ -703,11 +666,9 @@ row whose worktree was removed by hand: with a pushed branch → branch deleted,
 with an unpushed commit → branch and row kept, exit 1; with no branch → row removed, exit 0. A
 missing path still listed as locked → kept as a hold.
 
-**Remote branch**: merge-commit merge with no extra commits → deleted. Merge-commit merge with
-porch's post-merge commit → kept, and the reason names the commit. Squash merge on a stubbed
-GitHub forge whose head equals the live tip → deleted. Squash merge where the forge reports the
-live tip as the head but a later commit exists (a forge that tracks the live ref, simulated) →
-kept. Merge-time head not establishable → kept. Remote unreadable → kept, reason printed.
+**Remote branch**: after a full removal of a bugfix builder, a task builder and a spir builder,
+and after `--force`, `origin/<branch>` still exists at its original tip and the success line says
+`remote branch kept`. No `git push --delete` is issued (asserted on the git runner).
 
 **Argv safety**: a hold reason and a branch name containing quotes, `$(…)` and backticks pass
 through unchanged, and nothing in them is executed.
@@ -739,7 +700,7 @@ present; command-line process detection; a held worktree is kept.
 | A cross-platform gap in process detection (Windows cwd) lets a removal through | Medium | Medium | Command-line matching plus Codev-recorded terminals on Windows, the hold for the rest, and the limit documented. |
 | Older Codev on Windows ignores a git lock (it removes the directory itself) | Low | High | Documented. On POSIX git refuses a locked `remove --force`. Mixed versions are short-lived because both commands ship in the same package. |
 | The refactor of `codev check worktree` changes its output | Low | Medium | Its existing tests must pass unmodified (success criterion). |
-| Remote builder branches accumulate (bugfix/task now kept) | High | Low | Visible and lossless. Porch's #1446 decides whether those commits belong on the base branch. |
+| Remote builder branches accumulate (cleanup never deletes one; bugfix and task branches were deleted before) | High | Low | Owner's ruling. Visible and lossless; deletion is left to the forge's own setting or a person. Porch's #1446 decides whether the post-merge commits belong on the base branch. |
 | Lock reason parsing breaks on a foreign or older format | Low | Low | Any unrecognised lock is a foreign hold, which fails closed. |
 | Concurrent `afx cleanup` runs on the same builder | Low | Low | Not coordinated. Removal happens only after evaluation and the re-check, git refuses a missing or locked worktree, and the success line requires verified post-conditions, so the second run fails without claiming success and loses nothing. |
 | Something changes after the re-check: a process started on any platform, or a file or hold set on Windows | Low | Medium | Stated, not hidden. The window is short, and the builder session has just been stopped by cleanup itself. On POSIX, git's non-force removal still refuses new files and locks. No worktree lock is taken during cleanup, because a crashed cleanup would then leave something indistinguishable from a hold. |
