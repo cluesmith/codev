@@ -73,6 +73,10 @@
       "reason": "opaque",
       "note": "/tmp/workspace is a workspace string posted through an injected mock fetch; nothing touches the disk"
     },
+    "packages/codev/src/agent-farm/__tests__/claude-session-discovery.test.ts": {
+      "reason": "opaque",
+      "note": "/private/tmp/... are the measured cwd strings handed to the pure encodeClaudeProjectDir (Issue #2066); they never reach the disk"
+    },
     "packages/codev/src/agent-farm/__tests__/cleanup-shellper-kill.test.ts": {
       "reason": "opaque",
       "note": "every /tmp socket is inside fake ps output from a mocked execFile; nothing touches the disk"

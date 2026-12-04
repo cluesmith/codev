@@ -23,6 +23,7 @@ import {
   resolveArchitectRestart,
   siblingRegistrationIsLive,
   buildArchitectCrashLoopFallback,
+  buildArchitectCrashRelaunch,
   buildArchitectFreshLaunch,
   buildArchitectReconnectRestartOptions,
   sessionHasLiveHolder,
@@ -888,6 +889,159 @@ describe('buildArchitectCrashLoopFallback (Issue #1149)', () => {
     });
     expect(() => built.onApply!()).not.toThrow();
     expect(log).toHaveBeenCalledWith('WARN', expect.stringContaining('db locked'));
+  });
+});
+
+// Issue #2066: a first launch pins a new conversation (`--session-id <id>`).
+// Once it holds a message Claude refuses that id, so a crash or kill must
+// relaunch with `--resume <id>`; until it exists the pinned args stand.
+describe('buildArchitectCrashRelaunch (Issue #2066)', () => {
+  let workspace: string;
+  let fakeHome: string;
+  let envGuard: { restore: () => void };
+  const mockGet = vi.mocked(getArchitectByName);
+  const mockSet = vi.mocked(setArchitectSessionId);
+  const BASE_ARGS = ['--model', 'm'];
+  /** The architect row's session id, as the mocked state module holds it. */
+  let rowSessionId: string | null;
+
+  beforeEach(() => {
+    envGuard = isolateHarnessEnv();
+    workspace = fs.mkdtempSync(path.join(tmpdir(), 'bacr-ws-'));
+    fakeHome = fs.mkdtempSync(path.join(tmpdir(), 'bacr-home-'));
+    rowSessionId = null;
+    mockGet.mockReset();
+    mockGet.mockImplementation((_ws, name) => (
+      rowSessionId === null ? undefined : { name, cmd: 'claude', startedAt: 'x', sessionId: rowSessionId }
+    ) as never);
+    mockSet.mockReset();
+    mockSet.mockImplementation((_ws, _name, id) => { rowSessionId = id; });
+  });
+
+  afterEach(() => {
+    mockGet.mockReset();
+    mockSet.mockReset();
+    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(fakeHome, { recursive: true, force: true });
+    envGuard.restore();
+  });
+
+  function crashRelaunch(log = vi.fn(), architectName = 'main') {
+    return buildArchitectCrashRelaunch({
+      workspacePath: workspace, architectName, baseArgs: BASE_ARGS, baseEnv: { BASE: '1' }, homeDir: fakeHome, log,
+    });
+  }
+
+  it('a first launch resumes its conversation once it exists, and keeps --session-id until then', () => {
+    const launch = resolveArchitectLaunch({ workspacePath: workspace, name: 'main', baseArgs: BASE_ARGS, homeDir: fakeHome });
+    expect(launch.resumed).toBe(false);
+    const id = launch.sessionId!;
+    expect(launch.args).toEqual(expect.arrayContaining(['--session-id', id]));
+    rowSessionId = id;   // what the launch site persists on the row
+
+    const relaunch = crashRelaunch();
+    // Killed before the first message: no conversation, so the pinned launch stands.
+    expect(relaunch.next()).toBeNull();
+
+    // One message later the conversation exists, and only --resume is accepted.
+    writeSessionFixture(fakeHome, workspace, id);
+    expect(relaunch.next()).toEqual({ args: [...BASE_ARGS, '--resume', id, ...REPORTER_ARGS], env: { BASE: '1' } });
+  });
+
+  it('a resumed launch relaunches with the args it launched with', () => {
+    writeSessionFixture(fakeHome, workspace, 'stored-1');
+    const launch = resolveArchitectLaunch({
+      workspacePath: workspace, name: 'main', baseArgs: BASE_ARGS, storedSessionId: 'stored-1', homeDir: fakeHome, hasLiveHolder: () => false,
+    });
+    expect(launch.resumed).toBe(true);
+    rowSessionId = 'stored-1';
+    expect(crashRelaunch().next()!.args).toEqual(launch.args);
+  });
+
+  it('after a clean-exit rerun (#1264) it resumes the new conversation, never the one the user quit', () => {
+    writeSessionFixture(fakeHome, workspace, 'quit-1');
+    rowSessionId = 'quit-1';
+    const rerun = buildArchitectFreshLaunch({
+      workspacePath: workspace, architectName: 'main', baseArgs: BASE_ARGS, baseEnv: {}, log: vi.fn(),
+    }).next();
+    const newId = rowSessionId as string;
+    expect(newId).not.toBe('quit-1');
+    if (!rerun || !('args' in rerun)) throw new Error('expected the clean-exit rerun to launch');
+    expect(rerun.args).toEqual(expect.arrayContaining(['--session-id', newId]));
+
+    const relaunch = crashRelaunch();
+    expect(relaunch.next()).toBeNull();
+    writeSessionFixture(fakeHome, workspace, newId);
+    const next = relaunch.next()!;
+    expect(next.args).toEqual(expect.arrayContaining(['--resume', newId]));
+    expect(next.args).not.toContain('quit-1');
+  });
+
+  it('reads the architect\'s own row, so siblings never cross', () => {
+    rowSessionId = 'rev-1';
+    writeSessionFixture(fakeHome, workspace, 'rev-1');
+    crashRelaunch(vi.fn(), 'reviewer').next();
+    expect(mockGet).toHaveBeenCalledWith(workspace, 'reviewer');
+  });
+
+  it('keeps the current args when the row has no session id', () => {
+    expect(crashRelaunch().next()).toBeNull();
+  });
+
+  it('keeps the current args for a harness without sessions (codex)', () => {
+    fs.mkdirSync(path.join(workspace, '.codev'), { recursive: true });
+    fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify({ shell: { architect: 'codex' } }));
+    rowSessionId = 'any-1';
+    expect(crashRelaunch().next()).toBeNull();
+  });
+
+  it('a state read that fails is logged as such and keeps the current args', () => {
+    mockGet.mockImplementation(() => { throw new Error('database is locked'); });
+    const log = vi.fn();
+    expect(crashRelaunch(log).next()).toBeNull();
+    expect(log).toHaveBeenCalledWith('WARN', expect.stringContaining('database is locked'));
+  });
+
+  it('a retired harness is logged and keeps the current args, without throwing', () => {
+    fs.mkdirSync(path.join(workspace, '.codev'), { recursive: true });
+    fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify({ shell: { architect: 'gemini' } }));
+    const log = vi.fn();
+    expect(crashRelaunch(log).next()).toBeNull();
+    expect(log).toHaveBeenCalledWith('WARN', expect.stringMatching(/retired/i));
+  });
+
+  it('under CODEV_SKIP_RESUME the reconnect bake puts its fresh id on the row, so a crash never resumes the skipped conversation', () => {
+    writeSessionFixture(fakeHome, workspace, 'skipped-1');
+    rowSessionId = 'skipped-1';
+    const saved = process.env.CODEV_SKIP_RESUME;
+    process.env.CODEV_SKIP_RESUME = '1';
+    try {
+      const opts = buildArchitectReconnectRestartOptions({
+        workspacePath: workspace, architectName: 'main', cmdParts: ['claude'], cleanEnv: {}, includeFreshLaunch: false, log: vi.fn(),
+      })!;
+      expect(opts.args).not.toContain('--resume');
+      expect(rowSessionId).not.toBe('skipped-1');
+      expect(opts.args).toEqual(expect.arrayContaining(['--session-id', rowSessionId]));
+    } finally {
+      if (saved === undefined) delete process.env.CODEV_SKIP_RESUME;
+      else process.env.CODEV_SKIP_RESUME = saved;
+    }
+  });
+
+  it('without the hatch the reconnect bake leaves the row alone', () => {
+    rowSessionId = 'not-yet-written-1';   // its conversation has no file yet: the bake goes fresh
+    const opts = buildArchitectReconnectRestartOptions({
+      workspacePath: workspace, architectName: 'main', cmdParts: ['claude'], cleanEnv: {}, includeFreshLaunch: false, log: vi.fn(),
+    })!;
+    expect(opts.args).toContain('--session-id');
+    expect(mockSet).not.toHaveBeenCalled();
+    expect(rowSessionId).toBe('not-yet-written-1');
+  });
+
+  it('is wired into the reconnect restart options, with or without the clean-exit rerun', () => {
+    const base = { workspacePath: workspace, architectName: 'main', cmdParts: ['claude'], cleanEnv: {}, log: vi.fn() };
+    expect(buildArchitectReconnectRestartOptions({ ...base, includeFreshLaunch: true })!.crashRelaunch).toBeDefined();
+    expect(buildArchitectReconnectRestartOptions({ ...base, includeFreshLaunch: false })!.crashRelaunch).toBeDefined();
   });
 });
 

@@ -39,6 +39,67 @@ describe('encodeClaudeProjectDir', () => {
     expect(encodeClaudeProjectDir('/a/b.c/.d.e/f')).toBe('-a-b-c--d-e-f');
   });
 
+  // Issue #2066: each expected folder name below is the one Claude Code 2.1.336
+  // itself wrote (macOS, isolated HOME, 2026-12-03), copied verbatim: `claude -p
+  // … --session-id <id>` was run in each directory, unauthenticated, and the
+  // folder holding `<id>.jsonl` read back. None is computed by the code under test.
+  describe('matches the folders Claude Code 2.1.336 wrote (Issue #2066)', () => {
+    const MEASURED: Array<[name: string, cwd: string, folder: string]> = [
+      ['underscore',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas2/u_s',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas2-u-s'],
+      ['space',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas2/s p',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas2-s-p'],
+      ['plus',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas2/p+p',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas2-p-p'],
+      ['at',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas2/a@b',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas2-a-b'],
+      ['e-acute NFC',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas2/c\u00e9',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas2-c-'],
+      ['e-acute NFD',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas2/de\u0301',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas2-d-'],
+      ['combined',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas2/u_s sp+p@a\u00e9',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas2-u-s-sp-p-a-'],
+      ['u-umlaut',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas2/\u00fcber',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas2--ber'],
+      ['cjk',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas2/\u6f22x',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas2--x'],
+      ['emoji (astral)',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas2/x\u{1F600}y',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas2-x--y'],
+      ['tilde/paren/hash/pct/eq/comma/quote',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas2/t~(h#)%=,\'q',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas2-t--h------q'],
+      ['dash/dot/digits/upper',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas2/Ab-9.Z',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas2-Ab-9-Z'],
+      ['long (240 chars)',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas2/LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas2-LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL-8w0311'],
+      ['200 characters',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas3/LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas3-LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL'],
+      ['201 characters',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas3/LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas3-LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL-9glovy'],
+      ['over 200 with NFD',
+        '/private/tmp/claude-501/s/447406041798/scratchpad/meas3/e\u0301MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
+        '-private-tmp-claude-501-s-447406041798-scratchpad-meas3--MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM-w0cp1b'],
+    ];
+
+    it.each(MEASURED)('%s', (_name, cwd, folder) => {
+      expect(encodeClaudeProjectDir(cwd)).toBe(folder);
+    });
+  });
+
   describe('on Windows (Spec 1658)', () => {
     beforeEach(() => forceHostPlatform('win32'));
 
@@ -136,6 +197,19 @@ describe('claude session discovery', () => {
       const worktree = '/Users/x/repo/ws-3';
       writeSession('/Users/x/repo/other-ws', 'other-uuid', 1_500_000_000_000);
       expect(verifySessionOwnership(worktree, 'other-uuid', { homeDir: fakeHome })).toBe(false);
+    });
+
+    // Issue #2066: the hash on a folder name over 200 characters is reverse-engineered
+    // (Claude Code 2.1.336). A release that hashes differently leaves the computed
+    // folder absent, and that must read as "no stored conversation" (a fresh
+    // launch), never as an error.
+    it('a long cwd whose folder carries another hash is no stored conversation, not an error', () => {
+      const worktree = '/Users/x/' + 'L'.repeat(250);
+      const theirs = encodeClaudeProjectDir(worktree).slice(0, 200) + '-otherhash';
+      mkdirSync(join(projectsRoot, theirs), { recursive: true });
+      writeFileSync(join(projectsRoot, theirs, 'their-uuid.jsonl'), '{}\n', 'utf-8');
+      expect(verifySessionOwnership(worktree, 'their-uuid', { homeDir: fakeHome })).toBe(false);
+      expect(findLatestSessionId(worktree, { homeDir: fakeHome })).toBeNull();
     });
 
     it('accepts a session stored under the physical form of a symlinked cwd', () => {

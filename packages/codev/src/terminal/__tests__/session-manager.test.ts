@@ -3009,3 +3009,237 @@ describe('clean exits rerun the harness without recovery (Bugfix #1264)', () => 
     }
   });
 });
+
+describe('failing exits ask crashRelaunch for the relaunch args (Bugfix #2066)', () => {
+  // A first launch pins a new conversation (`--session-id <id>`). Once that
+  // conversation has a message, the harness refuses the same id, so replaying
+  // the launch args after a crash or kill burned all 50 restarts on the refusal.
+  // The caller's crashRelaunch decides at each failing exit; null keeps the args.
+  const PINNED = ['--session-id', 'conv-1'];
+  const RESUME = ['--resume', 'conv-1'];
+
+  function fakeSession(socketDir: string, extra: Record<string, unknown> = {}) {
+    const client = new EventEmitter() as any;
+    client.spawn = vi.fn();
+    return {
+      client,
+      socketPath: path.join(socketDir, 'crash-relaunch.sock'),
+      pid: 424244,
+      startTime: 0,
+      options: {
+        sessionId: 'crash-1',
+        command: 'claude',
+        args: PINNED,
+        cwd: '/tmp',
+        env: { KEEP: '1' },
+        restartOnExit: true,
+        restartDelay: 1,
+        maxRestarts: 50,
+        ...extra,
+      },
+      restartCount: 0,
+      restartResetTimer: null,
+      failingExitTimes: [] as number[],
+      stderrBuffer: null,
+      stderrStream: null,
+      stderrTailLogged: false,
+      recoveryRounds: 0,
+      lastRecoveryAt: 0,
+      lastSpawnAt: Date.now(),
+      fastCleanExits: 0,
+    };
+  }
+
+  function setup(extra: Record<string, unknown> = {}) {
+    const socketDir = tmpDir();
+    const logs: string[] = [];
+    const manager = new SessionManager({
+      socketDir,
+      shellperScript: '/nonexistent/shellper.js',
+      nodeExecutable: process.execPath,
+      logger: (m: string) => logs.push(m),
+    });
+    const session = fakeSession(socketDir, extra);
+    (manager as any).sessions.set('crash-1', session);
+    (manager as any).setupAutoRestart(session, 'crash-1');
+    const exit = async (e: { code: number | null; signal: string | null }) => {
+      session.client.emit('exit', e);
+      await new Promise((r) => setTimeout(r, 30));
+    };
+    return { manager, session, socketDir, logs, exit };
+  }
+
+  const spawnedArgs = (session: ReturnType<typeof fakeSession>) =>
+    session.client.spawn.mock.calls.map((c: any[]) => c[0].args);
+
+  it('a killed harness (signal death) relaunches with the args crashRelaunch returns', async () => {
+    const crashRelaunch = { next: vi.fn(() => ({ args: RESUME, env: { RESUMED: '1' } })) };
+    const { session, socketDir, exit } = setup({ crashRelaunch });
+    try {
+      await exit({ code: 0, signal: '9' });
+      expect(crashRelaunch.next).toHaveBeenCalledTimes(1);
+      expect(spawnedArgs(session)).toEqual([RESUME]);
+      expect(session.client.spawn.mock.calls[0][0].env).toEqual({ RESUMED: '1', TERM: 'xterm-256color' });
+      expect(session.restartCount).toBe(1);
+    } finally {
+      rmrf(socketDir);
+    }
+  });
+
+  it('a crash (nonzero exit) relaunches with the args crashRelaunch returns', async () => {
+    const crashRelaunch = { next: vi.fn(() => ({ args: RESUME })) };
+    const { session, socketDir, exit } = setup({ crashRelaunch });
+    try {
+      await exit({ code: 1, signal: null });
+      expect(spawnedArgs(session)).toEqual([RESUME]);
+      // No env returned: the stored env stands.
+      expect(session.client.spawn.mock.calls[0][0].env).toEqual({ KEEP: '1', TERM: 'xterm-256color' });
+    } finally {
+      rmrf(socketDir);
+    }
+  });
+
+  it('null keeps the current args (a pinned conversation that does not exist yet)', async () => {
+    const crashRelaunch = { next: vi.fn(() => null) };
+    const { session, socketDir, exit } = setup({ crashRelaunch });
+    try {
+      await exit({ code: 1, signal: null });
+      expect(crashRelaunch.next).toHaveBeenCalledTimes(1);
+      expect(spawnedArgs(session)).toEqual([PINNED]);
+    } finally {
+      rmrf(socketDir);
+    }
+  });
+
+  it('asks again at every failing exit, not once: the conversation appears after the first message', async () => {
+    let conversationExists = false;
+    const crashRelaunch = { next: vi.fn(() => (conversationExists ? { args: RESUME } : null)) };
+    const { session, socketDir, exit } = setup({ crashRelaunch });
+    try {
+      await exit({ code: 0, signal: '9' });
+      conversationExists = true;
+      await exit({ code: 0, signal: '9' });
+      expect(crashRelaunch.next).toHaveBeenCalledTimes(2);
+      expect(spawnedArgs(session)).toEqual([PINNED, RESUME]);
+    } finally {
+      rmrf(socketDir);
+    }
+  });
+
+  it('a clean exit never asks it: the fresh-launch rerun (#1264) is unchanged', async () => {
+    const crashRelaunch = { next: vi.fn(() => ({ args: RESUME })) };
+    const freshLaunch = { next: vi.fn(() => ({ args: ['--session-id', 'fresh-1'] })) };
+    const { session, socketDir, exit } = setup({ crashRelaunch, freshLaunch });
+    try {
+      await exit({ code: 0, signal: null });
+      expect(crashRelaunch.next).not.toHaveBeenCalled();
+      expect(spawnedArgs(session)).toEqual([['--session-id', 'fresh-1']]);
+    } finally {
+      rmrf(socketDir);
+    }
+  });
+
+  it('a crash-loop fallback (#1149) applied on the same exit wins over it', async () => {
+    const crashRelaunch = { next: vi.fn(() => ({ args: ['--resume', 'unresumable'] })) };
+    const onApply = vi.fn();
+    const crashLoopFallback = { args: ['--session-id', 'fallback-1'], env: { FALLBACK: '1' }, onApply };
+    const { session, socketDir, exit } = setup({ crashRelaunch, crashLoopFallback, args: ['--resume', 'unresumable'] });
+    try {
+      // Two failing exits already in the window: this one makes the crash loop.
+      const now = Date.now();
+      session.failingExitTimes.push(now - 2, now - 1);
+      await exit({ code: 1, signal: null });
+      expect(crashRelaunch.next).toHaveBeenCalledTimes(1);
+      expect(onApply).toHaveBeenCalledTimes(1);
+      expect(spawnedArgs(session)).toEqual([['--session-id', 'fallback-1']]);
+    } finally {
+      rmrf(socketDir);
+    }
+  });
+
+  it('a throwing crashRelaunch is logged and the current args are kept; the respawn still happens', async () => {
+    const crashRelaunch = { next: vi.fn(() => { throw new Error('state unreadable'); }) };
+    const { session, socketDir, logs, exit } = setup({ crashRelaunch });
+    try {
+      await exit({ code: 1, signal: null });
+      expect(spawnedArgs(session)).toEqual([PINNED]);
+      expect(logs.some((m) => m.includes('crash relaunch failed') && m.includes('state unreadable'))).toBe(true);
+    } finally {
+      rmrf(socketDir);
+    }
+  });
+
+  it('is not asked on the exit that gives up, which relaunches nothing', async () => {
+    forceHostPlatform('linux');
+    const crashRelaunch = { next: vi.fn(() => ({ args: RESUME })) };
+    const { manager, session, socketDir, logs } = setup({ crashRelaunch, maxRestarts: 1 });
+    session.restartCount = 1;   // at the cap: this failing exit gives up
+    const originalKill = process.kill;
+    process.kill = (() => true) as typeof process.kill;   // the give-up reaps the (fake) shellper group
+    try {
+      session.client.emit('exit', { code: 1, signal: null });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(crashRelaunch.next).not.toHaveBeenCalled();
+      expect(session.client.spawn).not.toHaveBeenCalled();
+      expect((manager as any).sessions.has('crash-1')).toBe(false);
+      expect(logs.some((m) => m.includes('exhausted max restarts'))).toBe(true);
+    } finally {
+      process.kill = originalKill;
+      resetHostPlatformForTests();
+      rmrf(socketDir);
+    }
+  });
+
+  it('is carried across reconnect, so a crash after a Tower restart asks it too', async () => {
+    const socketDir = tmpDir();
+    let capturedPty: MockPty | null = null;
+    const socketPath = testEndpointIn(socketDir, 'reconnect-crash.sock');
+    const shellper = new ShellperProcess(
+      () => {
+        capturedPty = new MockPty();
+        return capturedPty;
+      },
+      socketPath,
+      100,
+      () => {},
+      undefined,
+      hostShellperAuth('reconnect-2066'),
+    );
+    await shellper.start('/bin/bash', [], '/tmp', {}, 80, 24);
+
+    const manager = new SessionManager({
+      socketDir,
+      shellperScript: '/nonexistent/shellper.js',
+      nodeExecutable: process.execPath,
+    });
+
+    try {
+      const crashRelaunch = { next: vi.fn(() => ({ args: RESUME })) };
+      const startTime = (await getProcessStartTime(process.pid)) ?? 0;
+      const client = await manager.reconnectSession('reconnect-2066', socketPath, process.pid, startTime, {
+        command: 'claude',
+        args: PINNED,
+        cwd: '/tmp',
+        env: {},
+        restartDelay: 1,
+        maxRestarts: 50,
+        crashRelaunch,
+      }, hostReconnectAuth('reconnect-2066'));
+      expect(client).not.toBeNull();
+
+      const spawnSpy = vi.fn();
+      const realSpawn = client!.spawn.bind(client!);
+      client!.spawn = (msg: any) => { spawnSpy(msg); return realSpawn(msg); };
+
+      capturedPty!.simulateExit(1);
+      await new Promise((r) => setTimeout(r, 200));
+
+      expect(crashRelaunch.next).toHaveBeenCalledTimes(1);
+      expect(spawnSpy).toHaveBeenCalledTimes(1);
+      expect(spawnSpy.mock.calls[0][0].args).toEqual(RESUME);
+    } finally {
+      shellper.shutdown();
+      rmrf(socketDir);
+    }
+  });
+});
