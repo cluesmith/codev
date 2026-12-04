@@ -76,10 +76,16 @@ worktree) and the old cleanup's `--force` removal on POSIX.
   - `parseHold(lockText)`: `{ kind: 'codev', record } | { kind: 'foreign', text }`. Anything that
     is not exactly that shape is foreign.
   - `validateHoldReason(text)`: 1–200 characters, one line, no C0/C1 control characters and no
-    bidi overrides. It reuses the `UNPRINTABLE` set from `lib/builder-activity.ts`, exported from
-    there, not copied.
-  - `holdSetter(identity)`: `architect:<name>`, or `human` when whoami resolves no identity.
-    Builder and Site Manager identities return a refusal.
+    bidi overrides. It reuses the character set of `UNPRINTABLE` in `lib/builder-activity.ts:65`.
+    That regex is `/g`, and `.test()` on a global regex carries `lastIndex` between calls, so
+    `builder-activity.ts` exports a **non-global** `UNPRINTABLE_CHAR` (same class) that both use.
+    The test validates two bad reasons in a row.
+  - `holdSetter(identity)`: `architect:<name>`, or `human` **only** when whoami finds no identity
+    signal at all. `resolveIdentity()` (`commands/whoami.ts:186`) throws the same `WhoamiError`
+    for "no signal" (its final throw) and for invalid or conflicting signals (an invalid
+    `CODEV_SITE_MANAGER`, or Site Manager and architect set together). `WhoamiError` therefore
+    gains `readonly kind: 'none' | 'invalid'`. `none` maps to `human`; `invalid` refuses the
+    command (exit 2) and fails closed. Builder and Site Manager identities return a refusal.
   - `readHolds(mainRoot)`: one `git worktree list --porcelain` via `execFile` with argv. Returns
     `{ ok: true, holds: Array<{ path, builderId, hold }> }` for locked entries under
     `<mainRoot>/.builders/`, or `{ ok: false, reason }`.
@@ -93,13 +99,28 @@ worktree) and the old cleanup's `--force` removal on POSIX.
      `<protocol>-<id>[-<slug>]` match (for `-i`, `bugfix-<issue>`). Two or more matches refuse
      and list them. A plain directory refuses.
 
-  The result carries `{ row: Builder | null, worktree: string, present: boolean, branch: string
-  | null, locked: string | null }`. The branch and lock always come from `git worktree list`
-  (spec: "the branch always comes from git"). `-t` keeps `findTaskBuilder` as step 1 for task
-  ids.
+  The result carries `{ row: Builder | null, key: string, worktree: string, present: boolean,
+  branch: string | null, locked: string | null }`. The branch and lock always come from
+  `git worktree list` (spec: "the branch always comes from git"). `-t` keeps `findTaskBuilder` as
+  step 1 for task ids.
+
+  `key` is the target's **stable identity**: the worktree's directory name under `.builders/`
+  (`air-2071`), whether or not a row exists. The kept folder (`keptDirFor(…, key)`) and its
+  record use it, so a builder cleaned with a row, kept with `--keep-worktree`, and later cleaned
+  as a left-behind worktree always meets the same kept folder. Today `keptDirFor` is called with
+  `builder.id`; phase 4 documents the new spelling.
+
+  A **detached HEAD** worktree (no branch) is refused at resolution with
+  `<path> has a detached HEAD; afx cleanup judges a builder's branch`. That is a target that
+  cannot be resolved, so exit 2.
+- `packages/codev/src/agent-farm/commands/whoami.ts`: `WhoamiError` gains
+  `readonly kind: 'none' | 'invalid'`. The final throw is `none`; the two Site Manager throws
+  (`whoami.ts:192`, `:198`) are `invalid`. Messages are unchanged, so `afx whoami` behaves as
+  before.
 - `packages/codev/src/agent-farm/commands/hold.ts` (new): `hold({ target, reason })` and
-  `unhold({ target, humanApproved })`. Identity comes from `resolveIdentity()` (`commands/whoami.ts:186`):
-  a `WhoamiError` means no identity, which is `human`. Messages and refusals follow the spec:
+  `unhold({ target, humanApproved })`. Identity comes from `resolveIdentity()`
+  (`commands/whoami.ts:186`) through `holdSetter`: `WhoamiError` with `kind: 'none'` is `human`,
+  and `kind: 'invalid'` refuses with exit 2. Messages and refusals follow the spec:
   - already held, naming the existing hold;
   - not the setter, naming the setter;
   - a foreign hold needs `--a-human-explicitly-approved-this`;
@@ -147,15 +168,21 @@ worktree) and the old cleanup's `--force` removal on POSIX.
   - unhold by another architect: refused, then allowed with the flag;
   - a foreign lock (made with plain `git worktree lock`), which needs the flag;
   - builder and Site Manager callers refused;
+  - conflicting identity signals (Site Manager and architect set together, or an invalid
+    `CODEV_SITE_MANAGER`) refused with exit 2, not treated as `human`;
+  - no identity signal at all gives `by: "human"`;
   - a `shell` row refused;
-  - reason validation, including a 201-character reason, a newline, `\x1b` and a bidi override;
+  - reason validation, including a 201-character reason, a newline, `\x1b` and a bidi override,
+    and two bad reasons validated back to back (the `/g` `lastIndex` trap);
   - a hold on a left-behind worktree (no row);
   - `-i 7` and `-p 7` resolve the same bugfix builder;
   - two directories matching an id are refused;
+  - a detached-HEAD worktree under `.builders/` is refused (exit 2);
   - a plain directory is refused.
 
   After each successful `hold`, a non-force and a `--force` `git worktree remove` are both
-  asserted to refuse.
+  asserted to refuse. The existing `spec-1134-whoami.test.ts` and `spec-2041-whoami.test.ts`
+  gain an assertion on `kind` and otherwise pass unchanged.
 - `packages/codev/src/agent-farm/__tests__/spec-1448-status-holds.test.ts` (new). It follows
   `bugfix-1901-status-json.test.ts`'s pattern, with Tower mocked down. It covers text and JSON
   with one Codev hold and one foreign hold; with `--mine` filtering out every builder while the
@@ -175,18 +202,21 @@ yet wired into `afx cleanup`, so nothing destructive changes in this phase.
 
 - `packages/codev/src/commands/check/worktree.ts` (refactor, behaviour unchanged for
   `codev check worktree`):
-  - Extract `assessWorktree(argument, options & { honourSkips: boolean })` out of
-    `buildWorktreeReport`. The existing `checkWorktree` calls it with `honourSkips: true`, and
-    cleanup will call it with `false`. That is the spec's "`check.skip` does not apply to
-    cleanup".
+  - Extract `assessWorktree(argument, options & { honourSkips: boolean; submodules: boolean })`
+    out of `buildWorktreeReport`. The existing `checkWorktree` calls it with
+    `{ honourSkips: true, submodules: false }`, so its report is unchanged by construction.
+    Cleanup calls it with `{ honourSkips: false, submodules: true }`. That is the spec's
+    "`check.skip` does not apply to cleanup".
   - Add `assessBranch(branch, tip, options)`: the PR lookup plus `checkCommits` against a branch
     tip with no worktree, for the resume path (worktree already gone). The `Target` type gets a
     nullable path; `checkCommits` reads only `tip`/`branch` (verified: `checkCommits`, `worktree.ts:313-351`).
-  - Add a **submodule** read to the data checks: `git -C <wt> submodule status`. An initialized
-    submodule becomes a part 2 reason. It is cleanup-only: `checkWorktree`'s report does not gain
-    a check, so its output is unchanged.
+  - With `submodules: true`, a **submodule** read is added: `git -C <wt> submodule status`. An
+    initialized submodule becomes a part 2 reason. With `submodules: false`, which is
+    `checkWorktree`'s setting, the read never runs.
   - `allow-list.ts`: add `submodule status` to the read-only git allow-list, with a reason, in
-    `allow-list.test.ts`.
+    `allow-list.test.ts`. The reason records that `status` is porcelain which re-enters git once
+    per submodule, but only to read: the `submodule.<name>.update = !cmd` hook applies to
+    `update`, never to `status`.
 - `packages/codev/src/lib/platform/processes.ts`, `posix/processes.ts`, `windows/processes.ts`:
   two new capability methods that fail **loudly** instead of resolving `[]`. The existing
   `census()` is unchanged, because Tower's `/health` depends on its resolve-empty behaviour.
@@ -200,12 +230,19 @@ yet wired into `afx cleanup`, so nothing destructive changes in this phase.
     - Windows returns `{ supported: false }`. The spec's Windows limit is covered by command-line
       matching plus Codev-recorded terminals.
 - `packages/codev/src/agent-farm/lib/worktree-users.ts` (new):
-  - `classifyWorktreeUsers(input)` (pure): given the census, the cwd map, the worktree's real
-    path, the shellper entries (`SHELLPER_MARKER`, cwd read from the JSON config with
-    `readJsonStringField`, as `killShellperProcesses` does today), Tower's live terminals (or
-    `null` when Tower is unreachable) and the builder's own terminal id, it returns `{ stop:
-    pid[] (own session tree + orphan shellper trees), blockers: Array<{ pid, command, terminal?:
-    { id, label } }> }`. The classification follows the spec:
+  - `classifyWorktreeUsers(input)` (pure). Its inputs are:
+    - the census and the cwd map;
+    - the worktree's real path;
+    - the shellper entries (`SHELLPER_MARKER`, with cwd read from the JSON config, as
+      `killShellperProcesses` does today);
+    - Tower's live terminals, or `null` when Tower is unreachable;
+    - the builder's own terminal id.
+
+    It returns `{ stop: ProcessCensusEntry[], blockers: Array<{ pid, command, terminal?: { id,
+    label } }> }`. `stop` holds the own session's shellper plus orphan shellpers, as **census
+    entries**, not bare pids. Windows teardown (Spec 1658) needs each entry's `creationTime`
+    (`rootStartTime`) and the `sessionId` from its config (`jobName`), as `killMatchingShellpers`
+    uses them at `cleanup.ts:153-178`. The classification follows the spec:
     - a process uses the worktree when its cwd is inside it, or its command line names a path
       in it at a path boundary;
     - the own session is the shellper tree holding the builder's recorded terminal;
@@ -220,15 +257,30 @@ yet wired into `afx cleanup`, so nothing destructive changes in this phase.
   - `integrationPathsSetting(raw, source)`: validation (array of non-empty strings, each
     absolute or `~/`-prefixed), naming the key and file through `findConfigSource`.
 - `packages/codev/src/lib/config.ts`: `cleanup.integrationPaths?: string[]` with a doc comment.
+- `packages/codev/src/agent-farm/lib/keep-files.ts`: add `keptRecordFor(dir)` (gives
+  `<dir>.kept.json`) and `readKeptRecord` / `writeKeptRecord` (`{ worktree, branch, tip, at }`).
+  They land here because the verdict reads the record. Phase 3 writes it.
+  `listKeepCandidates` is **unchanged**: `check-worktree.test.ts` and the `air-1950` suites use
+  it. Cleanup's narrower candidate list is a new selector beside it, `cleanupKeepList(worktree,
+  report)`: Part 2's `ignored.keep` plus spawn's **regular** scaffold files, never links.
 - `packages/codev/src/agent-farm/lib/cleanup-verdict.ts` (new):
   `evaluateCleanup(target, { force, now })` → `{ reasons: string[]; facts }`.
-  - `facts` carries what action needs: the judged tip, the keep list, the `stop` pids, and the
-    report.
+  - `facts` carries what action needs: the judged tip, the keep list, the `stop` census entries,
+    and the report.
+  - It also reads the **kept-folder record** (phase 3's `readKeptRecord`, delivered here so the
+    verdict can use it). A kept folder that exists and is not this worktree's own earlier copy
+    becomes a reason in the `Kept …` block, so it exits 1 and changes nothing, as the spec's
+    criterion lists it. Phase 3's action step 1 re-reads it as the atomic guard.
   - It runs parts in a fixed order, each independently, and collects every reason:
     - part 4 from `target.locked`;
     - part 3 (processes via the new strict reads with a 15 s limit; integration paths);
     - parts 1–2 via `assessWorktree({ honourSkips: false })`.
-  - Part 1 is skipped under `force`, and skipping it also skips the PR lookup.
+  - Part 1 is skipped under `force`, and skipping it also skips the PR lookup. One consequence:
+    for a squash-merged lane whose remote branch the forge auto-deleted, the `merged.head ===
+    tip` exemption in `checkCommits` needs the PR. So `--force` can refuse what plain cleanup
+    removes. That follows from the spec ("`--force` skips the PR lookup"). The reason line adds
+    `(--force skips the PR lookup; run without --force to count the merged PR's head)`, and a
+    test covers it.
   - No `origin` gives `no origin remote: cannot verify that commits are saved`. `requireOrigin`'s
     throw is caught and mapped, not let through as an exit-2 error.
   - The reason text comes from one function, `reasonLines(...)`, so phase 3 and the tests share
@@ -271,6 +323,10 @@ yet wired into `afx cleanup`, so nothing destructive changes in this phase.
     unreadable path (a chmod 000 directory, POSIX only); a missing path (not a reason); an
     invalid setting.
   - **Holds:** a Codev hold; a foreign lock.
+  - **Kept folder:** one with no record, and one whose record names another worktree or tip.
+    Both are reasons. A record that matches is not a reason.
+  - **`--force` on a squash-merged lane** whose remote branch was deleted: a reason carrying
+    the hint. The same lane without `--force` is removable.
   - A case with three blockers checks that three reasons come back in a stable order.
 - `packages/codev/src/agent-farm/__tests__/spec-1448-worktree-users.test.ts` (new): the pure
   classifier on hand-built tables, plus the lsof `-Fpn` parser on captured output.
@@ -294,18 +350,28 @@ flags, the exit codes, and the VS Code command that consumes them.
   - **Resolution** goes through `resolveCleanupTarget`. `findTaskBuilder`/`findProjectBuilder`
     stay exported, because `cleanup-task-builders.test.ts` covers them.
   - **`shell` rows** keep today's path: kill the terminal, remove the row, exit 0.
-  - **`--keep-worktree`:** stop the session (Tower kill plus `stop` pids from the verdict's
-    session classification, with no rule evaluated), dismiss held mail, remove the row, call
-    porch-state cleanup unchanged, and exit 0. `--force` is ignored with it.
+  - **`--keep-worktree`:** stop the session (Tower kill plus the `stop` entries from the session
+    classification, with no rule evaluated), delete stale file tabs, dismiss held mail, remove
+    the row, call porch-state cleanup unchanged, and exit 0. `--force` is ignored with it.
+    It skips the "cwd inside the target" refusal on purpose: that refusal guards removal, and
+    nothing is removed here.
   - **Present worktree:** run `evaluateCleanup`. If it returns reasons, print the
     `Kept … Nothing was changed.` block and exit 1. Otherwise run the spec's action steps 1–10:
     1. Settle the kept folder (record check).
-    2. Stop the session: `TowerClient.killTerminal`, then `killSessionTree` on the verdict's
-       `stop` pids only. `killShellperProcesses(worktree)` is refactored to accept that pid set
-       instead of killing every shellper whose cwd is the worktree, so a dev PTY is no longer
-       killed silently. Then `waitForTreeExit` with a 10 s limit.
-    3. Re-check: the hold, the processes, the uncommitted files and the tip. Any change gives
-       exit 1 with the row kept.
+    2. Stop the session: `TowerClient.killTerminal`, then
+       `killShellperProcesses(worktree, { only })`, where `only` is the verdict's `stop` census
+       entries. The signature gains that optional second argument. With it, the POSIX and
+       Windows matchers kill only entries whose pid is in `only` and which still match the
+       worktree. Windows keeps each entry's `creationTime` and `sessionId` for job teardown.
+       Without it, behaviour is unchanged, so `cleanup-shellper-kill.test.ts` and
+       `windows-sweeps.test.ts` pass as they are. A dev PTY started after evaluation is
+       therefore not killed silently: it shows up at the re-check. Then `waitForTreeExit` with
+       a 10 s limit.
+    3. Re-check: the hold (worktree list), the processes (the verdict's strict reads again), the
+       uncommitted files and the tip. The uncommitted-file check reuses the existing
+       `hasUncommittedChanges(worktree, mainRoot)`, which stays exported with its contract
+       unchanged, so `spec-1951-builder-scaffold.test.ts` passes as it is. Any change gives exit
+       1 with the row kept.
     4. Keep-list copy (see the `keep-files.ts` changes below).
     5. Delete scaffold: `unlink` for links and files, and `rm` with `recursive` only for the
        write-guard directory's own files. Each path comes from the shared classifier.
@@ -317,7 +383,8 @@ flags, the exit codes, and the VS Code command that consumes them.
        gives exit 2 with the row kept.
     9. Touch no remote branch (the old `deleteRemoteBranch` and the forge PR lookup are
        deleted).
-    10. Dismiss mail, remove the row, call porch-state cleanup unchanged, prune, refresh the
+    10. Delete stale file tabs (`deleteFileTabsByPathPrefix`, kept from today's #474 step),
+        dismiss mail, remove the row, call porch-state cleanup unchanged, prune, refresh the
         overview, and print the success line, which always says `remote branch kept`.
   - **Resume** (worktree absent and not listed, or listed only as `prunable` and unlocked):
     prune, `assessBranch` the row's branch if it exists locally, delete it or keep it (exit 1),
@@ -325,23 +392,25 @@ flags, the exit codes, and the VS Code command that consumes them.
   - **Every git call** goes through one argv-only helper, `gitArgv(args, cwd)`, using `execFile`
     with no shell. `run()` from `utils/shell.js` is no longer used in this file.
   - **Exit codes:** `cleanup()` returns `0 | 1 | 2`. Errors that are failures raise a typed
-    error that the CLI maps to exit 2. `fatal()` (`utils/logger.ts:67`, which exits 1) is no
-    longer used in this file.
+    error that the CLI maps to exit 2. That covers a target that cannot be resolved, a detached
+    HEAD, a cwd inside the target, an `invalid` identity, a removal step or post-condition
+    that failed, and configuration that prevents evaluation. `fatal()`
+    (`utils/logger.ts:67`, which exits 1) is no longer used in this file.
 - `packages/codev/src/agent-farm/lib/keep-files.ts`:
-  - `keptRecordFor(dir)` gives `<dir>.kept.json`.
-  - `readKeptRecord` / `writeKeptRecord` read and write `{ worktree, branch, tip, at }`.
   - `keepFiles(..., { into: 'new' | 'existing' })`. In `existing` mode it copies each file to
     `dst.tmp-<pid>`, verifies the checksum, then renames it over `dst`. On failure it removes only
-    its own `.tmp-*` files and **never** the folder.
-  - The candidate list is the spec's: Part 2's `ignored.keep` plus spawn's regular scaffold
-    files, never links.
+    its own `.tmp-*` files and **never** the folder. `new` is today's behaviour, unchanged.
+  - Cleanup copies `cleanupKeepList(...)` (phase 2), then writes the record with
+    `writeKeptRecord` only after a complete, verified copy.
   - The success line counts keep-list files and scaffold files apart.
 - `packages/codev/src/agent-farm/cli.ts`, the cleanup command:
   - Add `--keep-worktree`.
   - Change the help text for `--force` to "waive the merged-PR requirement only".
   - `--keep-ignored` prints the spec's note.
-  - Call `process.exit(code)` with the returned code, and exit 2 on a thrown failure. Today the
-    action exits 1 on every error.
+  - Set `process.exitCode = code` (not `process.exit`, so buffered output flushes), with 2 on a
+    thrown failure. The three pre-flight exits at `cli.ts:593-604` (invalid issue id, no
+    selector, selectors combined) change from 1 to **2**, because they are bad arguments under
+    the spec's exit codes. Today the action exits 1 on every error.
 - `apps/vscode/src/commands/cleanup.ts`. `execCodevCli` rejects with `{ code, stdout, stderr }`
   (`apps/vscode/src/cli-process.ts:69-71`). On `code === 1` the command shows a **warning** with
   the `Kept …` lines from stdout and does not refresh as if the builder were removed. On other
@@ -404,19 +473,37 @@ flags, the exit codes, and the VS Code command that consumes them.
     - a row whose worktree was removed by hand: with a pushed branch, exit 0; with an unpushed
       commit, branch and row kept and exit 1; with no branch, exit 0;
     - a missing path that is still locked is kept as a hold;
-    - a kept folder with a foreign record or no record is refused.
+    - a kept folder with a foreign record or no record gives exit 1 with nothing changed
+      (the verdict reason from phase 2), including no session stopped.
   - **`--keep-worktree`:** session stopped, row removed, worktree and branch untouched; a later
     `afx cleanup -p <dir>` reaches it through the left-behind fallback.
+  - **Rowless target end to end:** a left-behind `.builders/air-2071` with a keep-list file and
+    regular scaffold files is cleaned with no row. The kept folder is
+    `<agent-farm>/kept/<workspace>/air-2071` with its record. A removal made to fail, then a
+    re-run, reuses that same folder. A row-backed builder with `--keep-worktree`, then cleaned
+    rowless, lands in the same folder too (the `key` rule).
+  - **Hold lifecycle end to end:** `afx hold` → `afx cleanup` exits 1 with nothing changed →
+    the setter runs `afx unhold` → the same `afx cleanup` exits 0 and removes.
+  - **Detached HEAD:** a worktree checked out detached gives exit 2 with nothing changed.
+  - **File tabs:** stale file-tab rows under the worktree path are deleted on success
+    (`deleteFileTabsByPathPrefix` called) and left alone on a refusal.
   - **Argv safety:** a branch name and a hold reason containing quotes, `$(…)` and backticks.
 - `packages/codev/src/agent-farm/__tests__/air-1950-keep-files.test.ts` (extend): `into:
   'existing'`, tmp-and-rename semantics, and that a failure never removes the folder.
+- `packages/codev/src/agent-farm/__tests__/spec-1448-cleanup-cli.test.ts` (new): the
+  commander action in `cli.ts`, with `cleanup()` mocked. It covers an invalid issue id, no
+  selector and two selectors (each exit 2); a returned 1 (exit 1); a thrown failure (exit 2).
+  Each is read from `process.exitCode`.
 - Existing tests updated only where they encoded the old type-based behaviour:
-  - `air-1950-cleanup-keep-ignored(-e2e).test.ts`, `spec-1658-cleanup-worktree-removal.test.ts`,
-    `spec-1313-cleanup-dismiss.test.ts`, `air-1477-cleanup-dismiss-invocation.test.ts` and
-    `cleanup-preserve-status.test.ts`;
-  - `cleanup-shellper-kill.test.ts`, adapted to the pid-set form of `killShellperProcesses`.
+  `air-1950-cleanup-keep-ignored(-e2e).test.ts`, `spec-1658-cleanup-worktree-removal.test.ts`,
+  `spec-1313-cleanup-dismiss.test.ts`, `air-1477-cleanup-dismiss-invocation.test.ts` and
+  `cleanup-preserve-status.test.ts`. Each change is named in the PR body.
 
-  Each change is named in the PR body.
+  These pass **unchanged**, because the exports they use keep their contracts:
+  - `cleanup-shellper-kill.test.ts` and `windows-sweeps.test.ts`: `killShellperProcesses(path)`
+    with no second argument;
+  - `spec-1951-builder-scaffold.test.ts`: `hasUncommittedChanges`;
+  - `cleanup-task-builders.test.ts`: `findTaskBuilder` / `findProjectBuilder`.
 - `apps/vscode/src/__tests__/cleanup-command.test.ts` (new, in that package's vitest setup):
   exit 1 shows a warning with the kept lines and no success toast; exit 2 shows an error; exit 0
   shows success.
@@ -454,10 +541,12 @@ the pre-removal check, in both trees, byte-identical where pairs must be.
 - `codev/resources/commands/agent-farm.md` and `codev-skeleton/resources/commands/agent-farm.md`:
   the `afx cleanup` section (lines 736-770 and 611-645 today, where `--keep-ignored` "removal is
   forced" is now false), plus new `afx hold` / `afx unhold` sections.
-- `codev` skill (four copies) and `codev/resources/commands/codev.md` plus its skeleton twin:
-  where `codev check worktree` points to `afx cleanup --keep-ignored`, add that cleanup now keeps
+- `codev/resources/commands/codev.md` plus its skeleton twin (lines 421-489 today): where
+  `codev check worktree`'s docs point to `afx cleanup --keep-ignored`, say that cleanup now keeps
   those files by default. `codev check worktree`'s own printed text is unchanged, per the spec
-  criterion.
+  criterion. The four `codev` skill copies are **not** edited: they only recommend running
+  `codev check worktree` before cleanup, which stays true. They change only if the grep sweep
+  below finds a false statement in them.
 - Any other mention found by a repository-wide grep (`afx cleanup`, `keep-ignored`,
   `git worktree remove`, `preserved`) across `codev/`, `codev-skeleton/`, `.claude/`, `.codex/`,
   `CLAUDE.md`/`AGENTS.md` and `INSTALL.md` that states the old type-based behaviour. Each edit
