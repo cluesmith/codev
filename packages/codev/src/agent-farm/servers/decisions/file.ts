@@ -15,6 +15,9 @@ import { KeyedSerializer } from '../write-queue.js';
 
 export const DEFAULT_DECISIONS_FILE = 'codev/state/pending-decisions.md';
 
+/** The words `afx decisions lint` flags (Issue #2071), relative to the workspace root. */
+export const DECISION_WORDS_FILE = 'codev/resources/decision-words.md';
+
 /** How long the state flag may reuse a workspace's configured path. */
 export const CONFIGURED_PATH_MEMO_MS = 5_000;
 

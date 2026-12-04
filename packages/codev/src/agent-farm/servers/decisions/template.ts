@@ -13,3 +13,21 @@ _Zone: UTC_
 
 ## Ruled
 `;
+
+// The starter word list `afx decisions init` writes when none exists (Issue #2071).
+// `afx decisions lint` flags each entry in an item; the project adds rows as the owner
+// flags words.
+export const DECISION_WORDS_TEMPLATE = `# Words to keep out of decision items
+
+\`afx decisions lint\` flags each entry below in a decision item, outside code, link targets and the
+owner's own quoted words (\`**You asked\` lines). An entry is a word or phrase, matched on word
+boundaries whatever its case, or a regular expression written as \`/…/\` (also matched whatever
+its case). Add a row when the owner flags a word.
+
+| Do not write | Write instead |
+| --- | --- |
+| builder | the coding agent |
+| worktree | the work on X |
+| gate | the approval |
+| /phase \\d+/ | what that phase builds |
+`;

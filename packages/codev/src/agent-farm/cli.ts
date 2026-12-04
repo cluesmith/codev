@@ -1216,6 +1216,34 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
+  decisionsCmd
+    .command('lint [file]')
+    .description('Check decision items before the hub posts them: exit 0 with nothing to fix, 1 with findings, 2 when the file cannot be read')
+    .addHelpText(
+      'after',
+      [
+        '',
+        '<file> holds one or more items (### headings), such as an item an architect wrote. Without it,',
+        "the open items of the workspace's decisions file are checked. Prints one line per finding,",
+        '<file>:<line>: <what is wrong>; <what to write instead>, then <file>: N to fix.',
+        '',
+        'Words come from codev/resources/decision-words.md (afx decisions init writes a starter list).',
+        'Links are checked on disk only: this version makes no network requests, so a forge link is',
+        'checked for naming a commit, never fetched.',
+        '',
+        'Post only a clean item: afx decisions lint item.md && <post>',
+      ].join('\n'),
+    )
+    .action(async (file: string | undefined) => {
+      const { decisionsLint } = await import('./commands/decisions.js');
+      try {
+        process.exitCode = (await decisionsLint({ file })) === 0 ? 0 : 1;
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(2);
+      }
+    });
+
   // Team commands (Spec 587) — deprecated in favor of standalone `team` CLI (Spec 599)
   const teamCmd = program
     .command('team')
