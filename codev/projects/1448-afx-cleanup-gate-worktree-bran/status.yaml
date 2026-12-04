@@ -12,26 +12,17 @@ gates:
     approved_at: '2026-12-04T19:12:00.397Z'
   plan-approval:
     status: pending
+    requested_at: '2026-12-04T19:25:08.390Z'
+    reviewers: 2 of 2 reviewers ran
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
-history:
-  - iteration: 1
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-1448/codev/projects/1448-afx-cleanup-gate-worktree-bran/1448-plan-iter1-codex.txt
-      - model: claude
-        verdict: COMMENT
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-1448/codev/projects/1448-afx-cleanup-gate-worktree-bran/1448-plan-iter1-claude.txt
+build_complete: false
+history: []
 started_at: '2026-12-04T18:38:24.428Z'
-updated_at: '2026-12-04T19:25:05.429Z'
+updated_at: '2026-12-04T19:25:08.390Z'
 force_advanced:
   phase: plan
   iteration: 1
