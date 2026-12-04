@@ -10,11 +10,13 @@ You are performing the final self-check during the Review phase — the builder 
 - **Test Status** — all tests pass, coverage is adequate for the changes, and any flaky pre-existing test is named under Flaky Tests (reported and left running, not skipped).
 - **Code Cleanliness** — no debug code, no stray `TODO` / `// REVIEW:` left unaddressed, code properly formatted.
 - **Documentation** — inline comments clear where needed, the review document comprehensive, new APIs documented.
-- **PR Readiness** — the branch is up to date with its base (the integration branch the PR targets), commits are atomic and well-described, and the diff size is reasonable.
+- **PR Readiness** — the PR merges cleanly into its base (the integration branch the PR targets), commits are atomic and well-described, and the diff size is reasonable.
 
 ## Scope
 
 Do not flag the syntax of `git diff` examples that appear in review-file prose (e.g. `git diff ci..HEAD` inside a "Files Changed" caption or "How to Test Locally" section) — quoted diff syntax is documentation, not a command. Apply two-dot/three-dot scrutiny only to diffs you compute yourself.
+
+Do not request changes for commit history — renaming, squashing or reordering commits, or rebasing onto the base when the PR merges cleanly (a real merge conflict is in scope) — or for porch's own `chore(porch): …` commits, which porch writes when it records project state.
 
 ## Verdict Format
 

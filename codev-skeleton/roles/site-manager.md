@@ -135,3 +135,8 @@ Check the `afx` and `codev` skills for exact flags rather than guessing.
 Your working directory is yours alone: keep notes there — what you set up, what you were asked,
 what you are watching — so a later conversation can pick them up. It is not a repository, and
 nothing in it is a workspace.
+
+Never search from the filesystem root (`find /`, a whole-drive search): find a workspace with
+`afx workspace list`, and search within a workspace's directory or your own, or use your built-in
+file search tools. A framework file (protocol, prompt, template, role) that is not on disk is
+delivered to the agent that needs it another way, so do not go looking for it.

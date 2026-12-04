@@ -15,7 +15,7 @@ If the baked decisions themselves contradict each other, do not pick one — `RE
 - **Completeness** — the PR body is the review-file content plus `Fixes #<N>`; commits are formatted `[PIR #<N>] ...`; the diff matches what the review file describes.
 - **Test Status** — all tests pass on the branch, coverage is adequate, and any flaky pre-existing test is named under Flaky Tests (reported and left running, not skipped).
 - **Code Quality** — no debug code, no stray `TODO` or unaddressed `// REVIEW:` markers.
-- **Branch Hygiene** — the branch is up to date with the default branch (whatever `git symbolic-ref --short refs/remotes/origin/HEAD` reports — typically `main`, sometimes `dev`/`ci`); commits are atomic; the diff size is reasonable for the issue.
+- **Branch Hygiene** — the PR merges cleanly into the default branch (whatever `git symbolic-ref --short refs/remotes/origin/HEAD` reports — typically `main`, sometimes `dev`/`ci`); commits are atomic; the diff size is reasonable for the issue.
 - **Issue Linkage** — the PR body carries `Fixes #<N>` (or `Refs #<N>` for a partial fix), without which GitHub won't auto-close the issue on merge.
 
 ## Verdict Format
@@ -41,3 +41,5 @@ KEY_ISSUES:
 ## Scope
 
 Flag a missing `Fixes #<N>` and obvious problems the gate reviewer might have missed. Do **not** redesign the approach (settled at `plan-approval`, validated at `dev-approval`), demand changes the human already accepted at `dev-approval` (they ran the code; you didn't), or flag the syntax of `git diff` examples in review-file prose — quoted diff syntax is documentation, not a command; apply two-dot/three-dot scrutiny only to diffs you compute yourself. You are the secondary reviewer for hygiene and edge cases: "what would an integration reviewer catch that the gate reviewer missed".
+
+Do not request changes for commit history — renaming, squashing or reordering commits, or rebasing onto the base when the PR merges cleanly (a real merge conflict is in scope) — or for porch's own `chore(porch): …` commits, which porch writes when it records project state.

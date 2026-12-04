@@ -16,11 +16,13 @@ If the baked decisions themselves contradict each other, do not pick one — `RE
 - **Test Status** — all tests pass, coverage is adequate, and any flaky pre-existing test is named under Flaky Tests (reported and left running, not skipped).
 - **Code Cleanliness** — no debug code, no stray `TODO`, code properly formatted.
 - **Scope** — the change stays focused on the issue (~300 LOC is a guideline). A small adjacent fix named in the PR body is fine — AIR fixes in place; unrelated refactors are not.
-- **PR Quality** — the PR links to the issue, the body's review section is informative, and the branch is up to date with its base (the integration branch the PR targets).
+- **PR Quality** — the PR links to the issue, the body's review section is informative, and the PR merges cleanly into its base (the integration branch the PR targets).
 
 ## Scope
 
 Do not flag the syntax of `git diff` examples that appear in review-file prose (e.g. `git diff ci..HEAD` inside a "Files Changed" caption) — quoted diff syntax is documentation, not a command. Apply two-dot/three-dot scrutiny only to diffs you compute yourself.
+
+Do not request changes for commit history — renaming, squashing or reordering commits, or rebasing onto the base when the PR merges cleanly (a real merge conflict is in scope) — or for porch's own `chore(porch): …` commits, which porch writes when it records project state.
 
 ## Verdict Format
 

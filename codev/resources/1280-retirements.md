@@ -499,3 +499,33 @@ disk for it.
    holds.
 2. **Guard kept, not retired.** Only the baselines move.
 3. **Audit trail.** This entry and `bugfix-1910-framework-paths.test.ts`.
+
+## R10 — re-baseline air/pir pr-review.md for Bugfix #2072 (rebase and commit-rename requests)
+
+**Status: APPROVED by the owner, 2026-12-04, at PR #2080's `pr` gate (decision main-118, relayed
+by the architect, main). Applied in PR #2080.** Issue
+#2072 asks for the AIR change by name ("the AIR equivalents"); the PIR line carries the same
+demand and is fixed in place, named in the PR body.
+
+| | |
+|---|---|
+| **Assertion** | `spec-1280-prompt-deletion-guard.test.ts` → *"no baseline line has been deleted"* (kept, not retired) |
+| **Files (2)** | `codev/protocols/{air,pir}/consult-types/pr-review.md` |
+| **Originating issue** | #2072 — BUGFIX review asking for commit renames |
+| **Baselines** | `fixtures/spec-1280-baselines/{air,pir}-pr-review.md.baseline`, re-captured |
+
+### What was removed
+
+One line per file, replaced in place. AIR's PR Quality bullet "the branch is up to date with its
+base" and PIR's Branch Hygiene bullet "the branch is up to date with the default branch" now read
+"the PR merges cleanly into" its base. A base moves whenever anything else merges, so reviewers
+following the old line asked for rebases that are not faults. Each file also gains a Scope
+paragraph putting commit renames, squashes, reorders, clean-merging rebases and porch's
+`chore(porch): …` commits out of scope (a real merge conflict stays in scope).
+
+### Class-invariant compliance
+
+1. **Behaviour grep green.** Both keep `Baked Decisions` and `do not autonomously`; mirror parity
+   holds.
+2. **Guard kept, not retired.** Only the baselines move.
+3. **Audit trail.** This entry and `bugfix-2072-framework-faults.test.ts`.

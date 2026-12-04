@@ -33,9 +33,10 @@ Commit format:
 [Bugfix #42] Test: regression for unencoded username
 ```
 
-Every commit on the branch starts with `[Bugfix #<N>]`. `Fix:` and `Test:` label the fix and the
+Every commit you make starts with `[Bugfix #<N>]`. `Fix:` and `Test:` label the fix and the
 regression test; other commits use a short label of their own (`[Bugfix #42] CMAP: …` for review
-follow-ups, `[Bugfix #42] Thread: …` for the thread log).
+follow-ups, `[Bugfix #42] Thread: …` for the thread log). Porch's own `chore(porch): …` commits
+are expected on the branch; leave them as they are.
 
 **PR** — open with the `pr-create` forge concept command the PR-phase prompt hands you (`gh
 pr create` on GitHub), body carrying Summary, Root Cause, Fix and Test Plan plus
