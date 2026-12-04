@@ -313,6 +313,10 @@ const PROFILED_HARNESSES = 'claude, codex and agy';
  * command or launch script names a harness the mailbox has no screen profile for (opencode),
  * which no setting changes, since an identified command wins over config. `null` when its mail
  * can be delivered. `shown` names what starts the agent: its command unless a caller knows better.
+ *
+ * Identification is {@link detectHarnessFromCommand}'s, a substring match on the command's
+ * basename: a wrapper whose own name contains a harness name (`run-gemini-agent.sh`) reads as that
+ * harness, so config cannot apply and this reports it as the profile-less harness it seems to be.
  */
 export function heldMailNotice(
   kind: ConfiguredAgentKind,
@@ -320,9 +324,13 @@ export function heldMailNotice(
   sources: AgentProfileSources,
   shown = `"${sources.command}"`,
 ): string | null {
-  if (resolveAgentProfile(sources)) return null;
+  // The launch script is a file read: read it once for both questions.
+  let script: string | null | undefined;
+  const scriptHarness = (): string | null => (script === undefined ? (script = sources.scriptHarness()) : script);
+  const once = { ...sources, scriptHarness };
+  if (resolveAgentProfile(once)) return null;
   const held = `Mail to ${who} will be held (no-profile)`;
-  const identified = detectHarnessFromCommand(sources.command) ?? sources.scriptHarness();
+  const identified = detectHarnessFromCommand(sources.command) ?? scriptHarness();
   if (identified) {
     return `${held}: the mailbox has no screen profile for ${identified} (only ${PROFILED_HARNESSES}), ` +
       "so it cannot tell when its prompt is ready. No setting changes that; 'afx inbox' lists the held mail.";

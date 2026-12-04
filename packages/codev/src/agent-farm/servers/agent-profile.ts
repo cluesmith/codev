@@ -16,6 +16,7 @@ import {
   type ContextFsPort,
 } from '../commands/reset/context.js';
 import type { MailScope } from '../db/mailbox.js';
+import { expandEnvVars } from '../utils/config.js';
 import {
   configuredHarnessIn,
   heldMailNotice,
@@ -99,9 +100,14 @@ export function warnIfMailWillBeHeld(
 const BUILDER_LAUNCH_SCRIPT = '.builder-start.sh';
 
 /** A configured command line's command: the first word, as Tower launches it. */
-function commandOf(line: string | string[] | undefined, fallback: string): string {
+/** A configured command as the launch side runs it: joined, with environment variables expanded. */
+function commandLine(line: string | string[] | undefined, fallback: string): string {
   const joined = Array.isArray(line) ? line.join(' ') : line;
-  return joined?.trim().split(/\s+/)[0] || fallback;
+  return expandEnvVars(joined ?? '').trim() || fallback;
+}
+
+function commandOf(line: string | string[] | undefined, fallback: string): string {
+  return commandLine(line, fallback).split(/\s+/)[0];
 }
 
 /**
@@ -122,7 +128,7 @@ export function configuredMailNotices(workspace: CodevConfig, machine: CodevConf
     scriptHarness: () => null,
     configuredHarness: () => configuredHarnessIn(workspace, 'architect'),
   }));
-  const builder = Array.isArray(workspace.shell?.builder) ? workspace.shell.builder.join(' ') : workspace.shell?.builder ?? 'claude';
+  const builder = commandLine(workspace.shell?.builder, 'claude');
   notices.push(heldMailNotice('builder', 'builders', {
     command: BUILDER_LAUNCH_SCRIPT,
     scriptHarness: () => harnessInvokedIn(builder),

@@ -25,6 +25,7 @@ import {
   composerFingerprintForSession,
   formatLivenessWarning,
   formatOwnerNoticeBody,
+  formatSiteManagerNoticeBody,
   makeDeliveryPorts,
   resolveProfileForSession,
 } from '../servers/mailbox-wiring.js';
@@ -124,6 +125,12 @@ describe('heldMailNotice: the one line at start', () => {
     const notice = heldMailNotice('builder', 'builder x', sources({ command: '/bin/bash', scriptHarness: () => 'opencode' }));
     expect(notice).toContain('the mailbox has no screen profile for opencode');
     expect(notice).not.toContain('shell.builderHarness');
+  });
+
+  it('reads the launch script once, though both resolution and the notice ask it', () => {
+    const scriptHarness = vi.fn(() => null);
+    expect(heldMailNotice('builder', 'builder x', sources({ command: '/bin/bash', scriptHarness }))).not.toBeNull();
+    expect(scriptHarness).toHaveBeenCalledTimes(1);
   });
 
   it("points the Site Manager at the machine config", () => {
@@ -424,6 +431,18 @@ describe('configuredMailNotices: what codev doctor reports (#2083)', () => {
     expect(configuredMailNotices({ shell: { builder: 'claude-wrapper.sh', builderHarness: 'claude' } }, {})).toEqual([]);
   });
 
+  it('reads a command as the launch side runs it, with environment variables expanded', () => {
+    vi.stubEnv('BUGFIX_2083_AGENT', 'claude');
+    vi.stubEnv('BUGFIX_2083_WRAPPER', './start-agent.sh');
+    try {
+      expect(configuredMailNotices({ shell: { architect: '$BUGFIX_2083_AGENT', builder: '${BUGFIX_2083_AGENT} --fast' } }, {})).toEqual([]);
+      const [notice] = configuredMailNotices({ shell: { architect: '$BUGFIX_2083_WRAPPER claude' } }, {});
+      expect(notice).toContain('"./start-agent.sh"');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('reports a configured harness the mailbox has no profile for', () => {
     expect(configuredMailNotices({ shell: { builder: 'opencode' } }, {})).toEqual([
       'Mail to builders will be held (no-profile): the mailbox has no screen profile for opencode ' +
@@ -458,6 +477,13 @@ describe('no-profile notices name the setting (#2083)', () => {
     expect(body).toContain('either it is started through a wrapper script, and naming the harness it starts in shell.builderHarness (.codev/config.json) delivers the held mail');
     expect(body).toContain('or it runs a harness the mailbox has no screen profile for (only claude, codex and agy), which no setting changes');
     expect(body).not.toContain('afx interrupt');
+  });
+
+  it("the Site Manager's sender notice names its setting, not `afx manager attach`", () => {
+    const body = formatSiteManagerNoticeBody({ reason: 'no-profile', detail: null, streak: 4, heldCount: 1, ageMs: 240_000 }, null);
+    expect(body).toContain('naming the harness it starts in shell.siteManagerHarness (~/.codev/config.json)');
+    expect(body).toContain('which no setting changes');
+    expect(body).not.toContain('afx manager attach');
   });
 
   it("the liveness warning names the agent's own setting", () => {

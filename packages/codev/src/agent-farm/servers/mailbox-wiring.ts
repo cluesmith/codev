@@ -586,6 +586,15 @@ export function formatSiteManagerNoticeBody(
     `(${formatVerdict(info.reason, info.detail)}${confirmed}).`;
   const after = 'Nothing needs resending: held mail is delivered by itself once it can be. `afx manager status` shows its state.';
   if (note !== null) return `${head} ${note} ${after}`;
+  if (info.reason === 'no-profile') {
+    // Issue #2083: attaching to its terminal cannot clear this; name what does, as the builder
+    // owner notice does.
+    return (
+      `${head} The mailbox has no screen profile for the app in the Site Manager's terminal, so this ` +
+      `does not clear by itself: ${noProfileCauses('site-manager')}. Nothing needs resending. ` +
+      '`afx manager status` shows its state.'
+    );
+  }
   if (isUnverifiableVerdict(info.reason, info.detail)) {
     return (
       `${head} The render gate cannot verify the Site Manager's composer, so this does not clear by itself; ` +
