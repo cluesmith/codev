@@ -54,3 +54,14 @@
   it. Filter by `workspace-svg`.
 - `apps/web` vitest: 97 terminal/toolbar tests fail in this worktree on jsdom's missing canvas,
   identically with main's versions of my files: environmental, unrelated.
+
+## PR (2026-12-04)
+
+- PR #2086 opened after porch's build (35s) and the full packages/codev suite (601s) passed, run
+  once when the 1-minute load fell under 10 (it peaked at 49 while waiting).
+- CMAP: codex APPROVE, claude APPROVE (both HIGH). Took claude's fail-open point: the SVG check
+  compared the blob type exactly, so a charset parameter would have restored the object URL; both
+  clients now compare the type's essence. Also fixed a stale tower-utils mock in
+  spec-761-api-state.test.ts and the guard test's overclaiming doc.
+- Screenshots live in codev/reviews/2084-security-tower-serves-workspac/ (precedent: #1938), linked
+  from the PR body by commit.
