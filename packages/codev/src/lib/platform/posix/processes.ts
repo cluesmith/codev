@@ -6,15 +6,21 @@
  * verbatim. See `processes.ts` for the contract.
  */
 
-import { execFile, execSync } from 'node:child_process';
+import { execFile, execSync, type ExecFileException } from 'node:child_process';
 import fs from 'node:fs';
-import type { ProcessCensusEntry } from '../processes.js';
+import { readdir, readlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { ProcessCensusEntry, WorkingDirectories } from '../processes.js';
 import type { KillSessionTreeOptions, KillSessionTreeResult } from '../../process-tree.js';
 import type { Processes } from '../processes.js';
+import { timedOutMessage, withTimeLimit } from '../time-limit.js';
 
 function defaultKill(pid: number, signal: NodeJS.Signals | 0): void {
   process.kill(pid, signal);
 }
+
+/** `ps` arguments for the census: every process, untruncated argv. */
+const CENSUS_ARGS = ['-A', '-ww', '-eo', 'pid=,ppid=,rss=,args='];
 
 function parseCensus(out: string): ProcessCensusEntry[] {
   const entries: ProcessCensusEntry[] = [];
@@ -53,7 +59,7 @@ function parseCensus(out: string): ProcessCensusEntry[] {
 function listPosixCensus(): Promise<ProcessCensusEntry[]> {
   return new Promise((resolve) => {
     // windows-console: posix-only (the POSIX processes capability)
-    execFile('ps', ['-A', '-ww', '-eo', 'pid=,ppid=,rss=,args='], { timeout: 5000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+    execFile('ps', CENSUS_ARGS, { timeout: 5000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
       if (err || !stdout) {
         resolve([]);
         return;
@@ -61,6 +67,124 @@ function listPosixCensus(): Promise<ProcessCensusEntry[]> {
       resolve(parseCensus(stdout));
     });
   });
+}
+
+/** Why a child run with `execFile`'s `timeout` failed: its limit, a missing program, or its own complaint. */
+function execFailure(program: string, err: ExecFileException, timeoutMs: number): string {
+  if (err.killed && err.signal) return timedOutMessage(timeoutMs);
+  if (err.code === 'ENOENT') return `${program} was not found`;
+  const detail = err.message.trim().split('\n').find((l) => l.trim() !== '') ?? '';
+  return `${program} failed: ${detail}`;
+}
+
+/**
+ * Spec 1448: the same `ps` census, but a failure, a timeout or an empty table REJECTS (an empty
+ * table cannot be right: `ps` lists itself). Cleanup must not read "could not run" as "nothing
+ * running".
+ */
+function strictPosixCensus(timeoutMs: number): Promise<ProcessCensusEntry[]> {
+  return new Promise((resolve, reject) => {
+    // windows-console: posix-only (the POSIX processes capability)
+    execFile('ps', CENSUS_ARGS, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+      if (err) {
+        reject(new Error(execFailure('ps', err, timeoutMs)));
+        return;
+      }
+      const entries = parseCensus(stdout ?? '');
+      if (entries.length === 0) {
+        reject(new Error('ps listed no processes'));
+        return;
+      }
+      resolve(entries);
+    });
+  });
+}
+
+/**
+ * Parse `lsof -F pfn` records: `p<pid>` starts a process, `f<fd>` names the descriptor, and
+ * `n<path>` is its name. Only the `cwd` descriptor's name is taken. Throws on output that is not
+ * this shape, so a changed format is a failed read, never an empty one.
+ */
+export function parseLsofCwds(output: string): Map<number, string> {
+  const cwds = new Map<number, string>();
+  let pid: number | null = null;
+  let fd: string | null = null;
+  for (const line of output.split('\n')) {
+    if (line === '') continue;
+    const tag = line[0];
+    const value = line.slice(1);
+    if (tag === 'p') {
+      if (!/^\d+$/.test(value)) throw new Error(`unexpected lsof output ${JSON.stringify(line.slice(0, 80))}`);
+      pid = Number(value);
+      fd = null;
+    } else if (tag === 'f') {
+      fd = value;
+    } else if (tag === 'n') {
+      if (pid === null) throw new Error(`unexpected lsof output: a name before any process (${JSON.stringify(line.slice(0, 80))})`);
+      if (fd === 'cwd' && !cwds.has(pid)) cwds.set(pid, value);
+    }
+  }
+  return cwds;
+}
+
+/**
+ * macOS: one `lsof` listing only working-directory descriptors (`-d cwd`) for every process the
+ * user can read; measured at about a second. Not `lsof +D <dir>`, which walks `node_modules`.
+ */
+function darwinWorkingDirectories(timeoutMs: number): Promise<WorkingDirectories> {
+  return new Promise((resolve, reject) => {
+    // windows-console: posix-only (the POSIX processes capability)
+    execFile('lsof', ['-w', '-n', '-P', '-d', 'cwd', '-F', 'pfn'], { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 }, (err, stdout) => {
+      if (err) {
+        reject(new Error(execFailure('lsof', err, timeoutMs)));
+        return;
+      }
+      try {
+        const cwds = parseLsofCwds(stdout ?? '');
+        if (cwds.size === 0) throw new Error('lsof listed no working directories');
+        resolve({ supported: true, cwds });
+      } catch (parseErr) {
+        reject(parseErr);
+      }
+    });
+  });
+}
+
+/** Errors that mean "not this process" while reading `/proc/<pid>/cwd`: another user's, or gone. */
+const PROC_SKIPPED = new Set(['EACCES', 'EPERM', 'ENOENT', 'ESRCH']);
+
+/**
+ * Linux: `<procRoot>/<pid>/cwd` for every pid. A process the user may not inspect, or one that
+ * exited meanwhile, is left out; any other error, or an unreadable `<procRoot>`, rejects.
+ */
+export async function readProcCwds(procRoot = '/proc'): Promise<Map<number, string>> {
+  const names = await readdir(procRoot);
+  const cwds = new Map<number, string>();
+  await Promise.all(
+    names
+      .filter((name) => /^\d+$/.test(name))
+      .map(async (name) => {
+        const link = join(procRoot, name, 'cwd');
+        try {
+          cwds.set(Number(name), await readlink(link));
+        } catch (err) {
+          if (PROC_SKIPPED.has((err as NodeJS.ErrnoException).code ?? '')) return;
+          throw new Error(`could not read ${link}: ${(err as Error).message}`);
+        }
+      }),
+  );
+  return cwds;
+}
+
+function posixWorkingDirectories(timeoutMs: number): Promise<WorkingDirectories> {
+  if (process.platform === 'darwin') return darwinWorkingDirectories(timeoutMs);
+  if (process.platform === 'linux') {
+    return withTimeLimit(
+      readProcCwds().then((cwds): WorkingDirectories => ({ supported: true, cwds })),
+      timeoutMs,
+    );
+  }
+  return Promise.resolve({ supported: false });
 }
 
 /**
@@ -182,6 +306,10 @@ export const posixProcesses: Processes = Object.freeze<Processes>({
   census() {
     return listPosixCensus();
   },
+
+  strictCensus: strictPosixCensus,
+
+  workingDirectories: posixWorkingDirectories,
 
   startTime: getProcessStartTime,
 

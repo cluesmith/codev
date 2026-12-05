@@ -12,9 +12,10 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { createReadStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { copyFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { comparablePath, isBuilderScaffold } from './builder-scaffold.js';
 import { isNeverKeep } from './keep-list.js';
 
 export { DEFAULT_KEEP_IGNORED, keepPatterns } from './keep-list.js';
@@ -117,4 +118,116 @@ export async function keepFiles(
     throw err;
   }
   return result;
+}
+
+// =============================================================================
+// Spec 1448: what `afx cleanup` keeps, and the kept folder's record
+// =============================================================================
+
+/** The keep-list files and spawn's regular files cleanup copies out of a worktree, each sorted. */
+export interface CleanupKeepList {
+  /** Part 2's keep-list files: the same list `codev check worktree` reports. */
+  keep: string[];
+  /** Spawn's own regular files (`.builder-prompt.txt` and the rest): they record what the builder was told. */
+  scaffold: string[];
+}
+
+/**
+ * What cleanup copies, read from the shared data checks' details: the `ignored` check's
+ * keep-list files, plus the `uncommitted` check's scaffold files that are spawn's own files
+ * (`isBuilderScaffold`) and regular files. Never a link, and never an entry spawn linked or copied
+ * in from the main checkout (such as `.env`): those are the main checkout's files, not the
+ * builder's.
+ */
+export function cleanupKeepList(worktree: string, checks: ReadonlyArray<{ id: string; details: Record<string, unknown> }>): CleanupKeepList {
+  const detail = (id: string, key: string): string[] => {
+    const value = checks.find((c) => c.id === id)?.details[key];
+    return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+  };
+  const keep = [...detail('ignored', 'keep')].sort();
+  const already = new Set(keep);
+  const scaffold = detail('uncommitted', 'scaffold')
+    .filter((rel) => isBuilderScaffold(rel) && !already.has(rel))
+    .filter((rel) => {
+      try {
+        return lstatSync(join(worktree, ...rel.split('/'))).isFile();
+      } catch {
+        return false;
+      }
+    })
+    .sort();
+  return { keep, scaffold };
+}
+
+/** What a kept folder holds a copy of: written beside the folder only after a complete, verified copy. */
+export interface KeptRecord {
+  /** The worktree's path. */
+  worktree: string;
+  branch: string;
+  /** The branch tip the rule judged. */
+  tip: string;
+  /** ISO-8601 time of the copy. */
+  at: string;
+}
+
+/** The record beside a kept folder: `<dir>.kept.json`, outside it, so no copied file can collide with it. */
+export function keptRecordFor(dir: string): string {
+  return `${dir}.kept.json`;
+}
+
+export type KeptRecordRead = { ok: true; record: KeptRecord | null } | { ok: false; reason: string };
+
+/** The record for `dir`: null when there is none; a file that is not a record is a failed read. */
+export function readKeptRecord(dir: string): KeptRecordRead {
+  const file = keptRecordFor(dir);
+  let text: string;
+  try {
+    text = readFileSync(file, 'utf-8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { ok: true, record: null };
+    return { ok: false, reason: `could not read ${file}: ${(err as Error).message}` };
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: `${file} is not JSON` };
+  }
+  const r = value as Record<string, unknown> | null;
+  const fields = ['worktree', 'branch', 'tip', 'at'] as const;
+  if (typeof r !== 'object' || r === null || Array.isArray(r) || !fields.every((k) => typeof r[k] === 'string')) {
+    return { ok: false, reason: `${file} is not a kept-folder record` };
+  }
+  return { ok: true, record: { worktree: r.worktree as string, branch: r.branch as string, tip: r.tip as string, at: r.at as string } };
+}
+
+/** Write the record for `dir` whole: to a temporary file beside it, then renamed over the old one. */
+export function writeKeptRecord(dir: string, record: KeptRecord): void {
+  const file = keptRecordFor(dir);
+  const temp = `${file}.tmp-${process.pid}`;
+  writeFileSync(temp, `${JSON.stringify(record, null, 2)}\n`);
+  renameSync(temp, file);
+}
+
+/**
+ * Whether cleanup may copy into `dir`: there is nothing there, or it is this worktree's own
+ * earlier copy (its record names this worktree, branch and tip). Anything else is `foreign`.
+ */
+export type KeptFolderState = { kind: 'none' } | { kind: 'own'; record: KeptRecord } | { kind: 'foreign'; why: string };
+
+export function keptFolderState(dir: string, worktree: string, branch: string, tip: string): KeptFolderState {
+  try {
+    lstatSync(dir);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'none' };
+    return { kind: 'foreign', why: `could not be read: ${(err as Error).message}` };
+  }
+  const read = readKeptRecord(dir);
+  if (!read.ok) return { kind: 'foreign', why: read.reason };
+  const { record } = read;
+  if (record === null) return { kind: 'foreign', why: 'no record of what it holds' };
+  if (comparablePath(record.worktree) !== comparablePath(worktree) || record.branch !== branch || record.tip !== tip) {
+    return { kind: 'foreign', why: `its record names ${record.worktree} on ${record.branch} @ ${record.tip.slice(0, 7)}` };
+  }
+  return { kind: 'own', record };
 }

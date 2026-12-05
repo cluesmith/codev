@@ -49,6 +49,7 @@ export function allowedForms(dir: string): GitForm[] {
     form([], 'config', '--get', 'remote.origin.url'),
     form([], 'symbolic-ref', '--short', '-q', 'HEAD'),
     form(['-C', dir, '--no-optional-locks'], 'status', '--porcelain=v1', '-z', '--untracked-files=all'),
+    form(['-C', dir, '--no-optional-locks'], 'submodule', 'status'),
     form([], 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', SHA, SHA2),
     form(FETCH_GLOBALS, 'fetch', ...FETCH_FLAGS, '--quiet', 'origin', SHA, SHA2),
   ];
@@ -72,6 +73,9 @@ export const WRITE_FORMS: Array<[string, string[]]> = [
   ['fetch an abbreviated SHA', [...FETCH_GLOBALS, 'fetch', ...FETCH_FLAGS, 'origin', 'abc1234']],
   ['merge-tree without --write-tree', ['merge-tree', SHA, SHA2]],
   ['status without --no-optional-locks', ['status', '--porcelain=v1']],
+  ['submodule update', ['--no-optional-locks', 'submodule', 'update']],
+  ['submodule foreach', ['--no-optional-locks', 'submodule', 'foreach', 'true']],
+  ['submodule status without --no-optional-locks', ['submodule', 'status']],
   ['config --unset', ['config', '--unset', 'x.y']],
   ['config set', ['config', 'x.y', 'z']],
   ['config read without --get', ['config', 'remote.origin.url']],
@@ -108,5 +112,7 @@ export const OFF_GRAMMAR_FORMS: Array<[string, string[]]> = [
   ['diff of paths outside the work tree', ['diff', '--no-ext-diff', '--no-textconv', '../a', '../b']],
   ['ls-files with a path argument', ['ls-files', 'README.md']],
   ['status with a path argument', ['--no-optional-locks', 'status', '--porcelain=v1', 'README.md']],
+  ['submodule status --recursive', ['--no-optional-locks', 'submodule', 'status', '--recursive']],
+  ['submodule status with a path argument', ['--no-optional-locks', 'submodule', 'status', 'lib']],
   ['for-each-ref outside refs/', ['for-each-ref', 'heads/']],
 ];

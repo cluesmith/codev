@@ -82,3 +82,43 @@ missing directory, so `afx unhold` accepts a listed-but-gone worktree (needed be
 Exit codes for hold/unhold: 0 done, 1 refused by the hold rules, 2 failed.
 Trap hit twice: the line-separator and bidi escapes (`\u2028`, `\u202e`) typed in a regex landed as
 literal characters (tsc caught one, an ASCII assertion the other); rewritten from Python as escapes.
+
+Porch could not advance past the hold phase: implement-phase consultation is off for the review
+trial, and porch has no way past a plan phase without it (issue #836; `parent` mode dead-ends
+too). Owner decision main-134 ("skip"), relayed by the architect: for each of the four plan
+phases, build it, commit it, get `porch done` green, then `porch skip-phase` with the reason and
+the human flag. The hold phase was marked skipped that way in 7b9d110b6, after its build and
+tests checks passed (f9c60b3a5).
+
+## 2026-12-05 — Phase 2 (verdict) built
+
+The read-only verdict, not yet wired into `afx cleanup` (phase 3 does that):
+- `codev check worktree`'s data checks factored into `assessWorktree` (and `assessBranch` for the
+  resume path, worktree already gone). `checkWorktree` calls it with `check.skip` honoured and no
+  submodule read, so its report is unchanged; its suites pass unmodified. Cleanup calls it with
+  no skips (and no `check.*` read at all), `submodule status`, and the PR lookup off under
+  `--force`. `requireOrigin` now throws `NoOriginError` (same message) so cleanup can tell "no
+  origin" (a reason) from a failure.
+- `git submodule status` joined the read-only allow-list (and the stub git's own list) with
+  `--no-optional-locks` required; `update`, `foreach`, `--recursive` and path arguments refused.
+- Processes capability: `strictCensus(ms)` and `workingDirectories(ms)`, which reject on any
+  failed or timed-out read; `census()` keeps its POSIX resolve-`[]` for Tower's /health. macOS
+  uses one `lsof -w -n -P -d cwd -F pfn` (measured 0.4 s here, exit 0); Linux reads
+  `/proc/<pid>/cwd`; Windows says unsupported.
+- `worktree-users.ts`: the pure classifier. A process's session root is the nearest live Tower
+  terminal pid, recorded own pid, or shellper above it. Own session and orphan shellpers in the
+  worktree go to `stop`; a terminal opened in the worktree blocks as that terminal (dev wording
+  for `Dev: ` labels); a process another terminal started there blocks as itself; Tower's list
+  unreadable makes every non-own shellper block. The own shellper is also recognised from
+  `terminal_sessions.shellper_pid` (by the row's terminal id), so it does not block while Tower
+  is down; that pid counts only while it is still a shellper in the worktree.
+- `cleanup.integrationPaths` (config type, validation naming key and file), probed through every
+  link; a dangling link is followed by hand, a missing name resolves through its parent.
+- Kept-folder record (`<dir>.kept.json`), `keptFolderState` (none / own / foreign) and cleanup's
+  keep list (Part 2's keep-list files plus spawn's own regular files, never links or spawn's
+  copies of main-checkout files such as `.env`).
+- `cleanup-verdict.ts`: `evaluateCleanup` and `reasonLines`, every reason in part order.
+Departures from the plan, behaviour-neutral: `evaluateCleanup` takes no `now` (nothing in the
+verdict needs a time); the 15 s process limit is a dep (`processReadLimitMs`) so the timeout path
+is tested in 50 ms; the kept folder's identity is the target's `key` (directory name), as the
+plan's phase 3 states.

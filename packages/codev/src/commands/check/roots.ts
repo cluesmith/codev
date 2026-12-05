@@ -89,10 +89,20 @@ export async function resolveRoots(runner: Runner): Promise<Roots> {
   return { checkoutRoot, mainRoot: main.path };
 }
 
+/**
+ * The repository has no `origin` remote. A `CheckCommandError` like any other for `codev check`
+ * (exit 2); `afx cleanup` (Spec 1448) tells it apart, because there it is a reason to keep the
+ * worktree, not a failure of the command.
+ */
+export class NoOriginError extends CheckCommandError {
+  constructor() {
+    super('this repository has no "origin" remote; codev check reads base and head from origin');
+    this.name = 'NoOriginError';
+  }
+}
+
 /** Require an `origin` remote (exit 2 otherwise). Called after the configuration is validated. */
 export async function requireOrigin(runner: Runner): Promise<void> {
   const origin = await runner.git(['config', '--get', 'remote.origin.url']);
-  if (origin.exitCode !== 0 || origin.stdout.trim() === '') {
-    throw new CheckCommandError('this repository has no "origin" remote; codev check reads base and head from origin');
-  }
+  if (origin.exitCode !== 0 || origin.stdout.trim() === '') throw new NoOriginError();
 }

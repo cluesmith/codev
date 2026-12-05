@@ -237,6 +237,13 @@ export interface CodevConfig {
      * files that are not ignored are always kept; dependency and build output never is.
      */
     keepIgnored?: string[];
+    /**
+     * Spec 1448: machine paths that may point into a builder worktree (an OS symlink or
+     * sideload, such as a Stream Deck plugin folder), each absolute or starting with `~/`.
+     * `afx cleanup` resolves each through every symlink, and keeps a worktree any of them
+     * resolves into. A path that does not exist is not a reason.
+     */
+    integrationPaths?: string[];
   };
   dashboard?: {
     frontend?: 'react' | 'legacy';
