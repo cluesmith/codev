@@ -1,0 +1,20 @@
+id: '2093'
+title: tower-page-an-informative-over
+protocol: spir
+phase: specify
+plan_phases: []
+current_plan_phase: null
+gates:
+  spec-approval:
+    status: pending
+  plan-approval:
+    status: pending
+  pr:
+    status: pending
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-05T12:25:27.232Z'
+updated_at: '2026-12-05T12:25:27.233Z'
