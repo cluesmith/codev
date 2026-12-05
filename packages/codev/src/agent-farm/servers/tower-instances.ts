@@ -51,6 +51,7 @@ import {
   DEFAULT_ARCHITECT_NAME,
 } from '../utils/architect-name.js';
 import { RetiredHarnessError } from '../utils/harness.js';
+import { warnIfMailWillBeHeld } from './agent-profile.js';
 import { setArchitect, setArchitectByName, getArchitects, getArchitectByName } from '../state.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import type { WorkspaceKeyedMap } from './tower-terminals.js';
@@ -510,7 +511,14 @@ function builderWorktreeRefusal(workspacePath: string): string | null {
  * On success `workspacePath` is the workspace's key as Tower lists it (real path, `workspaceKey`),
  * so a caller finds it in Tower's own reports by key, not by the path it typed (Issue #2061).
  */
-export async function launchInstance(workspacePath: string): Promise<{ success: boolean; error?: string; adopted?: boolean; workspacePath?: string }> {
+export async function launchInstance(workspacePath: string): Promise<{
+  success: boolean;
+  error?: string;
+  adopted?: boolean;
+  workspacePath?: string;
+  /** Issue #2083: one line per architect started whose mail will be held `no-profile`. */
+  mailNotices?: string[];
+}> {
   if (!_deps) return { success: false, error: 'Tower is still starting up. Try again shortly.' };
 
   // #1809: a builder worktree is never a workspace. Refuse before anything is
@@ -577,6 +585,7 @@ export async function launchInstance(workspacePath: string): Promise<{ success: 
     // before launchInstance ran, the old gate would have skipped main creation
     // entirely. Gating on `main` specifically guarantees main is always
     // created/present after launchInstance returns success.
+    const mailNotices: string[] = [];
     if (!entry.architects.has('main')) {
       const manager = _deps.getTerminalManager();
 
@@ -853,6 +862,14 @@ export async function launchInstance(workspacePath: string): Promise<{ success: 
         }
 
         _deps.log('INFO', `Created architect terminal for workspace: ${workspacePath}`);
+        const mainTerminalId = entry.architects.get('main');
+        const mainNotice = warnIfMailWillBeHeld(
+          _deps.log,
+          mainTerminalId ? manager.getSession(mainTerminalId) : null,
+          { kind: 'architect', scope: resolvedPath },
+          `architect '${DEFAULT_ARCHITECT_NAME}'`,
+        );
+        if (mainNotice) mailNotices.push(mainNotice);
       } catch (err) {
         const errMsg = `Failed to create architect terminal: ${(err as Error).message}`;
         _deps.log('ERROR', errMsg);
@@ -908,13 +925,15 @@ export async function launchInstance(workspacePath: string): Promise<{ success: 
         const res = await addArchitect(workspacePath, a.name);
         if (!res.success) {
           _deps.log('WARN', `Failed to re-spawn persisted sibling architect '${a.name}': ${res.error}`);
+        } else if (res.mailNotice) {
+          mailNotices.push(res.mailNotice);
         }
       }
     } catch (siblingErr) {
       _deps.log('WARN', `Sibling reconciliation failed: ${(siblingErr as Error).message}`);
     }
 
-    return { success: true, adopted, workspacePath: resolvedPath };
+    return { success: true, adopted, workspacePath: resolvedPath, ...(mailNotices.length > 0 ? { mailNotices } : {}) };
   } catch (err) {
     return { success: false, error: `Failed to launch: ${(err as Error).message}` };
   }
@@ -1064,6 +1083,8 @@ export interface AddArchitectResult {
   name?: string;
   terminalId?: string;
   error?: string;
+  /** Issue #2083: set when this architect's mail will be held `no-profile`, to show who started it. */
+  mailNotice?: string;
 }
 
 /**
@@ -1380,7 +1401,13 @@ export async function addArchitect(
     }
   }
 
-  return { success: true, name, terminalId: sessionId! };
+  const mailNotice = warnIfMailWillBeHeld(
+    _deps.log,
+    _deps.getTerminalManager().getSession(sessionId!),
+    { kind: 'architect', scope: resolvedPath },
+    `architect '${name}'`,
+  );
+  return { success: true, name, terminalId: sessionId!, ...(mailNotice ? { mailNotice } : {}) };
 }
 
 // ============================================================================

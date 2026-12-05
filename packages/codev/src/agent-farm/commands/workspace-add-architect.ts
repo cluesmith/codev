@@ -64,4 +64,6 @@ export async function workspaceAddArchitect(
   }
 
   logger.success(`Started architect '${result.name}' (terminal ${result.terminalId}).`);
+  // Issue #2083: Tower cannot identify this architect's app, so its mail will be held.
+  if (result.mailNotice) logger.warn(result.mailNotice);
 }

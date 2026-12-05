@@ -737,7 +737,11 @@ Sends text to a builder's terminal. Useful for:
     placeholder, a resize; also self-clearing, about a quarter second after it stops moving), or
     `busy:no-region-end` / `busy:no-composer-marker` (the classifier could not verify the
     composer at all — the one hold class that does NOT clear on its own);
-  - `no-profile` — the target app has no render-gate classifier profile (only `claude`, `codex`, and `agy` are modeled);
+  - `no-profile` — the target app has no render-gate classifier profile (only `claude`, `codex`, and `agy` are modeled),
+    or Tower cannot tell which app it is: an agent started through a wrapper script is identified by the
+    harness its config names (`shell.architectHarness`, `shell.builderHarness`, `shell.siteManagerHarness`).
+    Mail already held this way delivers once the setting is added, with no restart; `codev doctor`
+    reports a configured command it cannot identify;
   - `no-live-pty` — the recipient agent has no live terminal right now (it delivers when the agent respawns — rows address agents, not PTYs).
 
 **A recipient that is simply TALKING does not hold mail** (Issue #1664). claude and codex accept
