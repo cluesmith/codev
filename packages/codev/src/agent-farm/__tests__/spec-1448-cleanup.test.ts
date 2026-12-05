@@ -108,6 +108,8 @@ vi.mock('../utils/logger.js', async (importOriginal) => {
 });
 
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
+import { parseWorktreeList } from '../../commands/check/roots.js';
+import { windowsShellperCmdline } from '../../terminal/__tests__/windows-cmdline-fixtures.js';
 import { useFakeHome } from '../../commands/check/__tests__/helpers/fake-home.js';
 import { createFixture, type Fixture } from '../../commands/check/__tests__/helpers/git-fixture.js';
 import { prViewOverride, writeConfig, type PrViewOverride } from '../../commands/check/__tests__/helpers/pr-fixture.js';
@@ -154,6 +156,11 @@ let waitCalls: number[];
 let survive: boolean;
 
 const LAUNCHD: ProcessCensusEntry = { pid: 1, ppid: 0, rssKb: 1, cmdline: '/sbin/launchd' };
+
+/** A shellper's command line as this host's process table reports it: on Windows its JSON config carries Node's argv quoting. */
+function shellperCmdline(cwd: string): string {
+  return isWindows ? windowsShellperCmdline({ cwd }) : `node shellper-main.js ${JSON.stringify({ cwd })}`;
+}
 
 beforeEach(() => {
   fx = createFixture();
@@ -275,8 +282,10 @@ function originTip(branch: string): string | null {
   }
 }
 
+/** Whether git lists `dir` as a worktree (paths resolved: git for Windows prints them with forward slashes). */
 function listed(dir: string): boolean {
-  return fx.git(fx.main, 'worktree', 'list', '--porcelain').split('\n').some((l) => l === `worktree ${dir}`);
+  const wanted = path.resolve(dir);
+  return parseWorktreeList(fx.git(fx.main, 'worktree', 'list', '--porcelain')).some((e) => e.path === wanted);
 }
 
 function keptDir(key: string): string {
@@ -362,8 +371,14 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
       // The spawn link's target in the main checkout is untouched.
       expect(fs.readFileSync(path.join(fx.main, '.env'), 'utf-8')).toBe('SECRET=1\n');
       // No --force anywhere, and the plain non-force removal with argv; nothing pushed or deleted remotely.
+      // On Windows the directory is removed without `git worktree remove`, then pruned (Spec 1658).
       expectNoForceNoPush();
-      expect(shared.gitCalls).toContainEqual(['worktree', 'remove', '--', lanes[0].b.dir]);
+      if (isWindows) {
+        expect(shared.gitCalls).toContainEqual(['(removeWorktreeDirectory)', lanes[0].b.dir]);
+        expect(shared.gitCalls).toContainEqual(['worktree', 'prune']);
+      } else {
+        expect(shared.gitCalls).toContainEqual(['worktree', 'remove', '--', lanes[0].b.dir]);
+      }
       expect(shared.gitCalls).toContainEqual(['branch', '-D', '--', lanes[0].b.branch]);
       expect(shared.refreshed).toBe(lanes.length);
     });
@@ -396,7 +411,7 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
     it.each(cases)('%s: exit 1, the reason named, nothing stopped or removed', async (_name, block, reason) => {
       const b = finished('air-17');
       const row = rowFor(b, 'protocol', { terminalId: 'term-17' });
-      census.push({ pid: 300, ppid: 1, rssKb: 1, cmdline: `node shellper-main.js ${JSON.stringify({ cwd: b.dir })}` });
+      census.push({ pid: 300, ppid: 1, rssKb: 1, cmdline: shellperCmdline(b.dir) });
       terminals.push({ id: 'term-17', pid: 300, label: 'builder' });
       block(b);
 
@@ -547,8 +562,8 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
     it("the builder's own shellper and an orphan are stopped, not blockers; a live dev terminal blocks", async () => {
       const b = finished('air-40');
       rowFor(b, 'protocol', { terminalId: 'term-own' });
-      const own = { pid: 400, ppid: 1, rssKb: 1, cmdline: `node shellper-main.js ${JSON.stringify({ cwd: b.dir })}` };
-      const orphan = { pid: 401, ppid: 1, rssKb: 1, cmdline: `node shellper-main.js ${JSON.stringify({ cwd: b.dir })}` };
+      const own = { pid: 400, ppid: 1, rssKb: 1, cmdline: shellperCmdline(b.dir) };
+      const orphan = { pid: 401, ppid: 1, rssKb: 1, cmdline: shellperCmdline(b.dir) };
       census.push(own, orphan);
       terminals.push({ id: 'term-own', pid: 400, label: 'builder' });
 
@@ -562,7 +577,7 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
     it('a dev server terminal in the worktree blocks, named with how to stop it', async () => {
       const b = finished('air-41');
       rowFor(b);
-      const dev = { pid: 410, ppid: 1, rssKb: 1, cmdline: `node shellper-main.js ${JSON.stringify({ cwd: b.dir })}` };
+      const dev = { pid: 410, ppid: 1, rssKb: 1, cmdline: shellperCmdline(b.dir) };
       census.push(dev);
       terminals.push({ id: 'term-dev', pid: 410, label: 'Dev: air-41' });
       expect(await run({ project: 'builder-air-41' })).toBe(1);
@@ -573,7 +588,7 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
     it('a stopped shellper still alive at the limit fails the re-check: exit 1, row kept', async () => {
       const b = finished('air-42');
       const row = rowFor(b);
-      census.push({ pid: 420, ppid: 1, rssKb: 1, cmdline: `node shellper-main.js ${JSON.stringify({ cwd: b.dir })}` });
+      census.push({ pid: 420, ppid: 1, rssKb: 1, cmdline: shellperCmdline(b.dir) });
       survive = true;
       expect(await run({ project: row.id })).toBe(1);
       expect(output()).toContain('The re-check before removal kept it');
@@ -783,7 +798,7 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
     it('--keep-worktree stops the session and removes the row; the worktree is then cleaned rowless into the same kept folder', async () => {
       const b = finished('air-70');
       const row = rowFor(b, 'protocol', { terminalId: 'term-70' });
-      const own = { pid: 700, ppid: 1, rssKb: 1, cmdline: `node shellper-main.js ${JSON.stringify({ cwd: b.dir })}` };
+      const own = { pid: 700, ppid: 1, rssKb: 1, cmdline: shellperCmdline(b.dir) };
       census.push(own);
       terminals.push({ id: 'term-70', pid: 700, label: 'builder' });
       prIs(b, 70, 'OPEN'); // not evaluated: --keep-worktree never judges the rule
@@ -851,7 +866,8 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
 
   describe('argv safety', () => {
     it("a branch name and a hold reason with quotes, $(…) and backticks pass through as text; nothing runs", async () => {
-      const branch = 'builder/air-99-$(touch${IFS}pwned)-`touch${IFS}pwned2`-"q"\'s';
+      // Windows stores a ref as a file, and `"` is not allowed in a Windows file name.
+      const branch = 'builder/air-99-$(touch${IFS}pwned)-`touch${IFS}pwned2`-' + (isWindows ? '' : '"q"') + "'s";
       const dir = path.join(fx.main, '.builders', 'air-99');
       fx.git(fx.main, 'worktree', 'add', '-q', '-b', branch, dir, 'main');
       const head = fx.commit(dir, { 'codev/state/air-99_thread.md': '# 99\n' }, 'work');

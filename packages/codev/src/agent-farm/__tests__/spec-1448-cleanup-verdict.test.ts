@@ -51,6 +51,7 @@ import {
 import type { SpawnFn } from '../../commands/check/runner.js';
 import type { ProcessCensusEntry } from '../../lib/platform/processes.js';
 import { formatLimit } from '../../lib/platform/time-limit.js';
+import { windowsShellperCmdline } from '../../terminal/__tests__/windows-cmdline-fixtures.js';
 import type { Builder as BuilderRow } from '../types.js';
 import { comparablePath } from '../lib/builder-scaffold.js';
 import type { WorktreeTarget } from '../lib/cleanup-target.js';
@@ -141,12 +142,16 @@ function quiet(): Partial<VerdictDeps> {
   };
 }
 
-const shellper = (pid: number, cwd: string, ppid = 1): ProcessCensusEntry => ({
-  pid,
-  ppid,
-  rssKb: 1,
-  cmdline: `node /opt/codev/dist/terminal/shellper-main.js ${JSON.stringify({ command: 'claude', args: [], cwd, socketPath: `/s/shellper-${pid}.sock` })}`,
-});
+/** A shellper as this host's process table reports it: on Windows its JSON config carries Node's argv quoting. */
+const shellper = (pid: number, cwd: string, ppid = 1): ProcessCensusEntry => {
+  const config = { command: 'claude', args: [], cwd, socketPath: `/s/shellper-${pid}.sock` };
+  return {
+    pid,
+    ppid,
+    rssKb: 1,
+    cmdline: isWindows ? windowsShellperCmdline(config) : `node /opt/codev/dist/terminal/shellper-main.js ${JSON.stringify(config)}`,
+  };
+};
 
 /** Evaluate, and check that nothing changed and only read-only git ran. */
 async function evaluate(target: WorktreeTarget, options: { force?: boolean; deps?: Partial<VerdictDeps> } = {}): Promise<CleanupVerdict> {
