@@ -38,6 +38,8 @@ import {
   getNextPhase,
   getPhaseChecks,
   getPhaseGate,
+  PHASE_REVIEW_GATE_PREFIX,
+  phaseReviewGate,
   isPhased,
   isBuildVerify,
   getVerifyConfig,
@@ -908,6 +910,9 @@ export async function approve(
   // tracked as future work per spec 653.
   if (gateName === 'verify-approval') {
     await advanceProtocolPhase(workspaceRoot, state, protocol, statusPath, resolver);
+  } else if (gateName.startsWith(PHASE_REVIEW_GATE_PREFIX)) {
+    // The architect-review gate stands in for consult lanes, whose verdicts `porch next` reads.
+    console.log(`\n  Run: porch next ${state.id} (to advance)`);
   } else {
     console.log(`\n  Run: porch done ${state.id} (to advance)`);
   }
@@ -960,6 +965,15 @@ export async function rollback(
     const phase = protocol.phases[i];
     if (phase.gate && state.gates[phase.gate]) {
       state.gates[phase.gate] = { status: 'pending' };
+    }
+  }
+  // Architect-review gates ("parent" consultation) are keyed by phase or plan phase, not declared
+  // in the protocol. Drop every one but those of phases before the target: a stale approval would
+  // let redone work advance without the architect seeing it again.
+  const keptReviewGates = new Set(protocol.phases.slice(0, targetIndex).map(p => phaseReviewGate(p.id)));
+  for (const name of Object.keys(state.gates)) {
+    if (name.startsWith(PHASE_REVIEW_GATE_PREFIX) && !keptReviewGates.has(name)) {
+      delete state.gates[name];
     }
   }
 
@@ -1050,6 +1064,12 @@ export async function skipPhase(
     // The in-flight build/verify cycle belonged to the dropped phase.
     state.iteration = 1;
     state.build_complete = false;
+  }
+  // Nobody will decide the dropped phase's architect review ("parent" consultation); left
+  // pending, porch pending and the dashboard would show the builder blocked on it.
+  const droppedReview = phaseReviewGate(planPhaseId);
+  if (state.gates[droppedReview]?.status === 'pending') {
+    delete state.gates[droppedReview];
   }
 
   const previousPhase = state.phase;

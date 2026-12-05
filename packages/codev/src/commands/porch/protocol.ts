@@ -497,6 +497,17 @@ export function getPhaseGate(protocol: Protocol, phaseId: string): string | null
   return phase?.gate || null;
 }
 
+/** Prefix of the gate `porch.consultation: "parent"` opens in place of consult lanes (#614, #836). */
+export const PHASE_REVIEW_GATE_PREFIX = 'phase-review-';
+
+/**
+ * The architect-review gate for what is being verified now: the plan phase in progress, else the
+ * protocol phase. One spelling for `porch next` (which opens it), `porch approve` and `rollback`.
+ */
+export function phaseReviewGate(planPhaseOrPhase: string): string {
+  return `${PHASE_REVIEW_GATE_PREFIX}${planPhaseOrPhase}`;
+}
+
 /**
  * Check if a phase runs per plan phase
  */
