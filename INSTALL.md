@@ -463,11 +463,12 @@ afx shell
 # Open a file in annotation viewer
 afx open src/auth/login.ts
 
-# Clean up a builder (checks for uncommitted changes first)
-afx cleanup --project 0003
+# Remove a finished builder's worktree (kept, with every reason, unless its PR merged
+# and nothing would be lost)
+afx cleanup --project 3
 
-# Force cleanup (WARNING: may lose uncommitted work)
-afx cleanup --project 0003 --force
+# Waive the merged-PR requirement only (an abandoned lane); never loses uncommitted work
+afx cleanup --project 3 --force
 
 # Stop the workspace and all builders
 afx workspace stop

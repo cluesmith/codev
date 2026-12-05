@@ -85,6 +85,9 @@ describe('Spec 2041 — afx whoami for the Site Manager', () => {
       if (expected instanceof RegExp) {
         expect(() => resolveIdentity(env)).toThrow(WhoamiError);
         expect(() => resolveIdentity(env)).toThrow(expected);
+        // Spec 1448: contradictory signals are `invalid`, never mistaken for "no signal".
+        const kind = Object.keys(env).length === 0 ? 'none' : 'invalid';
+        expect(() => resolveIdentity(env)).toThrow(expect.objectContaining({ kind }));
         return;
       }
       const identity = resolveIdentity(env);

@@ -70,7 +70,8 @@ function firstLine(text: string): string {
 export function createRunner(options: RunnerOptions): Runner {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const timeoutLabel = formatDuration(timeoutMs);
-  const spawnImpl: SpawnFn = options.spawn ?? ((command, args, spawnOptions) => nodeSpawn(command, args, spawnOptions));
+  // Hidden whatever the caller passes: `afx cleanup` runs these reads in a console-less process (#1919).
+  const spawnImpl: SpawnFn = options.spawn ?? ((command, args, spawnOptions) => nodeSpawn(command, args, { ...spawnOptions, windowsHide: true }));
   let forgeConfig: ForgeConfig | null | undefined;
 
   const loadForge = (): ForgeConfig | null => {

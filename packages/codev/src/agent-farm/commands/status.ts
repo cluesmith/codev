@@ -21,6 +21,8 @@ import { join } from 'node:path';
 import { loadConfig } from '../../lib/config.js';
 import { renderRemoteMessagingLine } from './peer-status.js';
 import { renderSiteManagerUnderTower } from './manager.js';
+import { printable, readHolds, type HoldsRead } from '../lib/worktree-hold.js';
+import { comparablePath } from '../lib/builder-scaffold.js';
 import type { SiteManagerState } from '@cluesmith/codev-types';
 import chalk from 'chalk';
 
@@ -286,6 +288,66 @@ function renderActivity(visible: Builder[], views: Map<string, BuilderLiveView>)
   }
 }
 
+/** One hold as `afx status --json` reports it (Spec 1448). `null` fields are unknown for a foreign lock. */
+interface HoldJson {
+  worktree: string;
+  builderId: string | null;
+  by: string | null;
+  at: string | null;
+  reason: string;
+  foreign: boolean;
+}
+
+/**
+ * The holds for `afx status` (Spec 1448): every locked worktree under `.builders/`, with or
+ * without a registry row, matched to its row by path. Owner filters never hide a hold: it
+ * matters to whoever might remove the worktree.
+ */
+function holdsJson(read: HoldsRead, builders: Builder[]): HoldJson[] | null {
+  if (!read.ok) return null;
+  return read.holds.map(({ path, hold }) => {
+    const wanted = comparablePath(path);
+    const row = builders.find((b) => b.worktree && comparablePath(b.worktree) === wanted);
+    const builderId = row?.id ?? null;
+    if (hold.kind === 'codev') {
+      return { worktree: path, builderId, by: hold.record.by, at: hold.record.at, reason: hold.record.reason, foreign: false };
+    }
+    return { worktree: path, builderId, by: null, at: null, reason: hold.text, foreign: true };
+  });
+}
+
+/** `2026-12-04T18:00:00Z` as `2026-12-04 18:00Z`; anything unparseable as written. */
+function sinceCell(at: string): string {
+  const time = Date.parse(at);
+  if (Number.isNaN(time)) return at;
+  const iso = new Date(time).toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}Z`;
+}
+
+/**
+ * The `Holds:` section. Printed only when a worktree is held, so a missing section always means
+ * no holds; a list that could not be read says so instead of looking empty.
+ */
+function renderHolds(read: HoldsRead): void {
+  if (!read.ok) {
+    logger.blank();
+    logger.info(`Holds: ${chalk.yellow('could not be read')}: ${printable(read.reason)}`);
+    return;
+  }
+  if (read.holds.length === 0) return;
+  logger.blank();
+  logger.info('Holds:');
+  const width = Math.max(...read.holds.map((h) => `.builders/${h.key}`.length));
+  for (const { key, hold } of read.holds) {
+    const where = `.builders/${key}`.padEnd(width);
+    if (hold.kind === 'codev') {
+      logger.info(`  ${where}  by ${chalk.cyan(hold.record.by)}  since ${sinceCell(hold.record.at)}  ${hold.record.reason}`);
+    } else {
+      logger.info(`  ${where}  locked outside Codev: ${hold.text === '' ? chalk.gray('(no reason given)') : printable(hold.text)}`);
+    }
+  }
+}
+
 /**
  * Emit the machine-readable status payload (Spec 1057). Returns early in
  * `status()` before any human chrome, so this is the only thing written to
@@ -309,8 +371,12 @@ function emitStatusJson(params: {
   siteManager: SiteManagerState | null;
   visible: Builder[];
   views: Map<string, BuilderLiveView>;
+  // Spec 1448: every held worktree under .builders/ (owner filters do not apply); null with
+  // `holdsError` when the worktree list could not be read, so an empty list always means none.
+  holds: HoldJson[] | null;
+  holdsError: string | null;
 }): void {
-  const { tower, workspace, architects, visible, views, ownerFilter, fleet, mailbox, siteManager } = params;
+  const { tower, workspace, architects, visible, views, ownerFilter, fleet, mailbox, siteManager, holds, holdsError } = params;
 
   const payload = {
     // `running: false` covers both a Tower that is down and one that took the connection but did
@@ -343,6 +409,8 @@ function emitStatusJson(params: {
       // they are the spawn-time state.db values; these are what the builder is doing now.
       ...liveJson(views.get(b.id)!),
     })),
+    holds,
+    holdsError,
   };
 
   console.log(JSON.stringify(payload, null, 2));
@@ -378,6 +446,10 @@ export async function status(options: StatusOptions = {}): Promise<void> {
   const state = loadState(workspacePath);
   const builders = state?.builders ?? [];
   const architects = state?.architects ?? [];
+
+  // Spec 1448: holds are read from git (one local `git worktree list`), not from state.db, so
+  // a held worktree with no registry row is listed too.
+  const holds = await readHolds(workspacePath);
 
   // Spec 1313 round 3: held-mail awareness. The overview payload already carries the
   // workspace held total, the escalation attention bit, and per-builder held counts
@@ -433,6 +505,8 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       fleet,
       mailbox: mailboxSummary,
       siteManager,
+      holds: holdsJson(holds, builders),
+      holdsError: holds.ok ? null : holds.reason,
     });
     return;
   }
@@ -525,6 +599,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
         logger.blank();
         renderActivity(visible, views);
       }
+      renderHolds(holds);
       logger.blank();
       renderMailboxSummary(mailboxSummary.heldCount, mailboxSummary.escalated);
       // Spec 1967: remote messaging in one line: the switch, peers online, and this
@@ -537,6 +612,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
     // Workspace not found in tower, show "not active"
     logger.kv('Workspace', chalk.gray('not active in tower'));
     logger.info(`Run 'afx workspace start' to activate this workspace`);
+    renderHolds(holds);
     return;
   }
 
@@ -578,6 +654,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
     logger.blank();
     renderActivity(visible, views);
   }
+  renderHolds(holds);
 
   logger.blank();
 

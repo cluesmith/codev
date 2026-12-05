@@ -11,6 +11,7 @@
  */
 
 import { resolve } from 'node:path';
+import { unquoteC } from './c-quote.js';
 import { CheckCommandError } from './report.js';
 import type { Runner } from './runner.js';
 
@@ -25,6 +26,14 @@ export interface WorktreeEntry {
   /** `refs/heads/…` stripped; null for a detached HEAD. */
   branch: string | null;
   bare: boolean;
+  /**
+   * Spec 1448: the worktree's lock reason, unquoted (`''` for a lock with no reason); absent when
+   * it is not locked. A reason git quoted in a form this cannot read is kept as git printed it.
+   * Git prints lock and prune lines in porcelain output from 2.31 on.
+   */
+  locked?: string;
+  /** Spec 1448: present (true) when git reports the entry as prunable (its directory or gitdir file is gone). */
+  prunable?: true;
 }
 
 /**
@@ -40,12 +49,19 @@ export function parseWorktreeList(output: string): WorktreeEntry[] {
     if (!pathLine) continue;
     const headLine = lines.find((l) => l.startsWith('HEAD '));
     const branchLine = lines.find((l) => l.startsWith('branch '));
-    entries.push({
+    const lockLine = lines.find((l) => l === 'locked' || l.startsWith('locked '));
+    const entry: WorktreeEntry = {
       path: resolve(pathLine.slice('worktree '.length)),
       head: headLine ? headLine.slice('HEAD '.length) : null,
       branch: branchLine ? branchLine.slice('branch '.length).replace(/^refs\/heads\//, '') : null,
       bare: lines.includes('bare'),
-    });
+    };
+    if (lockLine !== undefined) {
+      const raw = lockLine.slice('locked'.length).replace(/^ /, '');
+      entry.locked = unquoteC(raw) ?? raw;
+    }
+    if (lines.some((l) => l === 'prunable' || l.startsWith('prunable '))) entry.prunable = true;
+    entries.push(entry);
   }
   return entries;
 }
@@ -73,10 +89,20 @@ export async function resolveRoots(runner: Runner): Promise<Roots> {
   return { checkoutRoot, mainRoot: main.path };
 }
 
+/**
+ * The repository has no `origin` remote. A `CheckCommandError` like any other for `codev check`
+ * (exit 2); `afx cleanup` (Spec 1448) tells it apart, because there it is a reason to keep the
+ * worktree, not a failure of the command.
+ */
+export class NoOriginError extends CheckCommandError {
+  constructor() {
+    super('this repository has no "origin" remote; codev check reads base and head from origin');
+    this.name = 'NoOriginError';
+  }
+}
+
 /** Require an `origin` remote (exit 2 otherwise). Called after the configuration is validated. */
 export async function requireOrigin(runner: Runner): Promise<void> {
   const origin = await runner.git(['config', '--get', 'remote.origin.url']);
-  if (origin.exitCode !== 0 || origin.stdout.trim() === '') {
-    throw new CheckCommandError('this repository has no "origin" remote; codev check reads base and head from origin');
-  }
+  if (origin.exitCode !== 0 || origin.stdout.trim() === '') throw new NoOriginError();
 }

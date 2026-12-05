@@ -70,11 +70,19 @@ export type WhoamiAddress =
   | { address: string; addressUnavailable?: undefined }
   | { address?: undefined; addressUnavailable: string };
 
-/** Thrown when no identity signal resolves. Message is the user-facing text. */
+/**
+ * Thrown when no identity resolves. Message is the user-facing text. `kind` tells the two
+ * causes apart (Spec 1448): `none` when there is no identity signal at all (a plain shell),
+ * `invalid` when the signals present contradict each other or hold a value Tower never writes.
+ * A caller that treats "nobody in particular" as the human at the keyboard may do so only for
+ * `none`; `invalid` is never a person.
+ */
 export class WhoamiError extends Error {
-  constructor(message: string) {
+  readonly kind: 'none' | 'invalid';
+  constructor(message: string, kind: 'none' | 'invalid') {
     super(message);
     this.name = 'WhoamiError';
+    this.kind = kind;
   }
 }
 
@@ -181,7 +189,8 @@ function ownAddress(agent: WorkspaceAgentAddress, workspaceRoot: string | null, 
  *
  * Throws `BuilderIdResolutionError` when cwd IS a builder worktree whose
  * identity cannot be verified (no fallthrough to the env check — #1094), and
- * `WhoamiError` when no identity signal resolves at all.
+ * `WhoamiError` when no identity resolves: `kind: 'none'` when there is no signal
+ * at all, `kind: 'invalid'` when the signals contradict each other.
  */
 export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIdentity {
   // 0. The two Tower-injected identity variables (Spec 2041). Tower sets one or the other
@@ -193,6 +202,7 @@ export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIde
     throw new WhoamiError(
       `Cannot determine agent identity: ${SITE_MANAGER_ENV} is '${siteManager.value}', and Tower only ever ` +
         `sets it to '${SITE_MANAGER_ENV_VALUE}'. Refusing to guess (issue #1094).`,
+      'invalid',
     );
   }
   if (siteManager.state === 'set' && architectName) {
@@ -200,6 +210,7 @@ export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIde
       `Cannot determine agent identity: both ${SITE_MANAGER_ENV} and CODEV_ARCHITECT_NAME ('${architectName}') ` +
         'are set, and Tower sets only one of them in a terminal. Refusing to guess (issue #1094) — ' +
         'this terminal is either the Site Manager or an architect, not both.',
+      'invalid',
     );
   }
 
@@ -270,6 +281,7 @@ export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIde
       'Likely causes: a plain shell, a terminal not started by Tower, or a ' +
       'pre-#786 architect terminal. Refusing to guess (issue #1094) — ' +
       'identity must come from a verified signal, never a default.',
+    'none',
   );
 }
 

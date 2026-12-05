@@ -17,6 +17,7 @@ import { findSessionFile } from '../utils/claude-session-discovery.js';
 import { getGlobalDb } from '../db/index.js';
 import { normalizeWorkspacePath } from '../servers/tower-utils.js';
 import { processes, type ProcessCensusEntry } from '../../lib/platform/processes.js';
+import { UNPRINTABLE_CHAR } from './unprintable.js';
 
 /** How much of a transcript's end is read: enough for several turns, bounded for huge files. */
 const TRANSCRIPT_TAIL_BYTES = 256 * 1024;
@@ -57,12 +58,11 @@ export interface TranscriptSummary {
 // ---------------------------------------------------------------------------
 
 /**
- * C0/C1 control characters (ESC among them) and bidi overrides. Transcript and
- * argv text can carry untrusted content, and printed raw an ANSI/OSC sequence
- * could rewrite the terminal or its clipboard.
+ * C0/C1 control characters (ESC among them) and bidi overrides, global for `replace`.
+ * The class is shared with a hold's reason check (`unprintable.ts`, Spec 1448). Never
+ * call `.test()` on this one: a global regex carries `lastIndex` between calls.
  */
-// eslint-disable-next-line no-control-regex
-const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const UNPRINTABLE = new RegExp(UNPRINTABLE_CHAR.source, 'g');
 
 function oneLine(text: string): string {
   const flat = text.replace(UNPRINTABLE, ' ').replace(/\s+/g, ' ').trim();

@@ -30,7 +30,7 @@ vi.mock('node:fs', async (importOriginal) => {
 });
 
 import { processes } from '../lib/platform/processes.js';
-import { posixProcesses } from '../lib/platform/posix/processes.js';
+import { posixProcesses, readProcCwds } from '../lib/platform/posix/processes.js';
 import { windowsProcesses } from '../lib/platform/windows/processes.js';
 import { useHostPlatform } from './helpers/host-platform.js';
 
@@ -163,5 +163,116 @@ describe('Windows: census-backed start times and console hosts', () => {
   it('conhost/OpenConsole --headless is console infrastructure', () => {
     expect(windowsProcesses.isConsoleInfrastructure({ pid: 1, ppid: 0, rssKb: 0, cmdline: 'C:\\Windows\\System32\\conhost.exe --headless --width 80' })).toBe(true);
     expect(windowsProcesses.isConsoleInfrastructure({ pid: 1, ppid: 0, rssKb: 0, cmdline: 'conhost.exe 0x4' })).toBe(false);
+  });
+});
+
+/** Run `fn` with `process.platform` reading `platform`, restored afterwards. */
+async function onPlatform<T>(platform: NodeJS.Platform, fn: () => Promise<T>): Promise<T> {
+  const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { value: platform });
+  try {
+    return await fn();
+  } finally {
+    Object.defineProperty(process, 'platform', original);
+  }
+}
+
+/** execFile answering every call with `stdout`, or failing with `err`. */
+function answerExecFile(stdout: string, err: (Error & { killed?: boolean; signal?: string; code?: unknown }) | null = null): void {
+  childProcess.execFile.mockImplementation((...args: unknown[]) => {
+    const cb = args[args.length - 1] as (err: Error | null, stdout: string, stderr: string) => void;
+    cb(err, stdout, '');
+  });
+}
+
+describe('Spec 1448 — strict census: a failed read rejects where census() resolves []', () => {
+  it('the same failing `ps`: census() is an empty table, strictCensus() rejects naming ps', async () => {
+    failExecFile();
+    await expect(posixProcesses.census()).resolves.toEqual([]);
+    await expect(posixProcesses.strictCensus(15_000)).rejects.toThrow('ps failed: spawn failed');
+  });
+
+  it('a `ps` killed by its time limit rejects with "timed out after 15s"', async () => {
+    answerExecFile('', Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGTERM' }));
+    await expect(posixProcesses.strictCensus(15_000)).rejects.toThrow(/^timed out after 15s$/);
+    expect(childProcess.execFile.mock.calls[0][2]).toMatchObject({ timeout: 15_000 });
+  });
+
+  it('an empty table is a failed read (ps lists itself)', async () => {
+    answerExecFile('');
+    await expect(posixProcesses.strictCensus(15_000)).rejects.toThrow('ps listed no processes');
+  });
+
+  it('a readable table resolves the same entries census() gives', async () => {
+    answerExecFile('    1     0  100 /sbin/launchd\n  420     1 2048 node /x/.builders/air-17/server.js --port 1\n');
+    const strict = await posixProcesses.strictCensus(15_000);
+    expect(strict).toEqual([
+      { pid: 1, ppid: 0, rssKb: 100, cmdline: '/sbin/launchd' },
+      { pid: 420, ppid: 1, rssKb: 2048, cmdline: 'node /x/.builders/air-17/server.js --port 1' },
+    ]);
+    await expect(posixProcesses.census()).resolves.toEqual(strict);
+  });
+
+  it('Windows: strictCensus reads the census fresh and rejects on its failure', async () => {
+    failExecFile();
+    await expect(windowsProcesses.strictCensus(15_000)).rejects.toThrow(/process census failed/);
+  });
+});
+
+describe('Spec 1448 — working directories', () => {
+  it('Windows cannot tell: supported is false', async () => {
+    await expect(windowsProcesses.workingDirectories(15_000)).resolves.toEqual({ supported: false });
+  });
+
+  it('macOS: one lsof listing only cwd descriptors, parsed into a map', async () => {
+    answerExecFile('p101\nfcwd\nn/\np202\nfcwd\nn/Users/me/ws/.builders/air 17\n');
+    const read = await onPlatform('darwin', () => posixProcesses.workingDirectories(15_000));
+    expect(read).toEqual({ supported: true, cwds: new Map([[101, '/'], [202, '/Users/me/ws/.builders/air 17']]) });
+    expect(childProcess.execFile.mock.calls[0].slice(0, 2)).toEqual(['lsof', ['-w', '-n', '-P', '-d', 'cwd', '-F', 'pfn']]);
+  });
+
+  it('macOS: a failed or timed-out lsof rejects, never an empty map', async () => {
+    failExecFile();
+    await expect(onPlatform('darwin', () => posixProcesses.workingDirectories(15_000))).rejects.toThrow('lsof failed: spawn failed');
+    answerExecFile('', Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGTERM' }));
+    await expect(onPlatform('darwin', () => posixProcesses.workingDirectories(15_000))).rejects.toThrow('timed out after 15s');
+    answerExecFile('');
+    await expect(onPlatform('darwin', () => posixProcesses.workingDirectories(15_000))).rejects.toThrow('lsof listed no working directories');
+  });
+
+  describe.skipIf(process.platform === 'win32')('Linux: /proc/<pid>/cwd on a fake /proc', () => {
+    let root = '';
+    beforeEach(async () => {
+      const realFs = await vi.importActual<typeof import('node:fs')>('node:fs');
+      const os = await import('node:os');
+      const path = await import('node:path');
+      root = realFs.mkdtempSync(path.join(os.tmpdir(), 'codev-proc-'));
+      const proc = (pid: string, cwd: string | null) => {
+        realFs.mkdirSync(path.join(root, pid));
+        if (cwd !== null) realFs.symlinkSync(cwd, path.join(root, pid, 'cwd'));
+      };
+      proc('1', '/');
+      proc('420', '/ws/.builders/air-17/src');
+      proc('77', null); // exited between the listing and the read: ENOENT, left out
+      realFs.mkdirSync(path.join(root, 'self')); // not a pid
+      realFs.writeFileSync(path.join(root, 'uptime'), '1\n');
+      return () => realFs.rmSync(root, { recursive: true, force: true });
+    });
+
+    it('reads each pid, skipping one that is gone', async () => {
+      await expect(readProcCwds(root)).resolves.toEqual(new Map([[1, '/'], [420, '/ws/.builders/air-17/src']]));
+    });
+
+    it('any other error rejects, naming the entry', async () => {
+      const realFs = await vi.importActual<typeof import('node:fs')>('node:fs');
+      const path = await import('node:path');
+      realFs.mkdirSync(path.join(root, '88'));
+      realFs.writeFileSync(path.join(root, '88', 'cwd'), 'not a link'); // readlink: EINVAL
+      await expect(readProcCwds(root)).rejects.toThrow(/could not read .*88.cwd/);
+    });
+
+    it('an unreadable /proc rejects', async () => {
+      await expect(readProcCwds(`${root}/missing`)).rejects.toThrow(/ENOENT/);
+    });
   });
 });

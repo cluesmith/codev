@@ -1,0 +1,64 @@
+id: '1448'
+title: afx-cleanup-gate-worktree-bran
+protocol: spir
+phase: review
+plan_phases:
+  - id: hold
+    title: 'Hold: afx hold / afx unhold, git worktree lock record, afx status Holds'
+    status: skipped
+    skip_reason: 'built in 2a699129d; impl consultation is off for the review trial, which porch cannot advance past (issue #836)'
+    skipped_at: '2026-12-05T12:24:48.095Z'
+  - id: verdict
+    title: 'Cleanup verdict: target resolution, shared data checks, in-use detection'
+    status: skipped
+    skip_reason: 'built in ab59667ec; impl consultation is off for the review trial, which porch cannot advance past (issue #836)'
+    skipped_at: '2026-12-05T12:59:40.237Z'
+  - id: action
+    title: 'Cleanup action: evaluate-then-act, resume, flags, exit codes'
+    status: skipped
+    skip_reason: 'built in 183174206; impl consultation is off for the review trial, which porch cannot advance past (issue #836)'
+    skipped_at: '2026-12-05T13:40:12.587Z'
+  - id: docs
+    title: 'Docs: architect role, afx and codev skills, command references (both trees)'
+    status: skipped
+    skip_reason: 'built in 1f9851715; impl consultation is off for the review trial, which porch cannot advance past (issue #836)'
+    skipped_at: '2026-12-05T13:59:36.341Z'
+current_plan_phase: null
+gates:
+  spec-approval:
+    status: approved
+    requested_at: '2026-12-04T18:56:44.408Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-04T19:12:00.397Z'
+  plan-approval:
+    status: approved
+    requested_at: '2026-12-04T19:25:08.390Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-05T01:33:49.758Z'
+  pr:
+    status: pending
+    requested_at: '2026-12-05T14:25:51.536Z'
+    reviewers: 2 of 2 reviewers ran
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: true
+history: []
+started_at: '2026-12-04T18:38:24.428Z'
+updated_at: '2026-12-05T14:25:51.540Z'
+force_advanced:
+  phase: plan
+  iteration: 1
+  max_iterations: 1
+  rebuttal_file: 1448-plan-iter1-rebuttals.md
+  at: '2026-12-04T19:25:05.428Z'
+context_refreshes:
+  - boundary: enter:implement
+    at: '2026-12-05T01:33:51.922Z'
+    acknowledged_at: '2026-12-05T01:34:35.841Z'
+pr_history:
+  - phase: review
+    pr_number: 2095
+    branch: builder/spir-1448
+    created_at: '2026-12-05T14:13:55.353Z'
+pr_ready_for_human: true
