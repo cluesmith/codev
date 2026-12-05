@@ -38,6 +38,9 @@ import {
   getNextPhase,
   getPhaseChecks,
   getPhaseGate,
+  PHASE_REVIEW_GATE_PREFIX,
+  phaseReviewGate,
+  currentPhaseReviewGate,
   isPhased,
   isBuildVerify,
   getVerifyConfig,
@@ -531,8 +534,18 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
     if (consultMode === 'none') {
       console.log(chalk.dim('  (consultation skipped — configured: none)'));
     } else if (consultMode === 'parent') {
-      // "parent" mode: verification is handled by architect gate, not review files
-      console.log(chalk.dim('  (consultation delegated to architect — configured: parent)'));
+      // "parent" mode: the architect's review gate stands in for review files and is enforced the
+      // same way. Passing it unapproved skips the review the mode exists for, and strands the
+      // gate pending where porch pending and the dashboard keep showing it (#836).
+      const reviewGate = currentPhaseReviewGate(protocol, state);
+      if (state.gates[reviewGate]?.status !== 'approved') {
+        console.log('');
+        console.log(chalk.red('ARCHITECT REVIEW REQUIRED'));
+        console.log(`\n  Gate ${reviewGate} is not approved (porch.consultation: "parent").`);
+        console.log(`\n  Run: porch next ${state.id} (to request it)`);
+        process.exit(1);
+      }
+      console.log(chalk.dim(`  (architect review ${reviewGate} approved — configured: parent)`));
     } else {
       // Normal mode: check for review files from effective models
       const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
@@ -908,6 +921,9 @@ export async function approve(
   // tracked as future work per spec 653.
   if (gateName === 'verify-approval') {
     await advanceProtocolPhase(workspaceRoot, state, protocol, statusPath, resolver);
+  } else if (gateName.startsWith(PHASE_REVIEW_GATE_PREFIX)) {
+    // The architect-review gate stands in for consult lanes, whose verdicts `porch next` reads.
+    console.log(`\n  Run: porch next ${state.id} (to advance)`);
   } else {
     console.log(`\n  Run: porch done ${state.id} (to advance)`);
   }
@@ -960,6 +976,15 @@ export async function rollback(
     const phase = protocol.phases[i];
     if (phase.gate && state.gates[phase.gate]) {
       state.gates[phase.gate] = { status: 'pending' };
+    }
+  }
+  // Architect-review gates ("parent" consultation) are keyed by phase or plan phase, not declared
+  // in the protocol. Drop every one but those of phases before the target: a stale approval would
+  // let redone work advance without the architect seeing it again.
+  const keptReviewGates = new Set(protocol.phases.slice(0, targetIndex).map(p => phaseReviewGate(p.id)));
+  for (const name of Object.keys(state.gates)) {
+    if (name.startsWith(PHASE_REVIEW_GATE_PREFIX) && !keptReviewGates.has(name)) {
+      delete state.gates[name];
     }
   }
 
@@ -1050,6 +1075,12 @@ export async function skipPhase(
     // The in-flight build/verify cycle belonged to the dropped phase.
     state.iteration = 1;
     state.build_complete = false;
+  }
+  // Nobody will decide the dropped phase's architect review ("parent" consultation); left
+  // pending, porch pending and the dashboard would show the builder blocked on it.
+  const droppedReview = phaseReviewGate(planPhaseId);
+  if (state.gates[droppedReview]?.status === 'pending') {
+    delete state.gates[droppedReview];
   }
 
   const previousPhase = state.phase;

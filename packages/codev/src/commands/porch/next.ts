@@ -18,6 +18,7 @@ import {
   getPhaseConfig,
   getNextPhase,
   getPhaseGate,
+  currentPhaseReviewGate,
   isPhased,
   isBuildVerify,
   getBuildConfig,
@@ -537,27 +538,48 @@ async function handleBuildVerify(
       workspaceRoot, verifyConfig.models, state.protocol, verifyConfig.type
     );
 
-    // "none" mode: skip verification entirely
+    // "none" mode: no reviewers, so verification passes as if every reviewer approved.
+    // A plan phase advances ONLY on that path (handleVerifyApproved) — `porch done` hands a
+    // phased advance back to `next` — so take it here. Answering "run porch done" instead
+    // bounced between the two commands forever (#836). Other phases keep that task: `done`
+    // requests their gate or advances them itself.
     if (consultMode === 'none') {
+      if (planPhase) {
+        return await handleVerifyApproved(workspaceRoot, projectId, state, protocol, statusPath, [], resolver);
+      }
       const tasks: PorchTask[] = [{
         subject: 'Consultation skipped (configured: none)',
         activeForm: 'Skipping consultation',
-        description: 'Consultation is disabled via .codev/config.json `porch.consultation.models: "none"`. Verification auto-passes.\n\nRun: porch done ' + state.id,
+        description: `Consultation for this review is set to "none" in .codev/config.json (porch.consultation). Verification passes without reviewers.\n\nRun: porch done ${state.id}`,
         sequential: true,
       }];
       return { status: 'tasks', ...baseResponse, tasks };
     }
 
-    // "parent" mode: emit a gate for the architect to review
+    // "parent" mode: the architect reviews in place of consult lanes, at a gate named for the
+    // plan phase or phase (#614). The gate lives in state.gates like any other: `porch approve`
+    // accepts only gates it finds there, and porch pending / the dashboard read them from there.
+    // Emitting the name without recording it left a gate nobody could approve (#836).
     if (consultMode === 'parent') {
-      const gateName = `phase-review-${state.current_plan_phase || state.phase}`;
-      const tasks: PorchTask[] = [{
-        subject: `Request architect review: ${gateName}`,
-        activeForm: `Requesting ${gateName} approval`,
-        description: `Consultation is set to "parent" mode. The architect must review this phase directly.\n\nGate ${gateName} is pending. STOP and wait for architect approval.`,
-        sequential: true,
-      }];
-      return { status: 'tasks', ...baseResponse, tasks };
+      const reviewGate = currentPhaseReviewGate(protocol, state);
+      const gateStatus = state.gates[reviewGate];
+      if (gateStatus?.status === 'approved') {
+        return await handleVerifyApproved(workspaceRoot, projectId, state, protocol, statusPath, [], resolver);
+      }
+      if (!gateStatus?.requested_at) {
+        state.gates[reviewGate] = { status: 'pending', requested_at: new Date().toISOString() };
+        await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} ${reviewGate} gate-requested`);
+      }
+      return {
+        status: 'gate_pending',
+        ...baseResponse,
+        gate: reviewGate,
+        tasks: [{
+          subject: `Request architect review: ${reviewGate}`,
+          activeForm: `Requesting ${reviewGate} approval`,
+          description: `Consultation for this review is set to "parent" in .codev/config.json (porch.consultation): the architect reviews this phase instead of consult lanes.\n\nGate ${reviewGate} is pending. Porch does not notify the architect; if you have not told them yet, run:\n\n${gateNoticeCommand(state.id, reviewGate)}\n\nSTOP and wait for approval. When the architect relays it, run: porch approve ${state.id} ${reviewGate} --a-human-explicitly-approved-this\n\nThen run: porch next ${state.id}`,
+        }],
+      };
     }
 
     const reviews = findReviewFiles(workspaceRoot, state, effectiveModels);
@@ -861,8 +883,10 @@ async function handleVerifyApproved(
         subject: `Request human approval: ${gateName}`,
         activeForm: `Requesting ${gateName} approval`,
         description:
-          `${reviews.some(r => r.skipped !== undefined) ? 'All reviewers that ran approved.' : 'All reviewers approved!'}` +
-          `${reviewers ? ` ${reviewers}.` : ''}\n\nReviewer verdicts:\n${formatVerdicts(reviews)}\n\n` +
+          (reviews.length === 0
+            ? 'No consult reviewers ran for this phase (porch.consultation is "none" or "parent").\n\n'
+            : `${reviews.some(r => r.skipped !== undefined) ? 'All reviewers that ran approved.' : 'All reviewers approved!'}` +
+              `${reviewers ? ` ${reviewers}.` : ''}\n\nReviewer verdicts:\n${formatVerdicts(reviews)}\n\n`) +
           `Porch does not notify the architect; run:\n\n${gateNoticeCommand(state.id, gateName, reviewers)}\n\n` +
           'STOP and wait for human approval.',
       }],
