@@ -46,7 +46,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-04T18:38:24.428Z'
-updated_at: '2026-12-05T19:52:42.312Z'
+updated_at: '2026-12-05T19:56:28.415Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -62,4 +62,6 @@ pr_history:
     pr_number: 2095
     branch: builder/spir-1448
     created_at: '2026-12-05T14:13:55.353Z'
+    merged: true
+    merged_at: '2026-12-05T19:56:28.414Z'
 pr_ready_for_human: false
