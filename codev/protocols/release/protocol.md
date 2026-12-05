@@ -296,8 +296,9 @@ A release can soak on `next` under its final number (3.3.0 and 4.0.0 did): the V
 # 1. npm: move `latest` on all four packages, then check each with `npm view <pkg> dist-tags`
 for p in codev codev-core codev-sdk codev-types; do npm dist-tag add @cluesmith/$p@X.Y.Z latest; done
 
-# 2. The extension, held at the candidate: VS Code Marketplace and Open VSX
-pnpm vscode:publish
+# 2. The extension, held at the candidate: VS Code Marketplace and Open VSX, from one packaged .vsix
+#    (needs the Marketplace login or VSCE_PAT, and OVSX_PAT; the script's header says how)
+sh apps/vscode/scripts/publish.sh
 
 # 3. The GitHub release stops being a pre-release
 gh release edit vX.Y.Z --prerelease=false --latest
