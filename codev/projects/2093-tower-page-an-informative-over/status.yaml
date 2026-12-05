@@ -18,6 +18,23 @@ gates:
     status: pending
 iteration: 1
 build_complete: true
-history: []
+history:
+  - iteration: 1
+    build_output: ''
+    reviews:
+      - model: codex
+        verdict: REQUEST_CHANGES
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-2093/codev/projects/2093-tower-page-an-informative-over/2093-plan-iter1-codex.txt
+      - model: claude
+        verdict: REQUEST_CHANGES
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-2093/codev/projects/2093-tower-page-an-informative-over/2093-plan-iter1-claude.txt
 started_at: '2026-12-05T12:25:27.232Z'
-updated_at: '2026-12-05T19:56:02.659Z'
+updated_at: '2026-12-05T20:06:15.587Z'
+force_advanced:
+  phase: plan
+  iteration: 1
+  max_iterations: 1
+  rebuttal_file: 2093-plan-iter1-rebuttals.md
+  at: '2026-12-05T20:06:15.587Z'
