@@ -255,7 +255,8 @@ used for whatever the codex lane runs, so it is worth revisiting if you later ch
 ### `porch.consultation` — which lanes run
 
 Lane lists accept a single name (`"codex"`), an array (`["codex", "claude"]`), or a whole-value
-special mode: `"none"` (skip consultation) or `"parent"` (emit a gate for the architect instead).
+special mode: `"none"` (skip consultation) or `"parent"` (the architect reviews instead, at a
+`phase-review-<plan phase or phase>` gate approved with `porch approve`, then `porch next`).
 An **empty array is rejected** — use `"none"`, so there is exactly one way to say it.
 
 `models` is the workspace-wide default, `modelsByType` narrows by review type, and `byProtocol`
