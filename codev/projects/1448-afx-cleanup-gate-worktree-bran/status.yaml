@@ -1,7 +1,7 @@
 id: '1448'
 title: afx-cleanup-gate-worktree-bran
 protocol: spir
-phase: implement
+phase: review
 plan_phases:
   - id: hold
     title: 'Hold: afx hold / afx unhold, git worktree lock record, afx status Holds'
@@ -20,8 +20,10 @@ plan_phases:
     skipped_at: '2026-12-05T13:40:12.587Z'
   - id: docs
     title: 'Docs: architect role, afx and codev skills, command references (both trees)'
-    status: in_progress
-current_plan_phase: docs
+    status: skipped
+    skip_reason: 'built in 1f9851715; impl consultation is off for the review trial, which porch cannot advance past (issue #836)'
+    skipped_at: '2026-12-05T13:59:36.341Z'
+current_plan_phase: null
 gates:
   spec-approval:
     status: approved
@@ -38,10 +40,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-04T18:38:24.428Z'
-updated_at: '2026-12-05T13:59:27.179Z'
+updated_at: '2026-12-05T13:59:36.342Z'
 force_advanced:
   phase: plan
   iteration: 1
