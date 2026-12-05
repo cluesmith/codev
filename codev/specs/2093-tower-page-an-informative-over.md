@@ -1,5 +1,12 @@
 # Specification: Tower page, an informative Overview
 
+> **Amended at plan**, as the owner directed at spec approval ("Quota is possible for Claude! …
+> Same Gemini. Really explore. Machine load should be first. Then decisions. Then quota."):
+> the figures are shown through Codev Cloud too (R9); the Overview's order is Machine, Decisions,
+> Harnesses, Workspaces (R0); Claude quota is read from its undocumented usage endpoint (R7b) and
+> Gemini quota from `agy usage` (R7d); what "per account" means is stated per harness (R7a).
+> The owner's time (R4) is unchanged. The plan lists each amendment.
+
 <!--
 SPEC vs PLAN BOUNDARY:
 This spec defines WHAT and WHY. The plan defines HOW and WHEN.
@@ -7,10 +14,10 @@ This spec defines WHAT and WHY. The plan defines HOW and WHEN.
 
 ## Problem Statement
 
-The Tower page's **Overview** tab is the first thing the owner sees on his machine's home page.
+The Tower page's **Overview** tab is the first thing the owner sees on the machine's home page.
 Today it lists the open decisions, one text line per running workspace, and one line of machine
 figures. The owner finds it uninformative: it does not show how busy each workspace is, what the
-agents are costing, how much of his own time each workspace took, how the machine has been
+agents are costing, how much of the owner's own time each workspace took, how the machine has been
 loaded over the day, or how close each harness account is to its limit. It also calls workspaces
 "teams", a word the owner has now ruled out.
 
@@ -56,30 +63,57 @@ Site Manager's role, `arch.md`, `agent-farm.md`, the testing guide and the v4.0.
 ### What each harness exposes (findings, read on a development machine)
 
 These were read from the harnesses' own records and documentation, without launching codex and
-without touching any running agent. No figure from that machine appears in this spec.
+without touching any running agent. At plan time, with the owner's leave, the Claude usage endpoint
+was called once and `agy usage --json` run once, to confirm their shapes; neither token nor figure
+was printed or kept. No figure from that machine appears in this spec.
 
 | | Claude Code | Codex | Gemini (Antigravity CLI, `agy`) |
 |---|---|---|---|
 | **Session records** | `~/.claude/projects/<folder>/<session>.jsonl` (or under `$CLAUDE_CONFIG_DIR`), one JSON object per line, append-only, in time order. Each line carries `timestamp` and `cwd`. On a heavy machine: thousands of files, over ten gigabytes, single files past 100 MB. | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (or under `$CODEX_HOME`), filed by the session's **start** date and appended to for its whole life. First line `session_meta` carries `cwd`. Thousands of files, gigabytes. | `~/.gemini/antigravity-cli/conversations/<id>.db`: one SQLite database per conversation, its content in undocumented protobuf blobs. |
 | **Tokens** | Each `assistant` line's `message.usage`: `input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `output_tokens`. One API message spans several lines that repeat the same usage, so lines are counted once per `message.id`. | `event_msg` lines of type `token_count`: `info.total_token_usage` (cumulative for the session: `input_tokens`, `cached_input_tokens`, `output_tokens`, `total_tokens`) and `info.last_token_usage`. | **Not readable.** Usage, if recorded, is inside undocumented protobuf; decoding it would be guessing field numbers that can change in any release. |
-| **Quota** | **Not available to a program outside a session.** Claude Code gives `rate_limits.five_hour` / `seven_day` (`used_percentage`, `resets_at`) only to a status-line command running inside a live session (documented since 2.1.80). No CLI subcommand, hook or documented API gives it. Transcripts record a limit only when one is hit: an `assistant` line with `isApiErrorMessage` and `rate_limit_info` / `quotaLimits` (`status: "rejected"`, `rateLimitType`, `resetsAt`). The plan is `subscriptionType` from `claude auth status --json`, which Tower's check already runs. | **Available, as of the last model call.** Every `token_count` line carries `rate_limits`: `plan_type`, `primary` and `secondary` windows (`used_percent`, `window_minutes`, `resets_at`), `credits`, `rate_limit_reached_type`. | **Not available.** No CLI command, file or documented API gives it; the CLI's logs carry no quota lines. |
-| **Signed in** | `claude auth status` (Tower's check today) | `codex login status` (Tower's check today) | Only by a model call (`codev doctor`'s `agy --print` probe, which spends quota and opens a browser sign-in tab when signed out). The consult lane keeps that probe's verdict in `~/.cache/codev/agy-auth.json` with its time. |
+| **Quota** | **Available through an undocumented endpoint** (amended at plan, see below). `GET https://api.anthropic.com/api/oauth/usage` with Claude Code's stored OAuth access token and `anthropic-beta: oauth-2025-04-20`, as community tools (`cswap`) read it. It answers `five_hour` and `seven_day` (`utilization` as a percentage, `resets_at`; either may be null), a `limits[]` list whose entries with `scope.model.display_name` are per-model weekly windows (`percent`, `resets_at`), and `extra_usage`. One live read confirmed the shape (HTTP 200; no rate-limit headers). Its request budget is unpublished: `cswap`'s authors measured about 28–30 requests per trailing hour, conservatively per account, with a 429 clearing only as requests age out over about an hour. A status-line command inside a live session also gets `rate_limits` (documented), and transcripts record a limit when one is hit; neither is used now. The plan is `subscriptionType` from `claude auth status --json`, which Tower's check already runs. | **Available, as of the last model call.** Every `token_count` line carries `rate_limits`: `plan_type`, `primary` and `secondary` windows (`used_percent`, `window_minutes`, `resets_at`), `credits`, `rate_limit_reached_type`. Each rollout's `session_meta.creator_account_id` names the account it ran under; `$CODEX_HOME/auth.json`'s `tokens.account_id` names the current sign-in. | **Available through agy's own command** (amended at plan). `agy usage --json`, which agy's release notes describe as checking "account quota from the command line without starting a conversation", answers `command.data.groups[]` ("Gemini Models", "Claude and GPT models"), each with `buckets[]` (`id`, `name`, `window`: `weekly` or `5h`, `remaining_fraction`, `reset_time`). One run confirmed it: zero turns, zero tokens, no conversation file left behind. With a `GEMINI_API_KEY` sign-in it exits 2 (a key has no account quota). |
+| **Signed in** | `claude auth status` (Tower's check today) | `codex login status` (Tower's check today) | A model call (`codev doctor`'s `agy --print` probe, which spends quota and opens a browser sign-in tab when signed out), or now `agy usage` succeeding, which makes no model call. The consult lane keeps its probe's verdict in `~/.cache/codev/agy-auth.json` with its time. |
+| **Credential** | macOS: the Keychain item `Claude Code-credentials` (suffixed `-<first 8 hex of sha256>` of `CLAUDE_SECURESTORAGE_CONFIG_DIR` or `CLAUDE_CONFIG_DIR` when set), readable by `/usr/bin/security`; elsewhere `<config dir>/.credentials.json`. Its `claudeAiOauth` carries the access token, `expiresAt`, `accountUuid` and `subscriptionType`. The token lasts hours (one read showed over four and a half hours left while sessions ran) and Claude Code renews it on a session's next call after it lapses. | Not needed (rollouts carry the quota) | Not needed (`agy usage` reads its own) |
 
 ## Desired State
 
 ### The page, drawn
 
-The Overview tab after this work, with made-up figures. Four blocks, top to bottom: Decisions,
-Workspaces, Machine, Harnesses. Every heading and every workspace row is a link to its tab and row,
-as today.
+The Overview tab after this work, with made-up figures and a made-up account. Four blocks, top to
+bottom, in the order the owner set at spec approval: **Machine, Decisions, Harnesses (quota),
+Workspaces**. Every heading and every workspace row is a link to its tab and row, as today.
 
 ```
  Overview   Decisions 3   Workspaces 1 asking   Machine
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
+│ Machine                                                            Machine details › │
+│   Load · 24 h                              Memory in use · 24 h                      │
+│   18 ┤- - - - - - - - - - - - - - CPUs     64 GB ┤- - - - - - - - - - - - - - total  │
+│      │            ▁▃▅▇▅▃        ▂▄▆▃         │              ▄▅▆▆▅▄▄▅▆▆▇▇▆▆▅          │
+│      │▁▁▂▂▁▁▁▁▂▃▅▇██▇▅▃▂▁▁▂▂▄▆██▆▄▃▂ 6.2     │▃▃▃▃▃▃▄▄▅▅▆▆████████████████ 41 GB   │
+│    0 └┬──────┬──────┬──────┬──────┬        0 └┬──────┬──────┬──────┬──────┬           │
+│      15:00  21:00  03:00  09:00  now          15:00  21:00  03:00  09:00  now         │
+│   Disk 148 GB free · Codev 4.0.0                                                      │
+│                                                                                      │
 │ Decisions · 3 open                                                                   │
 │   alpha › main-14    Ship the cache change behind a flag?                       2 d  │
 │   beta › main-3      Which region for the staging database?                     5 h  │
 │   alpha › main-15    Keep the old route for one release?                     40 min  │
+│                                                                                      │
+│ Harnesses                                                                            │
+│   Claude    signed in · Max · owner@example.com                          as of 14:20 │
+│               5-hour           ▓▓▓░░░░░░░  31% · resets 16:10                        │
+│               weekly           ▓▓▓▓▓▓░░░░  58% · resets Tue 09:00                    │
+│               weekly · Opus    ▓▓░░░░░░░░  17% · resets Tue 09:00                    │
+│             other account seen today: second@example.com · weekly 74%   as of 09:05  │
+│   Codex     signed in · Pro                                              as of 14:22 │
+│               5-hour           ▓░░░░░░░░░  12% · resets 15:40                        │
+│               weekly           ▓░░░░░░░░░   6% · resets Tue 09:00                    │
+│   Gemini    signed in                                                    as of 14:18 │
+│               Gemini models    5-hour ▓░░░░ 10% · weekly ▓▓░░░ 35% · resets Mon 00:00 │
+│               Claude and GPT   5-hour ░░░░░  0% · weekly ▓░░░░ 12% · resets Mon 00:00 │
+│   OpenCode  sign-in not checked: multi-provider                                      │
+│   Claude and Gemini quota come from endpoints their makers do not document.          │
 │                                                                                      │
 │ Workspaces · 3 running                                                               │
 │   ◆ beta › spir-12   at a permission prompt: Bash · 4 min                            │
@@ -96,23 +130,6 @@ as today.
 │   Tokens from Claude and Codex session records, as of 14:20; Gemini keeps none Codev  │
 │   can read. Your time is an estimate from what you sent to Tower's terminals, in      │
 │   6-minute blocks: reading and thinking away from them are missed.                    │
-│                                                                                      │
-│ Machine                                                            Machine details › │
-│   Load · 24 h                              Memory in use · 24 h                      │
-│   18 ┤- - - - - - - - - - - - - - CPUs     64 GB ┤- - - - - - - - - - - - - - total  │
-│      │            ▁▃▅▇▅▃        ▂▄▆▃         │              ▄▅▆▆▅▄▄▅▆▆▇▇▆▆▅          │
-│      │▁▁▂▂▁▁▁▁▂▃▅▇██▇▅▃▂▁▁▂▂▄▆██▆▄▃▂ 6.2     │▃▃▃▃▃▃▄▄▅▅▆▆████████████████ 41 GB   │
-│    0 └┬──────┬──────┬──────┬──────┬        0 └┬──────┬──────┬──────┬──────┬           │
-│      15:00  21:00  03:00  09:00  now          15:00  21:00  03:00  09:00  now         │
-│   Disk 148 GB free · Codev 4.0.0                                                      │
-│                                                                                      │
-│ Harnesses                                                                            │
-│   Claude     signed in · Max    Quota not available to Codev (Claude Code gives it   │
-│                                 only inside a session). No limit hit in the last 24 h.│
-│   Codex      signed in · Pro    5-hour  ▓▓░░░░░░░░ 12% · resets 15:40                │
-│                                 weekly  ▓░░░░░░░░░  6% · resets Tue 09:00  as of 14:22│
-│   Gemini     signed in (as of 2 h ago)   Quota not available to Codev.               │
-│   OpenCode   sign-in not checked: multi-provider                                     │
 └──────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -120,17 +137,20 @@ as today.
 
 | # | Point | Verdict | What is done |
 |---|---|---|---|
-| 1 | Decisions stay at the top | **As asked** | The Decisions block is unchanged and first. |
+| 1 | Decisions stay at the top | **Superseded by the owner at spec approval** | "Machine load should be first. Then decisions. Then quota." The order is Machine, Decisions, Harnesses (quota), Workspaces. The Decisions block's content is unchanged. |
 | 2 | "Workspaces", not "Teams" | **As asked (decided)** | Everywhere the Tower page says it: tab, headings, row text, empty states, the Add form, the Site Manager's role, tests and docs. |
 | 3 | Do not say how many workspaces are stopped | **As asked** | The Overview's heading says only "N running"; the "36 stopped · 2 with open decisions" line is gone. A stopped workspace appears in the table only when it has tokens or time in the last 24 h, marked "stopped", never counted. (The Workspaces tab's stopped group, which lists them, keeps its label.) |
 | 4 | Workspaces as a table: name; architects and builders running and how many are active; tokens over 24 h; the owner's minutes over 24 h | **As asked, with limits** | One table, below. Tokens: Claude and Codex only (Gemini's records cannot be read). Minutes: from what Tower sees the owner send to its terminals, not from transcripts (see R4). |
 | 5 | Machine load as charts | **As asked** | Two charts, load and memory in use, over 24 h, from samples Tower keeps in memory. Disk and the version stay as words. |
-| 6 | Report on Gemini (`agy`) too | **As asked, sign-in from the last known verdict** | Gemini is a harness row. Installed is checked; signed in is the consult lane's last probe verdict with its age, because the only live check is a model call. |
-| 7 | Quota per account | **Partly possible** | Codex: its windows and plan, as of its last model call. Claude: not available outside a session; the plan and the last limit hit are shown, and the page says plainly that quota is not available. Gemini: not available, said plainly. |
+| 6 | Report on Gemini (`agy`) too | **As asked** | Gemini is a harness row. Installed is checked; signed in and quota come from `agy usage --json`, which makes no model call; until it has run, signed in is the consult lane's last probe verdict with its age. |
+| 7 | Quota per account | **As asked, for the accounts Codev can see** (amended at plan) | Claude: the signed-in account's windows from the undocumented usage endpoint, and the last reading of each other account seen signed in since Tower started (an account switch, e.g. by `cswap`). Codex: each account's windows from its newest rollout in the window, as of that call. Gemini: the signed-in account's groups from `agy usage`. What "per account" can mean for each is in R7. |
 
 ### Requirements
 
-**R1. Decisions block.** Unchanged in content and place (first).
+**R0. Block order** (amended at plan, the owner's word at spec approval): Machine, Decisions,
+Harnesses (quota), Workspaces.
+
+**R1. Decisions block.** Unchanged in content; second, after Machine.
 
 **R2. "Workspaces" everywhere on the Tower page.** The noun constant and its twin become
 `{ one: 'workspace', many: 'workspaces' }`, and every string, label, heading, empty state, the Add
@@ -173,8 +193,7 @@ activity), which is a different feature, and anything already saying "workspace"
   - no source read: every token cell says **"not known"** (muted), the reason in its tooltip.
 
   Time cells are figures, or **"not known"** with the reason when the input record cannot be read.
-  Both columns say **"shown on this machine only"** (R9) when withheld. "All" is always the sum of
-  the rows above it, in the same state as they are.
+  "All" is always the sum of the rows above it, in the same state as they are.
 
 **R4. The owner's time.** The signal and the method:
 
@@ -249,10 +268,6 @@ activity), which is a different feature, and anything already saying "workspace"
     its growth inside the window.
   - A workspace's figure is the sum of its files' blocks in the window; the cell's total is the sum
     of the three kinds.
-- **Quota, from the same pass** (R7's data): the reader also keeps, per harness, the newest Codex
-  `rate_limits` snapshot (with its line's time and `plan_type`) and the newest Claude limit
-  rejection (`isApiErrorMessage` with `rate_limit_info`: its time, `rateLimitType` and `resetsAt`)
-  among the lines it reads in the window.
 - **Attribution:** a session's working directory (Claude: the first `cwd` in the file; Codex:
   `session_meta.cwd`) is matched to the known workspace whose root is its **longest path prefix**,
   by whole path segments. So a builder's worktree under `<root>/.builders/` and a consultation run
@@ -311,45 +326,124 @@ activity), which is a different feature, and anything already saying "workspace"
 - **Cost:** one sample a minute is a load-average call and the memory read `/api/site` already
   makes (one `sysctl` on macOS); 1,440 samples of two numbers.
 
-**R7. Harnesses block.** One row per harness Tower checks, now `claude`, `codex`, `gemini` and
-`opencode`; a harness not installed is left out, as on the machine line today.
+**R7. Harnesses block** (amended at plan: Claude and Gemini quota are read). One row per harness
+Tower checks, now `claude`, `codex`, `gemini` and `opencode`; a harness not installed is left out,
+as on the machine line today. Each row: the harness, its sign-in, its plan where known, the account
+its quota belongs to, and its quota windows, each with a bar, the percentage used and its reset
+time, and the reading's time ("as of 14:20"). A window whose reset has passed since the reading
+says "reset since; no newer reading". Under the rows, one note: "Claude and Gemini quota come from
+endpoints their makers do not document."
 
-| Column | Shows |
-|---|---|
-| **Harness** | Claude, Codex, Gemini, OpenCode |
-| **Sign-in** | "signed in", "signed out" (warning), "sign-in not known" (muted, reason in its tooltip). Claude and Codex as checked today. Gemini: installed is checked (`resolveAgyBin`); signed in is the consult lane's cached verdict with its age ("signed in, as of 2 h ago"), and "not known" when there is none; **Tower never runs agy's model probe**. OpenCode: "not checked: multi-provider". Plus the plan where known: Claude's `subscriptionType`, Codex's `plan_type`. |
-| **Quota** | Codex: each window it reports, named by its length ("5-hour", "weekly", else "N-minute"), with a bar, the percentage used, its reset time, and "as of <time of the reading>"; a window whose reset has passed since the reading says "reset since; no newer reading". With no Codex reading in the window: "No Codex call in the last 24 h". Claude: "Quota not available to Codev: Claude Code gives it only inside a session", and the last limit hit in the window ("Weekly limit hit at 11:02; resets Tue 09:00") or "No limit hit in the last 24 h". Gemini: "Quota not available to Codev". OpenCode: nothing. |
+**R7a. What "per account" means, per harness** (the owner's point 7, stated honestly):
 
-Before the session reader's first pass completes, the Codex and Claude quota cells say
-"reading…"; if that harness's records cannot be read, "not known" with the reason. Sign-in and plan
-come from the harness checks and show regardless.
+| Harness | Accounts Codev shows | Why no more |
+|---|---|---|
+| Claude | The account Claude Code is signed in as in Tower's environment (the credential of Tower's `CLAUDE_CONFIG_DIR`, else the default), read live; **plus** the last reading of each other account Tower has seen signed in there since it started, muted, with its age ("other account seen today: … · weekly 74% · as of 09:05"). An account switch (by `cswap` or `claude /login`) changes the credential, so Tower sees each account that is active while the page is open. | Other accounts' credentials are held by whatever tool switches them (`cswap` keeps its own store); reading that store would make Codev depend on a third-party tool's private files and use credentials Claude Code is not using. Not done. |
+| Codex | Every account that made a model call in the window: rollouts carry `session_meta.creator_account_id`, so the newest `rate_limits` per account is kept. The one matching `$CODEX_HOME/auth.json`'s `tokens.account_id` is labelled the current sign-in; others "another account · …<last 4 of its id>". | Codex's files carry no account name outside its tokens, which Codev does not open. An account with no call in the window has no reading. |
+| Gemini | The account agy is signed in as (`agy usage` answers for it), without a label: the answer names no account, and `~/.gemini/google_accounts.json` (the older Gemini CLI's file) does not follow agy's sign-in. | agy reads only its signed-in account. |
+| OpenCode | None. | It is multi-provider; no quota of its own. |
 
-"For each account" means each harness's one sign-in in Tower's environment; a harness run under
-several configuration directories is not split by account in this release, and the block does not
-claim to.
+An account's label (an email address) is shown on the page only; it is never logged and never
+appears in a test, a screenshot or a fixture (made-up addresses there).
+
+**R7b. Claude: the undocumented usage endpoint.**
+
+- **The read.** `GET https://api.anthropic.com/api/oauth/usage`, headers `Authorization: Bearer
+  <access token>`, `anthropic-beta: oauth-2025-04-20`, `User-Agent: codev-tower/<version>`, 10 s
+  timeout. From the answer Tower takes only: `five_hour` and `seven_day` (each null, or an object
+  with a numeric `utilization` and a `resets_at`), and each `limits[]` entry whose
+  `scope.model.display_name` is a string and whose `percent` is a number (a per-model weekly
+  window, labelled "weekly · <name>"). Nothing else is read. A null `five_hour` shows as "5-hour:
+  no window open".
+- **When it changes or refuses** (it is undocumented; the page never guesses):
+  - **Shape not recognised** (not an object, or `five_hour` and `seven_day` both missing or of
+    another type): no figures; "Claude's usage answer changed shape; Codev cannot read it" (state
+    `changed`), and Tower tries again only after an hour.
+  - **401 or 403:** "Claude refused the usage read (HTTP 401)" (state `refused`); no further call
+    until the stored credential changes (its `expiresAt` or `accountUuid`).
+  - **429:** "Claude is limiting usage reads; next try at 15:42" (state `refused`); no call for
+    one hour, or `Retry-After` + 15 minutes if that is longer, capped at two hours (`cswap`
+    measured that a 429 clears only as the trailing hour ages out).
+  - **Other HTTP status, a timeout or a network error:** the last reading stays with its age, and
+    the reason is shown beside it; the next try waits for the next 10-minute slot.
+  - In every case the last good reading, if any, is still shown with its age.
+- **Polling rate.** Never in the background: a call is made only when the usage read (R10) is
+  asked for, i.e. while someone has the Overview open, and the last attempt (success or failure) is
+  at least **10 minutes** old; at most one call in flight; the read is answered at once with the
+  last result and the call runs beside it. So at most **6 calls an hour**, a fifth of the measured
+  ~30-per-hour budget, which leaves the rest to Claude Code itself, `cswap` (whose own policy
+  averages at most one call per 3 minutes) and manual commands. Several open pages share the one
+  rate, since the floor is Tower's, not the page's.
+- **The credential.** Read fresh for each call and dropped after it: on macOS by `/usr/bin/security
+  find-generic-password -s <service> -a <user> -w`, the service named as Claude Code names it
+  (`Claude Code-credentials`, suffixed `-<first 8 hex of sha256(NFC value)>` of
+  `CLAUDE_SECURESTORAGE_CONFIG_DIR` when set, else of `CLAUDE_CONFIG_DIR` when set); on Linux and
+  Windows `<CLAUDE_CONFIG_DIR or ~/.claude>/.credentials.json`. From it Tower keeps only
+  `expiresAt`, `accountUuid` and `subscriptionType`. **Never** refreshed (a refresh rotates the
+  token under the running sessions), never written, never logged, never in an error message, never
+  sent anywhere but that one request. Error text carries the step and the HTTP status only, never a
+  response body or header.
+- **Stale.** When the stored token's `expiresAt` has passed, Tower makes no call; the last reading
+  shows with "stale: Claude Code's sign-in has lapsed; it renews when a Claude session next runs"
+  (state `stale`). With sessions running this is rare: Claude Code renews the token on a session's
+  next call once it lapses, and it lasts hours (one read showed over four and a half hours left).
+  It is expected on a machine where no Claude session has called the API since the token lapsed,
+  such as after a night with nothing running.
+- **The account's label:** `oauthAccount.emailAddress` from `<config dir>/.claude.json` (default
+  `~/.claude.json`) when that file's `oauthAccount.accountUuid` equals the credential's; else
+  "signed-in account".
+
+**R7c. Codex: its rollouts.** Tower lists the rollout files modified in the window (newest first)
+and, for each account not yet read, reads the file's first line (`session_meta`) for its
+`creator_account_id`, then reads back from the file's end, in 64 KB steps up to 1 MB, to the last
+`token_count` line carrying `rate_limits`. Windows come from `primary` and `secondary`
+(`window_minutes` named "5-hour", "weekly", else "N-minute"; `used_percent`; `resets_at`), the plan
+from `plan_type`, the reading's time from the line's `timestamp`. A file without a `rate_limits`
+line is passed over. Off the request path, at most once a minute while the read is asked for; a 5 s
+budget per pass. With no rollout in the window: "No Codex call in the last 24 h".
+
+**R7d. Gemini: `agy usage --json`.** Tower runs the installed agy (`resolveAgyBin`) as
+`agy usage --json`, stdin closed, its working directory Tower's state directory, a 20 s timeout,
+and reads `command.data.groups[]`: each group's `name` and each bucket's `window` ("5h" → "5-hour",
+"weekly"), `1 − remaining_fraction` as the share used, and `reset_time`. (`agy --help` lists the
+subcommand as "Show account quota usage".) Same rate as Claude's: only
+while the read is asked for, at least 10 minutes between runs, one at a time. Exit code 2 is the
+API-key sign-in: "No account quota with an API key" (state `unavailable`). Any other failure: the
+last reading stays with its age and the reason (the first line of agy's error, capped at 200
+characters). **Tower never runs agy's model probe.** agy opens a browser sign-in when it needs one, and
+its credentials are not in a file Tower can check (none of the consult lane's candidate files exist
+on a signed-in machine; it keeps them elsewhere), so Tower runs `agy usage` only on a known
+signed-in verdict: its own last run succeeded, or else the consult lane's cached verdict
+(`~/.cache/codev/agy-auth.json`) says signed in, whatever its age. With a signed-out verdict the row
+says "signed out"; with none, "sign-in not known: a Gemini consultation or `codev doctor` records
+it", and nothing runs.
+
+**R7e. States**, for each harness's quota: `read`; `reading` (no attempt finished yet); `stale`
+(Claude, token lapsed); `refused` (with the next try's time); `changed` (shape not recognised);
+`signed-out`; `unavailable` (with the reason: API key, OpenCode); `unreadable` (with the reason).
+Sign-in and plan come from the harness checks and show regardless.
 
 **R8. Gemini in the harness checks.** `gemini` joins the harnesses `GET /api/site` reports
-(`SiteHarnessName`), with installed and signed-in as R7 says. `codev doctor` is unchanged.
+(`SiteHarnessName`). Installed: `resolveAgyBin`. Signed in: the latest `agy usage` result when one
+has run (it succeeded: yes; reported signed out: no), else the consult lane's cached verdict with
+its age, else not known. The harness refresher never spawns agy. `codev doctor` is unchanged.
 
-**R9. Privacy.** Tokens, time and quota are the owner's own:
+**R9. Privacy** (amended at plan: the figures are shown through Codev Cloud too). Tokens, time,
+quota and account labels are the owner's own:
 
-- They are computed and kept on the machine (memory, and the 25 h input counts in `global.db`).
+- They are computed and kept on the machine (memory, and the 25 h input counts in `global.db`);
+  nothing pushes them anywhere.
 - They are served **only** on the new usage read (R10), behind the same key check as the other
-  `/api/site/*` reads. They are **not** added to `GET /api/site`, so no agent-facing surface
-  carries them: not `afx site`, not the Site Manager's tools or role. (That is what is enforced. An
-  agent on the machine holds Tower's key and could call the read, or open `global.db`, as it could
-  any of Tower's state; this work adds no path that hands the figures to an agent.)
-- They never go to Codev Cloud: nothing pushes them, and when a request reaches Tower **through
-  Codev Cloud's tunnel**, the read withholds them and says so, and the page shows "shown on this
-  machine only" in their place. What enforces it: Tower's own tunnel client stamps the
-  `x-codev-tunnel-proxy` marker on every request it forwards (`stampLocalHeaders`, after removing
-  any copy the remote sent), so a tunnelled request cannot arrive without it; a local request that
-  carries it only loses the figures. Load history is not private and is served either way.
-  (Decision for the owner at spec approval: see Open Questions.)
-- Tower's log lines about this work carry file counts, timings and errors, never a token, minute
-  or quota figure.
-- Who can reach the read: whoever holds Tower's key, exactly as for `/api/site/agents`; it only
-  reads.
+  `/api/site/*` reads, and that read answers through Codev Cloud's tunnel as the other site reads
+  do, so the owner sees them remotely (the owner's word at spec approval). They are **not** added to
+  `GET /api/site`, so no agent-facing surface carries them: not `afx site`, not the Site Manager's
+  tools or role. (That is what is enforced. An agent on the machine holds Tower's key and could
+  call the read, or open `global.db`, as it could any of Tower's state; this work adds no path that
+  hands the figures to an agent.)
+- Credentials: R7b's rules. Tower reads Claude Code's token for the one call and keeps nothing of
+  it; it reads no Codex or Gemini credential (Codex quota is in its rollouts; agy reads its own).
+- Tower's log lines about this work carry file counts, timings, HTTP statuses and errors, never a
+  token, a figure, an account label or a path under a harness's home.
 
 **R10. The usage read.** `GET /api/site/usage` answers a `SiteUsageReport`, defined with the
 other site reads in `packages/types/src/site-reads.ts`. (Not "overview": Tower already has
@@ -359,9 +453,9 @@ usage, not the Overview's decisions or rows.)
 ```ts
 interface SiteUsageReport {
   generatedAt: string;                 // ISO 8601
-  load: SiteLoadHistory;               // never withheld
-  usage: SiteUsage | null;             // null with usageWithheld
-  usageWithheld: string | null;        // why, for a person: "through Codev Cloud", "under a test"
+  load: SiteLoadHistory;
+  usage: SiteUsage | null;             // null only with usageReason
+  usageReason: string | null;          // why usage is null, for a person: "not read: under a test"
 }
 interface SiteLoadHistory {
   since: string | null;                // first sample this run; null before it
@@ -400,12 +494,20 @@ interface SiteTokenSource {
 }
 interface SiteHarnessQuota {
   harness: SiteHarnessName;
-  state: 'read' | 'reading' | 'unreadable' | 'unavailable';
+  state: 'read' | 'reading' | 'stale' | 'refused' | 'changed' | 'signed-out' | 'unavailable' | 'unreadable';
+  reason: string | null;               // for a person, for every state but read and reading
+  nextTryAt: string | null;            // refused, changed: when Tower will try again
+  accounts: SiteQuotaAccount[];        // the current account first; empty before a first reading
+}
+interface SiteQuotaAccount {
+  label: string | null;                // an email (Claude), "…a1b2" (Codex); null when none (Gemini)
+  current: boolean;                    // signed in now (Claude, Gemini) or the current sign-in (Codex)
   plan: string | null;
-  windows: Array<{ minutes: number; usedPercent: number; resetsAt: string | null }>;
-  asOf: string | null;                 // the reading's time
-  lastLimit: { at: string; kind: string; resetsAt: string | null } | null;
-  reason: string | null;               // why not read, or why unavailable, for a person
+  asOf: string;                        // when this reading was taken
+  groups: Array<{
+    name: string | null;               // Gemini's model groups; null for Claude and Codex
+    windows: Array<{ label: string; usedPercent: number; resetsAt: string | null }>;
+  }>;
 }
 ```
 
@@ -419,25 +521,38 @@ path (attribution only ever names a workspace Tower knows, so every row's path i
 read; one removed between the two reads is shown under its path's last segment).
 
 After a Tower restart: the load history starts again ("since <time>"); the input counts are read
-back from `global.db`; the token figures say "reading…" until the reader's first pass completes.
+back from `global.db`; the token figures say "reading…" until the reader's first pass completes;
+quota says "reading…" until its first attempt finishes, and other accounts seen before the restart
+are forgotten.
 
-**R11. Test isolation.** Under a test (`isUnderTest()`), Tower reads no real session records: the
-usage reader reads only under `CODEV_TOWER_USAGE_HOME`, a directory a test names that stands in for
-the home directory (its `.claude/projects` and `.codex/sessions`, and `.cache/codev/agy-auth.json`
-for Gemini's verdict), as `CODEV_TOWER_HARNESS_PATH` does for the harness CLIs. Without it the read
-answers `usage: null` with "not read: under a test". No test, screenshot or fixture carries a real
-path, name or figure.
+**R11. Test isolation.** Under a test (`isUnderTest()`), Tower reads no real session records,
+credentials or account files, calls no real endpoint and runs no real agy:
+
+- the usage reader reads only under `CODEV_TOWER_USAGE_HOME`, a directory a test names that stands
+  in for the home directory: its `.claude/projects`, `.claude/.credentials.json` (used for Claude's
+  credential under a test on every platform: **the Keychain is never read under a test**),
+  `.claude.json`, `.codex/sessions`, `.codex/auth.json` and `.cache/codev/agy-auth.json`;
+- the Claude endpoint is called only when `CODEV_TOWER_CLAUDE_USAGE_URL` names a local stub
+  (honoured only under a test);
+- agy runs only when `CODEV_AGY_BIN` names a stub (the existing override);
+- without `CODEV_TOWER_USAGE_HOME` the read answers `usage: null` with "not read: under a test",
+  and Tower makes no call and spawns nothing for it.
+
+No test, screenshot or fixture carries a real path, name, account or figure.
 
 **R12. Docs.** Both trees where the page is described: `docs/releases/v4.0.0-mughal.md` (its
 Tower-page section: "Workspaces", and the new Overview), `codev/resources/arch.md` (the landing
 page paragraph and the routes table), `agent-farm.md` in `codev/resources/commands/` and
 `codev-skeleton/resources/commands/`, `codev-skeleton/roles/site-manager.md`, and the testing
-guide's example. The CHANGELOG/release notes mention Gemini in the harness checks.
+guide's example. The 4.0.0 notes also say the database goes from version 19 to **23** (it says 22
+on main) and name the Overview's blocks; the CHANGELOG/release notes mention Gemini in the harness
+checks and that Claude's and Gemini's quota come from undocumented endpoints.
 
 ## Success Criteria
 
-- [ ] The Overview shows, top to bottom: Decisions (unchanged), Workspaces (asking lines, then the
-      table), Machine (two charts, then disk and version), Harnesses.
+- [ ] The Overview shows, top to bottom: Machine (two charts, then disk and version), Decisions
+      (unchanged), Harnesses (sign-in, plan, account and quota), Workspaces (asking lines, then the
+      table).
 - [ ] No text on the Tower page (all four tabs, the escape hatch, the Machine tab, the Add form,
       footers, empty states) says "team" or "teams"; the dashboard's Team tab is untouched. A test
       fails if either noun constant says "team".
@@ -471,13 +586,22 @@ guide's example. The CHANGELOG/release notes mention Gemini in the harness check
       resuming next refresh; a file older than the window leaves the cache.
 - [ ] The charts render 24 h axes from the served buckets, keep peaks, show the CPU reference line,
       say "since <time>" after a restart, and say why on Windows.
-- [ ] The Harnesses block lists Gemini; Tower never spawns agy for it; Codex's quota windows show
-      with their reset times and "as of"; Claude shows its plan and its last limit hit in the
-      window (or "No limit hit in the last 24 h"); Claude and Gemini say quota is not available;
-      before the first pass the quota cells say "reading…".
-- [ ] Through Codev Cloud's tunnel the read answers `usage: null` with a reason and the page shows
-      "shown on this machine only"; `GET /api/site` and `afx site` carry no tokens, time or quota.
-- [ ] Under a test Tower reads no real home directory.
+- [ ] The Harnesses block lists Claude, Codex and Gemini with their quota windows, reset times,
+      plan, account and "as of"; before a first reading each says "reading…".
+- [ ] Claude (against a stub endpoint): the windows of R7b are read from a recorded-shape answer;
+      an answer of another shape reads `changed` with no figures; 401/403 stop calls until the
+      credential changes; a 429 stops calls for an hour (or `Retry-After` + 15 min); an expired
+      token makes no call and reads `stale` with the last reading; a credential is never written
+      and no refresh request is ever made; at most one call per 10 minutes, and none while no read
+      is asked for; an account switch keeps the earlier account's last reading as "other account".
+- [ ] Codex: quota per `creator_account_id` from fixture rollouts, the current sign-in labelled.
+- [ ] Gemini (against a stub agy): groups and windows read from a recorded-shape answer; exit 2
+      reads "No account quota with an API key"; with a signed-out verdict or none, agy is not run and
+      the row says so; the harness refresher never spawns agy; at most one run per 10 minutes.
+- [ ] The usage read answers the same through Codev Cloud's prefix as locally; `GET /api/site` and
+      `afx site` carry no tokens, time, quota or account label.
+- [ ] Under a test Tower reads no real home directory or Keychain, calls no real endpoint and runs
+      no real agy.
 - [ ] Verified in a browser with Playwright against a scratch Tower and scratch workspaces with
       fixture session records; screenshots in the PR show no real path, name or figure.
 - [ ] `docs/releases/v4.0.0-mughal.md` and the docs of R12 updated in both trees.
@@ -503,12 +627,14 @@ guide's example. The CHANGELOG/release notes mention Gemini in the harness check
 - Everything on the page works under Codev Cloud's `/t/<tower>/` prefix (relative URLs), as today.
 - Tests and screenshots use scratch Towers, scratch workspaces and made-up figures only.
 - Do not launch codex, and do not touch any running agent, to build or test this.
+- Never refresh, write, log or keep a harness's credential (R7b). The Claude endpoint and agy's
+  quota command are polled no faster than R7b and R7d allow.
 
 ## Assumptions
 
 - Claude Code transcripts keep their current line shapes (`type`, `timestamp`, `cwd`,
-  `message.id`, `message.usage`, `isApiErrorMessage`, `rate_limit_info`), and Codex rollouts keep
-  `session_meta.cwd` and `token_count` with `total_token_usage` and `rate_limits`. A shape that
+  `message.id`, `message.usage`), and Codex rollouts keep `session_meta.cwd`,
+  `session_meta.creator_account_id` and `token_count` with `total_token_usage` and `rate_limits`. A shape that
   changes must not read as zero: when a harness's files in the window hold lines but not one line
   of a shape the reader knows, that source is reported "not known: unrecognised record format".
 - Both files are append-only and in time order (seen to hold; the binary search relies on it, and a
@@ -516,6 +642,10 @@ guide's example. The CHANGELOG/release notes mention Gemini in the harness check
 - Every person-facing terminal of an agent runs through Tower, so Tower's live-client path sees the
   owner's input to agents.
 - One Tower per machine (as today), so one record of the owner's input.
+- The Claude usage endpoint and its budget are undocumented and may change at any time; R7b says
+  what the page does then. `agy usage --json` is agy's own command, described in its release notes,
+  but its JSON is not a published contract either; a shape agy changes reads `changed`, never as
+  zero.
 - Versions: the shapes above are those of current Claude Code (2.1.x) and Codex; a Codex file
   without `rate_limits` simply yields no quota reading. Platforms: macOS, Linux and Windows; the load chart is absent
   on Windows (no load average), as the load figure is today.
@@ -524,12 +654,13 @@ guide's example. The CHANGELOG/release notes mention Gemini in the harness check
 
 ### Approach 1 (recommended): one usage read fed by three background sources in Tower
 
-A load sampler (memory), an input counter (`global.db`), and a session-record reader (memory cache,
-incremental), all off the request path; one new read serves them; the view adds one table, one
-chart component and one harness block.
+A load sampler (memory), an input counter (`global.db`), a session-record reader (memory cache,
+incremental) and three quota readers (Claude's endpoint, Codex's rollouts, `agy usage`), all off
+the request path; one new read serves them; the view adds one table, one chart component and one
+harness block.
 
 - **Pros:** request cost is a copy of cached results; each source fails on its own and says so;
-  private figures sit on one read that can be withheld as a unit; no dependency.
+  private figures sit on one read, kept off the agent-facing `/api/site`; no dependency.
 - **Cons:** three new background jobs in Tower; a `global.db` migration; a counting point beside
   the delivery gate's input path (in `handleUserInput`, deliberately not in `write()`); an
   incremental reader for two formats Codev does not own.
@@ -559,14 +690,17 @@ session's `rate_limits` for Tower and then runs the person's own status line.
 - **Cons:** changes every spawned Claude session's status line, a visible surface the person
   configured; only live sessions report, so an idle machine has no figure; per-session figures are
   reported to drift.
-- **Deferred:** too much reach for a release candidate. A follow-up can take it if the owner wants
-  it.
+- **Not taken:** Approach 4 gives the same figures without touching the sessions.
 
-### Approach 4: undocumented quota endpoints
+### Approach 4: the undocumented quota endpoints (taken for Claude, amended at plan)
 
-Call the subscription "usage" endpoints some community tools use, with the harness's stored OAuth
-token. **Rejected:** undocumented, may change or be refused at any time, and it means Tower reading
-and using the person's credentials.
+Call the subscription usage endpoint with Claude Code's stored OAuth token, as `cswap` does. At the
+spec gate this was rejected as undocumented and as Tower using the person's credential; the owner
+reversed that ("Quota is possible for Claude! … Really explore"). It is taken with R7b's limits:
+read the credential only for the call and never refresh it, poll only while the page is viewed and
+no faster than once per 10 minutes, back off on 429 for an hour, and show a changed or refused
+answer as such. For Gemini the same need is met by agy's own `agy usage` command (R7d), not by
+calling Google's quota RPC directly.
 
 ### Approach 5: a chart library
 
@@ -578,17 +712,15 @@ chart component covers both.
 
 **Critical** (block progress): none.
 
-**Important** (decisions for the owner at spec approval; the spec takes the default shown):
+**Important** (put to the owner at spec approval; how each was settled):
 
-1. **Through Codev Cloud.** Default: tokens, time and quota are withheld when the page is reached
-   through Codev Cloud's tunnel, because the brief says they "never go to Codev Cloud" and the
-   tunnel passes through it. If the owner reads the page remotely and wants the figures there,
-   withholding is one rule to drop.
-2. **Claude quota.** Default: not available, as R7 says. The status-line relay (Approach 3) is the
-   way to get it, as a follow-up.
-3. **Stopped workspaces with activity in the table.** Default: shown, marked "stopped", not
+1. **Through Codev Cloud.** Settled at spec approval: the figures are shown there too (R9). The
+   withholding rule is dropped.
+2. **Claude quota.** Settled at spec approval: read it, as `cswap` does (R7b, Approach 4).
+3. **Stopped workspaces with activity in the table.** Default kept: shown, marked "stopped", not
    counted, so the totals add up.
-4. **Scope for the release candidate.** This is more than a page change: a rename across both
+4. **Scope for the release candidate.** Settled at spec approval: all of it is planned ("plan it").
+   The text below is kept as the record of the cut that was offered. This is more than a page change: a rename across both
    trees, a `global.db` migration, a per-minute sampler, a counting point beside the terminal input
    path, an incremental reader of two harnesses' records, quota for two harnesses, a new harness,
    one read and one chart component. Default: all of it ships in 4.0.0, built in an order where
@@ -617,11 +749,11 @@ chart component covers both.
    seen ids dropped with their block; lines outside the window; a cut-off last line; a malformed
    line; a session with no `cwd`; a worktree path and a nested workspace path (longest prefix
    wins); a path that is a string prefix but not a path prefix (`/x/codev` vs `/x/codev-cloud`); a
-   workspace reached through a symbolic link; a `rate_limit_info` rejection becoming `lastLimit`;
-   files with lines but no known shape reported as unrecognised.
+   workspace reached through a symbolic link; files with lines but no known shape reported as
+   unrecognised.
 3. Codex token reading: the baseline taken from the last `token_count` before the window; no
    baseline (session begun inside the window); a repeated event; a file started days ago and
-   appended today; `rate_limits` mapped to windows with `plan_type`; a reset already passed.
+   appended today.
 4. Incremental reads: a second refresh after an append reads only the new bytes; a truncated or
    replaced file is reread; the binary search lands on the first in-window line; a file out of time
    order is read whole; blocks leaving the window are dropped; a file older than the window leaves
@@ -634,8 +766,21 @@ chart component covers both.
 7. The Overview model: row order; stopped rows only with activity; "Not in a workspace"; "All"
    sums in every state; the Agents cell derived from the architect nodes (finished builders and
    exited agents left out) matching `activity.working`; the heading without a stopped count.
-8. The harness block model: each harness's sign-in, plan and quota wording, its "reading…" state;
-   Gemini's cached verdict and its age; not-installed rows left out.
+8. The harness block model: each harness's sign-in, plan, account label and quota wording in
+   every R7e state; "reset since; no newer reading"; other accounts muted with their age; Gemini's
+   cached verdict and its age before `agy usage` has run; not-installed rows left out.
+8a. Claude quota parsing and policy (pure, fake clock and fake fetch): the recorded shape (null
+   `five_hour`, a model-scoped `limits[]` entry, unknown keys ignored); a changed shape; 401, 403,
+   429 with and without `Retry-After`, 500, a timeout; the 10-minute floor; one call in flight;
+   no call while no read is asked for; an expired token; an account switch; the Keychain service
+   name for each of `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CLAUDE_CONFIG_DIR` and neither; no code path
+   that writes a credential or posts to a token endpoint (a test asserts the fetch stub saw only
+   GETs to the usage URL).
+8b. Codex quota from rollouts: newest reading per `creator_account_id`; the current sign-in from
+   `auth.json`; a file without `rate_limits` passed over; the 1 MB read-back cap.
+8c. Gemini quota from `agy usage --json` (stub agy printing recorded-shape JSON): groups and
+   windows; `remaining_fraction` turned into used; exit 2; a malformed answer (`changed`); no
+   verdict and a signed-out verdict (agy not run in either).
 9. The noun: both constants say "workspace"; no Site view string says "team".
 
 **Tower (integration, scratch Tower):**
@@ -645,11 +790,12 @@ chart component covers both.
     delivery-gate input-signal tests pass unchanged.
 11. The input counts and the record's start persist across a restart, with no input included, and
     are pruned past 25 h.
-12. `GET /api/site/usage` with the tunnel marker answers `usage: null` with its reason;
+12. `GET /api/site/usage` answers the same with and without the tunnel marker;
     `GET /api/site` has no usage fields.
 13. Under a test with no `CODEV_TOWER_USAGE_HOME`, the read says "not read: under a test", and
     nothing under the real home directory is opened.
-14. The harness refresher reports Gemini without spawning agy.
+14. The harness refresher reports Gemini without spawning agy; the usage read with a stub endpoint
+    and a stub agy fills the Harnesses data, and a second read within 10 minutes makes no call.
 
 **Browser (Playwright, scratch Tower, fixture records):**
 
@@ -658,8 +804,7 @@ chart component covers both.
 16. A failed usage read keeps the last answer and says so; the first read failing says so; a 404
     says "not available on this Tower's version".
 17. The page served under the Codev Cloud prefix stand-in, with the stand-in adding Tower's tunnel
-    marker as the tunnel client does, shows "shown on this machine only" in the usage cells and
-    still draws the charts.
+    marker as the tunnel client does, shows the same blocks and figures as locally.
 
 ## Risks and Mitigation
 
@@ -669,11 +814,16 @@ chart component covers both.
 | Codex totals overcount a long-lived session | Medium | High | Baseline from the last `token_count` before the window; fixture test of a session begun days earlier |
 | The new count disturbs mail delivery | Low | High | Taken in `handleUserInput`, not in the gate's `write()`; the gate's signal and its tests unchanged |
 | A harness changes its record format | Medium | Medium | Figures become "not known" with a reason, never wrong zeros; per-harness isolation |
-| Token or time figures leak (cloud, logs, tests, the Site Manager) | Low | High | One read, withheld through the tunnel, absent from `/api/site`, never logged; tests isolated from home (R9, R11) |
+| Token, time or quota figures leak (logs, tests, the Site Manager) | Low | High | One read, absent from `/api/site`, never logged; tests isolated from home, Keychain, endpoint and agy (R9, R11) |
+| Tower's polling gets the owner's Claude account limited | Low | High | Only while the page is viewed; one call per 10 min at most (a fifth of the measured budget); an hour's silence after a 429; no call with an expired token (R7b) |
+| A Claude token is refreshed, written or leaked by Tower | Low | High | Read only for the call and dropped; no refresh code path, asserted by a test; error text carries the HTTP status only (R7b) |
+| The Claude endpoint changes or is withdrawn | Medium | Medium | Read as `changed` or `refused` with the last reading and its age; never a wrong figure; the rest of the page unaffected |
+| macOS asks for Keychain access when Tower reads the credential | Low | Medium | Read through `/usr/bin/security`, the tool Claude Code's item is written with (no prompt in the read made at plan time); a failure reads `unreadable` with the reason, and Tower does not retry within the 10-minute floor |
+| `agy usage` opens a browser sign-in when signed out | Low | Medium | Run only on a known signed-in verdict (Tower's last run, else the consult lane's cache); never on a signed-out or unknown one |
 | The time estimate is read as exact | Medium | Low | Labelled an estimate with its limits on the page |
 | The input record misses typing outside Tower | Medium | Low | Stated as a limit; every agent's terminal runs through Tower |
-| Agy sign-in shown stale | Medium | Low | Shown with its age; Tower never probes |
-| Scope too large for the release candidate | Medium | High | Phases ordered so each stands alone, the riskiest (time, tokens) last; a stated cut for the owner (Open Question 4); Claude quota relay deferred; OpenCode tokens not read; no agents' memory series |
+| Agy sign-in shown stale | Low | Low | Read from `agy usage` while the page is viewed; the cached verdict, with its age, only before that; Tower never runs the model probe |
+| Scope too large for the release candidate | Medium | High | Phases ordered so each stands alone, the riskiest (time, tokens) last; a stated cut for the owner (Open Question 4); no status-line relay; OpenCode tokens not read; no agents' memory series |
 
 ## References
 

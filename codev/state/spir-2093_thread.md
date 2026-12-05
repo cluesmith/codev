@@ -54,3 +54,31 @@ Both were right on the substance; verified each against the code before changing
 - Read renamed `/api/site/usage` (Tower already has `/api/overview`). Agents' memory series cut.
 - Scope: Open Question 4 offers the owner the cut (time and tokens to 4.0.x) if the candidate
   cannot wait.
+
+## 2026-12-05: Plan
+
+Spec approved by the owner with additions: show the figures through Codev Cloud; order Machine →
+Decisions → quota → Workspaces; "Quota is possible for Claude! … Same Gemini. Really explore."
+The spec is amended in the first plan commit; the plan lists each amendment at its top.
+
+Exploration, read-only, no token printed or kept, no live agent touched:
+- **Claude quota: readable.** One GET to the undocumented `api.anthropic.com/api/oauth/usage`
+  (as `cswap` does) returned 200: `five_hour`/`seven_day` utilization and resets, per-model weekly
+  entries in `limits[]`, `extra_usage`. Token from the Keychain via `/usr/bin/security`, no prompt.
+  `cswap`'s source puts the budget at ~28–30 requests per trailing hour, conservatively per
+  account, and `cswap`'s menubar runs here and shares it: so Codev reads only while the Overview is
+  viewed, at most every 10 min, silent for an hour after a 429, never refreshes a token, and says
+  "stale" when the token has lapsed.
+- **Gemini quota: readable** with agy's own `agy usage --json` (listed in `agy --help`, "Show
+  account quota usage"): groups "Gemini Models" and "Claude and GPT models", 5-hour and weekly
+  windows with `remaining_fraction` and reset times. Zero turns, zero tokens, no conversation left.
+  It names no account. agy's credentials are not in any file Codev can check, and agy opens a
+  browser sign-in when it needs one, so Tower runs it only on a known signed-in verdict.
+- **Codex quota per account**: rollouts carry `session_meta.creator_account_id`; `auth.json`
+  names the current sign-in.
+- "Per account": Claude: the signed-in account live, plus the last reading of each other account
+  seen this run (cswap switches); not cswap's private store. Codex: each account with a call in
+  24 h. Gemini: its one sign-in.
+
+Plan: five phases, each one commit: (1) "Workspaces" + order + Agents table; (2) load history,
+the usage read, charts; (3) Harnesses block + quota; (4) owner's time (migration v23); (5) tokens.
