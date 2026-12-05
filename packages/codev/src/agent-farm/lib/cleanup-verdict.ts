@@ -95,6 +95,8 @@ export interface CleanupFacts {
   assessment: WorktreeAssessment | null;
   /** What to copy out first; null when the data checks could not run. */
   keepList: CleanupKeepList | null;
+  /** The keep list (`cleanup.keepIgnored`) the data checks used: the re-check before removal reads with it again. */
+  keepIgnored: readonly string[];
   /** The shellpers cleanup stops itself (the builder's own session and orphans); empty when processes could not be read. */
   stop: ProcessCensusEntry[];
   keptDir: string;
@@ -147,29 +149,49 @@ export function prReason(pr: PrLookup | null, branch: string): string | null {
   return `PR not merged: #${number} is ${state}`;
 }
 
+/** The `uncommitted` check's reasons: the evaluation's, and the re-check's before removal. */
+export function uncommittedReasons(uncommitted: Check | undefined): string[] {
+  if (uncommitted?.status === 'not-run') return [`uncommitted files could not be read: ${uncommitted.reason ?? uncommitted.summary}`];
+  if (uncommitted?.status !== 'attention') return [];
+  const files = (uncommitted.details.files as Array<{ path: string }>).map((f) => f.path);
+  return [`${plural(files.length, 'uncommitted file')}: ${fitList(files, LIST_WIDTH)}`];
+}
+
+/**
+ * The `commits` check's reason, or none when every commit is safe (the check passed, or could
+ * not run while the local tip is on the live remote branch): the evaluation's, and the resume's
+ * judgement of a branch whose worktree is gone.
+ */
+export function commitsReasons(commits: Check | undefined, localOnRemote: boolean, force: boolean): string[] {
+  const hint = force ? ` ${FORCE_HINT}` : '';
+  if (commits?.status === 'attention') return [`${commits.summary}${hint}`];
+  if (commits?.status === 'not-run' && !localOnRemote) return [`commits could not be checked: ${commits.reason ?? commits.summary}${hint}`];
+  return [];
+}
+
+/** Part 2 with no `origin` to verify commits against. */
+export const NO_ORIGIN_REASON = 'no origin remote: cannot verify that commits are saved';
+
+/** A data check that could not run, in its own words and git's or the forge's. */
+export function checkErrorText(err: CheckCommandError): string {
+  return err.causeText ? `${err.message}: ${err.causeText}` : err.message;
+}
+
+/** The `ignored` check's reasons (keep-list files cleanup cannot copy): the evaluation's, and the re-check's. */
+export function ignoredReasons(ignored: Check | undefined): string[] {
+  if (ignored?.status === 'not-run') return [`keep-list files could not be read: ${ignored.reason ?? ignored.summary}`];
+  const links = Array.isArray(ignored?.details.links) ? (ignored.details.links as Array<{ path: string; target: string; missing: boolean }>) : [];
+  return links.map((l) => `keep-list symlink would be lost: ${l.path} -> ${l.target}${l.missing ? ' (target missing)' : ''}`);
+}
+
 /** Part 2, from the shared data checks and the submodule read. */
 export function dataReasons(assessment: WorktreeAssessment, force: boolean): string[] {
   const lines: string[] = [];
   const byId = (id: string): Check | undefined => assessment.checks.find((c) => c.id === id);
 
-  const uncommitted = byId('uncommitted');
-  if (uncommitted?.status === 'not-run') lines.push(`uncommitted files could not be read: ${uncommitted.reason ?? uncommitted.summary}`);
-  else if (uncommitted?.status === 'attention') {
-    const files = (uncommitted.details.files as Array<{ path: string }>).map((f) => f.path);
-    lines.push(`${plural(files.length, 'uncommitted file')}: ${fitList(files, LIST_WIDTH)}`);
-  }
-
-  const commits = byId('commits');
-  const hint = force ? ` ${FORCE_HINT}` : '';
-  if (commits?.status === 'attention') lines.push(`${commits.summary}${hint}`);
-  else if (commits?.status === 'not-run' && !assessment.localOnRemote) lines.push(`commits could not be checked: ${commits.reason ?? commits.summary}${hint}`);
-
-  const ignored = byId('ignored');
-  if (ignored?.status === 'not-run') lines.push(`keep-list files could not be read: ${ignored.reason ?? ignored.summary}`);
-  else {
-    const links = Array.isArray(ignored?.details.links) ? (ignored.details.links as Array<{ path: string; target: string; missing: boolean }>) : [];
-    for (const l of links) lines.push(`keep-list symlink would be lost: ${l.path} -> ${l.target}${l.missing ? ' (target missing)' : ''}`);
-  }
+  lines.push(...uncommittedReasons(byId('uncommitted')));
+  lines.push(...commitsReasons(byId('commits'), assessment.localOnRemote, force));
+  lines.push(...ignoredReasons(byId('ignored')));
 
   const submodules = assessment.submodules;
   if (submodules !== null) {
@@ -209,7 +231,7 @@ export function integrationReason(finding: IntegrationFinding): string {
 export function reasonLines(parts: VerdictParts): string[] {
   const lines: string[] = [];
   const { data } = parts;
-  if (data.kind === 'no-origin') lines.push('no origin remote: cannot verify that commits are saved');
+  if (data.kind === 'no-origin') lines.push(NO_ORIGIN_REASON);
   else if (data.kind === 'failed') lines.push(`data checks could not run: ${data.reason}`);
   else {
     const pr = parts.force ? null : prReason(data.assessment.pr, parts.branch);
@@ -302,11 +324,22 @@ function loadCleanupSettings(mainRoot: string): CleanupSettings {
   return { keepIgnored, integration };
 }
 
-async function readProcessPart(
-  target: WorktreeTarget,
-  worktreeReal: string,
-  deps: VerdictDeps,
-): Promise<{ part: ProcessPart; stop: ProcessCensusEntry[] }> {
+/** What uses the worktree, and the shellpers cleanup stops itself. */
+export interface WorktreeUsersRead {
+  part: ProcessPart;
+  stop: ProcessCensusEntry[];
+}
+
+/**
+ * Part 3's process read on its own, with the verdict's strict reads and limits: cleanup's
+ * re-check before removal reads it again, and `--keep-worktree` takes the shellpers to stop
+ * from it.
+ */
+export function readWorktreeUsers(target: WorktreeTarget, deps: Partial<VerdictDeps> = {}): Promise<WorktreeUsersRead> {
+  return readProcessPart(target, comparablePath(target.worktree), { ...defaultDeps(), ...deps });
+}
+
+async function readProcessPart(target: WorktreeTarget, worktreeReal: string, deps: VerdictDeps): Promise<WorktreeUsersRead> {
   const limit = deps.processReadLimitMs;
   const [census, dirs, terminals] = await Promise.allSettled([
     withTimeLimit(deps.strictCensus(limit), limit),
@@ -341,7 +374,7 @@ async function readDataPart(target: WorktreeTarget, options: EvaluateOptions, ke
     return { kind: 'assessed', assessment };
   } catch (err) {
     if (err instanceof NoOriginError) return { kind: 'no-origin' };
-    if (err instanceof CheckCommandError) return { kind: 'failed', reason: err.causeText ? `${err.message}: ${err.causeText}` : err.message };
+    if (err instanceof CheckCommandError) return { kind: 'failed', reason: checkErrorText(err) };
     throw new CleanupFailure(`could not evaluate ${targetLabel(target)}: ${messageOf(err)}`);
   }
 }
@@ -395,6 +428,7 @@ export async function evaluateCleanup(target: WorktreeTarget, options: EvaluateO
       tip,
       assessment,
       keepList: assessment === null ? null : cleanupKeepList(target.worktree, assessment.checks),
+      keepIgnored: settings.keepIgnored,
       stop: processRead.stop,
       keptDir,
       kept,

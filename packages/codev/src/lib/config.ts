@@ -231,8 +231,8 @@ export interface CodevConfig {
   };
   cleanup?: {
     /**
-     * #1950 `afx cleanup --keep-ignored`: globs (git pathspec glob syntax, worktree-relative) of
-     * IGNORED files to copy out before a worktree is removed. Replaces the default list
+     * #1950 (every `afx cleanup` since Spec 1448): globs (git pathspec glob syntax, worktree-relative)
+     * of IGNORED files to copy out before a worktree is removed. Replaces the default list
      * (`codev/projects/**`, `codev/state/**`, `.builder-*`, `tmp/**`, `scratch/**`). Untracked
      * files that are not ignored are always kept; dependency and build output never is.
      */

@@ -16,7 +16,7 @@ import { logger } from '../utils/logger.js';
 import { getConfig } from '../utils/config.js';
 import { resolveIdentity, WhoamiError, type WhoamiIdentity } from './whoami.js';
 import { BuilderIdResolutionError } from './send.js';
-import { resolveCleanupTarget, TargetError, targetLabel, type WorktreeTarget } from '../lib/cleanup-target.js';
+import { describeTarget as whose, resolveCleanupTarget, TargetError, targetLabel, type WorktreeTarget } from '../lib/cleanup-target.js';
 import {
   currentLock,
   describeHold,
@@ -89,10 +89,6 @@ async function resolveHoldTarget(target: string, command: 'afx hold' | 'afx unho
     if (err instanceof TargetError) return { ok: false, message: err.message };
     throw err;
   }
-}
-
-function whose(target: WorktreeTarget): string {
-  return target.row ? `${targetLabel(target)} (${target.row.id})` : targetLabel(target);
 }
 
 /** `afx hold <target> --reason <text>`. */

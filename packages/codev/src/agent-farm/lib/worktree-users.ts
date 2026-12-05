@@ -84,7 +84,7 @@ export interface UsersInput {
   ownTerminalId: string | null;
   /** The shellper pid recorded for that terminal, which still names it while Tower is down. */
   recordedOwnPid: number | null;
-  /** The cleanup process itself, never a user. */
+  /** The cleanup process: it and its descendants are never users. */
   selfPid: number;
   host: HostKind;
 }
@@ -203,10 +203,22 @@ export function classifyWorktreeUsers(input: UsersInput): WorktreeUsers {
     return null;
   };
 
+  // Cleanup itself and its own children (the `git -C <worktree>` reads it runs while the table
+  // is read) are never users.
+  const isSelfOrChild = (entry: ProcessCensusEntry): boolean => {
+    let current: ProcessCensusEntry | undefined = entry;
+    for (let depth = 0; current && depth < MAX_DEPTH; depth++) {
+      if (current.pid === input.selfPid || current.ppid === input.selfPid) return true;
+      if (current.ppid === current.pid) return false;
+      current = byPid.get(current.ppid);
+    }
+    return false;
+  };
+
   const stop = new Map<number, ProcessCensusEntry>();
   const blockers = new Map<string, WorktreeBlocker>();
   for (const entry of census) {
-    if (entry.pid === input.selfPid || !uses(entry)) continue;
+    if (!uses(entry) || isSelfOrChild(entry)) continue;
     const root = sessionRoot(entry);
     if (root) {
       if (own.has(root.pid)) {

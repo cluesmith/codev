@@ -10,7 +10,7 @@
  *   remote       the local tip against `origin/<branch>`: context only
  *   pr           the branch's PR: OPEN is attention ("builder not finished")
  *   ignored      ignored files matching `cleanup.keepIgnored` that are not dependency or build
- *                output: the definitions `afx cleanup --keep-ignored` uses (`keep-list.ts`).
+ *                output: the definitions `afx cleanup` uses (`keep-list.ts`).
  *                What spawn linked in (`isSpawnMade`) is scaffold. A symbolic link among the
  *                rest is listed apart: one to a keep-list file inside the worktree is judged as
  *                that file; any other is data cleanup cannot keep (it never copies a link), so
@@ -441,7 +441,7 @@ async function checkIgnored(facts: Facts, patterns: readonly string[]): Promise<
   }
   const lines: string[] = [];
   if (keep.length > 0) lines.push(`${plural(keep.length, 'keep-list file')} would be lost: ${fitList(keep, LIST_WIDTH)}`);
-  // A link is data too, but `afx cleanup --keep-ignored` skips every link, so only copying it
+  // A link is data too, but `afx cleanup` never copies a link, so only copying it
   // out by hand keeps it. Each is printed with its target, so the reader can judge what is at stake.
   if (links.length > 0) {
     const each = links.map((l) => `${l.path} -> ${l.target}${l.missing ? ' (target missing)' : ''}`);
@@ -452,10 +452,10 @@ async function checkIgnored(facts: Facts, patterns: readonly string[]): Promise<
   if (others.length > 0) lines.push(`(${plural(others.length, 'other ignored path')} treated as regenerable${examples})`);
   lines.push(
     links.length === 0
-      ? '→ copy them out first, or use `afx cleanup --keep-ignored`'
+      ? '→ `afx cleanup` copies them out before it removes the worktree'
       : keep.length === 0
-        ? '→ copy them out first (`afx cleanup --keep-ignored` never copies a link)'
-        : '→ copy the symlinks out first (`afx cleanup --keep-ignored` keeps the files, never a link)',
+        ? '→ copy them out first (`afx cleanup` never copies a link)'
+        : '→ copy the symlinks out first (`afx cleanup` keeps the files, never a link)',
   );
   return check('ignored', 'attention', lines.join('\n'), details);
 }
@@ -467,7 +467,7 @@ async function checkIgnored(facts: Facts, patterns: readonly string[]): Promise<
 /**
  * Data only. A data check that could not run makes the verdict conservative: NOT REMOVABLE,
  * except `commits` when the local tip is on the live remote branch, which keeps every commit.
- * Keep-list symlinks are data `afx cleanup --keep-ignored` cannot keep, so they block removal.
+ * Keep-list symlinks are data `afx cleanup` cannot keep, so they block removal.
  */
 export function removability(checks: readonly Check[], localOnRemote: boolean): Removable {
   const status = (id: string): Check['status'] | undefined => checks.find((c) => c.id === id)?.status;
@@ -635,6 +635,28 @@ export async function assessBranch(branch: string, tip: string, options: Command
   const commits = await checkCommits(facts);
   const commitsSafe = commits.status === 'ok' || (commits.status === 'not-run' && (await onRemote(facts)));
   return { mainRoot: roots.mainRoot, branch, tip, pr, commits, commitsSafe };
+}
+
+/** The data checks that read only the worktree itself. */
+export interface LocalAssessment {
+  uncommitted: Check;
+  ignored: Check;
+}
+
+/**
+ * The `uncommitted` and `ignored` checks for one worktree, read locally: no remote, no forge
+ * (Spec 1448). `afx cleanup` re-reads them just before removal, once the builder's session is
+ * stopped, through the same rules its evaluation used. Throws `CheckCommandError` when the
+ * worktree cannot be resolved.
+ */
+export async function assessWorktreeLocal(worktree: string, options: CommandOptions & { keepIgnored: readonly string[] }): Promise<LocalAssessment> {
+  const runners = runnersFor(options);
+  const roots = await resolveRoots(runners.discovery);
+  const runner = runners.at(roots.mainRoot);
+  const target = await resolveTarget(runner, roots, { kind: 'path', path: worktree });
+  const notRead: Tip = { ok: true, value: null };
+  const facts: Facts = { runner, mainRoot: roots.mainRoot, target, pr: null, base: { ok: false, reason: 'not read' }, baseTip: notRead, remoteTip: notRead };
+  return { uncommitted: await checkUncommitted(facts), ignored: await checkIgnored(facts, options.keepIgnored) };
 }
 
 /**

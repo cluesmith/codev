@@ -8,14 +8,19 @@
  * `builder.id` the mailbox actually keyed the rows under.
  *
  * So these tests drive the real exported `cleanup()` end to end with only its side-effecting
- * collaborators stubbed (git, Tower, forge, ps, state writes). `db/mailbox.js` and
+ * collaborators stubbed (Tower, the registry, file tabs). `db/mailbox.js` and
  * `utils/workspace-path.js` stay REAL against an in-memory GLOBAL_SCHEMA database, so the
  * assertions are about rows the production code path actually transitioned.
+ *
+ * Since Spec 1448 cleanup reads git itself (argv only) before acting, so the workspace is a real,
+ * empty git repository. Each row's worktree and branch never existed: cleanup takes its resume
+ * path (worktree already gone, no local branch), which removes the row, so no process is read or
+ * stopped and no forge is asked.
  */
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import Database from 'better-sqlite3';
-import { execFile } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,22 +43,17 @@ vi.mock('../db/index.js', () => {
   return { getDb: ensure, getGlobalDb: ensure, closeDb: () => {}, closeGlobalDb: () => {} };
 });
 
-// `ps` must never run for real here — killShellperProcesses would otherwise signal processes.
-vi.mock('node:child_process', async () => {
-  const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process');
-  return { ...actual, execFile: vi.fn() };
-});
-
-const mockLoadState = vi.fn();
+let rows: Builder[] = [];
 const mockRemoveBuilder = vi.fn();
 vi.mock('../state.js', () => ({
-  loadState: (ws: string) => mockLoadState(ws),
+  getBuilders: () => rows,
+  getBuilder: (id: string) => rows.find((b) => b.id === id) ?? null,
   removeBuilder: (id: string, ws?: string) => mockRemoveBuilder(id, ws),
 }));
 
 const mockGetConfig = vi.fn<() => Config>();
-vi.mock('../utils/index.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../utils/index.js')>()),
+vi.mock('../utils/config.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../utils/config.js')>()),
   getConfig: () => mockGetConfig(),
 }));
 
@@ -64,17 +64,8 @@ const loggerInfo = vi.fn();
 vi.mock('../utils/logger.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/logger.js')>();
   const silent = Object.fromEntries(Object.keys(actual.logger).map((k) => [k, vi.fn()]));
-  return {
-    ...actual,
-    logger: { ...silent, info: loggerInfo },
-    fatal: (msg: string) => {
-      throw new Error(msg);
-    },
-  };
+  return { ...actual, logger: { ...silent, info: loggerInfo } };
 });
-
-const mockRun = vi.fn(async () => ({ stdout: '', stderr: '' }));
-vi.mock('../utils/shell.js', () => ({ run: (...args: unknown[]) => mockRun(...(args as [])) }));
 
 vi.mock('../lib/tower-client.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/tower-client.js')>()),
@@ -90,7 +81,6 @@ vi.mock('../lib/tower-client.js', async (importOriginal) => ({
 }));
 
 vi.mock('../utils/file-tabs.js', () => ({ deleteFileTabsByPathPrefix: () => 0 }));
-vi.mock('../../lib/forge.js', () => ({ executeForgeCommand: vi.fn(async () => []) }));
 
 const { cleanup } = await import('../commands/cleanup.js');
 const { getGlobalDb } = await import('../db/index.js');
@@ -118,6 +108,10 @@ const workspaceRoot = join(normalizeWorkspacePath(tmpdir()), `air-1477-cleanup-l
 // an opaque error. Clearing first makes the fixture idempotent.
 rmSync(workspaceRoot, { force: true });
 symlinkSync(WS, workspaceRoot);
+// A real repository, isolated from the developer's git config, for cleanup's own git reads.
+const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+execFileSync('git', ['init', '-q', '-b', 'main', WS], { env: GIT_ENV });
+execFileSync('git', ['-C', WS, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init'], { env: GIT_ENV });
 
 afterAll(() => {
   db?.close();
@@ -146,7 +140,7 @@ function builder(id: string, overrides: Partial<Builder> = {}): Builder {
     name: id,
     status: 'complete',
     phase: 'done',
-    // Never created on disk: existsSync() is false, so no worktree/git side effects are reached.
+    // Never created, and no such branch: cleanup's resume path, which only removes the row.
     worktree: join(workspaceRoot, '.builders', id),
     branch: `builder/${id}`,
     type: 'spec',
@@ -165,11 +159,7 @@ describe('Issue #1477 — cleanup() dismisses the removed builder\'s held mail',
     db = null;
     getGlobalDb();
     mockGetConfig.mockReturnValue(config());
-    mockRun.mockResolvedValue({ stdout: '', stderr: '' });
-    vi.mocked(execFile).mockImplementation(((_cmd: string, _args: string[], cb: (e: Error | null, out: string) => void) => {
-      cb(null, '');
-      return {} as ReturnType<typeof execFile>;
-    }) as unknown as typeof execFile);
+    rows = [];
   });
 
   it('transitions the removed builder\'s held rows to dismissed, leaving a sibling\'s mail alone', async () => {
@@ -183,9 +173,9 @@ describe('Issue #1477 — cleanup() dismisses the removed builder\'s held mail',
       { workspacePath: '/somewhere/else', toAgent: 'air-1477', body: 'hi', formattedMessage: 'M', reason: 'busy' },
       1300,
     );
-    mockLoadState.mockReturnValue({ builders: [builder('air-1477')], architects: [], utils: [], annotations: [] });
+    rows = [builder('air-1477')];
 
-    await cleanup({ project: 'air-1477' });
+    expect(await cleanup({ project: 'air-1477' })).toBe(0);
 
     // Soft, audit-preserving transition — not a delete.
     expect(mailbox.getById(getGlobalDb(), gone1.id)?.status).toBe('dismissed');
@@ -212,25 +202,20 @@ describe('Issue #1477 — cleanup() dismisses the removed builder\'s held mail',
     expect(normalizeWorkspacePath(workspaceRoot)).toBe(WS);
 
     const held = hold('air-1477', 1000);
-    mockLoadState.mockReturnValue({ builders: [builder('air-1477')], architects: [], utils: [], annotations: [] });
+    rows = [builder('air-1477')];
 
-    await cleanup({ project: 'air-1477' });
+    expect(await cleanup({ project: 'air-1477' })).toBe(0);
 
-    // Only reachable because `cleanup.ts:389` normalizes: keying on the raw symlinked
+    // Only reachable because cleanup's deregister step normalizes: keying on the raw symlinked
     // `config.workspaceRoot` matches no row, and this stays `held`.
     expect(mailbox.getById(getGlobalDb(), held.id)?.status).toBe('dismissed');
   });
 
   it('dismisses held mail for an ephemeral (bugfix) builder too — the step is type-agnostic', async () => {
     const held = hold('bugfix-42', 1000);
-    mockLoadState.mockReturnValue({
-      builders: [builder('bugfix-42', { type: 'bugfix', issueNumber: 42 })],
-      architects: [],
-      utils: [],
-      annotations: [],
-    });
+    rows = [builder('bugfix-42', { type: 'bugfix', issueNumber: 42 })];
 
-    await cleanup({ issue: 42, force: true });
+    expect(await cleanup({ issue: 42, force: true })).toBe(0);
 
     expect(mailbox.getById(getGlobalDb(), held.id)?.status).toBe('dismissed');
     expect(mockRemoveBuilder).toHaveBeenCalledWith('bugfix-42', workspaceRoot);
@@ -238,13 +223,13 @@ describe('Issue #1477 — cleanup() dismisses the removed builder\'s held mail',
 
   it('is non-fatal: a global.db failure at the dismissal step does not block state cleanup', async () => {
     hold('air-1477', 1000);
-    mockLoadState.mockReturnValue({ builders: [builder('air-1477')], architects: [], utils: [], annotations: [] });
+    rows = [builder('air-1477')];
     // Blunt on purpose: every `getGlobalDb()` throws, which the earlier file-tab step also
     // absorbs. The dismissal's own `try` is still what this pins — remove it from cleanup.ts and
     // the throw escapes `cleanup()`, failing the assertion below.
     dbUnavailable = true;
 
-    await expect(cleanup({ project: 'air-1477' })).resolves.toBeUndefined();
+    await expect(cleanup({ project: 'air-1477' })).resolves.toBe(0);
 
     dbUnavailable = false;
     expect(mockRemoveBuilder).toHaveBeenCalledWith('air-1477', workspaceRoot);

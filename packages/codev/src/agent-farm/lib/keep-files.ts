@@ -1,13 +1,14 @@
 /**
- * `afx cleanup --keep-ignored` (#1950): copy a worktree's evidence out before it is removed.
+ * `afx cleanup` (#1950; on every removal since Spec 1448): copy a worktree's evidence out before it
+ * is removed.
  *
  * Kept: every untracked file that is not ignored, and the ignored files matching the keep list
  * (`cleanup.keepIgnored` in `.codev/config.json`). Never kept: dependency and build output,
  * whatever the list says (both defined in `keep-list.ts`, which `codev check worktree` shares),
  * and symlinks (a worktree's links point back into the workspace, and
  * following one could copy a secret such as `.env`). Every copy is checked by SHA-256; any
- * failure removes the partial kept folder and throws, so the caller stops before removing
- * anything.
+ * failure removes the partial kept folder (or, copying into this worktree's own earlier copy,
+ * only its temporary files) and throws, so the caller stops before removing anything.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -79,24 +80,40 @@ export interface KeepResult {
   skippedSymlinks: string[];
 }
 
-export interface KeepDeps {
-  copy(src: string, dst: string): Promise<void>;
+export interface KeepOptions {
+  /**
+   * `new` (the default): `keptDir` must not exist; it is created, and removed again on any
+   * failure. `existing` (Spec 1448): copy into a folder that already holds this worktree's own
+   * earlier copy, each file through a temporary file renamed over the old one; on failure only
+   * those temporary files are removed, never the folder.
+   */
+  into?: 'new' | 'existing';
+  copy?(src: string, dst: string): Promise<void>;
+}
+
+/** Copy `src` to `dst` and verify the copy by checksum. */
+async function copyVerified(copy: (src: string, dst: string) => Promise<void>, src: string, dst: string, rel: string): Promise<void> {
+  await copy(src, dst);
+  const [expected, actual] = await Promise.all([sha256(src), sha256(dst)]);
+  if (expected !== actual) {
+    throw new Error(`checksum mismatch after copying ${rel} (source ${expected.slice(0, 12)}, copy ${actual.slice(0, 12)})`);
+  }
 }
 
 /**
- * Copy `files` from `worktree` into a NEW `keptDir`, verifying each by checksum. Refuses if
- * `keptDir` exists. On any failure the partial `keptDir` is removed and the error rethrown.
+ * Copy `files` from `worktree` into `keptDir`, verifying each by checksum. In `new` mode (the
+ * default) it refuses if `keptDir` exists, and on any failure the partial `keptDir` is removed
+ * and the error rethrown. In `existing` mode see {@link KeepOptions.into}.
  */
-export async function keepFiles(
-  worktree: string,
-  keptDir: string,
-  files: readonly string[],
-  deps: KeepDeps = { copy: (src, dst) => copyFile(src, dst) },
-): Promise<KeepResult> {
-  if (existsSync(keptDir)) throw new Error(`kept folder already exists: ${keptDir}`);
+export async function keepFiles(worktree: string, keptDir: string, files: readonly string[], options: KeepOptions = {}): Promise<KeepResult> {
+  const copy = options.copy ?? ((src: string, dst: string) => copyFile(src, dst));
+  const existing = options.into === 'existing';
+  if (!existing && existsSync(keptDir)) throw new Error(`kept folder already exists: ${keptDir}`);
   mkdirSync(dirname(keptDir), { recursive: true });
-  mkdirSync(keptDir); // not recursive: a folder that appeared since the check fails here, atomically
+  if (existing) mkdirSync(keptDir, { recursive: true });
+  else mkdirSync(keptDir); // not recursive: a folder that appeared since the check fails here, atomically
   const result: KeepResult = { copied: 0, skippedSymlinks: [] };
+  const temporaries: string[] = [];
   try {
     for (const rel of files) {
       const src = join(worktree, rel);
@@ -106,15 +123,20 @@ export async function keepFiles(
       }
       const dst = join(keptDir, rel);
       mkdirSync(dirname(dst), { recursive: true });
-      await deps.copy(src, dst);
-      const [expected, actual] = await Promise.all([sha256(src), sha256(dst)]);
-      if (expected !== actual) {
-        throw new Error(`checksum mismatch after copying ${rel} (source ${expected.slice(0, 12)}, copy ${actual.slice(0, 12)})`);
+      if (existing) {
+        const temp = `${dst}.tmp-${process.pid}`;
+        temporaries.push(temp);
+        await copyVerified(copy, src, temp, rel);
+        renameSync(temp, dst);
+        temporaries.pop();
+      } else {
+        await copyVerified(copy, src, dst, rel);
       }
       result.copied++;
     }
   } catch (err) {
-    rmSync(keptDir, { recursive: true, force: true });
+    if (existing) for (const temp of temporaries) rmSync(temp, { force: true });
+    else rmSync(keptDir, { recursive: true, force: true });
     throw err;
   }
   return result;

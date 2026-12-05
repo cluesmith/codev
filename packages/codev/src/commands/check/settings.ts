@@ -70,7 +70,7 @@ export function loadCheckSettings(mainRoot: string): CheckSettings {
   return parseCheckSettings(readConfig(mainRoot).check, (keyPath) => findConfigSource(mainRoot, keyPath));
 }
 
-/** `cleanup.keepIgnored`, read through the same `keepPatterns()` `afx cleanup --keep-ignored` uses. */
+/** `cleanup.keepIgnored`, read through the same `keepPatterns()` `afx cleanup` uses. */
 export function loadKeepIgnored(mainRoot: string): readonly string[] {
   return parseKeepIgnored(readConfig(mainRoot).cleanup?.keepIgnored, findConfigSource(mainRoot, ['cleanup', 'keepIgnored']));
 }

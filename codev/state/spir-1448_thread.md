@@ -122,3 +122,42 @@ Departures from the plan, behaviour-neutral: `evaluateCleanup` takes no `now` (n
 verdict needs a time); the 15 s process limit is a dep (`processReadLimitMs`) so the timeout path
 is tested in 50 ms; the kept folder's identity is the target's `key` (directory name), as the
 plan's phase 3 states.
+
+## 2026-12-05 — Phase 3 (action) built
+
+`afx cleanup` now evaluates, then acts: refused → nothing changed, every reason, exit 1; done →
+exit 0; the command failed → exit 2 (set on `process.exitCode`). The spec's ten steps in
+`commands/cleanup.ts` (`removeFinished`), the resume path for a worktree already gone (judge
+the local branch with `assessBranch`, delete it at the judged tip, remove the row),
+`--keep-worktree` (stop the session, remove the row, leave worktree and branches), `--force`
+narrowed to the merged-PR part, `--keep-ignored` reduced to a note. The remote branch is never
+touched. The VS Code command shows a warning naming the reasons on exit 1, no refresh.
+
+Departures from the plan, each named in the PR:
+- The re-check reads the worktree's own data through the shared checks (`assessWorktreeLocal`:
+  the `uncommitted` and `ignored` checks) instead of cleanup's old `hasUncommittedChanges`,
+  which is gone. One rule for evaluation and re-check, files named, and the keep list and
+  scaffold list are read fresh there, with the session stopped, for steps 4 and 5.
+- Resume judges the branch before pruning anything, so a refusal changes nothing.
+- `cleanup()` returns 2 itself for a target or selector error (TargetError, CleanupFailure);
+  the CLI maps only an unexpected throw to 2.
+- `--keep-worktree` on a rowless target (no session, no row) returns 0 with an info line.
+- Bug fix to phase 2's classifier: cleanup's own descendants (its concurrent `git -C <worktree>`
+  reads) were blockers; only `selfPid` was excluded. Now its whole subtree is, with a test.
+- A partial removal git cannot finish (a read-only directory: git's record gone, the directory
+  left) cannot be resumed through the target chain ("not a git worktree"); its exit-2 message
+  says so and tells a human to delete the directory and re-run. The plan's resume test uses a
+  hold set just before removal instead (git refuses up front).
+- `codev check`'s runner now forces `windowsHide` on its spawns: `afx cleanup` reaches it from
+  a console-less process, and the #1919 guard caught it.
+
+Old tests: air-1477 moved to the new flow (real empty repo, resume path); spec-1951's
+`hasUncommittedChanges` block became four cases on `assessWorktreeLocal` (the rest is covered
+in check-worktree.test.ts); air-1950's two `--keep-ignored` suites and spec-1658's removal
+suite retired, their surviving cases (configured keep list, copy failure, Windows removal
+order and failure) moved into spec-1448-cleanup.test.ts on real git.
+- `codev check worktree`'s keep-list hint no longer offers `afx cleanup --keep-ignored` (now a
+  no-op): it says `afx cleanup` copies the files out before removal, and never a link.
+
+Checks: packages/codev unit suite 539 files / 12614 tests green; apps/vscode 145 / 2111 green;
+tsc clean on both, and on the changed tests.

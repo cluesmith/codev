@@ -100,6 +100,17 @@ describe('Spec 1448 — classifying the processes that use a worktree', () => {
     expect(users.blockers).toEqual([{ kind: 'process', pid: 510, command: `vim ${WT}/README.md` }]);
   });
 
+  it("cleanup's own children (its `git -C <worktree>` reads) never block; a process cleanup did not start still does", () => {
+    const self = entry(SELF, 1, 'node afx cleanup -p air-17');
+    const git = entry(700, SELF, `git -C ${WT} status --porcelain=v1`);
+    const grandchild = entry(701, 700, `git-remote-https origin ${WT}`);
+    const stranger = entry(702, 1, `git -C ${WT} status`);
+    const users = classifyWorktreeUsers(
+      input({ census: [LAUNCHD, self, git, grandchild, stranger], cwds: new Map([[700, WT], [701, WT], [702, WT]]) }),
+    );
+    expect(users).toEqual({ stop: [], blockers: [{ kind: 'process', pid: 702, command: `git -C ${WT} status` }] });
+  });
+
   it('a path-boundary non-match (.builders/air-17 vs air-1709) does not block', () => {
     const other = entry(520, 1, `node ${WT}09/server.js`);
     const users = classifyWorktreeUsers(input({ census: [LAUNCHD, other], cwds: new Map([[520, `${WT}09`]]) }));

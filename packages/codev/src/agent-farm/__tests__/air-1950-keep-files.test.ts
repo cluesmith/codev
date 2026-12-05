@@ -1,5 +1,5 @@
 /**
- * Issue #1950 — `afx cleanup --keep-ignored`: what is kept, and how a copy is verified.
+ * Issue #1950 — what `afx cleanup` keeps (on every removal since Spec 1448), and how a copy is verified.
  *
  * Runs against a real git repository in a temp directory, so the file selection is git's own
  * (`ls-files --others`, with and without `--ignored` and glob pathspecs), not a re-implementation.
@@ -7,7 +7,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { copyFile } from 'node:fs/promises';
@@ -23,7 +23,7 @@ function write(root: string, rel: string, content = rel): void {
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, stdio: 'pipe' });
 
-describe('afx cleanup --keep-ignored (#1950)', () => {
+describe('afx cleanup keeps files (#1950)', () => {
   let root: string;
   let worktree: string;
   let keptDir: string;
@@ -110,6 +110,46 @@ describe('afx cleanup --keep-ignored (#1950)', () => {
       .rejects.toThrow('checksum mismatch after copying notes.md');
     expect(existsSync(keptDir)).toBe(false);
     expect(existsSync(join(worktree, 'notes.md'))).toBe(true);
+  });
+
+  describe("into: 'existing' (Spec 1448: a re-run copies into this worktree's own earlier copy)", () => {
+    const tempsUnder = (dir: string): string[] =>
+      (readdirSync(dir, { recursive: true, encoding: 'utf8' }) as string[]).filter((rel) => /\.tmp-\d+$/.test(rel));
+
+    it('replaces each file through a temporary file; files only the earlier copy has stay', async () => {
+      write(keptDir, 'notes.md', 'the earlier notes');
+      write(keptDir, 'old/only-then.md', 'from the earlier run');
+      write(worktree, 'notes.md', 'the notes now');
+      const result = await keepFiles(worktree, keptDir, ['notes.md', 'src/draft.ts'], { into: 'existing' });
+      expect(result).toEqual({ copied: 2, skippedSymlinks: [] });
+      expect(readFileSync(join(keptDir, 'notes.md'), 'utf-8')).toBe('the notes now');
+      expect(readFileSync(join(keptDir, 'src/draft.ts'), 'utf-8')).toBe('src/draft.ts');
+      expect(readFileSync(join(keptDir, 'old/only-then.md'), 'utf-8')).toBe('from the earlier run');
+      expect(tempsUnder(keptDir)).toEqual([]);
+    });
+
+    it('a failure never removes the folder: earlier copies stay whole, only the temporary file goes', async () => {
+      write(keptDir, 'notes.md', 'the earlier notes');
+      write(keptDir, 'src/draft.ts', 'the earlier draft');
+      const corrupting = {
+        into: 'existing' as const,
+        copy: async (src: string, dst: string) => {
+          await copyFile(src, dst);
+          if (src.endsWith('notes.md')) writeFileSync(dst, 'corrupted');
+        },
+      };
+      await expect(keepFiles(worktree, keptDir, ['src/draft.ts', 'notes.md'], corrupting))
+        .rejects.toThrow('checksum mismatch after copying notes.md');
+      expect(existsSync(keptDir)).toBe(true);
+      expect(readFileSync(join(keptDir, 'notes.md'), 'utf-8')).toBe('the earlier notes');
+      expect(readFileSync(join(keptDir, 'src/draft.ts'), 'utf-8')).toBe('src/draft.ts');
+      expect(tempsUnder(keptDir)).toEqual([]);
+    });
+
+    it('creates the folder when it is missing', async () => {
+      expect(await keepFiles(worktree, keptDir, ['notes.md'], { into: 'existing' })).toEqual({ copied: 1, skippedSymlinks: [] });
+      expect(readFileSync(join(keptDir, 'notes.md'), 'utf-8')).toBe('notes.md');
+    });
   });
 
   it('expands an untracked nested repository into its files', () => {

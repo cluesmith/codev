@@ -218,3 +218,8 @@ export function worktreeLabel(worktree: string, mainRoot: string): string {
 export function targetLabel(target: WorktreeTarget): string {
   return worktreeLabel(target.worktree, target.mainRoot);
 }
+
+/** The target as the commands name it: its worktree, and its builder id when it has a registry row. */
+export function describeTarget(target: WorktreeTarget): string {
+  return target.row ? `${targetLabel(target)} (${target.row.id})` : targetLabel(target);
+}

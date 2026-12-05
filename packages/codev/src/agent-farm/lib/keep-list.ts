@@ -1,5 +1,5 @@
 /**
- * The keep list (#1950) as pure definitions, shared by `afx cleanup --keep-ignored`
+ * The keep list (#1950) as pure definitions, shared by `afx cleanup`
  * (`keep-files.ts`, which does the copying) and `codev check worktree` (Spec 1951, which only
  * reports). One source of truth, so the two agree on what is kept.
  *

@@ -577,36 +577,50 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
-  // Cleanup command
+  // Cleanup command (Spec 1448): removes a finished builder's worktree and local branch, for every
+  // protocol, only when its PR is merged, nothing would be lost, nothing uses it and no hold is
+  // set. Exit codes: 0 done, 1 kept by that rule (each reason printed), 2 the command failed.
   program
     .command('cleanup')
-    .description('Clean up a builder worktree and branch')
-    .option('-p, --project <id>', 'Builder ID to clean up')
+    .description('Remove a finished builder\'s worktree and local branch (kept, with every reason named, unless its PR is merged, nothing would be lost, nothing uses it and no hold is set)')
+    .option('-p, --project <id>', 'Builder ID, or a worktree directory under .builders/, to clean up')
     .option('-i, --issue <id>', 'Cleanup bugfix builder for an issue (number or tracker key)')
     .option('-t, --task <id>', 'Cleanup task builder (e.g., task-bEPd)')
-    .option('-f, --force', 'Force cleanup even if branch not merged')
-    .option('--keep-ignored', 'Before removing the worktree, copy its untracked files and kept ignored files to ~/.agent-farm/kept/<workspace>/<builder-id>/')
+    .option('-f, --force', 'Waive the merged-PR requirement only (never uncommitted work, a running process, an integration path or a hold)')
+    .option('--keep-worktree', 'Stop the session and remove the registry row, leaving the worktree and branches as they are')
+    .option('--keep-ignored', 'No longer needed: keep-list files are always copied out before removal')
     .action(async (options) => {
       const { cleanup } = await import('./commands/cleanup.js');
       try {
         const issue = options.issue ? parseIssueArg(options.issue) : undefined;
         if (options.issue && issue === undefined) {
           logger.error(`Invalid issue identifier: ${options.issue}`);
-          process.exit(1);
+          process.exitCode = 2;
+          return;
         }
         const specifiedCount = [options.project, issue, options.task].filter(Boolean).length;
         if (specifiedCount === 0) {
           logger.error('Must specify one of --project (-p), --issue (-i), or --task (-t)');
-          process.exit(1);
+          process.exitCode = 2;
+          return;
         }
         if (specifiedCount > 1) {
           logger.error('--project, --issue, and --task are mutually exclusive');
-          process.exit(1);
+          process.exitCode = 2;
+          return;
         }
-        await cleanup({ project: options.project, issue, task: options.task, force: options.force, keepIgnored: options.keepIgnored });
+        // exitCode, not exit(): buffered output (the reasons a worktree was kept) is flushed first.
+        process.exitCode = await cleanup({
+          project: options.project,
+          issue,
+          task: options.task,
+          force: options.force === true,
+          keepIgnored: options.keepIgnored === true,
+          keepWorktree: options.keepWorktree === true,
+        });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
-        process.exit(1);
+        process.exitCode = 2;
       }
     });
 
