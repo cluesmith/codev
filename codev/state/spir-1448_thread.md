@@ -187,3 +187,30 @@ plan's wording:
   `--issue` "and remote branch"), and the scaffold-rule bullet's "dirty notice".
 - The four `codev` skill copies are unchanged: they only say to run `codev check worktree`
   before cleanup, still true.
+
+## 2026-12-05 — Review phase
+
+After a context refresh at enter:review.
+- Merged `origin/main` into the branch (clean). Build and `tsc` green after the merge; the
+  first `tsc` failed only on a stale built sdk (`mailNotices`), which the build fixed.
+- Windows run 47526272622 (Phase 3 head) had 14 Spec 1448 failures. All were POSIX-shaped
+  fixtures, not product code:
+  - shellper command lines without Windows argv quoting, so the product's unquote broke the JSON;
+  - `git worktree list` forward-slash paths compared to backslash paths;
+  - a ref name holding `"`;
+  - a POSIX-only argv assertion.
+  Fixed in `7e8d8d412`. The next full run (47528741828) has every Spec 1448 suite green.
+- By hand, real `afx` from this branch in a scratch workspace (scratch `CODEV_AGENT_FARM_DIR`,
+  `CODEV_TOWER_PORT` with nothing listening, forge concept overrides, rows through
+  `upsertBuilder`). A finished builder, a held one, one with a process and an open-PR one all
+  behaved as the spec says. The transcript is in the PR body. "4 spawn files" there: this
+  machine's global git ignore makes `.claude/settings.local.json` ignored, not untracked.
+- Review doc, `arch.md` cleanup sections, the hot worktree fact (amended in place), and the
+  Windows-fixture lesson (extended). PR #2095 opened.
+- PR consultation, round 1:
+  - Codex, REQUEST_CHANGES: the hold `at` must match the written shape exactly. Fixed.
+  - Claude, APPROVE, with minor notes. Fixed: the exit-2 line about the lost write guard, the
+    empty selector value, the kept-folder name in the docs, git 2.31 in the docs.
+  Rebuttal committed; porch reached the `pr` gate.
+- The full Windows run's two remaining failures are not this branch's: #2092 (main's
+  bugfix-2084 test, fix open) and #2069 (known peer-pipeline flake).
