@@ -61,7 +61,7 @@ import {
   isRateLimited,
   normalizeWorkspacePath,
   getLanguageForExt,
-  getMimeTypeForFile,
+  workspaceFileHeaders,
   serveStaticFile,
   persistableCommand,
   logSessionIdentity,
@@ -4518,12 +4518,7 @@ function handleWorkspaceFileRaw(
 
   try {
     const data = fs.readFileSync(tab.path);
-    const mimeType = getMimeTypeForFile(tab.path);
-    res.writeHead(200, {
-      'Content-Type': mimeType,
-      'Content-Length': data.length,
-      'Cache-Control': 'no-cache',
-    });
+    res.writeHead(200, { ...workspaceFileHeaders(tab.path, data.length), 'Cache-Control': 'no-cache' });
     res.end(data);
   } catch (err) {
     ctx.log('ERROR', `GET /api/file/:id/raw failed: ${(err as Error).message}`);
@@ -4913,12 +4908,7 @@ function handleWorkspaceAnnotate(
   if (req.method === 'GET' && (subRoute === 'api/image' || subRoute === 'api/video' || subRoute === 'api/model' || subRoute === 'api/pdf')) {
     try {
       const data = fs.readFileSync(filePath);
-      const mimeType = getMimeTypeForFile(filePath);
-      res.writeHead(200, {
-        'Content-Type': mimeType,
-        'Content-Length': data.length,
-        'Cache-Control': 'no-cache',
-      });
+      res.writeHead(200, { ...workspaceFileHeaders(filePath, data.length), 'Cache-Control': 'no-cache' });
       res.end(data);
     } catch (err) {
       ctx.log('ERROR', `GET /api/annotate/:id/${subRoute} failed: ${(err as Error).message}`);

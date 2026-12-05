@@ -18,8 +18,10 @@
  *   `'unsafe-inline'` off) and no source. It admits the inline stylesheet and the `style`
  *   attributes a decision item's Markdown carries (an aligned table column, raw HTML), as the
  *   dashboard renders them. Inline styles run no code;
- * - `img-src` admits `blob:` (workspace images the host delivers as bytes, shown as object URLs)
- *   and `http:`/`https:` (remote images written in decision items, as the dashboard loads them).
+ * - `img-src` admits `blob:` and `data:` (workspace images the host delivers as bytes, shown as
+ *   object URLs, and an SVG as a `data:` URL so it never runs as a page of the view's origin,
+ *   #2084) and `http:`/`https:` (remote images written in decision items, as the dashboard loads
+ *   them).
  */
 
 import { randomBytes } from 'node:crypto';
@@ -39,7 +41,7 @@ export function workspaceViewCsp(nonce: string): string {
     `default-src 'none'`,
     `script-src 'nonce-${nonce}'`,
     `style-src 'unsafe-inline'`,
-    `img-src blob: http: https:`,
+    `img-src blob: data: http: https:`,
   ].join('; ');
 }
 

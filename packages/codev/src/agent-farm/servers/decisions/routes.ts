@@ -15,7 +15,7 @@ import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import type { DecisionsRefusalCode, DecisionsReadResponse, DecisionsRuleResponse } from '@cluesmith/codev-types';
 import { parseJsonBody } from '../../utils/server-utils.js';
-import { getMimeTypeForFile } from '../tower-utils.js';
+import { workspaceFileHeaders } from '../tower-utils.js';
 import { configuredDecisionsPath, decisionsWriteQueue, isInside, resolveDecisionsPath, writeFileAtomic, type DecisionsLog } from './file.js';
 import { rulingNotice, type RulingNotifier } from './notice.js';
 import { parseDecisions, toDecisionsDocument } from './parse.js';
@@ -194,13 +194,7 @@ export async function handleDecisionsImage(res: http.ServerResponse, workspacePa
     throw err;
   }
   // Tower's own `Cache-Control: no-store` stands: the architect may replace an image at any time.
-  res.writeHead(200, {
-    'Content-Type': getMimeTypeForFile(located.canonicalPath),
-    'Content-Length': bytes.length,
-    'X-Content-Type-Options': 'nosniff',
-    // An SVG opened as a document runs no script and loads nothing.
-    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-  });
+  res.writeHead(200, workspaceFileHeaders(located.canonicalPath, bytes.length));
   res.end(bytes);
 }
 

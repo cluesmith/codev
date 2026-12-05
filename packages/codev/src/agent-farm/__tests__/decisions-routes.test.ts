@@ -19,6 +19,7 @@ import {
 } from '../servers/decisions/routes.js';
 import { CONFIGURED_PATH_MEMO_MS, decisionsFilePresent, DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
 import { parseDecisions } from '../servers/decisions/parse.js';
+import { WORKSPACE_FILE_CSP } from '../servers/tower-utils.js';
 
 // The fixture is LF; a CRLF checkout (core.autocrlf on Windows) is normalized back, and
 // the CRLF behaviour is tested in decisions-parse and decisions-splice.
@@ -221,6 +222,17 @@ describe('GET decisions/image (#1938)', () => {
     const r = await image('going.png');
     expect(r.status).toBe(404);
     expect(r.json().code).toBe('not-found');
+  });
+
+  it('serves an SVG with nosniff and the sandboxing policy every workspace file carries (#2084)', async () => {
+    writeImage('codev/state/evil.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+    const r = await image('evil.svg');
+    expect(r.status).toBe(200);
+    expect(r.headers).toMatchObject({
+      'Content-Type': 'image/svg+xml',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': WORKSPACE_FILE_CSP,
+    });
   });
 
   it('resolves a `/`-rooted path against the workspace root', async () => {

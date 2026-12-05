@@ -68,9 +68,9 @@ describe('the panel document', () => {
     expect(render()).not.toContain('unsafe-eval');
   });
 
-  it('allows images from blob: and http(s) only, and no other directive', () => {
+  it('allows images from blob:, data: and http(s) only, and no other directive', () => {
     const policy = policyOf(render());
-    expect(policy.get('img-src')).toEqual(['blob:', 'http:', 'https:']);
+    expect(policy.get('img-src')).toEqual(['blob:', 'data:', 'http:', 'https:']);
     expect([...policy.keys()].sort()).toEqual(['default-src', 'img-src', 'script-src', 'style-src']);
   });
 
@@ -93,7 +93,7 @@ describe('the panel document', () => {
   });
 
   it('builds the same policy directly', () => {
-    expect(workspaceViewCsp('abc')).toBe("default-src 'none'; script-src 'nonce-abc'; style-src 'unsafe-inline'; img-src blob: http: https:");
+    expect(workspaceViewCsp('abc')).toBe("default-src 'none'; script-src 'nonce-abc'; style-src 'unsafe-inline'; img-src blob: data: http: https:");
   });
 });
 

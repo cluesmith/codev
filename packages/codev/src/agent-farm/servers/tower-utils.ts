@@ -146,6 +146,28 @@ export function getMimeTypeForFile(filePath: string): string {
   return mimeTypes[ext] || 'application/octet-stream';
 }
 
+/**
+ * The content policy every workspace file's bytes carry (#2084). A file opened as a document
+ * (its address in a tab, a link, a frame) runs no script and loads nothing: an SVG holding a
+ * `<script>` would otherwise run in Tower's origin, which reaches every agent's terminal.
+ */
+export const WORKSPACE_FILE_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+
+/**
+ * The headers for a response carrying a workspace file's bytes: the type its name gives, its
+ * length, `nosniff` so a browser never takes the bytes for another type, and
+ * {@link WORKSPACE_FILE_CSP}. Every route that serves a workspace file with a type taken from the
+ * file's name sends these, for every type.
+ */
+export function workspaceFileHeaders(filePath: string, length: number): Record<string, string | number> {
+  return {
+    'Content-Type': getMimeTypeForFile(filePath),
+    'Content-Length': length,
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': WORKSPACE_FILE_CSP,
+  };
+}
+
 // ============================================================================
 // Static File Serving
 // ============================================================================

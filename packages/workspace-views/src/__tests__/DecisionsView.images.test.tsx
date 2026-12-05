@@ -442,4 +442,47 @@ describe('DecisionsView images (#1938)', () => {
       expect(host.showImage).not.toHaveBeenCalled();
     });
   });
+
+  // #2084: an object URL is of the page's origin, so an SVG opened from one as a page ("Open image
+  // in new tab") would run its scripts as the dashboard. A data: URL opens in an origin of its own.
+  describe('an SVG (#2084)', () => {
+    const SVG = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+    const SVG_DATA_URL = `data:image/svg+xml;base64,${btoa(SVG)}`;
+
+    beforeEach(() => {
+      host.image.mockImplementation(async () => ({ kind: 'image', blob: new Blob([SVG], { type: 'image/svg+xml' }) }));
+    });
+
+    it('shows a workspace SVG from a data: URL, never an object URL, and shows it full size from there', async () => {
+      show({ bodyMarkdown: '![Stacked](stacked.svg)' });
+      const image = screen.getByRole('img', { name: 'Stacked' });
+      await waitFor(() => expect(image).toHaveAttribute('src', SVG_DATA_URL));
+      expect(createObjectURL).not.toHaveBeenCalled();
+
+      fireEvent.click(image);
+      expect(host.showImage).toHaveBeenCalledExactlyOnceWith({ src: SVG_DATA_URL, alt: 'Stacked' });
+      cleanup();
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+    });
+
+    it('treats an SVG type with parameters as an SVG too', async () => {
+      host.image.mockImplementation(async () => ({ kind: 'image', blob: new Blob([SVG], { type: 'Image/SVG+XML; charset=utf-8' }) }));
+      show({ bodyMarkdown: '![Stacked](stacked.svg)' });
+      const image = screen.getByRole('img', { name: 'Stacked' });
+      await waitFor(() => expect(image.getAttribute('src')).toMatch(/^data:image\/svg\+xml;/));
+      expect(createObjectURL).not.toHaveBeenCalled();
+      fireEvent.click(image);
+      expect(host.showImage).toHaveBeenCalledOnce();
+    });
+
+    it('shows a note when the SVG cannot be read', async () => {
+      vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) {
+        queueMicrotask(() => this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>));
+      });
+      show({ bodyMarkdown: '![Stacked](stacked.svg)' });
+      const note = await screen.findByText('Image not loaded');
+      expect(note.parentElement).toHaveAttribute('title', 'The view could not read this image.');
+      expect(screen.queryByRole('img', { name: 'Stacked' })).toBeNull();
+    });
+  });
 });

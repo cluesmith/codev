@@ -55,12 +55,13 @@ jobs:
           TOWER_TEST_PORT: '14100'
         run: pnpm exec playwright test --retries 3
 
-      # Spec 1819: the Decisions tab suite writes files, so it runs through its own config —
-      # no global setup activating the repository workspace — on a Tower that shares nothing
-      # with the one above: its own port, state dir and shellper socket dir.
+      # Spec 1819: the Decisions tab suite (and #2084's workspace SVG suite) writes files, so it
+      # runs through its own config — no global setup activating the repository workspace — on a
+      # Tower that shares nothing with the one above: its own port, state dir and shellper socket
+      # dir.
       # It runs even when the suite above fails, but not when there is no browser to launch
       # (#1935): a failed install is reported once, at its own step, not as launch errors.
-      - name: Run Decisions tab tests
+      - name: Run Decisions tab and workspace SVG tests
         if: ${{ !cancelled() && steps.install-browsers.outcome == 'success' }}
         working-directory: packages/codev
         env:
