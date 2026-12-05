@@ -1,7 +1,7 @@
 id: '2093'
 title: tower-page-an-informative-over
 protocol: spir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -17,7 +17,7 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-05T12:25:27.232Z'
-updated_at: '2026-12-05T19:40:24.345Z'
+updated_at: '2026-12-05T19:40:28.912Z'
