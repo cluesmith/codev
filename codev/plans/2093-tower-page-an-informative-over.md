@@ -36,7 +36,7 @@ All of it read-only, with no token printed, logged or kept, and no live agent to
 
 - One GET to the usage endpoint, with Claude Code's stored token and the header
   `anthropic-beta: oauth-2025-04-20`, answered HTTP 200. The answer carries:
-  - `five_hour`, which was null in this reading;
+  - `five_hour`, which can be null;
   - `seven_day`, with `utilization`, `resets_at` and dollar fields;
   - many nullable legacy keys (`seven_day_opus`, …);
   - `extra_usage`;
@@ -47,21 +47,19 @@ All of it read-only, with no token printed, logged or kept, and no live agent to
 - The credential is the Keychain item `Claude Code-credentials`, read by `/usr/bin/security`
   without a prompt. `claudeAiOauth` holds the access and refresh tokens, `expiresAt`,
   `accountUuid`, `subscriptionType` and `rateLimitTier`.
-- **Token lifetime.** Two local reads of the credential, minutes apart (no network), showed over
-  four and a half hours left, with the expiry unchanged. Claude Code renews the token on a
+- **Token lifetime.** The access token lasts several hours, and Claude Code renews it on a
   session's call once it lapses. So with sessions running, a lapsed token should be rare: it lasts
   only from expiry to the next call. It is expected on a machine where no Claude session has run
   since the token lapsed, such as overnight. Tower logs a count of reads skipped as `stale` (a
-  count, no figures), and the verify phase reports how often that happened over a day on this
-  machine.
+  count, no figures), and the verify phase reports how often that happened over a day of use.
 - **Which account.** The credential's `accountUuid` equals `~/.claude.json`'s
   `oauthAccount.accountUuid`, which also carries the account's email and plan name.
 - **cswap** (read from its installed source):
   - The endpoint's budget is about 28–30 requests per trailing hour. Plan for it per account: a
     burst saturates the budget for up to an hour, and a 429 does not reliably clear at its
     `Retry-After`.
-  - cswap's own steady rate averages at most one call per 3 minutes, and its menubar is running
-    on this machine. Codev therefore shares the account's budget with it, which is why Codev's
+  - cswap's own steady rate averages at most one call per 3 minutes. Another tool polling the
+    same account, such as cswap, shares the account's budget with Codev, which is why Codev's
     floor is 10 minutes and it polls only while the page is viewed.
   - Keychain service names for a non-default config dir are `Claude Code-credentials-<first 8 hex
     of sha256(NFC value)>`. The value is `CLAUDE_SECURESTORAGE_CONFIG_DIR` when it is set,
@@ -77,10 +75,11 @@ All of it read-only, with no token printed, logged or kept, and no live agent to
     `remaining_fraction` and `reset_time`.
 
   The runs had zero turns and zero tokens, and left no conversation file.
-- The answer names no account, and the older Gemini CLI's `~/.gemini/google_accounts.json` has
-  no active account on this signed-in machine. So the Gemini row carries no label.
-- None of the consult lane's agy credential candidate files exist on this signed-in machine, so a
-  file check cannot gate the run. agy opens a browser sign-in when it needs one, so Tower runs
+- The answer names no account, and the older Gemini CLI's `~/.gemini/google_accounts.json` need
+  not name the account agy is signed in as (it follows the older CLI, not agy). So the Gemini row
+  carries no label.
+- A signed-in agy can have none of the consult lane's agy credential candidate files (it may keep
+  its credentials elsewhere), so a file check cannot gate the run. agy opens a browser sign-in when it needs one, so Tower runs
   `agy usage` only on a known signed-in verdict (R7d).
 - With a `GEMINI_API_KEY` it exits 2.
 - The running agy process listens on two loopback ports (a language server with a
@@ -833,8 +832,9 @@ with screenshots, and the Windows workflow.
 
 - **Review trial.** This project is in the review trial: one spec round (done), one plan round,
   and no per-phase code consultations.
-- **Porch and #836.** Porch cannot yet advance past a plan phase with reviews off (issue #836; fix
-  PR #2094 not merged). I message the architect before Phase 1 ends and do not use
+- **Porch and #836.** Porch cannot advance past a plan phase with reviews off (issue #836) until
+  its fix, PR #2094, is installed: it is merged (`23ff8d40e`) but not yet installed on this Tower's
+  porch. I message the architect before Phase 1 ends and do not use
   `porch skip-phase` without the owner's word relayed.
 - **Commits** are `[Spec 2093][Phase: <id>] …`, staging explicit paths only. The thread file is
   committed with the PR.
@@ -849,7 +849,7 @@ with screenshots, and the Windows workflow.
 | Polling gets the owner's Claude account limited | Low | High | Viewed-only, 10-min floor, 1 h after a 429, no call with a lapsed token; ~a fifth of the measured budget, leaving room for `cswap` |
 | Tower refreshes, writes or leaks a Claude token | Low | High | No refresh code path; token only in the call's local; tests assert GET-only and no token in logs or errors |
 | The Claude endpoint changes shape or is withdrawn | Medium | Medium | `changed`/`refused` with the last reading and its age; rest of the page unaffected |
-| macOS prompts for Keychain access | Low | Medium | `/usr/bin/security`, the tool the item is written with; no prompt seen at plan time; failure reads `unreadable` |
+| macOS prompts for Keychain access | Low | Medium | `/usr/bin/security`, the tool the item is written with, so no prompt is expected; failure reads `unreadable` |
 | `agy usage` opens a browser sign-in when signed out | Low | Medium | Run only on a known signed-in verdict; never on a signed-out or unknown one |
 | The input hook disturbs mail delivery | Low | High | Hook only in `handleUserInput`; `write()` and the gate untouched; gate suites run unchanged |
 | Large session files slow Tower | Medium | High | Background, incremental, binary search, 1 MB slices, 5 s budget |

@@ -64,9 +64,9 @@ The spec is amended in the first plan commit; the plan lists each amendment at i
 Exploration, read-only, no token printed or kept, no live agent touched:
 - **Claude quota: readable.** One GET to the undocumented `api.anthropic.com/api/oauth/usage`
   (as `cswap` does) returned 200: `five_hour`/`seven_day` utilization and resets, per-model weekly
-  entries in `limits[]`, `extra_usage`. Token from the Keychain via `/usr/bin/security`, no prompt.
+  entries in `limits[]`, `extra_usage`. Token from the Keychain via `/usr/bin/security`.
   `cswap`'s source puts the budget at ~28–30 requests per trailing hour, conservatively per
-  account, and `cswap`'s menubar runs here and shares it: so Codev reads only while the Overview is
+  account, and another tool polling the same account (such as `cswap`) shares it: so Codev reads only while the Overview is
   viewed, at most every 10 min, silent for an hour after a 429, never refreshes a token, and says
   "stale" when the token has lapsed.
 - **Gemini quota: readable** with agy's own `agy usage --json` (listed in `agy --help`, "Show
