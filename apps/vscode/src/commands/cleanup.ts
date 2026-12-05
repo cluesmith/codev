@@ -77,11 +77,15 @@ const SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
 export function keptSummary(stdout: string): string {
   const lines = stdout.replace(SGR, '').split(/\r?\n/);
   const start = lines.findIndex((l) => /(^|\s)Kept\s/.test(l));
-  if (start === -1) return '';
+  if (start === -1) {
+    return '';
+  }
   const reasons: string[] = [];
   for (const line of lines.slice(start + 1)) {
     const m = /^\s+-\s+(.*)$/.exec(line);
-    if (!m) break;
+    if (!m) {
+      break;
+    }
     reasons.push(m[1].trim());
   }
   return reasons.join('; ');
