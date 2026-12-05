@@ -691,6 +691,8 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
       expect(await run({ issue: 8 }, { afterStop: windowsFromHere })).toBe(2);
       expect(output()).toContain('node_modules\\x.node (EBUSY): a process may still have it open. Close what holds it and re-run afx cleanup');
       expect(output()).toContain('What remains:');
+      // The worktree is still on disk without spawn's files: the write guard is gone, and the copies are named.
+      expect(output()).toContain(`spawn's files, its write guard among them, were deleted from the worktree; copies are in ${keptDir('bugfix-8')}`);
       expect(output()).not.toContain('success: Removed');
       expect(shared.gitCalls).not.toContainEqual(['worktree', 'prune']);
       expect(shared.gitCalls.some((c) => c[0] === 'branch' && c[1] === '-D')).toBe(false);
@@ -903,5 +905,12 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
   it('no selector, or two, is a failure (exit 2)', async () => {
     expect(await run({})).toBe(2);
     expect(await run({ project: 'a', task: 'b' })).toBe(2);
+  });
+
+  it('an empty selector value counts as not given', async () => {
+    const b = finished('air-97');
+    const row = rowFor(b);
+    expect(await run({ project: row.id, issue: '' })).toBe(0);
+    expect(fs.existsSync(b.dir)).toBe(false);
   });
 });

@@ -397,8 +397,12 @@ async function leftOver(target: WorktreeTarget, branch: string | null): Promise<
 }
 
 /** A failure after action began: name it and what remains, keep the row (exit 2). */
-async function failAfterAction(target: WorktreeTarget, branch: string | null, what: string): Promise<2> {
+async function failAfterAction(target: WorktreeTarget, branch: string | null, what: string, spawnFilesIn: string | null = null): Promise<2> {
   const lines = await leftOver(target, branch);
+  // A worktree still on disk after step 5 has lost spawn's files, its write guard among them.
+  if (spawnFilesIn !== null && existsSync(target.worktree)) {
+    lines.push(`spawn's files, its write guard among them, were deleted from the worktree; copies are in ${spawnFilesIn}`);
+  }
   if (target.row) lines.push(`registry row ${target.row.id} (kept, so afx cleanup reaches it again)`);
   logger.error([`Could not finish cleaning up ${describeTarget(target)}: ${what}`, 'What remains:', ...lines.map((l) => `  - ${l}`)].join('\n'));
   return 2;
@@ -751,24 +755,25 @@ async function removeFinished(target: WorktreeTarget, force: boolean, config: Co
   }
 
   // 5. Delete spawn's files, so git's non-force removal can succeed.
+  const spawnFilesIn = kept !== null && kept.spawn > 0 ? kept.dir : null;
   try {
     await deleteScaffold(target.worktree, scaffoldPaths(local));
   } catch (err) {
-    return failAfterAction(target, facts.branch, `could not delete spawn's files: ${messageOf(err)}`);
+    return failAfterAction(target, facts.branch, `could not delete spawn's files: ${messageOf(err)}`, spawnFilesIn);
   }
   await deps.beforeRemove();
 
   // 6. Remove the worktree.
   const removal = await removeWorktree(target);
-  if (removal !== null) return failAfterAction(target, facts.branch, removal);
+  if (removal !== null) return failAfterAction(target, facts.branch, removal, spawnFilesIn);
 
   // 7. Delete the local branch, only at the judged tip.
   const deletion = await deleteBranchAt(target.mainRoot, facts.branch, facts.tip);
-  if (!deletion.ok) return failAfterAction(target, facts.branch, deletion.reason);
+  if (!deletion.ok) return failAfterAction(target, facts.branch, deletion.reason, spawnFilesIn);
 
   // 8. Verify.
   const left = await leftOver(target, facts.branch);
-  if (left.length > 0) return failAfterAction(target, facts.branch, 'the worktree or its local branch is still there after removal');
+  if (left.length > 0) return failAfterAction(target, facts.branch, 'the worktree or its local branch is still there after removal', spawnFilesIn);
 
   // 9. The remote branch is never touched. 10. Finish.
   const failed = await deregister(target, target.row, config);
@@ -785,10 +790,11 @@ async function removeFinished(target: WorktreeTarget, force: boolean, config: Co
 // =============================================================================
 
 function selectorOf(options: CleanupOptions): TargetSelector {
-  const given = [options.project, options.issue, options.task].filter((v) => v !== undefined && v !== '').length;
-  if (given !== 1) throw new CleanupFailure('Must specify exactly one of --project (-p), --issue (-i), or --task (-t)');
-  if (options.issue !== undefined) return { issue: options.issue };
-  if (options.task !== undefined) return { task: options.task };
+  const given = (v: string | number | undefined): v is string | number => v !== undefined && v !== '';
+  const count = [options.project, options.issue, options.task].filter(given).length;
+  if (count !== 1) throw new CleanupFailure('Must specify exactly one of --project (-p), --issue (-i), or --task (-t)');
+  if (given(options.issue)) return { issue: options.issue };
+  if (given(options.task)) return { task: options.task };
   return { project: options.project };
 }
 

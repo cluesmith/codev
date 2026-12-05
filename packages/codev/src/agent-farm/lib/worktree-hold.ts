@@ -57,6 +57,13 @@ export function holdTimestamp(now: Date = new Date()): string {
   return now.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
+/** Whether `at` is a time spelled exactly as `holdTimestamp` writes one, naming a real instant. */
+function isHoldTimestamp(at: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(at)) return false;
+  const ms = Date.parse(at);
+  return !Number.isNaN(ms) && holdTimestamp(new Date(ms)) === at;
+}
+
 /** A lock's reason as a hold: Codev's record when it is exactly that shape, foreign otherwise. */
 export function parseHold(lockText: string): ParsedHold {
   const foreign: ParsedHold = { kind: 'foreign', text: lockText };
@@ -72,7 +79,7 @@ export function parseHold(lockText: string): ParsedHold {
   if (keys.length !== RECORD_KEYS.length || !RECORD_KEYS.every((k) => keys.includes(k))) return foreign;
   const { codevHold, by, at, reason } = object;
   if (codevHold !== 1 || typeof by !== 'string' || typeof at !== 'string' || typeof reason !== 'string') return foreign;
-  if (!isSetterSpelling(by) || Number.isNaN(Date.parse(at)) || validateHoldReason(reason) !== null) return foreign;
+  if (!isSetterSpelling(by) || !isHoldTimestamp(at) || validateHoldReason(reason) !== null) return foreign;
   return { kind: 'codev', record: { by, at, reason } };
 }
 

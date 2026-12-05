@@ -325,7 +325,7 @@ It removes the worktree and local branch only when all four hold:
 
 If any fails, it changes nothing, prints `Kept <worktree>` with every reason, and exits 1.
 `--force` waives part 1 only. To remove, it stops the builder's own session, checks again,
-copies the keep-list files and spawn's files to `~/.agent-farm/kept/<workspace>/<builder-id>/`
+copies the keep-list files and spawn's files to `~/.agent-farm/kept/<workspace>/<worktree-dir>/`
 (checksum-verified), and runs `git worktree remove` without `--force`. **It never deletes the
 remote branch.** Exit codes: `0` removed (also a shell builder, or `--keep-worktree`); `1` kept,
 every reason printed; `2` the command failed: it prints what remains and keeps the registry row,
@@ -358,7 +358,8 @@ afx unhold 585 --a-human-explicitly-approved-this  # another's hold, or a lock s
   setter lifts a hold; anyone else, and any lock set outside Codev, needs a human's explicit
   decision.
 - A hold is a git worktree lock, so `git worktree list` shows it `locked` and git refuses
-  `git worktree remove --force` on it. `afx status` lists every hold under `Holds:` (`holds` in
+  `git worktree remove --force` on it. Git 2.31 or later is needed to list locks; on an older
+  git `afx hold` fails rather than set a hold it cannot read back. `afx status` lists every hold under `Holds:` (`holds` in
   `--json`).
 - Exit codes: `0` done; `1` refused (already held, nothing to lift, not the setter); `2` failed.
 

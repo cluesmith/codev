@@ -166,6 +166,39 @@ per-phase code reviews. Two lanes ran in each round, Codex and Claude: the repos
 
 No consultation, per the review trial (owner decision main-134).
 
+### Review Phase, PR (Round 1)
+
+#### Codex (REQUEST_CHANGES)
+- **Concern**: `parseHold` accepts any `at` that `Date.parse` reads (`"1"`, a bare date, no
+  zone), so a lock set outside Codev could read as a Codev hold and be lifted without the
+  human flag → **Addressed**: `at` must be spelled exactly as `afx hold` writes it and name a
+  real instant (it round-trips through `holdTimestamp`). Six shapes are tested as foreign. This
+  makes "exactly the record's shape" true. It is not a security boundary: whoever can write a
+  lock can also write a valid time.
+- **Concern**: The Windows run was still in progress → **Addressed**: run 47528741828's result
+  is posted on the PR.
+
+#### Claude (APPROVE)
+- **Concern**: Spawn's files, the write guard among them, are deleted before removal, so an
+  exit-2 failure leaves the worktree unguarded, and "What remains" does not say so →
+  **Addressed**: while the worktree is still on disk, "What remains" now names the deletion and
+  where the copies are. Tested.
+- **Concern**: Holds need git 2.31 or later to be listed; a foreign lock on an older git is
+  invisible, and the Windows removal path would not catch it → **Addressed** in the docs (both
+  `agent-farm.md` trees, four skill copies). **Rebutted** as code: `afx hold` already fails
+  loudly on such a git, and the residual needs both a foreign lock and a Git for Windows older
+  than 2.31 (March 2021).
+- **Concern**: The `codev check worktree` hint text changed → **N/A**: declared above (`[~]`),
+  for the architect to confirm.
+- **Concern**: The skills say the kept folder is named for the builder id; it is named for the
+  worktree directory → **Addressed** in all six docs, including the example path.
+- **Concern**: `afx status` now runs `git worktree list` on every call → **Rebutted**: by
+  design. A failed read must show, not hide a hold.
+- **Concern** (nit): `selectorOf` would choose an empty `issue` → **Addressed**: an empty value
+  is "not given" in both the count and the branches. Tested.
+- The lane's "working tree changed" warning names the two hold files. I made those edits (the
+  Codex fix) while the Claude lane ran; the lane's findings do not concern them.
+
 ## Lessons Learned
 
 ### What Went Well

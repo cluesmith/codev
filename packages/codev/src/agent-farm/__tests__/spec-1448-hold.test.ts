@@ -493,6 +493,14 @@ describe('Spec 1448 — the hold record', () => {
       '{"codevHold":1,"by":"human","at":"2026-12-04T18:00:00Z","reason":"r","extra":1}',
       '{"codevHold":1,"by":"someone","at":"2026-12-04T18:00:00Z","reason":"r"}',
       '{"codevHold":1,"by":"human","at":"not a time","reason":"r"}',
+      // A time not spelled exactly as afx hold writes it: a number, a date alone, no zone, an
+      // offset, milliseconds, a day that does not exist.
+      '{"codevHold":1,"by":"human","at":"1","reason":"r"}',
+      '{"codevHold":1,"by":"human","at":"2026-12-04","reason":"r"}',
+      '{"codevHold":1,"by":"human","at":"2026-12-04T18:00:00","reason":"r"}',
+      '{"codevHold":1,"by":"human","at":"2026-12-04T18:00:00+01:00","reason":"r"}',
+      '{"codevHold":1,"by":"human","at":"2026-12-04T18:00:00.000Z","reason":"r"}',
+      '{"codevHold":1,"by":"human","at":"2026-02-30T18:00:00Z","reason":"r"}',
       '{"codevHold":1,"by":"human","at":"2026-12-04T18:00:00Z","reason":"\\u001b[31m"}',
       '[1]',
     ]) {
