@@ -60,7 +60,8 @@ describe('every route serving a workspace file with a type from its name uses wo
       const text = fs.readFileSync(file, 'utf8');
       return [...text.matchAll(/getMimeTypeForFile\(/g)]
         .filter((m) => !text.slice(Math.max(0, m.index - 'function '.length), m.index).endsWith('function '))
-        .map((m) => ({ file: path.relative(SRC, file), index: m.index }));
+        // Forward slashes on every platform: `path.relative` gives backslashes on Windows.
+        .map((m) => ({ file: path.relative(SRC, file).split(path.sep).join('/'), index: m.index }));
     });
     expect(calls.map((c) => c.file)).toEqual(['agent-farm/servers/tower-utils.ts']);
 
