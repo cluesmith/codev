@@ -290,11 +290,20 @@ cd packages/codev && pnpm publish --tag next --no-git-checks
 
 ### A candidate with a plain version
 
-A release can soak on `next` under its final number (3.3.0 and 4.0.0 did): the VS Code Marketplace rejects prerelease suffixes, and the soaked bytes are then the released bytes. Bump with `pnpm bump-version` as for a normal release, publish all four packages with `--tag next` (step 7), mark the GitHub release as a pre-release, and hold the extension's Marketplace and Open VSX publish until promotion: a version can be published there only once. Promote by moving the tag, with no new publish:
+A release can soak on `next` under its final number (3.3.0 and 4.0.0 did): the VS Code Marketplace rejects prerelease suffixes, and the soaked bytes are then the released bytes. Bump with `pnpm bump-version` as for a normal release, publish all four packages with `--tag next` (step 7), mark the GitHub release as a pre-release, and hold the extension's Marketplace and Open VSX publish until promotion: a version can be published there only once. Promotion publishes nothing new to npm; it moves the tag and then finishes what the candidate held back:
 
 ```bash
+# 1. npm: move `latest` on all four packages, then check each with `npm view <pkg> dist-tags`
 for p in codev codev-core codev-sdk codev-types; do npm dist-tag add @cluesmith/$p@X.Y.Z latest; done
+
+# 2. The extension, held at the candidate: VS Code Marketplace and Open VSX
+pnpm vscode:publish
+
+# 3. The GitHub release stops being a pre-release
+gh release edit vX.Y.Z --prerelease=false --latest
 ```
+
+Then, by PR: set the notes' `Released:` line to the release date and the promotion date (as `v3.3.0-luxor.md` has it), and do steps 8 and 9 (the announcement and `projectlist.md`), which the candidate also skipped.
 
 ### RC → Stable Promotion
 
