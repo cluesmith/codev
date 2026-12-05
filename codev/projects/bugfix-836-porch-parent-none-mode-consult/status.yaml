@@ -1,0 +1,14 @@
+id: bugfix-836
+title: porch-parent-none-mode-consult
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-05T12:24:47.982Z'
+updated_at: '2026-12-05T12:24:47.984Z'
