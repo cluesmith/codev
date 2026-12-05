@@ -88,13 +88,17 @@ afx send 0013 --no-enter "don't press enter"
 ### Cleanup
 
 ```bash
-afx cleanup -p 0003              # Clean up builder (checks for uncommitted work)
-afx cleanup -p 0003 --force      # Force cleanup (lose uncommitted work)
+afx cleanup -p 3                 # Remove if the PR merged and nothing would be lost; else keep and say why
+afx cleanup -p 3 --force         # Waive the merged PR only (an abandoned lane)
+afx hold 3 --reason "<why>"      # Keep a worktree that is in use; afx unhold 3 lifts it
 ```
 
 **Options:**
 - `-p, --project <id>` - Builder ID to clean up
-- `-f, --force` - Force cleanup even if branch not merged
+- `-f, --force` - Waive the merged-PR requirement only; uncommitted work, running processes and holds still keep the worktree
+- `--keep-worktree` - Deregister the builder, leaving its worktree and branches
+
+The remote branch is never deleted. Full rule: `codev/resources/commands/agent-farm.md`.
 
 ### Utilities
 

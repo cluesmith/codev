@@ -124,6 +124,9 @@ check() {
       no_positionals "$@"
       [ "$locks" = 1 ] || violation "status without --no-optional-locks" ;;
     worktree) [ "$*" = "list --porcelain" ] || [ "$*" = "list --porcelain -z" ] || violation "worktree $*" ;;
+    submodule)
+      [ "$*" = "status" ] || violation "submodule $*"
+      [ "$locks" = 1 ] || violation "submodule status without --no-optional-locks" ;;
     config) { [ $# -eq 2 ] && [ "$1" = --get ]; } || violation "config other than --get <key>" ;;
     symbolic-ref)
       flags_only "--short -q --quiet" "$@"

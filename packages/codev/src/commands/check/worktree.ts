@@ -10,7 +10,7 @@
  *   remote       the local tip against `origin/<branch>`: context only
  *   pr           the branch's PR: OPEN is attention ("builder not finished")
  *   ignored      ignored files matching `cleanup.keepIgnored` that are not dependency or build
- *                output: the definitions `afx cleanup --keep-ignored` uses (`keep-list.ts`).
+ *                output: the definitions `afx cleanup` uses (`keep-list.ts`).
  *                What spawn linked in (`isSpawnMade`) is scaffold. A symbolic link among the
  *                rest is listed apart: one to a keep-list file inside the worktree is judged as
  *                that file; any other is data cleanup cannot keep (it never copies a link), so
@@ -45,6 +45,7 @@ import {
   fitList,
   needsAttention,
   notRun,
+  off,
   skipped,
   verdictOf,
   CheckCommandError,
@@ -74,9 +75,13 @@ function splitNul(output: string): string[] {
 // The target
 // =============================================================================
 
-interface Target {
-  /** The path as `git worktree list` gives it. Every comparison uses real paths (`realPath`). */
-  path: string;
+export interface Target {
+  /**
+   * The path as `git worktree list` gives it. Every comparison uses real paths (`realPath`).
+   * Null for a branch judged without its worktree (`assessBranch`, Spec 1448's resume), which
+   * runs only the checks that read no worktree.
+   */
+  path: string | null;
   builderId: string | null;
   branch: string;
   /** The worktree's HEAD, which is its branch's tip. */
@@ -89,7 +94,7 @@ function isPathArgument(raw: string): boolean {
 }
 
 /** The argument, validated before any subprocess runs. */
-type TargetArgument = { kind: 'id'; id: string } | { kind: 'path'; path: string };
+export type TargetArgument = { kind: 'id'; id: string } | { kind: 'path'; path: string };
 
 export function parseTargetArgument(raw: string, cwd: string): TargetArgument {
   if (raw.trim() === '') throw new InputError('no builder id or worktree path given');
@@ -102,7 +107,7 @@ export function parseTargetArgument(raw: string, cwd: string): TargetArgument {
  * Resolve a builder id (`<mainRoot>/.builders/<id>`) or a path to a registered worktree that
  * is not the main one. Anything else is exit 2.
  */
-async function resolveTarget(runner: Runner, roots: Roots, argument: TargetArgument): Promise<Target> {
+async function resolveTarget(runner: Runner, roots: Roots, argument: TargetArgument): Promise<Target & { path: string }> {
   let builderId: string | null = null;
   let wanted: string | null;
   if (argument.kind === 'path') {
@@ -192,7 +197,7 @@ export function pickPr(data: unknown, branch: string): Lookup<number | null> {
 // What the checks share
 // =============================================================================
 
-interface BranchPr {
+export interface BranchPr {
   number: number;
   state: string;
   baseRef: string;
@@ -201,7 +206,7 @@ interface BranchPr {
 }
 
 /** The PR found for the branch, none, or why its state is not available. */
-type PrLookup = { kind: 'found'; pr: BranchPr } | { kind: 'none' } | { kind: 'unavailable'; reason: string; number?: number };
+export type PrLookup = { kind: 'found'; pr: BranchPr } | { kind: 'none' } | { kind: 'unavailable'; reason: string; number?: number };
 
 async function lookupPr(runner: Runner, branch: string): Promise<PrLookup> {
   const search = await runner.forge('pr-search', { CODEV_SEARCH_QUERY: `head:${branch}` });
@@ -255,18 +260,24 @@ async function revList(runner: Runner, args: string[]): Promise<Lookup<string[]>
   return { ok: true, value: shas };
 }
 
+/** The inspected worktree's path. Only the checks that read a worktree call this, and only when there is one. */
+function worktreeOf(facts: Facts): string {
+  if (facts.target.path === null) throw new CheckCommandError(`no worktree to read for ${facts.target.branch}`);
+  return facts.target.path;
+}
+
 /** The worktree-relative path a link resolves to, or null when it resolves outside the worktree or to nothing. */
 function insideTarget(facts: Facts, link: WorktreeLink): string | null {
   const real = realPath(link.resolved);
   if (real === null) return null;
-  const rel = relative(comparablePath(facts.target.path), real);
+  const rel = relative(comparablePath(worktreeOf(facts)), real);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return null;
   return rel.split(sep).join('/');
 }
 
 /** Git in the inspected worktree, for the reads that are per worktree. */
 function gitIn(facts: Facts, args: string[]): Promise<GitResult> {
-  return facts.runner.git(['-C', facts.target.path, ...args]);
+  return facts.runner.git(['-C', worktreeOf(facts), ...args]);
 }
 
 // =============================================================================
@@ -284,9 +295,9 @@ async function checkUncommitted(facts: Facts): Promise<Check> {
     if (e.change === 'untracked') {
       isScaffold = isBuilderScaffold(e.path);
       if (!isScaffold) {
-        const link = linkAt(facts.target.path, e.path);
+        const link = linkAt(worktreeOf(facts), e.path);
         if (!link.ok) return notRun('uncommitted', link.reason);
-        const made = isSpawnMade(facts.mainRoot, facts.target.path, e.path, link.value);
+        const made = isSpawnMade(facts.mainRoot, worktreeOf(facts), e.path, link.value);
         if (!made.ok) return notRun('uncommitted', made.reason);
         isScaffold = made.value;
       }
@@ -394,9 +405,9 @@ async function checkIgnored(facts: Facts, patterns: readonly string[]): Promise<
     matched = splitNul(result.stdout).filter((p) => !isNeverKeep(p));
     const linked: Array<[string, WorktreeLink]> = [];
     for (const p of matched) {
-      const link = linkAt(facts.target.path, p);
+      const link = linkAt(worktreeOf(facts), p);
       if (!link.ok) return notRun('ignored', link.reason);
-      const made = isSpawnMade(facts.mainRoot, facts.target.path, p, link.value);
+      const made = isSpawnMade(facts.mainRoot, worktreeOf(facts), p, link.value);
       if (!made.ok) return notRun('ignored', made.reason);
       if (made.value) scaffold.push(p);
       else if (link.value === null) keep.push(p);
@@ -430,7 +441,7 @@ async function checkIgnored(facts: Facts, patterns: readonly string[]): Promise<
   }
   const lines: string[] = [];
   if (keep.length > 0) lines.push(`${plural(keep.length, 'keep-list file')} would be lost: ${fitList(keep, LIST_WIDTH)}`);
-  // A link is data too, but `afx cleanup --keep-ignored` skips every link, so only copying it
+  // A link is data too, but `afx cleanup` never copies a link, so only copying it
   // out by hand keeps it. Each is printed with its target, so the reader can judge what is at stake.
   if (links.length > 0) {
     const each = links.map((l) => `${l.path} -> ${l.target}${l.missing ? ' (target missing)' : ''}`);
@@ -441,10 +452,10 @@ async function checkIgnored(facts: Facts, patterns: readonly string[]): Promise<
   if (others.length > 0) lines.push(`(${plural(others.length, 'other ignored path')} treated as regenerable${examples})`);
   lines.push(
     links.length === 0
-      ? '→ copy them out first, or use `afx cleanup --keep-ignored`'
+      ? '→ `afx cleanup` copies them out before it removes the worktree'
       : keep.length === 0
-        ? '→ copy them out first (`afx cleanup --keep-ignored` never copies a link)'
-        : '→ copy the symlinks out first (`afx cleanup --keep-ignored` keeps the files, never a link)',
+        ? '→ copy them out first (`afx cleanup` never copies a link)'
+        : '→ copy the symlinks out first (`afx cleanup` keeps the files, never a link)',
   );
   return check('ignored', 'attention', lines.join('\n'), details);
 }
@@ -456,7 +467,7 @@ async function checkIgnored(facts: Facts, patterns: readonly string[]): Promise<
 /**
  * Data only. A data check that could not run makes the verdict conservative: NOT REMOVABLE,
  * except `commits` when the local tip is on the live remote branch, which keeps every commit.
- * Keep-list symlinks are data `afx cleanup --keep-ignored` cannot keep, so they block removal.
+ * Keep-list symlinks are data `afx cleanup` cannot keep, so they block removal.
  */
 export function removability(checks: readonly Check[], localOnRemote: boolean): Removable {
   const status = (id: string): Check['status'] | undefined => checks.find((c) => c.id === id)?.status;
@@ -481,43 +492,94 @@ async function onRemote(facts: Facts): Promise<boolean> {
 }
 
 // =============================================================================
-// The command
+// The shared evaluation (Spec 1448: `codev check worktree` and `afx cleanup`)
 // =============================================================================
 
-async function buildWorktreeReport(argument: TargetArgument, options: CommandOptions): Promise<WorktreeReport> {
-  const runnerOptions = { timeoutMs: options.timeoutMs, env: options.env, spawn: options.spawn };
-  const roots = await resolveRoots(createRunner({ cwd: options.cwd, workspaceRoot: options.cwd, ...runnerOptions }));
-  const runner = createRunner({ cwd: roots.mainRoot, workspaceRoot: roots.mainRoot, ...runnerOptions });
-  const settings = loadCheckSettings(roots.mainRoot);
-  const skip = (id: string): boolean => settings.skip.has(id);
-  // A skipped check reads nothing of its own, its configuration included.
-  const patterns = skip('ignored') ? [] : loadKeepIgnored(roots.mainRoot);
-  await requireOrigin(runner);
-  const target = await resolveTarget(runner, roots, argument);
+/** How a caller runs the data checks. */
+export interface AssessOptions extends CommandOptions {
+  /**
+   * Honour `check.skip`. `codev check worktree` does; `afx cleanup` does not (Spec 1448): a
+   * skipped check cannot vouch for data, so cleanup always runs every data check, and reads no
+   * `check.*` setting at all.
+   */
+  honourSkips: boolean;
+  /** Read the worktree's initialized submodules (`git submodule status`). Only cleanup asks. */
+  submodules: boolean;
+  /** Look up the PR. Default true; false when cleanup's `--force` waives the merged-PR part. */
+  lookupPr?: boolean;
+  /** The keep list, already loaded and validated by the caller; read from the configuration when absent. */
+  keepIgnored?: readonly string[];
+}
 
-  // The PR decides the base; without one (or with `pr` skipped), origin's default branch does.
-  const pr = skip('pr') ? null : await lookupPr(runner, target.branch);
-  let base: Lookup<string>;
-  if (pr?.kind === 'found') {
-    base = { ok: true, value: pr.pr.baseRef };
-  } else {
-    const fallback = await remoteDefaultBranch(runner);
-    if (!fallback.ok) base = fallback;
-    else if (fallback.value === null) base = { ok: false, reason: 'no PR names a base, and origin does not name a default branch' };
-    else base = { ok: true, value: fallback.value };
-  }
+export interface WorktreeAssessment {
+  mainRoot: string;
+  target: Target & { path: string };
+  /** The PR lookup; null when it was skipped or not asked for. */
+  pr: PrLookup | null;
+  /** The base branch, or why there is none. */
+  base: Lookup<string>;
+  /** The live base tip `ls-remote` read; null when it was not read or could not be. */
+  baseTip: string | null;
+  checks: Check[];
+  removable: Removable;
+  /** Whether the local tip is on the live remote branch. Read only when `commits` could not run. */
+  localOnRemote: boolean;
+  /** The initialized submodules' paths; null when not read (`submodules: false`). */
+  submodules: Lookup<string[]> | null;
+}
 
-  const needBase = !skip('commits');
-  const needRemote = !skip('commits') || !skip('remote');
+/** The PR decides the base; without one (or with no PR looked up), origin's default branch does. */
+async function baseFor(runner: Runner, pr: PrLookup | null): Promise<Lookup<string>> {
+  if (pr?.kind === 'found') return { ok: true, value: pr.pr.baseRef };
+  const fallback = await remoteDefaultBranch(runner);
+  if (!fallback.ok) return fallback;
+  if (fallback.value === null) return { ok: false, reason: 'no PR names a base, and origin does not name a default branch' };
+  return { ok: true, value: fallback.value };
+}
+
+/** The live base and remote-branch tips, each made available locally. */
+async function liveTips(runner: Runner, base: Lookup<string>, branch: string, needBase: boolean, needRemote: boolean): Promise<[Tip, Tip]> {
   const version = await gitVersion(runner);
   const [baseTip, remoteTip] = await available(
     runner,
     [
       needBase && base.ok ? await liveTip(runner, base.value) : { ok: true, value: null },
-      needRemote ? await liveTip(runner, target.branch) : { ok: true, value: null },
+      needRemote ? await liveTip(runner, branch) : { ok: true, value: null },
     ],
     version,
   );
+  return [baseTip, remoteTip];
+}
+
+function runnersFor(options: CommandOptions): { discovery: Runner; at: (mainRoot: string) => Runner } {
+  const runnerOptions = { timeoutMs: options.timeoutMs, env: options.env, spawn: options.spawn };
+  return {
+    discovery: createRunner({ cwd: options.cwd, workspaceRoot: options.cwd, ...runnerOptions }),
+    at: (mainRoot) => createRunner({ cwd: mainRoot, workspaceRoot: mainRoot, ...runnerOptions }),
+  };
+}
+
+const NO_SKIPS: ReadonlySet<string> = new Set();
+
+/**
+ * The data checks for one worktree, read-only. Throws `CheckCommandError` (a `NoOriginError`
+ * when there is no `origin`) for anything that prevents an answer.
+ */
+export async function assessWorktree(argument: TargetArgument, options: AssessOptions): Promise<WorktreeAssessment> {
+  const runners = runnersFor(options);
+  const roots = await resolveRoots(runners.discovery);
+  const runner = runners.at(roots.mainRoot);
+  const skips = options.honourSkips ? loadCheckSettings(roots.mainRoot).skip : NO_SKIPS;
+  const skip = (id: string): boolean => skips.has(id);
+  // A skipped check reads nothing of its own, its configuration included.
+  const patterns = skip('ignored') ? [] : (options.keepIgnored ?? loadKeepIgnored(roots.mainRoot));
+  await requireOrigin(runner);
+  const target = await resolveTarget(runner, roots, argument);
+
+  const pr = skip('pr') || options.lookupPr === false ? null : await lookupPr(runner, target.branch);
+  const base = await baseFor(runner, pr);
+  const needBase = !skip('commits');
+  const [baseTip, remoteTip] = await liveTips(runner, base, target.branch, needBase, !skip('commits') || !skip('remote'));
   const facts: Facts = { runner, mainRoot: roots.mainRoot, target, pr, base, baseTip, remoteTip };
 
   const run = async (id: string, fn: () => Check | Promise<Check>): Promise<Check> => (skip(id) ? skipped(id) : fn());
@@ -525,24 +587,121 @@ async function buildWorktreeReport(argument: TargetArgument, options: CommandOpt
     await run('uncommitted', () => checkUncommitted(facts)),
     await run('commits', () => checkCommits(facts)),
     await run('remote', () => checkRemote(facts)),
-    pr === null ? skipped('pr') : checkPrState(pr, target.branch),
+    pr === null ? (skip('pr') ? skipped('pr') : off('pr', 'PR not looked up')) : checkPrState(pr, target.branch),
     await run('ignored', () => checkIgnored(facts, patterns)),
   ];
   const commitsNotRun = checks.some((c) => c.id === 'commits' && c.status === 'not-run');
-  const removable = removability(checks, commitsNotRun ? await onRemote(facts) : false);
+  const localOnRemote = commitsNotRun ? await onRemote(facts) : false;
+  return {
+    mainRoot: roots.mainRoot,
+    target,
+    pr,
+    base,
+    baseTip: needBase && baseTip.ok ? baseTip.value : null,
+    checks,
+    removable: removability(checks, localOnRemote),
+    localOnRemote,
+    submodules: options.submodules ? await readSubmodules(facts) : null,
+  };
+}
 
+export interface BranchAssessment {
+  mainRoot: string;
+  branch: string;
+  tip: string;
+  /** The PR lookup; null when not asked for (`lookupPr: false`). */
+  pr: PrLookup | null;
+  /** The `commits` check, run against the branch tip. */
+  commits: Check;
+  /** Part 2's commits condition: every commit is on a remote branch, or (the check could not run) the tip is on the live remote branch. */
+  commitsSafe: boolean;
+}
+
+/**
+ * The PR lookup and the `commits` check for a local branch whose worktree is gone (Spec 1448's
+ * resume): the checks that read no worktree. Throws as `assessWorktree` does.
+ */
+export async function assessBranch(branch: string, tip: string, options: CommandOptions & { lookupPr?: boolean }): Promise<BranchAssessment> {
+  if (!isRefName(branch)) throw new CheckCommandError(`branch ${JSON.stringify(branch)} cannot be passed to git`);
+  if (!isFullSha(tip)) throw new CheckCommandError(`${JSON.stringify(tip)} is not a full commit SHA`);
+  const runners = runnersFor(options);
+  const roots = await resolveRoots(runners.discovery);
+  const runner = runners.at(roots.mainRoot);
+  await requireOrigin(runner);
+  const pr = options.lookupPr === false ? null : await lookupPr(runner, branch);
+  const base = await baseFor(runner, pr);
+  const [baseTip, remoteTip] = await liveTips(runner, base, branch, true, true);
+  const facts: Facts = { runner, mainRoot: roots.mainRoot, target: { path: null, builderId: null, branch, tip }, pr, base, baseTip, remoteTip };
+  const commits = await checkCommits(facts);
+  const commitsSafe = commits.status === 'ok' || (commits.status === 'not-run' && (await onRemote(facts)));
+  return { mainRoot: roots.mainRoot, branch, tip, pr, commits, commitsSafe };
+}
+
+/** The data checks that read only the worktree itself. */
+export interface LocalAssessment {
+  uncommitted: Check;
+  ignored: Check;
+}
+
+/**
+ * The `uncommitted` and `ignored` checks for one worktree, read locally: no remote, no forge
+ * (Spec 1448). `afx cleanup` re-reads them just before removal, once the builder's session is
+ * stopped, through the same rules its evaluation used. Throws `CheckCommandError` when the
+ * worktree cannot be resolved.
+ */
+export async function assessWorktreeLocal(worktree: string, options: CommandOptions & { keepIgnored: readonly string[] }): Promise<LocalAssessment> {
+  const runners = runnersFor(options);
+  const roots = await resolveRoots(runners.discovery);
+  const runner = runners.at(roots.mainRoot);
+  const target = await resolveTarget(runner, roots, { kind: 'path', path: worktree });
+  const notRead: Tip = { ok: true, value: null };
+  const facts: Facts = { runner, mainRoot: roots.mainRoot, target, pr: null, base: { ok: false, reason: 'not read' }, baseTip: notRead, remoteTip: notRead };
+  return { uncommitted: await checkUncommitted(facts), ignored: await checkIgnored(facts, options.keepIgnored) };
+}
+
+/**
+ * `git submodule status` lines: a prefix (` ` checked out, `+` at another commit, `U` conflicted,
+ * `-` not initialized), the commit, the path, and an optional `(describe)`.
+ */
+export function parseSubmoduleStatus(output: string): Lookup<Array<{ path: string; initialized: boolean }>> {
+  const entries: Array<{ path: string; initialized: boolean }> = [];
+  for (const line of output.replace(/\r\n/g, '\n').split('\n')) {
+    if (line === '') continue;
+    const match = /^([ +U-])([0-9a-f]{40}|[0-9a-f]{64}) (.+?)(?: \(.*\))?$/.exec(line);
+    if (!match) return { ok: false, reason: `unexpected git submodule status output ${JSON.stringify(line.slice(0, 80))}` };
+    entries.push({ path: match[3], initialized: match[1] !== '-' });
+  }
+  return { ok: true, value: entries };
+}
+
+/** The worktree's initialized submodules: git refuses to remove a worktree holding one without `--force`. */
+async function readSubmodules(facts: Facts): Promise<Lookup<string[]>> {
+  const result = await gitIn(facts, ['--no-optional-locks', 'submodule', 'status']);
+  if (result.exitCode !== 0) return { ok: false, reason: failureReason('submodule status', result, facts.runner.timeoutLabel) };
+  const parsed = parseSubmoduleStatus(result.stdout);
+  if (!parsed.ok) return parsed;
+  return { ok: true, value: parsed.value.filter((s) => s.initialized).map((s) => s.path).sort() };
+}
+
+// =============================================================================
+// The command
+// =============================================================================
+
+async function buildWorktreeReport(argument: TargetArgument, options: CommandOptions): Promise<WorktreeReport> {
+  const assessment = await assessWorktree(argument, { ...options, honourSkips: true, submodules: false });
+  const { target, base, checks } = assessment;
   return {
     schema: 1,
     command: 'worktree',
     verdict: verdictOf(checks),
     generatedAt: new Date().toISOString(),
-    removable,
+    removable: assessment.removable,
     worktree: {
       path: target.path,
       builderId: target.builderId,
       branch: target.branch,
       baseRef: base.ok ? base.value : null,
-      baseTip: needBase && baseTip.ok ? baseTip.value : null,
+      baseTip: assessment.baseTip,
     },
     checks,
   };

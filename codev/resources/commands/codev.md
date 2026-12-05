@@ -418,10 +418,12 @@ worktree; anything else is exit 2.
 | `ignored` | Ignored files matching `cleanup.keepIgnored` (and not dependency or build output) would be lost; every other ignored path is counted as regenerable |
 
 The verdict word describes **data only**: `REMOVABLE`, `REMOVABLE AFTER KEEPING N FILES` (only
-keep-list files would be lost: copy them out first, or use `afx cleanup --keep-ignored`) or
+keep-list files would be lost; `afx cleanup` copies them out before it removes the worktree) or
 `NOT REMOVABLE`. **`REMOVABLE` means no data would be lost, not that the builder is
 finished.** An open PR, or a PR state the forge cannot give, makes the exit code 1 without
 changing the verdict word. Exit 0 only for `REMOVABLE` with nothing else needing attention.
+`afx cleanup` runs these same data checks before it removes anything, and ignores `check.skip`
+for them: a skipped check cannot vouch for data.
 
 ```
 $ codev check worktree air-1938
@@ -446,7 +448,7 @@ worktree  .builders/bugfix-1956   branch builder/bugfix-1956   base main @ e0e96
   ATTN    pr            #1965 OPEN: builder not finished
   ATTN    ignored       2 keep-list files would be lost: codev/projects/bugfix-1956-tests-one-run-of-the-packages-/bugfix-1956-pr-iter1-claude.txt, … +1
                         (31 other ignored paths treated as regenerable: .claude/settings.local.json, .codev/, … +29)
-                        → copy them out first, or use `afx cleanup --keep-ignored`
+                        → `afx cleanup` copies them out before it removes the worktree
 ```
 
 **What is scaffold, not data.** The files `afx spawn` writes (root `.builder-*` files, the
@@ -457,14 +459,14 @@ main checkout, or, where it may not, a hard link of that file, or a copy. Any of
 shapes is scaffold while it matches (a copy only while its bytes equal the main checkout's
 file); a changed copy is data. So an untracked file whose bytes equal the main checkout's
 file at the same path is scaffold whoever made it: removing it loses nothing while the main
-checkout still holds that file. `afx cleanup`'s uncommitted-changes notice uses the same rule.
+checkout still holds that file. `afx cleanup` judges uncommitted work with this same code.
 A project that gitignores `.builder-*` sees those files under `ignored`, where the default keep
 list matches them, so they show as keep-list data instead.
 
 **Links among the keep-list files.** A symbolic link to a keep-list file inside the worktree is
 judged as that file. Any other link (outside the worktree, to a file that is not kept, or to
 nothing) is listed apart as `path -> target` and makes the worktree `NOT REMOVABLE`:
-`afx cleanup --keep-ignored` never copies a link, so it cannot keep one. This errs on the safe
+`afx cleanup` never copies a link, so it cannot keep one. This errs on the safe
 side: a link to an unkept file inside the worktree also blocks.
 
 **What `regenerable` counts.** Every ignored path that is not a keep-list file, as
@@ -486,7 +488,7 @@ replace, never concatenate). A bad value is exit 2, naming the key and the file 
 | `check.deploy.branch` | The deploy branch for `codev check deploy` | each PR's base branch |
 | `check.deploy.workflow` | The workflow (file name or name) whose latest green run on the deploy branch must contain the merge | unset: `deploy run` is `off` and `merge checks` is reported |
 | `check.skip` | Check ids to skip, e.g. `["checks"]` for a project with no CI | `[]` |
-| `cleanup.keepIgnored` | Ignored-file globs worth keeping (#1950, shared with `afx cleanup --keep-ignored`) | `codev/projects/**`, `codev/state/**`, `.builder-*`, `tmp/**`, `scratch/**` |
+| `cleanup.keepIgnored` | Ignored-file globs worth keeping (#1950, shared with `afx cleanup`, which copies them out before every removal) | `codev/projects/**`, `codev/state/**`, `.builder-*`, `tmp/**`, `scratch/**` |
 
 Globs are git `:(glob)` pathspecs, so git does the matching: `*` stays within one directory and
 `**` crosses directories. Setting `check.notForReading` replaces the default list; add a

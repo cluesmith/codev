@@ -34,7 +34,7 @@ const ALLOWED: Record<string, ImportRule> = {
   },
   '../../agent-farm/lib/keep-list.js': {
     names: ['keepPatterns', 'isNeverKeep'],
-    reason: "#1950's keep list as pure definitions, shared with afx cleanup --keep-ignored (audited below)",
+    reason: "#1950's keep list as pure definitions, shared with afx cleanup (audited below)",
   },
   '../../agent-farm/lib/builder-scaffold.js': {
     names: ['comparablePath', 'isBuilderScaffold', 'isSpawnMade', 'linkAt', 'realPath'],
