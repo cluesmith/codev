@@ -15,11 +15,13 @@ plan_phases:
     skipped_at: '2026-12-05T12:59:40.237Z'
   - id: action
     title: 'Cleanup action: evaluate-then-act, resume, flags, exit codes'
-    status: in_progress
+    status: skipped
+    skip_reason: 'built in 183174206; impl consultation is off for the review trial, which porch cannot advance past (issue #836)'
+    skipped_at: '2026-12-05T13:40:12.587Z'
   - id: docs
     title: 'Docs: architect role, afx and codev skills, command references (both trees)'
-    status: pending
-current_plan_phase: action
+    status: in_progress
+current_plan_phase: docs
 gates:
   spec-approval:
     status: approved
@@ -36,10 +38,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-04T18:38:24.428Z'
-updated_at: '2026-12-05T13:40:03.828Z'
+updated_at: '2026-12-05T13:40:12.588Z'
 force_advanced:
   phase: plan
   iteration: 1
