@@ -5,17 +5,19 @@ phase: implement
 plan_phases:
   - id: hold
     title: 'Hold: afx hold / afx unhold, git worktree lock record, afx status Holds'
-    status: in_progress
+    status: skipped
+    skip_reason: 'built in 2a699129d; impl consultation is off for the review trial, which porch cannot advance past (issue #836)'
+    skipped_at: '2026-12-05T12:24:48.095Z'
   - id: verdict
     title: 'Cleanup verdict: target resolution, shared data checks, in-use detection'
-    status: pending
+    status: in_progress
   - id: action
     title: 'Cleanup action: evaluate-then-act, resume, flags, exit codes'
     status: pending
   - id: docs
     title: 'Docs: architect role, afx and codev skills, command references (both trees)'
     status: pending
-current_plan_phase: hold
+current_plan_phase: verdict
 gates:
   spec-approval:
     status: approved
@@ -32,10 +34,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-04T18:38:24.428Z'
-updated_at: '2026-12-05T02:00:58.154Z'
+updated_at: '2026-12-05T12:24:48.096Z'
 force_advanced:
   phase: plan
   iteration: 1
