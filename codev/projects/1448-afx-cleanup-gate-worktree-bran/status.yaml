@@ -1,9 +1,21 @@
 id: '1448'
 title: afx-cleanup-gate-worktree-bran
 protocol: spir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: hold
+    title: 'Hold: afx hold / afx unhold, git worktree lock record, afx status Holds'
+    status: in_progress
+  - id: verdict
+    title: 'Cleanup verdict: target resolution, shared data checks, in-use detection'
+    status: pending
+  - id: action
+    title: 'Cleanup action: evaluate-then-act, resume, flags, exit codes'
+    status: pending
+  - id: docs
+    title: 'Docs: architect role, afx and codev skills, command references (both trees)'
+    status: pending
+current_plan_phase: hold
 gates:
   spec-approval:
     status: approved
@@ -23,10 +35,13 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-04T18:38:24.428Z'
-updated_at: '2026-12-05T01:33:49.759Z'
+updated_at: '2026-12-05T01:33:51.922Z'
 force_advanced:
   phase: plan
   iteration: 1
   max_iterations: 1
   rebuttal_file: 1448-plan-iter1-rebuttals.md
   at: '2026-12-04T19:25:05.428Z'
+context_refreshes:
+  - boundary: enter:implement
+    at: '2026-12-05T01:33:51.922Z'
