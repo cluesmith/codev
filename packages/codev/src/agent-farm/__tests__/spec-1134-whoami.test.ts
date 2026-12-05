@@ -155,6 +155,8 @@ describe('Spec 1134 — afx whoami', () => {
     process.chdir(tmpRoot);
     expect(() => resolveIdentity(noEnv)).toThrow(WhoamiError);
     expect(() => resolveIdentity(noEnv)).toThrow(/CODEV_ARCHITECT_NAME is not set/);
+    // Spec 1448: no signal at all is `none`, which a hold may record as the human.
+    expect(() => resolveIdentity(noEnv)).toThrow(expect.objectContaining({ kind: 'none' }));
   });
 
   // Scenario 6: precedence — builder cwd beats env.

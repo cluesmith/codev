@@ -58,3 +58,27 @@ deletion kept; kept-folder mismatch moved into the verdict (exit 1); classifier 
 entries (Windows job teardown); `killShellperProcesses` / `hasUncommittedChanges` keep their
 contracts so existing suites pass unchanged; non-global UNPRINTABLE; detached HEAD exit 2.
 Porch force-advanced to plan-approval after the one round, as the trial intends.
+
+## 2026-12-05 — Plan approved; phase 1 (hold) built
+
+Plan approved by the owner (main-129). Context refreshed at enter:implement.
+
+Phase 1 delivered: `afx hold` / `afx unhold` (git worktree lock with a one-line JSON record),
+`afx status` Holds (text + JSON `holds`/`holdsError`), `WhoamiError.kind`, C-unquote of
+porcelain lock reasons, `locked`/`prunable` in `parseWorktreeList`, and the shared target
+resolver `lib/cleanup-target.ts` (fixes #1445: `-i` tries the bugfix id first, then the issue).
+Small departures from the plan's file layout, all behaviour-neutral:
+- `WorktreeEntry.locked` / `prunable` are optional keys (absent when unset), so the existing
+  `roots.test.ts` shape assertions pass unmodified.
+- `holdSetter` lives in `commands/hold.ts` (it needs whoami's error classes; keeping it out of
+  `lib/worktree-hold.ts` keeps `afx status` from importing whoami/send).
+- New `lib/git-argv.ts` (`gitArgv`): the argv-only git runner phase 3's cleanup will reuse.
+- The non-global character class is a leaf module, `lib/unprintable.ts`, not an export of
+  `builder-activity.ts`: a status test mocks builder-activity wholesale, and the hold code should
+  not depend on the transcript module anyway.
+Findings: git prints `locked` without a reason for a plain lock; `git worktree unlock` works on a
+missing directory, so `afx unhold` accepts a listed-but-gone worktree (needed before resume).
+`afx hold` reads the lock back, so a git before 2.31 (no lock lines in porcelain) fails loudly.
+Exit codes for hold/unhold: 0 done, 1 refused by the hold rules, 2 failed.
+Trap hit twice: the line-separator and bidi escapes (`\u2028`, `\u202e`) typed in a regex landed as
+literal characters (tsc caught one, an ASCII assertion the other); rewritten from Python as escapes.

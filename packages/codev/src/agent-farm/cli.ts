@@ -610,6 +610,37 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
+  // Hold / unhold (Spec 1448): a recorded "this worktree is in use", which afx cleanup honours.
+  // Exit codes: 0 done, 1 refused by the hold rules, 2 the command failed.
+  program
+    .command('hold <target>')
+    .description('Hold a builder worktree: afx cleanup keeps it until the hold is lifted (a git worktree lock)')
+    .option('--reason <text>', 'Required: why the worktree is in use (1-200 characters, one line)')
+    .action(async (target: string, options: { reason?: string }) => {
+      const { hold } = await import('./commands/hold.js');
+      try {
+        // A missing reason is refused by hold() like any invalid one (exit 2, naming the flag).
+        process.exitCode = await hold({ target, reason: options.reason ?? '' });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 2;
+      }
+    });
+
+  program
+    .command('unhold <target>')
+    .description('Lift a hold you set (another\'s, or a lock set outside Codev, needs a human\'s explicit decision)')
+    .option('--a-human-explicitly-approved-this', "Lift a hold someone else set, or a lock set outside Codev, on a human's explicit decision")
+    .action(async (target: string, options: { aHumanExplicitlyApprovedThis?: boolean }) => {
+      const { unhold } = await import('./commands/hold.js');
+      try {
+        process.exitCode = await unhold({ target, humanApproved: options.aHumanExplicitlyApprovedThis === true });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 2;
+      }
+    });
+
   // Send command
   program
     .command('send [builder] [message]')
