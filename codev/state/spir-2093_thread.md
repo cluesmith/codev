@@ -36,3 +36,21 @@ Findings that shaped the spec:
 Open for the owner at spec approval: withhold through the cloud (default yes); Claude quota relay
 via status line (default deferred); stopped workspaces with activity shown in the table (default
 yes).
+
+### Spec review, iteration 1 (codex, claude: both REQUEST_CHANGES)
+
+Both were right on the substance; verified each against the code before changing anything.
+- The input count moved to `handleUserInput` (live clients only) applying `stripTerminalReplies`
+  itself: the gate's `write()` records every `'external'` writer, the raw write route included, so
+  it could not be the seam. The gate's signal is untouched. `USER via` messages counted at
+  acceptance (they travel by the mailbox).
+- Codex baseline: the last `token_count` before the window, else a long session counts its whole
+  life. Per-block sums for both harnesses; seen ids expire with their blocks; cache eviction.
+- Token states per source (read / reading / partial / unreadable) instead of per cell.
+- Window snapped to 240 six-minute blocks; coverage rows make "since" survive restarts with no
+  input.
+- Quota now has a stated data path (same reader pass) and a "reading…" state.
+- Migration v23 named, with the two tests that pin v22.
+- Read renamed `/api/site/usage` (Tower already has `/api/overview`). Agents' memory series cut.
+- Scope: Open Question 4 offers the owner the cut (time and tokens to 4.0.x) if the candidate
+  cannot wait.
