@@ -161,3 +161,29 @@ order and failure) moved into spec-1448-cleanup.test.ts on real git.
 
 Checks: packages/codev unit suite 539 files / 12614 tests green; apps/vscode 145 / 2111 green;
 tsc clean on both, and on the changed tests.
+
+## Phase 4: docs (2026-12-05)
+
+After a context refresh at the plan-phase boundary. Documented the shipped behaviour, checked
+against the code (cli.ts options, hold.ts, cleanup.ts messages, status.ts `Holds:`), not the
+plan's wording:
+- Architect role doc, "Closing the loop" (both trees, byte-identical): what cleanup decides,
+  a kept worktree is a signal to read, `--force`/`--keep-worktree`, the hold, the pre-removal
+  check, `cleanup.integrationPaths`; the stale `--keep-ignored` remedy rewritten. Kept short,
+  since the role doc is in every architect prompt.
+- afx skill, four copies (still byte-identical): `afx cleanup` rewritten (rule, flags, exit
+  codes, remote branch never deleted, keep list, integration paths); new `afx hold / afx unhold`
+  section; `Holds:` line under `afx status`.
+- `resources/commands/agent-farm.md` (both trees; the cleanup section is now identical in both,
+  and the old zero-padded `-p 0042` examples became `-p 42`): `afx cleanup` rewritten in full,
+  new `afx hold` and `afx unhold` sections, `Holds` in `afx status`.
+- `resources/commands/codev.md` (both): the `--keep-ignored` remedies now say cleanup copies the
+  keep list itself (matches phase 3's printed hint), and cleanup ignores `check.skip`.
+- Grep sweep fixes: `overview.md` (both), `workflow-reference.md` (both),
+  `codev/resources/agent-farm.md`, `INSTALL.md`, `apps/vscode/README.md` stated `--force` loses
+  uncommitted work or that `--keep-ignored` copies files.
+- Left for the Review phase's arch routing, per the plan: `codev/resources/arch.md`'s "Cleanup
+  Process" list (line ~613), its CLI quick reference (`--force` "lose uncommitted work",
+  `--issue` "and remote branch"), and the scaffold-rule bullet's "dirty notice".
+- The four `codev` skill copies are unchanged: they only say to run `codev check worktree`
+  before cleanup, still true.

@@ -106,12 +106,29 @@ After a PR merges, two more read-only checks:
   its local branch lose data? **`REMOVABLE` means no data would be lost, not that the builder is
   finished.** A PR still open is reported on its own line (`OPEN: builder not finished`) and
   makes the exit code 1 without changing the verdict word. `REMOVABLE AFTER KEEPING N FILES`
-  names the keep-list files to copy out first, or to keep with `afx cleanup --keep-ignored`;
+  names the keep-list files, which `afx cleanup` copies out itself before it removes anything;
   `NOT REMOVABLE` names what would be lost.
 
 The three `codev check` commands never merge, push, comment, delete or move a ref. Each prints
 its verdict first, takes `--json`, and exits 0 when clear, 1 when something needs attention (a
 check that could not run counts) and 2 when the command itself failed.
+
+Then **`afx cleanup -p <id>`**. For every protocol it removes the worktree and local branch
+only when the PR is merged, nothing would be lost (`codev check worktree`'s data checks),
+nothing uses the worktree (a process running from it, a `cleanup.integrationPaths` entry
+resolving into it) and no hold is set. It copies the keep-list files out first and never deletes
+the remote branch. Otherwise it changes nothing, prints `Kept …` with every reason and exits 1:
+**a kept worktree is a signal to read, not to work around.** `--force` waives only the merged
+PR; `--keep-worktree` deregisters the builder and leaves the worktree alone.
+
+**Hold a worktree the moment it becomes load-bearing** (a sideload target, a running service),
+even after its lane is finished: `afx hold <id> --reason "…"`. Lift your own with
+`afx unhold <id>`; another architect's only on a human's word. Paths known in advance to point
+into worktrees belong in `cleanup.integrationPaths`.
+
+**The pre-removal check.** Before removing a worktree any way other than `afx cleanup`, verify
+that nothing references it (an OS symlink or sideload, a running `afx dev`, an editor window or
+terminal opened in it) and state what you checked.
 
 ## UX verification
 

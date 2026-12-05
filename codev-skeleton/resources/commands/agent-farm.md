@@ -390,6 +390,7 @@ builder. Each builder row shows what the builder is doing now:
   `stopped` when it has no live session, `unknown` when Tower is not running
 - **Held** - held-mail count, shown when the workspace has held mail
 - **Remote messaging** - the switch, how many of your other Towers are online (from the last peer list; no call to Codev Cloud), and this workspace's mail held for release and waiting for a peer (Spec 1967)
+- **Holds** - every held worktree under `.builders/`, with or without a builder row (see `afx hold`). Printed only when one is held; the owner filters never hide it
 
 **Example output (Tower running):**
 
@@ -440,6 +441,7 @@ In `--json`, each builder keeps its existing fields (`status` and `phase` are
 the values recorded at spawn) and adds `porchPhase`, `gate` (`{name, since}`
 or null), `lastActivityAt`, `terminalLive`, and `activity` (null without
 `--activity`). Any field that could not be read is `null`.
+The top level also carries `holds` and `holdsError` (see `afx hold`).
 
 ---
 
@@ -610,40 +612,143 @@ harness waits at a prompt on its screen (a fresh directory's folder-trust questi
 
 ### afx cleanup
 
-Clean up a builder worktree and branch.
+Remove a finished builder's worktree and local branch, for every protocol, or keep them and say why.
 
 ```bash
-afx cleanup -p <id> [options]
+afx cleanup -p <id> | -i <issue> | -t <task> [options]
 ```
 
 **Options:**
-- `-p, --project <id>` - Builder ID to clean up (required)
-- `-f, --force` - Force cleanup even if branch not merged
-- `--keep-ignored` - Before the worktree is removed, copy what it alone holds to `~/.agent-farm/kept/<workspace-name>/<builder-id>/`
+- `-p, --project <id>` - Builder ID (plain number, no leading zeros), or a worktree directory under `.builders/` that has no registry row
+- `-i, --issue <id>` - The bugfix builder for an issue (number or tracker key)
+- `-t, --task <id>` - A task builder (e.g. `task-bEPd`)
+- `-f, --force` - Waive the merged-PR requirement only
+- `--keep-worktree` - Stop the builder's session and remove its registry row, leaving the worktree and branches as they are
+- `--keep-ignored` - No longer needed: the keep list is always copied out. Prints a notice and changes nothing else
 
-**Description:**
+`-p`, `-i` and `-t` are mutually exclusive. Run from the main workspace root: cleanup refuses when its own working directory is inside the target worktree.
 
-Removes a builder's worktree and associated resources. By default, refuses to delete worktrees with uncommitted changes or unmerged branches.
+**The rule (Spec 1448):** cleanup removes the worktree and local branch only when all four parts hold.
 
-**`--keep-ignored`:** worktree removal is forced, so every untracked and ignored file in it goes too — review outputs, project status folders, scratch notes. With this flag, cleanup first copies out:
+1. **The PR is merged.** It is found through the forge by exact head branch. No PR, an open PR, a PR closed without merging, or a PR whose state cannot be read (the forge unreachable or unauthenticated) keeps the worktree.
+2. **Nothing would be lost.** These are `codev check worktree`'s own data checks, run by the same code and never skipped (`check.skip` does not apply): no uncommitted work apart from spawn's files, every commit on the remote, and no keep-list symlink. A repository with no `origin` remote cannot show that its commits are saved, so the worktree is kept. An initialized submodule is kept too, since git refuses to remove it without `--force` (remove it by hand after checking).
+3. **Nothing uses the worktree.** No process runs from it (its working directory is the worktree or inside it) or names its path on the command line; an `afx dev` server is named as one. The builder's own session and orphaned shellpers in the worktree do not count: cleanup stops those itself. No `cleanup.integrationPaths` entry resolves into it. If the process table cannot be read within 15 seconds, the part fails and the worktree is kept. On Windows the working directory is known only for Codev's own terminals; the command line is checked for every process.
+4. **No hold is set.** A hold from `afx hold`, or any other git worktree lock, keeps it.
 
-- every untracked file that is not ignored;
-- ignored files matching the keep list — default `codev/projects/**`, `codev/state/**`, `.builder-*`, `tmp/**`, `scratch/**`, replaced by `cleanup.keepIgnored` (an array of globs) in `.codev/config.json`.
+When any part fails, cleanup prints every reason and exits 1. The session, registry row, worktree, branches, porch state and mailbox are left exactly as they were:
 
-Dependency and build output (`node_modules`, `dist`, `build`, `target`, virtualenvs and the like) is never copied, whatever the list says; nor are symlinks. Each copy is checked by SHA-256. If the kept folder already exists, cleanup stops naming it, before touching anything. If any copy or checksum fails, the partial kept folder is removed and cleanup stops **before** the worktree, the branch or the registry row is removed. On success it prints the kept folder, the number of files, and how many matches were left out as dependency or build output. Only bugfix and task cleanups remove a worktree; for other builders the flag keeps nothing.
+```
+Kept .builders/air-2071 (builder-air-2071). Nothing was changed.
+  - PR not merged: #2079 is OPEN
+  - 3 uncommitted files: src/a.ts, src/b.ts, notes.md
+  - process 4121 running from it: node dist/server.js
+  - hold set by architect:streamdeck at 2026-12-04T18:00:00Z: Elgato sideload target
+```
+
+`--force` waives part 1 and nothing else, and skips the PR lookup, so it also works when the forge is unreachable. It never waives lost work, a running process, an integration path or a hold.
+
+**Removal**, when all four hold: cleanup stops the builder's own session, then checks the hold, processes, uncommitted files and branch tip again. Anything that changed keeps the worktree (exit 1; the session is already stopped, nothing else is changed). Then it copies the keep-list files and spawn's regular files to the kept folder, deletes spawn's files, runs `git worktree remove` **without `--force`** (on Windows, the link-safe directory removal), deletes the local branch only at the tip it judged, verifies both are gone, and only then removes the registry row:
+
+```
+Removed .builders/air-2071: worktree removed, local branch deleted, remote branch kept; kept 1 keep-list file and 5 spawn files in ~/.agent-farm/kept/my-project/builder-air-2071
+```
+
+**The remote branch is never deleted**, for any builder type or flag. Deleting it is left to the forge's own setting (for example GitHub's "automatically delete head branches") or to a person.
+
+**The kept folder** is `~/.agent-farm/kept/<workspace-name>/<builder-id>/`. It receives the keep list (ignored files matching `cleanup.keepIgnored`, default `codev/projects/**`, `codev/state/**`, `.builder-*`, `tmp/**`, `scratch/**`) and spawn's regular files (`.builder-prompt.txt`, `.builder-role.md`, …), which record what the builder was told. Dependency and build output (`node_modules`, `dist`, `build`, `target`, virtualenvs and the like) is never copied, whatever the list says; nor is any symlink. Each copy is checked by SHA-256, and a failed copy stops cleanup with nothing removed. A record beside the folder (`<builder-id>.kept.json`) names the worktree and branch tip it came from, so a re-run copies into its own earlier folder again. A kept folder from anything else is a reason to keep: `kept folder already exists: <path> (not from this worktree)`.
+
+**Selecting the target.** `-p`, `-i` and `-t` look up the registry row first. Failing that, they look for a registered git worktree under `.builders/` whose directory name is the argument, or the one directory matching `<protocol>-<id>[-<slug>]` (more than one match refuses and lists them). A worktree found that way is a **left-behind** worktree: the same rule applies, and there is no row to remove. A directory git does not list as a worktree is refused and never deleted. The branch judged is the one git reports checked out in the worktree, never the row's.
+
+**Resuming.** When the worktree is already gone (removed earlier, or by hand), cleanup prunes, judges any remaining local branch by its tip (part 1, waived by `--force`, and "every commit on the remote"), deletes it if that holds, and then removes the row. A lock git still lists for a missing directory is still a hold.
+
+**`--keep-worktree`** evaluates nothing: it stops the session, dismisses held mail, removes the registry row and cleans porch artifacts. The worktree becomes left-behind and stays reachable with `-p`. Its main use is a held worktree whose builder is finished. `--force` has no effect with it. A `shell` builder (no worktree) is stopped and its row removed, as before.
+
+**Exit codes**, as `codev check` uses them:
+- `0` - done: removed and verified, a shell builder, `--keep-worktree`, or a finished resume
+- `1` - kept by the rule, each reason printed
+- `2` - the command failed: bad arguments, an unresolvable target, a refused working directory, invalid configuration, or a removal step that failed after action began. What remains is printed and the registry row stays, so a re-run resumes
+
+**Configuration** (`.codev/config.json` or `.codev/config.local.json`):
+
+| Key | Meaning |
+|-----|---------|
+| `cleanup.keepIgnored` | Ignored-file globs to copy out before removal (replaces the default list above) |
+| `cleanup.integrationPaths` | Machine paths, absolute or starting with `~/`, that may point into a builder worktree. Each is resolved through every symlink; one that resolves into the worktree (or a dangling link whose target text points into it) keeps it. A path that does not exist is not a reason; any other read error keeps the worktree. An invalid value names the key and the file that set it |
+
+```json
+{ "cleanup": { "integrationPaths": ["~/Library/Application Support/com.elgato.StreamDeck/Plugins/com.cluesmith.codev.sdPlugin"] } }
+```
 
 **Examples:**
 
 ```bash
-# Clean up completed builder
+# Remove a finished builder (kept, with reasons, otherwise)
 afx cleanup -p 42
 
-# Force cleanup (may lose work)
+# An abandoned lane: no merged PR needed; uncommitted work, processes and holds still keep it
 afx cleanup -p 42 --force
 
-# Keep untracked files and kept ignored files before the worktree goes
-afx cleanup -i 42 --keep-ignored
+# Deregister a finished builder but keep its worktree (a held one, for instance)
+afx cleanup -p 42 --keep-worktree
 ```
+
+---
+
+### afx hold
+
+Record that a builder worktree is in use, so `afx cleanup` keeps it.
+
+```bash
+afx hold <target> --reason "<text>"
+```
+
+**Options:**
+- `--reason <text>` - Required: why the worktree is in use. 1 to 200 characters, one line, no control characters
+
+**Description:**
+
+Set a hold the moment a worktree becomes load-bearing (a sideload or symlink target, a running service, a bisect), even after its lane is finished. `<target>` resolves exactly as `afx cleanup -p` does, including left-behind worktrees with no registry row; a builder with no worktree is refused. A worktree takes one hold: a second refuses and names the first. To change the reason, unhold and hold again.
+
+A hold is a **git worktree lock**. Its reason is one line of JSON, recording who set it and when:
+
+```json
+{"codevHold":1,"by":"architect:streamdeck","at":"2026-12-04T18:00:00Z","reason":"Elgato sideload target"}
+```
+
+The record lives in git's own administrative directory, so nothing done inside the worktree (`git clean`, `git stash -u`) removes it, `git worktree list` shows the worktree `locked`, and git itself refuses `git worktree remove --force` on it. A lock set any other way (plain `git worktree lock`) is a **foreign hold**: it keeps the worktree the same way and shows as `locked outside Codev: <reason>`.
+
+Holds belong to architects and the human. The setter is `architect:<name>` (the name `afx whoami` resolves) or `human` when no agent identity resolves. A builder or the Site Manager is refused.
+
+`afx status` lists every held worktree under `.builders/`, with or without a registry row, and the owner filters never hide it:
+
+```
+Holds:
+  .builders/pir-1463  by architect:streamdeck  since 2026-12-04 18:00Z  Elgato sideload target
+  .builders/air-1709  locked outside Codev: kept for bisect
+```
+
+No `Holds:` section means no holds; a list that cannot be read prints `Holds: could not be read: <why>`. `afx status --json` carries `holds: [{ worktree, builderId, by, at, reason, foreign }]` (`null` when unreadable) and `holdsError`.
+
+**Exit codes:** `0` held; `1` refused (already held, or a caller who may not hold); `2` failed (an invalid reason, an unresolvable target, a git failure).
+
+---
+
+### afx unhold
+
+Lift a hold.
+
+```bash
+afx unhold <target> [--a-human-explicitly-approved-this]
+```
+
+**Options:**
+- `--a-human-explicitly-approved-this` - Lift a hold someone else set, or a lock set outside Codev, on a human's explicit decision
+
+**Description:**
+
+Only the hold's setter lifts it (the caller's `architect:<name>` or `human` must equal the hold's `by`). Anyone else, and anyone lifting a foreign hold, is refused with the setter named, unless the flag is given. Builders and the Site Manager are refused. The target resolves as for `afx hold`; a lock git still lists for a worktree whose directory is gone can be lifted.
+
+**Exit codes:** `0` lifted; `1` refused (nothing to lift, not the setter); `2` failed.
 
 ---
 

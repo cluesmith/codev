@@ -290,34 +290,77 @@ afx peer limits                 # The limits this Tower enforces, and Codev Clou
 
 ## afx cleanup
 
-Removes a builder's worktree and branch after work is done.
+Removes a finished builder's worktree and local branch, for every protocol. Otherwise keeps
+them and says why.
 
 ```
-afx cleanup [options]
+afx cleanup -p <id> | -i <issue> | -t <task> [options]
 ```
 
 | Flag | Description |
 |------|-------------|
-| `-p, --project <id>` | Builder project ID (no leading zeros: `585` not `0585`) |
+| `-p, --project <id>` | Builder ID (no leading zeros: `585` not `0585`), or a worktree directory under `.builders/` with no registry row |
 | `-i, --issue <number>` | Cleanup bugfix builder by issue number |
 | `-t, --task <id>` | Cleanup task builder (e.g., `task-bEPd`) |
-| `-f, --force` | Force cleanup even if branch not merged |
-| `--keep-ignored` | Before the worktree is removed, copy untracked files and keep-listed ignored files to `~/.agent-farm/kept/<workspace>/<builder-id>/` |
+| `-f, --force` | Waive the merged-PR requirement only (an abandoned lane, a builder that never had a PR) |
+| `--keep-worktree` | Stop the session and remove the registry row; leave the worktree and branches as they are |
+| `--keep-ignored` | No longer needed: the keep list is always copied out. Prints a notice |
 
 ```bash
-afx cleanup -p 585              # Clean up project 585
-afx cleanup -p 585 -f           # Force (unmerged branch)
-afx cleanup -i 42 --keep-ignored   # Keep review outputs, notes, tmp/ before removal
+afx cleanup -p 585                   # Remove if finished; otherwise prints every reason it was kept
+afx cleanup -p 585 -f                # Abandoned lane: no merged PR needed, everything else still checked
+afx cleanup -p 585 --keep-worktree   # Deregister only; worktree and branches stay
 ```
 
-`--keep-ignored` keeps every untracked, non-ignored file plus ignored files matching
-`cleanup.keepIgnored` in `.codev/config.json` (default `codev/projects/**`, `codev/state/**`,
-`.builder-*`, `tmp/**`, `scratch/**`). Dependency and build output (`node_modules`, `dist`,
-virtualenvs, …) and symlinks are never copied. Each copy is checksum-verified. It refuses if the
-kept folder already exists, and any failure stops cleanup before the worktree, branch or builder
-row is removed. Only bugfix and task cleanups remove a worktree; for others it keeps nothing.
+It removes the worktree and local branch only when all four hold:
+
+1. **The PR is merged.** No PR, an open one, one closed unmerged, or one whose state cannot be
+   read all keep the worktree.
+2. **Nothing would be lost:** no uncommitted work beyond spawn's files, every commit on the
+   remote, an `origin` remote to check that against, no initialized submodule. These are
+   `codev check worktree`'s own checks, run with no `check.skip`.
+3. **Nothing uses it:** no process running from it or naming its path (an `afx dev` server, a
+   shell), and no `cleanup.integrationPaths` entry resolving into it.
+4. **No hold is set** (`afx hold`, or any git worktree lock).
+
+If any fails, it changes nothing, prints `Kept <worktree>` with every reason, and exits 1.
+`--force` waives part 1 only. To remove, it stops the builder's own session, checks again,
+copies the keep-list files and spawn's files to `~/.agent-farm/kept/<workspace>/<builder-id>/`
+(checksum-verified), and runs `git worktree remove` without `--force`. **It never deletes the
+remote branch.** Exit codes: `0` removed (also a shell builder, or `--keep-worktree`); `1` kept,
+every reason printed; `2` the command failed: it prints what remains and keeps the registry row,
+so a re-run picks up where it stopped.
+
+The keep list is the ignored files matching `cleanup.keepIgnored` in `.codev/config.json`
+(default `codev/projects/**`, `codev/state/**`, `.builder-*`, `tmp/**`, `scratch/**`).
+Dependency and build output (`node_modules`, `dist`, virtualenvs, …) and symlinks are never
+copied. A kept folder left by another worktree is a reason to keep. `cleanup.integrationPaths`
+lists machine paths (absolute or `~/…`) that may point into a worktree, such as an OS plugin
+folder.
 
 **Note:** `afx cleanup -p` takes the plain number (`585`), not a zero-padded one (`0585`). `afx send` takes the full builder id (`spir-585`) or the bare number.
+
+## afx hold / afx unhold
+
+A hold records "this worktree is in use"; `afx cleanup` keeps a held worktree. Set one the moment
+a worktree becomes load-bearing (a sideload target, a running service), even after its lane is
+finished.
+
+```bash
+afx hold 585 --reason "Elgato sideload target"     # reason required: 1-200 characters, one line
+afx unhold 585                                     # lift a hold you set
+afx unhold 585 --a-human-explicitly-approved-this  # another's hold, or a lock set outside Codev
+```
+
+- The target resolves as `afx cleanup -p` does. A worktree takes one hold: to change the reason,
+  unhold and hold again.
+- Holds belong to architects and the human: a builder, or the Site Manager, is refused. Only the
+  setter lifts a hold; anyone else, and any lock set outside Codev, needs a human's explicit
+  decision.
+- A hold is a git worktree lock, so `git worktree list` shows it `locked` and git refuses
+  `git worktree remove --force` on it. `afx status` lists every hold under `Holds:` (`holds` in
+  `--json`).
+- Exit codes: `0` done; `1` refused (already held, nothing to lift, not the setter); `2` failed.
 
 ## afx status
 
@@ -330,6 +373,8 @@ afx status --json               # Machine-readable (add --activity for the activ
 
 A `Remote messaging` line gives the switch, peers online, and this workspace's mail held for
 release and waiting for a peer. Each builder row shows its live porch **Phase** and the **Gate** it waits at with its age (read from the builder's own worktree `status.yaml`), and **Last active** — time since its terminal last printed (`stopped` = no live session). A field that cannot be read shows `unknown`.
+A `Holds:` section lists every held worktree under `.builders/` (with or without a builder row);
+owner filters never hide it, and no section means no holds.
 
 ## afx whoami
 
