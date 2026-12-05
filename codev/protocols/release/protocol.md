@@ -167,12 +167,20 @@ Use pnpm filters to publish the workspace deps first, then the main package. `pn
 
 ```bash
 # 1. Publish workspace dependencies (skips already-published versions)
-pnpm publish --filter '@cluesmith/codev-core' --filter '@cluesmith/codev-sdk' --filter '@cluesmith/codev-types' --no-git-checks --access public
+pnpm publish --filter '@cluesmith/codev-core' --filter '@cluesmith/codev-sdk' --filter '@cluesmith/codev-types' --no-git-checks --access public              # stable → tag latest
+# OR, for anything going to `next` (an RC, or a candidate with a plain version)
+pnpm publish --filter '@cluesmith/codev-core' --filter '@cluesmith/codev-sdk' --filter '@cluesmith/codev-types' --no-git-checks --access public --tag next
 
-# 2. Publish the main package with the appropriate tag
+# 2. Publish the main package with the same tag
 cd packages/codev && pnpm publish --no-git-checks            # stable → tag latest
 # OR
-cd packages/codev && pnpm publish --tag next --no-git-checks # RC → tag next
+cd packages/codev && pnpm publish --tag next --no-git-checks # RC or candidate → tag next
+```
+
+**All four packages take the same tag.** A publish that names no tag makes that version the package's `latest`. So a candidate with a plain version (3.3.0, 4.0.0) published to `next` must pass `--tag next` for core, sdk and types as well as for the main package, or the three become everyone's default at once. npm also refuses to publish a prerelease version (`4.0.0-rc.1`) without `--tag`. Check after publishing, for each of the four:
+
+```bash
+npm view @cluesmith/codev dist-tags        # and -core, -sdk, -types: `latest` unchanged, `next` at the new version
 ```
 
 **One-time, on the sdk's first npm publish:** enable the published-SDK canary's schedule — uncomment the `schedule:` block in `.github/workflows/sdk-canary.yml` (it ships `workflow_dispatch`-only because the canary has nothing to test against until `@cluesmith/codev-sdk` exists on the registry).
@@ -238,6 +246,7 @@ the notes do not record it.
 | 3.1.x | Jacobean | |
 | 3.2.x | Karnak | |
 | 3.3.x | Luxor | |
+| 4.0.x | Mughal | |
 
 Future releases continue this tradition, drawing from architectural wonders across cultures and eras.
 
@@ -275,8 +284,16 @@ git tag -a v1.7.0-rc.1 -m "v1.7.0-rc.1 - Release candidate"
 git push && git push origin v1.7.0-rc.1
 
 # Publish workspace deps first, then main package (see step 7 above for full details)
-pnpm publish --filter '@cluesmith/codev-core' --filter '@cluesmith/codev-sdk' --filter '@cluesmith/codev-types' --no-git-checks --access public
+pnpm publish --filter '@cluesmith/codev-core' --filter '@cluesmith/codev-sdk' --filter '@cluesmith/codev-types' --no-git-checks --access public --tag next
 cd packages/codev && pnpm publish --tag next --no-git-checks
+```
+
+### A candidate with a plain version
+
+A release can soak on `next` under its final number (3.3.0 and 4.0.0 did): the VS Code Marketplace rejects prerelease suffixes, and the soaked bytes are then the released bytes. Bump with `pnpm bump-version` as for a normal release, publish all four packages with `--tag next` (step 7), mark the GitHub release as a pre-release, and hold the extension's Marketplace and Open VSX publish until promotion: a version can be published there only once. Promote by moving the tag, with no new publish:
+
+```bash
+for p in codev codev-core codev-sdk codev-types; do npm dist-tag add @cluesmith/$p@X.Y.Z latest; done
 ```
 
 ### RC → Stable Promotion
