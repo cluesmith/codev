@@ -18,7 +18,7 @@ import {
   getPhaseConfig,
   getNextPhase,
   getPhaseGate,
-  phaseReviewGate,
+  currentPhaseReviewGate,
   isPhased,
   isBuildVerify,
   getBuildConfig,
@@ -561,7 +561,7 @@ async function handleBuildVerify(
     // accepts only gates it finds there, and porch pending / the dashboard read them from there.
     // Emitting the name without recording it left a gate nobody could approve (#836).
     if (consultMode === 'parent') {
-      const reviewGate = phaseReviewGate(state.current_plan_phase || state.phase);
+      const reviewGate = currentPhaseReviewGate(protocol, state);
       const gateStatus = state.gates[reviewGate];
       if (gateStatus?.status === 'approved') {
         return await handleVerifyApproved(workspaceRoot, projectId, state, protocol, statusPath, [], resolver);

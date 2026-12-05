@@ -40,6 +40,7 @@ import {
   getPhaseGate,
   PHASE_REVIEW_GATE_PREFIX,
   phaseReviewGate,
+  currentPhaseReviewGate,
   isPhased,
   isBuildVerify,
   getVerifyConfig,
@@ -533,8 +534,18 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
     if (consultMode === 'none') {
       console.log(chalk.dim('  (consultation skipped — configured: none)'));
     } else if (consultMode === 'parent') {
-      // "parent" mode: verification is handled by architect gate, not review files
-      console.log(chalk.dim('  (consultation delegated to architect — configured: parent)'));
+      // "parent" mode: the architect's review gate stands in for review files and is enforced the
+      // same way. Passing it unapproved skips the review the mode exists for, and strands the
+      // gate pending where porch pending and the dashboard keep showing it (#836).
+      const reviewGate = currentPhaseReviewGate(protocol, state);
+      if (state.gates[reviewGate]?.status !== 'approved') {
+        console.log('');
+        console.log(chalk.red('ARCHITECT REVIEW REQUIRED'));
+        console.log(`\n  Gate ${reviewGate} is not approved (porch.consultation: "parent").`);
+        console.log(`\n  Run: porch next ${state.id} (to request it)`);
+        process.exit(1);
+      }
+      console.log(chalk.dim(`  (architect review ${reviewGate} approved — configured: parent)`));
     } else {
       // Normal mode: check for review files from effective models
       const projectDir = getProjectDir(workspaceRoot, state.id, state.title);

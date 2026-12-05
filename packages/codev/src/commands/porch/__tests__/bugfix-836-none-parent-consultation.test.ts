@@ -147,6 +147,10 @@ describe('porch.consultation "none" on a per-plan-phase protocol (#836)', () => 
     // The mode may be set under byProtocol / modelsByType, not only `models` (#836).
     expect(response.tasks?.[0].description).toContain('porch.consultation');
     expect(response.tasks?.[0].description).not.toContain('porch.consultation.models');
+
+    // ...and the task leads somewhere: `done` requests the phase's own gate.
+    await done(root, PROJECT_ID);
+    expect(readState(root).gates['spec-approval']?.requested_at).toBeTruthy();
   });
 
   it('a once phase behaves as before', async () => {
@@ -192,16 +196,47 @@ describe('porch.consultation "parent" on a per-plan-phase protocol (#836)', () =
     expect(readState(root).current_plan_phase).toBe('phase_a');
   });
 
-  it('done does not advance past an unapproved review', async () => {
+  it('done refuses to pass an unapproved review on a plan phase', async () => {
     writeState(root, implementState('phase_a'));
 
     await done(root, PROJECT_ID);
     await next(root, PROJECT_ID);
-    await done(root, PROJECT_ID);
+    await expect(done(root, PROJECT_ID)).rejects.toThrow('process.exit(1)');
     const response = await next(root, PROJECT_ID);
 
     expect(response.status).toBe('gate_pending');
     expect(readState(root).current_plan_phase).toBe('phase_a');
+  });
+
+  it('done refuses to request a phase\'s own gate before its review is approved', async () => {
+    writeState(root, baseState({ phase: 'specify', build_complete: true }));
+
+    // Even before `next` has opened the review gate, `done` cannot route around it.
+    await expect(done(root, PROJECT_ID)).rejects.toThrow('process.exit(1)');
+    await next(root, PROJECT_ID);
+    await expect(done(root, PROJECT_ID)).rejects.toThrow('process.exit(1)');
+
+    const output = logSpy.mock.calls.map(c => c.join(' ')).join('\n');
+    expect(output).toContain('ARCHITECT REVIEW REQUIRED');
+    expect(readState(root).gates['spec-approval']).toBeUndefined();
+
+    await approve(root, PROJECT_ID, 'phase-review-specify', true);
+    await done(root, PROJECT_ID);
+    expect(readState(root).gates['spec-approval']?.requested_at).toBeTruthy();
+  });
+
+  it('names a non-phased phase\'s gate after the phase, not a leftover current_plan_phase', async () => {
+    writeState(root, baseState({
+      phase: 'review',
+      build_complete: true,
+      current_plan_phase: 'phase_b',
+      gates: { 'phase-review-phase_b': { status: 'approved', approved_at: '2026-01-02T00:00:00.000Z' } },
+    }));
+
+    const response = await next(root, PROJECT_ID);
+
+    expect(response.status).toBe('gate_pending');
+    expect(response.gate).toBe('phase-review-review');
   });
 
   it('porch approve accepts the gate, and next then advances one plan phase', async () => {
@@ -279,5 +314,15 @@ describe('porch.consultation "parent" on a per-plan-phase protocol (#836)', () =
     expect(state.gates['phase-review-phase_a']).toBeUndefined();
     expect(state.current_plan_phase).toBe('phase_b');
     expect(state.build_complete).toBe(false);
+  });
+
+  it('skip-phase keeps a review the architect already approved', async () => {
+    writeState(root, implementState('phase_a', {
+      gates: { 'phase-review-phase_a': { status: 'approved', approved_at: '2026-01-02T00:00:00.000Z' } },
+    }));
+
+    await skipPhase(root, PROJECT_ID, 'phase_a', 'dropped by owner', true);
+
+    expect(readState(root).gates['phase-review-phase_a']?.status).toBe('approved');
   });
 });
