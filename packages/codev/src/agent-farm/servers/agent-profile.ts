@@ -1,0 +1,145 @@
+/**
+ * What identifies the app an agent's terminal runs, for the mailbox's render gate (Issue #2083):
+ * the sources a live session offers to {@link resolveAgentProfile}, and the warning for an agent
+ * whose mail will be held `no-profile`.
+ *
+ * Free of Tower's registries on purpose: the launch sites that warn (architect launch, which
+ * `tower-terminals` imports, and the Site Manager) must not import the mailbox wiring that
+ * imports them.
+ */
+
+import { loadConfig, loadMachineConfig, type CodevConfig } from '../../lib/config.js';
+import {
+  buildContextFsPort,
+  harnessFromLaunchScript,
+  harnessInvokedIn,
+  type ContextFsPort,
+} from '../commands/reset/context.js';
+import type { MailScope } from '../db/mailbox.js';
+import { expandEnvVars } from '../utils/config.js';
+import {
+  configuredHarnessIn,
+  heldMailNotice,
+  type AgentProfileSources,
+  type ConfiguredAgentKind,
+} from './gate-profiles.js';
+
+type LogFn = (level: 'INFO' | 'ERROR' | 'WARN', message: string) => void;
+
+/**
+ * The shared node-fs adapter for {@link ContextFsPort}.
+ *
+ * Was a hand-rolled copy — one of three identical ones. A stub in any copy
+ * silently nulls the porch context for that path, and a regression test can only
+ * observe the copy it imports, so the implementations are now one.
+ */
+const NODE_FS_PORT: ContextFsPort = buildContextFsPort();
+
+/** The parts of a live session that say what it runs. A `PtySession` satisfies it. */
+export interface SessionIdentity {
+  readonly command: string;
+  readonly launchArgs: string[];
+  readonly cwd: string;
+}
+
+/**
+ * Which agent a session serves, for the config tier of profile resolution: the kind decides
+ * which `shell.*Harness` setting names its harness, the scope which config holds it. A `null`
+ * kind (a plain shell) has no such setting.
+ */
+export interface SessionAgent {
+  kind: ConfiguredAgentKind | null;
+  scope: MailScope;
+}
+
+/**
+ * The harness the owner's config names for an agent, read at each resolution so a setting added
+ * while mail is held takes effect on the next delivery pass, with no restart. A config that
+ * cannot be read identifies nothing: the mail holds `no-profile`, the fail-safe direction, and
+ * the launch that reads the same config reports the error itself.
+ */
+function configuredHarnessFor(agent: SessionAgent | undefined): string | null {
+  if (!agent?.kind) return null;
+  try {
+    if (agent.kind === 'site-manager') return configuredHarnessIn(loadMachineConfig(), agent.kind);
+    return agent.scope === null ? null : configuredHarnessIn(loadConfig(agent.scope), agent.kind);
+  } catch {
+    return null;
+  }
+}
+
+/** The sources a live session offers: its command, its launch script, its agent's configured harness. */
+export function sessionProfileSources(session: SessionIdentity, agent: SessionAgent | undefined): AgentProfileSources {
+  return {
+    command: session.command,
+    args: session.launchArgs,
+    scriptHarness: () => harnessFromLaunchScript(NODE_FS_PORT, session.cwd),
+    configuredHarness: () => configuredHarnessFor(agent),
+  };
+}
+
+/**
+ * Say once, as an agent starts, that its mail will be held `no-profile` and which setting fixes
+ * it: a Tower log warning, and the line returned for the caller to show the person who started
+ * it. `null` when its mail can be delivered.
+ */
+export function warnIfMailWillBeHeld(
+  log: LogFn,
+  session: SessionIdentity | null | undefined,
+  agent: SessionAgent & { kind: ConfiguredAgentKind },
+  who: string,
+): string | null {
+  if (!session) return null;
+  // A builder's terminal runs its launch script under a shell, never the harness: name the script.
+  const shown = agent.kind === 'builder' ? `its launch script (${BUILDER_LAUNCH_SCRIPT})` : undefined;
+  const notice = heldMailNotice(agent.kind, who, sessionProfileSources(session, agent), shown);
+  if (notice) log('WARN', `[mailbox] ${notice}`);
+  return notice;
+}
+
+const BUILDER_LAUNCH_SCRIPT = '.builder-start.sh';
+
+/** A configured command line's command: the first word, as Tower launches it. */
+/** A configured command as the launch side runs it: joined, with environment variables expanded. */
+function commandLine(line: string | string[] | undefined, fallback: string): string {
+  const joined = Array.isArray(line) ? line.join(' ') : line;
+  return expandEnvVars(joined ?? '').trim() || fallback;
+}
+
+function commandOf(line: string | string[] | undefined, fallback: string): string {
+  return commandLine(line, fallback).split(/\s+/)[0];
+}
+
+/**
+ * What `codev doctor` reports (Issue #2083): the start notice for each configured agent whose
+ * mail the mailbox will hold `no-profile`, read from the persisted config as doctor's other shell
+ * checks are (no CLI or environment overrides). `workspace` is the project's merged config and
+ * `machine` the machine config the Site Manager reads; the Site Manager is skipped when off.
+ *
+ * Each agent is described by the sources its running terminal will offer: an architect or the
+ * Site Manager runs its command's first word directly; a builder's terminal runs its launch script,
+ * which identifies only a harness named exactly in command position.
+ */
+export function configuredMailNotices(workspace: CodevConfig, machine: CodevConfig): string[] {
+  const notices: Array<string | null> = [];
+  const architect = commandOf(workspace.shell?.architect, 'claude');
+  notices.push(heldMailNotice('architect', 'the architect', {
+    command: architect,
+    scriptHarness: () => null,
+    configuredHarness: () => configuredHarnessIn(workspace, 'architect'),
+  }));
+  const builder = commandLine(workspace.shell?.builder, 'claude');
+  notices.push(heldMailNotice('builder', 'builders', {
+    command: BUILDER_LAUNCH_SCRIPT,
+    scriptHarness: () => harnessInvokedIn(builder),
+    configuredHarness: () => configuredHarnessIn(workspace, 'builder'),
+  }, `"${commandOf(builder, 'claude')}"`));
+  if (machine.siteManager?.enabled !== false) {
+    notices.push(heldMailNotice('site-manager', 'the Site Manager', {
+      command: commandOf(machine.shell?.siteManager ?? machine.shell?.architect, 'claude'),
+      scriptHarness: () => null,
+      configuredHarness: () => configuredHarnessIn(machine, 'site-manager'),
+    }));
+  }
+  return notices.filter((n): n is string => n !== null);
+}

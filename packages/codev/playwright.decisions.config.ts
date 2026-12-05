@@ -1,10 +1,11 @@
 /**
- * Playwright configuration for the Decisions tab suite (Spec 1819) alone.
+ * Playwright configuration for the Decisions tab suite (Spec 1819) and the workspace SVG suite
+ * (#2084), and nothing else.
  *
- * The suite writes files, so it never touches the repository workspace: it runs without the
+ * Both suites write files, so they never touch the repository workspace: they run without the
  * default config's global setup (which activates the repository workspace on the test Tower and
- * starts an architect shell there) and drives only throwaway `mkdtemp` workspaces, which need
- * no activation. The default config ignores the suite, so it runs only through this file.
+ * starts an architect shell there) and drive only throwaway `mkdtemp` workspaces, which need
+ * no activation. The default config ignores both, so they run only through this file.
  *
  * Run:
  *   TOWER_TEST_PORT=14101 CODEV_AGENT_FARM_DIR="$(mktemp -d)" SHELLPER_SOCKET_DIR="$(mktemp -d)" \
@@ -12,7 +13,7 @@
  */
 
 import { defineConfig } from '@playwright/test';
-import base, { DECISIONS_SUITE } from './playwright.config.js';
+import base, { DECISIONS_SUITE, WORKSPACE_SVG_SUITE } from './playwright.config.js';
 
 // The Tower this config starts must share nothing with a live one, so refuse before it starts:
 //   TOWER_TEST_PORT      — not 4100, the live Tower's port.
@@ -32,7 +33,7 @@ for (const name of ['CODEV_AGENT_FARM_DIR', 'SHELLPER_SOCKET_DIR']) {
 
 export default defineConfig({
   ...base,
-  testMatch: DECISIONS_SUITE,
+  testMatch: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE],
   testIgnore: [],
   globalSetup: undefined,
   // Always start a fresh Tower with the environment checked above. A server already listening on

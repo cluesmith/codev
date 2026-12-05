@@ -168,8 +168,11 @@ export interface DeliveredBroadcast {
 export interface DeliveryPorts {
   /** The currently-live session for an agent, or null when no PTY is live (→ held `no-live-pty`). */
   getSessionForAgent(scope: MailScope, toAgent: string): DeliverySession | null;
-  /** The classifier profile for a session (incl. wrapped-launch resolution), or null (→ held `no-profile`). */
-  resolveProfile(session: DeliverySession): GateProfile | null;
+  /**
+   * The classifier profile for a session (incl. wrapped-launch resolution, and the harness the
+   * owner's config names for the agent addressed — Issue #2083), or null (→ held `no-profile`).
+   */
+  resolveProfile(session: DeliverySession, scope: MailScope, toAgent: string): GateProfile | null;
   /**
    * The render-gate: classify the session's CURRENT screen against a profile (Spec 1313
    * render-gate round 2). The live binding reads the session's persistent {@link SessionScreen}
@@ -923,7 +926,7 @@ export async function deliverAgentMail(
   const session = ports.getSessionForAgent(workspacePath, toAgent);
   if (!session) return hold('no-live-pty');
 
-  const profile = ports.resolveProfile(session);
+  const profile = ports.resolveProfile(session, workspacePath, toAgent);
   if (!profile) return hold('no-profile');
 
   /** {@link hold} for the input-settle case, carrying the drainer's one-shot re-drain delay. */

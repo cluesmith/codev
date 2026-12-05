@@ -60,6 +60,8 @@ export async function start(options: StartOptions = {}): Promise<void> {
   if (result.adopted) {
     logger.info('Workspace auto-adopted (codev/ directory created)');
   }
+  // Issue #2083: an architect Tower cannot identify will have its mail held.
+  for (const notice of result.mailNotices ?? []) logger.warn(notice);
 
   // Get workspace URL from tower
   const workspaceUrl = client.getWorkspaceUrl(workspacePath);

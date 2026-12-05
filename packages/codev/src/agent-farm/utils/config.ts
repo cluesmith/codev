@@ -216,7 +216,7 @@ function loadUserConfig(workspaceRoot: string): UserConfig | null {
  * Expand environment variables in a string
  * Supports ${VAR} and $VAR syntax
  */
-function expandEnvVars(str: string): string {
+export function expandEnvVars(str: string): string {
   return str.replace(/\$\{([^}]+)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (match, braced, unbraced) => {
     const varName = braced || unbraced;
     return process.env[varName] || '';

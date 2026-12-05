@@ -124,3 +124,57 @@ describe('the dashboard\'s own host', () => {
     expect(call(1).init.headers).toEqual({ 'Content-Type': 'application/json', [TOWER_KEY_HEADER]: 'page-key' });
   });
 });
+
+// #2084: a workspace image is never opened as a page itself. An object URL is the dashboard's
+// origin, where an SVG would run its scripts as the dashboard; an SVG's data: URL is one no page
+// can open. Either is shown on a page holding only an `<img>` of it.
+describe('the full-size image page (#2084)', () => {
+  const SVG_DATA_URL = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg"/>')}`;
+  let opened: string[];
+  let pages: Blob[];
+
+  beforeEach(() => {
+    opened = [];
+    pages = [];
+    vi.spyOn(window, 'open').mockImplementation((url) => { opened.push(String(url)); return null; });
+    // jsdom has no object URLs.
+    Object.assign(URL, {
+      createObjectURL: vi.fn((blob: Blob) => { pages.push(blob); return `blob:http://dashboard.test/${pages.length}`; }),
+      revokeObjectURL: vi.fn(),
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** The `<img>` sources on the one page opened. */
+  async function imagesOnOpenedPage(): Promise<string[]> {
+    expect(opened).toEqual(['blob:http://dashboard.test/1']);
+    expect(pages[0].type).toBe('text/html');
+    // jsdom's Blob has no text().
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.readAsText(pages[0]);
+    });
+    const page = new DOMParser().parseFromString(text, 'text/html');
+    expect(page.querySelectorAll('script')).toHaveLength(0);
+    return [...page.querySelectorAll('img')].map((img) => img.getAttribute('src') ?? '');
+  }
+
+  it('shows an SVG from its data: URL on a page holding only an <img> of it', async () => {
+    dashboardDecisionsHost.showImage!({ src: SVG_DATA_URL, alt: 'Stacked' });
+    expect(await imagesOnOpenedPage()).toEqual([SVG_DATA_URL]);
+  });
+
+  it('shows another workspace image from its object URL the same way', async () => {
+    dashboardDecisionsHost.showImage!({ src: 'blob:http://dashboard.test/shot', alt: 'Shot' });
+    expect(await imagesOnOpenedPage()).toEqual(['blob:http://dashboard.test/shot']);
+  });
+
+  it('opens nothing for a data: URL of any other kind', () => {
+    dashboardDecisionsHost.showImage!({ src: 'data:text/html;base64,PHNjcmlwdD4=', alt: 'page' });
+    expect(opened).toEqual([]);
+  });
+});

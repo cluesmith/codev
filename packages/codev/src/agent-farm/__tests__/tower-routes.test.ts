@@ -181,13 +181,19 @@ vi.mock('../db/index.js', async (importActual) => ({
   getDb: () => sendDbHolder.db,
 }));
 
-vi.mock('../servers/tower-utils.js', () => ({
-  isRateLimited: vi.fn(() => false),
-  normalizeWorkspacePath: (p: string) => p,
-  getLanguageForExt: (ext: string) => ext,
-  getMimeTypeForFile: () => 'application/octet-stream',
-  serveStaticFile: vi.fn(() => false),
-}));
+// The headers a workspace file's bytes carry are the real ones (#2084): they are what the routes are
+// tested for.
+vi.mock('../servers/tower-utils.js', async (importActual) => {
+  const actual = await importActual<typeof import('../servers/tower-utils.js')>();
+  return {
+    isRateLimited: vi.fn(() => false),
+    normalizeWorkspacePath: (p: string) => p,
+    getLanguageForExt: (ext: string) => ext,
+    getMimeTypeForFile: actual.getMimeTypeForFile,
+    workspaceFileHeaders: actual.workspaceFileHeaders,
+    serveStaticFile: vi.fn(() => false),
+  };
+});
 
 // Keep the REAL request-auth helpers (CORS allowlist, key comparison, public-route
 // list) under test; only stub isRequestAllowed so route tests need not thread a
@@ -1893,6 +1899,69 @@ describe('tower-routes', () => {
       await handleRequest(req, res, makeCtx());
 
       expect(statusCode()).toBe(400);
+    });
+  });
+
+  // =========================================================================
+  // Workspace file bytes: nosniff and a sandboxing content policy (#2084)
+  // =========================================================================
+
+  describe('workspace file bytes (#2084)', () => {
+    let workspace: string;
+    let encoded: string;
+    const tabs = new Map<string, { id: string; path: string }>();
+    const FILES: Record<string, { type: string; bytes: Buffer }> = {
+      'evil.svg': { type: 'image/svg+xml', bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>') },
+      'pic.png': { type: 'image/png', bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) },
+      'doc.pdf': { type: 'application/pdf', bytes: Buffer.from('%PDF-1.4\n%%EOF\n') },
+      'note.txt': { type: 'text/plain', bytes: Buffer.from('<html><script>alert(1)</script></html>') },
+    };
+
+    beforeEach(() => {
+      workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tower-routes-2084-')));
+      encoded = Buffer.from(workspace).toString('base64url');
+      tabs.clear();
+      for (const [name, file] of Object.entries(FILES)) {
+        fs.writeFileSync(path.join(workspace, name), file.bytes);
+        tabs.set(name, { id: `tab-${name}`, path: path.join(workspace, name) });
+      }
+      mockGetWorkspaceTerminalsEntry.mockReturnValue({
+        architects: new Map(),
+        shells: new Map(),
+        builders: new Map(),
+        fileTabs: new Map([...tabs.values()].map((tab) => [tab.id, tab])),
+      });
+    });
+
+    afterEach(() => {
+      fs.rmSync(workspace, { recursive: true, force: true });
+    });
+
+    /** Every route that sends a workspace file's bytes with a type taken from the file's name. */
+    const ROUTES: Array<[string, (tabId: string) => string]> = [
+      ['GET /api/file/<tab>/raw', (tabId) => `api/file/${tabId}/raw`],
+      ...['image', 'video', 'model', 'pdf'].map((sub): [string, (tabId: string) => string] => [
+        `GET /api/annotate/<tab>/api/${sub}`,
+        (tabId) => `api/annotate/${tabId}/api/${sub}`,
+      ]),
+    ];
+
+    describe.each(ROUTES)('%s', (_name, route) => {
+      it.each(Object.keys(FILES))('serves %s with nosniff and a sandboxing content policy', async (name) => {
+        const req = makeReq('GET', `/workspace/${encoded}/${route(tabs.get(name)!.id)}`);
+        const { res, statusCode, headers, body } = makeRes();
+        await handleRequest(req, res, makeCtx());
+
+        expect(statusCode()).toBe(200);
+        expect(body()).toBe(FILES[name].bytes.toString());
+        expect(headers()).toMatchObject({
+          'Content-Type': FILES[name].type,
+          'Content-Length': FILES[name].bytes.length,
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+          'Cache-Control': 'no-cache',
+        });
+      });
     });
   });
 

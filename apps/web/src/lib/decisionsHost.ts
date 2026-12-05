@@ -20,16 +20,16 @@ function openInNewTab(url: string) {
 }
 
 /**
- * Open an image full size in a new tab. A workspace image is a blob of the dashboard's origin,
- * so it is shown on a page holding only an `<img>` of it: an SVG opened as a document itself
- * would run its scripts as the dashboard.
+ * Open an image full size in a new tab. A workspace image is shown on a page holding only an
+ * `<img>` of it: an object URL is of the dashboard's origin, so an image opened from it as a
+ * document could run scripts as the dashboard, and a page cannot open an SVG's `data:` URL (#2084).
  */
 function openFullSize({ src, alt }: { src: string; alt: string }) {
   if (EXTERNAL_LINK_RE.test(src)) {
     openInNewTab(src);
     return;
   }
-  if (!src.startsWith('blob:')) return;
+  if (!src.startsWith('blob:') && !src.startsWith('data:image/svg+xml;')) return;
   const page = document.implementation.createHTMLDocument(alt || 'Image');
   const full = page.createElement('img');
   full.alt = alt;

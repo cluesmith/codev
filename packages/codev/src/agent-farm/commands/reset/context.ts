@@ -436,7 +436,18 @@ export function harnessFromLaunchScript(
 ): string | null {
   const content = fs.read(join(worktree, '.builder-start.sh'));
   if (content === null) return null;
+  return harnessInvokedIn(content, customHarnesses);
+}
 
+/**
+ * The first harness a shell script invokes in command position, or null. A builder's launch
+ * script runs its `shell.builder` command, so this is also what that command alone identifies
+ * (Issue #2083: `codev doctor` reads a configured command through it).
+ */
+export function harnessInvokedIn(
+  script: string,
+  customHarnesses?: Record<string, CustomHarnessConfig>,
+): string | null {
   // Custom names first: a project may define a custom harness whose name
   // contains a builtin's (e.g. "claude-experimental"), and the more specific
   // match is the right one.
@@ -445,7 +456,7 @@ export function harnessFromLaunchScript(
     ...Object.keys(BUILTIN_HARNESSES),
   ]);
 
-  for (const line of content.split('\n')) {
+  for (const line of script.split('\n')) {
     const command = commandNameOf(line);
     if (command && names.has(command)) return command;
   }

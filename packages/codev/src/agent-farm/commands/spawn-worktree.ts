@@ -749,6 +749,8 @@ export async function createPtySession(
   if (!terminal) {
     throw new Error('Failed to create PTY session: tower returned null');
   }
+  // Issue #2083: Tower cannot identify this builder's app, so its mail will be held.
+  if (terminal.mailNotice) logger.warn(terminal.mailNotice);
 
   return { terminalId: terminal.id };
 }

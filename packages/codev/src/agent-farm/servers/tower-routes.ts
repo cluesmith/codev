@@ -61,7 +61,7 @@ import {
   isRateLimited,
   normalizeWorkspacePath,
   getLanguageForExt,
-  getMimeTypeForFile,
+  workspaceFileHeaders,
   serveStaticFile,
   persistableCommand,
   logSessionIdentity,
@@ -126,7 +126,8 @@ import {
 } from '../utils/message-format.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 import { writeMessageToSession, writeEscapeToSession, writeStrategyForApp } from './message-write.js';
-import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession } from './mailbox-wiring.js';
+import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf } from './mailbox-wiring.js';
+import { warnIfMailWillBeHeld } from './agent-profile.js';
 import { deliverAgentMailSerialized, scopeLabel, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
 import { deliverCronMail, CRON_SENDER, type CronDeliveryResult } from './cron-delivery.js';
 import {
@@ -1080,7 +1081,12 @@ async function handleAddArchitect(
       workspace: workspacePath,
     });
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: true, name: result.name, terminalId: result.terminalId }));
+    res.end(JSON.stringify({
+      success: true,
+      name: result.name,
+      terminalId: result.terminalId,
+      ...(result.mailNotice ? { mailNotice: result.mailNotice } : {}),
+    }));
   } else {
     // Distinguish "workspace not active" (404) from validation errors (400).
     const status = result.error?.includes('not running') ? 404 : 400;
@@ -1323,7 +1329,7 @@ async function handleWorkspaceAction(
     const result = await launchInstance(workspacePath);
     if (result.success) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, adopted: result.adopted }));
+      res.end(JSON.stringify({ success: true, adopted: result.adopted, ...(result.mailNotices ? { mailNotices: result.mailNotices } : {}) }));
     } else {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: false, error: result.error }));
@@ -1499,8 +1505,13 @@ async function handleTerminalCreate(
       }
     }
 
+    // Issue #2083: a builder whose mail will be held `no-profile` is told so once, at its start:
+    // in Tower's log, and in this answer for `afx spawn` to show the person who started it.
+    const mailNotice = workspacePath && termType === 'builder' && roleId
+      ? warnIfMailWillBeHeld(ctx.log, manager.getSession(info.id), { kind: 'builder', scope: normalizeWorkspacePath(workspacePath) }, `builder ${roleId}`)
+      : null;
     res.writeHead(201, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ...info, wsPath: `/ws/terminal/${info.id}`, persistent }));
+    res.end(JSON.stringify({ ...info, wsPath: `/ws/terminal/${info.id}`, persistent, ...(mailNotice ? { mailNotice } : {}) }));
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     ctx.log('ERROR', `Failed to create terminal: ${message}`);
@@ -3135,7 +3146,12 @@ async function handleSend(
           formattedMessage,
           noEnter,
           100,
-          writeStrategyForApp(resolveProfileForSession(session)?.app),
+          writeStrategyForApp(
+            resolveProfileForSession(session, {
+              kind: agentKindOf(result.workspacePath, toAgent),
+              scope: result.workspacePath,
+            })?.app,
+          ),
         );
       },
       undefined,
@@ -4518,12 +4534,7 @@ function handleWorkspaceFileRaw(
 
   try {
     const data = fs.readFileSync(tab.path);
-    const mimeType = getMimeTypeForFile(tab.path);
-    res.writeHead(200, {
-      'Content-Type': mimeType,
-      'Content-Length': data.length,
-      'Cache-Control': 'no-cache',
-    });
+    res.writeHead(200, { ...workspaceFileHeaders(tab.path, data.length), 'Cache-Control': 'no-cache' });
     res.end(data);
   } catch (err) {
     ctx.log('ERROR', `GET /api/file/:id/raw failed: ${(err as Error).message}`);
@@ -4913,12 +4924,7 @@ function handleWorkspaceAnnotate(
   if (req.method === 'GET' && (subRoute === 'api/image' || subRoute === 'api/video' || subRoute === 'api/model' || subRoute === 'api/pdf')) {
     try {
       const data = fs.readFileSync(filePath);
-      const mimeType = getMimeTypeForFile(filePath);
-      res.writeHead(200, {
-        'Content-Type': mimeType,
-        'Content-Length': data.length,
-        'Cache-Control': 'no-cache',
-      });
+      res.writeHead(200, { ...workspaceFileHeaders(filePath, data.length), 'Cache-Control': 'no-cache' });
       res.end(data);
     } catch (err) {
       ctx.log('ERROR', `GET /api/annotate/:id/${subRoute} failed: ${(err as Error).message}`);

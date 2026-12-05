@@ -75,11 +75,11 @@ vi.mock('../servers/tower-messages.js', () => ({
   isResolveError: vi.fn(() => false),
 }));
 
-vi.mock('../servers/tower-utils.js', () => ({
+vi.mock('../servers/tower-utils.js', async (importActual) => ({
   isRateLimited: vi.fn(() => false),
   normalizeWorkspacePath: (p: string) => p,
   getLanguageForExt: (ext: string) => ext,
-  getMimeTypeForFile: () => 'application/octet-stream',
+  workspaceFileHeaders: (await importActual<typeof import('../servers/tower-utils.js')>()).workspaceFileHeaders,
   serveStaticFile: vi.fn(() => false),
 }));
 
