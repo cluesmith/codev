@@ -1,7 +1,7 @@
 id: '1448'
 title: afx-cleanup-gate-worktree-bran
 protocol: spir
-phase: review
+phase: verify
 plan_phases:
   - id: hold
     title: 'Hold: afx hold / afx unhold, git worktree lock record, afx status Holds'
@@ -43,10 +43,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-04T18:38:24.428Z'
-updated_at: '2026-12-05T19:52:33.139Z'
+updated_at: '2026-12-05T19:52:42.312Z'
 force_advanced:
   phase: plan
   iteration: 1
