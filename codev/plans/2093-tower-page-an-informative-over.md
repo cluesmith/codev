@@ -11,8 +11,9 @@ same commit as this plan, as follows:
 
 1. **Figures through Codev Cloud.** The rule that withheld tokens, time and quota through Codev
    Cloud's tunnel is dropped: R9, R10 (`usageWithheld` becomes `usageReason`, used only under a
-   test), R3's "shown on this machine only", the success criterion, test scenarios 12 and 17, the
-   risk row and Open Question 1. The figures stay off `GET /api/site` and `afx site`.
+   test), R3's "shown on this machine only", the success criterion, the risk row and Open
+   Question 1. Test scenarios 12 and 17 now check that the read and the page are the same through
+   the tunnel marker and the Codev Cloud prefix as locally. The figures stay off `GET /api/site` and `afx site`.
 2. **Page order.** Machine, Decisions, Harnesses (quota), Workspaces: new R0, R1, the drawing, the
    owner's point 1 and the first success criterion.
 3. **The owner's time (R4) stands**, unchanged.
@@ -168,8 +169,9 @@ Workspaces block (R3) has no stopped count and gains the table's Workspace and A
 - `site.css`: table styles, scoped to `.codev-site`.
 - Every other file whose text says "team", found by
   `git grep -n -i "\bteams\?\b" -- apps/web/src/site apps/web/src/pane packages/codev/templates`.
-  Today that is `SiteView.tsx`, `siteActions.ts`, `siteTree.ts`, `siteOrder.ts`, `siteInput.ts`,
-  `SiteTreeView.tsx`, `pane/main.tsx` and `pane/paneApi.tsx`, comments included.
+  Today that is `SiteView.tsx`, `SiteParts.tsx`, `siteActions.ts`, `siteTree.ts`, `siteOrder.ts`,
+  `siteInput.ts`, `SiteTreeView.tsx`, `site.css`, `pane/main.tsx` and `pane/paneApi.tsx`, comments
+  included.
 
 **Page:** `packages/codev/templates/tower.html`: the `SITE_NOUN` twin, the tab label, the escape
 hatch's lists, the Machine tab's text and the Add form's text.
@@ -178,12 +180,15 @@ hatch's lists, the Machine tab's text and the Add form's text.
 
 - `packages/codev/playwright.config.ts`: add `'**/spec-2093-*.test.ts'` to `SITE_MANAGER_SUITE`,
   so `dashboard-e2e.yml`'s site-manager job runs the new suite.
-- New: `packages/codev/src/agent-farm/__tests__/e2e/spec-2093-overview.test.ts`.
+- New: `packages/codev/src/agent-farm/__tests__/e2e/spec-2093-overview.test.ts`. It runs
+  against the existing site-manager Tower in this phase; Phase 3 moves it to its own Tower
+  (below, "Test isolation in the browser suites").
 
 **Tests that name the noun or the old order:**
 
 - `apps/web/__tests__/site/`: `siteNoun.test.ts`, `overview.test.ts`, `SiteView.test.tsx`,
-  `SiteTreeView.test.tsx`, `siteActions.test.ts`, `paneBundle.test.ts`.
+  `SiteViewBoundaries.test.tsx`, `SiteTreeView.test.tsx`, `siteActions.test.ts`,
+  `paneBundle.test.ts`.
 - `packages/codev/src/agent-farm/__tests__/spec-2045-tower-page.test.ts` (the twin check).
 - `e2e/spec-2045-site-view.test.ts` and `e2e/spec-2041-*.test.ts`, wherever they name "Teams".
 
@@ -220,8 +225,10 @@ hatch's lists, the Machine tab's text and the Add form's text.
   - no visible "team" on any tab;
   - the block order;
   - each table row's link landing on its Workspaces-tab row.
-- [ ] `pnpm build` and `pnpm test` pass (root). The site-manager Playwright suite passes locally
-      with `TOWER_TEST_PORT` set.
+- [ ] `pnpm build`, `pnpm test` (root: `@cluesmith/codev`) and
+      `pnpm --filter @cluesmith/codev-web test` pass; every phase's acceptance includes both test
+      commands, since the root script runs only `@cluesmith/codev`'s suites. The site-manager
+      Playwright suite passes locally with `TOWER_TEST_PORT` set.
 
 #### Test Plan
 
@@ -280,7 +287,8 @@ version and the warnings stay as words.
 - `apps/web/src/site/OverviewView.tsx`: the Machine block (two charts, then the machine line's
   disk, version and warnings; the harness figures stay on the line until Phase 3).
 - `apps/web/src/site/MachineLineView.tsx` and `machineLine.ts`: the line without load and memory,
-  which are now charted.
+  which are now charted. `apps/web/__tests__/site/machineLine.test.ts` (its load and memory
+  assertions), `SiteView.test.tsx` and `SiteViewBoundaries.test.tsx` change with them.
 
 **Docs:**
 
@@ -297,6 +305,8 @@ version and the warnings stay as words.
 
 #### Acceptance Criteria
 
+- [ ] The sampler's timer is `unref()`ed, as `HarnessRefresher`'s is, so Tower and the suites
+      that start one can exit; a test asserts it.
 - [ ] New `packages/codev/src/agent-farm/__tests__/spec-2093-load-history.test.ts`, on a fake
       clock, covers:
   - the 5-minute peaks (a spike survives);
@@ -317,6 +327,14 @@ version and the warnings stay as words.
       It answers the same with and without `x-codev-tunnel-proxy`. `GET /api/site` gains no usage
       fields.
 - [ ] Playwright: the Machine block draws both charts from the scratch Tower's samples.
+- [ ] Playwright, spec scenario 16 (`page.route` on `**/api/site/usage`): a first read failing says
+      so in place of the figures; a later failure keeps the last answer with its time and says
+      why; a 404 says "not available on this Tower's version" while Decisions and Workspaces work.
+- [ ] Playwright, spec scenario 17: the page served through the existing Codev Cloud prefix
+      stand-in (`e2e/prefix-stand-in.ts`, as `spec-2041-proxy-prefix.test.ts` uses it) reads
+      `api/site/usage` under the prefix and draws the same blocks as locally.
+- [ ] New `apps/web/__tests__/site/siteReads.test.ts` cases (the file exists): the usage read's
+      schedule (at once when shown, every 60 s while shown and visible, never otherwise).
 - [ ] The pane bundle's size before and after is measured (`apps/web/dist/pane/site-manager-pane.js`)
       and stated in the PR. The chart component adds no dependency.
 - [ ] Build and tests pass.
@@ -344,13 +362,27 @@ Gemini's from `agy usage --json` (R7d), each per account as R7a states.
 
 **Harness checks:**
 
-- `packages/codev/src/lib/harness-checks.ts`: `CHECKED_HARNESSES` gains `'gemini'`.
-- `packages/codev/src/agent-farm/servers/site-status.ts`: Gemini's installed and signed-in check.
+- `packages/codev/src/lib/harness-checks.ts` is **unchanged**: its `CHECKED_HARNESSES` and
+  `checkHarness` stay the shared CLI checks. `checkHarness` sends every name but `claude` to
+  `checkCliHarness`, which throws `no install check for <name>`, so `'gemini'` must not reach it.
+- `packages/codev/src/agent-farm/servers/site-status.ts`:
+  - `SITE_HARNESSES = [...CHECKED_HARNESSES, 'gemini']` replaces `CHECKED_HARNESSES` in the
+    refresher's loops and in the not-checked-yet list.
+  - `createTowerHarnessRefresher`'s check port sends `'gemini'` to `checkGeminiHarness` and the
+    rest to `checkHarness`, as today. Under a test, `checkGeminiHarness` uses only `CODEV_AGY_BIN`;
+    without it the row is "not checked under a test", like the others without
+    `CODEV_TOWER_HARNESS_PATH`.
+- New: `packages/codev/src/agent-farm/servers/quota/gemini-harness.ts`, holding
+  `checkGeminiHarness`:
   - Installed: `resolveAgyBin()` from `commands/consult/index.ts`. Servers already import from
-    `commands/` (`analytics.ts`, `overview.ts`).
-  - Signed in: the quota reader's latest `agy usage` result, otherwise the consult cache's
-    verdict (`agy-auth-cache.ts`, read without probing), otherwise null.
-  - The refresher never spawns agy.
+    `commands/` (`analytics.ts`, `overview.ts`); `lib/` does not, so the check lives here.
+    `resolveAgyBin()` takes the trusted `~/.local/bin/agy` path without running it; for a PATH
+    candidate it runs `agy --version` (read-only). That is the only agy command the refresher can
+    cause, and it is never a model call or `agy usage`.
+  - Signed in: the quota reader's latest `agy usage` result, otherwise the consult cache's verdict
+    read without probing, otherwise null.
+- `e2e/spec-2041-machine-tab.test.ts:108` lists `['claude','codex','opencode']` and gains
+  `'gemini'`.
 
 **Quota readers.** All are new files in `packages/codev/src/agent-farm/servers/quota/`, and every
 reader takes injected clock, fetch, spawn and file readers.
@@ -362,9 +394,10 @@ reader takes injected clock, fetch, spawn and file readers.
   - **Account label.** It reads `.claude.json` for the label.
   - **The call.** It makes the one GET. Its parse keeps only R7b's fields.
   - **Policy.** A 10-minute floor; one call in flight; a 401/403 stop that holds until the
-    credential changes; a 429 hold of max(1 h, `Retry-After` + 15 min), capped at 2 h; no call
-    when the token has expired (`stale`). Other accounts seen this run are kept in a
-    `Map<accountUuid, reading>`.
+    credential changes; a 429 hold of max(1 h, `Retry-After` + 15 min), capped at 2 h; a 1 h hold
+    after an answer of unrecognised shape (`changed`); no call when the token has expired
+    (`stale`). Every hold sets `nextTryAt` and keeps the last good reading. Other accounts seen
+    this run are kept in a `Map<accountUuid, reading>`.
   - **Secrets.** The token lives only in a local of the call. No refresh code exists. Errors carry
     the step and the status.
 - `codex-quota.ts` handles the Codex rollouts. It:
@@ -377,9 +410,16 @@ reader takes injected clock, fetch, spawn and file readers.
   It runs at most once a minute while the read is asked for, with a 5 s budget.
 - `agy-quota.ts` runs `agy usage --json` through `execFile` with stdin ignored, a 20 s timeout and
   Tower's state directory as its working directory. Rules:
-  - It runs only on a known signed-in verdict: its own last run succeeded, or else
-    `checkCachedAgyAuth`'s underlying cache entry says signed in, whatever its age. That needs a
-    small exported reader in `agy-auth-cache.ts` that returns the entry without the TTL check.
+  - It runs only on a known signed-in verdict: its own last run succeeded, or else the consult
+    cache's entry says signed in, whatever its age. The entry is read by a new exported
+    `readAgyAuthVerdict(cacheDir, agyBinPath)` in `agy-auth-cache.ts`, which:
+    - takes the cache directory as an argument, so the usage-home helper passes
+      `<CODEV_TOWER_USAGE_HOME>/.cache/codev` and production passes `agyAuthCacheDir()`;
+    - does not apply the TTL or `agyAuthCacheDisabled()` (that guard returns true under vitest
+      without `CODEV_AGY_AUTH_CACHE_DIR`, and the explicit directory makes it unnecessary);
+    - keeps the existing check that the entry's `agyBinPath` equals the resolved agy, so a fixture
+      must write `agyBinPath` equal to the stub's path.
+
     With a signed-out verdict or none, it does not run.
   - Exit 2 means `unavailable`.
   - It parses `command.data.groups[].buckets[]`. The row has no account label.
@@ -391,15 +431,48 @@ reader takes injected clock, fetch, spawn and file readers.
 
 - `site-usage.ts`: serve `usage` with `quota` filled. Tokens and time are `unreadable` "not read by
   this build" until Phases 4 and 5.
-- `packages/codev/src/commands/consult/agy-auth-cache.ts`: export a reader of the cached verdict
-  and its time that does not apply the TTL. The consult lane's own use is unchanged.
+- `packages/codev/src/commands/consult/agy-auth-cache.ts`: the new `readAgyAuthVerdict` above.
+  The consult lane's own use is unchanged.
 
-**Test isolation (R11)** sits in one helper, `quota/usage-home.ts`. Under `isUnderTest()` it:
+**Test isolation (R11)** sits in one helper, `quota/usage-home.ts`, which the session-token
+reader (Phase 5) also uses. It keys on `CODEV_TOWER_USAGE_HOME`'s **presence**, not only on
+`isUnderTest()`, because a Playwright Tower is not "under test" (`isUnderTest()` is `VITEST`,
+`CODEV_TEST_ISOLATION` or `NODE_ENV=test`, and those configs set none of them):
 
-- uses `CODEV_TOWER_USAGE_HOME` or refuses;
-- never reads the Keychain;
-- honours `CODEV_TOWER_CLAUDE_USAGE_URL` only under a test;
-- requires `CODEV_AGY_BIN` for agy.
+- **When `CODEV_TOWER_USAGE_HOME` is set** (under a test or not), every home path comes from it;
+  the Keychain is never read (Claude's credential comes only from its `.claude/.credentials.json`);
+  `CODEV_TOWER_CLAUDE_USAGE_URL` is honoured only if it names a loopback host (`127.0.0.1`,
+  `::1` or `localhost`), else the reader refuses; agy runs only when `CODEV_AGY_BIN` is set.
+- **Under a test without it**, the read answers `usage: null`, "not read: under a test", and
+  nothing is read, called or spawned.
+- **Otherwise** (a real Tower), the real home, Keychain, endpoint and agy.
+
+**Test isolation in the browser suites.** Two changes keep every Playwright Tower off the real
+Keychain and endpoint:
+
+- Every webServer that starts `tower-server.js` sets `CODEV_TOWER_USAGE_HOME`: in
+  `playwright.config.ts`, `playwright.decisions.config.ts`, `playwright.peers.config.ts` and both
+  of `playwright.site-manager.config.ts`'s. It points at an empty directory under the run's
+  scratch root, so their Overviews show quota and tokens as not found. The default config's Tower
+  otherwise runs with the developer's real `HOME`. New
+  `packages/codev/src/agent-farm/__tests__/spec-2093-playwright-isolation.test.ts` reads each
+  config and fails if a Tower webServer lacks the variable.
+- `spec-2093-overview.test.ts` gets its **own Tower**: a third webServer in
+  `playwright.site-manager.config.ts`, with its own port and directories, made as `offTower()`
+  makes the off-Tower's. It sets:
+  - `CODEV_TEST_ISOLATION=1`, so the harness checks and agy run only against stubs. Not
+    `NODE_ENV=test`, which would switch the database file to `test.db` (`db/index.ts:125`) and miss
+    Phase 4's seeded `global.db`;
+  - `CODEV_TOWER_HARNESS_PATH`, a directory of stub `claude` and `codex` scripts written the way
+    `spec-2041-site-status.e2e.test.ts` writes its stubs, so the rows count as installed;
+  - `CODEV_AGY_BIN`, a stub agy;
+  - `CODEV_TOWER_USAGE_HOME`, the fixture home;
+  - `CODEV_TOWER_CLAUDE_USAGE_URL`, the stub usage server.
+
+  The stub usage server is a fourth webServer entry (`${process.execPath} <stub script> <port>`,
+  the pattern the config already uses for its stubs), so Playwright starts it, waits on its port
+  and tears it down. It is not started at the config's module scope, which Playwright also loads
+  in worker processes.
 
 **View:**
 
@@ -437,11 +510,16 @@ reader takes injected clock, fetch, spawn and file readers.
   - **Pacing:** the 10-minute floor; one call in flight; no call while no read is asked for.
   - **Credential:** an expired token gives `stale` and no call; an account switch keeps the
     earlier account's reading as "other".
-  - **Keychain names:** the service name for each of the three environment cases. Expected values
-    are computed in the test from sha256 of made-up paths.
+  - **Keychain names:** the service name for each of the three environment cases, pinned to
+    literal hex constants computed once by hand (`printf '%s' <path> | shasum -a 256`) for made-up
+    paths, including one with a decomposed accent to prove the NFC step. The test does not
+    recompute the formula it is testing.
   - **No writes or refresh:** the fetch stub saw only GETs to the usage URL; no file under the
     test home changed.
-  - **No leaks:** no log line or error contains the token.
+  - **No leaks:** no log line or error contains the token. This includes a `security` stub that
+    exits non-zero with credential-shaped stdout: Node's `execFile` error carries `stdout`, and the
+    reader must drop it before building any message.
+  - **Changed shape:** a 1 h hold with `nextTryAt`, and the last good reading kept.
 - [ ] New `spec-2093-codex-quota.test.ts`, with fixture rollouts under a temporary
       `CODEV_TOWER_USAGE_HOME`, covers:
   - the newest reading per account;
@@ -461,8 +539,11 @@ reader takes injected clock, fetch, spawn and file readers.
       nothing for it.
 - [ ] New `apps/web/__tests__/site/harnesses.test.ts` covers every R7e state's words, the bars,
       reset-since, other accounts, and not-installed rows left out.
-- [ ] The usage-route test checks that under a test without `CODEV_TOWER_USAGE_HOME` the read
-      says "not read: under a test" and the stubs record no call.
+- [ ] The usage-route test checks three things. Under a test without `CODEV_TOWER_USAGE_HOME`,
+      the read says "not read: under a test" and the stubs record no call. With it set, the
+      Keychain reader is never invoked (its port is a spy). A non-loopback
+      `CODEV_TOWER_CLAUDE_USAGE_URL` is refused.
+- [ ] Each quota reader's timer, if any, is `unref()`ed.
 - [ ] Playwright: the scratch Tower's environment gains
   - `CODEV_TOWER_USAGE_HOME`, a fixture home with a made-up `.credentials.json`, `.claude.json`,
     rollouts and a signed-in `agy-auth.json` verdict;
@@ -480,7 +561,8 @@ the real Keychain, endpoint or agy. Playwright runs with fixtures and made-up ac
 
 ### Phase 4: The owner's time: input counts and the Your time column
 
-**Dependencies**: Phase 3 (for the usage read's `usage` object; the time code itself stands alone)
+**Dependencies**: Phase 2 (`site-usage.ts` and the usage read) and Phase 3 (the first to serve a
+`usage` object rather than null); the time code itself stands alone
 
 #### Objective
 
@@ -531,10 +613,20 @@ Tower counts live-client input and `USER via` messages per 6-minute block and wo
   - gaps of 1–2 empty blocks are filled;
   - minutes are blocks × 6;
   - "since".
-- `packages/codev/src/agent-farm/servers/tower-routes.ts`: in the send path where
-  `formatUserViaVsCodeMessage` and `formatUserViaDecisionsTabMessage` are chosen (`from ===
-  VSCODE_USER_SENDER` or `DECISIONS_TAB_SENDER`, to an architect), count one input in the
-  recipient's workspace when Tower accepts the message.
+- **The `USER via` count**, at one seam. The headers are chosen in `formatMessageForTarget`
+  (`tower-routes.ts`), a pure formatter with six call sites, so the count is not taken there.
+  Every accepted local message is persisted exactly once by `enqueue()` in
+  `packages/codev/src/agent-farm/db/mailbox.ts` (the persist-first step; a refused send never
+  reaches it). Two changes there:
+  - `enqueue()` gains an optional observer, `setLocalEnqueueObserver(fn)`, called after the
+    INSERT succeeds with `{ fromAgent, workspacePath, at }`. A throwing observer is caught and
+    logged, so a count can never refuse or lose a message.
+  - The recorder counts one input in `workspacePath` when `fromAgent` is `VSCODE_USER_SENDER` or
+    `DECISIONS_TAB_SENDER`. The Decisions tab's ruling notice (`notifyHubOfRuling`) is the owner's
+    ruling and counts.
+
+  The invariant is one count per persisted message, at persist time. A delayed send counts when
+  it enters the mailbox; the senders that count never delay.
 - `packages/codev/src/agent-farm/servers/tower-server.ts`: create the recorder after the database
   opens, set it as the terminal manager's listener, and flush it at shutdown.
 - `site-usage.ts`: serve `time` and each row's `minutes`.
@@ -577,7 +669,12 @@ Your time column with its limits.
   - **Counts:** a live-client chunk counts; a chunk of replies alone does not.
   - **Does not count:** a mailbox delivery (`write(…, 'delivery')`) and
     `POST /api/terminals/:id/write`.
-  - **`USER via`:** a message counts once in the recipient's workspace.
+  - **`USER via`:** a message counts once in the recipient's workspace, through each of the send
+    routes that can carry it (`POST /api/send` from the VS Code sender, a Decisions-tab ruling); a
+    refused send counts nothing; another sender counts nothing.
+  - **The in-progress block:** the served minutes include counts still in memory, before any
+    flush.
+  - **Timers:** the block timer is `unref()`ed.
   - **Persistence:** counts and the record's start survive a restart, with no input; a mid-block
     restart adds to the block.
   - **Pruning:** rows past 25 h are pruned.
@@ -629,8 +726,8 @@ column with R3's states and the per-kind tooltip.
 
 **Tower wiring:**
 
-- `tower-server.ts`: refresh every 2 minutes, started and stopped beside the sampler. Homes come
-  from the usage-home helper (R11).
+- `tower-server.ts`: refresh every 2 minutes, started and stopped beside the sampler, its timer
+  `unref()`ed. Homes come from the usage-home helper (R11).
 - `site-usage.ts`: serve `tokens` and each row's per-harness sums.
 
 **View:**
@@ -714,10 +811,10 @@ with screenshots, and the Windows workflow.
 - **CI.** `test.yml` runs the unit suites. `dashboard-e2e.yml`'s site-manager job runs
   `playwright.site-manager.config.ts` (port 14103), which picks up `spec-2093-*.test.ts` once it is
   added to `SITE_MANAGER_SUITE`.
-- **Stubs.** The Playwright config gains the stub usage server (a few lines of `node:http`
-  started from the config) and the stub agy script under
-  `packages/codev/src/agent-farm/__tests__/helpers/`. Both are referenced by absolute path with no
-  whitespace, as the existing stubs are.
+- **Stubs.** New scripts under `packages/codev/src/agent-farm/__tests__/helpers/`: the stub usage
+  server (`node:http`, run as a webServer entry), the stub agy, and stub `claude`/`codex` for
+  `CODEV_TOWER_HARNESS_PATH`. All are referenced by absolute path with no whitespace, as the
+  existing stubs are.
 - **Windows** has no automatic CI. The Windows workflow is dispatched as in Phase 5.
 
 ## Measurements (what has a cost)

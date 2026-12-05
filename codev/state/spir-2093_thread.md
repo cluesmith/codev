@@ -82,3 +82,16 @@ Exploration, read-only, no token printed or kept, no live agent touched:
 
 Plan: five phases, each one commit: (1) "Workspaces" + order + Agents table; (2) load history,
 the usage read, charts; (3) Harnesses block + quota; (4) owner's time (migration v23); (5) tokens.
+
+### Plan review, iteration 1 (codex, claude: both REQUEST_CHANGES)
+
+All points verified and accepted. The serious one (claude): the Playwright Towers are not "under
+test" (`isUnderTest()` needs VITEST, CODEV_TEST_ISOLATION or NODE_ENV=test; the configs set none),
+and the default config's Tower runs with the real HOME. As planned, a local browser run could have
+read the real Keychain and called the real endpoint. Fixed: the readers key on
+`CODEV_TOWER_USAGE_HOME`'s presence (Keychain never read; endpoint override loopback-only), every
+Playwright Tower sets it (guarded by a test), and the 2093 suite gets its own isolated Tower with
+stub CLIs. Also: Gemini's check dispatched in site-status (lib's checkHarness throws for unknown
+names); the agy verdict reader takes its directory; the `USER via` count moved to one seam, the
+mailbox's `enqueue()`; the 1 h hold after a changed Claude answer; browser scenarios 16–17;
+`codev-web` tests in every phase's acceptance; timers unref'd.

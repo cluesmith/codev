@@ -212,9 +212,10 @@ activity), which is a different feature, and anything already saying "workspace"
   messages, role prompts) and the raw write route never reach `handleUserInput`, so they never
   count.
 - **A message the owner sends through a UI** travels by the mailbox, so it is counted separately:
-  once, when Tower accepts a message whose sender is a person through a UI (the senders whose
-  header reads `### [USER via VS Code]` or `### [USER via Decisions tab]`), in the recipient's
-  workspace, at the time it is accepted.
+  once, when Tower persists a message whose sender is a person through a UI (the senders whose
+  header reads `### [USER via VS Code]` or `### [USER via Decisions tab]`, the Decisions tab's
+  ruling notices included) to the mailbox, in the recipient's workspace, at that time. Every
+  accepted local message is persisted exactly once, and a refused one never is.
 - **Attribution:** the terminal's workspace, as Tower records it. Architect, builder and shell
   terminals all count: a person typing into a builder's terminal is the owner's time on that
   workspace. A terminal of no workspace (the Site Manager's) counts toward "Not in a workspace".
@@ -426,7 +427,9 @@ Sign-in and plan come from the harness checks and show regardless.
 **R8. Gemini in the harness checks.** `gemini` joins the harnesses `GET /api/site` reports
 (`SiteHarnessName`). Installed: `resolveAgyBin`. Signed in: the latest `agy usage` result when one
 has run (it succeeded: yes; reported signed out: no), else the consult lane's cached verdict with
-its age, else not known. The harness refresher never spawns agy. `codev doctor` is unchanged.
+its age, else not known. The harness refresher runs no agy command but the existing resolver's
+read-only `agy --version` check of an untrusted PATH candidate (`resolveAgyBin`; the trusted
+`~/.local/bin/agy` is not run): never a model call, never `agy usage`. `codev doctor` is unchanged.
 
 **R9. Privacy** (amended at plan: the figures are shown through Codev Cloud too). Tokens, time,
 quota and account labels are the owner's own:
@@ -525,19 +528,20 @@ back from `global.db`; the token figures say "reading…" until the reader's fir
 quota says "reading…" until its first attempt finishes, and other accounts seen before the restart
 are forgotten.
 
-**R11. Test isolation.** Under a test (`isUnderTest()`), Tower reads no real session records,
-credentials or account files, calls no real endpoint and runs no real agy:
+**R11. Test isolation** (amended at plan review: keyed on the override's presence, because a
+browser-suite Tower is not "under test"). Tower reads no real session records, credentials or
+account files, calls no real endpoint and runs no real agy for this work when:
 
-- the usage reader reads only under `CODEV_TOWER_USAGE_HOME`, a directory a test names that stands
-  in for the home directory: its `.claude/projects`, `.claude/.credentials.json` (used for Claude's
-  credential under a test on every platform: **the Keychain is never read under a test**),
-  `.claude.json`, `.codex/sessions`, `.codex/auth.json` and `.cache/codev/agy-auth.json`;
-- the Claude endpoint is called only when `CODEV_TOWER_CLAUDE_USAGE_URL` names a local stub
-  (honoured only under a test);
-- agy runs only when `CODEV_AGY_BIN` names a stub (the existing override);
-- without `CODEV_TOWER_USAGE_HOME` the read answers `usage: null` with "not read: under a test",
-  and Tower makes no call and spawns nothing for it.
+- **`CODEV_TOWER_USAGE_HOME` is set** (under a test or not). It names a directory that stands in
+  for the home directory: its `.claude/projects`, `.claude/.credentials.json` (Claude's credential
+  then comes only from this file: **the Keychain is never read**), `.claude.json`,
+  `.codex/sessions`, `.codex/auth.json` and `.cache/codev/agy-auth.json`. The Claude endpoint is
+  called only when `CODEV_TOWER_CLAUDE_USAGE_URL` names a loopback stub (`127.0.0.1`, `::1`,
+  `localhost`), and refused for any other host. agy runs only when `CODEV_AGY_BIN` names a stub.
+- **It runs under a test (`isUnderTest()`) without that variable.** The read answers
+  `usage: null` with "not read: under a test", and Tower reads, calls and spawns nothing for it.
 
+Every Tower a browser suite starts sets `CODEV_TOWER_USAGE_HOME` (a test fails if one does not).
 No test, screenshot or fixture carries a real path, name, account or figure.
 
 **R12. Docs.** Both trees where the page is described: `docs/releases/v4.0.0-mughal.md` (its
@@ -597,7 +601,8 @@ checks and that Claude's and Gemini's quota come from undocumented endpoints.
 - [ ] Codex: quota per `creator_account_id` from fixture rollouts, the current sign-in labelled.
 - [ ] Gemini (against a stub agy): groups and windows read from a recorded-shape answer; exit 2
       reads "No account quota with an API key"; with a signed-out verdict or none, agy is not run and
-      the row says so; the harness refresher never spawns agy; at most one run per 10 minutes.
+      the row says so; the harness refresher runs no agy command but the resolver's `--version`
+      check; at most one run per 10 minutes.
 - [ ] The usage read answers the same through Codev Cloud's prefix as locally; `GET /api/site` and
       `afx site` carry no tokens, time, quota or account label.
 - [ ] Under a test Tower reads no real home directory or Keychain, calls no real endpoint and runs
