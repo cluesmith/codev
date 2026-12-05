@@ -36,16 +36,17 @@ gates:
     reviewers: 2 of 2 reviewers ran
     approved_at: '2026-12-05T01:33:49.758Z'
   pr:
-    status: pending
+    status: approved
     requested_at: '2026-12-05T14:25:51.536Z'
     reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-05T19:52:33.138Z'
   verify-approval:
     status: pending
 iteration: 1
 build_complete: true
 history: []
 started_at: '2026-12-04T18:38:24.428Z'
-updated_at: '2026-12-05T14:25:51.540Z'
+updated_at: '2026-12-05T19:52:33.139Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -61,4 +62,4 @@ pr_history:
     pr_number: 2095
     branch: builder/spir-1448
     created_at: '2026-12-05T14:13:55.353Z'
-pr_ready_for_human: true
+pr_ready_for_human: false
