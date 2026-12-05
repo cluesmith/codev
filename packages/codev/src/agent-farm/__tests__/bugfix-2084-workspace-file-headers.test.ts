@@ -60,13 +60,17 @@ describe('every route serving a workspace file with a type from its name uses wo
       const text = fs.readFileSync(file, 'utf8');
       return [...text.matchAll(/getMimeTypeForFile\(/g)]
         .filter((m) => !text.slice(Math.max(0, m.index - 'function '.length), m.index).endsWith('function '))
-        .map((m) => ({ file: path.relative(SRC, file), index: m.index }));
+        // Forward slashes on every platform: `path.relative` gives backslashes on Windows.
+        .map((m) => ({ file: path.relative(SRC, file).split(path.sep).join('/'), index: m.index }));
     });
     expect(calls.map((c) => c.file)).toEqual(['agent-farm/servers/tower-utils.ts']);
 
     const utils = fs.readFileSync(TOWER_UTILS, 'utf8');
     const start = utils.indexOf('export function workspaceFileHeaders(');
-    const end = utils.indexOf('\n}\n', start);
+    // The function's closing brace, with either line ending: a Windows checkout has CR LF.
+    const close = utils.slice(start).search(/\r?\n\}\r?\n/);
+    expect(close).toBeGreaterThan(-1);
+    const end = start + close;
     expect(start).toBeGreaterThan(-1);
     expect(calls[0].index).toBeGreaterThan(start);
     expect(calls[0].index).toBeLessThan(end);
