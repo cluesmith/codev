@@ -333,3 +333,56 @@ fixed and rerun with the #1473 gate suites by name (`pty-session-input-signal`, 
 web suite 1,007 passed under Node 22; site-manager Playwright: 63 passed in the full run, and
 `spec-2045-site-view.test.ts`, the one file changed after it, 26 passed on its rerun (2 skipped,
 the screenshot tests); residue check OK.
+
+## Phase 5: tokens per workspace from Claude and Codex records (2026-12-06)
+
+**Built.**
+- `servers/session-tokens/`: `listing.ts` (Claude's `projects/<folder>/*.jsonl` and their
+  `subagents/`, Codex's `sessions/YYYY/MM/DD/rollout-*.jsonl`, by mtime within the window; Codex's
+  quota reader now lists through it), `seek.ts` (the binary search to the window, over counted
+  lines only), `counts.ts`, `claude.ts`, `codex.ts`, `attribute.ts`, `reader.ts` (the incremental
+  reader, its 2-minute refresh, and Tower's start, stop and report).
+- Tower starts and stops the reader beside the load sampler, from the usage home (off under a test
+  without a fixture home). `site-usage.ts` serves `usage.tokens` (per source: read, reading,
+  unreadable, not-recorded) and each row's tokens per harness, merging token and minute rows by
+  path; Gemini is always listed as not recorded, OpenCode only when installed.
+- The view: a "Tokens · 24 h" column before Your time (figures, "reading…", "· Codex only" with
+  the note, "not known" with the reason), a per-harness, per-kind tooltip, "All" as the sum in
+  every state, stopped rows for paths with tokens as well as time, and the note's opening sentence
+  naming the sources and "as of". `isUsageReport` checks the tokens.
+- Playwright: the usage Tower's fixture home holds made-up Claude transcripts and a Codex rollout
+  naming a scratch workspace made before it starts (`usageWorkspace`), and a transcript in no
+  workspace; the table test launches the workspace and checks both columns, the tooltip and the
+  note, then takes the PR's screenshots (the whole Overview and each block) with made-up machine
+  figures (`made-up-machine.ts`, shared with the machine-charts suite). `spec-2045-site-view`'s
+  made-up usage carries tokens.
+- Docs: the 4.0.0 notes (the Tokens column, its sources and costs), `arch.md` (the route row, the
+  Overview table, a paragraph on the reader), `agent-farm.md` in both trees.
+
+**Deviations from the plan.**
+- Subagent transcripts (`<session>/subagents/*.jsonl`) are counted: they are the session's agents'
+  tokens, under the same message-id rule.
+- Attribution happens at report time, not when a file is read: a file keeps its directory's key,
+  and the report matches it against `getListedWorkspacePaths()` (extracted from `getInstances`, the
+  set the agents read lists). A workspace launched after its records were read gets them at once.
+- The seek keys on counted lines only: on real transcripts, other line types run up to hours out
+  of time order. It probes the file's first counted line before searching, and probes out of time
+  order with each other, or a counted line stepping back in a file entered by seeking, read the
+  file whole.
+- A file with no counted line in reach is read whole from its start (short files), so an
+  unrecognised format is still seen.
+- "unrecognised record format" is decided on usage-shaped lines only (Claude's `assistant` lines,
+  Codex's `token_count` with `info`) of an unknown shape, with none counted; a fresh Codex rollout
+  whose only `token_count` has `info: null` is read, not unrecognised.
+- Codex: a read-back that finds no `token_count` within 1 MB reads the file from its start; a
+  cumulative figure that falls adds nothing for that kind and becomes the new baseline.
+- Lines over 16 MB are skipped and counted as bad.
+- The site-manager teardown now also stops the usage Tower, ends its shellpers and removes its
+  scratch workspace (before, nothing stopped it).
+
+**Pane bundle.** `site-manager-pane.js` 1,100,508 → 1,103,723 bytes (+3,215); the stylesheet
+59,324, unchanged. No dependency added.
+
+**Verified.** `pnpm build`; the changed tests and the web app type-check; codev unit suite 12,653
+passed (549 files); web suite 1,019 passed under Node 22; site-manager Playwright 73 passed (2
+skipped, the opt-in 2045 screenshot tests), the screenshots looked at; residue check OK.

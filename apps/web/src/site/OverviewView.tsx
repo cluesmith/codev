@@ -3,7 +3,7 @@
  * owner's order (Spec 2093 R0): the machine (its load and memory charts over 24 h, then the machine
  * line's disk, version and warnings), the open decisions, the harnesses (sign-in, plan, account and
  * quota), and the workspaces (their asking agents, then a table with a row per running workspace, its
- * agents and the owner's time on it, and "All"). Each block's heading and each of its rows
+ * agents, the tokens its agents used and the owner's time on it, and "All"). Each block's heading and each of its rows
  * switches to the tab that holds it, at that row (`OverviewTarget`); nothing here is ruled,
  * started, expanded or filtered. Each is an ordinary link, in tab order (Enter follows it). Each block sits behind its
  * own error boundary, and a read that failed says so in its own block (`overview.ts`).
@@ -37,7 +37,7 @@ export interface OverviewViewProps {
   /** False while the page says once that Tower cannot be reached: each read's own line is then not repeated. */
   showReadProblems: boolean;
   machine: MachineLineInput;
-  /** Spec 2093: the usage read, for the Machine block's charts, the Harnesses block's quota and the table's Your time. */
+  /** Spec 2093: the usage read, for the Machine block's charts, the Harnesses block's quota and the table's Tokens and Your time. */
   usage: ReadSnapshot<SiteUsageReport>;
   /** Switch to a row's tab, landing on that row. */
   onGo: (target: OverviewTarget) => void;
@@ -124,7 +124,10 @@ function DecisionsBlock({ list, problem, showReadProblems, onGo, onTab }: {
   );
 }
 
-/** A figure cell (Spec 2093): the figure, or what is said in its place, muted, with why as its tooltip. */
+/**
+ * A figure cell (Spec 2093): the figure, or what is said in its place, muted, with why as its
+ * tooltip; a token figure's tooltip splits it by harness and kind.
+ */
 function FigureCell({ figure }: { figure: OverviewFigure }) {
   return (
     <td className={figure.known ? 'codev-site-overview__figure' : 'codev-site-overview__figure codev-site-muted'} title={figure.title ?? undefined}>
@@ -164,6 +167,7 @@ function WorkspacesBlock({ tree, problem, usage, showReadProblems, onGo, onTab }
             <tr>
               <th scope="col">{capitalized(SITE_NOUN.one)}</th>
               <th scope="col">Agents</th>
+              <th scope="col" className="codev-site-overview__figure">{model.tokensHeading}</th>
               <th scope="col" className="codev-site-overview__figure">Your time</th>
             </tr>
           </thead>
@@ -186,6 +190,7 @@ function WorkspacesBlock({ tree, problem, usage, showReadProblems, onGo, onTab }
                       : <TabLink tab="workspaces" className="codev-site-overview__cell-link" onFollow={() => go(rowKey)}>{name}</TabLink>}
                   </th>
                   <td className={noAgents ? 'codev-site-muted' : undefined}>{row.agents}</td>
+                  <FigureCell figure={row.tokens} />
                   <FigureCell figure={row.time} />
                 </tr>
               );
@@ -196,13 +201,18 @@ function WorkspacesBlock({ tree, problem, usage, showReadProblems, onGo, onTab }
               <tr data-row-kind="total">
                 <th scope="row">All</th>
                 <td />
+                <FigureCell figure={model.total.tokens} />
                 <FigureCell figure={model.total.time} />
               </tr>
             </tfoot>
           )}
         </table>
       )}
-      {model.timeNote && <p className="codev-site-muted codev-site-overview__table-note">{model.timeNote}</p>}
+      {(model.tokensNote || model.timeNote) && (
+        <p className="codev-site-muted codev-site-overview__table-note">
+          {[model.tokensNote, model.timeNote].filter((part): part is string => part !== null).join(' ')}
+        </p>
+      )}
     </Block>
   );
 }

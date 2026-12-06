@@ -70,6 +70,7 @@ import { initSiteManager, shutdownSiteManager, adoptSiteManagerSessions, startSi
 import { startHarnessRefresher, stopHarnessRefresher } from './site-status.js';
 import { startLoadHistory, stopLoadHistory } from './load-history.js';
 import { startOwnerInputRecorder, stopOwnerInputRecorder } from './owner-time.js';
+import { startSessionTokens, stopSessionTokens } from './session-tokens/reader.js';
 import type { RouteContext } from './tower-routes.js';
 import { setCodevConfigNotifier, stopAllCodevConfigWatchers } from './codev-config-watcher.js';
 import { agentStateStore, AGENT_STATE_CHANGED } from './agent-state/store.js';
@@ -229,8 +230,9 @@ async function gracefulShutdown(signal: string): Promise<void> {
   clearInterval(sseHeartbeatInterval);
   // Spec 2041: the harness checks' refresh timer.
   stopHarnessRefresher();
-  // Spec 2093: the load sampler's timer.
+  // Spec 2093: the load sampler's timer, and the session-token reader's.
   stopLoadHistory();
+  stopSessionTokens();
   // Spec 2093: save the owner's input counts of the block in progress, before the terminals go.
   stopOwnerInputRecorder();
 
@@ -940,6 +942,9 @@ async function bootSequence(): Promise<void> {
   // Spec 2093: sample the machine's load and memory in use now and every minute, kept in memory
   // for 24 h, for the Overview's Machine charts (`GET /api/site/usage`).
   startLoadHistory(log);
+  // Spec 2093: read the harnesses' session records for the tokens each workspace used, now and every
+  // 2 minutes, incrementally and within a 5 s budget per pass, for the Overview's Tokens column.
+  startSessionTokens(log);
   // Spec 2093: count the owner's input to Tower's terminals and messages through a UI, per 6-minute
   // block and workspace, in global.db (open by now), for the Overview's Your time column.
   startOwnerInputRecorder(log);

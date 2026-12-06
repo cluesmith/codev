@@ -12,10 +12,17 @@
  * Plan phase 4 (R3, R4): the table's Your time column, on the usage Tower, whose global.db holds
  * made-up input counts from before it started, and to whose scratch workspace the test sends a
  * message as the owner through the VS Code extension's sender.
+ *
+ * Plan phase 5 (R3, R5): the table's Tokens column, on the usage Tower, whose session-token reader
+ * reads the made-up Claude transcripts and Codex rollout in its fixture home; the records name the
+ * scratch workspace made before it started, which the test launches. The PR's screenshots, of the
+ * whole Overview and of each block, are taken there into the test's output folder, with made-up
+ * machine figures in place of the host's.
  */
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { SiteUsageReport } from '@cluesmith/codev-types';
+import { madeUpMachineUsage, madeUpSite } from './made-up-machine.js';
 import {
   keyedJson,
   launchWorkspaces,
@@ -23,6 +30,7 @@ import {
   openTower,
   removeWorkspaces,
   runDirs,
+  screenshot,
   showSiteTab,
   siteTab,
   stopWorkspaces,
@@ -30,7 +38,7 @@ import {
   type SiteTabName,
   type Workspaces,
 } from './site-manager-page.js';
-import { RETIRED_WORKSPACE, usageTower } from './site-manager-usage-tower.js';
+import { RETIRED_WORKSPACE, USAGE_TOKENS, usageTower, usageWorkspace } from './site-manager-usage-tower.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -87,7 +95,7 @@ test("the Overview's blocks are Machine, Decisions, Harnesses, Workspaces, and t
   const regions = overview(page).getByRole('region');
   await expect(regions).toHaveText([/^Machine/, /^Decisions/, /^Harnesses/, /^Workspaces · \d+ running/], { timeout: 15_000 });
   await expect(workspacesBlock(page).getByRole('heading')).not.toContainText(/stopped/i);
-  await expect(workspaceTable(page).getByRole('columnheader')).toHaveText(['Workspace', 'Agents', 'Your time']);
+  await expect(workspaceTable(page).getByRole('columnheader')).toHaveText(['Workspace', 'Agents', 'Tokens · 24 h', 'Your time']);
 });
 
 test("each table row's link lands on its workspace's row of the Workspaces tab", async ({ page }) => {
@@ -138,13 +146,27 @@ test('the Harnesses block shows each harness\'s sign-in, plan, account and quota
   await expect(block.locator('.codev-site-quota__fill')).toHaveCount(9);
 });
 
-test("the table's Your time column: each workspace's minutes, one no longer known, \"Not in a workspace\", \"All\" and the note (usage Tower)", async ({ page }) => {
+/** A screenshot of one element, into the test's output folder, attached to its report. */
+async function elementShot(target: Locator, name: string): Promise<void> {
+  const file = test.info().outputPath(`${name}.png`);
+  await target.screenshot({ path: file });
+  await test.info().attach(name, { path: file, contentType: 'image/png' });
+}
+
+test("the table's Tokens and Your time columns: each workspace's figures, one no longer known, \"Not in a workspace\", \"All\" and the note; the PR's screenshots (usage Tower)", async ({ page }) => {
   const usage = usageTower(runDirs(), Number(process.env.TOWER_TEST_PORT));
-  const made = makeWorkspaces('spec-2093-time', ['spec2093-time']);
+  const made = usageWorkspace(usage);
+  if (made === null) throw new Error("The usage Tower's scratch workspace was not made: the config makes it before the Tower starts");
   const [workspacePath] = made.paths;
+  const workspaceName = workspacePath.split('/').pop();
   await openTower(page, usage.url);
   try {
     await launchWorkspaces(page, made.paths);
+    // The reader read the records at Tower's start; the workspace, now known, has their tokens.
+    await expect.poll(async () => {
+      const { json } = await keyedJson<SiteUsageReport>(page, `${usage.url}/api/site/usage`);
+      return [json.usage?.tokens.state, json.usage?.rows.find((row) => row.path === workspacePath)?.tokens.map((t) => t.harness)];
+    }, { timeout: 15_000 }).toEqual(['read', ['claude', 'codex']]);
     // The owner's message through a UI counts once, when Tower persists it, in its workspace.
     const sent = await keyedJson<{ ok?: boolean }>(page, './api/send', {
       to: 'architect', message: 'a made-up note from the owner', from: 'vscode-user', workspace: workspacePath,
@@ -154,27 +176,49 @@ test("the table's Your time column: each workspace's minutes, one no longer know
       const { json } = await keyedJson<SiteUsageReport>(page, `${usage.url}/api/site/usage`);
       return json.usage?.rows.find((row) => row.path === workspacePath)?.minutes ?? 0;
     }, { timeout: 15_000 }).toBe(6);
+    // The screenshots show made-up machine figures, never the host's.
+    await page.route('**/api/site/usage', madeUpMachineUsage);
+    await page.route('**/api/site', madeUpSite);
+    await page.setViewportSize({ width: 1280, height: 1400 });
     await openTower(page, usage.url);
 
     const table = workspaceTable(page);
-    await expect(table.getByRole('columnheader')).toHaveText(['Workspace', 'Agents', 'Your time']);
+    await expect(table.getByRole('columnheader')).toHaveText(['Workspace', 'Agents', 'Tokens · 24 h', 'Your time']);
     const rows = table.getByRole('row');
     const cells = async () => rows.evaluateAll((trs) => trs.slice(1).map((tr) => [...tr.querySelectorAll('th, td')].map((c) => c.textContent ?? '')));
-    // The name and the time of each row; the running one's agents may say it is working on the message.
-    await expect.poll(async () => (await cells()).map(([name, , time]) => [name, time]), { timeout: 15_000 }).toEqual([
-      ['spec2093-time', '6 min'],
-      [RETIRED_WORKSPACE.split('/').pop(), '24 min'],
-      ['Not in a workspace', '6 min'],
-      ['All', '36 min'],
+    // The name, tokens and time of each row; the running one's agents may say it is working on the message.
+    await expect.poll(async () => (await cells()).map(([name, , tokens, time]) => [name, tokens, time]), { timeout: 15_000 }).toEqual([
+      [workspaceName, USAGE_TOKENS.workspace, '6 min'],
+      // Tokens go to a workspace Tower knows; the retired one's are not told apart from any other directory's.
+      [RETIRED_WORKSPACE.split('/').pop(), '0', '24 min'],
+      ['Not in a workspace', USAGE_TOKENS.elsewhere, '6 min'],
+      ['All', USAGE_TOKENS.all, '36 min'],
     ]);
     expect((await cells()).map(([, agents]) => agents)).toEqual([expect.stringMatching(/^1 architect/), 'stopped', '', '']);
-    // Only a workspace on the Workspaces tab is a link.
-    await expect(table.getByRole('link')).toHaveText(['spec2093-time']);
-    await expect(workspacesBlock(page).locator('.codev-site-overview__table-note')).toHaveText(
-      /^Your time is an estimate, in 6-minute blocks, .* scattered touches lean high\. Recorded since .+\.$/,
+    // A token figure's tooltip splits it by harness and kind.
+    await expect(rows.nth(1).locator('td').nth(1)).toHaveAttribute(
+      'title',
+      'Claude: 2.4M input · 15M cached input · 1M output\nCodex: 600K input · 900K cached input · 200K output',
     );
+    // Only a workspace on the Workspaces tab is a link.
+    await expect(table.getByRole('link')).toHaveText([workspaceName!]);
+    await expect(workspacesBlock(page).locator('.codev-site-overview__table-note')).toHaveText(
+      /^Tokens from Claude and Codex session records, as of .+\. Gemini keeps no session records Codev can read\. Your time is an estimate, in 6-minute blocks, .* scattered touches lean high\. Recorded since .+\.$/,
+    );
+
+    // The PR's screenshots: the whole Overview, then each block, once every block has drawn.
+    await expect(overview(page).getByRole('region', { name: 'Machine', exact: true }).getByRole('figure')).toHaveCount(2, { timeout: 15_000 });
+    await expect(overview(page).getByRole('region', { name: 'Harnesses' }).locator('.codev-site-quota__fill')).toHaveCount(9, { timeout: 15_000 });
+    await screenshot(page, 'spec-2093-overview');
+    const blocks: Array<[string, Locator]> = [
+      ['machine', overview(page).getByRole('region', { name: 'Machine', exact: true })],
+      ['decisions', overview(page).getByRole('region', { name: /^Decisions\b/ })],
+      ['harnesses', overview(page).getByRole('region', { name: 'Harnesses' })],
+      ['workspaces', workspacesBlock(page)],
+    ];
+    for (const [name, block] of blocks) await elementShot(block, `spec-2093-overview-${name}`);
   } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await stopWorkspaces(page, made.paths);
-    removeWorkspaces(made);
   }
 });

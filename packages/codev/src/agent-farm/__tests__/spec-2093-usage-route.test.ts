@@ -39,6 +39,7 @@ const { startLoadHistory, stopLoadHistory } = await import('../servers/load-hist
 const { OWNER_TIME_NOT_RUNNING } = await import('../servers/owner-time.js');
 const { CLAUDE_USAGE_URL, CLAUDE_USAGE_URL_ENV, NOT_READ_UNDER_TEST, USAGE_HOME_ENV, resolveUsageHome } = await import('../servers/quota/usage-home.js');
 const { createQuotaReaders } = await import('../servers/quota/index.js');
+const { SESSION_TOKENS_NOT_RUNNING, startSessionTokens, stopSessionTokens } = await import('../servers/session-tokens/reader.js');
 
 const ctx = {
   log: vi.fn(),
@@ -215,8 +216,9 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
     const first = await usageRead();
     expect(first.usage).not.toBeNull();
     expect(first.usage!.quota.map((q) => q.harness)).toEqual(['claude', 'codex', 'gemini', 'opencode']);
+    // This test starts neither Tower's session-token reader nor its record of the owner's input.
     expect(first.usage!.tokens.state).toBe('unreadable');
-    // This test starts no record of the owner's input, so the time says it is not running.
+    expect(first.usage!.tokens.sources[0]).toEqual({ harness: 'claude', state: 'unreadable', reason: SESSION_TOKENS_NOT_RUNNING });
     expect(first.usage!.time).toEqual({ state: 'unreadable', since: null, reason: OWNER_TIME_NOT_RUNNING });
     expect(first.usage!.rows).toEqual([]);
 
@@ -234,6 +236,45 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
     await usageRead();
     expect(requests).toEqual([{ method: 'GET', url: '/api/oauth/usage', bearer: true }]);
     expect(stub.invocations()).toHaveLength(1);
+  });
+
+  it("with a fixture home, Tower's session-token reader reads its records, and the read serves them", async () => {
+    const home = fixtureHome();
+    process.env[USAGE_HOME_ENV] = home;
+    const transcript = path.join(home, '.claude', 'projects', 'folder-made-up', 'session-made-up.jsonl');
+    fs.mkdirSync(path.dirname(transcript), { recursive: true });
+    fs.writeFileSync(transcript, `${JSON.stringify({
+      cwd: path.join(dir, 'elsewhere'),
+      type: 'assistant',
+      message: { id: 'msg-made-up', usage: { input_tokens: 100, cache_creation_input_tokens: 20, cache_read_input_tokens: 500, output_tokens: 30 } },
+      timestamp: new Date(Date.now() - 60_000).toISOString(),
+    })}\n`);
+    startSessionTokens();
+    try {
+      let report: SiteUsageReport | null = null;
+      await vi.waitFor(async () => {
+        report = await usageRead();
+        expect(report.usage!.tokens.state).toBe('read');
+      }, { timeout: 10_000, interval: 50 });
+      const usage = report!.usage!;
+      expect(usage.tokens.asOf).not.toBeNull();
+      expect(usage.tokens.sources.map((s) => [s.harness, s.state])).toEqual([['claude', 'read'], ['codex', 'read'], ['gemini', 'not-recorded']]);
+      // Its directory is no workspace Tower lists.
+      expect(usage.rows).toEqual([{ path: null, tokens: [{ harness: 'claude', input: 120, cachedInput: 500, output: 30 }], minutes: 0 }]);
+    } finally {
+      stopSessionTokens();
+    }
+  });
+
+  it('under a test without a fixture home, the session-token reader does not start', async () => {
+    delete process.env[USAGE_HOME_ENV];
+    startSessionTokens();
+    try {
+      const { sessionTokensReport } = await import('../servers/session-tokens/reader.js');
+      expect(sessionTokensReport([], Date.now())).toBeNull();
+    } finally {
+      stopSessionTokens();
+    }
   });
 
   it('with a fixture home, the Keychain is never read', async () => {

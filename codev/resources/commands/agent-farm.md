@@ -686,9 +686,18 @@ machine-scope reads beside it (the Overview draws its blocks from all four): `GE
 Workspaces tab's tree), `GET /api/site/decisions` (each running workspace's Decisions file, for the
 Decisions tab's list), and `GET /api/site/usage` (the machine's load and memory in use over the last
 24 hours, for the Overview's Machine charts: Tower samples them every minute from its start and keeps
-them in memory only, so a restart starts them again; and each harness's quota, for the Overview's
-Harnesses block). None calls the forge. The usage read's figures are not in `GET /api/site`, so
-`afx site` does not print them.
+them in memory only, so a restart starts them again; each harness's quota, for the Overview's
+Harnesses block; and each workspace's tokens and the owner's time in it, for the Overview's table).
+None calls the forge. The usage read's figures are not in `GET /api/site`, so `afx site` does not
+print them.
+
+Tokens are read in the background, every 2 minutes from Tower's start, from the session records
+Claude Code and Codex already write (Claude Code's transcripts under `~/.claude` or
+`$CLAUDE_CONFIG_DIR`, Codex's rollouts under `~/.codex` or `$CODEX_HOME`): only the files written
+in the last 24 hours, and of those only what was written since the last read, in 1 MB slices, at
+most 5 seconds a pass (the next pass carries on). A session counts toward the workspace its
+directory is in, a builder's worktree included, and otherwise toward "Not in a workspace". Gemini
+keeps no records Codev can read, and OpenCode's are not read in this release.
 
 Quota is read only while the usage read is asked for (while someone has the Overview open):
 Claude's from Claude's usage endpoint with the sign-in Claude Code stores, and Gemini's from

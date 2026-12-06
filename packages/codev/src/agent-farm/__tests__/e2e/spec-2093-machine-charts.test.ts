@@ -14,15 +14,13 @@
  *   tunnel client's marker, reads the usage read under the prefix and draws the same blocks.
  */
 
-import { expect, test, type Page, type Route } from '@playwright/test';
-import type { SiteStatus, SiteUsageReport } from '@cluesmith/codev-types';
+import { expect, test, type Page } from '@playwright/test';
+import type { SiteUsageReport } from '@cluesmith/codev-types';
+import { madeUpLoad, madeUpSite } from './made-up-machine.js';
 import { startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
 import { openTower, recordRequests, screenshot, showSiteTab } from './site-manager-page.js';
 
 test.describe.configure({ mode: 'serial' });
-
-const GB = 1024 ** 3;
-const MINUTE = 60_000;
 
 const overview = (page: Page) => page.locator('#site-tab-panel-overview');
 const machineBlock = (page: Page) => overview(page).getByRole('region', { name: 'Machine', exact: true });
@@ -105,39 +103,7 @@ test.describe('test scenario 16: a usage read that fails', () => {
 
 /** A usage answer of made-up samples: 6 h with a spike above the CPU count, from a restart 6 h ago. */
 function madeUpUsage(now: number): SiteUsageReport {
-  const bucket = 5 * MINUTE;
-  const end = Math.floor(now / bucket) * bucket;
-  const count = 72;
-  const buckets = Array.from({ length: count }, (_, i) => {
-    const wave = Math.sin(i / 7) * 2.5 + 5;
-    return {
-      at: new Date(end - (count - 1 - i) * bucket).toISOString(),
-      loadPeak: i >= 40 && i < 46 ? 21 + (i - 40) : Number(wave.toFixed(1)),
-      memoryUsedPeak: (32 + i / 8) * GB,
-    };
-  });
-  return {
-    generatedAt: new Date(now).toISOString(),
-    load: {
-      since: new Date(end - (count - 1) * bucket).toISOString(),
-      bucketMinutes: 5,
-      cpus: 18,
-      memoryTotal: 64 * GB,
-      loadReason: null,
-      buckets,
-      latest: { at: new Date(now - 30_000).toISOString(), load: 6.2, memoryUsed: 41 * GB },
-    },
-    usage: null,
-    usageReason: 'not read by this build',
-  };
-}
-
-/** `/api/site` as the scratch Tower answers it, with a made-up disk, so a screenshot shows no real figure. */
-async function madeUpSite(route: Route): Promise<void> {
-  const response = await route.fetch();
-  const site = await response.json() as SiteStatus;
-  site.volumes = [{ device: '1', path: '/Volumes/scratch', free: 148 * GB, total: 1000 * GB, reason: null, agentFarm: true, workspaces: [] }];
-  await route.fulfill({ response, json: site });
+  return { generatedAt: new Date(now).toISOString(), load: madeUpLoad(now), usage: null, usageReason: 'not read by this build' };
 }
 
 test('made-up samples: a spike above the CPU count in the warning colour, and "since" after a restart', async ({ page }) => {

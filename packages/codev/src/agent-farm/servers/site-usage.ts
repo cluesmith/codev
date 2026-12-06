@@ -9,20 +9,35 @@
  * only while someone has the Overview open). The owner's minutes are worked out on the read, from
  * `owner_input_blocks` (at most 25 h of 6-minute blocks) and the counts still in memory.
  *
+ * The tokens are the session-token reader's last figures (`session-tokens/reader.ts`, refreshed in
+ * the background every 2 minutes), attributed to the workspaces Tower lists as each read asks.
+ *
  * Under a test without a fixture usage home (R11), the usage is null and says why, and nothing is
- * read, called or spawned for it. This build reads quota and the owner's time; tokens are not read
- * yet, and say so.
+ * read, called or spawned for it.
  */
 
-import type { SiteHarnessQuota, SiteLoadHistory, SiteUsage, SiteUsageReport } from '@cluesmith/codev-types';
+import type {
+  SiteHarnessQuota,
+  SiteLoadHistory,
+  SiteTokenSource,
+  SiteUsage,
+  SiteUsageReport,
+  SiteUsageRow,
+} from '@cluesmith/codev-types';
 import { usageWindow } from '../lib/usage-window.js';
 import { loadHistoryReport } from './load-history.js';
 import { ownerTimeReport, type OwnerTimeReport } from './owner-time.js';
 import { towerQuotaReaders, type QuotaDeps } from './quota/index.js';
 import { resolveUsageHome } from './quota/usage-home.js';
+import type { TokenCounts } from './session-tokens/counts.js';
+import { SESSION_TOKENS_NOT_RUNNING, sessionTokensReport, type SessionTokensReport } from './session-tokens/reader.js';
+import { harnessSnapshot } from './site-status.js';
+import { getListedWorkspacePaths } from './tower-instances.js';
 
-/** Why tokens are not known in this build. */
-export const USAGE_NOT_READ_BY_THIS_BUILD = 'not read by this build';
+/** Why Gemini's tokens are not counted. */
+export const GEMINI_TOKENS_REASON = 'Gemini keeps no session records Codev can read';
+/** Why OpenCode's tokens are not counted. */
+export const OPENCODE_TOKENS_REASON = "OpenCode's session records are not read in this release";
 
 /** What the usage read is built from, so tests can stand in for the readers. */
 export interface SiteUsageSources {
@@ -43,22 +58,71 @@ export function readSiteUsage(sources: SiteUsageSources): SiteUsageReport {
   };
 }
 
+/** The token sources' states and each workspace's sums, as the session-token reader reports them. */
+export interface TokensInput {
+  /** The reader's report; null when it is not running. */
+  report: SessionTokensReport | null;
+  /** OpenCode is installed: the note then says its records are not read. */
+  opencodeInstalled: boolean;
+}
+
+/** R3's column state from the sources Codev reads: Claude and Codex. */
+function tokensState(sources: readonly SiteTokenSource[]): SiteUsage['tokens']['state'] {
+  const read = sources.filter((s) => s.harness === 'claude' || s.harness === 'codex');
+  if (read.some((s) => s.state === 'reading')) return 'reading';
+  const known = read.filter((s) => s.state === 'read').length;
+  if (known === read.length) return 'read';
+  return known === 0 ? 'unreadable' : 'partial';
+}
+
+function tokensOf(input: TokensInput): { tokens: SiteUsage['tokens']; rows: SessionTokensReport['rows'] } {
+  const read: SiteTokenSource[] = input.report === null
+    ? (['claude', 'codex'] as const).map((harness) => ({ harness, state: 'unreadable', reason: SESSION_TOKENS_NOT_RUNNING }))
+    : input.report.sources.map(({ harness, state, reason }) => ({ harness, state, reason }));
+  const sources: SiteTokenSource[] = [
+    ...read,
+    { harness: 'gemini', state: 'not-recorded', reason: GEMINI_TOKENS_REASON },
+    ...(input.opencodeInstalled ? [{ harness: 'opencode' as const, state: 'not-recorded' as const, reason: OPENCODE_TOKENS_REASON }] : []),
+  ];
+  const asOf = input.report?.asOf ?? null;
+  return {
+    tokens: { state: tokensState(sources), asOf: asOf === null ? null : new Date(asOf).toISOString(), sources },
+    rows: input.report?.rows ?? new Map(),
+  };
+}
+
+const hasTokens = (counts: TokenCounts) => counts.input > 0 || counts.cachedInput > 0 || counts.output > 0;
+
 /**
- * The usage this build serves: quota and the owner's time read, tokens not read yet. A row for each
- * workspace with minutes in the window (path null: in no workspace).
+ * The usage: quota, the owner's time and the tokens. A row for each workspace with minutes or
+ * tokens in the window (path null: in no workspace), with each read source's sums.
  */
-export function usageOf(now: number, time: OwnerTimeReport, quota: SiteHarnessQuota[]): SiteUsage {
+export function usageOf(now: number, time: OwnerTimeReport, quota: SiteHarnessQuota[], tokensInput: TokensInput): SiteUsage {
   const window = usageWindow(now);
-  const notRead = { state: 'unreadable' as const, reason: USAGE_NOT_READ_BY_THIS_BUILD };
+  const { tokens, rows: tokenRows } = tokensOf(tokensInput);
+  const byPath = new Map<string | null, SiteUsageRow>();
+  const rowOf = (path: string | null): SiteUsageRow => {
+    let row = byPath.get(path);
+    if (!row) {
+      row = { path, tokens: [], minutes: 0 };
+      byPath.set(path, row);
+    }
+    return row;
+  };
+  for (const { path, minutes } of time.minutes) {
+    if (minutes > 0) rowOf(path).minutes += minutes;
+  }
+  for (const [path, sums] of tokenRows) {
+    for (const harness of ['claude', 'codex'] as const) {
+      const counts = sums[harness];
+      if (counts && hasTokens(counts)) rowOf(path).tokens.push({ harness, ...counts });
+    }
+  }
   return {
     windowStart: new Date(window.start).toISOString(),
     windowEnd: new Date(window.end).toISOString(),
-    rows: time.minutes.map(({ path, minutes }) => ({ path, tokens: [], minutes })),
-    tokens: {
-      state: 'unreadable',
-      asOf: null,
-      sources: (['claude', 'codex', 'gemini', 'opencode'] as const).map((harness) => ({ harness, ...notRead })),
-    },
+    rows: [...byPath.values()],
+    tokens,
     time: time.time,
     quota,
   };
@@ -75,7 +139,11 @@ export function towerSiteUsageSources(log?: QuotaDeps['log']): SiteUsageSources 
       if (home.kind === 'off') return { usage: null, reason: home.reason };
       const quota = towerQuotaReaders(home.paths, log).readers.ask();
       const at = now();
-      return { usage: usageOf(at, ownerTimeReport(at), quota), reason: null };
+      const tokens: TokensInput = {
+        report: sessionTokensReport(getListedWorkspacePaths(), at),
+        opencodeInstalled: harnessSnapshot().some((h) => h.name === 'opencode' && h.installed === true),
+      };
+      return { usage: usageOf(at, ownerTimeReport(at), quota, tokens), reason: null };
     },
   };
 }

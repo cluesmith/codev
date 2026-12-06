@@ -167,7 +167,7 @@ const isHarnessQuota = shape({
 /**
  * What the Machine charts (`machineCharts.ts`), the Harnesses block (`harnesses.ts`) and the
  * Workspaces table (`overview.ts`) read of the usage read: the load, the owner's quota, and each
- * workspace's minutes with the time's state.
+ * workspace's tokens and minutes with the tokens' and the time's states.
  */
 const isUsageReport = shape({
   generatedAt: isTime,
@@ -182,7 +182,16 @@ const isUsageReport = shape({
   }),
   usage: nullOr(shape({
     quota: arrayOf(isHarnessQuota),
-    rows: arrayOf(shape({ path: nullOr(isString), minutes: isNumber })),
+    rows: arrayOf(shape({
+      path: nullOr(isString),
+      tokens: arrayOf(shape({ harness: isString, input: isNumber, cachedInput: isNumber, output: isNumber })),
+      minutes: isNumber,
+    })),
+    tokens: shape({
+      state: oneOf('read', 'reading', 'partial', 'unreadable'),
+      asOf: nullOr(isTime),
+      sources: arrayOf(shape({ harness: isString, state: oneOf('read', 'reading', 'unreadable', 'not-recorded'), reason: nullOr(isString) })),
+    }),
     time: shape({ state: oneOf('read', 'unsaved', 'unreadable'), since: nullOr(isTime), reason: nullOr(isString) }),
   })),
   usageReason: nullOr(isString),

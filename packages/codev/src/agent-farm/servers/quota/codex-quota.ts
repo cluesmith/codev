@@ -17,6 +17,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { SiteHarnessQuota, SiteQuotaAccount, SiteQuotaWindow } from '@cluesmith/codev-types';
+import { listCodexRollouts } from '../session-tokens/listing.js';
 
 /** The least time between two passes. */
 export const CODEX_QUOTA_FLOOR_MS = 60_000;
@@ -52,10 +53,6 @@ type Status = Pick<SiteHarnessQuota, 'state' | 'reason' | 'nextTryAt'>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function errorCode(err: unknown): string {
-  return isRecord(err) && typeof err.code === 'string' ? err.code : 'unknown error';
 }
 
 /** "5-hour", "weekly", else "N-minute". */
@@ -105,37 +102,6 @@ export function parseRateLimitsLine(line: string): { plan: string | null; at: nu
     at: Number.isNaN(at) ? null : at,
     windows,
   };
-}
-
-/** The rollout files modified since `since`, newest first. A sessions directory that is absent has none. */
-async function listRollouts(sessions: string, since: number): Promise<Array<{ file: string; mtimeMs: number }>> {
-  const found: Array<{ file: string; mtimeMs: number }> = [];
-  const children = async (dir: string, pattern: RegExp): Promise<string[]> => {
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-    return entries.filter((e) => pattern.test(e.name)).map((e) => path.join(dir, e.name));
-  };
-  let years: string[];
-  try {
-    years = await children(sessions, /^\d{4}$/);
-  } catch (err) {
-    if (errorCode(err) === 'ENOENT') return [];
-    throw err;
-  }
-  for (const year of years) {
-    for (const month of await children(year, /^\d{2}$/)) {
-      for (const day of await children(month, /^\d{2}$/)) {
-        for (const file of await children(day, /^rollout-.*\.jsonl$/)) {
-          try {
-            const stat = await fs.stat(file);
-            if (stat.isFile() && stat.mtimeMs >= since) found.push({ file, mtimeMs: stat.mtimeMs });
-          } catch {
-            // Gone since it was listed.
-          }
-        }
-      }
-    }
-  }
-  return found.sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
 /** The file's first line, or null when it has none within the cap. */
@@ -253,14 +219,13 @@ export class CodexQuotaReader {
 
   private async pass(now: number): Promise<void> {
     const deadline = now + CODEX_QUOTA_BUDGET_MS;
-    let rollouts: Array<{ file: string; mtimeMs: number }>;
-    try {
-      rollouts = await listRollouts(path.join(this.ports.codexHome, 'sessions'), now - CODEX_QUOTA_WINDOW_MS);
-    } catch (err) {
-      this.status = { state: 'unreadable', reason: `could not list Codex's session records (${errorCode(err)})`, nextTryAt: null };
+    const listing = await listCodexRollouts(path.join(this.ports.codexHome, 'sessions'), now - CODEX_QUOTA_WINDOW_MS);
+    if (listing.kind === 'unlistable') {
+      this.status = { state: 'unreadable', reason: `could not list Codex's session records (${listing.code})`, nextTryAt: null };
       this.ports.log?.('WARN', `Codex quota: ${this.status.reason}`);
       return;
     }
+    const rollouts = [...listing.files].sort((a, b) => b.mtimeMs - a.mtimeMs);
     const byAccount = new Map<string, CodexReading>();
     let unreadable = 0;
     let outOfTime = false;

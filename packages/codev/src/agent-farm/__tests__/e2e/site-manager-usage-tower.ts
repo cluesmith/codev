@@ -19,6 +19,11 @@
  * the owner's input (plan phase 4): 24 min on a workspace it no longer knows (`RETIRED_WORKSPACE`,
  * shown under its last segment), 6 min in no workspace, and a record that began 8 h ago.
  *
+ * Its fixture home also holds made-up session records (plan phase 5), which its session-token
+ * reader reads at start: a Claude transcript and a Codex rollout in a scratch workspace made here,
+ * before it starts (`usageWorkspace`; the test launches it, so the tokens land on its row), and a
+ * Claude transcript in a directory in no workspace. The figures are in `USAGE_TOKENS`.
+ *
  * POSIX only, like the suites' config: the stubs are shell scripts.
  */
 
@@ -31,6 +36,7 @@ import { GLOBAL_SCHEMA } from '../../db/schema.js';
 import { USAGE_BLOCK_MS, blockStartOf } from '../../lib/usage-window.js';
 import { createStubAgy } from '../helpers/stub-agy.js';
 import type { PeersDirs } from './peers-isolation.js';
+import { makeWorkspaces, removeWorkspaces, type Workspaces } from './site-manager-page.js';
 import { USAGE_HOME_ENV } from './usage-home-env.js';
 
 const ARCHITECT_STUB = path.resolve(import.meta.dirname, '../helpers/architect-stub.mjs');
@@ -41,6 +47,15 @@ const HOUR = 60 * 60 * 1000;
 
 /** A made-up workspace path the usage Tower has input counts for, and does not know. */
 export const RETIRED_WORKSPACE = '/scratch/spec-2093/retired-api';
+
+/** A made-up directory in no workspace, where a made-up Claude session ran. */
+const ELSEWHERE = '/scratch/spec-2093/notes';
+
+/**
+ * The made-up tokens in its session records, as the Overview words them: the scratch workspace's
+ * Claude 2.4M input · 15M cached · 1M output and Codex 600K · 900K · 200K; 400K in no workspace.
+ */
+export const USAGE_TOKENS = { workspace: '20.1M', elsewhere: '400K', all: '20.5M' };
 
 const CLAUDE_ACCOUNT = 'acct-made-up-claude-0001';
 const CODEX_ACCOUNT = 'acct-made-up-codex-0001';
@@ -58,6 +73,8 @@ export interface UsageTower {
   /** The stub usage server's port, and the URL Tower calls on it. */
   stubPort: number;
   usageUrl: string;
+  /** Where the scratch workspace its session records name is recorded (`usageWorkspace`). */
+  workspaceRecord: string;
 }
 
 /** The third Tower of the run whose directories are `runDirs`, beside the main Tower on `mainPort`. */
@@ -79,7 +96,19 @@ export function usageTower(runDirs: PeersDirs, mainPort: number): UsageTower {
     agyDir: path.join(root, 'agy'),
     stubPort,
     usageUrl: `http://127.0.0.1:${stubPort}/api/oauth/usage`,
+    workspaceRecord: path.join(root, 'workspace.json'),
   };
+}
+
+/** The scratch workspace its session records name, made before it started; null before it is made. */
+export function usageWorkspace(tower: UsageTower): Workspaces | null {
+  if (!fs.existsSync(tower.workspaceRecord)) return null;
+  return JSON.parse(fs.readFileSync(tower.workspaceRecord, 'utf-8')) as Workspaces;
+}
+
+/** Remove the scratch workspace, once it is stopped (the test does; the run's teardown again). */
+export function removeUsageWorkspace(tower: UsageTower): void {
+  removeWorkspaces(usageWorkspace(tower) ?? undefined);
 }
 
 function writeJson(file: string, value: unknown): void {
@@ -145,7 +174,57 @@ export function prepareUsageTower(tower: UsageTower): void {
   ].map((line) => JSON.stringify(line)).join('\n') + '\n');
   writeJson(path.join(home, '.cache', 'codev', 'agy-auth.json'), { state: 'auth', checkedAt: now - 2 * HOUR, agyBinPath: agy.bin, agyAuthMtime: null });
 
+  const workspace = makeWorkspaces('spec-2093-usage', ['spec2093-usage']);
+  writeJson(tower.workspaceRecord, workspace);
+  writeSessionRecords(home, workspace.paths[0], now);
+
   seedOwnerInput(tower.dirs.agentFarm, now);
+}
+
+/** A session record, last written at `modifiedAt`, as the harness would have left it. */
+function writeLines(file: string, lines: unknown[], modifiedAt: number): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
+  fs.utimesSync(file, new Date(modifiedAt), new Date(modifiedAt));
+}
+
+/** A Claude transcript's assistant line, with its message's usage. */
+function assistantLine(at: number, cwd: string, id: string, usage: Record<string, number>): unknown {
+  return { type: 'assistant', timestamp: new Date(at).toISOString(), cwd, sessionId: 'session-made-up', message: { id, role: 'assistant', usage } };
+}
+
+/**
+ * Made-up session records (plan phase 5): in the scratch workspace, a Claude transcript whose two
+ * messages (one over two lines, counted once) make 2.4M input, 15M cached and 1M output, and a Codex
+ * rollout that grew by 600K input, 900K cached and 200K output from a baseline before the window; in
+ * a directory in no workspace, a Claude transcript of 300K input and 100K output.
+ */
+function writeSessionRecords(home: string, workspace: string, now: number): void {
+  const projects = path.join(home, '.claude', 'projects');
+  writeLines(path.join(projects, '-scratch-spec2093-usage', 'session-made-up-0001.jsonl'), [
+    { type: 'user', timestamp: new Date(now - 2 * HOUR).toISOString(), cwd: workspace, message: { role: 'user', content: 'a made-up request' } },
+    assistantLine(now - 2 * HOUR, workspace, 'msg_made_up_0001', { input_tokens: 100_000, cache_creation_input_tokens: 1_500_000, cache_read_input_tokens: 10_000_000, output_tokens: 600_000 }),
+    assistantLine(now - 2 * HOUR, workspace, 'msg_made_up_0001', { input_tokens: 100_000, cache_creation_input_tokens: 1_500_000, cache_read_input_tokens: 10_000_000, output_tokens: 600_000 }),
+    assistantLine(now - HOUR, workspace, 'msg_made_up_0002', { input_tokens: 300_000, cache_creation_input_tokens: 500_000, cache_read_input_tokens: 5_000_000, output_tokens: 400_000 }),
+  ], now - HOUR);
+  writeLines(path.join(projects, '-scratch-spec-2093-notes', 'session-made-up-0002.jsonl'), [
+    assistantLine(now - 4 * HOUR, ELSEWHERE, 'msg_made_up_0003', { input_tokens: 300_000, output_tokens: 100_000 }),
+  ], now - 4 * HOUR);
+
+  // Codex files a rollout by the day its session began, in local time.
+  const began = new Date(now - 30 * HOUR);
+  const day = [began.getFullYear(), began.getMonth() + 1, began.getDate()].map((n) => String(n).padStart(2, '0'));
+  const total = (input: number, cached: number, output: number) => ({
+    type: 'event_msg',
+    payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output, total_tokens: input + output } } },
+  });
+  writeLines(path.join(home, '.codex', 'sessions', ...day, 'rollout-made-up-0002.jsonl'), [
+    { timestamp: began.toISOString(), type: 'session_meta', payload: { cwd: workspace } },
+    // Before the window: the baseline.
+    { timestamp: new Date(now - 26 * HOUR).toISOString(), ...total(500_000, 100_000, 50_000) },
+    { timestamp: new Date(now - 3 * HOUR).toISOString(), ...total(1_400_000, 600_000, 150_000) },
+    { timestamp: new Date(now - 90 * 60_000).toISOString(), ...total(2_000_000, 1_000_000, 250_000) },
+  ], now - 90 * 60_000);
 }
 
 /**

@@ -400,14 +400,16 @@ interface Fixture {
   decisions: SiteDecisionsReport;
   /** The owner's minutes per fixture workspace name (Spec 2093); none given, every row has none. */
   minutes?: Record<string, number>;
+  /** Claude tokens per fixture workspace name (Spec 2093); none given, every row has none. */
+  tokens?: Record<string, number>;
 }
 
 /**
- * The usage read, made up (Spec 2093): a day of load and memory peaks, no quota, and the owner's
- * minutes per fixture workspace. Tower's own answer is not used: its record of the owner's input
- * depends on what other tests typed.
+ * The usage read, made up (Spec 2093): a day of load and memory peaks, no quota, and the tokens and
+ * the owner's minutes per fixture workspace. Tower's own answer is not used: its record of the
+ * owner's input depends on what other tests typed.
  */
-function usageFixture(minutes: Record<string, number>): SiteUsageReport {
+function usageFixture(minutes: Record<string, number>, tokens: Record<string, number>): SiteUsageReport {
   const bucketMs = 5 * MIN;
   const end = Math.floor(Date.now() / bucketMs) * bucketMs;
   const buckets = Array.from({ length: 288 }, (_, i) => ({
@@ -429,8 +431,25 @@ function usageFixture(minutes: Record<string, number>): SiteUsageReport {
     usage: {
       windowStart: new Date(end - DAY).toISOString(),
       windowEnd: new Date().toISOString(),
-      rows: Object.entries(minutes).map(([name, m]) => ({ path: fixturePath(name), tokens: [], minutes: m })),
-      tokens: { state: 'unreadable', asOf: null, sources: [] },
+      rows: [...new Set([...Object.keys(minutes), ...Object.keys(tokens)])].map((name) => {
+        const n = tokens[name] ?? 0;
+        const input = Math.round(n * 0.12);
+        const output = Math.round(n * 0.06);
+        return {
+          path: fixturePath(name),
+          tokens: n > 0 ? [{ harness: 'claude' as const, input, cachedInput: n - input - output, output }] : [],
+          minutes: minutes[name] ?? 0,
+        };
+      }),
+      tokens: {
+        state: 'read',
+        asOf: new Date(end).toISOString(),
+        sources: [
+          { harness: 'claude', state: 'read', reason: null },
+          { harness: 'codex', state: 'read', reason: null },
+          { harness: 'gemini', state: 'not-recorded', reason: 'Gemini keeps no session records Codev can read' },
+        ],
+      },
       time: { state: 'read', since: null, reason: null },
       quota: [],
     },
@@ -446,7 +465,7 @@ function usageFixture(minutes: Record<string, number>): SiteUsageReport {
 async function serveFixture(page: Page, context: BrowserContext, fixture: Fixture): Promise<void> {
   await page.route('**/api/site/agents', (route) => route.fulfill({ json: fixture.agents }));
   await page.route('**/api/site/decisions', (route) => route.fulfill({ json: fixture.decisions }));
-  await page.route('**/api/site/usage', (route) => route.fulfill({ json: usageFixture(fixture.minutes ?? {}) }));
+  await page.route('**/api/site/usage', (route) => route.fulfill({ json: usageFixture(fixture.minutes ?? {}, fixture.tokens ?? {}) }));
   await page.route('**/api/ide/session', (route) => route.fulfill({ status: 200, json: { ok: true } }));
   await context.route(
     (url) => url.pathname.includes('/workspace/') || url.pathname.endsWith('/ide/'),
@@ -1251,7 +1270,12 @@ async function focusInDecision(page: Page, ref: string): Promise<boolean> {
 
 test.describe('Issue #2060 — the Overview, from fixed reports', () => {
   test('four blocks from the same reads as the tabs, in the owner\'s order; each heading, and Machine details, switches to its tab', async ({ page, context }) => {
-    await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture(), minutes: { codev: 108, 'shop-api': 36 } });
+    await serveFixture(page, context, {
+      agents: agentsFixture(),
+      decisions: decisionsFixture(),
+      minutes: { codev: 108, 'shop-api': 36 },
+      tokens: { codev: 18_400_000, 'shop-api': 4_100_000, 'docs-site': 920_000 },
+    });
     await openTower(page);
     await expect(siteTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#site-tabs [role="tab"]')).toHaveText(['Overview', 'Decisions 3', 'Workspaces 1 asking', 'Machine'], { timeout: 15_000 });
@@ -1274,18 +1298,20 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
       /^docs-site › main.*at a permission prompt: Bash npm run deploy:preview · 4 min/,
     ]);
     const table = workspaceTable(workspaces);
-    await expect(table.getByRole('columnheader')).toHaveText(['Workspace', 'Agents', 'Your time']);
+    await expect(table.getByRole('columnheader')).toHaveText(['Workspace', 'Agents', 'Tokens · 24 h', 'Your time']);
     await expect(table.locator('tbody tr')).toHaveText([
       // main and review; aspir-2045, air-2044, bugfix-2039, aspir-1990 and pir-1980 (under the
       // architect that is not running); main and air-2044 working. The finished spir-2010 and
       // bugfix-2001, and the exited aspir-2033, are left out.
-      /^codev.*2 decisions.*2 architects · 5 builders · 2 working1 h 48 min$/,
-      /^shop-api.*1 decision.*1 builder36 min$/,
-      /^docs-site.*1 asking.*1 architect0 min$/,
-      /^mobile-app.*1 architect0 min$/,
+      /^codev.*2 decisions.*2 architects · 5 builders · 2 working18\.4M1 h 48 min$/,
+      /^shop-api.*1 decision.*1 builder4\.1M36 min$/,
+      /^docs-site.*1 asking.*1 architect920K0 min$/,
+      /^mobile-app.*1 architect00 min$/,
     ], { timeout: 15_000 });
-    await expect(table.locator('tfoot tr')).toHaveText(/^All2 h 24 min$/);
-    await expect(workspaces.locator('.codev-site-overview__table-note')).toHaveText(/^Your time is an estimate, in 6-minute blocks/);
+    await expect(table.locator('tfoot tr')).toHaveText(/^All23\.4M2 h 24 min$/);
+    await expect(workspaces.locator('.codev-site-overview__table-note')).toHaveText(
+      /^Tokens from Claude and Codex session records, as of .+\. Gemini keeps no session records Codev can read\. Your time is an estimate, in 6-minute blocks/,
+    );
     await expect(overviewBlock(page, 'Machine')).toContainText('Machine details', { timeout: 15_000 });
     // Nothing of the Decisions card, the tree or the footer is on the Overview.
     await expect(panel(page, 'overview').getByRole('treegrid')).toHaveCount(0);

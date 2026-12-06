@@ -5,15 +5,16 @@
  * - **Decisions**: "Decisions · N open", the oldest five open items one line each, and "and N more".
  * - **Workspaces** (Spec 2093 R3): "Workspaces · N running", never a stopped count; every agent
  *   that is asking, in the tree's words and order; then the table: one row per running workspace in
- *   the tree's order, each with its chips, its Agents cell and its Your time cell; then each stopped
- *   workspace with time in the window, by name; then "Not in a workspace" when any time belongs to
- *   none; then "All", the sum of the rows above. Under it, a note on what the time is and misses.
+ *   the tree's order, each with its chips, its Agents cell, its Tokens cell and its Your time cell;
+ *   then each stopped workspace with tokens or time in the window, by name; then "Not in a workspace"
+ *   when any tokens or time belong to none; then "All", the sum of the rows above. Under it, a note
+ *   naming the tokens' sources and as of when, and what the time is and misses.
  * - **The tab labels**: the open decisions' count, and the tree's "N asking" chip for the whole site.
  * - **A failed read** says so in its own block, in the words its tab uses (`readProblemText`), so a
  *   read that failed never looks like an empty list.
  */
 
-import type { SiteUsageReport } from '@cluesmith/codev-types';
+import type { SiteTokenSource, SiteUsageReport, SiteUsageRow } from '@cluesmith/codev-types';
 import type { SiteDecisionsList } from './decisionsList.js';
 import { decisionRef } from './decisionsList.js';
 import { capitalized, SITE_NOUN } from './siteNoun.js';
@@ -77,11 +78,11 @@ export interface OverviewAgentCounts {
 
 /** A figure cell: the figure, or what is said in its place ("reading…", "not known") with why. */
 export interface OverviewFigure {
-  /** "1 h 48 min", "0 min"; "reading…" or "not known" when there is no figure. */
+  /** "1 h 48 min", "18.4M", "0 min"; "reading…" or "not known" when there is no figure. */
   text: string;
   /** False in place of a figure: the cell is muted. */
   known: boolean;
-  /** Why there is no figure, for its tooltip; null with a figure. */
+  /** Its tooltip: why there is no figure, or what a figure is made of (tokens by harness and kind); null for none. */
   title: string | null;
 }
 
@@ -100,6 +101,8 @@ export interface OverviewWorkspaceRow {
   counts: OverviewAgentCounts | null;
   /** "1 architect · 3 builders · 2 working", zero parts left out; "no agents" for none; "stopped"; "" for none. */
   agents: string;
+  /** Tokens over the window (Spec 2093 R5). */
+  tokens: OverviewFigure;
   /** Your time (Spec 2093 R4). */
   time: OverviewFigure;
 }
@@ -110,11 +113,15 @@ export interface OverviewWorkspaces {
   asking: OverviewAskingLine[];
   /**
    * The table's rows: each running workspace, in the tree's order (`compareWorkspaces`); each stopped
-   * one with time in the window, by name; "Not in a workspace" when any time belongs to none.
+   * one with tokens or time in the window, by name; "Not in a workspace" when any belong to none.
    */
   rows: OverviewWorkspaceRow[];
   /** "All": the sum of the rows' figures, in the same state as they are; null with no rows. */
-  total: { time: OverviewFigure } | null;
+  total: { tokens: OverviewFigure; time: OverviewFigure } | null;
+  /** The Tokens column's heading: "Tokens · 24 h", with "· Codex only" when only some sources were read. */
+  tokensHeading: string;
+  /** The tokens' sources, as of when, and what is not known or passed over; null with no rows or nothing to say. */
+  tokensNote: string | null;
   /** What the time is and misses, its "since", and why it is not known or not saved; null with no rows. */
   timeNote: string | null;
   /** The read answered and nothing is running. */
@@ -190,6 +197,120 @@ function timeFigure(column: OverviewTimeColumn, path: string | null): OverviewFi
   return { text: formatMinutes(column.minutes?.get(path) ?? 0), known: true, title: null };
 }
 
+/** Spec 2093 (R3, R5): what the table's Tokens column reads of the usage read. */
+export interface OverviewTokensColumn {
+  /** Each workspace's tokens by source, by path (null: in no workspace); null with no figures. */
+  sums: ReadonlyMap<string | null, SiteUsageRow['tokens']> | null;
+  /** What each cell says in place of a figure; null with figures. */
+  placeholder: OverviewFigure | null;
+  heading: string;
+  /** The note's words about the tokens; null when there is nothing to say. */
+  note: string | null;
+}
+
+export const OVERVIEW_TOKENS_HEADING = 'Tokens · 24 h';
+
+const HARNESS_NAMES: Record<SiteTokenSource['harness'], string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode' };
+
+const TOKEN_UNITS: ReadonlyArray<[string, number]> = [['B', 1e9], ['M', 1e6], ['K', 1e3]];
+
+/** "18.4M", "184M", "920K", "12.3K", "740", "0": one decimal under 100 of a unit. */
+export function formatTokens(n: number): string {
+  const whole = Math.round(n);
+  for (let i = 0; i < TOKEN_UNITS.length; i++) {
+    const [unit, size] = TOKEN_UNITS[i];
+    if (whole < size) continue;
+    const value = whole / size;
+    const text = value < 100 ? value.toFixed(1).replace(/\.0$/, '') : String(Math.round(value));
+    // Rounded up to the next unit ("1000K"): say it in that unit.
+    if (Number(text) >= 1000 && i > 0) return `${(whole / TOKEN_UNITS[i - 1][1]).toFixed(1).replace(/\.0$/, '')}${TOKEN_UNITS[i - 1][0]}`;
+    return `${text}${unit}`;
+  }
+  return String(whole);
+}
+
+function joinNames(names: string[]): string {
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+function sentence(text: string): string {
+  return `${capitalized(text)}${/[.…]$/.test(text) ? '' : '.'}`;
+}
+
+function tokensNotKnown(reason: string): OverviewTokensColumn {
+  return { sums: null, placeholder: { text: 'not known', known: false, title: reason }, heading: OVERVIEW_TOKENS_HEADING, note: `Tokens are not known: ${reason}.` };
+}
+
+const sumOf = (tokens: SiteUsageRow['tokens']) => tokens.reduce((sum, t) => sum + t.input + t.cachedInput + t.output, 0);
+
+/**
+ * The Tokens column from the usage read (R3's states): figures when every source Codev reads was
+ * read; "reading…" in every cell while any is on its first pass; the sources read, named in the
+ * heading, when others could not be; "not known" with the reasons when none could. A read that could
+ * not be made, or a Tower that does not serve it, is "not known", never zero.
+ */
+export function overviewTokensColumn(usage: ReadSnapshot<SiteUsageReport>, formatTime: (epochMs: number) => string): OverviewTokensColumn {
+  if (usage.failure?.kind === 'absent') return tokensNotKnown(ABSENT_READ_REASON);
+  const report = usage.data;
+  if (report === null) {
+    if (usage.failure !== null) return tokensNotKnown(`the usage read failed: ${usage.failure.reason}`);
+    return { sums: null, placeholder: { text: 'reading…', known: false, title: null }, heading: OVERVIEW_TOKENS_HEADING, note: null };
+  }
+  if (report.usage === null) return tokensNotKnown(report.usageReason ?? 'not read');
+  const { tokens, rows } = report.usage;
+  const counted = tokens.sources.filter((s) => s.state !== 'not-recorded');
+  const notRecorded = tokens.sources.filter((s) => s.state === 'not-recorded' && s.reason !== null).map((s) => sentence(s.reason!));
+  if (tokens.state === 'reading') {
+    return {
+      sums: null,
+      placeholder: { text: 'reading…', known: false, title: null },
+      heading: OVERVIEW_TOKENS_HEADING,
+      note: `Tokens: reading the ${joinNames(counted.map((s) => HARNESS_NAMES[s.harness]))} session records…`,
+    };
+  }
+  const unknown = counted.filter((s) => s.state !== 'read');
+  const why = (s: SiteTokenSource) => `${HARNESS_NAMES[s.harness]}: ${s.reason ?? 'not read'}`;
+  if (tokens.state === 'unreadable') return tokensNotKnown(unknown.map(why).join('; ') || 'no session records were read');
+
+  const read = counted.filter((s) => s.state === 'read');
+  const readNames = read.map((s) => HARNESS_NAMES[s.harness]);
+  const sums = new Map<string | null, SiteUsageRow['tokens']>();
+  for (const row of rows) {
+    if (sumOf(row.tokens) > 0) sums.set(row.path, [...(sums.get(row.path) ?? []), ...row.tokens]);
+  }
+  const asOf = tokens.asOf === null ? '' : `, as of ${formatTime(Date.parse(tokens.asOf))}`;
+  const parts = [`Tokens from ${joinNames(readNames)} session records${asOf}.`];
+  for (const source of unknown) parts.push(`${HARNESS_NAMES[source.harness]}'s are not known: ${source.reason ?? 'not read'}.`);
+  for (const source of read) if (source.reason !== null) parts.push(sentence(source.reason));
+  parts.push(...notRecorded);
+  return {
+    sums,
+    placeholder: null,
+    heading: tokens.state === 'partial' ? `${OVERVIEW_TOKENS_HEADING} · ${joinNames(readNames)} only` : OVERVIEW_TOKENS_HEADING,
+    note: parts.join(' '),
+  };
+}
+
+/** The tooltip of a token figure: each harness's input, cached input and output. */
+function tokensSplit(tokens: SiteUsageRow['tokens']): string | null {
+  const byHarness = new Map<string, { input: number; cachedInput: number; output: number }>();
+  for (const t of tokens) {
+    const into = byHarness.get(t.harness) ?? { input: 0, cachedInput: 0, output: 0 };
+    into.input += t.input;
+    into.cachedInput += t.cachedInput;
+    into.output += t.output;
+    byHarness.set(t.harness, into);
+  }
+  const lines = [...byHarness].map(([harness, c]) =>
+    `${HARNESS_NAMES[harness as SiteTokenSource['harness']] ?? harness}: ${formatTokens(c.input)} input · ${formatTokens(c.cachedInput)} cached input · ${formatTokens(c.output)} output`);
+  return lines.length > 0 ? lines.join('\n') : null;
+}
+
+function tokensFigureOf(column: OverviewTokensColumn, tokens: SiteUsageRow['tokens']): OverviewFigure {
+  if (column.placeholder !== null) return column.placeholder;
+  return { text: formatTokens(sumOf(tokens)), known: true, title: tokensSplit(tokens) };
+}
+
 /** The last path segment: what a workspace no longer known is shown by. */
 function lastSegment(path: string): string {
   const parts = path.split(/[\\/]/).filter((part) => part.length > 0);
@@ -256,12 +377,13 @@ export function agentsCellText(counts: OverviewAgentCounts): string {
 
 /**
  * The Workspaces block's table (Spec 2093 R3): one row per running workspace, in the tree's order;
- * then each stopped workspace with time in the window, by name (one the agents read no longer knows
- * is shown under its path's last segment); then "Not in a workspace" when any time belongs to none.
- * Usage rows are joined to the tree's workspaces by path.
+ * then each stopped workspace with tokens or time in the window, by name (one the agents read no
+ * longer knows is shown under its path's last segment); then "Not in a workspace" when any tokens or
+ * time belong to none. Usage rows are joined to the tree's workspaces by path.
  */
-export function overviewWorkspaceTable(tree: SiteTree | null, time: OverviewTimeColumn): OverviewWorkspaceRow[] {
+export function overviewWorkspaceTable(tree: SiteTree | null, time: OverviewTimeColumn, tokens: OverviewTokensColumn): OverviewWorkspaceRow[] {
   if (tree === null) return [];
+  const tokensOf = (path: string | null) => tokensFigureOf(tokens, tokens.sums?.get(path) ?? []);
   const running: OverviewWorkspaceRow[] = tree.running.map((ws) => {
     const counts = workspaceAgentCounts(ws);
     return {
@@ -273,13 +395,16 @@ export function overviewWorkspaceTable(tree: SiteTree | null, time: OverviewTime
       askingChip: ws.askingChip,
       counts,
       agents: agentsCellText(counts),
+      tokens: tokensOf(ws.path),
       time: timeFigure(time, ws.path),
     };
   });
 
+  // Every path with tokens or time in the window.
+  const usagePaths = new Set<string | null>([...(time.minutes?.keys() ?? []), ...(tokens.sums?.keys() ?? [])]);
   const shown = new Set(tree.running.map((ws) => ws.path));
   const stopped: OverviewWorkspaceRow[] = [];
-  for (const path of time.minutes?.keys() ?? []) {
+  for (const path of usagePaths) {
     if (path === null || shown.has(path)) continue;
     const node = tree.stopped.workspaces.find((ws) => ws.path === path);
     stopped.push({
@@ -291,23 +416,26 @@ export function overviewWorkspaceTable(tree: SiteTree | null, time: OverviewTime
       askingChip: null,
       counts: null,
       agents: 'stopped',
+      tokens: tokensOf(path),
       time: timeFigure(time, path),
     });
   }
   stopped.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
-  const none: OverviewWorkspaceRow[] = time.minutes?.has(null)
-    ? [{ kind: 'none', path: null, key: null, name: `Not in a ${SITE_NOUN.one}`, decisionsChip: null, askingChip: null, counts: null, agents: '', time: timeFigure(time, null) }]
+  const none: OverviewWorkspaceRow[] = usagePaths.has(null)
+    ? [{ kind: 'none', path: null, key: null, name: `Not in a ${SITE_NOUN.one}`, decisionsChip: null, askingChip: null, counts: null, agents: '', tokens: tokensOf(null), time: timeFigure(time, null) }]
     : [];
   return [...running, ...stopped, ...none];
 }
 
 /** "All": the sum of the rows' figures, or the rows' own placeholder. */
-function totalOf(rows: OverviewWorkspaceRow[], time: OverviewTimeColumn): { time: OverviewFigure } | null {
+function totalOf(rows: OverviewWorkspaceRow[], time: OverviewTimeColumn, tokens: OverviewTokensColumn): OverviewWorkspaces['total'] {
   if (rows.length === 0) return null;
-  if (time.placeholder !== null) return { time: time.placeholder };
   const minutes = rows.reduce((sum, row) => sum + (time.minutes?.get(row.path) ?? 0), 0);
-  return { time: { text: formatMinutes(minutes), known: true, title: null } };
+  return {
+    tokens: tokensFigureOf(tokens, rows.flatMap((row) => tokens.sums?.get(row.path) ?? [])),
+    time: time.placeholder ?? { text: formatMinutes(minutes), known: true, title: null },
+  };
 }
 
 export function overviewWorkspaces(
@@ -332,12 +460,15 @@ export function overviewWorkspaces(
     }
   }
   const time = overviewTimeColumn(usage, formatTime);
-  const rows = overviewWorkspaceTable(tree, time);
+  const tokens = overviewTokensColumn(usage, formatTime);
+  const rows = overviewWorkspaceTable(tree, time, tokens);
   return {
     heading: tree === null ? heading : `${heading} · ${tree.running.length} running`,
     asking,
     rows,
-    total: totalOf(rows, time),
+    total: totalOf(rows, time, tokens),
+    tokensHeading: tokens.heading,
+    tokensNote: rows.length === 0 ? null : tokens.note,
     timeNote: rows.length === 0 ? null : time.note,
     noneRunning: tree !== null && tree.running.length === 0,
     note: readNote(tree !== null, problem, "the site's agents", "Reading the site's agents…", formatTime),

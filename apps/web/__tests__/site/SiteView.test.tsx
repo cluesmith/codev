@@ -298,25 +298,37 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Workspac
   it('the Workspaces block is a table of the running workspaces, and never says how many are stopped (Spec 2093 R3)', () => {
     const { overview } = renderView(siteReads());
     const table = within(overview).getByRole('table', { name: 'Workspaces' });
-    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Workspace', 'Agents', 'Your time']);
+    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Workspace', 'Agents', 'Tokens · 24 h', 'Your time']);
     const rows = within(table).getAllByRole('row').slice(1).map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent));
-    // No usage read has answered: the time says so, "All" included.
-    expect(rows).toEqual([['alpha1 decision1 asking', '1 architect', 'reading…'], ['beta', '1 architect', 'reading…'], ['All', '', 'reading…']]);
+    // No usage read has answered: the tokens and the time say so, "All" included.
+    expect(rows).toEqual([
+      ['alpha1 decision1 asking', '1 architect', 'reading…', 'reading…'],
+      ['beta', '1 architect', 'reading…', 'reading…'],
+      ['All', '', 'reading…', 'reading…'],
+    ]);
     // gamma is stopped, with no time: no row, no count, no line.
     expect(overview.textContent).not.toMatch(/stopped|gamma/i);
   });
 
-  it('the Your time column: each workspace\'s minutes, a stopped one with time, "Not in a workspace", "All" and the note (Spec 2093 R3, R4)', async () => {
+  it('the Tokens and Your time columns: each workspace\'s figures, a stopped one, "Not in a workspace", "All" and the note (Spec 2093 R3, R4, R5)', async () => {
     const report = usageReport();
     report.usage = {
       windowStart: new Date(NOW - DAY).toISOString(),
       windowEnd: new Date(NOW).toISOString(),
       rows: [
-        { path: '/Users/dev/alpha', tokens: [], minutes: 108 },
+        { path: '/Users/dev/alpha', tokens: [{ harness: 'claude', input: 2_400_000, cachedInput: 15_000_000, output: 1_000_000 }], minutes: 108 },
         { path: '/Users/dev/gamma', tokens: [], minutes: 12 },
-        { path: null, tokens: [], minutes: 6 },
+        { path: null, tokens: [{ harness: 'codex', input: 300_000, cachedInput: 50_000, output: 50_000 }], minutes: 6 },
       ],
-      tokens: { state: 'unreadable', asOf: null, sources: [] },
+      tokens: {
+        state: 'read',
+        asOf: new Date(NOW - 2 * 60_000).toISOString(),
+        sources: [
+          { harness: 'claude', state: 'read', reason: null },
+          { harness: 'codex', state: 'read', reason: null },
+          { harness: 'gemini', state: 'not-recorded', reason: 'Gemini keeps no session records Codev can read' },
+        ],
+      },
       time: { state: 'read', since: new Date(NOW - 3 * 60 * 60_000).toISOString(), reason: null },
       quota: [],
     };
@@ -327,17 +339,21 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Workspac
     const table = within(overview).getByRole('table', { name: 'Workspaces' });
     const rows = within(table).getAllByRole('row').slice(1).map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent));
     expect(rows).toEqual([
-      ['alpha1 decision1 asking', '1 architect', '1 h 48 min'],
-      ['beta', '1 architect', '0 min'],
-      ['gamma', 'stopped', '12 min'],
-      ['Not in a workspace', '', '6 min'],
-      ['All', '', '2 h 6 min'],
+      ['alpha1 decision1 asking', '1 architect', '18.4M', '1 h 48 min'],
+      ['beta', '1 architect', '0', '0 min'],
+      ['gamma', 'stopped', '0', '12 min'],
+      ['Not in a workspace', '', '400K', '6 min'],
+      ['All', '', '18.8M', '2 h 6 min'],
     ]);
+    // A token figure's tooltip splits it by harness and kind.
+    expect(within(table).getByText('18.4M')).toHaveAttribute('title', 'Claude: 2.4M input · 15M cached input · 1M output');
     // "Not in a workspace" has no row on the Workspaces tab to land on: it is no link.
     expect(within(table).queryByRole('link', { name: /Not in a workspace/ })).toBeNull();
-    // The note names the estimate's limits and when the record began.
+    // The note names the tokens' sources and as of when, then the estimate's limits and when the record began.
     const note = overview.querySelector('.codev-site-overview__table-note')!;
-    expect(note.textContent).toMatch(/^Your time is an estimate, in 6-minute blocks, .* scattered touches lean high\. Recorded since /);
+    expect(note.textContent).toMatch(
+      /^Tokens from Claude and Codex session records, as of .+\. Gemini keeps no session records Codev can read\. Your time is an estimate, in 6-minute blocks, .* scattered touches lean high\. Recorded since /,
+    );
     // The stopped workspace's link lands on its row, in the Workspaces tab's stopped group, opened for it.
     const focusedRowText = () => (document.activeElement?.getAttribute('role') === 'row' ? document.activeElement.textContent ?? '' : null);
     act(() => { fireEvent.click(within(table).getByRole('link', { name: /^gamma/ })); });

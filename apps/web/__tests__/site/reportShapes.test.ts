@@ -182,14 +182,23 @@ const fullUsage = () => ({
   usageReason: 'not read: under a test',
 });
 
-/** The usage itself: the quota the Harnesses block reads, and the minutes the Workspaces table reads. */
+/** The usage itself: the quota the Harnesses block reads, and the tokens and minutes the Workspaces table reads. */
 const fullQuota = () => ({
   ...fullUsage(),
   usage: {
     rows: [
-      { path: '/scratch/alpha', tokens: [], minutes: 108 },
+      { path: '/scratch/alpha', tokens: [{ harness: 'claude', input: 1200, cachedInput: 9000, output: 300 }], minutes: 108 },
       { path: null, tokens: [], minutes: 6 },
     ],
+    tokens: {
+      state: 'partial',
+      asOf: '2026-12-05T14:20:00.000Z',
+      sources: [
+        { harness: 'claude', state: 'read', reason: null },
+        { harness: 'codex', state: 'unreadable', reason: "could not list Codex's session records (EACCES)" },
+        { harness: 'gemini', state: 'not-recorded', reason: 'Gemini keeps no session records Codev can read' },
+      ],
+    },
     time: { state: 'unsaved', since: '2026-12-05T09:12:00.000Z', reason: 'the record of your input could not be saved: disk full' },
     quota: [
       {

@@ -10,10 +10,13 @@ import { buildDecisionsList } from '../../src/site/decisionsList.js';
 import {
   agentsCellText,
   formatMinutes,
+  formatTokens,
   OVERVIEW_DECISIONS_MAX,
   OVERVIEW_TIME_NOTE,
+  OVERVIEW_TOKENS_HEADING,
   overviewDecisions,
   overviewTimeColumn,
+  overviewTokensColumn,
   overviewWorkspaces,
   overviewWorkspaceTable,
   siteTabCounts,
@@ -42,8 +45,23 @@ const time = (epochMs: number) => `t${epochMs}`;
 /** No usage read has answered yet. */
 const NO_USAGE: ReadSnapshot<SiteUsageReport> = { data: null, readAt: null, failure: null };
 
-/** A usage read that answered with these minutes per workspace and this time state. */
-function usageWith(rows: Array<[string | null, number]>, timeState: SiteUsage['time'] = { state: 'read', since: null, reason: null }): ReadSnapshot<SiteUsageReport> {
+type TokenRow = SiteUsage['rows'][number]['tokens'];
+const READ_TOKENS: SiteUsage['tokens'] = {
+  state: 'read',
+  asOf: new Date(NOW - 2 * MIN).toISOString(),
+  sources: [
+    { harness: 'claude', state: 'read', reason: null },
+    { harness: 'codex', state: 'read', reason: null },
+    { harness: 'gemini', state: 'not-recorded', reason: 'Gemini keeps no session records Codev can read' },
+  ],
+};
+
+/** A usage read that answered with these minutes (and tokens) per workspace, and these states. */
+function usageWith(
+  rows: Array<[string | null, number] | [string | null, number, TokenRow]>,
+  timeState: SiteUsage['time'] = { state: 'read', since: null, reason: null },
+  tokens: SiteUsage['tokens'] = READ_TOKENS,
+): ReadSnapshot<SiteUsageReport> {
   const iso = (ms: number) => new Date(ms).toISOString();
   return {
     data: {
@@ -52,8 +70,8 @@ function usageWith(rows: Array<[string | null, number]>, timeState: SiteUsage['t
       usage: {
         windowStart: iso(NOW - DAY),
         windowEnd: iso(NOW),
-        rows: rows.map(([path, minutes]) => ({ path, tokens: [], minutes })),
-        tokens: { state: 'unreadable', asOf: null, sources: [] },
+        rows: rows.map(([path, minutes, tokenRow]) => ({ path, tokens: tokenRow ?? [], minutes })),
+        tokens,
         time: timeState,
         quota: [],
       },
@@ -162,7 +180,7 @@ describe('Spec 2093 R3: the Overview, Workspaces block', () => {
   it('the table: one row per running workspace, in the tree\'s order, with its chips and its Agents cell', () => {
     const t = tree(new Map([['/Users/dev/codev', 2]]));
     const reading = { text: 'reading…', known: false, title: null };
-    const rows = overviewWorkspaceTable(t, overviewTimeColumn(NO_USAGE, time));
+    const rows = overviewWorkspaceTable(t, overviewTimeColumn(NO_USAGE, time), overviewTokensColumn(NO_USAGE, time));
     expect(rows.map((row) => row.key)).toEqual(t.running.map((ws) => ws.key));
     expect(rows).toEqual([
       {
@@ -175,10 +193,11 @@ describe('Spec 2093 R3: the Overview, Workspaces block', () => {
         // main and review; air-2044, aspir-2045 and bugfix-1 (spir-9 finished, bugfix-2 exited).
         counts: { architects: 2, builders: 3, working: 2 },
         agents: '2 architects · 3 builders · 2 working',
+        tokens: reading,
         time: reading,
       },
-      { kind: 'running', path: '/Users/dev/docs-site', key: siteRowKey.workspace('/Users/dev/docs-site'), name: 'docs-site', decisionsChip: null, askingChip: '1 asking', counts: { architects: 1, builders: 0, working: 0 }, agents: '1 architect', time: reading },
-      { kind: 'running', path: '/Users/dev/quiet', key: siteRowKey.workspace('/Users/dev/quiet'), name: 'quiet', decisionsChip: null, askingChip: null, counts: { architects: 0, builders: 0, working: 0 }, agents: 'no agents', time: reading },
+      { kind: 'running', path: '/Users/dev/docs-site', key: siteRowKey.workspace('/Users/dev/docs-site'), name: 'docs-site', decisionsChip: null, askingChip: '1 asking', counts: { architects: 1, builders: 0, working: 0 }, agents: '1 architect', tokens: reading, time: reading },
+      { kind: 'running', path: '/Users/dev/quiet', key: siteRowKey.workspace('/Users/dev/quiet'), name: 'quiet', decisionsChip: null, askingChip: null, counts: { architects: 0, builders: 0, working: 0 }, agents: 'no agents', tokens: reading, time: reading },
     ]);
     expect(overviewWorkspaces(t, null, time, NO_USAGE).rows).toEqual(rows);
   });
@@ -260,7 +279,7 @@ describe('Spec 2093 R3, R4: the table\'s Your time column', () => {
     // Not on the Workspaces tab: no row to land on.
     expect(block.rows.find((row) => row.name === 'gone')!.key).toBeNull();
     expect(block.rows.find((row) => row.kind === 'none')!.key).toBeNull();
-    expect(block.total).toEqual({ time: figure('2 h 48 min') });
+    expect(block.total!.time).toEqual(figure('2 h 48 min'));
     expect(block.timeNote).toBe(OVERVIEW_TIME_NOTE);
     // Still never a stopped count in the heading.
     expect(block.heading).toBe('Workspaces · 3 running');
@@ -275,7 +294,7 @@ describe('Spec 2093 R3, R4: the table\'s Your time column', () => {
   it('with no time anywhere, every row says 0 min and there is no "Not in a workspace" row', () => {
     const block = overviewWorkspaces(tree(), null, time, usageWith([]));
     expect(block.rows.map((row) => row.time.text)).toEqual(['0 min', '0 min', '0 min']);
-    expect(block.total).toEqual({ time: figure('0 min') });
+    expect(block.total!.time).toEqual(figure('0 min'));
   });
 
   it('the note says since when the record runs, when it is younger than the window, and "yesterday" when it began the day before', () => {
@@ -308,7 +327,7 @@ describe('Spec 2093 R3, R4: the table\'s Your time column', () => {
     const block = overviewWorkspaces(tree(), null, time, usage);
     const unknown = { text: 'not known', known: false, title: reason };
     expect(block.rows.map((row) => row.time)).toEqual([unknown, unknown, unknown]);
-    expect(block.total).toEqual({ time: unknown });
+    expect(block.total!.time).toEqual(unknown);
     expect(block.timeNote).toBe(`Your time is not known: ${reason}.`);
   });
 
@@ -316,12 +335,132 @@ describe('Spec 2093 R3, R4: the table\'s Your time column', () => {
     const block = overviewWorkspaces(tree(), null, time, NO_USAGE);
     const reading = { text: 'reading…', known: false, title: null };
     expect(block.rows.map((row) => row.time)).toEqual([reading, reading, reading]);
-    expect(block.total).toEqual({ time: reading });
+    expect(block.total).toEqual({ tokens: reading, time: reading });
   });
 
   it('a later usage read that failed keeps the last figures', () => {
     const stale = { ...usageWith([['/Users/dev/codev', 18]]), failure: { kind: 'refused' as const, reason: 'Tower answered 503', at: NOW } };
     expect(overviewWorkspaces(tree(), null, time, stale).rows[0].time).toEqual(figure('18 min'));
+  });
+});
+
+describe('Spec 2093 R3, R5: the table\'s Tokens column', () => {
+  const claude = (input: number, cachedInput: number, output: number): TokenRow => [{ harness: 'claude', input, cachedInput, output }];
+  const both = (c: number, x: number): TokenRow => [
+    { harness: 'claude', input: c, cachedInput: 0, output: 0 },
+    { harness: 'codex', input: x, cachedInput: 0, output: 0 },
+  ];
+
+  it('words token counts compactly', () => {
+    expect([0, 740, 999, 1000, 12_345, 920_000, 999_960, 18_400_000, 184_000_000, 2_500_000_000].map(formatTokens))
+      .toEqual(['0', '740', '999', '1K', '12.3K', '920K', '1M', '18.4M', '184M', '2.5B']);
+  });
+
+  it('gives each row its tokens (0 for none), a stopped workspace with tokens only a row, and "All" the sum of the rows', () => {
+    const usage = usageWith([
+      ['/Users/dev/codev', 108, both(12_000_000, 6_000_000)],
+      ['/Users/dev/blog', 0, claude(1_500_000, 500_000, 200_000)], // stopped, tokens only
+      [null, 0, claude(300_000, 0, 100_000)],
+    ]);
+    const block = overviewWorkspaces(tree(), null, time, usage);
+    expect(block.rows.map((row) => [row.kind, row.name, row.tokens.text, row.time.text])).toEqual([
+      ['running', 'codev', '18M', '1 h 48 min'],
+      ['running', 'docs-site', '0', '0 min'],
+      ['running', 'quiet', '0', '0 min'],
+      ['stopped', 'blog', '2.2M', '0 min'],
+      ['none', 'Not in a workspace', '400K', '0 min'],
+    ]);
+    expect(block.total!.tokens.text).toBe('20.6M');
+    expect(block.tokensHeading).toBe(OVERVIEW_TOKENS_HEADING);
+  });
+
+  it('a figure\'s tooltip splits it by harness and kind; "All" splits the sum', () => {
+    const usage = usageWith([
+      ['/Users/dev/codev', 0, [{ harness: 'claude', input: 1_200_000, cachedInput: 9_000_000, output: 300_000 }, { harness: 'codex', input: 40_000, cachedInput: 2_000, output: 5_000 }]],
+      [null, 0, claude(1000, 0, 0)],
+    ]);
+    const block = overviewWorkspaces(tree(), null, time, usage);
+    expect(block.rows[0].tokens).toEqual({
+      text: '10.5M',
+      known: true,
+      title: 'Claude: 1.2M input · 9M cached input · 300K output\nCodex: 40K input · 2K cached input · 5K output',
+    });
+    expect(block.rows[1].tokens).toEqual({ text: '0', known: true, title: null });
+    expect(block.total!.tokens.title).toBe('Claude: 1.2M input · 9M cached input · 300K output\nCodex: 40K input · 2K cached input · 5K output');
+  });
+
+  it('the note names the sources read and as of when, and what keeps none', () => {
+    const block = overviewWorkspaces(tree(), null, time, usageWith([['/Users/dev/codev', 6, claude(10, 0, 0)]]));
+    expect(block.tokensNote).toBe(`Tokens from Claude and Codex session records, as of t${NOW - 2 * MIN}. Gemini keeps no session records Codev can read.`);
+  });
+
+  it('a read source that passed files or lines over says so in the note, and still gives its figures', () => {
+    const tokens: SiteUsage['tokens'] = {
+      ...READ_TOKENS,
+      sources: [{ harness: 'claude', state: 'read', reason: '2 Claude session files could not be read' }, READ_TOKENS.sources[1]],
+    };
+    const block = overviewWorkspaces(tree(), null, time, usageWith([['/Users/dev/codev', 0, claude(10, 0, 0)]], undefined, tokens));
+    expect(block.rows[0].tokens.text).toBe('10');
+    expect(block.tokensNote).toBe(`Tokens from Claude and Codex session records, as of t${NOW - 2 * MIN}. 2 Claude session files could not be read.`);
+  });
+
+  it('while any source is on its first pass, every cell and "All" say "reading…"', () => {
+    const tokens: SiteUsage['tokens'] = { state: 'reading', asOf: null, sources: [READ_TOKENS.sources[0], { harness: 'codex', state: 'reading', reason: null }] };
+    const block = overviewWorkspaces(tree(), null, time, usageWith([['/Users/dev/codev', 6, claude(10, 0, 0)]], undefined, tokens));
+    const reading = { text: 'reading…', known: false, title: null };
+    expect(block.rows.map((row) => row.tokens)).toEqual([reading, reading, reading]);
+    expect(block.total!.tokens).toEqual(reading);
+    expect(block.tokensNote).toBe('Tokens: reading the Claude and Codex session records…');
+    // The time is its own column: still figures.
+    expect(block.rows[0].time.text).toBe('6 min');
+  });
+
+  it('one source unreadable beside one read: the heading names the one read, the cells sum it, the note says why', () => {
+    const tokens: SiteUsage['tokens'] = {
+      state: 'partial',
+      asOf: READ_TOKENS.asOf,
+      sources: [{ harness: 'claude', state: 'unreadable', reason: "could not list Claude's session records (EACCES)" }, READ_TOKENS.sources[1], READ_TOKENS.sources[2]],
+    };
+    const usage = usageWith([['/Users/dev/codev', 0, [{ harness: 'codex', input: 900, cachedInput: 0, output: 100 }]], [null, 0, [{ harness: 'codex', input: 50, cachedInput: 0, output: 0 }]]], undefined, tokens);
+    const block = overviewWorkspaces(tree(), null, time, usage);
+    expect(block.tokensHeading).toBe('Tokens · 24 h · Codex only');
+    expect(block.rows.map((row) => row.tokens.text)).toEqual(['1K', '0', '0', '50']);
+    expect(block.total!.tokens.text).toBe('1.1K');
+    expect(block.tokensNote).toBe(
+      `Tokens from Codex session records, as of t${NOW - 2 * MIN}. Claude's are not known: could not list Claude's session records (EACCES). Gemini keeps no session records Codev can read.`,
+    );
+  });
+
+  it('no source read: every cell and "All" say "not known" with the reasons, never 0', () => {
+    const tokens: SiteUsage['tokens'] = {
+      state: 'unreadable',
+      asOf: null,
+      sources: [
+        { harness: 'claude', state: 'unreadable', reason: 'unrecognised record format' },
+        { harness: 'codex', state: 'unreadable', reason: "could not list Codex's session records (EACCES)" },
+      ],
+    };
+    const block = overviewWorkspaces(tree(), null, time, usageWith([['/Users/dev/codev', 6]], undefined, tokens));
+    const reason = "Claude: unrecognised record format; Codex: could not list Codex's session records (EACCES)";
+    const unknown = { text: 'not known', known: false, title: reason };
+    expect(block.rows.map((row) => row.tokens)).toEqual([unknown, unknown, unknown]);
+    expect(block.total!.tokens).toEqual(unknown);
+    expect(block.tokensNote).toBe(`Tokens are not known: ${reason}.`);
+  });
+
+  it.each<[string, ReadSnapshot<SiteUsageReport>, string]>([
+    ['no usage is read here', { ...usageWith([]), data: { ...usageWith([]).data!, usage: null, usageReason: 'not read: under a test' } }, 'not read: under a test'],
+    ['the first usage read failed', { data: null, readAt: null, failure: { kind: 'refused', reason: 'Tower answered 500', at: NOW } }, 'the usage read failed: Tower answered 500'],
+    ['this Tower does not serve the usage read', { data: null, readAt: null, failure: { kind: 'absent', reason: 'HTTP 404', at: NOW } }, "not available on this Tower's version"],
+  ])('when %s, the tokens are "not known" with the reason', (_name, usage, reason) => {
+    const column = overviewTokensColumn(usage, time);
+    expect(column.placeholder).toEqual({ text: 'not known', known: false, title: reason });
+    expect(column.note).toBe(`Tokens are not known: ${reason}.`);
+  });
+
+  it('a later usage read that failed keeps the last figures', () => {
+    const stale = { ...usageWith([['/Users/dev/codev', 0, claude(5000, 0, 0)]]), failure: { kind: 'refused' as const, reason: 'Tower answered 503', at: NOW } };
+    expect(overviewWorkspaces(tree(), null, time, stale).rows[0].tokens.text).toBe('5K');
   });
 });
 
