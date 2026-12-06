@@ -1,6 +1,7 @@
 /**
  * Spec 2045 Phase 5 (R1): the machine line's figures, each threshold's words, "not known", "not
- * checked", and the last reading kept after a failed read.
+ * checked", and the last reading kept after a failed read. Spec 2093 (R6): the load and memory are
+ * charted (`machineCharts.test.ts`), not on the line.
  */
 import { describe, it, expect } from 'vitest';
 import { buildMachineLine, formatSize } from '../../src/site/machineLine.js';
@@ -63,11 +64,9 @@ const texts = (l: ReturnType<typeof buildMachineLine>) => l.figures.map((f) => f
 const warnings = (l: ReturnType<typeof buildMachineLine>) => l.figures.filter((f) => f.tone === 'warning').map((f) => f.text);
 
 describe('all well', () => {
-  it('shows load, memory, the lowest free disk, Codev and the harnesses signed in, muted', () => {
+  it('shows the lowest free disk, Codev and the harnesses signed in, muted', () => {
     const l = line();
     expect(texts(l)).toEqual([
-      'Load 5.6 of 18 CPUs',
-      'Memory 34 GB available',
       'Disk 148 GB free',
       'Codev 3.3.8',
       'Harnesses claude, codex signed in',
@@ -100,14 +99,15 @@ describe('thresholds', () => {
     expect(warnings(line({}, { volumes: [volume('/v', 10, 200)] }))).toEqual([]);
   });
 
-  it('warns of memory available under 10% of total, with the total', () => {
-    const l = line({}, { memory: { ...site().memory, available: 1.2 * GB, total: 32 * GB } });
-    expect(warnings(l)).toEqual(['Memory 1.2 GB available of 32 GB']);
-  });
-
-  it('warns of a 1-minute load above the CPU count', () => {
-    expect(warnings(line({}, { load: { one: 22.1, five: 20, fifteen: 10 } }))).toEqual(['Load 22.1 of 18 CPUs']);
-    expect(warnings(line({}, { load: { one: 18, five: 20, fifteen: 10 } }))).toEqual([]);
+  it('leaves the load and memory to the Machine charts, however high or unreadable they are (Spec 2093)', () => {
+    for (const extra of [
+      { load: { one: 22.1, five: 20, fifteen: 10 }, memory: { ...site().memory, available: 1.2 * GB, total: 32 * GB } },
+      { load: null, loadReason: 'Windows keeps no load averages', memory: { ...site().memory, available: null, availableReason: 'sysctl failed' } },
+    ]) {
+      const l = line({}, extra);
+      expect(texts(l).filter((t) => /load|memory/i.test(t))).toEqual([]);
+      expect(l.attention).toBe(false);
+    }
   });
 
   it('warns of a harness installed but signed out, and leaves out one not installed', () => {
@@ -137,15 +137,8 @@ describe('thresholds', () => {
 
 describe('figures that cannot be read', () => {
   it('say "not known", muted, with the reason as detail', () => {
-    const l = line({}, {
-      load: null,
-      loadReason: 'Windows keeps no load average',
-      memory: { ...site().memory, available: null, availableReason: 'sysctl failed' },
-      volumes: [volume('/v', null)],
-    });
-    expect(l.figures.slice(0, 3).map((f) => [f.text, f.tone, f.detail])).toEqual([
-      ['Load not known', 'unknown', 'Windows keeps no load average'],
-      ['Memory not known', 'unknown', 'sysctl failed'],
+    const l = line({}, { volumes: [volume('/v', null)] });
+    expect(l.figures.slice(0, 1).map((f) => [f.text, f.tone, f.detail])).toEqual([
       ['Disk not known', 'unknown', 'statfs failed: EACCES'],
     ]);
     expect(l.attention).toBe(false);
@@ -186,7 +179,7 @@ describe('reads', () => {
 
   it('keeps the last reading after a failed read, and says so with its time', () => {
     const l = line({ error: 'Tower answered 503' });
-    expect(texts(l)[0]).toBe('Load 5.6 of 18 CPUs');
+    expect(texts(l)[0]).toBe('Disk 148 GB free');
     expect(l.note).toEqual({ kind: 'last-reading', readAt: '2026-12-02T11:59:00.000Z', error: 'Tower answered 503' });
   });
 });

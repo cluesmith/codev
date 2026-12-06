@@ -68,6 +68,7 @@ import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from '
 import { shutdownDelayedSends } from './delayed-send.js';
 import { initSiteManager, shutdownSiteManager, adoptSiteManagerSessions, startSiteManager } from './site-manager.js';
 import { startHarnessRefresher, stopHarnessRefresher } from './site-status.js';
+import { startLoadHistory, stopLoadHistory } from './load-history.js';
 import type { RouteContext } from './tower-routes.js';
 import { setCodevConfigNotifier, stopAllCodevConfigWatchers } from './codev-config-watcher.js';
 import { agentStateStore, AGENT_STATE_CHANGED } from './agent-state/store.js';
@@ -227,6 +228,8 @@ async function gracefulShutdown(signal: string): Promise<void> {
   clearInterval(sseHeartbeatInterval);
   // Spec 2041: the harness checks' refresh timer.
   stopHarnessRefresher();
+  // Spec 2093: the load sampler's timer.
+  stopLoadHistory();
 
   // 4b. Drop pending delayed sends FIRST (Spec 1307 `--delay`). Cancels every timer
   // still waiting to fire and bumps the delayed-send generation, so a timer that
@@ -931,6 +934,9 @@ async function bootSequence(): Promise<void> {
   // every 10 minutes, off the request path. Never awaited: the checks start CLIs and wait on
   // them, and `GET /api/site` reads only their last results.
   startHarnessRefresher(log);
+  // Spec 2093: sample the machine's load and memory in use now and every minute, kept in memory
+  // for 24 h, for the Overview's Machine charts (`GET /api/site/usage`).
+  startLoadHistory(log);
 
   // Issue #1227: run the stricter husk sweep once at startup too, same
   // ordering requirement as killOrphanedShellpers (must run after

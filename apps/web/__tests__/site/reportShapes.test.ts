@@ -3,7 +3,7 @@
  * entry the models read is the contract; one bad entry makes the whole answer a malformed read.
  */
 import { describe, it, expect } from 'vitest';
-import { isSiteAgentsReport, isSiteDecisionsReport, isSiteStatus } from '../../src/site/reportShapes.js';
+import { isSiteAgentsReport, isSiteDecisionsReport, isSiteStatus, isSiteUsageReport } from '../../src/site/reportShapes.js';
 import {
   agentsReport,
   architect,
@@ -138,12 +138,12 @@ describe('the machine reading (GET /api/site), as the page hands it to the view'
     expect(isSiteStatus({ ...fullSite(), load: null, loadReason: 'none kept' })).toBe(true);
   });
 
+  it('reads nothing of the load and memory, which the Machine charts take from the usage read (Spec 2093)', () => {
+    expect(isSiteStatus({ ...fullSite(), cpus: '18', load: { five: 5 }, memory: null })).toBe(true);
+  });
+
   it.each([
     ['no answer', null, null],
-    ['a CPU count that is text', ['cpus'], '18'],
-    ['a load with no one-minute figure', ['load'], { five: 5 }],
-    ['no memory', ['memory'], null],
-    ['a memory total that is null', ['memory', 'total'], null],
     ['a volume list that is not a list', ['volumes'], {}],
     ['a volume with no path', ['volumes', 0, 'path'], undefined],
     ['a volume whose free space is text', ['volumes', 0, 'free'], '148'],
@@ -156,5 +156,55 @@ describe('the machine reading (GET /api/site), as the page hands it to the view'
   ])('refuses %s', (_name, path, value) => {
     const body = path === null ? value : withValue(fullSite(), path, value);
     expect(isSiteStatus(body)).toBe(false);
+  });
+});
+
+/** A usage read as `GET /api/site/usage` answers (Spec 2093), with each field the view reads. */
+const fullUsage = () => ({
+  generatedAt: '2026-12-05T14:20:00.000Z',
+  load: {
+    since: '2026-12-05T09:12:00.000Z',
+    bucketMinutes: 5,
+    cpus: 18,
+    memoryTotal: 64,
+    loadReason: null,
+    buckets: [
+      { at: '2026-12-05T14:10:00.000Z', loadPeak: 6.2, memoryUsedPeak: 41 },
+      { at: '2026-12-05T14:15:00.000Z', loadPeak: null, memoryUsedPeak: null },
+    ],
+    latest: { at: '2026-12-05T14:19:00.000Z', load: 6.2, memoryUsed: null },
+  },
+  usage: null,
+  usageReason: 'not read by this build',
+});
+
+describe('the usage read (GET /api/site/usage, Spec 2093)', () => {
+  it('accepts the contract, every nullable field the view reads included', () => {
+    expect(isSiteUsageReport(fullUsage())).toBe(true);
+    expect(isSiteUsageReport(withValue(fullUsage(), ['load', 'since'], null))).toBe(true);
+    expect(isSiteUsageReport(withValue(fullUsage(), ['load', 'latest'], null))).toBe(true);
+    expect(isSiteUsageReport(withValue(fullUsage(), ['load', 'loadReason'], 'Windows keeps no load averages'))).toBe(true);
+    expect(isSiteUsageReport({ ...fullUsage(), usage: { rows: [] }, usageReason: null })).toBe(true);
+  });
+
+  it.each([
+    ['no answer', null, null],
+    ['no generation time', ['generatedAt'], undefined],
+    ['a generation time that is not a time', ['generatedAt'], 'now'],
+    ['no load', ['load'], null],
+    ['a bucket width of zero', ['load', 'bucketMinutes'], 0],
+    ['a CPU count that is text', ['load', 'cpus'], '18'],
+    ['no memory total', ['load', 'memoryTotal'], undefined],
+    ['a "since" that is not a time', ['load', 'since'], 'yesterday'],
+    ['a bucket list that is not a list', ['load', 'buckets'], {}],
+    ['a bucket whose time is not a time', ['load', 'buckets', 0, 'at'], 'yesterday'],
+    ['a bucket whose peak is text', ['load', 'buckets', 0, 'loadPeak'], '6.2'],
+    ['a bucket with no memory peak', ['load', 'buckets', 1, 'memoryUsedPeak'], undefined],
+    ['a latest sample whose load is text', ['load', 'latest', 'load'], 'high'],
+    ['a usage that is a list', ['usage'], []],
+    ['a usage reason that is a number', ['usageReason'], 1],
+  ])('refuses %s', (_name, path, value) => {
+    const body = path === null ? value : withValue(fullUsage(), path, value);
+    expect(isSiteUsageReport(body)).toBe(false);
   });
 });

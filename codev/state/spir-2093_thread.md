@@ -173,3 +173,38 @@ web suite passes in full. (Homebrew's `node@22` link points at 26 here; fnm's 22
 **Porch.** The architect reported main installed (7fbb5e953) with the #836 porch fix (PR #2094)
 live, so `porch done` should advance past this phase with impl reviews off. If it does not:
 report what porch printed; no `porch skip-phase`.
+
+## 2026-12-06: Implement, Phase 2 (load history, the usage read, the Machine charts)
+
+**Built.**
+- Tower: `servers/load-history.ts` samples the 1-minute load and memory in use (total less the
+  available figure `/api/site` reads, through the same `readAvailableMemory`) at Tower's start and
+  every 60 s on an unref'd timer, in a ring of 1,440. It serves 5-minute peak buckets (a bucket with
+  no sample is absent; an unreadable figure is null, a gap) and the latest sample. A failed memory
+  read is logged once until it works again. Started beside the harness refresher, stopped beside it.
+- `GET /api/site/usage` (`servers/site-usage.ts`), behind the key like the other site reads, serves
+  the load history with `usage: null` and `usageReason: 'not read by this build'`. Phase 3 fills
+  usage. `/api/site` is unchanged (a route test holds its field list).
+- View: a third read in `siteReads.ts`, run at once when the Overview is shown and every 60 s while
+  it is shown and the page visible. The decisions read and this one now share one poller
+  (`shownRead`). A 404 to it is a new failure kind, `absent` ("not available on this Tower's
+  version"). `machineCharts.ts` is the pure model (24 h axis ending at the read's own
+  `generatedAt`, so Tower's clock places the samples; 6-hourly ticks on the viewer's clock, none
+  within an hour of "now"; steps per bucket, runs broken at a missing or unread bucket and split by
+  tone, joined across a tone change; text equivalents; "since"; Windows' reason). `LoadChart.tsx`
+  draws both charts as SVG. The machine line drops load and memory; the `/api/site` shape check no
+  longer reads them.
+- The prefix stand-in can stamp the tunnel client's marker (`tunnelMarker`), for scenario 17.
+
+**Choices worth knowing.**
+- Each bucket is drawn as a step across its five minutes, at its peak: a single bucket (a Tower
+  that just started) is visible, and nothing is interpolated between peaks.
+- The axis ends at the answer's `generatedAt`, not the browser's clock: through Codev Cloud the
+  browser may be on another machine with another clock.
+- On a 404 the last charts are not drawn: they came from the newer Tower it replaced.
+
+**Pane bundle.** `site-manager-pane.js` 1,084,491 → 1,090,516 bytes (+6,025; gzip 322,367 →
+324,392, +2,025); the stylesheet 55,628 → 56,775. No dependency added.
+
+**Verified.** `pnpm build`; codev unit suite 12,503 passed; web suite 950 passed under Node 22;
+site-manager Playwright suite 71 passed, 2 skipped (the screenshot tests); residue check OK.

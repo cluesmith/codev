@@ -29,6 +29,7 @@ function idleReads(): SiteReads {
   const state: SiteReadsState = {
     agents: { data: null, readAt: null, failure: null },
     decisions: { data: null, readAt: null, failure: null },
+    usage: { data: null, readAt: null, failure: null },
     unreachable: null,
   };
   return {
@@ -38,6 +39,7 @@ function idleReads(): SiteReads {
     stop: () => {},
     nudge: () => {},
     setSiteShown: () => {},
+    setOverviewShown: () => {},
     decisionsChanged: () => {},
   };
 }

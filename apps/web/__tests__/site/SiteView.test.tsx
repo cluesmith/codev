@@ -1,8 +1,12 @@
 /**
- * Spec 2045 Phase 6, Issue #2060: the Site view put together, and the pane API's `site` methods.
+ * Spec 2045 Phase 6, Issue #2060, Spec 2093: the Site view put together, and the pane API's `site`
+ * methods.
  *
  * - Overview in the view's own element; Decisions, and Workspaces with the footer (R17), in the page's
- *   panels; the decisions read on Overview and Decisions only; the tab labels' counts.
+ *   panels; the decisions read on Overview and Decisions only, the usage read on Overview only; the
+ *   tab labels' counts.
+ * - Spec 2093: the Machine block's two charts from the usage read, and what it says when that read
+ *   fails or Tower has none.
  * - Each Overview row lands on its row in its tab; headings and "Machine details" select tabs (R1);
  *   Start goes through the page and re-reads.
  * - Tower unreachable (the page's stream down and the latest read reaching nothing) is said once on
@@ -12,7 +16,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within, waitFor } from '@testing-library/react';
-import type { SiteAgentsReport, SiteStatus } from '@cluesmith/codev-types';
+import type { SiteAgentsReport, SiteStatus, SiteUsageReport } from '@cluesmith/codev-types';
 // The pane API also holds the Site Manager's pane, whose terminal (xterm) needs a canvas jsdom lacks.
 vi.mock('../../src/components/Terminal.js', () => ({ Terminal: () => null }));
 
@@ -30,6 +34,7 @@ function fakeReads(initial: Partial<SiteReadsState> = {}) {
   let state: SiteReadsState = {
     agents: { data: null, readAt: null, failure: null },
     decisions: { data: null, readAt: null, failure: null },
+    usage: { data: null, readAt: null, failure: null },
     unreachable: null,
     ...initial,
   };
@@ -47,6 +52,7 @@ function fakeReads(initial: Partial<SiteReadsState> = {}) {
     nudge: vi.fn(),
     readAgentsAgain: vi.fn(() => new Promise<ReadSnapshot<SiteAgentsReport>>((resolve) => { again.push(resolve); })),
     setSiteShown: vi.fn(),
+    setOverviewShown: vi.fn(),
     decisionsChanged: vi.fn(),
     set(next: Partial<SiteReadsState>) {
       state = { ...state, ...next };
@@ -89,6 +95,30 @@ function siteStatus(): SiteStatus {
     harnesses: [{ name: 'claude', installed: true, signedIn: true, reason: null }],
     siteManager: null,
   } as unknown as SiteStatus;
+}
+
+/** A usage read with an hour of made-up samples, the last load above the CPU count. */
+function usageReport(): SiteUsageReport {
+  const end = NOW;
+  const buckets = Array.from({ length: 12 }, (_, i) => ({
+    at: new Date(end - (12 - i) * 5 * 60_000).toISOString(),
+    loadPeak: i === 11 ? 20.5 : 4 + i / 10,
+    memoryUsedPeak: 30 * 1024 ** 3,
+  }));
+  return {
+    generatedAt: new Date(end).toISOString(),
+    load: {
+      since: new Date(end - 60 * 60_000).toISOString(),
+      bucketMinutes: 5,
+      cpus: 18,
+      memoryTotal: 64 * 1024 ** 3,
+      loadReason: null,
+      buckets,
+      latest: { at: new Date(end - 60_000).toISOString(), load: 20.5, memoryUsed: 30 * 1024 ** 3 },
+    },
+    usage: null,
+    usageReason: 'not read by this build',
+  };
 }
 
 /** The page's panels for the Decisions and Workspaces tabs, in the document as the page's are. */
@@ -143,7 +173,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Workspac
     const headings = [...overview.querySelectorAll('.codev-site-overview__block h2')].map((h) => h.textContent);
     // Spec 2093 R0: the owner's order, Machine first and Workspaces last.
     expect(headings).toEqual(['Machine', 'Decisions · 1 open', 'Workspaces · 1 running']);
-    expect(within(overview).getByRole('list', { name: 'The machine' })).toHaveTextContent('Load 5.6 of 18 CPUs');
+    expect(within(overview).getByRole('list', { name: 'The machine' })).toHaveTextContent('Disk 148 GB free');
     expect(overview.querySelector('.codev-site-decisions, .codev-site-workspaces, .codev-site-footer')).toBeNull();
     expect(panels.decisions.querySelector('.codev-site-decisions')).not.toBeNull();
     const order = [...panels.workspaces.querySelectorAll('.codev-site-workspaces, .codev-site-footer')].map((el) => el.className);
@@ -153,23 +183,26 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Workspac
     expect(within(panels.workspaces).getByText('To restart or remove a workspace, ask the Site Manager on the left.')).toBeInTheDocument();
   });
 
-  it('starts its reads on mounting, runs the decisions read on Overview and Decisions only, and stops on unmounting', () => {
+  it('starts its reads on mounting, runs the decisions read on Overview and Decisions only, the usage read on Overview only, and stops on unmounting', () => {
     const { reads, input, unmount } = renderView();
     expect(reads.start).toHaveBeenCalledTimes(1);
-    expect(reads.setSiteShown).toHaveBeenLastCalledWith(false);
+    const shown = () => [reads.setSiteShown.mock.lastCall?.[0], reads.setOverviewShown.mock.lastCall?.[0]];
+    expect(shown()).toEqual([false, false]);
     act(() => { input.update({ shown: true, tab: 'overview' }); });
-    expect(reads.setSiteShown).toHaveBeenLastCalledWith(true);
+    expect(shown()).toEqual([true, true]);
     act(() => { input.update({ tab: 'decisions' }); });
-    expect(reads.setSiteShown).toHaveBeenLastCalledWith(true);
+    expect(shown()).toEqual([true, false]);
     act(() => { input.update({ tab: 'workspaces' }); });
-    expect(reads.setSiteShown).toHaveBeenLastCalledWith(false);
+    expect(shown()).toEqual([false, false]);
     act(() => { input.update({ tab: 'machine', shown: false }); });
-    expect(reads.setSiteShown).toHaveBeenLastCalledWith(false);
+    expect(shown()).toEqual([false, false]);
     act(() => { input.update({ tab: 'decisions', shown: true }); });
-    expect(reads.setSiteShown).toHaveBeenLastCalledWith(true);
+    expect(shown()).toEqual([true, false]);
+    act(() => { input.update({ tab: 'overview' }); });
+    expect(shown()).toEqual([true, true]);
     // Overview selected, but the tabs not seen (the browser tab hidden, the narrow pane switch): off.
     act(() => { input.update({ tab: 'overview', shown: false }); });
-    expect(reads.setSiteShown).toHaveBeenLastCalledWith(false);
+    expect(shown()).toEqual([false, false]);
     unmount();
     expect(reads.stop).toHaveBeenCalledTimes(1);
   });
@@ -329,8 +362,77 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Workspac
     renderView(reads, input);
     act(() => { input.update({ reading: { site: {} as SiteStatus, readAt: new Date(NOW).toISOString() }, readError: null }); });
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByText(/Load 5\.6 of 18 CPUs/)).toBeInTheDocument();
+    expect(screen.getByText(/Disk 148 GB free/)).toBeInTheDocument();
     expect(screen.getByText(/the latest read failed: Tower's answer was not in the expected form/)).toBeInTheDocument();
+  });
+});
+
+describe('Spec 2093: the Machine block\'s charts', () => {
+  const machineBlock = (overview: HTMLElement) => within(overview).getByRole('region', { name: 'Machine' });
+
+  it('draws the load and memory charts first, then the machine line; each picture named by its text', () => {
+    const reads = fakeReads({ usage: { data: usageReport(), readAt: NOW, failure: null } });
+    const input = createSiteInputStore();
+    input.update({ reading: { site: siteStatus(), readAt: new Date(NOW).toISOString() }, shown: true });
+    const { overview } = renderView(reads, input);
+    const block = machineBlock(overview);
+    const figures = within(block).getAllByRole('figure');
+    expect(figures.map((f) => f.getAttribute('aria-labelledby') && document.getElementById(f.getAttribute('aria-labelledby')!)?.textContent))
+      .toEqual(['Load · 24 h · since ' + new Date(NOW - 60 * 60_000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }), expect.stringMatching(/^Memory in use · 24 h/)]);
+    const pictures = within(block).getAllByRole('img');
+    expect(pictures.map((p) => p.getAttribute('aria-label'))).toEqual([
+      expect.stringMatching(/^Load now 20\.5 of 18 CPUs; peak 20\.5 at /),
+      expect.stringMatching(/^Memory in use now 30 GB of 64 GB; peak 30 GB at /),
+    ]);
+    // The last load is above the CPU count: its step is in the warning colour.
+    const loadPicture = pictures[0];
+    expect([...loadPicture.querySelectorAll('[data-tone]')].map((g) => g.getAttribute('data-tone'))).toEqual(['normal', 'warning']);
+    // Charts, then the line; the line has no load or memory of its own.
+    const parts = [...block.querySelectorAll('.codev-site-charts, .codev-site-machine')].map((el) => el.className);
+    expect(parts).toEqual(['codev-site-charts', 'codev-site-machine']);
+    expect(within(block).getByRole('list', { name: 'The machine' }).textContent).not.toMatch(/Load|Memory/);
+  });
+
+  it('says it is reading before the first answer, and why when the first read fails', () => {
+    const reads = fakeReads();
+    const { overview } = renderView(reads);
+    expect(within(machineBlock(overview)).getByText("Reading the machine's load…")).toBeInTheDocument();
+    act(() => { reads.set({ usage: { data: null, readAt: null, failure: { kind: 'refused', reason: 'Tower answered 500', at: NOW } } }); });
+    expect(within(machineBlock(overview)).getByRole('alert')).toHaveTextContent("Could not read the machine's load: Tower answered 500");
+    expect(within(machineBlock(overview)).queryByRole('img')).toBeNull();
+  });
+
+  it('keeps the last charts after a failed read, with their time and why', () => {
+    const reads = fakeReads({ usage: { data: usageReport(), readAt: NOW - 120_000, failure: { kind: 'refused', reason: 'Tower answered 503', at: NOW } } });
+    const { overview } = renderView(reads);
+    expect(within(machineBlock(overview)).getAllByRole('img')).toHaveLength(2);
+    expect(within(machineBlock(overview)).getByText(/^As read at .+; the latest read failed: Tower answered 503$/)).toHaveAttribute('role', 'status');
+  });
+
+  it("says the charts are not available on this Tower's version when it has no usage read, while Decisions and Workspaces work", () => {
+    const base = siteReads();
+    const reads = fakeReads({
+      ...base.getState(),
+      usage: { data: null, readAt: null, failure: { kind: 'absent', reason: "not available on this Tower's version", at: NOW } },
+    });
+    const { overview } = renderView(reads);
+    expect(within(machineBlock(overview)).getByText("The load charts are not available on this Tower's version.")).toBeInTheDocument();
+    expect(within(overview).getByRole('link', { name: 'Decisions · 1 open' })).toBeInTheDocument();
+    expect(within(overview).getByRole('table', { name: 'Workspaces' })).toBeInTheDocument();
+  });
+
+  it("replaces the load chart with Tower's reason where the OS keeps no load average", () => {
+    const report = usageReport();
+    report.load = {
+      ...report.load,
+      loadReason: 'Windows keeps no load averages',
+      buckets: report.load.buckets.map((b) => ({ ...b, loadPeak: null })),
+      latest: { ...report.load.latest!, load: null },
+    };
+    const { overview } = renderView(fakeReads({ usage: { data: report, readAt: NOW, failure: null } }));
+    const block = machineBlock(overview);
+    expect(within(block).getByText('Windows keeps no load averages')).toBeInTheDocument();
+    expect(within(block).getAllByRole('img').map((p) => p.getAttribute('aria-label'))).toEqual([expect.stringMatching(/^Memory in use now/)]);
   });
 });
 

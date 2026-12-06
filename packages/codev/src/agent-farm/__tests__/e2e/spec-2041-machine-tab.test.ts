@@ -4,7 +4,8 @@
  * two workspaces launched here, one of them a git repository whose origin carries a credential.
  *
  * Spec 2045 (plan phase 8), Issue #2060: the first tab is Overview, whose machine line (R1)
- * replaces Home's summary; a tab remembered as `home` or `site` reads as Overview (R18); and
+ * replaces Home's summary (Spec 2093: its load and memory are the Machine block's charts, so the line
+ * keeps the disk, the version and the warnings); a tab remembered as `home` or `site` reads as Overview (R18); and
  * `/api/site` is read while one of the Site view's tabs (Overview, Decisions, Workspaces) or Machine is
  * shown and the page is visible: at once when shown, then every 10 s.
  */
@@ -126,10 +127,10 @@ test.describe('Spec 2041 — the machine tabs', () => {
       await route.fulfill({ response, json: site });
     });
     await openTower(page);
-    // The Overview's machine line: "not known", with the reason as the figure's detail.
-    await expect(machineFigure(page, /^Load not known$/)).toHaveAttribute('title', 'test: this machine keeps no load averages');
-    // Never the free figure in its place.
-    await expect(machineFigure(page, /^Memory not known$/)).toHaveAttribute('title', 'test: kern.memorystatus_level could not be read');
+    // The Overview's machine line: "not known", with the reason as the figure's detail. Its load and
+    // memory are charted from the usage read (Spec 2093), so this reading's are not on it at all.
+    await expect(machineFigure(page, /^Disk not known$/)).toHaveAttribute('title', /test: statfs failed/);
+    await expect(machineLine(page)).not.toContainText(/Load|Memory/);
     await tab(page, 'Machine').click();
     const panel = machinePanel(page);
     await expect(panel).toContainText('unavailable: test: this machine keeps no load averages');
@@ -159,13 +160,12 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
-  test("the Overview's one line about the machine — load, memory, the lowest free disk, Codev — links to Machine", async ({ page }) => {
+  test("the Overview's one line about the machine — the lowest free disk, Codev — links to Machine", async ({ page }) => {
     await openTower(page);
     const figures = machineLine(page).getByRole('listitem');
-    await expect(figures.nth(0)).toHaveText(/^(Load \d+\.\d of \d+ CPUs|Load not known)$/);
-    await expect(figures.nth(1)).toHaveText(/^(Memory \S+ \S+ available( of \S+ \S+)?|Memory not known)$/);
-    await expect(figures.nth(2)).toHaveText(/^(Disk \S+ \S+ free( on .+)?|Disk not known)$/);
-    await expect(figures.nth(3)).toHaveText(/^Codev \S+$/);
+    // Spec 2093: load and memory are the Machine block's charts, above the line.
+    await expect(figures.nth(0)).toHaveText(/^(Disk \S+ \S+ free( on .+)?|Disk not known)$/);
+    await expect(figures.nth(1)).toHaveText(/^Codev \S+$/);
     await sitePanel(page).getByRole('link', { name: 'Machine details' }).click();
     await expect(tab(page, 'Machine')).toHaveAttribute('aria-selected', 'true');
     await expect(tab(page, 'Machine')).toBeFocused();

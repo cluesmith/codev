@@ -1,6 +1,6 @@
 /**
- * The Site view's two reads (Spec 2045), beside the machine report `SiteStatus`. Both are machine
- * scope, answered by Tower, and read by the landing page's Site view:
+ * The Site view's reads (Specs 2045 and 2093), beside the machine report `SiteStatus`. Each is
+ * machine scope, answered by Tower, and read by the landing page's Site view:
  *
  * - `GET /api/site/agents` → `SiteAgentsReport`: every known workspace and, for each running one,
  *   its architects and builders with exactly the facts the Site view's tree shows. Built from the
@@ -10,6 +10,8 @@
  * - `GET /api/site/decisions` → `SiteDecisionsReport`: each running workspace's Decisions file, as
  *   the dashboard's Decisions tab parses it. Tower caches each file's parse by modification time,
  *   size and inode, so a read with nothing changed costs a path resolution and a `stat` per file.
+ * - `GET /api/site/usage` → `SiteUsageReport` (Spec 2093): the machine's load over 24 h, and the
+ *   owner's tokens, time and quota. Everything in it is computed off the request path.
  *
  * A figure that cannot be read is `null` with its reason beside it, never omitted. One workspace that
  * cannot be read never fails the whole read: its own `error` or `reason` says why.
@@ -17,6 +19,7 @@
 
 import type { DecisionsDocument, PlanPhase } from './api.js';
 import type { ServedAgentState } from './agent-state.js';
+import type { SiteHarnessName } from './site-status.js';
 
 // ---------------------------------------------------------------------------
 // GET /api/site/agents
@@ -150,4 +153,130 @@ export interface SiteDecisionsWorkspace {
   open: SiteDecisionsOpen | null;
   /** Why `hasFile` or `open` is null other than for a missing file, for a person; null otherwise. */
   reason: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/site/usage (Spec 2093 R10)
+// ---------------------------------------------------------------------------
+
+/**
+ * The machine's load over the last 24 hours and the owner's own usage: what the Tower page's
+ * Overview charts and tabulates. Machine scope, behind the key like the other site reads, and
+ * answered through Codev Cloud's tunnel as they are. Its figures are the owner's own: they are on
+ * this read only, never on `GET /api/site` (so never on `afx site` or the Site Manager's tools).
+ */
+export interface SiteUsageReport {
+  /** When Tower built this answer (ISO 8601). */
+  generatedAt: string;
+  load: SiteLoadHistory;
+  /** The owner's tokens, time and quota; null only with `usageReason`. */
+  usage: SiteUsage | null;
+  /** Why `usage` is null, for a person ("not read: under a test"); null when it is set. */
+  usageReason: string | null;
+}
+
+/**
+ * Tower's samples of the machine (R6): the 1-minute load average and memory in use (total minus
+ * the available figure `GET /api/site` reports), taken every 60 s from Tower's start and kept in
+ * memory for 24 h. A restart starts them again.
+ */
+export interface SiteLoadHistory {
+  /** The first sample of this run (ISO 8601); null before it. */
+  since: string | null;
+  /** The width of each bucket: five minutes. */
+  bucketMinutes: 5;
+  /** Logical CPUs: the load's reference line. */
+  cpus: number;
+  /** Physical memory in bytes: the memory's reference line. */
+  memoryTotal: number;
+  /** Why the load is null in every sample (Windows keeps no load averages); null when it is kept. */
+  loadReason: string | null;
+  /**
+   * Each 5-minute bucket of the last 24 h that holds a sample, oldest first, aligned to the epoch.
+   * Each holds its samples' peak, so a spike is never averaged away; a figure no sample in the
+   * bucket could read is null (a gap in the chart). A bucket with no sample is absent.
+   */
+  buckets: SiteLoadBucket[];
+  /** The latest sample; null before the first. */
+  latest: SiteLoadSample | null;
+}
+
+export interface SiteLoadBucket {
+  /** The bucket's start (ISO 8601). */
+  at: string;
+  loadPeak: number | null;
+  /** Bytes. */
+  memoryUsedPeak: number | null;
+}
+
+export interface SiteLoadSample {
+  /** When it was taken (ISO 8601). */
+  at: string;
+  load: number | null;
+  /** Bytes; null when the memory read failed. */
+  memoryUsed: number | null;
+}
+
+/** The owner's usage over the window (R3–R5, R7). */
+export interface SiteUsage {
+  /** The window's start: a 6-minute block boundary (R4). */
+  windowStart: string;
+  windowEnd: string;
+  /** Every workspace with tokens or minutes in the window; `path` null is "not in a workspace". */
+  rows: SiteUsageRow[];
+  tokens: {
+    /** R3's cell states. */
+    state: 'read' | 'reading' | 'partial' | 'unreadable';
+    /** When the last refresh finished; null before the first. */
+    asOf: string | null;
+    sources: SiteTokenSource[];
+  };
+  time: {
+    state: 'read' | 'unsaved' | 'unreadable';
+    /** The record's oldest block, when it is younger than the window; null otherwise. */
+    since: string | null;
+    reason: string | null;
+  };
+  quota: SiteHarnessQuota[];
+}
+
+export interface SiteUsageRow {
+  path: string | null;
+  /** The sources read only. */
+  tokens: Array<{ harness: 'claude' | 'codex'; input: number; cachedInput: number; output: number }>;
+  minutes: number;
+}
+
+export interface SiteTokenSource {
+  harness: 'claude' | 'codex' | 'gemini' | 'opencode';
+  /** `not-recorded`: the harness keeps no records Codev can read (Gemini, OpenCode). */
+  state: 'read' | 'reading' | 'unreadable' | 'not-recorded';
+  /** Why, for a person; on a read source also "2 files could not be read". */
+  reason: string | null;
+}
+
+export interface SiteHarnessQuota {
+  harness: SiteHarnessName;
+  state: 'read' | 'reading' | 'stale' | 'refused' | 'changed' | 'signed-out' | 'unavailable' | 'unreadable' | 'off';
+  /** For a person, for every state but `read` and `reading`. */
+  reason: string | null;
+  /** `refused`, `changed`: when Tower will try again (ISO 8601). */
+  nextTryAt: string | null;
+  /** The current account first; empty before a first reading. */
+  accounts: SiteQuotaAccount[];
+}
+
+export interface SiteQuotaAccount {
+  /** An email (Claude), "…a1b2" (Codex); null when there is none (Gemini). */
+  label: string | null;
+  /** Signed in now (Claude, Gemini), or the current sign-in (Codex). */
+  current: boolean;
+  plan: string | null;
+  /** When this reading was taken (ISO 8601). */
+  asOf: string;
+  groups: Array<{
+    /** Gemini's model groups; null for Claude and Codex. */
+    name: string | null;
+    windows: Array<{ label: string; usedPercent: number; resetsAt: string | null }>;
+  }>;
 }

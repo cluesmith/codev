@@ -1,14 +1,13 @@
 /**
  * Spec 2045 (R1): the Overview's one machine line, from what the page already reads: `/api/site`
  * (what `afx site` reads), Codev Cloud's status as the page header reads it, and the Peers panel's
- * own warnings (R14). Pure: no React, no DOM.
+ * own warnings (R14). Pure: no React, no DOM. Spec 2093 (R6): the load and memory are charted above
+ * it (`machineCharts.ts`, with the same thresholds), so the line no longer carries them.
  *
  * Muted when all is well. A figure that needs attention is a warning **and** says in words what is
  * wrong (the architect's thresholds):
  *
  * - a volume under 10 GB free, or under 5% of its size: "Disk 4 GB free on /Volumes/x";
- * - memory available under 10% of total: "Memory 1.2 GB available of 32 GB";
- * - 1-minute load above the CPU count: "Load 22.1 of 18 CPUs";
  * - a harness installed but signed out: "codex signed out";
  * - Codev Cloud registered but disconnected: "Codev Cloud disconnected" (": auth failed" when the
  *   cloud refused its key);
@@ -23,7 +22,7 @@ import type { SiteHarness, SiteStatus, SiteVolume, TunnelStatus } from '@cluesmi
 
 const GB = 1024 ** 3;
 
-/** The R1 thresholds. */
+/** The R1 thresholds: disk here; memory in the Machine charts (Spec 2093). */
 export const MACHINE_THRESHOLDS = {
   diskFreeBytes: 10 * GB,
   diskFreeFraction: 0.05,
@@ -86,21 +85,6 @@ export function formatSize(bytes: number): string {
 
 function figure(key: string, text: string, tone: MachineFigureTone = 'normal', detail: string | null = null): MachineFigure {
   return { key, text, tone, detail };
-}
-
-function loadFigure(site: SiteStatus): MachineFigure {
-  if (site.load === null) return figure('load', 'Load not known', 'unknown', site.loadReason);
-  const text = `Load ${site.load.one.toFixed(1)} of ${site.cpus} CPUs`;
-  return figure('load', text, site.load.one > site.cpus ? 'warning' : 'normal');
-}
-
-function memoryFigure(site: SiteStatus): MachineFigure {
-  const { available, total, availableReason } = site.memory;
-  if (available === null) return figure('memory', 'Memory not known', 'unknown', availableReason);
-  if (available < total * MACHINE_THRESHOLDS.memoryAvailableFraction) {
-    return figure('memory', `Memory ${formatSize(available)} available of ${formatSize(total)}`, 'warning');
-  }
-  return figure('memory', `Memory ${formatSize(available)} available`);
 }
 
 /** Under 10 GB free (whatever its size), or under 5% of its size when that is known. */
@@ -187,8 +171,6 @@ export function buildMachineLine(input: MachineLineInput): MachineLine {
   }
   const { site, readAt } = reading;
   const figures = [
-    loadFigure(site),
-    memoryFigure(site),
     diskFigure(site),
     figure('codev', `Codev ${site.codevVersion}`),
     ...harnessFigures(site.harnesses),

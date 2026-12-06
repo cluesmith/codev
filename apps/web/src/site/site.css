@@ -323,6 +323,80 @@
   flex: none;
 }
 
+/* --- The Machine charts (Spec 2093 R6) ------------------------------------------------------ */
+
+.codev-site .codev-site-charts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+
+.codev-site .codev-site-chart {
+  flex: 1 1 300px;
+  min-width: 0;
+  max-width: 520px;
+  margin: 0;
+}
+
+.codev-site .codev-site-chart__title {
+  color: var(--site-fg-secondary);
+  font-size: 12px;
+}
+
+.codev-site .codev-site-chart__picture {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.codev-site .codev-site-chart__axis {
+  stroke: var(--site-border-field);
+  stroke-width: 1;
+}
+
+.codev-site .codev-site-chart__reference {
+  stroke: var(--site-fg-muted);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.codev-site .codev-site-chart__label {
+  fill: var(--site-fg-secondary);
+  font-size: 10px;
+}
+
+.codev-site .codev-site-chart__latest {
+  fill: var(--site-fg);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.codev-site .codev-site-chart__line {
+  fill: none;
+  stroke: var(--site-link);
+  stroke-width: 1.5;
+}
+
+.codev-site .codev-site-chart__area {
+  fill: var(--site-link);
+  fill-opacity: 0.15;
+  stroke: none;
+}
+
+/* Above the CPU count, or under 10% of memory available: the warning colour. */
+.codev-site .codev-site-chart__run[data-tone='warning'] .codev-site-chart__line {
+  stroke: var(--site-attention);
+}
+
+.codev-site .codev-site-chart__run[data-tone='warning'] .codev-site-chart__area {
+  fill: var(--site-attention);
+}
+
+.codev-site .codev-site-chart__unavailable {
+  margin: 4px 0 0;
+  color: var(--site-fg-secondary);
+}
+
 /* --- The body -------------------------------------------------------------------------------- */
 
 .codev-site .codev-site-body {

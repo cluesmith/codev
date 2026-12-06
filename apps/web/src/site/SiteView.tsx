@@ -9,7 +9,7 @@
  *
  * The page hands it the machine reading, the cloud status, the peer warnings, which tab is selected,
  * whether the tabs are shown and whether its event stream is up (`SiteInputStore`); the view owns its
- * two site reads (`SiteReads`) and the clock its ages are worded against (`AgeClock`), and tells the
+ * site reads (`SiteReads`) and the clock its ages are worded against (`AgeClock`), and tells the
  * page what the Decisions and Workspaces tabs' labels carry (`host.showTabCounts`).
  *
  * Each section sits behind its own error boundary, so a section that cannot be drawn says so and
@@ -80,6 +80,11 @@ export function SiteView({ host, input, reads, clock, expansion, panels }: SiteV
   useEffect(() => {
     reads.setSiteShown(decisionsShown);
   }, [reads, decisionsShown]);
+  // Spec 2093 (R10): the usage read (the Machine charts) runs only while the Overview is shown.
+  const overviewShown = page.shown && page.tab === 'overview';
+  useEffect(() => {
+    reads.setOverviewShown(overviewShown);
+  }, [reads, overviewShown]);
 
   // Ages and stale states are judged at the latest of the clock's tick and the read's own time, so a
   // fresh answer is never aged against a tick up to half a minute old.
@@ -197,6 +202,7 @@ export function SiteView({ host, input, reads, clock, expansion, panels }: SiteV
             agentsProblem={agentsProblem}
             showReadProblems={unreachable === null}
             machine={{ reading: page.reading, error: page.readError, cloud: page.cloud, peers: page.peers }}
+            usage={state.usage}
             onGo={go}
             onTab={showTab}
           />

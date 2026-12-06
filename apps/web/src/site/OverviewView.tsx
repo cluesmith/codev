@@ -1,7 +1,8 @@
 /**
  * Issue #2060, Spec 2093: the Overview tab, the one shown on load. Blocks, top to bottom, in the
- * owner's order (Spec 2093 R0): the machine, the open decisions, and the workspaces (their asking
- * agents, then a table with a row per running workspace). Each block's heading and each of its rows
+ * owner's order (Spec 2093 R0): the machine (its load and memory charts over 24 h, then the machine
+ * line's disk, version and warnings), the open decisions, and the workspaces (their asking agents,
+ * then a table with a row per running workspace). Each block's heading and each of its rows
  * switches to the tab that holds it, at that row (`OverviewTarget`); nothing here is ruled,
  * started, expanded or filtered. Each is an ordinary link, in tab order (Enter follows it). Each block sits behind its
  * own error boundary, and a read that failed says so in its own block (`overview.ts`).
@@ -9,13 +10,16 @@
 
 import { useId } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
+import type { SiteUsageReport } from '@cluesmith/codev-types';
 import type { SiteDecisionsList } from './decisionsList.js';
+import { LoadChart } from './LoadChart.js';
+import { machineChartsView } from './machineCharts.js';
 import { MachineLine } from './MachineLineView.js';
 import type { MachineLineInput } from './machineLine.js';
 import { overviewDecisions, overviewWorkspaces } from './overview.js';
 import type { OverviewNote, OverviewTarget } from './overview.js';
 import { capitalized, SITE_NOUN } from './siteNoun.js';
-import type { ReadProblem } from './siteReads.js';
+import type { ReadProblem, ReadSnapshot } from './siteReads.js';
 import type { SiteTree } from './siteTree.js';
 import { formatReadTime, SectionBoundary, StateGlyph } from './SiteParts.js';
 
@@ -30,6 +34,8 @@ export interface OverviewViewProps {
   /** False while the page says once that Tower cannot be reached: each read's own line is then not repeated. */
   showReadProblems: boolean;
   machine: MachineLineInput;
+  /** Spec 2093: the usage read, for the Machine block's charts. */
+  usage: ReadSnapshot<SiteUsageReport>;
   /** Switch to a row's tab, landing on that row. */
   onGo: (target: OverviewTarget) => void;
   /** Switch to a tab. */
@@ -167,9 +173,32 @@ function WorkspacesBlock({ tree, problem, showReadProblems, onGo, onTab }: {
   );
 }
 
-function MachineBlock({ input, onTab }: { input: MachineLineInput; onTab: OverviewViewProps['onTab'] }) {
+/** Spec 2093 (R6): the load and memory charts, or what the usage read says in their place. */
+function MachineCharts({ usage, showReadProblems }: { usage: ReadSnapshot<SiteUsageReport>; showReadProblems: boolean }) {
+  const model = machineChartsView(usage, formatReadTime);
+  return (
+    <>
+      <Note note={model.note} show={showReadProblems} />
+      {model.charts !== null && (
+        <div className="codev-site-charts">
+          {model.charts.map((chart) => <LoadChart key={chart.key} chart={chart} />)}
+        </div>
+      )}
+    </>
+  );
+}
+
+function MachineBlock({ input, usage, showReadProblems, onTab }: {
+  input: MachineLineInput;
+  usage: ReadSnapshot<SiteUsageReport>;
+  showReadProblems: boolean;
+  onTab: OverviewViewProps['onTab'];
+}) {
   return (
     <Block heading="Machine" tab="machine" onTab={onTab}>
+      <SectionBoundary name="Machine charts">
+        <MachineCharts usage={usage} showReadProblems={showReadProblems} />
+      </SectionBoundary>
       <MachineLine
         input={input}
         details={<TabLink tab="machine" className="codev-site-machine__details" onFollow={() => onTab('machine')}>Machine details</TabLink>}
@@ -183,7 +212,7 @@ export function OverviewView(props: OverviewViewProps) {
   return (
     <div className="codev-site-overview">
       <SectionBoundary name="machine line">
-        <MachineBlock input={props.machine} onTab={onTab} />
+        <MachineBlock input={props.machine} usage={props.usage} showReadProblems={showReadProblems} onTab={onTab} />
       </SectionBoundary>
       <SectionBoundary name="Decisions block">
         <DecisionsBlock list={props.decisions} problem={props.decisionsProblem} showReadProblems={showReadProblems} onGo={onGo} onTab={onTab} />
