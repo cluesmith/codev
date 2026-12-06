@@ -1,7 +1,7 @@
 id: '2093'
 title: tower-page-an-informative-over
 protocol: spir
-phase: implement
+phase: review
 plan_phases:
   - id: phase_1
     title: Workspaces noun, block order and the Agents table
@@ -17,8 +17,8 @@ plan_phases:
     status: complete
   - id: phase_5
     title: Tokens per workspace from Claude and Codex records
-    status: in_progress
-current_plan_phase: phase_5
+    status: complete
+current_plan_phase: null
 gates:
   spec-approval:
     status: approved
@@ -35,10 +35,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-05T12:25:27.232Z'
-updated_at: '2026-12-06T09:02:59.991Z'
+updated_at: '2026-12-06T09:03:06.589Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -61,3 +61,5 @@ context_refreshes:
   - boundary: plan-phase:phase_5
     at: '2026-12-06T08:16:21.002Z'
     acknowledged_at: '2026-12-06T08:17:23.686Z'
+  - boundary: enter:review
+    at: '2026-12-06T09:03:06.589Z'
