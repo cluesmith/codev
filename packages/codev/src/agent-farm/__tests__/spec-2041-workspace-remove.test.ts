@@ -34,6 +34,11 @@ import path from 'node:path';
 import type { RemoveRecordsRequest, RemoveRecordsResponse } from '../lib/workspace-removal-contract.js';
 import { findRegisteredWorkspace } from '../utils/workspace-address.js';
 import { workspaceKey } from '../utils/workspace-path.js';
+import { SPAWNING_TEST_TIMEOUT_MS } from '../../__tests__/helpers/spawning-test-timeout.js';
+
+// Every test here builds repositories and inspects them through git: 0.3 to 1.6 s alone, up to
+// 55 git processes (a workspace with a submodule), past 5 s on a loaded machine (#2076).
+vi.setConfig({ testTimeout: SPAWNING_TEST_TIMEOUT_MS });
 
 vi.mock('../utils/logger.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/logger.js')>();

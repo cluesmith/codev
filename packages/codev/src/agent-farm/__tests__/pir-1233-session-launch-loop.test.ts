@@ -29,6 +29,7 @@ import {
 } from '../commands/spawn-worktree.js';
 import { CLAUDE_HARNESS, BUILTIN_HARNESSES } from '../utils/harness.js';
 import { harnessFromLaunchScript } from '../commands/reset/context.js';
+import { SPAWNING_TEST_TIMEOUT_MS } from '../../__tests__/helpers/spawning-test-timeout.js';
 
 const SPAWN_ID = 'aaaaaaaa-1111-2222-3333-444444444444';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -116,7 +117,7 @@ describe('PIR #1233 — crash restarts resume the conversation', () => {
     expect(argvOf(invocations[0])).toEqual(['--session-id', SPAWN_ID, 'the spawn prompt']);
     // Crash restart: resume of the SAME id + nudge — no role, no prompt replay.
     expect(argvOf(invocations[1])).toEqual(['--resume', SPAWN_ID, CRASH_RESUME_NUDGE]);
-  });
+  }, SPAWNING_TEST_TIMEOUT_MS); // a real `sleep 2` before the restart, then bash and the fake agent (#2076)
 
   it('persists the current session id to .builder-session-id', () => {
     const agent = writeFakeAgent([0]);
@@ -192,7 +193,7 @@ describe('PIR #1233 — crash restarts resume the conversation', () => {
     expect(argvOf(invocations[0])).toEqual(['--resume', discovered]);
     // Crash restart: same conversation, now with the nudge.
     expect(argvOf(invocations[1])).toEqual(['--resume', discovered, CRASH_RESUME_NUDGE]);
-  });
+  }, SPAWNING_TEST_TIMEOUT_MS); // a real `sleep 2` before the restart, then bash and the fake agent (#2076)
 
   it('EOF on stdin at the clean-exit gate exits without re-minting', () => {
     const agent = writeFakeAgent([0]);

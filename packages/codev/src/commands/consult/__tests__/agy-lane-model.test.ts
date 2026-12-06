@@ -21,6 +21,11 @@ import * as path from 'node:path';
 import Database from 'better-sqlite3';
 import { _runAgyConsultation, resolveOptionalLaneModelChoice } from '../index.js';
 import { removeFakeCliTempDir } from './fake-cli-temp-dir.js';
+import { SPAWNING_TEST_TIMEOUT_MS } from '../../../__tests__/helpers/spawning-test-timeout.js';
+
+// Every test here starts the fake agy, a Node script, once or twice: about 0.3 s alone, past 5 s
+// on a loaded machine (#2076).
+vi.setConfig({ testTimeout: SPAWNING_TEST_TIMEOUT_MS });
 
 const ENV_KEYS = [
   'CODEV_AGY_BIN',
