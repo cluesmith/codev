@@ -26,6 +26,11 @@ port 4100. The Playwright suites in `packages/codev/src/agent-farm/__tests__/e2e
 TOWER_TEST_PORT=14103 npx playwright test --config playwright.site-manager.config.ts spec-2045-site-view
 ```
 
+A Playwright Tower is not "under test" (`isUnderTest()` is false there), so every Tower webServer in
+a Playwright config sets `CODEV_TOWER_USAGE_HOME` (`e2e/usage-home-env.ts`): without it Tower's
+quota and session-record readers would read the real home directory and Keychain and call the real
+Claude usage endpoint. `spec-2093-playwright-isolation.test.ts` fails on a config that leaves it out.
+
 Example test pattern (the landing page's Workspaces tab: start a stopped workspace):
 ```javascript
 const { chromium } = require('playwright');

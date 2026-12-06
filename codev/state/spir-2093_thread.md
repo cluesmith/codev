@@ -386,3 +386,22 @@ the screenshot tests); residue check OK.
 **Verified.** `pnpm build`; the changed tests and the web app type-check; codev unit suite 12,653
 passed (549 files); web suite 1,019 passed under Node 22; site-manager Playwright 73 passed (2
 skipped, the opt-in 2045 screenshot tests), the screenshots looked at; residue check OK.
+
+## 2026-12-06: Review
+
+**Found at review, fixed in the PR.**
+- Gemini's sign-in (R8): the Harnesses row took it from the 10-minute harness check, so for up to
+  10 minutes after Tower's start it showed the consult lane's cached verdict beside a fresh
+  `agy usage` reading (visible in the PR's own screenshot). The view now takes it from a `read`
+  Gemini quota entry. A view test and a Playwright assertion pin it.
+- The charts' time labels: "12:00 AM" was drawn over "now" on a 12-hour clock (the one-hour
+  clearance fit only 24-hour labels). The clearance now follows each label's width; a unit test
+  covers both clocks, and a pinned-time browser test measures the drawn boxes (run once against
+  the old rule: it failed).
+- Three test-file type errors (one from this branch, two from `main`'s #2061) fixed.
+
+**Measured.** The session reader on 844 MB of made-up records: first pass 358 ms for the 310 MB in
+the window; 8 ms with nothing new; 9 ms after a 0.3 MB append; event-loop delay at most 13 ms;
+sums equal to a hand count.
+
+**Windows** workflow dispatched on the branch (run 47631193260, platform code as of Phase 5).
