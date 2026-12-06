@@ -16,14 +16,18 @@ import { workspaceKey } from '../../utils/workspace-path.js';
 /**
  * The path with its symbolic links resolved, in `workspaceKey()`'s spelling. A path that no longer
  * exists (a removed worktree) is resolved through its nearest ancestor that does, so it still
- * compares with a root reached through a link.
+ * compares with a root reached through a link. The key is taken of that ancestor, which exists,
+ * and the missing segments are joined after it: on Windows `workspaceKey()` gives an existing path
+ * its on-disk spelling (8.3 names expanded) but leaves a missing one as given, so keying the whole
+ * path would spell it apart from its workspace's root.
  */
 export function resolvedPathKey(target: string, realpath: (p: string) => string = fs.realpathSync): string {
   let current = path.resolve(target);
   const missing: string[] = [];
   while (true) {
     try {
-      return workspaceKey(path.join(realpath(current), ...missing));
+      const resolved = workspaceKey(realpath(current));
+      return missing.length === 0 ? resolved : path.join(resolved, ...missing);
     } catch {
       const parent = path.dirname(current);
       if (parent === current) return workspaceKey(path.resolve(target));
