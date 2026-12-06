@@ -298,11 +298,68 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Workspac
   it('the Workspaces block is a table of the running workspaces, and never says how many are stopped (Spec 2093 R3)', () => {
     const { overview } = renderView(siteReads());
     const table = within(overview).getByRole('table', { name: 'Workspaces' });
-    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Workspace', 'Agents']);
+    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Workspace', 'Agents', 'Your time']);
     const rows = within(table).getAllByRole('row').slice(1).map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent));
-    expect(rows).toEqual([['alpha1 decision1 asking', '1 architect'], ['beta', '1 architect']]);
-    // gamma is stopped: no row, no count, no line.
+    // No usage read has answered: the time says so, "All" included.
+    expect(rows).toEqual([['alpha1 decision1 asking', '1 architect', 'reading…'], ['beta', '1 architect', 'reading…'], ['All', '', 'reading…']]);
+    // gamma is stopped, with no time: no row, no count, no line.
     expect(overview.textContent).not.toMatch(/stopped|gamma/i);
+  });
+
+  it('the Your time column: each workspace\'s minutes, a stopped one with time, "Not in a workspace", "All" and the note (Spec 2093 R3, R4)', async () => {
+    const report = usageReport();
+    report.usage = {
+      windowStart: new Date(NOW - DAY).toISOString(),
+      windowEnd: new Date(NOW).toISOString(),
+      rows: [
+        { path: '/Users/dev/alpha', tokens: [], minutes: 108 },
+        { path: '/Users/dev/gamma', tokens: [], minutes: 12 },
+        { path: null, tokens: [], minutes: 6 },
+      ],
+      tokens: { state: 'unreadable', asOf: null, sources: [] },
+      time: { state: 'read', since: new Date(NOW - 3 * 60 * 60_000).toISOString(), reason: null },
+      quota: [],
+    };
+    report.usageReason = null;
+    const reads = siteReads();
+    reads.set({ usage: { data: report, readAt: NOW, failure: null } });
+    const { host, overview, panels, input } = renderView(reads);
+    const table = within(overview).getByRole('table', { name: 'Workspaces' });
+    const rows = within(table).getAllByRole('row').slice(1).map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      ['alpha1 decision1 asking', '1 architect', '1 h 48 min'],
+      ['beta', '1 architect', '0 min'],
+      ['gamma', 'stopped', '12 min'],
+      ['Not in a workspace', '', '6 min'],
+      ['All', '', '2 h 6 min'],
+    ]);
+    // "Not in a workspace" has no row on the Workspaces tab to land on: it is no link.
+    expect(within(table).queryByRole('link', { name: /Not in a workspace/ })).toBeNull();
+    // The note names the estimate's limits and when the record began.
+    const note = overview.querySelector('.codev-site-overview__table-note')!;
+    expect(note.textContent).toMatch(/^Your time is an estimate, in 6-minute blocks, .* scattered touches lean high\. Recorded since /);
+    // The stopped workspace's link lands on its row, in the Workspaces tab's stopped group, opened for it.
+    const focusedRowText = () => (document.activeElement?.getAttribute('role') === 'row' ? document.activeElement.textContent ?? '' : null);
+    act(() => { fireEvent.click(within(table).getByRole('link', { name: /^gamma/ })); });
+    expect(host.selectTab).toHaveBeenLastCalledWith('workspaces');
+    act(() => { input.update({ tab: 'workspaces' }); });
+    await waitFor(() => expect(focusedRowText()).toMatch(/^gamma/));
+    expect(within(panels.workspaces).getAllByRole('row').find((row) => row.textContent?.startsWith('Stopped workspaces'))).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('a Your time that is not known says so in every cell, with the reason as its tooltip, never 0 (Spec 2093 R3)', () => {
+    // This answer serves no usage, and says why.
+    const reads = siteReads();
+    reads.set({ usage: { data: usageReport(), readAt: NOW, failure: null } });
+    const { overview } = renderView(reads);
+    const table = within(overview).getByRole('table', { name: 'Workspaces' });
+    const cells = [...table.querySelectorAll('tr > td:last-child')];
+    expect(cells.map((cell) => [cell.textContent, cell.getAttribute('title')])).toEqual([
+      ['not known', 'not read by this build'],
+      ['not known', 'not read by this build'],
+      ['not known', 'not read by this build'],
+    ]);
+    expect(overview.textContent).not.toMatch(/\b0 min\b/);
   });
 
   it('starts a stopped workspace through the page from the Workspaces tab, then reads the agents again', async () => {

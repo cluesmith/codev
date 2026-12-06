@@ -182,11 +182,15 @@ const fullUsage = () => ({
   usageReason: 'not read: under a test',
 });
 
-/** The usage itself, with quota: what the Harnesses block reads of it. */
+/** The usage itself: the quota the Harnesses block reads, and the minutes the Workspaces table reads. */
 const fullQuota = () => ({
   ...fullUsage(),
   usage: {
-    rows: [],
+    rows: [
+      { path: '/scratch/alpha', tokens: [], minutes: 108 },
+      { path: null, tokens: [], minutes: 6 },
+    ],
+    time: { state: 'unsaved', since: '2026-12-05T09:12:00.000Z', reason: 'the record of your input could not be saved: disk full' },
     quota: [
       {
         harness: 'claude',
@@ -218,6 +222,8 @@ describe('the usage read (GET /api/site/usage, Spec 2093)', () => {
     expect(isSiteUsageReport(fullQuota())).toBe(true);
     expect(isSiteUsageReport(withValue(fullQuota(), ['usage', 'quota', 0, 'accounts', 0, 'label'], null))).toBe(true);
     expect(isSiteUsageReport(withValue(fullQuota(), ['usage', 'quota', 0, 'accounts', 0, 'plan'], null))).toBe(true);
+    expect(isSiteUsageReport(withValue(fullQuota(), ['usage', 'time', 'since'], null))).toBe(true);
+    expect(isSiteUsageReport(withValue(fullQuota(), ['usage', 'time', 'reason'], null))).toBe(true);
   });
 
   it.each([
@@ -249,6 +255,13 @@ describe('the usage read (GET /api/site/usage, Spec 2093)', () => {
     ['an account with no current flag', ['usage', 'quota', 0, 'accounts', 0, 'current'], 'yes'],
     ['a window whose share is text', ['usage', 'quota', 0, 'accounts', 0, 'groups', 0, 'windows', 1, 'usedPercent'], '58'],
     ['a window whose reset is not a time', ['usage', 'quota', 0, 'accounts', 0, 'groups', 0, 'windows', 1, 'resetsAt'], 'Tuesday'],
+    ['a usage with no rows', ['usage', 'rows'], undefined],
+    ['a row whose minutes are text', ['usage', 'rows', 0, 'minutes'], '108'],
+    ['a row whose path is a number', ['usage', 'rows', 0, 'path'], 7],
+    ['a usage with no time', ['usage', 'time'], undefined],
+    ['a time of no known state', ['usage', 'time', 'state'], 'partial'],
+    ['a time whose "since" is not a time', ['usage', 'time', 'since'], 'this morning'],
+    ['a time whose reason is a number', ['usage', 'time', 'reason'], 0],
   ])('refuses %s', (_name, path, value) => {
     expect(isSiteUsageReport(withValue(fullQuota(), path, value))).toBe(false);
   });

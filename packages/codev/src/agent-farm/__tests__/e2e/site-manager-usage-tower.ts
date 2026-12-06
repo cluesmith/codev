@@ -15,12 +15,20 @@
  * The figures it shows are made up: Claude 5-hour 31%, weekly 58%, weekly · Opus 17% (the stub
  * server); Codex 5-hour 42%, weekly 12% (the rollout); Gemini's groups as `stub-agy.mjs` answers.
  *
+ * Its `global.db` is made before it starts, as a fresh install makes it, holding made-up counts of
+ * the owner's input (plan phase 4): 24 min on a workspace it no longer knows (`RETIRED_WORKSPACE`,
+ * shown under its last segment), 6 min in no workspace, and a record that began 8 h ago.
+ *
  * POSIX only, like the suites' config: the stubs are shell scripts.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { CLAUDE_MIN_VERSION } from '../../../lib/claude-cli.js';
+import { GLOBAL_CURRENT_VERSION } from '../../db/migrations.js';
+import { GLOBAL_SCHEMA } from '../../db/schema.js';
+import { USAGE_BLOCK_MS, blockStartOf } from '../../lib/usage-window.js';
 import { createStubAgy } from '../helpers/stub-agy.js';
 import type { PeersDirs } from './peers-isolation.js';
 import { USAGE_HOME_ENV } from './usage-home-env.js';
@@ -30,6 +38,9 @@ export const USAGE_STUB_SERVER = path.resolve(import.meta.dirname, '../helpers/s
 
 const LIVE_TOWER_PORT = 4100;
 const HOUR = 60 * 60 * 1000;
+
+/** A made-up workspace path the usage Tower has input counts for, and does not know. */
+export const RETIRED_WORKSPACE = '/scratch/spec-2093/retired-api';
 
 const CLAUDE_ACCOUNT = 'acct-made-up-claude-0001';
 const CODEX_ACCOUNT = 'acct-made-up-codex-0001';
@@ -133,6 +144,34 @@ export function prepareUsageTower(tower: UsageTower): void {
     },
   ].map((line) => JSON.stringify(line)).join('\n') + '\n');
   writeJson(path.join(home, '.cache', 'codev', 'agy-auth.json'), { state: 'auth', checkedAt: now - 2 * HOUR, agyBinPath: agy.bin, agyAuthMtime: null });
+
+  seedOwnerInput(tower.dirs.agentFarm, now);
+}
+
+/**
+ * The Tower's `global.db`, made as a fresh install makes it (the schema, every migration marked),
+ * with made-up counts of the owner's input. Under `NODE_ENV=test` the Tower would open `test.db`
+ * instead, so that is refused rather than seeded where it is never read.
+ */
+function seedOwnerInput(agentFarm: string, now: number): void {
+  if (process.env.NODE_ENV === 'test') {
+    throw new Error("The usage Tower's global.db is seeded, but under NODE_ENV=test the Tower opens test.db: run Playwright without it");
+  }
+  const db = new Database(path.join(agentFarm, 'global.db'));
+  try {
+    db.exec(GLOBAL_SCHEMA);
+    for (let v = 1; v <= GLOBAL_CURRENT_VERSION; v++) db.prepare('INSERT OR IGNORE INTO _migrations (version) VALUES (?)').run(v);
+    const insert = db.prepare('INSERT INTO owner_input_blocks (block_start, workspace_path, inputs) VALUES (?, ?, ?)');
+    // The record began 8 h ago: a coverage row.
+    insert.run(blockStartOf(now - 8 * HOUR), null, 0);
+    // Three blocks 3 h ago, with a one-block gap the method fills: four blocks, 24 min.
+    const retired = blockStartOf(now - 3 * HOUR);
+    for (const [offset, inputs] of [[0, 3], [1, 1], [3, 2]]) insert.run(retired + offset * USAGE_BLOCK_MS, RETIRED_WORKSPACE, inputs);
+    // One block 5 h ago in no workspace: 6 min.
+    insert.run(blockStartOf(now - 5 * HOUR), null, 4);
+  } finally {
+    db.close();
+  }
 }
 
 /** Its webServer environment. */

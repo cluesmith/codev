@@ -2,7 +2,8 @@
  * Issue #2060, Spec 2093: the Overview tab, the one shown on load. Blocks, top to bottom, in the
  * owner's order (Spec 2093 R0): the machine (its load and memory charts over 24 h, then the machine
  * line's disk, version and warnings), the open decisions, the harnesses (sign-in, plan, account and
- * quota), and the workspaces (their asking agents, then a table with a row per running workspace). Each block's heading and each of its rows
+ * quota), and the workspaces (their asking agents, then a table with a row per running workspace, its
+ * agents and the owner's time on it, and "All"). Each block's heading and each of its rows
  * switches to the tab that holds it, at that row (`OverviewTarget`); nothing here is ruled,
  * started, expanded or filtered. Each is an ordinary link, in tab order (Enter follows it). Each block sits behind its
  * own error boundary, and a read that failed says so in its own block (`overview.ts`).
@@ -19,7 +20,7 @@ import { machineChartsView } from './machineCharts.js';
 import { MachineLine } from './MachineLineView.js';
 import type { MachineLineInput } from './machineLine.js';
 import { overviewDecisions, overviewWorkspaces } from './overview.js';
-import type { OverviewNote, OverviewTarget } from './overview.js';
+import type { OverviewFigure, OverviewNote, OverviewTarget } from './overview.js';
 import { capitalized, SITE_NOUN } from './siteNoun.js';
 import type { ReadProblem, ReadSnapshot } from './siteReads.js';
 import type { SiteTree } from './siteTree.js';
@@ -36,7 +37,7 @@ export interface OverviewViewProps {
   /** False while the page says once that Tower cannot be reached: each read's own line is then not repeated. */
   showReadProblems: boolean;
   machine: MachineLineInput;
-  /** Spec 2093: the usage read, for the Machine block's charts and the Harnesses block's quota. */
+  /** Spec 2093: the usage read, for the Machine block's charts, the Harnesses block's quota and the table's Your time. */
   usage: ReadSnapshot<SiteUsageReport>;
   /** Switch to a row's tab, landing on that row. */
   onGo: (target: OverviewTarget) => void;
@@ -123,14 +124,24 @@ function DecisionsBlock({ list, problem, showReadProblems, onGo, onTab }: {
   );
 }
 
-function WorkspacesBlock({ tree, problem, showReadProblems, onGo, onTab }: {
+/** A figure cell (Spec 2093): the figure, or what is said in its place, muted, with why as its tooltip. */
+function FigureCell({ figure }: { figure: OverviewFigure }) {
+  return (
+    <td className={figure.known ? 'codev-site-overview__figure' : 'codev-site-overview__figure codev-site-muted'} title={figure.title ?? undefined}>
+      {figure.text}
+    </td>
+  );
+}
+
+function WorkspacesBlock({ tree, problem, usage, showReadProblems, onGo, onTab }: {
   tree: SiteTree | null;
   problem: ReadProblem | null;
+  usage: ReadSnapshot<SiteUsageReport>;
   showReadProblems: boolean;
   onGo: OverviewViewProps['onGo'];
   onTab: OverviewViewProps['onTab'];
 }) {
-  const model = overviewWorkspaces(tree, problem, formatReadTime);
+  const model = overviewWorkspaces(tree, problem, formatReadTime, usage);
   const go = (key: string) => onGo({ tab: 'workspaces', key });
   return (
     <Block heading={model.heading} tab="workspaces" onTab={onTab}>
@@ -153,24 +164,45 @@ function WorkspacesBlock({ tree, problem, showReadProblems, onGo, onTab }: {
             <tr>
               <th scope="col">{capitalized(SITE_NOUN.one)}</th>
               <th scope="col">Agents</th>
+              <th scope="col" className="codev-site-overview__figure">Your time</th>
             </tr>
           </thead>
           <tbody>
-            {model.rows.map((row) => (
-              <tr key={row.key} data-workspace-row={row.name}>
-                <th scope="row">
-                  <TabLink tab="workspaces" className="codev-site-overview__cell-link" onFollow={() => go(row.key)}>
-                    <span className="codev-site-overview__name">{row.name}</span>
-                    {row.decisionsChip && <span className="codev-site-chip" data-tone="attention">{row.decisionsChip}</span>}
-                    {row.askingChip && <span className="codev-site-chip" data-tone="attention">{row.askingChip}</span>}
-                  </TabLink>
-                </th>
-                <td className={row.counts.architects + row.counts.builders === 0 ? 'codev-site-muted' : undefined}>{row.agents}</td>
-              </tr>
-            ))}
+            {model.rows.map((row) => {
+              const name = (
+                <>
+                  <span className="codev-site-overview__name">{row.name}</span>
+                  {row.decisionsChip && <span className="codev-site-chip" data-tone="attention">{row.decisionsChip}</span>}
+                  {row.askingChip && <span className="codev-site-chip" data-tone="attention">{row.askingChip}</span>}
+                </>
+              );
+              const rowKey = row.key;
+              const noAgents = row.counts === null || row.counts.architects + row.counts.builders === 0;
+              return (
+                <tr key={`${row.kind}:${row.path ?? ''}`} data-workspace-row={row.name} data-row-kind={row.kind}>
+                  <th scope="row">
+                    {rowKey === null
+                      ? <span className="codev-site-overview__cell-text">{name}</span>
+                      : <TabLink tab="workspaces" className="codev-site-overview__cell-link" onFollow={() => go(rowKey)}>{name}</TabLink>}
+                  </th>
+                  <td className={noAgents ? 'codev-site-muted' : undefined}>{row.agents}</td>
+                  <FigureCell figure={row.time} />
+                </tr>
+              );
+            })}
           </tbody>
+          {model.total && (
+            <tfoot>
+              <tr data-row-kind="total">
+                <th scope="row">All</th>
+                <td />
+                <FigureCell figure={model.total.time} />
+              </tr>
+            </tfoot>
+          )}
         </table>
       )}
+      {model.timeNote && <p className="codev-site-muted codev-site-overview__table-note">{model.timeNote}</p>}
     </Block>
   );
 }
@@ -296,7 +328,7 @@ export function OverviewView(props: OverviewViewProps) {
         <HarnessesBlock input={props.machine} usage={props.usage} showReadProblems={showReadProblems} onTab={onTab} />
       </SectionBoundary>
       <SectionBoundary name={`${capitalized(SITE_NOUN.many)} block`}>
-        <WorkspacesBlock tree={props.tree} problem={props.agentsProblem} showReadProblems={showReadProblems} onGo={onGo} onTab={onTab} />
+        <WorkspacesBlock tree={props.tree} problem={props.agentsProblem} usage={props.usage} showReadProblems={showReadProblems} onGo={onGo} onTab={onTab} />
       </SectionBoundary>
     </div>
   );

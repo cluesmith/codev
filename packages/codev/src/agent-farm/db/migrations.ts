@@ -27,6 +27,7 @@ import { join } from 'node:path';
 import {
   MAILBOX_COLUMNS,
   MAILBOX_INDEXES,
+  OWNER_INPUT_BLOCKS_SCHEMA,
   PEER_SCHEMA,
   SITE_MANAGER_SCHEMA,
   TERMINAL_SESSIONS_COLUMNS,
@@ -34,7 +35,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 22;
+export const GLOBAL_CURRENT_VERSION = 23;
 
 export interface GlobalMigrationOptions {
   /**
@@ -674,6 +675,18 @@ export function runGlobalMigrations(
       db.prepare('INSERT INTO _migrations (version) VALUES (22)').run();
     })();
     log('[info] Added machine scope to terminal_sessions and mailbox, and the site_manager table (Spec 2041)');
+  }
+
+  // Migration v23: the owner's input counts (Spec 2093). One new table from
+  // OWNER_INPUT_BLOCKS_SCHEMA, the same text GLOBAL_SCHEMA embeds; no other table is touched.
+  // One transaction: a failure leaves neither the table nor the marker.
+  const v23 = db.prepare('SELECT version FROM _migrations WHERE version = 23').get();
+  if (!v23) {
+    db.transaction(() => {
+      db.exec(OWNER_INPUT_BLOCKS_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (23)').run();
+    })();
+    log('[info] Added the owner_input_blocks table (Spec 2093)');
   }
 }
 

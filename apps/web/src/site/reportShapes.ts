@@ -165,8 +165,9 @@ const isHarnessQuota = shape({
 });
 
 /**
- * What the Machine charts (`machineCharts.ts`) and the Harnesses block (`harnesses.ts`) read of the
- * usage read: the load, and the owner's quota.
+ * What the Machine charts (`machineCharts.ts`), the Harnesses block (`harnesses.ts`) and the
+ * Workspaces table (`overview.ts`) read of the usage read: the load, the owner's quota, and each
+ * workspace's minutes with the time's state.
  */
 const isUsageReport = shape({
   generatedAt: isTime,
@@ -179,7 +180,11 @@ const isUsageReport = shape({
     buckets: arrayOf(shape({ at: isTime, loadPeak: nullOr(isNumber), memoryUsedPeak: nullOr(isNumber) })),
     latest: nullOr(shape({ at: isTime, load: nullOr(isNumber), memoryUsed: nullOr(isNumber) })),
   }),
-  usage: nullOr(shape({ quota: arrayOf(isHarnessQuota) })),
+  usage: nullOr(shape({
+    quota: arrayOf(isHarnessQuota),
+    rows: arrayOf(shape({ path: nullOr(isString), minutes: isNumber })),
+    time: shape({ state: oneOf('read', 'unsaved', 'unreadable'), since: nullOr(isTime), reason: nullOr(isString) }),
+  })),
   usageReason: nullOr(isString),
 });
 

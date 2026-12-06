@@ -273,3 +273,63 @@ site-manager Playwright suite 72 passed, 2 skipped (the screenshot tests), on fo
 main Tower, the off-Tower, the usage Tower and its stub endpoint; residue check OK. No real
 credential, endpoint or agy was touched: the readers ran only against fakes, stubs and fixture
 homes with made-up accounts.
+
+## 2026-12-06: Implement, Phase 4 (the owner's time: input counts and the Your time column)
+
+- `owner_input_blocks` (migration v23, `GLOBAL_CURRENT_VERSION` 23), no key: each write replaces
+  a block's rows. The v22 pins moved to 23; `spec-2093-migration-v23.test.ts` walks v22 → v23 and
+  checks the table matches a fresh install.
+- The count: `PtySession.handleUserInput` calls `onLiveInput` when `stripTerminalReplies` leaves
+  anything (the gate's `write()`, `inputSeq`, `lastInputAt`, `WriteOrigin` untouched);
+  `TerminalManager.setLiveInputListener`, read per call so earlier sessions count too. `USER via`:
+  `mailbox.enqueue()` tells `setLocalEnqueueObserver` after the INSERT (a throwing observer is
+  caught and logged); the recorder counts `VSCODE_USER_SENDER` and `DECISIONS_TAB_SENDER`.
+- `servers/owner-time.ts`: `OwnerInputRecorder` (memory per block; an unref'd timer at each
+  boundary + 50 ms; flush at start, boundary and shutdown; coverage rows; 25 h prune; the current
+  block read back at start; `unsaved` with the reason when a write fails, `unreadable` when the
+  record cannot be read). Wired in `tower-server.ts` after the load history, stopped before the
+  terminals are torn down. `lib/owner-minutes.ts`: the R4 method, pure.
+- `site-usage.ts` serves `time` and each row's `minutes`; with the record stopped the time is
+  `unreadable`, "the record of your input is not running".
+- View: the Your time column (`overviewTimeColumn`), rows for stopped or no longer known
+  workspaces with time (sorted by name; a removed one by its last segment, no link), "Not in a
+  workspace", "All" in a `tfoot`, the note with its limits and "since", "not known" with the
+  reason as the cell's tooltip. `isUsageReport` checks `rows` and `time`.
+- Docs: the 4.0.0 notes (database 19 → 23; the Your time column and its limits); `arch.md` (the
+  route row, the Overview table, a paragraph on the owner's time).
+
+**Deviations from the plan.**
+- One transaction per flush, covering every unsaved block plus the current one, rather than one per
+  block: a write is all or nothing, so no block is ever half-written either way.
+- The minutes are worked out on each read, from the saved rows plus the blocks in memory (memory
+  wins for a block it holds), rather than kept as a running total.
+- The tie rule's "previous block" is the last assigned block in the window (a filled gap counts).
+- The window and block math moved from `site-usage.ts` to `lib/usage-window.ts`, shared by the
+  recorder and the read.
+- The route-level `USER via` tests (`POST /api/send` from each sender, a Decisions ruling, a
+  refused send) are in `tower-routes.test.ts`, whose mocks already carry those routes; the new
+  `spec-2093-owner-input.test.ts` covers the terminals, the recorder, and the read through a real
+  Tower request handler.
+- A record not running gives `unreadable` with its own reason (the plan named only `unsaved`).
+- "since" adds "yesterday" when the record began on the day before the read: a time of day alone
+  read as a time still to come.
+- Table rows gained `kind` and `path`.
+- The Playwright test sends one message as `vscode-user` to a scratch workspace on the usage Tower,
+  whose `global.db` is made before it starts with made-up blocks (a workspace it does not know,
+  one in no workspace, a record begun 8 h ago).
+- `spec-2045-site-view.test.ts`'s fixed-report tests now answer the usage read from a made-up
+  fixture too (a day of load, no quota, the fixture's minutes): Tower's own record of the owner's
+  input depends on what other tests typed, and a rerouted live read could still be in flight when a
+  test closed its page. Its Overview test checks the column, the "All" row and the note.
+- `peer-storage-migration.test.ts` pins every migration's log line after v21; v23's is added.
+
+**Pane bundle.** `site-manager-pane.js` 1,097,151 → 1,100,508 bytes (+3,357; gzip 326,481 →
+327,626, +1,145); the stylesheet 58,859 → 59,324. No dependency added.
+
+**Verified.** `pnpm build`; codev unit suite 12,620 passed, then the one log-chain pin it caught
+fixed and rerun with the #1473 gate suites by name (`pty-session-input-signal`, `terminal-replies`,
+`pir-1473-input-race-gate`, `bugfix-1664-composer-stability-gate`,
+`bugfix-1573-delivery-verification`, `spec-1658-conpty-gate-replay`: 242 passed, files unchanged);
+web suite 1,007 passed under Node 22; site-manager Playwright: 63 passed in the full run, and
+`spec-2045-site-view.test.ts`, the one file changed after it, 26 passed on its rerun (2 skipped,
+the screenshot tests); residue check OK.

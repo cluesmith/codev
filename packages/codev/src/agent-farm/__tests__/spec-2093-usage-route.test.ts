@@ -36,7 +36,7 @@ const { handleRequest } = await import('../servers/tower-routes.js');
 const { resetExpectedKeyCache } = await import('../utils/server-utils.js');
 const { TUNNEL_PROXY_HEADER } = await import('../lib/tunnel-client.js');
 const { startLoadHistory, stopLoadHistory } = await import('../servers/load-history.js');
-const { USAGE_NOT_READ_BY_THIS_BUILD } = await import('../servers/site-usage.js');
+const { OWNER_TIME_NOT_RUNNING } = await import('../servers/owner-time.js');
 const { CLAUDE_USAGE_URL, CLAUDE_USAGE_URL_ENV, NOT_READ_UNDER_TEST, USAGE_HOME_ENV, resolveUsageHome } = await import('../servers/quota/usage-home.js');
 const { createQuotaReaders } = await import('../servers/quota/index.js');
 
@@ -216,7 +216,9 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
     expect(first.usage).not.toBeNull();
     expect(first.usage!.quota.map((q) => q.harness)).toEqual(['claude', 'codex', 'gemini', 'opencode']);
     expect(first.usage!.tokens.state).toBe('unreadable');
-    expect(first.usage!.time).toEqual({ state: 'unreadable', since: null, reason: USAGE_NOT_READ_BY_THIS_BUILD });
+    // This test starts no record of the owner's input, so the time says it is not running.
+    expect(first.usage!.time).toEqual({ state: 'unreadable', since: null, reason: OWNER_TIME_NOT_RUNNING });
+    expect(first.usage!.rows).toEqual([]);
 
     let report = first;
     await vi.waitFor(async () => {

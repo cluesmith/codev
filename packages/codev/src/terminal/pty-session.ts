@@ -117,6 +117,13 @@ export interface PtySessionConfig {
    * no such hydration path, so this is theirs.
    */
   clock?: () => number;
+  /**
+   * Called for each chunk a live terminal client sends ({@link PtySession.handleUserInput}) that
+   * is more than terminal replies: what Tower counts as the owner's time (Spec 2093 R4). Not called
+   * for {@link PtySession.write}'s other writers (mailbox deliveries, the raw write route), and it
+   * changes nothing the delivery gate records.
+   */
+  onLiveInput?: () => void;
 }
 
 export interface PtySessionInfo {
@@ -1120,6 +1127,10 @@ export class PtySession extends EventEmitter {
    * `startComposing()` before this change, `stopComposing` drives the `'submit'` delivery
    * trigger, and perturbing a delivery trigger inside a delivery-safety fix is not a trade
    * worth making for a getter with no production consumer.
+   *
+   * The owner's-time count (Spec 2093 R4) is taken here, not in {@link write}: only a live client
+   * reaches this method, while `write()` also serves the raw write route and the operator bypasses.
+   * The same reply filter applies, so a chunk of terminal replies alone is not counted.
    */
   handleUserInput(data: string): void {
     if (data.includes('\r') || data.includes('\n')) {
@@ -1127,6 +1138,7 @@ export class PtySession extends EventEmitter {
     } else {
       this.startComposing();
     }
+    if (this.config.onLiveInput && stripTerminalReplies(data)) this.config.onLiveInput();
     this.write(data);
   }
 
