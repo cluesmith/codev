@@ -70,3 +70,22 @@ runs), and the class of spawn-heavy tests named in the issue's comments.
   agy-lane-model (lines 211 to 218, `err.message` on `void | Error`); tests are not
   type-checked, so left as they are.
 - Windows workflow dispatched: https://github.com/cluesmith/codev/actions/runs/47696586559
+
+## PR (2026-12-06)
+
+- PR #2099, `Refs #2076` (title starts `Bugfix #2076`, not `Fix #2076`, so the merge commit
+  cannot close the issue either). Full suite once via porch's check: green, 342 s.
+- CMAP first pass: codex REQUEST_CHANGES, claude APPROVE.
+  - codex (blocking, real): afterEach awaited one run and cleared it; a timed-out test resumes
+    when that run ends and starts its next check. A plain drain loop is not enough, because the
+    test's `await` resumes a tick after the hook's. Fixed with a set of runs, a loop with a
+    `setImmediate` turn after each wait, and a beforeEach guard. Reproduced (scratch copy, PATH an
+    empty directory so no real codex can start): old hook, 1 run left under way; new, none.
+  - claude (non-blocking): pir-1233 moved to the file-level timeout (its 15 s and 30 s literals
+    gone); agy's unauth fake self-exit 30 s to 60 s, past the test's timeout. Not changed:
+    `check/roots.ts` has a second `parseWorktreeList`, and `worktree-hold.ts` takes the first
+    entry as root; neither runs inside a submodule.
+- CMAP second pass, codex: COMMENT, no code, security or test defects; open items are the
+  Windows run and the architect accepting `Refs`.
+- Windows: run 47696586559 on ae2442c3d, run 47698002723 on 2b0727c7a (the code of the final
+  head; only this thread file differs).
