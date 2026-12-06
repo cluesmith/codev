@@ -323,7 +323,7 @@ afx workspace setup <repo> [<dir>] [-p <port>]
 **Description:**
 
 Clones `<repo>`, then launches the clone in Tower, which adopts a repository that has no
-`codev/`. The new workspace appears in `afx workspace list` and on the landing page's Teams tab.
+`codev/`. The new workspace appears in `afx workspace list` and on the landing page's Workspaces tab.
 
 - `<repo>` must be `https://…`, `ssh://…`, the scp form `user@host:path`, or an absolute local
   path. Anything else is refused before git runs: every remote-helper form (`ext::…`, which
@@ -679,7 +679,7 @@ It reports numbers, not verdicts. A figure that cannot be read is shown with the
 and a `reason` in JSON), never as zero.
 
 The landing page's Site view reads the same report for the Overview's machine line, and two
-machine-scope reads beside it for the Teams tab's tree and the Decisions tab's list (the Overview
+machine-scope reads beside it for the Workspaces tab's tree and the Decisions tab's list (the Overview
 draws its blocks from the same three): `GET /api/site/agents` (every workspace with its architects
 and builders, as the workspace overview knows them) and `GET /api/site/decisions` (each running
 workspace's Decisions file). Neither calls the forge.
@@ -1480,7 +1480,7 @@ and forwards at the `/ide/` prefix. One server serves any folder. These commands
 local-only `/api/ide` endpoint, so Tower must be running.
 
 **Opening the IDE locally:** on the Tower page (`http://localhost:4100/`), every workspace,
-architect and builder row of the Teams tab, and every row of the Decisions tab, has a **Codev IDE** icon, enabled once an IDE
+architect and builder row of the Workspaces tab, and every row of the Decisions tab, has a **Codev IDE** icon, enabled once an IDE
 server is recorded (`afx ide start`) and otherwise shown disabled with the reason as its tooltip.
 It opens the workbench, with the Codev sidebar, in a new tab at
 `http://localhost:4100/ide/?folder=<absolute path>`: the workspace for a workspace, architect or

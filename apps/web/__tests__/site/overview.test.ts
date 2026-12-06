@@ -1,11 +1,20 @@
 /**
- * Issue #2060: the Overview's model (`overview.ts`), from the same reads the Decisions and Teams
- * tabs draw: the five-item cap and "and N more", the asking lines in the tree's words, each team's
- * line, the stopped line, each read's failed state, and what the tab labels carry.
+ * Issue #2060, Spec 2093: the Overview's model (`overview.ts`), from the same reads the Decisions
+ * and Workspaces tabs draw: the five-item cap and "and N more", the asking lines in the tree's
+ * words, the Workspaces block's heading (never a stopped count) and its table's rows with their
+ * Agents cells, each read's failed state, and what the tab labels carry.
  */
 import { describe, it, expect } from 'vitest';
 import { buildDecisionsList } from '../../src/site/decisionsList.js';
-import { agentsText, OVERVIEW_DECISIONS_MAX, overviewDecisions, overviewTeams, siteTabCounts } from '../../src/site/overview.js';
+import {
+  agentsCellText,
+  OVERVIEW_DECISIONS_MAX,
+  overviewDecisions,
+  overviewWorkspaces,
+  overviewWorkspaceTable,
+  siteTabCounts,
+  workspaceAgentCounts,
+} from '../../src/site/overview.js';
 import type { ReadProblem } from '../../src/site/siteReads.js';
 import { buildSiteTree, siteRowKey } from '../../src/site/siteTree.js';
 import {
@@ -104,58 +113,87 @@ describe('Issue #2060: the Overview, Decisions block', () => {
   });
 });
 
-describe('Issue #2060: the Overview, Teams block', () => {
-  it('heads the block with the running and stopped counts', () => {
-    expect(overviewTeams(tree(), null, time).heading).toBe('Teams · 3 running · 2 stopped');
-    expect(overviewTeams(null, null, time).heading).toBe('Teams');
+describe('Spec 2093 R3: the Overview, Workspaces block', () => {
+  it('heads the block with the running count only: never how many are stopped', () => {
+    expect(overviewWorkspaces(tree(), null, time).heading).toBe('Workspaces · 3 running');
+    expect(overviewWorkspaces(null, null, time).heading).toBe('Workspaces');
+    const block = overviewWorkspaces(tree(new Map([['/Users/dev/blog', 1]])), null, time);
+    expect(JSON.stringify(block)).not.toMatch(/stopped|old-api|blog/i);
   });
 
   it('lists every agent that is asking, in the tree\'s words and order, landing on its row', () => {
-    const block = overviewTeams(tree(), null, time);
-    // codev first: the tree puts the team with an agent working first (R8a).
+    const block = overviewWorkspaces(tree(), null, time);
+    // codev first: the tree puts the workspace with an agent working first (R8a).
     expect(block.asking).toEqual([
       { key: siteRowKey.builder('/Users/dev/codev', 'air-2044'), who: 'codev › air-2044', detail: 'asking a question · 2 min' },
       { key: siteRowKey.architect('/Users/dev/docs-site', 'main'), who: 'docs-site › main', detail: 'at a permission prompt: Bash npm run deploy · 4 min' },
     ]);
   });
 
-  it('one line per running team, in the tree\'s order, with its chips and its working and idle agents', () => {
-    const block = overviewTeams(tree(new Map([['/Users/dev/codev', 2]])), null, time);
-    expect(block.teams).toEqual([
-      { key: siteRowKey.workspace('/Users/dev/codev'), name: 'codev', decisionsChip: '2 decisions', askingChip: '1 asking', agents: '2 working · 2 idle' },
-      { key: siteRowKey.workspace('/Users/dev/docs-site'), name: 'docs-site', decisionsChip: null, askingChip: '1 asking', agents: null },
-      { key: siteRowKey.workspace('/Users/dev/quiet'), name: 'quiet', decisionsChip: null, askingChip: null, agents: null },
+  it('the table: one row per running workspace, in the tree\'s order, with its chips and its Agents cell', () => {
+    const t = tree(new Map([['/Users/dev/codev', 2]]));
+    const rows = overviewWorkspaceTable(t);
+    expect(rows.map((row) => row.key)).toEqual(t.running.map((ws) => ws.key));
+    expect(rows).toEqual([
+      {
+        key: siteRowKey.workspace('/Users/dev/codev'),
+        name: 'codev',
+        decisionsChip: '2 decisions',
+        askingChip: '1 asking',
+        // main and review; air-2044, aspir-2045 and bugfix-1 (spir-9 finished, bugfix-2 exited).
+        counts: { architects: 2, builders: 3, working: 2 },
+        agents: '2 architects · 3 builders · 2 working',
+      },
+      { key: siteRowKey.workspace('/Users/dev/docs-site'), name: 'docs-site', decisionsChip: null, askingChip: '1 asking', counts: { architects: 1, builders: 0, working: 0 }, agents: '1 architect' },
+      { key: siteRowKey.workspace('/Users/dev/quiet'), name: 'quiet', decisionsChip: null, askingChip: null, counts: { architects: 0, builders: 0, working: 0 }, agents: 'no agents' },
     ]);
+    expect(overviewWorkspaces(t, null, time).rows).toEqual(rows);
   });
 
-  it('words the working and idle counts with zero parts left out', () => {
-    expect(agentsText({ working: 2, idle: 1 })).toBe('2 working · 1 idle');
-    expect(agentsText({ working: 0, idle: 3 })).toBe('3 idle');
-    expect(agentsText({ working: 1, idle: 0 })).toBe('1 working');
-    expect(agentsText({ working: 0, idle: 0 })).toBeNull();
+  it('the Agents cell leaves out finished builders and exited agents, and its working count is the tree\'s', () => {
+    const t = buildSiteTree({
+      agents: agentsReport([
+        workspace('alpha', {
+          architects: [architect('main', { agentState: served('dead') }), architect('review', { agentState: served('working'), lastDataAt: ago(5_000) })],
+          builders: [
+            builder('b-1', { agentState: served('working') }),
+            builder('b-2', { agentState: served('working'), spawnedByArchitect: 'gone' }), // under a stopped architect: still counted
+            builder('b-3', { agentState: served('dead') }), // exited, not finished: left out
+            builder('b-4', { phase: 'complete', protocolPhase: 'complete', agentState: served('working') }), // finished: left out
+          ],
+        }),
+      ]),
+      openDecisions: new Map(),
+      now: NOW,
+    });
+    const ws = t.running[0];
+    // The tree's own figures count finished builders too: the cell does not use them.
+    expect(ws.builderCount).toBe(4);
+    expect(workspaceAgentCounts(ws)).toEqual({ architects: 1, builders: 2, working: 3 });
+    expect(workspaceAgentCounts(ws).working).toBe(ws.activity.working);
+    for (const running of tree().running) expect(workspaceAgentCounts(running).working).toBe(running.activity.working);
   });
 
-  it('the stopped line: the count, and how many have open decisions as the collapsed group words it', () => {
-    expect(overviewTeams(tree(), null, time).stopped).toBe('2 stopped');
-    const withDecisions = tree(new Map([['/Users/dev/blog', 1]]));
-    expect(overviewTeams(withDecisions, null, time).stopped).toBe('2 stopped · 1 with open decisions');
-    expect(withDecisions.stopped.label).toBe('Stopped teams · 2 · 1 with open decisions');
-    const noneStopped = buildSiteTree({ agents: agentsReport([workspace('alpha')]), openDecisions: new Map(), now: NOW });
-    expect(overviewTeams(noneStopped, null, time).stopped).toBeNull();
+  it('words the Agents cell with zero parts left out, and "no agents" for none', () => {
+    expect(agentsCellText({ architects: 1, builders: 3, working: 2 })).toBe('1 architect · 3 builders · 2 working');
+    expect(agentsCellText({ architects: 2, builders: 1, working: 0 })).toBe('2 architects · 1 builder');
+    expect(agentsCellText({ architects: 0, builders: 2, working: 1 })).toBe('2 builders · 1 working');
+    expect(agentsCellText({ architects: 1, builders: 0, working: 1 })).toBe('1 architect · 1 working');
+    expect(agentsCellText({ architects: 0, builders: 0, working: 0 })).toBe('no agents');
   });
 
-  it('says when nothing is running', () => {
+  it('says when nothing is running, with no rows', () => {
     const stoppedOnly = buildSiteTree({ agents: agentsReport([workspace('alpha', { running: false })]), openDecisions: new Map(), now: NOW });
-    expect(overviewTeams(stoppedOnly, null, time)).toMatchObject({ noneRunning: true, teams: [], asking: [], stopped: '1 stopped' });
-    expect(overviewTeams(tree(), null, time).noneRunning).toBe(false);
+    expect(overviewWorkspaces(stoppedOnly, null, time)).toMatchObject({ heading: 'Workspaces · 0 running', noneRunning: true, rows: [], asking: [] });
+    expect(overviewWorkspaces(tree(), null, time).noneRunning).toBe(false);
   });
 
-  it('a read that failed says so: never as an empty list', () => {
-    expect(overviewTeams(null, null, time).note).toEqual({ text: "Reading the site's agents…", alert: false });
-    const first = overviewTeams(null, { kind: 'first-failed', reason: 'Tower answered 500' }, time);
-    expect(first).toMatchObject({ teams: [], noneRunning: false, note: { text: "Could not read the site's agents: Tower answered 500", alert: true } });
-    const stale = overviewTeams(tree(), { kind: 'stale', readAt: NOW - DAY, reason: 'timed out' }, time);
-    expect(stale.teams).toHaveLength(3);
+  it('a read that failed says so: never as an empty table', () => {
+    expect(overviewWorkspaces(null, null, time).note).toEqual({ text: "Reading the site's agents…", alert: false });
+    const first = overviewWorkspaces(null, { kind: 'first-failed', reason: 'Tower answered 500' }, time);
+    expect(first).toMatchObject({ rows: [], noneRunning: false, note: { text: "Could not read the site's agents: Tower answered 500", alert: true } });
+    const stale = overviewWorkspaces(tree(), { kind: 'stale', readAt: NOW - DAY, reason: 'timed out' }, time);
+    expect(stale.rows).toHaveLength(3);
     expect(stale.note).toEqual({ text: `As read at t${NOW - DAY}; the latest read failed: timed out`, alert: false });
   });
 });
@@ -168,10 +206,10 @@ describe('Issue #2060: what the tab labels carry', () => {
     expect(siteTabCounts(null, null)).toEqual({ decisions: null, workspaces: null });
   });
 
-  it('the asking count is the sum of the teams\' "N asking" chips', () => {
+  it('the asking count is the sum of the workspaces\' "N asking" chips', () => {
     const t = tree();
     const chips = t.running.reduce((sum, ws) => sum + ws.asking, 0);
     expect(siteTabCounts(null, t).workspaces).toBe(`${chips} asking`);
-    expect(overviewTeams(t, null, time).asking).toHaveLength(chips);
+    expect(overviewWorkspaces(t, null, time).asking).toHaveLength(chips);
   });
 });

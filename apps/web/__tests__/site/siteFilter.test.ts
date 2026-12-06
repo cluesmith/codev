@@ -84,7 +84,7 @@ describe('the filter', () => {
     const result = filterSiteTree(sampleTree(), 'mobile')!;
     expect(result.tree.running).toEqual([]);
     expect(result.tree.stopped.workspaces.map((w) => w.name)).toEqual(['mobile-app']);
-    expect(result.tree.stopped.label).toBe('Stopped teams · 2');
+    expect(result.tree.stopped.label).toBe('Stopped workspaces · 2');
     expect(result.expand.has(siteRowKey.stoppedGroup)).toBe(true);
   });
 

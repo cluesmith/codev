@@ -1,5 +1,5 @@
 /**
- * Issue #2061: the words of the Teams tab's two actions, Add and Stop, and how a stop is judged
+ * Issue #2061: the words of the Workspaces tab's two actions, Add and Stop, and how a stop is judged
  * seen. Pure: no React, no DOM.
  *
  * A stop is reported only once an agents read that began after Tower answered shows the workspace

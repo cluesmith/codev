@@ -592,7 +592,7 @@
       outline-offset: -2px;
     }
 
-    /* What a tab's label carries (Issue #2060): the open decisions' count, the teams' "N asking" chip. */
+    /* What a tab's label carries (Issue #2060): the open decisions' count, the workspaces' "N asking" chip. */
     .site-tab-count {
       display: inline-block;
       margin-left: 2px;
@@ -697,8 +697,8 @@
       }
     }
 
-    /* The escape hatch (Spec 2045 R19b): the page's own plain list of the teams, on Overview, shown
-       when the pane's Site view cannot be; the Decisions and Teams tabs then say where it is. */
+    /* The escape hatch (Spec 2045 R19b): the page's own plain list of the workspaces, on Overview, shown
+       when the pane's Site view cannot be; the Decisions and Workspaces tabs then say where it is. */
     .site-hatch,
     .site-hatch-elsewhere {
       padding: 24px 32px;
@@ -859,9 +859,9 @@
       }
     }
   </style>
-  <!-- The Site Manager pane (Spec 2041) and the Site view (Spec 2045, Issue #2060: the Overview, Decisions and Teams tabs),
+  <!-- The Site Manager pane (Spec 2041) and the Site view (Spec 2045, Issue #2060: the Overview, Decisions and Workspaces tabs),
        built from apps/web. Without it the left pane says how to reach the Site Manager, and Overview shows the page's own
-       list of the teams. -->
+       list of the workspaces. -->
   <link rel="stylesheet" href="pane/site-manager-pane.css">
   <script src="pane/site-manager-pane.js" defer></script>
 </head>
@@ -944,10 +944,10 @@
   <div class="toast-container" id="toast-container"></div>
 
   <script>
-    // The noun the page shows for a workspace (Issue #2060, the owner's ruling: a workspace's
-    // architects and builders are a team). Its twin is SITE_NOUN in apps/web/src/site/siteNoun.ts,
-    // which words the Site view; apps/web's siteNoun.test.ts fails when the two disagree.
-    const SITE_NOUN = { one: 'team', many: 'teams' };
+    // The noun the page shows for a workspace (Issue #2060; Spec 2093, the owner's ruling: the page
+    // says "workspace"). Its twin is SITE_NOUN in apps/web/src/site/siteNoun.ts, which words the
+    // Site view; apps/web's siteNoun.test.ts fails when the two disagree.
+    const SITE_NOUN = { one: 'workspace', many: 'workspaces' };
 
     function capitalized(word) {
       return word.charAt(0).toUpperCase() + word.slice(1);
@@ -1810,7 +1810,7 @@
     // pane says how to reach the Site Manager.
     //
     // The right pane is a tab bar over machine-level tabs, each one entry in SITE_TABS. Overview,
-    // Decisions and Teams are the same script's Site view (Spec 2045, Issue #2060), one view drawn
+    // Decisions and Workspaces are the same script's Site view (Spec 2045, Issue #2060), one view drawn
     // into the three panels, with the page's own escape hatch on Overview when it cannot be shown;
     // Machine shows ./api/site, and the Peers panel below it.
 
@@ -1901,20 +1901,20 @@
       document.getElementById('site-manager-missing').hidden = false;
     }
 
-    // --- The Site view: Overview, Decisions and Teams (Spec 2045, Issue #2060) ---------
+    // --- The Site view: Overview, Decisions and Workspaces (Spec 2045, Issue #2060) ----
     //
     // The Site view is the pane script's second part (codevSiteManagerPane.site), mounted into the
     // three tabs' panels, also with ?pane=tabs where the Site Manager's own pane is not attached. The
     // page hands it what the page already reads (the ./api/site reading, Codev Cloud's status, the
     // Peers panel's warnings, which tab is selected and whether the tabs are shown, whether the
     // event stream is up) and a nudge per event; the view reads the site's agents and open
-    // decisions itself, and says what the Decisions and Teams labels carry (showSiteTabCounts).
+    // decisions itself, and says what the Decisions and Workspaces labels carry (showSiteTabCounts).
     //
-    // The escape hatch (R19b): this page is the person's way in to every team, and remotely their
+    // The escape hatch (R19b): this page is the person's way in to every workspace, and remotely their
     // only door, so when the pane's script is missing, offers no Site view, or its mount or an
-    // update throws, Overview shows the page's own plain list instead: the running teams, each a
+    // update throws, Overview shows the page's own plain list instead: the running workspaces, each a
     // link to its dashboard in another tab, and the stopped ones each with Start. No tree, no
-    // decisions, no icons; the Decisions and Teams tabs say why, and that the list is on Overview.
+    // decisions, no icons; the Decisions and Workspaces tabs say why, and that the list is on Overview.
     // Nothing the view does can take the right pane down.
 
     // The tabs the view draws, and the element each is drawn into.
@@ -2229,14 +2229,14 @@
       }).join('');
     }
 
-    // A tab's label, with what it carries: "Decisions 3", "Teams" and the "2 asking" chip.
+    // A tab's label, with what it carries: "Decisions 3", "Workspaces" and the "2 asking" chip.
     function siteTabLabelHtml(tab) {
       if (!tab.count) return escapeHtml(tab.label);
       const kind = tab.countKind === 'asking' ? ' site-tab-count--asking' : '';
       return `${escapeHtml(tab.label)} <span class="site-tab-count${kind}">${escapeHtml(tab.count)}</span>`;
     }
 
-    // What the Decisions and Teams labels carry, from the Site view (Issue #2060): null for nothing.
+    // What the Decisions and Workspaces labels carry, from the Site view (Issue #2060): null for nothing.
     // Only a label that changes is redrawn, so a focused tab keeps its focus.
     function showSiteTabCounts(counts) {
       for (const id of ['decisions', 'workspaces']) {
@@ -2295,7 +2295,7 @@
 
     // ./api/site is read at once when one of the view's tabs or the Machine tab is shown, then this
     // often while one is shown and the browser tab is visible, and never otherwise. The Overview's
-    // machine line and the Machine tab draw the same reading, and the Teams tab's stopped teams take
+    // machine line and the Machine tab draw the same reading, and the Workspaces tab's stopped workspaces take
     // their open decisions from it.
     const SITE_REFRESH_MS = 10000;
     let siteStatus = null;

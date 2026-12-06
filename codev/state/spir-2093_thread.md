@@ -141,3 +141,35 @@ no credential is read, no call made and no agy run while it is off, and a line i
 notes beside the "undocumented" wording. The architect is installing main on this Mac (Tower
 restarts briefly) and will say when the porch fix (PR #2094) is live; if the first coding step is
 done before that, stop and message the architect. No `porch skip-phase`.
+
+## 2026-12-06: Implement, Phase 1 (Workspaces noun, block order, Agents table)
+
+**The owner's addition, in this first implement commit.** Spec R7f and plan amendment 7: the
+machine setting `tower.quotaCalls` in `~/.codev/config.json` (read through `loadMachineConfig()`,
+like `siteManager.enabled`; `true` by default) turns off Claude's credential read and usage call
+and the `agy usage` run. Off, the Claude and Gemini rows keep sign-in and plan and say "Quota
+reading is turned off (tower.quotaCalls in ~/.codev/config.json)" (new state `off`); a malformed
+value calls nothing and says why. Codex quota is not covered: it is read from rollout files on the
+machine, with no credential, call or process. Built and tested in Phase 3 (a spy test: no
+Keychain or file read, no fetch, no agy run); its line goes into the 4.0.0 notes there.
+
+**Phase 1 built.**
+- `SITE_NOUN` and its `tower.html` twin say workspace(s); every Site view string, comment, test and
+  doc that said team(s) now says workspace(s). The dashboard's Team/People tab is untouched.
+- Overview order: Machine, Decisions, Workspaces. The Workspaces heading is "Workspaces · N
+  running" (no stopped count, no stopped line). The block keeps its asking lines and gains a table
+  (Workspace, Agents). The Agents cell is counted from the tree's architect nodes: live,
+  non-exited architects, and unfinished, non-exited builders, with how many of them are working
+  (equal to the tree's `activity.working`, asserted).
+- `overviewWorkspaceTable(tree)` takes only the tree: the decisions chips are already on its
+  nodes, so the plan's second argument would be unused.
+- New Playwright suite `spec-2093-overview.test.ts`, added to `SITE_MANAGER_SUITE`.
+
+**Environment note.** This Mac's default node is 26, where Node's own global `localStorage`
+hides jsdom's: 97 web tests (Terminal, VirtualKeyboard, one Site view mount test) fail there
+with `localStorage.getItem` undefined, unrelated to this change. Under Node 22 (CI's version) the
+web suite passes in full. (Homebrew's `node@22` link points at 26 here; fnm's 22.22.0 is real.)
+
+**Porch.** The architect reported main installed (7fbb5e953) with the #836 porch fix (PR #2094)
+live, so `porch done` should advance past this phase with impl reviews off. If it does not:
+report what porch printed; no `porch skip-phase`.

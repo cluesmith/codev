@@ -6,6 +6,10 @@
 > Harnesses, Workspaces (R0); Claude quota is read from its undocumented usage endpoint (R7b) and
 > Gemini quota from `agy usage` (R7d); what "per account" means is stated per harness (R7a).
 > The owner's time (R4) is unchanged. The plan lists each amendment.
+>
+> **Amended at plan approval**, as the owner directed: a machine setting turns the Claude and
+> Gemini quota reads off (R7f; on by default), with what the Harnesses rows show then, a test that
+> nothing is read, called or run while it is off, and a line in the 4.0.0 notes.
 
 <!--
 SPEC vs PLAN BOUNDARY:
@@ -421,8 +425,30 @@ it", and nothing runs.
 
 **R7e. States**, for each harness's quota: `read`; `reading` (no attempt finished yet); `stale`
 (Claude, token lapsed); `refused` (with the next try's time); `changed` (shape not recognised);
-`signed-out`; `unavailable` (with the reason: API key, OpenCode); `unreadable` (with the reason).
-Sign-in and plan come from the harness checks and show regardless.
+`signed-out`; `unavailable` (with the reason: API key, OpenCode); `unreadable` (with the reason);
+`off` (R7f). Sign-in and plan come from the harness checks and show regardless.
+
+**R7f. Turning the Claude and Gemini quota reads off** (amended at plan approval, the owner's
+word). A machine setting, `tower.quotaCalls`, in `~/.codev/config.json`, read through the machine
+config as `siteManager.enabled` is (never from a project's `.codev/config.json`: Tower is the
+machine's). It is `true` by default; any value but `true` or `false` is an error naming the key.
+
+- **Off (`false`):** Tower reads no Claude credential (neither the Keychain nor
+  `.credentials.json`), reads no `.claude.json` for the label, makes no call to the usage
+  endpoint, and runs no `agy usage`. It is checked on every usage read, before any reader starts,
+  so turning it off takes effect on the next read without a Tower restart; a call already in
+  flight finishes and its answer is dropped.
+- **What the rows show then:** the Claude and Gemini rows keep their sign-in and plan (from the
+  harness checks, as R7e says, and for Gemini the consult lane's cached verdict with its age), and
+  in place of the quota windows say "Quota reading is turned off (tower.quotaCalls in
+  ~/.codev/config.json)" (state `off`). No earlier reading is shown, so nothing stale passes for
+  current.
+- **A malformed value** (`"no"`, `0`): the same as off, with the reason "tower.quotaCalls in
+  ~/.codev/config.json must be true or false" (state `unreadable`). Tower does not call on a
+  setting it cannot read.
+- **Codex is not covered.** Its quota comes from rollout files Codex has already written on the
+  machine (R7c): no credential, no call, no process. It shows whatever the setting says. The
+  setting is named for what it stops: calls out of the machine's files.
 
 **R8. Gemini in the harness checks.** `gemini` joins the harnesses `GET /api/site` reports
 (`SiteHarnessName`). Installed: `resolveAgyBin`. Signed in: the latest `agy usage` result when one
@@ -497,7 +523,7 @@ interface SiteTokenSource {
 }
 interface SiteHarnessQuota {
   harness: SiteHarnessName;
-  state: 'read' | 'reading' | 'stale' | 'refused' | 'changed' | 'signed-out' | 'unavailable' | 'unreadable';
+  state: 'read' | 'reading' | 'stale' | 'refused' | 'changed' | 'signed-out' | 'unavailable' | 'unreadable' | 'off';
   reason: string | null;               // for a person, for every state but read and reading
   nextTryAt: string | null;            // refused, changed: when Tower will try again
   accounts: SiteQuotaAccount[];        // the current account first; empty before a first reading
@@ -550,7 +576,8 @@ page paragraph and the routes table), `agent-farm.md` in `codev/resources/comman
 `codev-skeleton/resources/commands/`, `codev-skeleton/roles/site-manager.md`, and the testing
 guide's example. The 4.0.0 notes also say the database goes from version 19 to **23** (it says 22
 on main) and name the Overview's blocks; the CHANGELOG/release notes mention Gemini in the harness
-checks and that Claude's and Gemini's quota come from undocumented endpoints.
+checks and that Claude's and Gemini's quota come from undocumented endpoints, and, beside that
+wording, how to turn those reads off (`tower.quotaCalls: false`, R7f).
 
 ## Success Criteria
 
@@ -598,6 +625,11 @@ checks and that Claude's and Gemini's quota come from undocumented endpoints.
       token makes no call and reads `stale` with the last reading; a credential is never written
       and no refresh request is ever made; at most one call per 10 minutes, and none while no read
       is asked for; an account switch keeps the earlier account's last reading as "other account".
+- [ ] With `tower.quotaCalls: false`: no Claude credential is read (a Keychain spy and a file-reader
+      spy record nothing), no call is made (the fetch stub sees none), and no agy runs (the stub
+      agy's invocation log stays empty); the Claude and Gemini rows keep sign-in and plan and say
+      quota reading is turned off, naming the setting; a malformed value behaves as off and says
+      why. Codex quota still shows.
 - [ ] Codex: quota per `creator_account_id` from fixture rollouts, the current sign-in labelled.
 - [ ] Gemini (against a stub agy): groups and windows read from a recorded-shape answer; exit 2
       reads "No account quota with an API key"; with a signed-out verdict or none, agy is not run and
@@ -786,6 +818,10 @@ chart component covers both.
 8c. Gemini quota from `agy usage --json` (stub agy printing recorded-shape JSON): groups and
    windows; `remaining_fraction` turned into used; exit 2; a malformed answer (`changed`); no
    verdict and a signed-out verdict (agy not run in either).
+8d. The setting (R7f): with `tower.quotaCalls: false`, the Keychain and credential-file spies,
+   the fetch stub and the stub agy's log record nothing, and both rows read `off` naming the
+   setting; turned back on, the next read starts the readers; a malformed value reads
+   `unreadable` and calls nothing; Codex quota unaffected.
 9. The noun: both constants say "workspace"; no Site view string says "team".
 
 **Tower (integration, scratch Tower):**

@@ -4,12 +4,12 @@
  * template's own functions are evaluated against its own markup (jsdom), as
  * `peer-panel-template.test.ts` and `pir-1914-ide-cloud-availability.test.ts` evaluate theirs:
  *
- * - the tabs are Overview, Decisions, Teams and Machine, and a tab remembered as `home` or `site`
- *   reads as Overview (R18, #2060); the Decisions and Teams labels carry what the view says;
+ * - the tabs are Overview, Decisions, Workspaces and Machine, and a tab remembered as `home` or `site`
+ *   reads as Overview (R18, #2060); the Decisions and Workspaces labels carry what the view says;
  * - an `overview-changed` event refreshes the Site view and pops no toast or notification (R15);
  * - the escape hatch (R19b) on Overview when the pane's script is missing, offers no Site view, or
- *   its mount, an update or a nudge throws; what it lists; and what Decisions and Teams then say;
- * - the page words a workspace as a team (the owner's ruling): the tab, the Machine tab, the hatch;
+ *   its mount, an update or a nudge throws; what it lists; and what Decisions and Workspaces then say;
+ * - the page says "workspace" (Spec 2093 R2, the owner's ruling): the tab, the Machine tab, the hatch;
  * - what R15 removes is gone from the page, and Peers is on the Machine tab (R14).
  *
  * The browser checks of the same (the hatch with the script blocked, Machine still working) are the
@@ -134,9 +134,9 @@ function siteDouble(overrides: Record<string, unknown> = {}) {
 const hatch = () => document.getElementById('site-hatch')!;
 const hatchReason = () => document.getElementById('site-hatch-reason')!.textContent;
 const view = () => document.getElementById('site-view')!;
-/** The view's three elements, one per tab: Overview's, Decisions', Teams'. */
+/** The view's three elements, one per tab: Overview's, Decisions', Workspaces'. */
 const views = () => ['site-view', 'site-decisions-view', 'site-workspaces-view'].map((id) => document.getElementById(id)!);
-/** What the Decisions and Teams tabs say while the hatch is on Overview. */
+/** What the Decisions and Workspaces tabs say while the hatch is on Overview. */
 const elsewhere = () => [...document.querySelectorAll<HTMLElement>('.site-hatch-elsewhere')];
 
 const INSTANCES: StatusInstance[] = [
@@ -194,10 +194,10 @@ function tabsPage(): TabsPage {
 
 const tabButtons = () => [...document.querySelectorAll<HTMLButtonElement>('#site-tabs [role="tab"]')];
 
-describe('Issue #2060: the tabs are Overview, Decisions, Teams and Machine', () => {
+describe('Issue #2060: the tabs are Overview, Decisions, Workspaces and Machine', () => {
   it('in that order, each with its panel, Overview shown by default', () => {
     tabsPage().initSiteTabs();
-    expect(tabButtons().map((b) => b.textContent)).toEqual(['Overview', 'Decisions', 'Teams', 'Machine']);
+    expect(tabButtons().map((b) => b.textContent)).toEqual(['Overview', 'Decisions', 'Workspaces', 'Machine']);
     expect(tabButtons().map((b) => b.getAttribute('aria-controls'))).toEqual([
       'site-tab-panel-overview', 'site-tab-panel-decisions', 'site-tab-panel-workspaces', 'site-tab-panel-machine',
     ]);
@@ -227,25 +227,25 @@ describe('Issue #2060: the tabs are Overview, Decisions, Teams and Machine', () 
     expect(page.synced).toEqual(['overview', 'workspaces', 'machine']);
   });
 
-  it('the Decisions label carries the open count and the Teams label the asking chip, and each drops it', () => {
+  it('the Decisions label carries the open count and the Workspaces label the asking chip, and each drops it', () => {
     const page = tabsPage();
     page.initSiteTabs();
-    const [, decisions, teams] = tabButtons();
+    const [, decisions, workspaces] = tabButtons();
     decisions.focus();
     page.showSiteTabCounts({ decisions: '3', workspaces: '2 asking' });
     expect(decisions.textContent).toBe('Decisions 3');
-    expect(teams.textContent).toBe('Teams 2 asking');
-    expect(teams.querySelector('.site-tab-count--asking')?.textContent).toBe('2 asking');
+    expect(workspaces.textContent).toBe('Workspaces 2 asking');
+    expect(workspaces.querySelector('.site-tab-count--asking')?.textContent).toBe('2 asking');
     expect(decisions.querySelector('.site-tab-count--asking')).toBeNull();
     // The very same button, so a focused tab keeps its focus.
     expect(document.activeElement).toBe(decisions);
     page.showSiteTabCounts({ decisions: null, workspaces: '1 asking' });
     expect(decisions.textContent).toBe('Decisions');
-    expect(teams.textContent).toBe('Teams 1 asking');
+    expect(workspaces.textContent).toBe('Workspaces 1 asking');
     page.showSiteTabCounts({ decisions: '<b>', workspaces: '' });
     expect(decisions.querySelector('b')).toBeNull();
     expect(decisions.textContent).toBe('Decisions <b>');
-    expect(teams.textContent).toBe('Teams');
+    expect(workspaces.textContent).toBe('Workspaces');
   });
 });
 
@@ -299,7 +299,7 @@ describe('Spec 2045 R15: the event stream', () => {
 });
 
 describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when it cannot be', () => {
-  it("mounts the view into the Overview, Decisions and Teams tabs' panels with a host, and hands it everything at once", () => {
+  it("mounts the view into the Overview, Decisions and Workspaces tabs' panels with a host, and hands it everything at once", () => {
     const { site, calls } = siteDouble();
     setPane({ mount() {}, update() {}, site });
     const page = sitePage();
@@ -337,10 +337,10 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     host.showFallback('test: a render failed');
     expect(hatchReason()).toBe('The Site view could not be shown: test: a render failed');
     expect(views().every((v) => v.hidden)).toBe(true);
-    // Decisions and Teams say why, and where the list is.
+    // Decisions and Workspaces say why, and where the list is.
     expect(elsewhere().map((e) => [e.hidden, e.textContent])).toEqual([
-      [false, 'The Site view could not be shown: test: a render failed. Overview lists the teams.'],
-      [false, 'The Site view could not be shown: test: a render failed. Overview lists the teams.'],
+      [false, 'The Site view could not be shown: test: a render failed. Overview lists the workspaces.'],
+      [false, 'The Site view could not be shown: test: a render failed. Overview lists the workspaces.'],
     ]);
     expect(page.mounted()).toBe(false);
     // The view is taken down, so its reads stop behind the hatch.
@@ -378,7 +378,7 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     expect(hatch().closest('#site-tab-panel-overview')).not.toBeNull();
     expect(views().every((v) => v.hidden)).toBe(true);
     expect(hatchReason()).toBe(`The Site view could not be shown: ${reason}`);
-    expect(elsewhere().every((e) => !e.hidden && e.textContent === `The Site view could not be shown: ${reason}. Overview lists the teams.`)).toBe(true);
+    expect(elsewhere().every((e) => !e.hidden && e.textContent === `The Site view could not be shown: ${reason}. Overview lists the workspaces.`)).toBe(true);
     expect(page.mounted()).toBe(false);
   });
 
@@ -486,12 +486,12 @@ describe('Spec 2045 R19b: what the hatch lists', () => {
   }
 
   it('says it is reading before the status poll has answered', () => {
-    expect(hatchWith(null).textContent).toContain('Reading the teams…');
+    expect(hatchWith(null).textContent).toContain('Reading the workspaces…');
   });
 
-  it('heads its lists with the page\'s noun: Running teams, Stopped teams', () => {
+  it('heads its lists with the page\'s noun: Running workspaces, Stopped workspaces', () => {
     const headings = [...hatchWith(INSTANCES).querySelectorAll('h2')].map((h) => h.textContent);
-    expect(headings).toEqual(['Running teams', 'Stopped teams']);
+    expect(headings).toEqual(['Running workspaces', 'Stopped workspaces']);
   });
 
   it('the running workspaces, each a link to its dashboard in another tab with no opener', () => {
@@ -524,9 +524,9 @@ describe('Spec 2045 R19b: what the hatch lists', () => {
     expect([...list.querySelectorAll('a, button')]).toHaveLength(3);
   });
 
-  it('says when no team is running', () => {
+  it('says when no workspace is running', () => {
     const list = hatchWith([INSTANCES[2]]);
-    expect(list.textContent).toContain('No team is running.');
+    expect(list.textContent).toContain('No workspace is running.');
     expect(list.querySelectorAll('button')).toHaveLength(1);
   });
 
@@ -635,7 +635,7 @@ describe('Spec 2045 R14, R15: what the page no longer has, and where Peers went'
   });
 });
 
-describe("Issue #2060: the page words a workspace as a team (the owner's ruling)", () => {
+describe("Spec 2093 R2: the page says \"workspace\" (the owner's ruling)", () => {
   /** The Machine tab drawn from `site`, with the page's own functions. */
   function machineTab(site: Record<string, unknown>): HTMLElement {
     const sources = [constSource('SITE_NOUN'), 'capitalized(word)', 'renderMachineTab()', 'unavailableHtml(reason)', 'formatBytes(bytes)', 'escapeHtml(str)']
@@ -660,12 +660,12 @@ describe("Issue #2060: the page words a workspace as a team (the owner's ruling)
     codevVersion: '3.3.8',
   };
 
-  it("the Machine tab's section heads Teams, its column Team, and its empty line says teams", () => {
+  it("the Machine tab's section heads Workspaces, its column Workspace, and its empty line says workspaces", () => {
     const content = machineTab({ ...SITE, workspaces: [{ path: '/w/alpha', name: 'alpha', running: true, agents: [], repository: null, repositoryReason: 'none' }] });
     const section = content.querySelector('section[aria-labelledby="machine-workspaces-heading"]')!;
-    expect(section.querySelector('h2')!.textContent).toBe('Teams');
-    expect(section.querySelector('th')!.textContent).toBe('Team');
-    expect(machineTab({ ...SITE, workspaces: [] }).textContent).toContain('Tower knows no teams.');
+    expect(section.querySelector('h2')!.textContent).toBe('Workspaces');
+    expect(section.querySelector('th')!.textContent).toBe('Workspace');
+    expect(machineTab({ ...SITE, workspaces: [] }).textContent).toContain('Tower knows no workspaces.');
   });
 
   it("each Machine tab cell names its column, so a phone's narrow layout can stack a row's cells under their names", () => {
@@ -689,10 +689,10 @@ describe("Issue #2060: the page words a workspace as a team (the owner's ruling)
       }
     }
     expect([...tables[0].querySelectorAll('tbody tr')[1].querySelectorAll('td')].map((td) => td.getAttribute('data-label'))).toEqual(['Volume', 'Free and size', 'Holds']);
-    expect(tables[1].querySelector('td')!.getAttribute('data-label')).toBe('Team');
+    expect(tables[1].querySelector('td')!.getAttribute('data-label')).toBe('Workspace');
   });
 
-  it("the hatch's Start says a team is launching", async () => {
+  it("the hatch's Start says a workspace is launching", async () => {
     const toasts: string[] = [];
     const launchPath = new Function('startWorkspace', 'showToast', `
       ${constSource('SITE_NOUN')}
@@ -701,6 +701,6 @@ describe("Issue #2060: the page words a workspace as a team (the owner's ruling)
       return launchPath;
     `)(async () => ({ adopted: false }), (message: string) => toasts.push(message)) as (path: string) => Promise<void>;
     await launchPath('/w/gamma');
-    expect(toasts).toEqual(['Team launching...']);
+    expect(toasts).toEqual(['Workspace launching...']);
   });
 });

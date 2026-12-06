@@ -1,5 +1,5 @@
 /*
- * Spec 2045, Issue #2060: the Tower page's Overview, Decisions and Teams tabs. Every rule is scoped to .codev-site, so the page keeps its
+ * Spec 2045, Issue #2060: the Tower page's Overview, Decisions and Workspaces tabs. Every rule is scoped to .codev-site, so the page keeps its
  * own styles (a test checks the built stylesheet against the classes tower.html uses).
  *
  * The palette is the architect's mockup's, on the page's dark background. Colours are tokens, and
@@ -567,7 +567,7 @@
   overflow-wrap: anywhere;
 }
 
-/* --- Issue #2061: Stop on a running team's row, its question, and the header's Add form ------- */
+/* --- Issue #2061: Stop on a running workspace's row, its question, and the header's Add form -- */
 
 /* Stop, then the two open icons, kept together on the right. */
 .codev-site .codev-site-row__actions {
@@ -737,6 +737,57 @@
 .codev-site .codev-site-overview .codev-site-asking {
   flex: 1 1 14em;
   min-width: 0;
+}
+
+/* Spec 2093 R3: the Workspaces block's table, one row per workspace; its name is a link to its row. */
+.codev-site .codev-site-overview__table {
+  width: 100%;
+  border: 1px solid var(--site-border);
+  border-radius: 8px;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+}
+
+.codev-site .codev-site-overview__table th,
+.codev-site .codev-site-overview__table td {
+  padding: 7px 12px;
+  text-align: left;
+  vertical-align: baseline;
+  font-weight: normal;
+}
+
+.codev-site .codev-site-overview__table thead th {
+  color: var(--site-fg-secondary);
+  font-size: 12px;
+  border-bottom: 1px solid var(--site-border);
+}
+
+.codev-site .codev-site-overview__table tbody tr + tr > * {
+  border-top: 1px solid var(--site-border-soft);
+}
+
+.codev-site .codev-site-overview__table tbody tr:hover {
+  background: var(--site-bg-hover);
+}
+
+.codev-site .codev-site-overview__table td {
+  overflow-wrap: anywhere;
+}
+
+.codev-site .codev-site-overview__cell-link {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+  color: var(--site-fg);
+  text-decoration: none;
+}
+
+.codev-site .codev-site-overview__cell-link:hover .codev-site-overview__name {
+  color: var(--site-link);
+  text-decoration: underline;
 }
 
 /* On the Overview the machine line is a block of its own, not a strip under the tabs. */

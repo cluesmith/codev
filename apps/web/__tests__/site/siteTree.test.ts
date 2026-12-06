@@ -292,7 +292,7 @@ describe('stopped workspaces', () => {
       workspace('new', { running: false, lastUsed: ago(DAY) }),
     ], { pending: 2 });
     expect(t.counts).toBe('1 running · 3 stopped');
-    expect(t.stopped).toMatchObject({ key: 'stopped', count: 3, withDecisions: 1, label: 'Stopped teams · 3 · 1 with open decisions' });
+    expect(t.stopped).toMatchObject({ key: 'stopped', count: 3, withDecisions: 1, label: 'Stopped workspaces · 3 · 1 with open decisions' });
     expect(t.stopped.workspaces.map((w) => [w.name, w.decisionsChip])).toEqual([
       ['pending', '2 decisions'],
       ['new', null],
@@ -302,7 +302,7 @@ describe('stopped workspaces', () => {
 
   it('says no more than the count when none has open decisions', () => {
     const t = tree([workspace('off', { running: false })]);
-    expect(t.stopped.label).toBe('Stopped teams · 1');
+    expect(t.stopped.label).toBe('Stopped workspaces · 1');
     expect(tree([]).stopped).toMatchObject({ count: 0, workspaces: [] });
   });
 });
@@ -330,7 +330,7 @@ describe('Issue #2060: what the Overview reads from the tree', () => {
     workspace('old', { running: false }),
   ]);
 
-  it("counts a team's agents on show in each state: what its asking and working say", () => {
+  it("counts a workspace's agents on show in each state: what its asking and working say", () => {
     const ws = codev().running[0];
     // main working; review idle; air-1 asking; air-2 idle; spir-3 folded away; bugfix-4 exited.
     expect(ws.activity).toEqual({ working: 1, asking: 1, idle: 2 });
@@ -357,7 +357,7 @@ describe('Issue #2060: what the Overview reads from the tree', () => {
     expect(siteRowPlace(t, siteRowKey.stoppedGroup)).toEqual({ ancestors: [], hasChildren: true });
     expect(siteRowPlace(t, siteRowKey.stoppedWorkspace('/Users/dev/old'))).toEqual({ ancestors: [siteRowKey.stoppedGroup], hasChildren: false });
     expect(siteRowPlace(t, siteRowKey.workspace('/Users/dev/gone'))).toBeNull();
-    // No stopped team (none at all, or none a filter shows): no group row.
+    // No stopped workspace (none at all, or none a filter shows): no group row.
     expect(siteRowPlace(tree([workspace('a')]), siteRowKey.stoppedGroup)).toBeNull();
   });
 });

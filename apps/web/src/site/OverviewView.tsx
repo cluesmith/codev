@@ -1,8 +1,9 @@
 /**
- * Issue #2060: the Overview tab, the one shown on load. Three blocks, top to bottom: the open
- * decisions, the teams, and the machine. Each block's heading and each of its rows switches to the
- * tab that holds it, at that row (`OverviewTarget`); nothing here is ruled, started, expanded or
- * filtered. Each is an ordinary link, in tab order (Enter follows it). Each block sits behind its
+ * Issue #2060, Spec 2093: the Overview tab, the one shown on load. Blocks, top to bottom, in the
+ * owner's order (Spec 2093 R0): the machine, the open decisions, and the workspaces (their asking
+ * agents, then a table with a row per running workspace). Each block's heading and each of its rows
+ * switches to the tab that holds it, at that row (`OverviewTarget`); nothing here is ruled,
+ * started, expanded or filtered. Each is an ordinary link, in tab order (Enter follows it). Each block sits behind its
  * own error boundary, and a read that failed says so in its own block (`overview.ts`).
  */
 
@@ -11,7 +12,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import type { SiteDecisionsList } from './decisionsList.js';
 import { MachineLine } from './MachineLineView.js';
 import type { MachineLineInput } from './machineLine.js';
-import { overviewDecisions, overviewTeams, STOPPED_GROUP_KEY } from './overview.js';
+import { overviewDecisions, overviewWorkspaces } from './overview.js';
 import type { OverviewNote, OverviewTarget } from './overview.js';
 import { capitalized, SITE_NOUN } from './siteNoun.js';
 import type { ReadProblem } from './siteReads.js';
@@ -114,21 +115,20 @@ function DecisionsBlock({ list, problem, showReadProblems, onGo, onTab }: {
   );
 }
 
-function TeamsBlock({ tree, problem, showReadProblems, onGo, onTab }: {
+function WorkspacesBlock({ tree, problem, showReadProblems, onGo, onTab }: {
   tree: SiteTree | null;
   problem: ReadProblem | null;
   showReadProblems: boolean;
   onGo: OverviewViewProps['onGo'];
   onTab: OverviewViewProps['onTab'];
 }) {
-  const model = overviewTeams(tree, problem, formatReadTime);
+  const model = overviewWorkspaces(tree, problem, formatReadTime);
   const go = (key: string) => onGo({ tab: 'workspaces', key });
-  const hasLines = model.asking.length > 0 || model.teams.length > 0 || model.stopped !== null;
   return (
     <Block heading={model.heading} tab="workspaces" onTab={onTab}>
       <Note note={model.note} show={showReadProblems} />
       {model.noneRunning && <p className="codev-site-empty">No {SITE_NOUN.one} is running.</p>}
-      {hasLines && (
+      {model.asking.length > 0 && (
         <ul className="codev-site-overview__lines">
           {model.asking.map((line) => (
             <Line key={line.key} tab="workspaces" onFollow={() => go(line.key)}>
@@ -137,20 +137,31 @@ function TeamsBlock({ tree, problem, showReadProblems, onGo, onTab }: {
               {line.detail && <span className="codev-site-asking">{line.detail}</span>}
             </Line>
           ))}
-          {model.teams.map((team) => (
-            <Line key={team.key} tab="workspaces" onFollow={() => go(team.key)}>
-              <span className="codev-site-overview__name">{team.name}</span>
-              {team.decisionsChip && <span className="codev-site-chip" data-tone="attention">{team.decisionsChip}</span>}
-              {team.askingChip && <span className="codev-site-chip" data-tone="attention">{team.askingChip}</span>}
-              {team.agents && <span className="codev-site-muted codev-site-nowrap">{team.agents}</span>}
-            </Line>
-          ))}
-          {model.stopped && (
-            <Line tab="workspaces" onFollow={() => go(STOPPED_GROUP_KEY)}>
-              <span className="codev-site-muted">{model.stopped}</span>
-            </Line>
-          )}
         </ul>
+      )}
+      {model.rows.length > 0 && (
+        <table className="codev-site-overview__table" aria-label={capitalized(SITE_NOUN.many)}>
+          <thead>
+            <tr>
+              <th scope="col">{capitalized(SITE_NOUN.one)}</th>
+              <th scope="col">Agents</th>
+            </tr>
+          </thead>
+          <tbody>
+            {model.rows.map((row) => (
+              <tr key={row.key} data-workspace-row={row.name}>
+                <th scope="row">
+                  <TabLink tab="workspaces" className="codev-site-overview__cell-link" onFollow={() => go(row.key)}>
+                    <span className="codev-site-overview__name">{row.name}</span>
+                    {row.decisionsChip && <span className="codev-site-chip" data-tone="attention">{row.decisionsChip}</span>}
+                    {row.askingChip && <span className="codev-site-chip" data-tone="attention">{row.askingChip}</span>}
+                  </TabLink>
+                </th>
+                <td className={row.counts.architects + row.counts.builders === 0 ? 'codev-site-muted' : undefined}>{row.agents}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </Block>
   );
@@ -171,14 +182,14 @@ export function OverviewView(props: OverviewViewProps) {
   const { showReadProblems, onGo, onTab } = props;
   return (
     <div className="codev-site-overview">
+      <SectionBoundary name="machine line">
+        <MachineBlock input={props.machine} onTab={onTab} />
+      </SectionBoundary>
       <SectionBoundary name="Decisions block">
         <DecisionsBlock list={props.decisions} problem={props.decisionsProblem} showReadProblems={showReadProblems} onGo={onGo} onTab={onTab} />
       </SectionBoundary>
       <SectionBoundary name={`${capitalized(SITE_NOUN.many)} block`}>
-        <TeamsBlock tree={props.tree} problem={props.agentsProblem} showReadProblems={showReadProblems} onGo={onGo} onTab={onTab} />
-      </SectionBoundary>
-      <SectionBoundary name="machine line">
-        <MachineBlock input={props.machine} onTab={onTab} />
+        <WorkspacesBlock tree={props.tree} problem={props.agentsProblem} showReadProblems={showReadProblems} onGo={onGo} onTab={onTab} />
       </SectionBoundary>
     </div>
   );

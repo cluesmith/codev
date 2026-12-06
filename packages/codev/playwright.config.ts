@@ -44,12 +44,12 @@ export const WORKSPACE_SVG_SUITE = '**/bugfix-2084-workspace-svg.test.ts';
 export const PEERS_SUITE = ['**/peers-panel.test.ts', '**/spec-1313-held-count-indicator.test.ts'];
 
 /**
- * The Site Manager page suites (Spec 2041, and Spec 2045's Site view) start and stop a Site Manager,
+ * The Site Manager page suites (Spec 2041, Spec 2045's Site view and Spec 2093's Overview) start and stop a Site Manager,
  * so they run only through `playwright.site-manager.config.ts`, which starts a fresh Tower with a
  * stub Site Manager and directories of its own. This config may reuse the live Tower, whose Site
  * Manager is real.
  */
-export const SITE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.test.ts'];
+export const SITE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.test.ts', '**/spec-2093-*.test.ts'];
 
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',

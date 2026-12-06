@@ -24,7 +24,7 @@ export interface SiteViewHost {
    */
   openIde(folder: string): void;
   /**
-   * Launch the workspace at `path` (`POST api/launch`): the Start of a stopped one, and the Teams
+   * Launch the workspace at `path` (`POST api/launch`): the Start of a stopped one, and the Workspaces
    * tab's Add (Issue #2061). Resolves with Tower's answer; rejects with the reason it refused.
    */
   startWorkspace(path: string): Promise<WorkspaceLaunch>;
@@ -39,7 +39,7 @@ export interface SiteViewHost {
    */
   selectTab(id: string): void;
   /**
-   * What the Decisions and Teams tabs' labels carry (Issue #2060): the open decisions' count ("3")
+   * What the Decisions and Workspaces tabs' labels carry (Issue #2060): the open decisions' count ("3")
    * and the asking chip ("2 asking"); null for nothing. Called whenever either changes.
    */
   showTabCounts(counts: { decisions: string | null; workspaces: string | null }): void;
@@ -60,7 +60,7 @@ export interface SiteViewInput {
   cloud: Pick<TunnelStatus, 'registered' | 'state'> | null;
   /** The Peers panel's warnings; null when it has not read them (or is not shown). */
   peers: MachinePeerWarnings | null;
-  /** Whether one of the view's tabs (Overview, Decisions, Teams) is selected and can be seen. */
+  /** Whether one of the view's tabs (Overview, Decisions, Workspaces) is selected and can be seen. */
   shown: boolean;
   /**
    * The page's selected tab: `overview`, `decisions`, `workspaces` or `machine`. The decisions read

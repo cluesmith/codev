@@ -5,7 +5,7 @@
  *
  * Spec 2045 (plan phase 8), Issue #2060: the first tab is Overview, whose machine line (R1)
  * replaces Home's summary; a tab remembered as `home` or `site` reads as Overview (R18); and
- * `/api/site` is read while one of the Site view's tabs (Overview, Decisions, Teams) or Machine is
+ * `/api/site` is read while one of the Site view's tabs (Overview, Decisions, Workspaces) or Machine is
  * shown and the page is visible: at once when shown, then every 10 s.
  */
 
@@ -174,7 +174,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
 
   test('the active tab survives a reload; Home or Site remembered from before a rename is Overview; malformed, unknown or unreadable storage falls back to Overview', async ({ page }) => {
     await openTower(page);
-    for (const [id, name] of [['machine', 'Machine'], ['workspaces', 'Teams'], ['decisions', 'Decisions']] as const) {
+    for (const [id, name] of [['machine', 'Machine'], ['workspaces', 'Workspaces'], ['decisions', 'Decisions']] as const) {
       await page.getByRole('tab', { name: new RegExp(`^${name}\\b`) }).click();
       await page.reload();
       await expect(page.getByRole('tab', { name: new RegExp(`^${name}\\b`) }), id).toHaveAttribute('aria-selected', 'true');
@@ -222,8 +222,8 @@ test.describe('Spec 2041 — the machine tabs', () => {
       });
     });
     const tabs = page.getByRole('tablist', { name: 'Tower' }).getByRole('tab');
-    // Decisions and Teams may carry a count after their names.
-    await expect(tabs).toHaveText(['Overview', /^Decisions\b/, /^Teams\b/, 'Machine', 'Extra']);
+    // Decisions and Workspaces may carry a count after their names.
+    await expect(tabs).toHaveText(['Overview', /^Decisions\b/, /^Workspaces\b/, 'Machine', 'Extra']);
     await expect(tab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
 
     await tab(page, 'Extra').click();
@@ -245,7 +245,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     // Remembered, it no longer exists after a reload: Overview.
     expect(await page.evaluate((key) => localStorage.getItem(key), TAB_KEY)).toBe('test-extra');
     await page.reload();
-    await expect(tabs).toHaveText(['Overview', /^Decisions\b/, /^Teams\b/, 'Machine']);
+    await expect(tabs).toHaveText(['Overview', /^Decisions\b/, /^Workspaces\b/, 'Machine']);
     await expect(tab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
   });
 
@@ -281,8 +281,8 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await page.clock.runFor(10_000);
     await expect.poll(() => siteReads(requests)).toBe(7);
 
-    // Teams shown (a tab of the Site view, as Overview is): read at once, then on the same 10 s.
-    await page.getByRole('tab', { name: /^Teams\b/ }).click();
+    // Workspaces shown (a tab of the Site view, as Overview is): read at once, then on the same 10 s.
+    await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
     await expect.poll(() => siteReads(requests)).toBe(8);
     await page.clock.runFor(10_000);
     await expect.poll(() => siteReads(requests)).toBe(9);
@@ -291,7 +291,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     // on its 10 s.
     await page.getByRole('tab', { name: /^Decisions\b/ }).click();
     await tab(page, 'Overview').click();
-    await page.getByRole('tab', { name: /^Teams\b/ }).click();
+    await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
     await settle();
     expect(siteReads(requests)).toBe(9);
     await page.clock.runFor(10_000);
@@ -308,7 +308,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await page.getByRole('group', { name: 'Pane shown' }).getByRole('button', { name: 'Tabs' }).click();
     await expect.poll(() => siteReads(requests)).toBe(12);
 
-    // Hidden on Teams, as on Machine: no reads.
+    // Hidden on Workspaces, as on Machine: no reads.
     await setDocumentHidden(page, true);
     await page.clock.runFor(60_000);
     await settle();

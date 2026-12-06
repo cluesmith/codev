@@ -1,7 +1,7 @@
 /**
  * Spec 2045 Phase 6, Issue #2060: the Site view put together, and the pane API's `site` methods.
  *
- * - Overview in the view's own element; Decisions, and Teams with the footer (R17), in the page's
+ * - Overview in the view's own element; Decisions, and Workspaces with the footer (R17), in the page's
  *   panels; the decisions read on Overview and Decisions only; the tab labels' counts.
  * - Each Overview row lands on its row in its tab; headings and "Machine details" select tabs (R1);
  *   Start goes through the page and re-reads.
@@ -91,7 +91,7 @@ function siteStatus(): SiteStatus {
   } as unknown as SiteStatus;
 }
 
-/** The page's panels for the Decisions and Teams tabs, in the document as the page's are. */
+/** The page's panels for the Decisions and Workspaces tabs, in the document as the page's are. */
 function pagePanels() {
   const decisions = document.createElement('div');
   const workspaces = document.createElement('div');
@@ -131,8 +131,8 @@ function siteReads(): ReturnType<typeof fakeReads> {
   });
 }
 
-describe('Issue #2060: the Site view across the Overview, Decisions and Teams tabs', () => {
-  it('draws Overview in its own element, and Decisions and Teams (with the footer) into the page\'s panels', () => {
+describe('Issue #2060: the Site view across the Overview, Decisions and Workspaces tabs', () => {
+  it('draws Overview in its own element, and Decisions and Workspaces (with the footer) into the page\'s panels', () => {
     const reads = fakeReads({
       agents: { data: agentsReport([workspace('alpha')]), readAt: NOW, failure: null },
       decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]), readAt: NOW, failure: null },
@@ -141,15 +141,16 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     input.update({ reading: { site: siteStatus(), readAt: new Date(NOW).toISOString() }, shown: true });
     const { overview, panels } = renderView(reads, input);
     const headings = [...overview.querySelectorAll('.codev-site-overview__block h2')].map((h) => h.textContent);
-    expect(headings).toEqual(['Decisions · 1 open', 'Teams · 1 running · 0 stopped', 'Machine']);
+    // Spec 2093 R0: the owner's order, Machine first and Workspaces last.
+    expect(headings).toEqual(['Machine', 'Decisions · 1 open', 'Workspaces · 1 running']);
     expect(within(overview).getByRole('list', { name: 'The machine' })).toHaveTextContent('Load 5.6 of 18 CPUs');
     expect(overview.querySelector('.codev-site-decisions, .codev-site-workspaces, .codev-site-footer')).toBeNull();
     expect(panels.decisions.querySelector('.codev-site-decisions')).not.toBeNull();
     const order = [...panels.workspaces.querySelectorAll('.codev-site-workspaces, .codev-site-footer')].map((el) => el.className);
     expect(order).toEqual(['codev-site-workspaces', 'codev-site-footer']);
-    expect(within(panels.workspaces).getByRole('treegrid', { name: 'Teams' })).toBeInTheDocument();
+    expect(within(panels.workspaces).getByRole('treegrid', { name: 'Workspaces' })).toBeInTheDocument();
     expect(within(panels.workspaces).getByRole('list', { name: 'States' })).toHaveTextContent('WorkingAskingIdleStopped');
-    expect(within(panels.workspaces).getByText('To restart or remove a team, ask the Site Manager on the left.')).toBeInTheDocument();
+    expect(within(panels.workspaces).getByText('To restart or remove a workspace, ask the Site Manager on the left.')).toBeInTheDocument();
   });
 
   it('starts its reads on mounting, runs the decisions read on Overview and Decisions only, and stops on unmounting', () => {
@@ -180,7 +181,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     expect(host.selectTab.mock.calls).toEqual([['machine'], ['machine']]);
   });
 
-  it('tells the page what the Decisions and Teams labels carry, and drops each on a live update', () => {
+  it('tells the page what the Decisions and Workspaces labels carry, and drops each on a live update', () => {
     const reads = siteReads();
     const { host } = renderView(reads);
     expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', workspaces: '1 asking' });
@@ -200,7 +201,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
   it('a heading switches to its tab; nothing on Overview rules, starts, expands or filters', () => {
     const { host, overview } = renderView(siteReads());
     act(() => { fireEvent.click(within(overview).getByRole('link', { name: 'Decisions · 1 open' })); });
-    act(() => { fireEvent.click(within(overview).getByRole('link', { name: 'Teams · 2 running · 1 stopped' })); });
+    act(() => { fireEvent.click(within(overview).getByRole('link', { name: 'Workspaces · 2 running' })); });
     expect(host.selectTab.mock.calls).toEqual([['decisions'], ['workspaces']]);
     expect(within(overview).queryByRole('textbox')).toBeNull();
     expect(within(overview).queryByRole('searchbox')).toBeNull();
@@ -213,15 +214,14 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     const links = within(overview).getAllByRole('link');
     // In the page's order, each reached by Tab; none leads off the page (no Dashboard or IDE link here).
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
-      ['Decisions · 1 open', '#site-tab-panel-decisions'],
-      ['alpha › main-1Question main-1?1 h', '#site-tab-panel-decisions'],
-      ['Teams · 2 running · 1 stopped', '#site-tab-panel-workspaces'],
-      ['alpha › mainat a permission prompt: Bash npm test · 2 min', '#site-tab-panel-workspaces'],
-      ['alpha1 decision1 asking', '#site-tab-panel-workspaces'],
-      ['beta1 idle', '#site-tab-panel-workspaces'],
-      ['1 stopped', '#site-tab-panel-workspaces'],
       ['Machine', '#site-tab-panel-machine'],
       ['Machine details', '#site-tab-panel-machine'],
+      ['Decisions · 1 open', '#site-tab-panel-decisions'],
+      ['alpha › main-1Question main-1?1 h', '#site-tab-panel-decisions'],
+      ['Workspaces · 2 running', '#site-tab-panel-workspaces'],
+      ['alpha › mainat a permission prompt: Bash npm test · 2 min', '#site-tab-panel-workspaces'],
+      ['alpha1 decision1 asking', '#site-tab-panel-workspaces'],
+      ['beta', '#site-tab-panel-workspaces'],
     ]);
     for (const link of links) expect(link.tabIndex).toBe(0);
   });
@@ -237,7 +237,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     expect(scroll.mock.contexts).toContain(chevron.closest('li'));
   });
 
-  it('an asking line switches to Teams with that agent\'s row in view and focused; a team line opens the team; the stopped line opens the group', async () => {
+  it('an asking line switches to Workspaces with that agent\'s row in view and focused; a table row opens its workspace', async () => {
     const { host, overview, panels, input } = renderView(siteReads());
     const focusedRowText = () => (document.activeElement?.getAttribute('role') === 'row' ? document.activeElement.textContent ?? '' : null);
 
@@ -259,18 +259,22 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     act(() => { input.update({ tab: 'overview' }); });
     expect(betaRow()).toHaveAttribute('aria-expanded', 'false');
 
-    // gamma's open decisions come from the machine reading (R12), which this view has not been handed.
-    act(() => { fireEvent.click(within(overview).getByRole('link', { name: '1 stopped' })); });
-    act(() => { input.update({ tab: 'workspaces' }); });
-    const group = within(panels.workspaces).getAllByRole('row').find((row) => row.textContent?.startsWith('Stopped teams'))!;
-    expect(group).toHaveAttribute('aria-expanded', 'true');
-    expect(within(panels.workspaces).getByRole('button', { name: 'Start gamma' })).toBeInTheDocument();
   });
 
-  it('starts a stopped team through the page from the Teams tab, then reads the agents again', async () => {
+  it('the Workspaces block is a table of the running workspaces, and never says how many are stopped (Spec 2093 R3)', () => {
+    const { overview } = renderView(siteReads());
+    const table = within(overview).getByRole('table', { name: 'Workspaces' });
+    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Workspace', 'Agents']);
+    const rows = within(table).getAllByRole('row').slice(1).map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent));
+    expect(rows).toEqual([['alpha1 decision1 asking', '1 architect'], ['beta', '1 architect']]);
+    // gamma is stopped: no row, no count, no line.
+    expect(overview.textContent).not.toMatch(/stopped|gamma/i);
+  });
+
+  it('starts a stopped workspace through the page from the Workspaces tab, then reads the agents again', async () => {
     const reads = fakeReads({ agents: { data: agentsReport([workspace('gamma', { running: false })]), readAt: NOW, failure: null } });
     const { host, panels } = renderView(reads);
-    act(() => { fireEvent.click(within(panels.workspaces).getByRole('button', { name: /^Expand Stopped teams/ })); });
+    act(() => { fireEvent.click(within(panels.workspaces).getByRole('button', { name: /^Expand Stopped workspaces/ })); });
     act(() => { fireEvent.click(within(panels.workspaces).getByRole('button', { name: 'Start gamma' })); });
     await waitFor(() => expect(reads.nudge).toHaveBeenCalledTimes(1));
     expect(host.startWorkspace).toHaveBeenCalledWith('/Users/dev/gamma');
@@ -293,7 +297,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     }
     expect(screen.queryByText(/Could not read the open decisions/)).toBeNull();
     expect(screen.queryByText(/latest read failed/)).toBeNull();
-    // The last good tree stays, on Teams and on Overview.
+    // The last good tree stays, on Workspaces and on Overview.
     expect(within(panels.workspaces).getByRole('treegrid')).toBeInTheDocument();
     expect(within(overview).getByRole('link', { name: /^alpha/ })).toBeInTheDocument();
     // With the stream up, the reads say their own lines instead, on each tab that shows them.
@@ -330,26 +334,26 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
   });
 });
 
-describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents read shows', () => {
+describe('Issue #2061: Add and Stop on the Workspaces tab, settled by what the agents read shows', () => {
   const agents = (workspaces: Parameters<typeof agentsReport>[0]): ReadSnapshot<SiteAgentsReport> => ({ data: agentsReport(workspaces), readAt: NOW, failure: null });
   const row = (panel: HTMLElement, name: RegExp) => within(panel).getAllByRole('row').find((r) => name.test(r.textContent ?? ''))!;
   const focusedRowText = () => (document.activeElement?.getAttribute('role') === 'row' ? document.activeElement.textContent : null);
 
-  function onTeams(reads: ReturnType<typeof fakeReads>) {
+  function onWorkspacesTab(reads: ReturnType<typeof fakeReads>) {
     const input = createSiteInputStore();
     input.update({ shown: true, tab: 'workspaces' });
     return renderView(reads, input);
   }
 
   async function add(panel: HTMLElement, path: string) {
-    act(() => { fireEvent.click(within(panel).getByRole('button', { name: 'Add a team' })); });
+    act(() => { fireEvent.click(within(panel).getByRole('button', { name: 'Add a workspace' })); });
     act(() => { fireEvent.change(within(panel).getByRole('textbox', { name: "Directory on Tower's machine" }), { target: { value: path } }); });
-    act(() => { fireEvent.submit(within(panel).getByRole('form', { name: 'Add a team' })); });
+    act(() => { fireEvent.submit(within(panel).getByRole('form', { name: 'Add a workspace' })); });
   }
 
   it('Add launches the path; once a read shows the workspace running, by the key Tower named, its row is open and focused, noting the adoption for the visit', async () => {
     const reads = fakeReads({ agents: agents([workspace('alpha')]) });
-    const { host, input, panels } = onTeams(reads);
+    const { host, input, panels } = onWorkspacesTab(reads);
     host.startWorkspace.mockResolvedValue({ success: true, adopted: true, workspacePath: '/Users/dev/fresh' } as WorkspaceLaunch);
     await add(panels.workspaces, '~/fresh');
     expect(host.startWorkspace).toHaveBeenCalledWith('~/fresh');
@@ -370,7 +374,7 @@ describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents
 
   it("a refusal says Tower's reason, keeping the form; an answer that does not name the workspace says it was added, not refused", async () => {
     const reads = fakeReads({ agents: agents([workspace('alpha')]) });
-    const { host, panels } = onTeams(reads);
+    const { host, panels } = onWorkspacesTab(reads);
     host.startWorkspace.mockRejectedValueOnce(new Error('Path does not exist: /Users/dev/nowhere'));
     await add(panels.workspaces, '/Users/dev/nowhere');
     await waitFor(() => expect(within(panels.workspaces).getByRole('alert')).toHaveTextContent('Could not add it: Path does not exist: /Users/dev/nowhere'));
@@ -378,20 +382,20 @@ describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents
     expect(reads.nudge).not.toHaveBeenCalled();
 
     act(() => { fireEvent.change(within(panels.workspaces).getByRole('textbox', { name: "Directory on Tower's machine" }), { target: { value: '/Users/dev/fresh' } }); });
-    act(() => { fireEvent.submit(within(panels.workspaces).getByRole('form', { name: 'Add a team' })); });
+    act(() => { fireEvent.submit(within(panels.workspaces).getByRole('form', { name: 'Add a workspace' })); });
     await waitFor(() => expect(within(panels.workspaces).getByRole('alert')).toHaveTextContent('Tower added it, but its answer did not name it, so its row is not opened here.'));
     expect(reads.nudge).toHaveBeenCalledTimes(1);
   });
 
   it('a landing after Add or Stop leaves the focus where the person moved it meanwhile: the row opens, the focus stays', async () => {
     const reads = fakeReads({ agents: agents([workspace('alpha'), workspace('gamma', { running: false })]) });
-    const { host, panels } = onTeams(reads);
+    const { host, panels } = onWorkspacesTab(reads);
     const elsewhere = document.body.appendChild(document.createElement('textarea'));
     try {
       host.startWorkspace.mockResolvedValue({ success: true, workspacePath: '/Users/dev/fresh' } as WorkspaceLaunch);
       await add(panels.workspaces, '/Users/dev/fresh');
       await waitFor(() => expect(within(panels.workspaces).queryByRole('form')).toBeNull());
-      // Typing in the Site Manager's terminal when the read shows the team running.
+      // Typing in the Site Manager's terminal when the read shows the workspace running.
       act(() => { elsewhere.focus(); });
       act(() => { reads.set({ agents: agents([workspace('alpha'), workspace('fresh', { builders: [builder('air-1')] }), workspace('gamma', { running: false })]) }); });
       await waitFor(() => expect(row(panels.workspaces, /^fresh/)).toHaveAttribute('aria-expanded', 'true'));
@@ -405,7 +409,7 @@ describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents
       const filter = within(panels.workspaces).getByRole('searchbox');
       act(() => { filter.focus(); });
       act(() => { reads.answerAgain(agents([workspace('alpha', { running: false }), workspace('fresh', { builders: [builder('air-1')] }), workspace('gamma', { running: false })])); });
-      await waitFor(() => expect(row(panels.workspaces, /^Stopped teams/)).toHaveAttribute('aria-expanded', 'true'));
+      await waitFor(() => expect(row(panels.workspaces, /^Stopped workspaces/)).toHaveAttribute('aria-expanded', 'true'));
       expect(within(panels.workspaces).getByRole('button', { name: 'Start alpha' })).toBeInTheDocument();
       expect(document.activeElement).toBe(filter);
     } finally {
@@ -420,7 +424,7 @@ describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents
 
   it('Stop goes through the page, then waits for a read begun after the answer: seen stopped, its row is in the stopped group with Start, focused', async () => {
     const reads = fakeReads({ agents: agents([workspace('alpha'), workspace('gamma', { running: false })]) });
-    const { host, panels } = onTeams(reads);
+    const { host, panels } = onWorkspacesTab(reads);
     stopAlpha(panels.workspaces);
     expect(host.stopWorkspace).toHaveBeenCalledWith('/Users/dev/alpha');
     await waitFor(() => expect(reads.readAgentsAgain).toHaveBeenCalledTimes(1));
@@ -429,14 +433,14 @@ describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents
 
     act(() => { reads.answerAgain(agents([workspace('alpha', { running: false }), workspace('gamma', { running: false })])); });
     await waitFor(() => expect(focusedRowText()).toMatch(/^alpha/));
-    expect(row(panels.workspaces, /^Stopped teams/)).toHaveAttribute('aria-expanded', 'true');
+    expect(row(panels.workspaces, /^Stopped workspaces/)).toHaveAttribute('aria-expanded', 'true');
     expect(within(panels.workspaces).getByRole('button', { name: 'Start alpha' })).toBeInTheDocument();
     expect(within(panels.workspaces).queryByRole('button', { name: 'Stop alpha' })).toBeNull();
   });
 
   it('a read that still shows it running is said on the row, which stays running', async () => {
     const reads = fakeReads({ agents: agents([workspace('alpha')]) });
-    const { panels } = onTeams(reads);
+    const { panels } = onWorkspacesTab(reads);
     stopAlpha(panels.workspaces);
     await waitFor(() => expect(reads.readAgentsAgain).toHaveBeenCalledTimes(1));
     act(() => { reads.answerAgain(agents([workspace('alpha')])); });
@@ -446,7 +450,7 @@ describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents
 
   it("a refusal is said on the row, and nothing is read for it", async () => {
     const reads = fakeReads({ agents: agents([workspace('alpha')]) });
-    const { host, panels } = onTeams(reads);
+    const { host, panels } = onWorkspacesTab(reads);
     host.stopWorkspace.mockRejectedValue(new Error('Tower is still starting up. Try again shortly.'));
     stopAlpha(panels.workspaces);
     await waitFor(() => expect(within(row(panels.workspaces, /^alpha/)).getByRole('alert')).toHaveTextContent('Could not stop it: Tower is still starting up. Try again shortly.'));
@@ -483,8 +487,8 @@ describe('Spec 2045 Phase 6: codevSiteManagerPane.site', () => {
     api.site.update({ shown: true });
     act(() => { api.site.mount(panels, hostDouble()); });
     expect(() => api.site.mount(panels, hostDouble())).toThrow(/already mounted/);
-    await waitFor(() => expect(within(panels.workspaces).getByRole('treegrid', { name: 'Teams' })).toBeInTheDocument());
-    expect(within(panels.overview).getByRole('heading', { name: 'Teams · 1 running · 0 stopped' })).toBeInTheDocument();
+    await waitFor(() => expect(within(panels.workspaces).getByRole('treegrid', { name: 'Workspaces' })).toBeInTheDocument());
+    expect(within(panels.overview).getByRole('heading', { name: 'Workspaces · 1 running' })).toBeInTheDocument();
     expect(fetchMock.mock.calls.map(([url]) => url)).toContain('./api/site/agents');
   });
 

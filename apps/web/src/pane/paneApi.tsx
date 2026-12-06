@@ -15,7 +15,7 @@ import { createSiteManagerStore } from './siteManagerStore.js';
 
 /**
  * Spec 2045, Issue #2060: the Site view, mounted by the Tower page into its Overview, Decisions and
- * Teams tabs' panels (`panels`), one view with one set of reads. `host` is what the view does
+ * Workspaces tabs' panels (`panels`), one view with one set of reads. `host` is what the view does
  * through the page; `update` hands it what the page reads (any part of `SiteViewInput`, before or
  * after mounting); `nudge` says an event arrived on the page's one stream, so the agents may have
  * changed; `unmount` takes the view down once the page has replaced it with its fallback (R19b), so

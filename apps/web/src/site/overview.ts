@@ -1,11 +1,11 @@
 /**
- * Issue #2060: the Overview tab's model, from the same reads the Decisions and Teams tabs draw.
- * Pure: no React, no DOM.
+ * Issue #2060, Spec 2093: the Overview tab's model, from the same reads the Decisions and
+ * Workspaces tabs draw. Pure: no React, no DOM.
  *
  * - **Decisions**: "Decisions · N open", the oldest five open items one line each, and "and N more".
- * - **Teams**: "Teams · N running · N stopped"; every agent that is asking, in the tree's words and
- *   order; one line per running team with its chips and its working and idle agents; the stopped
- *   group's count and how many of them have open decisions.
+ * - **Workspaces** (Spec 2093 R3): "Workspaces · N running", never a stopped count; every agent
+ *   that is asking, in the tree's words and order; then the table, one row per running workspace in
+ *   the tree's order, each with its chips and its Agents cell.
  * - **The tab labels**: the open decisions' count, and the tree's "N asking" chip for the whole site.
  * - **A failed read** says so in its own block, in the words its tab uses (`readProblemText`), so a
  *   read that failed never looks like an empty list.
@@ -16,8 +16,8 @@ import { decisionRef } from './decisionsList.js';
 import { capitalized, SITE_NOUN } from './siteNoun.js';
 import { readProblemText } from './siteReads.js';
 import type { ReadProblem } from './siteReads.js';
-import { askingChip, siteRowKey } from './siteTree.js';
-import type { SiteAgentStatus, SiteTree } from './siteTree.js';
+import { askingChip } from './siteTree.js';
+import type { SiteAgentStatus, SiteTree, SiteWorkspaceNode } from './siteTree.js';
 
 /** The most open decisions the Overview lists; "and N more" says the rest. */
 export const OVERVIEW_DECISIONS_MAX = 5;
@@ -62,22 +62,34 @@ export interface OverviewAskingLine {
   detail: string;
 }
 
-export interface OverviewTeamLine {
+/** The counts a workspace's Agents cell words (Spec 2093 R3). */
+export interface OverviewAgentCounts {
+  /** Its live architects whose agent has not exited. */
+  architects: number;
+  /** Its builders not finished (not folded away) whose agent has not exited. */
+  builders: number;
+  /** How many of those are working: the owner's "active". Equals the tree's `activity.working`. */
+  working: number;
+}
+
+/** One row of the Workspaces block's table. */
+export interface OverviewWorkspaceRow {
+  /** Its row on the Workspaces tab, where its link lands. */
   key: string;
   name: string;
   decisionsChip: string | null;
   askingChip: string | null;
-  /** "2 working · 1 idle", zero parts left out; null when both are zero. */
-  agents: string | null;
+  counts: OverviewAgentCounts;
+  /** "1 architect · 3 builders · 2 working", zero parts left out; "no agents" for none. */
+  agents: string;
 }
 
-export interface OverviewTeams {
-  /** "Teams · 4 running · 3 stopped"; "Teams" before the first answer. */
+export interface OverviewWorkspaces {
+  /** "Workspaces · 4 running"; "Workspaces" before the first answer. Never a stopped count. */
   heading: string;
   asking: OverviewAskingLine[];
-  teams: OverviewTeamLine[];
-  /** "3 stopped · 1 with open decisions"; null with none stopped. */
-  stopped: string | null;
+  /** The table's rows: each running workspace, in the tree's order (`compareWorkspaces`). */
+  rows: OverviewWorkspaceRow[];
   /** The read answered and nothing is running. */
   noneRunning: boolean;
   note: OverviewNote | null;
@@ -105,16 +117,58 @@ function askingDetail(status: SiteAgentStatus): string {
   return [status.ask, status.age].filter((part): part is string => !!part).join(' · ');
 }
 
-/** "2 working · 1 idle": zero parts left out. */
-export function agentsText(activity: { working: number; idle: number }): string | null {
-  const parts = [
-    ...(activity.working > 0 ? [`${activity.working} working`] : []),
-    ...(activity.idle > 0 ? [`${activity.idle} idle`] : []),
-  ];
-  return parts.length === 0 ? null : parts.join(' · ');
+function plural(n: number, one: string, many: string): string {
+  return n === 1 ? `${n} ${one}` : `${n} ${many}`;
 }
 
-export function overviewTeams(tree: SiteTree | null, problem: ReadProblem | null, formatTime: (epochMs: number) => string): OverviewTeams {
+/**
+ * A running workspace's Agents cell counts, from the tree's architect nodes: each live architect,
+ * and each architect node's `builders` (which leave out the finished fold), with any agent that
+ * has exited left out. Not the node's `architectCount`/`builderCount`, which count finished
+ * builders too.
+ */
+export function workspaceAgentCounts(ws: SiteWorkspaceNode): OverviewAgentCounts {
+  const counts: OverviewAgentCounts = { architects: 0, builders: 0, working: 0 };
+  for (const architect of ws.architects) {
+    if (architect.running && architect.status !== null && architect.status.activity !== 'exited') {
+      counts.architects += 1;
+      if (architect.status.activity === 'working') counts.working += 1;
+    }
+    for (const builder of architect.builders) {
+      if (builder.status.activity === 'exited') continue;
+      counts.builders += 1;
+      if (builder.status.activity === 'working') counts.working += 1;
+    }
+  }
+  return counts;
+}
+
+/** "1 architect · 3 builders · 2 working", zero parts left out; "no agents" when there are none. */
+export function agentsCellText(counts: OverviewAgentCounts): string {
+  if (counts.architects === 0 && counts.builders === 0) return 'no agents';
+  return [
+    ...(counts.architects > 0 ? [plural(counts.architects, 'architect', 'architects')] : []),
+    ...(counts.builders > 0 ? [plural(counts.builders, 'builder', 'builders')] : []),
+    ...(counts.working > 0 ? [`${counts.working} working`] : []),
+  ].join(' · ');
+}
+
+/** The Workspaces block's table (Spec 2093 R3): one row per running workspace, in the tree's order. */
+export function overviewWorkspaceTable(tree: SiteTree | null): OverviewWorkspaceRow[] {
+  return (tree?.running ?? []).map((ws) => {
+    const counts = workspaceAgentCounts(ws);
+    return {
+      key: ws.key,
+      name: ws.name,
+      decisionsChip: ws.decisionsChip,
+      askingChip: ws.askingChip,
+      counts,
+      agents: agentsCellText(counts),
+    };
+  });
+}
+
+export function overviewWorkspaces(tree: SiteTree | null, problem: ReadProblem | null, formatTime: (epochMs: number) => string): OverviewWorkspaces {
   const heading = capitalized(SITE_NOUN.many);
   const asking: OverviewAskingLine[] = [];
   for (const ws of tree?.running ?? []) {
@@ -130,29 +184,16 @@ export function overviewTeams(tree: SiteTree | null, problem: ReadProblem | null
       }
     }
   }
-  const stopped = tree?.stopped ?? null;
   return {
-    heading: tree === null ? heading : `${heading} · ${tree.counts}`,
+    heading: tree === null ? heading : `${heading} · ${tree.running.length} running`,
     asking,
-    teams: (tree?.running ?? []).map((ws) => ({
-      key: ws.key,
-      name: ws.name,
-      decisionsChip: ws.decisionsChip,
-      askingChip: ws.askingChip,
-      agents: agentsText(ws.activity),
-    })),
-    stopped: stopped === null || stopped.count === 0
-      ? null
-      : `${stopped.count} stopped${stopped.withDecisions > 0 ? ` · ${stopped.withDecisions} with open decisions` : ''}`,
+    rows: overviewWorkspaceTable(tree),
     noneRunning: tree !== null && tree.running.length === 0,
     note: readNote(tree !== null, problem, "the site's agents", "Reading the site's agents…", formatTime),
   };
 }
 
-/** The stopped group's row key: where the Overview's stopped line lands. */
-export const STOPPED_GROUP_KEY = siteRowKey.stoppedGroup;
-
-/** What the Decisions and Teams tabs' labels carry; null for nothing (none open, none asking, or not read yet). */
+/** What the Decisions and Workspaces tabs' labels carry; null for nothing (none open, none asking, or not read yet). */
 export interface SiteTabCounts {
   /** "3". */
   decisions: string | null;

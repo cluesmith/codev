@@ -28,6 +28,18 @@ same commit as this plan, as follows:
    signed-in check).
 6. **"Quota per account"** is stated per harness (new R7a, below in brief).
 
+**Amendment at plan approval** (the owner's addition, decision main-140), made in the first
+implement commit:
+
+7. **A setting turns the Claude and Gemini quota reads off** (new R7f; R7e's `off` state; R10's
+   state union; a success criterion; test scenario 8d). `tower.quotaCalls` in
+   `~/.codev/config.json`, `true` by default, read through `loadMachineConfig()` as
+   `siteManager.enabled` is. Off, Tower reads no Claude credential or `.claude.json`, calls no
+   endpoint and runs no `agy usage`; the rows keep sign-in and plan and say "Quota reading is
+   turned off (tower.quotaCalls in ~/.codev/config.json)". Codex quota, read from rollout files on
+   the machine with no credential or call, is not covered. Built in Phase 3; its line in the 4.0.0
+   notes is written there, beside the "undocumented" wording.
+
 ## What the exploration found (evidence)
 
 All of it read-only, with no token printed, logged or kept, and no live agent touched.
@@ -425,6 +437,17 @@ reader takes injected clock, fetch, spawn and file readers.
   - The floor is 10 minutes, with one run at a time.
 - `index.ts`, the `QuotaReaders` facade. `site-usage.ts` asks it on each usage read; it returns
   the last results at once and starts any reader whose floor has passed.
+  - **The setting (R7f).** On each ask, before starting any reader, it reads `tower.quotaCalls`
+    through an injected port (production: `loadMachineConfig().tower?.quotaCalls`). `false`: the
+    Claude and Gemini entries are `off`, with the reason naming the setting and no accounts, and
+    neither reader is started; an answer from a call already in flight is dropped. A malformed
+    value: `unreadable`, the same reason `loadMachineConfig()` throws, and nothing started. The
+    Codex reader runs regardless.
+
+**Config:** `packages/codev/src/lib/config.ts`: `CodevConfig.tower?: { quotaCalls?: boolean }`,
+documented as machine-level like `siteManager`, and validated in `loadMachineConfig()` (a value
+other than `true`/`false` throws "tower.quotaCalls in ~/.codev/config.json must be true or
+false"). `spec-2041-site-manager-config.test.ts`'s pattern gains a case for it.
 
 **Tower wiring:**
 
@@ -486,12 +509,15 @@ Keychain and endpoint:
 **Docs:**
 
 - `docs/releases/v4.0.0-mughal.md`: the Harnesses block; Gemini in the harness checks; the quota
-  sources named as undocumented.
+  sources named as undocumented, and beside that wording the line on turning them off:
+  `"tower": { "quotaCalls": false }` in `~/.codev/config.json` stops Tower reading Claude Code's
+  credential, calling its usage endpoint and running `agy usage`; Codex quota still shows.
+- `agent-farm.md` in both trees, where the usage read is described: the same setting.
 - `arch.md`: a short note under the site reads on the quota readers and their rates.
 
 #### Deliverables
 
-- [ ] The three readers and the facade.
+- [ ] The three readers and the facade, with the `tower.quotaCalls` setting.
 - [ ] Gemini in the harness checks.
 - [ ] The Harnesses block.
 - [ ] Docs.
@@ -534,6 +560,19 @@ Keychain and endpoint:
   - no verdict and a signed-out verdict, in which cases the stub is never run (it records each
     invocation to a file the test reads);
   - the 10-minute floor.
+- [ ] New `spec-2093-quota-setting.test.ts` (R7f), through the `QuotaReaders` facade with every
+      port a spy:
+  - with `tower.quotaCalls: false`, the Keychain reader and the credential/`.claude.json` file
+    reader are never invoked, the fetch stub records no request, and the stub agy's invocation log
+    stays empty, across several asks past the 10-minute floor;
+  - the Claude and Gemini entries read `off`, the reason naming the setting, no accounts; Codex's
+    entry is still read from its fixture rollouts;
+  - set back to `true`, the next ask starts the readers;
+  - a malformed value reads `unreadable` with the config error and calls nothing;
+  - a call in flight when it turns off: its answer is dropped.
+- [ ] `spec-2041-site-manager-config.test.ts` (or a sibling): `loadMachineConfig()` throws naming
+      `tower.quotaCalls` for a non-boolean.
+- [ ] `harnesses.test.ts` covers the `off` words for both rows, with sign-in and plan still shown.
 - [ ] `spec-2041-harness-refresh.test.ts` is extended: Gemini appears, and the refresher spawns
       nothing for it.
 - [ ] New `apps/web/__tests__/site/harnesses.test.ts` covers every R7e state's words, the bars,
@@ -860,8 +899,8 @@ with screenshots, and the Windows workflow.
 ## Documentation Updates
 
 - `docs/releases/v4.0.0-mughal.md`: "Workspaces", the block order, the charts, the Harnesses block
-  (Gemini; Claude and Gemini quota from undocumented endpoints), Your time, Tokens, and the
-  database going from version 19 to 23.
+  (Gemini; Claude and Gemini quota from undocumented endpoints, and `tower.quotaCalls: false` to
+  turn those reads off), Your time, Tokens, and the database going from version 19 to 23.
 - `codev/resources/arch.md`: the landing-page paragraph, the routes table (`/api/site/usage`), and
   a note on the background readers and their rates.
 - `agent-farm.md` in `codev/resources/commands/` and `codev-skeleton/resources/commands/`.

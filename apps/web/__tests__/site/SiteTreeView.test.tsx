@@ -99,9 +99,9 @@ function press(key: string) {
 }
 
 describe('Spec 2045 Phase 6: the tree as rendered', () => {
-  it('is a treegrid named Teams (Issue #2060), with rows in R8a order, open as R8b says', () => {
+  it('is a treegrid named Workspaces (Issue #2060), with rows in R8a order, open as R8b says', () => {
     renderTree();
-    const tree = screen.getByRole('treegrid', { name: 'Teams' });
+    const tree = screen.getByRole('treegrid', { name: 'Workspaces' });
     expect(tree).toBeInTheDocument();
     const texts = rowTexts();
     // alpha is open (an agent works); beta (idle 2 days) is closed and says so; the stopped group is closed.
@@ -109,7 +109,7 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
     expect(texts.some((t) => t.startsWith('main') && t.includes('Working'))).toBe(true);
     expect(texts.some((t) => t.includes('aspir-2045'))).toBe(true);
     expect(texts.find((t) => t.startsWith('beta'))).toMatch(/1 architect · no builders · idle 2 d/);
-    expect(texts.at(-1)).toBe('Stopped teams · 2');
+    expect(texts.at(-1)).toBe('Stopped workspaces · 2');
     expect(texts.some((t) => t.startsWith('gamma'))).toBe(false);
   });
 
@@ -179,7 +179,7 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
       press('ArrowDown');
       expect(document.activeElement).toBe(screen.getAllByRole('row')[1]);
       press('End');
-      expect(document.activeElement?.textContent).toMatch(/^Stopped teams/);
+      expect(document.activeElement?.textContent).toMatch(/^Stopped workspaces/);
       press('Home');
       expect(document.activeElement?.textContent).toMatch(/^alpha/);
       press('ArrowUp');
@@ -294,7 +294,7 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
         if (path.endsWith('gamma')) throw new Error('not a codev workspace');
       });
       renderTree({ onStartWorkspace });
-      act(() => { fireEvent.click(within(rowNamed('Stopped teams')).getByRole('button')); });
+      act(() => { fireEvent.click(within(rowNamed('Stopped workspaces')).getByRole('button')); });
       const gamma = rowNamed(/^gamma/);
       expect(gamma.getAttribute('title') ?? gamma.querySelector('[title]')?.getAttribute('title')).toBe('/Users/dev/gamma');
       act(() => { fireEvent.click(within(gamma).getByRole('button', { name: 'Start gamma' })); });
@@ -304,9 +304,9 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
       await waitFor(() => expect(within(rowNamed(/^delta/)).queryByRole('alert')).toBeNull());
     });
 
-    it('Start and Stop are the only actions: Stop only on running teams\' rows, and no Restart anywhere (Issue #2061)', () => {
+    it('Start and Stop are the only actions: Stop only on running workspaces\' rows, and no Restart anywhere (Issue #2061)', () => {
       renderTree();
-      act(() => { fireEvent.click(within(rowNamed('Stopped teams')).getByRole('button')); });
+      act(() => { fireEvent.click(within(rowNamed('Stopped workspaces')).getByRole('button')); });
       const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent ?? '');
       expect(names.filter((n) => /restart/i.test(n))).toEqual([]);
       expect(names.filter((n) => /stop/i.test(n) && !/^Start/.test(n))).toEqual(['Stop alpha', 'Stop beta']);
@@ -326,8 +326,8 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
   it('says when no workspace is running, pointing to the Site Manager', () => {
     const report = agentsReport([workspace('gamma', { running: false })]);
     renderTree({ ide: report.ide, tree: buildSiteTree({ agents: report, openDecisions: new Map(), now: NOW }) }, report);
-    expect(screen.getByText(/No team is running\. To start one, use Add above or ask the Site Manager on the left, or use its Start button below\./)).toBeInTheDocument();
-    expect(rowNamed('Stopped teams · 1')).toBeInTheDocument();
+    expect(screen.getByText(/No workspace is running\. To start one, use Add above or ask the Site Manager on the left, or use its Start button below\./)).toBeInTheDocument();
+    expect(rowNamed('Stopped workspaces · 1')).toBeInTheDocument();
   });
 });
 
@@ -355,12 +355,12 @@ describe('Issue #2060: a visit from the Overview', () => {
     scroll.mockRestore();
   });
 
-  it('opens a team for a visit to its row, and the stopped group for a visit to it', async () => {
+  it('opens a workspace for a visit to its row, and the stopped group for a visit to it', async () => {
     const { rerender, props } = renderTree({ reveal: { key: siteRowKey.workspace(beta), seq: 1 } });
     expect(rowNamed(/^beta/)).toHaveAttribute('aria-expanded', 'true');
     await waitFor(() => expect(focusedRowKey()).toBe(siteRowKey.workspace(beta)));
     rerender(<SiteTreeSection {...props} reveal={{ key: siteRowKey.stoppedGroup, seq: 2 }} />);
-    expect(rowNamed('Stopped teams')).toHaveAttribute('aria-expanded', 'true');
+    expect(rowNamed('Stopped workspaces')).toHaveAttribute('aria-expanded', 'true');
     expect(rowNamed(/^gamma/)).toBeInTheDocument();
     await waitFor(() => expect(focusedRowKey()).toBe(siteRowKey.stoppedGroup));
   });
@@ -393,11 +393,11 @@ describe('Issue #2060: a visit from the Overview', () => {
 
   it("names the filter's placeholder with the page's noun", () => {
     renderTree();
-    expect(screen.getByRole('searchbox')).toHaveAttribute('placeholder', 'team, agent or issue');
+    expect(screen.getByRole('searchbox')).toHaveAttribute('placeholder', 'workspace, agent or issue');
   });
 });
 
-describe('Issue #2061: Stop on a running team asks in its row first', () => {
+describe('Issue #2061: Stop on a running workspace asks in its row first', () => {
   const alpha = '/Users/dev/alpha';
   const question = 'Stop alpha? Its 2 architects and 4 builders stop.';
 
@@ -445,7 +445,7 @@ describe('Issue #2061: Stop on a running team asks in its row first', () => {
     const stop = within(row).getByRole('button', { name: 'Stop alpha' });
     expect(stop).toHaveTextContent('Stopping…');
     expect(stop).toBeDisabled();
-    expect(within(row).getByRole('button', { name: /^Open alpha in the Codev IDE \(not available: The team is stopping\.\)$/ })).toBeDisabled();
+    expect(within(row).getByRole('button', { name: /^Open alpha in the Codev IDE \(not available: The workspace is stopping\.\)$/ })).toBeDisabled();
     // The focus is on the row, not lost with the question.
     await waitFor(() => expect(document.activeElement).toBe(rowNamed(/^alpha/)));
     await act(async () => { settle(); });
@@ -465,7 +465,7 @@ describe('Issue #2061: Stop on a running team asks in its row first', () => {
     expect(within(rowNamed(/^alpha/)).getByRole('group', { name: question })).toBeInTheDocument();
   });
 
-  it("a question or a refusal does not outlive its team's run: stopped some other way and started again, the row asks and says nothing", async () => {
+  it("a question or a refusal does not outlive its workspace's run: stopped some other way and started again, the row asks and says nothing", async () => {
     const treeOf = (alphaRunning: boolean) => {
       const report = siteReport();
       report.workspaces = report.workspaces.map((ws) => (ws.name === 'alpha' && !alphaRunning ? { ...ws, running: false, architects: [], builders: [] } : ws));
@@ -490,9 +490,9 @@ describe('Issue #2061: Stop on a running team asks in its row first', () => {
   });
 });
 
-describe("Issue #2061: Add in the Teams tab's header", () => {
-  const addButton = () => screen.getByRole('button', { name: 'Add a team' });
-  const form = () => screen.getByRole('form', { name: 'Add a team' });
+describe("Issue #2061: Add in the Workspaces tab's header", () => {
+  const addButton = () => screen.getByRole('button', { name: 'Add a workspace' });
+  const form = () => screen.getByRole('form', { name: 'Add a workspace' });
   const field = () => screen.getByRole('textbox', { name: "Directory on Tower's machine" });
 
   it('opens a form in place, the focus in its field, with the two lines under it; Escape closes it and the focus returns to Add', () => {
