@@ -97,14 +97,16 @@ function pinClaude(options?: StubClaudeOptions): StubClaude {
 }
 
 /**
- * The doctor run or harness check under way. A test that times out leaves it running, and it
- * would go on printing into the next test's capture under the next test's environment (#2076):
- * `afterEach` waits for it first.
+ * The doctor runs and harness checks under way. A test that times out leaves its run going, and
+ * the test itself resumes when that run ends and may start the next: they would print into the
+ * next test's capture and run under its environment (#2076). `afterEach` waits until none is.
  */
-let underWay: Promise<unknown> | null = null;
+const underWay = new Set<Promise<unknown>>();
 
 function track<T>(run: Promise<T>): Promise<T> {
-  underWay = run;
+  underWay.add(run);
+  const done = () => underWay.delete(run);
+  run.then(done, done);
   return run;
 }
 
@@ -128,6 +130,8 @@ async function doctorHarnessSection(): Promise<string[]> {
 }
 
 beforeEach(() => {
+  // Only when the last afterEach gave up waiting: fail here by name, not on the leftover's output.
+  if (underWay.size > 0) throw new Error(`${underWay.size} doctor run or harness check from the previous test is still under way`);
   savedEnv = Object.fromEntries(SAVED_ENV.map((key) => [key, process.env[key]]));
   originalCwd = process.cwd();
   tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2041-harness-')));
@@ -149,10 +153,13 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  // A run its test outlived ends here, before anything it uses is restored; a failure of it is
-  // its own test's, already reported.
-  await underWay?.catch(() => {});
-  underWay = null;
+  // A run its test outlived ends here, before anything it uses is restored; a failure of it is its
+  // own test's, already reported. After each wait the test gets a turn (its `await` resumes after
+  // this hook's) to start its next run, which is waited for too.
+  while (underWay.size > 0) {
+    await Promise.allSettled(underWay);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
   process.chdir(originalCwd);
   for (const key of SAVED_ENV) {
     if (savedEnv[key] === undefined) delete process.env[key];
