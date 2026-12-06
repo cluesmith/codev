@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: phase_1
     title: Workspaces noun, block order and the Agents table
-    status: in_progress
+    status: complete
   - id: phase_2
     title: Load history, the usage read and the Machine charts
-    status: pending
+    status: in_progress
   - id: phase_3
     title: 'Harnesses block: Gemini and quota per account'
     status: pending
@@ -18,7 +18,7 @@ plan_phases:
   - id: phase_5
     title: Tokens per workspace from Claude and Codex records
     status: pending
-current_plan_phase: phase_1
+current_plan_phase: phase_2
 gates:
   spec-approval:
     status: approved
@@ -35,10 +35,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-05T12:25:27.232Z'
-updated_at: '2026-12-06T05:57:16.515Z'
+updated_at: '2026-12-06T05:57:21.853Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -49,3 +49,5 @@ context_refreshes:
   - boundary: enter:implement
     at: '2026-12-06T05:33:17.646Z'
     acknowledged_at: '2026-12-06T05:34:21.857Z'
+  - boundary: plan-phase:phase_2
+    at: '2026-12-06T05:57:21.853Z'
