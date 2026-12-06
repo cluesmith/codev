@@ -38,7 +38,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-05T12:25:27.232Z'
-updated_at: '2026-12-06T09:04:21.906Z'
+updated_at: '2026-12-06T09:20:58.965Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -64,3 +64,8 @@ context_refreshes:
   - boundary: enter:review
     at: '2026-12-06T09:03:06.589Z'
     acknowledged_at: '2026-12-06T09:04:21.906Z'
+pr_history:
+  - phase: review
+    pr_number: 2096
+    branch: builder/spir-2093
+    created_at: '2026-12-06T09:20:58.964Z'
