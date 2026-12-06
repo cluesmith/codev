@@ -1,19 +1,19 @@
 /**
  * Spec 2045, Issue #2060: the Tower page's view of the site, across three of its tabs. Overview (the
- * root's own element) holds the critical lines of the others: the open decisions, the teams, the
- * machine line (R1). Decisions holds the Decisions list (R2–R4); Teams the tree with its filter, Add
- * and each running team's Stop (R5–R8d, Issue #2061), and the footer with the state legend and
- * where the other team actions are asked for (R17). Both are
+ * root's own element) holds the critical lines of the others: the machine, the open decisions, the
+ * workspaces (Spec 2093 R0). Decisions holds the Decisions list (R2–R4); Workspaces the tree with
+ * its filter, Add and each running workspace's Stop (R5–R8d, Issue #2061), and the footer with the
+ * state legend and where the other workspace actions are asked for (R17). Both are
  * drawn into the page's own panels for those tabs, through portals, so the three share one set of
  * reads and one clock.
  *
  * The page hands it the machine reading, the cloud status, the peer warnings, which tab is selected,
  * whether the tabs are shown and whether its event stream is up (`SiteInputStore`); the view owns its
- * two site reads (`SiteReads`) and the clock its ages are worded against (`AgeClock`), and tells the
- * page what the Decisions and Teams tabs' labels carry (`host.showTabCounts`).
+ * site reads (`SiteReads`) and the clock its ages are worded against (`AgeClock`), and tells the
+ * page what the Decisions and Workspaces tabs' labels carry (`host.showTabCounts`).
  *
  * Each section sits behind its own error boundary, so a section that cannot be drawn says so and
- * the others stay usable: the page is the person's way in to every team.
+ * the others stay usable: the page is the person's way in to every workspace.
  */
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -49,7 +49,7 @@ function Legend() {
   );
 }
 
-/** The page's panels the view draws its Decisions and Teams tabs into. */
+/** The page's panels the view draws its Decisions and Workspaces tabs into. */
 export interface SiteViewPanels {
   decisions: HTMLElement;
   workspaces: HTMLElement;
@@ -80,6 +80,11 @@ export function SiteView({ host, input, reads, clock, expansion, panels }: SiteV
   useEffect(() => {
     reads.setSiteShown(decisionsShown);
   }, [reads, decisionsShown]);
+  // Spec 2093 (R10): the usage read (the Machine charts) runs only while the Overview is shown.
+  const overviewShown = page.shown && page.tab === 'overview';
+  useEffect(() => {
+    reads.setOverviewShown(overviewShown);
+  }, [reads, overviewShown]);
 
   // Ages and stale states are judged at the latest of the clock's tick and the read's own time, so a
   // fresh answer is never aged against a tick up to half a minute old.
@@ -106,7 +111,7 @@ export function SiteView({ host, input, reads, clock, expansion, panels }: SiteV
     [state.decisions.data, decisionsNow],
   );
 
-  // The Decisions and Teams tabs' labels carry what is waiting there.
+  // The Decisions and Workspaces tabs' labels carry what is waiting there.
   const tabCounts = siteTabCounts(decisionsList, tree);
   useEffect(() => {
     host.showTabCounts({ decisions: tabCounts.decisions, workspaces: tabCounts.workspaces });
@@ -117,7 +122,7 @@ export function SiteView({ host, input, reads, clock, expansion, panels }: SiteV
   // `focusIfFree`: a landing that follows an act answered later (Add, Stop) takes the focus only if
   // the person has not moved it on meanwhile; a visit from the Overview always takes it.
   const [landing, setLanding] = useState<(OverviewTarget & { seq: number; focusIfFree: boolean }) | null>(null);
-  // Issue #2061: a team added on this visit to the Teams tab: its row's key, whether Tower adopted
+  // Issue #2061: a workspace added on this visit to the Workspaces tab: its row's key, whether Tower adopted
   // its directory, and whether a read has shown it running yet (its row is then landed on).
   const [added, setAdded] = useState<{ key: string; adopted: boolean; shown: boolean } | null>(null);
   const [visitTab, setVisitTab] = useState(page.tab);
@@ -197,6 +202,7 @@ export function SiteView({ host, input, reads, clock, expansion, panels }: SiteV
             agentsProblem={agentsProblem}
             showReadProblems={unreachable === null}
             machine={{ reading: page.reading, error: page.readError, cloud: page.cloud, peers: page.peers }}
+            usage={state.usage}
             onGo={go}
             onTab={showTab}
           />

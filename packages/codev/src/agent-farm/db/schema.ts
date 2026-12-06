@@ -339,6 +339,24 @@ CREATE TABLE IF NOT EXISTS site_manager (
 `;
 
 /**
+ * Spec 2093 (R4): the owner's input counts, per 6-minute block (`block_start`, epoch ms, aligned to
+ * the epoch) and workspace (`workspace_path`, NULL for none, as elsewhere in global.db). Nothing else
+ * is kept: no content, no keystrokes, no terminal ids. Each block Tower runs through also has a
+ * coverage row (NULL, 0), which adds no minutes and marks where the record begins. Rows older than
+ * 25 h are deleted. No unique key: a NULL `workspace_path` never conflicts in SQLite, so each
+ * block's flush deletes the block's rows and inserts them again, in one transaction. Created by
+ * GLOBAL_SCHEMA and migration v23.
+ */
+export const OWNER_INPUT_BLOCKS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS owner_input_blocks (
+  block_start INTEGER NOT NULL,
+  workspace_path TEXT,
+  inputs INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_owner_input_blocks_start ON owner_input_blocks(block_start);
+`;
+
+/**
  * Global registry schema (global.db)
  * Stores terminal sessions and migrations across all workspaces
  */
@@ -486,4 +504,5 @@ CREATE TABLE IF NOT EXISTS mailbox (${MAILBOX_COLUMNS});
 
 ${MAILBOX_INDEXES}
 
-${PEER_SCHEMA}`;
+${PEER_SCHEMA}
+${OWNER_INPUT_BLOCKS_SCHEMA}`;

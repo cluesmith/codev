@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (R5–R8): the Teams tab's tree, workspace → architect → builder, built from the agents
+ * Spec 2045 (R5–R8): the Workspaces tab's tree, workspace → architect → builder, built from the agents
  * read (`SiteAgentsReport`) and each workspace's open-decision count. Pure: no React, no DOM. The
  * component renders what this returns; ordering is `siteOrder.ts`, expansion `siteExpansion.ts`,
  * the filter `siteFilter.ts`, and the open icons' targets `targets.ts`.
@@ -213,7 +213,7 @@ export interface SiteStoppedGroup {
   count: number;
   /** How many of them have open decisions (the R12 count). */
   withDecisions: number;
-  /** "Stopped teams · 36", and " · 2 with open decisions" when any have them. */
+  /** "Stopped workspaces · 36", and " · 2 with open decisions" when any have them. */
   label: string;
   workspaces: SiteStoppedWorkspaceNode[];
 }
@@ -446,7 +446,7 @@ export interface SiteRowPlace {
 
 /**
  * The place of the row `key` in `tree`; null when the tree has no such row. The stopped group is a
- * row only while it holds a team (a filter can leave it with none).
+ * row only while it holds a workspace (a filter can leave it with none).
  */
 export function siteRowPlace(tree: SiteTree, key: string): SiteRowPlace | null {
   if (key === tree.stopped.key) return tree.stopped.workspaces.length > 0 ? { ancestors: [], hasChildren: true } : null;

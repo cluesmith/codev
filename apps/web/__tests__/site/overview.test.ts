@@ -1,12 +1,28 @@
 /**
- * Issue #2060: the Overview's model (`overview.ts`), from the same reads the Decisions and Teams
- * tabs draw: the five-item cap and "and N more", the asking lines in the tree's words, each team's
- * line, the stopped line, each read's failed state, and what the tab labels carry.
+ * Issue #2060, Spec 2093: the Overview's model (`overview.ts`), from the same reads the Decisions
+ * and Workspaces tabs draw: the five-item cap and "and N more", the asking lines in the tree's
+ * words, the Workspaces block's heading (never a stopped count) and its table's rows with their
+ * Agents cells, each read's failed state, and what the tab labels carry.
  */
 import { describe, it, expect } from 'vitest';
+import type { SiteUsage, SiteUsageReport } from '@cluesmith/codev-types';
 import { buildDecisionsList } from '../../src/site/decisionsList.js';
-import { agentsText, OVERVIEW_DECISIONS_MAX, overviewDecisions, overviewTeams, siteTabCounts } from '../../src/site/overview.js';
-import type { ReadProblem } from '../../src/site/siteReads.js';
+import {
+  agentsCellText,
+  formatMinutes,
+  formatTokens,
+  OVERVIEW_DECISIONS_MAX,
+  OVERVIEW_TIME_NOTE,
+  OVERVIEW_TOKENS_HEADING,
+  overviewDecisions,
+  overviewTimeColumn,
+  overviewTokensColumn,
+  overviewWorkspaces,
+  overviewWorkspaceTable,
+  siteTabCounts,
+  workspaceAgentCounts,
+} from '../../src/site/overview.js';
+import type { ReadProblem, ReadSnapshot } from '../../src/site/siteReads.js';
 import { buildSiteTree, siteRowKey } from '../../src/site/siteTree.js';
 import {
   agentsReport,
@@ -25,6 +41,46 @@ import {
 } from './fixtures.js';
 
 const time = (epochMs: number) => `t${epochMs}`;
+
+/** No usage read has answered yet. */
+const NO_USAGE: ReadSnapshot<SiteUsageReport> = { data: null, readAt: null, failure: null };
+
+type TokenRow = SiteUsage['rows'][number]['tokens'];
+const READ_TOKENS: SiteUsage['tokens'] = {
+  state: 'read',
+  asOf: new Date(NOW - 2 * MIN).toISOString(),
+  sources: [
+    { harness: 'claude', state: 'read', reason: null },
+    { harness: 'codex', state: 'read', reason: null },
+    { harness: 'gemini', state: 'not-recorded', reason: 'Gemini keeps no session records Codev can read' },
+  ],
+};
+
+/** A usage read that answered with these minutes (and tokens) per workspace, and these states. */
+function usageWith(
+  rows: Array<[string | null, number] | [string | null, number, TokenRow]>,
+  timeState: SiteUsage['time'] = { state: 'read', since: null, reason: null },
+  tokens: SiteUsage['tokens'] = READ_TOKENS,
+): ReadSnapshot<SiteUsageReport> {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  return {
+    data: {
+      generatedAt: iso(NOW),
+      load: { since: iso(NOW - HOUR), bucketMinutes: 5, cpus: 8, memoryTotal: 16 * 1024 ** 3, loadReason: null, buckets: [], latest: null },
+      usage: {
+        windowStart: iso(NOW - DAY),
+        windowEnd: iso(NOW),
+        rows: rows.map(([path, minutes, tokenRow]) => ({ path, tokens: tokenRow ?? [], minutes })),
+        tokens,
+        time: timeState,
+        quota: [],
+      },
+      usageReason: null,
+    },
+    readAt: NOW,
+    failure: null,
+  };
+}
 
 /** `n` open items in alpha, the oldest first by their stamps (main-1 oldest). */
 function decisions(n: number) {
@@ -104,59 +160,330 @@ describe('Issue #2060: the Overview, Decisions block', () => {
   });
 });
 
-describe('Issue #2060: the Overview, Teams block', () => {
-  it('heads the block with the running and stopped counts', () => {
-    expect(overviewTeams(tree(), null, time).heading).toBe('Teams · 3 running · 2 stopped');
-    expect(overviewTeams(null, null, time).heading).toBe('Teams');
+describe('Spec 2093 R3: the Overview, Workspaces block', () => {
+  it('heads the block with the running count only: never how many are stopped', () => {
+    expect(overviewWorkspaces(tree(), null, time, NO_USAGE).heading).toBe('Workspaces · 3 running');
+    expect(overviewWorkspaces(null, null, time, NO_USAGE).heading).toBe('Workspaces');
+    const block = overviewWorkspaces(tree(new Map([['/Users/dev/blog', 1]])), null, time, NO_USAGE);
+    expect(JSON.stringify(block)).not.toMatch(/stopped|old-api|blog/i);
   });
 
   it('lists every agent that is asking, in the tree\'s words and order, landing on its row', () => {
-    const block = overviewTeams(tree(), null, time);
-    // codev first: the tree puts the team with an agent working first (R8a).
+    const block = overviewWorkspaces(tree(), null, time, NO_USAGE);
+    // codev first: the tree puts the workspace with an agent working first (R8a).
     expect(block.asking).toEqual([
       { key: siteRowKey.builder('/Users/dev/codev', 'air-2044'), who: 'codev › air-2044', detail: 'asking a question · 2 min' },
       { key: siteRowKey.architect('/Users/dev/docs-site', 'main'), who: 'docs-site › main', detail: 'at a permission prompt: Bash npm run deploy · 4 min' },
     ]);
   });
 
-  it('one line per running team, in the tree\'s order, with its chips and its working and idle agents', () => {
-    const block = overviewTeams(tree(new Map([['/Users/dev/codev', 2]])), null, time);
-    expect(block.teams).toEqual([
-      { key: siteRowKey.workspace('/Users/dev/codev'), name: 'codev', decisionsChip: '2 decisions', askingChip: '1 asking', agents: '2 working · 2 idle' },
-      { key: siteRowKey.workspace('/Users/dev/docs-site'), name: 'docs-site', decisionsChip: null, askingChip: '1 asking', agents: null },
-      { key: siteRowKey.workspace('/Users/dev/quiet'), name: 'quiet', decisionsChip: null, askingChip: null, agents: null },
+  it('the table: one row per running workspace, in the tree\'s order, with its chips and its Agents cell', () => {
+    const t = tree(new Map([['/Users/dev/codev', 2]]));
+    const reading = { text: 'reading…', known: false, title: null };
+    const rows = overviewWorkspaceTable(t, overviewTimeColumn(NO_USAGE, time), overviewTokensColumn(NO_USAGE, time));
+    expect(rows.map((row) => row.key)).toEqual(t.running.map((ws) => ws.key));
+    expect(rows).toEqual([
+      {
+        kind: 'running',
+        path: '/Users/dev/codev',
+        key: siteRowKey.workspace('/Users/dev/codev'),
+        name: 'codev',
+        decisionsChip: '2 decisions',
+        askingChip: '1 asking',
+        // main and review; air-2044, aspir-2045 and bugfix-1 (spir-9 finished, bugfix-2 exited).
+        counts: { architects: 2, builders: 3, working: 2 },
+        agents: '2 architects · 3 builders · 2 working',
+        tokens: reading,
+        time: reading,
+      },
+      { kind: 'running', path: '/Users/dev/docs-site', key: siteRowKey.workspace('/Users/dev/docs-site'), name: 'docs-site', decisionsChip: null, askingChip: '1 asking', counts: { architects: 1, builders: 0, working: 0 }, agents: '1 architect', tokens: reading, time: reading },
+      { kind: 'running', path: '/Users/dev/quiet', key: siteRowKey.workspace('/Users/dev/quiet'), name: 'quiet', decisionsChip: null, askingChip: null, counts: { architects: 0, builders: 0, working: 0 }, agents: 'no agents', tokens: reading, time: reading },
+    ]);
+    expect(overviewWorkspaces(t, null, time, NO_USAGE).rows).toEqual(rows);
+  });
+
+  it('the Agents cell leaves out finished builders and exited agents, and its working count is the tree\'s', () => {
+    const t = buildSiteTree({
+      agents: agentsReport([
+        workspace('alpha', {
+          architects: [architect('main', { agentState: served('dead') }), architect('review', { agentState: served('working'), lastDataAt: ago(5_000) })],
+          builders: [
+            builder('b-1', { agentState: served('working') }),
+            builder('b-2', { agentState: served('working'), spawnedByArchitect: 'gone' }), // under a stopped architect: still counted
+            builder('b-3', { agentState: served('dead') }), // exited, not finished: left out
+            builder('b-4', { phase: 'complete', protocolPhase: 'complete', agentState: served('working') }), // finished: left out
+          ],
+        }),
+      ]),
+      openDecisions: new Map(),
+      now: NOW,
+    });
+    const ws = t.running[0];
+    // The tree's own figures count finished builders too: the cell does not use them.
+    expect(ws.builderCount).toBe(4);
+    expect(workspaceAgentCounts(ws)).toEqual({ architects: 1, builders: 2, working: 3 });
+    expect(workspaceAgentCounts(ws).working).toBe(ws.activity.working);
+    for (const running of tree().running) expect(workspaceAgentCounts(running).working).toBe(running.activity.working);
+  });
+
+  it('words the Agents cell with zero parts left out, and "no agents" for none', () => {
+    expect(agentsCellText({ architects: 1, builders: 3, working: 2 })).toBe('1 architect · 3 builders · 2 working');
+    expect(agentsCellText({ architects: 2, builders: 1, working: 0 })).toBe('2 architects · 1 builder');
+    expect(agentsCellText({ architects: 0, builders: 2, working: 1 })).toBe('2 builders · 1 working');
+    expect(agentsCellText({ architects: 1, builders: 0, working: 1 })).toBe('1 architect · 1 working');
+    expect(agentsCellText({ architects: 0, builders: 0, working: 0 })).toBe('no agents');
+  });
+
+  it('says when nothing is running, with no rows', () => {
+    const stoppedOnly = buildSiteTree({ agents: agentsReport([workspace('alpha', { running: false })]), openDecisions: new Map(), now: NOW });
+    expect(overviewWorkspaces(stoppedOnly, null, time, NO_USAGE)).toMatchObject({ heading: 'Workspaces · 0 running', noneRunning: true, rows: [], asking: [], total: null, timeNote: null });
+    expect(overviewWorkspaces(tree(), null, time, NO_USAGE).noneRunning).toBe(false);
+  });
+
+  it('a read that failed says so: never as an empty table', () => {
+    expect(overviewWorkspaces(null, null, time, NO_USAGE).note).toEqual({ text: "Reading the site's agents…", alert: false });
+    const first = overviewWorkspaces(null, { kind: 'first-failed', reason: 'Tower answered 500' }, time, NO_USAGE);
+    expect(first).toMatchObject({ rows: [], noneRunning: false, note: { text: "Could not read the site's agents: Tower answered 500", alert: true } });
+    const stale = overviewWorkspaces(tree(), { kind: 'stale', readAt: NOW - DAY, reason: 'timed out' }, time, NO_USAGE);
+    expect(stale.rows).toHaveLength(3);
+    expect(stale.note).toEqual({ text: `As read at t${NOW - DAY}; the latest read failed: timed out`, alert: false });
+  });
+});
+
+describe('Spec 2093 R3, R4: the table\'s Your time column', () => {
+  const figure = (text: string) => ({ text, known: true, title: null });
+
+  it('words minutes as hours and minutes', () => {
+    expect([0, 6, 36, 60, 108, 1440].map(formatMinutes)).toEqual(['0 min', '6 min', '36 min', '1 h', '1 h 48 min', '24 h']);
+  });
+
+  it('gives each running workspace its minutes (0 for none), then the stopped ones with time by name, then "Not in a workspace", and "All" their sum', () => {
+    const usage = usageWith([
+      ['/Users/dev/codev', 108],
+      ['/Users/dev/docs-site', 36],
+      ['/Users/dev/old-api', 12], // stopped, in the tree
+      ['/Users/dev/blog', 0], // stopped, no time: not shown
+      ['/Users/dev/gone', 6], // no longer known to the agents read
+      [null, 6],
+    ]);
+    const block = overviewWorkspaces(tree(), null, time, usage);
+    expect(block.rows.map((row) => [row.kind, row.name, row.agents, row.time.text])).toEqual([
+      ['running', 'codev', '2 architects · 3 builders · 2 working', '1 h 48 min'],
+      ['running', 'docs-site', '1 architect', '36 min'],
+      ['running', 'quiet', 'no agents', '0 min'],
+      ['stopped', 'gone', 'stopped', '6 min'],
+      ['stopped', 'old-api', 'stopped', '12 min'],
+      ['none', 'Not in a workspace', '', '6 min'],
+    ]);
+    expect(block.rows.find((row) => row.name === 'old-api')).toMatchObject({ key: siteRowKey.stoppedWorkspace('/Users/dev/old-api'), counts: null });
+    // Not on the Workspaces tab: no row to land on.
+    expect(block.rows.find((row) => row.name === 'gone')!.key).toBeNull();
+    expect(block.rows.find((row) => row.kind === 'none')!.key).toBeNull();
+    expect(block.total!.time).toEqual(figure('2 h 48 min'));
+    expect(block.timeNote).toBe(OVERVIEW_TIME_NOTE);
+    // Still never a stopped count in the heading.
+    expect(block.heading).toBe('Workspaces · 3 running');
+  });
+
+  it('"All" equals the sum of the rows above it', () => {
+    const block = overviewWorkspaces(tree(), null, time, usageWith([['/Users/dev/codev', 54], ['/Users/dev/quiet', 6], [null, 12]]));
+    expect(block.rows.map((row) => row.time.text)).toEqual(['54 min', '0 min', '6 min', '12 min']);
+    expect(block.total!.time.text).toBe('1 h 12 min');
+  });
+
+  it('with no time anywhere, every row says 0 min and there is no "Not in a workspace" row', () => {
+    const block = overviewWorkspaces(tree(), null, time, usageWith([]));
+    expect(block.rows.map((row) => row.time.text)).toEqual(['0 min', '0 min', '0 min']);
+    expect(block.total!.time).toEqual(figure('0 min'));
+  });
+
+  it('the note says since when the record runs, when it is younger than the window, and "yesterday" when it began the day before', () => {
+    const readAt = new Date(2026, 11, 5, 14, 30).getTime();
+    const noteFor = (since: number) => {
+      const usage = usageWith([['/Users/dev/codev', 6]], { state: 'read', since: new Date(since).toISOString(), reason: null });
+      usage.data!.generatedAt = new Date(readAt).toISOString();
+      return overviewWorkspaces(tree(), null, time, usage).timeNote;
+    };
+    const today = new Date(2026, 11, 5, 9, 12).getTime();
+    expect(noteFor(today)).toBe(`${OVERVIEW_TIME_NOTE} Recorded since t${today}.`);
+    const lastNight = new Date(2026, 11, 4, 23, 0).getTime();
+    expect(noteFor(lastNight)).toBe(`${OVERVIEW_TIME_NOTE} Recorded since t${lastNight} yesterday.`);
+  });
+
+  it('a record that could not be saved still gives its figures, and the note says why', () => {
+    const block = overviewWorkspaces(tree(), null, time, usageWith([['/Users/dev/codev', 6]], {
+      state: 'unsaved', since: null, reason: 'the record of your input could not be saved: disk full',
+    }));
+    expect(block.rows[0].time).toEqual(figure('6 min'));
+    expect(block.timeNote).toBe(`${OVERVIEW_TIME_NOTE} The record of your input could not be saved: disk full; this run's counts are kept in memory only.`);
+  });
+
+  it.each<[string, ReadSnapshot<SiteUsageReport>, string]>([
+    ['the record could not be read', usageWith([], { state: 'unreadable', since: null, reason: 'the record of your input could not be read: database is locked' }), 'the record of your input could not be read: database is locked'],
+    ['no usage is read here', { ...usageWith([]), data: { ...usageWith([]).data!, usage: null, usageReason: 'not read: under a test' } }, 'not read: under a test'],
+    ['the first usage read failed', { data: null, readAt: null, failure: { kind: 'refused', reason: 'Tower answered 500', at: NOW } }, 'the usage read failed: Tower answered 500'],
+    ['this Tower does not serve the usage read', { data: null, readAt: null, failure: { kind: 'absent', reason: 'HTTP 404', at: NOW } }, "not available on this Tower's version"],
+  ])('when %s, every cell and "All" say "not known" with the reason, never 0', (_name, usage, reason) => {
+    const block = overviewWorkspaces(tree(), null, time, usage);
+    const unknown = { text: 'not known', known: false, title: reason };
+    expect(block.rows.map((row) => row.time)).toEqual([unknown, unknown, unknown]);
+    expect(block.total!.time).toEqual(unknown);
+    expect(block.timeNote).toBe(`Your time is not known: ${reason}.`);
+  });
+
+  it('before the first usage read answers, every cell and "All" say "reading…"', () => {
+    const block = overviewWorkspaces(tree(), null, time, NO_USAGE);
+    const reading = { text: 'reading…', known: false, title: null };
+    expect(block.rows.map((row) => row.time)).toEqual([reading, reading, reading]);
+    expect(block.total).toEqual({ tokens: reading, time: reading });
+  });
+
+  it('a later usage read that failed keeps the last figures, and the block says when they were read and why the latest failed (R10)', () => {
+    const answered = usageWith([['/Users/dev/codev', 18]]);
+    expect(overviewWorkspaces(tree(), null, time, answered).usageNote).toBeNull();
+    const stale = { ...answered, readAt: NOW - 2 * MIN, failure: { kind: 'refused' as const, reason: 'Tower answered 503', at: NOW } };
+    const block = overviewWorkspaces(tree(), null, time, stale);
+    expect(block.rows[0].time).toEqual(figure('18 min'));
+    expect(block.usageNote).toEqual({ text: `Tokens and time as read at t${NOW - 2 * MIN}; the latest usage read failed: Tower answered 503`, alert: false });
+    // The agents read's own line is separate, and both can show at once.
+    const both = overviewWorkspaces(tree(), { kind: 'stale', readAt: NOW - DAY, reason: 'timed out' }, time, stale);
+    expect([both.note?.text, both.usageNote?.text]).toEqual([
+      `As read at t${NOW - DAY}; the latest read failed: timed out`,
+      `Tokens and time as read at t${NOW - 2 * MIN}; the latest usage read failed: Tower answered 503`,
     ]);
   });
 
-  it('words the working and idle counts with zero parts left out', () => {
-    expect(agentsText({ working: 2, idle: 1 })).toBe('2 working · 1 idle');
-    expect(agentsText({ working: 0, idle: 3 })).toBe('3 idle');
-    expect(agentsText({ working: 1, idle: 0 })).toBe('1 working');
-    expect(agentsText({ working: 0, idle: 0 })).toBeNull();
+  it('no usage line when there is nothing kept: a first read that failed (the cells say why), no usage read on this Tower, or no rows', () => {
+    const failure = { kind: 'refused' as const, reason: 'Tower answered 500', at: NOW };
+    const first = overviewWorkspaces(tree(), null, time, { data: null, readAt: null, failure });
+    expect(first.usageNote).toBeNull();
+    expect(first.timeNote).toBe('Your time is not known: the usage read failed: Tower answered 500.');
+    const absent = { ...usageWith([['/Users/dev/codev', 18]]), failure: { kind: 'absent' as const, reason: "not available on this Tower's version", at: NOW } };
+    expect(overviewWorkspaces(tree(), null, time, absent).usageNote).toBeNull();
+    const stale = { ...usageWith([]), failure };
+    expect(overviewWorkspaces(null, null, time, stale).usageNote).toBeNull();
+  });
+});
+
+describe('Spec 2093 R3, R5: the table\'s Tokens column', () => {
+  const claude = (input: number, cachedInput: number, output: number): TokenRow => [{ harness: 'claude', input, cachedInput, output }];
+  const both = (c: number, x: number): TokenRow => [
+    { harness: 'claude', input: c, cachedInput: 0, output: 0 },
+    { harness: 'codex', input: x, cachedInput: 0, output: 0 },
+  ];
+
+  it('words token counts compactly', () => {
+    expect([0, 740, 999, 1000, 12_345, 920_000, 999_960, 18_400_000, 184_000_000, 2_500_000_000].map(formatTokens))
+      .toEqual(['0', '740', '999', '1K', '12.3K', '920K', '1M', '18.4M', '184M', '2.5B']);
   });
 
-  it('the stopped line: the count, and how many have open decisions as the collapsed group words it', () => {
-    expect(overviewTeams(tree(), null, time).stopped).toBe('2 stopped');
-    const withDecisions = tree(new Map([['/Users/dev/blog', 1]]));
-    expect(overviewTeams(withDecisions, null, time).stopped).toBe('2 stopped · 1 with open decisions');
-    expect(withDecisions.stopped.label).toBe('Stopped teams · 2 · 1 with open decisions');
-    const noneStopped = buildSiteTree({ agents: agentsReport([workspace('alpha')]), openDecisions: new Map(), now: NOW });
-    expect(overviewTeams(noneStopped, null, time).stopped).toBeNull();
+  it('gives each row its tokens (0 for none), a stopped workspace with tokens only a row, and "All" the sum of the rows', () => {
+    const usage = usageWith([
+      ['/Users/dev/codev', 108, both(12_000_000, 6_000_000)],
+      ['/Users/dev/blog', 0, claude(1_500_000, 500_000, 200_000)], // stopped, tokens only
+      [null, 0, claude(300_000, 0, 100_000)],
+    ]);
+    const block = overviewWorkspaces(tree(), null, time, usage);
+    expect(block.rows.map((row) => [row.kind, row.name, row.tokens.text, row.time.text])).toEqual([
+      ['running', 'codev', '18M', '1 h 48 min'],
+      ['running', 'docs-site', '0', '0 min'],
+      ['running', 'quiet', '0', '0 min'],
+      ['stopped', 'blog', '2.2M', '0 min'],
+      ['none', 'Not in a workspace', '400K', '0 min'],
+    ]);
+    expect(block.total!.tokens.text).toBe('20.6M');
+    expect(block.tokensHeading).toBe(OVERVIEW_TOKENS_HEADING);
   });
 
-  it('says when nothing is running', () => {
-    const stoppedOnly = buildSiteTree({ agents: agentsReport([workspace('alpha', { running: false })]), openDecisions: new Map(), now: NOW });
-    expect(overviewTeams(stoppedOnly, null, time)).toMatchObject({ noneRunning: true, teams: [], asking: [], stopped: '1 stopped' });
-    expect(overviewTeams(tree(), null, time).noneRunning).toBe(false);
+  it('a figure\'s tooltip splits it by harness and kind; "All" splits the sum', () => {
+    const usage = usageWith([
+      ['/Users/dev/codev', 0, [{ harness: 'claude', input: 1_200_000, cachedInput: 9_000_000, output: 300_000 }, { harness: 'codex', input: 40_000, cachedInput: 2_000, output: 5_000 }]],
+      [null, 0, claude(1000, 0, 0)],
+    ]);
+    const block = overviewWorkspaces(tree(), null, time, usage);
+    expect(block.rows[0].tokens).toEqual({
+      text: '10.5M',
+      known: true,
+      title: 'Claude: 1.2M input · 9M cached input · 300K output\nCodex: 40K input · 2K cached input · 5K output',
+    });
+    expect(block.rows[1].tokens).toEqual({ text: '0', known: true, title: null });
+    expect(block.total!.tokens.title).toBe('Claude: 1.2M input · 9M cached input · 300K output\nCodex: 40K input · 2K cached input · 5K output');
   });
 
-  it('a read that failed says so: never as an empty list', () => {
-    expect(overviewTeams(null, null, time).note).toEqual({ text: "Reading the site's agents…", alert: false });
-    const first = overviewTeams(null, { kind: 'first-failed', reason: 'Tower answered 500' }, time);
-    expect(first).toMatchObject({ teams: [], noneRunning: false, note: { text: "Could not read the site's agents: Tower answered 500", alert: true } });
-    const stale = overviewTeams(tree(), { kind: 'stale', readAt: NOW - DAY, reason: 'timed out' }, time);
-    expect(stale.teams).toHaveLength(3);
-    expect(stale.note).toEqual({ text: `As read at t${NOW - DAY}; the latest read failed: timed out`, alert: false });
+  it('the note names the sources read and as of when, and what keeps none', () => {
+    const block = overviewWorkspaces(tree(), null, time, usageWith([['/Users/dev/codev', 6, claude(10, 0, 0)]]));
+    expect(block.tokensNote).toBe(`Tokens from Claude and Codex session records, as of t${NOW - 2 * MIN}. Gemini keeps no session records Codev can read.`);
+  });
+
+  it('a read source that passed files or lines over says so in the note, and still gives its figures', () => {
+    const tokens: SiteUsage['tokens'] = {
+      ...READ_TOKENS,
+      sources: [{ harness: 'claude', state: 'read', reason: '2 Claude session files could not be read' }, READ_TOKENS.sources[1]],
+    };
+    const block = overviewWorkspaces(tree(), null, time, usageWith([['/Users/dev/codev', 0, claude(10, 0, 0)]], undefined, tokens));
+    expect(block.rows[0].tokens.text).toBe('10');
+    expect(block.tokensNote).toBe(`Tokens from Claude and Codex session records, as of t${NOW - 2 * MIN}. 2 Claude session files could not be read.`);
+  });
+
+  it('while any source is on its first pass, every cell and "All" say "reading…"', () => {
+    const tokens: SiteUsage['tokens'] = { state: 'reading', asOf: null, sources: [READ_TOKENS.sources[0], { harness: 'codex', state: 'reading', reason: null }] };
+    const block = overviewWorkspaces(tree(), null, time, usageWith([['/Users/dev/codev', 6, claude(10, 0, 0)]], undefined, tokens));
+    const reading = { text: 'reading…', known: false, title: null };
+    expect(block.rows.map((row) => row.tokens)).toEqual([reading, reading, reading]);
+    expect(block.total!.tokens).toEqual(reading);
+    expect(block.tokensNote).toBe('Tokens: reading the Claude and Codex session records…');
+    // The time is its own column: still figures.
+    expect(block.rows[0].time.text).toBe('6 min');
+  });
+
+  it('one source unreadable beside one read: the heading names the one read, the cells sum it, the note says why', () => {
+    const tokens: SiteUsage['tokens'] = {
+      state: 'partial',
+      asOf: READ_TOKENS.asOf,
+      sources: [{ harness: 'claude', state: 'unreadable', reason: "could not list Claude's session records (EACCES)" }, READ_TOKENS.sources[1], READ_TOKENS.sources[2]],
+    };
+    const usage = usageWith([['/Users/dev/codev', 0, [{ harness: 'codex', input: 900, cachedInput: 0, output: 100 }]], [null, 0, [{ harness: 'codex', input: 50, cachedInput: 0, output: 0 }]]], undefined, tokens);
+    const block = overviewWorkspaces(tree(), null, time, usage);
+    expect(block.tokensHeading).toBe('Tokens · 24 h · Codex only');
+    expect(block.rows.map((row) => row.tokens.text)).toEqual(['1K', '0', '0', '50']);
+    expect(block.total!.tokens.text).toBe('1.1K');
+    expect(block.tokensNote).toBe(
+      `Tokens from Codex session records, as of t${NOW - 2 * MIN}. Claude's are not known: could not list Claude's session records (EACCES). Gemini keeps no session records Codev can read.`,
+    );
+  });
+
+  it('no source read: every cell and "All" say "not known" with the reasons, never 0', () => {
+    const tokens: SiteUsage['tokens'] = {
+      state: 'unreadable',
+      asOf: null,
+      sources: [
+        { harness: 'claude', state: 'unreadable', reason: 'unrecognised record format' },
+        { harness: 'codex', state: 'unreadable', reason: "could not list Codex's session records (EACCES)" },
+      ],
+    };
+    const block = overviewWorkspaces(tree(), null, time, usageWith([['/Users/dev/codev', 6]], undefined, tokens));
+    const reason = "Claude: unrecognised record format; Codex: could not list Codex's session records (EACCES)";
+    const unknown = { text: 'not known', known: false, title: reason };
+    expect(block.rows.map((row) => row.tokens)).toEqual([unknown, unknown, unknown]);
+    expect(block.total!.tokens).toEqual(unknown);
+    expect(block.tokensNote).toBe(`Tokens are not known: ${reason}.`);
+  });
+
+  it.each<[string, ReadSnapshot<SiteUsageReport>, string]>([
+    ['no usage is read here', { ...usageWith([]), data: { ...usageWith([]).data!, usage: null, usageReason: 'not read: under a test' } }, 'not read: under a test'],
+    ['the first usage read failed', { data: null, readAt: null, failure: { kind: 'refused', reason: 'Tower answered 500', at: NOW } }, 'the usage read failed: Tower answered 500'],
+    ['this Tower does not serve the usage read', { data: null, readAt: null, failure: { kind: 'absent', reason: 'HTTP 404', at: NOW } }, "not available on this Tower's version"],
+  ])('when %s, the tokens are "not known" with the reason', (_name, usage, reason) => {
+    const column = overviewTokensColumn(usage, time);
+    expect(column.placeholder).toEqual({ text: 'not known', known: false, title: reason });
+    expect(column.note).toBe(`Tokens are not known: ${reason}.`);
+  });
+
+  it('a later usage read that failed keeps the last figures, and says so', () => {
+    const stale = { ...usageWith([['/Users/dev/codev', 0, claude(5000, 0, 0)]]), failure: { kind: 'refused' as const, reason: 'Tower answered 503', at: NOW } };
+    const block = overviewWorkspaces(tree(), null, time, stale);
+    expect(block.rows[0].tokens.text).toBe('5K');
+    expect(block.usageNote?.text).toBe(`Tokens and time as read at t${NOW}; the latest usage read failed: Tower answered 503`);
   });
 });
 
@@ -168,10 +495,10 @@ describe('Issue #2060: what the tab labels carry', () => {
     expect(siteTabCounts(null, null)).toEqual({ decisions: null, workspaces: null });
   });
 
-  it('the asking count is the sum of the teams\' "N asking" chips', () => {
+  it('the asking count is the sum of the workspaces\' "N asking" chips', () => {
     const t = tree();
     const chips = t.running.reduce((sum, ws) => sum + ws.asking, 0);
     expect(siteTabCounts(null, t).workspaces).toBe(`${chips} asking`);
-    expect(overviewTeams(t, null, time).asking).toHaveLength(chips);
+    expect(overviewWorkspaces(t, null, time, NO_USAGE).asking).toHaveLength(chips);
   });
 });

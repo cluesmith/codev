@@ -14,7 +14,7 @@
  * hold no `eval`, no `Function` constructor and no `data:` font. And that the page knows when
  * Codev Cloud serves it (a `codevos.ai` host), and then asks nothing of the tunnel.
  *
- * Spec 2045: the workspace is a row of the Teams tab's tree (Issue #2060), its links are the row's icons, and the
+ * Spec 2045: the workspace is a row of the Workspaces tab's tree (Issue #2060), its links are the row's icons, and the
  * pane's one control is Start (R16), so the pane's test stops the Site Manager through the route.
  */
 
@@ -129,7 +129,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
       const urlsBefore = sockets.urls.length;
       const framesBefore = sockets.frames.length;
       await openTower(page, `${STAND_IN.base}${entry}`);
-      await showSiteTab(page, 'Teams');
+      await showSiteTab(page, 'Workspaces');
       await expect(workspaceRow(page, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
 
       // The left pane: its state, and its terminal through the prefix, carrying the stub's output.
@@ -204,7 +204,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
   test("test 26: the page's links resolve under the prefix and open through it: the dashboard, and an agent's terminal in it", async ({ page, context }) => {
     await recordViolations(page);
     await openTower(page, STAND_IN.base);
-    await showSiteTab(page, 'Teams');
+    await showSiteTab(page, 'Workspaces');
     await expect(workspaceRow(page, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
     const encoded = b64url(WORKSPACE);
     const dashboardBase = `${STAND_IN.base}workspace/${encoded}/`;
@@ -274,7 +274,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
       const cloudPage = await browser.newPage();
       const cloudRequests = recordRequests(cloudPage);
       await openTower(cloudPage, cloudUrl.href);
-      await showSiteTab(cloudPage, 'Teams');
+      await showSiteTab(cloudPage, 'Workspaces');
       await expect(workspaceRow(cloudPage, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
       // Two status polls: the cloud status is asked for beside each.
       const statusPolls = () => cloudRequests.filter((url) => new URL(url).pathname.endsWith('/api/status')).length;

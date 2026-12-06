@@ -75,7 +75,7 @@ export function formatReadTime(epochMs: number): string {
 
 /**
  * One section of the view behind its own error boundary: a section that cannot be drawn says so in
- * a line, and the others stay usable (the page is the person's way in to every team).
+ * a line, and the others stay usable (the page is the person's way in to every workspace).
  */
 export class SectionBoundary extends Component<{ name: string; children: ReactNode }, { error: Error | null }> {
   state: { error: Error | null } = { error: null };

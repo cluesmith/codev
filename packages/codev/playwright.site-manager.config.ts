@@ -13,7 +13,10 @@
  * The Tower runs the stub Site Manager the vitest e2e tests use (`helpers/site-manager-stub.mjs`),
  * never a real harness. A second Tower, on TOWER_TEST_PORT + 1, has its Site Manager off by its
  * machine config, for the landing page's off, failed and not-ready states
- * (`site-manager-off-tower.ts`). Workspace architects on either run a stub
+ * (`site-manager-off-tower.ts`). A third, on TOWER_TEST_PORT + 2, reads made-up quota from a fixture
+ * home, its harness checks and agy against stubs, and calls a stub usage endpoint on TOWER_TEST_PORT
+ * + 3 (`site-manager-usage-tower.ts`, Spec 2093). Every Tower here reads its usage from a fixture
+ * home, never the real one (`usage-home-env.ts`). Workspace architects on any of them run a stub
  * (`helpers/architect-stub.mjs`), never a harness. A
  * shellper outlives its stopped Tower by design, so the teardown also ends this run's
  * (`site-manager-teardown.ts`). The suites share the Towers' Site Managers, so they run one at a
@@ -23,12 +26,15 @@
  *   TOWER_TEST_PORT=14103 npx playwright test --config playwright.site-manager.config.ts
  */
 
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 import base, { SITE_MANAGER_SUITE } from './playwright.config.js';
 import { checkPeersDir, liveDirs, peersDirs } from './src/agent-farm/__tests__/e2e/peers-isolation.js';
 import { SITE_MANAGER_RUN_ROOT } from './src/agent-farm/__tests__/e2e/site-manager-teardown.js';
 import { OFF_TOWER_GRACE_MS, offTower, prepareOffTower } from './src/agent-farm/__tests__/e2e/site-manager-off-tower.js';
+import { prepareUsageTower, USAGE_STUB_SERVER, usageTower, usageTowerEnv } from './src/agent-farm/__tests__/e2e/site-manager-usage-tower.js';
+import { emptyUsageHome } from './src/agent-farm/__tests__/e2e/usage-home-env.js';
 
 const LIVE_TOWER_PORT = 4100;
 
@@ -50,6 +56,9 @@ const { dirs, created } = peersDirs(process.env, SITE_MANAGER_RUN_ROOT);
 for (const dir of Object.values(dirs)) checkPeersDir(dir, liveDirs(), SITE_MANAGER_RUN_ROOT);
 const off = offTower(dirs, Number(port));
 if (created) prepareOffTower(off);
+// Spec 2093: the third Tower, whose usage read finds made-up quota, and the stub it calls.
+const usage = usageTower(dirs, Number(port));
+if (created) prepareUsageTower(usage);
 
 export default defineConfig({
   ...base,
@@ -74,6 +83,8 @@ export default defineConfig({
         CODEV_TOWER_SITE_MANAGER: '',
         CODEV_TOWER_SITE_MANAGER_COMMAND: `${process.execPath} ${STUB}`,
         TOWER_ARCHITECT_CMD: `${process.execPath} ${ARCHITECT_STUB}`,
+        // Spec 2093 (R11): no real credential, endpoint or agy for the Overview's figures.
+        ...emptyUsageHome(path.join(dirs.home, 'empty-usage-home')),
       },
     },
     {
@@ -91,7 +102,23 @@ export default defineConfig({
         CODEV_TOWER_SITE_MANAGER_COMMAND: off.command,
         CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS: String(OFF_TOWER_GRACE_MS),
         TOWER_ARCHITECT_CMD: `${process.execPath} ${ARCHITECT_STUB}`,
+        ...emptyUsageHome(path.join(off.dirs.home, 'empty-usage-home')),
       },
+    },
+    {
+      // Spec 2093: the stub Claude usage endpoint the usage Tower calls. Started here, not at the
+      // config's module scope, which Playwright also loads in its workers.
+      command: `${process.execPath} ${USAGE_STUB_SERVER} ${usage.stubPort}`,
+      url: `http://127.0.0.1:${usage.stubPort}/health`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    {
+      command: `node dist/agent-farm/servers/tower-server.js ${usage.port}`,
+      port: usage.port,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: usageTowerEnv(usage),
     },
   ],
 });

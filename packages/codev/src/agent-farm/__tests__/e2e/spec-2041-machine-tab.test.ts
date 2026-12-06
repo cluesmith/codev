@@ -4,8 +4,9 @@
  * two workspaces launched here, one of them a git repository whose origin carries a credential.
  *
  * Spec 2045 (plan phase 8), Issue #2060: the first tab is Overview, whose machine line (R1)
- * replaces Home's summary; a tab remembered as `home` or `site` reads as Overview (R18); and
- * `/api/site` is read while one of the Site view's tabs (Overview, Decisions, Teams) or Machine is
+ * replaces Home's summary (Spec 2093: its load and memory are the Machine block's charts, so the line
+ * keeps the disk, the version and the warnings); a tab remembered as `home` or `site` reads as Overview (R18); and
+ * `/api/site` is read while one of the Site view's tabs (Overview, Decisions, Workspaces) or Machine is
  * shown and the page is visible: at once when shown, then every 10 s.
  */
 
@@ -103,9 +104,9 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await expect(beta).toContainText(/none \(.+\)/);
     await expect(page.locator('body')).not.toContainText('s3cret-token');
 
-    // The Codev version and a line per harness.
+    // The Codev version and a line per harness, Gemini's among them (Spec 2093).
     await expect(panel.locator('.machine-facts').last()).toContainText(`Codev${site.codevVersion}`);
-    for (const harness of ['claude', 'codex', 'opencode']) {
+    for (const harness of ['claude', 'codex', 'opencode', 'gemini']) {
       await expect(panel.locator(`tr[data-harness="${harness}"]`)).toBeVisible();
     }
     await screenshot(page, 'machine-tab');
@@ -126,10 +127,10 @@ test.describe('Spec 2041 — the machine tabs', () => {
       await route.fulfill({ response, json: site });
     });
     await openTower(page);
-    // The Overview's machine line: "not known", with the reason as the figure's detail.
-    await expect(machineFigure(page, /^Load not known$/)).toHaveAttribute('title', 'test: this machine keeps no load averages');
-    // Never the free figure in its place.
-    await expect(machineFigure(page, /^Memory not known$/)).toHaveAttribute('title', 'test: kern.memorystatus_level could not be read');
+    // The Overview's machine line: "not known", with the reason as the figure's detail. Its load and
+    // memory are charted from the usage read (Spec 2093), so this reading's are not on it at all.
+    await expect(machineFigure(page, /^Disk not known$/)).toHaveAttribute('title', /test: statfs failed/);
+    await expect(machineLine(page)).not.toContainText(/Load|Memory/);
     await tab(page, 'Machine').click();
     const panel = machinePanel(page);
     await expect(panel).toContainText('unavailable: test: this machine keeps no load averages');
@@ -159,13 +160,12 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
-  test("the Overview's one line about the machine — load, memory, the lowest free disk, Codev — links to Machine", async ({ page }) => {
+  test("the Overview's one line about the machine — the lowest free disk, Codev — links to Machine", async ({ page }) => {
     await openTower(page);
     const figures = machineLine(page).getByRole('listitem');
-    await expect(figures.nth(0)).toHaveText(/^(Load \d+\.\d of \d+ CPUs|Load not known)$/);
-    await expect(figures.nth(1)).toHaveText(/^(Memory \S+ \S+ available( of \S+ \S+)?|Memory not known)$/);
-    await expect(figures.nth(2)).toHaveText(/^(Disk \S+ \S+ free( on .+)?|Disk not known)$/);
-    await expect(figures.nth(3)).toHaveText(/^Codev \S+$/);
+    // Spec 2093: load and memory are the Machine block's charts, above the line.
+    await expect(figures.nth(0)).toHaveText(/^(Disk \S+ \S+ free( on .+)?|Disk not known)$/);
+    await expect(figures.nth(1)).toHaveText(/^Codev \S+$/);
     await sitePanel(page).getByRole('link', { name: 'Machine details' }).click();
     await expect(tab(page, 'Machine')).toHaveAttribute('aria-selected', 'true');
     await expect(tab(page, 'Machine')).toBeFocused();
@@ -174,7 +174,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
 
   test('the active tab survives a reload; Home or Site remembered from before a rename is Overview; malformed, unknown or unreadable storage falls back to Overview', async ({ page }) => {
     await openTower(page);
-    for (const [id, name] of [['machine', 'Machine'], ['workspaces', 'Teams'], ['decisions', 'Decisions']] as const) {
+    for (const [id, name] of [['machine', 'Machine'], ['workspaces', 'Workspaces'], ['decisions', 'Decisions']] as const) {
       await page.getByRole('tab', { name: new RegExp(`^${name}\\b`) }).click();
       await page.reload();
       await expect(page.getByRole('tab', { name: new RegExp(`^${name}\\b`) }), id).toHaveAttribute('aria-selected', 'true');
@@ -222,8 +222,8 @@ test.describe('Spec 2041 — the machine tabs', () => {
       });
     });
     const tabs = page.getByRole('tablist', { name: 'Tower' }).getByRole('tab');
-    // Decisions and Teams may carry a count after their names.
-    await expect(tabs).toHaveText(['Overview', /^Decisions\b/, /^Teams\b/, 'Machine', 'Extra']);
+    // Decisions and Workspaces may carry a count after their names.
+    await expect(tabs).toHaveText(['Overview', /^Decisions\b/, /^Workspaces\b/, 'Machine', 'Extra']);
     await expect(tab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
 
     await tab(page, 'Extra').click();
@@ -245,7 +245,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     // Remembered, it no longer exists after a reload: Overview.
     expect(await page.evaluate((key) => localStorage.getItem(key), TAB_KEY)).toBe('test-extra');
     await page.reload();
-    await expect(tabs).toHaveText(['Overview', /^Decisions\b/, /^Teams\b/, 'Machine']);
+    await expect(tabs).toHaveText(['Overview', /^Decisions\b/, /^Workspaces\b/, 'Machine']);
     await expect(tab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
   });
 
@@ -281,8 +281,8 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await page.clock.runFor(10_000);
     await expect.poll(() => siteReads(requests)).toBe(7);
 
-    // Teams shown (a tab of the Site view, as Overview is): read at once, then on the same 10 s.
-    await page.getByRole('tab', { name: /^Teams\b/ }).click();
+    // Workspaces shown (a tab of the Site view, as Overview is): read at once, then on the same 10 s.
+    await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
     await expect.poll(() => siteReads(requests)).toBe(8);
     await page.clock.runFor(10_000);
     await expect.poll(() => siteReads(requests)).toBe(9);
@@ -291,7 +291,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     // on its 10 s.
     await page.getByRole('tab', { name: /^Decisions\b/ }).click();
     await tab(page, 'Overview').click();
-    await page.getByRole('tab', { name: /^Teams\b/ }).click();
+    await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
     await settle();
     expect(siteReads(requests)).toBe(9);
     await page.clock.runFor(10_000);
@@ -308,7 +308,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await page.getByRole('group', { name: 'Pane shown' }).getByRole('button', { name: 'Tabs' }).click();
     await expect.poll(() => siteReads(requests)).toBe(12);
 
-    // Hidden on Teams, as on Machine: no reads.
+    // Hidden on Workspaces, as on Machine: no reads.
     await setDocumentHidden(page, true);
     await page.clock.runFor(60_000);
     await settle();

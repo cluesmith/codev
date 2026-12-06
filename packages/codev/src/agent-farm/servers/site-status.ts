@@ -2,7 +2,8 @@
  * Site status (Spec 2041): how the machine stands, for `GET /api/site`, `afx site` and the landing
  * page's Machine tab. One answer: load and CPUs, memory with fleet RSS by workspace, disk per
  * volume, the workspaces with their live agents, repositories and open decisions (Spec 2045), the
- * Codev version, the harnesses' install and sign-in state, and the Site Manager's state.
+ * Codev version, the harnesses' install and sign-in state (Gemini's since Spec 2093), and the Site
+ * Manager's state.
  *
  * Everything on the request path is a quick read: the process table (as `/health` reads it),
  * `statfs`, git config files, and a `stat` of each Decisions file (a changed one is read and
@@ -25,7 +26,7 @@ import type {
   SiteVolume,
   SiteWorkspace,
 } from '@cluesmith/codev-types';
-import { CHECKED_HARNESSES, checkHarness, type HarnessCheck } from '../../lib/harness-checks.js';
+import { CHECKED_HARNESSES, checkHarness } from '../../lib/harness-checks.js';
 import { isUnderTest } from '../../lib/test-env.js';
 import { isWindows } from '../../lib/platform.js';
 import { isShellperInScope } from '../../terminal/shellper-cmdline.js';
@@ -42,6 +43,15 @@ import { assertOneReadEach, siteWorkspaceDecisions, towerKnownDecisions } from '
 import type { DecisionsFileRead } from './decisions/parse-cache.js';
 import { builderRoleId, loadStoredBuilderIdentities, type StoredBuilderIdentity } from './overview.js';
 import type { TerminalEntry } from './tower-types.js';
+import {
+  AGY_NOT_CHECKED_UNDER_TEST,
+  checkGeminiHarness,
+  pinnedAgyBin,
+  resolveAgyBin,
+  type HarnessCheckResult,
+} from './quota/gemini-harness.js';
+import { towerQuotaReaders } from './quota/index.js';
+import { resolveUsageHome } from './quota/usage-home.js';
 
 // ============================================================================
 // Fleet memory
@@ -335,6 +345,12 @@ export function towerSiteStatusSources(shellperSocketDir: () => string | null): 
 export const HARNESS_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 
 /**
+ * The harnesses Tower reports on (Spec 2093 R8): the shared CLI checks' (`CHECKED_HARNESSES`, which
+ * `codev doctor` shares) and Gemini, whose check is Tower's own (`checkGeminiHarness`).
+ */
+export const SITE_HARNESSES: readonly SiteHarnessName[] = [...CHECKED_HARNESSES, 'gemini'];
+
+/**
  * A directory of stub CLIs a test Tower checks instead of the machine's own (see
  * `towerHarnessCheckEnv`). It becomes the checks' whole PATH, so on POSIX it holds `which` too.
  */
@@ -342,7 +358,7 @@ export const TOWER_HARNESS_PATH_ENV = 'CODEV_TOWER_HARNESS_PATH';
 
 export interface HarnessRefresherOptions {
   /** One harness's checks. */
-  check: (name: SiteHarnessName) => Promise<HarnessCheck>;
+  check: (name: SiteHarnessName) => Promise<HarnessCheckResult>;
   /** Set when the checks must not run at all: every harness reports it as its reason. */
   disabledReason?: string | null;
   intervalMs?: number;
@@ -365,8 +381,8 @@ export class HarnessRefresher {
 
   constructor(private readonly options: HarnessRefresherOptions) {
     const reason = options.disabledReason ?? NOT_CHECKED_YET;
-    for (const name of CHECKED_HARNESSES) {
-      this.results.set(name, { name, installed: null, signedIn: null, reason, checkedAt: null, error: null });
+    for (const name of SITE_HARNESSES) {
+      this.results.set(name, { name, installed: null, signedIn: null, plan: null, reason, checkedAt: null, error: null });
     }
   }
 
@@ -385,7 +401,7 @@ export class HarnessRefresher {
   /** Run every check now, unless a run is already going; resolves when it ends. */
   refresh(): Promise<void> {
     if (!this.inFlight) {
-      this.inFlight = Promise.all(CHECKED_HARNESSES.map((name) => this.refreshOne(name)))
+      this.inFlight = Promise.all(SITE_HARNESSES.map((name) => this.refreshOne(name)))
         .then(() => undefined)
         .finally(() => { this.inFlight = null; });
     }
@@ -408,7 +424,7 @@ export class HarnessRefresher {
   }
 
   snapshot(): SiteHarness[] {
-    return CHECKED_HARNESSES.map((name) => ({ ...this.results.get(name)! }));
+    return SITE_HARNESSES.map((name) => ({ ...this.results.get(name)! }));
   }
 }
 
@@ -430,8 +446,27 @@ export function towerHarnessCheckEnv(env: NodeJS.ProcessEnv = process.env): { en
 }
 
 /**
+ * Tower's Gemini check (Spec 2093 R8). Under a test, or with a fixture usage home, agy is only the
+ * `CODEV_AGY_BIN` pin, and without one the row is not checked; otherwise the consult lane's resolver.
+ * Signed in comes from Tower's quota readers (its own `agy usage`, else the consult lane's verdict
+ * in the home's cache); under a test without a fixture home no verdict is read, so it is not known.
+ */
+export function towerGeminiCheck(env: NodeJS.ProcessEnv = process.env): Promise<HarnessCheckResult> {
+  const home = resolveUsageHome(env);
+  const pinnedOnly = isUnderTest() || home.kind !== 'real';
+  const quota = home.kind === 'off' ? null : towerQuotaReaders(home.paths);
+  return checkGeminiHarness({
+    notCheckedReason: pinnedOnly && !env.CODEV_AGY_BIN ? AGY_NOT_CHECKED_UNDER_TEST : null,
+    now: () => Date.now(),
+    agyBin: pinnedOnly ? () => pinnedAgyBin(env) : resolveAgyBin,
+    signIn: (bin) => (quota === null ? { signedIn: null, source: null, at: null } : quota.agy.signIn(bin)),
+  });
+}
+
+/**
  * Tower's refresher: the shared checks, with claude's auth mode read from the home directory (so
- * machine config decides it, whatever Tower's cwd) and every CLI run in Tower's environment.
+ * machine config decides it, whatever Tower's cwd) and every CLI run in Tower's environment; and
+ * Tower's own Gemini check, which `checkHarness` does not know.
  */
 export function createTowerHarnessRefresher(log?: HarnessRefresherOptions['log']): HarnessRefresher {
   const settings = towerHarnessCheckEnv();
@@ -439,7 +474,10 @@ export function createTowerHarnessRefresher(log?: HarnessRefresherOptions['log']
     return new HarnessRefresher({ check: () => Promise.reject(new Error(settings.disabledReason)), disabledReason: settings.disabledReason, log });
   }
   const root = os.homedir();
-  return new HarnessRefresher({ check: (name) => checkHarness(name, { root, env: settings.env }), log });
+  return new HarnessRefresher({
+    check: (name) => (name === 'gemini' ? towerGeminiCheck() : checkHarness(name, { root, env: settings.env })),
+    log,
+  });
 }
 
 let towerRefresher: HarnessRefresher | null = null;
@@ -460,5 +498,5 @@ export function stopHarnessRefresher(): void {
 /** The harnesses as last checked; each "not checked yet" before the refresher's first run. */
 export function harnessSnapshot(): SiteHarness[] {
   if (towerRefresher) return towerRefresher.snapshot();
-  return CHECKED_HARNESSES.map((name) => ({ name, installed: null, signedIn: null, reason: NOT_CHECKED_YET, checkedAt: null, error: null }));
+  return SITE_HARNESSES.map((name) => ({ name, installed: null, signedIn: null, plan: null, reason: NOT_CHECKED_YET, checkedAt: null, error: null }));
 }

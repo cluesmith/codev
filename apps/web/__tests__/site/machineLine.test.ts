@@ -1,6 +1,8 @@
 /**
  * Spec 2045 Phase 5 (R1): the machine line's figures, each threshold's words, "not known", "not
- * checked", and the last reading kept after a failed read.
+ * checked", and the last reading kept after a failed read. Spec 2093 (R6): the load and memory are
+ * charted (`machineCharts.test.ts`), not on the line; (R7) the harnesses have their own block
+ * (`harnesses.test.ts`), not on the line.
  */
 import { describe, it, expect } from 'vitest';
 import { buildMachineLine, formatSize } from '../../src/site/machineLine.js';
@@ -22,7 +24,7 @@ function volume(path: string, freeGb: number | null, totalGb: number | null = 50
 }
 
 function harness(name: SiteHarness['name'], installed: boolean | null, signedIn: boolean | null, reason: string | null = null): SiteHarness {
-  return { name, installed, signedIn, reason, checkedAt: installed === null ? null : '2026-12-02T11:00:00.000Z', error: null };
+  return { name, installed, signedIn, plan: null, reason, checkedAt: installed === null ? null : '2026-12-02T11:00:00.000Z', error: null };
 }
 
 function site(extra: Partial<SiteStatus> = {}): SiteStatus {
@@ -63,14 +65,11 @@ const texts = (l: ReturnType<typeof buildMachineLine>) => l.figures.map((f) => f
 const warnings = (l: ReturnType<typeof buildMachineLine>) => l.figures.filter((f) => f.tone === 'warning').map((f) => f.text);
 
 describe('all well', () => {
-  it('shows load, memory, the lowest free disk, Codev and the harnesses signed in, muted', () => {
+  it('shows the lowest free disk and Codev, muted', () => {
     const l = line();
     expect(texts(l)).toEqual([
-      'Load 5.6 of 18 CPUs',
-      'Memory 34 GB available',
       'Disk 148 GB free',
       'Codev 3.3.8',
-      'Harnesses claude, codex signed in',
     ]);
     expect(l.attention).toBe(false);
     expect(l.note).toBeNull();
@@ -100,21 +99,25 @@ describe('thresholds', () => {
     expect(warnings(line({}, { volumes: [volume('/v', 10, 200)] }))).toEqual([]);
   });
 
-  it('warns of memory available under 10% of total, with the total', () => {
-    const l = line({}, { memory: { ...site().memory, available: 1.2 * GB, total: 32 * GB } });
-    expect(warnings(l)).toEqual(['Memory 1.2 GB available of 32 GB']);
+  it('leaves the load and memory to the Machine charts, however high or unreadable they are (Spec 2093)', () => {
+    for (const extra of [
+      { load: { one: 22.1, five: 20, fifteen: 10 }, memory: { ...site().memory, available: 1.2 * GB, total: 32 * GB } },
+      { load: null, loadReason: 'Windows keeps no load averages', memory: { ...site().memory, available: null, availableReason: 'sysctl failed' } },
+    ]) {
+      const l = line({}, extra);
+      expect(texts(l).filter((t) => /load|memory/i.test(t))).toEqual([]);
+      expect(l.attention).toBe(false);
+    }
   });
 
-  it('warns of a 1-minute load above the CPU count', () => {
-    expect(warnings(line({}, { load: { one: 22.1, five: 20, fifteen: 10 } }))).toEqual(['Load 22.1 of 18 CPUs']);
-    expect(warnings(line({}, { load: { one: 18, five: 20, fifteen: 10 } }))).toEqual([]);
-  });
-
-  it('warns of a harness installed but signed out, and leaves out one not installed', () => {
-    const l = line({}, { harnesses: [harness('claude', true, true), harness('codex', true, false, 'not logged in'), harness('opencode', false, null)] });
-    expect(texts(l)).toContain('Harnesses claude signed in');
-    expect(warnings(l)).toEqual(['codex signed out']);
-    expect(texts(l).some((t) => t.includes('opencode'))).toBe(false);
+  it('leaves the harnesses to their own block, a signed-out or unchecked one included (Spec 2093)', () => {
+    const reason = 'not checked yet: Tower checks its harnesses when it starts and every 10 minutes';
+    const l = line({}, {
+      harnesses: [harness('claude', true, true), harness('codex', true, false, 'not logged in'), harness('gemini', true, null), harness('opencode', null, null, reason)],
+    });
+    expect(texts(l)).toEqual(['Disk 148 GB free', 'Codev 3.3.8']);
+    expect(l.figures.some((f) => f.key.startsWith('harness'))).toBe(false);
+    expect(l.attention).toBe(false);
   });
 
   it('warns when Codev Cloud is registered but disconnected', () => {
@@ -137,41 +140,13 @@ describe('thresholds', () => {
 
 describe('figures that cannot be read', () => {
   it('say "not known", muted, with the reason as detail', () => {
-    const l = line({}, {
-      load: null,
-      loadReason: 'Windows keeps no load average',
-      memory: { ...site().memory, available: null, availableReason: 'sysctl failed' },
-      volumes: [volume('/v', null)],
-    });
-    expect(l.figures.slice(0, 3).map((f) => [f.text, f.tone, f.detail])).toEqual([
-      ['Load not known', 'unknown', 'Windows keeps no load average'],
-      ['Memory not known', 'unknown', 'sysctl failed'],
+    const l = line({}, { volumes: [volume('/v', null)] });
+    expect(l.figures.slice(0, 1).map((f) => [f.text, f.tone, f.detail])).toEqual([
       ['Disk not known', 'unknown', 'statfs failed: EACCES'],
     ]);
     expect(l.attention).toBe(false);
   });
 
-  it('say "not checked" for harnesses a test Tower does not check', () => {
-    const reason = 'not checked: under a test, Tower runs no harness CLI unless CODEV_TOWER_HARNESS_PATH names stub CLIs';
-    const l = line({}, { harnesses: [harness('claude', null, null, reason), harness('codex', null, null, reason), harness('opencode', null, null, reason)] });
-    expect(l.figures.find((f) => f.key === 'harnesses')).toEqual({ key: 'harnesses', text: 'Harnesses not checked', tone: 'unknown', detail: reason });
-  });
-
-  it('say when a harness is installed but its sign-in is not known, and leave out every one not installed', () => {
-    const l = line({}, { harnesses: [harness('claude', true, true), harness('opencode', true, null, 'not checked for opencode')] });
-    expect(l.figures.filter((f) => f.key.startsWith('harness')).map((f) => [f.text, f.tone]))
-      .toEqual([['Harnesses claude signed in', 'normal'], ['opencode sign-in not known', 'unknown']]);
-    const none = line({}, { harnesses: [harness('claude', false, null), harness('codex', false, null)] });
-    expect(none.figures.some((f) => f.key.startsWith('harness'))).toBe(false);
-  });
-
-  it('say "not known" for a harness not checked yet beside checked ones', () => {
-    const reason = 'not checked yet: Tower checks its harnesses when it starts and every 10 minutes';
-    const l = line({}, { harnesses: [harness('claude', true, true), harness('codex', null, null, reason), harness('opencode', false, null)] });
-    expect(l.figures.filter((f) => f.key.startsWith('harness')).map((f) => [f.text, f.tone, f.detail]))
-      .toEqual([['Harnesses claude signed in', 'normal', null], ['codex not known', 'unknown', reason]]);
-    expect(l.attention).toBe(false);
-  });
 });
 
 describe('reads', () => {
@@ -186,7 +161,7 @@ describe('reads', () => {
 
   it('keeps the last reading after a failed read, and says so with its time', () => {
     const l = line({ error: 'Tower answered 503' });
-    expect(texts(l)[0]).toBe('Load 5.6 of 18 CPUs');
+    expect(texts(l)[0]).toBe('Disk 148 GB free');
     expect(l.note).toEqual({ kind: 'last-reading', readAt: '2026-12-02T11:59:00.000Z', error: 'Tower answered 503' });
   });
 });

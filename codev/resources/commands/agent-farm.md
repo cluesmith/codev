@@ -323,7 +323,7 @@ afx workspace setup <repo> [<dir>] [-p <port>]
 **Description:**
 
 Clones `<repo>`, then launches the clone in Tower, which adopts a repository that has no
-`codev/`. The new workspace appears in `afx workspace list` and on the landing page's Teams tab.
+`codev/`. The new workspace appears in `afx workspace list` and on the landing page's Workspaces tab.
 
 - `<repo>` must be `https://…`, `ssh://…`, the scp form `user@host:path`, or an absolute local
   path. Anything else is refused before git runs: every remote-helper form (`ext::…`, which
@@ -672,19 +672,50 @@ Prints Tower's site status (`GET /api/site`, which `--json` prints as is):
   workspace with no Decisions file prints no decisions line; one whose file cannot be read prints
   the reason;
 - the installed Codev version;
-- each harness (claude, codex, opencode): installed, and signed in, from `codev doctor`'s checks.
-  Tower runs them off the request path at startup and at most every 10 minutes, and says when
-  each was last checked;
+- each harness (claude, codex, opencode, gemini): installed, and signed in, from `codev doctor`'s
+  checks; in JSON, `plan` is Claude's plan. Gemini (`agy`) is signed in by the last `agy usage`
+  Tower ran, else by the Gemini consult lane's last recorded verdict, with its age; Tower runs no
+  agy command to check it. Tower runs the checks off the request path at startup and at most every
+  10 minutes, and says when each was last checked;
 - the Site Manager's state.
 
 It reports numbers, not verdicts. A figure that cannot be read is shown with the reason (`null`
 and a `reason` in JSON), never as zero.
 
-The landing page's Site view reads the same report for the Overview's machine line, and two
-machine-scope reads beside it for the Teams tab's tree and the Decisions tab's list (the Overview
-draws its blocks from the same three): `GET /api/site/agents` (every workspace with its architects
-and builders, as the workspace overview knows them) and `GET /api/site/decisions` (each running
-workspace's Decisions file). Neither calls the forge.
+The landing page's Site view reads the same report for the Overview's machine line, and three
+machine-scope reads beside it (the Overview draws its blocks from all four): `GET /api/site/agents`
+(every workspace with its architects and builders, as the workspace overview knows them, for the
+Workspaces tab's tree), `GET /api/site/decisions` (each running workspace's Decisions file, for the
+Decisions tab's list), and `GET /api/site/usage` (the machine's load and memory in use over the last
+24 hours, for the Overview's Machine charts: Tower samples them every minute from its start and keeps
+them in memory only, so a restart starts them again; each harness's quota, for the Overview's
+Harnesses block; and each workspace's tokens and the owner's time in it, for the Overview's table).
+None calls the forge. The usage read's figures are not in `GET /api/site`, so `afx site` does not
+print them.
+
+Tokens are read in the background, every 2 minutes from Tower's start, from the session records
+Claude Code and Codex already write (Claude Code's transcripts under `~/.claude` or
+`$CLAUDE_CONFIG_DIR`, Codex's rollouts under `~/.codex` or `$CODEX_HOME`): only the files written
+in the last 24 hours, and of those only what was written since the last read, in 1 MB slices, at
+most 5 seconds a pass (the next pass carries on). A session counts toward the workspace its
+directory is in, a builder's worktree included, and otherwise toward "Not in a workspace". Gemini
+keeps no records Codev can read, and OpenCode's are not read in this release.
+
+Quota is read only while the usage read is asked for (while someone has the Overview open):
+Claude's from Claude's usage endpoint with the sign-in Claude Code stores, and Gemini's from
+`agy usage --json`, each at most once every 10 minutes; Codex's from its session records on the
+machine, at most once a minute. Claude's endpoint and `agy usage` are not documented by their
+makers. Tower never refreshes, writes or logs a sign-in, and runs `agy usage` only when agy is
+known to be signed in. To turn the Claude and Gemini reads off, set `tower.quotaCalls` to `false`
+in `~/.codev/config.json` (the machine config, never a project's):
+
+```json
+{ "tower": { "quotaCalls": false } }
+```
+
+From the next read, without a restart, Tower reads no Claude credential, calls no endpoint and runs
+no `agy usage`; those rows keep their sign-in and plan, and Codex's quota still shows. Any value but
+`true` or `false` is an error naming the key.
 
 ---
 
@@ -1585,7 +1616,7 @@ and forwards at the `/ide/` prefix. One server serves any folder. These commands
 local-only `/api/ide` endpoint, so Tower must be running.
 
 **Opening the IDE locally:** on the Tower page (`http://localhost:4100/`), every workspace,
-architect and builder row of the Teams tab, and every row of the Decisions tab, has a **Codev IDE** icon, enabled once an IDE
+architect and builder row of the Workspaces tab, and every row of the Decisions tab, has a **Codev IDE** icon, enabled once an IDE
 server is recorded (`afx ide start`) and otherwise shown disabled with the reason as its tooltip.
 It opens the workbench, with the Codev sidebar, in a new tab at
 `http://localhost:4100/ide/?folder=<absolute path>`: the workspace for a workspace, architect or

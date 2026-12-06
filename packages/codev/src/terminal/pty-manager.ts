@@ -44,6 +44,8 @@ export class TerminalManager {
   private sessions: Map<string, PtySession> = new Map();
   private wss: WebSocketServer | null = null;
   private readonly config: Required<TerminalManagerConfig>;
+  /** Spec 2093 (R4): told of each live-client input chunk, with its session's id. */
+  private liveInputListener: ((sessionId: string) => void) | null = null;
 
   constructor(config: TerminalManagerConfig) {
     this.config = {
@@ -54,6 +56,27 @@ export class TerminalManager {
       diskLogEnabled: config.diskLogEnabled ?? true,
       diskLogMaxBytes: config.diskLogMaxBytes ?? DEFAULT_DISK_LOG_MAX_BYTES,
       reconnectTimeoutMs: config.reconnectTimeoutMs ?? 300_000,
+    };
+  }
+
+  /**
+   * Spec 2093 (R4): the listener told of each chunk a live terminal client sends to any of this
+   * manager's sessions (more than terminal replies), with the session's id; null to stop. Every
+   * session reads the listener when the input arrives, so sessions made before it was set are
+   * covered too. A listener that throws never stops the keystroke.
+   */
+  setLiveInputListener(listener: ((sessionId: string) => void) | null): void {
+    this.liveInputListener = listener;
+  }
+
+  /** The `onLiveInput` each session is made with: it calls the manager's current listener. */
+  private liveInputFor(id: string): () => void {
+    return () => {
+      try {
+        this.liveInputListener?.(id);
+      } catch (err) {
+        console.error(`[terminal] live-input listener failed: ${(err as Error).message}`);
+      }
     };
   }
 
@@ -84,6 +107,7 @@ export class TerminalManager {
       diskLogEnabled: this.config.diskLogEnabled,
       diskLogMaxBytes: this.config.diskLogMaxBytes,
       reconnectTimeoutMs: this.config.reconnectTimeoutMs,
+      onLiveInput: this.liveInputFor(id),
     };
 
     const session = new PtySession(sessionConfig);
@@ -162,6 +186,7 @@ export class TerminalManager {
       diskLogEnabled: this.config.diskLogEnabled,
       diskLogMaxBytes: this.config.diskLogMaxBytes,
       reconnectTimeoutMs: this.config.reconnectTimeoutMs,
+      onLiveInput: this.liveInputFor(id),
     };
 
     const session = new PtySession(sessionConfig);

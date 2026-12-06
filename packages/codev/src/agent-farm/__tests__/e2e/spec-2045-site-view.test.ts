@@ -1,6 +1,6 @@
 /**
  * Spec 2045 (plan phase 9), Issue #2060: the Tower page's Site view, across its Overview, Decisions
- * and Teams tabs, end to end in a real browser. Runs only
+ * and Workspaces tabs, end to end in a real browser. Runs only
  * through `playwright.site-manager.config.ts`: a fresh Tower on a throwaway port, running the stub
  * Site Manager, with workspace architects that run a stub (never a harness).
  *
@@ -10,11 +10,11 @@
  *   draft; an item ruled in the dashboard's tab holds the Site list's draft; Start on a stopped
  *   workspace moves it into the tree; the escape hatch (R19b) lists and starts workspaces; the
  *   Site Manager's pane offers Start only while it is not running, and nothing offers Restart.
- * - **Add and Stop (#2061).** `site-delta` is added through the Teams tab's form (a refused path keeps
+ * - **Add and Stop (#2061).** `site-delta` is added through the Workspaces tab's form (a refused path keeps
  *   the form and says why) and lands open, in view and focused; its Stop asks in the row (Cancel,
  *   Escape and moving away leave it running), a refusal and a stop the next read does not show are
  *   said on the row, and a confirmed stop moves it to the stopped group with Start. Stop exists only
- *   on running teams' rows. `site-epsilon` is added and stopped the same way under the prefix stand-in.
+ *   on running workspaces' rows. `site-epsilon` is added and stopped the same way under the prefix stand-in.
  * - **Tree states.** `page.route` answers the agents and decisions reads with fixed reports, for the
  *   states a stub cannot produce: builders at a gate, working, idle, finished, asking and exited; two
  *   architects; no architect; an owner that is not running. Against them: keyboard use of the tree,
@@ -23,9 +23,10 @@
  * - **Under Codev Cloud's policy** (the prefix stand-in): item content stays inert (R19a), a
  *   Decisions image is refused and the item can still be ruled, and the pane's files are hashed,
  *   cached and gzipped (R19c).
- * - **The Overview (#2060).** Each kind of row lands on its tab at its row (a decision open and in
- *   view; an agent, a team or the stopped group open, in view and focused), clearing a filter that
- *   hides the target and leaving the remembered expansion as it was; the tab labels carry the counts
+ * - **The Overview (#2060, Spec 2093).** Its blocks in the owner's order (Machine, Decisions,
+ *   Workspaces), the Workspaces block's table and no stopped count; each kind of row lands on its tab
+ *   at its row (a decision open and in view; an agent or a workspace open, in view and focused),
+ *   clearing a filter that hides the target and leaving the remembered expansion as it was; the tab labels carry the counts
  *   and drop them on a live update; the decisions read runs on Overview and Decisions only.
  * - **Screenshots** of the four tabs at 1440, 1024, 700 and 360 px, and of the open Add form and a row
  *   asking to stop at 1440 and 360 px (#2061), only when
@@ -47,6 +48,7 @@ import type {
   SiteBuilderRow,
   SiteDecisionsReport,
   SiteDecisionsWorkspace,
+  SiteUsageReport,
 } from '@cluesmith/codev-types';
 import { startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
 import {
@@ -167,20 +169,22 @@ const decisionRow = (page: Page, ref: string) => decisionRows(page).filter({ has
 const card = (scope: Locator, question: string) => scope.getByRole('article', { name: question, exact: true });
 const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Comment or question' });
 const hatch = (page: Page) => page.locator('#site-hatch');
-/** One of the Overview's blocks, by the start of its heading ("Decisions · 3 open", "Teams · …", "Machine"). */
-const overviewBlock = (page: Page, heading: 'Decisions' | 'Teams' | 'Machine') => panel(page, 'overview').getByRole('region', { name: new RegExp(`^${heading}\\b`) });
+/** One of the Overview's blocks, by the start of its heading ("Decisions · 3 open", "Workspaces · …", "Machine"). */
+const overviewBlock = (page: Page, heading: 'Decisions' | 'Harnesses' | 'Workspaces' | 'Machine') => panel(page, 'overview').getByRole('region', { name: new RegExp(`^${heading}\\b`) });
 /** A line of an Overview block, by its text. */
 const overviewLine = (block: Locator, text: string | RegExp) => block.getByRole('listitem').filter({ hasText: text }).getByRole('link');
-/** A team's line in the Overview's Teams block (not an asking line, which starts `team › agent`). */
-const teamLine = (block: Locator, name: string) => overviewLine(block, new RegExp(`^${name}(?! ›)`));
+/** The Overview's Workspaces table (Spec 2093 R3). */
+const workspaceTable = (block: Locator) => block.getByRole('table', { name: 'Workspaces' });
+/** A workspace's link in the Overview's Workspaces table, by its name. */
+const workspaceLink = (block: Locator, name: string) => workspaceTable(block).getByRole('link', { name: new RegExp(`^${name}\\b`) });
 /** The Overview's asking lines. */
 const askingLines = (block: Locator) => block.getByRole('listitem').filter({ has: block.page().getByRole('img', { name: 'Asking' }) });
 const paneControls = (page: Page) => page.locator('.codev-sm-pane__header').getByRole('button');
-/** The Teams tab's Add, its form and the form's field (#2061). */
-const addButton = (page: Page) => page.getByRole('button', { name: 'Add a team' });
-const addForm = (page: Page) => page.getByRole('form', { name: 'Add a team' });
+/** The Workspaces tab's Add, its form and the form's field (#2061). */
+const addButton = (page: Page) => page.getByRole('button', { name: 'Add a workspace' });
+const addForm = (page: Page) => page.getByRole('form', { name: 'Add a workspace' });
 const addField = (page: Page) => addForm(page).getByRole('textbox', { name: "Directory on Tower's machine" });
-/** A running team's question before a stop, by the start of its words. */
+/** A running workspace's question before a stop, by the start of its words. */
 const stopQuestion = (row: Locator, name: string) => row.getByRole('group', { name: new RegExp(`^Stop ${name}\\?`) });
 const paneStatus = (page: Page) => page.locator('.codev-sm-pane__status');
 
@@ -195,7 +199,7 @@ function treeRow(page: Page, name: string): Locator {
  * stopped workspace is checked by name.
  */
 function realStoppedGroup(page: Page): Locator {
-  return siteTree(page).getByRole('row', { name: /^Stopped teams · \d+$/ }).first();
+  return siteTree(page).getByRole('row', { name: /^Stopped workspaces · \d+$/ }).first();
 }
 
 /** The names of the tree's rows on screen, top to bottom. */
@@ -394,16 +398,74 @@ function decisionsFixture(): SiteDecisionsReport {
 interface Fixture {
   agents: SiteAgentsReport;
   decisions: SiteDecisionsReport;
+  /** The owner's minutes per fixture workspace name (Spec 2093); none given, every row has none. */
+  minutes?: Record<string, number>;
+  /** Claude tokens per fixture workspace name (Spec 2093); none given, every row has none. */
+  tokens?: Record<string, number>;
 }
 
 /**
- * Answer the page's two site reads from `fixture` (read at each request, so a test changes what the
- * next read sees), and every navigation to a fixture workspace's dashboard or to the IDE with a
+ * The usage read, made up (Spec 2093): a day of load and memory peaks, no quota, and the tokens and
+ * the owner's minutes per fixture workspace. Tower's own answer is not used: its record of the
+ * owner's input depends on what other tests typed.
+ */
+function usageFixture(minutes: Record<string, number>, tokens: Record<string, number>): SiteUsageReport {
+  const bucketMs = 5 * MIN;
+  const end = Math.floor(Date.now() / bucketMs) * bucketMs;
+  const buckets = Array.from({ length: 288 }, (_, i) => ({
+    at: new Date(end - (288 - i) * bucketMs).toISOString(),
+    loadPeak: 3 + 2 * Math.sin(i / 20) + (i % 37 === 0 ? 6 : 0),
+    memoryUsedPeak: (20 + 4 * Math.sin(i / 50)) * 1024 ** 3,
+  }));
+  return {
+    generatedAt: new Date().toISOString(),
+    load: {
+      since: new Date(end - DAY).toISOString(),
+      bucketMinutes: 5,
+      cpus: 12,
+      memoryTotal: 32 * 1024 ** 3,
+      loadReason: null,
+      buckets,
+      latest: { at: new Date(end).toISOString(), load: 3.4, memoryUsed: 21 * 1024 ** 3 },
+    },
+    usage: {
+      windowStart: new Date(end - DAY).toISOString(),
+      windowEnd: new Date().toISOString(),
+      rows: [...new Set([...Object.keys(minutes), ...Object.keys(tokens)])].map((name) => {
+        const n = tokens[name] ?? 0;
+        const input = Math.round(n * 0.12);
+        const output = Math.round(n * 0.06);
+        return {
+          path: fixturePath(name),
+          tokens: n > 0 ? [{ harness: 'claude' as const, input, cachedInput: n - input - output, output }] : [],
+          minutes: minutes[name] ?? 0,
+        };
+      }),
+      tokens: {
+        state: 'read',
+        asOf: new Date(end).toISOString(),
+        sources: [
+          { harness: 'claude', state: 'read', reason: null },
+          { harness: 'codex', state: 'read', reason: null },
+          { harness: 'gemini', state: 'not-recorded', reason: 'Gemini keeps no session records Codev can read' },
+        ],
+      },
+      time: { state: 'read', since: null, reason: null },
+      quota: [],
+    },
+    usageReason: null,
+  };
+}
+
+/**
+ * Answer the page's three site reads from `fixture` (read at each request, so a test changes what
+ * the next read sees), and every navigation to a fixture workspace's dashboard or to the IDE with a
  * stand-in page, so a new tab's URL can be checked without a real workspace behind it.
  */
 async function serveFixture(page: Page, context: BrowserContext, fixture: Fixture): Promise<void> {
   await page.route('**/api/site/agents', (route) => route.fulfill({ json: fixture.agents }));
   await page.route('**/api/site/decisions', (route) => route.fulfill({ json: fixture.decisions }));
+  await page.route('**/api/site/usage', (route) => route.fulfill({ json: usageFixture(fixture.minutes ?? {}, fixture.tokens ?? {}) }));
   await page.route('**/api/ide/session', (route) => route.fulfill({ status: 200, json: { ok: true } }));
   await context.route(
     (url) => url.pathname.includes('/workspace/') || url.pathname.endsWith('/ide/'),
@@ -478,8 +540,8 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
     for (const row of await decisionRows(page).all()) await expect(row).toContainText('main recommends approve');
     // Three rows: all start collapsed.
     await expect(decisionsSection(page).getByRole('article')).toHaveCount(0);
-    // The teams' rows carry their counts.
-    await showSiteTab(page, 'Teams');
+    // The workspaces' rows carry their counts.
+    await showSiteTab(page, 'Workspaces');
     await expect(workspaceRow(page, 'site-alpha')).toContainText('2 decisions');
     await expect(workspaceRow(page, 'site-beta')).toContainText('1 decision');
 
@@ -506,8 +568,8 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
     expect(readDecisions(BETA)).toBe(withRuling(betaBefore, `### main-1 · `, `approve\n\n${text}\n`));
     expect(readDecisions(ALPHA)).toBe(alphaBefore);
     await expect(siteTab(page, 'Decisions')).toHaveText('Decisions 2');
-    // Its team's row loses its chip.
-    await showSiteTab(page, 'Teams');
+    // Its workspace's row loses its chip.
+    await showSiteTab(page, 'Workspaces');
     await expect(workspaceRow(page, 'site-beta')).not.toContainText('decision');
   });
 
@@ -575,7 +637,7 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
 
   test('Start on a stopped workspace launches it, and it moves into the running tree', async ({ page }) => {
     await openTower(page);
-    await showSiteTab(page, 'Teams');
+    await showSiteTab(page, 'Workspaces');
     const group = realStoppedGroup(page);
     await expect(group).toBeVisible({ timeout: 15_000 });
     await expandRow(group);
@@ -595,13 +657,13 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
     await expect(siteTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
     await expect(panel(page, 'overview').locator('#site-hatch')).toBeVisible();
     await expect(page.locator('#site-hatch-reason')).toHaveText("The Site view could not be shown: the pane's script did not load");
-    await expect(hatch(page).getByRole('heading')).toHaveText(['Running teams', 'Stopped teams']);
+    await expect(hatch(page).getByRole('heading')).toHaveText(['Running workspaces', 'Stopped workspaces']);
     for (const name of ['site-alpha', 'site-beta']) await expect(hatch(page).getByRole('link', { name, exact: true })).toBeVisible({ timeout: 15_000 });
-    // Decisions and Teams say why, and where the list is; their labels carry no count.
-    for (const [name, tab] of [['Decisions', 'decisions'], ['Teams', 'workspaces']] as const) {
+    // Decisions and Workspaces say why, and where the list is; their labels carry no count.
+    for (const [name, tab] of [['Decisions', 'decisions'], ['Workspaces', 'workspaces']] as const) {
       await showSiteTab(page, name);
       await expect(siteTab(page, name)).toHaveText(name);
-      await expect(panel(page, tab).locator('.site-hatch-elsewhere')).toHaveText("The Site view could not be shown: the pane's script did not load. Overview lists the teams.");
+      await expect(panel(page, tab).locator('.site-hatch-elsewhere')).toHaveText("The Site view could not be shown: the pane's script did not load. Overview lists the workspaces.");
     }
     await showSiteTab(page, 'Overview');
 
@@ -622,7 +684,7 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
 
   test("Add: a refused path keeps the form and says why; an added directory's row lands open, in view and focused, noting its adoption for the visit (#2061)", async ({ page }) => {
     await openTower(page);
-    await showSiteTab(page, 'Teams');
+    await showSiteTab(page, 'Workspaces');
     await expect(workspaceRow(page, 'site-alpha')).toBeVisible({ timeout: 15_000 });
     // By keyboard: Add sits just before the filter.
     await page.getByRole('searchbox').focus();
@@ -663,14 +725,14 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
     await expectRunning(page, DELTA, true);
     // The note is for the visit.
     await showSiteTab(page, 'Overview');
-    await showSiteTab(page, 'Teams');
+    await showSiteTab(page, 'Workspaces');
     await expect(delta).toBeVisible();
     await expect(delta).not.toContainText('Adopted');
   });
 
-  test('Stop asks in the row first: Cancel, Escape and moving away leave it running; a refusal and an unseen stop are said on the row; confirmed, the team moves to the stopped group with Start (#2061)', async ({ page }) => {
+  test('Stop asks in the row first: Cancel, Escape and moving away leave it running; a refusal and an unseen stop are said on the row; confirmed, the workspace moves to the stopped group with Start (#2061)', async ({ page }) => {
     await openTower(page);
-    await showSiteTab(page, 'Teams');
+    await showSiteTab(page, 'Workspaces');
     const delta = workspaceRow(page, 'site-delta');
     await expect(delta).toBeVisible({ timeout: 15_000 });
     const stop = delta.getByRole('button', { name: 'Stop site-delta' });
@@ -715,7 +777,7 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
     await expectRunning(page, DELTA, true);
 
     // Confirmed by keyboard: the row says Stopping… with its Stop disabled until Tower answers, then
-    // the team is in the stopped group, with Start, focused.
+    // the workspace is in the stopped group, with Start, focused.
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
     await page.route('**/api/stop', async (route) => { await held; await route.continue(); }, { times: 1 });
@@ -736,12 +798,12 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
     await expectRunning(page, DELTA, false);
   });
 
-  test("Stop is only on running teams' rows and acts only after its confirmation; nothing offers Restart; the Site Manager pane offers Start only while the Site Manager is not running (R15, R16, #2061)", async ({ page }) => {
+  test("Stop is only on running workspaces' rows and acts only after its confirmation; nothing offers Restart; the Site Manager pane offers Start only while the Site Manager is not running (R15, R16, #2061)", async ({ page }) => {
     await openTower(page);
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
     await expect(paneControls(page)).toHaveCount(0);
     // Every row open, so every control the tree has is on the page.
-    await showSiteTab(page, 'Teams');
+    await showSiteTab(page, 'Workspaces');
     for (const name of ['site-alpha', 'site-beta']) await expandRow(workspaceRow(page, name));
     await expandRow(realStoppedGroup(page));
     await expect(page.getByRole('button', { name: /^Restart\b/ })).toHaveCount(0);
@@ -782,10 +844,10 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     const fixture = { agents: agentsFixture(), decisions: decisionsFixture() };
     await serveFixture(page, context, fixture);
     await openTower(page);
-    await showSiteTab(page, 'Teams');
+    await showSiteTab(page, 'Workspaces');
     await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
 
-    // Teams: decisions first, then asking, then activity; open where something needs or does
+    // Workspaces: decisions first, then asking, then activity; open where something needs or does
     // work. Architects: main, then by name (`ide`, not running, included). Builders: asking, gate,
     // working, idle, exited.
     expect(await rowNames(page)).toEqual([
@@ -794,7 +856,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
       'shop-api', 'no architect', 'bugfix-321',
       'docs-site', 'main',
       'mobile-app',
-      'Stopped teams · 3',
+      'Stopped workspaces · 3',
     ]);
     await expect(treeRow(page, 'codev')).toContainText('2 architects · 8 builders');
     await expect(treeRow(page, 'codev')).toContainText('2 decisions');
@@ -817,10 +879,10 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await expect(treeRow(page, 'spir-2010')).toBeVisible();
     await expect(treeRow(page, 'bugfix-2001')).toContainText('PR #2002 · merged');
 
-    // The footer: the legend, and where team actions are asked for.
+    // The footer: the legend, and where workspace actions are asked for.
     await expect(page.getByRole('list', { name: 'States' })).toHaveText(/Working.*Asking.*Idle.*Stopped/);
-    await expect(page.getByText('To restart or remove a team, ask the Site Manager on the left.')).toBeVisible();
-    await expect(page.getByRole('searchbox')).toHaveAttribute('placeholder', 'team, agent or issue');
+    await expect(page.getByText('To restart or remove a workspace, ask the Site Manager on the left.')).toBeVisible();
+    await expect(page.getByRole('searchbox')).toHaveAttribute('placeholder', 'workspace, agent or issue');
 
     // The Decisions list: oldest first, credited recommendations.
     await showSiteTab(page, 'Decisions');
@@ -831,7 +893,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
   test('keyboard: arrows move between rows, Right and Left open and close, Home and End, and Tab enters a row', async ({ page, context }) => {
     await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
     await openTower(page);
-    await showSiteTab(page, 'Teams');
+    await showSiteTab(page, 'Workspaces');
     await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
 
     // From the filter, Tab enters the tree at its first row.
@@ -859,9 +921,9 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
 
     // End and Home: the last row (the stopped group) and the first.
     await page.keyboard.press('End');
-    expect(await focusedRow(page)).toBe('Stopped teams · 3');
+    expect(await focusedRow(page)).toBe('Stopped workspaces · 3');
     await page.keyboard.press('ArrowRight');
-    await expect(treeRow(page, 'Stopped teams · 3')).toHaveAttribute('aria-expanded', 'true');
+    await expect(treeRow(page, 'Stopped workspaces · 3')).toHaveAttribute('aria-expanded', 'true');
     await page.keyboard.press('ArrowDown');
     expect(await focusedRow(page)).toBe('old-api');
     await page.keyboard.press('Home');
@@ -885,7 +947,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await serveFixture(page, context, fixture);
     await page.setViewportSize({ width: 1280, height: 520 });
     await openTower(page);
-    await showSiteTab(page, 'Teams');
+    await showSiteTab(page, 'Workspaces');
     await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
 
     // What the person opened and closed, focus on a row, and a scroll position.
@@ -895,10 +957,10 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await treeRow(page, 'review').focus();
     // Scrolled within the tree's header, so no row above the view's top edge changes: a row that
     // grows or moves above it would be held still by the browser's scroll anchoring, which moves
-    // scrollTop to keep the person's place (on Teams the tree starts at the top of its panel;
+    // scrollTop to keep the person's place (on Workspaces the tree starts at the top of its panel;
     // before #2060 the machine line and the Decisions list above it held the anchor).
-    const teams = panel(page, 'workspaces');
-    const scrollTop = await teams.evaluate((el) => {
+    const workspaces = panel(page, 'workspaces');
+    const scrollTop = await workspaces.evaluate((el) => {
       const first = el.querySelector('[role="row"]')!;
       el.scrollTop = Math.floor((first.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop) / 2);
       return el.scrollTop;
@@ -916,7 +978,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
         expect((await rowNames(page)).slice(2, 4)).toEqual(['air-2044', 'aspir-2045']);
       }
       expect(await focusedRow(page)).toBe('review');
-      expect(await teams.evaluate((el) => el.scrollTop)).toBe(scrollTop);
+      expect(await workspaces.evaluate((el) => el.scrollTop)).toBe(scrollTop);
       await expect(treeRow(page, '2 finished builders')).toHaveAttribute('aria-expanded', 'true');
       await expect(treeRow(page, 'docs-site')).toHaveAttribute('aria-expanded', 'false');
     }
@@ -926,7 +988,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
   test('the filter narrows the tree, opening the ancestors of a match; clearing it restores what was open', async ({ page, context }) => {
     await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
     await openTower(page);
-    await showSiteTab(page, 'Teams');
+    await showSiteTab(page, 'Workspaces');
     await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
     // Closed by the person, so remembered closed.
     await treeRow(page, 'codev').locator('.codev-site-chevron').click();
@@ -956,7 +1018,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
       await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
       const root = where === 'locally' ? `http://localhost:${process.env.TOWER_TEST_PORT}/` : STAND_IN.base;
       await openTower(page, root);
-      await showSiteTab(page, 'Teams');
+      await showSiteTab(page, 'Workspaces');
       await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
       const home = page.url();
       const dashboard = (name: string) => `${new URL(root).pathname}workspace/${b64url(fixturePath(name))}/`;
@@ -1018,8 +1080,8 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await openTower(page);
     for (const [tab, row, label] of [
       ['Decisions', () => decisionRow(page, 'codev › main-96'), 'Open codev in the Codev IDE'],
-      ['Teams', () => treeRow(page, 'codev'), 'Open codev in the Codev IDE'],
-      ['Teams', () => treeRow(page, 'air-2044'), "Open air-2044's worktree in the Codev IDE"],
+      ['Workspaces', () => treeRow(page, 'codev'), 'Open codev in the Codev IDE'],
+      ['Workspaces', () => treeRow(page, 'air-2044'), "Open air-2044's worktree in the Codev IDE"],
     ] as const) {
       await showSiteTab(page, tab);
       const ide = row().getByRole('button', { name: `${label} (not available: ${reason})`, exact: true });
@@ -1030,7 +1092,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     }
 
     // A stopped workspace that is not there: Start asks Tower, and says beside the button why it could not.
-    await expandRow(treeRow(page, 'Stopped teams · 3'));
+    await expandRow(treeRow(page, 'Stopped workspaces · 3'));
     const oldApi = stoppedWorkspaceRow(page, 'old-api');
     await oldApi.getByRole('button', { name: 'Start old-api' }).click();
     await expect(oldApi.getByRole('alert')).toContainText('Could not start it:');
@@ -1041,7 +1103,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await serveFixture(page, context, fixture);
     await page.setViewportSize({ width: 360, height: 800 });
     await openTower(page);
-    await expect(siteTab(page, 'Teams')).toHaveText('Teams 2 asking', { timeout: 15_000 });
+    await expect(siteTab(page, 'Workspaces')).toHaveText('Workspaces 2 asking', { timeout: 15_000 });
     await expect(siteTab(page, 'Decisions')).toHaveText('Decisions 3', { timeout: 15_000 });
     const overflow = (tab: string) => page.evaluate((tab) => {
       const panel = document.getElementById(`site-tab-panel-${tab}`)!;
@@ -1053,7 +1115,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     for (const box of await page.locator('#site-tabs [role="tab"]').evaluateAll((tabs) => tabs.map((t) => t.getBoundingClientRect().right))) {
       expect(box).toBeLessThanOrEqual(360);
     }
-    await expect(overviewBlock(page, 'Teams')).toContainText('docs-site › main');
+    await expect(overviewBlock(page, 'Workspaces')).toContainText('docs-site › main');
     expect(await overflow('overview')).toEqual({ doc: 0, panel: 0, tabs: 0 });
     await showSiteTab(page, 'Machine');
     await expect(panel(page, 'machine').getByRole('heading', { name: 'Load and memory' })).toBeVisible({ timeout: 15_000 });
@@ -1065,7 +1127,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     expect(await overflow('decisions')).toEqual({ doc: 0, panel: 0, tabs: 0 });
     const decisionIcons = await rowIcons(page);
 
-    await showSiteTab(page, 'Teams');
+    await showSiteTab(page, 'Workspaces');
     await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
     await expandRow(treeRow(page, '2 finished builders'));
     expect(await overflow('workspaces')).toEqual({ doc: 0, panel: 0, tabs: 0 });
@@ -1115,27 +1177,27 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
       // The page remembers the tab last shown (Machine, from the width before).
       await showSiteTab(page, 'Overview');
       await expect(overviewBlock(page, 'Decisions')).toHaveAccessibleName('Decisions · 3 open', { timeout: 15_000 });
-      await expect(overviewBlock(page, 'Teams')).toContainText('codev');
+      await expect(overviewBlock(page, 'Workspaces')).toContainText('codev');
       await expect(overviewBlock(page, 'Machine')).toContainText('Machine details', { timeout: 15_000 });
       await shoot('overview', `overview-${width}.png`);
       await showSiteTab(page, 'Decisions');
       await decisionRow(page, 'codev › main-96').getByRole('button', { name: 'Show codev › main-96' }).click();
       await shoot('decisions', `decisions-${width}.png`);
-      await showSiteTab(page, 'Teams');
+      await showSiteTab(page, 'Workspaces');
       await expandRow(treeRow(page, '2 finished builders'));
-      await expandRow(treeRow(page, 'Stopped teams · 3'));
-      await shoot('workspaces', `teams-${width}.png`);
+      await expandRow(treeRow(page, 'Stopped workspaces · 3'));
+      await shoot('workspaces', `workspaces-${width}.png`);
       await showSiteTab(page, 'Machine');
       await expect(panel(page, 'machine').getByRole('heading', { name: 'Load and memory' })).toBeVisible({ timeout: 15_000 });
       await shoot('machine', `machine-${width}.png`);
     }
-    // The filter matching a team by its own name (it has no ancestors to open), and a builder.
+    // The filter matching a workspace by its own name (it has no ancestors to open), and a builder.
     await page.setViewportSize({ width: 1440, height: 900 });
-    await showSiteTab(page, 'Teams');
+    await showSiteTab(page, 'Workspaces');
     for (const query of ['mobile', '2044']) {
       await page.getByRole('searchbox').fill(query);
       await page.waitForTimeout(300);
-      await page.screenshot({ path: path.join(out, `teams-1440-filter-${query}.png`) });
+      await page.screenshot({ path: path.join(out, `workspaces-1440-filter-${query}.png`) });
     }
     // The builder asking, at a width where its prompt wraps.
     await page.getByRole('searchbox').fill('');
@@ -1143,10 +1205,10 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     fixture.agents = agentsFixture('asking');
     await nudge(page);
     await expect(treeRow(page, 'air-2044').getByRole('img')).toHaveAttribute('aria-label', /^Asking/, { timeout: 10_000 });
-    await shoot('workspaces', 'teams-700-asking-builder.png');
-    // The Overview with that builder asking too: two asking lines, the Teams label's "2 asking".
+    await shoot('workspaces', 'workspaces-700-asking-builder.png');
+    // The Overview with that builder asking too: two asking lines, the Workspaces label's "2 asking".
     await showSiteTab(page, 'Overview');
-    await expect(siteTab(page, 'Teams')).toHaveText('Teams 2 asking');
+    await expect(siteTab(page, 'Workspaces')).toHaveText('Workspaces 2 asking');
     await shoot('overview', 'overview-700-two-asking.png');
   });
 });
@@ -1158,23 +1220,23 @@ test.describe('Issue #2061 — screenshots of Add and Stop, from fixed reports',
     const out = path.resolve(folder!);
     if (!path.relative(REPO_ROOT, out).startsWith('..')) throw new Error(`Screenshots show this machine's paths; refusing a folder inside the repository: ${out}`);
     fs.mkdirSync(out, { recursive: true });
-    // Fixed reports: nothing here reaches a real team, and the stop is asked, never confirmed.
+    // Fixed reports: nothing here reaches a real workspace, and the stop is asked, never confirmed.
     await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
     for (const [width, height] of [[1440, 900], [360, 1200]] as const) {
       await page.setViewportSize({ width, height });
       await openTower(page);
-      await showSiteTab(page, 'Teams');
+      await showSiteTab(page, 'Workspaces');
       await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
       await addButton(page).click();
       await addField(page).fill('~/Development/new-project');
       await page.waitForTimeout(300);
-      await page.screenshot({ path: path.join(out, `teams-${width}-add-form.png`) });
+      await page.screenshot({ path: path.join(out, `workspaces-${width}-add-form.png`) });
       await page.keyboard.press('Escape');
       const codev = treeRow(page, 'codev');
       await codev.getByRole('button', { name: 'Stop codev' }).click();
       await expect(stopQuestion(codev, 'codev')).toBeVisible();
       await page.waitForTimeout(300);
-      await page.screenshot({ path: path.join(out, `teams-${width}-stop-question.png`) });
+      await page.screenshot({ path: path.join(out, `workspaces-${width}-stop-question.png`) });
       await page.keyboard.press('Escape');
     }
   });
@@ -1207,11 +1269,18 @@ async function focusInDecision(page: Page, ref: string): Promise<boolean> {
 }
 
 test.describe('Issue #2060 — the Overview, from fixed reports', () => {
-  test('three blocks from the same reads as the tabs; each heading, and Machine details, switches to its tab', async ({ page, context }) => {
-    await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
+  test('four blocks from the same reads as the tabs, in the owner\'s order; each heading, and Machine details, switches to its tab', async ({ page, context }) => {
+    await serveFixture(page, context, {
+      agents: agentsFixture(),
+      decisions: decisionsFixture(),
+      minutes: { codev: 108, 'shop-api': 36 },
+      tokens: { codev: 18_400_000, 'shop-api': 4_100_000, 'docs-site': 920_000 },
+    });
     await openTower(page);
     await expect(siteTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#site-tabs [role="tab"]')).toHaveText(['Overview', 'Decisions 3', 'Teams 1 asking', 'Machine'], { timeout: 15_000 });
+    await expect(page.locator('#site-tabs [role="tab"]')).toHaveText(['Overview', 'Decisions 3', 'Workspaces 1 asking', 'Machine'], { timeout: 15_000 });
+    // Spec 2093 R0: Machine, then Decisions, then Harnesses, then Workspaces.
+    await expect(panel(page, 'overview').getByRole('region')).toHaveText([/^Machine/, /^Decisions · 3 open/, /^Harnesses/, /^Workspaces · 4 running/]);
 
     const decisions = overviewBlock(page, 'Decisions');
     await expect(decisions).toHaveAccessibleName('Decisions · 3 open');
@@ -1220,19 +1289,29 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await expect(overviewLine(decisions, 'codev › review-7')).toContainText('Which of two caching designs for the overview read?');
     await expect(overviewLine(decisions, 'codev › review-7')).toContainText('1 d');
 
-    const teams = overviewBlock(page, 'Teams');
-    await expect(teams).toHaveAccessibleName('Teams · 4 running · 3 stopped');
-    await expect(askingLines(teams)).toHaveCount(1);
-    await expect(teams.getByRole('listitem')).toHaveText([
+    const workspaces = overviewBlock(page, 'Workspaces');
+    // Spec 2093 R3: the running count only; three are stopped, and the block never says so.
+    await expect(workspaces).toHaveAccessibleName('Workspaces · 4 running');
+    await expect(workspaces).not.toContainText(/stopped|old-api|blog|infra/i);
+    await expect(askingLines(workspaces)).toHaveCount(1);
+    await expect(workspaces.getByRole('listitem')).toHaveText([
       /^docs-site › main.*at a permission prompt: Bash npm run deploy:preview · 4 min/,
-      // main and air-2044 working; review, aspir-2045 (at its gate), bugfix-2039, aspir-1990 and
-      // pir-1980 idle; the exited and the finished builders are neither.
-      /^codev.*2 decisions.*2 working · 5 idle/,
-      /^shop-api.*1 decision/,
-      /^docs-site.*1 asking/,
-      /^mobile-app.*1 idle/,
-      '3 stopped',
     ]);
+    const table = workspaceTable(workspaces);
+    await expect(table.getByRole('columnheader')).toHaveText(['Workspace', 'Agents', 'Tokens · 24 h', 'Your time']);
+    await expect(table.locator('tbody tr')).toHaveText([
+      // main and review; aspir-2045, air-2044, bugfix-2039, aspir-1990 and pir-1980 (under the
+      // architect that is not running); main and air-2044 working. The finished spir-2010 and
+      // bugfix-2001, and the exited aspir-2033, are left out.
+      /^codev.*2 decisions.*2 architects · 5 builders · 2 working18\.4M1 h 48 min$/,
+      /^shop-api.*1 decision.*1 builder4\.1M36 min$/,
+      /^docs-site.*1 asking.*1 architect920K0 min$/,
+      /^mobile-app.*1 architect00 min$/,
+    ], { timeout: 15_000 });
+    await expect(table.locator('tfoot tr')).toHaveText(/^All23\.4M2 h 24 min$/);
+    await expect(workspaces.locator('.codev-site-overview__table-note')).toHaveText(
+      /^Tokens from Claude and Codex session records, as of .+\. Gemini keeps no session records Codev can read\. Your time is an estimate, in 6-minute blocks/,
+    );
     await expect(overviewBlock(page, 'Machine')).toContainText('Machine details', { timeout: 15_000 });
     // Nothing of the Decisions card, the tree or the footer is on the Overview.
     await expect(panel(page, 'overview').getByRole('treegrid')).toHaveCount(0);
@@ -1241,10 +1320,11 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     // control: no Dashboard or IDE link, no button.
     await expect(panel(page, 'overview').getByRole('button')).toHaveCount(0);
     const hrefs = await panel(page, 'overview').getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+    // The Harnesses heading (Spec 2093) leads to Machine; its rows are not links.
     expect(hrefs).toHaveLength(13);
     for (const href of hrefs) expect(href).toMatch(/^#site-tab-panel-(decisions|workspaces|machine)$/);
 
-    for (const [heading, tab] of [['Decisions', 'Decisions'], ['Teams', 'Teams'], ['Machine', 'Machine']] as const) {
+    for (const [heading, tab] of [['Decisions', 'Decisions'], ['Harnesses', 'Machine'], ['Workspaces', 'Workspaces'], ['Machine', 'Machine']] as const) {
       await showSiteTab(page, 'Overview');
       await overviewBlock(page, heading).getByRole('heading').getByRole('link').click();
       await expect(siteTab(page, tab)).toHaveAttribute('aria-selected', 'true');
@@ -1282,27 +1362,28 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await expect(siteTab(page, 'Decisions')).toHaveAttribute('aria-selected', 'true');
   });
 
-  test('an asking line, by keyboard, lands on the Teams tab at the agent: its team and architect opened for the visit, the row in view and focused; the remembered expansion is kept', async ({ page, context }) => {
+  test('an asking line, by keyboard, lands on the Workspaces tab at the agent: its workspace and architect opened for the visit, the row in view and focused; the remembered expansion is kept', async ({ page, context }) => {
     const fixture = { agents: agentsFixture('asking'), decisions: decisionsFixture() };
     await serveFixture(page, context, fixture);
     await page.setViewportSize({ width: 1280, height: 520 });
     await openTower(page);
-    // The person closes codev on the Teams tab: remembered closed.
-    await showSiteTab(page, 'Teams');
+    // The person closes codev on the Workspaces tab: remembered closed.
+    await showSiteTab(page, 'Workspaces');
     await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
     await treeRow(page, 'codev').locator('.codev-site-chevron').click();
     await expect(treeRow(page, 'codev')).toHaveAttribute('aria-expanded', 'false');
 
     // The Overview's rows are ordinary links in tab order: Tab from the block's heading reaches the line.
     await showSiteTab(page, 'Overview');
-    const teams = overviewBlock(page, 'Teams');
-    await expect(teams.getByRole('listitem')).toHaveCount(7);
-    await teams.getByRole('heading').getByRole('link').focus();
+    const workspaces = overviewBlock(page, 'Workspaces');
+    await expect(askingLines(workspaces)).toHaveCount(2);
+    await expect(workspaceTable(workspaces).locator('tbody tr')).toHaveCount(4);
+    await workspaces.getByRole('heading').getByRole('link').focus();
     await page.keyboard.press('Tab');
-    await expect(overviewLine(teams, 'codev › air-2044')).toBeFocused();
+    await expect(overviewLine(workspaces, 'codev › air-2044')).toBeFocused();
     await page.keyboard.press('Enter');
 
-    await expect(siteTab(page, 'Teams')).toHaveAttribute('aria-selected', 'true');
+    await expect(siteTab(page, 'Workspaces')).toHaveAttribute('aria-selected', 'true');
     await expect(treeRow(page, 'codev')).toHaveAttribute('aria-expanded', 'true');
     await expect(treeRow(page, 'main')).toHaveAttribute('aria-expanded', 'true');
     await expect(treeRow(page, 'air-2044')).toBeInViewport();
@@ -1310,20 +1391,20 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
 
     // The visit ends with another tab: codev is as the person left it.
     await showSiteTab(page, 'Machine');
-    await showSiteTab(page, 'Teams');
+    await showSiteTab(page, 'Workspaces');
     await expect(treeRow(page, 'codev')).toHaveAttribute('aria-expanded', 'false');
   });
 
-  test('a team line opens its team, in view and focused; a filter that hides it is cleared, one that shows it is kept; the stopped line opens the stopped group, clearing a filter that hides it', async ({ page, context }) => {
+  test('a workspace\'s table row opens its workspace, in view and focused; a filter that hides it is cleared, one that shows it is kept', async ({ page, context }) => {
     await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
     await page.setViewportSize({ width: 1280, height: 520 });
     await openTower(page);
-    const teams = overviewBlock(page, 'Teams');
-    await expect(teams.getByRole('listitem')).toHaveCount(6, { timeout: 15_000 });
+    const workspaces = overviewBlock(page, 'Workspaces');
+    await expect(workspaceTable(workspaces).locator('tbody tr')).toHaveCount(4, { timeout: 15_000 });
 
-    // mobile-app is closed by default (idle two days); its line opens it.
-    await teamLine(teams, 'mobile-app').click();
-    await expect(siteTab(page, 'Teams')).toHaveAttribute('aria-selected', 'true');
+    // mobile-app is closed by default (idle two days); its row opens it.
+    await workspaceLink(workspaces, 'mobile-app').click();
+    await expect(siteTab(page, 'Workspaces')).toHaveAttribute('aria-selected', 'true');
     await expect(treeRow(page, 'mobile-app')).toHaveAttribute('aria-expanded', 'true');
     await expect(treeRow(page, 'mobile-app')).toBeInViewport();
     await expect.poll(() => focusedRow(page)).toBe('mobile-app');
@@ -1334,7 +1415,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     // docs-site is open (its architect is asking).
     await expect.poll(() => rowNames(page)).toEqual(['docs-site', 'main']);
     await showSiteTab(page, 'Overview');
-    await teamLine(teams, 'docs-site').click();
+    await workspaceLink(workspaces, 'docs-site').click();
     await expect.poll(() => focusedRow(page)).toBe('docs-site');
     await expect(filter).toHaveValue('docs');
 
@@ -1342,22 +1423,10 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await filter.fill('2039');
     await expect.poll(() => rowNames(page)).toEqual(['codev', 'main', 'bugfix-2039']);
     await showSiteTab(page, 'Overview');
-    await teamLine(teams, 'shop-api').click();
+    await workspaceLink(workspaces, 'shop-api').click();
     await expect(filter).toHaveValue('');
     await expect.poll(() => focusedRow(page)).toBe('shop-api');
     await expect(treeRow(page, 'shop-api')).toBeInViewport();
-
-    // The stopped line, under a filter that hides every stopped team: the filter is cleared, and the
-    // group is open, in view and focused.
-    await filter.fill('docs');
-    await expect.poll(() => rowNames(page)).toEqual(['docs-site', 'main']);
-    await showSiteTab(page, 'Overview');
-    await overviewLine(teams, '3 stopped').click();
-    await expect(filter).toHaveValue('');
-    await expect(treeRow(page, 'Stopped teams · 3')).toHaveAttribute('aria-expanded', 'true');
-    await expect(treeRow(page, 'old-api')).toBeVisible();
-    await expect(treeRow(page, 'Stopped teams · 3')).toBeInViewport();
-    await expect.poll(() => focusedRow(page)).toBe('Stopped teams · 3');
   });
 
   test('the tab labels carry the open decisions and the asking agents, and drop them on a live update', async ({ page, context }) => {
@@ -1365,16 +1434,16 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await serveFixture(page, context, fixture);
     await openTower(page);
     await expect(siteTab(page, 'Decisions')).toHaveText('Decisions 3', { timeout: 15_000 });
-    await expect(siteTab(page, 'Teams')).toHaveText('Teams 1 asking');
+    await expect(siteTab(page, 'Workspaces')).toHaveText('Workspaces 1 asking');
 
     fixture.agents = agentsFixture('asking');
     await nudge(page);
-    await expect(siteTab(page, 'Teams')).toHaveText('Teams 2 asking', { timeout: 10_000 });
-    await expect(askingLines(overviewBlock(page, 'Teams'))).toHaveCount(2);
+    await expect(siteTab(page, 'Workspaces')).toHaveText('Workspaces 2 asking', { timeout: 10_000 });
+    await expect(askingLines(overviewBlock(page, 'Workspaces'))).toHaveCount(2);
 
     fixture.agents = nobodyAsking();
     await nudge(page);
-    await expect(siteTab(page, 'Teams')).toHaveText('Teams', { timeout: 10_000 });
+    await expect(siteTab(page, 'Workspaces')).toHaveText('Workspaces', { timeout: 10_000 });
 
     // The decisions read (every 2 s on the Overview): none open, no number.
     fixture.decisions = { ...decisionsFixture(), workspaces: decisionsFixture().workspaces.map((ws) => ({ ...ws, open: { ...ws.open!, items: [] } })) };
@@ -1383,7 +1452,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await expect(overviewBlock(page, 'Decisions')).toContainText('No decisions are open.');
   });
 
-  test('the decisions read runs while Overview or Decisions is shown, and not on Teams or Machine (R4)', async ({ page, context }) => {
+  test('the decisions read runs while Overview or Decisions is shown, and not on Workspaces or Machine (R4)', async ({ page, context }) => {
     await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
     const reads: number[] = [];
     page.on('request', (request) => {
@@ -1398,7 +1467,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
       return reads.length - before;
     };
     expect(await during(5_000), 'on Overview').toBeGreaterThanOrEqual(2);
-    for (const tab of ['Teams', 'Machine'] as const) {
+    for (const tab of ['Workspaces', 'Machine'] as const) {
       await showSiteTab(page, tab);
       // A read already under way may still land.
       await page.waitForTimeout(500);
@@ -1417,7 +1486,7 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
   test('Add and Stop work through the prefix: each posts under it, and the tree follows (#2061)', async ({ page }) => {
     await recordViolations(page);
     await openTower(page, STAND_IN.base);
-    await showSiteTab(page, 'Teams');
+    await showSiteTab(page, 'Workspaces');
     await expect(workspaceRow(page, 'site-alpha')).toBeVisible({ timeout: 15_000 });
     await addButton(page).click();
     await addField(page).fill(EPSILON);

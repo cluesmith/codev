@@ -20,17 +20,17 @@ const ENCODED_PATH = toBase64URL(WORKSPACE_PATH);
 const WORKSPACE_NAME = path.basename(WORKSPACE_PATH);
 
 /**
- * The workspace's row in the Teams tab's tree (Spec 2045: Home's cards are gone; Issue #2060: the
- * tree is on its own tab), named by the workspace. Select the Teams tab first ({@link showTeams}).
+ * The workspace's row in the Workspaces tab's tree (Spec 2045: Home's cards are gone; Issue #2060: the
+ * tree is on its own tab), named by the workspace. Select the Workspaces tab first ({@link showWorkspaces}).
  */
 function workspaceRow(page: Page) {
-  return page.getByRole('treegrid', { name: 'Teams' }).getByRole('row', { name: WORKSPACE_NAME, exact: true })
+  return page.getByRole('treegrid', { name: 'Workspaces' }).getByRole('row', { name: WORKSPACE_NAME, exact: true })
     .filter({ has: page.locator('.codev-site-row--workspace') });
 }
 
-/** Select the Tower page's Teams tab, where the tree is. */
-async function showTeams(page: Page): Promise<void> {
-  await page.getByRole('tab', { name: /^Teams\b/ }).click();
+/** Select the Tower page's Workspaces tab, where the tree is. */
+async function showWorkspaces(page: Page): Promise<void> {
+  await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
 }
 
 test.describe('Tower Desktop', () => {
@@ -42,8 +42,8 @@ test.describe('Tower Desktop', () => {
     const header = page.locator('h1');
     await expect(header).toContainText('Control Tower');
 
-    // The running workspace: a row of the Teams tab's tree, named by its directory's basename.
-    await showTeams(page);
+    // The running workspace: a row of the Workspaces tab's tree, named by its directory's basename.
+    await showWorkspaces(page);
     await expect(workspaceRow(page)).toBeVisible({ timeout: 10_000 });
   });
 
@@ -116,7 +116,7 @@ test.describe('Tower Mobile', () => {
     await expect(header).toContainText('Control Tower');
 
     // The workspace's row, in the tabs the narrow page shows first.
-    await showTeams(page);
+    await showWorkspaces(page);
     await expect(workspaceRow(page)).toBeVisible({ timeout: 10_000 });
   });
 

@@ -59,7 +59,7 @@ const AGENT_FIELDS = Object.keys({
   kind: true, id: true, name: true, spawnedByArchitect: true,
 } satisfies Record<keyof SiteAgent, true>).sort();
 const HARNESS_FIELDS = Object.keys({
-  name: true, installed: true, signedIn: true, reason: true, checkedAt: true, error: true,
+  name: true, installed: true, signedIn: true, plan: null, reason: true, checkedAt: true, error: true,
 } satisfies Record<keyof SiteHarness, true>).sort();
 
 const TOKEN = 'placeholder-token-not-a-credential';
@@ -71,9 +71,9 @@ const SITE_MANAGER: SiteManagerState = {
 };
 
 const HARNESSES: SiteHarness[] = [
-  { name: 'claude', installed: true, signedIn: true, reason: null, checkedAt: '2026-12-02T00:00:00.000Z', error: null },
-  { name: 'codex', installed: true, signedIn: false, reason: 'auth error', checkedAt: '2026-12-02T00:00:00.000Z', error: null },
-  { name: 'opencode', installed: false, signedIn: null, reason: 'not installed', checkedAt: '2026-12-02T00:00:00.000Z', error: null },
+  { name: 'claude', installed: true, signedIn: true, plan: null, reason: null, checkedAt: '2026-12-02T00:00:00.000Z', error: null },
+  { name: 'codex', installed: true, signedIn: false, plan: null, reason: 'auth error', checkedAt: '2026-12-02T00:00:00.000Z', error: null },
+  { name: 'opencode', installed: false, signedIn: null, plan: null, reason: 'not installed', checkedAt: '2026-12-02T00:00:00.000Z', error: null },
 ];
 
 let dir: string;

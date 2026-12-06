@@ -157,7 +157,38 @@ function buildRow(input: EnqueueInput, now: number): DbMailbox {
 export function enqueue(db: Database.Database, input: EnqueueInput, now: number = Date.now()): DbMailbox {
   const row = buildRow(input, now);
   db.prepare(INSERT_SQL).run(row);
+  notifyLocalEnqueue({ fromAgent: row.from_agent, workspacePath: row.workspace_path, at: now });
   return row;
+}
+
+/** A local message just persisted (Spec 2093 R4): who sent it, the recipient's scope, and when. */
+export interface LocalEnqueueEvent {
+  fromAgent: string | null;
+  workspacePath: MailScope;
+  /** Epoch ms. */
+  at: number;
+}
+
+let localEnqueueObserver: ((event: LocalEnqueueEvent) => void) | null = null;
+
+/**
+ * Spec 2093 (R4): the observer told of each local message {@link enqueue} persists, once, after its
+ * row is written; null to stop. Every accepted local message passes through `enqueue` exactly once
+ * and a refused one never does, so this is where the owner's messages through a UI are counted. An
+ * observer that throws is logged and never refuses or loses the message. (The one caller inside a
+ * transaction is {@link supersede}, cron's, whose sender is never counted.)
+ */
+export function setLocalEnqueueObserver(observer: ((event: LocalEnqueueEvent) => void) | null): void {
+  localEnqueueObserver = observer;
+}
+
+function notifyLocalEnqueue(event: LocalEnqueueEvent): void {
+  if (localEnqueueObserver === null) return;
+  try {
+    localEnqueueObserver(event);
+  } catch (err) {
+    console.error(`[mailbox] enqueue observer failed: ${(err as Error).message}`);
+  }
 }
 
 // ---------------------------------------------------------------------------

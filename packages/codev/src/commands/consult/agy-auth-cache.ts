@@ -150,9 +150,9 @@ function currentAgyAuthMtime(): number | null {
   return newest;
 }
 
-function readEntry(): AgyAuthCacheEntry | null {
+function readEntry(file = cacheFilePath()): AgyAuthCacheEntry | null {
   try {
-    const parsed = JSON.parse(fs.readFileSync(cacheFilePath(), 'utf-8')) as unknown;
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf-8')) as unknown;
     if (!parsed || typeof parsed !== 'object') return null;
     const e = parsed as Partial<AgyAuthCacheEntry>;
     if (e.state !== 'auth' && e.state !== 'unauth') return null;
@@ -186,6 +186,26 @@ export function checkCachedAgyAuth(agyBinPath: string): AgyAuthState | null {
   // Credentials moved under us → someone signed in (or out); re-probe.
   if (entry.agyAuthMtime !== currentAgyAuthMtime()) return null;
   return entry.state;
+}
+
+/** A recorded verdict and when it was probed (epoch ms). */
+export interface AgyAuthVerdict {
+  state: AgyAuthState;
+  checkedAt: number;
+}
+
+/**
+ * Spec 2093 (R7d, R8): the verdict recorded in `<cacheDir>/agy-auth.json` for `agyBinPath`, whatever
+ * its age; null when there is none, or it is for another binary. Read only: it never probes, locks
+ * or writes. Tower reads it to know whether agy is signed in before it runs `agy usage`, and shows
+ * its age, so it applies neither the TTL nor the credential-mtime check, and it takes the directory
+ * as an argument rather than consulting `agyAuthCacheDisabled()`: the caller names the cache it
+ * means (a test's fixture home, or {@link agyAuthCacheDir} in production).
+ */
+export function readAgyAuthVerdict(cacheDir: string, agyBinPath: string): AgyAuthVerdict | null {
+  const entry = readEntry(path.join(cacheDir, 'agy-auth.json'));
+  if (!entry || entry.agyBinPath !== agyBinPath) return null;
+  return { state: entry.state, checkedAt: entry.checkedAt };
 }
 
 /**

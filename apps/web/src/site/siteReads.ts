@@ -1,25 +1,28 @@
 /**
- * Spec 2045 (R4, R8d, R13a): the Site view's two reads, `GET api/site/agents` and
- * `GET api/site/decisions`. Each is coalesced (a read asked for while one runs becomes one more
- * read after it), generation-guarded (an answer that started before a stop, or before a ruling, is
- * dropped) and never overlapping.
+ * Spec 2045 (R4, R8d, R13a), Spec 2093 (R10): the Site view's three reads, `GET api/site/agents`,
+ * `GET api/site/decisions` and `GET api/site/usage`. Each is coalesced (a read asked for while one
+ * runs becomes one more read after it), generation-guarded (an answer that started before a stop, or
+ * before a ruling, is dropped) and never overlapping.
  *
  * - **Agents**: read at start; then on a nudge (an event on the page's one stream), at most once
  *   per second however many nudges arrive: a nudge after a quiet second reads at once, those
  *   within the second read once on its trailing edge; and every 15 s as a backstop.
  * - **Decisions**: every 2 s (the Decisions tab's cadence), only while Overview or Decisions is shown and the
  *   page is visible; at once when either becomes true again, and at once after a ruling.
+ * - **Usage** (Spec 2093): every 60 s, only while Overview is shown and the page is visible; at once
+ *   when both become true again. Never otherwise.
  * - **Failures** (R13a): a failed read keeps the last good data, with its time and the reason; the
  *   first read failing leaves no data and the reason. Tower being unreachable (the latest read of
- *   either kind could not reach it) is reported once, not per read.
+ *   any kind could not reach it) is reported once, not per read. A read Tower does not have (404:
+ *   the usage read, on a Tower older than the page) is `absent`.
  *
  * Requests carry the pane's own key header (`getAuthHeaders` from the pane's `lib/api.ts`). Fetch,
  * timers, the clock and the page's visibility are injected, so this is tested without a browser.
  */
 
-import type { SiteAgentsReport, SiteDecisionsReport } from '@cluesmith/codev-types';
+import type { SiteAgentsReport, SiteDecisionsReport, SiteUsageReport } from '@cluesmith/codev-types';
 import { DECISIONS_POLL_MS } from '@cluesmith/codev-workspace-views';
-import { isSiteAgentsReport, isSiteDecisionsReport } from './reportShapes.js';
+import { isSiteAgentsReport, isSiteDecisionsReport, isSiteUsageReport } from './reportShapes.js';
 
 /** At most one agents read per this long, however many nudges arrive. */
 export const AGENTS_MIN_INTERVAL_MS = 1000;
@@ -27,11 +30,20 @@ export const AGENTS_MIN_INTERVAL_MS = 1000;
 export const AGENTS_BACKSTOP_MS = 15_000;
 /** The decisions read's cadence while shown: the Decisions tab's own. */
 export { DECISIONS_POLL_MS };
+/** The usage read's cadence while the Overview is shown: Tower samples the machine once a minute. */
+export const USAGE_POLL_MS = 60_000;
 /** A read with no complete answer by then has failed. */
 export const READ_TIMEOUT_MS = 10_000;
 
-/** `unreachable`: no answer (a network failure, a timeout); `refused`: Tower answered an error; `malformed`: not the contract. */
-export type ReadFailureKind = 'unreachable' | 'refused' | 'malformed';
+/**
+ * `unreachable`: no answer (a network failure, a timeout); `refused`: Tower answered an error;
+ * `malformed`: not the contract; `absent`: Tower has no such read (a 404 to the usage read: a Tower
+ * older than the page, as when a page is left open across a downgrade).
+ */
+export type ReadFailureKind = 'unreachable' | 'refused' | 'malformed' | 'absent';
+
+/** What an `absent` read says. */
+export const ABSENT_READ_REASON = "not available on this Tower's version";
 
 export interface ReadFailure {
   kind: ReadFailureKind;
@@ -53,7 +65,9 @@ export interface ReadSnapshot<T> {
 export interface SiteReadsState {
   agents: ReadSnapshot<SiteAgentsReport>;
   decisions: ReadSnapshot<SiteDecisionsReport>;
-  /** Set when the latest read of either kind could not reach Tower: said once, not per read. */
+  /** Spec 2093: the machine's load over 24 h and the owner's usage. */
+  usage: ReadSnapshot<SiteUsageReport>;
+  /** Set when the latest read of any kind could not reach Tower: said once, not per read. */
   unreachable: ReadFailure | null;
 }
 
@@ -96,6 +110,8 @@ export interface SiteReads {
   readAgentsAgain(): Promise<ReadSnapshot<SiteAgentsReport>>;
   /** Whether a tab showing the open decisions (Overview or Decisions) is shown: the decisions read runs only while one is and the page is visible. */
   setSiteShown(shown: boolean): void;
+  /** Spec 2093: whether the Overview is shown: the usage read runs only while it is and the page is visible. */
+  setOverviewShown(shown: boolean): void;
   /** A ruling was written: read the decisions at once, dropping any answer that started before it. */
   decisionsChanged(): void;
 }
@@ -128,7 +144,7 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
   const timers = deps.timers ?? globalTimers;
   const visibility = deps.visibility ?? documentVisibility;
 
-  let state: SiteReadsState = { agents: EMPTY, decisions: EMPTY, unreachable: null };
+  let state: SiteReadsState = { agents: EMPTY, decisions: EMPTY, usage: EMPTY, unreachable: null };
   const listeners = new Set<() => void>();
   let running = false;
   let siteShown = false;
@@ -146,6 +162,7 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
     path: string,
     isValid: (body: unknown) => body is T,
     controller = new AbortController(),
+    absentOn404 = false,
   ): Promise<ReadResult<T>> {
     inFlight.add(controller);
     const timeout = timers.setTimeout(() => controller.abort(), READ_TIMEOUT_MS);
@@ -160,6 +177,7 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
           reason: controller.signal.aborted ? `Tower did not answer within ${READ_TIMEOUT_MS / 1000} s` : `Tower could not be reached: ${errorMessage(err)}`,
         };
       }
+      if (absentOn404 && response.status === 404) return { ok: false, kind: 'absent', reason: ABSENT_READ_REASON };
       if (!response.ok) return { ok: false, kind: 'refused', reason: `Tower answered ${response.status}` };
       let body: unknown;
       try {
@@ -176,7 +194,7 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
     }
   }
 
-  function applyResult<K extends 'agents' | 'decisions'>(which: K, result: ReadResult<SiteReadsState[K]['data'] & object>) {
+  function applyResult<K extends 'agents' | 'decisions' | 'usage'>(which: K, result: ReadResult<SiteReadsState[K]['data'] & object>) {
     const at = now();
     if (result.ok) {
       setState({ ...state, [which]: { data: result.data, readAt: at, failure: null }, unreachable: null });
@@ -243,56 +261,109 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
     pumpAgents();
   }
 
-  // --- Decisions ------------------------------------------------------------
+  // --- Decisions and usage: read while their tab is shown ------------------
 
-  let decisionsGeneration = 0;
-  /** The decisions read on its way, if any: one at a time. */
-  let decisionsRead: AbortController | null = null;
-  let decisionsWanted = false;
-  let decisionsTimer: unknown = null;
+  /**
+   * A read made at once when its tab is shown (and the page visible), then every `intervalMs` while
+   * both hold, one at a time; never otherwise. An answer on its way when the tab is hidden still
+   * lands; one that began before a `changed()` or a stop is dropped.
+   */
+  function shownRead<K extends 'decisions' | 'usage'>(options: {
+    which: K;
+    path: string;
+    isValid: (body: unknown) => body is NonNullable<SiteReadsState[K]['data']>;
+    intervalMs: number;
+    shown: () => boolean;
+    absentOn404?: boolean;
+  }) {
+    let generation = 0;
+    /** The read on its way, if any: one at a time. */
+    let current: AbortController | null = null;
+    let wanted = false;
+    let timer: unknown = null;
 
-  const decisionsActive = () => running && siteShown && visibility.visible();
+    const active = () => running && options.shown() && visibility.visible();
 
-  function clearDecisionsTimer() {
-    if (decisionsTimer === null) return;
-    timers.clearTimeout(decisionsTimer);
-    decisionsTimer = null;
-  }
+    function clearTimer() {
+      if (timer === null) return;
+      timers.clearTimeout(timer);
+      timer = null;
+    }
 
-  function pumpDecisions() {
-    if (!decisionsActive() || decisionsRead !== null || decisionsTimer !== null || !decisionsWanted) return;
-    void readDecisions();
-  }
+    function pump() {
+      if (!active() || current !== null || timer !== null || !wanted) return;
+      void readOnce();
+    }
 
-  async function readDecisions() {
-    decisionsWanted = false;
-    const controller = new AbortController();
-    decisionsRead = controller;
-    const generation = decisionsGeneration;
-    const result = await read('api/site/decisions', isSiteDecisionsReport, controller);
-    if (decisionsRead === controller) decisionsRead = null;
-    if (generation === decisionsGeneration) {
-      applyResult('decisions', result);
-      if (decisionsActive() && !decisionsWanted) {
-        decisionsTimer = timers.setTimeout(() => {
-          decisionsTimer = null;
-          decisionsWanted = true;
-          pumpDecisions();
-        }, DECISIONS_POLL_MS);
+    async function readOnce() {
+      wanted = false;
+      const controller = new AbortController();
+      current = controller;
+      const started = generation;
+      const result = await read(options.path, options.isValid, controller, options.absentOn404);
+      if (current === controller) current = null;
+      if (started === generation) {
+        applyResult(options.which, result);
+        if (active() && !wanted) {
+          timer = timers.setTimeout(() => {
+            timer = null;
+            wanted = true;
+            pump();
+          }, options.intervalMs);
+        }
       }
+      pump();
     }
-    pumpDecisions();
+
+    return {
+      /** Shown and visible again: read at once; hidden: stop polling (an answer on its way still lands). */
+      activityChanged() {
+        clearTimer();
+        if (active()) {
+          wanted = true;
+          pump();
+        }
+      },
+      /** Read at once, dropping any answer that started before now. */
+      changed() {
+        generation++;
+        clearTimer();
+        // A read on its way began before the change: abort it (its answer would be dropped anyway) so
+        // the read after the change starts now, not when the old one answers or times out.
+        current?.abort();
+        current = null;
+        wanted = true;
+        pump();
+      },
+      stop() {
+        generation++;
+        clearTimer();
+        wanted = false;
+      },
+    };
   }
 
-  /** Shown and visible again: read at once; hidden: stop polling (an answer on its way still lands). */
-  function decisionsActivityChanged() {
-    if (decisionsActive()) {
-      clearDecisionsTimer();
-      decisionsWanted = true;
-      pumpDecisions();
-    } else {
-      clearDecisionsTimer();
-    }
+  const decisions = shownRead({
+    which: 'decisions',
+    path: 'api/site/decisions',
+    isValid: isSiteDecisionsReport,
+    intervalMs: DECISIONS_POLL_MS,
+    shown: () => siteShown,
+  });
+
+  let overviewShown = false;
+  const usage = shownRead({
+    which: 'usage',
+    path: 'api/site/usage',
+    isValid: isSiteUsageReport,
+    intervalMs: USAGE_POLL_MS,
+    shown: () => overviewShown,
+    absentOn404: true,
+  });
+
+  function visibilityChanged() {
+    decisions.activityChanged();
+    usage.activityChanged();
   }
 
   return {
@@ -304,24 +375,23 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
     start() {
       if (running) return;
       running = true;
-      unsubscribeVisibility = visibility.subscribe(decisionsActivityChanged);
+      unsubscribeVisibility = visibility.subscribe(visibilityChanged);
       agentsWanted = true;
       pumpAgents();
-      decisionsActivityChanged();
+      visibilityChanged();
     },
     stop() {
       if (!running) return;
       running = false;
       agentsGeneration++;
-      decisionsGeneration++;
-      for (const handle of [agentsTimer, agentsBackstop, decisionsTimer]) {
+      for (const handle of [agentsTimer, agentsBackstop]) {
         if (handle !== null) timers.clearTimeout(handle);
       }
       agentsTimer = null;
       agentsBackstop = null;
-      decisionsTimer = null;
       agentsWanted = false;
-      decisionsWanted = false;
+      decisions.stop();
+      usage.stop();
       unsubscribeVisibility?.();
       unsubscribeVisibility = null;
       for (const controller of inFlight) controller.abort();
@@ -344,17 +414,15 @@ export function createSiteReads(deps: SiteReadsDeps): SiteReads {
     setSiteShown(shown) {
       if (shown === siteShown) return;
       siteShown = shown;
-      decisionsActivityChanged();
+      decisions.activityChanged();
+    },
+    setOverviewShown(shown) {
+      if (shown === overviewShown) return;
+      overviewShown = shown;
+      usage.activityChanged();
     },
     decisionsChanged() {
-      decisionsGeneration++;
-      clearDecisionsTimer();
-      // A read on its way began before the ruling: abort it (its answer would be dropped anyway) so
-      // the read after the ruling starts now, not when the old one answers or times out.
-      decisionsRead?.abort();
-      decisionsRead = null;
-      decisionsWanted = true;
-      pumpDecisions();
+      decisions.changed();
     },
   };
 }

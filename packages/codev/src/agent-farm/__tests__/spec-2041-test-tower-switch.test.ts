@@ -30,6 +30,7 @@ const GIVES_A_STUB = /CODEV_TOWER_SITE_MANAGER_COMMAND['"]?\]?\s*[:=]/;
 /** Files that match the launch pattern but start no Tower, with the reason. */
 const NOT_LAUNCHERS: Record<string, string> = {
   'packages/codev/src/agent-farm/__tests__/spec-2041-test-tower-switch.test.ts': 'this test: the patterns are its own',
+  'packages/codev/src/agent-farm/__tests__/spec-2093-playwright-isolation.test.ts': "reads the Playwright configs' text; starts no Tower",
 };
 
 function walk(dir: string, accept: (file: string) => boolean, out: string[] = []): string[] {

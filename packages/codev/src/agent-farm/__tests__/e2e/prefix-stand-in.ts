@@ -16,7 +16,10 @@
  *   not a loopback name.
  *
  * It adds no key. The cloud's tunnel stamps one on each request it carries; this stand-in does
- * not, so every request the page makes must carry its own, which is the stricter case. The one
+ * not, so every request the page makes must carry its own, which is the stricter case. With
+ * `tunnelMarker` it stamps the tunnel client's other mark, `x-codev-tunnel-proxy: 1`, on every
+ * request and upgrade it passes on (any copy the browser sent removed first), so Tower treats them
+ * as it treats the tunnel's (Spec 2093, test scenario 17). The one
  * route that needs the tunnel's stamp is `/ide/` (a browser navigation carries no key header, and
  * the local `/ide` cookie is scoped to the root path), so the IDE is not checked through it.
  *
@@ -28,6 +31,9 @@
 import http from 'node:http';
 import net from 'node:net';
 import type { AddressInfo } from 'node:net';
+
+/** The tunnel client's mark on what it carries (`TUNNEL_PROXY_HEADER` in `tunnel-client.ts`). */
+const TUNNEL_MARKER = 'x-codev-tunnel-proxy';
 
 /** What Codev Cloud's proxy allows (spec, Constraints): same origin only, inline scripts, no eval. */
 export const CLOUD_CSP = [
@@ -84,6 +90,8 @@ export interface PrefixStandInOptions {
   tower: string;
   /** The host name the page is addressed by (default `localhost`); it must resolve to loopback. */
   host?: string;
+  /** Stamp the tunnel client's marker on what it passes on, as Codev Cloud's tunnel does (default off). */
+  tunnelMarker?: boolean;
 }
 
 /** Start the stand-in on a free loopback port. */
@@ -113,12 +121,15 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
       res.end('refused by the prefix stand-in');
       return;
     }
+    const headers: http.OutgoingHttpHeaders = { ...req.headers, host: upstreamHost };
+    delete headers[TUNNEL_MARKER];
+    if (options.tunnelMarker) headers[TUNNEL_MARKER] = '1';
     const upstream = http.request({
       host: '127.0.0.1',
       port: options.towerPort,
       method,
       path: target,
-      headers: { ...req.headers, host: upstreamHost },
+      headers,
     }, (answer) => {
       const status = answer.statusCode ?? 502;
       requests.push({ method, path, status });
@@ -166,8 +177,10 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
       const lines = [`${req.method ?? 'GET'} ${target} HTTP/1.1`];
       for (let i = 0; i < req.rawHeaders.length; i += 2) {
         const name = req.rawHeaders[i];
+        if (name.toLowerCase() === TUNNEL_MARKER) continue;
         lines.push(`${name}: ${name.toLowerCase() === 'host' ? upstreamHost : req.rawHeaders[i + 1]}`);
       }
+      if (options.tunnelMarker) lines.push(`${TUNNEL_MARKER}: 1`);
       upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
       if (head.length > 0) upstream.write(head);
       upstream.pipe(client);
