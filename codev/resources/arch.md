@@ -608,17 +608,24 @@ Builders can run in two modes:
 | `worktree` | `--worktree` | Yes | `builder/worktree-{id}` | Soft |
 | `bugfix` | `--issue/-i` | Yes | `builder/bugfix-{id}` | Soft |
 
-#### Cleanup Process
+#### Cleanup Process (Spec 1448)
 
-When cleaning up a builder (`afx cleanup -p 0003`):
+`afx cleanup` removes a builder's worktree and local branch when its lane is finished, for every builder type, and keeps it otherwise. The decision is `lib/cleanup-verdict.ts` (`evaluateCleanup`): read-only, four parts, every failing part named.
 
-1. **Check for uncommitted changes**: Refuses if dirty (unless `--force`)
-2. **Kill PTY session**: Terminal Manager kills node-pty session
-3. **Kill shellper session**: `SessionManager.killSession()` sends SIGTERM, waits 5s, SIGKILL, cleans up socket
-4. **Remove worktree**: `git worktree remove .builders/0003`
-5. **Delete branch**: `git branch -d builder/0003-feature-name`
-6. **Update state**: Remove builder from database
-7. **Prune worktrees**: `git worktree prune`
+1. **The PR is merged.** `--force` waives this part and nothing else.
+2. **Nothing would be lost.** `codev check worktree`'s data checks, through the same code (`assessWorktree`, with no `check.skip`), plus initialized submodules. Spawn's own files (`builder-scaffold.ts`) do not count.
+3. **Nothing uses the worktree.** A process whose working directory or command line is in it (`worktree-users.ts`), or a `cleanup.integrationPaths` entry resolving into it. Cleanup stops the builder's own shellper and orphan shellpers itself; any other terminal blocks. A process table that cannot be read fails closed.
+4. **No hold.** A `git worktree lock`: Codev's hold (`afx hold`, a one-line JSON record naming the setter, `lib/worktree-hold.ts`) or a foreign lock.
+
+Kept: exit 1, every reason printed, nothing changed (the session and the row stay). Finished, in order:
+
+1. Stop the session, then re-check with the same checks, as close to removal as possible.
+2. Copy the keep-list files and spawn's files to `~/.agent-farm/kept/<workspace>/<dir>/`, with a `<dir>.kept.json` record beside the folder.
+3. Delete spawn's files and remove the worktree with non-force `git worktree remove`. On Windows, cleanup removes the directory without following links, then runs `git worktree prune` (Spec 1658).
+4. Delete the local branch at the judged tip.
+5. Verify the removal, then remove the row.
+
+The remote branch is never deleted. A failure after action began exits 2, with the row kept and what remains named. A re-run resumes: it reuses its own kept folder, and when the worktree is already gone it judges the branch alone. `--keep-worktree` stops the session and removes the row only. The worktree then stays reachable through the left-behind fallback (`lib/cleanup-target.ts`: a `.builders/<dir>` worktree with no row). Exit codes: 0 done, 1 kept by the rule, 2 the command failed.
 
 ### Tower Single Daemon Architecture (Spec 0090, decomposed in Spec 0105)
 
@@ -1233,7 +1240,7 @@ Each builder operates in a separate git worktree:
 - **Filesystem isolation**: Different directory per builder
 - **Branch isolation**: Each builder has its own branch
 - **No secret sharing**: Worktrees don't share uncommitted files
-- **Safe cleanup**: Refuses to delete dirty worktrees without `--force`
+- **Safe cleanup**: `afx cleanup` removes a worktree only when its lane is finished and nothing in it would be lost; `--force` waives only the merged-PR check (Spec 1448)
 
 #### DoS Protection
 
@@ -1775,9 +1782,10 @@ afx spawn 3 --protocol spir              # Spawn builder (strict mode, default)
 afx spawn 3 --protocol spir --soft       # Soft mode - AI follows protocol, you verify compliance
 afx spawn 42 --protocol bugfix           # Spawn builder for GitHub issue (BUGFIX protocol)
 afx status                     # Check all agent status
-afx cleanup --project 0003     # Clean up builder (checks for uncommitted work)
-afx cleanup -p 0003 --force    # Force cleanup (lose uncommitted work)
-afx cleanup --issue 42         # Clean up bugfix builder and remote branch
+afx cleanup -p 3               # Remove a finished builder (keeps it, naming why, otherwise)
+afx cleanup -p 3 --force       # Waive only the merged-PR check
+afx cleanup --issue 42         # The same, for a bugfix builder; the remote branch is never deleted
+afx hold 3 --reason "..."      # Keep a worktree through cleanup until afx unhold
 
 # Utilities
 afx util                       # Open a utility shell terminal
@@ -2105,7 +2113,7 @@ hello
 - **One runner, closed allow-list.** Every subprocess goes through `runner.ts`, which receives an argv (never a shell string) and checks every token against `allow-list.ts` before spawning; an unknown subcommand or flag is refused (exit 2), never passed through. Diff-family commands must carry `--no-ext-diff --no-textconv`; `status` only with `--no-optional-locks`; `merge-tree` only with `--write-tree`; `fetch` only in the ref-neutral form (`-c gc.auto=0 -c maintenance.auto=false fetch --no-write-fetch-head --refmap= origin <sha>…`). The only writes are object-store additions (fetched packs, the trial merge's unreachable trees). Live tips come from `ls-remote`; the local `origin/<branch>` is never trusted.
 - **Audited imports.** `__tests__/imports.test.ts` allows each source file in the directory only listed imports: only `runner.ts` may import `child_process` or the forge dispatcher, only `index.ts` imports commander, and each module imported from outside (`agent-farm/lib/keep-list.ts`, `agent-farm/lib/builder-scaffold.ts`, `worktree-write-guard.ts`) is held to its own import list and to read-only `node:fs` names. The auditor is regex-based: a comment containing `from "x"` reads as an import. Stub-`PATH` tests record every `git`/`gh` argv at run time and fail on anything off the list.
 - **Forge concepts.** Only `pr-view` (with optional fields `headRefOid`, `isDraft`, `mergeable`, `mergeStateStatus`, `mergeCommit`, `mergedAt`, `reviewDecision`), `pr-search`, and the two read concepts added for it, `commit-checks` and `workflow-runs`. A preset that cannot supply one makes the dependent check `not run` naming the concept; gitlab and gitea disable the two new ones explicitly so they never fall through to `gh`. A project's own concept override and a user-configured merge driver are trusted, as everywhere in Codev.
-- **One scaffold rule with cleanup.** `agent-farm/lib/builder-scaffold.ts` (`isBuilderScaffold`, `isSpawnMade`) defines what spawn put in a worktree — `.builder-*`, the write guard, `opencode.json`, and each entry spawn linked in from the main checkout (symlink, hard link, or unchanged copy of the same path). `codev check worktree` and `afx cleanup`'s dirty notice both import it; `keep-list.ts` likewise gives both `cleanup.keepIgnored`. Path comparisons go through real paths (`realPath`/`comparablePath`), so a directory spelled differently from git's (symlinked parent, macOS `/var`, Windows 8.3 names) gives the same verdicts.
+- **One scaffold rule with cleanup.** `agent-farm/lib/builder-scaffold.ts` (`isBuilderScaffold`, `isSpawnMade`) defines what spawn put in a worktree — `.builder-*`, the write guard, `opencode.json`, and each entry spawn linked in from the main checkout (symlink, hard link, or unchanged copy of the same path). `codev check worktree` and `afx cleanup`'s verdict both import it; `keep-list.ts` likewise gives both `cleanup.keepIgnored`. Path comparisons go through real paths (`realPath`/`comparablePath`), so a directory spelled differently from git's (symlinked parent, macOS `/var`, Windows 8.3 names) gives the same verdicts.
 - **Output contract.** Verdict first; statuses `ok`/`attention`/`info`/`not-run`/`off`/`skip`, where `not-run` always counts as attention; exit 0 clear, 1 attention, 2 the command failed. `--json` is schema 1 (`report.ts`).
 
 ### 10. Cross-Tower Messaging Through Codev Cloud (Spec 1967)

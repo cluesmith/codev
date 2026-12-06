@@ -243,12 +243,19 @@ export interface CodevConfig {
   };
   cleanup?: {
     /**
-     * #1950 `afx cleanup --keep-ignored`: globs (git pathspec glob syntax, worktree-relative) of
-     * IGNORED files to copy out before a worktree is removed. Replaces the default list
+     * #1950 (every `afx cleanup` since Spec 1448): globs (git pathspec glob syntax, worktree-relative)
+     * of IGNORED files to copy out before a worktree is removed. Replaces the default list
      * (`codev/projects/**`, `codev/state/**`, `.builder-*`, `tmp/**`, `scratch/**`). Untracked
      * files that are not ignored are always kept; dependency and build output never is.
      */
     keepIgnored?: string[];
+    /**
+     * Spec 1448: machine paths that may point into a builder worktree (an OS symlink or
+     * sideload, such as a Stream Deck plugin folder), each absolute or starting with `~/`.
+     * `afx cleanup` resolves each through every symlink, and keeps a worktree any of them
+     * resolves into. A path that does not exist is not a reason.
+     */
+    integrationPaths?: string[];
   };
   dashboard?: {
     frontend?: 'react' | 'legacy';

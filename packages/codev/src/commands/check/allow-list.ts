@@ -166,6 +166,15 @@ const RULES: Record<string, SubcommandRule> = {
     positionals: none,
     globals: (g) => (g.noOptionalLocks ? null : 'status needs the global --no-optional-locks (a plain status may rewrite the index)'),
   },
+  // Spec 1448 (afx cleanup's "initialized submodule" reason), `status` only. A porcelain
+  // command that re-enters git once per submodule, but only to read: the
+  // `submodule.<name>.update = !cmd` hook applies to `update`, never to `status`. No flag is
+  // accepted, so neither `--recursive` nor `--cached`; `--no-optional-locks` reaches the
+  // re-entered git through the environment, so no submodule index is refreshed either.
+  submodule: {
+    positionals: exactly(1, (v) => v === 'status', 'submodule subcommand (only "status")'),
+    globals: (g) => (g.noOptionalLocks ? null : 'submodule status needs the global --no-optional-locks (it may refresh a submodule index)'),
+  },
   'merge-tree': {
     flags: ['--write-tree', '--name-only', '--no-messages', '-z'],
     required: ['--write-tree'],

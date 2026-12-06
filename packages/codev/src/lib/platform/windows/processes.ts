@@ -13,6 +13,7 @@ import { windowsCensus } from './process-census.js';
 import { getWindowsProcessesOnPort, getWindowsProcessesOnPortAsync } from './port-query.js';
 import { killWindowsTree, waitForWindowsTreeExit } from './process-tree.js';
 import type { Processes, StartTimeLookup } from '../processes.js';
+import { withTimeLimit } from '../time-limit.js';
 
 /**
  * A start-time lookup answered from an existing census snapshot's creation
@@ -31,6 +32,17 @@ export const windowsProcesses: Processes = Object.freeze<Processes>({
   census(read) {
     // Rejects on failure: the census is load-bearing for teardown and the sweeps.
     return windowsCensus(read);
+  },
+
+  strictCensus(timeoutMs) {
+    // The census already rejects on failure; read it fresh, within the caller's limit.
+    return withTimeLimit(windowsCensus({ fresh: true }), timeoutMs);
+  },
+
+  workingDirectories() {
+    // Windows does not expose another process's working directory without native code
+    // (Spec 1448): cleanup relies on command lines and Codev-recorded terminals there.
+    return Promise.resolve({ supported: false });
   },
 
   startTime() {

@@ -231,7 +231,7 @@ All actions are also reachable via the Command Palette (`Cmd/Ctrl+Shift+P`):
 | Codev: Open Builder Terminal | Pick a builder |
 | Codev: New Shell | Create a persistent shell terminal |
 | Codev: Spawn Builder | Issue number + protocol (SPIR / ASPIR / AIR / BUGFIX / PIR / …) + optional branch |
-| Codev: Cleanup Builder | Remove a completed builder's worktree |
+| Codev: Cleanup Builder | Remove a finished builder's worktree and local branch; when `afx cleanup` keeps it, a warning names every reason |
 | Codev: Refresh Overview / Refresh People | Manually refresh sidebar data |
 | Codev: Reconnect to Tower | Re-establish the WebSocket if Tower drops |
 | Codev: Connect / Disconnect Tunnel | Cloud tunnel for remote access |

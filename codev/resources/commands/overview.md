@@ -67,7 +67,8 @@ See [codev.md](codev.md) for full documentation.
 | `afx status` | Show status of all agents |
 | `afx site` | How the machine stands: load, memory, disk, workspaces, harnesses |
 | `afx manager` | The Site Manager, the machine's own agent: status, attach, start, stop, restart |
-| `afx cleanup` | Clean up a builder worktree (`--keep-ignored` copies its untracked and kept ignored files out first) |
+| `afx cleanup` | Remove a finished builder's worktree and local branch, or keep them and name every reason |
+| `afx hold` / `afx unhold` | Record, or lift, that a builder worktree is in use, so cleanup keeps it |
 | `afx send` | Send instructions to a builder (`--message-file`, opt-in `--exit-code`, safe `--retry`) |
 | `afx inbox` | List/show/release/dismiss held (undelivered) messages |
 | `afx peer` | Messaging between your own Towers through Codev Cloud: the switch, grants, your other Towers |

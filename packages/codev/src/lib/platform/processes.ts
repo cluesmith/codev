@@ -59,9 +59,26 @@ export interface CensusReadOptions {
 /** Looks up a process's start time (epoch ms), or null when it cannot be read. */
 export type StartTimeLookup = (pid: number) => Promise<number | null>;
 
+/**
+ * Each readable process's working directory, keyed by pid (Spec 1448), or that the platform
+ * cannot tell: native Windows does not expose another process's working directory.
+ */
+export type WorkingDirectories = { supported: true; cwds: Map<number, string> } | { supported: false };
+
 export interface Processes {
   /** Snapshot every running process (listProcessCensus). */
   census(read?: CensusReadOptions): Promise<ProcessCensusEntry[]>;
+  /**
+   * Spec 1448: the census, read fresh, that REJECTS on every platform when the table cannot be
+   * read or `timeoutMs` passes, so "could not read" never looks like "no processes". `census()`
+   * keeps its POSIX resolve-`[]`, which Tower's `/health` relies on.
+   */
+  strictCensus(timeoutMs: number): Promise<ProcessCensusEntry[]>;
+  /**
+   * Spec 1448: every readable process's working directory. Processes the user may not inspect
+   * are left out; a table that cannot be read, or a read past `timeoutMs`, rejects.
+   */
+  workingDirectories(timeoutMs: number): Promise<WorkingDirectories>;
   /** A process's start time, epoch ms, or null when it cannot be read (getProcessStartTime). */
   startTime(pid: number): Promise<number | null>;
   /** The start-time source for a sweep over `census` (startTimeLookupFor). */

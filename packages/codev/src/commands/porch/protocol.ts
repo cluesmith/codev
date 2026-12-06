@@ -7,8 +7,9 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { Protocol, ProtocolPhase, BuildConfig, VerifyConfig, OnCompleteConfig, PhaseConsultationConfig, CheckDef, CheckOverrides, ContextRefreshConfig } from './types.js';
+import type { Protocol, ProtocolPhase, BuildConfig, VerifyConfig, OnCompleteConfig, PhaseConsultationConfig, CheckDef, CheckOverrides, ContextRefreshConfig, ProjectState } from './types.js';
 import { resolveCodevFile, getSkeletonDir } from '../../lib/skeleton.js';
+import { getCurrentPlanPhase } from './plan.js';
 
 // ============================================================================
 // Protocol Loading
@@ -495,6 +496,27 @@ export function getPhaseChecks(
 export function getPhaseGate(protocol: Protocol, phaseId: string): string | null {
   const phase = getPhaseConfig(protocol, phaseId);
   return phase?.gate || null;
+}
+
+/** Prefix of the gate `porch.consultation: "parent"` opens in place of consult lanes (#614, #836). */
+export const PHASE_REVIEW_GATE_PREFIX = 'phase-review-';
+
+/**
+ * The architect-review gate for what is being verified now: the plan phase in progress, else the
+ * protocol phase. One spelling for `porch next` (which opens it), `porch approve` and `rollback`.
+ */
+export function phaseReviewGate(planPhaseOrPhase: string): string {
+  return `${PHASE_REVIEW_GATE_PREFIX}${planPhaseOrPhase}`;
+}
+
+/**
+ * The review gate for what is being verified now. `porch next` opens it and `porch done` refuses to
+ * pass it unapproved, so both name it here: from the plan phase in progress in a per-plan-phase
+ * phase, never from a `current_plan_phase` left over from an earlier one.
+ */
+export function currentPhaseReviewGate(protocol: Protocol, state: ProjectState): string {
+  const planPhase = isPhased(protocol, state.phase) ? getCurrentPlanPhase(state.plan_phases) : null;
+  return phaseReviewGate(planPhase?.id ?? state.phase);
 }
 
 /**

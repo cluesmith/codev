@@ -338,12 +338,12 @@ describe('Spec 1951 — check worktree on real worktrees', { timeout: 30_000 }, 
         [
           '  ATTN    ignored       2 keep-list files would be lost: codev/projects/8-x/8-specify-iter1-codex.txt, tmp/notes.md',
           '                        (3 other ignored paths treated as regenerable: codev/projects/8-x/node_modules/, … +2)',
-          '                        → copy them out first, or use `afx cleanup --keep-ignored`',
+          '                        → `afx cleanup` copies them out before it removes the worktree',
         ].join('\n'),
       );
     });
 
-    it('agrees with afx cleanup --keep-ignored: the keep files are the ignored part of what it would keep', async () => {
+    it('agrees with afx cleanup: the keep files are the ignored part of what it would keep', async () => {
       configure();
       const b = withIgnored();
       const saved = { ...process.env };
@@ -403,10 +403,10 @@ describe('Spec 1951 — check worktree on real worktrees', { timeout: 30_000 }, 
       expect(report.removable).toBe('not-removable');
       expect(ignored.status).toBe('attention');
       expect(ignored.summary).toContain(`1 keep-list symlink would be lost: tmp/env -> ${path.join(fx.root, 'outside-secret')} (target missing)`);
-      expect(ignored.summary).toContain('→ copy the symlinks out first (`afx cleanup --keep-ignored` keeps the files, never a link)');
+      expect(ignored.summary).toContain('→ copy the symlinks out first (`afx cleanup` keeps the files, never a link)');
     });
 
-    it.skipIf(isWindows)('keep-list symlinks alone: NOT REMOVABLE, and the hint does not offer --keep-ignored', async () => {
+    it.skipIf(isWindows)('keep-list symlinks alone: NOT REMOVABLE, and the hint does not offer afx cleanup\'s copy', async () => {
       configure({ cleanup: { keepIgnored: ['tmp/**'] } });
       const b = addBuilder(fx, 'spir-8');
       fs.mkdirSync(path.join(fx.root, 'elsewhere'));
@@ -439,7 +439,7 @@ describe('Spec 1951 — check worktree on real worktrees', { timeout: 30_000 }, 
         `  tmp/gone -> ${path.join(fx.root, 'gone')} (target missing)`,
         `  tmp/link -> ${path.join(fx.root, 'elsewhere')}`,
       ]);
-      expect(human).toContain('→ copy them out first (`afx cleanup --keep-ignored` never copies a link)');
+      expect(human).toContain('→ copy them out first (`afx cleanup` never copies a link)');
     });
 
     // A project that keeps '.env*' must not see every worktree it spawns as NOT REMOVABLE.

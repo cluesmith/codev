@@ -237,7 +237,8 @@ afx workspace recover
 # Check worktree status
 git worktree list
 
-# Force cleanup (only if work is committed/pushed)
+# A lane abandoned without a merged PR: --force waives the merged PR only;
+# uncommitted or unpushed work still keeps the worktree
 afx cleanup -p <id> --force
 ```
 

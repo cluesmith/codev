@@ -8,7 +8,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CheckCommandError } from '../report.js';
-import { parseWorktreeList, requireOrigin, resolveRoots } from '../roots.js';
+import { listWorktrees, parseWorktreeList, requireOrigin, resolveRoots } from '../roots.js';
 import { createRunner } from '../runner.js';
 import { loadCheckSettings } from '../settings.js';
 import { createFixture, type Fixture } from './helpers/git-fixture.js';
@@ -97,5 +97,46 @@ describe('Spec 1951 — parseWorktreeList', () => {
   it('reads CRLF output like LF', () => {
     const entries = parseWorktreeList(['worktree /repo', 'HEAD ' + 'a'.repeat(40), 'branch refs/heads/main', '', ''].join('\r\n'));
     expect(entries).toEqual([{ path: path.resolve('/repo'), head: 'a'.repeat(40), branch: 'main', bare: false }]);
+  });
+});
+
+describe('Spec 1448 — parseWorktreeList reads locks and prunable entries', () => {
+  const block = (name: string, ...extra: string[]) =>
+    [`worktree /repo/.builders/${name}`, 'HEAD ' + 'c'.repeat(40), `branch refs/heads/builder/${name}`, ...extra, ''].join('\n');
+  const parsed = (...extra: string[]) => parseWorktreeList(block('x', ...extra))[0];
+
+  it('a lock with no reason is an empty string', () => {
+    expect(parsed('locked').locked).toBe('');
+  });
+
+  it('a plain reason is taken as written', () => {
+    expect(parsed('locked kept for bisect').locked).toBe('kept for bisect');
+  });
+
+  it('a C-quoted reason is unquoted', () => {
+    expect(parsed('locked "say \\"hi\\" caf\\303\\251"').locked).toBe('say "hi" café');
+  });
+
+  it('a quoted reason git could not have written is kept as printed', () => {
+    expect(parsed('locked "bad \\q"').locked).toBe('"bad \\q"');
+  });
+
+  it('prunable is read; an unlocked, unprunable entry carries neither key', () => {
+    expect(parsed('prunable gitdir file points to non-existent location').prunable).toBe(true);
+    const plain = parsed();
+    expect('locked' in plain).toBe(false);
+    expect('prunable' in plain).toBe(false);
+  });
+
+  it('round-trips a reason holding a quote, a backslash, $(…), a backtick and é through real git', async () => {
+    const worktree = fx.addWorktree('spir-2', 'builder/spir-2');
+    const reason = 'say "hi" \\ $(touch PWNED) `touch PWNED2` café';
+    fx.git(fx.main, 'worktree', 'lock', '--reason', reason, worktree);
+    const entries = await listWorktrees(createRunner({ cwd: fx.main, workspaceRoot: fx.main, env: fx.env }));
+    const entry = entries.find((e) => e.path === worktree);
+    expect(entry?.locked).toBe(reason);
+    expect(fs.existsSync(path.join(fx.main, 'PWNED'))).toBe(false);
+    expect(fs.existsSync(path.join(fx.main, 'PWNED2'))).toBe(false);
+    fx.git(fx.main, 'worktree', 'unlock', worktree);
   });
 });
