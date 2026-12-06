@@ -95,3 +95,49 @@ stub CLIs. Also: Gemini's check dispatched in site-status (lib's checkHarness th
 names); the agy verdict reader takes its directory; the `USER via` count moved to one seam, the
 mailbox's `enqueue()`; the 1 h hold after a changed Claude answer; browser scenarios 16–17;
 `codev-web` tests in every phase's acceptance; timers unref'd.
+
+## 2026-12-06: State saved for a machine shutdown (resume from here)
+
+**Where it stands.** Porch phase `plan`, gate `plan-approval` **requested, not approved**. The
+architect (main) did the gate check and left the decision to the owner. Branch `builder/spir-2093`
+is pushed at `01bcdffd7` (the docs-only wording fix the architect asked for). Nothing else is
+committed or uncommitted besides this entry. No background job, consult or server is running. No
+PR is open yet.
+
+**What is waiting on others.**
+- The owner's word on `plan-approval`, relayed by the architect. Only then run
+  `porch approve 2093 plan-approval --a-human-explicitly-approved-this`, then `porch next 2093`.
+- The architect will say when PR #2094 (the #836 fix: porch cannot advance past a plan phase
+  with reviews off) is installed. It is merged (`23ff8d40e`) but not installed.
+- Open with the architect, unanswered: whether to rewrite the branch's history (commits
+  `3bb959da7` and `f363b099a` still word the machine facts specifically). Leave it alone unless
+  told.
+
+**Next, once approved.** Implement Phase 1 of the plan: the "Workspaces" noun, block order
+Machine → Decisions → (Harnesses later) → Workspaces, and the Agents table. **Message the
+architect before Phase 1 ends** (the #836 note). Never `porch skip-phase` without the owner's
+relayed word. Review trial: no per-phase consults. Commits `[Spec 2093][Phase: phase_N] …`,
+explicit paths only.
+
+**Standing limits (from the owner, via the architect).**
+- Never print, log, store or refresh a token. No further live calls to the Claude usage endpoint
+  or `agy usage` are needed: both shapes are confirmed. Do not run `cswap` with any option that
+  switches accounts.
+- Read-only under `~/.claude` and `~/.codex`. Do not launch the interactive `codex`. Do not
+  touch a live agy agent.
+- No real figure, account, email or path from this machine in the spec, plan, tests,
+  screenshots, PR or issues. Fixtures use `owner@example.com` and made-up numbers.
+- Before the PR: Playwright against a scratch Tower with screenshots; update
+  `docs/releases/v4.0.0-mughal.md` (database 19 → 23, the blocks, "Workspaces"); run the
+  Windows workflow on the branch.
+
+## 2026-12-06: Plan approved
+
+The owner approved `plan-approval` (decision main-140, at plan commit `01bcdffd7`), relayed by
+the architect; `porch approve` run. The approval carries one addition, to be made in the first
+implement commit: a setting that turns the Claude and Gemini quota reads off (on by default),
+named in `.codev/config.json` terms, with what the Harnesses rows show when it is off, a test that
+no credential is read, no call made and no agy run while it is off, and a line in the release
+notes beside the "undocumented" wording. The architect is installing main on this Mac (Tower
+restarts briefly) and will say when the porch fix (PR #2094) is live; if the first coding step is
+done before that, stop and message the architect. No `porch skip-phase`.
