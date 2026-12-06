@@ -16,6 +16,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createStubClaude, STUB_LOGGED_OUT_STATUS, type StubClaude, type StubClaudeOptions } from './helpers/stub-claude.js';
+import { SPAWNING_TEST_TIMEOUT_MS } from './helpers/spawning-test-timeout.js';
+
+// Every test here runs doctor or a harness check over stub CLIs: up to 1.4 s alone, 9 processes
+// for a doctor run (two of them the Node stub claude), past 5 s on a loaded machine (#2076). The
+// hooks get as long, since `afterEach` waits out a run its test left behind.
+vi.setConfig({ testTimeout: SPAWNING_TEST_TIMEOUT_MS, hookTimeout: SPAWNING_TEST_TIMEOUT_MS });
 
 vi.mock('chalk', () => {
   const identity = (s: string) => s;
@@ -90,6 +96,18 @@ function pinClaude(options?: StubClaudeOptions): StubClaude {
   return stub;
 }
 
+/**
+ * The doctor run or harness check under way. A test that times out leaves it running, and it
+ * would go on printing into the next test's capture under the next test's environment (#2076):
+ * `afterEach` waits for it first.
+ */
+let underWay: Promise<unknown> | null = null;
+
+function track<T>(run: Promise<T>): Promise<T> {
+  underWay = run;
+  return run;
+}
+
 /** Doctor's harness section: from "AI CLI Dependencies" to the line before the next section. */
 async function doctorHarnessSection(): Promise<string[]> {
   const lines: string[] = [];
@@ -99,8 +117,7 @@ async function doctorHarnessSection(): Promise<string[]> {
   // Doctor erases each "verifying..." line with a cursor escape on stdout.
   vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
   vi.resetModules();
-  const { doctor } = await import('../commands/doctor.js');
-  await doctor();
+  await track(import('../commands/doctor.js').then(({ doctor }) => doctor()));
   const start = lines.findIndex((line) => line.startsWith('AI CLI Dependencies'));
   const verification = lines.findIndex((line) => line.startsWith('AI Model Verification'));
   expect(start).toBeGreaterThanOrEqual(0);
@@ -131,7 +148,11 @@ beforeEach(() => {
   delete process.env.ANTHROPIC_AUTH_TOKEN;
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // A run its test outlived ends here, before anything it uses is restored; a failure of it is
+  // its own test's, already reported.
+  await underWay?.catch(() => {});
+  underWay = null;
   process.chdir(originalCwd);
   for (const key of SAVED_ENV) {
     if (savedEnv[key] === undefined) delete process.env[key];
@@ -219,8 +240,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — doctor\'s harness s
 
 describe.skipIf(process.platform === 'win32')('Spec 2041 — Tower reads the same checks as installed and signed in', () => {
   async function check(name: 'claude' | 'codex' | 'opencode', env: NodeJS.ProcessEnv = process.env) {
-    const { checkHarness } = await import('../lib/harness-checks.js');
-    return checkHarness(name, { root: process.env.HOME!, env });
+    const root = process.env.HOME!;
+    return track(import('../lib/harness-checks.js').then(({ checkHarness }) => checkHarness(name, { root, env })));
   }
 
   it('one installed and signed in, one installed and not signed in, one missing', async () => {
