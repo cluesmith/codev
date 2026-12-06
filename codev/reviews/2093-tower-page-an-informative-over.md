@@ -9,7 +9,8 @@ a table with Agents, Tokens · 24 h and Your time per workspace). The page says 
 Behind it, Tower gains a load sampler kept in memory, one new read (`GET /api/site/usage`), three
 pull-only quota readers, a record of the owner's input (`global.db` migration v23, 25 h), and an
 incremental reader of Claude and Codex session records. The work shipped in five plan phases, one
-commit each, plus three fixes found at review and five from the PR's consultation. No dependency
+commit each, plus three fixes found at review, five from the PR's consultation and two from the
+architect's integration review. No dependency
 was added. The pane bundle went from
 1,084,491 to 1,103,932 bytes (JS, measured before Phase 2 and now) and its CSS from 55,628 to
 59,324 bytes.
@@ -118,7 +119,9 @@ generation included, peaked at 149 MB resident. The sums matched a hand count of
 exactly: each Claude message id counted once, and Codex's growth measured from its last figure
 before the window. One caveat: the made-up assistant lines are small, while real ones carry tool
 calls and cost more to parse. Lines without `"assistant"` are skipped before parsing. The 5 s budget
-bounds a pass either way, and the next refresh resumes where it stopped.
+bounds a pass's reading either way, and the next refresh resumes where it stopped. It does not bound
+the listing before it: an asynchronous stat walk, which does not hold the event loop but lengthens
+the pass on a slow disk (a follow-up, below).
 
 ## Deviations from Plan
 
@@ -234,6 +237,24 @@ bounds a pass either way, and the next refresh resumes where it stopped.
   so a changed link counts within one pass. A test counts the resolutions; without the cache it
   failed.
 
+**Review: the architect's integration review** (a Codex review on the final head, checked by the
+architect and again here in the code)
+- **An empty `CODEV_TOWER_USAGE_HOME` read the real home.** `resolveUsageHome` tested the value's
+  truth, so `CODEV_TOWER_USAGE_HOME=""` counted as absent. A Tower not under test (as a browser
+  suite's is) then took the real home, Keychain, endpoint and agy, against R11, which keys on
+  presence. Set but empty now fails closed: `off`, with "not read: CODEV_TOWER_USAGE_HOME is set but
+  empty", so nothing is read, called or run, and the Gemini check sees no verdict. A route test
+  clears the runner's markers to stand as such a Tower and expects `off`; against the old check it
+  got `real`. Under a test it also reads through the route and expects no call and no agy run. The
+  browser suites' `emptyUsageHome()` refuses an empty or relative path, with a test.
+- **The Workspaces block kept failed-read figures without saying so (R10).** After a later usage
+  read failed, the Tokens and Your time cells kept the last figures, rightly, but the block said
+  nothing: its only line was the agents read's. It now says "Tokens and time as read at 14:02; the
+  latest usage read failed: <why>", as Machine and Harnesses say theirs. There is no such line when
+  nothing is kept: a first failure's cells are "not known" and their notes say why. The model test
+  covers both cases, and a render test checks the figures and the line and that a later good read
+  clears it. Against the model without the line, three tests failed.
+
 ## Consultation Feedback
 
 This project was in the review trial (owner ruling, main-106): one spec round, one plan round, and
@@ -335,6 +356,22 @@ files at the new head before anything was changed.
   takes `(tree, time, tokens)`.
   - **Addressed:** reworded.
 
+### Integration review (the architect's)
+
+The architect ran one Codex review on the final head, checked its two points in the code, and
+relayed them; both held here too.
+- **Concern:** `CODEV_TOWER_USAGE_HOME=""` counts as absent, so a Tower not under test reads the
+  real home (R11 keys on presence).
+  - **Addressed:** set but empty fails closed (`off`, with its reason); `emptyUsageHome()` refuses
+    an empty or relative path; tests for both (Deviations, Review: the architect's integration
+    review).
+- **Concern:** the Workspaces block keeps the tokens and time after a failed later read without
+  saying so (R10).
+  - **Addressed:** the block says when they were read and why the latest read failed; model and
+    render tests.
+- **Optional:** the session listing runs before the 5 s deadline applies.
+  - **N/A here:** left as a follow-up, with the reason; the budget's wording above is corrected.
+
 ## Lessons Learned
 
 ### What Went Well
@@ -428,6 +465,11 @@ failures were not flaky either: two were the attribution bug fixed at review, an
 (`bugfix-2084`'s path separator) was already fixed on `main`, which the branch has since taken.
 
 ## Follow-up Items
+
+- The session reader's 5 s budget bounds its reading, not the listing before it. A cut-off listing
+  would need care: a pass drops every cached file the listing does not name, so a listing stopped
+  at the deadline would drop counts. Raised as optional at the integration review; the listing is
+  fast on the machines measured.
 
 - Claude quota through a status-line relay (Approach 3), as a fallback if the undocumented
   endpoint is withdrawn. It was deferred at spec approval.
