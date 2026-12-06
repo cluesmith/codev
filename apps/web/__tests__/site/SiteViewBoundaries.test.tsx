@@ -41,6 +41,7 @@ function idleReads(): SiteReads {
     setSiteShown: () => {},
     setOverviewShown: () => {},
     decisionsChanged: () => {},
+    readAgentsAgain: async () => state.agents,
   };
 }
 

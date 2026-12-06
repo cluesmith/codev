@@ -140,6 +140,12 @@ test('the Harnesses block shows each harness\'s sign-in, plan, account and quota
 
   await expect(windows('Gemini quota: Gemini Models')).toHaveText(['10%', '35%']);
   await expect(windows('Gemini quota: Claude and GPT models')).toHaveText(['0%', '12%']);
+  // R8: signed in by the `agy usage` that just read those windows. The harness check, taken at
+  // Tower's start before that run, still holds the consult lane's cached verdict; the row does not
+  // show it beside a newer reading.
+  const gemini = rows.nth(2).locator('.codev-site-harness__head');
+  await expect(gemini).toContainText('signed in');
+  await expect(gemini).not.toContainText('consult lane');
 
   await expect(block).toContainText('Claude and Gemini quota come from endpoints their makers do not document.');
   // Every bar is drawn, filled to its share.

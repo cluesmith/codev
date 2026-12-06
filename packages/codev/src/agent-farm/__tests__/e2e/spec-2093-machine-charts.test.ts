@@ -121,6 +121,29 @@ test('made-up samples: a spike above the CPU count in the warning colour, and "s
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
+test.describe('the time axis as the browser draws it', () => {
+  test.use({ timezoneId: 'UTC', locale: 'en-US' });
+
+  test('a 12-hour clock\'s tick labels never meet "now": at 01:12 the midnight tick is left out', async ({ page }) => {
+    // The read's time pins the axis's end; the viewer's clock (UTC here) places the ticks. Before the
+    // fix, "12:00 AM", 1 h 12 min before the end, was drawn over "now".
+    await page.route('**/api/site/usage', (route) => route.fulfill({ json: madeUpUsage(Date.UTC(2026, 11, 6, 1, 12)) }));
+    await page.route('**/api/site', madeUpSite);
+    await openTower(page);
+    await expect(charts(page)).toHaveCount(2, { timeout: 15_000 });
+    for (const picture of await pictures(page).all()) {
+      const ticks = picture.locator('.codev-site-chart__tick');
+      await expect(ticks).toHaveText(['06:00 AM', '12:00 PM', '06:00 PM', 'now']);
+      const spans = await ticks.evaluateAll((els) => els.map((el) => {
+        const box = (el as SVGGraphicsElement).getBBox();
+        return [box.x, box.x + box.width];
+      }));
+      for (let i = 1; i < spans.length; i++) expect(spans[i][0], `tick ${i} starts after tick ${i - 1} ends`).toBeGreaterThan(spans[i - 1][1]);
+    }
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+});
+
 test.describe('test scenario 17: under Codev Cloud\'s prefix, through the tunnel', () => {
   let standIn: PrefixStandIn;
 

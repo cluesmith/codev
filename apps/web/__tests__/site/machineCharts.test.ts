@@ -62,14 +62,25 @@ describe('the axis', () => {
     }
   });
 
-  it('leaves out a 6-hourly tick within an hour of "now", so the two labels never meet', () => {
-    // Local 12:30: the local 12:00 tick is half an hour before the end.
-    const end = new Date(2026, 11, 5, 12, 30).getTime();
-    const local = (ms: number) => `${String(new Date(ms).getHours()).padStart(2, '0')}:00`;
-    expect(chartTicks(end - CHART_WINDOW_MS, end, local).map((t) => t.label)).toEqual(['18:00', '00:00', '06:00', 'now']);
-    // Local 14:00: the 12:00 tick is two hours before it, and stays.
-    const later = new Date(2026, 11, 5, 14, 0).getTime();
-    expect(chartTicks(later - CHART_WINDOW_MS, later, local).map((t) => t.label)).toEqual(['18:00', '00:00', '06:00', '12:00', 'now']);
+  it('leaves out a 6-hourly tick whose label would meet "now"\'s, by the label\'s width', () => {
+    const labels = (endAt: Date, format: (ms: number) => string) => {
+      const end = endAt.getTime();
+      return chartTicks(end - CHART_WINDOW_MS, end, format).map((t) => t.label);
+    };
+    // A 24-hour clock: "12:00" needs about 3½ hours before "now".
+    const h24 = (ms: number) => `${String(new Date(ms).getHours()).padStart(2, '0')}:00`;
+    expect(labels(new Date(2026, 11, 5, 12, 30), h24)).toEqual(['18:00', '00:00', '06:00', 'now']);
+    expect(labels(new Date(2026, 11, 5, 15, 15), h24)).toEqual(['18:00', '00:00', '06:00', 'now']);
+    expect(labels(new Date(2026, 11, 5, 15, 45), h24)).toEqual(['18:00', '00:00', '06:00', '12:00', 'now']);
+    // A 12-hour clock's wider label needs more: "12:00 AM" was drawn over "now" at 01:12 (the PR's
+    // first screenshot), and is left out until about 4¼ hours after it.
+    const h12 = (ms: number) => {
+      const hours = new Date(ms).getHours();
+      return `${hours % 12 === 0 ? 12 : hours % 12}:00 ${hours < 12 ? 'AM' : 'PM'}`;
+    };
+    expect(labels(new Date(2026, 11, 6, 1, 12), h12)).toEqual(['6:00 AM', '12:00 PM', '6:00 PM', 'now']);
+    expect(labels(new Date(2026, 11, 6, 4, 0), h12)).toEqual(['6:00 AM', '12:00 PM', '6:00 PM', 'now']);
+    expect(labels(new Date(2026, 11, 6, 4, 30), h12)).toEqual(['6:00 AM', '12:00 PM', '6:00 PM', '12:00 AM', 'now']);
   });
 });
 

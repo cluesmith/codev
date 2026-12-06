@@ -90,7 +90,7 @@ const OPENCODE = quota('opencode', { state: 'unavailable', reason: 'OpenCode is 
 function report(entries: SiteHarnessQuota[] = [CLAUDE, CODEX, GEMINI, OPENCODE]): SiteUsageReport {
   return {
     generatedAt: iso(NOW),
-    load: { since: null, bucketMinutes: 5, cpus: 8, memoryTotal: 16 * 1024 ** 3, loadReason: null, buckets: [] },
+    load: { since: null, bucketMinutes: 5, cpus: 8, memoryTotal: 16 * 1024 ** 3, loadReason: null, buckets: [], latest: null },
     usage: {
       windowStart: iso(NOW - 24 * HOUR),
       windowEnd: iso(NOW),
@@ -149,13 +149,24 @@ describe('the rows', () => {
     ]);
   });
 
-  it('Gemini: its model groups, named; its sign-in from the consult lane\'s verdict, with its age', () => {
+  it('Gemini: its model groups, named; signed in by the `agy usage` that read them, not the consult lane\'s older verdict', () => {
     const gemini = row(view(), 'gemini');
-    expect(gemini).toMatchObject({ signIn: 'signed in', signInNote: 'as the Gemini consult lane last recorded it, 3 h ago', plan: null, account: null });
+    expect(gemini).toMatchObject({ signIn: 'signed in', signInTone: 'normal', signInNote: null, signInDetail: null, plan: null, account: null });
     expect(gemini.groups.map((g) => [g.name, g.windows.map((w) => w.used)])).toEqual([
       ['Gemini Models', ['10%', '35%']],
       ['Claude and GPT models', ['0%']],
     ]);
+  });
+
+  it('Gemini: before its `agy usage` has answered, or when the last one failed, the sign-in is the consult lane\'s verdict with its age', () => {
+    const cached = 'as the Gemini consult lane last recorded it, 3 h ago';
+    const reading = row(withQuota(quota('gemini', { state: 'reading' })), 'gemini');
+    expect(reading).toMatchObject({ signIn: 'signed in', signInNote: cached, quotaNote: 'reading…' });
+    const failed = row(withQuota(quota('gemini', { state: 'unreadable', reason: 'agy usage timed out', accounts: GEMINI.accounts })), 'gemini');
+    expect(failed).toMatchObject({ signIn: 'signed in', signInNote: cached, quotaNote: 'agy usage timed out' });
+    // Only Gemini's sign-in comes from its quota read: the others keep their checks'.
+    const claude = row(view({ harnesses: HARNESSES.map((h) => (h.name === 'claude' ? { ...h, signedIn: false, reason: 'not signed in' } : h)) }), 'claude');
+    expect(claude).toMatchObject({ signIn: 'signed out', signInTone: 'warning' });
   });
 
   it('a window whose reset has passed since the reading says so; one already past at the reading has no reset', () => {

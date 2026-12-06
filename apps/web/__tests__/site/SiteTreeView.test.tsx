@@ -234,6 +234,8 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
           memory={createExpansionMemory(storage)}
           onOpenIde={() => {}}
           onStartWorkspace={async () => {}}
+          onAddWorkspace={async () => {}}
+          onStopWorkspace={async () => {}}
         />,
       );
       expect(rowNamed(/^alpha/)).toHaveAttribute('aria-expanded', 'false');

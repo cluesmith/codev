@@ -7,12 +7,17 @@
  */
 
 import { useId } from 'react';
+import { CHART_AXIS_UNITS } from './machineCharts.js';
 import type { ChartRun, MachineChart } from './machineCharts.js';
 
-/** The drawing's own units; the SVG scales to its box and keeps its proportions. */
+/**
+ * The drawing's own units; the SVG scales to its box and keeps its proportions. The axis's width is
+ * the model's, which leaves out a tick whose label would meet "now" at that width (labels are 10
+ * units high, `.codev-site-chart__label`).
+ */
 const WIDTH = 360;
 const HEIGHT = 124;
-const PLOT = { left: 40, right: 316, top: 8, bottom: 102 } as const;
+const PLOT = { left: 40, right: 40 + CHART_AXIS_UNITS, top: 8, bottom: 102 } as const;
 
 function scales(chart: MachineChart) {
   const span = chart.end - chart.start;
@@ -83,7 +88,7 @@ function ChartPicture({ chart }: { chart: MachineChart }) {
         {chart.ticks.map((tick) => (
           <g key={tick.at}>
             <line className="codev-site-chart__axis" x1={x(tick.at)} x2={x(tick.at)} y1={PLOT.bottom} y2={PLOT.bottom + 3} />
-            <text className="codev-site-chart__label" x={x(tick.at)} y={PLOT.bottom + 14} textAnchor={tickAnchor(tick.at, chart)}>{tick.label}</text>
+            <text className="codev-site-chart__label codev-site-chart__tick" x={x(tick.at)} y={PLOT.bottom + 14} textAnchor={tickAnchor(tick.at, chart)}>{tick.label}</text>
           </g>
         ))}
       </g>

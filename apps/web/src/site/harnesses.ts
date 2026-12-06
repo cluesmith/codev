@@ -260,8 +260,12 @@ export function harnessesView(input: HarnessesInput, format: HarnessesFormat): H
 
   const rows: HarnessRowView[] = [];
   for (const name of HARNESS_ORDER) {
-    const h = harnesses.find((x) => x.name === name);
-    if (h === undefined || h.installed === false) continue;
+    const checked = harnesses.find((x) => x.name === name);
+    if (checked === undefined || checked.installed === false) continue;
+    // R8: Gemini's sign-in is Tower's latest `agy usage` once one has run. A `read` quota entry is
+    // one that succeeded, and it is newer than the harness check, which the refresher takes every
+    // 10 minutes and which until then still carries the consult lane's cached verdict.
+    const h = name === 'gemini' && quotaOf(name)?.state === 'read' ? { ...checked, signedIn: true, reason: null } : checked;
     const quota = quotaView(name, quotaOf(name), usageNote, now, format);
     const { plan: quotaPlan, ...rest } = quota;
     const plan = h.plan ?? quotaPlan;

@@ -26,8 +26,24 @@ import type { ReadSnapshot } from './siteReads.js';
 export const CHART_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** The time ticks' spacing, on the viewer's clock. */
 export const CHART_TICK_HOURS = 6;
-/** A 6-hourly tick nearer the axis's end than this is left out, so its label never meets "now". */
-const TICK_CLEARANCE_MS = 60 * 60 * 1000;
+/**
+ * The drawing's proportions (`LoadChart.tsx`): the axis is this many units wide, and its labels are
+ * 10 units high, about 6.2 units a character (generous for digits and "AM"/"PM").
+ */
+export const CHART_AXIS_UNITS = 276;
+const LABEL_CHAR_UNITS = 6.2;
+/** The least space kept between a tick's label and "now". */
+const LABEL_GAP_UNITS = 6;
+
+/**
+ * Whether a tick's label, centred on it, ends clear of "now", which ends at the axis's end. The
+ * clearance follows the label: "18:00" needs about 3½ hours, "6:00 PM" or "12:00 AM" about 4.
+ */
+function clearOfNow(at: number, label: string, start: number, end: number): boolean {
+  const msPerUnit = (end - start) / CHART_AXIS_UNITS;
+  const reach = (label.length * LABEL_CHAR_UNITS) / 2 + LABEL_GAP_UNITS + 'now'.length * LABEL_CHAR_UNITS;
+  return at + reach * msPerUnit <= end;
+}
 
 export type ChartTone = 'normal' | 'warning';
 
@@ -77,16 +93,19 @@ export interface MachineChart {
 
 type FormatTime = (epochMs: number) => string;
 
-/** The 6-hourly ticks inside the axis, on the viewer's clock, then "now". */
+/**
+ * The 6-hourly ticks inside the axis, on the viewer's clock, then "now". A tick whose label would
+ * meet "now"'s is left out.
+ */
 export function chartTicks(start: number, end: number, formatTime: FormatTime): ChartTick[] {
   const ticks: ChartTick[] = [];
   const at = new Date(start);
   at.setMinutes(0, 0, 0);
   if (at.getTime() < start) at.setHours(at.getHours() + 1);
   while (at.getHours() % CHART_TICK_HOURS !== 0) at.setHours(at.getHours() + 1);
-  while (at.getTime() <= end - TICK_CLEARANCE_MS) {
-    ticks.push({ at: at.getTime(), label: formatTime(at.getTime()) });
-    at.setHours(at.getHours() + CHART_TICK_HOURS);
+  for (; at.getTime() < end; at.setHours(at.getHours() + CHART_TICK_HOURS)) {
+    const label = formatTime(at.getTime());
+    if (clearOfNow(at.getTime(), label, start, end)) ticks.push({ at: at.getTime(), label });
   }
   ticks.push({ at: end, label: 'now' });
   return ticks;
