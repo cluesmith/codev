@@ -676,6 +676,39 @@ describe('Spec 2041 — unsaved work: refused unless --force', () => {
     expect(await unsaved(ws)).toContain(`${path.join('vendor', 'lib')}: branch main has 1 commit on no remote-tracking ref`);
   });
 
+  // git lists a submodule's checkout by its git directory, `.git/modules/<path>` (#2076): the
+  // inspection must still name the submodule where it is checked out, and find its own
+  // submodules there. Looked for under the git directory, a nested one has no `.git` and was
+  // skipped as uninitialized, so its stash was deleted without --force.
+  it('in a nested submodule, and each named where it is checked out', async () => {
+    const inner = path.join(root, 'inner-src');
+    fs.mkdirSync(inner);
+    git(inner, 'init', '-q', '-b', 'main');
+    write(path.join(inner, 'inner.md'));
+    commitAll(inner, 'inner');
+    const lib = path.join(root, 'lib-src');
+    fs.mkdirSync(lib);
+    git(lib, 'init', '-q', '-b', 'main');
+    git(lib, 'submodule', 'add', '-q', inner, 'nested/inner');
+    git(lib, 'commit', '-q', '-m', 'lib');
+
+    const ws = cleanWorkspace();
+    git(ws, 'submodule', 'add', '-q', lib, 'vendor/lib');
+    git(ws, 'submodule', 'update', '-q', '--init', '--recursive');
+    git(ws, 'commit', '-q', '-m', 'add submodule');
+    git(ws, 'push', '-q', 'origin', 'main');
+
+    const nested = path.join(ws, 'vendor', 'lib', 'nested', 'inner');
+    write(path.join(nested, 'inner.md'), 'changed\n');
+    git(nested, 'stash', '-q');
+    write(path.join(ws, 'vendor', 'lib', 'draft.md'));
+    expect(await unsaved(ws)).toEqual([
+      `the workspace: 1 uncommitted change or untracked file: vendor/lib`,
+      `${path.join('vendor', 'lib')}: 1 uncommitted change or untracked file: draft.md`,
+      `${path.join('vendor', 'lib', 'nested', 'inner')}: 1 stash entry`,
+    ]);
+  });
+
   it('a directory that is not a git repository; --force removes it', async () => {
     const plain = path.join(root, 'ws', 'plain');
     write(path.join(plain, 'data.txt'));
