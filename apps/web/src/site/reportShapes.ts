@@ -1,12 +1,12 @@
 /**
- * Spec 2045 (R13a): whether an answer from Tower's two site reads, or the machine reading the page
- * hands the view (`GET /api/site`), is the contract the Site view's models rely on, down to each
+ * Spec 2045 (R13a), Spec 2093: whether an answer from Tower's site reads, or the machine reading the
+ * page hands the view (`GET /api/site`), is the contract the Site view's models rely on, down to each
  * row. An answer that is not is a failed read ("not in the expected form"), shown as any failed read
  * is; it never reaches a model, so a bad entry cannot throw inside the view. Every field a model
  * reads is checked, and nothing it does not.
  */
 
-import type { SiteAgentsReport, SiteDecisionsReport, SiteStatus } from '@cluesmith/codev-types';
+import type { SiteAgentsReport, SiteDecisionsReport, SiteStatus, SiteUsageReport } from '@cluesmith/codev-types';
 
 type Check = (value: unknown) => boolean;
 
@@ -17,6 +17,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const isString: Check = (value) => typeof value === 'string';
 const isBoolean: Check = (value) => typeof value === 'boolean';
 const isNumber: Check = (value) => typeof value === 'number' && Number.isFinite(value);
+/** A time the models place on an axis: a string `Date.parse` reads. */
+const isTime: Check = (value) => typeof value === 'string' && !Number.isNaN(Date.parse(value));
 const nullOr = (check: Check): Check => (value) => value === null || check(value);
 const oneOf = (...allowed: string[]): Check => (value) => typeof value === 'string' && allowed.includes(value);
 const arrayOf = (check: Check): Check => (value) => Array.isArray(value) && value.every(check);
@@ -129,16 +131,71 @@ const isDecisionsReport = shape({
   workspaces: arrayOf(isDecisionsWorkspace),
 });
 
-/** What the machine line (`machineLine.ts`) and the decisions counts (`openDecisionCounts`) read. */
+/**
+ * What the machine line (`machineLine.ts`) and the decisions counts (`openDecisionCounts`) read. The
+ * load and memory are charted from the usage read (Spec 2093), so they are not read from here.
+ */
 const isMachineReading = shape({
-  cpus: isNumber,
-  load: nullOr(shape({ one: isNumber })),
-  loadReason: nullOr(isString),
-  memory: shape({ total: isNumber, available: nullOr(isNumber), availableReason: nullOr(isString) }),
   volumes: arrayOf(shape({ path: isString, free: nullOr(isNumber), total: nullOr(isNumber), reason: nullOr(isString) })),
   codevVersion: isString,
-  harnesses: arrayOf(shape({ name: isString, installed: nullOr(isBoolean), signedIn: nullOr(isBoolean), reason: nullOr(isString) })),
+  // `plan` (Spec 2093) may be absent from an older Tower's answer.
+  harnesses: arrayOf(shape({
+    name: isString, installed: nullOr(isBoolean), signedIn: nullOr(isBoolean), plan: optional(nullOr(isString)), reason: nullOr(isString),
+  })),
   workspaces: arrayOf(shape({ path: isString, openDecisions: nullOr(isNumber) })),
+});
+
+const isQuotaAccount = shape({
+  label: nullOr(isString),
+  current: isBoolean,
+  plan: nullOr(isString),
+  asOf: isTime,
+  groups: arrayOf(shape({
+    name: nullOr(isString),
+    windows: arrayOf(shape({ label: isString, usedPercent: nullOr(isNumber), resetsAt: nullOr(isTime) })),
+  })),
+});
+
+const isHarnessQuota = shape({
+  harness: isString,
+  state: oneOf('read', 'reading', 'stale', 'refused', 'changed', 'signed-out', 'unavailable', 'unreadable', 'off'),
+  reason: nullOr(isString),
+  nextTryAt: nullOr(isTime),
+  accounts: arrayOf(isQuotaAccount),
+  signedInAt: optional(nullOr(isTime)),
+});
+
+/**
+ * What the Machine charts (`machineCharts.ts`), the Harnesses block (`harnesses.ts`) and the
+ * Workspaces table (`overview.ts`) read of the usage read: the load, the owner's quota, and each
+ * workspace's tokens and minutes with the tokens' and the time's states.
+ */
+const isUsageReport = shape({
+  generatedAt: isTime,
+  load: shape({
+    since: nullOr(isTime),
+    bucketMinutes: (value) => isNumber(value) && (value as number) > 0,
+    cpus: isNumber,
+    memoryTotal: isNumber,
+    loadReason: nullOr(isString),
+    buckets: arrayOf(shape({ at: isTime, loadPeak: nullOr(isNumber), memoryUsedPeak: nullOr(isNumber) })),
+    latest: nullOr(shape({ at: isTime, load: nullOr(isNumber), memoryUsed: nullOr(isNumber) })),
+  }),
+  usage: nullOr(shape({
+    quota: arrayOf(isHarnessQuota),
+    rows: arrayOf(shape({
+      path: nullOr(isString),
+      tokens: arrayOf(shape({ harness: isString, input: isNumber, cachedInput: isNumber, output: isNumber })),
+      minutes: isNumber,
+    })),
+    tokens: shape({
+      state: oneOf('read', 'reading', 'partial', 'unreadable'),
+      asOf: nullOr(isTime),
+      sources: arrayOf(shape({ harness: isString, state: oneOf('read', 'reading', 'unreadable', 'not-recorded'), reason: nullOr(isString) })),
+    }),
+    time: shape({ state: oneOf('read', 'unsaved', 'unreadable'), since: nullOr(isTime), reason: nullOr(isString) }),
+  })),
+  usageReason: nullOr(isString),
 });
 
 export function isSiteStatus(body: unknown): body is SiteStatus {
@@ -151,4 +208,8 @@ export function isSiteAgentsReport(body: unknown): body is SiteAgentsReport {
 
 export function isSiteDecisionsReport(body: unknown): body is SiteDecisionsReport {
   return isDecisionsReport(body);
+}
+
+export function isSiteUsageReport(body: unknown): body is SiteUsageReport {
+  return isUsageReport(body);
 }

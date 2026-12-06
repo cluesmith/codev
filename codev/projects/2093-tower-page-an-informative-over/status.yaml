@@ -1,0 +1,74 @@
+id: '2093'
+title: tower-page-an-informative-over
+protocol: spir
+phase: review
+plan_phases:
+  - id: phase_1
+    title: Workspaces noun, block order and the Agents table
+    status: complete
+  - id: phase_2
+    title: Load history, the usage read and the Machine charts
+    status: complete
+  - id: phase_3
+    title: 'Harnesses block: Gemini and quota per account'
+    status: complete
+  - id: phase_4
+    title: 'The owner''s time: input counts and the Your time column'
+    status: complete
+  - id: phase_5
+    title: Tokens per workspace from Claude and Codex records
+    status: complete
+current_plan_phase: null
+gates:
+  spec-approval:
+    status: approved
+    requested_at: '2026-12-05T12:45:44.074Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-05T19:40:24.344Z'
+  plan-approval:
+    status: approved
+    requested_at: '2026-12-05T20:06:17.783Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-06T05:33:10.224Z'
+  pr:
+    status: pending
+    requested_at: '2026-12-06T09:49:02.946Z'
+    reviewers: 2 of 2 reviewers ran
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: true
+history: []
+started_at: '2026-12-05T12:25:27.232Z'
+updated_at: '2026-12-06T09:49:02.948Z'
+force_advanced:
+  phase: plan
+  iteration: 1
+  max_iterations: 1
+  rebuttal_file: 2093-plan-iter1-rebuttals.md
+  at: '2026-12-05T20:06:15.587Z'
+context_refreshes:
+  - boundary: enter:implement
+    at: '2026-12-06T05:33:17.646Z'
+    acknowledged_at: '2026-12-06T05:34:21.857Z'
+  - boundary: plan-phase:phase_2
+    at: '2026-12-06T05:57:21.853Z'
+    acknowledged_at: '2026-12-06T05:58:25.739Z'
+  - boundary: plan-phase:phase_3
+    at: '2026-12-06T06:26:51.551Z'
+    acknowledged_at: '2026-12-06T06:27:03.481Z'
+  - boundary: plan-phase:phase_4
+    at: '2026-12-06T07:35:58.950Z'
+    acknowledged_at: '2026-12-06T07:37:05.190Z'
+  - boundary: plan-phase:phase_5
+    at: '2026-12-06T08:16:21.002Z'
+    acknowledged_at: '2026-12-06T08:17:23.686Z'
+  - boundary: enter:review
+    at: '2026-12-06T09:03:06.589Z'
+    acknowledged_at: '2026-12-06T09:04:21.906Z'
+pr_history:
+  - phase: review
+    pr_number: 2096
+    branch: builder/spir-2093
+    created_at: '2026-12-06T09:20:58.964Z'
+pr_ready_for_human: true

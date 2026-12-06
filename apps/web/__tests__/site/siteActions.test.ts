@@ -1,5 +1,5 @@
 /**
- * Issue #2061: the words of the Teams tab's Add and Stop. The confirmation from a row's own counts
+ * Issue #2061: the words of the Workspaces tab's Add and Stop. The confirmation from a row's own counts
  * (a zero part left out), and the states a stop can end in other than seen: refused by Tower, still
  * running on the next read, and that read failing.
  */

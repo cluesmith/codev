@@ -33,7 +33,9 @@
 
 import { defineConfig } from '@playwright/test';
 import base, { PEERS_SUITE } from './playwright.config.js';
+import path from 'node:path';
 import { checkPeersDir, peersDirs } from './src/agent-farm/__tests__/e2e/peers-isolation.js';
+import { emptyUsageHome } from './src/agent-farm/__tests__/e2e/usage-home-env.js';
 
 const LIVE_TOWER_PORT = 4100;
 
@@ -66,6 +68,8 @@ export default defineConfig({
       CODEV_TOWER_KEY: '',
       // Spec 2041: a Tower Playwright starts never starts a real-harness Site Manager.
       CODEV_TOWER_SITE_MANAGER: 'off',
+      // Spec 2093 (R11): no real credential, endpoint or agy for the Overview's figures.
+      ...emptyUsageHome(path.join(dirs.home, 'empty-usage-home')),
     },
   },
 });

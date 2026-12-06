@@ -200,6 +200,7 @@ import {
 import { fleetMemory, isTowerShellper, readSiteStatus, towerSiteStatusSources } from './site-status.js';
 import { readSiteDecisions, towerSiteDecisionsSources } from './site-decisions.js';
 import { SharedSiteAgentsRead, siteAgentsReport, towerSiteAgentsSources } from './site-agents.js';
+import { readSiteUsage, towerSiteUsageSources } from './site-usage.js';
 import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
 import type { CronTask } from './tower-cron.js';
 import {
@@ -310,6 +311,9 @@ const ROUTES: Record<string, RouteEntry> = {
   // Spec 2045: every known workspace's architects and builders, for the Site view's tree. Machine
   // scope and behind the key, like `/api/site`.
   'GET /api/site/agents': (req, res) => handleSiteAgents(req, res),
+  // Spec 2093: the machine's load over 24 h and the owner's usage, for the Overview. Machine scope
+  // and behind the key, like `/api/site`; its figures are on this read only, never on `/api/site`.
+  'GET /api/site/usage': (_req, res, _url, ctx) => handleSiteUsage(res, ctx),
   'POST /api/shutdown':   (req, res, _url, ctx) => handleShutdown(req, res, ctx),
   'GET /api/version':     (_req, res, _url, ctx) => handleVersion(res, ctx),
   'GET /api/overview':    (_req, res, url, ctx) => handleOverview(res, url, undefined, ctx),
@@ -1773,6 +1777,17 @@ async function handleSiteDecisions(res: http.ServerResponse): Promise<void> {
 async function handleSiteAgents(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   const viaTunnel = req.headers[TUNNEL_PROXY_HEADER] === '1';
   const report = await siteAgentsReport(siteAgentsRead, () => siteIdeAvailability(viaTunnel));
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(report));
+}
+
+/**
+ * `GET /api/site/usage` (Spec 2093): the machine's load over 24 h and the owner's usage, the shared
+ * `SiteUsageReport`. Serves at once what the readers last found; asking lets a quota reader whose
+ * floor has passed start beside the answer (R7b), never on it.
+ */
+function handleSiteUsage(res: http.ServerResponse, ctx: RouteContext): void {
+  const report = readSiteUsage(towerSiteUsageSources(ctx.log));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(report));
 }

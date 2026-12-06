@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadMachineConfig } from '../../lib/config.js';
+import { machineQuotaCalls } from '../servers/quota/index.js';
 import { sanitizeAgentEnv } from '../../lib/agent-env.js';
 import { resolveSiteManagerShell } from '../utils/config.js';
 import { RetiredHarnessError } from '../utils/harness.js';
@@ -138,6 +139,22 @@ describe('machine config only', () => {
     expect(() => loadMachineConfig()).toThrow(/siteManager\.workspacesDir/);
     writeMachineConfig({ shell: { siteManager: 7 } });
     expect(() => loadMachineConfig()).toThrow(/shell\.siteManager/);
+  });
+
+  // Spec 2093 (R7f): Tower's quota setting is machine-level too.
+  it('reads tower.quotaCalls, and rejects any value but true or false, naming the key', () => {
+    expect(machineQuotaCalls()).toBe(true);
+    writeMachineConfig({ tower: { quotaCalls: false } });
+    expect(machineQuotaCalls()).toBe(false);
+    writeMachineConfig({ tower: { quotaCalls: true } });
+    expect(machineQuotaCalls()).toBe(true);
+    for (const bad of ['no', 0, null]) {
+      writeMachineConfig({ tower: { quotaCalls: bad } });
+      expect(() => loadMachineConfig()).toThrow(`tower.quotaCalls in ~/.codev/config.json must be true or false, got ${JSON.stringify(bad)}`);
+      expect(() => machineQuotaCalls()).toThrow(/tower\.quotaCalls/);
+    }
+    writeMachineConfig({ tower: 'off' });
+    expect(() => loadMachineConfig()).toThrow(/^tower in ~\/\.codev\/config\.json must be an object/);
   });
 });
 

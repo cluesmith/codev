@@ -379,6 +379,8 @@ export interface ClaudeLogin {
   result: CheckResult;
   /** True or false as claude reported it; null when it could not be read. */
   loggedIn: boolean | null;
+  /** The login's `subscriptionType` (`max`, `pro`); null when claude reported none. */
+  plan: string | null;
 }
 
 /**
@@ -411,19 +413,20 @@ export async function verifyClaudeViaCli(
     assertApiKeyPresent(child.env, mode, modeSource);
     status = await readClaudeAuthStatusAsync(bin, child.env);
   } catch (err) {
-    return { result: { status: 'warn', version: 'auth unknown', note: errorMessage(err) }, loggedIn: null };
+    return { result: { status: 'warn', version: 'auth unknown', note: errorMessage(err) }, loggedIn: null, plan: null };
   }
 
   try {
     assertLoggedIn(status, { mode, modeSource, withheld });
   } catch (err) {
-    return { result: { status: 'warn', version: 'not logged in', note: errorMessage(err) }, loggedIn: false };
+    return { result: { status: 'warn', version: 'not logged in', note: errorMessage(err) }, loggedIn: false, plan: null };
   }
 
   const withheldNote = describeWithheldKeys(withheld, fromDotenv);
   return {
     result: { status: 'ok', version: `logged in (${status.authMethod})`, ...(withheldNote ? { note: withheldNote } : {}) },
     loggedIn: true,
+    plan: status.subscriptionType || null,
   };
 }
 
@@ -441,6 +444,8 @@ export interface HarnessCheck {
   installed: boolean;
   /** True or false as the CLI reported it; null when not checked or not readable. */
   signedIn: boolean | null;
+  /** The plan the login reports (Spec 2093): claude's `subscriptionType`; null for the others. */
+  plan: string | null;
   /** For a person: why `signedIn` is null, or what the check said when either is false. */
   reason: string | null;
 }
@@ -453,16 +458,17 @@ function rowText(result: CheckResult): string {
 async function checkClaudeHarness(root: string, env: NodeJS.ProcessEnv): Promise<HarnessCheck> {
   const presence = await checkClaude(env);
   if (!presence.found) {
-    return { name: 'claude', installed: false, signedIn: null, reason: rowText(presence.result) };
+    return { name: 'claude', installed: false, signedIn: null, plan: null, reason: rowText(presence.result) };
   }
   if (!presence.bin) {
-    return { name: 'claude', installed: true, signedIn: null, reason: `sign-in not checked: ${rowText(presence.result)}` };
+    return { name: 'claude', installed: true, signedIn: null, plan: null, reason: `sign-in not checked: ${rowText(presence.result)}` };
   }
   const login = await verifyClaudeViaCli(presence.bin, root, { env, fromDotenv: new Set() });
   return {
     name: 'claude',
     installed: true,
     signedIn: login.loggedIn,
+    plan: login.plan,
     reason: login.loggedIn === true ? null : rowText(login.result),
   };
 }
@@ -473,18 +479,18 @@ async function checkCliHarness(name: 'codex' | 'opencode', env: NodeJS.ProcessEn
   const presence = await checkDependency(dep, env);
   // An optional CLI's row is skipped only when it is not on PATH.
   if (presence.status === 'skip') {
-    return { name, installed: false, signedIn: null, reason: rowText(presence) };
+    return { name, installed: false, signedIn: null, plan: null, reason: rowText(presence) };
   }
   if (name === 'opencode') {
-    return { name, installed: true, signedIn: null, reason: 'sign-in not checked: opencode is multi-provider and has no login of its own' };
+    return { name, installed: true, signedIn: null, plan: null, reason: 'sign-in not checked: opencode is multi-provider and has no login of its own' };
   }
   if (presence.status !== 'ok') {
-    return { name, installed: true, signedIn: null, reason: `sign-in not checked: ${rowText(presence)}` };
+    return { name, installed: true, signedIn: null, plan: null, reason: `sign-in not checked: ${rowText(presence)}` };
   }
   const verification = await verifyModel(dep.name, env);
-  if (verification.result.status === 'ok') return { name, installed: true, signedIn: true, reason: null };
-  if (verification.authError) return { name, installed: true, signedIn: false, reason: rowText(verification.result) };
-  return { name, installed: true, signedIn: null, reason: rowText(verification.result) };
+  if (verification.result.status === 'ok') return { name, installed: true, signedIn: true, plan: null, reason: null };
+  if (verification.authError) return { name, installed: true, signedIn: false, plan: null, reason: rowText(verification.result) };
+  return { name, installed: true, signedIn: null, plan: null, reason: rowText(verification.result) };
 }
 
 /**

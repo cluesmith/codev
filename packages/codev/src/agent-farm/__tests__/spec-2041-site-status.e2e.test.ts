@@ -112,6 +112,9 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — GET /api/site on a 
       // Its sign-in check timed out, so whether it is signed in is not known.
       { name: 'codex', installed: true, signedIn: null },
       { name: 'opencode', installed: false, signedIn: null },
+      // Spec 2093: Tower's own Gemini check, on the suite's pinned agy; with no fixture usage home
+      // under a test it reads no verdict, so the sign-in is not known, and it runs nothing.
+      { name: 'gemini', installed: true, signedIn: null },
     ]);
     expect(site.harnesses[1].reason).toBe('timeout: check network connection');
     expect(site.harnesses[2].reason).toBe('not installed: npm install -g opencode-ai');

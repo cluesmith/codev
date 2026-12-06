@@ -1,7 +1,7 @@
 /**
  * Spec 2045 Phase 6, Issue #2060: a section of the Site view that cannot be drawn says so in a line,
  * and the others stay. The machine line's case is driven with a bad reading in `SiteView.test.tsx`;
- * here the Decisions list, the Teams tree and the Overview's Teams block are made to throw.
+ * here the Decisions list, the Workspaces tree and the Overview's Workspaces block are made to throw.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, within } from '@testing-library/react';
@@ -14,7 +14,7 @@ vi.mock('../../src/site/SiteTreeView.js', () => ({
 }));
 vi.mock('../../src/site/overview.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../src/site/overview.js')>(),
-  overviewTeams: () => { throw new Error('the teams block broke'); },
+  overviewWorkspaces: () => { throw new Error('the workspaces block broke'); },
 }));
 
 import { SiteView } from '../../src/site/SiteView.js';
@@ -29,6 +29,7 @@ function idleReads(): SiteReads {
   const state: SiteReadsState = {
     agents: { data: null, readAt: null, failure: null },
     decisions: { data: null, readAt: null, failure: null },
+    usage: { data: null, readAt: null, failure: null },
     unreachable: null,
   };
   return {
@@ -38,7 +39,9 @@ function idleReads(): SiteReads {
     stop: () => {},
     nudge: () => {},
     setSiteShown: () => {},
+    setOverviewShown: () => {},
     decisionsChanged: () => {},
+    readAgentsAgain: async () => state.agents,
   };
 }
 
@@ -58,9 +61,9 @@ describe('Spec 2045 Phase 6: the Site view\'s section boundaries', () => {
       />,
     );
     const alerts = (element: HTMLElement) => within(element).queryAllByRole('alert').map((alert) => alert.textContent);
-    expect(alerts(overview)).toEqual(['The Teams block could not be shown: the teams block broke']);
+    expect(alerts(overview)).toEqual(['The Workspaces block could not be shown: the workspaces block broke']);
     expect(alerts(panels.decisions)).toEqual(['The Decisions list could not be shown: the decisions broke']);
-    expect(alerts(panels.workspaces)).toEqual(['The team tree could not be shown: the tree broke']);
+    expect(alerts(panels.workspaces)).toEqual(['The workspace tree could not be shown: the tree broke']);
     expect(within(overview).getByRole('heading', { name: 'Decisions' })).toBeInTheDocument();
     expect(within(overview).getByRole('link', { name: 'Machine details' })).toBeInTheDocument();
     expect(within(panels.workspaces).getByRole('list', { name: 'States' })).toBeInTheDocument();

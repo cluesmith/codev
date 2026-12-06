@@ -139,14 +139,24 @@ export interface SiteAgent {
   spawnedByArchitect: string | null;
 }
 
-export type SiteHarnessName = 'claude' | 'codex' | 'opencode';
+/** Spec 2093 (R8): `gemini` is the Antigravity CLI (`agy`), the gemini consult lane's harness. */
+export type SiteHarnessName = 'claude' | 'codex' | 'gemini' | 'opencode';
 
 export interface SiteHarness {
   name: SiteHarnessName;
   /** Whether its CLI is installed; null before the first check finishes. */
   installed: boolean | null;
-  /** Whether its CLI reports a login; null when not checked (opencode, not installed) or unreadable. */
+  /**
+   * Whether its CLI reports a login; null when not checked (opencode, not installed) or unreadable.
+   * Gemini's (Spec 2093 R8): Tower's latest `agy usage` run, else the consult lane's cached verdict
+   * (its age in `reason`), else null.
+   */
   signedIn: boolean | null;
+  /**
+   * Spec 2093 (R7e): the plan its sign-in reports, as the harness names it (`max`, `pro`); null when
+   * the check reads none. Claude's is `subscriptionType` from `claude auth status --json`.
+   */
+  plan: string | null;
   /** For a person: why a figure is null, or what the check said when one is false. */
   reason: string | null;
   /** When the result above was read (ISO 8601); null before the first check finishes. */

@@ -26,7 +26,14 @@ port 4100. The Playwright suites in `packages/codev/src/agent-farm/__tests__/e2e
 TOWER_TEST_PORT=14103 npx playwright test --config playwright.site-manager.config.ts spec-2045-site-view
 ```
 
-Example test pattern (the landing page's Teams tab: start a stopped workspace):
+A Playwright Tower is not "under test" (`isUnderTest()` is false there), so every Tower webServer in
+a Playwright config sets `CODEV_TOWER_USAGE_HOME` (`e2e/usage-home-env.ts`): without it Tower's
+quota and session-record readers would read the real home directory and Keychain and call the real
+Claude usage endpoint. `spec-2093-playwright-isolation.test.ts` fails on a config that leaves it out.
+Give it an absolute path: `emptyUsageHome()` refuses an empty or relative one, and Tower reads
+nothing at all when the variable is set but empty.
+
+Example test pattern (the landing page's Workspaces tab: start a stopped workspace):
 ```javascript
 const { chromium } = require('playwright');
 
@@ -36,9 +43,9 @@ const { chromium } = require('playwright');
 
   // A throwaway Tower, as above.
   await page.goto(`http://localhost:${process.env.TOWER_TEST_PORT}/`);
-  // The tree is on the Teams tab; its label may carry a count ("Teams 1 asking").
-  await page.getByRole('tab', { name: /^Teams\b/ }).click();
-  const tree = page.getByRole('treegrid', { name: 'Teams' });
+  // The tree is on the Workspaces tab; its label may carry a count ("Workspaces 1 asking").
+  await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
+  const tree = page.getByRole('treegrid', { name: 'Workspaces' });
   const row = tree.getByRole('row', { name: 'my-project', exact: true });
   await row.getByRole('button', { name: 'Start my-project' }).click();
 

@@ -230,15 +230,17 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — Tower reads the sam
       login: { stderr: 'Not logged in. Run `codex login` to authenticate.', exitCode: 1 },
     });
 
-    expect(await check('claude')).toEqual({ name: 'claude', installed: true, signedIn: true, reason: null });
+    // Spec 2093: claude's plan is the login's `subscriptionType`; the others report none.
+    expect(await check('claude')).toEqual({ name: 'claude', installed: true, signedIn: true, plan: 'max', reason: null });
     expect(await check('codex')).toEqual({
       name: 'codex',
       installed: true,
       signedIn: false,
+      plan: null,
       reason: 'auth error: Run "codex login status" in this directory and confirm it works without codev first',
     });
     expect(await check('opencode')).toEqual({
-      name: 'opencode', installed: false, signedIn: null, reason: 'not installed: npm install -g opencode-ai',
+      name: 'opencode', installed: false, signedIn: null, plan: null, reason: 'not installed: npm install -g opencode-ai',
     });
   });
 
@@ -249,14 +251,15 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — Tower reads the sam
       name: 'opencode',
       installed: true,
       signedIn: null,
+      plan: null,
       reason: 'sign-in not checked: opencode is multi-provider and has no login of its own',
     });
-    expect(await check('codex')).toEqual({ name: 'codex', installed: true, signedIn: true, reason: null });
+    expect(await check('codex')).toEqual({ name: 'codex', installed: true, signedIn: true, plan: null, reason: null });
   });
 
   it('claude logged out is installed and not signed in; below the floor, its sign-in is not checked', async () => {
     pinClaude({ authStatus: { stdout: `${JSON.stringify(STUB_LOGGED_OUT_STATUS)}\n`, exitCode: 1 } });
-    expect(await check('claude')).toMatchObject({ installed: true, signedIn: false });
+    expect(await check('claude')).toMatchObject({ installed: true, signedIn: false, plan: null });
     expect((await check('claude')).reason).toContain('claude auth login');
 
     const old = pinClaude({ version: { stdout: '2.1.100 (Claude Code)\n' } });

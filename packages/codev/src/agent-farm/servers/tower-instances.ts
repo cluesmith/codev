@@ -239,6 +239,15 @@ export function getKnownWorkspacePaths(): string[] {
 }
 
 /**
+ * The workspaces the site's reads list (`getInstances`, so the agents read; and the owner's token
+ * figures, Spec 2093): the known ones, builder worktrees excluded, without those in a temp
+ * directory (test artifacts) or whose directory no longer exists. A remote one is listed as recorded.
+ */
+export function getListedWorkspacePaths(): string[] {
+  return getKnownWorkspacePaths().filter((p) => p.startsWith('remote:') || (fs.existsSync(p) && !isTempDirectory(p)));
+}
+
+/**
  * Every known workspace path from known_workspaces, terminal_sessions, and the
  * in-memory cache, INCLUDING builder worktrees. Only stop/deactivate uses this:
  * a stray architect left running in a worktree (#1809) must still be stoppable.
@@ -309,7 +318,7 @@ function collectWorkspacePaths(withEmptySlots: boolean): string[] {
 export async function getInstances(): Promise<InstanceStatus[]> {
   if (!_deps) return []; // Module not yet initialized (startup window)
 
-  const knownPaths = getKnownWorkspacePaths();
+  const knownPaths = getListedWorkspacePaths();
   const instances: InstanceStatus[] = [];
 
   // Build a lookup of last_launched_at from known_workspaces
@@ -325,21 +334,6 @@ export async function getInstances(): Promise<InstanceStatus[]> {
   }
 
   for (const workspacePath of knownPaths) {
-    // Skip builder worktrees - they're managed by their parent workspace
-    if (isBuilderWorktreePath(workspacePath)) {
-      continue;
-    }
-
-    // Skip workspaces in temp directories (e.g. test artifacts) or whose directories no longer exist
-    if (!workspacePath.startsWith('remote:')) {
-      if (!fs.existsSync(workspacePath)) {
-        continue;
-      }
-      if (isTempDirectory(workspacePath)) {
-        continue;
-      }
-    }
-
     // Encode workspace path for proxy URL
     const encodedPath = encodeWorkspacePath(workspacePath);
     const proxyUrl = `/workspace/${encodedPath}/`;

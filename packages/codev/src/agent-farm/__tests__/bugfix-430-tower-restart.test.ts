@@ -3,7 +3,7 @@
  *
  * The Restart button in tower.html called the stop API, which kills all terminals (architect +
  * builders + shells). Spec 2045 removed Stop and Restart from the page altogether. Issue #2061 (the
- * owner's ruling) brought Stop back on each running team's row of the Site view, asked in the row
+ * owner's ruling) brought Stop back on each running workspace's row of the Site view, asked in the row
  * and confirmed before it acts; Restart stays with the Site Manager and `afx`. What this test still
  * guards is the scar: nothing on the page restarts, and the page's own script never stops a
  * workspace: it posts a stop only from the host function the view's confirmed Stop calls.

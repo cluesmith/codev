@@ -1,12 +1,15 @@
 /**
- * Global teardown for `playwright.site-manager.config.ts` (Spec 2041): stop the run's two throwaway
- * Towers, end their shellpers, then remove exactly the run folder the config made.
+ * Global teardown for `playwright.site-manager.config.ts` (Spec 2041): stop the run's throwaway
+ * Towers, end their shellpers, remove the usage Tower's scratch workspace (Spec 2093), then remove
+ * exactly the run folder the config made.
  *
  * The run folder is the Peers suites' (`peers-isolation.ts`), made under a shorter root,
  * {@link SITE_MANAGER_RUN_ROOT}: these Towers run shellpers, and under macOS's per-user temp
  * directory a socket path would pass the 104-byte `sun_path` limit. Every step here passes that
  * root, so the Peers teardown, which uses the default one, is not called as a whole. The second
- * Tower's directories are inside the same folder (`site-manager-off-tower.ts`).
+ * and third Towers' directories are inside the same folder (`site-manager-off-tower.ts`,
+ * `site-manager-usage-tower.ts`); the third's scratch workspace is not, as no workspace may be under
+ * the temp directory, so it is removed by its own record.
  *
  * A shellper outlives its Tower by design (so a restart resumes it), and a Tower's graceful
  * shutdown leaves its shellpers running: the Site Manager's, and any a test's workspaces left.
@@ -18,6 +21,7 @@ import { liveDirs, madeRunRecord, ownedPeersDirs, recordedPeersRun, removePeersD
 import { endShellpersNamingSocketDir } from '../helpers/tower-test-utils.js';
 import { socketTempRoot } from '../helpers/socket-temp-root.js';
 import { offTower } from './site-manager-off-tower.js';
+import { removeUsageWorkspace, usageTower } from './site-manager-usage-tower.js';
 
 /** Where the suite's run folder is made: a root short enough for a shellper's socket path. */
 export const SITE_MANAGER_RUN_ROOT = socketTempRoot();
@@ -34,9 +38,14 @@ export default async function siteManagerTeardown(): Promise<void> {
   const port = process.env.TOWER_TEST_PORT;
   if (port) {
     const off = offTower(dirs, Number(port));
+    const usage = usageTower(dirs, Number(port));
     await stopTower(port, dirs.agentFarm);
     await stopTower(String(off.port), off.dirs.agentFarm);
     await endShellpersNamingSocketDir(off.dirs.socket);
+    // A test launches workspaces on the usage Tower too: its shellpers end with it.
+    await stopTower(String(usage.port), usage.dirs.agentFarm);
+    await endShellpersNamingSocketDir(usage.dirs.socket);
+    removeUsageWorkspace(usage);
   }
   await endShellpersNamingSocketDir(dirs.socket);
   removePeersDirs(madeRunRecord(), process.env, liveDirs(), SITE_MANAGER_RUN_ROOT);

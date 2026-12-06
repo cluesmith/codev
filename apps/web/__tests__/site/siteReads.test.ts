@@ -1,13 +1,15 @@
 /**
- * Spec 2045 Phase 5 (R4, R8d, R13a): the Site view's two reads, with fake timers and an injected
- * fetch: the agents read's nudge limit and backstop, the decisions read's visible-only cadence,
- * the generation guard, and the failure states.
+ * Spec 2045 Phase 5 (R4, R8d, R13a), Spec 2093 (R10): the Site view's reads, with fake timers and an
+ * injected fetch: the agents read's nudge limit and backstop, the decisions read's visible-only
+ * cadence, the usage read's Overview-only cadence, the generation guard, and the failure states.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { SiteUsageReport } from '@cluesmith/codev-types';
 import {
   AGENTS_BACKSTOP_MS,
   DECISIONS_POLL_MS,
   READ_TIMEOUT_MS,
+  USAGE_POLL_MS,
   createSiteReads,
   readProblem,
   readProblemText,
@@ -18,6 +20,22 @@ import { agentsReport, decisionsReport, decisionsWorkspace, item, workspace } fr
 const AGENTS = agentsReport([workspace('codev')]);
 const DECISIONS = decisionsReport([decisionsWorkspace('codev', [item('main-1')])]);
 const KEY = { 'codev-tower-key': 'k' };
+const USAGE: SiteUsageReport = {
+  generatedAt: '2026-12-02T12:00:00.000Z',
+  load: {
+    since: '2026-12-02T09:00:00.000Z',
+    bucketMinutes: 5,
+    cpus: 8,
+    memoryTotal: 16 * 1024 ** 3,
+    loadReason: null,
+    buckets: [{ at: '2026-12-02T11:55:00.000Z', loadPeak: 1.5, memoryUsedPeak: 4 * 1024 ** 3 }],
+    latest: { at: '2026-12-02T11:59:00.000Z', load: 1.2, memoryUsed: 4 * 1024 ** 3 },
+  },
+  usage: null,
+  usageReason: 'not read by this build',
+};
+/** Each read's answer, by its path. */
+const answerFor = (url: string) => (url.endsWith('agents') ? AGENTS : url.endsWith('usage') ? USAGE : DECISIONS);
 
 function json(body: unknown, status = 200): Response {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
@@ -52,7 +70,7 @@ function controlledFetch() {
 }
 
 /** A fetch that answers every read at once. */
-function answeringFetch(answer: (url: string) => Response | Promise<Response> = (url) => json(url.endsWith('agents') ? AGENTS : DECISIONS)) {
+function answeringFetch(answer: (url: string) => Response | Promise<Response> = (url) => json(answerFor(url))) {
   return vi.fn(async (url: string, _init: RequestInit) => answer(url));
 }
 
@@ -333,6 +351,95 @@ describe('the decisions read', () => {
     expect(page.listeners.size).toBe(0);
     await vi.advanceTimersByTimeAsync(DECISIONS_POLL_MS * 5);
     expect(callsTo(fetch, 'decisions')).toBe(1);
+  });
+});
+
+describe('the usage read (Spec 2093 R10)', () => {
+  it('reads at once when the Overview is shown, then every 60 s while it is shown and the page visible, and never otherwise', async () => {
+    const page = fakeVisibility(true);
+    const fetch = answeringFetch();
+    const r = make(fetch, page.visibility);
+    r.start();
+    // Shown nothing yet, then the Decisions tab: no usage read.
+    r.setSiteShown(true);
+    await vi.advanceTimersByTimeAsync(USAGE_POLL_MS * 3);
+    expect(callsTo(fetch, 'usage')).toBe(0);
+
+    r.setOverviewShown(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsTo(fetch, 'usage')).toBe(1);
+    expect(fetch.mock.calls.find(([url]) => url.endsWith('usage'))!).toEqual(['./api/site/usage', expect.objectContaining({ headers: KEY })]);
+    expect(r.getState().usage).toEqual({ data: USAGE, readAt: Date.now(), failure: null });
+    await vi.advanceTimersByTimeAsync(USAGE_POLL_MS - 1);
+    expect(callsTo(fetch, 'usage')).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(callsTo(fetch, 'usage')).toBe(2);
+    await vi.advanceTimersByTimeAsync(USAGE_POLL_MS * 2);
+    expect(callsTo(fetch, 'usage')).toBe(4);
+
+    // The browser tab hidden: none; visible again: at once.
+    page.set(false);
+    await vi.advanceTimersByTimeAsync(USAGE_POLL_MS * 5);
+    expect(callsTo(fetch, 'usage')).toBe(4);
+    page.set(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsTo(fetch, 'usage')).toBe(5);
+
+    // Another tab: none, while the decisions read goes on.
+    r.setOverviewShown(false);
+    const decisionsBefore = callsTo(fetch, 'decisions');
+    await vi.advanceTimersByTimeAsync(USAGE_POLL_MS * 5);
+    expect(callsTo(fetch, 'usage')).toBe(5);
+    expect(callsTo(fetch, 'decisions')).toBeGreaterThan(decisionsBefore);
+    // Back to the Overview: at once.
+    r.setOverviewShown(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsTo(fetch, 'usage')).toBe(6);
+  });
+
+  it('is one read at a time, and stops when the reads stop', async () => {
+    const control = controlledFetch();
+    const r = make(control.fetch);
+    r.start();
+    r.setOverviewShown(true);
+    // Shown again while the first read is on its way: no second read beside it.
+    r.setOverviewShown(false);
+    r.setOverviewShown(true);
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1);
+    expect(control.of('usage')).toHaveLength(1);
+    control.of('usage')[0].resolve(json(USAGE));
+    await vi.advanceTimersByTimeAsync(USAGE_POLL_MS);
+    expect(control.of('usage')).toHaveLength(2);
+    r.stop();
+    expect(control.of('usage')[1].init.signal?.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(USAGE_POLL_MS * 5);
+    expect(control.of('usage')).toHaveLength(2);
+  });
+
+  it("a 404 is absent: not available on this Tower's version, and Tower is there", async () => {
+    const r = make(answeringFetch((url) => (url.endsWith('usage') ? json({ error: 'Not found' }, 404) : json(answerFor(url)))));
+    r.start();
+    r.setOverviewShown(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.getState().usage.failure).toMatchObject({ kind: 'absent', reason: "not available on this Tower's version" });
+    expect(r.getState().unreachable).toBeNull();
+    // The agents and decisions reads are not touched by it.
+    expect(r.getState().agents.data).toEqual(AGENTS);
+  });
+
+  it('keeps the last answer with its time when a later read fails, and refuses an answer not in the contract', async () => {
+    let answer: Response = json(USAGE);
+    const r = make(answeringFetch((url) => (url.endsWith('usage') ? answer : json(answerFor(url)))));
+    r.start();
+    r.setOverviewShown(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const readAt = r.getState().usage.readAt!;
+    answer = json(null, 503);
+    await vi.advanceTimersByTimeAsync(USAGE_POLL_MS);
+    expect(r.getState().usage).toMatchObject({ data: USAGE, readAt, failure: { kind: 'refused', reason: 'Tower answered 503' } });
+    answer = json({ ...USAGE, load: { ...USAGE.load, buckets: [{ at: 'yesterday', loadPeak: 1, memoryUsedPeak: null }] } });
+    await vi.advanceTimersByTimeAsync(USAGE_POLL_MS);
+    expect(r.getState().usage).toMatchObject({ data: USAGE, readAt, failure: { kind: 'malformed' } });
   });
 });
 

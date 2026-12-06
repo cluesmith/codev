@@ -44,6 +44,7 @@ import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 import { PeerSendHeldOnFaultError, type PeerSendRequest, type PeerSendResult, type Sender } from '../peer/sender.js';
 import { setSwitch } from '../peer/switch.js';
 import { setSiteManagerPresence } from '../servers/site-manager-presence.js';
+import { OwnerInputRecorder } from '../servers/owner-time.js';
 import type { SiteAgentsReport, SiteDecisionsReport, SiteManagerState } from '@cluesmith/codev-types';
 
 // ============================================================================
@@ -359,6 +360,37 @@ function gateSession(mockWrite: (data: string) => void, ring: string, writable =
 
 // Tests
 // ============================================================================
+
+/**
+ * Spec 2093 (R4): count what the mailbox persists as Tower's record of the owner's input does, into
+ * memory. `stop()` saves and returns the inputs counted per workspace.
+ */
+function ownerInputCounter(): { stop(): Map<string | null, number> } {
+  const saved = new Map<number, Map<string | null, number>>();
+  const recorder = new OwnerInputRecorder({
+    store: {
+      readAll: () => [],
+      readBlock: () => [],
+      write: (blocks) => { for (const b of blocks) saved.set(b.blockStart, new Map(b.counts)); },
+    },
+    workspaceOfTerminal: () => null,
+    setTimer: () => ({ unref: () => {} }),
+    clearTimer: () => {},
+  });
+  recorder.start();
+  mailbox.setLocalEnqueueObserver((event) => recorder.countEnqueued(event));
+  return {
+    stop() {
+      mailbox.setLocalEnqueueObserver(null);
+      recorder.stop();
+      const totals = new Map<string | null, number>();
+      for (const counts of saved.values()) {
+        for (const [workspace, n] of counts) totals.set(workspace, (totals.get(workspace) ?? 0) + n);
+      }
+      return totals;
+    },
+  };
+}
 
 describe('tower-routes', () => {
   beforeEach(() => {
@@ -1454,6 +1486,20 @@ describe('tower-routes', () => {
           expect(rows[0].from_workspace).toBe(workspace);
           expect(writes.main.mock.calls.map(([data]) => data).join('')).toContain('RULED main-11: accept');
           expect(ctx.log).toHaveBeenCalledWith('INFO', expect.stringMatching(/^Decisions notice delivered → main @ /));
+        });
+
+        it('counts the notice once as the owner\'s input, in its workspace (Spec 2093 R4)', async () => {
+          liveArchitects('main');
+          register('main');
+          const counter = ownerInputCounter();
+          let totals: Map<string | null, number>;
+          try {
+            expect((await submit({ word: 'accept' })).status).toBe(200);
+          } finally {
+            totals = counter.stop();
+          }
+          expect(allRows()).toHaveLength(1);
+          expect(totals).toEqual(new Map([[workspace, 1]]));
         });
 
         it('holds the row for an offline main architect rather than telling a live sibling', async () => {
@@ -3525,6 +3571,54 @@ describe('tower-routes', () => {
             expect((await send(to, 'architect:review', { options: { raw: true } })).status).toBe(200);
             expect(allRows().at(-1)!.formatted_message).toBe('hello');
           }
+        });
+      });
+
+      // Spec 2093 (R4): a message the owner sends through a UI is the owner's input, counted once
+      // when the mailbox persists it, in the recipient's workspace. A refused send is never
+      // persisted, so it never counts; nor does any other sender.
+      describe('the owner\'s input (Spec 2093)', () => {
+        let counter: { stop(): Map<string | null, number> } | null = null;
+
+        beforeEach(() => {
+          liveAgents({
+            [CODEV]: { architects: ['main', 'review'], builders: [BUILDER] },
+            [CLOUD]: { architects: ['main', 'review', 'tunnel'], builders: ['builder-spir-300'] },
+          });
+          counter = ownerInputCounter();
+        });
+
+        afterEach(() => {
+          counter?.stop();
+          counter = null;
+        });
+
+        it.each(['vscode-user', DECISIONS_TAB_SENDER])('a message from %s counts once, in the recipient\'s workspace', async (from) => {
+          expect((await send('architect:main', from)).status).toBe(200);
+          expect((await send('codev-cloud:architect:tunnel', from)).status).toBe(200);
+          expect((await send(BUILDER, from)).status).toBe(200);
+          expect(allRows()).toHaveLength(3);
+          expect(counter!.stop()).toEqual(new Map([[CODEV, 2], [CLOUD, 1]]));
+        });
+
+        // A builder may name only its own architect, so it writes bare `architect`.
+        it.each([
+          ['architect:review', 'architect:main'],
+          ['architect', 'architect:main'],
+          [BUILDER, 'architect'],
+          ['af-cron', 'architect:main'],
+          [undefined, 'architect:main'],
+        ])('a message from %s counts nothing', async (from, to) => {
+          expect((await send(to, from)).status).toBe(200);
+          expect(allRows()).toHaveLength(1);
+          expect(counter!.stop()).toEqual(new Map());
+        });
+
+        it('a refused send counts nothing', async () => {
+          expect((await send('architect:nobody', 'vscode-user')).status).toBeGreaterThanOrEqual(400);
+          expect((await send('architect:main', 'vscode-user', { message: 'x'.repeat(MAX_MESSAGE_BYTES + 1) })).status).toBeGreaterThanOrEqual(400);
+          expect(allRows()).toHaveLength(0);
+          expect(counter!.stop()).toEqual(new Map());
         });
       });
 

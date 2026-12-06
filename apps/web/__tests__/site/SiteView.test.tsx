@@ -1,8 +1,12 @@
 /**
- * Spec 2045 Phase 6, Issue #2060: the Site view put together, and the pane API's `site` methods.
+ * Spec 2045 Phase 6, Issue #2060, Spec 2093: the Site view put together, and the pane API's `site`
+ * methods.
  *
- * - Overview in the view's own element; Decisions, and Teams with the footer (R17), in the page's
- *   panels; the decisions read on Overview and Decisions only; the tab labels' counts.
+ * - Overview in the view's own element; Decisions, and Workspaces with the footer (R17), in the page's
+ *   panels; the decisions read on Overview and Decisions only, the usage read on Overview only; the
+ *   tab labels' counts.
+ * - Spec 2093: the Machine block's two charts from the usage read, and what it says when that read
+ *   fails or Tower has none.
  * - Each Overview row lands on its row in its tab; headings and "Machine details" select tabs (R1);
  *   Start goes through the page and re-reads.
  * - Tower unreachable (the page's stream down and the latest read reaching nothing) is said once on
@@ -12,7 +16,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within, waitFor } from '@testing-library/react';
-import type { SiteAgentsReport, SiteStatus } from '@cluesmith/codev-types';
+import type { SiteAgentsReport, SiteStatus, SiteUsageReport } from '@cluesmith/codev-types';
 // The pane API also holds the Site Manager's pane, whose terminal (xterm) needs a canvas jsdom lacks.
 vi.mock('../../src/components/Terminal.js', () => ({ Terminal: () => null }));
 
@@ -30,6 +34,7 @@ function fakeReads(initial: Partial<SiteReadsState> = {}) {
   let state: SiteReadsState = {
     agents: { data: null, readAt: null, failure: null },
     decisions: { data: null, readAt: null, failure: null },
+    usage: { data: null, readAt: null, failure: null },
     unreachable: null,
     ...initial,
   };
@@ -47,6 +52,7 @@ function fakeReads(initial: Partial<SiteReadsState> = {}) {
     nudge: vi.fn(),
     readAgentsAgain: vi.fn(() => new Promise<ReadSnapshot<SiteAgentsReport>>((resolve) => { again.push(resolve); })),
     setSiteShown: vi.fn(),
+    setOverviewShown: vi.fn(),
     decisionsChanged: vi.fn(),
     set(next: Partial<SiteReadsState>) {
       state = { ...state, ...next };
@@ -86,12 +92,36 @@ function siteStatus(): SiteStatus {
     volumes: [{ path: '/', total: 1000 * 1024 ** 3, free: 148 * 1024 ** 3, reason: null, workspaces: [] }],
     workspaces: [],
     codevVersion: '3.3.8',
-    harnesses: [{ name: 'claude', installed: true, signedIn: true, reason: null }],
+    harnesses: [{ name: 'claude', installed: true, signedIn: true, plan: 'max', reason: null }],
     siteManager: null,
   } as unknown as SiteStatus;
 }
 
-/** The page's panels for the Decisions and Teams tabs, in the document as the page's are. */
+/** A usage read with an hour of made-up samples, the last load above the CPU count. */
+function usageReport(): SiteUsageReport {
+  const end = NOW;
+  const buckets = Array.from({ length: 12 }, (_, i) => ({
+    at: new Date(end - (12 - i) * 5 * 60_000).toISOString(),
+    loadPeak: i === 11 ? 20.5 : 4 + i / 10,
+    memoryUsedPeak: 30 * 1024 ** 3,
+  }));
+  return {
+    generatedAt: new Date(end).toISOString(),
+    load: {
+      since: new Date(end - 60 * 60_000).toISOString(),
+      bucketMinutes: 5,
+      cpus: 18,
+      memoryTotal: 64 * 1024 ** 3,
+      loadReason: null,
+      buckets,
+      latest: { at: new Date(end - 60_000).toISOString(), load: 20.5, memoryUsed: 30 * 1024 ** 3 },
+    },
+    usage: null,
+    usageReason: 'not read by this build',
+  };
+}
+
+/** The page's panels for the Decisions and Workspaces tabs, in the document as the page's are. */
 function pagePanels() {
   const decisions = document.createElement('div');
   const workspaces = document.createElement('div');
@@ -131,8 +161,8 @@ function siteReads(): ReturnType<typeof fakeReads> {
   });
 }
 
-describe('Issue #2060: the Site view across the Overview, Decisions and Teams tabs', () => {
-  it('draws Overview in its own element, and Decisions and Teams (with the footer) into the page\'s panels', () => {
+describe('Issue #2060: the Site view across the Overview, Decisions and Workspaces tabs', () => {
+  it('draws Overview in its own element, and Decisions and Workspaces (with the footer) into the page\'s panels', () => {
     const reads = fakeReads({
       agents: { data: agentsReport([workspace('alpha')]), readAt: NOW, failure: null },
       decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]), readAt: NOW, failure: null },
@@ -141,34 +171,38 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     input.update({ reading: { site: siteStatus(), readAt: new Date(NOW).toISOString() }, shown: true });
     const { overview, panels } = renderView(reads, input);
     const headings = [...overview.querySelectorAll('.codev-site-overview__block h2')].map((h) => h.textContent);
-    expect(headings).toEqual(['Decisions · 1 open', 'Teams · 1 running · 0 stopped', 'Machine']);
-    expect(within(overview).getByRole('list', { name: 'The machine' })).toHaveTextContent('Load 5.6 of 18 CPUs');
+    // Spec 2093 R0: the owner's order, Machine first and Workspaces last.
+    expect(headings).toEqual(['Machine', 'Decisions · 1 open', 'Harnesses', 'Workspaces · 1 running']);
+    expect(within(overview).getByRole('list', { name: 'The machine' })).toHaveTextContent('Disk 148 GB free');
     expect(overview.querySelector('.codev-site-decisions, .codev-site-workspaces, .codev-site-footer')).toBeNull();
     expect(panels.decisions.querySelector('.codev-site-decisions')).not.toBeNull();
     const order = [...panels.workspaces.querySelectorAll('.codev-site-workspaces, .codev-site-footer')].map((el) => el.className);
     expect(order).toEqual(['codev-site-workspaces', 'codev-site-footer']);
-    expect(within(panels.workspaces).getByRole('treegrid', { name: 'Teams' })).toBeInTheDocument();
+    expect(within(panels.workspaces).getByRole('treegrid', { name: 'Workspaces' })).toBeInTheDocument();
     expect(within(panels.workspaces).getByRole('list', { name: 'States' })).toHaveTextContent('WorkingAskingIdleStopped');
-    expect(within(panels.workspaces).getByText('To restart or remove a team, ask the Site Manager on the left.')).toBeInTheDocument();
+    expect(within(panels.workspaces).getByText('To restart or remove a workspace, ask the Site Manager on the left.')).toBeInTheDocument();
   });
 
-  it('starts its reads on mounting, runs the decisions read on Overview and Decisions only, and stops on unmounting', () => {
+  it('starts its reads on mounting, runs the decisions read on Overview and Decisions only, the usage read on Overview only, and stops on unmounting', () => {
     const { reads, input, unmount } = renderView();
     expect(reads.start).toHaveBeenCalledTimes(1);
-    expect(reads.setSiteShown).toHaveBeenLastCalledWith(false);
+    const shown = () => [reads.setSiteShown.mock.lastCall?.[0], reads.setOverviewShown.mock.lastCall?.[0]];
+    expect(shown()).toEqual([false, false]);
     act(() => { input.update({ shown: true, tab: 'overview' }); });
-    expect(reads.setSiteShown).toHaveBeenLastCalledWith(true);
+    expect(shown()).toEqual([true, true]);
     act(() => { input.update({ tab: 'decisions' }); });
-    expect(reads.setSiteShown).toHaveBeenLastCalledWith(true);
+    expect(shown()).toEqual([true, false]);
     act(() => { input.update({ tab: 'workspaces' }); });
-    expect(reads.setSiteShown).toHaveBeenLastCalledWith(false);
+    expect(shown()).toEqual([false, false]);
     act(() => { input.update({ tab: 'machine', shown: false }); });
-    expect(reads.setSiteShown).toHaveBeenLastCalledWith(false);
+    expect(shown()).toEqual([false, false]);
     act(() => { input.update({ tab: 'decisions', shown: true }); });
-    expect(reads.setSiteShown).toHaveBeenLastCalledWith(true);
+    expect(shown()).toEqual([true, false]);
+    act(() => { input.update({ tab: 'overview' }); });
+    expect(shown()).toEqual([true, true]);
     // Overview selected, but the tabs not seen (the browser tab hidden, the narrow pane switch): off.
     act(() => { input.update({ tab: 'overview', shown: false }); });
-    expect(reads.setSiteShown).toHaveBeenLastCalledWith(false);
+    expect(shown()).toEqual([false, false]);
     unmount();
     expect(reads.stop).toHaveBeenCalledTimes(1);
   });
@@ -180,7 +214,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     expect(host.selectTab.mock.calls).toEqual([['machine'], ['machine']]);
   });
 
-  it('tells the page what the Decisions and Teams labels carry, and drops each on a live update', () => {
+  it('tells the page what the Decisions and Workspaces labels carry, and drops each on a live update', () => {
     const reads = siteReads();
     const { host } = renderView(reads);
     expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', workspaces: '1 asking' });
@@ -200,7 +234,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
   it('a heading switches to its tab; nothing on Overview rules, starts, expands or filters', () => {
     const { host, overview } = renderView(siteReads());
     act(() => { fireEvent.click(within(overview).getByRole('link', { name: 'Decisions · 1 open' })); });
-    act(() => { fireEvent.click(within(overview).getByRole('link', { name: 'Teams · 2 running · 1 stopped' })); });
+    act(() => { fireEvent.click(within(overview).getByRole('link', { name: 'Workspaces · 2 running' })); });
     expect(host.selectTab.mock.calls).toEqual([['decisions'], ['workspaces']]);
     expect(within(overview).queryByRole('textbox')).toBeNull();
     expect(within(overview).queryByRole('searchbox')).toBeNull();
@@ -213,15 +247,15 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     const links = within(overview).getAllByRole('link');
     // In the page's order, each reached by Tab; none leads off the page (no Dashboard or IDE link here).
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
-      ['Decisions · 1 open', '#site-tab-panel-decisions'],
-      ['alpha › main-1Question main-1?1 h', '#site-tab-panel-decisions'],
-      ['Teams · 2 running · 1 stopped', '#site-tab-panel-workspaces'],
-      ['alpha › mainat a permission prompt: Bash npm test · 2 min', '#site-tab-panel-workspaces'],
-      ['alpha1 decision1 asking', '#site-tab-panel-workspaces'],
-      ['beta1 idle', '#site-tab-panel-workspaces'],
-      ['1 stopped', '#site-tab-panel-workspaces'],
       ['Machine', '#site-tab-panel-machine'],
       ['Machine details', '#site-tab-panel-machine'],
+      ['Decisions · 1 open', '#site-tab-panel-decisions'],
+      ['alpha › main-1Question main-1?1 h', '#site-tab-panel-decisions'],
+      ['Harnesses', '#site-tab-panel-machine'],
+      ['Workspaces · 2 running', '#site-tab-panel-workspaces'],
+      ['alpha › mainat a permission prompt: Bash npm test · 2 min', '#site-tab-panel-workspaces'],
+      ['alpha1 decision1 asking', '#site-tab-panel-workspaces'],
+      ['beta', '#site-tab-panel-workspaces'],
     ]);
     for (const link of links) expect(link.tabIndex).toBe(0);
   });
@@ -237,7 +271,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     expect(scroll.mock.contexts).toContain(chevron.closest('li'));
   });
 
-  it('an asking line switches to Teams with that agent\'s row in view and focused; a team line opens the team; the stopped line opens the group', async () => {
+  it('an asking line switches to Workspaces with that agent\'s row in view and focused; a table row opens its workspace', async () => {
     const { host, overview, panels, input } = renderView(siteReads());
     const focusedRowText = () => (document.activeElement?.getAttribute('role') === 'row' ? document.activeElement.textContent ?? '' : null);
 
@@ -259,18 +293,118 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     act(() => { input.update({ tab: 'overview' }); });
     expect(betaRow()).toHaveAttribute('aria-expanded', 'false');
 
-    // gamma's open decisions come from the machine reading (R12), which this view has not been handed.
-    act(() => { fireEvent.click(within(overview).getByRole('link', { name: '1 stopped' })); });
-    act(() => { input.update({ tab: 'workspaces' }); });
-    const group = within(panels.workspaces).getAllByRole('row').find((row) => row.textContent?.startsWith('Stopped teams'))!;
-    expect(group).toHaveAttribute('aria-expanded', 'true');
-    expect(within(panels.workspaces).getByRole('button', { name: 'Start gamma' })).toBeInTheDocument();
   });
 
-  it('starts a stopped team through the page from the Teams tab, then reads the agents again', async () => {
+  it('the Workspaces block is a table of the running workspaces, and never says how many are stopped (Spec 2093 R3)', () => {
+    const { overview } = renderView(siteReads());
+    const table = within(overview).getByRole('table', { name: 'Workspaces' });
+    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Workspace', 'Agents', 'Tokens · 24 h', 'Your time']);
+    const rows = within(table).getAllByRole('row').slice(1).map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent));
+    // No usage read has answered: the tokens and the time say so, "All" included.
+    expect(rows).toEqual([
+      ['alpha1 decision1 asking', '1 architect', 'reading…', 'reading…'],
+      ['beta', '1 architect', 'reading…', 'reading…'],
+      ['All', '', 'reading…', 'reading…'],
+    ]);
+    // gamma is stopped, with no time: no row, no count, no line.
+    expect(overview.textContent).not.toMatch(/stopped|gamma/i);
+  });
+
+  it('the Tokens and Your time columns: each workspace\'s figures, a stopped one, "Not in a workspace", "All" and the note (Spec 2093 R3, R4, R5)', async () => {
+    const report = usageReport();
+    report.usage = {
+      windowStart: new Date(NOW - DAY).toISOString(),
+      windowEnd: new Date(NOW).toISOString(),
+      rows: [
+        { path: '/Users/dev/alpha', tokens: [{ harness: 'claude', input: 2_400_000, cachedInput: 15_000_000, output: 1_000_000 }], minutes: 108 },
+        { path: '/Users/dev/gamma', tokens: [], minutes: 12 },
+        { path: null, tokens: [{ harness: 'codex', input: 300_000, cachedInput: 50_000, output: 50_000 }], minutes: 6 },
+      ],
+      tokens: {
+        state: 'read',
+        asOf: new Date(NOW - 2 * 60_000).toISOString(),
+        sources: [
+          { harness: 'claude', state: 'read', reason: null },
+          { harness: 'codex', state: 'read', reason: null },
+          { harness: 'gemini', state: 'not-recorded', reason: 'Gemini keeps no session records Codev can read' },
+        ],
+      },
+      time: { state: 'read', since: new Date(NOW - 3 * 60 * 60_000).toISOString(), reason: null },
+      quota: [],
+    };
+    report.usageReason = null;
+    const reads = siteReads();
+    reads.set({ usage: { data: report, readAt: NOW, failure: null } });
+    const { host, overview, panels, input } = renderView(reads);
+    const table = within(overview).getByRole('table', { name: 'Workspaces' });
+    const rows = within(table).getAllByRole('row').slice(1).map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      ['alpha1 decision1 asking', '1 architect', '18.4M', '1 h 48 min'],
+      ['beta', '1 architect', '0', '0 min'],
+      ['gamma', 'stopped', '0', '12 min'],
+      ['Not in a workspace', '', '400K', '6 min'],
+      ['All', '', '18.8M', '2 h 6 min'],
+    ]);
+    // A token figure's tooltip splits it by harness and kind.
+    expect(within(table).getByText('18.4M')).toHaveAttribute('title', 'Claude: 2.4M input · 15M cached input · 1M output');
+    // "Not in a workspace" has no row on the Workspaces tab to land on: it is no link.
+    expect(within(table).queryByRole('link', { name: /Not in a workspace/ })).toBeNull();
+    // The note names the tokens' sources and as of when, then the estimate's limits and when the record began.
+    const note = overview.querySelector('.codev-site-overview__table-note')!;
+    expect(note.textContent).toMatch(
+      /^Tokens from Claude and Codex session records, as of .+\. Gemini keeps no session records Codev can read\. Your time is an estimate, in 6-minute blocks, .* scattered touches lean high\. Recorded since /,
+    );
+    // The stopped workspace's link lands on its row, in the Workspaces tab's stopped group, opened for it.
+    const focusedRowText = () => (document.activeElement?.getAttribute('role') === 'row' ? document.activeElement.textContent ?? '' : null);
+    act(() => { fireEvent.click(within(table).getByRole('link', { name: /^gamma/ })); });
+    expect(host.selectTab).toHaveBeenLastCalledWith('workspaces');
+    act(() => { input.update({ tab: 'workspaces' }); });
+    await waitFor(() => expect(focusedRowText()).toMatch(/^gamma/));
+    expect(within(panels.workspaces).getAllByRole('row').find((row) => row.textContent?.startsWith('Stopped workspaces'))).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('keeps the table\'s tokens and time after a failed usage read, and says when they were read and why (Spec 2093 R10)', () => {
+    const report = usageReport();
+    report.usage = {
+      windowStart: new Date(NOW - DAY).toISOString(),
+      windowEnd: new Date(NOW).toISOString(),
+      rows: [{ path: '/Users/dev/alpha', tokens: [{ harness: 'claude', input: 5_000, cachedInput: 0, output: 0 }], minutes: 18 }],
+      tokens: { state: 'read', asOf: new Date(NOW - 2 * 60_000).toISOString(), sources: [{ harness: 'claude', state: 'read', reason: null }] },
+      time: { state: 'read', since: null, reason: null },
+      quota: [],
+    };
+    report.usageReason = null;
+    const reads = siteReads();
+    reads.set({ usage: { data: report, readAt: NOW - 120_000, failure: { kind: 'refused', reason: 'Tower answered 503', at: NOW } } });
+    const { overview } = renderView(reads);
+    const block = within(overview).getByRole('region', { name: /^Workspaces/ });
+    const alpha = within(block).getAllByRole('row').find((row) => row.textContent?.startsWith('alpha'))!;
+    expect([...alpha.querySelectorAll('td')].map((cell) => cell.textContent)).toEqual(['1 architect', '5K', '18 min']);
+    expect(within(block).getByText(/^Tokens and time as read at .+; the latest usage read failed: Tower answered 503$/)).toHaveAttribute('role', 'status');
+    // A read that answers clears it.
+    act(() => { reads.set({ usage: { data: report, readAt: NOW, failure: null } }); });
+    expect(within(block).queryByText(/the latest usage read failed/)).toBeNull();
+  });
+
+  it('a Your time that is not known says so in every cell, with the reason as its tooltip, never 0 (Spec 2093 R3)', () => {
+    // This answer serves no usage, and says why.
+    const reads = siteReads();
+    reads.set({ usage: { data: usageReport(), readAt: NOW, failure: null } });
+    const { overview } = renderView(reads);
+    const table = within(overview).getByRole('table', { name: 'Workspaces' });
+    const cells = [...table.querySelectorAll('tr > td:last-child')];
+    expect(cells.map((cell) => [cell.textContent, cell.getAttribute('title')])).toEqual([
+      ['not known', 'not read by this build'],
+      ['not known', 'not read by this build'],
+      ['not known', 'not read by this build'],
+    ]);
+    expect(overview.textContent).not.toMatch(/\b0 min\b/);
+  });
+
+  it('starts a stopped workspace through the page from the Workspaces tab, then reads the agents again', async () => {
     const reads = fakeReads({ agents: { data: agentsReport([workspace('gamma', { running: false })]), readAt: NOW, failure: null } });
     const { host, panels } = renderView(reads);
-    act(() => { fireEvent.click(within(panels.workspaces).getByRole('button', { name: /^Expand Stopped teams/ })); });
+    act(() => { fireEvent.click(within(panels.workspaces).getByRole('button', { name: /^Expand Stopped workspaces/ })); });
     act(() => { fireEvent.click(within(panels.workspaces).getByRole('button', { name: 'Start gamma' })); });
     await waitFor(() => expect(reads.nudge).toHaveBeenCalledTimes(1));
     expect(host.startWorkspace).toHaveBeenCalledWith('/Users/dev/gamma');
@@ -293,7 +427,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     }
     expect(screen.queryByText(/Could not read the open decisions/)).toBeNull();
     expect(screen.queryByText(/latest read failed/)).toBeNull();
-    // The last good tree stays, on Teams and on Overview.
+    // The last good tree stays, on Workspaces and on Overview.
     expect(within(panels.workspaces).getByRole('treegrid')).toBeInTheDocument();
     expect(within(overview).getByRole('link', { name: /^alpha/ })).toBeInTheDocument();
     // With the stream up, the reads say their own lines instead, on each tab that shows them.
@@ -325,31 +459,178 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Teams ta
     renderView(reads, input);
     act(() => { input.update({ reading: { site: {} as SiteStatus, readAt: new Date(NOW).toISOString() }, readError: null }); });
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByText(/Load 5\.6 of 18 CPUs/)).toBeInTheDocument();
+    expect(screen.getByText(/Disk 148 GB free/)).toBeInTheDocument();
     expect(screen.getByText(/the latest read failed: Tower's answer was not in the expected form/)).toBeInTheDocument();
   });
 });
 
-describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents read shows', () => {
+describe('Spec 2093: the Machine block\'s charts', () => {
+  const machineBlock = (overview: HTMLElement) => within(overview).getByRole('region', { name: 'Machine' });
+
+  it('draws the load and memory charts first, then the machine line; each picture named by its text', () => {
+    const reads = fakeReads({ usage: { data: usageReport(), readAt: NOW, failure: null } });
+    const input = createSiteInputStore();
+    input.update({ reading: { site: siteStatus(), readAt: new Date(NOW).toISOString() }, shown: true });
+    const { overview } = renderView(reads, input);
+    const block = machineBlock(overview);
+    const figures = within(block).getAllByRole('figure');
+    expect(figures.map((f) => f.getAttribute('aria-labelledby') && document.getElementById(f.getAttribute('aria-labelledby')!)?.textContent))
+      .toEqual(['Load · 24 h · since ' + new Date(NOW - 60 * 60_000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }), expect.stringMatching(/^Memory in use · 24 h/)]);
+    const pictures = within(block).getAllByRole('img');
+    expect(pictures.map((p) => p.getAttribute('aria-label'))).toEqual([
+      expect.stringMatching(/^Load now 20\.5 of 18 CPUs; peak 20\.5 at /),
+      expect.stringMatching(/^Memory in use now 30 GB of 64 GB; peak 30 GB at /),
+    ]);
+    // The last load is above the CPU count: its step is in the warning colour.
+    const loadPicture = pictures[0];
+    expect([...loadPicture.querySelectorAll('[data-tone]')].map((g) => g.getAttribute('data-tone'))).toEqual(['normal', 'warning']);
+    // Charts, then the line; the line has no load or memory of its own.
+    const parts = [...block.querySelectorAll('.codev-site-charts, .codev-site-machine')].map((el) => el.className);
+    expect(parts).toEqual(['codev-site-charts', 'codev-site-machine']);
+    expect(within(block).getByRole('list', { name: 'The machine' }).textContent).not.toMatch(/Load|Memory/);
+  });
+
+  it('says it is reading before the first answer, and why when the first read fails', () => {
+    const reads = fakeReads();
+    const { overview } = renderView(reads);
+    expect(within(machineBlock(overview)).getByText("Reading the machine's load…")).toBeInTheDocument();
+    act(() => { reads.set({ usage: { data: null, readAt: null, failure: { kind: 'refused', reason: 'Tower answered 500', at: NOW } } }); });
+    expect(within(machineBlock(overview)).getByRole('alert')).toHaveTextContent("Could not read the machine's load: Tower answered 500");
+    expect(within(machineBlock(overview)).queryByRole('img')).toBeNull();
+  });
+
+  it('keeps the last charts after a failed read, with their time and why', () => {
+    const reads = fakeReads({ usage: { data: usageReport(), readAt: NOW - 120_000, failure: { kind: 'refused', reason: 'Tower answered 503', at: NOW } } });
+    const { overview } = renderView(reads);
+    expect(within(machineBlock(overview)).getAllByRole('img')).toHaveLength(2);
+    expect(within(machineBlock(overview)).getByText(/^As read at .+; the latest read failed: Tower answered 503$/)).toHaveAttribute('role', 'status');
+  });
+
+  it("says the charts are not available on this Tower's version when it has no usage read, while Decisions and Workspaces work", () => {
+    const base = siteReads();
+    const reads = fakeReads({
+      ...base.getState(),
+      usage: { data: null, readAt: null, failure: { kind: 'absent', reason: "not available on this Tower's version", at: NOW } },
+    });
+    const { overview } = renderView(reads);
+    expect(within(machineBlock(overview)).getByText("The load charts are not available on this Tower's version.")).toBeInTheDocument();
+    expect(within(overview).getByRole('link', { name: 'Decisions · 1 open' })).toBeInTheDocument();
+    expect(within(overview).getByRole('table', { name: 'Workspaces' })).toBeInTheDocument();
+  });
+
+  it("replaces the load chart with Tower's reason where the OS keeps no load average", () => {
+    const report = usageReport();
+    report.load = {
+      ...report.load,
+      loadReason: 'Windows keeps no load averages',
+      buckets: report.load.buckets.map((b) => ({ ...b, loadPeak: null })),
+      latest: { ...report.load.latest!, load: null },
+    };
+    const { overview } = renderView(fakeReads({ usage: { data: report, readAt: NOW, failure: null } }));
+    const block = machineBlock(overview);
+    expect(within(block).getByText('Windows keeps no load averages')).toBeInTheDocument();
+    expect(within(block).getAllByRole('img').map((p) => p.getAttribute('aria-label'))).toEqual([expect.stringMatching(/^Memory in use now/)]);
+  });
+});
+
+describe('Spec 2093: the Harnesses block', () => {
+  const OFF = 'Quota reading is turned off (tower.quotaCalls in ~/.codev/config.json)';
+
+  function withQuota(): SiteUsageReport {
+    const report = usageReport();
+    const asOf = new Date(NOW - 20 * 60_000).toISOString();
+    return {
+      ...report,
+      usage: {
+        windowStart: new Date(NOW - DAY).toISOString(),
+        windowEnd: new Date(NOW).toISOString(),
+        rows: [],
+        tokens: { state: 'unreadable', asOf: null, sources: [] },
+        time: { state: 'unreadable', since: null, reason: 'not read by this build' },
+        quota: [
+          {
+            harness: 'claude', state: 'read', reason: null, nextTryAt: null,
+            accounts: [
+              { label: 'owner@example.com', current: true, plan: 'max', asOf, groups: [{ name: null, windows: [
+                { label: '5-hour', usedPercent: null, resetsAt: null },
+                { label: 'weekly', usedPercent: 93, resetsAt: new Date(NOW + 3 * DAY).toISOString() },
+              ] }] },
+              { label: 'second@example.com', current: false, plan: 'pro', asOf, groups: [{ name: null, windows: [{ label: 'weekly', usedPercent: 74, resetsAt: null }] }] },
+            ],
+          },
+          { harness: 'gemini', state: 'off', reason: OFF, nextTryAt: null, accounts: [] },
+        ],
+      },
+      usageReason: null,
+    };
+  }
+
+  function rendered(report: SiteUsageReport) {
+    const reads = fakeReads({ usage: { data: report, readAt: NOW, failure: null } });
+    const input = createSiteInputStore();
+    const site = siteStatus();
+    site.harnesses = [
+      { name: 'claude', installed: true, signedIn: true, plan: 'max', reason: null, checkedAt: null, error: null },
+      { name: 'codex', installed: false, signedIn: null, plan: null, reason: 'not installed', checkedAt: null, error: null },
+      { name: 'gemini', installed: true, signedIn: true, plan: null, reason: 'as the Gemini consult lane last recorded it, 3 h ago', checkedAt: null, error: null },
+    ];
+    input.update({ reading: { site, readAt: new Date(NOW).toISOString() }, shown: true });
+    const { overview } = renderView(reads, input);
+    return within(overview).getByRole('region', { name: 'Harnesses' });
+  }
+
+  it('a row per installed harness: sign-in, plan, account, each window as a bar with its share; the note under them', () => {
+    const block = rendered(withQuota());
+    const rows = within(block).getByRole('list', { name: 'Harnesses' });
+    expect([...rows.querySelectorAll(':scope > li')].map((li) => li.getAttribute('data-harness'))).toEqual(['claude', 'gemini']);
+
+    const claude = rows.querySelector('[data-harness="claude"]') as HTMLElement;
+    expect(claude.querySelector('.codev-site-harness__head')!.textContent).toMatch(/^Claudesigned in· Max· owner@example\.comas of /);
+    const windows = within(claude).getByRole('list', { name: 'Claude quota' });
+    expect([...windows.querySelectorAll('li')].map((li) => [li.querySelector('.codev-site-quota__label')!.textContent, li.querySelector('.codev-site-quota__used')!.textContent, li.getAttribute('data-tone')]))
+      .toEqual([['5-hour', 'no window open', 'normal'], ['weekly', '93%', 'warning']]);
+    // A bar only where a window is open, filled to its share.
+    const fills = [...windows.querySelectorAll('.codev-site-quota__fill')];
+    expect(fills.map((f) => [f.getAttribute('width'), f.getAttribute('data-tone')])).toEqual([['93.0', 'warning']]);
+    expect(claude.querySelector('.codev-site-harness__other')!.textContent).toMatch(/^other account seen today: second@example\.com · Pro · weekly 74% · as of /);
+
+    // Turned off: sign-in still shown, the setting named in place of the windows.
+    const gemini = rows.querySelector('[data-harness="gemini"]') as HTMLElement;
+    expect(gemini.textContent).toContain('signed in(as the Gemini consult lane last recorded it, 3 h ago)');
+    expect(gemini.querySelector('.codev-site-harness__note')!.textContent).toBe(OFF);
+    expect(gemini.querySelectorAll('.codev-site-quota')).toHaveLength(0);
+
+    expect(within(block).getByText('Claude and Gemini quota come from endpoints their makers do not document.')).toBeInTheDocument();
+  });
+
+  it('a Tower that read no usage says why in each row, and still shows the sign-ins', () => {
+    const block = rendered(usageReport());
+    expect([...block.querySelectorAll('.codev-site-harness__note')].map((n) => n.textContent))
+      .toEqual(['quota not read by this build', 'quota not read by this build']);
+    expect(block.querySelectorAll('.codev-site-quota')).toHaveLength(0);
+  });
+});
+
+describe('Issue #2061: Add and Stop on the Workspaces tab, settled by what the agents read shows', () => {
   const agents = (workspaces: Parameters<typeof agentsReport>[0]): ReadSnapshot<SiteAgentsReport> => ({ data: agentsReport(workspaces), readAt: NOW, failure: null });
   const row = (panel: HTMLElement, name: RegExp) => within(panel).getAllByRole('row').find((r) => name.test(r.textContent ?? ''))!;
   const focusedRowText = () => (document.activeElement?.getAttribute('role') === 'row' ? document.activeElement.textContent : null);
 
-  function onTeams(reads: ReturnType<typeof fakeReads>) {
+  function onWorkspacesTab(reads: ReturnType<typeof fakeReads>) {
     const input = createSiteInputStore();
     input.update({ shown: true, tab: 'workspaces' });
     return renderView(reads, input);
   }
 
   async function add(panel: HTMLElement, path: string) {
-    act(() => { fireEvent.click(within(panel).getByRole('button', { name: 'Add a team' })); });
+    act(() => { fireEvent.click(within(panel).getByRole('button', { name: 'Add a workspace' })); });
     act(() => { fireEvent.change(within(panel).getByRole('textbox', { name: "Directory on Tower's machine" }), { target: { value: path } }); });
-    act(() => { fireEvent.submit(within(panel).getByRole('form', { name: 'Add a team' })); });
+    act(() => { fireEvent.submit(within(panel).getByRole('form', { name: 'Add a workspace' })); });
   }
 
   it('Add launches the path; once a read shows the workspace running, by the key Tower named, its row is open and focused, noting the adoption for the visit', async () => {
     const reads = fakeReads({ agents: agents([workspace('alpha')]) });
-    const { host, input, panels } = onTeams(reads);
+    const { host, input, panels } = onWorkspacesTab(reads);
     host.startWorkspace.mockResolvedValue({ success: true, adopted: true, workspacePath: '/Users/dev/fresh' } as WorkspaceLaunch);
     await add(panels.workspaces, '~/fresh');
     expect(host.startWorkspace).toHaveBeenCalledWith('~/fresh');
@@ -370,7 +651,7 @@ describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents
 
   it("a refusal says Tower's reason, keeping the form; an answer that does not name the workspace says it was added, not refused", async () => {
     const reads = fakeReads({ agents: agents([workspace('alpha')]) });
-    const { host, panels } = onTeams(reads);
+    const { host, panels } = onWorkspacesTab(reads);
     host.startWorkspace.mockRejectedValueOnce(new Error('Path does not exist: /Users/dev/nowhere'));
     await add(panels.workspaces, '/Users/dev/nowhere');
     await waitFor(() => expect(within(panels.workspaces).getByRole('alert')).toHaveTextContent('Could not add it: Path does not exist: /Users/dev/nowhere'));
@@ -378,20 +659,20 @@ describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents
     expect(reads.nudge).not.toHaveBeenCalled();
 
     act(() => { fireEvent.change(within(panels.workspaces).getByRole('textbox', { name: "Directory on Tower's machine" }), { target: { value: '/Users/dev/fresh' } }); });
-    act(() => { fireEvent.submit(within(panels.workspaces).getByRole('form', { name: 'Add a team' })); });
+    act(() => { fireEvent.submit(within(panels.workspaces).getByRole('form', { name: 'Add a workspace' })); });
     await waitFor(() => expect(within(panels.workspaces).getByRole('alert')).toHaveTextContent('Tower added it, but its answer did not name it, so its row is not opened here.'));
     expect(reads.nudge).toHaveBeenCalledTimes(1);
   });
 
   it('a landing after Add or Stop leaves the focus where the person moved it meanwhile: the row opens, the focus stays', async () => {
     const reads = fakeReads({ agents: agents([workspace('alpha'), workspace('gamma', { running: false })]) });
-    const { host, panels } = onTeams(reads);
+    const { host, panels } = onWorkspacesTab(reads);
     const elsewhere = document.body.appendChild(document.createElement('textarea'));
     try {
       host.startWorkspace.mockResolvedValue({ success: true, workspacePath: '/Users/dev/fresh' } as WorkspaceLaunch);
       await add(panels.workspaces, '/Users/dev/fresh');
       await waitFor(() => expect(within(panels.workspaces).queryByRole('form')).toBeNull());
-      // Typing in the Site Manager's terminal when the read shows the team running.
+      // Typing in the Site Manager's terminal when the read shows the workspace running.
       act(() => { elsewhere.focus(); });
       act(() => { reads.set({ agents: agents([workspace('alpha'), workspace('fresh', { builders: [builder('air-1')] }), workspace('gamma', { running: false })]) }); });
       await waitFor(() => expect(row(panels.workspaces, /^fresh/)).toHaveAttribute('aria-expanded', 'true'));
@@ -405,7 +686,7 @@ describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents
       const filter = within(panels.workspaces).getByRole('searchbox');
       act(() => { filter.focus(); });
       act(() => { reads.answerAgain(agents([workspace('alpha', { running: false }), workspace('fresh', { builders: [builder('air-1')] }), workspace('gamma', { running: false })])); });
-      await waitFor(() => expect(row(panels.workspaces, /^Stopped teams/)).toHaveAttribute('aria-expanded', 'true'));
+      await waitFor(() => expect(row(panels.workspaces, /^Stopped workspaces/)).toHaveAttribute('aria-expanded', 'true'));
       expect(within(panels.workspaces).getByRole('button', { name: 'Start alpha' })).toBeInTheDocument();
       expect(document.activeElement).toBe(filter);
     } finally {
@@ -420,7 +701,7 @@ describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents
 
   it('Stop goes through the page, then waits for a read begun after the answer: seen stopped, its row is in the stopped group with Start, focused', async () => {
     const reads = fakeReads({ agents: agents([workspace('alpha'), workspace('gamma', { running: false })]) });
-    const { host, panels } = onTeams(reads);
+    const { host, panels } = onWorkspacesTab(reads);
     stopAlpha(panels.workspaces);
     expect(host.stopWorkspace).toHaveBeenCalledWith('/Users/dev/alpha');
     await waitFor(() => expect(reads.readAgentsAgain).toHaveBeenCalledTimes(1));
@@ -429,14 +710,14 @@ describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents
 
     act(() => { reads.answerAgain(agents([workspace('alpha', { running: false }), workspace('gamma', { running: false })])); });
     await waitFor(() => expect(focusedRowText()).toMatch(/^alpha/));
-    expect(row(panels.workspaces, /^Stopped teams/)).toHaveAttribute('aria-expanded', 'true');
+    expect(row(panels.workspaces, /^Stopped workspaces/)).toHaveAttribute('aria-expanded', 'true');
     expect(within(panels.workspaces).getByRole('button', { name: 'Start alpha' })).toBeInTheDocument();
     expect(within(panels.workspaces).queryByRole('button', { name: 'Stop alpha' })).toBeNull();
   });
 
   it('a read that still shows it running is said on the row, which stays running', async () => {
     const reads = fakeReads({ agents: agents([workspace('alpha')]) });
-    const { panels } = onTeams(reads);
+    const { panels } = onWorkspacesTab(reads);
     stopAlpha(panels.workspaces);
     await waitFor(() => expect(reads.readAgentsAgain).toHaveBeenCalledTimes(1));
     act(() => { reads.answerAgain(agents([workspace('alpha')])); });
@@ -446,7 +727,7 @@ describe('Issue #2061: Add and Stop on the Teams tab, settled by what the agents
 
   it("a refusal is said on the row, and nothing is read for it", async () => {
     const reads = fakeReads({ agents: agents([workspace('alpha')]) });
-    const { host, panels } = onTeams(reads);
+    const { host, panels } = onWorkspacesTab(reads);
     host.stopWorkspace.mockRejectedValue(new Error('Tower is still starting up. Try again shortly.'));
     stopAlpha(panels.workspaces);
     await waitFor(() => expect(within(row(panels.workspaces, /^alpha/)).getByRole('alert')).toHaveTextContent('Could not stop it: Tower is still starting up. Try again shortly.'));
@@ -483,8 +764,8 @@ describe('Spec 2045 Phase 6: codevSiteManagerPane.site', () => {
     api.site.update({ shown: true });
     act(() => { api.site.mount(panels, hostDouble()); });
     expect(() => api.site.mount(panels, hostDouble())).toThrow(/already mounted/);
-    await waitFor(() => expect(within(panels.workspaces).getByRole('treegrid', { name: 'Teams' })).toBeInTheDocument());
-    expect(within(panels.overview).getByRole('heading', { name: 'Teams · 1 running · 0 stopped' })).toBeInTheDocument();
+    await waitFor(() => expect(within(panels.workspaces).getByRole('treegrid', { name: 'Workspaces' })).toBeInTheDocument());
+    expect(within(panels.overview).getByRole('heading', { name: 'Workspaces · 1 running' })).toBeInTheDocument();
     expect(fetchMock.mock.calls.map(([url]) => url)).toContain('./api/site/agents');
   });
 

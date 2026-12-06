@@ -17,7 +17,10 @@
  * calls carry the key explicitly via `tower-key.ts`.
  */
 
+import os from 'node:os';
+import path from 'node:path';
 import { defineConfig } from '@playwright/test';
+import { emptyUsageHome } from './src/agent-farm/__tests__/e2e/usage-home-env.js';
 
 const port = Number(process.env.TOWER_TEST_PORT || '4100');
 
@@ -44,12 +47,12 @@ export const WORKSPACE_SVG_SUITE = '**/bugfix-2084-workspace-svg.test.ts';
 export const PEERS_SUITE = ['**/peers-panel.test.ts', '**/spec-1313-held-count-indicator.test.ts'];
 
 /**
- * The Site Manager page suites (Spec 2041, and Spec 2045's Site view) start and stop a Site Manager,
+ * The Site Manager page suites (Spec 2041, Spec 2045's Site view and Spec 2093's Overview) start and stop a Site Manager,
  * so they run only through `playwright.site-manager.config.ts`, which starts a fresh Tower with a
  * stub Site Manager and directories of its own. This config may reuse the live Tower, whose Site
  * Manager is real.
  */
-export const SITE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.test.ts'];
+export const SITE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.test.ts', '**/spec-2093-*.test.ts'];
 
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
@@ -62,8 +65,13 @@ export default defineConfig({
   },
   webServer: {
     command: `node dist/agent-farm/servers/tower-server.js ${port}`,
-    // Spec 2041: a Tower Playwright starts never starts a real-harness Site Manager.
-    env: { CODEV_TOWER_SITE_MANAGER: 'off' },
+    env: {
+      // Spec 2041: a Tower Playwright starts never starts a real-harness Site Manager.
+      CODEV_TOWER_SITE_MANAGER: 'off',
+      // Spec 2093 (R11): no real credential, endpoint or agy for the Overview's figures. This
+      // config's Tower otherwise runs with the developer's own HOME, so the empty home is its own.
+      ...emptyUsageHome(path.join(os.tmpdir(), 'codev-playwright-empty-usage-home')),
+    },
     port,
     reuseExistingServer: true,
     timeout: 30_000,
