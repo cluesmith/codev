@@ -67,7 +67,8 @@ if (mode === 'nonresponse-stderr') {
 }
 if (mode === 'unauth') {
   process.stderr.write('Please visit https://accounts.google.com/o/oauth2/auth?client_id=fake\\n');
-  setTimeout(() => process.exit(1), 30000);
+  // Longer than the test's timeout: only the lane can end it before the test times out.
+  setTimeout(() => process.exit(1), 60000);
   return;
 }
 process.stdout.write('---\\nVERDICT: APPROVE\\nSUMMARY: ok\\nCONFIDENCE: HIGH\\n---\\n');
