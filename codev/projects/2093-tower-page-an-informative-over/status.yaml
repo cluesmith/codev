@@ -14,11 +14,11 @@ plan_phases:
     status: complete
   - id: phase_4
     title: 'The owner''s time: input counts and the Your time column'
-    status: in_progress
+    status: complete
   - id: phase_5
     title: Tokens per workspace from Claude and Codex records
-    status: pending
-current_plan_phase: phase_4
+    status: in_progress
+current_plan_phase: phase_5
 gates:
   spec-approval:
     status: approved
@@ -35,10 +35,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-05T12:25:27.232Z'
-updated_at: '2026-12-06T08:16:13.943Z'
+updated_at: '2026-12-06T08:16:21.002Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -58,3 +58,5 @@ context_refreshes:
   - boundary: plan-phase:phase_4
     at: '2026-12-06T07:35:58.950Z'
     acknowledged_at: '2026-12-06T07:37:05.190Z'
+  - boundary: plan-phase:phase_5
+    at: '2026-12-06T08:16:21.002Z'
