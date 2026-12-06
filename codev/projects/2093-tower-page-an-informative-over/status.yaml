@@ -35,10 +35,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: false
+build_complete: true
 history: []
 started_at: '2026-12-05T12:25:27.232Z'
-updated_at: '2026-12-06T07:37:05.190Z'
+updated_at: '2026-12-06T08:16:13.943Z'
 force_advanced:
   phase: plan
   iteration: 1
