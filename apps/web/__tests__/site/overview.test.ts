@@ -338,9 +338,30 @@ describe('Spec 2093 R3, R4: the table\'s Your time column', () => {
     expect(block.total).toEqual({ tokens: reading, time: reading });
   });
 
-  it('a later usage read that failed keeps the last figures', () => {
-    const stale = { ...usageWith([['/Users/dev/codev', 18]]), failure: { kind: 'refused' as const, reason: 'Tower answered 503', at: NOW } };
-    expect(overviewWorkspaces(tree(), null, time, stale).rows[0].time).toEqual(figure('18 min'));
+  it('a later usage read that failed keeps the last figures, and the block says when they were read and why the latest failed (R10)', () => {
+    const answered = usageWith([['/Users/dev/codev', 18]]);
+    expect(overviewWorkspaces(tree(), null, time, answered).usageNote).toBeNull();
+    const stale = { ...answered, readAt: NOW - 2 * MIN, failure: { kind: 'refused' as const, reason: 'Tower answered 503', at: NOW } };
+    const block = overviewWorkspaces(tree(), null, time, stale);
+    expect(block.rows[0].time).toEqual(figure('18 min'));
+    expect(block.usageNote).toEqual({ text: `Tokens and time as read at t${NOW - 2 * MIN}; the latest usage read failed: Tower answered 503`, alert: false });
+    // The agents read's own line is separate, and both can show at once.
+    const both = overviewWorkspaces(tree(), { kind: 'stale', readAt: NOW - DAY, reason: 'timed out' }, time, stale);
+    expect([both.note?.text, both.usageNote?.text]).toEqual([
+      `As read at t${NOW - DAY}; the latest read failed: timed out`,
+      `Tokens and time as read at t${NOW - 2 * MIN}; the latest usage read failed: Tower answered 503`,
+    ]);
+  });
+
+  it('no usage line when there is nothing kept: a first read that failed (the cells say why), no usage read on this Tower, or no rows', () => {
+    const failure = { kind: 'refused' as const, reason: 'Tower answered 500', at: NOW };
+    const first = overviewWorkspaces(tree(), null, time, { data: null, readAt: null, failure });
+    expect(first.usageNote).toBeNull();
+    expect(first.timeNote).toBe('Your time is not known: the usage read failed: Tower answered 500.');
+    const absent = { ...usageWith([['/Users/dev/codev', 18]]), failure: { kind: 'absent' as const, reason: "not available on this Tower's version", at: NOW } };
+    expect(overviewWorkspaces(tree(), null, time, absent).usageNote).toBeNull();
+    const stale = { ...usageWith([]), failure };
+    expect(overviewWorkspaces(null, null, time, stale).usageNote).toBeNull();
   });
 });
 
@@ -458,9 +479,11 @@ describe('Spec 2093 R3, R5: the table\'s Tokens column', () => {
     expect(column.note).toBe(`Tokens are not known: ${reason}.`);
   });
 
-  it('a later usage read that failed keeps the last figures', () => {
+  it('a later usage read that failed keeps the last figures, and says so', () => {
     const stale = { ...usageWith([['/Users/dev/codev', 0, claude(5000, 0, 0)]]), failure: { kind: 'refused' as const, reason: 'Tower answered 503', at: NOW } };
-    expect(overviewWorkspaces(tree(), null, time, stale).rows[0].tokens.text).toBe('5K');
+    const block = overviewWorkspaces(tree(), null, time, stale);
+    expect(block.rows[0].tokens.text).toBe('5K');
+    expect(block.usageNote?.text).toBe(`Tokens and time as read at t${NOW}; the latest usage read failed: Tower answered 503`);
   });
 });
 

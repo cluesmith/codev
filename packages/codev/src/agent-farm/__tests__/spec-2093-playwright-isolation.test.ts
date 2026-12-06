@@ -5,8 +5,8 @@
  * Claude credential, call Claude's usage endpoint and run agy as soon as its Overview is open. This
  * reads each Playwright config's text (loading one would start a run) and fails if any webServer
  * that starts `tower-server.js` goes without the variable. And the helpers behind it: the empty
- * home refuses a directory with anything in it, and the usage Tower's environment names a fixture
- * home and a loopback endpoint.
+ * home refuses a directory with anything in it and a path that is empty or relative, and the usage
+ * Tower's environment names a fixture home and a loopback endpoint.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -98,6 +98,12 @@ describe('Spec 2093 — the browser suites\' usage homes', () => {
     expect(fs.readdirSync(dir)).toEqual([]);
     fs.mkdirSync(path.join(dir, '.claude'));
     expect(() => emptyUsageHome(dir)).toThrow(/not empty \(\.claude\)/);
+  });
+
+  it('the empty home refuses an empty or relative path: Tower would read no usage, or depend on its cwd', () => {
+    for (const dir of ['', 'empty-usage-home', path.join('.', 'x')]) {
+      expect(() => emptyUsageHome(dir)).toThrow(/must be an absolute path/);
+    }
   });
 
   it('the usage Tower: a fixture home, stubs, a loopback endpoint, and never the live port', () => {

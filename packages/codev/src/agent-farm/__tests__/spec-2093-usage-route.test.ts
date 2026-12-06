@@ -37,7 +37,7 @@ const { resetExpectedKeyCache } = await import('../utils/server-utils.js');
 const { TUNNEL_PROXY_HEADER } = await import('../lib/tunnel-client.js');
 const { startLoadHistory, stopLoadHistory } = await import('../servers/load-history.js');
 const { OWNER_TIME_NOT_RUNNING } = await import('../servers/owner-time.js');
-const { CLAUDE_USAGE_URL, CLAUDE_USAGE_URL_ENV, NOT_READ_UNDER_TEST, USAGE_HOME_ENV, resolveUsageHome } = await import('../servers/quota/usage-home.js');
+const { CLAUDE_USAGE_URL, CLAUDE_USAGE_URL_ENV, NOT_READ_EMPTY_USAGE_HOME, NOT_READ_UNDER_TEST, USAGE_HOME_ENV, resolveUsageHome } = await import('../servers/quota/usage-home.js');
 const { createQuotaReaders, towerQuotaReaders } = await import('../servers/quota/index.js');
 const { SESSION_TOKENS_NOT_RUNNING, startSessionTokens, stopSessionTokens } = await import('../servers/session-tokens/reader.js');
 
@@ -311,6 +311,34 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
     const realPaths = { ...home.paths, claudeKeychain: { service: 'Claude Code-credentials', account: 'example' } };
     createQuotaReaders(realPaths, { keychain, quotaCalls: () => true, runAgyUsage }).readers.ask();
     expect(keychain).toHaveBeenCalledWith({ service: 'Claude Code-credentials', account: 'example' });
+  });
+
+  it('set but empty, the fixture home fails closed: off with its reason, under a test or not, and the stubs see nothing', async () => {
+    // A Tower that is not under test (as a browser suite's is): without the rule it would take the real home.
+    const markers = ['VITEST', 'CODEV_TEST_ISOLATION', 'NODE_ENV'] as const;
+    const saved = Object.fromEntries(markers.map((k) => [k, process.env[k]]));
+    try {
+      for (const k of markers) delete process.env[k];
+      expect(resolveUsageHome({ [USAGE_HOME_ENV]: 'x' }).kind).toBe('fixture');
+      for (const empty of ['', '  ']) {
+        expect(resolveUsageHome({ [USAGE_HOME_ENV]: empty }, 'darwin')).toEqual({ kind: 'off', reason: NOT_READ_EMPTY_USAGE_HOME });
+      }
+    } finally {
+      for (const k of markers) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    }
+
+    process.env[USAGE_HOME_ENV] = '';
+    for (let i = 0; i < 2; i++) {
+      const report = await usageRead();
+      expect(report.usage).toBeNull();
+      expect(report.usageReason).toBe(NOT_READ_EMPTY_USAGE_HOME);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(requests).toEqual([]);
+    expect(stub.invocations()).toEqual([]);
   });
 
   it('a non-loopback usage URL is refused: no call is made', async () => {

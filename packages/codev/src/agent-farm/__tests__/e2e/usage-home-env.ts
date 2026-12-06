@@ -14,11 +14,17 @@
  */
 
 import fs from 'node:fs';
+import path from 'node:path';
 
 export const USAGE_HOME_ENV = 'CODEV_TOWER_USAGE_HOME';
 
-/** `dir`, made if needed and refused if anything is in it, as a Tower's `CODEV_TOWER_USAGE_HOME`. */
+/**
+ * `dir`, made if needed and refused if anything is in it, as a Tower's `CODEV_TOWER_USAGE_HOME`.
+ * Refused unless absolute, an empty value included: Tower reads an empty one as no usage at all,
+ * and a relative one would depend on where Tower runs.
+ */
 export function emptyUsageHome(dir: string): { [USAGE_HOME_ENV]: string } {
+  if (!path.isAbsolute(dir)) throw new Error(`The browser suites' empty usage home must be an absolute path: '${dir}'`);
   fs.mkdirSync(dir, { recursive: true });
   const entries = fs.readdirSync(dir);
   if (entries.length > 0) {

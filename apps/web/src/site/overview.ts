@@ -18,7 +18,7 @@ import type { SiteTokenSource, SiteUsageReport, SiteUsageRow } from '@cluesmith/
 import type { SiteDecisionsList } from './decisionsList.js';
 import { decisionRef } from './decisionsList.js';
 import { capitalized, SITE_NOUN } from './siteNoun.js';
-import { ABSENT_READ_REASON, readProblemText } from './siteReads.js';
+import { ABSENT_READ_REASON, readProblem, readProblemText } from './siteReads.js';
 import type { ReadProblem, ReadSnapshot } from './siteReads.js';
 import { askingChip } from './siteTree.js';
 import type { SiteAgentStatus, SiteTree, SiteWorkspaceNode } from './siteTree.js';
@@ -126,7 +126,14 @@ export interface OverviewWorkspaces {
   timeNote: string | null;
   /** The read answered and nothing is running. */
   noneRunning: boolean;
+  /** The agents read's line: reading before its first answer, or its failure. */
   note: OverviewNote | null;
+  /**
+   * The usage read's line (R10): when the table keeps the tokens and time of an earlier read because
+   * the latest failed, when they were read and why the latest failed; null otherwise, and with no
+   * rows. A first read that failed needs none: its cells are "not known" and the notes say why.
+   */
+  usageNote: OverviewNote | null;
 }
 
 /** Spec 2093 (R3, R4): what the table's Your time column reads of the usage read. */
@@ -428,6 +435,14 @@ export function overviewWorkspaceTable(tree: SiteTree | null, time: OverviewTime
   return [...running, ...stopped, ...none];
 }
 
+/** The usage read's line over kept figures (R10), or null. */
+function keptUsageNote(usage: ReadSnapshot<SiteUsageReport>, formatTime: (epochMs: number) => string): OverviewNote | null {
+  if (usage.failure?.kind === 'absent') return null;
+  const problem = readProblem(usage);
+  if (problem?.kind !== 'stale') return null;
+  return { text: `Tokens and time as read at ${formatTime(problem.readAt)}; the latest usage read failed: ${problem.reason}`, alert: false };
+}
+
 /** "All": the sum of the rows' figures, or the rows' own placeholder. */
 function totalOf(rows: OverviewWorkspaceRow[], time: OverviewTimeColumn, tokens: OverviewTokensColumn): OverviewWorkspaces['total'] {
   if (rows.length === 0) return null;
@@ -472,6 +487,7 @@ export function overviewWorkspaces(
     timeNote: rows.length === 0 ? null : time.note,
     noneRunning: tree !== null && tree.running.length === 0,
     note: readNote(tree !== null, problem, "the site's agents", "Reading the site's agents…", formatTime),
+    usageNote: rows.length === 0 ? null : keptUsageNote(usage, formatTime),
   };
 }
 

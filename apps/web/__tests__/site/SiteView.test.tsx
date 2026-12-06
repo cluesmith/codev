@@ -363,6 +363,29 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Workspac
     expect(within(panels.workspaces).getAllByRole('row').find((row) => row.textContent?.startsWith('Stopped workspaces'))).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('keeps the table\'s tokens and time after a failed usage read, and says when they were read and why (Spec 2093 R10)', () => {
+    const report = usageReport();
+    report.usage = {
+      windowStart: new Date(NOW - DAY).toISOString(),
+      windowEnd: new Date(NOW).toISOString(),
+      rows: [{ path: '/Users/dev/alpha', tokens: [{ harness: 'claude', input: 5_000, cachedInput: 0, output: 0 }], minutes: 18 }],
+      tokens: { state: 'read', asOf: new Date(NOW - 2 * 60_000).toISOString(), sources: [{ harness: 'claude', state: 'read', reason: null }] },
+      time: { state: 'read', since: null, reason: null },
+      quota: [],
+    };
+    report.usageReason = null;
+    const reads = siteReads();
+    reads.set({ usage: { data: report, readAt: NOW - 120_000, failure: { kind: 'refused', reason: 'Tower answered 503', at: NOW } } });
+    const { overview } = renderView(reads);
+    const block = within(overview).getByRole('region', { name: /^Workspaces/ });
+    const alpha = within(block).getAllByRole('row').find((row) => row.textContent?.startsWith('alpha'))!;
+    expect([...alpha.querySelectorAll('td')].map((cell) => cell.textContent)).toEqual(['1 architect', '5K', '18 min']);
+    expect(within(block).getByText(/^Tokens and time as read at .+; the latest usage read failed: Tower answered 503$/)).toHaveAttribute('role', 'status');
+    // A read that answers clears it.
+    act(() => { reads.set({ usage: { data: report, readAt: NOW, failure: null } }); });
+    expect(within(block).queryByText(/the latest usage read failed/)).toBeNull();
+  });
+
   it('a Your time that is not known says so in every cell, with the reason as its tooltip, never 0 (Spec 2093 R3)', () => {
     // This answer serves no usage, and says why.
     const reads = siteReads();

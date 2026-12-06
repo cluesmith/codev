@@ -11,8 +11,10 @@
  *   the Keychain is never read (Claude's credential comes only from its `.claude/.credentials.json`);
  *   the Claude endpoint is `CODEV_TOWER_CLAUDE_USAGE_URL` when it names a loopback host, and is
  *   refused otherwise; agy is only `CODEV_AGY_BIN`.
- * - **Off** (under a test without it): the usage read answers `usage: null`, "not read: under a
- *   test", and nothing is read, called or spawned.
+ * - **Off** (under a test without it, or with it set but empty): the usage read answers
+ *   `usage: null` with the reason ("not read: under a test", or that the variable is empty), and
+ *   nothing is read, called or spawned. Set but empty fails closed: it is never taken as absent,
+ *   which would fall through to the real home on a Tower that is not under test.
  * - **Real** (a real Tower): the real home, Keychain, endpoint and agy.
  */
 
@@ -30,6 +32,8 @@ export const CLAUDE_USAGE_URL_ENV = 'CODEV_TOWER_CLAUDE_USAGE_URL';
 export const CLAUDE_USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 /** Why the usage read answers no usage under a test without a fixture home. */
 export const NOT_READ_UNDER_TEST = 'not read: under a test';
+/** Why the usage read answers no usage when the fixture home's variable is set but empty. */
+export const NOT_READ_EMPTY_USAGE_HOME = `not read: ${USAGE_HOME_ENV} is set but empty`;
 
 /** The hosts a fixture home's usage endpoint may name. */
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', '[::1]', 'localhost']);
@@ -102,7 +106,9 @@ function fixtureUsageUrl(env: NodeJS.ProcessEnv): UsagePaths['claudeUsageUrl'] {
 /** Where the usage readers look, by R11's three cases. */
 export function resolveUsageHome(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): UsageHome {
   const fixture = env[USAGE_HOME_ENV];
-  if (fixture) {
+  if (fixture !== undefined) {
+    // Keyed on presence (R11): set but empty is a broken fixture, never the real home.
+    if (fixture.trim() === '') return { kind: 'off', reason: NOT_READ_EMPTY_USAGE_HOME };
     const root = path.resolve(fixture);
     return {
       kind: 'fixture',

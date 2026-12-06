@@ -30,6 +30,8 @@ A Playwright Tower is not "under test" (`isUnderTest()` is false there), so ever
 a Playwright config sets `CODEV_TOWER_USAGE_HOME` (`e2e/usage-home-env.ts`): without it Tower's
 quota and session-record readers would read the real home directory and Keychain and call the real
 Claude usage endpoint. `spec-2093-playwright-isolation.test.ts` fails on a config that leaves it out.
+Give it an absolute path: `emptyUsageHome()` refuses an empty or relative one, and Tower reads
+nothing at all when the variable is set but empty.
 
 Example test pattern (the landing page's Workspaces tab: start a stopped workspace):
 ```javascript

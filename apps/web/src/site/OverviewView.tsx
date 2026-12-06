@@ -149,6 +149,7 @@ function WorkspacesBlock({ tree, problem, usage, showReadProblems, onGo, onTab }
   return (
     <Block heading={model.heading} tab="workspaces" onTab={onTab}>
       <Note note={model.note} show={showReadProblems} />
+      <Note note={model.usageNote} show={showReadProblems} />
       {model.noneRunning && <p className="codev-site-empty">No {SITE_NOUN.one} is running.</p>}
       {model.asking.length > 0 && (
         <ul className="codev-site-overview__lines">
