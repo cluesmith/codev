@@ -10,7 +10,7 @@ Behind it, Tower gains a load sampler kept in memory, one new read (`GET /api/si
 pull-only quota readers, a record of the owner's input (`global.db` migration v23, 25 h), and an
 incremental reader of Claude and Codex session records. The work shipped in five plan phases, one
 commit each, plus two fixes found at review. No dependency was added. The pane bundle went from
-1,084,491 to 1,103,793 bytes (JS, measured before Phase 2 and now) and its CSS from 55,628 to
+1,084,491 to 1,103,932 bytes (JS, measured before Phase 2 and now) and its CSS from 55,628 to
 59,324 bytes.
 
 ## Spec Compliance
