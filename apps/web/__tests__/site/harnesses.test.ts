@@ -74,6 +74,7 @@ const CODEX = quota('codex', {
 });
 
 const GEMINI = quota('gemini', {
+  signedInAt: iso(NOW - 2 * MIN),
   accounts: [account({
     label: null,
     plan: null,
@@ -158,12 +159,15 @@ describe('the rows', () => {
     ]);
   });
 
-  it('Gemini: before its `agy usage` has answered, or when the last one failed, the sign-in is the consult lane\'s verdict with its age', () => {
+  it('Gemini: before its `agy usage` has answered, or when the last one failed, the sign-in is the consult lane\'s verdict with its age; any answer replaces it', () => {
     const cached = 'as the Gemini consult lane last recorded it, 3 h ago';
     const reading = row(withQuota(quota('gemini', { state: 'reading' })), 'gemini');
     expect(reading).toMatchObject({ signIn: 'signed in', signInNote: cached, quotaNote: 'reading…' });
-    const failed = row(withQuota(quota('gemini', { state: 'unreadable', reason: 'agy usage timed out', accounts: GEMINI.accounts })), 'gemini');
+    const failed = row(withQuota(quota('gemini', { state: 'unreadable', reason: 'agy usage timed out', accounts: GEMINI.accounts, signedInAt: null })), 'gemini');
     expect(failed).toMatchObject({ signIn: 'signed in', signInNote: cached, quotaNote: 'agy usage timed out' });
+    // An API-key sign-in: agy answered (exit 2), so it is signed in by Tower's own run, with no quota.
+    const apiKey = row(withQuota(quota('gemini', { state: 'unavailable', reason: 'No account quota with an API key', signedInAt: iso(NOW - MIN) })), 'gemini');
+    expect(apiKey).toMatchObject({ signIn: 'signed in', signInNote: null, quotaNote: 'No account quota with an API key' });
     // Only Gemini's sign-in comes from its quota read: the others keep their checks'.
     const claude = row(view({ harnesses: HARNESSES.map((h) => (h.name === 'claude' ? { ...h, signedIn: false, reason: 'not signed in' } : h)) }), 'claude');
     expect(claude).toMatchObject({ signIn: 'signed out', signInTone: 'warning' });

@@ -233,6 +233,9 @@ describe('the usage read (GET /api/site/usage, Spec 2093)', () => {
     expect(isSiteUsageReport(withValue(fullQuota(), ['usage', 'quota', 0, 'accounts', 0, 'plan'], null))).toBe(true);
     expect(isSiteUsageReport(withValue(fullQuota(), ['usage', 'time', 'since'], null))).toBe(true);
     expect(isSiteUsageReport(withValue(fullQuota(), ['usage', 'time', 'reason'], null))).toBe(true);
+    // Gemini's own sign-in (R8): absent, null, or a time.
+    expect(isSiteUsageReport(withValue(fullQuota(), ['usage', 'quota', 1, 'signedInAt'], null))).toBe(true);
+    expect(isSiteUsageReport(withValue(fullQuota(), ['usage', 'quota', 1, 'signedInAt'], '2026-12-05T14:00:00.000Z'))).toBe(true);
   });
 
   it.each([
@@ -260,6 +263,7 @@ describe('the usage read (GET /api/site/usage, Spec 2093)', () => {
     ['a usage with no quota', ['usage', 'quota'], undefined],
     ['a quota entry of no known state', ['usage', 'quota', 0, 'state'], 'throttled'],
     ['a next try that is not a time', ['usage', 'quota', 0, 'nextTryAt'], 'soon'],
+    ['an own sign-in that is not a time', ['usage', 'quota', 1, 'signedInAt'], 'a minute ago'],
     ['an account whose reading has no time', ['usage', 'quota', 0, 'accounts', 0, 'asOf'], undefined],
     ['an account with no current flag', ['usage', 'quota', 0, 'accounts', 0, 'current'], 'yes'],
     ['a window whose share is text', ['usage', 'quota', 0, 'accounts', 0, 'groups', 0, 'windows', 1, 'usedPercent'], '58'],

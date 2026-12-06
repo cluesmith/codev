@@ -162,6 +162,26 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — Gemini quota from a
     expect(fresh.signIn(stub.bin)).toEqual({ signedIn: null, source: null, at: null });
   });
 
+  it('the entry says when Tower\'s own run last answered (R8): a reading, an API-key sign-in or another shape; not before, nor after a failure', async () => {
+    verdict('auth');
+    const r = reader();
+    expect(r.ask().signedInAt).toBeNull();
+    await r.settled();
+    expect(r.ask()).toMatchObject({ state: 'read', signedInAt: new Date(NOW).toISOString() });
+
+    now += AGY_QUOTA_FLOOR_MS;
+    stub.answer({ stdout: '', stderr: 'Using GEMINI_API_KEY', exitCode: 2 });
+    expect(await read(r)).toMatchObject({ state: 'unavailable', reason: AGY_API_KEY_REASON, signedInAt: new Date(now).toISOString() });
+
+    now += AGY_QUOTA_FLOOR_MS;
+    stub.answer({ stdout: '{"command":{"data":{"quota":"elsewhere"}}}' });
+    expect(await read(r)).toMatchObject({ state: 'changed', signedInAt: new Date(now).toISOString() });
+
+    now += AGY_QUOTA_FLOOR_MS;
+    stub.answer({ stdout: '', stderr: 'boom', exitCode: 1 });
+    expect(await read(r)).toMatchObject({ state: 'unreadable', signedInAt: null });
+  });
+
   it('the harness check reports Gemini from the verdict, with its age, and runs nothing', async () => {
     verdict('auth');
     const r = reader();

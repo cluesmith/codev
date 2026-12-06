@@ -262,10 +262,12 @@ export function harnessesView(input: HarnessesInput, format: HarnessesFormat): H
   for (const name of HARNESS_ORDER) {
     const checked = harnesses.find((x) => x.name === name);
     if (checked === undefined || checked.installed === false) continue;
-    // R8: Gemini's sign-in is Tower's latest `agy usage` once one has run. A `read` quota entry is
-    // one that succeeded, and it is newer than the harness check, which the refresher takes every
-    // 10 minutes and which until then still carries the consult lane's cached verdict.
-    const h = name === 'gemini' && quotaOf(name)?.state === 'read' ? { ...checked, signedIn: true, reason: null } : checked;
+    // R8: Gemini's sign-in is Tower's latest `agy usage` once one has answered (a reading, an
+    // API-key sign-in, an answer of another shape), as the quota entry's `signedInAt` says. It is
+    // newer than the harness check, which the refresher takes every 10 minutes and which until then
+    // can still carry the consult lane's cached verdict.
+    const ownSignIn = name === 'gemini' ? quotaOf(name)?.signedInAt ?? null : null;
+    const h = ownSignIn !== null ? { ...checked, signedIn: true, reason: null } : checked;
     const quota = quotaView(name, quotaOf(name), usageNote, now, format);
     const { plan: quotaPlan, ...rest } = quota;
     const plan = h.plan ?? quotaPlan;

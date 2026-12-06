@@ -32,7 +32,7 @@ import path from 'node:path';
 import { registerTestReset } from '../../../lib/test-env.js';
 import { usageWindow } from '../../lib/usage-window.js';
 import { resolveUsageHome } from '../quota/usage-home.js';
-import { attributeDirectory, resolvedPathKey, workspaceRoots } from './attribute.js';
+import { attributeDirectory, resolvedPathKey, workspaceRoots, type WorkspaceRoot } from './attribute.js';
 import { ClaudeCounter, claudeCountedAt, claudeCwdOf } from './claude.js';
 import { CodexCounter, codexCountedAt, codexCwdOf, codexTotalsOfLine } from './codex.js';
 import { addCounts, zeroCounts, type FileCounter, type TokenCounts } from './counts.js';
@@ -152,6 +152,11 @@ export class SessionTokenReader {
   private stopped = false;
   private readonly open: NonNullable<SessionTokenPorts['open']>;
   private readonly yieldToLoop: NonNullable<SessionTokenPorts['yieldToLoop']>;
+  /**
+   * The listed workspaces' resolved keys, for the set last asked about: resolving them is synchronous
+   * file-system work, kept off each read. Dropped at every pass, so a changed link counts within one.
+   */
+  private rootsCache: { listed: string; roots: WorkspaceRoot[] } | null = null;
   /** Bytes read from session files since the reader was made. */
   bytesRead = 0;
   /** Passes begun. */
@@ -202,7 +207,7 @@ export class SessionTokenReader {
     const windowStart = usageWindow(now).start;
     const sources = TOKEN_HARNESSES.map((harness) => this.sourceState(harness));
     const read = new Set(sources.filter((s) => s.state === 'read').map((s) => s.harness));
-    const roots = workspaceRoots(workspaces);
+    const roots = this.rootsOf(workspaces);
     const rows: SessionTokensReport['rows'] = new Map();
     for (const entry of this.entries.values()) {
       if (!read.has(entry.harness)) continue;
@@ -263,8 +268,15 @@ export class SessionTokenReader {
       : listCodexRollouts(this.ports.codexSessionsDir, since);
   }
 
+  private rootsOf(workspaces: readonly string[]): WorkspaceRoot[] {
+    const listed = workspaces.join('\0');
+    if (this.rootsCache === null || this.rootsCache.listed !== listed) this.rootsCache = { listed, roots: workspaceRoots(workspaces) };
+    return this.rootsCache.roots;
+  }
+
   private async pass(): Promise<void> {
     this.passes++;
+    this.rootsCache = null;
     const started = this.ports.now();
     const deadline = started + TOKEN_PASS_BUDGET_MS;
     const windowStart = usageWindow(started).start;

@@ -117,19 +117,24 @@ export function createQuotaReaders(paths: UsagePaths, deps: QuotaDeps = {}): Tow
 }
 
 let towerQuota: { key: string; quota: TowerQuota } | null = null;
-registerTestReset(() => { towerQuota = null; });
+/** Tower's log, once a caller has given it: the readers write through this, whoever made them. */
+let towerLog: QuotaDeps['log'] | undefined;
+registerTestReset(() => {
+  towerQuota = null;
+  towerLog = undefined;
+});
 
 /**
  * Tower's readers over `paths`, made once and kept, so their floors and last readings hold across
- * requests. Made again only if the paths change (a test that moves its fixture home).
+ * requests. Made again only if the paths change (a test that moves its fixture home). The harness
+ * check makes them at Tower's start without a log, so the log is adopted from the first caller
+ * that has one (the usage read) rather than fixed when they are made.
  */
 export function towerQuotaReaders(paths: UsagePaths, log?: QuotaDeps['log']): TowerQuota {
+  if (log !== undefined) towerLog = log;
   const key = JSON.stringify(paths);
-  if (towerQuota === null || towerQuota.key !== key) towerQuota = { key, quota: createQuotaReaders(paths, { log }) };
+  if (towerQuota === null || towerQuota.key !== key) {
+    towerQuota = { key, quota: createQuotaReaders(paths, { log: (level, message) => towerLog?.(level, message) }) };
+  }
   return towerQuota.quota;
-}
-
-/** The readers already made, if any: the harness check reads their agy verdict without making them. */
-export function existingTowerQuota(): TowerQuota | null {
-  return towerQuota?.quota ?? null;
 }

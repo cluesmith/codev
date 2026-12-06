@@ -38,7 +38,7 @@ const { TUNNEL_PROXY_HEADER } = await import('../lib/tunnel-client.js');
 const { startLoadHistory, stopLoadHistory } = await import('../servers/load-history.js');
 const { OWNER_TIME_NOT_RUNNING } = await import('../servers/owner-time.js');
 const { CLAUDE_USAGE_URL, CLAUDE_USAGE_URL_ENV, NOT_READ_UNDER_TEST, USAGE_HOME_ENV, resolveUsageHome } = await import('../servers/quota/usage-home.js');
-const { createQuotaReaders } = await import('../servers/quota/index.js');
+const { createQuotaReaders, towerQuotaReaders } = await import('../servers/quota/index.js');
 const { SESSION_TOKENS_NOT_RUNNING, startSessionTokens, stopSessionTokens } = await import('../servers/session-tokens/reader.js');
 
 const ctx = {
@@ -236,6 +236,24 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
     await usageRead();
     expect(requests).toEqual([{ method: 'GET', url: '/api/oauth/usage', bearer: true }]);
     expect(stub.invocations()).toHaveLength(1);
+  });
+
+  it("readers first made without a log (the harness check, at Tower's start) write to Tower's log once the read gives it", async () => {
+    const home = fixtureHome();
+    // A lapsed credential: the Claude reader makes no call and logs that it skipped one.
+    fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), JSON.stringify({
+      claudeAiOauth: { accessToken: 'made-up-token', expiresAt: Date.now() - 60_000, subscriptionType: 'max', accountUuid: 'acct-1' },
+    }));
+    process.env[USAGE_HOME_ENV] = home;
+    const usageHome = resolveUsageHome();
+    if (usageHome.kind === 'off') throw new Error('expected a fixture usage home');
+    towerQuotaReaders(usageHome.paths);
+    vi.mocked(ctx.log).mockClear();
+    await usageRead();
+    await vi.waitFor(() => {
+      expect(vi.mocked(ctx.log).mock.calls.some(([level, message]) => level === 'INFO' && String(message).startsWith('Claude usage read skipped'))).toBe(true);
+    }, { timeout: 5_000, interval: 50 });
+    expect(requests).toEqual([]);
   });
 
   it("with a fixture home, Tower's session-token reader reads its records, and the read serves them", async () => {

@@ -258,7 +258,8 @@ export class AgyQuotaReader {
         asOf: new Date(this.reading.asOf).toISOString(),
         groups: this.reading.groups.map((g) => ({ name: g.name, windows: g.windows.map((w) => ({ ...w })) })),
       }];
-    return { harness: 'gemini', ...this.status, accounts };
+    const signedInAt = this.ownSignIn === null ? null : new Date(this.ownSignIn.at).toISOString();
+    return { harness: 'gemini', ...this.status, accounts, signedInAt };
   }
 }
 

@@ -9,7 +9,8 @@ a table with Agents, Tokens · 24 h and Your time per workspace). The page says 
 Behind it, Tower gains a load sampler kept in memory, one new read (`GET /api/site/usage`), three
 pull-only quota readers, a record of the owner's input (`global.db` migration v23, 25 h), and an
 incremental reader of Claude and Codex session records. The work shipped in five plan phases, one
-commit each, plus two fixes found at review. No dependency was added. The pane bundle went from
+commit each, plus three fixes found at review and five from the PR's consultation. No dependency
+was added. The pane bundle went from
 1,084,491 to 1,103,932 bytes (JS, measured before Phase 2 and now) and its CSS from 55,628 to
 59,324 bytes.
 
@@ -118,8 +119,9 @@ bounds a pass either way, and the next refresh resumes where it stopped.
 **Phase 1** (Workspaces noun, block order, Agents table)
 - The owner's addition at plan approval (`tower.quotaCalls`, R7f) was written into the spec and
   plan in this commit and built in Phase 3.
-- `overviewWorkspaceTable(tree)` takes only the tree. The decision chips are already on its nodes,
-  so the plan's second argument was unused.
+- `overviewWorkspaceTable` takes no decision chips: they are already on the tree's nodes, so the
+  plan's chips argument was unused. (Phase 4 added the time and tokens columns as its second and
+  third arguments.)
 
 **Phase 2** (load history, the usage read, the Machine charts)
 - Each bucket is drawn as a step at its peak, so a single bucket, as on a just-started Tower, is
@@ -173,8 +175,9 @@ bounds a pass either way, and the next refresh resumes where it stopped.
   has run. The row took it from the harness check, which the refresher takes at Tower's start and
   every 10 minutes. For up to 10 minutes after start, the row said "signed in (as the Gemini
   consult lane last recorded it, 2 h ago)" next to a quota reading taken that minute. The view now
-  takes the sign-in from a `read` Gemini quota entry, which exists only when the latest
-  `agy usage` succeeded, and falls back to the check otherwise (`apps/web/src/site/harnesses.ts`).
+  takes the sign-in from Tower's own latest `agy usage` when one answered, and falls back to the
+  check otherwise (`apps/web/src/site/harnesses.ts`). At first it read that from a `read` quota
+  entry; the PR's consultation widened it to every answer (below).
   The view test that had pinned the old pairing now asserts the rule both ways. The Playwright
   Harnesses test asserts the row does not show the cached verdict next to a fresh reading; it
   would have failed before the fix. The Machine tab's harness list keeps the refresher's
@@ -187,11 +190,43 @@ bounds a pass either way, and the next refresh resumes where it stopped.
   width is one constant shared by `machineCharts.ts` and `LoadChart.tsx`. The unit test covers
   both clocks at each edge. A new browser test pins the read to 01:12 UTC on an en-US clock and
   checks that the drawn labels' boxes do not overlap. Run once against the old rule, it failed.
+- **A removed worktree's sessions did not attribute on Windows.** The Windows workflow failed two
+  attribution tests. `resolvedPathKey` resolved a missing path through its nearest existing
+  ancestor and then keyed the joined path with `workspaceKey()`. On Windows that function gives an
+  existing path its on-disk spelling (8.3 names such as `RUNNER~1` expanded) but leaves a missing
+  one as given. A session in a removed worktree under a short-named directory therefore never
+  matched its workspace's root, which exists and was expanded. The key is now taken of the
+  existing ancestor, and the missing segments are joined after it. POSIX is unchanged, since
+  `workspaceKey()` is the identity there. The run's third failure, `bugfix-2084`'s path separator,
+  was already fixed on `main` (`6f16bcec8`), which this branch predates.
 - **Test files that did not type-check.** Vitest does not type-check, and `apps/web`'s tsconfig
   covers only `src`. A check of the Site view's tests found one error from this branch
   (`harnesses.test.ts`'s usage fixture lacked the load history's `latest`) and two from `main`,
   where #2061's `readAgentsAgain` and Add/Stop props had not reached two older fakes. All three
   are fixed.
+
+**Review: the PR's consultation** (each verified in the code before it was changed)
+- **The quota readers wrote to no log.** Tower's harness refresher makes the readers at Tower's
+  start, through `towerGeminiCheck()`, with no log, and `towerQuotaReaders` kept that first
+  instance. The usage read's log never reached them, so every quota WARN line R9 relies on was
+  dropped. The kept readers now write through a log adopted from the first caller that gives one.
+  A route test makes the readers without a log, as the refresher does, then reads through the
+  route and expects the Claude reader's line in Tower's log; against the old memo it failed.
+- **Gemini's sign-in on an API-key answer (R8).** `agy usage` exiting 2 (an API-key sign-in), or
+  answering in a shape Codev does not read, also means agy is signed in, but the view promoted only
+  a `read` entry. The Gemini quota entry now carries `signedInAt`, when Tower's own run last
+  answered (null before one, and after a failure), and the view takes the sign-in from it. The
+  reader test covers each kind of answer and a failure after them; the view test covers the API-key
+  row.
+- **Dead code.** `existingTowerQuota()` had no caller, and its comment described a design the code
+  does not use. Deleted.
+- **The listing read the largest folder twice per pass.** `listUnder` listed the root as a probe and
+  the walk listed it again. The probe's listing is now handed to the walk.
+- **Synchronous `realpath` on each usage read.** `report()` keyed every listed workspace on each
+  read: about 1.4 ms for 50 workspaces (10 of them missing) on this Mac, every 60 s while the
+  Overview is open. The keys are now kept for the listed set until the next pass, which drops them
+  so a changed link counts within one pass. A test counts the resolutions; without the cache it
+  failed.
 
 ## Consultation Feedback
 
@@ -260,7 +295,39 @@ No consultation, by the review trial's rule.
 
 ### PR (Round 1)
 
-Pending: recorded here after the PR's consultation.
+Both lanes ran while this document and the branch were still moving (the Windows attribution fix
+was committed during the run), and each output says so. Their findings were checked against the
+files at the new head before anything was changed.
+
+**Codex (REQUEST_CHANGES)**
+- **Concern:** the Windows run 47631193260 failed, including its unit-test job; no passing run
+  validates the attribution fix; the PR and this document still described the job as running, and
+  this section said no flaky tests.
+  - **Addressed:** a targeted run at `dc984c9cb` (`filter=spec-2093`) passed. The branch then took
+    `main` (which carries `bugfix-2084`'s Windows fix) and the consultation's fixes, and the full
+    workflow ran again at that head (Spec Compliance, above). The two attribution failures were a
+    real bug and the third was fixed on `main`; none was flaky, and Flaky Tests says so.
+
+**Claude (COMMENT)**
+- **Concern:** the quota readers get no logger on a real Tower: the harness refresher makes them
+  first, without one, and the memo keeps that instance.
+  - **Addressed:** the kept readers write through a log adopted from the first caller that gives one;
+    a route test pins it (Deviations, Review: the PR's consultation).
+- **Concern:** `existingTowerQuota()` is dead, and its comment misleads.
+  - **Addressed:** deleted.
+- **Concern:** R8 edge: an exit-2 (API-key) answer also means signed in, but only a `read` entry
+  promoted the sign-in.
+  - **Addressed:** the Gemini entry carries `signedInAt` from any answer; the view reads that.
+- **Concern:** `listUnder` lists the root twice per pass.
+  - **Addressed:** the probe's listing is handed to the walk.
+- **Concern:** `report()` does a synchronous `realpath` per listed workspace on each usage read.
+  - **Addressed:** measured (about 1.4 ms for 50 workspaces), then cached per listed set until the
+    next pass, with a test.
+- **Concern:** the Windows box is unchecked and this section said "Pending".
+  - **Addressed:** both updated.
+- **Concern:** the Phase 1 deviation names `overviewWorkspaceTable(tree)`, but the function now
+  takes `(tree, time, tokens)`.
+  - **Addressed:** reworded.
 
 ## Lessons Learned
 
@@ -350,7 +417,9 @@ Pending: recorded here after the PR's consultation.
 
 No flaky tests encountered. Two failure modes seen locally were environmental, not flaky:
 `apps/web` suites under Node 26 (`localStorage`, #1819's lesson), and seven `apps/web` suites run
-while `pnpm build` was rebuilding `codev-artifact-canvas` (recorded above).
+while `pnpm build` was rebuilding `codev-artifact-canvas` (recorded above). The Windows run's three
+failures were not flaky either: two were the attribution bug fixed at review, and the third
+(`bugfix-2084`'s path separator) was already fixed on `main`, which the branch has since taken.
 
 ## Follow-up Items
 

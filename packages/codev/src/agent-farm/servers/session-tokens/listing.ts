@@ -64,17 +64,21 @@ async function fileSince(file: string, since: number): Promise<SessionFile | nul
   }
 }
 
-/** Walk `root` (absent: no records) with `walk`, turning a folder that cannot be listed into the listing's failure. */
-async function listUnder(root: string, walk: (found: SessionFile[]) => Promise<void>): Promise<SessionListing> {
+/**
+ * Walk `root` (absent: no records) with `walk`, given the root's entries (read once here), turning
+ * a folder that cannot be listed into the listing's failure.
+ */
+async function listUnder(root: string, walk: (top: Dirent[], found: SessionFile[]) => Promise<void>): Promise<SessionListing> {
+  let top: Dirent[];
   try {
-    await fs.readdir(root);
+    top = await fs.readdir(root, { withFileTypes: true });
   } catch (err) {
     if (errorCode(err) === 'ENOENT') return { kind: 'listed', files: [] };
     return { kind: 'unlistable', code: errorCode(err) };
   }
   const found: SessionFile[] = [];
   try {
-    await walk(found);
+    await walk(top, found);
   } catch (err) {
     if (err instanceof Unlistable) return { kind: 'unlistable', code: err.code };
     throw err;
@@ -86,8 +90,8 @@ const isJsonl = (name: string) => name.endsWith('.jsonl');
 
 /** Claude Code's transcripts under `<config dir>/projects` modified at or after `since`. */
 export function listClaudeTranscripts(projectsDir: string, since: number): Promise<SessionListing> {
-  return listUnder(projectsDir, async (found) => {
-    for (const folder of await entries(projectsDir)) {
+  return listUnder(projectsDir, async (top, found) => {
+    for (const folder of top) {
       if (!folder.isDirectory()) continue;
       const folderPath = path.join(projectsDir, folder.name);
       for (const entry of await entries(folderPath)) {
@@ -109,10 +113,11 @@ export function listClaudeTranscripts(projectsDir: string, since: number): Promi
 
 /** Codex's rollouts under `<home>/sessions` modified at or after `since`. */
 export function listCodexRollouts(sessionsDir: string, since: number): Promise<SessionListing> {
-  const children = async (dir: string, pattern: RegExp) =>
-    (await entries(dir)).filter((e) => pattern.test(e.name)).map((e) => path.join(dir, e.name));
-  return listUnder(sessionsDir, async (found) => {
-    for (const year of await children(sessionsDir, /^\d{4}$/)) {
+  const named = (dir: string, list: Dirent[], pattern: RegExp) =>
+    list.filter((e) => pattern.test(e.name)).map((e) => path.join(dir, e.name));
+  const children = async (dir: string, pattern: RegExp) => named(dir, await entries(dir), pattern);
+  return listUnder(sessionsDir, async (top, found) => {
+    for (const year of named(sessionsDir, top, /^\d{4}$/)) {
       for (const month of await children(year, /^\d{2}$/)) {
         for (const day of await children(month, /^\d{2}$/)) {
           for (const rollout of await children(day, /^rollout-.*\.jsonl$/)) {

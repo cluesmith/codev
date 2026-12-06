@@ -162,6 +162,7 @@ const isHarnessQuota = shape({
   reason: nullOr(isString),
   nextTryAt: nullOr(isTime),
   accounts: arrayOf(isQuotaAccount),
+  signedInAt: optional(nullOr(isTime)),
 });
 
 /**

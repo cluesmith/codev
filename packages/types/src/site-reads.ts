@@ -264,6 +264,12 @@ export interface SiteHarnessQuota {
   nextTryAt: string | null;
   /** The current account first; empty before a first reading. */
   accounts: SiteQuotaAccount[];
+  /**
+   * Gemini only (R8): when Tower's own latest `agy usage` answered (ISO 8601), which makes agy
+   * signed in whatever the quota's state (a reading, an API-key sign-in, an answer of another
+   * shape); null when none has, or the latest failed. Absent for the other harnesses.
+   */
+  signedInAt?: string | null;
 }
 
 export interface SiteQuotaAccount {

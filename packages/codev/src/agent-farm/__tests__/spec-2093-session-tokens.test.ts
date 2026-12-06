@@ -17,7 +17,7 @@
  * Every name, path and figure here is made up.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -329,6 +329,32 @@ describe('Spec 2093 R5 — attribution', () => {
     await tokens.refresh();
     expect(sums(tokens.report([]), null, 'claude')).toEqual(counts(11, 0, 0));
     expect(sums(tokens.report([ws]), ws, 'claude')).toEqual(counts(11, 0, 0));
+  });
+
+  it('resolves the listed workspaces once per set until the next pass, not on every read', async () => {
+    const ws = workspace('ws', 'cached');
+    write(claudeFile('s'), [claudeLine({ id: 'a', at: NOW - HOUR, input: 2, cwd: ws })]);
+    const tokens = reader();
+    await tokens.refresh();
+    // The file's own directory key is resolved on its first report and kept on its entry.
+    tokens.report([]);
+    const realpath = vi.spyOn(fs, 'realpathSync');
+    try {
+      const resolvesOf = () => realpath.mock.calls.filter(([p]) => String(p) === ws).length;
+      tokens.report([ws]);
+      tokens.report([ws]);
+      tokens.report([ws]);
+      expect(resolvesOf()).toBe(1);
+      // Another set is resolved at once; a pass drops what was resolved.
+      const other = workspace('ws', 'other');
+      tokens.report([ws, other]);
+      expect(resolvesOf()).toBe(2);
+      await tokens.refresh();
+      expect(sums(tokens.report([ws, other]), ws, 'claude')).toEqual(counts(2, 0, 0));
+      expect(resolvesOf()).toBe(3);
+    } finally {
+      realpath.mockRestore();
+    }
   });
 });
 
