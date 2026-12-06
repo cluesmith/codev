@@ -49,6 +49,7 @@ export type {
   SiteTokenSource,
   SiteHarnessQuota,
   SiteQuotaAccount,
+  SiteQuotaWindow,
 } from './site-reads.js';
 
 export {

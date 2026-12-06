@@ -313,7 +313,7 @@ const ROUTES: Record<string, RouteEntry> = {
   'GET /api/site/agents': (req, res) => handleSiteAgents(req, res),
   // Spec 2093: the machine's load over 24 h and the owner's usage, for the Overview. Machine scope
   // and behind the key, like `/api/site`; its figures are on this read only, never on `/api/site`.
-  'GET /api/site/usage': (_req, res) => handleSiteUsage(res),
+  'GET /api/site/usage': (_req, res, _url, ctx) => handleSiteUsage(res, ctx),
   'POST /api/shutdown':   (req, res, _url, ctx) => handleShutdown(req, res, ctx),
   'GET /api/version':     (_req, res, _url, ctx) => handleVersion(res, ctx),
   'GET /api/overview':    (_req, res, url, ctx) => handleOverview(res, url, undefined, ctx),
@@ -1783,10 +1783,11 @@ async function handleSiteAgents(req: http.IncomingMessage, res: http.ServerRespo
 
 /**
  * `GET /api/site/usage` (Spec 2093): the machine's load over 24 h and the owner's usage, the shared
- * `SiteUsageReport`. Serves what the background readers last found; starts no read of its own.
+ * `SiteUsageReport`. Serves at once what the readers last found; asking lets a quota reader whose
+ * floor has passed start beside the answer (R7b), never on it.
  */
-function handleSiteUsage(res: http.ServerResponse): void {
-  const report = readSiteUsage(towerSiteUsageSources());
+function handleSiteUsage(res: http.ServerResponse, ctx: RouteContext): void {
+  const report = readSiteUsage(towerSiteUsageSources(ctx.log));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(report));
 }

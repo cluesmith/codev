@@ -138,13 +138,35 @@ const isDecisionsReport = shape({
 const isMachineReading = shape({
   volumes: arrayOf(shape({ path: isString, free: nullOr(isNumber), total: nullOr(isNumber), reason: nullOr(isString) })),
   codevVersion: isString,
-  harnesses: arrayOf(shape({ name: isString, installed: nullOr(isBoolean), signedIn: nullOr(isBoolean), reason: nullOr(isString) })),
+  // `plan` (Spec 2093) may be absent from an older Tower's answer.
+  harnesses: arrayOf(shape({
+    name: isString, installed: nullOr(isBoolean), signedIn: nullOr(isBoolean), plan: optional(nullOr(isString)), reason: nullOr(isString),
+  })),
   workspaces: arrayOf(shape({ path: isString, openDecisions: nullOr(isNumber) })),
 });
 
+const isQuotaAccount = shape({
+  label: nullOr(isString),
+  current: isBoolean,
+  plan: nullOr(isString),
+  asOf: isTime,
+  groups: arrayOf(shape({
+    name: nullOr(isString),
+    windows: arrayOf(shape({ label: isString, usedPercent: nullOr(isNumber), resetsAt: nullOr(isTime) })),
+  })),
+});
+
+const isHarnessQuota = shape({
+  harness: isString,
+  state: oneOf('read', 'reading', 'stale', 'refused', 'changed', 'signed-out', 'unavailable', 'unreadable', 'off'),
+  reason: nullOr(isString),
+  nextTryAt: nullOr(isTime),
+  accounts: arrayOf(isQuotaAccount),
+});
+
 /**
- * What the Machine charts (`machineCharts.ts`) read of the usage read. The owner's usage is not
- * read by this build's view: only whether it is there.
+ * What the Machine charts (`machineCharts.ts`) and the Harnesses block (`harnesses.ts`) read of the
+ * usage read: the load, and the owner's quota.
  */
 const isUsageReport = shape({
   generatedAt: isTime,
@@ -157,7 +179,7 @@ const isUsageReport = shape({
     buckets: arrayOf(shape({ at: isTime, loadPeak: nullOr(isNumber), memoryUsedPeak: nullOr(isNumber) })),
     latest: nullOr(shape({ at: isTime, load: nullOr(isNumber), memoryUsed: nullOr(isNumber) })),
   }),
-  usage: nullOr(isRecord),
+  usage: nullOr(shape({ quota: arrayOf(isHarnessQuota) })),
   usageReason: nullOr(isString),
 });
 

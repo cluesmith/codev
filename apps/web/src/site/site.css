@@ -397,6 +397,121 @@
   color: var(--site-fg-secondary);
 }
 
+/* --- The Harnesses block (Spec 2093 R7) ----------------------------------------------------- */
+
+.codev-site .codev-site-harnesses {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.codev-site .codev-site-harness__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.codev-site .codev-site-harness__name {
+  min-width: 72px;
+  font-weight: 600;
+}
+
+.codev-site .codev-site-harness__sign-in[data-tone='warning'],
+.codev-site .codev-site-harness__note[data-tone='warning'] {
+  color: var(--site-attention);
+  font-weight: 600;
+}
+
+.codev-site .codev-site-harness__sign-in[data-tone='unknown'],
+.codev-site .codev-site-harness__note[data-tone='unknown'] {
+  color: var(--site-fg-secondary);
+}
+
+.codev-site .codev-site-harness__account {
+  overflow-wrap: anywhere;
+}
+
+.codev-site .codev-site-harness__as-of {
+  margin-left: auto;
+  padding-left: 12px;
+  white-space: nowrap;
+}
+
+.codev-site .codev-site-harness__note,
+.codev-site .codev-site-harness__group,
+.codev-site .codev-site-harness__other {
+  margin: 2px 0 0 80px;
+}
+
+.codev-site .codev-site-harness__other {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.codev-site .codev-site-harness__group-name {
+  color: var(--site-fg-secondary);
+  font-size: 12px;
+}
+
+.codev-site .codev-site-quota {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.codev-site .codev-site-quota__window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.codev-site .codev-site-quota__label {
+  min-width: 120px;
+  color: var(--site-fg-secondary);
+}
+
+.codev-site .codev-site-quota__bar {
+  display: inline-block;
+  width: 96px;
+  height: 8px;
+}
+
+.codev-site .codev-site-quota__track {
+  fill: var(--site-border);
+}
+
+.codev-site .codev-site-quota__fill {
+  fill: var(--site-link);
+}
+
+.codev-site .codev-site-quota__fill[data-tone='warning'] {
+  fill: var(--site-attention);
+}
+
+.codev-site .codev-site-quota__used {
+  min-width: 3.5em;
+  font-variant-numeric: tabular-nums;
+}
+
+.codev-site .codev-site-quota__window[data-tone='warning'] .codev-site-quota__used {
+  color: var(--site-attention);
+  font-weight: 600;
+}
+
+.codev-site .codev-site-harnesses__footnote {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
 /* --- The body -------------------------------------------------------------------------------- */
 
 .codev-site .codev-site-body {
@@ -924,6 +1039,16 @@
 
   .codev-site .codev-site-overview .codev-site-machine {
     padding: 0;
+  }
+
+  .codev-site .codev-site-harness__note,
+  .codev-site .codev-site-harness__group,
+  .codev-site .codev-site-harness__other {
+    margin-left: 0;
+  }
+
+  .codev-site .codev-site-quota__label {
+    min-width: 0;
   }
 
   .codev-site .codev-site-row,

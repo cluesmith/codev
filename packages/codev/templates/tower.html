@@ -2474,7 +2474,8 @@
       const harnessRows = site.harnesses.map((h) => {
         const installed = h.installed === null ? unavailableHtml(h.reason || 'not checked yet') : h.installed ? 'yes' : 'no';
         let signedIn;
-        if (h.signedIn === true) signedIn = 'yes';
+        // Spec 2093 (R8): Gemini's sign-in may be the consult lane's verdict, shown with its age.
+        if (h.signedIn === true) signedIn = h.reason ? `yes (${escapeHtml(h.reason)})` : 'yes';
         else if (h.signedIn === false) signedIn = h.reason ? `no (${escapeHtml(h.reason)})` : 'no';
         else signedIn = `not checked${h.reason && h.installed !== null ? ` (${escapeHtml(h.reason)})` : ''}`;
         const checked = h.checkedAt ? escapeHtml(new Date(h.checkedAt).toLocaleString()) : 'not yet';

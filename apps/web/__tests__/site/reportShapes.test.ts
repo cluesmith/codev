@@ -128,7 +128,7 @@ const fullSite = () => ({
   volumes: [{ path: '/', device: null, free: 148, total: null, reason: null, agentFarm: true, workspaces: [] }],
   workspaces: [{ path: '/w/codev', name: 'codev', running: true, openDecisions: null }, { path: '/w/off', name: 'off', running: false, openDecisions: 2 }],
   codevVersion: '3.3.8',
-  harnesses: [{ name: 'claude', installed: true, signedIn: null, reason: null }],
+  harnesses: [{ name: 'claude', installed: true, signedIn: null, plan: 'max', reason: null }],
   siteManager: null,
 });
 
@@ -136,6 +136,9 @@ describe('the machine reading (GET /api/site), as the page hands it to the view'
   it('accepts the contract, every nullable field the view reads included', () => {
     expect(isSiteStatus(fullSite())).toBe(true);
     expect(isSiteStatus({ ...fullSite(), load: null, loadReason: 'none kept' })).toBe(true);
+    // Spec 2093: a harness's plan; a Tower from before it answers without one.
+    expect(isSiteStatus(withValue(fullSite(), ['harnesses', 0, 'plan'], null))).toBe(true);
+    expect(isSiteStatus(withValue(fullSite(), ['harnesses', 0, 'plan'], undefined))).toBe(true);
   });
 
   it('reads nothing of the load and memory, which the Machine charts take from the usage read (Spec 2093)', () => {
@@ -150,6 +153,7 @@ describe('the machine reading (GET /api/site), as the page hands it to the view'
     ['no Codev version', ['codevVersion'], undefined],
     ['a harness that is null', ['harnesses', 0], null],
     ['a harness whose sign-in is text', ['harnesses', 0, 'signedIn'], 'yes'],
+    ['a harness whose plan is a number', ['harnesses', 0, 'plan'], 5],
     ['a workspace list that is not a list', ['workspaces'], 'none'],
     ['a workspace whose open decisions are text', ['workspaces', 1, 'openDecisions'], '2'],
     ['a workspace with no open-decisions count', ['workspaces', 0, 'openDecisions'], undefined],
@@ -175,7 +179,34 @@ const fullUsage = () => ({
     latest: { at: '2026-12-05T14:19:00.000Z', load: 6.2, memoryUsed: null },
   },
   usage: null,
-  usageReason: 'not read by this build',
+  usageReason: 'not read: under a test',
+});
+
+/** The usage itself, with quota: what the Harnesses block reads of it. */
+const fullQuota = () => ({
+  ...fullUsage(),
+  usage: {
+    rows: [],
+    quota: [
+      {
+        harness: 'claude',
+        state: 'refused',
+        reason: 'Claude is limiting usage reads',
+        nextTryAt: '2026-12-05T15:42:00.000Z',
+        accounts: [
+          {
+            label: 'owner@example.com',
+            current: true,
+            plan: 'max',
+            asOf: '2026-12-05T14:00:00.000Z',
+            groups: [{ name: null, windows: [{ label: '5-hour', usedPercent: null, resetsAt: null }, { label: 'weekly', usedPercent: 58, resetsAt: '2026-12-08T09:00:00.000Z' }] }],
+          },
+        ],
+      },
+      { harness: 'gemini', state: 'off', reason: 'Quota reading is turned off', nextTryAt: null, accounts: [] },
+    ],
+  },
+  usageReason: null,
 });
 
 describe('the usage read (GET /api/site/usage, Spec 2093)', () => {
@@ -184,7 +215,9 @@ describe('the usage read (GET /api/site/usage, Spec 2093)', () => {
     expect(isSiteUsageReport(withValue(fullUsage(), ['load', 'since'], null))).toBe(true);
     expect(isSiteUsageReport(withValue(fullUsage(), ['load', 'latest'], null))).toBe(true);
     expect(isSiteUsageReport(withValue(fullUsage(), ['load', 'loadReason'], 'Windows keeps no load averages'))).toBe(true);
-    expect(isSiteUsageReport({ ...fullUsage(), usage: { rows: [] }, usageReason: null })).toBe(true);
+    expect(isSiteUsageReport(fullQuota())).toBe(true);
+    expect(isSiteUsageReport(withValue(fullQuota(), ['usage', 'quota', 0, 'accounts', 0, 'label'], null))).toBe(true);
+    expect(isSiteUsageReport(withValue(fullQuota(), ['usage', 'quota', 0, 'accounts', 0, 'plan'], null))).toBe(true);
   });
 
   it.each([
@@ -206,5 +239,17 @@ describe('the usage read (GET /api/site/usage, Spec 2093)', () => {
   ])('refuses %s', (_name, path, value) => {
     const body = path === null ? value : withValue(fullUsage(), path, value);
     expect(isSiteUsageReport(body)).toBe(false);
+  });
+
+  it.each([
+    ['a usage with no quota', ['usage', 'quota'], undefined],
+    ['a quota entry of no known state', ['usage', 'quota', 0, 'state'], 'throttled'],
+    ['a next try that is not a time', ['usage', 'quota', 0, 'nextTryAt'], 'soon'],
+    ['an account whose reading has no time', ['usage', 'quota', 0, 'accounts', 0, 'asOf'], undefined],
+    ['an account with no current flag', ['usage', 'quota', 0, 'accounts', 0, 'current'], 'yes'],
+    ['a window whose share is text', ['usage', 'quota', 0, 'accounts', 0, 'groups', 0, 'windows', 1, 'usedPercent'], '58'],
+    ['a window whose reset is not a time', ['usage', 'quota', 0, 'accounts', 0, 'groups', 0, 'windows', 1, 'resetsAt'], 'Tuesday'],
+  ])('refuses %s', (_name, path, value) => {
+    expect(isSiteUsageReport(withValue(fullQuota(), path, value))).toBe(false);
   });
 });

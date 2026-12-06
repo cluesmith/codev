@@ -92,7 +92,7 @@ function siteStatus(): SiteStatus {
     volumes: [{ path: '/', total: 1000 * 1024 ** 3, free: 148 * 1024 ** 3, reason: null, workspaces: [] }],
     workspaces: [],
     codevVersion: '3.3.8',
-    harnesses: [{ name: 'claude', installed: true, signedIn: true, reason: null }],
+    harnesses: [{ name: 'claude', installed: true, signedIn: true, plan: 'max', reason: null }],
     siteManager: null,
   } as unknown as SiteStatus;
 }
@@ -172,7 +172,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Workspac
     const { overview, panels } = renderView(reads, input);
     const headings = [...overview.querySelectorAll('.codev-site-overview__block h2')].map((h) => h.textContent);
     // Spec 2093 R0: the owner's order, Machine first and Workspaces last.
-    expect(headings).toEqual(['Machine', 'Decisions · 1 open', 'Workspaces · 1 running']);
+    expect(headings).toEqual(['Machine', 'Decisions · 1 open', 'Harnesses', 'Workspaces · 1 running']);
     expect(within(overview).getByRole('list', { name: 'The machine' })).toHaveTextContent('Disk 148 GB free');
     expect(overview.querySelector('.codev-site-decisions, .codev-site-workspaces, .codev-site-footer')).toBeNull();
     expect(panels.decisions.querySelector('.codev-site-decisions')).not.toBeNull();
@@ -251,6 +251,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Workspac
       ['Machine details', '#site-tab-panel-machine'],
       ['Decisions · 1 open', '#site-tab-panel-decisions'],
       ['alpha › main-1Question main-1?1 h', '#site-tab-panel-decisions'],
+      ['Harnesses', '#site-tab-panel-machine'],
       ['Workspaces · 2 running', '#site-tab-panel-workspaces'],
       ['alpha › mainat a permission prompt: Bash npm test · 2 min', '#site-tab-panel-workspaces'],
       ['alpha1 decision1 asking', '#site-tab-panel-workspaces'],
@@ -433,6 +434,84 @@ describe('Spec 2093: the Machine block\'s charts', () => {
     const block = machineBlock(overview);
     expect(within(block).getByText('Windows keeps no load averages')).toBeInTheDocument();
     expect(within(block).getAllByRole('img').map((p) => p.getAttribute('aria-label'))).toEqual([expect.stringMatching(/^Memory in use now/)]);
+  });
+});
+
+describe('Spec 2093: the Harnesses block', () => {
+  const OFF = 'Quota reading is turned off (tower.quotaCalls in ~/.codev/config.json)';
+
+  function withQuota(): SiteUsageReport {
+    const report = usageReport();
+    const asOf = new Date(NOW - 20 * 60_000).toISOString();
+    return {
+      ...report,
+      usage: {
+        windowStart: new Date(NOW - DAY).toISOString(),
+        windowEnd: new Date(NOW).toISOString(),
+        rows: [],
+        tokens: { state: 'unreadable', asOf: null, sources: [] },
+        time: { state: 'unreadable', since: null, reason: 'not read by this build' },
+        quota: [
+          {
+            harness: 'claude', state: 'read', reason: null, nextTryAt: null,
+            accounts: [
+              { label: 'owner@example.com', current: true, plan: 'max', asOf, groups: [{ name: null, windows: [
+                { label: '5-hour', usedPercent: null, resetsAt: null },
+                { label: 'weekly', usedPercent: 93, resetsAt: new Date(NOW + 3 * DAY).toISOString() },
+              ] }] },
+              { label: 'second@example.com', current: false, plan: 'pro', asOf, groups: [{ name: null, windows: [{ label: 'weekly', usedPercent: 74, resetsAt: null }] }] },
+            ],
+          },
+          { harness: 'gemini', state: 'off', reason: OFF, nextTryAt: null, accounts: [] },
+        ],
+      },
+      usageReason: null,
+    };
+  }
+
+  function rendered(report: SiteUsageReport) {
+    const reads = fakeReads({ usage: { data: report, readAt: NOW, failure: null } });
+    const input = createSiteInputStore();
+    const site = siteStatus();
+    site.harnesses = [
+      { name: 'claude', installed: true, signedIn: true, plan: 'max', reason: null, checkedAt: null, error: null },
+      { name: 'codex', installed: false, signedIn: null, plan: null, reason: 'not installed', checkedAt: null, error: null },
+      { name: 'gemini', installed: true, signedIn: true, plan: null, reason: 'as the Gemini consult lane last recorded it, 3 h ago', checkedAt: null, error: null },
+    ];
+    input.update({ reading: { site, readAt: new Date(NOW).toISOString() }, shown: true });
+    const { overview } = renderView(reads, input);
+    return within(overview).getByRole('region', { name: 'Harnesses' });
+  }
+
+  it('a row per installed harness: sign-in, plan, account, each window as a bar with its share; the note under them', () => {
+    const block = rendered(withQuota());
+    const rows = within(block).getByRole('list', { name: 'Harnesses' });
+    expect([...rows.querySelectorAll(':scope > li')].map((li) => li.getAttribute('data-harness'))).toEqual(['claude', 'gemini']);
+
+    const claude = rows.querySelector('[data-harness="claude"]') as HTMLElement;
+    expect(claude.querySelector('.codev-site-harness__head')!.textContent).toMatch(/^Claudesigned in· Max· owner@example\.comas of /);
+    const windows = within(claude).getByRole('list', { name: 'Claude quota' });
+    expect([...windows.querySelectorAll('li')].map((li) => [li.querySelector('.codev-site-quota__label')!.textContent, li.querySelector('.codev-site-quota__used')!.textContent, li.getAttribute('data-tone')]))
+      .toEqual([['5-hour', 'no window open', 'normal'], ['weekly', '93%', 'warning']]);
+    // A bar only where a window is open, filled to its share.
+    const fills = [...windows.querySelectorAll('.codev-site-quota__fill')];
+    expect(fills.map((f) => [f.getAttribute('width'), f.getAttribute('data-tone')])).toEqual([['93.0', 'warning']]);
+    expect(claude.querySelector('.codev-site-harness__other')!.textContent).toMatch(/^other account seen today: second@example\.com · Pro · weekly 74% · as of /);
+
+    // Turned off: sign-in still shown, the setting named in place of the windows.
+    const gemini = rows.querySelector('[data-harness="gemini"]') as HTMLElement;
+    expect(gemini.textContent).toContain('signed in(as the Gemini consult lane last recorded it, 3 h ago)');
+    expect(gemini.querySelector('.codev-site-harness__note')!.textContent).toBe(OFF);
+    expect(gemini.querySelectorAll('.codev-site-quota')).toHaveLength(0);
+
+    expect(within(block).getByText('Claude and Gemini quota come from endpoints their makers do not document.')).toBeInTheDocument();
+  });
+
+  it('a Tower that read no usage says why in each row, and still shows the sign-ins', () => {
+    const block = rendered(usageReport());
+    expect([...block.querySelectorAll('.codev-site-harness__note')].map((n) => n.textContent))
+      .toEqual(['quota not read by this build', 'quota not read by this build']);
+    expect(block.querySelectorAll('.codev-site-quota')).toHaveLength(0);
   });
 });
 

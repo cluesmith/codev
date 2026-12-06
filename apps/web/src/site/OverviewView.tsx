@@ -1,8 +1,8 @@
 /**
  * Issue #2060, Spec 2093: the Overview tab, the one shown on load. Blocks, top to bottom, in the
  * owner's order (Spec 2093 R0): the machine (its load and memory charts over 24 h, then the machine
- * line's disk, version and warnings), the open decisions, and the workspaces (their asking agents,
- * then a table with a row per running workspace). Each block's heading and each of its rows
+ * line's disk, version and warnings), the open decisions, the harnesses (sign-in, plan, account and
+ * quota), and the workspaces (their asking agents, then a table with a row per running workspace). Each block's heading and each of its rows
  * switches to the tab that holds it, at that row (`OverviewTarget`); nothing here is ruled,
  * started, expanded or filtered. Each is an ordinary link, in tab order (Enter follows it). Each block sits behind its
  * own error boundary, and a read that failed says so in its own block (`overview.ts`).
@@ -12,6 +12,8 @@ import { useId } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { SiteUsageReport } from '@cluesmith/codev-types';
 import type { SiteDecisionsList } from './decisionsList.js';
+import { harnessesView } from './harnesses.js';
+import type { HarnessesFormat, QuotaWindowView } from './harnesses.js';
 import { LoadChart } from './LoadChart.js';
 import { machineChartsView } from './machineCharts.js';
 import { MachineLine } from './MachineLineView.js';
@@ -34,7 +36,7 @@ export interface OverviewViewProps {
   /** False while the page says once that Tower cannot be reached: each read's own line is then not repeated. */
   showReadProblems: boolean;
   machine: MachineLineInput;
-  /** Spec 2093: the usage read, for the Machine block's charts. */
+  /** Spec 2093: the usage read, for the Machine block's charts and the Harnesses block's quota. */
   usage: ReadSnapshot<SiteUsageReport>;
   /** Switch to a row's tab, landing on that row. */
   onGo: (target: OverviewTarget) => void;
@@ -207,6 +209,79 @@ function MachineBlock({ input, usage, showReadProblems, onTab }: {
   );
 }
 
+const HARNESS_FORMAT: HarnessesFormat = {
+  time: formatReadTime,
+  day: (epochMs) => new Date(epochMs).toLocaleDateString(undefined, { weekday: 'short' }),
+};
+
+/** A quota window's bar: the share used, filled from the left. */
+function QuotaBar({ window }: { window: QuotaWindowView }) {
+  if (window.fraction === null) return <span className="codev-site-quota__bar" aria-hidden="true" />;
+  return (
+    <svg className="codev-site-quota__bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">
+      <rect className="codev-site-quota__track" x="0" y="0" width="100" height="8" />
+      <rect className="codev-site-quota__fill" data-tone={window.tone} x="0" y="0" width={(window.fraction * 100).toFixed(1)} height="8" />
+    </svg>
+  );
+}
+
+/** Spec 2093 (R7): each installed harness's sign-in, plan, account and quota windows. */
+function HarnessesBlock({ input, usage, showReadProblems, onTab }: {
+  input: MachineLineInput;
+  usage: ReadSnapshot<SiteUsageReport>;
+  showReadProblems: boolean;
+  onTab: OverviewViewProps['onTab'];
+}) {
+  const model = harnessesView({
+    harnesses: input.reading?.site.harnesses ?? null,
+    harnessesError: input.reading === null ? input.error : null,
+    usage,
+  }, HARNESS_FORMAT);
+  return (
+    <Block heading="Harnesses" tab="machine" onTab={onTab}>
+      <Note note={model.note} show={showReadProblems} />
+      {model.rows.length > 0 && (
+        <ul className="codev-site-harnesses" aria-label="Harnesses">
+          {model.rows.map((row) => (
+            <li key={row.key} className="codev-site-harness" data-harness={row.key}>
+              <div className="codev-site-harness__head">
+                <span className="codev-site-harness__name">{row.title}</span>
+                <span className="codev-site-harness__sign-in" data-tone={row.signInTone} title={row.signInDetail ?? undefined}>{row.signIn}</span>
+                {row.signInNote && <span className="codev-site-muted">({row.signInNote})</span>}
+                {row.plan && <span>· {row.plan}</span>}
+                {row.account && <span className="codev-site-harness__account">· {row.account}</span>}
+                {row.asOf && <span className="codev-site-muted codev-site-harness__as-of">{row.asOf}</span>}
+              </div>
+              {row.quotaNote && <p className="codev-site-harness__note" data-tone={row.quotaTone}>{row.quotaNote}</p>}
+              {row.groups.map((group) => (
+                <div key={group.key} className="codev-site-harness__group">
+                  {group.name && <span className="codev-site-harness__group-name">{group.name}</span>}
+                  <ul className="codev-site-quota" aria-label={group.name ? `${row.title} quota: ${group.name}` : `${row.title} quota`}>
+                    {group.windows.map((w) => (
+                      <li key={w.key} className="codev-site-quota__window" data-tone={w.tone}>
+                        <span className="codev-site-quota__label">{w.label}</span>
+                        <QuotaBar window={w} />
+                        <span className="codev-site-quota__used">{w.used}</span>
+                        {w.reset && <span className="codev-site-muted">· {w.reset}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+              {row.others.map((other) => (
+                <p key={other.key} className="codev-site-muted codev-site-harness__other">
+                  {other.text} <span className="codev-site-harness__as-of">· {other.asOf}</span>
+                </p>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+      {model.footnote && <p className="codev-site-muted codev-site-harnesses__footnote">{model.footnote}</p>}
+    </Block>
+  );
+}
+
 export function OverviewView(props: OverviewViewProps) {
   const { showReadProblems, onGo, onTab } = props;
   return (
@@ -216,6 +291,9 @@ export function OverviewView(props: OverviewViewProps) {
       </SectionBoundary>
       <SectionBoundary name="Decisions block">
         <DecisionsBlock list={props.decisions} problem={props.decisionsProblem} showReadProblems={showReadProblems} onGo={onGo} onTab={onTab} />
+      </SectionBoundary>
+      <SectionBoundary name="Harnesses block">
+        <HarnessesBlock input={props.machine} usage={props.usage} showReadProblems={showReadProblems} onTab={onTab} />
       </SectionBoundary>
       <SectionBoundary name={`${capitalized(SITE_NOUN.many)} block`}>
         <WorkspacesBlock tree={props.tree} problem={props.agentsProblem} showReadProblems={showReadProblems} onGo={onGo} onTab={onTab} />

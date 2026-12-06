@@ -63,6 +63,18 @@ export interface CodevConfig {
     /** Where `afx workspace setup` clones a repository when it is given no directory. */
     workspacesDir?: string;
   };
+  /**
+   * Tower (Spec 2093). Machine-level, like `siteManager`: read from `~/.codev/config.json` through
+   * {@link loadMachineConfig}, never from a project.
+   */
+  tower?: {
+    /**
+     * Whether Tower may read the Claude and Gemini quota for the Overview (R7f): Claude Code's
+     * credential and its usage endpoint, and `agy usage`. Default true. Codex quota, read from its
+     * rollout files on the machine, is not covered.
+     */
+    quotaCalls?: boolean;
+  };
   /** Custom harness provider definitions. Keys are harness names, values define role injection. */
   harness?: Record<string, {
     roleArgs: string[];
@@ -529,7 +541,7 @@ function loadMachineLayers(): CodevConfig {
  * The machine's config (Spec 2041): defaults, the framework cache and `~/.codev/config.json`,
  * with no project or project-local layer, since what reads it (the Site Manager) belongs to no
  * project. Validates what a machine-level reader uses: custom harness definitions and the
- * `siteManager` section. A malformed value throws, naming the key.
+ * `siteManager` and `tower` sections. A malformed value throws, naming the key.
  */
 export function loadMachineConfig(): CodevConfig {
   const merged = loadMachineLayers();
@@ -539,7 +551,19 @@ export function loadMachineConfig(): CodevConfig {
     }
   }
   validateSiteManagerConfig(merged);
+  validateTowerConfig(merged);
   return merged;
+}
+
+function validateTowerConfig(config: CodevConfig): void {
+  const section: unknown = config.tower;
+  if (section === undefined) return;
+  if (!isPlainObject(section)) {
+    throw new Error(`tower in ~/.codev/config.json must be an object, got ${JSON.stringify(section)}`);
+  }
+  if (section.quotaCalls !== undefined && typeof section.quotaCalls !== 'boolean') {
+    throw new Error(`tower.quotaCalls in ~/.codev/config.json must be true or false, got ${JSON.stringify(section.quotaCalls)}`);
+  }
 }
 
 function validateSiteManagerConfig(config: CodevConfig): void {

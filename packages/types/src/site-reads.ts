@@ -277,6 +277,15 @@ export interface SiteQuotaAccount {
   groups: Array<{
     /** Gemini's model groups; null for Claude and Codex. */
     name: string | null;
-    windows: Array<{ label: string; usedPercent: number; resetsAt: string | null }>;
+    windows: SiteQuotaWindow[];
   }>;
+}
+
+/** One quota window: "5-hour", "weekly", "weekly · Opus". */
+export interface SiteQuotaWindow {
+  label: string;
+  /** The share used, as a percentage; null when no window is open (Claude's null `five_hour`). */
+  usedPercent: number | null;
+  /** When it resets (ISO 8601); null when the answer gives no time. */
+  resetsAt: string | null;
 }

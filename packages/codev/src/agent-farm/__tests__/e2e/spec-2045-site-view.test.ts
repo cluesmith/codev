@@ -169,7 +169,7 @@ const card = (scope: Locator, question: string) => scope.getByRole('article', { 
 const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Comment or question' });
 const hatch = (page: Page) => page.locator('#site-hatch');
 /** One of the Overview's blocks, by the start of its heading ("Decisions · 3 open", "Workspaces · …", "Machine"). */
-const overviewBlock = (page: Page, heading: 'Decisions' | 'Workspaces' | 'Machine') => panel(page, 'overview').getByRole('region', { name: new RegExp(`^${heading}\\b`) });
+const overviewBlock = (page: Page, heading: 'Decisions' | 'Harnesses' | 'Workspaces' | 'Machine') => panel(page, 'overview').getByRole('region', { name: new RegExp(`^${heading}\\b`) });
 /** A line of an Overview block, by its text. */
 const overviewLine = (block: Locator, text: string | RegExp) => block.getByRole('listitem').filter({ hasText: text }).getByRole('link');
 /** The Overview's Workspaces table (Spec 2093 R3). */
@@ -1210,13 +1210,13 @@ async function focusInDecision(page: Page, ref: string): Promise<boolean> {
 }
 
 test.describe('Issue #2060 — the Overview, from fixed reports', () => {
-  test('three blocks from the same reads as the tabs, in the owner\'s order; each heading, and Machine details, switches to its tab', async ({ page, context }) => {
+  test('four blocks from the same reads as the tabs, in the owner\'s order; each heading, and Machine details, switches to its tab', async ({ page, context }) => {
     await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
     await openTower(page);
     await expect(siteTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#site-tabs [role="tab"]')).toHaveText(['Overview', 'Decisions 3', 'Workspaces 1 asking', 'Machine'], { timeout: 15_000 });
-    // Spec 2093 R0: Machine, then Decisions, then Workspaces.
-    await expect(panel(page, 'overview').getByRole('region')).toHaveText([/^Machine/, /^Decisions · 3 open/, /^Workspaces · 4 running/]);
+    // Spec 2093 R0: Machine, then Decisions, then Harnesses, then Workspaces.
+    await expect(panel(page, 'overview').getByRole('region')).toHaveText([/^Machine/, /^Decisions · 3 open/, /^Harnesses/, /^Workspaces · 4 running/]);
 
     const decisions = overviewBlock(page, 'Decisions');
     await expect(decisions).toHaveAccessibleName('Decisions · 3 open');
@@ -1252,10 +1252,11 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     // control: no Dashboard or IDE link, no button.
     await expect(panel(page, 'overview').getByRole('button')).toHaveCount(0);
     const hrefs = await panel(page, 'overview').getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
-    expect(hrefs).toHaveLength(12);
+    // The Harnesses heading (Spec 2093) leads to Machine; its rows are not links.
+    expect(hrefs).toHaveLength(13);
     for (const href of hrefs) expect(href).toMatch(/^#site-tab-panel-(decisions|workspaces|machine)$/);
 
-    for (const [heading, tab] of [['Decisions', 'Decisions'], ['Workspaces', 'Workspaces'], ['Machine', 'Machine']] as const) {
+    for (const [heading, tab] of [['Decisions', 'Decisions'], ['Harnesses', 'Machine'], ['Workspaces', 'Workspaces'], ['Machine', 'Machine']] as const) {
       await showSiteTab(page, 'Overview');
       await overviewBlock(page, heading).getByRole('heading').getByRole('link').click();
       await expect(siteTab(page, tab)).toHaveAttribute('aria-selected', 'true');

@@ -1,0 +1,135 @@
+/**
+ * Spec 2093 (R7, R7f): the quota readers behind one facade. The usage read asks it on each request;
+ * it answers at once with each reader's last result and starts any reader whose floor has passed.
+ *
+ * **The setting (R7f).** On each ask, before any reader starts, it reads `tower.quotaCalls` from the
+ * machine config. Off (`false`): the Claude and Gemini entries are `off`, naming the setting, with no
+ * accounts, and neither reader is started; an answer from a call already in flight is dropped. A
+ * malformed value: `unreadable`, with the config's error, and nothing started. The Codex reader
+ * reads rollout files already on the machine (no credential, no call, no process) and runs either way.
+ */
+
+import type { SiteHarnessName, SiteHarnessQuota } from '@cluesmith/codev-types';
+import { readAgyAuthVerdict } from '../../../commands/consult/agy-auth-cache.js';
+import { loadMachineConfig } from '../../../lib/config.js';
+import { registerTestReset } from '../../../lib/test-env.js';
+import { version as codevVersion } from '../../../version.js';
+import { AGENT_FARM_DIR } from '../../lib/tower-client.js';
+import { AgyQuotaReader, runAgyUsage, type AgyQuotaPorts } from './agy-quota.js';
+import {
+  ClaudeUsageReader,
+  claudeCredentialReader,
+  keychainCredentialReader,
+  optionalFileReader,
+  type UsageFetch,
+} from './claude-usage.js';
+import { CodexQuotaReader } from './codex-quota.js';
+import { AGY_NOT_CHECKED_UNDER_TEST, pinnedAgyBin, resolveAgyBin } from './gemini-harness.js';
+import type { ClaudeKeychainItem, UsagePaths } from './usage-home.js';
+
+export const QUOTA_OFF_REASON = 'Quota reading is turned off (tower.quotaCalls in ~/.codev/config.json)';
+export const OPENCODE_QUOTA_REASON = 'OpenCode is multi-provider; it has no quota of its own';
+
+/** The readers the facade asks, and the setting it reads first. */
+export interface QuotaReadersParts {
+  /** `tower.quotaCalls`: true unless set false. Throws, naming the key, for a malformed value. */
+  quotaCalls(): boolean;
+  claude: Pick<ClaudeUsageReader, 'ask' | 'dropInFlight'>;
+  codex: Pick<CodexQuotaReader, 'ask'>;
+  agy: Pick<AgyQuotaReader, 'ask' | 'dropInFlight'>;
+}
+
+export class QuotaReaders {
+  constructor(private readonly parts: QuotaReadersParts) {}
+
+  /** One entry per harness: Claude, Codex, Gemini, OpenCode. */
+  ask(): SiteHarnessQuota[] {
+    let off: { state: 'off' | 'unreadable'; reason: string } | null;
+    try {
+      off = this.parts.quotaCalls() ? null : { state: 'off', reason: QUOTA_OFF_REASON };
+    } catch (err) {
+      off = { state: 'unreadable', reason: err instanceof Error ? err.message : String(err) };
+    }
+    const codex = this.parts.codex.ask();
+    const opencode: SiteHarnessQuota = { harness: 'opencode', state: 'unavailable', reason: OPENCODE_QUOTA_REASON, nextTryAt: null, accounts: [] };
+    if (off !== null) {
+      this.parts.claude.dropInFlight();
+      this.parts.agy.dropInFlight();
+      const entry = (harness: SiteHarnessName): SiteHarnessQuota => ({ harness, ...off, nextTryAt: null, accounts: [] });
+      return [entry('claude'), codex, entry('gemini'), opencode];
+    }
+    return [this.parts.claude.ask(), codex, this.parts.agy.ask(), opencode];
+  }
+}
+
+/** What Tower's readers are built from; each defaults to the machine's own. */
+export interface QuotaDeps {
+  now?: () => number;
+  /** Reads `tower.quotaCalls`; default the machine config. */
+  quotaCalls?: () => boolean;
+  /** Builds the Keychain reader for an item; default `/usr/bin/security`. */
+  keychain?: (item: ClaudeKeychainItem) => () => Promise<string | null>;
+  fetch?: UsageFetch;
+  /** Runs `agy usage --json`; default in Tower's state directory. */
+  runAgyUsage?: AgyQuotaPorts['runUsage'];
+  /** Finds agy when the home allows looking for it; default the consult lane's resolver. */
+  resolveAgyBin?: () => string | null;
+  log?: (level: 'INFO' | 'WARN', message: string) => void;
+}
+
+/** Tower's quota readers over `paths`, and the parts the harness check reads. */
+export interface TowerQuota {
+  readers: QuotaReaders;
+  agy: AgyQuotaReader;
+  agyBin(): string | null;
+}
+
+/** `tower.quotaCalls` as the machine config says it: true unless it says false. */
+export function machineQuotaCalls(): boolean {
+  return loadMachineConfig().tower?.quotaCalls !== false;
+}
+
+export function createQuotaReaders(paths: UsagePaths, deps: QuotaDeps = {}): TowerQuota {
+  const now = deps.now ?? (() => Date.now());
+  const log = deps.log;
+  const claude = new ClaudeUsageReader({
+    now,
+    readCredential: claudeCredentialReader(paths, deps.keychain ?? ((item) => keychainCredentialReader(item))),
+    readAccountFile: optionalFileReader(paths.claudeAccountFile, "Claude Code's account file"),
+    fetch: deps.fetch ?? ((url, init) => fetch(url, init)),
+    usageUrl: paths.claudeUsageUrl,
+    userAgent: `codev-tower/${codevVersion}`,
+    log,
+  });
+  const codex = new CodexQuotaReader({ now, codexHome: paths.codexHome, log });
+  const agyBin = paths.agyBin === 'pinned-only' ? () => pinnedAgyBin() : (deps.resolveAgyBin ?? resolveAgyBin);
+  const agy = new AgyQuotaReader({
+    now,
+    agyBin,
+    // With a fixture home only a pinned stub runs: none pinned is "not checked", as the harness row says.
+    ...(paths.agyBin === 'pinned-only' ? { noBinReason: AGY_NOT_CHECKED_UNDER_TEST } : {}),
+    cachedVerdict: (bin) => readAgyAuthVerdict(paths.agyAuthCacheDir, bin),
+    runUsage: deps.runAgyUsage ?? runAgyUsage(AGENT_FARM_DIR),
+    log,
+  });
+  const readers = new QuotaReaders({ quotaCalls: deps.quotaCalls ?? machineQuotaCalls, claude, codex, agy });
+  return { readers, agy, agyBin };
+}
+
+let towerQuota: { key: string; quota: TowerQuota } | null = null;
+registerTestReset(() => { towerQuota = null; });
+
+/**
+ * Tower's readers over `paths`, made once and kept, so their floors and last readings hold across
+ * requests. Made again only if the paths change (a test that moves its fixture home).
+ */
+export function towerQuotaReaders(paths: UsagePaths, log?: QuotaDeps['log']): TowerQuota {
+  const key = JSON.stringify(paths);
+  if (towerQuota === null || towerQuota.key !== key) towerQuota = { key, quota: createQuotaReaders(paths, { log }) };
+  return towerQuota.quota;
+}
+
+/** The readers already made, if any: the harness check reads their agy verdict without making them. */
+export function existingTowerQuota(): TowerQuota | null {
+  return towerQuota?.quota ?? null;
+}

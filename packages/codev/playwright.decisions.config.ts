@@ -12,8 +12,10 @@
  *     npx playwright test --config playwright.decisions.config.ts
  */
 
+import path from 'node:path';
 import { defineConfig } from '@playwright/test';
 import base, { DECISIONS_SUITE, WORKSPACE_SVG_SUITE } from './playwright.config.js';
+import { emptyUsageHome } from './src/agent-farm/__tests__/e2e/usage-home-env.js';
 
 // The Tower this config starts must share nothing with a live one, so refuse before it starts:
 //   TOWER_TEST_PORT      — not 4100, the live Tower's port.
@@ -40,8 +42,12 @@ export default defineConfig({
   // the port (a stale test Tower started with other dirs) fails the run instead of being reused.
   webServer: {
     command: `node dist/agent-farm/servers/tower-server.js ${port}`,
-    // Spec 2041: a Tower Playwright starts never starts a real-harness Site Manager.
-    env: { CODEV_TOWER_SITE_MANAGER: 'off' },
+    env: {
+      // Spec 2041: a Tower Playwright starts never starts a real-harness Site Manager.
+      CODEV_TOWER_SITE_MANAGER: 'off',
+      // Spec 2093 (R11): no real credential, endpoint or agy for the Overview's figures.
+      ...emptyUsageHome(path.join(process.env.CODEV_AGENT_FARM_DIR!, 'empty-usage-home')),
+    },
     port: Number(port),
     reuseExistingServer: false,
     timeout: 30_000,

@@ -1,0 +1,44 @@
+/**
+ * Spec 2093: make a stub agy (`stub-agy.mjs`) runnable as `CODEV_AGY_BIN`, and read what it was
+ * asked. POSIX only: the runnable is a shell script that execs Node on the stub.
+ */
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const STUB = path.resolve(import.meta.dirname, 'stub-agy.mjs');
+
+export interface StubAgyAnswer {
+  stdout?: string;
+  stderr?: string;
+  exitCode?: number;
+}
+
+export interface StubAgy {
+  /** The runnable, for `CODEV_AGY_BIN`. */
+  bin: string;
+  /** Its state directory: the invocation log and the answer. */
+  dir: string;
+  /** Every run so far, oldest first. */
+  invocations(): Array<{ args: string[]; cwd: string }>;
+  /** Answer the next runs with this instead of the recorded shape. */
+  answer(answer: StubAgyAnswer): void;
+}
+
+/** Install a stub agy in `dir` (made if needed), or in a new temporary directory. */
+export function createStubAgy(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codev-stub-agy-'))): StubAgy {
+  fs.mkdirSync(dir, { recursive: true });
+  const bin = path.join(dir, 'agy');
+  fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${STUB}" "${dir}" "$@"\n`, { mode: 0o755 });
+  const log = path.join(dir, 'invocations.jsonl');
+  return {
+    bin,
+    dir,
+    invocations: () => {
+      if (!fs.existsSync(log)) return [];
+      return fs.readFileSync(log, 'utf-8').split('\n').filter((line) => line !== '').map((line) => JSON.parse(line));
+    },
+    answer: (answer) => fs.writeFileSync(path.join(dir, 'answer.json'), JSON.stringify(answer)),
+  };
+}

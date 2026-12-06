@@ -104,9 +104,9 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await expect(beta).toContainText(/none \(.+\)/);
     await expect(page.locator('body')).not.toContainText('s3cret-token');
 
-    // The Codev version and a line per harness.
+    // The Codev version and a line per harness, Gemini's among them (Spec 2093).
     await expect(panel.locator('.machine-facts').last()).toContainText(`Codev${site.codevVersion}`);
-    for (const harness of ['claude', 'codex', 'opencode']) {
+    for (const harness of ['claude', 'codex', 'opencode', 'gemini']) {
       await expect(panel.locator(`tr[data-harness="${harness}"]`)).toBeVisible();
     }
     await screenshot(page, 'machine-tab');

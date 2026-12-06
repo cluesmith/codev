@@ -1,24 +1,23 @@
 /**
  * Spec 2045 (R1): the Overview's one machine line, from what the page already reads: `/api/site`
  * (what `afx site` reads), Codev Cloud's status as the page header reads it, and the Peers panel's
- * own warnings (R14). Pure: no React, no DOM. Spec 2093 (R6): the load and memory are charted above
- * it (`machineCharts.ts`, with the same thresholds), so the line no longer carries them.
+ * own warnings (R14). Pure: no React, no DOM. Spec 2093: the load and memory are charted above it
+ * (R6, `machineCharts.ts`, with the same thresholds), and the harnesses have a block of their own
+ * (R7, `harnesses.ts`), so the line carries neither.
  *
  * Muted when all is well. A figure that needs attention is a warning **and** says in words what is
  * wrong (the architect's thresholds):
  *
  * - a volume under 10 GB free, or under 5% of its size: "Disk 4 GB free on /Volumes/x";
- * - a harness installed but signed out: "codex signed out";
  * - Codev Cloud registered but disconnected: "Codev Cloud disconnected" (": auth failed" when the
  *   cloud refused its key);
  * - the Peers panel's: "this Tower's tunnel is down", "this Tower's clock may be off".
  *
- * A figure that cannot be read says "not known" (muted, not a warning). Harnesses not installed are
- * left out; when no harness has been checked (a test Tower, or before Tower's first check) the line
- * says "not checked". A failed read keeps the last reading and says it is the last one.
+ * A figure that cannot be read says "not known" (muted, not a warning). A failed read keeps the
+ * last reading and says it is the last one.
  */
 
-import type { SiteHarness, SiteStatus, SiteVolume, TunnelStatus } from '@cluesmith/codev-types';
+import type { SiteStatus, SiteVolume, TunnelStatus } from '@cluesmith/codev-types';
 
 const GB = 1024 ** 3;
 
@@ -118,27 +117,6 @@ function diskFigure(site: SiteStatus): MachineFigure {
   return figure('disk', `Disk ${formatSize(least.free)} free`, 'normal', least.path);
 }
 
-/** The signed-in harnesses as one figure; each signed out as a warning; logins not known, muted. */
-function harnessFigures(harnesses: readonly SiteHarness[]): MachineFigure[] {
-  if (harnesses.length > 0 && harnesses.every((h) => h.installed === null)) {
-    return [figure('harnesses', 'Harnesses not checked', 'unknown', harnesses[0].reason)];
-  }
-  // Harnesses not installed are left out, every one of them included (R1).
-  const installed = harnesses.filter((h) => h.installed === true);
-  const figures: MachineFigure[] = [];
-  const signedIn = installed.filter((h) => h.signedIn === true).map((h) => h.name);
-  if (signedIn.length > 0) figures.push(figure('harnesses', `Harnesses ${signedIn.join(', ')} signed in`));
-  for (const h of installed) {
-    if (h.signedIn === false) figures.push(figure(`harness-${h.name}`, `${h.name} signed out`, 'warning', h.reason));
-    else if (h.signedIn === null) figures.push(figure(`harness-${h.name}`, `${h.name} sign-in not known`, 'unknown', h.reason));
-  }
-  // One not checked yet beside checked ones: whether it is installed cannot be read (R1: "not known").
-  for (const h of harnesses) {
-    if (h.installed === null) figures.push(figure(`harness-${h.name}`, `${h.name} not known`, 'unknown', h.reason));
-  }
-  return figures;
-}
-
 /**
  * The states of a registered Tower's tunnel that warn. The others are silent here, as in the page
  * header: `connected` and `connecting` are well; `error` means the status itself could not be read
@@ -173,7 +151,6 @@ export function buildMachineLine(input: MachineLineInput): MachineLine {
   const figures = [
     diskFigure(site),
     figure('codev', `Codev ${site.codevVersion}`),
-    ...harnessFigures(site.harnesses),
     ...cloudFigures(input.cloud),
     ...peerFigures(input.peers),
   ];

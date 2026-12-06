@@ -208,3 +208,68 @@ report what porch printed; no `porch skip-phase`.
 
 **Verified.** `pnpm build`; codev unit suite 12,503 passed; web suite 950 passed under Node 22;
 site-manager Playwright suite 71 passed, 2 skipped (the screenshot tests); residue check OK.
+
+## 2026-12-06: Implement, Phase 3 (Harnesses block: Gemini and quota per account)
+
+**Built.**
+- `servers/quota/`: three pull-only readers behind one facade (`QuotaReaders`), asked only by
+  `GET /api/site/usage`; each answers at once with its last result and refreshes beside it, one
+  attempt in flight, no timers.
+  - Claude (`claude-usage.ts`): the undocumented usage endpoint, at most one attempt per 10 min.
+    The credential is read per call (Keychain through `/usr/bin/security` on macOS, the item named
+    as Claude Code names it, NFC-hashed; else `.credentials.json`) and dropped; never refreshed,
+    written or logged. A failed `security` read drops its stdout before the message is built.
+    Holds: 401/403 until the credential's `expiresAt|accountUuid` changes; 429 an hour, or
+    Retry-After + 15 min, capped at 2 h; a changed shape an hour. An expired token is `stale`
+    with no call. Readings are kept per account, so a switched-away account stays as "other".
+  - Codex (`codex-quota.ts`): rollouts modified in 24 h, newest first, first line for the
+    account, read back from the end in 64 KB byte steps (partial lines carried as bytes) to 1 MB;
+    newest reading per account; the `auth.json` account is the current one. Once a minute, 5 s
+    budget.
+  - Gemini (`agy-quota.ts`): `agy usage --json` at most once per 10 min, only on a known
+    signed-in verdict (its own last run, else the consult lane's cache, read with
+    `readAgyAuthVerdict`, no TTL, bin path must match). Exit 2 is the API-key sign-in.
+  - `tower.quotaCalls` (machine config, validated in `loadMachineConfig`) is read on every ask:
+    off gives `off` for Claude and Gemini and drops an in-flight answer; malformed gives
+    `unreadable` with the error; Codex is read either way.
+- Gemini joins `/api/site`'s harnesses through Tower's own check (`gemini-harness.ts`): installed
+  by `resolveAgyBin` (pinned-only under a test or a fixture home), signed in from the reader's
+  `signIn`. The refresher runs no agy command. With a fixture home and no pinned agy, the quota
+  says "not checked" as the row does, not "agy is not installed" (the first browser run showed
+  the two disagreeing).
+- `/api/site` harnesses gain `plan` (Claude's `subscriptionType`, from the shared checks).
+- View: `site/harnesses.ts` (pure) and the Harnesses block after Decisions; the harness figures
+  leave the machine line. Machine tab: Gemini's row shows its verdict's age beside "yes".
+- R11: `quota/usage-home.ts` keys on `CODEV_TOWER_USAGE_HOME`. Every Playwright Tower sets it
+  (`e2e/usage-home-env.ts`, an empty home); `spec-2093-playwright-isolation.test.ts` reads the
+  configs and fails on a Tower webServer without it. The site-manager config gains a third Tower
+  (`e2e/site-manager-usage-tower.ts`: fixture home, stub claude/codex/agy, `CODEV_TEST_ISOLATION=1`)
+  and a fourth webServer, the stub usage endpoint (`helpers/stub-claude-usage-server.mjs`).
+- Docs: the 4.0.0 notes (block, Gemini, undocumented sources, `"tower": { "quotaCalls": false }`),
+  `agent-farm.md` in both trees, `arch.md` (route row, Overview blocks, a quota-readers note).
+
+- `commands/consult/agy-bin.ts`: `resolveAgyBin`, `isRealAgyCli` and `agyRespondsToVersion` moved
+  out of `consult/index.ts` (which re-exports them), so Tower imports the resolver alone. Importing
+  `consult/index.ts` pulled the consult command's whole module graph into Tower, and the Windows
+  console guard (#1919) flagged 24 of its spawns as reachable from a console-less process.
+
+**Deviations from the plan.**
+- `lib/harness-checks.ts` changed (the plan said unchanged): `HarnessCheck` gains `plan`, so the
+  Claude row's plan shows from the sign-in check even with quota off (R7e, R7f).
+- `SiteQuotaWindow.usedPercent` is nullable: Claude's null `five_hour` is "no window open".
+- Gemini signed out is decided only from the consult cache's `unauth`: agy's own signed-out output
+  is unknown and was not probed, so any other failed run falls back to the cache.
+- `spec-2093-overview.test.ts`: only its new Harnesses test runs on the usage Tower; the Phase 1
+  workspace tests stay on the main Tower, which needs no quota.
+- The 429 note is the spec's words ("Claude is limiting usage reads; next try at 15:42"); Codex's
+  other accounts read "another account · …2222" (R7a). Gemini's unknown sign-in says R7d's sentence
+  once, not again as the quota note.
+
+**Pane bundle.** `site-manager-pane.js` 1,090,516 → 1,097,151 bytes (+6,635; gzip 324,392 →
+326,481, +2,089); the stylesheet 56,775 → 58,859. No dependency added.
+
+**Verified.** `pnpm build`; codev unit suite 12,570 passed; web suite 986 passed under Node 22;
+site-manager Playwright suite 72 passed, 2 skipped (the screenshot tests), on four servers: the
+main Tower, the off-Tower, the usage Tower and its stub endpoint; residue check OK. No real
+credential, endpoint or agy was touched: the readers ran only against fakes, stubs and fixture
+homes with made-up accounts.

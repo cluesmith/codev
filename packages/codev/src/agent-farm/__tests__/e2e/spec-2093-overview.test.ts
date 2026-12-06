@@ -1,17 +1,24 @@
 /**
  * Spec 2093 (plan phase 1): the Tower page says "Workspaces" (R2), and its Overview's blocks are in
- * the owner's order (R0: Machine, Decisions, Workspaces), with the Workspaces block a table whose
- * rows land on their workspace's row of the Workspaces tab (R3). Runs only through
+ * the owner's order (R0: Machine, Decisions, Harnesses, Workspaces), with the Workspaces block a
+ * table whose rows land on their workspace's row of the Workspaces tab (R3). Runs only through
  * `playwright.site-manager.config.ts`: a fresh Tower on a throwaway port, running the stub Site
  * Manager and stub architects, with scratch workspaces made here.
+ *
+ * Plan phase 3 (R7, R8): the Harnesses block, on the config's usage Tower
+ * (`site-manager-usage-tower.ts`), whose fixture home, stub harnesses, stub agy and stub usage
+ * endpoint give it made-up quota for Claude, Codex and Gemini.
  */
 
 import { expect, test, type Page } from '@playwright/test';
+import type { SiteUsageReport } from '@cluesmith/codev-types';
 import {
+  keyedJson,
   launchWorkspaces,
   makeWorkspaces,
   openTower,
   removeWorkspaces,
+  runDirs,
   showSiteTab,
   siteTab,
   stopWorkspaces,
@@ -19,6 +26,7 @@ import {
   type SiteTabName,
   type Workspaces,
 } from './site-manager-page.js';
+import { usageTower } from './site-manager-usage-tower.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -69,11 +77,11 @@ test('the four tabs are Overview, Decisions, Workspaces and Machine, and no tab 
   }
 });
 
-test("the Overview's blocks are Machine, Decisions, Workspaces, and the Workspaces heading counts only those running", async ({ page }) => {
+test("the Overview's blocks are Machine, Decisions, Harnesses, Workspaces, and the Workspaces heading counts only those running", async ({ page }) => {
   await openTower(page);
   await expect(siteTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
   const regions = overview(page).getByRole('region');
-  await expect(regions).toHaveText([/^Machine/, /^Decisions/, /^Workspaces · \d+ running/], { timeout: 15_000 });
+  await expect(regions).toHaveText([/^Machine/, /^Decisions/, /^Harnesses/, /^Workspaces · \d+ running/], { timeout: 15_000 });
   await expect(workspacesBlock(page).getByRole('heading')).not.toContainText(/stopped/i);
   await expect(workspaceTable(page).getByRole('columnheader')).toHaveText(['Workspace', 'Agents']);
 });
@@ -90,4 +98,38 @@ test("each table row's link lands on its workspace's row of the Workspaces tab",
     await expect(workspaceRow(page, name)).toBeFocused();
     await expect(workspaceRow(page, name)).toBeInViewport();
   }
+});
+
+test('the Harnesses block shows each harness\'s sign-in, plan, account and quota windows (usage Tower)', async ({ page }) => {
+  const usage = usageTower(runDirs(), Number(process.env.TOWER_TEST_PORT));
+  await openTower(page, usage.url);
+  // The first usage read starts the readers; the page reads again only once a minute, so wait here
+  // until Tower has the three readings, then load the page afresh.
+  await expect.poll(async () => {
+    const { json } = await keyedJson<SiteUsageReport>(page, `${usage.url}/api/site/usage`);
+    return ['claude', 'codex', 'gemini'].map((h) => json.usage?.quota.find((q) => q.harness === h)?.state ?? 'none');
+  }, { timeout: 20_000 }).toEqual(['read', 'read', 'read']);
+  await openTower(page, usage.url);
+
+  const block = overview(page).getByRole('region', { name: 'Harnesses' });
+  const rows = block.getByRole('list', { name: 'Harnesses' }).locator(':scope > li');
+  await expect(rows).toHaveCount(3, { timeout: 15_000 });
+  expect(await rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-harness')))).toEqual(['claude', 'codex', 'gemini']);
+
+  const windows = (name: string) => block.getByRole('list', { name }).locator('.codev-site-quota__used');
+  const claude = rows.nth(0);
+  await expect(claude.locator('.codev-site-harness__head')).toContainText('signed in');
+  await expect(claude.locator('.codev-site-harness__head')).toContainText('Max');
+  await expect(claude.locator('.codev-site-harness__head')).toContainText('owner@example.com');
+  await expect(windows('Claude quota')).toHaveText(['31%', '58%', '17%']);
+
+  await expect(rows.nth(1).locator('.codev-site-harness__head')).toContainText('Pro');
+  await expect(windows('Codex quota')).toHaveText(['42%', '12%']);
+
+  await expect(windows('Gemini quota: Gemini Models')).toHaveText(['10%', '35%']);
+  await expect(windows('Gemini quota: Claude and GPT models')).toHaveText(['0%', '12%']);
+
+  await expect(block).toContainText('Claude and Gemini quota come from endpoints their makers do not document.');
+  // Every bar is drawn, filled to its share.
+  await expect(block.locator('.codev-site-quota__fill')).toHaveCount(9);
 });

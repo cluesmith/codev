@@ -676,7 +676,7 @@ describe("Spec 2093 R2: the page says \"workspace\" (the owner's ruling)", () =>
         { path: '/Volumes/x', free: null, total: null, reason: 'statfs failed', agentFarm: false, workspaces: [] },
       ],
       workspaces: [{ path: '/w/alpha', name: 'alpha', running: true, agents: [], repository: null, repositoryReason: 'none' }],
-      harnesses: [{ name: 'claude', installed: true, signedIn: true, reason: null, checkedAt: null, error: null }],
+      harnesses: [{ name: 'claude', installed: true, signedIn: true, plan: null, reason: null, checkedAt: null, error: null }],
     });
     const tables = [...content.querySelectorAll('table.machine-table')];
     expect(tables).toHaveLength(3);

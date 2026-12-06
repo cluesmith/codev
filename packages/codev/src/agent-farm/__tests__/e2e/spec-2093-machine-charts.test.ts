@@ -97,7 +97,7 @@ test.describe('test scenario 16: a usage read that fails', () => {
     await openTower(page);
     await expect(machineBlock(page)).toContainText("The load charts are not available on this Tower's version.", { timeout: 15_000 });
     await expect(charts(page)).toHaveCount(0);
-    await expect(blockHeadings(page)).toHaveText(['Machine', /^Decisions · \d+ open$/, /^Workspaces( · \d+ running)?$/], { timeout: 15_000 });
+    await expect(blockHeadings(page)).toHaveText(['Machine', /^Decisions · \d+ open$/, 'Harnesses', /^Workspaces( · \d+ running)?$/], { timeout: 15_000 });
     await expect(overview(page).getByRole('alert')).toHaveCount(0);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });

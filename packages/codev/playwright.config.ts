@@ -17,7 +17,10 @@
  * calls carry the key explicitly via `tower-key.ts`.
  */
 
+import os from 'node:os';
+import path from 'node:path';
 import { defineConfig } from '@playwright/test';
+import { emptyUsageHome } from './src/agent-farm/__tests__/e2e/usage-home-env.js';
 
 const port = Number(process.env.TOWER_TEST_PORT || '4100');
 
@@ -62,8 +65,13 @@ export default defineConfig({
   },
   webServer: {
     command: `node dist/agent-farm/servers/tower-server.js ${port}`,
-    // Spec 2041: a Tower Playwright starts never starts a real-harness Site Manager.
-    env: { CODEV_TOWER_SITE_MANAGER: 'off' },
+    env: {
+      // Spec 2041: a Tower Playwright starts never starts a real-harness Site Manager.
+      CODEV_TOWER_SITE_MANAGER: 'off',
+      // Spec 2093 (R11): no real credential, endpoint or agy for the Overview's figures. This
+      // config's Tower otherwise runs with the developer's own HOME, so the empty home is its own.
+      ...emptyUsageHome(path.join(os.tmpdir(), 'codev-playwright-empty-usage-home')),
+    },
     port,
     reuseExistingServer: true,
     timeout: 30_000,
