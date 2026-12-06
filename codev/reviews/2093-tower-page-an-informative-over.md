@@ -79,12 +79,18 @@ was added. The pane bundle went from
 - [x] `docs/releases/v4.0.0-mughal.md` (database 19 → 23, the blocks, Gemini, the undocumented
       sources and `tower.quotaCalls`), `arch.md`, `agent-farm.md` in both trees,
       `codev-skeleton/roles/site-manager.md` and the testing guide are updated (Phases 1–5).
-- [ ] The Windows workflow passes on the branch. Dispatched at the Phase 5 head, which carries all
-      the platform code
-      ([run 47631193260](https://github.com/cluesmith/codev/actions/runs/47631193260)). Passed so
-      far: both probes (the x64 probe also starts Tower from the branch), the CLI tests and the
-      install verification. The unit-test job was still running when this was written.
-- [x] Build and unit tests pass, and no runtime dependency was added (every phase).
+- [x] The Windows workflow passes on the branch.
+      [Run 47633612204](https://github.com/cluesmith/codev/actions/runs/47633612204), at the review
+      head `37598d1af` (every fix below, with `main` merged), passed every job: both probes (the x64
+      probe also starts Tower from the branch), the unit tests, the CLI tests and the install
+      verification. The first run, at the Phase 5 head
+      ([47631193260](https://github.com/cluesmith/codev/actions/runs/47631193260)), failed three
+      unit tests: two found the attribution bug fixed at review, and the third was `bugfix-2084`'s,
+      already fixed on `main`. A targeted run of the 2093 tests at `dc984c9cb`
+      ([47632806299](https://github.com/cluesmith/codev/actions/runs/47632806299)) passed between.
+- [x] Build and unit tests pass, and no runtime dependency was added (every phase). At the review
+      head: codev 12,874 passed (554 files), `apps/web` 1,021 passed (Node 22), site-manager
+      Playwright 74 passed and 2 skipped (the opt-in 2045 screenshot tests).
 
 ### Measurements (the plan's table)
 

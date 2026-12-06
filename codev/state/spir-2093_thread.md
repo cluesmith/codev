@@ -405,3 +405,23 @@ the window; 8 ms with nothing new; 9 ms after a 0.3 MB append; event-loop delay 
 sums equal to a hand count.
 
 **Windows** workflow dispatched on the branch (run 47631193260, platform code as of Phase 5).
+
+## 2026-12-06: Review, the PR's consultation
+
+**Windows.** Run 47631193260 failed three unit tests: two were a real attribution bug (a missing
+path under an 8.3-named directory kept its short spelling; fixed in `attribute.ts`, `dc984c9cb`),
+one was `bugfix-2084`'s, fixed on `main`. A targeted run at `dc984c9cb` passed.
+
+**Consultation (PR, round 1).** Codex: REQUEST_CHANGES, only for the failed and stale Windows run.
+Claude: COMMENT, seven minor findings, each checked in the code first and all addressed:
+- the kept quota readers had no log (the harness refresher made them first, without one); they now
+  adopt the first log a caller gives (route test; failed against the old memo);
+- Gemini's sign-in follows any `agy usage` answer (`signedInAt` on its quota entry), API-key
+  sign-ins included;
+- `existingTowerQuota()` deleted; the listing's root read once per pass; the listed workspaces'
+  keys kept per set until the next pass (about 1.4 ms per read for 50 workspaces; test fails
+  without the cache); the review's wording and its "Pending" section.
+
+**Merged `main`** (60 commits, no conflict, no new migration: v23 stays the latest), so the Windows
+run validates the branch as it lands. At `37598d1af`: codev 12,874 passed, web 1,021, site-manager
+Playwright 74 passed + 2 skipped; Windows run 47633612204 passed every job, Tower start included.
