@@ -425,3 +425,15 @@ Claude: COMMENT, seven minor findings, each checked in the code first and all ad
 **Merged `main`** (60 commits, no conflict, no new migration: v23 stays the latest), so the Windows
 run validates the branch as it lands. At `37598d1af`: codev 12,874 passed, web 1,021, site-manager
 Playwright 74 passed + 2 skipped; Windows run 47633612204 passed every job, Tower start included.
+
+## 2026-12-06: Review, the architect's integration review
+
+The architect relayed two points from a Codex review on the final head (not a gate ruling), both
+checked in the code and both right:
+- `CODEV_TOWER_USAGE_HOME=""` was read as absent, so a Tower not under test took the real home
+  (a control run got `real`). Set but empty is now `off` with its reason; `emptyUsageHome()`
+  refuses an empty or relative path.
+- The Workspaces block kept tokens and time after a failed later usage read without saying so; it
+  now says when they were read and why the latest read failed (R10).
+The optional bound on the session listing is a follow-up: a cut-off listing would drop cached
+counts. History left as is, by the architect's ruling. CI green on `272589c55`.
