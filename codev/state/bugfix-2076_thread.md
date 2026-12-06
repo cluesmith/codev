@@ -87,5 +87,7 @@ runs), and the class of spawn-heavy tests named in the issue's comments.
     entry as root; neither runs inside a submodule.
 - CMAP second pass, codex: COMMENT, no code, security or test defects; open items are the
   Windows run and the architect accepting `Refs`.
-- Windows: run 47696586559 on ae2442c3d, run 47698002723 on 2b0727c7a (the code of the final
+- Windows: run 47696586559 on 4b596aa3a, run 47698002723 on 2b0727c7a (the code of the final
   head; only this thread file differs).
+- Both Windows runs green; PR CI green on 55ad997. (`gh pr checks --watch` exited 1 on the
+  superseded head's runs; every check on the current head passed.)
