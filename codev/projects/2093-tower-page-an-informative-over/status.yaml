@@ -36,13 +36,14 @@ gates:
     reviewers: 2 of 2 reviewers ran
     approved_at: '2026-12-06T18:32:25.711Z'
   verify-approval:
-    status: pending
+    status: approved
     requested_at: '2026-12-06T20:00:13.014Z'
+    approved_at: '2026-12-07T21:55:42.174Z'
 iteration: 1
 build_complete: true
 history: []
 started_at: '2026-12-05T12:25:27.232Z'
-updated_at: '2026-12-07T21:55:39.010Z'
+updated_at: '2026-12-07T21:55:42.174Z'
 force_advanced:
   phase: plan
   iteration: 1
