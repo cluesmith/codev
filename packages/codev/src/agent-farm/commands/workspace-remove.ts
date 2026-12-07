@@ -313,8 +313,14 @@ async function inspectRepository(repo: string, ctx: InspectContext, depth: numbe
   // Whether deleting the workspace deletes the repository's git data, on which every worktree of it
   // depends: the common git directory lies inside the workspace (it is the main checkout).
   const holdsGitData = depth === 0 ? await holdsCommonGitDir(repo, ctx) : false;
-  // git lists the repository's main checkout first.
-  for (const [index, entry] of parseWorktreeList(list.stdout).entries()) {
+  // git lists the repository's main checkout first. A submodule's main checkout is listed by its
+  // git directory (`.git/modules/<path>`), not where it is checked out: when no entry is the
+  // repository inspected, the first is, so its work is named and its own submodules found there.
+  const entries = parseWorktreeList(list.stdout);
+  if (entries.length > 0 && !entries.some((entry) => samePath(entry.path, repo, ctx.realpath))) {
+    entries[0] = { ...entries[0], path: repo };
+  }
+  for (const [index, entry] of entries.entries()) {
     // A bare entry has no files; a prunable one is gone from disk, with nothing left to lose.
     if (entry.bare || entry.prunable) continue;
     const presence = ctx.presence(entry.path);

@@ -27,6 +27,11 @@ import {
   type StubClaudeInvocation,
   type StubClaudeOptions,
 } from '../../../__tests__/helpers/stub-claude.js';
+import { SPAWNING_TEST_TIMEOUT_MS } from '../../../__tests__/helpers/spawning-test-timeout.js';
+
+// A lane run starts the Node stub claude three times: 0.5 to 1.1 s alone, past 5 s on a loaded
+// machine (#2076).
+vi.setConfig({ testTimeout: SPAWNING_TEST_TIMEOUT_MS });
 
 let recordedMetrics: Array<Record<string, unknown>> = [];
 

@@ -21,6 +21,11 @@ import * as path from 'node:path';
 import Database from 'better-sqlite3';
 import { _runAgyConsultation, resolveOptionalLaneModelChoice } from '../index.js';
 import { removeFakeCliTempDir } from './fake-cli-temp-dir.js';
+import { SPAWNING_TEST_TIMEOUT_MS } from '../../../__tests__/helpers/spawning-test-timeout.js';
+
+// Every test here starts the fake agy, a Node script, once or twice: about 0.3 s alone, past 5 s
+// on a loaded machine (#2076).
+vi.setConfig({ testTimeout: SPAWNING_TEST_TIMEOUT_MS });
 
 const ENV_KEYS = [
   'CODEV_AGY_BIN',
@@ -62,7 +67,8 @@ if (mode === 'nonresponse-stderr') {
 }
 if (mode === 'unauth') {
   process.stderr.write('Please visit https://accounts.google.com/o/oauth2/auth?client_id=fake\\n');
-  setTimeout(() => process.exit(1), 30000);
+  // Longer than the test's timeout: only the lane can end it before the test times out.
+  setTimeout(() => process.exit(1), 60000);
   return;
 }
 process.stdout.write('---\\nVERDICT: APPROVE\\nSUMMARY: ok\\nCONFIDENCE: HIGH\\n---\\n');
