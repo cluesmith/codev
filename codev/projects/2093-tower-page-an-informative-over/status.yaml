@@ -39,10 +39,10 @@ gates:
     status: pending
     requested_at: '2026-12-06T20:00:13.014Z'
 iteration: 1
-build_complete: false
+build_complete: true
 history: []
 started_at: '2026-12-05T12:25:27.232Z'
-updated_at: '2026-12-06T20:00:13.015Z'
+updated_at: '2026-12-07T21:55:39.010Z'
 force_advanced:
   phase: plan
   iteration: 1
