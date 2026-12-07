@@ -1,7 +1,7 @@
 id: '2093'
 title: tower-page-an-informative-over
 protocol: spir
-phase: verify
+phase: verified
 plan_phases:
   - id: phase_1
     title: Workspaces noun, block order and the Agents table
@@ -43,7 +43,7 @@ iteration: 1
 build_complete: true
 history: []
 started_at: '2026-12-05T12:25:27.232Z'
-updated_at: '2026-12-07T21:55:42.174Z'
+updated_at: '2026-12-07T21:55:44.637Z'
 force_advanced:
   phase: plan
   iteration: 1
