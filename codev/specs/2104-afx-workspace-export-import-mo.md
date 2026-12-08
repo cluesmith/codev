@@ -323,7 +323,13 @@ completed at spec-approval from the owner's rulings.
   - **Deferred once.** If import could not ask — not a terminal, or the target has no
     `~/.claude.json` yet because Claude Code has never run there — the offer is kept in the import
     record. The next `afx workspace start` of the workspace on a terminal makes it, again once.
-    After any answer, yes or no, it is never offered again.
+    After any answer, yes or no, it is never offered again. The deferred offer shows the same
+    per-path list of MCP servers and hook commands, **read from the workspace's files at the time
+    of asking**, not at import. It is made only by the `afx workspace start` command in the person's
+    terminal (stdin and stdout both a TTY). Tower never makes it, an agent never makes it, and it is
+    never made off a terminal. A start with no terminal leaves the offer pending and says so.
+    (Architect's conditions, 2026-12-08: this deferral is the main use, since a fresh machine has
+    no `~/.claude.json` at import.)
   - Onboarding and theme, the bypass-permissions warning and sign-in are machine-wide, not per path.
     They do not travel; F1 names them and the person answers them. Codex trust and other harnesses'
     trust do not travel.
@@ -331,7 +337,9 @@ completed at spec-approval from the owner's rulings.
   *(tests: export reads only the boolean, with a canary in every other key of a scratch
   `~/.claude.json`; list validation refusals; offer text with an `.mcp.json` and a hook; no offer
   off a terminal; yes writes only those keys; no leaves the file byte-identical; a malformed target
-  file is not written; the deferred offer is made once at start and never again)*
+  file is not written; the deferred offer is made once at start and never again; the deferred
+  offer shows a hook added to the workspace after import; a start off a terminal, and a start
+  Tower performs on its own, leave it pending)*
 
 ### Headless connect (#2108)
 
