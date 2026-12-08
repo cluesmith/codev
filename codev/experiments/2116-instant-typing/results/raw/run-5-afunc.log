@@ -1,0 +1,16 @@
+12:23:44   afunc PASS draft survives a reload draft survives reload
+12:23:47   afunc PASS typing continues during a reset drop kept through a drop
+12:23:47   afunc PASS Enter while disconnected keeps the text and says so Not connected, so nothing was sent. Your text is still here: press Enter again once reconnected.
+12:23:52   afunc FAIL nothing was sent on reconnect without a new Enter 
+12:23:55   afunc PASS the draft also survives a reload after the drop kept through a drop
+12:23:55   afunc PASS Enter after reconnecting sends it 
+12:23:56   afunc PASS Up/Down walk the history back to the draft { h1: 'echo three', h2: 'echo two', h0: '' }
+12:23:58   afunc PASS history survives a reload echo three
+12:23:59   afunc PASS leading-space and credential-shaped lines are not kept [ 'kept through a drop', 'echo one', 'echo two', 'echo three' ]
+12:24:00   afunc PASS multi-line in bash: one bracketed paste, both lines run on Enter { bracketedPasteMode: true }
+12:24:01   afunc PASS Enter on an empty box reaches the terminal { promptsBefore: 3, promptsAfter: 4 }
+12:24:05   afunc PASS Alt+Enter puts the line in Claude Code's box, unsent ❯ handed off without enter
+12:24:08   afunc PASS Tab hands "/hel" to Claude Code, which completes it { row: '❯ /help  [command]', focusedXterm: true }
+12:24:10   afunc PASS Tab hands "@src/fix" to Claude Code's file completion ❯ see @src/fixture.ts
+12:24:13   afunc PASS multi-line reaches Claude Code's box as one bracketed paste, unsent { bracketedPasteMode: true, rows: [ '❯ line one', '  line two ' ] }
+12:24:14   afunc PASS Claude Code's box is empty again ❯

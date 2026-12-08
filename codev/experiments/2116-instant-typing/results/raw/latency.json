@@ -1,0 +1,5514 @@
+[
+ {
+  "target": "bash",
+  "mode": "today",
+  "delay": 0,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3685,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 10.5,
+    "p95": 19.4,
+    "min": 6.4,
+    "max": 22.1
+   },
+   "box": {
+    "n": 0
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 19.400000005960464
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 10.5
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 13.900000005960464
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 17.299999982118607
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 9.5
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 10.599999994039536
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 10.900000005960464
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 7.299999982118607
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 9.400000005960464
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 17.900000005960464
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 11.199999988079071
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 9.400000005960464
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 11.300000011920929
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 7.5
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 10.799999982118607
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 12.300000011920929
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 8.200000017881393
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 16.19999998807907
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 7.800000011920929
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 10.099999994039536
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 7.4000000059604645
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 14.600000023841858
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 7.5999999940395355
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 9.599999994039536
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 6.4000000059604645
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 22.099999994039536
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 7.9000000059604645
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 9.900000005960464
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 14.199999988079071
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 9.700000017881393
+   }
+  ]
+ },
+ {
+  "target": "bash",
+  "mode": "a",
+  "delay": 0,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 55
+  },
+  "typingMs": 3695,
+  "summary": {
+   "terminal": {
+    "n": 0
+   },
+   "box": {
+    "n": 30,
+    "median": 0.7,
+    "p95": 0.9,
+    "min": 0.6,
+    "max": 1.6
+   },
+   "keysTyped": 30,
+   "keysVisible": 0,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": {
+    "boxBefore": "the quick brown fox jumps over",
+    "boxIntact": true,
+    "enterToVisible": 23.200000017881393
+   }
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": null,
+    "box": 1.5999999940395355
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": null,
+    "box": 0.9000000059604645
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": null,
+    "box": 0.9000000059604645
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": null,
+    "box": 0.699999988079071
+   }
+  ]
+ },
+ {
+  "target": "bash",
+  "mode": "b",
+  "delay": 0,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3703,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 14.3,
+    "p95": 21.3,
+    "min": 9.8,
+    "max": 21.8
+   },
+   "b": {
+    "n": 30,
+    "median": 0.6,
+    "p95": 1.2,
+    "min": 0.4,
+    "max": 7.8
+   },
+   "predictedPaint": {
+    "n": 30,
+    "median": 0.6,
+    "p95": 1.2,
+    "min": 0.4,
+    "max": 7.8
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": {
+    "predicted": 30,
+    "confirmed": 30,
+    "withdrawn": 0,
+    "withdrawnFirst": 0,
+    "withdrawnCascade": 0,
+    "jumps": 0,
+    "lateConfirm": 0,
+    "erased": 0,
+    "disconnected": 0,
+    "pending": 0,
+    "skippedPaused": 0,
+    "pauses": [],
+    "rttEstimate": 3
+   },
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 21.80000001192093,
+    "predicted": 7.800000011920929,
+    "outcome": "confirmed",
+    "b": 7.800000011920929
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 12.700000017881393,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 15.5,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 15.300000011920929,
+    "predicted": 1.2000000178813934,
+    "outcome": "confirmed",
+    "b": 1.2000000178813934
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 17,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 10.699999988079071,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 13,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 15.900000005960464,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 10.199999988079071,
+    "predicted": 0.800000011920929,
+    "outcome": "confirmed",
+    "b": 0.800000011920929
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 12.200000017881393,
+    "predicted": 0.800000011920929,
+    "outcome": "confirmed",
+    "b": 0.800000011920929
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 13.599999994039536,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 14.900000005960464,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 10.400000005960464,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 20.80000001192093,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 14.300000011920929,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 15.100000023841858,
+    "predicted": 0.800000011920929,
+    "outcome": "confirmed",
+    "b": 0.800000011920929
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 17,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 10.200000017881393,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 21.299999982118607,
+    "predicted": 0.7999999821186066,
+    "outcome": "confirmed",
+    "b": 0.7999999821186066
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 12,
+    "predicted": 1.2000000178813934,
+    "outcome": "confirmed",
+    "b": 1.2000000178813934
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 11.400000005960464,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 14,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 14.800000011920929,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 17.400000005960464,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 12.800000011920929,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 15.400000005960464,
+    "predicted": 0.7000000178813934,
+    "outcome": "confirmed",
+    "b": 0.7000000178813934
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 9.800000011920929,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 11.799999982118607,
+    "predicted": 0.3999999761581421,
+    "outcome": "confirmed",
+    "b": 0.3999999761581421
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 13.300000011920929,
+    "predicted": 0.4000000059604645,
+    "outcome": "confirmed",
+    "b": 0.4000000059604645
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 16.600000023841858,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   }
+  ]
+ },
+ {
+  "target": "bash",
+  "mode": "today",
+  "delay": 100,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3683,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 211.3,
+    "p95": 220.9,
+    "min": 207,
+    "max": 224.4
+   },
+   "box": {
+    "n": 0
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 224.40000000596046
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 212.09999999403954
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 213.09999999403954
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 208.80000001192093
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 218.40000000596046
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 207
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 213.5
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 210.30000001192093
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 211.30000001192093
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 208.89999997615814
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 218
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 208.5
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 212.5
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 208.80000001192093
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 210.5
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 220.90000000596046
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 207
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 216.59999999403954
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 211.30000001192093
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 210.2999999821186
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 210.30000001192093
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 207.90000000596046
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 210.80000001192093
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 218.40000000596046
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 210.19999998807907
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 213.40000000596046
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 210
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 211.40000000596046
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 211.80000001192093
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 214.59999999403954
+   }
+  ]
+ },
+ {
+  "target": "bash",
+  "mode": "a",
+  "delay": 100,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 55
+  },
+  "typingMs": 3696,
+  "summary": {
+   "terminal": {
+    "n": 0
+   },
+   "box": {
+    "n": 30,
+    "median": 0.7,
+    "p95": 0.9,
+    "min": 0.6,
+    "max": 1.5
+   },
+   "keysTyped": 30,
+   "keysVisible": 0,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": {
+    "boxBefore": "the quick brown fox jumps over",
+    "boxIntact": true,
+    "enterToVisible": 215.7000000178814
+   }
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": null,
+    "box": 1.5
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": null,
+    "box": 0.9000000059604645
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": null,
+    "box": 0.5999999940395355
+   }
+  ]
+ },
+ {
+  "target": "bash",
+  "mode": "b",
+  "delay": 100,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3704,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 214.8,
+    "p95": 220.1,
+    "min": 206.8,
+    "max": 227.7
+   },
+   "b": {
+    "n": 30,
+    "median": 0.7,
+    "p95": 2,
+    "min": 0.4,
+    "max": 10
+   },
+   "predictedPaint": {
+    "n": 30,
+    "median": 0.7,
+    "p95": 2,
+    "min": 0.4,
+    "max": 10
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": {
+    "predicted": 30,
+    "confirmed": 30,
+    "withdrawn": 0,
+    "withdrawnFirst": 0,
+    "withdrawnCascade": 0,
+    "jumps": 0,
+    "lateConfirm": 0,
+    "erased": 0,
+    "disconnected": 0,
+    "pending": 0,
+    "skippedPaused": 0,
+    "pauses": [],
+    "rttEstimate": 204
+   },
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 227.69999998807907,
+    "predicted": 10,
+    "outcome": "confirmed",
+    "b": 10
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 217,
+    "predicted": 1.0999999940395355,
+    "outcome": "confirmed",
+    "b": 1.0999999940395355
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 212.60000002384186,
+    "predicted": 1.100000023841858,
+    "outcome": "confirmed",
+    "b": 1.100000023841858
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 220.10000002384186,
+    "predicted": 2,
+    "outcome": "confirmed",
+    "b": 2
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 214.5,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 218.19999998807907,
+    "predicted": 0.7999999821186066,
+    "outcome": "confirmed",
+    "b": 0.7999999821186066
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 217.09999999403954,
+    "predicted": 1,
+    "outcome": "confirmed",
+    "b": 1
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 216.80000001192093,
+    "predicted": 0.9000000059604645,
+    "outcome": "confirmed",
+    "b": 0.9000000059604645
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 210.80000001192093,
+    "predicted": 0.800000011920929,
+    "outcome": "confirmed",
+    "b": 0.800000011920929
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 214,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 213.59999999403954,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 219.5,
+    "predicted": 0.7000000178813934,
+    "outcome": "confirmed",
+    "b": 0.7000000178813934
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 218.19999998807907,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 218.40000000596046,
+    "predicted": 0.800000011920929,
+    "outcome": "confirmed",
+    "b": 0.800000011920929
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 214.80000001192093,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 216.10000002384186,
+    "predicted": 1.2000000178813934,
+    "outcome": "confirmed",
+    "b": 1.2000000178813934
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 213,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 213.69999998807907,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 214.40000000596046,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 214.5,
+    "predicted": 1.5,
+    "outcome": "confirmed",
+    "b": 1.5
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 211.5,
+    "predicted": 1,
+    "outcome": "confirmed",
+    "b": 1
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 210.09999999403954,
+    "predicted": 1,
+    "outcome": "confirmed",
+    "b": 1
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 209.59999999403954,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 211.7000000178814,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 206.80000001192093,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 210.7999999821186,
+    "predicted": 0.7999999821186066,
+    "outcome": "confirmed",
+    "b": 0.7999999821186066
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 218.39999997615814,
+    "predicted": 0.3999999761581421,
+    "outcome": "confirmed",
+    "b": 0.3999999761581421
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 217.89999997615814,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 215.5,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 214.90000000596046,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   }
+  ]
+ },
+ {
+  "target": "bash",
+  "mode": "today",
+  "delay": 300,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3714,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 615.8,
+    "p95": 623.8,
+    "min": 609,
+    "max": 625.2
+   },
+   "box": {
+    "n": 0
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 623.8000000119209
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 614.3000000119209
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 611.0999999940395
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 618.1000000238419
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 620.8000000119209
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 613
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 613.5999999940395
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 612.2999999821186
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 625.2000000178814
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 617.3000000119209
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 609
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 609.5999999940395
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 613.5
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 615.8000000119209
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 616.6999999880791
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 613.2000000178814
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 617.8000000119209
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 614.9000000059605
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 617
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 618.1999999880791
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 614.5999999940395
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 612.2000000178814
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 616.9000000059605
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 615.5
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 616.5
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 613.6000000238419
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 620.0999999940395
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 620.0999999940395
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 620.8000000119209
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 614.5
+   }
+  ]
+ },
+ {
+  "target": "bash",
+  "mode": "a",
+  "delay": 300,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 55
+  },
+  "typingMs": 3721,
+  "summary": {
+   "terminal": {
+    "n": 0
+   },
+   "box": {
+    "n": 30,
+    "median": 1,
+    "p95": 2.3,
+    "min": 0.7,
+    "max": 2.6
+   },
+   "keysTyped": 30,
+   "keysVisible": 0,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": {
+    "boxBefore": "the quick brown fox jumps over",
+    "boxIntact": true,
+    "enterToVisible": 629.2000000178814
+   }
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": null,
+    "box": 2.5999999940395355
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": null,
+    "box": 1.5999999940395355
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": null,
+    "box": 1.899999976158142
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": null,
+    "box": 2.300000011920929
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": null,
+    "box": 1
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": null,
+    "box": 0.9000000059604645
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": null,
+    "box": 1.300000011920929
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": null,
+    "box": 1.600000023841858
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": null,
+    "box": 1.7999999821186066
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": null,
+    "box": 1.300000011920929
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": null,
+    "box": 1
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": null,
+    "box": 1
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": null,
+    "box": 1.9000000059604645
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": null,
+    "box": 1.4000000059604645
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": null,
+    "box": 1.2000000178813934
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": null,
+    "box": 1.7999999821186066
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": null,
+    "box": 0.9000000059604645
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": null,
+    "box": 1.0999999940395355
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": null,
+    "box": 1.5
+   }
+  ]
+ },
+ {
+  "target": "bash",
+  "mode": "b",
+  "delay": 300,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3701,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 612.7,
+    "p95": 619.9,
+    "min": 608.3,
+    "max": 635.2
+   },
+   "b": {
+    "n": 30,
+    "median": 2.1,
+    "p95": 8.9,
+    "min": 0.4,
+    "max": 9.8
+   },
+   "predictedPaint": {
+    "n": 30,
+    "median": 2.1,
+    "p95": 8.9,
+    "min": 0.4,
+    "max": 9.8
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": {
+    "predicted": 30,
+    "confirmed": 30,
+    "withdrawn": 0,
+    "withdrawnFirst": 0,
+    "withdrawnCascade": 0,
+    "jumps": 0,
+    "lateConfirm": 0,
+    "erased": 0,
+    "disconnected": 0,
+    "pending": 0,
+    "skippedPaused": 0,
+    "pauses": [],
+    "rttEstimate": 604
+   },
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 635.1999999880791,
+    "predicted": 9.799999982118607,
+    "outcome": "confirmed",
+    "b": 9.799999982118607
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 612.9000000059605,
+    "predicted": 0.7000000178813934,
+    "outcome": "confirmed",
+    "b": 0.7000000178813934
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 611.5,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 609.9000000059605,
+    "predicted": 1.199999988079071,
+    "outcome": "confirmed",
+    "b": 1.199999988079071
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 613,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 613.8000000119209,
+    "predicted": 5.4000000059604645,
+    "outcome": "confirmed",
+    "b": 5.4000000059604645
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 613.5,
+    "predicted": 3.600000023841858,
+    "outcome": "confirmed",
+    "b": 3.600000023841858
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 610.4000000059605,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 616.6000000238419,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 610.9000000059605,
+    "predicted": 0.9000000059604645,
+    "outcome": "confirmed",
+    "b": 0.9000000059604645
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 612.2999999821186,
+    "predicted": 3.699999988079071,
+    "outcome": "confirmed",
+    "b": 3.699999988079071
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 615.2999999821186,
+    "predicted": 6.199999988079071,
+    "outcome": "confirmed",
+    "b": 6.199999988079071
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 610.0999999940395,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 610.8999999761581,
+    "predicted": 2.0999999940395355,
+    "outcome": "confirmed",
+    "b": 2.0999999940395355
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 613,
+    "predicted": 3.7999999821186066,
+    "outcome": "confirmed",
+    "b": 3.7999999821186066
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 608.3000000119209,
+    "predicted": 7.600000023841858,
+    "outcome": "confirmed",
+    "b": 7.600000023841858
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 611.6999999880791,
+    "predicted": 1.899999976158142,
+    "outcome": "confirmed",
+    "b": 1.899999976158142
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 612.8000000119209,
+    "predicted": 2.800000011920929,
+    "outcome": "confirmed",
+    "b": 2.800000011920929
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 613.1000000238419,
+    "predicted": 4.100000023841858,
+    "outcome": "confirmed",
+    "b": 4.100000023841858
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 612.5,
+    "predicted": 8.899999976158142,
+    "outcome": "confirmed",
+    "b": 8.899999976158142
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 611.8999999761581,
+    "predicted": 0.3999999761581421,
+    "outcome": "confirmed",
+    "b": 0.3999999761581421
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 612.7000000178814,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 612.1000000238419,
+    "predicted": 6,
+    "outcome": "confirmed",
+    "b": 6
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 609.4000000059605,
+    "predicted": 0.7000000178813934,
+    "outcome": "confirmed",
+    "b": 0.7000000178813934
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 619.8999999761581,
+    "predicted": 2.899999976158142,
+    "outcome": "confirmed",
+    "b": 2.899999976158142
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 612.5,
+    "predicted": 1.899999976158142,
+    "outcome": "confirmed",
+    "b": 1.899999976158142
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 617.4000000059605,
+    "predicted": 2.7000000178813934,
+    "outcome": "confirmed",
+    "b": 2.7000000178813934
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 616.5,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 619.5999999940395,
+    "predicted": 0.4000000059604645,
+    "outcome": "confirmed",
+    "b": 0.4000000059604645
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 611.5,
+    "predicted": 4.399999976158142,
+    "outcome": "confirmed",
+    "b": 4.399999976158142
+   }
+  ]
+ },
+ {
+  "target": "bash",
+  "mode": "today",
+  "delay": 600,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3689,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 1212.7,
+    "p95": 1222.1,
+    "min": 1209.9,
+    "max": 1225.5
+   },
+   "box": {
+    "n": 0
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 1225.5
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 1212.7000000178814
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 1211.7999999821186
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 1216.9000000059605
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 1212.199999988079
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 1211.5
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 1210.300000011921
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 1211
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 1212.4000000059605
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 1210.5
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 1212.3999999761581
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 1211.7000000178814
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 1210.699999988079
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 1211.2000000178814
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 1211.5999999940395
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 1213.2000000178814
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 1209.9000000059605
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 1218.300000011921
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 1213.5
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 1214
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 1210.5
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 1221
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 1216.1000000238419
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 1211.4000000059605
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 1214.800000011921
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 1216.7999999821186
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 1218.0999999940395
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 1222.1000000238419
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 1215.1000000238419
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 1216.5
+   }
+  ]
+ },
+ {
+  "target": "bash",
+  "mode": "a",
+  "delay": 600,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 55
+  },
+  "typingMs": 3689,
+  "summary": {
+   "terminal": {
+    "n": 0
+   },
+   "box": {
+    "n": 30,
+    "median": 0.7,
+    "p95": 0.9,
+    "min": 0.6,
+    "max": 1.4
+   },
+   "keysTyped": 30,
+   "keysVisible": 0,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": {
+    "boxBefore": "the quick brown fox jumps over",
+    "boxIntact": true,
+    "enterToVisible": 1214.2999999821186
+   }
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": null,
+    "box": 1.4000000059604645
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": null,
+    "box": 0.9000000059604645
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": null,
+    "box": 0.800000011920929
+   }
+  ]
+ },
+ {
+  "target": "bash",
+  "mode": "b",
+  "delay": 600,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3706,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 1213.6,
+    "p95": 1221.9,
+    "min": 1210.2,
+    "max": 1222.4
+   },
+   "b": {
+    "n": 30,
+    "median": 0.9,
+    "p95": 9.3,
+    "min": 0.5,
+    "max": 9.7
+   },
+   "predictedPaint": {
+    "n": 30,
+    "median": 0.9,
+    "p95": 9.3,
+    "min": 0.5,
+    "max": 9.7
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": {
+    "predicted": 30,
+    "confirmed": 30,
+    "withdrawn": 0,
+    "withdrawnFirst": 0,
+    "withdrawnCascade": 0,
+    "jumps": 0,
+    "lateConfirm": 0,
+    "erased": 0,
+    "disconnected": 0,
+    "pending": 0,
+    "skippedPaused": 0,
+    "pauses": [],
+    "rttEstimate": 1204
+   },
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 1222.4000000059605,
+    "predicted": 9.700000017881393,
+    "outcome": "confirmed",
+    "b": 9.700000017881393
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 1214.699999988079,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 1214,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 1211.7999999821186,
+    "predicted": 1.2999999821186066,
+    "outcome": "confirmed",
+    "b": 1.2999999821186066
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 1213.0999999940395,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 1213.199999988079,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 1212.5999999940395,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 1213.699999988079,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 1212.6000000238419,
+    "predicted": 0.7000000178813934,
+    "outcome": "confirmed",
+    "b": 0.7000000178813934
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 1214.199999988079,
+    "predicted": 0.8999999761581421,
+    "outcome": "confirmed",
+    "b": 0.8999999761581421
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 1210.2000000178814,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 1212.199999988079,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 1210.5999999940395,
+    "predicted": 9.300000011920929,
+    "outcome": "confirmed",
+    "b": 9.300000011920929
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 1212.4000000059605,
+    "predicted": 4.0999999940395355,
+    "outcome": "confirmed",
+    "b": 4.0999999940395355
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 1215.5,
+    "predicted": 5.9000000059604645,
+    "outcome": "confirmed",
+    "b": 5.9000000059604645
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 1210.800000011921,
+    "predicted": 8,
+    "outcome": "confirmed",
+    "b": 8
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 1212.800000011921,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 1211.699999988079,
+    "predicted": 2.5,
+    "outcome": "confirmed",
+    "b": 2.5
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 1211.6000000238419,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 1212,
+    "predicted": 0.9000000059604645,
+    "outcome": "confirmed",
+    "b": 0.9000000059604645
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 1213.6000000238419,
+    "predicted": 3.800000011920929,
+    "outcome": "confirmed",
+    "b": 3.800000011920929
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 1214.5,
+    "predicted": 6.300000011920929,
+    "outcome": "confirmed",
+    "b": 6.300000011920929
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 1218,
+    "predicted": 8.5,
+    "outcome": "confirmed",
+    "b": 8.5
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 1218.9000000059605,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 1213.3999999761581,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 1218.199999988079,
+    "predicted": 8.099999994039536,
+    "outcome": "confirmed",
+    "b": 8.099999994039536
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 1217.800000011921,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 1221.9000000059605,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 1221.7999999821186,
+    "predicted": 5.4000000059604645,
+    "outcome": "confirmed",
+    "b": 5.4000000059604645
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 1216.7999999821186,
+    "predicted": 6.899999976158142,
+    "outcome": "confirmed",
+    "b": 6.899999976158142
+   }
+  ]
+ },
+ {
+  "target": "claude",
+  "mode": "today",
+  "delay": 0,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3697,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 20.9,
+    "p95": 26.7,
+    "min": 18.3,
+    "max": 41.5
+   },
+   "box": {
+    "n": 0
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 41.5
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 19.599999994039536
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 19.599999994039536
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 22.19999998807907
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 18.30000001192093
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 19.19999998807907
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 19.900000005960464
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 21.899999976158142
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 21.80000001192093
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 22.400000005960464
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 19.599999994039536
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 20.5
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 20.80000001192093
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 20.5
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 20
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 26.69999998807907
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 20.400000005960464
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 20.5
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 20.5
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 26.099999994039536
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 20.599999994039536
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 22.600000023841858
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 21.799999982118607
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 21.599999994039536
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 20.899999976158142
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 23.400000005960464
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 20.19999998807907
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 22.700000017881393
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 21.80000001192093
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 20.900000005960464
+   }
+  ]
+ },
+ {
+  "target": "claude",
+  "mode": "a",
+  "delay": 0,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 55
+  },
+  "typingMs": 3697,
+  "summary": {
+   "terminal": {
+    "n": 0
+   },
+   "box": {
+    "n": 30,
+    "median": 0.7,
+    "p95": 0.8,
+    "min": 0.5,
+    "max": 1.4
+   },
+   "keysTyped": 30,
+   "keysVisible": 0,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": {
+    "boxBefore": "the quick brown fox jumps over",
+    "boxIntact": true,
+    "enterToVisible": 47.099999994039536
+   }
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": null,
+    "box": 1.4000000059604645
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": null,
+    "box": 0.5
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": null,
+    "box": 0.7000000178813934
+   }
+  ]
+ },
+ {
+  "target": "claude",
+  "mode": "b",
+  "delay": 0,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3705,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 20.8,
+    "p95": 26,
+    "min": 18.9,
+    "max": 43.2
+   },
+   "b": {
+    "n": 30,
+    "median": 0.6,
+    "p95": 1.1,
+    "min": 0.5,
+    "max": 20.6
+   },
+   "predictedPaint": {
+    "n": 30,
+    "median": 0.6,
+    "p95": 1.1,
+    "min": 0.5,
+    "max": 20.6
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": {
+    "predicted": 30,
+    "confirmed": 30,
+    "withdrawn": 0,
+    "withdrawnFirst": 0,
+    "withdrawnCascade": 0,
+    "jumps": 0,
+    "lateConfirm": 0,
+    "erased": 0,
+    "disconnected": 0,
+    "pending": 0,
+    "skippedPaused": 0,
+    "pauses": [],
+    "rttEstimate": 4
+   },
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 43.19999998807907,
+    "predicted": 20.599999994039536,
+    "outcome": "confirmed",
+    "b": 20.599999994039536
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 21.899999976158142,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 21.69999998807907,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 24.5,
+    "predicted": 1.0999999940395355,
+    "outcome": "confirmed",
+    "b": 1.0999999940395355
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 26,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 20.19999998807907,
+    "predicted": 0.7999999821186066,
+    "outcome": "confirmed",
+    "b": 0.7999999821186066
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 20,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 22.099999994039536,
+    "predicted": 0.7999999821186066,
+    "outcome": "confirmed",
+    "b": 0.7999999821186066
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 20.799999982118607,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 20,
+    "predicted": 0.7999999821186066,
+    "outcome": "confirmed",
+    "b": 0.7999999821186066
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 21.599999994039536,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 24.599999994039536,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 19,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 20.80000001192093,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 21.69999998807907,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 23.400000005960464,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 20.19999998807907,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 18.900000005960464,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 22,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 23.099999994039536,
+    "predicted": 0.800000011920929,
+    "outcome": "confirmed",
+    "b": 0.800000011920929
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 19.80000001192093,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 23.69999998807907,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 19.900000005960464,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 20.099999994039536,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 19.5,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 19.700000017881393,
+    "predicted": 0.7000000178813934,
+    "outcome": "confirmed",
+    "b": 0.7000000178813934
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 25.200000017881393,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 20.399999976158142,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 19.799999982118607,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 19.399999976158142,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   }
+  ]
+ },
+ {
+  "target": "claude",
+  "mode": "today",
+  "delay": 100,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3699,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 221,
+    "p95": 232.1,
+    "min": 218.7,
+    "max": 243.3
+   },
+   "box": {
+    "n": 0
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 243.2999999821186
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 220.5
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 219.90000000596046
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 219.69999998807907
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 220.69999998807907
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 221.39999997615814
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 221.7999999821186
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 221.59999999403954
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 221.09999999403954
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 219.7999999821186
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 220.5
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 218.69999998807907
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 222.30000001192093
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 219.90000000596046
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 232.09999999403954
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 221.80000001192093
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 221
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 219.7999999821186
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 221.80000001192093
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 222.09999999403954
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 220
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 222.59999999403954
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 219.40000000596046
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 219.90000000596046
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 219.90000000596046
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 220.80000001192093
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 221.59999999403954
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 221
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 220.09999999403954
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 224.10000002384186
+   }
+  ]
+ },
+ {
+  "target": "claude",
+  "mode": "a",
+  "delay": 100,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 55
+  },
+  "typingMs": 3693,
+  "summary": {
+   "terminal": {
+    "n": 0
+   },
+   "box": {
+    "n": 30,
+    "median": 0.7,
+    "p95": 0.8,
+    "min": 0.6,
+    "max": 1.4
+   },
+   "keysTyped": 30,
+   "keysVisible": 0,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": {
+    "boxBefore": "the quick brown fox jumps over",
+    "boxIntact": true,
+    "enterToVisible": 246.10000002384186
+   }
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": null,
+    "box": 1.4000000059604645
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": null,
+    "box": 0.5999999940395355
+   }
+  ]
+ },
+ {
+  "target": "claude",
+  "mode": "b",
+  "delay": 100,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3706,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 221.5,
+    "p95": 228.4,
+    "min": 216.8,
+    "max": 242.5
+   },
+   "b": {
+    "n": 30,
+    "median": 0.6,
+    "p95": 1.2,
+    "min": 0.4,
+    "max": 19.3
+   },
+   "predictedPaint": {
+    "n": 30,
+    "median": 0.6,
+    "p95": 1.2,
+    "min": 0.4,
+    "max": 19.3
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": {
+    "predicted": 30,
+    "confirmed": 30,
+    "withdrawn": 0,
+    "withdrawnFirst": 0,
+    "withdrawnCascade": 0,
+    "jumps": 0,
+    "lateConfirm": 0,
+    "erased": 0,
+    "disconnected": 0,
+    "pending": 0,
+    "skippedPaused": 0,
+    "pauses": [],
+    "rttEstimate": 205
+   },
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 242.5,
+    "predicted": 19.299999982118607,
+    "outcome": "confirmed",
+    "b": 19.299999982118607
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 222.59999999403954,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 216.90000000596046,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 222,
+    "predicted": 1.199999988079071,
+    "outcome": "confirmed",
+    "b": 1.199999988079071
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 220,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 222.19999998807907,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 221.2999999821186,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 222.30000001192093,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 220.40000000596046,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 222.89999997615814,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 223.19999998807907,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 221.2000000178814,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 221.09999999403954,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 221.19999998807907,
+    "predicted": 0.4000000059604645,
+    "outcome": "confirmed",
+    "b": 0.4000000059604645
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 220.90000000596046,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 221.5,
+    "predicted": 0.7000000178813934,
+    "outcome": "confirmed",
+    "b": 0.7000000178813934
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 219.30000001192093,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 221,
+    "predicted": 0.4000000059604645,
+    "outcome": "confirmed",
+    "b": 0.4000000059604645
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 220.90000000596046,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 221.69999998807907,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 221.7999999821186,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 221.09999999403954,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 216.80000001192093,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 220.59999999403954,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 221,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 222.5,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 222.80000001192093,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 221.90000000596046,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 222.09999999403954,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 228.39999997615814,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   }
+  ]
+ },
+ {
+  "target": "claude",
+  "mode": "today",
+  "delay": 300,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3741,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 622.1,
+    "p95": 631.7,
+    "min": 617.3,
+    "max": 640
+   },
+   "box": {
+    "n": 0
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 640
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 619.2000000178814
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 618.5999999940395
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 622.5999999940395
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 621.3000000119209
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 624.5
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 622.1999999880791
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 621.5999999940395
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 622.8000000119209
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 619.5
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 623.5999999940395
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 626.6999999880791
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 622.3000000119209
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 620.6999999880791
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 618.1999999880791
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 620.5
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 627.9000000059605
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 620.9000000059605
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 620.8999999761581
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 619
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 621.5999999940395
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 627.5999999940395
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 622.0999999940395
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 620.9000000059605
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 617.3000000119209
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 620.3000000119209
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 631.7000000178814
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 628.3000000119209
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 628.8000000119209
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 622.1999999880791
+   }
+  ]
+ },
+ {
+  "target": "claude",
+  "mode": "a",
+  "delay": 300,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 55
+  },
+  "typingMs": 3696,
+  "summary": {
+   "terminal": {
+    "n": 0
+   },
+   "box": {
+    "n": 30,
+    "median": 0.7,
+    "p95": 1,
+    "min": 0.6,
+    "max": 1.4
+   },
+   "keysTyped": 30,
+   "keysVisible": 0,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": {
+    "boxBefore": "the quick brown fox jumps over",
+    "boxIntact": true,
+    "enterToVisible": 660.5
+   }
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": null,
+    "box": 1.4000000059604645
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": null,
+    "box": 1
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": null,
+    "box": 0.5999999940395355
+   }
+  ]
+ },
+ {
+  "target": "claude",
+  "mode": "b",
+  "delay": 300,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3758,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 624.3,
+    "p95": 638.5,
+    "min": 619.2,
+    "max": 658.3
+   },
+   "b": {
+    "n": 30,
+    "median": 2.7,
+    "p95": 15.7,
+    "min": 0.4,
+    "max": 18.7
+   },
+   "predictedPaint": {
+    "n": 30,
+    "median": 2.7,
+    "p95": 15.7,
+    "min": 0.4,
+    "max": 18.7
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": {
+    "predicted": 30,
+    "confirmed": 30,
+    "withdrawn": 0,
+    "withdrawnFirst": 0,
+    "withdrawnCascade": 0,
+    "jumps": 0,
+    "lateConfirm": 0,
+    "erased": 0,
+    "disconnected": 0,
+    "pending": 0,
+    "skippedPaused": 0,
+    "pauses": [],
+    "rttEstimate": 606
+   },
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 658.3000000119209,
+    "predicted": 18.69999998807907,
+    "outcome": "confirmed",
+    "b": 18.69999998807907
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 620.5999999940395,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 624.7000000178814,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 621.7999999821186,
+    "predicted": 1.0999999940395355,
+    "outcome": "confirmed",
+    "b": 1.0999999940395355
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 620.7000000178814,
+    "predicted": 0.7000000178813934,
+    "outcome": "confirmed",
+    "b": 0.7000000178813934
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 622.8999999761581,
+    "predicted": 4.299999982118607,
+    "outcome": "confirmed",
+    "b": 4.299999982118607
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 622.5,
+    "predicted": 1.5,
+    "outcome": "confirmed",
+    "b": 1.5
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 625.1999999880791,
+    "predicted": 3,
+    "outcome": "confirmed",
+    "b": 3
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 636.7999999821186,
+    "predicted": 2.2999999821186066,
+    "outcome": "confirmed",
+    "b": 2.2999999821186066
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 622.0999999940395,
+    "predicted": 5.399999976158142,
+    "outcome": "confirmed",
+    "b": 5.399999976158142
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 626.0999999940395,
+    "predicted": 2.699999988079071,
+    "outcome": "confirmed",
+    "b": 2.699999988079071
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 626.3000000119209,
+    "predicted": 4.800000011920929,
+    "outcome": "confirmed",
+    "b": 4.800000011920929
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 627.5,
+    "predicted": 5.800000011920929,
+    "outcome": "confirmed",
+    "b": 5.800000011920929
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 637.0999999940395,
+    "predicted": 15.699999988079071,
+    "outcome": "confirmed",
+    "b": 15.699999988079071
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 619.2000000178814,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 623.4000000059605,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 623.1999999880791,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 624.3000000119209,
+    "predicted": 0.4000000059604645,
+    "outcome": "confirmed",
+    "b": 0.4000000059604645
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 628.5,
+    "predicted": 6.299999982118607,
+    "outcome": "confirmed",
+    "b": 6.299999982118607
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 622.0999999940395,
+    "predicted": 5,
+    "outcome": "confirmed",
+    "b": 5
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 623.4000000059605,
+    "predicted": 2.4000000059604645,
+    "outcome": "confirmed",
+    "b": 2.4000000059604645
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 623.5,
+    "predicted": 0.9000000059604645,
+    "outcome": "confirmed",
+    "b": 0.9000000059604645
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 623.0999999940395,
+    "predicted": 7.5999999940395355,
+    "outcome": "confirmed",
+    "b": 7.5999999940395355
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 627.4000000059605,
+    "predicted": 4.700000017881393,
+    "outcome": "confirmed",
+    "b": 4.700000017881393
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 622.5,
+    "predicted": 7.4000000059604645,
+    "outcome": "confirmed",
+    "b": 7.4000000059604645
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 622.8000000119209,
+    "predicted": 1.7000000178813934,
+    "outcome": "confirmed",
+    "b": 1.7000000178813934
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 627.1999999880791,
+    "predicted": 2.7999999821186066,
+    "outcome": "confirmed",
+    "b": 2.7999999821186066
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 627.1999999880791,
+    "predicted": 0.7999999821186066,
+    "outcome": "confirmed",
+    "b": 0.7999999821186066
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 638.5,
+    "predicted": 4.5,
+    "outcome": "confirmed",
+    "b": 4.5
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 627.7999999821186,
+    "predicted": 1.699999988079071,
+    "outcome": "confirmed",
+    "b": 1.699999988079071
+   }
+  ]
+ },
+ {
+  "target": "claude",
+  "mode": "today",
+  "delay": 600,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3713,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 1223,
+    "p95": 1243.6,
+    "min": 1219.7,
+    "max": 1247.4
+   },
+   "box": {
+    "n": 0
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 1241.5
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 1223
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 1221.800000011921
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 1222.3999999761581
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 1220.5
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 1220
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 1222.300000011921
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 1221.2000000178814
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 1223.5
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 1220.8999999761581
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 1223.5999999940395
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 1223
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 1219.699999988079
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 1240.2000000178814
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 1222.1000000238419
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 1220.7999999821186
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 1223.9000000059605
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 1220.800000011921
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 1221.0999999940395
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 1222.7000000178814
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 1220.7999999821186
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 1247.4000000059605
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 1227.6000000238419
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 1243.5999999940395
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 1223.9000000059605
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 1225.2000000178814
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 1226.5
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 1220
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 1223.800000011921
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 1224.7000000178814
+   }
+  ]
+ },
+ {
+  "target": "claude",
+  "mode": "a",
+  "delay": 600,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 55
+  },
+  "typingMs": 3699,
+  "summary": {
+   "terminal": {
+    "n": 0
+   },
+   "box": {
+    "n": 30,
+    "median": 0.7,
+    "p95": 0.8,
+    "min": 0.5,
+    "max": 1.5
+   },
+   "keysTyped": 30,
+   "keysVisible": 0,
+   "droppedBySocket": 0,
+   "echo": null,
+   "line": {
+    "boxBefore": "the quick brown fox jumps over",
+    "boxIntact": true,
+    "enterToVisible": 1250
+   }
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": null,
+    "box": 1.5
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": null,
+    "box": 0.7999999821186066
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": null,
+    "box": 0.5
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": null,
+    "box": 0.5
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": null,
+    "box": 0.800000011920929
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": null,
+    "box": 0.7000000178813934
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": null,
+    "box": 0.6000000238418579
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": null,
+    "box": 0.5999999940395355
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": null,
+    "box": 0.699999988079071
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": null,
+    "box": 0.699999988079071
+   }
+  ]
+ },
+ {
+  "target": "claude",
+  "mode": "b",
+  "delay": 600,
+  "drop": null,
+  "geom": {
+   "cols": 97,
+   "rows": 57
+  },
+  "typingMs": 3703,
+  "summary": {
+   "terminal": {
+    "n": 30,
+    "median": 1223.2,
+    "p95": 1231.6,
+    "min": 1218.5,
+    "max": 1244.2
+   },
+   "b": {
+    "n": 30,
+    "median": 0.7,
+    "p95": 8.3,
+    "min": 0.4,
+    "max": 19.2
+   },
+   "predictedPaint": {
+    "n": 30,
+    "median": 0.7,
+    "p95": 8.3,
+    "min": 0.4,
+    "max": 19.2
+   },
+   "keysTyped": 30,
+   "keysVisible": 30,
+   "droppedBySocket": 0,
+   "echo": {
+    "predicted": 30,
+    "confirmed": 30,
+    "withdrawn": 0,
+    "withdrawnFirst": 0,
+    "withdrawnCascade": 0,
+    "jumps": 0,
+    "lateConfirm": 0,
+    "erased": 0,
+    "disconnected": 0,
+    "pending": 0,
+    "skippedPaused": 0,
+    "pauses": [],
+    "rttEstimate": 1204
+   },
+   "line": null
+  },
+  "keys": [
+   {
+    "i": 0,
+    "key": "t",
+    "terminal": 1244.2000000178814,
+    "predicted": 19.200000017881393,
+    "outcome": "confirmed",
+    "b": 19.200000017881393
+   },
+   {
+    "i": 1,
+    "key": "h",
+    "terminal": 1222,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 2,
+    "key": "e",
+    "terminal": 1221.199999988079,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 3,
+    "key": " ",
+    "terminal": 1223.5,
+    "predicted": 1.300000011920929,
+    "outcome": "confirmed",
+    "b": 1.300000011920929
+   },
+   {
+    "i": 4,
+    "key": "q",
+    "terminal": 1221.800000011921,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 5,
+    "key": "u",
+    "terminal": 1219.5,
+    "predicted": 2.100000023841858,
+    "outcome": "confirmed",
+    "b": 2.100000023841858
+   },
+   {
+    "i": 6,
+    "key": "i",
+    "terminal": 1220.5999999940395,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 7,
+    "key": "c",
+    "terminal": 1221,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 8,
+    "key": "k",
+    "terminal": 1224.7999999821186,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 9,
+    "key": " ",
+    "terminal": 1222.199999988079,
+    "predicted": 0.7999999821186066,
+    "outcome": "confirmed",
+    "b": 0.7999999821186066
+   },
+   {
+    "i": 10,
+    "key": "b",
+    "terminal": 1223.5,
+    "predicted": 5.799999982118607,
+    "outcome": "confirmed",
+    "b": 5.799999982118607
+   },
+   {
+    "i": 11,
+    "key": "r",
+    "terminal": 1223.699999988079,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 12,
+    "key": "o",
+    "terminal": 1218.5,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 13,
+    "key": "w",
+    "terminal": 1222.2000000178814,
+    "predicted": 0.6000000238418579,
+    "outcome": "confirmed",
+    "b": 0.6000000238418579
+   },
+   {
+    "i": 14,
+    "key": "n",
+    "terminal": 1220.2999999821186,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 15,
+    "key": " ",
+    "terminal": 1223.300000011921,
+    "predicted": 2,
+    "outcome": "confirmed",
+    "b": 2
+   },
+   {
+    "i": 16,
+    "key": "f",
+    "terminal": 1221.199999988079,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 17,
+    "key": "o",
+    "terminal": 1223.199999988079,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 18,
+    "key": "x",
+    "terminal": 1222.5999999940395,
+    "predicted": 0.4000000059604645,
+    "outcome": "confirmed",
+    "b": 0.4000000059604645
+   },
+   {
+    "i": 19,
+    "key": " ",
+    "terminal": 1223.7999999821186,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 20,
+    "key": "j",
+    "terminal": 1220.9000000059605,
+    "predicted": 3.699999988079071,
+    "outcome": "confirmed",
+    "b": 3.699999988079071
+   },
+   {
+    "i": 21,
+    "key": "u",
+    "terminal": 1223,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 22,
+    "key": "m",
+    "terminal": 1225.4000000059605,
+    "predicted": 8.300000011920929,
+    "outcome": "confirmed",
+    "b": 8.300000011920929
+   },
+   {
+    "i": 23,
+    "key": "p",
+    "terminal": 1227.0999999940395,
+    "predicted": 0.9000000059604645,
+    "outcome": "confirmed",
+    "b": 0.9000000059604645
+   },
+   {
+    "i": 24,
+    "key": "s",
+    "terminal": 1231.5999999940395,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 25,
+    "key": " ",
+    "terminal": 1223.9000000059605,
+    "predicted": 0.699999988079071,
+    "outcome": "confirmed",
+    "b": 0.699999988079071
+   },
+   {
+    "i": 26,
+    "key": "o",
+    "terminal": 1225.5,
+    "predicted": 0.5,
+    "outcome": "confirmed",
+    "b": 0.5
+   },
+   {
+    "i": 27,
+    "key": "v",
+    "terminal": 1227.4000000059605,
+    "predicted": 0.5999999940395355,
+    "outcome": "confirmed",
+    "b": 0.5999999940395355
+   },
+   {
+    "i": 28,
+    "key": "e",
+    "terminal": 1230.800000011921,
+    "predicted": 0.4000000059604645,
+    "outcome": "confirmed",
+    "b": 0.4000000059604645
+   },
+   {
+    "i": 29,
+    "key": "r",
+    "terminal": 1222.5,
+    "predicted": 0.4000000059604645,
+    "outcome": "confirmed",
+    "b": 0.4000000059604645
+   }
+  ]
+ }
+]

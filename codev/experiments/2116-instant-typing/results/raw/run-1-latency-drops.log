@@ -1,0 +1,82 @@
+11:53:56 latency bash today d=0: terminal {"n":30,"median":10.5,"p95":19.4,"min":6.4,"max":22.1} box {"n":0} b null
+11:54:03 latency bash a d=0: terminal {"n":0} box {"n":30,"median":0.7,"p95":0.9,"min":0.6,"max":1.6} b null
+11:54:09 latency bash b d=0: terminal {"n":30,"median":14.3,"p95":21.3,"min":9.8,"max":21.8} box null b {"n":30,"median":0.6,"p95":1.2,"min":0.4,"max":7.8}
+11:54:16 latency bash today d=100: terminal {"n":30,"median":211.3,"p95":220.9,"min":207,"max":224.4} box {"n":0} b null
+11:54:24 latency bash a d=100: terminal {"n":0} box {"n":30,"median":0.7,"p95":0.9,"min":0.6,"max":1.5} b null
+11:54:31 latency bash b d=100: terminal {"n":30,"median":214.8,"p95":220.1,"min":206.8,"max":227.7} box null b {"n":30,"median":0.7,"p95":2,"min":0.4,"max":10}
+11:54:39 latency bash today d=300: terminal {"n":30,"median":615.8,"p95":623.8,"min":609,"max":625.2} box {"n":0} b null
+11:54:48 latency bash a d=300: terminal {"n":0} box {"n":30,"median":1,"p95":2.3,"min":0.7,"max":2.6} b null
+11:54:56 latency bash b d=300: terminal {"n":30,"median":612.7,"p95":619.9,"min":608.3,"max":635.2} box null b {"n":30,"median":2.1,"p95":8.9,"min":0.4,"max":9.8}
+11:55:06 latency bash today d=600: terminal {"n":30,"median":1212.7,"p95":1222.1,"min":1209.9,"max":1225.5} box {"n":0} b null
+11:55:16 latency bash a d=600: terminal {"n":0} box {"n":30,"median":0.7,"p95":0.9,"min":0.6,"max":1.4} b null
+11:55:26 latency bash b d=600: terminal {"n":30,"median":1213.6,"p95":1221.9,"min":1210.2,"max":1222.4} box null b {"n":30,"median":0.9,"p95":9.3,"min":0.5,"max":9.7}
+11:55:33 latency claude today d=0: terminal {"n":30,"median":20.9,"p95":26.7,"min":18.3,"max":41.5} box {"n":0} b null
+11:55:41 latency claude a d=0: terminal {"n":0} box {"n":30,"median":0.7,"p95":0.8,"min":0.5,"max":1.4} b null
+11:55:48 latency claude b d=0: terminal {"n":30,"median":20.8,"p95":26,"min":18.9,"max":43.2} box null b {"n":30,"median":0.6,"p95":1.1,"min":0.5,"max":20.6}
+11:55:55 latency claude today d=100: terminal {"n":30,"median":221,"p95":232.1,"min":218.7,"max":243.3} box {"n":0} b null
+11:56:04 latency claude a d=100: terminal {"n":0} box {"n":30,"median":0.7,"p95":0.8,"min":0.6,"max":1.4} b null
+11:56:11 latency claude b d=100: terminal {"n":30,"median":221.5,"p95":228.4,"min":216.8,"max":242.5} box null b {"n":30,"median":0.6,"p95":1.2,"min":0.4,"max":19.3}
+11:56:20 latency claude today d=300: terminal {"n":30,"median":622.1,"p95":631.7,"min":617.3,"max":640} box {"n":0} b null
+11:56:29 latency claude a d=300: terminal {"n":0} box {"n":30,"median":0.7,"p95":1,"min":0.6,"max":1.4} b null
+11:56:38 latency claude b d=300: terminal {"n":30,"median":624.3,"p95":638.5,"min":619.2,"max":658.3} box null b {"n":30,"median":2.7,"p95":15.7,"min":0.4,"max":18.7}
+11:56:49 latency claude today d=600: terminal {"n":30,"median":1223,"p95":1243.6,"min":1219.7,"max":1247.4} box {"n":0} b null
+11:57:00 latency claude a d=600: terminal {"n":0} box {"n":30,"median":0.7,"p95":0.8,"min":0.5,"max":1.5} b null
+11:57:11 latency claude b d=600: terminal {"n":30,"median":1223.2,"p95":1231.6,"min":1218.5,"max":1244.2} box null b {"n":30,"median":0.7,"p95":8.3,"min":0.4,"max":19.2}
+11:57:31 drop reset bash today: visible 9/53, dropped 26, terminal {"n":9,"median":212,"p95":223.1,"min":208.8,"max":223.1}, line null, echo null
+11:57:42 drop reset bash a: visible 0/53, dropped 0, terminal {"n":0}, line {"boxBefore":"pack my box with five dozen liquor jugs and then some","boxIntact":true,"enterToVisible":720.8000000119209}, echo null
+11:58:02 drop reset bash b: visible 9/53, dropped 26, terminal {"n":9,"median":213.6,"p95":225.3,"min":211.7,"max":225.3}, line null, echo {"predicted":27,"confirmed":25,"withdrawn":0,"withdrawnFirst":0,"withdrawnCascade":0,"jumps":0,"lateConfirm":0,"erased":0,"disconnected":2,"pending":0,"skippedPaused":0,"pauses":[],"rttEstimate":216}
+11:58:23 drop stall bash today: visible 15/53, dropped 0, terminal {"n":15,"median":217.9,"p95":2992.5,"min":211.9,"max":3012.9}, line null, echo null
+11:58:33 drop stall bash a: visible 0/53, dropped 0, terminal {"n":0}, line {"boxBefore":"pack my box with five dozen liquor jugs and then some","boxIntact":true,"enterToVisible":220.19999998807907}, echo null
+11:58:53 drop stall bash b: visible 12/53, dropped 0, terminal {"n":12,"median":215.9,"p95":2993.4,"min":211.1,"max":3013.9}, line null, echo {"predicted":16,"confirmed":10,"withdrawn":6,"withdrawnFirst":1,"withdrawnCascade":5,"jumps":0,"lateConfirm":2,"erased":0,"disconnected":0,"pending":0,"skippedPaused":37,"pauses":[],"rttEstimate":204}
+11:59:14 drop reset claude today: visible 10/53, dropped 26, terminal {"n":10,"median":222,"p95":3851.2,"min":219.7,"max":3851.2}, line null, echo null
+11:59:26 drop reset claude a: visible 0/53, dropped 0, terminal {"n":0}, line {"boxBefore":"pack my box with five dozen liquor jugs and then some","boxIntact":true,"enterToVisible":247.90000000596046}, echo null
+11:59:47 drop reset claude b: visible 10/53, dropped 26, terminal {"n":10,"median":221.4,"p95":3856.2,"min":217.5,"max":3856.2}, line null, echo {"predicted":17,"confirmed":9,"withdrawn":6,"withdrawnFirst":1,"withdrawnCascade":5,"jumps":5,"lateConfirm":0,"erased":0,"disconnected":2,"pending":0,"skippedPaused":10,"pauses":[],"rttEstimate":205}
+12:00:08 drop stall claude today: visible 13/53, dropped 0, terminal {"n":13,"median":221.1,"p95":3001.5,"min":217.5,"max":3018.4}, line null, echo null
+12:00:20 drop stall claude a: visible 0/53, dropped 0, terminal {"n":0}, line {"boxBefore":"pack my box with five dozen liquor jugs and then some","boxIntact":true,"enterToVisible":244.2999999821186}, echo null
+12:00:41 drop stall claude b: visible 12/53, dropped 0, terminal {"n":12,"median":221.1,"p95":3002,"min":218.2,"max":3020.6}, line null, echo {"predicted":16,"confirmed":10,"withdrawn":6,"withdrawnFirst":1,"withdrawnCascade":5,"jumps":1,"lateConfirm":2,"erased":0,"disconnected":0,"pending":0,"skippedPaused":37,"pauses":[],"rttEstimate":205}
+12:00:50   corpus bash d=100 plain: predicted 30/30, withdrawn 0 (cascade 0), late 0
+12:00:56   corpus bash d=100 burst: predicted 29/29, withdrawn 0 (cascade 0), late 0
+12:01:05   corpus bash d=100 slow: predicted 14/14, withdrawn 0 (cascade 0), late 0
+12:01:13   corpus bash d=100 punctuation: predicted 28/28, withdrawn 0 (cascade 0), late 0
+12:01:23   corpus bash d=100 backspace: predicted 12/14, withdrawn 6 (cascade 5), late 0
+12:01:33   corpus bash d=100 midline: predicted 9/9, withdrawn 0 (cascade 0), late 0
+12:01:44   corpus bash d=100 wrap: predicted 102/102, withdrawn 0 (cascade 0), late 0
+12:01:50   corpus bash d=100 slash: predicted 5/5, withdrawn 0 (cascade 0), late 0
+12:01:56   corpus bash d=100 at: predicted 8/8, withdrawn 0 (cascade 0), late 0
+12:02:03   corpus bash d=100 question: predicted 4/4, withdrawn 0 (cascade 0), late 0
+12:02:10   corpus bash d=100 bang: predicted 3/3, withdrawn 0 (cascade 0), late 0
+12:02:22   corpus bash d=300 plain: predicted 30/30, withdrawn 0 (cascade 0), late 0
+12:02:29   corpus bash d=300 burst: predicted 29/29, withdrawn 0 (cascade 0), late 0
+12:02:39   corpus bash d=300 slow: predicted 14/14, withdrawn 0 (cascade 0), late 0
+12:02:48   corpus bash d=300 punctuation: predicted 28/28, withdrawn 0 (cascade 0), late 0
+12:03:00   corpus bash d=300 backspace: predicted 14/14, withdrawn 0 (cascade 0), late 0
+12:03:12   corpus bash d=300 midline: predicted 9/9, withdrawn 0 (cascade 0), late 0
+12:03:24   corpus bash d=300 wrap: predicted 102/102, withdrawn 0 (cascade 0), late 0
+12:03:33   corpus bash d=300 slash: predicted 5/5, withdrawn 0 (cascade 0), late 0
+12:03:40   corpus bash d=300 at: predicted 8/8, withdrawn 0 (cascade 0), late 0
+12:03:48   corpus bash d=300 question: predicted 4/4, withdrawn 0 (cascade 0), late 0
+12:03:57   corpus bash d=300 bang: predicted 3/3, withdrawn 0 (cascade 0), late 0
+12:04:08   corpus claude d=100 plain: predicted 30/30, withdrawn 0 (cascade 0), late 0
+12:04:14   corpus claude d=100 burst: predicted 29/29, withdrawn 0 (cascade 0), late 0
+12:04:24   corpus claude d=100 slow: predicted 14/14, withdrawn 0 (cascade 0), late 0
+12:04:32   corpus claude d=100 punctuation: predicted 28/28, withdrawn 0 (cascade 0), late 0
+12:04:42   corpus claude d=100 backspace: predicted 12/14, withdrawn 6 (cascade 5), late 0
+12:04:52   corpus claude d=100 midline: predicted 9/9, withdrawn 0 (cascade 0), late 0
+12:05:04   corpus claude d=100 wrap: predicted 101/102, withdrawn 12 (cascade 11), late 0
+12:05:13   corpus claude d=100 slash: predicted 5/5, withdrawn 0 (cascade 0), late 0
+12:05:19   corpus claude d=100 at: predicted 8/8, withdrawn 0 (cascade 0), late 0
+12:05:26   corpus claude d=100 question: predicted 4/4, withdrawn 0 (cascade 0), late 0
+12:05:33   corpus claude d=100 bang: predicted 3/3, withdrawn 1 (cascade 0), late 0
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+page.waitForFunction: Timeout 30000ms exceeded.
+    at waitReady (<worktree>/codev/experiments/2116-instant-typing/harness/measure.mjs:131:14)
+    at openPage (<worktree>/codev/experiments/2116-instant-typing/harness/measure.mjs:125:9)
+    at async corpusRun (<worktree>/codev/experiments/2116-instant-typing/harness/measure.mjs:338:25)
+    at async file://<worktree>/codev/experiments/2116-instant-typing/harness/measure.mjs:628:76 {
+  name: 'TimeoutError'
+}
+
+Node.js v26.3.1

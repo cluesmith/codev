@@ -1,0 +1,120 @@
+/* Experiment 2116 prototypes (instant typing). EXPERIMENT CODE. */
+
+.typing-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+
+.typing-line-prompt {
+  color: var(--accent);
+  font: 13px Menlo, Monaco, "Courier New", monospace;
+  line-height: 20px;
+}
+
+.typing-line-input {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 0 6px;
+  font: 13px Menlo, Monaco, "Courier New", monospace;
+  line-height: 20px;
+  outline: none;
+}
+
+.typing-line-input:focus {
+  border-color: var(--accent);
+}
+
+.typing-line-input::placeholder {
+  color: var(--text-muted);
+}
+
+.typing-line-side {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 45%;
+}
+
+.typing-line-notice {
+  color: var(--status-waiting);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.typing-line-btn {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  font-size: 12px;
+  padding: 1px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.typing-line-btn:hover {
+  background: var(--bg-hover);
+}
+
+.typing-line-btn-danger {
+  color: var(--status-error);
+}
+
+@media (max-width: 768px) {
+  .typing-line {
+    flex-wrap: wrap;
+  }
+  .typing-line-side {
+    max-width: none;
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+/* Keys typed while the socket was down (shown only with a typing flag on). */
+.typing-dropped {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 5;
+  background: #3a1a1a;
+  color: #ffb4b4;
+  border: 1px solid var(--status-error);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+/* Candidate B's prediction overlay. */
+.typing-echo-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.typing-echo-cell {
+  position: absolute;
+  color: #9fb4c8;
+  background: #1a1a1a;
+  text-decoration: underline dotted #5d7389;
+  white-space: pre;
+  text-align: center;
+}
+
+.typing-echo-cursor {
+  position: absolute;
+  background: #9fb4c8;
+  opacity: 0.6;
+}

@@ -1,0 +1,75 @@
+{
+ "hiddenInput": {
+  "typed": 14,
+  "predictedAndShown": 14,
+  "outcomes": {
+   "withdrawn": 14
+  },
+  "shownForMs": [
+   3037,
+   2895,
+   2777,
+   2654,
+   2531,
+   2407,
+   2285,
+   2163,
+   2012,
+   1894,
+   1687,
+   1567,
+   1445,
+   1320
+  ],
+  "skips": [
+   "paused:u",
+   "paused:r",
+   "paused:e",
+   "paused: ",
+   "paused:p",
+   "paused:a",
+   "paused:s",
+   "paused:s",
+   "paused:p",
+   "paused:h",
+   "paused:r",
+   "paused:a",
+   "paused:s",
+   "paused:e",
+   "paused::",
+   "paused: ",
+   "paused:\"",
+   "paused: ",
+   "paused:X",
+   "pause-start:Enter"
+  ],
+  "rttEstimate": 1000
+ },
+ "phone": {
+  "box": true,
+  "virtualKeys": true
+ },
+ "fullScrollback": [
+  {
+   "delay": 0,
+   "replayBytes": 86612,
+   "bufferLines": 1057,
+   "navToPaint": 898,
+   "firstDataToPaint": 757
+  },
+  {
+   "delay": 100,
+   "replayBytes": 86612,
+   "bufferLines": 1057,
+   "navToPaint": 1647,
+   "firstDataToPaint": 758
+  },
+  {
+   "delay": 300,
+   "replayBytes": 86612,
+   "bufferLines": 1057,
+   "navToPaint": 3242,
+   "firstDataToPaint": 761
+  }
+ ]
+}

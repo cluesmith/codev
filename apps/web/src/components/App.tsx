@@ -122,12 +122,12 @@ export function App() {
     }
   }, [activeTab?.id, activeTab?.type]);
 
-  const renderTerminal = (tab: { type: string; terminalId?: string; persistent?: boolean }) => {
+  const renderTerminal = (tab: { id?: string; type: string; terminalId?: string; persistent?: boolean }) => {
     const wsPath = getTerminalWsPath(tab);
     if (!wsPath) return <div className="no-terminal">No terminal session</div>;
     // Spec 0092: Pass file open handler for clickable file paths in terminal
     // Spec 0104: Pass persistent flag for shellper-backed session indicator
-    return <Terminal wsPath={wsPath} onFileOpen={handleFileOpen} persistent={tab.persistent} onPermanentClose={refresh} />;
+    return <Terminal wsPath={wsPath} onFileOpen={handleFileOpen} persistent={tab.persistent} onPermanentClose={refresh} inputKey={tab.id} />;
   };
 
   const renderAnnotation = (tab: { annotationId?: string; initialLine?: number }) => {
@@ -173,6 +173,7 @@ export function App() {
                 persistent={tab.persistent}
                 toolbarExtra={isActive ? toolbarExtra : undefined}
                 onPermanentClose={refresh}
+                inputKey={tab.id}
               />
             : <div className="no-terminal">No terminal session</div>
           }
@@ -325,6 +326,7 @@ export function App() {
           persistent={architectTab!.persistent}
           toolbarExtra={architectToolbarExtra}
           onPermanentClose={refresh}
+          inputKey={architectTab!.id}
         />
       : <div className="no-architect">No architect terminal</div>;
   } else {

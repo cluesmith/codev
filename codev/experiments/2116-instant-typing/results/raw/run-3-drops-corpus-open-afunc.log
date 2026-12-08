@@ -1,0 +1,81 @@
+12:09:09 drop reset bash today: visible 11/55, dropped 26, terminal {"n":11,"median":214.7,"p95":220.4,"min":22.7,"max":220.4}, line null, echo null
+12:09:20 drop reset bash a: visible 0/53, dropped 0, terminal {"n":0}, line {"boxBefore":"pack my box with five dozen liquor jugs and then some","boxIntact":true,"enterToVisible":725.3000000119209}, echo null
+12:09:40 drop reset bash b: visible 9/53, dropped 25, terminal {"n":9,"median":218.9,"p95":236.5,"min":215.6,"max":236.5}, line null, echo {"predicted":28,"confirmed":26,"withdrawn":0,"withdrawnFirst":0,"withdrawnCascade":0,"jumps":0,"lateConfirm":0,"erased":0,"disconnected":2,"pending":0,"skippedPaused":0,"pauses":[],"rttEstimate":214}
+12:09:52 drop stall bash today: visible 53/53, dropped 0, terminal {"n":53,"median":225.5,"p95":2781,"min":215.5,"max":3026.9}, line null, echo null
+12:10:02 drop stall bash a: visible 0/53, dropped 0, terminal {"n":0}, line {"boxBefore":"pack my box with five dozen liquor jugs and then some","boxIntact":true,"enterToVisible":234.09999999403954}, echo null
+12:10:14 drop stall bash b: visible 53/53, dropped 0, terminal {"n":53,"median":225.7,"p95":2776.4,"min":217.4,"max":3025.6}, line null, echo {"predicted":16,"confirmed":10,"withdrawn":6,"withdrawnFirst":1,"withdrawnCascade":5,"jumps":0,"lateConfirm":6,"erased":0,"disconnected":0,"pending":0,"skippedPaused":37,"pauses":[],"rttEstimate":204}
+12:10:35 drop reset claude today: visible 10/53, dropped 26, terminal {"n":10,"median":223,"p95":3859.4,"min":218.3,"max":3859.4}, line null, echo null
+12:10:46 drop reset claude a: visible 0/53, dropped 0, terminal {"n":0}, line {"boxBefore":"pack my box with five dozen liquor jugs and then some","boxIntact":true,"enterToVisible":250}, echo null
+12:11:08 drop reset claude b: visible 10/53, dropped 26, terminal {"n":10,"median":224.2,"p95":3872.3,"min":220.7,"max":3872.3}, line null, echo {"predicted":18,"confirmed":9,"withdrawn":7,"withdrawnFirst":1,"withdrawnCascade":6,"jumps":6,"lateConfirm":0,"erased":0,"disconnected":2,"pending":0,"skippedPaused":9,"pauses":[],"rttEstimate":205}
+12:11:20 drop stall claude today: visible 53/53, dropped 0, terminal {"n":53,"median":225.3,"p95":2774.1,"min":218.5,"max":3017.9}, line null, echo null
+12:11:32 drop stall claude a: visible 0/53, dropped 0, terminal {"n":0}, line {"boxBefore":"pack my box with five dozen liquor jugs and then some","boxIntact":true,"enterToVisible":241.19999998807907}, echo null
+12:11:45 drop stall claude b: visible 53/53, dropped 0, terminal {"n":53,"median":227.3,"p95":2781.5,"min":217.5,"max":3019.7}, line null, echo {"predicted":17,"confirmed":10,"withdrawn":7,"withdrawnFirst":1,"withdrawnCascade":6,"jumps":1,"lateConfirm":6,"erased":0,"disconnected":0,"pending":0,"skippedPaused":36,"pauses":[],"rttEstimate":206}
+12:11:54   corpus bash d=100 plain: predicted 30/30, withdrawn 0 (cascade 0), late 0
+12:11:59   corpus bash d=100 burst: predicted 29/29, withdrawn 0 (cascade 0), late 0
+12:12:08   corpus bash d=100 slow: predicted 14/14, withdrawn 0 (cascade 0), late 0
+12:12:16   corpus bash d=100 punctuation: predicted 28/28, withdrawn 0 (cascade 0), late 0
+12:12:26   corpus bash d=100 backspace: predicted 12/14, withdrawn 6 (cascade 5), late 0
+12:12:36   corpus bash d=100 midline: predicted 9/9, withdrawn 0 (cascade 0), late 0
+12:12:47   corpus bash d=100 wrap: predicted 102/102, withdrawn 0 (cascade 0), late 0
+12:12:54   corpus bash d=100 slash: predicted 5/5, withdrawn 0 (cascade 0), late 0
+12:13:00   corpus bash d=100 at: predicted 8/8, withdrawn 0 (cascade 0), late 0
+12:13:07   corpus bash d=100 question: predicted 4/4, withdrawn 0 (cascade 0), late 0
+12:13:14   corpus bash d=100 bang: predicted 3/3, withdrawn 0 (cascade 0), late 0
+12:13:25   corpus bash d=300 plain: predicted 30/30, withdrawn 0 (cascade 0), late 0
+12:13:32   corpus bash d=300 burst: predicted 29/29, withdrawn 0 (cascade 0), late 0
+12:13:43   corpus bash d=300 slow: predicted 14/14, withdrawn 0 (cascade 0), late 0
+12:13:52   corpus bash d=300 punctuation: predicted 28/28, withdrawn 0 (cascade 0), late 0
+12:14:04   corpus bash d=300 backspace: predicted 14/14, withdrawn 0 (cascade 0), late 0
+12:14:16   corpus bash d=300 midline: predicted 9/9, withdrawn 0 (cascade 0), late 0
+12:14:28   corpus bash d=300 wrap: predicted 102/102, withdrawn 0 (cascade 0), late 0
+12:14:36   corpus bash d=300 slash: predicted 5/5, withdrawn 0 (cascade 0), late 0
+12:14:43   corpus bash d=300 at: predicted 8/8, withdrawn 0 (cascade 0), late 0
+12:14:52   corpus bash d=300 question: predicted 4/4, withdrawn 0 (cascade 0), late 0
+12:15:00   corpus bash d=300 bang: predicted 3/3, withdrawn 0 (cascade 0), late 0
+12:15:11   corpus claude d=100 plain: predicted 30/30, withdrawn 0 (cascade 0), late 0
+12:15:18   corpus claude d=100 burst: predicted 29/29, withdrawn 0 (cascade 0), late 0
+12:15:27   corpus claude d=100 slow: predicted 14/14, withdrawn 0 (cascade 0), late 0
+12:15:36   corpus claude d=100 punctuation: predicted 28/28, withdrawn 0 (cascade 0), late 0
+12:15:46   corpus claude d=100 backspace: predicted 12/14, withdrawn 6 (cascade 5), late 0
+12:15:56   corpus claude d=100 midline: predicted 9/9, withdrawn 0 (cascade 0), late 0
+12:16:08   corpus claude d=100 wrap: predicted 102/102, withdrawn 9 (cascade 8), late 0
+12:16:17   corpus claude d=100 slash: predicted 5/5, withdrawn 0 (cascade 0), late 0
+12:16:23   corpus claude d=100 at: predicted 8/8, withdrawn 0 (cascade 0), late 0
+12:16:30   corpus claude d=100 question: predicted 4/4, withdrawn 4 (cascade 2), late 0
+12:16:37   corpus claude d=100 bang: predicted 3/3, withdrawn 1 (cascade 0), late 0
+12:16:49   corpus claude d=300 plain: predicted 30/30, withdrawn 0 (cascade 0), late 0
+12:16:56   corpus claude d=300 burst: predicted 29/29, withdrawn 0 (cascade 0), late 0
+12:17:07   corpus claude d=300 slow: predicted 14/14, withdrawn 0 (cascade 0), late 0
+12:17:17   corpus claude d=300 punctuation: predicted 28/28, withdrawn 0 (cascade 0), late 0
+12:17:29   corpus claude d=300 backspace: predicted 14/14, withdrawn 0 (cascade 0), late 0
+12:17:41   corpus claude d=300 midline: predicted 9/9, withdrawn 0 (cascade 0), late 0
+12:17:53   corpus claude d=300 wrap: predicted 102/102, withdrawn 9 (cascade 8), late 0
+12:18:04   corpus claude d=300 slash: predicted 5/5, withdrawn 0 (cascade 0), late 0
+12:18:11   corpus claude d=300 at: predicted 8/8, withdrawn 0 (cascade 0), late 0
+12:18:20   corpus claude d=300 question: predicted 1/4, withdrawn 1 (cascade 0), late 0
+12:18:28   corpus claude d=300 bang: predicted 1/3, withdrawn 1 (cascade 0), late 0
+12:18:45 open bash d=0: navToPaint {"n":3,"median":758.4,"p95":773.7,"min":748.2,"max":773.7} wsOpen→data {"n":3,"median":0.6,"p95":0.7,"min":0.5,"max":0.7} data→paint {"n":3,"median":693.2,"p95":694.3,"min":681.5,"max":694.3} bytes {"n":3,"median":688,"p95":688,"min":688,"max":688}
+12:19:01 open bash d=100: navToPaint {"n":3,"median":1554.1,"p95":1557.9,"min":1550.5,"max":1557.9} wsOpen→data {"n":3,"median":0.2,"p95":0.2,"min":0.1,"max":0.2} data→paint {"n":3,"median":689.4,"p95":692.9,"min":685.3,"max":692.9} bytes {"n":3,"median":688,"p95":688,"min":688,"max":688}
+12:19:23 open bash d=300: navToPaint {"n":3,"median":3156.2,"p95":3159.8,"min":3148.1,"max":3159.8} wsOpen→data {"n":3,"median":0.1,"p95":0.3,"min":0.1,"max":0.3} data→paint {"n":3,"median":690.2,"p95":695.3,"min":681.4,"max":695.3} bytes {"n":3,"median":688,"p95":688,"min":688,"max":688}
+12:19:52 open bash d=600: navToPaint {"n":3,"median":5552.3,"p95":5557.8,"min":5549.3,"max":5557.8} wsOpen→data {"n":3,"median":0.2,"p95":0.3,"min":0.1,"max":0.3} data→paint {"n":3,"median":686.6,"p95":690.7,"min":683.3,"max":690.7} bytes {"n":3,"median":688,"p95":688,"min":688,"max":688}
+12:20:06 open claude d=0: navToPaint {"n":3,"median":757.4,"p95":762.4,"min":755.5,"max":762.4} wsOpen→data {"n":3,"median":0.6,"p95":0.6,"min":0.5,"max":0.6} data→paint {"n":3,"median":687.6,"p95":693.9,"min":686.8,"max":693.9} bytes {"n":3,"median":1712,"p95":1712,"min":1712,"max":1712}
+12:20:23 open claude d=100: navToPaint {"n":3,"median":1558.2,"p95":1560.5,"min":1555.5,"max":1560.5} wsOpen→data {"n":3,"median":0.1,"p95":0.2,"min":0.1,"max":0.2} data→paint {"n":3,"median":691.9,"p95":693.5,"min":691.1,"max":693.5} bytes {"n":3,"median":1756,"p95":1756,"min":1712,"max":1756}
+12:20:44 open claude d=300: navToPaint {"n":3,"median":3161.3,"p95":3163.8,"min":3155.1,"max":3163.8} wsOpen→data {"n":3,"median":0.2,"p95":0.2,"min":0.1,"max":0.2} data→paint {"n":3,"median":691.6,"p95":695.3,"min":690.4,"max":695.3} bytes {"n":3,"median":1756,"p95":1756,"min":1712,"max":1756}
+12:21:13 open claude d=600: navToPaint {"n":3,"median":5554.2,"p95":5554.9,"min":5553.4,"max":5554.9} wsOpen→data {"n":3,"median":0.2,"p95":1.6,"min":0.1,"max":1.6} data→paint {"n":3,"median":688.9,"p95":689.4,"min":688.2,"max":689.4} bytes {"n":3,"median":1756,"p95":1756,"min":1756,"max":1756}
+12:21:17 pageerror TypeError: Cannot read properties of undefined (reading 'terminals')
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+page.waitForFunction: TypeError: Cannot read properties of undefined (reading 'terminals')
+    at eval (eval at predicate (eval at evaluate (:302:30)), <anonymous>:2:38)
+    at predicate (eval at evaluate (:302:30), <anonymous>:7:23)
+    at next (eval at evaluate (:302:30), <anonymous>:29:29)
+    at eval (eval at evaluate (:302:30), <anonymous>:42:9)
+    at UtilityScript.evaluate (<anonymous>:304:16)
+    at UtilityScript.<anonymous> (<anonymous>:1:44)
+    at waitReady (<worktree>/codev/experiments/2116-instant-typing/harness/measure.mjs:150:14)
+    at aFunctional (<worktree>/codev/experiments/2116-instant-typing/harness/measure.mjs:500:11)
+    at async file://<worktree>/codev/experiments/2116-instant-typing/harness/measure.mjs:694:53
+
+Node.js v26.3.1

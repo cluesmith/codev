@@ -15,6 +15,12 @@ import { EscapeBuffer } from '../lib/escapeBuffer.js';
 import { attachImeInput, type ImeInputBridge } from '../lib/imeInput.js';
 import { BackoffController, classifyUpgradeError } from '@cluesmith/codev-sdk/reconnect-policy';
 import { terminalWsProtocols } from '@cluesmith/codev-types';
+// Experiment 2116 (instant typing): prototypes behind ?typing=a|b. EXPERIMENT CODE.
+import { readTypingFlags, anyTypingFlag } from '../experiments/typing/flags.js';
+import { LocalEcho } from '../experiments/typing/localEcho.js';
+import { LocalInputLine } from '../experiments/typing/LocalInputLine.js';
+import { registerLabTerminal } from '../experiments/typing/lab.js';
+import '../experiments/typing/typing.css';
 
 /**
  * Floating controls overlay for terminal windows — refresh (re-fit + resize)
@@ -150,6 +156,12 @@ interface TerminalProps {
    * connects, as the other handlers are: a change takes effect with the next `wsPath`.
    */
   allowImagePaste?: boolean;
+  /**
+   * Experiment 2116: a stable identity for this terminal's tab (`architect`, a builder's or a
+   * shell's tab id), which keys candidate A's history and draft on the device. Falls back to the
+   * terminal id, which changes across a Tower restart.
+   */
+  inputKey?: string;
 }
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'];
@@ -233,7 +245,7 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
  * Terminal component — renders an xterm.js instance connected to the
  * node-pty backend via WebSocket using the hybrid binary protocol.
  */
-export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true }: TerminalProps) {
+export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true, inputKey }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -244,6 +256,11 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
   const isMobile = useMediaQuery(`(max-width: ${MOBILE_BREAKPOINT}px)`);
   const [connStatus, setConnStatus] = useState<'connected' | 'reconnecting' | 'disconnected'>('connected');
   const reconnectRef = useRef<(() => void) | null>(null);
+  // Experiment 2116: which prototype is on (URL only), and keys lost to a closed socket.
+  const [typing] = useState(() => readTypingFlags());
+  const [droppedKeys, setDroppedKeys] = useState(0);
+  const droppedRef = useRef(0);
+  const droppedTotalRef = useRef(0);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -314,6 +331,12 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     } catch {
       loadCanvasFallback();
     }
+
+    // Experiment 2116, candidate B: local echo, drawn over xterm (never written into it).
+    const echo = typing.b ? new LocalEcho(term) : null;
+    const unregisterLab = typing.lab
+      ? registerLabTerminal({ wsPath, term, echo, droppedKeys: () => droppedTotalRef.current })
+      : null;
 
     // URL links: open in new browser tab (WebLinksAddon handles http/https only)
     const webLinksAddon = new WebLinksAddon((event, uri) => {
@@ -582,6 +605,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
 
       ws.onclose = (event) => {
         if (rc.disposed) return;
+        echo?.onDisconnect();
 
         // Session-unknown fast-path (#971): Tower accepts a browser upgrade to a
         // gone session and immediately closes with an app-range code (4404) the
@@ -691,7 +715,16 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       const fromIme = imeEditInFlight;
 
       const ws = wsRef.current;
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        // Experiment 2116: today a key typed while the socket is down vanishes silently.
+        // Count it; with a typing flag on, say so on screen.
+        if (stripTerminalReplies(data)) {
+          droppedTotalRef.current++;
+          droppedRef.current++;
+          if (anyTypingFlag(typing)) setDroppedKeys(droppedRef.current);
+        }
+        return;
+      }
 
       // Suppress an exact duplicate within 150ms while in or near an IME
       // composition (composing, or <150ms after). A bridge edit is exact by
@@ -761,6 +794,12 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       // textarea. Only input actually sent counts, and a terminal reply (a
       // TUI's DA/CPR/DECRPM query answered by xterm) never touches the line.
       if (!fromIme && stripTerminalReplies(data)) imeBridge?.noteForeignInput();
+      // Experiment 2116, candidate B: predict what was typed (replies are not typing).
+      if (echo && stripTerminalReplies(data)) echo.onUserData(data);
+      if (droppedRef.current && stripTerminalReplies(data)) {
+        droppedRef.current = 0;
+        setDroppedKeys(0);
+      }
       sendData(ws, data);
     });
 
@@ -823,6 +862,8 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       }
       imeBridge?.dispose();
       foreignInputRef.current = null;
+      echo?.dispose();
+      unregisterLab?.();
       scrollCtrl.dispose();
       decorationManager?.dispose();
       linkProviderDisposable?.dispose();
@@ -836,6 +877,23 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       fitRef.current = null;
     };
   }, [wsPath]);
+
+  // Experiment 2116, candidate A: the input line sends on the typed-input path (this socket).
+  const sendFromLine = useCallback((data: string) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    sendData(ws, data);
+    // The PTY line moved outside xterm's textarea, as for a virtual key (Issue #1883).
+    foreignInputRef.current?.();
+    return true;
+  }, []);
+  const lineIsConnected = useCallback(() => wsRef.current?.readyState === WebSocket.OPEN, []);
+  const lineModes = useCallback(() => ({
+    bracketedPaste: !!xtermRef.current?.modes.bracketedPasteMode,
+    applicationCursorKeys: !!xtermRef.current?.modes.applicationCursorKeysMode,
+  }), []);
+  const focusTerminal = useCallback(() => xtermRef.current?.focus(), []);
+  const lineStorageKey = `${window.location.pathname}|${inputKey ?? wsPath.split('/').pop()}`;
 
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}>
@@ -861,6 +919,21 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           backgroundColor: '#1a1a1a',
         }}
       />
+      {droppedKeys > 0 && (
+        <div className="typing-dropped" role="status">
+          {droppedKeys} {droppedKeys === 1 ? 'key' : 'keys'} not sent: disconnected
+        </div>
+      )}
+      {typing.a && (
+        <LocalInputLine
+          key={lineStorageKey}
+          storageKey={lineStorageKey}
+          send={sendFromLine}
+          isConnected={lineIsConnected}
+          getModes={lineModes}
+          focusTerminal={focusTerminal}
+        />
+      )}
       <TerminalControls fitRef={fitRef} wsRef={wsRef} xtermRef={xtermRef} connStatus={connStatus} toolbarExtra={toolbarExtra} onReconnect={() => reconnectRef.current?.()} />
       {isMobile && (
         <VirtualKeyboard wsRef={wsRef} modifierRef={modifierRef} onKeySent={handleVirtualKeySent} />

@@ -1,0 +1,10 @@
+file://<worktree>/codev/experiments/2116-instant-typing/harness/measure.mjs:185
+  throw new Error(`${target}: the line is not empty: ${JSON.stringify(row)}`);
+        ^
+
+Error: bash: the line is not empty: "$  def def"
+    at assertEmptyLine (file://<worktree>/codev/experiments/2116-instant-typing/harness/measure.mjs:185:9)
+    at async corpusRun (file://<worktree>/codev/experiments/2116-instant-typing/harness/measure.mjs:355:3)
+    at async file://<worktree>/codev/experiments/2116-instant-typing/harness/measure.mjs:647:18
+
+Node.js v26.3.1

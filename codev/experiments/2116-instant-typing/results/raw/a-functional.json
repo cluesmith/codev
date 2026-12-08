@@ -1,0 +1,134 @@
+[
+ {
+  "name": "draft survives a reload",
+  "pass": true,
+  "detail": "draft survives reload"
+ },
+ {
+  "name": "typing continues during a reset drop",
+  "pass": true,
+  "detail": "kept through a drop"
+ },
+ {
+  "name": "Enter while disconnected keeps the text and says so",
+  "pass": true,
+  "detail": "Not connected, so nothing was sent. Your text is still here: press Enter again once reconnected."
+ },
+ {
+  "name": "nothing was sent on reconnect without a new Enter",
+  "pass": true,
+  "detail": {
+   "sentBefore": 2,
+   "sentAfterReconnect": 2
+  }
+ },
+ {
+  "name": "the draft also survives a reload after the drop",
+  "pass": true,
+  "detail": "kept through a drop"
+ },
+ {
+  "name": "Enter after reconnecting sends it",
+  "pass": true
+ },
+ {
+  "name": "Up/Down walk the history back to the draft",
+  "pass": true,
+  "detail": {
+   "h1": "echo three",
+   "h2": "echo two",
+   "h0": ""
+  }
+ },
+ {
+  "name": "history survives a reload",
+  "pass": true,
+  "detail": "echo three"
+ },
+ {
+  "name": "leading-space and credential-shaped lines are not kept",
+  "pass": true,
+  "detail": [
+   "kept through a drop",
+   "echo one",
+   "echo two",
+   "echo three"
+  ]
+ },
+ {
+  "name": "localStorage after the bash checks",
+  "stored": {
+   "codev.typing.v1:/workspace/<enc>/|architect": {
+    "history": [
+     {
+      "t": 1796732687289,
+      "text": "kept through a drop"
+     },
+     {
+      "t": 1796732687529,
+      "text": "echo one"
+     },
+     {
+      "t": 1796732688037,
+      "text": "echo two"
+     },
+     {
+      "t": 1796732688544,
+      "text": "echo three"
+     }
+    ],
+    "draft": null
+   }
+  },
+  "bytes": 239
+ },
+ {
+  "name": "multi-line in bash: one bracketed paste, both lines run on Enter",
+  "pass": true,
+  "detail": {
+   "bracketedPasteMode": true
+  }
+ },
+ {
+  "name": "Enter on an empty box reaches the terminal",
+  "pass": true,
+  "detail": {
+   "promptsBefore": 4,
+   "promptsAfter": 5
+  }
+ },
+ {
+  "name": "Alt+Enter puts the line in Claude Code's box, unsent",
+  "pass": true,
+  "detail": "❯ handed off without enter"
+ },
+ {
+  "name": "Tab hands \"/hel\" to Claude Code, which completes it",
+  "pass": true,
+  "detail": {
+   "row": "❯ /help  [command]",
+   "focusedXterm": true
+  }
+ },
+ {
+  "name": "Tab hands \"@src/fix\" to Claude Code's file completion",
+  "pass": true,
+  "detail": "❯ see @src/fixture.ts"
+ },
+ {
+  "name": "multi-line reaches Claude Code's box as one bracketed paste, unsent",
+  "pass": true,
+  "detail": {
+   "bracketedPasteMode": true,
+   "rows": [
+    "❯ line one",
+    "  line two "
+   ]
+  }
+ },
+ {
+  "name": "Claude Code's box is empty again",
+  "pass": true,
+  "detail": "❯"
+ }
+]
