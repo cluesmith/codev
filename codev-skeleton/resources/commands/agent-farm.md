@@ -618,7 +618,8 @@ you turn it on, the first send carries what the record then holds, up to the las
 take a name off the list, only what the record then holds for it is sent, up to the last 25
 hours, never the period it was listed. While reporting is on, the note under Your time on the
 Overview and `afx tower status` say so, with when Tower last sent and how many blocks are still
-owed, and why it is not sending when it is not. Any value of
+owed, and why it is not sending when it is not: when Codev Cloud says your account's store is full,
+for one, they say so and when Tower tries again. Any value of
 `tower.reportTime` but `true` or `false`, or a `tower.reportTimeExclude` that is not a list of
 names, is an error naming the key.
 

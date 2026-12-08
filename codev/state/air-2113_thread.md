@@ -69,3 +69,22 @@
   if the fix also took its name off the list.
 - No Windows run: the only change to `tower-server.ts` is the renamed function passed to the
   recorder.
+
+## Forward-compatible answers, at the service's request (2026-12-08)
+
+- The service will add bounds as new strings, with no status code changed. The architect agreed
+  to two changes:
+  - **A bad-row reason Tower does not know** used to stop sending until restart. It is now handled
+    as `malformed`: that row is marked refused and the rest is sent. `future` and `too-old` keep
+    their own handling. The first new one will be `too-many-workspaces`.
+    - It is logged once a pass, by `reasonCode`: lowercase letters and hyphens, capped at 40,
+      otherwise `unrecognized`. Never the raw text, and not called a defect in Tower.
+    - A bad-row with no usable index is still DEFECT.
+  - **Any 429** was already obeyed by its Retry-After whatever the body says. A long wait (hours
+    or days, seconds or HTTP date) already works: passes check `notBefore` each block, with no long
+    timer, and `nextTryAt` shows the date. A 429 `{error:'account-full'}` now sets the status to
+    ACCOUNT_FULL.
+- Mutation-checked: restoring the old known-reasons rule fails 2 tests, and dropping the
+  account-full wording fails 1.
+- Known limit: `notBefore` is held in memory, so a Tower restart during a days-long wait makes one
+  early call. The service answers 429 again, and Tower obeys it again.

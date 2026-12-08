@@ -23,15 +23,19 @@
  *   is harmless.
  * - 400 `{ error: "bad-row", index, reason }`: nothing of the call was stored. `too-old`: the row is
  *   dropped (marked refused); `future`: it is kept for a later pass; `malformed`, `off-grid`: a
- *   defect here, so it is marked refused and logged. The rest is sent again, never the same call.
+ *   defect here, so it is marked refused and logged. Any other reason (the service will add some,
+ *   such as `too-many-workspaces`) is handled as `malformed` is, but logged only as a sanitized code
+ *   and not as a defect here. The rest is sent again, never the same call.
  *   Refusals as `future` on several passes in a row say this Tower's clock runs ahead. Each refusal
  *   costs a call, so a call whose rows are all refused takes one call per row, once (a 429 then
  *   spaces them).
- * - 400 `{ error: "malformed" }` (or a 400 this Tower cannot read): a defect here. Logged; nothing is
- *   sent until Tower starts again.
+ * - 400 `{ error: "malformed" }` (or another 400 this Tower cannot read, a bad-row with no usable
+ *   index among them): a defect here. Logged; nothing is sent until Tower starts again.
  * - 401: the key is refused. Nothing is sent until the connection to the service changes.
  * - 413: the call is split in halves until it fits; the next pass starts at 500 again.
- * - 429, 503: no call before its Retry-After (a block when it has none); then what is owed is sent.
+ * - 429, 503: no call before its Retry-After (a block when it has none), whatever the body says and
+ *   however long, hours or days; then what is owed is sent. The status says when the next try is,
+ *   and for a 429 `{ error: "account-full" }` that the account's store is full.
  * - 404: the service does not take reports yet. Nothing is lost; no call for an hour. Logged once.
  *
  * Log lines carry errors, never a count, a workspace name or a path.
@@ -67,6 +71,8 @@ export const CLOCK_AHEAD_PASSES = 3;
 export const MAX_WORKSPACE_NAME_LENGTH = 255;
 /** A refused row's sent mark: never sent again. */
 const REFUSED = 0;
+/** The longest refusal reason code a log line carries. */
+export const MAX_REASON_CODE_LENGTH = 40;
 
 export const NOT_CONNECTED = 'this Tower is not connected to Codev Cloud';
 export const INSECURE = "Codev Cloud's address is not https, so nothing is sent to it";
@@ -76,6 +82,20 @@ export const CLOCK_AHEAD = "Codev Cloud refuses blocks as in the future: this To
 export const ABSENT = 'Codev Cloud does not take time reports yet';
 export const KEY_REFUSED = "Codev Cloud refused this Tower's key; nothing is sent until its connection to Codev Cloud changes";
 export const DEFECT = 'Codev Cloud could not read what Tower sent, a defect in Tower; nothing is sent until Tower starts again';
+export const ACCOUNT_FULL = "Codev Cloud says your account's store is full, so it takes no more time reports for now";
+export const SEND_LESS = 'Codev Cloud asked Tower to send less often';
+export const UNAVAILABLE = 'Codev Cloud is unavailable';
+
+/** The bad-row reasons this Tower knows. Any other is handled as `malformed` is. */
+const KNOWN_DEFECT_REASONS = new Set(['malformed', 'off-grid']);
+
+/**
+ * A refusal's reason as a log line may carry it: lowercase letters and hyphens, at most 40 of them;
+ * anything else is `unrecognized`. Never the service's raw text.
+ */
+export function reasonCode(reason: unknown): string {
+  return typeof reason === 'string' && /^[a-z-]+$/.test(reason) ? reason.slice(0, MAX_REASON_CODE_LENGTH) : 'unrecognized';
+}
 
 /** What the setting says, read on every pass. */
 export interface TimeReportSettings {
@@ -288,6 +308,8 @@ export class TimeReporter {
   private problem: string | null = null;
   /** The problem last logged, so each is logged once while it lasts. */
   private logged: string | null = null;
+  /** The refusal reasons logged in this pass, so each is logged once a pass. */
+  private refusalsLogged = new Set<string>();
 
   constructor(private readonly deps: TimeReporterDeps) {
     this.now = deps.now ?? Date.now;
@@ -360,6 +382,7 @@ export class TimeReporter {
 
   private async run(): Promise<void> {
     const now = this.now();
+    this.refusalsLogged.clear();
     let settings: TimeReportSettings;
     try {
       settings = this.deps.settings();
@@ -453,17 +476,15 @@ export class TimeReporter {
       }
       if (status === 400) {
         const index = isObject(body) && body.error === 'bad-row' && Number.isInteger(body.index) ? (body.index as number) : -1;
-        const reason = isObject(body) ? body.reason : undefined;
-        if (index < 0 || index >= pending.length || !['too-old', 'future', 'malformed', 'off-grid'].includes(reason as string)) {
-          return { stop: { problem: DEFECT, until: 'restart', log: true }, future };
-        }
+        if (index < 0 || index >= pending.length) return { stop: { problem: DEFECT, until: 'restart', log: true }, future };
+        const reason = (body as Record<string, unknown>).reason;
         const refused = pending[index];
         pending = pending.filter((_, i) => i !== index);
         if (reason === 'future') {
           future = true;
           continue;
         }
-        if (reason !== 'too-old') this.log('WARN', `Time reporting: Codev Cloud refused a row as ${reason as string}, a defect in Tower; it is not sent again`);
+        if (reason !== 'too-old') this.logRefusal(reason);
         const marked = this.mark([refused], REFUSED);
         if (marked !== null) return { stop: marked, future };
         continue;
@@ -480,13 +501,29 @@ export class TimeReporter {
       if (status === 401) return { stop: { problem: KEY_REFUSED, until: 'connection', log: true }, future };
       if (status === 404) return { stop: { problem: ABSENT, until: now + TIME_REPORT_ABSENT_WAIT_MS, log: true }, future };
       if (status === 429 || status === 503) {
+        // Obeyed whatever the body says; only the status's words come from it.
         const wait = retryAfterMs(answer.retryAfter, now) ?? USAGE_BLOCK_MS;
-        const problem = status === 429 ? 'Codev Cloud asked Tower to send less often' : 'Codev Cloud is unavailable';
+        const accountFull = status === 429 && isObject(body) && body.error === 'account-full';
+        const problem = accountFull ? ACCOUNT_FULL : status === 429 ? SEND_LESS : UNAVAILABLE;
         return { stop: { problem, until: now + wait, log: true }, future };
       }
       return { stop: { problem: `Codev Cloud answered HTTP ${status}`, until: null, log: true }, future };
     }
     return { stop: null, future };
+  }
+
+  /** Log a refused row's reason, once a pass: a known defect here by name, any other by its code. */
+  private logRefusal(reason: unknown): void {
+    const known = typeof reason === 'string' && KNOWN_DEFECT_REASONS.has(reason);
+    const code = known ? (reason as string) : reasonCode(reason);
+    if (this.refusalsLogged.has(code)) return;
+    this.refusalsLogged.add(code);
+    this.log(
+      'WARN',
+      known
+        ? `Time reporting: Codev Cloud refused a row as ${code}, a defect in Tower; it is not sent again`
+        : `Time reporting: Codev Cloud refused a row (${code}); it is not sent again`,
+    );
   }
 
   /** Mark the record's rows behind these; a stop when the mark could not be saved. */

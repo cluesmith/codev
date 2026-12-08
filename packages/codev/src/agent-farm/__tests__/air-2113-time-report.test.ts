@@ -25,12 +25,15 @@ import {
 } from '../servers/owner-time.js';
 import {
   ABSENT,
+  ACCOUNT_FULL,
   CLOCK_AHEAD,
   CLOCK_AHEAD_PASSES,
   DEFECT,
   INSECURE,
   KEY_REFUSED,
+  MAX_REASON_CODE_LENGTH,
   NOT_CONNECTED,
+  SEND_LESS,
   TIME_REPORT_ABSENT_WAIT_MS,
   TIME_REPORT_CALL_TIMEOUT_MS,
   TIME_REPORT_MAX_ROWS,
@@ -39,6 +42,7 @@ import {
   UNNAMED_WAITING,
   machineTimeReportSettings,
   machineUnsentKeeping,
+  reasonCode,
   retryAfterMs,
   sqliteTimeReportStore,
   unsentKeeping,
@@ -342,6 +346,45 @@ describe('Issue #2113 — TimeReporter', () => {
     ]);
   });
 
+  it('bad-row with a reason this Tower does not know: handled as malformed, logged as a code, not as a defect here', async () => {
+    insert(ago(3), ALPHA, 1);
+    insert(ago(2), BETA, 2);
+    insert(ago(1), ALPHA, 3);
+    replies = [
+      { status: 400, body: { error: 'bad-row', index: 2, reason: 'too-many-workspaces' } },
+      { status: 400, body: { error: 'bad-row', index: 0, reason: 'too-many-workspaces' } },
+    ];
+    const r = reporter();
+    await r.pass();
+    expect(calls.map((call) => call.rows.length)).toEqual([3, 2, 1]);
+    expect(calls[2].rows).toEqual([{ blockStart: ago(2), workspace: 'beta', inputs: 2 }]);
+    expect(marks().map((row) => (row as { sentAt: number | null }).sentAt)).toEqual([0, T0, 0]);
+    // Once a pass, whatever the number of rows refused.
+    expect(logs).toEqual(['WARN Time reporting: Codev Cloud refused a row (too-many-workspaces); it is not sent again']);
+    expect(r.status()).toMatchObject({ owedBlocks: 0, problem: null });
+  });
+
+  it('a refusal reason reaches the log only as a sanitized code', async () => {
+    insert(ago(3), ALPHA, 1);
+    insert(ago(2), ALPHA, 2);
+    insert(ago(1), ALPHA, 3);
+    replies = [
+      { status: 400, body: { error: 'bad-row', index: 0, reason: 'Workspace /w/alpha has 51 rows!' } },
+      { status: 400, body: { error: 'bad-row', index: 0 } },
+      { status: 400, body: { error: 'bad-row', index: 0, reason: 'x'.repeat(80) } },
+    ];
+    await reporter().pass();
+    expect(marks().map((row) => (row as { sentAt: number | null }).sentAt)).toEqual([0, 0, 0]);
+    expect(logs).toEqual([
+      'WARN Time reporting: Codev Cloud refused a row (unrecognized); it is not sent again',
+      `WARN Time reporting: Codev Cloud refused a row (${'x'.repeat(MAX_REASON_CODE_LENGTH)}); it is not sent again`,
+    ]);
+    expect(reasonCode('too-many-workspaces')).toBe('too-many-workspaces');
+    expect(reasonCode('Too-Many')).toBe('unrecognized');
+    expect(reasonCode(42)).toBe('unrecognized');
+    expect(reasonCode('')).toBe('unrecognized');
+  });
+
   it('bad-row future: keeps the row for a later pass, sends the rest, and after repeated refusals says the clock runs ahead', async () => {
     insert(ago(2), ALPHA, 1);
     insert(ago(1), ALPHA, 2);
@@ -398,9 +441,14 @@ describe('Issue #2113 — TimeReporter', () => {
     expect(calls).toHaveLength(2);
   });
 
-  it('a 400 it cannot read is a defect too: no call is repeated unchanged', async () => {
+  it.each([
+    ['an index out of range', { error: 'bad-row', index: 7, reason: 'future' }],
+    ['no index', { error: 'bad-row', reason: 'too-many-workspaces' }],
+    ['an index that is not a whole number', { error: 'bad-row', index: '0', reason: 'too-many-workspaces' }],
+    ['no bad-row at all', { error: 'something-new' }],
+  ])('a 400 with %s is a defect too: no call is repeated unchanged', async (_, body) => {
     insert(ago(1), ALPHA, 1);
-    replies = [{ status: 400, body: { error: 'bad-row', index: 7, reason: 'future' } }];
+    replies = [{ status: 400, body }];
     const r = reporter();
     await r.pass();
     await r.pass();
@@ -449,6 +497,43 @@ describe('Issue #2113 — TimeReporter', () => {
     await r.pass();
     expect(calls).toHaveLength(2);
     expect(r.status()).toMatchObject({ owedBlocks: 0, problem: null, nextTryAt: null });
+  });
+
+  it('429 account-full: obeys a Retry-After of days, and the status says the account\'s store is full and when the next try is', async () => {
+    const day = 24 * 60 * 60 * 1000;
+    insert(ago(1), ALPHA, 1);
+    replies = [{ status: 429, body: { error: 'account-full' }, retryAfter: String((2 * day) / 1000) }];
+    const r = reporter();
+    await r.pass();
+    expect(r.status()).toMatchObject({ owedBlocks: 1, problem: ACCOUNT_FULL, nextTryAt: new Date(T0 + 2 * day).toISOString() });
+    expect(logs).toEqual([`WARN Time reporting: ${ACCOUNT_FULL}`]);
+    for (const at of [T0 + B, T0 + day, T0 + 2 * day - 1]) {
+      clock = at;
+      await r.pass();
+    }
+    expect(calls).toHaveLength(1);
+    clock = T0 + 2 * day;
+    await r.pass();
+    expect(calls).toHaveLength(2);
+    expect(r.status()).toMatchObject({ owedBlocks: 0, problem: null, nextTryAt: null });
+  });
+
+  it.each([
+    ['a body it does not know', { error: 'something-new' }],
+    ['no body', undefined],
+  ])('429 with %s: obeyed by its Retry-After, as an HTTP date hours ahead', async (_, body) => {
+    insert(ago(1), ALPHA, 1);
+    const at = blockStartOf(T0) + 7 * 60 * 60 * 1000;
+    replies = [{ status: 429, body, retryAfter: new Date(at).toUTCString() }];
+    const r = reporter();
+    await r.pass();
+    expect(r.status()).toMatchObject({ owedBlocks: 1, problem: SEND_LESS, nextTryAt: new Date(at).toISOString() });
+    clock = at - 1;
+    await r.pass();
+    expect(calls).toHaveLength(1);
+    clock = at;
+    await r.pass();
+    expect(calls).toHaveLength(2);
   });
 
   it('404: nothing is lost; no call for an hour; logged once', async () => {
