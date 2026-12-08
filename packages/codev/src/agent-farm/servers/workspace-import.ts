@@ -17,6 +17,10 @@
  * and one held first message per architect (C3). A failure anywhere leaves no row.
  *
  * The same route records the answer to a copy's trust offer (F2): `{workspacePath, answerTrust}`.
+ *
+ * `POST /api/workspaces/cutover` (C6) declares a copy the live workspace: in one transaction it
+ * sets `cutover_at` and queues one message for each architect of the workspace. It sends nothing
+ * to any other Tower: Codev never touches the original.
  */
 
 import fs from 'node:fs';
@@ -25,6 +29,7 @@ import type http from 'node:http';
 import type Database from 'better-sqlite3';
 import {
   IMPORT_RECORDS_MAX_BODY_BYTES,
+  type CutoverResponse,
   type ImportRecordsResponse,
   type ImportRefusal,
   type ImportWritten,
@@ -34,7 +39,7 @@ import {
 import { getGlobalDb, getGlobalDbPath } from '../db/index.js';
 import { enqueue as enqueueMailbox, type EnqueueInput } from '../db/mailbox.js';
 import { importedFromJson, readSourceTower, type DbMailbox } from '../db/types.js';
-import { firstMessageText, IMPORT_SENDER } from '../lib/workspace-import/first-message.js';
+import { CUTOVER_SENDER, cutoverMessageText, firstMessageText, IMPORT_SENDER } from '../lib/workspace-import/first-message.js';
 import {
   conversationFolderNameRefusal,
   sourceRefusal,
@@ -44,7 +49,7 @@ import {
 } from '../lib/workspace-import/validate.js';
 import { knownConversationPaths } from '../lib/workspace-export/conversations.js';
 import { printable } from '../lib/unprintable.js';
-import { getRegisteredWorkspaces, getWorkspaceImport, insertWorkspaceImport, setTrustAnswered } from '../state.js';
+import { getRegisteredWorkspaces, getWorkspaceImport, insertWorkspaceImport, setCutover, setTrustAnswered } from '../state.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
 import { formatBuilderMessage } from '../utils/message-format.js';
 import { parseJsonBody } from '../utils/server-utils.js';
@@ -54,7 +59,7 @@ import { getTaskId } from './tower-cron.js';
 import { runningWorkspacePaths } from './tower-messages.js';
 import { whenStartupReconcileSettled } from './tower-terminals.js';
 
-export { IMPORT_RECORDS_ROUTE } from '@cluesmith/codev-types';
+export { CUTOVER_ROUTE, IMPORT_RECORDS_ROUTE } from '@cluesmith/codev-types';
 
 export interface WorkspaceImportDeps {
   db: () => Database.Database;
@@ -67,7 +72,7 @@ export interface WorkspaceImportDeps {
   now: () => number;
   /** Persist one held mailbox row; the mailbox's own `enqueue` in Tower. */
   enqueue?: (db: Database.Database, input: EnqueueInput, now: number) => DbMailbox;
-  /** Told once the rows are written, so every window's overview refetches. */
+  /** Told once the route has changed Tower's records (an import written, a cutover recorded), so every window's overview refetches. */
   onImported?: () => void;
 }
 
@@ -495,6 +500,93 @@ function answerTrustOffer(body: Record<string, unknown>, deps: WorkspaceImportDe
   // The offer is made once: an answer already recorded is kept, and the caller is told.
   const changed = setTrustAnswered(db, ws, at);
   return { status: 200, body: { ok: true, trustAnswered: changed } };
+}
+
+// ============================================================================
+// Cutover (C6)
+// ============================================================================
+
+type CutoverAnswer = { status: number; body: CutoverResponse };
+
+function cutoverRefused(status: number, code: 'BAD_REQUEST' | 'NOT_A_COPY' | 'ALREADY_CUT_OVER', message: string): CutoverAnswer {
+  return { status, body: { ok: false, code, message } };
+}
+
+/**
+ * Answer one cutover request, `{workspacePath}`. Refuses a workspace with no import record and
+ * one already cut over. Otherwise, in one transaction, sets `cutover_at` and queues one message
+ * per architect of the workspace, each delivered through the mailbox and its gate.
+ */
+export function answerCutover(body: unknown, deps: WorkspaceImportDeps): CutoverAnswer {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return cutoverRefused(400, 'BAD_REQUEST', 'the request must be a JSON object');
+  }
+  const fields = body as Record<string, unknown>;
+  const unknown = Object.keys(fields).filter((key) => key !== 'workspacePath');
+  if (unknown.length > 0) {
+    return cutoverRefused(400, 'BAD_REQUEST', `unknown field${unknown.length > 1 ? 's' : ''}: ${unknown.map((k) => printable(k)).join(', ')}`);
+  }
+  const pathWhy = workspacePathRefusal(fields.workspacePath);
+  if (pathWhy !== null) return cutoverRefused(400, 'BAD_REQUEST', `workspacePath ${pathWhy}`);
+  const ws = workspaceKey(fields.workspacePath as string);
+  const db = deps.db();
+  const now = deps.now();
+  const enqueue = deps.enqueue ?? enqueueMailbox;
+
+  const cut = db.transaction((): CutoverAnswer => {
+    const record = getWorkspaceImport(ws, db);
+    if (record === null) {
+      return cutoverRefused(404, 'NOT_A_COPY', `${printable(ws)} is not a copy on this Tower: it did not come by afx workspace import, so there is nothing to cut over`);
+    }
+    if (record.cutoverAt !== null) {
+      return cutoverRefused(409, 'ALREADY_CUT_OVER', `${printable(ws)} was already cut over at ${record.cutoverAt}: it is the live one here, not a copy`);
+    }
+    const cutoverAt = new Date(now).toISOString();
+    if (!setCutover(db, ws, cutoverAt)) throw new Error(`the cutover of ${printable(ws)} changed no record`);
+
+    const body = cutoverMessageText({ source: record.source, cutoverAt });
+    const architects = db.prepare('SELECT id FROM architect WHERE workspace_path = ? ORDER BY id').all(ws) as Array<{ id: string }>;
+    for (const { id } of architects) {
+      enqueue(db, {
+        workspacePath: ws,
+        toAgent: id,
+        body,
+        formattedMessage: formatBuilderMessage(CUTOVER_SENDER, id, body),
+        fromAgent: CUTOVER_SENDER,
+        fromWorkspace: ws,
+      }, now);
+    }
+    return { status: 200, body: { ok: true, workspacePath: ws, cutoverAt, source: record.source, messagesQueued: architects.length } };
+  });
+  const answer = cut.immediate();
+  if (answer.body.ok) {
+    try {
+      deps.onImported?.();
+    } catch (err) {
+      // The cutover is recorded; a refresh not sent only leaves open windows' labels behind.
+      console.error(`[workspace-import] overview refresh after the cutover of ${printable(ws)} failed: ${(err as Error).message}`);
+    }
+  }
+  return answer;
+}
+
+/** `POST /api/workspaces/cutover`. */
+export async function handleCutover(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  deps: WorkspaceImportDeps,
+): Promise<void> {
+  let answer: CutoverAnswer;
+  try {
+    answer = answerCutover(await parseJsonBody(req), deps);
+  } catch (err) {
+    const message = (err as Error).message;
+    answer = message === 'Invalid JSON' || message === 'Request body too large'
+      ? cutoverRefused(400, 'BAD_REQUEST', message)
+      : { status: 500, body: { ok: false, code: 'BAD_REQUEST', message: `Tower could not record the cutover, and changed nothing: ${message}` } };
+  }
+  res.writeHead(answer.status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(answer.body));
 }
 
 // ============================================================================

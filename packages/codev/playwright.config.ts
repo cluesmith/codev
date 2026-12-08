@@ -52,7 +52,7 @@ export const PEERS_SUITE = ['**/peers-panel.test.ts', '**/spec-1313-held-count-i
  * stub Site Manager and directories of its own. This config may reuse the live Tower, whose Site
  * Manager is real.
  */
-export const SITE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.test.ts', '**/spec-2093-*.test.ts'];
+export const SITE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.test.ts', '**/spec-2093-*.test.ts', '**/spec-2104-*.test.ts'];
 
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',

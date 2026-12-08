@@ -255,7 +255,9 @@ export {
   type SourceTower,
   type ImportedFrom,
   type WorkspaceCopyOf,
+  COPY_CRON_HOLD,
   formatCopyLabel,
+  formatCopyNotice,
   formatSourceTower,
 } from './workspace-copy.js';
 

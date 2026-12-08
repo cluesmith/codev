@@ -16,6 +16,7 @@ import { CRON_SENDER, type CronDeliveryResult } from './cron-delivery.js';
 import { namesATower, localAddressOnlyMessage } from '../utils/agent-names.js';
 import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
 import { getGlobalDb } from '../db/index.js';
+import { COPY_CRON_HOLD } from '@cluesmith/codev-types';
 
 // ============================================================================
 // Types
@@ -45,6 +46,11 @@ export interface CronDeps {
    * live Tower; the production implementation is `deliverCronMessage` (tower-routes).
    */
   deliver: (task: CronTask, message: string) => Promise<CronDeliveryResult>;
+  /**
+   * Is this workspace a copy not yet cut over (Spec 2104 C2)? Its tasks do not fire, `@startup`
+   * ones included, until `afx workspace cutover`. Production reads `workspaceCopyOf`.
+   */
+  isCopy: (workspacePath: string) => boolean;
   /**
    * Tower's listening port, set as `CODEV_TOWER_PORT` on every task command (Spec 2041), so
    * an `afx` a task runs reaches this Tower and not the default one.
@@ -89,6 +95,30 @@ export function shutdownCron(): void {
   }
   deps?.log('INFO', 'Cron scheduler stopped');
   deps = null;
+}
+
+/**
+ * Why a workspace's tasks are held, or null when they fire (Spec 2104 C2): the one answer the
+ * scheduler and the task listings read. A workspace whose copy state cannot be read is held
+ * and the reason says so: a failed read is never taken as "not a copy".
+ */
+export function cronHold(workspacePath: string): string | null {
+  if (!deps) return null;
+  try {
+    return deps.isCopy(workspacePath) ? COPY_CRON_HOLD : null;
+  } catch (err) {
+    return `copy state could not be read (${err instanceof Error ? err.message : String(err)})`;
+  }
+}
+
+/**
+ * {@link cronHold} for one pass. A hold other than the copy's (a copy state that could not be
+ * read) is logged each pass, so it does not silence a workspace's tasks unseen.
+ */
+function heldForPass(workspacePath: string, pass: string): boolean {
+  const hold = cronHold(workspacePath);
+  if (hold !== null && hold !== COPY_CRON_HOLD) deps?.log('WARN', `Cron ${pass}: tasks of ${workspacePath} held: ${hold}`);
+  return hold !== null;
 }
 
 export function getAllTasks(): CronTask[] {
@@ -191,6 +221,7 @@ export async function tick(): Promise<void> {
   const workspaces = deps.getKnownWorkspacePaths();
 
   for (const wsPath of workspaces) {
+    if (heldForPass(wsPath, 'tick')) continue;
     const tasks = loadWorkspaceTasks(wsPath);
 
     for (const task of tasks) {
@@ -217,6 +248,8 @@ async function runStartupTasks(): Promise<void> {
 
   const workspaces = deps.getKnownWorkspacePaths();
   for (const wsPath of workspaces) {
+    // A copy's @startup tasks next run when Tower next starts after cutover (C6).
+    if (heldForPass(wsPath, 'startup')) continue;
     const tasks = loadWorkspaceTasks(wsPath);
     for (const task of tasks) {
       if (!isTaskEnabled(task)) continue;

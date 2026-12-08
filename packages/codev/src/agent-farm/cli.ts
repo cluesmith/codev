@@ -247,6 +247,22 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
+  // Spec 2104 (C6): declare, on the copy's machine, that an imported workspace is the live one.
+  workspaceCmd
+    .command('cutover [workspace]')
+    .description("Make an imported copy the live workspace on this Tower: its copy label clears and its cron tasks fire. Codev does not stop the original; it prints what to run there. [workspace] is a path or a name as `afx workspace list` prints it, default the one holding the current directory")
+    .option('-y, --yes', 'Do not ask; required when not run on a terminal')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
+    .action(async (workspace: string | undefined, options: { yes?: boolean; port?: string }) => {
+      const { workspaceCutover } = await import('./commands/workspace-cutover.js');
+      try {
+        await workspaceCutover({ workspace, yes: options.yes === true, port: portOption(options.port) });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
   // Spec 1940: the workspace's explicit address name, for `<name>:architect` addresses.
   workspaceCmd
     .command('name [name]')

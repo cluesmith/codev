@@ -20,6 +20,31 @@ export interface FirstMessageInput {
 /** The pseudo-sender the first message comes from, as cron's messages come from `af-cron`. */
 export const IMPORT_SENDER = 'af-import';
 
+/** The pseudo-sender of the message each architect reads at cutover (C6). */
+export const CUTOVER_SENDER = 'af-cutover';
+
+export interface CutoverMessageInput {
+  /** The original's Tower, as the import record names it. */
+  source: SourceTower;
+  /** When the cutover was declared (ISO 8601). */
+  cutoverAt: string;
+}
+
+/**
+ * The text each architect of a workspace reads at cutover (C6): this workspace is now the live
+ * one, cut over at `<time>`, and the original on `<tower>` is for the person to stop. Codev does
+ * not stop it, so until the person does, both sides' architects are live.
+ */
+export function cutoverMessageText(input: CutoverMessageInput): string {
+  const tower = formatSourceTower(input.source);
+  return [
+    `This workspace was cut over at ${input.cutoverAt}: it is now the live one, on this machine, and no longer a copy. ` +
+      'Its scheduled cron tasks fire here from now on.',
+    `Codev does not stop the original on ${tower}; stopping it there is for the person to do (afx workspace stop, run in the workspace on that machine). ` +
+      "Until then, both sides' architects are live: do not assume the original has stopped.",
+  ].join('\n\n');
+}
+
 /**
  * The text of an imported architect's first message: it is a copy of architect `<name>`,
  * resumed (or started fresh) from an export of `<tower>` taken `<time>`, and the original may

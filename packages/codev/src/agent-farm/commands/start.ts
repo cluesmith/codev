@@ -5,6 +5,7 @@
  * Tower is the single daemon that manages all workspaces.
  */
 
+import { formatCopyNotice } from '@cluesmith/codev-types';
 import type { StartOptions } from '../types.js';
 import { getConfig } from '../utils/index.js';
 import { logger, fatal } from '../utils/logger.js';
@@ -12,6 +13,7 @@ import { openBrowser } from '../utils/shell.js';
 import { getTowerClient } from '../lib/tower-client.js';
 import { checkTower } from '../lib/tower-check.js';
 import { towerStart } from './tower.js';
+import { printable } from '../lib/unprintable.js';
 
 /**
  * Start via tower API (Phase 3 - Spec 0090)
@@ -62,6 +64,11 @@ export async function start(options: StartOptions = {}): Promise<void> {
   }
   // Issue #2083: an architect Tower cannot identify will have its mail held.
   for (const notice of result.mailNotices ?? []) logger.warn(notice);
+  // Spec 2104 (C1): a copy says so; its cron tasks are held until cutover (C2).
+  if (result.copyOf) {
+    logger.warn(`This workspace is a ${printable(formatCopyNotice(result.copyOf))}. `
+      + 'Its cron tasks are held. When it should be the live one, run `afx workspace cutover` here.');
+  }
 
   // Get workspace URL from tower
   const workspaceUrl = client.getWorkspaceUrl(workspacePath);

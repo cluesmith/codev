@@ -24,7 +24,7 @@ import { SITE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/add
 import { siteManagerPresence } from './site-manager-presence.js';
 import { getTerminalManager, getWorkspaceTerminals } from './tower-terminals.js';
 import type { WorkspaceTerminals } from './tower-types.js';
-import { getArchitects, getBuilders, getRegisteredWorkspaces } from '../state.js';
+import { getArchitects, getBuilders, getRegisteredWorkspaces, workspaceCopyOf } from '../state.js';
 import { isSameWorkspace, printableAddressName } from '../utils/workspace-address.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import {
@@ -208,6 +208,8 @@ export function addressBook(from: SenderContext = {}): AddressBookResponse {
       running: listed.running,
       addressName: named.name,
       agents,
+      // Spec 2104 (C1): `afx workspace list` labels a copy until it is cut over.
+      copyOf: workspaceCopyOf(listed.path),
     };
     if (named.name === null) workspace.unaddressableReason = named.reason;
     return workspace;

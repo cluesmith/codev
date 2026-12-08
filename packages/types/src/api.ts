@@ -1,6 +1,7 @@
 import type { ServedAgentState } from './agent-state.js';
 import type { PeerCloudLimits, PeerListedSwitchState, PeerOutcome, PeerRequestKind } from './peer-wire.js';
 import type { SiteManagerState } from './site-manager.js';
+import type { WorkspaceCopyOf } from './workspace-copy.js';
 
 /**
  * Tower API response shapes.
@@ -118,6 +119,11 @@ export interface DashboardState {
    * exists inside the workspace. Controls the Decisions tab's visibility.
    */
   decisionsEnabled?: boolean;
+  /**
+   * Spec 2104 (C1): the original this workspace is a copy of, until `afx workspace cutover`;
+   * null for a workspace that is not a copy. Absent from a Tower that predates it.
+   */
+  copyOf?: WorkspaceCopyOf | null;
 }
 
 // --- Terminal Entry (returned by tower routes) ---
@@ -856,6 +862,11 @@ export interface AddressBookWorkspace {
   unaddressableReason?: string;
   /** Architects, then builders, then shells. Empty for a workspace that is not running. */
   agents: AddressBookAgent[];
+  /**
+   * Spec 2104 (C1): the original this workspace is a copy of, until `afx workspace cutover`;
+   * null for a workspace that is not a copy. Absent from a Tower that predates it.
+   */
+  copyOf?: WorkspaceCopyOf | null;
 }
 
 /**

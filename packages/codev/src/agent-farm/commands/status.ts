@@ -23,7 +23,7 @@ import { renderRemoteMessagingLine } from './peer-status.js';
 import { renderSiteManagerUnderTower } from './manager.js';
 import { printable, readHolds, type HoldsRead } from '../lib/worktree-hold.js';
 import { comparablePath } from '../lib/builder-scaffold.js';
-import type { SiteManagerState } from '@cluesmith/codev-types';
+import { formatCopyNotice, type SiteManagerState } from '@cluesmith/codev-types';
 import chalk from 'chalk';
 
 /**
@@ -546,6 +546,8 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       const statusText = workspaceStatus.active ? chalk.green('active') : chalk.gray('inactive');
       logger.kv('Workspace', workspaceStatus.name);
       logger.kv('  Status', statusText);
+      // Spec 2104 (C1): a copy says so until `afx workspace cutover`.
+      if (workspaceStatus.copyOf) logger.kv('  Copy', chalk.yellow(printable(formatCopyNotice(workspaceStatus.copyOf))));
       logger.kv('  Terminals', workspaceStatus.terminals.length);
 
       if (workspaceStatus.terminals.length > 0) {

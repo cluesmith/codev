@@ -19,7 +19,7 @@ import { resetHostPlatformForTests } from '../../lib/platform.js';
 import { setGitBashForTests } from '../../lib/platform/windows/git-bash-launch.js';
 import { getWorkspaceTerminals } from '../servers/tower-terminals.js';
 import type { DbMailbox } from '../db/types.js';
-import { setArchitectByName, upsertBuilder } from '../state.js';
+import { insertWorkspaceImport, setArchitectByName, upsertBuilder } from '../state.js';
 import { DECISIONS_TAB_SENDER } from '@cluesmith/codev-types';
 import type { AddressBookResponse } from '@cluesmith/codev-types';
 import type { RouteContext } from '../servers/tower-routes.js';
@@ -1631,6 +1631,55 @@ describe('tower-routes', () => {
       const parsed = JSON.parse(body());
       expect(parsed.workspaces).toHaveLength(1);
       expect(parsed.workspaces[0].name).toBe('p1');
+    });
+  });
+
+  // =========================================================================
+  // Spec 2104 (C1): a copy is labelled on each of Tower's workspace APIs
+  // =========================================================================
+
+  describe("Spec 2104 C1: copyOf on Tower's workspace APIs", () => {
+    const source = { towerId: 'tower-0001', towerSlug: 'studio-mac', hostname: 'studio.example.invalid' };
+    const copyOf = { ...source, exportedAt: '2026-12-01T10:00:00.000Z' };
+    const instance = (p: string) => ({ workspacePath: p, workspaceName: path.basename(p), running: true, proxyUrl: null, terminals: [] });
+
+    beforeEach(() => {
+      for (const [p, cutoverAt] of [['/w/copy', null], ['/w/cut', '2026-12-05T08:00:00.000Z']] as const) {
+        insertWorkspaceImport(sendDbHolder.db, {
+          workspacePath: p, source, exportedAt: copyOf.exportedAt, importedAt: '2026-12-02T09:00:00.000Z',
+          archiveSha256: 'f'.repeat(64), conversationFolders: [], trustOffer: null, trustAnsweredAt: null, cutoverAt,
+        });
+      }
+      mockGetInstances.mockResolvedValue([instance('/w/copy'), instance('/w/cut'), instance('/w/local')]);
+    });
+
+    async function get(url: string, method = 'GET'): Promise<any> {
+      const { res, statusCode, body } = makeRes();
+      await handleRequest(makeReq(method, url), res, makeCtx());
+      expect(statusCode()).toBe(200);
+      return JSON.parse(body());
+    }
+
+    const enc = (p: string) => Buffer.from(p).toString('base64url');
+
+    it('GET /api/workspaces: the copy has copyOf; a cut-over and a local workspace have null', async () => {
+      const { workspaces } = await get('/api/workspaces');
+      expect(workspaces.map((w: { path: string; copyOf: unknown }) => [w.path, w.copyOf])).toEqual([
+        ['/w/copy', copyOf], ['/w/cut', null], ['/w/local', null],
+      ]);
+    });
+
+    it("the dashboard's state (DashboardState) carries copyOf, null unless a copy", async () => {
+      expect((await get(`/workspace/${enc('/w/copy')}/api/state`)).copyOf).toEqual(copyOf);
+      expect((await get(`/workspace/${enc('/w/cut')}/api/state`)).copyOf).toBeNull();
+      expect((await get(`/workspace/${enc('/w/local')}/api/state`)).copyOf).toBeNull();
+    });
+
+    it('GET /api/workspaces/:path/status (afx status) and activation (afx workspace start) carry copyOf', async () => {
+      expect((await get(`/api/workspaces/${enc('/w/copy')}/status`)).copyOf).toEqual(copyOf);
+      expect((await get(`/api/workspaces/${enc('/w/local')}/status`)).copyOf).toBeNull();
+      expect((await get(`/api/workspaces/${enc('/w/copy')}/activate`, 'POST')).copyOf).toEqual(copyOf);
+      expect((await get(`/api/workspaces/${enc('/w/cut')}/activate`, 'POST')).copyOf).toBeNull();
     });
   });
 

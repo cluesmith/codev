@@ -80,6 +80,7 @@ import { coalesceAgentStateChanges } from './agent-state/broadcast.js';
 import { registeredAgents, startAgentLiveness, stopAgentLiveness } from './agent-state/liveness.js';
 import { normalizeWorkspacePath } from '../utils/workspace-path.js';
 import { getGlobalDb } from '../db/index.js';
+import { workspaceCopyOf } from '../state.js';
 import {
   claimGlobalDbOwnership,
   defaultLockFile,
@@ -931,6 +932,8 @@ async function bootSequence(): Promise<void> {
     log,
     getKnownWorkspacePaths,
     deliver: (task, message) => deliverCronMessage(task, message, log),
+    // Spec 2104 (C2): a copy's tasks are held until `afx workspace cutover`.
+    isCopy: (workspacePath) => workspaceCopyOf(workspacePath) !== null,
     port,
   });
 

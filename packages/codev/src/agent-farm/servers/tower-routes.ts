@@ -36,6 +36,7 @@ import {
   setArchitectByName,
   getRegisteredWorkspaces,
   setWorkspaceAddressName,
+  workspaceCopyOf,
 } from '../state.js';
 import { isSameWorkspace, validateProposedName, workspaceAddressName } from '../utils/workspace-address.js';
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
@@ -186,7 +187,7 @@ import {
 } from '../../lib/github.js';
 import type { IssueSearchItem, IssueSearchResponse } from '@cluesmith/codev-types';
 import { computeAnalytics } from './analytics.js';
-import { getAllTasks, executeTask, getTaskId } from './tower-cron.js';
+import { cronHold, getAllTasks, executeTask, getTaskId } from './tower-cron.js';
 import { getGlobalDb, GLOBAL_CURRENT_VERSION } from '../db/index.js';
 import { listProcessCensus } from './process-census.js';
 import { containsBuildersSegment } from '../utils/builder-worktree-identity.js';
@@ -202,7 +203,7 @@ import { readSiteDecisions, towerSiteDecisionsSources } from './site-decisions.j
 import { SharedSiteAgentsRead, siteAgentsReport, towerSiteAgentsSources } from './site-agents.js';
 import { readSiteUsage, towerSiteUsageSources } from './site-usage.js';
 import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
-import { IMPORT_RECORDS_ROUTE, handleImportRecords, towerWorkspaceImportDeps } from './workspace-import.js';
+import { CUTOVER_ROUTE, IMPORT_RECORDS_ROUTE, handleCutover, handleImportRecords, towerWorkspaceImportDeps } from './workspace-import.js';
 import type { CronTask } from './tower-cron.js';
 import {
   getWorkspaceTerminals,
@@ -351,6 +352,13 @@ const ROUTES: Record<string, RouteEntry> = {
       homedir,
       // A new workspace is listed.
       () => ctx.broadcastNotification({ type: 'overview-changed', title: 'Workspace imported', body: 'records written' }),
+    )),
+  // Spec 2104 (C6): declare a copy the live workspace. Never sends anything to another Tower.
+  [`POST ${CUTOVER_ROUTE}`]: (req, res, _url, ctx) =>
+    handleCutover(req, res, towerWorkspaceImportDeps(
+      homedir,
+      // Its copy label clears in every window.
+      () => ctx.broadcastNotification({ type: 'overview-changed', title: 'Workspace cut over', body: 'now the live one' }),
     )),
   'POST /api/send':       (req, res, _url, ctx) => handleSend(req, res, ctx),
   'GET /api/inbox':       (_req, res, url) => handleInboxList(res, url),
@@ -1034,6 +1042,8 @@ async function handleListWorkspaces(res: http.ServerResponse): Promise<void> {
     active: i.running,
     proxyUrl: i.proxyUrl,
     terminals: i.terminals.length,
+    // Spec 2104 (C1): null unless the workspace is a copy not yet cut over.
+    copyOf: workspaceCopyOf(i.workspacePath),
   }));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ workspaces }));
@@ -1324,6 +1334,8 @@ async function handleWorkspaceAction(
         name: instance.workspaceName,
         active: instance.running,
         terminals: instance.terminals,
+        // Spec 2104 (C1): `afx status` labels a copy until it is cut over.
+        copyOf: workspaceCopyOf(instance.workspacePath),
       })
     );
     return;
@@ -1342,7 +1354,13 @@ async function handleWorkspaceAction(
     const result = await launchInstance(workspacePath);
     if (result.success) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, adopted: result.adopted, ...(result.mailNotices ? { mailNotices: result.mailNotices } : {}) }));
+      res.end(JSON.stringify({
+        success: true,
+        adopted: result.adopted,
+        ...(result.mailNotices ? { mailNotices: result.mailNotices } : {}),
+        // Spec 2104 (C1): `afx workspace start` labels a copy until it is cut over.
+        copyOf: workspaceCopyOf(workspacePath),
+      }));
     } else {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: false, error: result.error }));
@@ -4163,6 +4181,8 @@ async function handleWorkspaceState(
     hostname: (() => { try { const c = readCloudConfig(); return c ? (c.display_name ?? c.tower_name) : undefined; } catch { return undefined; } })(),
     teamEnabled: await hasTeam(path.join(workspacePath, 'codev', 'team')),
     decisionsEnabled: await decisionsFilePresent(workspacePath, ctx.log),
+    // Spec 2104 (C1): the dashboard header labels a copy until it is cut over.
+    copyOf: workspaceCopyOf(workspacePath),
   };
 
   // Spec 761: build the architects collection from entry.architects (skip dead
@@ -5076,6 +5096,8 @@ function handleCronList(res: http.ServerResponse, url: URL): void {
       last_run: row?.last_run ?? null,
       last_result: row?.last_result ?? null,
       workspacePath: task.workspacePath,
+      // Spec 2104 (C2): why the scheduler does not fire it, or null.
+      held: cronHold(task.workspacePath),
     };
   });
 
@@ -5173,6 +5195,7 @@ function handleCronTaskStatus(res: http.ServerResponse, task: CronTask): void {
     workspacePath: task.workspacePath,
     target: task.target,
     timeout: task.timeout,
+    held: cronHold(task.workspacePath),
   }));
 }
 

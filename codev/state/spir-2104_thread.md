@@ -432,3 +432,30 @@ addition the architect asked for, to be listed in the PR.
   run under that home"), since it travels.
 - C5 (streaming): not in this project; a follow-up issue. C6 (top-up): stays with #2106, no
   --replace.
+
+## Phase 7: copy labels, cron hold, cutover (2026-12-08)
+
+- C1 labels: one wording, `formatCopyNotice` (codev-types): `copy of <tower> · not cut over
+  (exported <time>)`. Tower adds `copyOf` to the address book (`afx workspace list`, text and
+  --json), `GET /api/workspaces`, DashboardState, `GET /api/workspaces/:path/status` (`afx
+  status`) and the activation answer (`afx workspace start`). Every one reads `workspaceCopyOf`.
+  The CLI surfaces take `copyOf` from Tower's answers rather than reading global.db themselves:
+  Tower answers for the caller elsewhere, and eight status test files mock the state module.
+  The dashboard shows it beside the title on desktop and as a banner above the tabs on a phone
+  (the mobile layout has no header).
+- C2 cron hold: `CronDeps.isCopy` (required; production `workspaceCopyOf(ws) !== null`).
+  `cronHold(ws)` is the one answer for tick, @startup and the listings (`held` in
+  `/api/cron/tasks` and task status; `afx cron list` STATE column, `afx cron status` Held). A
+  workspace whose copy state cannot be read is held, and the reason says so (rule: a failed
+  read is never "not a copy"). A manual `afx cron run` is unchanged, per the plan.
+- C6 cutover: `POST /api/workspaces/cutover`. One immediate transaction: refuse no record
+  (404 NOT_A_COPY) or already cut over (409 ALREADY_CUT_OVER); set `cutover_at`; queue one
+  local held message per architect from `af-cutover` (reason null; the drainer's backstop
+  delivers it at the next clear prompt). `afx workspace cutover [workspace] [--yes] [-p]`
+  resolves the workspace from Tower's address book (path, name as `afx workspace list` prints
+  it, or the one holding cwd). It refuses on Windows, refuses a non-copy, asks the spec's
+  question on a terminal (default No), needs --yes off one, and prints the `afx workspace stop`
+  command for the original. Nothing goes to another Tower; the test stubs the peer sender and
+  fetch, and asserts neither is called.
+- The CLI cannot tell "never imported" from "already cut over" before asking (copyOf is null
+  for both), so its pre-check names both. Tower's route tells them apart and guards the race.

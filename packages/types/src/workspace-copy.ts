@@ -46,3 +46,14 @@ export function formatSourceTower(source: SourceTower): string {
 export function formatCopyLabel(copyOf: WorkspaceCopyOf): string {
   return `copy of ${formatSourceTower(copyOf)} · not cut over`;
 }
+
+/**
+ * The label with the export time, as the listings, `afx status`, `afx workspace start` and the
+ * dashboard show it (spec C1: they name the source Tower and the export time).
+ */
+export function formatCopyNotice(copyOf: WorkspaceCopyOf): string {
+  return `${formatCopyLabel(copyOf)} (exported ${copyOf.exportedAt})`;
+}
+
+/** What `afx cron list` shows for each task of a copy (spec C2). */
+export const COPY_CRON_HOLD = 'copy until cutover';

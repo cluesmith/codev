@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, SiteManagerState, SiteManagerAction, SiteManagerActionResponse, SiteStatus, TimeReporting } from '@cluesmith/codev-types';
+import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, SiteManagerState, SiteManagerAction, SiteManagerActionResponse, SiteStatus, TimeReporting, WorkspaceCopyOf } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -180,6 +180,11 @@ export interface TowerWorkspace {
   active: boolean;
   proxyUrl: string;
   terminals: number;
+  /**
+   * Spec 2104 (C1): the original this workspace is a copy of, until `afx workspace cutover`;
+   * null for a workspace that is not a copy. Absent from a Tower that predates it.
+   */
+  copyOf?: WorkspaceCopyOf | null;
 }
 
 export interface TowerWorkspaceStatus {
@@ -219,6 +224,11 @@ export interface TowerWorkspaceStatus {
      */
     terminalId?: string;
   }>;
+  /**
+   * Spec 2104 (C1): the original this workspace is a copy of, until `afx workspace cutover`;
+   * null for a workspace that is not a copy. Absent from a Tower that predates it.
+   */
+  copyOf?: WorkspaceCopyOf | null;
 }
 
 export interface TowerHealth {
@@ -778,12 +788,14 @@ export class TowerClient {
   /**
    * `mailNotices` (Issue #2083): one line per architect this activation started whose mail Tower
    * will hold `no-profile`, naming the setting that fixes it — for the caller to show.
+   * `copyOf` (Spec 2104 C1): the original the workspace is a copy of, null when it is not one,
+   * absent from a Tower that predates it.
    */
   async activateWorkspace(
     workspacePath: string
-  ): Promise<{ ok: boolean; adopted?: boolean; error?: string; mailNotices?: string[] }> {
+  ): Promise<{ ok: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null }> {
     const encoded = encodeWorkspacePath(workspacePath);
-    const result = await this.request<{ success: boolean; adopted?: boolean; error?: string; mailNotices?: string[] }>(
+    const result = await this.request<{ success: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null }>(
       `/api/workspaces/${encoded}/activate`,
       { method: 'POST' }
     );
@@ -797,6 +809,7 @@ export class TowerClient {
       adopted: result.data?.adopted,
       error: result.data?.error,
       mailNotices: result.data?.mailNotices,
+      copyOf: result.data?.copyOf,
     };
   }
 
