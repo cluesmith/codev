@@ -178,7 +178,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     const runsBefore = tower.runs().length;
     await tower.stop();
     fs.mkdirSync(path.join(tower.home, '.codev'), { recursive: true });
-    fs.writeFileSync(path.join(tower.home, '.codev', 'config.json'), JSON.stringify({ siteManager: { enabled: false } }));
+    fs.writeFileSync(path.join(tower.home, '.codev', 'config.json'), JSON.stringify({ machineManager: { enabled: false } }));
     await tower.start();
 
     expect(tower.machineManagerRows()).toEqual([]);

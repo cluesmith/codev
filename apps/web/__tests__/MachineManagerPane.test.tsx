@@ -29,7 +29,7 @@ function siteManager(state: MachineManagerStateName, overrides: Partial<MachineM
   const live = state === 'starting' || state === 'running' || state === 'not-ready';
   const reasons: Partial<Record<MachineManagerStateName, string>> = {
     'not-ready': 'it has not reached its ready prompt within 45 s of starting; run `afx manager attach` to answer it',
-    off: 'turned off in ~/.codev/config.json (siteManager.enabled: false); set it to true, or remove it, to start it with Tower',
+    off: 'turned off in ~/.codev/config.json (machineManager.enabled: false); set it to true, or remove it, to start it with Tower',
     failed: 'its command "claude" was not found on PATH',
     stopped: 'stopped on request; `afx manager start` starts it again',
   };
@@ -132,7 +132,7 @@ describe("Spec 2041 — each state's view and controls", () => {
   it('off says so and how to turn it on, with Start for this session', () => {
     renderPane(siteManager('off'));
     expect(screen.getByRole('status').textContent).toBe(
-      'Off: turned off in ~/.codev/config.json (siteManager.enabled: false); set it to true, or remove it, to start it with Tower.',
+      'Off: turned off in ~/.codev/config.json (machineManager.enabled: false); set it to true, or remove it, to start it with Tower.',
     );
     expect(screen.queryByTestId('terminal')).toBeNull();
     expect(buttonNames()).toEqual(['Start for this session']);

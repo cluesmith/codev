@@ -103,11 +103,11 @@ export type MachineManagerSettings =
 
 /**
  * Read the Machine Manager's settings: the test switch, then the machine config's
- * `siteManager.enabled`, then its command and harness. Throws, naming the cause, on a
+ * `machineManager.enabled`, then its command and harness. Throws, naming the cause, on a
  * malformed config, a retired or unknown harness, or a test Tower that would start a real
  * harness.
  *
- * `startedByPerson`: a person's Start overrides `siteManager.enabled: false` for this Tower
+ * `startedByPerson`: a person's Start overrides `machineManager.enabled: false` for this Tower
  * session (the config is unchanged). It never overrides the test switch or the test-runner
  * guard, which keep a test Tower from ever starting a real harness.
  */
@@ -124,10 +124,10 @@ export function resolveMachineManagerSettings(
     throw new Error(`${MACHINE_MANAGER_SWITCH_ENV} must be "off" or unset, got ${JSON.stringify(testSwitch)}`);
   }
   const config = loadConfig();
-  if (config.siteManager?.enabled === false && !options.startedByPerson) {
+  if (config.machineManager?.enabled === false && !options.startedByPerson) {
     return {
       enabled: false,
-      reason: 'turned off in ~/.codev/config.json (siteManager.enabled: false); set it to true, or remove it, to start it with Tower',
+      reason: 'turned off in ~/.codev/config.json (machineManager.enabled: false); set it to true, or remove it, to start it with Tower',
     };
   }
   const commandOverride = env[MACHINE_MANAGER_COMMAND_ENV] || undefined;
@@ -616,7 +616,7 @@ function withRole(
     // reads is the Machine Manager's, and the harness's stays on the error as its cause.
     throw new Error(
       `the Machine Manager cannot run on the ${shell.harnessName} harness, which has no way to take its role. ` +
-      'Choose another in ~/.codev/config.json (shell.siteManager and shell.siteManagerHarness), such as claude or codex',
+      'Choose another in ~/.codev/config.json (shell.machineManager and shell.machineManagerHarness), such as claude or codex',
       { cause: err },
     );
   }
@@ -1001,7 +1001,7 @@ function isLive(): boolean {
  * A person's start, stop or restart (`afx manager`, the landing page). Each waits for any
  * control already running, and is idempotent: Start on a live Machine Manager and Stop on one that
  * is not live change nothing and answer the current state. Start overrides
- * `siteManager.enabled: false` for this Tower session. Restart is a stop followed by a start.
+ * `machineManager.enabled: false` for this Tower session. Restart is a stop followed by a start.
  * Never throws: a start that fails answers `failed` with its reason.
  */
 export function machineManagerAction(action: MachineManagerAction): Promise<MachineManagerActionResponse> {
@@ -1049,7 +1049,7 @@ async function startOnce(startedByPerson: boolean): Promise<boolean> {
     }
     const { command } = splitCommand(settings.shell.command);
     if (findOnHostPath(command) === null) {
-      setState('failed', { harness, reason: `its command "${command}" was not found on PATH; install the ${harness} harness, or set shell.siteManager in ~/.codev/config.json` });
+      setState('failed', { harness, reason: `its command "${command}" was not found on PATH; install the ${harness} harness, or set shell.machineManager in ~/.codev/config.json` });
       return false;
     }
     await spawnMachineManager(deps, settings.shell);

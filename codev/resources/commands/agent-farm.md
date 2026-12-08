@@ -330,7 +330,7 @@ Clones `<repo>`, then launches the clone in Tower, which adopts a repository tha
   makes git run a program, and any other `<transport>::…`), any other scheme, and anything
   starting with `-`. The clone runs with no shell, with `--` before the source, with git's
   protocols restricted to those transports and with git's credential prompt off.
-- The destination is `<dir>`, else `<siteManager.workspacesDir>/<repository name>` from
+- The destination is `<dir>`, else `<machineManager.workspacesDir>/<repository name>` from
   `~/.codev/config.json` (with neither, it refuses and says how to set one). It must not exist
   at all; an empty directory is refused too.
 - A failed clone removes the destination and registers nothing. A clone that fails to launch is
@@ -775,12 +775,16 @@ upgrading Codev. Its role prompt is `roles/machine-manager.md` (an override at
 `~/.codev/roles/machine-manager.md`).
 
 - It runs in `~/.agent-farm/site-manager/`, its own directory, on the command in
-  `shell.siteManager` of `~/.codev/config.json`, else `shell.architect`, else the default.
+  `shell.machineManager` of `~/.codev/config.json`, else `shell.architect`, else the default.
   On every launch Tower writes its role there, which opens with what Codev is, and the
   package's `afx` and `codev` skills (`.claude/skills/`, `.codex/skills/`). A skill missing
   from the package fails the launch with the reason.
-- Tower starts it when Tower starts, unless `siteManager.enabled` is `false`; Tower restarts it
+- Tower starts it when Tower starts, unless `machineManager.enabled` is `false`; Tower restarts it
   when it exits, and reconnects it, conversation and all, after a Tower restart.
+- Before Codev 4.0.1 these settings were `siteManager.*`, `shell.siteManager` and
+  `shell.siteManagerHarness`. The old names are not read: Tower refuses to start while
+  `~/.codev/config.json` has one, naming it and its new name, and `codev doctor` reports it. A role
+  override still named `~/.codev/roles/site-manager.md` is reported and not read.
 - Its address is `manager`: `afx send manager "…"` from any agent on the Tower. It writes to
   others with a workspace-qualified address (`<workspace>:architect`). In its terminal,
   `afx whoami` reports type `site-manager`.
@@ -1040,7 +1044,7 @@ Sends text to a builder's terminal. Useful for:
     composer at all — the one hold class that does NOT clear on its own);
   - `no-profile` — the target app has no render-gate classifier profile (only `claude`, `codex`, and `agy` are modeled),
     or Tower cannot tell which app it is: an agent started through a wrapper script is identified by the
-    harness its config names (`shell.architectHarness`, `shell.builderHarness`, `shell.siteManagerHarness`).
+    harness its config names (`shell.architectHarness`, `shell.builderHarness`, `shell.machineManagerHarness`).
     Mail already held this way delivers once the setting is added, with no restart; `codev doctor`
     reports a configured command it cannot identify;
   - `no-live-pty` — the recipient agent has no live terminal right now (it delivers when the agent respawns — rows address agents, not PTYs).

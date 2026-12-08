@@ -16,7 +16,7 @@
  *   is not a ready prompt. Its terminal often shows the harness's folder-trust or sign-in
  *   prompt.
  * - `stopped`: not running: Tower has not started it yet, or a person stopped it.
- * - `off`: turned off by configuration (`siteManager.enabled: false`), or by the test switch.
+ * - `off`: turned off by configuration (`machineManager.enabled: false`), or by the test switch.
  * - `failed`: it could not start, or its terminal ended and was not restarted.
  */
 export type MachineManagerStateName = 'starting' | 'running' | 'not-ready' | 'stopped' | 'off' | 'failed';

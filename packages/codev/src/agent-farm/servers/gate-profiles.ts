@@ -256,7 +256,7 @@ export type ConfiguredAgentKind = 'architect' | 'builder' | 'site-manager';
 export const HARNESS_SETTING: Record<ConfiguredAgentKind, { key: string; file: string }> = {
   architect: { key: 'shell.architectHarness', file: '.codev/config.json' },
   builder: { key: 'shell.builderHarness', file: '.codev/config.json' },
-  'site-manager': { key: 'shell.siteManagerHarness', file: '~/.codev/config.json' },
+  'site-manager': { key: 'shell.machineManagerHarness', file: '~/.codev/config.json' },
 };
 
 /**
@@ -266,7 +266,7 @@ export const HARNESS_SETTING: Record<ConfiguredAgentKind, { key: string; file: s
  */
 export function configuredHarnessIn(config: Pick<CodevConfig, 'shell'>, kind: ConfiguredAgentKind): string | null {
   const shell = config.shell;
-  if (kind === 'site-manager') return shell?.siteManagerHarness ?? shell?.architectHarness ?? null;
+  if (kind === 'site-manager') return shell?.machineManagerHarness ?? shell?.architectHarness ?? null;
   return (kind === 'architect' ? shell?.architectHarness : shell?.builderHarness) ?? null;
 }
 

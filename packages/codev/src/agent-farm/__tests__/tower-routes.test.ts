@@ -3097,13 +3097,13 @@ describe('tower-routes', () => {
         }
 
         it('a Machine Manager that is off is refused with why and the remedy, sent now or with a delay, and nothing is held', async () => {
-          machineManagerWithoutTerminal('off', 'siteManager.enabled is false');
+          machineManagerWithoutTerminal('off', 'machineManager.enabled is false');
           try {
             for (const extra of [{}, { options: { deliverAfter: 30 } }]) {
               const { status, body } = await send('manager', 'architect:main', extra);
               expect(status, JSON.stringify(extra)).toBe(404);
               expect(body.error).toBe('NOT_FOUND');
-              expect(body.message).toContain('is off on this Tower (siteManager.enabled is false)');
+              expect(body.message).toContain('is off on this Tower (machineManager.enabled is false)');
               expect(body.message).toContain('afx manager start');
             }
             expect(allRows()).toHaveLength(0);

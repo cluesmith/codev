@@ -19,6 +19,7 @@ import { getFrameworkCacheDir as _getFrameworkCacheDir } from './skeleton.js';
 import { defaultInteractiveShell } from './platform.js';
 import { validateCustomHarnessConfig } from '../agent-farm/utils/harness.js';
 import { PEER_MIN_RETENTION_DAYS } from '../agent-farm/peer/store.js';
+import { findRetiredSettings, retiredSettingsMessage } from './retired-names.js';
 import {
   validateConsultModels,
   validateReasoningEffort,
@@ -49,22 +50,22 @@ export interface CodevConfig {
      * The Machine Manager's command (Spec 2041). Read from the machine config only
      * ({@link loadMachineConfig}); unset, it falls back to `architect`, then the default.
      */
-    siteManager?: string | string[];
+    machineManager?: string | string[];
     /** The Machine Manager's harness: unset, `architectHarness`, then detection from its command. */
-    siteManagerHarness?: string;
+    machineManagerHarness?: string;
   };
   /**
    * The Machine Manager (Spec 2041). Machine-level, like `mailbox`: read from
    * `~/.codev/config.json` through {@link loadMachineConfig}, never from a project.
    */
-  siteManager?: {
+  machineManager?: {
     /** Start the Machine Manager with Tower. Default true. */
     enabled?: boolean;
     /** Where `afx workspace setup` clones a repository when it is given no directory. */
     workspacesDir?: string;
   };
   /**
-   * Tower (Spec 2093). Machine-level, like `siteManager`: read from `~/.codev/config.json` through
+   * Tower (Spec 2093). Machine-level, like `machineManager`: read from `~/.codev/config.json` through
    * {@link loadMachineConfig}, never from a project.
    */
   tower?: {
@@ -551,13 +552,26 @@ function loadMachineLayers(): CodevConfig {
   return merged;
 }
 
+/** The files {@link loadMachineLayers} reads, in its order: the framework cache's, then the user's global file. */
+export function machineConfigFiles(): string[] {
+  const files: string[] = [];
+  const cacheDir = _getFrameworkCacheDir();
+  if (cacheDir) files.push(resolve(cacheDir, 'config.json'));
+  files.push(resolve(homedir(), '.codev', 'config.json'));
+  return files;
+}
+
 /**
  * The machine's config (Spec 2041): defaults, the framework cache and `~/.codev/config.json`,
  * with no project or project-local layer, since what reads it (the Machine Manager) belongs to no
  * project. Validates what a machine-level reader uses: custom harness definitions and the
- * `siteManager` and `tower` sections. A malformed value throws, naming the key.
+ * `machineManager` and `tower` sections. A malformed value throws, naming the key, and so does a
+ * Machine Manager setting under its old name (`siteManager`, Issue #2126).
  */
 export function loadMachineConfig(): CodevConfig {
+  // Issue #2126: the Machine Manager's settings were renamed in 4.0.1. An old name is refused, never read.
+  const retired = findRetiredSettings(machineConfigFiles());
+  if (retired.length > 0) throw new Error(retiredSettingsMessage(retired, 'Codev will not read the machine config'));
   const merged = loadMachineLayers();
   if (merged.harness) {
     for (const [name, def] of Object.entries(merged.harness)) {
@@ -589,27 +603,27 @@ function validateTowerConfig(config: CodevConfig): void {
 }
 
 function validateMachineManagerConfig(config: CodevConfig): void {
-  const section: unknown = config.siteManager;
+  const section: unknown = config.machineManager;
   if (section !== undefined) {
     if (!isPlainObject(section)) {
-      throw new Error(`siteManager in ~/.codev/config.json must be an object, got ${JSON.stringify(section)}`);
+      throw new Error(`machineManager in ~/.codev/config.json must be an object, got ${JSON.stringify(section)}`);
     }
     if (section.enabled !== undefined && typeof section.enabled !== 'boolean') {
-      throw new Error(`siteManager.enabled in ~/.codev/config.json must be true or false, got ${JSON.stringify(section.enabled)}`);
+      throw new Error(`machineManager.enabled in ~/.codev/config.json must be true or false, got ${JSON.stringify(section.enabled)}`);
     }
     if (section.workspacesDir !== undefined && (typeof section.workspacesDir !== 'string' || section.workspacesDir === '')) {
-      throw new Error(`siteManager.workspacesDir in ~/.codev/config.json must be a directory path, got ${JSON.stringify(section.workspacesDir)}`);
+      throw new Error(`machineManager.workspacesDir in ~/.codev/config.json must be a directory path, got ${JSON.stringify(section.workspacesDir)}`);
     }
   }
   const shell = config.shell ?? {};
-  const command: unknown = shell.siteManager;
+  const command: unknown = shell.machineManager;
   const commandIsValid = typeof command === 'string'
     || (Array.isArray(command) && command.every((part) => typeof part === 'string'));
   if (command !== undefined && !commandIsValid) {
-    throw new Error(`shell.siteManager in ~/.codev/config.json must be a command string or an array of strings, got ${JSON.stringify(command)}`);
+    throw new Error(`shell.machineManager in ~/.codev/config.json must be a command string or an array of strings, got ${JSON.stringify(command)}`);
   }
-  if (shell.siteManagerHarness !== undefined && typeof shell.siteManagerHarness !== 'string') {
-    throw new Error(`shell.siteManagerHarness in ~/.codev/config.json must be a harness name, got ${JSON.stringify(shell.siteManagerHarness)}`);
+  if (shell.machineManagerHarness !== undefined && typeof shell.machineManagerHarness !== 'string') {
+    throw new Error(`shell.machineManagerHarness in ~/.codev/config.json must be a harness name, got ${JSON.stringify(shell.machineManagerHarness)}`);
   }
 }
 

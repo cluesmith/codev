@@ -114,7 +114,7 @@ describe('what the launch does with that verdict (test 15b)', () => {
   const store = path.join(homeDir, '.claude', 'projects', encodeClaudeProjectDir(smHome));
   fs.mkdirSync(store, { recursive: true });
   fs.writeFileSync(path.join(store, `${SID}.jsonl`), '{}\n');
-  const shell = resolveMachineManagerShell({ shell: { siteManager: 'claude' } });
+  const shell = resolveMachineManagerShell({ shell: { machineManager: 'claude' } });
   const role = { content: 'ROLE', file: path.join(smHome, '.machine-manager-role.md') };
 
   it('reclaimed (no foreign holder): resumes the stored conversation', () => {

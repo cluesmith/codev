@@ -354,7 +354,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     const offPage = await page.context().newPage();
     await openTower(offPage, OFF.url);
     const offPane = offPage.getByRole('region', { name: 'Machine Manager' });
-    await expect(paneStatus(offPage)).toHaveText(/^Off: turned off in ~\/\.codev\/config\.json \(siteManager\.enabled: false\)/);
+    await expect(paneStatus(offPage)).toHaveText(/^Off: turned off in ~\/\.codev\/config\.json \(machineManager\.enabled: false\)/);
     await expect(paneControls(offPage)).toHaveText(['Start for this session']);
     await expectRightPaneWorks(offPage, []);
     await screenshot(offPage, 'state-off');

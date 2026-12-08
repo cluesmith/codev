@@ -9,7 +9,7 @@
  *   (the architect's ruling for #1858) or for a harness with no screen profile.
  * - Controls (test 4b): start, stop and restart are idempotent and serialised (concurrent
  *   starts make one Machine Manager); stop keeps the identity record; a person's start overrides
- *   `siteManager.enabled: false` for the session but never the test switch (test 4's
+ *   `machineManager.enabled: false` for the session but never the test switch (test 4's
  *   start-when-off half); a start that fails says why.
  */
 
@@ -457,17 +457,17 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
   });
 
   it("configured off: Tower's start leaves it off; a person's start starts it for the session, config unchanged", async () => {
-    writeMachineConfig({ siteManager: { enabled: false } });
+    writeMachineConfig({ machineManager: { enabled: false } });
 
     await startMachineManager();
     expect(getMachineManagerStatus()).toMatchObject({ state: 'off', harness: null, terminalId: null });
-    expect(getMachineManagerStatus().reason).toContain('siteManager.enabled: false');
+    expect(getMachineManagerStatus().reason).toContain('machineManager.enabled: false');
     expect(shellper.createSession).not.toHaveBeenCalled();
 
     const started = await machineManagerAction('start');
     expect(started.changed).toBe(true);
     expect(started.siteManager.terminalId).not.toBeNull();
-    expect(JSON.parse(fs.readFileSync(path.join(root, 'home', '.codev', 'config.json'), 'utf8'))).toEqual({ siteManager: { enabled: false } });
+    expect(JSON.parse(fs.readFileSync(path.join(root, 'home', '.codev', 'config.json'), 'utf8'))).toEqual({ machineManager: { enabled: false } });
 
     // A restart in the same session keeps it on.
     const restarted = await machineManagerAction('restart');

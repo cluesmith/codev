@@ -131,7 +131,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
 
   const state = () => tower.json<MachineManagerState>('/api/site-manager');
   const afx = (...args: string[]) => runAfx(tower, [...args, '-p', String(tower.port)]);
-  const configOff = JSON.stringify({ siteManager: { enabled: false } });
+  const configOff = JSON.stringify({ machineManager: { enabled: false } });
 
   async function waitForState(check: (sm: MachineManagerState) => boolean, timeoutMs: number, what: string): Promise<MachineManagerState> {
     await tower.waitUntil(async () => check(await state()), timeoutMs, what);
@@ -164,7 +164,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     // Tower decides once boot is over, which can be just after /api/status first answers.
     const off = await waitForState((sm) => sm.state !== 'stopped', 15_000, "Tower's own start to decide");
     expect(off).toMatchObject({ state: 'off', terminalId: null, harness: null, address: 'manager' });
-    expect(off.reason).toContain('siteManager.enabled: false');
+    expect(off.reason).toContain('machineManager.enabled: false');
     expect(tower.machineManagerRows()).toEqual([]);
 
     const status = await afx('manager', 'status');

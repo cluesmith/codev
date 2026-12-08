@@ -418,8 +418,8 @@ not verdicts. A figure that cannot be read says why.
 ## afx manager
 
 The **Machine Manager** is this machine's own agent: one per Tower, in no workspace, running in
-`~/.agent-farm/site-manager/` on the harness in `shell.siteManager` (else `shell.architect`) of
-`~/.codev/config.json`. Tower starts it when Tower starts, unless `siteManager.enabled` is false.
+`~/.agent-farm/site-manager/` on the harness in `shell.machineManager` (else `shell.architect`) of
+`~/.codev/config.json`. Tower starts it when Tower starts, unless `machineManager.enabled` is false.
 On every launch Tower writes its role and the `afx` and `codev` skills into that directory.
 It sets up and tears down workspaces, watches what they share, keeps Codev and the harnesses fit,
 and answers questions about the machine. Reach it with `afx send manager "…"`.
@@ -516,7 +516,7 @@ afx workspace remove <workspace> --yes      # Delete the directory, then Tower's
 **`afx workspace setup <repo> [<dir>]`** clones, then launches (a repository without `codev/`
 is adopted). `<repo>` must be `https://…`, `ssh://…`, `user@host:path` or an absolute local
 path; anything else (`ext::…` and every `<transport>::` form, other schemes, a leading `-`) is
-refused before git runs. Without `<dir>` it clones into `siteManager.workspacesDir/<repo name>`
+refused before git runs. Without `<dir>` it clones into `machineManager.workspacesDir/<repo name>`
 from `~/.codev/config.json`. The destination must not exist. A failed clone leaves nothing; a
 clone that fails to launch stays, and the error names the path to retry with
 `cd <path> && afx workspace start`. Takes `-p, --port`.

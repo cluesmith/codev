@@ -134,9 +134,9 @@ export function configuredMailNotices(workspace: CodevConfig, machine: CodevConf
     scriptHarness: () => harnessInvokedIn(builder),
     configuredHarness: () => configuredHarnessIn(workspace, 'builder'),
   }, `"${commandOf(builder, 'claude')}"`));
-  if (machine.siteManager?.enabled !== false) {
+  if (machine.machineManager?.enabled !== false) {
     notices.push(heldMailNotice('site-manager', 'the Machine Manager', {
-      command: commandOf(machine.shell?.siteManager ?? machine.shell?.architect, 'claude'),
+      command: commandOf(machine.shell?.machineManager ?? machine.shell?.architect, 'claude'),
       scriptHarness: () => null,
       configuredHarness: () => configuredHarnessIn(machine, 'site-manager'),
     }));

@@ -92,6 +92,8 @@ import { DEFAULT_TOWER_PORT, AGENT_FARM_DIR } from '../lib/tower-client.js';
 import { validateHost, getExpectedKey, selectWsSubprotocol } from '../utils/server-utils.js';
 import { version } from '../../version.js';
 import { isWindows } from '../../lib/platform.js';
+import { machineConfigFiles } from '../../lib/config.js';
+import { findRetiredRoleOverride, findRetiredSettings, retiredRoleMessage, retiredSettingsMessage } from '../../lib/retired-names.js';
 import { WindowsJobHelper, getTowerJobHelper, setTowerJobHelper } from '../../lib/platform/windows/job-objects.js';
 import { sessionJobNamesToCheck, towerBootSessionWarning, towerSessionJobRefusal } from '../commands/windows/tower-lifecycle.js';
 
@@ -533,6 +535,22 @@ function whenBootComplete(timeoutMs: number): Promise<boolean> {
     bootWaiters.push(release);
   });
 }
+
+// ============================================================================
+// The Machine Manager's old names (Issue #2126)
+// ============================================================================
+//
+// Codev 4.0.1 renamed the Site Manager's settings to the Machine Manager's and reads only the new
+// names. A machine config that still has an old one is refused here, before the port binds or
+// anything is touched, naming the file, the old name and the new; `afx tower start` prints it.
+// An override of the role under its old name is not read, and is reported.
+const retiredSettings = findRetiredSettings(machineConfigFiles());
+if (retiredSettings.length > 0) {
+  log('ERROR', retiredSettingsMessage(retiredSettings, 'Tower will not start'));
+  process.exit(1);
+}
+const retiredRole = findRetiredRoleOverride();
+if (retiredRole !== null) log('WARN', retiredRoleMessage(retiredRole));
 
 // ============================================================================
 // Create server — delegates all HTTP handling to tower-routes.ts

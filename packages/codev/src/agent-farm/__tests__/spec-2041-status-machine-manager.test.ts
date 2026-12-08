@@ -105,7 +105,7 @@ describe('Spec 2041 — `afx status` shows the Machine Manager under the Tower',
   });
 
   it('off: the reason says how it was turned off', async () => {
-    const reason = 'turned off in ~/.codev/config.json (siteManager.enabled: false)';
+    const reason = 'turned off in ~/.codev/config.json (machineManager.enabled: false)';
     mockGetMachineManager.mockResolvedValue({ ok: true, siteManager: siteManager({ state: 'off', harness: null, terminalId: null, reason }) });
     expect(await machineManagerLines()).toEqual({ line: 'off', reason });
   });

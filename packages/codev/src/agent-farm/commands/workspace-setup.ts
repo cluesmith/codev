@@ -11,7 +11,7 @@
  * and with git's protocols restricted to those transports. No refusal or error repeats the
  * source, which can carry a credential.
  *
- * The destination is `<dir>`, else `<siteManager.workspacesDir>/<repository name>` from the
+ * The destination is `<dir>`, else `<machineManager.workspacesDir>/<repository name>` from the
  * machine config. It must not exist at all, so the command only ever removes what it created.
  * A failed clone removes the destination and registers nothing. A clone that fails to launch is
  * left where it is, and the command fails naming the path and the launch error.
@@ -128,7 +128,7 @@ export interface DestinationInput {
   dir?: string;
   /** The accepted source's path part. */
   repoPath: string;
-  /** `siteManager.workspacesDir` from the machine config, if set. */
+  /** `machineManager.workspacesDir` from the machine config, if set. */
   workspacesDir?: string;
   /** What a relative `<dir>` is resolved against. */
   cwd: string;
@@ -144,11 +144,11 @@ export function resolveDestination(input: DestinationInput): DestinationCheck {
     destination = path.resolve(input.cwd, expandHomePath(input.dir));
   } else {
     if (input.workspacesDir === undefined) {
-      return refuse('no <dir> was given and siteManager.workspacesDir is not set in ~/.codev/config.json: pass a directory, or set siteManager.workspacesDir');
+      return refuse('no <dir> was given and machineManager.workspacesDir is not set in ~/.codev/config.json: pass a directory, or set machineManager.workspacesDir');
     }
     const base = expandHomePath(input.workspacesDir);
     if (!path.isAbsolute(base)) {
-      return refuse(`siteManager.workspacesDir in ~/.codev/config.json must be an absolute path, got ${JSON.stringify(input.workspacesDir)}`);
+      return refuse(`machineManager.workspacesDir in ~/.codev/config.json must be an absolute path, got ${JSON.stringify(input.workspacesDir)}`);
     }
     const name = repositoryName(input.repoPath);
     if (!isSafeComponent(name)) {
@@ -157,7 +157,7 @@ export function resolveDestination(input: DestinationInput): DestinationCheck {
     destination = path.resolve(base, name);
     // Inside workspacesDir, as its direct child.
     if (path.relative(path.resolve(base), destination) !== name) {
-      return refuse(`the repository's name (${JSON.stringify(name)}) resolves outside siteManager.workspacesDir: pass <dir>`);
+      return refuse(`the repository's name (${JSON.stringify(name)}) resolves outside machineManager.workspacesDir: pass <dir>`);
     }
   }
 
@@ -232,7 +232,7 @@ export interface WorkspaceSetupOptions {
 export interface WorkspaceSetupDeps {
   /** Launch the workspace in Tower. Default: Tower's activate route, as `afx workspace start`. */
   launch?: (workspacePath: string) => Promise<LaunchResult>;
-  /** `siteManager.workspacesDir`. Default: read from the machine config. */
+  /** `machineManager.workspacesDir`. Default: read from the machine config. */
   workspacesDir?: () => string | undefined;
   cwd?: string;
 }
@@ -242,7 +242,7 @@ export async function workspaceSetup(options: WorkspaceSetupOptions, deps: Works
   const source = checkSource(options.repo);
   if (!source.ok) throw new Error(`Refused: ${source.reason}`);
 
-  const workspacesDir = deps.workspacesDir ?? (() => loadMachineConfig().siteManager?.workspacesDir);
+  const workspacesDir = deps.workspacesDir ?? (() => loadMachineConfig().machineManager?.workspacesDir);
   const destination = resolveDestination({
     dir: options.dir,
     repoPath: source.repoPath,

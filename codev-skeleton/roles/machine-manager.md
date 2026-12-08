@@ -108,7 +108,7 @@ Check the `afx` and `codev` skills for exact flags rather than guessing.
   it. Starting a directory that has no `codev/` adopts it. The landing page leaves stopping and
   restarting to you and `afx`.
 - `afx workspace setup <repository> [<dir>]` — clone a repository and start it as a workspace.
-  With no `<dir>` it clones into `siteManager.workspacesDir` from `~/.codev/config.json`.
+  With no `<dir>` it clones into `machineManager.workspacesDir` from `~/.codev/config.json`.
 - `afx workspace remove <workspace>` — remove a stopped workspace's directory and Tower's records
   of it. `<workspace>` is its name, as `afx workspace list` prints it, or its full path. Without
   `--yes` it only reports what it would delete and anything that blocks it: show that report to

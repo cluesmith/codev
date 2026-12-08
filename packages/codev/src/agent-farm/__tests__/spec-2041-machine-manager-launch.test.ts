@@ -113,7 +113,7 @@ type Row = {
 /** Every built-in harness, as a Machine Manager configured for it is launched. */
 const BUILTIN_ROWS: Record<string, Row> = {
   claude: {
-    config: { shell: { siteManager: 'claude' } },
+    config: { shell: { machineManager: 'claude' } },
     expect: ({ command, launch }) => {
       expect(command).toBe('claude');
       expect(launch.sessionId).toMatch(/^[0-9a-f-]{36}$/);
@@ -123,7 +123,7 @@ const BUILTIN_ROWS: Record<string, Row> = {
     },
   },
   codex: {
-    config: { shell: { siteManager: 'codex' } },
+    config: { shell: { machineManager: 'codex' } },
     expect: ({ command, launch, roleFile }) => {
       expect(command).toBe('codex');
       expect(launch.sessionId).toBeNull();
@@ -133,7 +133,7 @@ const BUILTIN_ROWS: Record<string, Row> = {
     },
   },
   opencode: {
-    config: { shell: { siteManager: 'opencode' } },
+    config: { shell: { machineManager: 'opencode' } },
     expect: ({ command, launch }) => {
       expect(command).toBe('opencode');
       expect(launch.sessionId).toBeNull();
@@ -190,7 +190,7 @@ describe('the Machine Manager launch, for every harness', () => {
   }
 
   it('every launch refreshes the skills: an edited or stale copy is replaced by the package\'s', () => {
-    const shell = resolveMachineManagerShell({ shell: { siteManager: 'claude' } });
+    const shell = resolveMachineManagerShell({ shell: { machineManager: 'claude' } });
     buildLaunch(shell);
     const copy = path.join(smHome, skillRelDir('claude', 'afx'), 'SKILL.md');
     fs.writeFileSync(copy, 'EDITED');
@@ -200,14 +200,14 @@ describe('the Machine Manager launch, for every harness', () => {
 
   it('a skill missing from the package stops the launch with the reason, and no skill is copied', () => {
     fs.rmSync(path.join(skeleton, skillRelDir('codex', 'codev')), { recursive: true });
-    const shell = resolveMachineManagerShell({ shell: { siteManager: 'claude' } });
+    const shell = resolveMachineManagerShell({ shell: { machineManager: 'claude' } });
     expect(() => buildLaunch(shell)).toThrow("the Machine Manager's codev skill (.codex/skills/codev/SKILL.md) was not found in the installed package");
     expect(homeSkills()).toEqual({ claude: [], codex: [] });
   });
 
   it('a custom harness from the machine config: its role arguments, after the configured flags', () => {
     const shell = resolveMachineManagerShell({
-      shell: { siteManager: 'mytool --quiet', siteManagerHarness: 'mytool' },
+      shell: { machineManager: 'mytool --quiet', machineManagerHarness: 'mytool' },
       harness: { mytool: { roleArgs: ['--system-file', '${ROLE_FILE}'], roleScriptFragment: '' } },
     });
     const { command, launch, roleFile } = buildLaunch(shell);
@@ -229,7 +229,7 @@ describe('the Machine Manager launch, for every harness', () => {
       caught = err as Error;
     }
     expect(caught?.message).toMatch(/^the Machine Manager cannot run on the xtool harness, which has no way to take its role/);
-    expect(caught?.message).toContain('shell.siteManagerHarness');
+    expect(caught?.message).toContain('shell.machineManagerHarness');
     expect(caught?.message).not.toMatch(/architect|builder/);
     expect((caught?.cause as Error).message).toMatch(/not as an architect shell/);
   });
@@ -238,11 +238,11 @@ describe('the Machine Manager launch, for every harness', () => {
 describe('OpenCode: role files in the Machine Manager\'s home only', () => {
   it('a person\'s opencode.json in the home keeps its keys and instructions, with the role added', () => {
     fs.writeFileSync(path.join(smHome, 'opencode.json'), JSON.stringify({ model: 'local/x', instructions: ['notes.md'] }));
-    buildLaunch(resolveMachineManagerShell({ shell: { siteManager: 'opencode' } }));
+    buildLaunch(resolveMachineManagerShell({ shell: { machineManager: 'opencode' } }));
     expect(JSON.parse(fs.readFileSync(path.join(smHome, 'opencode.json'), 'utf-8')))
       .toEqual({ model: 'local/x', instructions: ['notes.md', MACHINE_MANAGER_ROLE_FILE] });
     // A second launch adds nothing twice.
-    buildLaunch(resolveMachineManagerShell({ shell: { siteManager: 'opencode' } }));
+    buildLaunch(resolveMachineManagerShell({ shell: { machineManager: 'opencode' } }));
     expect(JSON.parse(fs.readFileSync(path.join(smHome, 'opencode.json'), 'utf-8')).instructions)
       .toEqual(['notes.md', MACHINE_MANAGER_ROLE_FILE]);
   });
@@ -251,7 +251,7 @@ describe('OpenCode: role files in the Machine Manager\'s home only', () => {
     const file = path.join(smHome, 'opencode.json');
     for (const bad of ['{ not json', '[1, 2]']) {
       fs.writeFileSync(file, bad);
-      expect(() => buildLaunch(resolveMachineManagerShell({ shell: { siteManager: 'opencode' } }))).toThrow(file);
+      expect(() => buildLaunch(resolveMachineManagerShell({ shell: { machineManager: 'opencode' } }))).toThrow(file);
       expect(fs.readFileSync(file, 'utf-8')).toBe(bad);
     }
   });

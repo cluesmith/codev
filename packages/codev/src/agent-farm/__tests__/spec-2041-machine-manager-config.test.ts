@@ -1,10 +1,10 @@
 /**
  * Spec 2041 (plan phase 3): the Machine Manager's configuration, role and environment.
  *
- * - Its command and harness come from the machine config only: `shell.siteManager` →
- *   `shell.architect` → the default, and `shell.siteManagerHarness` → `shell.architectHarness`
+ * - Its command and harness come from the machine config only: `shell.machineManager` →
+ *   `shell.architect` → the default, and `shell.machineManagerHarness` → `shell.architectHarness`
  *   → detection from the command. A project's or a workspace-local config changes nothing.
- * - `siteManager.enabled: false` and the test switch keep it off; a test-runner Tower never
+ * - `machineManager.enabled: false` and the test switch keep it off; a test-runner Tower never
  *   starts a real harness.
  * - Its role resolves from `~/.codev/roles/` then the package skeleton, never a workspace, and
  *   is written into its home.
@@ -73,35 +73,35 @@ afterEach(() => {
 });
 
 describe('command and harness fallback chains', () => {
-  it('shell.siteManager wins over shell.architect', () => {
-    const shell = resolveMachineManagerShell({ shell: { siteManager: 'codex --full-auto', architect: 'claude' } });
+  it('shell.machineManager wins over shell.architect', () => {
+    const shell = resolveMachineManagerShell({ shell: { machineManager: 'codex --full-auto', architect: 'claude' } });
     expect(shell.command).toBe('codex --full-auto');
     expect(shell.harnessName).toBe('codex');
   });
 
-  it('without shell.siteManager it takes shell.architect, then the default', () => {
+  it('without shell.machineManager it takes shell.architect, then the default', () => {
     expect(resolveMachineManagerShell({ shell: { architect: 'opencode' } })).toMatchObject({ command: 'opencode', harnessName: 'opencode' });
     expect(resolveMachineManagerShell({})).toMatchObject({ command: 'claude', harnessName: 'claude' });
   });
 
   it('an array command is joined, as for architects', () => {
-    expect(resolveMachineManagerShell({ shell: { siteManager: ['codex', '--full-auto'] } }).command).toBe('codex --full-auto');
+    expect(resolveMachineManagerShell({ shell: { machineManager: ['codex', '--full-auto'] } }).command).toBe('codex --full-auto');
   });
 
-  it('harness: shell.siteManagerHarness, then shell.architectHarness, then detection, then claude', () => {
-    expect(resolveMachineManagerShell({ shell: { siteManager: 'mytool', siteManagerHarness: 'codex', architectHarness: 'opencode' } }).harnessName).toBe('codex');
-    expect(resolveMachineManagerShell({ shell: { siteManager: 'mytool', architectHarness: 'opencode' } }).harnessName).toBe('opencode');
-    expect(resolveMachineManagerShell({ shell: { siteManager: '/opt/bin/codex' } }).harnessName).toBe('codex');
-    expect(resolveMachineManagerShell({ shell: { siteManager: 'mytool' } }).harnessName).toBe('claude');
+  it('harness: shell.machineManagerHarness, then shell.architectHarness, then detection, then claude', () => {
+    expect(resolveMachineManagerShell({ shell: { machineManager: 'mytool', machineManagerHarness: 'codex', architectHarness: 'opencode' } }).harnessName).toBe('codex');
+    expect(resolveMachineManagerShell({ shell: { machineManager: 'mytool', architectHarness: 'opencode' } }).harnessName).toBe('opencode');
+    expect(resolveMachineManagerShell({ shell: { machineManager: '/opt/bin/codex' } }).harnessName).toBe('codex');
+    expect(resolveMachineManagerShell({ shell: { machineManager: 'mytool' } }).harnessName).toBe('claude');
   });
 
   it('a retired harness fails closed, as for architects (#1338)', () => {
-    expect(() => resolveMachineManagerShell({ shell: { siteManagerHarness: 'gemini' } })).toThrow(RetiredHarnessError);
-    expect(() => resolveMachineManagerShell({ shell: { siteManager: 'gemini' } })).toThrow(RetiredHarnessError);
+    expect(() => resolveMachineManagerShell({ shell: { machineManagerHarness: 'gemini' } })).toThrow(RetiredHarnessError);
+    expect(() => resolveMachineManagerShell({ shell: { machineManager: 'gemini' } })).toThrow(RetiredHarnessError);
   });
 
   it('the test stub replaces the command only; the harness is detected from the stub', () => {
-    const shell = resolveMachineManagerShell({ shell: { siteManager: 'codex' } }, 'node /opt/stub/stub.mjs');
+    const shell = resolveMachineManagerShell({ shell: { machineManager: 'codex' } }, 'node /opt/stub/stub.mjs');
     expect(shell.command).toBe('node /opt/stub/stub.mjs');
     expect(shell.harnessName).toBe('claude');
   });
@@ -110,13 +110,13 @@ describe('command and harness fallback chains', () => {
 describe('machine config only', () => {
   beforeEach(() => {
     // A project config and a workspace-local config that try to choose the Machine Manager.
-    const projectChoice = { shell: { siteManager: 'opencode', architect: 'opencode', siteManagerHarness: 'opencode' }, siteManager: { enabled: false } };
+    const projectChoice = { shell: { machineManager: 'opencode', architect: 'opencode', machineManagerHarness: 'opencode' }, machineManager: { enabled: false } };
     writeJson(path.join(project, '.codev', 'config.json'), projectChoice);
     writeJson(path.join(project, '.codev', 'config.local.json'), projectChoice);
   });
 
   it('reads ~/.codev/config.json, and neither project layer', () => {
-    writeMachineConfig({ shell: { siteManager: 'codex' } });
+    writeMachineConfig({ shell: { machineManager: 'codex' } });
     const shell = resolveMachineManagerShell(loadMachineConfig());
     expect(shell).toMatchObject({ command: 'codex', harnessName: 'codex' });
   });
@@ -132,13 +132,13 @@ describe('machine config only', () => {
     expect(resolveMachineManagerShell(loadMachineConfig()).command).toBe('codex');
   });
 
-  it('rejects a malformed siteManager section, naming the key', () => {
-    writeMachineConfig({ siteManager: { enabled: 'yes' } });
-    expect(() => loadMachineConfig()).toThrow(/siteManager\.enabled/);
-    writeMachineConfig({ siteManager: { workspacesDir: 3 } });
-    expect(() => loadMachineConfig()).toThrow(/siteManager\.workspacesDir/);
-    writeMachineConfig({ shell: { siteManager: 7 } });
-    expect(() => loadMachineConfig()).toThrow(/shell\.siteManager/);
+  it('rejects a malformed machineManager section, naming the key', () => {
+    writeMachineConfig({ machineManager: { enabled: 'yes' } });
+    expect(() => loadMachineConfig()).toThrow(/machineManager\.enabled/);
+    writeMachineConfig({ machineManager: { workspacesDir: 3 } });
+    expect(() => loadMachineConfig()).toThrow(/machineManager\.workspacesDir/);
+    writeMachineConfig({ shell: { machineManager: 7 } });
+    expect(() => loadMachineConfig()).toThrow(/shell\.machineManager/);
   });
 
   // Spec 2093 (R7f): Tower's quota setting is machine-level too.
@@ -160,7 +160,7 @@ describe('machine config only', () => {
 
 describe('enabled, off, and the test switch', () => {
   it('the test switch keeps it off whatever the config says', () => {
-    writeMachineConfig({ siteManager: { enabled: true } });
+    writeMachineConfig({ machineManager: { enabled: true } });
     const settings = resolveMachineManagerSettings({ CODEV_TOWER_SITE_MANAGER: 'off', CODEV_TOWER_SITE_MANAGER_COMMAND: 'node stub.mjs' });
     expect(settings).toEqual({ enabled: false, reason: expect.stringContaining('CODEV_TOWER_SITE_MANAGER=off') });
   });
@@ -169,10 +169,10 @@ describe('enabled, off, and the test switch', () => {
     expect(() => resolveMachineManagerSettings({ CODEV_TOWER_SITE_MANAGER: 'on' })).toThrow(/must be "off" or unset/);
   });
 
-  it('siteManager.enabled: false in the machine config turns it off, and says how to turn it on', () => {
-    writeMachineConfig({ siteManager: { enabled: false } });
+  it('machineManager.enabled: false in the machine config turns it off, and says how to turn it on', () => {
+    writeMachineConfig({ machineManager: { enabled: false } });
     const settings = resolveMachineManagerSettings({ CODEV_TOWER_SITE_MANAGER_COMMAND: 'node stub.mjs' });
-    expect(settings).toEqual({ enabled: false, reason: expect.stringContaining('siteManager.enabled: false') });
+    expect(settings).toEqual({ enabled: false, reason: expect.stringContaining('machineManager.enabled: false') });
   });
 
   it('under a test runner, no stub means no real harness: an error', () => {
@@ -260,7 +260,7 @@ describe('its terminal environment', () => {
 
 describe('a harness without resume', () => {
   it('starts fresh with the role and nothing to persist', () => {
-    const shell = resolveMachineManagerShell({ shell: { siteManager: 'codex' } });
+    const shell = resolveMachineManagerShell({ shell: { machineManager: 'codex' } });
     const smHome = path.join(root, 'sm');
     const launch = resolveMachineManagerLaunch({
       shell, home: smHome, role: { content: 'ROLE', file: path.join(smHome, MACHINE_MANAGER_ROLE_FILE) },

@@ -5,7 +5,7 @@
  *
  * - It runs beside the suites' main Tower, on the next port, in directories of its own inside the
  *   same run folder (`peers-isolation.ts`), so the run's teardown removes them with the rest.
- * - Its home's `~/.codev/config.json` says `siteManager.enabled: false`, so Tower leaves the Machine
+ * - Its home's `~/.codev/config.json` says `machineManager.enabled: false`, so Tower leaves the Machine
  *   Manager off. A person's Start overrides that for the session (the test switch would not).
  * - Its Machine Manager's command is a `claude`-named stub that does not exist until a test installs
  *   it: the first Start fails because the command is not found, and a Start after
@@ -63,7 +63,7 @@ export function prepareOffTower(tower: OffTower): void {
   fs.mkdirSync(path.dirname(tower.command), { recursive: true });
   const config = path.join(tower.dirs.home, '.codev', 'config.json');
   fs.mkdirSync(path.dirname(config), { recursive: true });
-  fs.writeFileSync(config, JSON.stringify({ siteManager: { enabled: false } }));
+  fs.writeFileSync(config, JSON.stringify({ machineManager: { enabled: false } }));
 }
 
 /** Install its Machine Manager's command: the stub, as claude, drawing `screen` when it starts. */
