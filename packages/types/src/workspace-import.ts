@@ -153,6 +153,8 @@ export type ImportRefusalCode =
   | 'NAME_TAKEN'
   /** An answer to a trust offer for a workspace that has no import record. */
   | 'NOT_IMPORTED'
+  /** The request reached Tower through Codev Cloud's tunnel; import is done at this machine. */
+  | 'NOT_OVER_TUNNEL'
   /** Tower failed while writing; the transaction was rolled back, so nothing was written. */
   | 'WRITE_FAILED';
 
@@ -194,7 +196,8 @@ export interface CutoverRequest {
   workspacePath: string;
 }
 
-export type CutoverRefusalCode = 'BAD_REQUEST' | 'NOT_A_COPY' | 'ALREADY_CUT_OVER';
+/** `NOT_OVER_TUNNEL`: the request reached Tower through Codev Cloud's tunnel; cutover is the person's act at this machine. */
+export type CutoverRefusalCode = 'BAD_REQUEST' | 'NOT_A_COPY' | 'ALREADY_CUT_OVER' | 'NOT_OVER_TUNNEL';
 
 export type CutoverResponse =
   | { ok: true; workspacePath: string; cutoverAt: string; source: SourceTower; messagesQueued: number }

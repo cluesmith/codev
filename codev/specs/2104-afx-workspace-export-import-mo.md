@@ -291,6 +291,11 @@ completed at spec-approval from the owner's rulings.
   **Codev never touches the original.** Cutover sends nothing to the original's Tower and changes
   nothing there. *(tests: each refusal; prompt and `--yes`; cron release; the queued messages; the
   printed command; no request to any other Tower)*
+
+  Tower's cutover route and its import route both refuse a request that came through Codev
+  Cloud's tunnel, with `NOT_OVER_TUNNEL` and the same check `afx inbox release` uses: cutover is
+  the person's act at this machine, and import writes rows the local command has just checked
+  against files here *(test, one per route; added at the architect's request, 2026-12-08)*.
 - [ ] **C7** `afx workspace remove` of a **copy** (not cut over) also removes the conversation
   folders its import created (as recorded in `workspace_imports`), listing them in its report before
   deleting; it removes no other conversation folder. Removing a workspace **after** cutover leaves

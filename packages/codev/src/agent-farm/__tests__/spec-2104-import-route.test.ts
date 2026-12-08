@@ -28,6 +28,7 @@ import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { enqueue } from '../db/mailbox.js';
 import { getWorkspaceImport, insertWorkspaceImport } from '../state.js';
 import { getTaskId } from '../servers/tower-cron.js';
+import { TUNNEL_PROXY_HEADER } from '../lib/tunnel-client.js';
 import { answerImportRecords, handleImportRecords, type WorkspaceImportDeps } from '../servers/workspace-import.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
 
@@ -537,10 +538,10 @@ describe.skipIf(onWindows)('Spec 2104 import route: recording the trust offer\'s
 
 describe.skipIf(onWindows)('Spec 2104 import route: the handler', () => {
   /** A request whose body arrives in chunks of `chunkBytes` bytes. */
-  function incoming(body: string, chunkBytes: number): http.IncomingMessage {
+  function incoming(body: string, chunkBytes: number, headers: http.IncomingHttpHeaders = {}): http.IncomingMessage {
     const bytes = Buffer.from(body, 'utf8');
     let at = 0;
-    return new Readable({
+    return Object.assign(new Readable({
       read() {
         if (at >= bytes.length) {
           this.push(null);
@@ -549,7 +550,7 @@ describe.skipIf(onWindows)('Spec 2104 import route: the handler', () => {
         this.push(bytes.subarray(at, at + chunkBytes));
         at += chunkBytes;
       },
-    }) as unknown as http.IncomingMessage;
+    }), { headers }) as unknown as http.IncomingMessage;
   }
 
   function response(): { res: http.ServerResponse; done: Promise<{ status: number; body: ImportRecordsResponse }> } {
@@ -590,6 +591,21 @@ describe.skipIf(onWindows)('Spec 2104 import route: the handler', () => {
     expect(refusalsOf(answer.body)).toEqual([['WRITE_FAILED', 'request']]);
     if (!answer.body.ok) expect(answer.body.refusals[0].message).toContain('disk full');
     expectNothingWritten();
+  });
+
+  it("refuses a request that came through Codev Cloud's tunnel, writing nothing; the same request locally is written", async () => {
+    const folders = placeConversations();
+    const tunnel = { [TUNNEL_PROXY_HEADER]: '1' };
+    const refusal = { ok: false, refusals: [{ code: 'NOT_OVER_TUNNEL', item: 'request', message: "Importing a workspace is done on this Tower's own machine, not through Codev Cloud." }] };
+    for (const body of [request({ conversationFolders: folders }), request({ dryRun: true }), { workspacePath: ws, answerTrust: { at: EXPORTED_AT } }]) {
+      const { res, done } = response();
+      await handleImportRecords(incoming(JSON.stringify(body), 65536, tunnel), res, deps());
+      expect(await done).toEqual({ status: 403, body: refusal });
+    }
+    expectNothingWritten();
+    const { res, done } = response();
+    await handleImportRecords(incoming(JSON.stringify(request({ conversationFolders: folders })), 65536), res, deps());
+    expect((await done).status).toBe(200);
   });
 
   it('answers 400 for a body that is not JSON', async () => {

@@ -13,8 +13,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import type http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import type { AddressBookWorkspace, CutoverRequest, CutoverResponse, WorkspaceCopyOf } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
@@ -56,7 +58,8 @@ vi.mock('node:child_process', async (importOriginal) => ({
 
 const { insertWorkspaceImport, workspaceCopyOf, getWorkspaceImport } = await import('../state.js');
 const { getDb } = await import('../db/index.js');
-const { answerCutover } = await import('../servers/workspace-import.js');
+const { answerCutover, handleCutover } = await import('../servers/workspace-import.js');
+const { TUNNEL_PROXY_HEADER } = await import('../lib/tunnel-client.js');
 const { cutoverMessageText, CUTOVER_SENDER } = await import('../lib/workspace-import/first-message.js');
 const { initCron, shutdownCron, tick } = await import('../servers/tower-cron.js');
 const { workspaceCutover, cutoverQuestion } = await import('../commands/workspace-cutover.js');
@@ -191,6 +194,28 @@ describe('Spec 2104 C6: the cutover route', () => {
     expect(answerCutover({ workspacePath: ws }, routeDeps()).status).toBe(200);
     expect(answerCutover({ workspacePath: ws }, routeDeps()).body).toMatchObject({ ok: false, code: 'ALREADY_CUT_OVER' });
     expect(mailbox()).toHaveLength(1);
+  });
+
+  it("refuses a request that came through Codev Cloud's tunnel, changing nothing; the same request locally cuts over", async () => {
+    importRecord(ws);
+    architect(ws, 'main');
+    /** One POST of `{workspacePath}` to the handler, with these headers. */
+    const post = async (headers: http.IncomingHttpHeaders): Promise<{ status: number; body: CutoverResponse }> => {
+      const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ workspacePath: ws }))]), { headers }) as unknown as http.IncomingMessage;
+      let status = 0;
+      let text = '';
+      const res = { writeHead(code: number) { status = code; return this; }, end(body: string) { text = body; } } as unknown as http.ServerResponse;
+      await handleCutover(req, res, routeDeps());
+      return { status, body: JSON.parse(text) as CutoverResponse };
+    };
+
+    expect(await post({ [TUNNEL_PROXY_HEADER]: '1' })).toEqual({
+      status: 403,
+      body: { ok: false, code: 'NOT_OVER_TUNNEL', message: "Cutting over a copy is done on this Tower's own machine, not through Codev Cloud." },
+    });
+    expect(getWorkspaceImport(ws, db())?.cutoverAt).toBeNull();
+    expect(mailbox()).toEqual([]);
+    expect((await post({})).body).toMatchObject({ ok: true, messagesQueued: 1 });
   });
 
   it("releases the cron hold: the next matching tick runs the workspace's task", async () => {

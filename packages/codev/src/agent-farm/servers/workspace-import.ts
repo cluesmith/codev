@@ -29,6 +29,7 @@ import type http from 'node:http';
 import type Database from 'better-sqlite3';
 import {
   IMPORT_RECORDS_MAX_BODY_BYTES,
+  type CutoverRefusalCode,
   type CutoverResponse,
   type ImportRecordsResponse,
   type ImportRefusal,
@@ -48,6 +49,7 @@ import {
   workspacePathRefusal,
 } from '../lib/workspace-import/validate.js';
 import { knownConversationPaths } from '../lib/workspace-export/conversations.js';
+import { isOverTunnel, notOverTunnelMessage } from '../lib/tunnel-client.js';
 import { printable } from '../lib/unprintable.js';
 import { getRegisteredWorkspaces, getWorkspaceImport, insertWorkspaceImport, setCutover, setTrustAnswered } from '../state.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
@@ -508,7 +510,7 @@ function answerTrustOffer(body: Record<string, unknown>, deps: WorkspaceImportDe
 
 type CutoverAnswer = { status: number; body: CutoverResponse };
 
-function cutoverRefused(status: number, code: 'BAD_REQUEST' | 'NOT_A_COPY' | 'ALREADY_CUT_OVER', message: string): CutoverAnswer {
+function cutoverRefused(status: number, code: CutoverRefusalCode, message: string): CutoverAnswer {
   return { status, body: { ok: false, code, message } };
 }
 
@@ -570,7 +572,10 @@ export function answerCutover(body: unknown, deps: WorkspaceImportDeps): Cutover
   return answer;
 }
 
-/** `POST /api/workspaces/cutover`. */
+/**
+ * `POST /api/workspaces/cutover`. Refused through Codev Cloud's tunnel: declaring the copy the
+ * live one is the person's act at this machine, as releasing a message is.
+ */
 export async function handleCutover(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -578,7 +583,9 @@ export async function handleCutover(
 ): Promise<void> {
   let answer: CutoverAnswer;
   try {
-    answer = answerCutover(await parseJsonBody(req), deps);
+    answer = isOverTunnel(req)
+      ? cutoverRefused(403, 'NOT_OVER_TUNNEL', notOverTunnelMessage('Cutting over a copy'))
+      : answerCutover(await parseJsonBody(req), deps);
   } catch (err) {
     const message = (err as Error).message;
     answer = message === 'Invalid JSON' || message === 'Request body too large'
@@ -609,7 +616,10 @@ export function towerWorkspaceImportDeps(homeDir: () => string, onImported: () =
   };
 }
 
-/** `POST /api/workspaces/import-records`. */
+/**
+ * `POST /api/workspaces/import-records`. Refused through Codev Cloud's tunnel: it writes rows the
+ * local command has just checked against files on this machine, so its caller is at this machine.
+ */
 export async function handleImportRecords(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -617,8 +627,9 @@ export async function handleImportRecords(
 ): Promise<void> {
   let answer: Answer;
   try {
-    const body = await parseJsonBody(req, IMPORT_RECORDS_MAX_BODY_BYTES);
-    answer = await answerImportRecords(body, deps);
+    answer = isOverTunnel(req)
+      ? refused(403, [{ code: 'NOT_OVER_TUNNEL', item: 'request', message: notOverTunnelMessage('Importing a workspace') }])
+      : await answerImportRecords(await parseJsonBody(req, IMPORT_RECORDS_MAX_BODY_BYTES), deps);
   } catch (err) {
     const message = (err as Error).message;
     answer = message === 'Invalid JSON' || message === 'Request body too large'

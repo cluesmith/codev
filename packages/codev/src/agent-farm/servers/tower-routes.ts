@@ -70,7 +70,7 @@ import {
 } from './tower-utils.js';
 import { PaneAssets, acceptsGzip, PANE_IMMUTABLE_CACHE } from './pane-assets.js';
 import { handleTunnelEndpoint } from './tower-tunnel.js';
-import { TUNNEL_PROXY_HEADER } from '../lib/tunnel-client.js';
+import { TUNNEL_PROXY_HEADER, isOverTunnel, notOverTunnelMessage } from '../lib/tunnel-client.js';
 import { logSafe } from '../utils/log-safe.js';
 import { handleIdeApi, ensureIdeServerLive, ideAvailability, siteIdeAvailability } from './ide-server.js';
 import { matchIdePrefix, forwardIdeHttp } from './ide-forward.js';
@@ -976,7 +976,7 @@ function handleShutdown(req: http.IncomingMessage, res: http.ServerResponse, ctx
   const remote = logSafe(req.socket.remoteAddress ?? 'unknown', 64);
   const ua = logSafe(req.headers['user-agent']) || 'none';
   const sourceText = `remote=${remote} ua="${ua}"`;
-  if (req.headers[TUNNEL_PROXY_HEADER] !== undefined) {
+  if (isOverTunnel(req)) {
     ctx.log('WARN', `Shutdown request REJECTED — arrived via tunnel proxy (${sourceText} via=tunnel)`);
     res.writeHead(403, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'shutdown is local-only' }));
@@ -3511,8 +3511,8 @@ async function handleInboxRelease(
     return;
   }
   const id = decodeURIComponent(match[1]);
-  if (req.headers[TUNNEL_PROXY_HEADER] !== undefined) {
-    sendJson(res, 403, { error: 'NOT_OVER_TUNNEL', message: "Releasing a message is done on this Tower's own machine, not through Codev Cloud." });
+  if (isOverTunnel(req)) {
+    sendJson(res, 403, { error: 'NOT_OVER_TUNNEL', message: notOverTunnelMessage('Releasing a message') });
     return;
   }
   let body: unknown;

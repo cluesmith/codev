@@ -459,3 +459,15 @@ addition the architect asked for, to be listed in the PR.
   fetch, and asserts neither is called.
 - The CLI cannot tell "never imported" from "already cut over" before asking (copyOf is null
   for both), so its pre-check names both. Tower's route tells them apart and guards the race.
+
+## Addition after Phase 7: tunnel refusal on cutover and import (2026-12-08)
+
+At the architect's request: `POST /api/workspaces/cutover` and `POST /api/workspaces/import-records`
+refuse a request that came through Codev Cloud's tunnel, with `NOT_OVER_TUNNEL` (403). Cutover is
+the person's act at the machine; import writes rows the local command just checked against local
+files. There is now one check, `isOverTunnel(req)` in `lib/tunnel-client.ts` beside the header,
+with one message, `notOverTunnelMessage(act)`. Peer-routes' private copy is gone; inbox release
+and shutdown use the shared check too. The IDE cookie route's `=== '1'` check is left as it was:
+a different subsystem with its own refusal body. The import route refuses every body over the
+tunnel, the trust answer included. Both tests fail with the check turned off. The spec gets one
+line under C6.
