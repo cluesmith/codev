@@ -1,5 +1,5 @@
 /**
- * Memory available to new work, as each platform reckons it (Spec 2041, site status's headline).
+ * Memory available to new work, as each platform reckons it (Spec 2041, machine status's headline).
  *
  * `os.freemem()` is not that figure on macOS: libuv returns the free pages alone there, and macOS
  * keeps them low by design (cache and inactive pages are reclaimed on demand), so a machine at ease

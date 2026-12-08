@@ -5,7 +5,7 @@
  * rides a data-workspace-path attribute, read back through this.dataset.
  *
  * Spec 2045 removed Home's cards (Stop, Restart, + Create, copy path); the one inline handler left
- * that takes a path is the escape hatch's Start (on Overview) (`siteHatchHtml`). The test renders it
+ * that takes a path is the escape hatch's Start (on Overview) (`machineHatchHtml`). The test renders it
  * from tower.html and checks the markup, without a DOM.
  */
 
@@ -17,15 +17,15 @@ const towerHtmlPath = path.resolve(import.meta.dirname, '../../../templates/towe
 
 function loadHatch(): (instances: Array<Record<string, unknown>>) => string {
   const html = fs.readFileSync(towerHtmlPath, 'utf-8');
-  const sources = ['escapeHtml', 'relUrl', 'siteHatchHtml'].map((name) => {
+  const sources = ['escapeHtml', 'relUrl', 'machineHatchHtml'].map((name) => {
     const match = html.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n    \\}`));
     expect(match, name).not.toBeNull();
     return match![0];
   });
   // Issue #2060: the hatch words a workspace with the page's noun.
-  const noun = html.match(/const SITE_NOUN = [^;]*;/);
-  expect(noun, 'SITE_NOUN').not.toBeNull();
-  return new Function(`${noun![0]}\n${sources.join('\n')}\nreturn siteHatchHtml;`)() as (instances: Array<Record<string, unknown>>) => string;
+  const noun = html.match(/const MACHINE_NOUN = [^;]*;/);
+  expect(noun, 'MACHINE_NOUN').not.toBeNull();
+  return new Function(`${noun![0]}\n${sources.join('\n')}\nreturn machineHatchHtml;`)() as (instances: Array<Record<string, unknown>>) => string;
 }
 
 /** The value a browser's dataset returns for an attribute escapeHtml wrote. */

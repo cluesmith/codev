@@ -2,12 +2,12 @@
  * Spec 2041 (plan phase 11), test 26: Tower's landing page served under Codev Cloud's `/t/<tower>/`
  * prefix, through a local stand-in for the cloud's browser proxy (`prefix-stand-in.ts`: the prefix,
  * the cloud's CSP, and its refusal of `/__tower/`). Runs only through
- * `playwright.site-manager.config.ts`: a fresh Tower on a throwaway port, running the stub Site
+ * `playwright.machine-manager.config.ts`: a fresh Tower on a throwaway port, running the stub Machine
  * Manager, with one workspace launched here.
  *
  * It proves that every request the page makes, from `/` and from `/index.html` under the prefix,
  * stays under the prefix and succeeds: the pane's script and styles (from their root-level static
- * route), its terminal socket, the event stream, the polls, the Site view's reads and the Machine
+ * route), its terminal socket, the event stream, the polls, the Machine view's reads and the Machine
  * tab's reading. That none
  * goes under `/__tower/`, and nothing breaks the cloud's CSP. That the page's links resolve under
  * the prefix and open through it. That the pane's bundle and the page, as the proxy serves them,
@@ -15,7 +15,7 @@
  * Codev Cloud serves it (a `codevos.ai` host), and then asks nothing of the tunnel.
  *
  * Spec 2045: the workspace is a row of the Workspaces tab's tree (Issue #2060), its links are the row's icons, and the
- * pane's one control is Start (R16), so the pane's test stops the Site Manager through the route.
+ * pane's one control is Start (R16), so the pane's test stops the Machine Manager through the route.
  */
 
 import { chromium, expect, test, type Page } from '@playwright/test';
@@ -29,14 +29,14 @@ import {
   recordRequests,
   recordSockets,
   removeWorkspaces,
-  siteManagerAction,
-  siteManagerTerminalId,
-  showSiteTab,
-  siteTree,
+  machineManagerAction,
+  machineManagerTerminalId,
+  showMachineViewTab,
+  machineTree,
   stopWorkspaces,
   workspaceRow,
   type Workspaces,
-} from './site-manager-page.js';
+} from './machine-manager-page.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -49,7 +49,7 @@ let MADE: Workspaces | undefined;
 let WORKSPACE = '';
 let STAND_IN: PrefixStandIn;
 
-const paneStatus = (page: Page) => page.locator('.codev-sm-pane__status');
+const paneStatus = (page: Page) => page.locator('.codev-mm-pane__status');
 
 test.beforeAll(async ({ browser }) => {
   MADE = makeWorkspaces('spec-2041-proxy', ['proxy-alpha']);
@@ -129,21 +129,21 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
       const urlsBefore = sockets.urls.length;
       const framesBefore = sockets.frames.length;
       await openTower(page, `${STAND_IN.base}${entry}`);
-      await showSiteTab(page, 'Workspaces');
+      await showMachineViewTab(page, 'Workspaces');
       await expect(workspaceRow(page, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
 
       // The left pane: its state, and its terminal through the prefix, carrying the stub's output.
       await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
-      const terminalId = await siteManagerTerminalId(page);
+      const terminalId = await machineManagerTerminalId(page);
       expect(terminalId).not.toBeNull();
       await expect.poll(() => sockets.urls.slice(urlsBefore)).toContain(`${socketBase}ws/terminal/${terminalId}`);
-      await expect.poll(() => sockets.frames.slice(framesBefore).join(''), { timeout: 15_000 }).toContain('stub site manager');
+      await expect.poll(() => sockets.frames.slice(framesBefore).join(''), { timeout: 15_000 }).toContain('stub machine manager');
 
       // The Machine tab's reading, through the prefix.
       await page.getByRole('tab', { name: 'Machine' }).click();
       await expect(page.getByRole('tabpanel', { name: 'Machine' }).getByRole('heading', { name: 'Disks' })).toBeVisible();
       // Back to the Overview, where the decisions read runs.
-      await showSiteTab(page, 'Overview');
+      await showMachineViewTab(page, 'Overview');
     }
     // One more status poll after all that, so the polls are in the record too.
     const statusPolls = () => requests.filter((url) => new URL(url).pathname.endsWith('/api/status')).length;
@@ -154,7 +154,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     expect(requests.filter((url) => !underPrefix(url))).toEqual([]);
     expect(sockets.urls.filter((url) => !underPrefix(url))).toEqual([]);
     const asked = new Set(requests.map((url) => new URL(url).pathname.slice(new URL(STAND_IN.base).pathname.length)));
-    for (const route of ['', 'index.html', 'pane/site-manager-pane.js', 'pane/site-manager-pane.css', 'api/status', 'api/events', 'api/site', 'api/site/agents', 'api/site/decisions', 'api/peer/panel', 'api/tunnel/status']) {
+    for (const route of ['', 'index.html', 'pane/machine-manager-pane.js', 'pane/machine-manager-pane.css', 'api/status', 'api/events', 'api/machine', 'api/machine/agents', 'api/machine/decisions', 'api/peer/panel', 'api/tunnel/status']) {
       expect(asked, route).toContain(route);
     }
 
@@ -177,22 +177,22 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     await recordViolations(page);
     const sockets = recordSockets(page);
     await openTower(page, STAND_IN.base);
-    const pane = page.getByRole('region', { name: 'Site Manager' });
+    const pane = page.getByRole('region', { name: 'Machine Manager' });
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
-    const before = await siteManagerTerminalId(page);
+    const before = await machineManagerTerminalId(page);
 
     // The control routes are reachable through Codev Cloud on purpose (plan, "Cloud reach"). Stop is
     // asked of the route under the prefix (the pane offers no Stop, R16), then the pane's Start.
-    expect(await siteManagerAction(page, 'stop')).toBe(200);
+    expect(await machineManagerAction(page, 'stop')).toBe(200);
     await expect(paneStatus(page)).toHaveText(/^Stopped/, { timeout: 15_000 });
     const [start] = await Promise.all([
-      page.waitForRequest((r) => r.url() === `${STAND_IN.base}api/site-manager/start` && r.method() === 'POST'),
+      page.waitForRequest((r) => r.url() === `${STAND_IN.base}api/machine-manager/start` && r.method() === 'POST'),
       pane.getByRole('button', { name: 'Start', exact: true }).click(),
     ]);
     expect((await start.response())!.status()).toBe(200);
-    await expect.poll(() => siteManagerTerminalId(page), { timeout: 30_000 }).not.toBe(before);
+    await expect.poll(() => machineManagerTerminalId(page), { timeout: 30_000 }).not.toBe(before);
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
-    const after = await siteManagerTerminalId(page);
+    const after = await machineManagerTerminalId(page);
     const socketBase = STAND_IN.base.replace(/^http:/, 'ws:');
     await expect.poll(() => sockets.urls, { timeout: 15_000 }).toContain(`${socketBase}ws/terminal/${after}`);
 
@@ -204,7 +204,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
   test("test 26: the page's links resolve under the prefix and open through it: the dashboard, and an agent's terminal in it", async ({ page, context }) => {
     await recordViolations(page);
     await openTower(page, STAND_IN.base);
-    await showSiteTab(page, 'Workspaces');
+    await showMachineViewTab(page, 'Workspaces');
     await expect(workspaceRow(page, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
     const encoded = b64url(WORKSPACE);
     const dashboardBase = `${STAND_IN.base}workspace/${encoded}/`;
@@ -222,7 +222,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     // The architect row's dashboard icon: its terminal's tab in the dashboard, in another browser tab,
     // the terminal's socket under the prefix.
     await expandRow(workspaceRow(page, 'proxy-alpha'));
-    const terminal = siteTree(page).getByRole('link', { name: "Open main's terminal in the dashboard", exact: true });
+    const terminal = machineTree(page).getByRole('link', { name: "Open main's terminal in the dashboard", exact: true });
     await expect(terminal).toBeVisible({ timeout: 15_000 });
     const [agentTab] = await Promise.all([context.waitForEvent('page'), terminal.click()]);
     const agentSockets = recordSockets(agentTab);
@@ -241,8 +241,8 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
 
   test("test 26: the pane's bundle and the page, as the proxy serves them, hold no eval, no Function constructor and no data: font", async ({ request }) => {
     const page = await request.get(STAND_IN.base);
-    const script = await request.get(`${STAND_IN.base}pane/site-manager-pane.js`);
-    const styles = await request.get(`${STAND_IN.base}pane/site-manager-pane.css`);
+    const script = await request.get(`${STAND_IN.base}pane/machine-manager-pane.js`);
+    const styles = await request.get(`${STAND_IN.base}pane/machine-manager-pane.css`);
     for (const answer of [page, script, styles]) {
       expect(answer.status()).toBe(200);
       // The browser checks above ran under the cloud's policy.
@@ -274,7 +274,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
       const cloudPage = await browser.newPage();
       const cloudRequests = recordRequests(cloudPage);
       await openTower(cloudPage, cloudUrl.href);
-      await showSiteTab(cloudPage, 'Workspaces');
+      await showMachineViewTab(cloudPage, 'Workspaces');
       await expect(workspaceRow(cloudPage, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
       // Two status polls: the cloud status is asked for beside each.
       const statusPolls = () => cloudRequests.filter((url) => new URL(url).pathname.endsWith('/api/status')).length;

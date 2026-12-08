@@ -62,7 +62,7 @@ All workspaces share one Tower on port 4100; there are no per-project port block
 
 **Which Tower.** Every command that talks to Tower takes `-p, --port`. Without it, afx uses
 `CODEV_TOWER_PORT`, which Tower sets to its own port in every terminal it starts (architects,
-builders, shells, the Site Manager, cron task commands), so an agent always talks to the Tower
+builders, shells, the Machine Manager, cron task commands), so an agent always talks to the Tower
 that started it; outside a Tower terminal it is unset, and the port is 4100. A `CODEV_TOWER_PORT`
 that is not a port is an error, and when no Tower answers on the port it names, the command fails
 saying so: afx never tries 4100 in its place.
@@ -208,7 +208,7 @@ Clones `<repo>`, then launches the clone in Tower, which adopts a repository tha
   makes git run a program, and any other `<transport>::…`), any other scheme, and anything
   starting with `-`. The clone runs with no shell, with `--` before the source, with git's
   protocols restricted to those transports and with git's credential prompt off.
-- The destination is `<dir>`, else `<siteManager.workspacesDir>/<repository name>` from
+- The destination is `<dir>`, else `<machineManager.workspacesDir>/<repository name>` from
   `~/.codev/config.json` (with neither, it refuses and says how to set one). It must not exist
   at all; an empty directory is refused too.
 - A failed clone removes the destination and registers nothing. A clone that fails to launch is
@@ -255,7 +255,7 @@ Refused whatever the flags:
 - a workspace that is running: a live terminal, a terminal-session row, or a shellper of Tower's
   working in its tree. Anything a stop left behind is listed;
 - a target that is itself a symbolic link;
-- a filesystem root, the home directory, the Site Manager's home or the agent-farm directory, or
+- a filesystem root, the home directory, the Machine Manager's home or the agent-farm directory, or
   anything inside or holding one of them;
 - a directory inside another known workspace, or holding one;
 - a tree holding a mount point (an entry on another device): deletion never crosses a
@@ -470,8 +470,8 @@ Resolves who the current terminal's agent is. Identity precedence:
 
 Works without Tower running (reads `global.db` read-only).
 
-In the Site Manager's terminal, where Tower sets `CODEV_SITE_MANAGER=1` (and nowhere else), it
-reports type `site-manager`, name and address `manager`, and no workspace.
+In the Machine Manager's terminal, where Tower sets `CODEV_MACHINE_MANAGER=1` (and nowhere else), it
+reports type `machine-manager`, name and address `manager`, and no workspace.
 
 **Example output (architect terminal):**
 
@@ -518,17 +518,17 @@ explanation still goes to stderr) and exits 1.
 
 ---
 
-### afx site
+### afx machine
 
 How this machine stands, in one call (Spec 2041).
 
 ```bash
-afx site [--json] [-p <port>]
+afx machine [--json] [-p <port>]
 ```
 
 **Description:**
 
-Prints Tower's site status (`GET /api/site`, which `--json` prints as is):
+Prints Tower's machine status (`GET /api/machine`, which `--json` prints as is):
 
 - load averages (1, 5, 15 min) and the CPU count;
 - memory: total; available to new work, with how it was measured (macOS: the kernel's
@@ -552,20 +552,20 @@ Prints Tower's site status (`GET /api/site`, which `--json` prints as is):
   Tower ran, else by the Gemini consult lane's last recorded verdict, with its age; Tower runs no
   agy command to check it. Tower runs the checks off the request path at startup and at most every
   10 minutes, and says when each was last checked;
-- the Site Manager's state.
+- the Machine Manager's state.
 
 It reports numbers, not verdicts. A figure that cannot be read is shown with the reason (`null`
 and a `reason` in JSON), never as zero.
 
-The landing page's Site view reads the same report for the Overview's machine line, and three
-machine-scope reads beside it (the Overview draws its blocks from all four): `GET /api/site/agents`
+The landing page's Machine view reads the same report for the Overview's machine line, and three
+machine-scope reads beside it (the Overview draws its blocks from all four): `GET /api/machine/agents`
 (every workspace with its architects and builders, as the workspace overview knows them, for the
-Workspaces tab's tree), `GET /api/site/decisions` (each running workspace's Decisions file, for the
-Decisions tab's list), and `GET /api/site/usage` (the machine's load and memory in use over the last
+Workspaces tab's tree), `GET /api/machine/decisions` (each running workspace's Decisions file, for the
+Decisions tab's list), and `GET /api/machine/usage` (the machine's load and memory in use over the last
 24 hours, for the Overview's Machine charts: Tower samples them every minute from its start and keeps
 them in memory only, so a restart starts them again; each harness's quota, for the Overview's
 Harnesses block; and each workspace's tokens and the owner's time in it, for the Overview's table).
-None calls the forge. The usage read's figures are not in `GET /api/site`, so `afx site` does not
+None calls the forge. The usage read's figures are not in `GET /api/machine`, so `afx machine` does not
 print them.
 
 Tokens are read in the background, every 2 minutes from Tower's start, from the session records
@@ -629,7 +629,7 @@ What this Tower has sent stays in your Codev Cloud account until you delete it t
 
 ### afx manager
 
-The Site Manager: this machine's own agent (Spec 2041).
+The Machine Manager: this machine's own agent (Spec 2041).
 
 ```bash
 afx manager status [--json]
@@ -643,22 +643,26 @@ Each takes `-p, --port <port>`.
 
 **Description:**
 
-One Site Manager per Tower, in no workspace. It sets up and tears down workspaces, watches what
+One Machine Manager per Tower, in no workspace. It sets up and tears down workspaces, watches what
 they share (disk, load, memory), keeps Codev and the harnesses fit, and answers for the machine.
 It never approves a gate, and it asks the person before removing a directory, stopping Tower or
-upgrading Codev. Its role prompt is `roles/site-manager.md` (an override at
-`~/.codev/roles/site-manager.md`).
+upgrading Codev. Its role prompt is `roles/machine-manager.md` (an override at
+`~/.codev/roles/machine-manager.md`).
 
 - It runs in `~/.agent-farm/site-manager/`, its own directory, on the command in
-  `shell.siteManager` of `~/.codev/config.json`, else `shell.architect`, else the default.
+  `shell.machineManager` of `~/.codev/config.json`, else `shell.architect`, else the default.
   On every launch Tower writes its role there, which opens with what Codev is, and the
   package's `afx` and `codev` skills (`.claude/skills/`, `.codex/skills/`). A skill missing
   from the package fails the launch with the reason.
-- Tower starts it when Tower starts, unless `siteManager.enabled` is `false`; Tower restarts it
+- Tower starts it when Tower starts, unless `machineManager.enabled` is `false`; Tower restarts it
   when it exits, and reconnects it, conversation and all, after a Tower restart.
+- Before Codev 4.0.1 these settings were `siteManager.*`, `shell.siteManager` and
+  `shell.siteManagerHarness`. The old names are not read: Tower refuses to start while
+  `~/.codev/config.json` has one, naming it and its new name, and `codev doctor` reports it. A role
+  override still named `~/.codev/roles/site-manager.md` is reported and not read.
 - Its address is `manager`: `afx send manager "…"` from any agent on the Tower. It writes to
   others with a workspace-qualified address (`<workspace>:architect`). In its terminal,
-  `afx whoami` reports type `site-manager`.
+  `afx whoami` reports type `machine-manager`.
 
 | Command | Does |
 |---|---|
@@ -668,7 +672,7 @@ upgrading Codev. Its role prompt is `roles/site-manager.md` (an override at
 | `stop` | Stops it until it is started again or Tower next starts |
 | `restart` | Stops it and starts it again |
 
-Start, stop and restart are idempotent and never leave two Site Managers. `not-ready` means its
+Start, stop and restart are idempotent and never leave two Machine Managers. `not-ready` means its
 harness waits at a prompt on its screen (a fresh directory's folder-trust question, a sign-in):
 `afx manager attach` and answer it.
 
@@ -781,7 +785,7 @@ A hold is a **git worktree lock**. Its reason is one line of JSON, recording who
 
 The record lives in git's own administrative directory, so nothing done inside the worktree (`git clean`, `git stash -u`) removes it, `git worktree list` shows the worktree `locked`, and git itself refuses `git worktree remove --force` on it. A lock set any other way (plain `git worktree lock`) is a **foreign hold**: it keeps the worktree the same way and shows as `locked outside Codev: <reason>`. Git 2.31 or later is needed: older versions do not list locks, and `afx hold` fails rather than set a hold it cannot read back.
 
-Holds belong to architects and the human. The setter is `architect:<name>` (the name `afx whoami` resolves) or `human` when no agent identity resolves. A builder or the Site Manager is refused.
+Holds belong to architects and the human. The setter is `architect:<name>` (the name `afx whoami` resolves) or `human` when no agent identity resolves. A builder or the Machine Manager is refused.
 
 `afx status` lists every held worktree under `.builders/`, with or without a registry row, and the owner filters never hide it:
 
@@ -810,7 +814,7 @@ afx unhold <target> [--a-human-explicitly-approved-this]
 
 **Description:**
 
-Only the hold's setter lifts it (the caller's `architect:<name>` or `human` must equal the hold's `by`). Anyone else, and anyone lifting a foreign hold, is refused with the setter named, unless the flag is given. Builders and the Site Manager are refused. The target resolves as for `afx hold`; a lock git still lists for a worktree whose directory is gone can be lifted.
+Only the hold's setter lifts it (the caller's `architect:<name>` or `human` must equal the hold's `by`). Anyone else, and anyone lifting a foreign hold, is refused with the setter named, unless the flag is given. Builders and the Machine Manager are refused. The target resolves as for `afx hold`; a lock git still lists for a worktree whose directory is gone can be lifted.
 
 **Exit codes:** `0` lifted; `1` refused (nothing to lift, not the setter); `2` failed.
 
@@ -908,7 +912,7 @@ Sends text to a builder's terminal. Useful for:
     composer at all — the one hold class that does NOT clear on its own);
   - `no-profile` — the target app has no render-gate classifier profile (only `claude`, `codex`, and `agy` are modeled),
     or Tower cannot tell which app it is: an agent started through a wrapper script is identified by the
-    harness its config names (`shell.architectHarness`, `shell.builderHarness`, `shell.siteManagerHarness`).
+    harness its config names (`shell.architectHarness`, `shell.builderHarness`, `shell.machineManagerHarness`).
     Mail already held this way delivers once the setting is added, with no restart; `codev doctor`
     reports a configured command it cannot identify;
   - `no-live-pty` — the recipient agent has no live terminal right now (it delivers when the agent respawns — rows address agents, not PTYs).
@@ -1446,7 +1450,7 @@ afx tower status [options]
 
 Shows the tower's slug, display name, connection state and the access URL built from the slug. If the cloud rejects the key after it had connected (tower deleted in the cloud, or key replaced), status says `deregistered`. The credentials are kept; run `afx tower connect` to register again.
 
-While `tower.reportTime` is on, a **Time Reporting** block comes first (Issue #2113): that this Tower reports your time to Codev Cloud, when it last sent, how many blocks are still owed, and why it is not sending when it is not. Nothing is shown while it is off. See "Reporting your time to Codev Cloud" under `afx site`.
+While `tower.reportTime` is on, a **Time Reporting** block comes first (Issue #2113): that this Tower reports your time to Codev Cloud, when it last sent, how many blocks are still owed, and why it is not sending when it is not. Nothing is shown while it is off. See "Reporting your time to Codev Cloud" under `afx machine`.
 
 A **Remote Messaging** block follows (Spec 1967): this Tower's name, the slug Codev Cloud gave it; whether remote messaging is on; and how many of your other Towers are online, from the last peer list.
 

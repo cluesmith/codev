@@ -287,8 +287,8 @@ export function getArchitectHarness(workspaceRoot?: string): HarnessProvider {
   );
 }
 
-/** The Site Manager's command and harness (Spec 2041). */
-export interface SiteManagerShell {
+/** The Machine Manager's command and harness (Spec 2041). */
+export interface MachineManagerShell {
   /** The command line, env vars expanded. */
   command: string;
   harness: HarnessProvider;
@@ -297,18 +297,18 @@ export interface SiteManagerShell {
 }
 
 /**
- * The Site Manager's command and harness, from a machine config (`loadMachineConfig`), never a
- * project's. Command: `shell.siteManager`, then `shell.architect`, then the default. Harness:
- * `shell.siteManagerHarness`, then `shell.architectHarness`, then detection from the command,
+ * The Machine Manager's command and harness, from a machine config (`loadMachineConfig`), never a
+ * project's. Command: `shell.machineManager`, then `shell.architect`, then the default. Harness:
+ * `shell.machineManagerHarness`, then `shell.architectHarness`, then detection from the command,
  * the architect's rules. `commandOverride` (the test stub) replaces the command only.
  *
  * A retired or unknown harness throws, as for architects (#1338).
  */
-export function resolveSiteManagerShell(config: CodevConfig, commandOverride?: string): SiteManagerShell {
+export function resolveMachineManagerShell(config: CodevConfig, commandOverride?: string): MachineManagerShell {
   const shell = config.shell ?? {};
   const command = commandOverride
-    || resolveCommand(shell.siteManager ?? shell.architect, DEFAULT_COMMANDS.architect);
-  const explicitHarness = shell.siteManagerHarness ?? shell.architectHarness;
+    || resolveCommand(shell.machineManager ?? shell.architect, DEFAULT_COMMANDS.architect);
+  const explicitHarness = shell.machineManagerHarness ?? shell.architectHarness;
   const harness = resolveHarness(
     explicitHarness,
     config.harness as Record<string, CustomHarnessConfig> | undefined,

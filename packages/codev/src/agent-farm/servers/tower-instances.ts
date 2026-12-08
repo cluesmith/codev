@@ -239,7 +239,7 @@ export function getKnownWorkspacePaths(): string[] {
 }
 
 /**
- * The workspaces the site's reads list (`getInstances`, so the agents read; and the owner's token
+ * The workspaces the machine's reads list (`getInstances`, so the agents read; and the owner's token
  * figures, Spec 2093): the known ones, builder worktrees excluded, without those in a temp
  * directory (test artifacts) or whose directory no longer exists. A remote one is listed as recorded.
  */
@@ -285,7 +285,7 @@ function collectWorkspacePaths(withEmptySlots: boolean): string[] {
   }
 
   // From terminal_sessions table (catches any missed by known_workspaces). Spec 2041: a
-  // machine-scope row (the Site Manager's) is no workspace, so it is never listed as one.
+  // machine-scope row (the Machine Manager's) is no workspace, so it is never listed as one.
   try {
     const db = getGlobalDb();
     const sessions = db.prepare('SELECT DISTINCT workspace_path FROM terminal_sessions WHERE workspace_path IS NOT NULL').all() as { workspace_path: string }[];

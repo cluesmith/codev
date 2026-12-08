@@ -1,28 +1,28 @@
 /**
- * Spec 2041 (plan phase 4): the Site Manager's lifecycle on a real test Tower, driven over
+ * Spec 2041 (plan phase 4): the Machine Manager's lifecycle on a real test Tower, driven over
  * HTTP and through the built `afx manager` CLI.
  *
- * The harness is the stub (`helpers/site-manager-stub.mjs`), launched under a command named
+ * The harness is the stub (`helpers/machine-manager-stub.mjs`), launched under a command named
  * `claude` so the render gate reads its screen with claude's profile, as it would a real
- * claude's. Its screens (`helpers/site-manager-stub-screens.mjs`) stand in for a folder-trust
+ * claude's. Its screens (`helpers/machine-manager-stub-screens.mjs`) stand in for a folder-trust
  * prompt, a ready prompt and a screen the classifier cannot read. The grace period is shortened
  * to {@link GRACE_MS} for the test.
  *
  * - Test 4, start-when-off half: configured off, Tower leaves it off; `afx manager start` starts
  *   it for this session and leaves the config as it was.
- * - The contract: `/api/site-manager` and `/api/status`'s `siteManager` carry exactly
- *   `SiteManagerState`'s fields.
+ * - The contract: `/api/machine-manager` and `/api/status`'s `machineManager` carry exactly
+ *   `MachineManagerState`'s fields.
  * - Test 4a: a folder-trust screen past the grace period is *not ready*, with one notification
  *   and the remedy in `afx manager status`; answered, it is running. A slow boot that reaches
  *   its prompt inside the grace period raises nothing. A screen the classifier cannot read is
  *   running with readiness not known and the reason, and raises nothing.
- * - Test 4b: start, stop and restart are idempotent; concurrent starts leave one Site Manager;
+ * - Test 4b: start, stop and restart are idempotent; concurrent starts leave one Machine Manager;
  *   the CLI exits non-zero when Tower is down or a start fails.
  * - A Tower restart reconnects it and reads its readiness again.
  *
  * `afx status` has no `--port`: run from this test, outside any Tower terminal, it would ask the
- * Tower on 4100, the live one, so its Site Manager line is tested in-process
- * (`spec-2041-status-site-manager.test.ts`), never here.
+ * Tower on 4100, the live one, so its Machine Manager line is tested in-process
+ * (`spec-2041-status-machine-manager.test.ts`), never here.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -31,8 +31,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { SiteManagerActionResponse, SiteManagerState } from '@cluesmith/codev-types';
-import { TestTower, claudeNamedStub, alive } from './helpers/site-manager-test-tower.js';
+import type { MachineManagerActionResponse, MachineManagerState } from '@cluesmith/codev-types';
+import { TestTower, claudeNamedStub, alive } from './helpers/machine-manager-test-tower.js';
 import { loadNodePty } from '../../terminal/node-pty-loader.js';
 import { freeLoopbackPorts } from './helpers/two-towers.js';
 
@@ -117,34 +117,34 @@ class EventLog {
   }
 
   notReady(): Array<{ type: string; title?: string; body?: string }> {
-    return this.events.filter((e) => e.type === 'site-manager-not-ready');
+    return this.events.filter((e) => e.type === 'machine-manager-not-ready');
   }
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager lifecycle on a test Tower', () => {
+describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager lifecycle on a test Tower', () => {
   let tower: TestTower;
   let binDir = '';
   let configPath = '';
   const events = new EventLog();
 
-  const state = () => tower.json<SiteManagerState>('/api/site-manager');
+  const state = () => tower.json<MachineManagerState>('/api/machine-manager');
   const afx = (...args: string[]) => runAfx(tower, [...args, '-p', String(tower.port)]);
-  const configOff = JSON.stringify({ siteManager: { enabled: false } });
+  const configOff = JSON.stringify({ machineManager: { enabled: false } });
 
-  async function waitForState(check: (sm: SiteManagerState) => boolean, timeoutMs: number, what: string): Promise<SiteManagerState> {
+  async function waitForState(check: (mm: MachineManagerState) => boolean, timeoutMs: number, what: string): Promise<MachineManagerState> {
     await tower.waitUntil(async () => check(await state()), timeoutMs, what);
     return state();
   }
 
   beforeAll(async () => {
-    binDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-sm-bin-')));
+    binDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-mm-bin-')));
     const claude = claudeNamedStub(binDir);
-    if (/\s/.test(claude)) throw new Error(`the Site Manager command may not contain whitespace: ${claude}`);
+    if (/\s/.test(claude)) throw new Error(`the Machine Manager command may not contain whitespace: ${claude}`);
     tower = await TestTower.create({
-      CODEV_TOWER_SITE_MANAGER_COMMAND: claude,
-      CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS: String(GRACE_MS),
+      CODEV_TOWER_MACHINE_MANAGER_COMMAND: claude,
+      CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS: String(GRACE_MS),
     });
     tower.bootScreen('trust');
     configPath = path.join(tower.home, '.codev', 'config.json');
@@ -162,35 +162,35 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager li
 
   it('test 4: configured off, Tower leaves it off; `afx manager start` starts it for the session, config unchanged', async () => {
     // Tower decides once boot is over, which can be just after /api/status first answers.
-    const off = await waitForState((sm) => sm.state !== 'stopped', 15_000, "Tower's own start to decide");
+    const off = await waitForState((mm) => mm.state !== 'stopped', 15_000, "Tower's own start to decide");
     expect(off).toMatchObject({ state: 'off', terminalId: null, harness: null, address: 'manager' });
-    expect(off.reason).toContain('siteManager.enabled: false');
-    expect(tower.siteManagerRows()).toEqual([]);
+    expect(off.reason).toContain('machineManager.enabled: false');
+    expect(tower.machineManagerRows()).toEqual([]);
 
     const status = await afx('manager', 'status');
     expect(status.code, status.output).toBe(0);
-    expect(status.output).toContain('Site Manager');
+    expect(status.output).toContain('Machine Manager');
     expect(status.output).toContain('off');
 
     const start = await afx('manager', 'start');
     expect(start.code, start.output).toBe(0);
-    expect(start.output).toContain('Site Manager started: starting (claude)');
+    expect(start.output).toContain('Machine Manager started: starting (claude)');
     // Its folder-trust screen: the CLI says how to answer one.
     expect(start.output).toContain('afx manager attach');
 
-    const rows = tower.siteManagerRows();
+    const rows = tower.machineManagerRows();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ workspace_path: null, type: 'site-manager' });
+    expect(rows[0]).toMatchObject({ workspace_path: null, type: 'machine-manager' });
     await tower.waitUntil(() => tower.runs().length === 1, 10_000, 'the started harness to run');
     expect(fs.readFileSync(configPath, 'utf8')).toBe(configOff);
   }, 60_000);
 
-  it('the contract: /api/site-manager and /api/status carry exactly the state fields, and agree', async () => {
-    const sm = await state();
-    const status = await tower.json<{ siteManager: SiteManagerState }>('/api/status');
-    expect(Object.keys(sm).sort()).toEqual(STATE_FIELDS);
-    expect(Object.keys(status.siteManager).sort()).toEqual(STATE_FIELDS);
-    expect(status.siteManager).toEqual(sm);
+  it('the contract: /api/machine-manager and /api/status carry exactly the state fields, and agree', async () => {
+    const mm = await state();
+    const status = await tower.json<{ machineManager: MachineManagerState }>('/api/status');
+    expect(Object.keys(mm).sort()).toEqual(STATE_FIELDS);
+    expect(Object.keys(status.machineManager).sort()).toEqual(STATE_FIELDS);
+    expect(status.machineManager).toEqual(mm);
 
     const json = await afx('manager', 'status', '--json');
     expect(json.code, json.output).toBe(0);
@@ -201,12 +201,12 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager li
     const starting = await state();
     expect(starting).toMatchObject({ state: 'starting', readinessKnown: true, reason: null });
 
-    const notReady = await waitForState((sm) => sm.state === 'not-ready', GRACE_MS + 15_000, 'the Site Manager to be not ready');
+    const notReady = await waitForState((mm) => mm.state === 'not-ready', GRACE_MS + 15_000, 'the Machine Manager to be not ready');
     expect(notReady).toMatchObject({ readinessKnown: true, harness: 'claude', terminalId: starting.terminalId });
     expect(notReady.reason).toContain('afx manager attach');
     await tower.waitUntil(() => events.notReady().length > 0, 5_000, 'the not-ready notification');
     expect(events.notReady()).toEqual([
-      expect.objectContaining({ type: 'site-manager-not-ready', title: 'Site Manager not ready', body: notReady.reason }),
+      expect.objectContaining({ type: 'machine-manager-not-ready', title: 'Machine Manager not ready', body: notReady.reason }),
     ]);
 
     const status = await afx('manager', 'status');
@@ -221,20 +221,20 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager li
 
     // The person answers the prompt.
     tower.command('screen:ready');
-    const running = await waitForState((sm) => sm.state === 'running', 15_000, 'the answered Site Manager to be running');
+    const running = await waitForState((mm) => mm.state === 'running', 15_000, 'the answered Machine Manager to be running');
     expect(running).toMatchObject({ readinessKnown: true, reason: null, terminalId: starting.terminalId });
     expect(events.notReady()).toHaveLength(1);
   }, 60_000);
 
   it('test 4a: a slow boot that reaches its prompt inside the grace period raises no notification', async () => {
     const before = events.notReady().length;
-    const restart = await tower.post<SiteManagerActionResponse>('/api/site-manager/restart');
-    expect(restart).toMatchObject({ action: 'restart', changed: true, siteManager: { state: 'starting' } });
+    const restart = await tower.post<MachineManagerActionResponse>('/api/machine-manager/restart');
+    expect(restart).toMatchObject({ action: 'restart', changed: true, machineManager: { state: 'starting' } });
 
     await sleep(GRACE_MS / 2);
     expect((await state()).state).toBe('starting');
     tower.command('screen:ready');
-    await waitForState((sm) => sm.state === 'running', 10_000, 'the slow boot to reach its prompt');
+    await waitForState((mm) => mm.state === 'running', 10_000, 'the slow boot to reach its prompt');
 
     await sleep(GRACE_MS / 2 + 2_000);
     expect(await state()).toMatchObject({ state: 'running', readinessKnown: true });
@@ -244,10 +244,10 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager li
   it('test 4a: a screen the classifier cannot read is running, readiness not known, with the reason, and raises nothing', async () => {
     const before = events.notReady().length;
     tower.bootScreen('unreadable');
-    const restart = await tower.post<SiteManagerActionResponse>('/api/site-manager/restart');
-    expect(restart.siteManager.state).toBe('starting');
+    const restart = await tower.post<MachineManagerActionResponse>('/api/machine-manager/restart');
+    expect(restart.machineManager.state).toBe('starting');
 
-    const unknown = await waitForState((sm) => sm.state === 'running', GRACE_MS + 15_000, 'the unreadable Site Manager to settle');
+    const unknown = await waitForState((mm) => mm.state === 'running', GRACE_MS + 15_000, 'the unreadable Machine Manager to settle');
     expect(unknown).toMatchObject({ readinessKnown: false, harness: 'claude' });
     expect(unknown.reason).toContain('readiness cannot be read for this harness');
     expect(unknown.reason).toContain('no-region-end');
@@ -262,59 +262,59 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager li
     tower.bootScreen('ready');
   }, 60_000);
 
-  it('test 4b: start, stop and restart are idempotent; concurrent starts leave one Site Manager', async () => {
+  it('test 4b: start, stop and restart are idempotent; concurrent starts leave one Machine Manager', async () => {
     // Start on a live one changes nothing.
     const again = await afx('manager', 'start');
     expect(again.code, again.output).toBe(0);
-    expect(again.output).toContain('Site Manager is already live');
-    expect(tower.siteManagerRows()).toHaveLength(1);
+    expect(again.output).toContain('Machine Manager is already live');
+    expect(tower.machineManagerRows()).toHaveLength(1);
 
     // Stop, then stop again.
     const identity = tower.identity();
-    const shellperPid = tower.siteManagerRows()[0].shellper_pid!;
+    const shellperPid = tower.machineManagerRows()[0].shellper_pid!;
     const stop = await afx('manager', 'stop');
     expect(stop.code, stop.output).toBe(0);
-    expect(stop.output).toContain('Site Manager stopped');
-    expect(tower.siteManagerRows()).toEqual([]);
-    await tower.waitUntil(() => !alive(shellperPid), 10_000, 'the stopped Site Manager shellper to end');
+    expect(stop.output).toContain('Machine Manager stopped');
+    expect(tower.machineManagerRows()).toEqual([]);
+    await tower.waitUntil(() => !alive(shellperPid), 10_000, 'the stopped Machine Manager shellper to end');
     expect(tower.identity()).toEqual(identity);
     expect(await state()).toMatchObject({ state: 'stopped', terminalId: null });
 
     const stopAgain = await afx('manager', 'stop');
     expect(stopAgain.code, stopAgain.output).toBe(0);
-    expect(stopAgain.output).toContain('Site Manager was not running');
+    expect(stopAgain.output).toContain('Machine Manager was not running');
 
     // Attach with nothing to attach to says how to start it.
     const attach = await afx('manager', 'attach');
     expect(attach.code).toBe(1);
-    expect(attach.output).toContain('the Site Manager has no terminal');
+    expect(attach.output).toContain('the Machine Manager has no terminal');
     expect(attach.output).toContain('afx manager start');
 
-    // Two people's starts over HTTP and one from the CLI, at once: one Site Manager.
+    // Two people's starts over HTTP and one from the CLI, at once: one Machine Manager.
     const runsBefore = tower.runs().length;
     const [a, b, cli] = await Promise.all([
-      tower.post<SiteManagerActionResponse>('/api/site-manager/start'),
-      tower.post<SiteManagerActionResponse>('/api/site-manager/start'),
+      tower.post<MachineManagerActionResponse>('/api/machine-manager/start'),
+      tower.post<MachineManagerActionResponse>('/api/machine-manager/start'),
       afx('manager', 'start'),
     ]);
     expect(cli.code, cli.output).toBe(0);
     const startedByHttp = [a, b].filter((r) => r.changed).length;
-    const startedByCli = cli.output.includes('Site Manager started') ? 1 : 0;
+    const startedByCli = cli.output.includes('Machine Manager started') ? 1 : 0;
     expect(startedByHttp + startedByCli).toBe(1);
-    expect(tower.siteManagerRows()).toHaveLength(1);
+    expect(tower.machineManagerRows()).toHaveLength(1);
     await tower.waitUntil(() => tower.runs().length === runsBefore + 1, 10_000, 'the started harness to run');
     await sleep(1_000);
     expect(tower.runs()).toHaveLength(runsBefore + 1);
 
     // Restart: a new terminal, still one.
-    const first = tower.siteManagerRows()[0].id;
+    const first = tower.machineManagerRows()[0].id;
     const restart = await afx('manager', 'restart');
     expect(restart.code, restart.output).toBe(0);
-    expect(restart.output).toContain('Site Manager restarted');
-    const rows = tower.siteManagerRows();
+    expect(restart.output).toContain('Machine Manager restarted');
+    const rows = tower.machineManagerRows();
     expect(rows).toHaveLength(1);
     expect(rows[0].id).not.toBe(first);
-    await waitForState((sm) => sm.state === 'running' && sm.terminalId === rows[0].id, 15_000, 'the restarted Site Manager to be running');
+    await waitForState((mm) => mm.state === 'running' && mm.terminalId === rows[0].id, 15_000, 'the restarted Machine Manager to be running');
   }, 90_000);
 
   it('`afx manager attach` from a 120x36 terminal resizes through Tower, so Tower\'s terminal follows', async () => {
@@ -355,15 +355,15 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager li
     await tower.restart();
     await events.open(tower.base);
 
-    const after = await waitForState((sm) => sm.state === 'running', 15_000, 'the reconnected Site Manager to be running');
+    const after = await waitForState((mm) => mm.state === 'running', 15_000, 'the reconnected Machine Manager to be running');
     expect(after).toMatchObject({ terminalId: before.terminalId, readinessKnown: true, reason: null });
-    expect(tower.log()).toContain(`Reconnected the Site Manager → ${before.terminalId}`);
+    expect(tower.log()).toContain(`Reconnected the Machine Manager → ${before.terminalId}`);
   }, 60_000);
 
   it('with Tower not running, `afx manager attach` attaches to the recorded session and resizes it directly, saying so', async () => {
     const before = await state();
     expect(before.state).toBe('running');
-    // The Site Manager's shellper outlives Tower, as every agent's does.
+    // The Machine Manager's shellper outlives Tower, as every agent's does.
     await tower.stop();
     const attach = loadNodePty().spawn(process.execPath, [AFX, 'manager', 'attach', '-p', String(tower.port)], {
       name: 'xterm-256color', cols: 80, rows: 24, cwd: tower.home, env: cliEnv(tower),
@@ -374,7 +374,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager li
     attach.onExit(() => { exited = true; });
     try {
       await tower.waitUntil(() => output.includes('Attached to shellper'), 15_000, 'the attach client to attach with Tower down');
-      expect(output).toContain("Tower is not running, so this terminal attaches to the Site Manager's recorded session directly");
+      expect(output).toContain("Tower is not running, so this terminal attaches to the Machine Manager's recorded session directly");
       attach.resize(100, 30);
       await tower.waitUntil(
         () => output.includes('Tower is not running, so this terminal resized the session directly'),
@@ -388,11 +388,11 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager li
       await events.open(tower.base);
     }
     expect(output).toContain('Detached.');
-    await waitForState((sm) => sm.state === 'running' && sm.terminalId === before.terminalId, 15_000, 'the reconnected Site Manager to be running');
+    await waitForState((mm) => mm.state === 'running' && mm.terminalId === before.terminalId, 15_000, 'the reconnected Machine Manager to be running');
   }, 90_000);
 
   it('a harness its shellper relaunches is watched again: stopped at a trust prompt, it is not ready, with its own notification', async () => {
-    const before = await waitForState((sm) => sm.state === 'running' && sm.readinessKnown, 15_000, 'a running Site Manager');
+    const before = await waitForState((mm) => mm.state === 'running' && mm.readinessKnown, 15_000, 'a running Machine Manager');
     const notified = events.notReady().length;
     const runs = tower.runs().length;
     tower.bootScreen('trust');
@@ -400,15 +400,15 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager li
       // The harness crashes; its shellper relaunches it, and the new run stops at a trust prompt.
       tower.command('crash');
       await tower.waitUntil(() => tower.runs().length > runs, 15_000, 'the shellper to relaunch the harness');
-      const notReady = await waitForState((sm) => sm.state === 'not-ready', GRACE_MS + 15_000, 'the relaunched Site Manager to be not ready');
+      const notReady = await waitForState((mm) => mm.state === 'not-ready', GRACE_MS + 15_000, 'the relaunched Machine Manager to be not ready');
       expect(notReady).toMatchObject({ terminalId: before.terminalId, readinessKnown: true });
       await tower.waitUntil(() => events.notReady().length > notified, 5_000, "the relaunch's not-ready notification");
       expect(events.notReady()).toHaveLength(notified + 1);
 
       tower.command('screen:ready');
-      const running = await waitForState((sm) => sm.state === 'running', 15_000, 'the answered Site Manager to be running');
+      const running = await waitForState((mm) => mm.state === 'running', 15_000, 'the answered Machine Manager to be running');
       expect(running).toMatchObject({ terminalId: before.terminalId, readinessKnown: true, reason: null });
-      expect(tower.log()).toContain("The Site Manager's harness is being relaunched; watching for its ready prompt again");
+      expect(tower.log()).toContain("The Machine Manager's harness is being relaunched; watching for its ready prompt again");
     } finally {
       tower.bootScreen('ready');
     }
@@ -429,14 +429,14 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager li
     // person's start runs a command that is not there.
     await tower.stop();
     fs.writeFileSync(configPath, configOff);
-    tower.env.CODEV_TOWER_SITE_MANAGER_COMMAND = path.join(binDir, 'missing', 'claude');
+    tower.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND = path.join(binDir, 'missing', 'claude');
     await tower.start();
     expect(await state()).toMatchObject({ state: 'off' });
 
     const start = await afx('manager', 'start');
     expect(start.code, start.output).toBe(1);
-    expect(start.output).toContain('Site Manager did not start: failed (claude)');
+    expect(start.output).toContain('Machine Manager did not start: failed (claude)');
     expect(start.output).toContain('was not found on PATH');
-    expect(tower.siteManagerRows()).toEqual([]);
+    expect(tower.machineManagerRows()).toEqual([]);
   }, 60_000);
 });

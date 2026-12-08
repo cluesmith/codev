@@ -16,7 +16,7 @@
  */
 
 import { execFile } from 'node:child_process';
-import type { SiteHarnessQuota, SiteQuotaAccount, SiteQuotaWindow } from '@cluesmith/codev-types';
+import type { MachineHarnessQuota, MachineQuotaAccount, MachineQuotaWindow } from '@cluesmith/codev-types';
 import type { AgyAuthVerdict } from '../../../commands/consult/agy-auth-cache.js';
 import { spawnableOnHost } from '../../../lib/host-executable.js';
 
@@ -69,7 +69,7 @@ export interface AgySignIn {
   at: number | null;
 }
 
-type Status = Pick<SiteHarnessQuota, 'state' | 'reason' | 'nextTryAt'>;
+type Status = Pick<MachineHarnessQuota, 'state' | 'reason' | 'nextTryAt'>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -99,7 +99,7 @@ const WINDOW_ORDER = ['5-hour', 'weekly'];
  * (`command.data.groups[]`, each with a name and buckets carrying a window and a remaining
  * fraction). A bucket Codev cannot read is left out; a group left with none is dropped.
  */
-export function parseAgyUsage(stdout: string): SiteQuotaAccount['groups'] | null {
+export function parseAgyUsage(stdout: string): MachineQuotaAccount['groups'] | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -110,10 +110,10 @@ export function parseAgyUsage(stdout: string): SiteQuotaAccount['groups'] | null
   const data = isRecord(command) ? command.data : undefined;
   const groups = isRecord(data) ? data.groups : undefined;
   if (!Array.isArray(groups)) return null;
-  const result: SiteQuotaAccount['groups'] = [];
+  const result: MachineQuotaAccount['groups'] = [];
   for (const group of groups) {
     if (!isRecord(group) || !Array.isArray(group.buckets)) continue;
-    const windows: SiteQuotaWindow[] = [];
+    const windows: MachineQuotaWindow[] = [];
     for (const bucket of group.buckets) {
       if (!isRecord(bucket) || typeof bucket.window !== 'string' || bucket.window === '') continue;
       const remaining = bucket.remaining_fraction;
@@ -144,7 +144,7 @@ function errorLine(result: AgyRunResult): string {
 
 export class AgyQuotaReader {
   private status: Status = { state: 'reading', reason: null, nextTryAt: null };
-  private reading: { asOf: number; groups: SiteQuotaAccount['groups'] } | null = null;
+  private reading: { asOf: number; groups: MachineQuotaAccount['groups'] } | null = null;
   /** Tower's own last run that answered (succeeded, or exit 2): agy is signed in. */
   private ownSignIn: { at: number } | null = null;
   private lastAttemptAt: number | null = null;
@@ -154,7 +154,7 @@ export class AgyQuotaReader {
   constructor(private readonly ports: AgyQuotaPorts) {}
 
   /** The last result at once; starts an attempt when the floor has passed. */
-  ask(): SiteHarnessQuota {
+  ask(): MachineHarnessQuota {
     const now = this.ports.now();
     if (this.inFlight === null && (this.lastAttemptAt === null || now - this.lastAttemptAt >= AGY_QUOTA_FLOOR_MS)) {
       this.lastAttemptAt = now;
@@ -248,8 +248,8 @@ export class AgyQuotaReader {
     });
   }
 
-  private snapshot(): SiteHarnessQuota {
-    const accounts: SiteQuotaAccount[] = this.reading === null
+  private snapshot(): MachineHarnessQuota {
+    const accounts: MachineQuotaAccount[] = this.reading === null
       ? []
       : [{
         label: null,

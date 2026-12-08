@@ -3,7 +3,7 @@ import type { HeldDraft, HeldReason } from './rulingState.js';
 
 const HELD_REASON_TEXT: Record<HeldReason, (id: string) => ReactNode> = {
   'file-missing': () => <>The decisions file is gone, so this draft was not sent.</>,
-  // Spec 2045: only a page listing several workspaces' items (the Tower page's Site view) holds a draft for this.
+  // Spec 2045: only a page listing several workspaces' items (the Tower page's Machine view) holds a draft for this.
   'workspace-stopped': () => <>Its workspace is no longer running, so this draft was not sent.</>,
   gone: id => <>{id} is no longer under <code>## Open</code> (main may have moved it to <code>## Ruled</code>), so this draft was not sent.</>,
   duplicate: id => <>Another open item now has the id {id}, so the tab cannot write to either, and this draft was not sent.</>,

@@ -253,7 +253,7 @@ describe('Spec 1313 — migration + self-heal source guards', () => {
     // added the Tower-to-Tower messaging storage at v21; Spec 2041 added machine scope at
     // v22; Spec 2093 added the owner's input counts at v23; Issue #2113 added their sent mark
     // at v24); v16, v17 and v18 must all be registered under it.
-    expect(dbSrc).toContain('GLOBAL_CURRENT_VERSION = 24');
+    expect(dbSrc).toContain('GLOBAL_CURRENT_VERSION = 25');
     expect(dbSrc).toContain('Migration v16');
     expect(dbSrc).toContain('Migration v17');
     expect(dbSrc).toContain('Migration v18');

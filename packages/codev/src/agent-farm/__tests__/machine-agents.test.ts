@@ -1,0 +1,599 @@
+/**
+ * Spec 2045 (plan phase 3): the machine's agents read, `GET /api/machine/agents`'s answer, over real
+ * temporary workspaces, a temporary global.db and a real overview cache, with Tower's terminals
+ * and PTY sessions injected.
+ *
+ * - Exactly the contract's fields; every known workspace listed, a stopped one with no agents.
+ * - Architects: live ones only, `main` first, with the dashboard's tab ids; a running workspace
+ *   with no architect has none.
+ * - Builders: only those with a terminal; owner from the builders table (none recorded, one not
+ *   running); the last `pr_history` entry's number and merged flag; served state; tab id only
+ *   while its session is live.
+ * - The forge: a cold cache gives `status.yaml` titles and unknown drafts, a warm one its titles
+ *   and drafts, and neither makes the cache fetch.
+ * - One workspace whose builders cannot be read carries its error; the others are intact.
+ * - Shared: ten concurrent calls build once; a call within 1 s of a settled build reuses it.
+ * - Budget: 50 known and 15 running workspaces with builders, timed (median of 5), with no process
+ *   spawned and no network call made.
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import type {
+  MachineAgentsReport,
+  MachineAgentsWorkspace,
+  MachineArchitectRow,
+  MachineBuilderPr,
+  MachineBuilderRow,
+  MachineIdeAvailability,
+} from '@cluesmith/codev-types';
+import type { PtySession } from '../../terminal/pty-session.js';
+
+// Every way to start a process, watched (and still working), so a read that spawned one is seen.
+const spawned = vi.hoisted(() => ({ calls: [] as string[] }));
+async function watchedChildProcess(importOriginal: () => Promise<typeof import('node:child_process')>) {
+  const actual = await importOriginal();
+  const watch = <T extends (...args: never[]) => unknown>(name: string, fn: T) =>
+    ((...args: Parameters<T>) => { spawned.calls.push(name); return fn(...args); }) as T;
+  const watchedFns = {
+    spawn: watch('spawn', actual.spawn),
+    spawnSync: watch('spawnSync', actual.spawnSync),
+    exec: watch('exec', actual.exec),
+    execSync: watch('execSync', actual.execSync),
+    execFile: watch('execFile', actual.execFile),
+    execFileSync: watch('execFileSync', actual.execFileSync),
+    fork: watch('fork', actual.fork),
+  };
+  return { ...actual, ...watchedFns, default: { ...actual, ...watchedFns } };
+}
+vi.mock('node:child_process', (importOriginal) => watchedChildProcess(importOriginal as never));
+vi.mock('child_process', (importOriginal) => watchedChildProcess(importOriginal as never));
+
+// The overview cache's forge fetches: recorded, and answered from `forge.lists` (the four-call mode).
+const { forge, dbState } = vi.hoisted(() => ({
+  forge: {
+    calls: [] as string[],
+    lists: {} as Record<string, unknown>,
+  },
+  dbState: { globalDbPath: '' },
+}));
+vi.mock('../../lib/github.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/github.js')>();
+  return {
+    ...actual,
+    overviewBackend: () => 'gh',
+    overviewPlan: () => ({
+      mode: 'four-call',
+      cause: { kind: 'bundle-disabled' },
+      runnable: ['pr-list', 'issue-list', 'recently-closed', 'recently-merged'],
+    }),
+    fetchForOverview: async (concept: string) => {
+      forge.calls.push(concept);
+      return { data: forge.lists[concept] ?? [], error: null };
+    },
+  };
+});
+vi.mock('../db/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../db/index.js')>();
+  return { ...actual, getGlobalDbPath: () => dbState.globalDbPath };
+});
+
+import { OverviewCache, loadStoredBuilderIdentities } from '../servers/overview.js';
+import { builderOwnersOf, readMachineStatus, type MachineStatusSources } from '../servers/machine-status.js';
+import {
+  SharedMachineAgentsRead,
+  readMachineAgents,
+  machineAgentsReport,
+  type MachineAgentsSources,
+  type MachineAgentsWorkspaceSource,
+} from '../servers/machine-agents.js';
+import { SHARED_BUILD_REUSE_MS } from '../servers/shared-builds.js';
+import { agentStateStore } from '../servers/agent-state/store.js';
+import { normalizeWorkspacePath } from '../servers/tower-utils.js';
+import { workspaceKey } from '../utils/workspace-path.js';
+import type { WorkspaceTerminals } from '../servers/tower-types.js';
+
+/** Each type's fields, each named once: the compiler fails these if one is added or dropped. */
+const REPORT_FIELDS = Object.keys({ generatedAt: true, ide: true, workspaces: true } satisfies Record<keyof MachineAgentsReport, true>).sort();
+const WORKSPACE_FIELDS = Object.keys({
+  path: true, name: true, running: true, lastUsed: true, error: true, architects: true, builders: true,
+} satisfies Record<keyof MachineAgentsWorkspace, true>).sort();
+const ARCHITECT_FIELDS = Object.keys({
+  name: true, tabId: true, agentState: true, lastDataAt: true,
+} satisfies Record<keyof MachineArchitectRow, true>).sort();
+const BUILDER_FIELDS = Object.keys({
+  id: true, tabId: true, issueId: true, issueTitle: true, protocol: true, phase: true, protocolPhase: true,
+  planPhases: true, progress: true, blockedGate: true, blockedSince: true, spawnedByArchitect: true,
+  worktreePath: true, pr: true, agentState: true, lastDataAt: true,
+} satisfies Record<keyof MachineBuilderRow, true>).sort();
+const PR_FIELDS = Object.keys({ number: true, merged: true, draft: true } satisfies Record<keyof MachineBuilderPr, true>).sort();
+
+const NOW = new Date('2026-12-02T12:00:00.000Z');
+const LAST_DATA = Date.parse('2026-12-02T11:59:00.000Z');
+
+let tmpDir: string;
+
+beforeEach(() => {
+  // Tower's own spelling of a workspace (on Windows the long name of the runner's 8.3 temp folder,
+  // RUNNER~1), so the builders rows, worktree paths and expectations all match what Tower registers.
+  tmpDir = normalizeWorkspacePath(fs.mkdtempSync(path.join(os.tmpdir(), 'machine-agents-')));
+  dbState.globalDbPath = path.join(tmpDir, 'global.db');
+  spawned.calls.length = 0;
+  forge.calls.length = 0;
+  forge.lists = {};
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+// ---------------------------------------------------------------------------------------------
+// A stand-in Tower: workspaces on disk, the builders table, terminals and PTY sessions.
+// ---------------------------------------------------------------------------------------------
+
+interface StandInBuilder {
+  /** The worktree's name, `spir-<n>`; its project id is `<n>`. */
+  dir: string;
+  statusYaml: string;
+  /** The architect recorded as its spawner; `undefined` writes no row at all. */
+  owner?: string | null;
+  /** Whether Tower holds a terminal for it, and whether its PTY session is still there. */
+  terminal: 'live' | 'session-gone' | 'none';
+}
+
+interface StandInWorkspace {
+  source: MachineAgentsWorkspaceSource;
+  terminals: WorkspaceTerminals;
+}
+
+const sessions = new Map<string, PtySession>();
+const sessionLookup = { getSession: (id: string) => sessions.get(id) };
+
+function status(id: string, lines: string[] = []): string {
+  return [`id: '${id}'`, `title: slug-of-${id}`, 'protocol: spir', ...lines].join('\n');
+}
+
+function standInWorkspace(
+  name: string,
+  options: { running?: boolean; architects?: string[]; builders?: StandInBuilder[]; lastUsed?: string } = {},
+): StandInWorkspace {
+  const workspacePath = path.join(tmpDir, name);
+  fs.mkdirSync(workspacePath, { recursive: true });
+  const terminals: WorkspaceTerminals = { architects: new Map(), builders: new Map(), shells: new Map(), fileTabs: new Map() };
+  for (const architect of options.architects ?? []) {
+    const terminalId = `term-${name}-${architect}`;
+    terminals.architects.set(architect, terminalId);
+    sessions.set(terminalId, { lastDataAt: LAST_DATA, pid: 100, shellperBacked: true } as PtySession);
+  }
+  const rows: Array<{ worktree: string; id: string; owner: string | null }> = [];
+  for (const builder of options.builders ?? []) {
+    const projectId = builder.dir.replace(/^spir-/, '');
+    const worktree = path.join(workspacePath, '.builders', builder.dir);
+    const projectDir = path.join(worktree, 'codev', 'projects', `${projectId}-x`);
+    fs.mkdirSync(projectDir, { recursive: true });
+    fs.writeFileSync(path.join(projectDir, 'status.yaml'), builder.statusYaml);
+    const roleId = `builder-${builder.dir}`;
+    if (builder.owner !== undefined) rows.push({ worktree, id: roleId, owner: builder.owner });
+    if (builder.terminal !== 'none') {
+      const terminalId = `term-${name}-${roleId}`;
+      terminals.builders.set(roleId, terminalId);
+      if (builder.terminal === 'live') {
+        sessions.set(terminalId, { lastDataAt: LAST_DATA, pid: 200, shellperBacked: true } as PtySession);
+      }
+    }
+  }
+  if (rows.length > 0) writeBuilderRows(workspacePath, rows);
+  return {
+    source: {
+      workspacePath,
+      workspaceName: name,
+      running: options.running ?? true,
+      ...(options.lastUsed ? { lastUsed: options.lastUsed } : {}),
+    },
+    terminals,
+  };
+}
+
+function writeBuilderRows(workspacePath: string, rows: Array<{ worktree: string; id: string; owner: string | null }>): void {
+  const db = new Database(dbState.globalDbPath);
+  db.exec(`CREATE TABLE IF NOT EXISTS builders (
+    workspace_path TEXT NOT NULL, id TEXT NOT NULL, worktree TEXT NOT NULL, issue_number TEXT,
+    spawned_by_architect TEXT, PRIMARY KEY (workspace_path, id)
+  )`);
+  const insert = db.prepare('INSERT INTO builders (workspace_path, id, worktree, issue_number, spawned_by_architect) VALUES (?, ?, ?, ?, ?)');
+  for (const row of rows) insert.run(normalizeWorkspacePath(workspacePath), row.id, row.worktree, null, row.owner);
+  db.close();
+}
+
+function sources(list: StandInWorkspace[], cache = new OverviewCache()): MachineAgentsSources {
+  // Keyed the way Tower keys its terminals (workspaceKey).
+  const byPath = new Map(list.map((w) => [workspaceKey(w.source.workspacePath), w.terminals]));
+  return {
+    workspaces: async () => list.map((w) => w.source),
+    terminals: async (root) => {
+      const entry = byPath.get(root);
+      if (!entry) throw new Error(`no terminals entry for ${root}`);
+      return entry;
+    },
+    sessions: () => sessionLookup,
+    forgeFacts: (root) => cache.peekForgeFacts(root),
+    now: () => NOW,
+  };
+}
+
+const AT_PR_GATE = [
+  'phase: review',
+  'gates:',
+  '  pr:',
+  '    status: pending',
+  "    requested_at: '2026-12-02T10:00:00.000Z'",
+  'pr_history:',
+  '  - phase: implement',
+  '    pr_number: 300',
+  '    merged: true',
+  '  - phase: review',
+  '    pr_number: 301',
+  '    branch: builder/spir-101',
+];
+const IMPLEMENTING = [
+  'phase: implement',
+  'current_plan_phase: phase_2',
+  'plan_phases:',
+  '  - id: phase_1',
+  '    title: One',
+  '    status: complete',
+  '  - id: phase_2',
+  '    title: Two',
+  '    status: in_progress',
+  '  - id: phase_3',
+  '    title: Three',
+  '    status: pending',
+];
+
+/** The machine the tests share: two architects and four builders in `codev`, and three more workspaces. */
+function statusReport(): StandInWorkspace[] {
+  return [
+    standInWorkspace('codev', {
+      architects: ['review', 'main'],
+      builders: [
+        { dir: 'spir-101', statusYaml: status('101', AT_PR_GATE), owner: 'review', terminal: 'live' },
+        { dir: 'spir-102', statusYaml: status('102', IMPLEMENTING), terminal: 'live' },
+        { dir: 'spir-103', statusYaml: status('103', ['phase: implement']), owner: 'ghost', terminal: 'live' },
+        { dir: 'spir-104', statusYaml: status('104', ['phase: implement']), owner: null, terminal: 'session-gone' },
+        { dir: 'spir-105', statusYaml: status('105', ['phase: implement']), owner: 'main', terminal: 'none' },
+      ],
+    }),
+    standInWorkspace('solo', { builders: [{ dir: 'spir-201', statusYaml: status('201', ['phase: implement']), owner: 'main', terminal: 'live' }] }),
+    standInWorkspace('stopped', { running: false, lastUsed: '2026-11-30T08:00:00.000Z' }),
+    standInWorkspace('broken', { architects: ['main'] }),
+  ];
+}
+
+const builderOf = (w: MachineAgentsWorkspace, id: string) => w.builders.find((b) => b.id === id)!;
+
+describe('Spec 2045 — the machine agents read', () => {
+  beforeEach(() => {
+    sessions.clear();
+  });
+
+  it("answers for every known workspace with exactly the contract's fields", async () => {
+    const list = statusReport();
+    const build = await readMachineAgents(sources(list));
+    const report = await machineAgentsReport(
+      { read: async () => build } as unknown as SharedMachineAgentsRead,
+      async () => ({ available: true, reason: null }),
+    );
+
+    expect(Object.keys(report).sort()).toEqual(REPORT_FIELDS);
+    expect(report.generatedAt).toBe(NOW.toISOString());
+    expect(report.workspaces.map((w) => w.name)).toEqual(['codev', 'solo', 'stopped', 'broken']);
+    for (const w of report.workspaces) {
+      expect(Object.keys(w).sort()).toEqual(WORKSPACE_FIELDS);
+      for (const a of w.architects) expect(Object.keys(a).sort()).toEqual(ARCHITECT_FIELDS);
+      for (const b of w.builders) {
+        expect(Object.keys(b).sort()).toEqual(BUILDER_FIELDS);
+        if (b.pr) expect(Object.keys(b.pr).sort()).toEqual(PR_FIELDS);
+      }
+    }
+  });
+
+  it("architects: live ones, main first, with the dashboard's tab ids and their live facts", async () => {
+    const [codev] = (await readMachineAgents(sources(statusReport()))).workspaces;
+    expect(codev.architects).toEqual([
+      { name: 'main', tabId: 'architect', agentState: null, lastDataAt: new Date(LAST_DATA).toISOString() },
+      { name: 'review', tabId: 'architect:review', agentState: null, lastDataAt: new Date(LAST_DATA).toISOString() },
+    ]);
+  });
+
+  it('a running workspace with no architect has none; its builders are still listed', async () => {
+    const solo = (await readMachineAgents(sources(statusReport()))).workspaces[1];
+    expect(solo).toMatchObject({ name: 'solo', running: true, error: null, architects: [] });
+    expect(solo.builders.map((b) => [b.id, b.spawnedByArchitect])).toEqual([['spir-201', 'main']]);
+  });
+
+  it('a stopped workspace is listed, not running, with when it was last used and no agents', async () => {
+    const stopped = (await readMachineAgents(sources(statusReport()))).workspaces[2];
+    expect(stopped).toEqual({
+      path: path.join(tmpDir, 'stopped'), name: 'stopped', running: false, lastUsed: '2026-11-30T08:00:00.000Z',
+      error: null, architects: [], builders: [],
+    });
+  });
+
+  it('builders: only those with a terminal; the owner as recorded, none recorded, or one not running', async () => {
+    const [codev] = (await readMachineAgents(sources(statusReport()))).workspaces;
+    expect(codev.builders.map((b) => [b.id, b.spawnedByArchitect]).sort()).toEqual([
+      ['spir-101', 'review'],
+      ['spir-102', null], // no row in the builders table
+      ['spir-103', 'ghost'], // recorded, but no such architect is running
+      ['spir-104', null], // a row with no spawner
+    ]);
+    expect(codev.architects.map((a) => a.name)).not.toContain('ghost');
+  });
+
+  it("a builder's porch facts, PR and tab, from the overview's own functions", async () => {
+    const [codev] = (await readMachineAgents(sources(statusReport()))).workspaces;
+    const atGate = builderOf(codev, 'spir-101');
+    expect(atGate).toMatchObject({
+      tabId: 'builder-spir-101',
+      issueId: '101',
+      protocol: 'spir',
+      protocolPhase: 'review',
+      blockedGate: 'pr',
+      blockedSince: '2026-12-02T10:00:00.000Z',
+      worktreePath: path.join(tmpDir, 'codev', '.builders', 'spir-101'),
+      // The LAST pr_history entry: its number, not merged; the draft flag is unknown (cold cache).
+      pr: { number: 301, merged: false, draft: null },
+      lastDataAt: new Date(LAST_DATA).toISOString(),
+    });
+    expect(atGate.agentState).toMatchObject({ state: 'blocked', source: 'tower' });
+
+    const implementing = builderOf(codev, 'spir-102');
+    expect(implementing).toMatchObject({ phase: 'phase_2', protocolPhase: 'implement', blockedGate: null, pr: null });
+    expect(implementing.planPhases.map((p) => p.status)).toEqual(['complete', 'in_progress', 'pending']);
+    expect(implementing.progress).toBeGreaterThan(0);
+
+    // Registered, but its PTY session is gone: no tab to open, no last output.
+    expect(builderOf(codev, 'spir-104')).toMatchObject({ tabId: null, lastDataAt: null });
+  });
+
+  it("a builder's served state is the one the store holds (Spec 1595), what it asks included", async () => {
+    const list = statusReport();
+    const agentWorkspace = normalizeWorkspacePath(list[0].source.workspacePath);
+    agentStateStore.apply(agentWorkspace, 'builder-spir-102', {
+      agent: { kind: 'builder', worktreePath: path.join(list[0].source.workspacePath, '.builders', 'spir-102') },
+      sessionId: 's1',
+      event: 'needs-input',
+      at: Date.now() - 1_000,
+      needsInput: { kind: 'permission', tool: 'Bash', summary: 'npm run deploy:preview' },
+    });
+    try {
+      const [codev] = (await readMachineAgents(sources(list))).workspaces;
+      expect(builderOf(codev, 'spir-102').agentState).toMatchObject({
+        state: 'needs-input',
+        needsInput: { kind: 'permission', tool: 'Bash', summary: 'npm run deploy:preview' },
+      });
+    } finally {
+      agentStateStore.drop(agentWorkspace, 'builder-spir-102');
+    }
+  });
+
+  it('a cold overview cache: titles from status.yaml, drafts not known, and the forge never asked', async () => {
+    const [codev] = (await readMachineAgents(sources(statusReport(), new OverviewCache()))).workspaces;
+    expect(builderOf(codev, 'spir-101')).toMatchObject({ issueTitle: 'slug-of-101', pr: { number: 301, merged: false, draft: null } });
+    expect(builderOf(codev, 'spir-102').issueTitle).toBe('slug-of-102');
+    expect(forge.calls).toEqual([]);
+  });
+
+  it("a warm overview cache: the issue titles and draft flags it holds, and still no fetch", async () => {
+    const list = statusReport();
+    const cache = new OverviewCache();
+    forge.lists = {
+      'pr-list': [{ number: 301, title: 'The PR', url: 'u', reviewDecision: '', body: '', createdAt: '2026-12-01T00:00:00Z', reviewRequests: [], isDraft: true }],
+      'issue-list': [{ number: 101, title: 'Make the widget fast', url: 'u', labels: [] }],
+    };
+    await cache.getOverview(list[0].source.workspacePath);
+    forge.calls.length = 0;
+
+    const [codev] = (await readMachineAgents(sources(list, cache))).workspaces;
+    expect(builderOf(codev, 'spir-101')).toMatchObject({ issueTitle: 'Make the widget fast', pr: { number: 301, merged: false, draft: true } });
+    // Not in the held issue list (a closed issue, say): status.yaml's title.
+    expect(builderOf(codev, 'spir-102').issueTitle).toBe('slug-of-102');
+    expect(forge.calls).toEqual([]);
+  });
+
+  it("one workspace whose builders cannot be read carries its error; the others are intact", async () => {
+    const list = statusReport();
+    fs.writeFileSync(path.join(list[3].source.workspacePath, '.builders'), 'not a directory');
+    const report = await readMachineAgents(sources(list));
+    const broken = report.workspaces[3];
+    expect(broken).toMatchObject({ name: 'broken', running: true, builders: [] });
+    expect(broken.error).toMatch(/^could not read its builders directory: ENOTDIR/);
+    // Its live architect, the way into it, is still listed.
+    expect(broken.architects.map((a) => [a.name, a.tabId])).toEqual([['main', 'architect']]);
+    expect(report.workspaces.slice(0, 3).map((w) => w.error)).toEqual([null, null, null]);
+    expect(report.workspaces[0].builders).toHaveLength(4);
+  });
+
+  it("a workspace whose terminals cannot be read carries that as its error", async () => {
+    const list = statusReport();
+    const failing: MachineAgentsSources = {
+      ...sources(list),
+      terminals: async (root) => {
+        if (root === workspaceKey(list[1].source.workspacePath)) throw new Error('shellper reconnect failed');
+        return sources(list).terminals(root);
+      },
+    };
+    const report = await readMachineAgents(failing);
+    expect(report.workspaces.map((w) => w.error)).toEqual([null, 'shellper reconnect failed', null, null]);
+    expect(report.workspaces[1]).toMatchObject({ architects: [], builders: [] });
+  });
+});
+
+describe('Spec 2045 — the agents read is shared across callers', () => {
+  beforeEach(() => {
+    sessions.clear();
+  });
+
+  function counted(list: StandInWorkspace[]) {
+    const base = sources(list);
+    let builds = 0;
+    return {
+      sources: { ...base, workspaces: () => { builds++; return base.workspaces(); } } satisfies MachineAgentsSources,
+      builds: () => builds,
+    };
+  }
+
+  it('ten concurrent calls produce one build; a call within 1 s of a settled build reuses it', async () => {
+    let clock = 1_000_000;
+    const { sources: counting, builds } = counted(statusReport());
+    const shared = new SharedMachineAgentsRead(counting, () => clock);
+
+    const results = await Promise.all(Array.from({ length: 10 }, () => shared.read()));
+    expect(builds()).toBe(1);
+    expect(new Set(results).size).toBe(1);
+
+    clock += SHARED_BUILD_REUSE_MS - 1;
+    await shared.read();
+    expect(builds()).toBe(1);
+
+    clock += 1;
+    await shared.read();
+    expect(builds()).toBe(2);
+
+    // Tower drops it on every broadcast: the refetch an event triggers builds afresh.
+    shared.drop();
+    await shared.read();
+    expect(builds()).toBe(3);
+  });
+
+  it("the IDE's availability is each request's own, over the one shared build", async () => {
+    const { sources: counting, builds } = counted(statusReport());
+    const shared = new SharedMachineAgentsRead(counting);
+    const local: MachineIdeAvailability = { available: true, reason: null };
+    const tunnel: MachineIdeAvailability = { available: false, reason: 'not running' };
+    const [a, b] = await Promise.all([
+      machineAgentsReport(shared, async () => local),
+      machineAgentsReport(shared, async () => tunnel),
+    ]);
+    expect(builds()).toBe(1);
+    expect([a.ide, b.ide]).toEqual([local, tunnel]);
+    expect(a.workspaces).toBe(b.workspaces);
+  });
+
+  it('a failed build is not shared: the next call builds again', async () => {
+    const list = statusReport();
+    let fail = true;
+    let builds = 0;
+    const base = sources(list);
+    const shared = new SharedMachineAgentsRead({
+      ...base,
+      workspaces: async () => {
+        builds++;
+        if (fail) throw new Error('the instance list failed');
+        return base.workspaces();
+      },
+    });
+    await expect(shared.read()).rejects.toThrow('the instance list failed');
+    fail = false;
+    await expect(shared.read()).resolves.toMatchObject({ workspaces: expect.any(Array) });
+    expect(builds).toBe(2);
+  });
+});
+
+/** `/api/machine`'s sources for the stand-in machine: quick stand-ins, but the real builder owners source. */
+function machineStatusMachine(list: StandInWorkspace[]): MachineStatusSources {
+  return {
+    loadavg: () => [1, 1, 1],
+    loadUnavailable: null,
+    cpus: () => 8,
+    totalmem: () => 1,
+    freemem: () => 1,
+    availableMemory: async () => ({ bytes: 1, basis: 'stand-in' }),
+    availableMemoryBasis: 'stand-in',
+    fleet: async () => ({ shellperPids: new Set(), fleetRssKb: 0, byWorkspaceKb: new Map() }),
+    workspaces: async () => list.map((w) => ({
+      ...w.source,
+      terminals: [...w.terminals.builders.keys()].map((id) => ({ type: 'builder' as const, id, label: id, url: '', active: true })),
+    })),
+    agentFarmDir: '/af',
+    device: async () => '1',
+    statfs: async () => ({ free: 1, total: 1 }),
+    origin: async () => ({ url: null, reason: 'stand-in' }),
+    decisions: async (paths) => paths.map(() => ({ hasFile: false, filePath: 'codev/state/pending-decisions.md', open: null, reason: null })),
+    builderOwners: (workspacePath) => builderOwnersOf(loadStoredBuilderIdentities(workspacePath)),
+    codevVersion: '9.9.9',
+    harnesses: () => [],
+    machineManager: () => ({ state: 'off', harness: null, reason: null, readinessKnown: true, address: 'manager', since: NOW.toISOString(), terminalId: null }),
+  };
+}
+
+async function medianOfFive(run: () => Promise<unknown>): Promise<number> {
+  const times: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const started = performance.now();
+    await run();
+    times.push(performance.now() - started);
+  }
+  return times.sort((x, y) => x - y)[2];
+}
+
+describe('Spec 2045 — budget: 50 known and 15 running workspaces', () => {
+  beforeEach(() => {
+    sessions.clear();
+  });
+
+  it('the read answers well under the 2 s poll, spawning no process and making no network call', async () => {
+    const list = Array.from({ length: 50 }, (_, i) => {
+      const running = i < 15;
+      return standInWorkspace(`ws-${String(i).padStart(2, '0')}`, {
+        running,
+        architects: running ? ['main', 'review'] : [],
+        builders: running
+          ? Array.from({ length: 4 }, (_, j) => ({
+            dir: `spir-${i * 10 + j + 1000}`,
+            statusYaml: status(String(i * 10 + j + 1000), j === 0 ? AT_PR_GATE : IMPLEMENTING),
+            owner: j % 2 === 0 ? 'main' : 'review',
+            terminal: 'live' as const,
+          }))
+          : [],
+      });
+    });
+    const connect = vi.spyOn(net.Socket.prototype, 'connect');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const read = sources(list);
+
+    let started = performance.now();
+    const first = await readMachineAgents(read);
+    const coldMs = performance.now() - started;
+    expect(first.workspaces).toHaveLength(50);
+    expect(first.workspaces.filter((w) => w.running).every((w) => w.error === null && w.builders.length === 4 && w.architects.length === 2)).toBe(true);
+
+    const warmMs = await medianOfFive(() => readMachineAgents(read));
+
+    // R12's owner field on `/api/machine`: the builders table read for each workspace with a builder
+    // terminal, through the real source.
+    const machine = machineStatusMachine(list);
+    const statusReport = await readMachineStatus(machine);
+    expect(statusReport.workspaces.filter((w) => w.running).every((w) =>
+      w.agents.filter((g) => g.kind === 'builder').map((g) => g.spawnedByArchitect).join() === 'main,review,main,review')).toBe(true);
+    const machineMs = await medianOfFive(() => readMachineStatus(machine));
+
+    if (process.env.SPEC_2045_TIMINGS) {
+      console.info(`Spec 2045 budget: /api/machine/agents build cold ${coldMs.toFixed(1)} ms, warm ${warmMs.toFixed(1)} ms (warm: median of 5, unshared); ` +
+        `/api/machine with the owner field warm ${machineMs.toFixed(1)} ms (median of 5)`);
+    }
+    // A generous ceiling, under the 2 s poll, so a loaded machine does not make it flaky.
+    expect(warmMs).toBeLessThan(1_000);
+    expect(machineMs).toBeLessThan(1_000);
+
+    expect(spawned.calls).toEqual([]);
+    expect(connect).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(forge.calls).toEqual([]);
+  }, 30_000);
+});

@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { SiteHarnessName } from '@cluesmith/codev-types';
+import type { MachineHarnessName } from '@cluesmith/codev-types';
 import type { HarnessCheckResult } from '../servers/quota/gemini-harness.js';
 import {
   HARNESS_REFRESH_INTERVAL_MS,
@@ -22,14 +22,14 @@ import {
   stopHarnessRefresher,
   towerHarnessCheckEnv,
   TOWER_HARNESS_PATH_ENV,
-} from '../servers/site-status.js';
+} from '../servers/machine-status.js';
 import { createStubClaude, type StubClaude } from '../../__tests__/helpers/stub-claude.js';
 import { AGY_SIGN_IN_UNKNOWN_REASON } from '../servers/quota/agy-quota.js';
 import { AGY_NOT_CHECKED_UNDER_TEST } from '../servers/quota/gemini-harness.js';
 import { USAGE_HOME_ENV } from '../servers/quota/usage-home.js';
 import { createStubAgy, type StubAgy } from './helpers/stub-agy.js';
 
-const ok = (name: SiteHarnessName): HarnessCheckResult => ({ name, installed: true, signedIn: true, plan: null, reason: null });
+const ok = (name: MachineHarnessName): HarnessCheckResult => ({ name, installed: true, signedIn: true, plan: null, reason: null });
 
 /** Every harness Tower checks (Spec 2093 R8: Gemini joins the shared CLI checks). */
 const ALL = ['claude', 'codex', 'opencode', 'gemini'];
@@ -44,7 +44,7 @@ describe('Spec 2041 — the harness refresher', () => {
   });
 
   it('runs once at start, then every 10 minutes', async () => {
-    const check = vi.fn(async (name: SiteHarnessName) => ok(name));
+    const check = vi.fn(async (name: MachineHarnessName) => ok(name));
     const refresher = new HarnessRefresher({ check });
     refresher.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -98,7 +98,7 @@ describe('Spec 2041 — the harness refresher', () => {
   });
 
   it('stop clears the timer: no check runs after it', async () => {
-    const check = vi.fn(async (name: SiteHarnessName) => ok(name));
+    const check = vi.fn(async (name: MachineHarnessName) => ok(name));
     const refresher = new HarnessRefresher({ check });
     refresher.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -109,7 +109,7 @@ describe('Spec 2041 — the harness refresher', () => {
   });
 
   it('reading never starts a check, and a check that takes 10 s delays no read', async () => {
-    const check = vi.fn((name: SiteHarnessName) => new Promise<HarnessCheckResult>((resolve) => setTimeout(() => resolve(ok(name)), 10_000)));
+    const check = vi.fn((name: MachineHarnessName) => new Promise<HarnessCheckResult>((resolve) => setTimeout(() => resolve(ok(name)), 10_000)));
     const refresher = new HarnessRefresher({ check });
     for (let i = 0; i < 5; i++) refresher.snapshot();
     expect(check).not.toHaveBeenCalled();
@@ -127,7 +127,7 @@ describe('Spec 2041 — the harness refresher', () => {
   });
 
   it('a refresh still running when the timer fires is not doubled', async () => {
-    const check = vi.fn((name: SiteHarnessName) => new Promise<HarnessCheckResult>((resolve) => setTimeout(() => resolve(ok(name)), HARNESS_REFRESH_INTERVAL_MS + 5_000)));
+    const check = vi.fn((name: MachineHarnessName) => new Promise<HarnessCheckResult>((resolve) => setTimeout(() => resolve(ok(name)), HARNESS_REFRESH_INTERVAL_MS + 5_000)));
     const refresher = new HarnessRefresher({ check });
     refresher.start();
     await vi.advanceTimersByTimeAsync(HARNESS_REFRESH_INTERVAL_MS);
@@ -136,7 +136,7 @@ describe('Spec 2041 — the harness refresher', () => {
   });
 
   it('turned off, it never checks and says why', async () => {
-    const check = vi.fn(async (name: SiteHarnessName) => ok(name));
+    const check = vi.fn(async (name: MachineHarnessName) => ok(name));
     const refresher = new HarnessRefresher({ check, disabledReason: 'off for this test' });
     refresher.start();
     await vi.advanceTimersByTimeAsync(HARNESS_REFRESH_INTERVAL_MS);

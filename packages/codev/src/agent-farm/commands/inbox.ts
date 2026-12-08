@@ -32,9 +32,9 @@ import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
-import { readSiteManagerFlag } from '../utils/site-manager-identity.js';
+import { readMachineManagerFlag, RETIRED_MACHINE_MANAGER_ENV_MESSAGE } from '../utils/machine-manager-identity.js';
 
-/** How a machine-scope row (mail to the Site Manager, Spec 2041) shows where a workspace would. */
+/** How a machine-scope row (mail to the Machine Manager, Spec 2041) shows where a workspace would. */
 const MACHINE_SCOPE_LABEL = '(machine)';
 
 function workspaceLabel(workspacePath: string | null): string {
@@ -45,7 +45,7 @@ function workspaceLabel(workspacePath: string | null): string {
 /** One held row as returned by GET /api/inbox — metadata only, never the body. */
 interface InboxRow {
   id: string;
-  /** null for machine-scope mail, to the Site Manager (Spec 2041). */
+  /** null for machine-scope mail, to the Machine Manager (Spec 2041). */
   workspacePath: string | null;
   toAgent: string;
   fromAgent: string | null;
@@ -93,7 +93,7 @@ interface InboxReleaseOptions {
 interface InboxMessage {
   kind?: 'mailbox';
   id: string;
-  /** null for machine-scope mail, to the Site Manager (Spec 2041). */
+  /** null for machine-scope mail, to the Machine Manager (Spec 2041). */
   workspacePath: string | null;
   toAgent: string;
   fromAgent: string | null;
@@ -301,9 +301,13 @@ function renderWaitingForPeer(outbox: PeerOutboxResponse, now: number): void {
 export async function inboxList(options: InboxListOptions = {}): Promise<void> {
   const client = getTowerClient(options.port);
 
-  // Spec 2041: in the Site Manager's terminal, with no --workspace, its own mail: machine
+  // Spec 2041: in the Machine Manager's terminal, with no --workspace, its own mail: machine
   // scope, which no workspace holds. It sends to no other Tower, so it has no outbox to list.
-  if (options.workspace === undefined && readSiteManagerFlag().state === 'set') {
+  const machineManager = readMachineManagerFlag();
+  if (options.workspace === undefined && machineManager.state === 'retired') {
+    fatal(`Refusing to list the inbox: ${RETIRED_MACHINE_MANAGER_ENV_MESSAGE}`);
+  }
+  if (options.workspace === undefined && machineManager.state === 'set') {
     const machine = await client.request<InboxRow[]>('/api/inbox?scope=machine');
     if (!machine.ok) fatal(machine.error || 'Failed to fetch inbox');
     renderInbox(machine.data!, null);

@@ -45,7 +45,7 @@
  */
 
 import { DEFAULT_TOWER_PORT } from '@cluesmith/codev-sdk/constants';
-import { SITE_MANAGER_ENV } from '../agent-farm/utils/site-manager-identity.js';
+import { MACHINE_MANAGER_ENV, RETIRED_MACHINE_MANAGER_ENV } from '../agent-farm/utils/machine-manager-identity.js';
 
 /**
  * Whole families of per-session identity. Every variable Claude Code ships
@@ -183,9 +183,10 @@ export function sanitizeAgentEnv(
     if (isClaudeSessionMarker(key)) continue;
     if (key === BUILDER_WORKTREE_ENV) continue;
     if (key === ARCHITECT_WORKSPACE_ENV) continue;
-    // Spec 2041: a Tower started from the Site Manager's own shell must not make every
-    // terminal it spawns the Site Manager. Tower sets it again in that terminal only.
-    if (key === SITE_MANAGER_ENV) continue;
+    // Spec 2041: a Tower started from the Machine Manager's own shell must not make every
+    // terminal it spawns the Machine Manager. Tower sets it again in that terminal only. Nor
+    // does Codev 4.0.0's name for it pass on (Issue #2126).
+    if (key === MACHINE_MANAGER_ENV || key === RETIRED_MACHINE_MANAGER_ENV) continue;
     out[key] = value;
   }
   return out;

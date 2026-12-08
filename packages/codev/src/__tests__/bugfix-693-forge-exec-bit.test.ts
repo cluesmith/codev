@@ -60,6 +60,7 @@ describe('bugfix #693: forge scripts retain +x after install', () => {
 
       copyFileSync(realPostinstall, join(fixture, 'scripts', 'postinstall.mjs'));
       copyFileSync(join(codevPkgRoot, 'scripts', 'native-deps-guard.mjs'), join(fixture, 'scripts', 'native-deps-guard.mjs'));
+      copyFileSync(join(codevPkgRoot, 'scripts', 'retired-names-notice.mjs'), join(fixture, 'scripts', 'retired-names-notice.mjs'));
       execFileSync('node', ['./scripts/postinstall.mjs'], { cwd: fixture });
 
       for (const provider of providers) {

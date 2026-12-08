@@ -1,7 +1,7 @@
 /**
  * Spec 2041 (plan phase 11), tests 20 and 25: nothing today's landing page offers was lost when it
- * became two panes. Runs only through `playwright.site-manager.config.ts`: a fresh Tower on a
- * throwaway port, running the stub Site Manager, with workspaces made here.
+ * became two panes. Runs only through `playwright.machine-manager.config.ts`: a fresh Tower on a
+ * throwaway port, running the stub Machine Manager, with workspaces made here.
  *
  * Test 20's parity checks drive each action of the parity inventory (spec, Current State) that the
  * four Playwright files carried over from today's page do not drive already, and assert the API
@@ -17,7 +17,7 @@
  * - the status poll and the one event stream: `spec-2041-two-pane` (test 19).
  *
  * Spec 2045 (R15) removed Home's Stop, Restart, New Shell, copy path, Launch and Recent controls:
- * stopping, restarting, adding and removing a workspace are asked of the Site Manager, or done with
+ * stopping, restarting, adding and removing a workspace are asked of the Machine Manager, or done with
  * `afx`. Their rows here now check that the controls are gone and that the routes behind them still
  * answer, and that the Workspaces tab's tree (Issue #2060) replaces Recent: a stopped workspace's Start
  * launches it.
@@ -38,8 +38,8 @@ import {
   LIVE,
   expandRow,
   keyedJson,
-  showSiteTab,
-  siteTree,
+  showMachineViewTab,
+  machineTree,
   workspaceRow,
   launchWorkspaces,
   makeWorkspaces,
@@ -48,10 +48,10 @@ import {
   recordSockets,
   removeWorkspaces,
   runDirs,
-  siteManagerTerminalId,
+  machineManagerTerminalId,
   stopWorkspaces,
   type Workspaces,
-} from './site-manager-page.js';
+} from './machine-manager-page.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -112,7 +112,7 @@ for (const via of VIAS) {
   test.describe(`Spec 2041 — test 20: today's landing-page actions, ${via.name}`, () => {
     test("Home's workspace controls are gone: no bare Stop, Restart, New Shell, copy path, Launch or Recent (each workspace's own Stop is #2061's)", async ({ page }) => {
       await openTower(page, via.base());
-      await showSiteTab(page, 'Workspaces');
+      await showMachineViewTab(page, 'Workspaces');
       await expect(workspaceRow(page, 'parity-alpha')).toBeVisible({ timeout: 15_000 });
       for (const name of ['Stop', 'Restart', '+ Create', 'Launch']) {
         await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
@@ -123,7 +123,7 @@ for (const via of VIAS) {
       await expect(page.getByText('Recent Workspaces')).toHaveCount(0);
       await expect(page.getByText('Launch New Workspace')).toHaveCount(0);
       // Where they went, said on the page.
-      await expect(page.getByText('To restart or remove a workspace, ask the Site Manager on the left.')).toBeVisible();
+      await expect(page.getByText('To restart or remove a workspace, ask the Machine Manager on the left.')).toBeVisible();
     });
 
     test("New Shell's route still answers: a shell posted to the workspace's shell route opens full screen", async ({ page, context }) => {
@@ -142,7 +142,7 @@ for (const via of VIAS) {
 
     test("Stop's route still answers: the workspace moves to the tree's stopped group, whose Start launches it again", async ({ page }) => {
       await openTower(page, via.base());
-      await showSiteTab(page, 'Workspaces');
+      await showMachineViewTab(page, 'Workspaces');
       await expect(workspaceRow(page, 'parity-alpha')).toBeVisible({ timeout: 15_000 });
       const stopped = await keyedJson<{ stopped: unknown[] }>(page, './api/stop', { workspacePath: ALPHA });
       expect(stopped.status).toBe(200);
@@ -150,11 +150,11 @@ for (const via of VIAS) {
 
       // The tree reads its agents on the next event or its backstop: the workspace leaves the
       // running rows and is under "Stopped workspaces", with its Start.
-      const group = siteTree(page).getByRole('row', { name: /^Stopped workspaces · \d+/ });
+      const group = machineTree(page).getByRole('row', { name: /^Stopped workspaces · \d+/ });
       await expect(workspaceRow(page, 'parity-alpha')).toHaveCount(0, { timeout: 30_000 });
       await expect(group).toBeVisible();
       await expandRow(group);
-      const start = siteTree(page).getByRole('button', { name: 'Start parity-alpha', exact: true });
+      const start = machineTree(page).getByRole('button', { name: 'Start parity-alpha', exact: true });
 
       const [launch] = await Promise.all([
         page.waitForRequest((r) => r.url() === resolved(page, './api/launch') && r.method() === 'POST'),
@@ -168,7 +168,7 @@ for (const via of VIAS) {
 
     test("Launch's routes still answer: the browse route suggests a workspace, and the launch route starts it", async ({ page }) => {
       await openTower(page, via.base());
-      await showSiteTab(page, 'Workspaces');
+      await showMachineViewTab(page, 'Workspaces');
       const typed = path.join(MADE!.root, 'parity-g');
       const browse = await page.evaluate(async (url) => {
         const response = await fetch(url, { headers: { 'codev-tower-key': localStorage.getItem('codev-tower-key') ?? '' } });
@@ -213,10 +213,10 @@ for (const via of VIAS) {
       // Nothing it would fetch from outside the page's own place.
       expect(shown.icon).toBeUndefined();
 
-      // Spec 2045 R15: an overview-changed event (every agent's state change) refreshes the Site
+      // Spec 2045 R15: an overview-changed event (every agent's state change) refreshes the Machine
       // view, and shows neither a toast nor a notification.
       const quiet = `parity-quiet-${Date.now()}`;
-      const agentsReads = () => requests.filter((url) => new URL(url).pathname.endsWith('/api/site/agents')).length;
+      const agentsReads = () => requests.filter((url) => new URL(url).pathname.endsWith('/api/machine/agents')).length;
       const readsBefore = agentsReads();
       const changed = await keyedJson<{ success: boolean }>(page, './api/notify', { type: 'overview-changed', title: 'Overview changed', body: quiet });
       expect(changed.json.success).toBe(true);
@@ -235,16 +235,16 @@ test.describe("Spec 2041 — test 25: Tower's URLs work as before", () => {
       const urlsBefore = sockets.urls.length;
       const framesBefore = sockets.frames.length;
       await openTower(page, entry);
-      await showSiteTab(page, 'Workspaces');
+      await showMachineViewTab(page, 'Workspaces');
       await expect(workspaceRow(page, 'parity-alpha')).toBeVisible({ timeout: 15_000 });
-      await expect(page.locator('.codev-sm-pane__status')).toHaveText(LIVE, { timeout: 30_000 });
-      const terminalId = await siteManagerTerminalId(page);
+      await expect(page.locator('.codev-mm-pane__status')).toHaveText(LIVE, { timeout: 30_000 });
+      const terminalId = await machineManagerTerminalId(page);
       expect(terminalId).not.toBeNull();
       // From the page's directory, never appended to `index.html`.
       const socket = resolved(page, `./ws/terminal/${terminalId}`).replace(/^http:/, 'ws:');
       expect(socket).not.toContain('index.html');
       await expect.poll(() => sockets.urls.slice(urlsBefore)).toContain(socket);
-      await expect.poll(() => sockets.frames.slice(framesBefore).join(''), { timeout: 15_000 }).toContain('stub site manager');
+      await expect.poll(() => sockets.frames.slice(framesBefore).join(''), { timeout: 15_000 }).toContain('stub machine manager');
     }
   });
 
@@ -287,7 +287,7 @@ test.describe("Spec 2041 — test 25: Tower's URLs work as before", () => {
     }));
     try {
       await openTower(page);
-      await showSiteTab(page, 'Workspaces');
+      await showMachineViewTab(page, 'Workspaces');
       const openIde = workspaceRow(page, 'parity-alpha').getByRole('button', { name: 'Open parity-alpha in the Codev IDE', exact: true });
       await expect(openIde).toBeEnabled({ timeout: 30_000 });
       const [mint, opened] = await Promise.all([

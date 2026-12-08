@@ -1,11 +1,11 @@
 /*
- * The Site Manager pane (Spec 2041). Every rule is scoped to .codev-sm-pane, so the page that
+ * The Machine Manager pane (Spec 2041). Every rule is scoped to .codev-mm-pane, so the page that
  * hosts it keeps its own styles. The custom properties the shared Terminal's styles read
  * (terminal.css) are set here, on the pane, with the dashboard's values, so the pane looks
  * the same whatever its host defines.
  */
 
-.codev-sm-pane {
+.codev-mm-pane {
   --bg-primary: #1a1a1a;
   --bg-secondary: #252525;
   --bg-tertiary: #2a2a2a;
@@ -31,12 +31,12 @@
   font-size: 13px;
 }
 
-.codev-sm-pane,
-.codev-sm-pane * {
+.codev-mm-pane,
+.codev-mm-pane * {
   box-sizing: border-box;
 }
 
-.codev-sm-pane__header {
+.codev-mm-pane__header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -47,37 +47,37 @@
   flex-shrink: 0;
 }
 
-.codev-sm-pane__title {
+.codev-mm-pane__title {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
 }
 
-.codev-sm-pane__status {
+.codev-mm-pane__status {
   flex: 1 1 16em;
   margin: 0;
   color: var(--text-secondary);
 }
 
-.codev-sm-pane__status[data-state='running'] {
+.codev-mm-pane__status[data-state='running'] {
   color: var(--status-active);
 }
 
-.codev-sm-pane__status[data-state='starting'],
-.codev-sm-pane__status[data-state='not-ready'] {
+.codev-mm-pane__status[data-state='starting'],
+.codev-mm-pane__status[data-state='not-ready'] {
   color: var(--status-waiting);
 }
 
-.codev-sm-pane__status[data-state='failed'] {
+.codev-mm-pane__status[data-state='failed'] {
   color: var(--status-error);
 }
 
-.codev-sm-pane__controls {
+.codev-mm-pane__controls {
   display: flex;
   gap: 6px;
 }
 
-.codev-sm-pane__button {
+.codev-mm-pane__button {
   padding: 4px 12px;
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
@@ -87,33 +87,33 @@
   cursor: pointer;
 }
 
-.codev-sm-pane__button:hover:not(:disabled) {
+.codev-mm-pane__button:hover:not(:disabled) {
   background: var(--bg-hover);
 }
 
-.codev-sm-pane__button:focus-visible {
+.codev-mm-pane__button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.codev-sm-pane__button:disabled {
+.codev-mm-pane__button:disabled {
   cursor: default;
   opacity: 0.6;
 }
 
-.codev-sm-pane__error {
+.codev-mm-pane__error {
   flex-basis: 100%;
   margin: 0;
   color: var(--status-error);
 }
 
-.codev-sm-pane__body {
+.codev-mm-pane__body {
   position: relative;
   flex: 1;
   min-height: 0;
 }
 
-.codev-sm-pane__idle {
+.codev-mm-pane__idle {
   margin: 0;
   padding: 24px 12px;
   color: var(--text-muted);

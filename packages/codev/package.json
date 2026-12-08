@@ -21,6 +21,7 @@
     "scripts/postinstall.mjs",
     "scripts/preinstall.mjs",
     "scripts/native-deps-guard.mjs",
+    "scripts/retired-names-notice.mjs",
     "ide-extension"
   ],
   "scripts": {

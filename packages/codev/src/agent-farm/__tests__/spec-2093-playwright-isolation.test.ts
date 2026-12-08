@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { emptyUsageHome, USAGE_HOME_ENV } from './e2e/usage-home-env.js';
-import { usageTower, usageTowerEnv } from './e2e/site-manager-usage-tower.js';
+import { usageTower, usageTowerEnv } from './e2e/machine-manager-usage-tower.js';
 
 const PACKAGE_ROOT = path.resolve(import.meta.dirname, '../../..');
 
@@ -54,8 +54,8 @@ describe('Spec 2093 — every browser-suite Tower reads usage from a fixture hom
     expect(configs).toEqual([
       'playwright.config.ts',
       'playwright.decisions.config.ts',
+      'playwright.machine-manager.config.ts',
       'playwright.peers.config.ts',
-      'playwright.site-manager.config.ts',
     ]);
   });
 
@@ -68,14 +68,14 @@ describe('Spec 2093 — every browser-suite Tower reads usage from a fixture hom
     }
   });
 
-  it('the site-manager config starts three Towers and the stub usage endpoint', () => {
-    const text = fs.readFileSync(path.join(PACKAGE_ROOT, 'playwright.site-manager.config.ts'), 'utf-8');
+  it('the machine-manager config starts three Towers and the stub usage endpoint', () => {
+    const text = fs.readFileSync(path.join(PACKAGE_ROOT, 'playwright.machine-manager.config.ts'), 'utf-8');
     expect(towerServers(text)).toHaveLength(3);
     expect(text).toContain('${USAGE_STUB_SERVER} ${usage.stubPort}');
   });
 
   it('finds a Tower webServer that lacks the variable', () => {
-    const bad = 'webServer: [{ command: `node dist/agent-farm/servers/tower-server.js ${port}`, env: { CODEV_TOWER_SITE_MANAGER: \'off\' } }]';
+    const bad = 'webServer: [{ command: `node dist/agent-farm/servers/tower-server.js ${port}`, env: { CODEV_TOWER_MACHINE_MANAGER: \'off\' } }]';
     const [server] = towerServers(bad);
     expect(server).not.toMatch(/env:\s*(usageTowerEnv\(|\{[^]*\.\.\.emptyUsageHome\()/);
   });

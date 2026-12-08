@@ -77,8 +77,8 @@ function towerLogSince(since: number, pattern: RegExp): string[] {
 async function startTower(): Promise<ChildProcess> {
   const proc = spawn('node', [TOWER, String(PORT)], {
     stdio: ['ignore', 'pipe', 'pipe'],
-    // Spec 2041: a test Tower never starts a real-harness Site Manager.
-    env: { ...process.env, NODE_ENV: 'test', AF_TEST_DB: `test-1365-${PORT}.db`, CODEV_TOWER_SITE_MANAGER: 'off' },
+    // Spec 2041: a test Tower never starts a real-harness Machine Manager.
+    env: { ...process.env, NODE_ENV: 'test', AF_TEST_DB: `test-1365-${PORT}.db`, CODEV_TOWER_MACHINE_MANAGER: 'off' },
   });
   let stderr = '';
   const collect = (d: Buffer): void => {

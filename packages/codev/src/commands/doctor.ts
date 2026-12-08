@@ -57,7 +57,8 @@ import { hostPlatform, isWindows } from '../lib/platform.js';
 import { isHostPathAtOrUnder } from '../lib/host-paths.js';
 import { commandLaunch } from '../lib/platform/command-launch.js';
 import { getWorktreeConfig } from '../agent-farm/utils/config.js';
-import type { CodevConfig } from '../lib/config.js';
+import { machineConfigFiles, type CodevConfig } from '../lib/config.js';
+import { retiredNameFindings } from '../lib/retired-names.js';
 import { resolveGitBash, GitBashError, type GitBash } from '../lib/platform/windows/git-bash.js';
 import { findExecutable } from '@cluesmith/codev-sdk/node/executable';
 import { listProcessCensus } from '../agent-farm/servers/process-census.js';
@@ -1375,6 +1376,20 @@ export async function doctor(): Promise<number> {
   console.log('');
 
   const workspaceRoot = findWorkspaceRoot();
+
+  // Issue #2126: the Machine Manager's settings and role override under their 4.0.0 names (the Site
+  // Manager's). Nothing reads them, and Tower refuses to start on an old setting. Quiet unless found.
+  const retiredNames = retiredNameFindings(machineConfigFiles());
+  if (retiredNames.length > 0) {
+    console.log(chalk.bold('Renamed in Codev 4.0.1') + ' (the Site Manager is now the Machine Manager)');
+    console.log('');
+    for (const finding of retiredNames) {
+      console.log(`  ${chalk.yellow('⚠')} ${finding.issue}`);
+      warnings++;
+      warningDetails.push({ name: 'Machine Manager', issue: finding.issue, recommendation: finding.recommendation });
+    }
+    console.log('');
+  }
 
   // Migration backups (#1239): state migrations leave copies of the pre-migration
   // state behind — whole-directory `~/.agent-farm.bak-*` copies and the

@@ -1,6 +1,6 @@
 import type { ServedAgentState } from './agent-state.js';
 import type { PeerCloudLimits, PeerListedSwitchState, PeerOutcome, PeerRequestKind } from './peer-wire.js';
-import type { SiteManagerState } from './site-manager.js';
+import type { MachineManagerState } from './machine-manager.js';
 
 /**
  * Tower API response shapes.
@@ -859,10 +859,10 @@ export interface AddressBookWorkspace {
 }
 
 /**
- * The Site Manager in the address book (Spec 2041): the one agent that belongs to no
+ * The Machine Manager in the address book (Spec 2041): the one agent that belongs to no
  * workspace, so it is listed beside the workspaces and never as one of them.
  */
-export interface AddressBookSiteManager {
+export interface AddressBookMachineManager {
   /** Its address as the caller writes it: `manager`. */
   address: string;
   /** Does it have a live terminal now? Mail to one that does not is held for it. */
@@ -872,8 +872,8 @@ export interface AddressBookSiteManager {
    * while it is off, when mail to it is refused.
    */
   sendable: boolean;
-  /** Its lifecycle state, as `GET /api/site-manager` reports it. */
-  state: SiteManagerState;
+  /** Its lifecycle state, as `GET /api/machine-manager` reports it. */
+  state: MachineManagerState;
 }
 
 /**
@@ -885,10 +885,10 @@ export interface AddressBookSiteManager {
 export interface AddressBookResponse {
   workspaces: AddressBookWorkspace[];
   /**
-   * The machine-scope slot (Spec 2041). Additive: absent from a Tower that has no Site
+   * The machine-scope slot (Spec 2041). Additive: absent from a Tower that has no Machine
    * Manager to list, and a client that does not know it reads the workspaces as before.
    */
-  siteManager?: AddressBookSiteManager;
+  machineManager?: AddressBookMachineManager;
 }
 
 // --- Peers: the remote-messaging switch, grants and the peer list (Spec 1967; /api/peer/…) ---
@@ -1388,7 +1388,7 @@ export interface HeldMessage {
   id: string;
   /**
    * Normalized (realpath) workspace root the row was enqueued under; null for machine-scope
-   * mail, addressed to the Site Manager (Spec 2041).
+   * mail, addressed to the Machine Manager (Spec 2041).
    */
   workspacePath: string | null;
   /** Recipient agent (builder roleId or architect name). */

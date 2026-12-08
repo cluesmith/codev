@@ -159,16 +159,31 @@ describe('tower-websocket', () => {
 
       await handleTerminalWebSocket(ws, session, req);
 
-      // pause control + replay data + resume control + seq control = 4 frames.
+      // pause control + replay data + resume control + replay-complete + seq = 5 frames.
       // The pause/resume bracket lets the client exclude the (potentially large)
       // replay snapshot from its live-backpressure budget (#1047).
-      expect(ws.send).toHaveBeenCalledTimes(4);
+      expect(ws.send).toHaveBeenCalledTimes(5);
 
       const controlTypes = ws.send.mock.calls
         .map((call: unknown[]) => call[0] as Buffer)
         .filter((buf: Buffer) => buf[0] === 0x00)
         .map((buf: Buffer) => JSON.parse(buf.subarray(1).toString('utf-8')).type);
-      expect(controlTypes).toEqual(['pause', 'resume', 'seq']);
+      expect(controlTypes).toEqual(['pause', 'resume', 'replay-complete', 'seq']);
+    });
+
+    it('marks the end of the replay with replay-complete, after the replay data (#2119)', async () => {
+      const ws = makeWs();
+      const session = makeSession(5);
+      session.attach.mockReturnValue(['line1', 'line2']);
+
+      await handleTerminalWebSocket(ws, session, makeReq());
+
+      // Frame order on the wire: the client paints its held replay when this arrives.
+      const frames = ws.send.mock.calls.map((call: unknown[]) => {
+        const buf = call[0] as Buffer;
+        return buf[0] === 0x01 ? 'data' : JSON.parse(buf.subarray(1).toString('utf-8')).type;
+      });
+      expect(frames).toEqual(['pause', 'data', 'resume', 'replay-complete', 'seq']);
     });
 
     it('serves the O(screen) snapshot on fresh attach, bracketed like a replay (PIR #1354)', async () => {
@@ -183,16 +198,16 @@ describe('tower-websocket', () => {
       expect(session.addClient).toHaveBeenCalledTimes(1);
       expect(session.attach).not.toHaveBeenCalled();
 
-      // pause + snapshot data + resume + seq — same wire framing as the raw replay,
-      // so clients need no changes.
-      expect(ws.send).toHaveBeenCalledTimes(4);
+      // pause + snapshot data + resume + replay-complete + seq — same wire framing
+      // as the raw replay, so clients need no changes.
+      expect(ws.send).toHaveBeenCalledTimes(5);
       const dataFrame = ws.send.mock.calls
         .map((call: unknown[]) => call[0] as Buffer)
         .find((buf: Buffer) => buf[0] === 0x01);
       expect(dataFrame!.subarray(1).toString('utf-8')).toBe('SNAPSHOT-BYTES');
     });
 
-    it('sends only seq frame when no replay lines', async () => {
+    it('sends only replay-complete and seq when there are no replay lines (#2119)', async () => {
       const ws = makeWs();
       const session = makeSession();
       session.attach.mockReturnValue([]);
@@ -200,8 +215,11 @@ describe('tower-websocket', () => {
 
       await handleTerminalWebSocket(ws, session, req);
 
-      // Seq frame is always sent after attach
-      expect(ws.send).toHaveBeenCalledTimes(1);
+      // An empty replay still ends: without replay-complete the client would hold
+      // the first live output until its fallback timer.
+      const controlTypes = ws.send.mock.calls
+        .map((call: unknown[]) => JSON.parse((call[0] as Buffer).subarray(1).toString('utf-8')).type);
+      expect(controlTypes).toEqual(['replay-complete', 'seq']);
     });
 
     it('writes data frames to session', async () => {
@@ -255,7 +273,7 @@ describe('tower-websocket', () => {
       const req = makeReq();
 
       await handleTerminalWebSocket(ws, session, req);
-      ws.send.mockClear(); // Clear seq frame from attach
+      ws.send.mockClear(); // Clear the attach frames (replay-complete, seq)
 
       ws.emit('message', encodeControlFrame({
         type: 'ping',
@@ -393,7 +411,7 @@ describe('tower-websocket', () => {
 
       // Get the client adapter that was passed to session.attach
       const client = session.attach.mock.calls[0][0];
-      ws.send.mockClear(); // Clear seq frame from attach
+      ws.send.mockClear(); // Clear the attach frames (replay-complete, seq)
 
       // Normal send should work
       ws.bufferedAmount = 0;

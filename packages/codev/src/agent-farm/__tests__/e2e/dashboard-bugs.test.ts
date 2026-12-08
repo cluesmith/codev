@@ -41,7 +41,7 @@ test.describe('Bug #1: Tower proxy for workspaces', () => {
     // The activated workspace is a row of the Workspaces tab's tree.
     await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
     const tree = page.getByRole('treegrid', { name: 'Workspaces' });
-    const row = tree.getByRole('row', { name: WORKSPACE_NAME, exact: true }).filter({ has: page.locator('.codev-site-row--workspace') });
+    const row = tree.getByRole('row', { name: WORKSPACE_NAME, exact: true }).filter({ has: page.locator('.codev-machine-row--workspace') });
     await expect(row).toBeVisible({ timeout: 10_000 });
   });
 
@@ -49,7 +49,7 @@ test.describe('Bug #1: Tower proxy for workspaces', () => {
     await page.goto(TOWER_URL);
     await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
 
-    // The workspace row's dashboard icon (target="_blank", as every link in the Site view).
+    // The workspace row's dashboard icon (target="_blank", as every link in the Machine view).
     const openBtn = page.getByRole('link', { name: `Open ${WORKSPACE_NAME}'s dashboard`, exact: true });
     await expect(openBtn).toBeVisible({ timeout: 10_000 });
 

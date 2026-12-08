@@ -25,7 +25,7 @@
 import { execFile as nodeExecFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { SiteHarnessQuota, SiteQuotaAccount, SiteQuotaWindow } from '@cluesmith/codev-types';
+import type { MachineHarnessQuota, MachineQuotaAccount, MachineQuotaWindow } from '@cluesmith/codev-types';
 import type { ClaudeKeychainItem, UsagePaths } from './usage-home.js';
 
 /** The least time between two attempts. */
@@ -82,7 +82,7 @@ interface AccountReading {
   label: string;
   plan: string | null;
   asOf: number;
-  windows: SiteQuotaWindow[];
+  windows: MachineQuotaWindow[];
 }
 
 /** What Tower keeps of the credential: never the token. */
@@ -92,7 +92,7 @@ interface CredentialFacts {
   plan: string | null;
 }
 
-type Status = Pick<SiteHarnessQuota, 'state' | 'reason' | 'nextTryAt'>;
+type Status = Pick<MachineHarnessQuota, 'state' | 'reason' | 'nextTryAt'>;
 
 /** What one attempt found, applied only if no one dropped it meanwhile. */
 interface Outcome {
@@ -162,7 +162,7 @@ function accountLabel(text: string | null, accountUuid: string | null): string |
 }
 
 /** One of `five_hour` / `seven_day`: absent, null (no window open), a window, or of another shape. */
-function windowOf(value: unknown, label: string): SiteQuotaWindow | 'absent' | 'bad' {
+function windowOf(value: unknown, label: string): MachineQuotaWindow | 'absent' | 'bad' {
   if (value === undefined) return 'absent';
   if (value === null) return { label, usedPercent: null, resetsAt: null };
   if (!isRecord(value) || typeof value.utilization !== 'number' || !Number.isFinite(value.utilization)) return 'bad';
@@ -174,12 +174,12 @@ function windowOf(value: unknown, label: string): SiteQuotaWindow | 'absent' | '
  * `five_hour` and `seven_day` both missing, or either of another type. Only those two and the
  * model-scoped `limits[]` entries are read; unknown keys are ignored.
  */
-export function parseClaudeUsage(body: unknown): SiteQuotaWindow[] | null {
+export function parseClaudeUsage(body: unknown): MachineQuotaWindow[] | null {
   if (!isRecord(body)) return null;
   const fiveHour = windowOf(body.five_hour, '5-hour');
   const weekly = windowOf(body.seven_day, 'weekly');
   if (fiveHour === 'bad' || weekly === 'bad' || (fiveHour === 'absent' && weekly === 'absent')) return null;
-  const windows: SiteQuotaWindow[] = [];
+  const windows: MachineQuotaWindow[] = [];
   if (fiveHour !== 'absent') windows.push(fiveHour);
   if (weekly !== 'absent') windows.push(weekly);
   if (Array.isArray(body.limits)) {
@@ -229,7 +229,7 @@ export class ClaudeUsageReader {
   constructor(private readonly ports: ClaudeUsagePorts) {}
 
   /** The last result at once; starts an attempt when the floor and any hold have passed. */
-  ask(): SiteHarnessQuota {
+  ask(): MachineHarnessQuota {
     const now = this.ports.now();
     if (this.inFlight === null && this.due(now)) this.start(now);
     return this.snapshot();
@@ -374,8 +374,8 @@ export class ClaudeUsageReader {
     if (outcome.reading !== null) this.readings.set(outcome.reading.key, outcome.reading);
   }
 
-  private snapshot(): SiteHarnessQuota {
-    const account = (reading: AccountReading, current: boolean): SiteQuotaAccount => ({
+  private snapshot(): MachineHarnessQuota {
+    const account = (reading: AccountReading, current: boolean): MachineQuotaAccount => ({
       label: reading.label,
       current,
       plan: reading.plan,
@@ -383,7 +383,7 @@ export class ClaudeUsageReader {
       groups: [{ name: null, windows: reading.windows.map((w) => ({ ...w })) }],
     });
     const currentKey = this.current?.key ?? null;
-    const accounts: SiteQuotaAccount[] = [];
+    const accounts: MachineQuotaAccount[] = [];
     const mine = currentKey === null ? undefined : this.readings.get(currentKey);
     if (mine !== undefined) accounts.push(account(mine, true));
     const others = [...this.readings.values()].filter((r) => r.key !== currentKey).sort((a, b) => b.asOf - a.asOf);

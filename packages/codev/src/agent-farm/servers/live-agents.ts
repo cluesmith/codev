@@ -1,7 +1,7 @@
 /**
  * The live facts of a workspace's agents, applied by every read that lists them: the workspace
- * overview (`/api/overview`), the dashboard state (`/api/state`, its architects) and the site's
- * agents read (`/api/site/agents`, Spec 2045). One copy of this code serves all three, so an
+ * overview (`/api/overview`), the dashboard state (`/api/state`, its architects) and the machine's
+ * agents read (`/api/machine/agents`, Spec 2045). One copy of this code serves all three, so an
  * agent's served state, last output and the set of live architects are the same facts everywhere.
  *
  * Each read first takes the workspace's terminals entry after rehydrating it
@@ -41,7 +41,7 @@ export function liveBuilderRoleIds(entry: WorkspaceTerminals): Set<string> {
  * persisted `architect` table): this one reflects which architects actually have
  * a running session right now. Single source of truth (Issue 1104) shared by the
  * dashboard-state handler (`/api/state`), the overview handler (`/api/overview`)
- * and the site's agents read, so the payloads list an identical set and can't drift.
+ * and the machine's agents read, so the payloads list an identical set and can't drift.
  *
  * Spec 1595: each architect also carries its served `agentState` (read by
  * `(workspace, name)` from the agent-state store and liveness, projected per

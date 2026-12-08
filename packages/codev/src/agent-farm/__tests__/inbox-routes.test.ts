@@ -223,7 +223,7 @@ describe('GET /api/inbox', () => {
     expect(rows[0].workspacePath).toBe(WS);
   });
 
-  // Spec 2041, test 12/15: the Site Manager's mail is machine scope, which no workspace holds;
+  // Spec 2041, test 12/15: the Machine Manager's mail is machine scope, which no workspace holds;
   // `afx inbox` in its terminal asks for exactly that, and gets nothing else.
   it('lists only machine-scope rows for ?scope=machine, and no machine-scope row for a workspace', async () => {
     seedHeld({ workspacePath: WS });

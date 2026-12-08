@@ -96,7 +96,7 @@ export interface HarnessProvider {
    * harness whose CLI reads its role from there rather than from its arguments (OpenCode's
    * `opencode.json` `instructions`). `roleFileName` is the role file's name in that directory.
    *
-   * Only for a directory Codev owns: the Site Manager's home (`<agent-farm dir>/site-manager/`).
+   * Only for a directory Codev owns: the Machine Manager's home (`<agent-farm dir>/site-manager/`).
    * Never an architect's workspace, which is the person's repository: that is why OpenCode's
    * `buildRoleInjection` still refuses. A caller that finds this writes the files and passes no
    * role arguments.

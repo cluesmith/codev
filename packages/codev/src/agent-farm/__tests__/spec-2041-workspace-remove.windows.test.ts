@@ -85,7 +85,7 @@ describe.skipIf(!onWindows)('Spec 2041: workspace removal on native Windows, lin
       tower,
       homeDir: path.join(workDir, 'home'),
       agentFarmDir: path.join(workDir, 'agent-farm'),
-      siteManagerHome: path.join(workDir, 'agent-farm', 'site-manager'),
+      machineManagerHome: path.join(workDir, 'agent-farm', 'site-manager'),
       cwd: workDir,
     };
 

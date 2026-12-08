@@ -4,7 +4,7 @@
  * - The source allowlist: https://, ssh://, the scp form and an absolute local path are accepted.
  *   A remote-helper form (`ext::sh -c …` and any other `<transport>::`), an unlisted scheme and a
  *   source starting with `-` are refused before git runs, which a spy on `spawn` proves.
- * - The destination: `<dir>`, else `siteManager.workspacesDir/<name>`. Refused: no `<dir>` and no
+ * - The destination: `<dir>`, else `machineManager.workspacesDir/<name>`. Refused: no `<dir>` and no
  *   `workspacesDir`, an existing destination (empty or not), a derived name that is not a single
  *   safe component, a missing parent.
  * - The clone, from a local bare repository: argument form, `--` before the source, git's
@@ -231,11 +231,11 @@ describe('Spec 2041 — afx workspace setup', () => {
     expect(fs.existsSync(path.join(root, 'relative-dir', '.git'))).toBe(true);
   });
 
-  it('with no <dir>, clones into siteManager.workspacesDir from the machine config', async () => {
+  it('with no <dir>, clones into machineManager.workspacesDir from the machine config', async () => {
     const workspaces = path.join(root, 'workspaces-from-config');
     fs.mkdirSync(workspaces);
     fs.mkdirSync(path.join(home, '.codev'));
-    fs.writeFileSync(path.join(home, '.codev', 'config.json'), JSON.stringify({ siteManager: { workspacesDir: workspaces } }));
+    fs.writeFileSync(path.join(home, '.codev', 'config.json'), JSON.stringify({ machineManager: { workspacesDir: workspaces } }));
 
     const result = await workspaceSetup({ repo: bare }, { launch: launched });
 
@@ -244,9 +244,9 @@ describe('Spec 2041 — afx workspace setup', () => {
     expect(launches).toEqual([path.join(workspaces, 'repo')]);
   });
 
-  it('refuses with no <dir> and no siteManager.workspacesDir', async () => {
+  it('refuses with no <dir> and no machineManager.workspacesDir', async () => {
     await expect(workspaceSetup({ repo: bare }, { launch: launched }))
-      .rejects.toThrow(/no <dir> was given and siteManager\.workspacesDir is not set/);
+      .rejects.toThrow(/no <dir> was given and machineManager\.workspacesDir is not set/);
     expect(spawnSpy).not.toHaveBeenCalled();
   });
 
