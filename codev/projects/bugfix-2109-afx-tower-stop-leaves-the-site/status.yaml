@@ -1,7 +1,7 @@
 id: bugfix-2109
 title: afx-tower-stop-leaves-the-site
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T00:55:41.171Z'
-updated_at: '2026-12-08T01:03:05.179Z'
+updated_at: '2026-12-08T01:12:31.410Z'
