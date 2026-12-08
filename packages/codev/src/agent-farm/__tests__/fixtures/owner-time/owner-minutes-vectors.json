@@ -1,0 +1,579 @@
+{
+  "description": "Spec 2093 R4, the owner's minutes per workspace, as test vectors shared by Tower (owner-minutes.ts) and Codev Cloud (Issue #2113). For each case: sum `inputs` per (blockStart, workspace) across every Tower's rows, apply the rule over the 240 blocks ending with the block holding `now`, and expect `minutes`: each workspace with minutes, most first, ties by name, no workspace (null) last. Rows are as Tower sends them to POST /api/towers/time. Workspace names are made up.",
+  "blockMs": 360000,
+  "windowBlocks": 240,
+  "minutesPerBlock": 6,
+  "now": 1796479380000,
+  "windowStart": 1796393160000,
+  "cases": [
+    {
+      "name": "one workspace: its active blocks times six",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796396760000,
+            "workspace": "alpha",
+            "inputs": 3
+          },
+          {
+            "blockStart": 1796411160000,
+            "workspace": "alpha",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796479200000,
+            "workspace": "alpha",
+            "inputs": 9
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "alpha",
+          "minutes": 18
+        }
+      ]
+    },
+    {
+      "name": "a block goes to the workspace with the most inputs in it",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796396760000,
+            "workspace": "alpha",
+            "inputs": 2
+          },
+          {
+            "blockStart": 1796396760000,
+            "workspace": "beta",
+            "inputs": 5
+          },
+          {
+            "blockStart": 1796407560000,
+            "workspace": "alpha",
+            "inputs": 4
+          },
+          {
+            "blockStart": 1796407560000,
+            "workspace": "beta",
+            "inputs": 1
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "alpha",
+          "minutes": 6
+        },
+        {
+          "workspace": "beta",
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "name": "a tie goes to the previous block's workspace",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796400360000,
+            "workspace": "beta",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796400720000,
+            "workspace": "alpha",
+            "inputs": 2
+          },
+          {
+            "blockStart": 1796400720000,
+            "workspace": "beta",
+            "inputs": 2
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "beta",
+          "minutes": 12
+        }
+      ]
+    },
+    {
+      "name": "the previous workspace is that of the last block that went to one, across an unfilled gap",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796400360000,
+            "workspace": "beta",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796403960000,
+            "workspace": "alpha",
+            "inputs": 2
+          },
+          {
+            "blockStart": 1796403960000,
+            "workspace": "beta",
+            "inputs": 2
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "beta",
+          "minutes": 12
+        }
+      ]
+    },
+    {
+      "name": "a tie whose previous workspace is not among the tied goes to the first by name",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796400360000,
+            "workspace": "gamma",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796400720000,
+            "workspace": "beta",
+            "inputs": 2
+          },
+          {
+            "blockStart": 1796400720000,
+            "workspace": "alpha",
+            "inputs": 2
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "alpha",
+          "minutes": 6
+        },
+        {
+          "workspace": "gamma",
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "name": "a tie at the window's first active block goes to the first by name",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796393160000,
+            "workspace": "beta",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796393160000,
+            "workspace": "alpha",
+            "inputs": 1
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "alpha",
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "name": "no workspace is a workspace, named last in a tie",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796411160000,
+            "workspace": null,
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796411160000,
+            "workspace": "alpha",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796414760000,
+            "workspace": null,
+            "inputs": 3
+          },
+          {
+            "blockStart": 1796414760000,
+            "workspace": "alpha",
+            "inputs": 1
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "alpha",
+          "minutes": 6
+        },
+        {
+          "workspace": null,
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "name": "a gap of one empty block between two active ones goes to the block before it",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796429160000,
+            "workspace": "alpha",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796429880000,
+            "workspace": "beta",
+            "inputs": 1
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "alpha",
+          "minutes": 12
+        },
+        {
+          "workspace": "beta",
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "name": "a gap of two empty blocks between two active ones goes to the block before it",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796429160000,
+            "workspace": "alpha",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796430240000,
+            "workspace": "beta",
+            "inputs": 1
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "alpha",
+          "minutes": 18
+        },
+        {
+          "workspace": "beta",
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "name": "a gap of three empty blocks counts as nothing",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796429160000,
+            "workspace": "alpha",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796430600000,
+            "workspace": "beta",
+            "inputs": 1
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "alpha",
+          "minutes": 6
+        },
+        {
+          "workspace": "beta",
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "name": "silence after the last active block counts as nothing",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796478480000,
+            "workspace": "alpha",
+            "inputs": 1
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "alpha",
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "name": "the window's first block and the block in progress count; a block before the window does not",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796392800000,
+            "workspace": "gamma",
+            "inputs": 4
+          },
+          {
+            "blockStart": 1796393160000,
+            "workspace": "alpha",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796479200000,
+            "workspace": "beta",
+            "inputs": 1
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "alpha",
+          "minutes": 6
+        },
+        {
+          "workspace": "beta",
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "name": "a gap that reaches back out of the window is not filled",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796392800000,
+            "workspace": "gamma",
+            "inputs": 4
+          },
+          {
+            "blockStart": 1796393520000,
+            "workspace": "alpha",
+            "inputs": 1
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "alpha",
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "name": "most minutes first",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796394960000,
+            "workspace": "beta",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796395320000,
+            "workspace": "beta",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796395680000,
+            "workspace": "alpha",
+            "inputs": 3
+          },
+          {
+            "blockStart": 1796395680000,
+            "workspace": "beta",
+            "inputs": 1
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "beta",
+          "minutes": 12
+        },
+        {
+          "workspace": "alpha",
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "name": "no rows: no minutes",
+      "towers": {
+        "tower-a": []
+      },
+      "minutes": []
+    },
+    {
+      "name": "two Towers: one block's counts are summed before the most inputs is found",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796396760000,
+            "workspace": "alpha",
+            "inputs": 3
+          },
+          {
+            "blockStart": 1796396760000,
+            "workspace": "beta",
+            "inputs": 2
+          }
+        ],
+        "tower-b": [
+          {
+            "blockStart": 1796396760000,
+            "workspace": "beta",
+            "inputs": 2
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "beta",
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "name": "two Towers: the same workspace's counts in one block add up",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796403960000,
+            "workspace": "alpha",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796403960000,
+            "workspace": "beta",
+            "inputs": 2
+          }
+        ],
+        "tower-b": [
+          {
+            "blockStart": 1796403960000,
+            "workspace": "alpha",
+            "inputs": 2
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "alpha",
+          "minutes": 6
+        }
+      ]
+    },
+    {
+      "name": "two Towers: a tie made by the sum goes to the previous block's workspace",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796400360000,
+            "workspace": "beta",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796400720000,
+            "workspace": "alpha",
+            "inputs": 2
+          }
+        ],
+        "tower-b": [
+          {
+            "blockStart": 1796400720000,
+            "workspace": "beta",
+            "inputs": 2
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "beta",
+          "minutes": 12
+        }
+      ]
+    },
+    {
+      "name": "two Towers: one Tower's blocks fill the other's gap",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796429160000,
+            "workspace": "alpha",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796430600000,
+            "workspace": "alpha",
+            "inputs": 1
+          }
+        ],
+        "tower-b": [
+          {
+            "blockStart": 1796429880000,
+            "workspace": "beta",
+            "inputs": 1
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "alpha",
+          "minutes": 18
+        },
+        {
+          "workspace": "beta",
+          "minutes": 12
+        }
+      ]
+    },
+    {
+      "name": "two Towers: the rule runs once on the sums, so the minutes are not the sum of each Tower's",
+      "towers": {
+        "tower-a": [
+          {
+            "blockStart": 1796429160000,
+            "workspace": "alpha",
+            "inputs": 1
+          }
+        ],
+        "tower-b": [
+          {
+            "blockStart": 1796429160000,
+            "workspace": "beta",
+            "inputs": 1
+          },
+          {
+            "blockStart": 1796429880000,
+            "workspace": "beta",
+            "inputs": 1
+          }
+        ]
+      },
+      "minutes": [
+        {
+          "workspace": "alpha",
+          "minutes": 12
+        },
+        {
+          "workspace": "beta",
+          "minutes": 6
+        }
+      ]
+    }
+  ]
+}

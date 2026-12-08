@@ -10,7 +10,7 @@ import { start, stop } from './commands/index.js';
 import { towerStart, towerStop, towerLog } from './commands/tower.js';
 import { towerSweepHusks } from './commands/tower-sweep-husks.js';
 import { ideStart, ideStop, ideStatus, ideInstall } from './commands/ide.js';
-import { towerRegister, towerDeregister, towerCloudStatus } from './commands/tower-cloud.js';
+import { towerRegister, towerDeregister, towerCloudStatus, renderTimeReporting } from './commands/tower-cloud.js';
 import { logger } from './utils/logger.js';
 import { setCliOverrides } from './utils/config.js';
 import { getTowerClient } from './lib/tower-client.js';
@@ -53,6 +53,9 @@ async function towerStatus(port?: number): Promise<void> {
 
   // Show cloud connection status
   await towerCloudStatus(towerPort);
+
+  // Issue #2113: the reporting of the owner's time to Codev Cloud, while it is on
+  if (status) renderTimeReporting((await client.getTunnelStatus())?.timeReporting);
 
   // Spec 1967: this Tower's name and its remote-messaging switch
   if (status) {

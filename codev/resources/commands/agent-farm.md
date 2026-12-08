@@ -717,6 +717,36 @@ From the next read, without a restart, Tower reads no Claude credential, calls n
 no `agy usage`; those rows keep their sign-in and plan, and Codex's quota still shows. Any value but
 `true` or `false` is an error naming the key.
 
+**Reporting your time to Codev Cloud** (Issue #2113). Off unless you turn it on. Your time on the
+Overview covers this Tower's last 24 hours. To keep one figure per workspace across your Towers and
+across weeks, Tower can send Codev Cloud its counts: set `tower.reportTime` to `true` in
+`~/.codev/config.json`, on each Tower whose time should count:
+
+```json
+{ "tower": { "reportTime": true, "reportTimeExclude": ["side-project"] } }
+```
+
+What is sent: for each 6-minute block that has closed, each workspace's count of inputs, by the
+workspace's address name (its directory name, or the name given with `afx workspace name`), and the
+count for input in no workspace. Counts only, never minutes, keystrokes or paths; blocks with no
+input stay on this machine. Codev Cloud adds up the counts from all your Towers and works out the
+minutes once, by the same rule as the Overview. A workspace named in `tower.reportTimeExclude`, by
+its address name or its directory name, is never sent, including a change to a block that was sent
+before you listed it. A workspace with no address name (two running workspaces share a directory
+name) is held until you give it one. Nothing is sent while the setting is off or while this Tower is
+not connected to Codev Cloud (`afx tower connect`). A send that fails is retried: unsent counts are
+kept for 30 days, then dropped.
+
+Tower reads the setting at each send, without a restart, and sends after each block boundary. When
+you turn it on, the first send carries what the record then holds, up to the last 25 hours. When you
+take a name off the list, the unsent counts the record still holds for it are sent too. While reporting
+is on, the note under Your time on the Overview and `afx tower status` say so, with when Tower last
+sent and how many blocks are still owed, and why it is not sending when it is not. Any value of
+`tower.reportTime` but `true` or `false`, or a `tower.reportTimeExclude` that is not a list of
+names, is an error naming the key.
+
+What this Tower has sent stays in your Codev Cloud account until you delete it there.
+
 ---
 
 ### afx manager
@@ -1599,6 +1629,8 @@ afx tower status [options]
 **Description:**
 
 Displays local tower status plus cloud registration details: the tower's slug and display name, ID, connection state, uptime, and the access URL built from the slug. If the tower daemon is not running, shows config-based info. The tower dashboard also includes a CloudStatus UI component showing this information.
+
+While `tower.reportTime` is on, a **Time Reporting** block comes first (Issue #2113): that this Tower reports your time to Codev Cloud, when it last sent, how many blocks are still owed, and why it is not sending when it is not. Nothing is shown while it is off. See "Reporting your time to Codev Cloud" under `afx site`.
 
 A **Remote Messaging** block follows (Spec 1967): this Tower's name, the slug Codev Cloud gave it; whether remote messaging is on; and how many of your other Towers are online, from the last peer list.
 

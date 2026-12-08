@@ -442,7 +442,7 @@ folder-trust question, a sign-in): `afx manager attach` and answer it.
 afx tower start                 # Start Tower (-p, else CODEV_TOWER_PORT, else 4100)
 afx tower stop                  # Stop Tower
 afx tower log                   # Tail Tower logs
-afx tower status                # Daemon and cloud connection; this Tower's name and remote messaging
+afx tower status                # Daemon and cloud connection; time reporting while on; this Tower's name and remote messaging
 afx tower connect               # Connect to Codev Cloud
 afx tower connect --service <url>   # To a cloud other than the default
 afx tower connect --claim       # Re-register, taking the name back from your disconnected tower
@@ -450,6 +450,15 @@ afx tower disconnect            # Disconnect from Codev Cloud
 ```
 
 There is NO `afx tower restart` — use `afx tower stop && afx tower start`.
+
+**Reporting your time to Codev Cloud** (Issue #2113) is off unless the owner turns it on:
+`{ "tower": { "reportTime": true } }` in `~/.codev/config.json`. Then, while connected, Tower sends
+Codev Cloud each closed 6-minute block's input counts per workspace, by address name (counts, never
+minutes or paths); workspaces named in `tower.reportTimeExclude` are never sent. Turning it on
+sends what the record holds, up to 25 hours back; unsent counts are kept 30 days. The Overview's
+Your time note and `afx tower status` show when it last sent and how many blocks are owed. What this
+Tower has sent stays in your Codev Cloud account until you delete it there. Turning it on is the
+owner's decision: never set it yourself.
 
 ## afx ide
 

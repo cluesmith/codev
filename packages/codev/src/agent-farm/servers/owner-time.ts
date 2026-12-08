@@ -16,7 +16,9 @@
  * shutdown they are written to `global.db` (`owner_input_blocks`): in one transaction, each block's
  * rows are replaced by its counts and a coverage row (no workspace, no input), and rows older than
  * 25 h are deleted. So a crash loses at most the block in progress, and the oldest row says when the
- * record begins. A start inside a block reads that block's rows back first, so a restart adds to
+ * record begins. While the owner reports their time to Codev Cloud (Issue #2113, `time-report.ts`),
+ * a row with input that the service has not yet accepted is kept for 30 days instead; the usage
+ * read never sees rows older than 25 h, so the Overview is the same either way. A start inside a block reads that block's rows back first, so a restart adds to
  * them. If the database cannot be written, the counts stay in memory, are served from there, and
  * the read says the record could not be saved, with the reason; the next flush tries again.
  *
@@ -38,6 +40,8 @@ import type { WorkspaceTerminals } from './tower-types.js';
 
 /** Rows older than this are deleted at each flush. */
 export const OWNER_INPUT_RETENTION_MS = 25 * 60 * 60 * 1000;
+/** While reporting is on, an unsent row with input is kept this long instead (Issue #2113). */
+export const OWNER_INPUT_UNSENT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 /** The block timer fires this long after the boundary, so the clock is past it when it runs. */
 const BOUNDARY_SLACK_MS = 50;
 
@@ -56,10 +60,21 @@ export interface OwnerInputStore {
   /** The rows of one block. */
   readBlock(blockStart: number): InputBlockRow[];
   /**
-   * In one transaction: replace each block's rows with its counts and a coverage row, and delete
-   * the rows older than `pruneBefore`.
+   * In one transaction: replace each block's rows with its counts and a coverage row, and prune.
+   * A row whose count is unchanged keeps its sent mark; a changed one is unsent again.
    */
-  write(blocks: ReadonlyArray<{ blockStart: number; counts: ReadonlyMap<string | null, number> }>, pruneBefore: number): void;
+  write(blocks: ReadonlyArray<{ blockStart: number; counts: ReadonlyMap<string | null, number> }>, prune: OwnerInputPrune): void;
+}
+
+/** Which rows a flush deletes. */
+export interface OwnerInputPrune {
+  /** Rows older than this. */
+  before: number;
+  /**
+   * While reporting is on (Issue #2113): an unsent row with input is kept back to this instead.
+   * Null while it is off, when every row older than `before` goes.
+   */
+  keepUnsentSince: number | null;
 }
 
 interface StoredRow {
@@ -79,20 +94,31 @@ export function sqliteOwnerInputStore(db: () => Database.Database): OwnerInputSt
     readBlock(blockStart) {
       return (db().prepare('SELECT block_start, workspace_path, inputs FROM owner_input_blocks WHERE block_start = ?').all(blockStart) as StoredRow[]).map(fromStored);
     },
-    write(blocks, pruneBefore) {
+    write(blocks, prune) {
       const handle = db();
+      const sent = handle.prepare('SELECT workspace_path, inputs, sent_at FROM owner_input_blocks WHERE block_start = ? AND sent_at IS NOT NULL');
       const remove = handle.prepare('DELETE FROM owner_input_blocks WHERE block_start = ?');
-      const insert = handle.prepare('INSERT INTO owner_input_blocks (block_start, workspace_path, inputs) VALUES (?, ?, ?)');
-      const prune = handle.prepare('DELETE FROM owner_input_blocks WHERE block_start < ?');
+      const insert = handle.prepare('INSERT INTO owner_input_blocks (block_start, workspace_path, inputs, sent_at) VALUES (?, ?, ?, ?)');
+      const pruneAll = handle.prepare('DELETE FROM owner_input_blocks WHERE block_start < ?');
+      const pruneSent = handle.prepare(
+        'DELETE FROM owner_input_blocks WHERE block_start < ? AND (sent_at IS NOT NULL OR inputs = 0 OR block_start < ?)',
+      );
       handle.transaction(() => {
         for (const { blockStart, counts } of blocks) {
+          const marks = new Map<string | null, { inputs: number; sentAt: number }>();
+          for (const row of sent.all(blockStart) as Array<StoredRow & { sent_at: number }>) {
+            marks.set(row.workspace_path, { inputs: row.inputs, sentAt: row.sent_at });
+          }
           remove.run(blockStart);
-          insert.run(blockStart, null, 0);
+          insert.run(blockStart, null, 0, null);
           for (const [path, inputs] of counts) {
-            if (inputs > 0) insert.run(blockStart, path, inputs);
+            if (inputs <= 0) continue;
+            const mark = marks.get(path);
+            insert.run(blockStart, path, inputs, mark !== undefined && mark.inputs === inputs ? mark.sentAt : null);
           }
         }
-        prune.run(pruneBefore);
+        if (prune.keepUnsentSince === null) pruneAll.run(prune.before);
+        else pruneSent.run(prune.before, prune.keepUnsentSince);
       })();
     },
   };
@@ -123,6 +149,11 @@ interface Timer {
 
 export interface OwnerInputRecorderDeps {
   store: OwnerInputStore;
+  /**
+   * Whether unsent rows with input are kept for 30 days (Issue #2113: while reporting is on), asked
+   * at each flush. Defaults to never.
+   */
+  keepUnsent?: () => boolean;
   /** The workspace a terminal belongs to; null for none. */
   workspaceOfTerminal: (sessionId: string) => string | null;
   /** Epoch ms. Defaults to `Date.now`. */
@@ -211,7 +242,9 @@ export class OwnerInputRecorder {
     }
     const inMemory = new Map(this.unsaved);
     inMemory.set(this.current.blockStart, this.current.counts);
-    const rows = saved.filter((row) => !inMemory.has(row.blockStart));
+    // Rows kept longer for sending (Issue #2113) never reach the Overview.
+    const oldest = now - OWNER_INPUT_RETENTION_MS;
+    const rows = saved.filter((row) => row.blockStart >= oldest && !inMemory.has(row.blockStart));
     for (const [blockStart, counts] of inMemory) {
       rows.push({ blockStart, workspacePath: null, inputs: 0 });
       for (const [workspacePath, inputs] of counts) rows.push({ blockStart, workspacePath, inputs });
@@ -247,14 +280,16 @@ export class OwnerInputRecorder {
   /** Write every unsaved block and the block in progress, and prune; on failure keep them in memory. */
   private flush(): void {
     if (this.current === null) return;
-    const pruneBefore = this.now() - OWNER_INPUT_RETENTION_MS;
+    const now = this.now();
+    const pruneBefore = now - OWNER_INPUT_RETENTION_MS;
     for (const blockStart of [...this.unsaved.keys()]) {
       if (blockStart < pruneBefore) this.unsaved.delete(blockStart);
     }
     const blocks = [...this.unsaved].map(([blockStart, counts]) => ({ blockStart, counts }));
     blocks.push({ blockStart: this.current.blockStart, counts: this.current.counts });
     try {
-      this.store.write(blocks, pruneBefore);
+      const keepUnsentSince = this.deps.keepUnsent?.() ? now - OWNER_INPUT_UNSENT_RETENTION_MS : null;
+      this.store.write(blocks, { before: pruneBefore, keepUnsentSince });
       this.unsaved.clear();
       if (this.saveError !== null) this.log('INFO', 'Owner input record: saved again');
       this.saveError = null;
@@ -290,11 +325,12 @@ let towerRecorder: OwnerInputRecorder | null = null;
  * terminals' live input and to the mailbox. After the database opens; stopped before the
  * terminals are torn down.
  */
-export function startOwnerInputRecorder(log?: OwnerInputRecorderDeps['log']): void {
+export function startOwnerInputRecorder(log?: OwnerInputRecorderDeps['log'], keepUnsent?: () => boolean): void {
   if (towerRecorder !== null) return;
   const recorder = new OwnerInputRecorder({
     store: sqliteOwnerInputStore(getGlobalDb),
     workspaceOfTerminal: (sessionId) => terminalWorkspace(getWorkspaceTerminals(), sessionId),
+    keepUnsent,
     log,
   });
   recorder.start();
