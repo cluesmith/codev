@@ -1557,7 +1557,7 @@ Opens a browser to codevos.ai for authentication, then exchanges the token for a
 
 The cloud owns the tower's routing name (its slug, as in `/t/<slug>/`). When the requested name is taken it registers the tower as `<name>-2` and Tower stores and advertises that slug; the success message says so. With `--claim`, a name held by another of your towers that is not connected is taken over instead. A rename made in the cloud UI reaches Tower the next time the tunnel reconnects.
 
-**Headless machines (`--headless`):** the CLI prints a link and a code (`Open <link> on any device and enter the code: XXXX-XXXX`), the person enters the code on Codev Cloud from any device and approves, and the CLI polls until then and registers as usual. If the cloud does not offer device sign-in yet, `--headless` stops and says so; when headless was only chosen because no browser could be opened, the CLI says so and runs the browser flow with its paste prompt shown at once: open the link on any device and paste the token from the address bar of the page it ends on.
+**Headless machines (`--headless`):** the CLI prints a link and a code (`Open <link> on any device and enter the code: BCDF-GHJK`), the person enters the code on Codev Cloud from any device and approves, and the CLI polls until then and registers as usual. If the cloud does not offer device sign-in yet, `--headless` stops and says so; when headless was only chosen because no browser could be opened, the CLI says so and runs the browser flow with its paste prompt shown at once: open the link on any device and paste the token from the address bar of the page it ends on.
 
 **Examples:**
 
