@@ -44,8 +44,8 @@ too, so it is for the architect to decide.
 
 - `readProcStartTime(pid, procRoot)` in `lib/platform/posix/processes.ts`: `btime` + field 22 at
   USER_HZ 100, as `ps -o lstart` computes it; null on any unreadable or unparseable input. The
-  Linux branch of `getProcessStartTime` uses it. `/proc` paths built with '/', so the stubbed test
-  also holds on a Windows runner.
+  Linux branch of `getProcessStartTime` uses it. `/proc` paths built with '/', so the stubbed
+  `startTime` test (not the fake-/proc block, which skips win32) also holds on a Windows runner.
 - The old unit test asserted the ctime reading; replaced. Proven against the branch-base file:
   the stubbed day-old-shellper case returned the ctime a day late (`expected 1796572923450 to be
   1796486523450`); passes with the fix.
@@ -57,3 +57,13 @@ too, so it is for the architect to decide.
   there. Added a Linux-only unit test on the real `/proc`: the test process's own start time,
   read the new way, is within the 2 s reconnect tolerance of `Date.now() - process.uptime()`.
   It is skipped on this Mac, so CI is its first run.
+
+## 2026-12-08 — PR #2110, CMAP
+
+- codex APPROVE, claude APPROVE (HIGH both). Taken: a fractional-starttime case; thread wording.
+- Not taken: `/proc/uptime` for sub-second boot time. LXC with lxcfs virtualizes `/proc/uptime`
+  to the container's uptime while `starttime` stays host-boot-relative; `btime` is what procps
+  uses, so the reading matches `ps`. Memoising `btime`: not needed at current volumes.
+- claude's "unreadable /proc keeps the row but refuses the reconnect": no duplicate follows;
+  `startOnce` sees the remaining row and reports `failed` ("alive but Tower could not reconnect;
+  it is not started twice"). Pre-existing, unchanged.

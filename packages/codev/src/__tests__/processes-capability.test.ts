@@ -348,6 +348,8 @@ describe('Spec 1448 — working directories', () => {
     it('a starttime that is not a whole number of ticks is unknown', async () => {
       write('420/stat', statLine('soon'));
       await expect(readProcStartTime(420, root)).resolves.toBeNull();
+      write('420/stat', statLine('360012.5'));
+      await expect(readProcStartTime(420, root)).resolves.toBeNull();
       write('420/stat', '420 (short) S 1 420');
       await expect(readProcStartTime(420, root)).resolves.toBeNull();
     });
