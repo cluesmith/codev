@@ -27,3 +27,24 @@
     status shows the error naming the key.
   - Log lines: the home directory is rewritten to `~`; no row data ever enters a message.
 - Ran only targeted test files locally; the full suite runs once, through porch's check.
+
+## PR phase (2026-12-07)
+
+- porch's checks passed: build, and the full unit suite (run once).
+- Playwright: one new test in `spec-2093-overview.test.ts`. On the usage Tower, `tower.reportTime: true` in
+  its machine config makes the note say it reports, what is owed, and that it is not connected.
+  The screenshot is of the Workspaces block only, with made-up figures routed in.
+- PR #2115 opened, with the review in its body.
+- CMAP: codex REQUEST_CHANGES, claude COMMENT. Fixed in a5208f23d:
+  - Two paths that share an address name are one row on the wire. Before, a resend after one of
+    them changed carried only the changed path, and the service would have overwritten the sum
+    with a partial count. `readOwed` now returns every row of a block that has an unsent row, and
+    `owedRows` sends the whole (block, name) sum when any part of it is unsent.
+  - A Retry-After no Date can hold is unreadable (one block), so `status()` cannot throw.
+  - The run of `future` refusals resets on a pass that stops for another reason.
+  - `isSecureCloud`'s throw is caught; the timer's pass has a `.catch`.
+  - Tests added: the call timeout, a mark that cannot be saved, a single-row 413.
+- Not changed: the 255 limit is counted in UTF-16 units ("characters" in the contract; this
+  errs strict).
+- Every PR check passed on a5208f23d. The Windows run passed on that head (run 47989592822).
+- Migration v24: main is still at v23 as of this writing. Re-check at merge.
