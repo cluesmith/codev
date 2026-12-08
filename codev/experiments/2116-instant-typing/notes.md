@@ -67,7 +67,91 @@ machine path in a fixture, screenshot or result.
 
 ## Approach
 
-*(Design phase: next.)*
+### Test bed
+
+```
+Chromium (Playwright, headless) ──► delay proxy :P+1 ──► scratch Tower :P ──► shellper ──► bash | Claude Code
+                                    (TCP, per-chunk          (own agent-farm dir,
+                                     one-way delay both       socket dir, HOME;
+                                     ways; drop on demand)    never port 4100)
+```
+
+- **Scratch Tower**: `tower-server.js <port>` from this worktree's build, started under `env -i`
+  with its own `CODEV_AGENT_FARM_DIR`, `SHELLPER_SOCKET_DIR`, `HOME` and usage home in a fresh
+  run folder (the recipe of `playwright.peers.config.ts`). A scratch workspace (`git init`, a
+  `.codev/config.json` whose architect is plain `bash` under a no-op custom harness) gives the
+  dashboard one terminal; shell tabs give more.
+- **Claude Code** runs in a shell tab of the scratch Tower with the scratch `HOME`, a seeded
+  `~/.claude.json` (onboarding done, folder trusted) and a **fake** API key: no account is used, and
+  nothing is ever submitted. A PTY probe confirmed the plan before design (below).
+- **Delay proxy** (`harness/delay-proxy.mjs`): a TCP proxy that holds each chunk for the one-way
+  delay in each direction, order kept. A control port sets the delay and starts a drop. Two drops,
+  because real links fail two ways:
+  - **reset**: every connection is closed and new ones refused for N s (Wi-Fi switch, relay
+    restart, sleep). The browser sees `close`; the terminal's backoff reconnects.
+  - **stall**: bytes are held, both ways, for N s, then released (a dead spot). The socket stays
+    open; TCP delivers late.
+- **One browser** driven by `harness/measure.mjs`: real key events from Playwright into the
+  dashboard; the page measures (definitions above) and reports.
+
+### What the PTY probe showed (Claude Code 2.1.339, before any design choice)
+
+Claude Code switches to the alternate screen, enables mouse tracking, **hides the terminal cursor
+and draws its own** (an inverse-video space). After each redraw it parks the hidden cursor at the
+insertion point (`ESC[28;4H` after the first letter), and each keystroke's redraw is a small diff:
+the character and the fake cursor one cell on. So a predictor can anchor on the hidden cursor, and
+must draw its own cursor, since the real one is hidden. Raw capture:
+`results/claude-code-pty-probe.txt` (paths scrubbed).
+
+### Candidate A (prototype, flag `?typing=a`)
+
+A text box under the terminal (`apps/web/src/experiments/typing/LocalInputLine.tsx`).
+
+- **Enter** sends the box's text on the **typed-input path**: data frames on the terminal's own
+  websocket, which Tower hands to `PtySession.handleUserInput` like keystrokes. Framed the way
+  `message-write.ts` frames a submission (#1567): a short single line as one write, then `\r`
+  50 ms later; multi-line or longer than 256 bytes as one bracketed paste (`\n` → `\r` inside,
+  pieces ≤ 512 bytes), then `\r` 80 ms later. Bracketed only when the program asked for it
+  (`term.modes.bracketedPasteMode`).
+- **Shift+Enter** a new line in the box. **Tab** with text sends the text plus a Tab and moves
+  focus to the terminal, so the agent's own `/` and `@` completion takes over. **Alt+Enter** puts
+  the text in the agent's box without Enter (hand-off for editing there).
+- **Empty box**: Enter, Esc, Tab, Ctrl+C go straight to the terminal (confirm a menu, cancel,
+  interrupt). Up/Down always browse history; Alt+Up/Down send arrows. Clicking the terminal
+  still types into it as today.
+- **History and draft** on the device in `localStorage`, keyed by workspace and tab, capped,
+  expiring, clearable (details in Results, question 5). A line starting with a space is not kept.
+- **While disconnected**: typing works; Enter keeps the text in the box and says it was not sent.
+  Nothing is sent on reconnect without a new Enter.
+
+### Candidate B (prototype, flag `?typing=b`)
+
+A predictor (`localEcho.ts`) that draws predicted glyphs in an overlay over xterm, mosh-style:
+xterm itself only ever shows what the agent sent.
+
+- Predict only printable characters typed at the cursor, at `cursor + pending`; draw them dim,
+  with a predicted cursor after them.
+- **Confirm** when xterm's buffer holds the character at that cell (checked after every write).
+- **Withdraw** (wrong) when not confirmed within `max(3 × RTT, RTT + 500 ms)`, RTT learned from
+  confirmations. On withdrawal, look for the character elsewhere on the cursor's row: found means a
+  jump (flicker), not found means it never appeared.
+- Backspace over an unconfirmed prediction removes it. Any other non-printable key, a paste, or a
+  cursor move pauses prediction until the agent's output has caught up (one RTT of quiet).
+- Every prediction is logged with its outcome; the harness reads the log.
+
+### Measurements
+
+| Run | Targets | Conditions | Per run |
+|---|---|---|---|
+| Today | bash, Claude Code | d = 0, 100, 300, 600 ms; reset drop and stall drop at d = 100 | 30 keys at 120 ms intervals |
+| A | the box (target-independent) + Enter-to-visible in bash, Alt+Enter-to-visible in Claude Code | same | 30 keys |
+| B | bash, Claude Code | same | 30 keys, plus the corpus below |
+| Open | bash, Claude Code | d = 0 … 600 | page load to first paint of the screen, bytes replayed (feeds C) |
+
+**B corpus** (fixture text only, no real conversation): plain words; a line long enough to wrap;
+Backspace edits; Left arrow then insert mid-line; a `/` command prefix (opens Claude Code's menu);
+`@` (file completion); `?` and `!` as first character (Claude Code's help and shell mode, which do
+not echo); fast bursts (40 ms between keys) and slow typing (300 ms).
 
 ## Environment & Reproduction
 
