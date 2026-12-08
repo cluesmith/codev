@@ -104,16 +104,17 @@ export async function towerRegister(options: TowerRegisterOptions = {}): Promise
   logger.header('Tower Registration');
 
   // Resolve service URL: CLI --service flag > CODEVOS_URL env var > existing config > default
-  // Normalize to HTTPS — HTTP POST requests get downgraded to GET by 301 redirects
+  // Normalize to HTTPS — HTTP POST requests get downgraded to GET by 301 redirects —
   const rawUrl = options.serviceUrl || process.env.CODEVOS_URL || existing?.server_url || DEFAULT_CLOUD_URL;
-  const serverUrl = rawUrl.replace(/^http:\/\/(?!localhost)/, 'https://');
+  // and drop a trailing slash, which would make every path `//api/...`
+  const serverUrl = rawUrl.replace(/^http:\/\/(?!localhost)/, 'https://').replace(/\/+$/, '');
 
   const noBrowser = options.headless === undefined ? noBrowserReason() : null;
   let towerName: string | null = null;
   let token: string | null = null;
   let pasteAtOnce = false;
 
-  if (options.headless ?? noBrowser !== null) {
+  if (options.headless ?? (noBrowser !== null)) {
     if (noBrowser) {
       logger.info(`No browser can be opened here (${noBrowser}): signing in with a code. Use --no-headless for the browser flow.`);
     }
@@ -237,8 +238,12 @@ async function browserSignIn(serverUrl: string, reauth: boolean | undefined, pas
     const settled = new AbortController();
     const pasted = prompt('Paste registration token from browser', undefined, { signal: settled.signal });
     const called = callbackServer.waitForToken(CALLBACK_TIMEOUT_MS, settled.signal);
-    const token = await Promise.race([pasted, called.then((t) => t ?? pasted)]);
-    settled.abort();
+    let token: string;
+    try {
+      token = await Promise.race([pasted, called.then((t) => t ?? pasted)]);
+    } finally {
+      settled.abort();
+    }
     if (!token) fatal('No token provided. Registration cancelled.');
     return token;
   }

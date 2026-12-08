@@ -45,8 +45,9 @@ export function noBrowserReason(
 
 /** What is wrong with a tower name by the service's rules, or null when nothing is. */
 export function towerNameProblem(name: string): string | null {
-  if (!name.trim()) return 'Tower name is empty.';
-  if (name.length > TOWER_NAME_MAX) return `Tower name is over ${TOWER_NAME_MAX} characters.`;
+  const trimmed = name.trim();
+  if (!trimmed) return 'Tower name is empty.';
+  if (trimmed.length > TOWER_NAME_MAX) return `Tower name is over ${TOWER_NAME_MAX} characters.`;
   return null;
 }
 
@@ -124,7 +125,8 @@ export async function pollDeviceToken(serverUrl: string, auth: DeviceAuthorizati
   let wait = interval;
 
   for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, wait));
+    // Never past the code's lifetime
+    await new Promise((resolve) => setTimeout(resolve, Math.min(wait, Math.max(0, deadline - Date.now()))));
     if (Date.now() >= deadline) {
       throw new Error(`The code lapsed before the connection was approved. ${restart}`);
     }
@@ -147,8 +149,11 @@ export async function pollDeviceToken(serverUrl: string, auth: DeviceAuthorizati
     }
 
     if (response.status === 429) {
+      // Wait as long as asked, and never less than slow_down's longer interval
       interval += SLOW_DOWN_MS;
-      wait = parseRetryAfter(response.headers.get('retry-after'), Date.now()) ?? interval;
+      wait = Math.max(parseRetryAfter(response.headers.get('retry-after'), Date.now()) ?? 0, interval);
+      const next = Math.min(wait, Math.max(0, deadline - Date.now()));
+      logger.info(`${serverUrl} asked to slow down: checking again in ${Math.ceil(next / 1000)} seconds.`);
       continue;
     }
 

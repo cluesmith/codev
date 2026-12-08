@@ -7,6 +7,23 @@
 import * as readline from 'node:readline';
 
 /**
+ * A readline interface on the terminal. Ctrl-C at its prompt ends the process
+ * as Ctrl-C does anywhere else: left to itself, readline only closes, and the
+ * command carries on (or exits 0) as if nobody had asked it to stop.
+ */
+function terminalInterface(): readline.Interface {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  rl.on('SIGINT', () => {
+    rl.close();
+    process.kill(process.pid, 'SIGINT');
+  });
+  return rl;
+}
+
+/**
  * Prompt user for text input
  * @param question - The question to display
  * @param defaultValue - Optional default value shown in brackets
@@ -18,10 +35,7 @@ export async function prompt(
   defaultValue?: string,
   options: { signal?: AbortSignal } = {},
 ): Promise<string> {
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
+  const rl = terminalInterface();
 
   return new Promise((resolve) => {
     const promptText = defaultValue ? `${question} [${defaultValue}]: ` : `${question}: `;
@@ -46,10 +60,7 @@ export async function prompt(
  * @returns true if user confirmed, false otherwise
  */
 export async function confirm(question: string, defaultYes = true): Promise<boolean> {
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
+  const rl = terminalInterface();
 
   return new Promise((resolve) => {
     const hint = defaultYes ? '[Y/n]' : '[y/N]';

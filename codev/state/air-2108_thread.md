@@ -23,3 +23,19 @@
   auto-chosen + 404 → browser flow, paste prompt at once, registered with the pasted token (run under
   `script` for a pty: piped stdin feeds only the first readline interface, as it always has);
   `--headless` + 404 stops with the browser-flow advice.
+
+## 2026-12-08 PR #2114, CMAP round 1 (codex REQUEST_CHANGES, claude COMMENT)
+
+- My first read of the architect's brief stopped at 60 lines and missed its tail: "Ctrl-C at any
+  point registers nothing", a Ctrl-C test, and the notes. Codex caught it. Everything else in the tail
+  was already done (Windows run, skill and reference in both trees).
+- Driving the real binary in a pty showed Ctrl-C at the 404 fallback's paste prompt did NOT stop the
+  CLI: readline closes on Ctrl-C, the callback server kept the process alive for 2 minutes, and a
+  callback arriving meanwhile would have registered. Fixed in the shared `prompt()`/`confirm()`:
+  Ctrl-C at a prompt now re-raises SIGINT, so it ends the process as it does anywhere else (it used to
+  exit 0 at e.g. the name prompt). Four readline test mocks gained `on`.
+- Poll wait reworked per both reviews: after a 429 the next poll waits max(Retry-After, grown
+  interval), and no wait runs past the code's lifetime. A 429 says when the next check is.
+- Also: `--name` checked after trim; trailing slash stripped from the service URL (it made `//api/...`,
+  which a proxy could 404 and we would misreport as "device sign-in not offered").
+- Kept: an empty paste still cancels (the brief says the paste prompt is unchanged apart from timing).

@@ -45,6 +45,7 @@ vi.mock('node:readline', () => ({
       cb(readlineAnswers.shift() || '');
     }),
     close: vi.fn(),
+    on: vi.fn(),
   })),
 }));
 

@@ -25,10 +25,14 @@ afterAll(() => {
   else process.env.CODEV_AGENT_FARM_DIR = PREV_AGENT_FARM_DIR_ENV;
 });
 
-/** Answers for readline prompts, in order. `null`: the person never answers. */
-const { readlineAnswers, promptsAsked } = vi.hoisted(() => ({
-  readlineAnswers: [] as Array<string | null>,
+/**
+ * Answers for readline prompts, in order. `null`: the person never answers.
+ * CTRL_C: the person presses Ctrl-C at the prompt.
+ */
+const { readlineAnswers, promptsAsked, CTRL_C } = vi.hoisted(() => ({
+  readlineAnswers: [] as Array<string | symbol | null>,
   promptsAsked: [] as string[],
+  CTRL_C: Symbol('Ctrl-C'),
 }));
 
 vi.mock('node:os', async () => {
@@ -37,25 +41,34 @@ vi.mock('node:os', async () => {
 });
 
 vi.mock('node:readline', () => ({
-  createInterface: vi.fn(() => ({
-    question: vi.fn((q: string, cb: (answer: string) => void) => {
-      promptsAsked.push(q);
-      const answer = readlineAnswers.shift();
-      if (answer !== null) cb(answer ?? '');
-    }),
-    close: vi.fn(),
-  })),
+  createInterface: vi.fn(() => {
+    const onSigint: Array<() => void> = [];
+    return {
+      question: vi.fn((q: string, cb: (answer: string) => void) => {
+        promptsAsked.push(q);
+        const answer = readlineAnswers.shift();
+        if (answer === CTRL_C) onSigint.forEach((fn) => fn());
+        else if (answer !== null) cb((answer as string | undefined) ?? '');
+      }),
+      on: vi.fn((event: string, fn: () => void) => {
+        if (event === 'SIGINT') onSigint.push(fn);
+      }),
+      close: vi.fn(),
+    };
+  }),
 }));
 
-/** When set, the mocked browser loads the callback with this token. */
-const browser = vi.hoisted(() => ({ callbackToken: null as string | null }));
+/** When set, the mocked browser loads the callback with this token; `refused` once it could not. */
+const browser = vi.hoisted(() => ({ callbackToken: null as string | null, refused: false }));
 vi.mock('../utils/shell.js', () => ({
   openBrowser: vi.fn(async (url: string) => {
     const callbackUrl = new URL(url).searchParams.get('callback');
     if (callbackUrl && browser.callbackToken) {
       const token = browser.callbackToken;
       // Real timer: arrives after the prompt is up
-      globalThis.setTimeout(() => require('node:http').get(`${callbackUrl}?token=${token}`), 50);
+      globalThis.setTimeout(() => {
+        require('node:http').get(`${callbackUrl}?token=${token}`).on('error', () => { browser.refused = true; });
+      }, 50);
     }
   }),
 }));
@@ -136,6 +149,7 @@ describe('Issue #2108: afx tower connect --headless', () => {
     readlineAnswers.length = 0;
     promptsAsked.length = 0;
     browser.callbackToken = null;
+    browser.refused = false;
     vi.mocked(openBrowser).mockClear();
     for (const fn of Object.values(logger)) vi.mocked(fn).mockClear();
 
@@ -230,6 +244,22 @@ describe('Issue #2108: afx tower connect --headless', () => {
       expect(pathCalls('/api/towers/register/redeem')[0].body).toMatchObject({ name: 'named-box' });
     });
 
+    it('--name is trimmed before it is checked and sent', async () => {
+      pollAnswers = [TOKEN];
+      const name = `  ${'n'.repeat(64)}  `;
+      expect(await connect({ headless: true, name })).toBeUndefined();
+      expect(pathCalls('/api/towers/register/device')[0].body).toEqual({ name: 'n'.repeat(64) });
+    });
+
+    it('a trailing slash on --service does not double the slash in any path', async () => {
+      pollAnswers = [TOKEN];
+      expect(await connect({ headless: true, name: 'box', serviceUrl: `${SERVER}/` })).toBeUndefined();
+      expect(calls.map((c) => c.path)).toEqual([
+        '/api/towers/register/device', '/api/towers/register/device/token', '/api/towers/register/redeem', expect.any(String),
+      ]);
+      expect(readCloudConfig()!.server_url).toBe(SERVER);
+    });
+
     it('checks the name before calling: empty after trim, or over 64 characters', async () => {
       expect((await connect({ headless: true, name: '   ' }))?.message).toContain('Tower name is empty.');
       expect((await connect({ headless: true, name: 'x'.repeat(65) }))?.message).toContain('over 64 characters');
@@ -297,6 +327,21 @@ describe('Issue #2108: afx tower connect --headless', () => {
       pollAnswers = [() => json(429, {}, { 'Retry-After': '30' }), PENDING, TOKEN];
       expect(await connect({ headless: true, name: 'box' })).toBeUndefined();
       expect(pollTimes()).toEqual([5, 35, 45]);
+    });
+
+    it('a poll answered 429 with a shorter Retry-After still waits the grown interval', async () => {
+      pollAnswers = [() => json(429, {}, { 'Retry-After': '0' }), PENDING, TOKEN];
+      expect(await connect({ headless: true, name: 'box' })).toBeUndefined();
+      expect(pollTimes()).toEqual([5, 15, 25]);
+    });
+
+    it('a Retry-After past the code\'s lifetime: gives up when the code lapses, not after', async () => {
+      pollAnswers = [() => json(429, {}, { 'Retry-After': '3600' })];
+      const err = await connect({ headless: true, name: 'box' });
+      expect(logged('info')).toContain(`${SERVER} asked to slow down: checking again in 895 seconds.`);
+      expect(err?.message).toContain('The code lapsed before the connection was approved');
+      expect(Date.now() - t0).toBe(900_000);
+      expect(pollTimes()).toEqual([5]);
     });
 
     it('access_denied: stops, says it was refused, redeems nothing', async () => {
@@ -372,6 +417,52 @@ describe('Issue #2108: afx tower connect --headless', () => {
     expect(carrying(REG_TOKEN)).toEqual(['/api/towers/register/redeem']);
   });
 
+  describe('Ctrl-C at any point registers nothing', () => {
+    /** Ctrl-C reaching the process ends it: here, the run stops where the signal is raised. */
+    function interruptible() {
+      return vi.spyOn(process, 'kill').mockImplementation(() => {
+        throw new Error('SIGINT raised');
+      });
+    }
+
+    it('at the name prompt: the process gets SIGINT before anything is sent', async () => {
+      const kill = interruptible();
+      readlineAnswers.push(CTRL_C);
+      const err = await connect({ headless: true });
+      expect(kill).toHaveBeenCalledWith(process.pid, 'SIGINT');
+      expect(err?.message).toBe('SIGINT raised');
+      expect(calls).toEqual([]);
+      expect(readCloudConfig()).toBeNull();
+    });
+
+    it('while polling: nothing is written before redeem, and no SIGINT handler stops Ctrl-C ending the process', async () => {
+      const handlersBefore = process.listenerCount('SIGINT');
+      const seen: Array<{ configWritten: boolean; handlers: number }> = [];
+      pollAnswers = [PENDING, PENDING, TOKEN].map((answer) => () => {
+        seen.push({ configWritten: readCloudConfig() !== null, handlers: process.listenerCount('SIGINT') });
+        return answer();
+      });
+      expect(await connect({ headless: true, name: 'box' })).toBeUndefined();
+      expect(seen).toEqual(Array(3).fill({ configWritten: false, handlers: handlersBefore }));
+    });
+
+    it('at the paste prompt of the 404 fallback: SIGINT, the callback server closes, a later callback is refused', async () => {
+      vi.useRealTimers(); // the callback is a real request
+      vi.stubEnv('SSH_TTY', '/dev/pts/3');
+      startAnswer = () => new Response('Not Found', { status: 404 });
+      const kill = interruptible();
+      browser.callbackToken = 'late-callback-token';
+      readlineAnswers.push('lab-box', CTRL_C);
+
+      await expect(towerRegister({ serviceUrl: SERVER, port: UNUSED_TOWER_PORT })).rejects.toThrow('SIGINT raised');
+      await vi.waitFor(() => expect(browser.refused).toBe(true));
+
+      expect(kill).toHaveBeenCalledWith(process.pid, 'SIGINT');
+      expect(pathCalls('/api/towers/register/redeem')).toHaveLength(0);
+      expect(readCloudConfig()).toBeNull();
+    });
+  });
+
   describe('H4: a 404 at step 1', () => {
     beforeEach(() => {
       startAnswer = () => new Response('Not Found', { status: 404 });
@@ -443,5 +534,6 @@ describe('Issue #2108: device sign-in helpers', () => {
     expect(towerNameProblem(' \t')).toBe('Tower name is empty.');
     expect(towerNameProblem('x'.repeat(65))).toBe('Tower name is over 64 characters.');
     expect(towerNameProblem('x'.repeat(64))).toBeNull();
+    expect(towerNameProblem(`  ${'x'.repeat(64)}  `)).toBeNull();
   });
 });
