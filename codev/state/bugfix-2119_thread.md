@@ -33,3 +33,17 @@ line once (`$ pack my bo$ pack my bo…`). To look at during the fix.
   delivered key. Terminal replies (DA/CPR/DECRPM) neither count nor clear.
 - Local note: on Node 26 the web vitest suite fails before any test body (Node's own `localStorage`
   global shadows jsdom's); `NODE_OPTIONS=--no-experimental-webstorage` restores it. CI runs Node 22.
+
+## PR #2121 and CMAP (2026-12-08)
+
+- codex: APPROVE, no issues. claude: APPROVE with suggestions, all checked against the code:
+  - Taken: the replay can now land before the mount's 300 ms settling refit (which used to precede
+    the 500 ms flush), so `flushInitialBuffer` fits right before the write; two replay tests were
+    near-vacuous (passed with the guard / `clearTimeout` removed) and now count resize frames;
+    Playwright bound 250 → 350 ms; `ControlMessage` doc says why `pause`/`resume` and
+    `replay-complete` both exist. Each strengthened test was checked by removing its line.
+  - Not taken: a paste counting as one "key" (one input event, as the issue counts); the notice
+    not ageing out (the issue says clear at the next delivered key); `role="status"` re-announcing
+    per key (low stakes, matches the existing status icon); `rc.skipReplay` dead branch
+    (pre-existing, not touched by this fix).
+- Windows on-demand run dispatched (terminal WS touched), linked in the PR body.
