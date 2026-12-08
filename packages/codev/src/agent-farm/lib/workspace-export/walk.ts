@@ -2,9 +2,11 @@
  * Spec 2104 (X2, "Archive contents"): which files of the workspace folder an export writes.
  *
  * Everything under the workspace path travels except dependency and build folders git
- * ignores, credential files (always), `.env*` files git does not track (unless asked; one git
- * tracks travels whatever its name, so git on the copy sees what it saw), `--exclude` matches, the
- * output file, and sockets, FIFOs and devices. The walk never follows a link: a symbolic link
+ * ignores, credential files git does not track (always), `.env*` files git does not track (unless
+ * asked), `--exclude` matches, the
+ * output file, and sockets, FIFOs and devices. A file git tracks travels whatever its name: the
+ * archive carries `.git`, which holds its content already, and git on the copy then sees what it
+ * saw (architect's ruling, 2026-12-08). The walk never follows a link: a symbolic link
  * travels as a link. Every exclusion a person would want to know about is reported, and so is
  * every `.env*` link, with whether its target travels (a builder folder's `.env` is often a
  * link to the workspace's, which dangles on the copy when that file is left out).
@@ -48,7 +50,10 @@ export interface EnvLink {
 
 export interface WalkResult {
   entries: WalkEntry[];
-  /** Credential files left out, by the deny-list rule that matched; `tracked` when git tracks one. */
+  /**
+   * Every credential-named file found, by the deny-list rule that matched: carried when git
+   * tracks it (`tracked`), else left out.
+   */
   credentialFiles: { path: string; rule: string; tracked: boolean }[];
   /**
    * Every `.env*` file found: carried when git tracks it (`tracked`) or with `includeEnv`, else
@@ -182,8 +187,9 @@ export function walkWorkspace(root: string, opts: WalkOptions): WalkResult {
     roots = kept;
   }
 
-  // Pass 2: emit, in order. A `.env*` file is emitted in its place and dropped afterwards unless
-  // git tracks it or `includeEnv` carries it, so the write order stays a folder before its contents.
+  // Pass 2: emit, in order. A credential or `.env*` file is emitted in its place and dropped
+  // afterwards unless git tracks it (or, for `.env*`, `includeEnv` carries it), so the write order
+  // stays a folder before its contents.
   const credentialCandidates: { path: string; rule: string; repository: string }[] = [];
   const envCandidates: { path: string; repository: string }[] = [];
   const visit = (absDir: string, relDir: string, repository: string) => {
@@ -217,6 +223,7 @@ export function walkWorkspace(root: string, opts: WalkOptions): WalkResult {
         const rule = credentialFileRule(relPath, () => readTextOrNull(absPath));
         if (rule !== null) {
           credentialCandidates.push({ path: relPath, rule, repository });
+          result.entries.push({ type: 'file', relPath, absPath, size: st.size });
         } else if (isEnvFile(relPath)) {
           envCandidates.push({ path: relPath, repository });
           result.entries.push({ type: 'file', relPath, absPath, size: st.size });
@@ -235,14 +242,16 @@ export function walkWorkspace(root: string, opts: WalkOptions): WalkResult {
     const tracked = trackedEnv.has(c.path);
     return { path: c.path, included: tracked || opts.includeEnv, tracked };
   });
-  const leftOut = new Set(result.envFiles.filter((e) => !e.included).map((e) => e.path));
-  if (leftOut.size > 0) result.entries = result.entries.filter((e) => e.type !== 'file' || !leftOut.has(e.relPath));
-  result.envLinks = envLinks.map((link) => classifyEnvLink(root, link, new Set(result.entries.map((e) => e.relPath))));
-
   const trackedCredentials = trackedAmong(root, credentialCandidates);
   result.credentialFiles = credentialCandidates.map((c) => ({
     path: c.path, rule: c.rule, tracked: trackedCredentials.has(c.path),
   }));
+  const leftOut = new Set([
+    ...result.envFiles.filter((e) => !e.included).map((e) => e.path),
+    ...result.credentialFiles.filter((c) => !c.tracked).map((c) => c.path),
+  ]);
+  if (leftOut.size > 0) result.entries = result.entries.filter((e) => e.type !== 'file' || !leftOut.has(e.relPath));
+  result.envLinks = envLinks.map((link) => classifyEnvLink(root, link, new Set(result.entries.map((e) => e.relPath))));
   return result;
 }
 

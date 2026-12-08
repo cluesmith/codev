@@ -357,7 +357,7 @@ describe.skipIf(onWindows)('Spec 2104 workspace walk (X2)', () => {
     expect(paths).toContain('codev/state/thread.md');
   });
 
-  it('reports each credential file left out, and whether git tracks it', () => {
+  it('leaves out each untracked credential file and carries each tracked one, reporting which', () => {
     buildWorkspace();
     const result = walk();
     // The worktree checks out the same commit, so it holds its own tracked copy of the key.
@@ -368,7 +368,9 @@ describe.skipIf(onWindows)('Spec 2104 workspace walk (X2)', () => {
       { path: 'secrets/server.pem', rule: '*.pem', tracked: true },
     ]);
     const paths = pathsOf(result);
-    for (const p of ['.npmrc', 'id_rsa', 'secrets/server.pem']) expect(paths).not.toContain(p);
+    for (const p of ['.npmrc', 'id_rsa']) expect(paths).not.toContain(p);
+    // Tracked: its content is in .git already, so the working copy travels too.
+    for (const p of ['secrets/server.pem', '.builders/w1/secrets/server.pem']) expect(paths).toContain(p);
     expect(paths).toContain('id_rsa.pub');
     expect(paths).toContain('pkg/.npmrc');
   });

@@ -112,7 +112,8 @@ new$ afx workspace start                  # architects resume their conversation
 
 - **Export** writes one archive: the workspace folder without dependency and build folders, the
   workspace's rows of four tables, and Claude Code's conversation folders for the workspace's
-  paths. It never carries a credential, token, key or sign-in file, and it changes nothing on
+  paths. It never carries a credential, token, key or sign-in file that git does not already
+  hold (a file the repository tracks travels, since its `.git` travels), and it changes nothing on
   the source.
 - **Import** recreates the workspace at the **same absolute path**, refusing anything already
   present rather than merging. Architects resume from their `session_id` on
@@ -149,10 +150,12 @@ completed at spec-approval from the owner's rulings.
   travels as a link either way and is named with what its target does; when the target does not
   travel, the output says the link will dangle on the new machine until the target is in place
   *(added at the architect's request after a trial on a scratch target, 2026-12-08)*. The `.env*`
-  rule is for files git does not track: a file git tracks travels whatever its name (a tracked
-  `.env.example` is carried without `--include-env` and named as tracked), so after import `git
-  status` is clean wherever the source's was *(added at the architect's request after a second
-  trial on a scratch target, 2026-12-08)*. *(test)*
+  rule and the credential deny-list are for files git does not track: a file git tracks travels
+  whatever its name (a tracked `.env.example` without `--include-env`, a committed `server.key`),
+  and is named as tracked, so after import `git status` is clean wherever the source's was
+  *(added at the architect's request after a second trial on a scratch target, 2026-12-08)*.
+  *(test: a tracked `.env.example` and a tracked `server.key` arrive and git status is clean; an
+  untracked `server.key` stays behind)*
 - [ ] **X3** Export **refuses**, writing nothing, when: the workspace path is, or holds, the home
   directory, the Tower state directory, `~/.claude`, `~/.codex`, `~/.config`, `~/.ssh`, or on macOS
   `~/Library` (on Windows `~/AppData`, listed for when Windows is supported); any git
@@ -188,7 +191,7 @@ completed at spec-approval from the owner's rulings.
   to its last complete line. *(test: a transcript with a partial last line)*
 - [ ] **X8** **Secret canaries**: with a distinct canary string planted in every file under **Never
   in the archive** (Tower state files, harness credential and state files, a workspace `.env`, each
-  credential-file pattern) and in a `cron_tasks.last_output` row, the decompressed archive —
+  credential-file pattern, untracked) and in a `cron_tasks.last_output` row, the decompressed archive —
   `rows.json` and `manifest.json` included — contains none of the canaries; with `--include-env` it
   contains the `.env` canary and no other. *(test)*
 
@@ -425,7 +428,9 @@ by item at the gate; its requirements, restated:
 1. **Nothing that signs anything in ever travels.** No credential, token, key or sign-in file of
    any harness, of Tower (cloud settings, local key, machine id), or of the workspace (`.env*` only
    when the person asks by flag, and named in the output). The spec lists what is excluded and how a
-   test proves it. → **Never in the archive**, X2, X3, X8.
+   test proves it. → **Never in the archive**, X2, X3, X8. *(Architect's ruling, 2026-12-08: a
+   workspace file git tracks travels whatever its name, since the archive carries `.git`, which
+   holds its content already; the deny-list applies to untracked files.)*
 2. **Never in the archive:** `terminal_sessions`, `peer_*`, `site_manager` rows; a full
    table-by-table list with the reason for each. → **Table-by-table**, X4.
 3. **Same absolute path** on both sides, or import refuses and says why. Rewriting paths is out of
@@ -609,8 +614,12 @@ small pax writer and reader) is the plan's choice. Import refuses a
 - `--exclude <pattern>` matches (gitignore-style patterns, relative to the workspace path);
 - the output file itself; sockets, FIFOs and devices (named).
 
-A tracked file excluded as a credential is named with a note that git on the copy will show it
-deleted.
+A credential-named or `.env*` file **git tracks travels**: the archive carries the repository's
+`.git`, so its content is in the archive already, and leaving out only the working copy would
+protect nothing and leave the copy's `git status` dirty. Export's output names each tracked file
+the deny-list would otherwise have left out, one line each, saying it travels because git tracks
+it, so a person who committed a key by mistake sees it *(architect's ruling after a second trial
+on a scratch target, 2026-12-08)*.
 
 **Rows** — `rows.json`: `{ "known_workspaces": {…}, "architect": [ … ], "builders": [ … ],
 "cron_tasks": [ … ] }`, columns per **Table-by-table**.
@@ -624,7 +633,7 @@ deleted.
 | Tower state directory: `cloud-config.json` (API key, server URL), `local-key`, `machine-id`, `ide-connection-token`, `ide-server.json`, `global.db*`, `*.tower-owner`, logs, `site-manager/` | Cloud and local credentials and per-machine identity; the Site Manager is machine scope | Canary in each scratch file (X8); export refuses a workspace holding the state dir (X3) |
 | Harness homes: `~/.claude.json` (trust, onboarding, account, MCP servers; export reads only the per-path trust booleans of F2, which travel as the manifest's `trust` list, never the file), `~/.claude/.credentials.json`, `~/.claude/settings.json`, `file-history/`, `session-env/`, `shell-snapshots/`, `history.jsonl`, `plugins/`; `~/.codex/` (incl. `auth.json`); any OpenCode or agy home | Sign-in and machine state; only `~/.claude/projects/<folder>` for the workspace's paths is read | Canaries (X8); refusal when the workspace holds a harness home (X3) |
 | Workspace `.env` and `.env.*` that git does not track (unless `--include-env`) | The workspace's secrets | Canary in `.env` and `.env.local` (X8) |
-| Workspace credential files, always, at any depth: `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`; `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` and any name starting with those except `*.pub`; `.netrc`, `_netrc`, `.git-credentials`, `.pypirc`; `.npmrc` and `.yarnrc.yml` when they hold `_authToken`, `_auth`, `_password`, `npmAuthToken` or `npmAuthIdent`; `.credentials.json`; `auth.json` inside a `.codex` folder | Files that sign something in; no flag brings them back (only `.env*` has one) | Canary in each pattern (X8) |
+| Workspace credential files that git does not track, always, at any depth (one git tracks travels: see **Archive contents**): `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`; `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` and any name starting with those except `*.pub`; `.netrc`, `_netrc`, `.git-credentials`, `.pypirc`; `.npmrc` and `.yarnrc.yml` when they hold `_authToken`, `_auth`, `_password`, `npmAuthToken` or `npmAuthIdent`; `.credentials.json`; `auth.json` inside a `.codex` folder | Files that sign something in; no flag brings them back (only `.env*` has one) | Canary in each pattern (X8) |
 | Git remote URLs with userinfo secrets, `http.extraheader` Authorization | Tokens in git config | Export refuses (X3), not strips |
 
 Conversations themselves may contain secrets that appeared in a session; export cannot scrub them.

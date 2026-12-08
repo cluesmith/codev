@@ -512,3 +512,12 @@ A second trial on a scratch target passed; three changes from it, each at the ar
    restart while held, and with two restarts while held, each task runs exactly once.
 3. The cutover output says when scheduled tasks first run (next matching minute; Tower checks
    once a minute on a cycle counted from its start).
+4. Ruled 21:32: credential-named files git tracks travel too. One rule: what git tracks
+   travels; the deny-list applies to untracked files only (still "always" there). The archive
+   carries `.git`, so a tracked file's content is in it anyway; leaving out the working copy
+   protected nothing and dirtied the copy's git status. walk.ts emits a credential file in place
+   and drops it afterwards unless tracked; export names each tracked one ("Included credential
+   file: … it travels because git tracks it") and the manifest's `excluded.credentialFiles` lists
+   only the untracked. Spec corrected (overview, X2, X8, brief item 1, Archive contents, table).
+   The approved plan still describes the old rule; left as written. Test: a committed server.key
+   arrives and git status is clean; an untracked server.key stays behind.

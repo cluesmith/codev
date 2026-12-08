@@ -451,8 +451,11 @@ function formatReport(r: Report): string[] {
   for (const s of r.selection.skipped) lines.push(`Skipped in conversations: ${s.path} (${s.kind})`);
 
   for (const c of r.walk.credentialFiles) {
-    const tracked = c.tracked ? '; git tracks it, so git on the copy will show it deleted' : '';
-    lines.push(`Excluded credential file: ${c.path} (${c.rule})${tracked}`);
+    // A tracked one travels (its content is in the archive's .git anyway): named, so a key
+    // committed by mistake is seen.
+    lines.push(c.tracked
+      ? `Included credential file: ${c.path} (${c.rule}): it travels because git tracks it, so the archive's .git holds it anyway`
+      : `Excluded credential file: ${c.path} (${c.rule})`);
   }
   for (const e of r.walk.envFiles) {
     if (e.tracked) lines.push(`Included .env file: ${e.path} (git tracks it, so it travels without --include-env)`);
@@ -604,7 +607,7 @@ export async function workspaceExport(options: WorkspaceExportOptions, deps: Wor
       trust: trust.flags.map((f) => ({ harness: 'claude' as const, path: f.path, trusted: f.trusted })),
       trustNotRead: trust.reason,
       excluded: {
-        credentialFiles: walk.credentialFiles.map((c) => c.path),
+        credentialFiles: walk.credentialFiles.filter((c) => !c.tracked).map((c) => c.path),
         envFiles: walk.envFiles.filter((e) => !e.included).map((e) => e.path),
         folders: walk.folders.map((f) => ({ path: f.path, bytes: f.bytes })),
         special: walk.special.map((s) => s.path),

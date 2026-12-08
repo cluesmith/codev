@@ -126,12 +126,16 @@ beforeAll(async () => {
   mkdirSync(ws, { recursive: true });
   git(ws, 'init', '-q', '-b', 'main');
   write(join(ws, 'README.md'), '# myrepo\n');
-  write(join(ws, '.gitignore'), '.builders/\n.env\n');
+  write(join(ws, '.gitignore'), '.builders/\n.env\nsecrets/\n');
   write(join(ws, 'src', 'main.ts'), 'export const x = 1;\n');
   // A `.env*` file git tracks travels whatever its name; the untracked `.env` does not.
   write(join(ws, '.env.example'), 'API_KEY=\n');
   write(join(ws, '.env'), 'API_KEY=not-for-the-copy\n');
-  git(ws, 'add', 'README.md', '.gitignore', 'src/main.ts', '.env.example');
+  // Likewise a credential-named file: a committed server.key travels (its content is in .git
+  // anyway); an untracked one, here under an ignored folder, does not.
+  write(join(ws, 'server.key'), 'committed by mistake\n');
+  write(join(ws, 'secrets', 'server.key'), 'never-for-the-copy\n');
+  git(ws, 'add', 'README.md', '.gitignore', 'src/main.ts', '.env.example', 'server.key');
   git(ws, 'commit', '-q', '-m', 'init');
   git(ws, 'worktree', 'add', '-q', '-b', 'builder/spir-7', wt);
   w.sourceStatus = [git(ws, 'status', '--porcelain'), git(wt, 'status', '--porcelain')];
@@ -298,6 +302,14 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
       expect(readFileSync(join(w.ws, '.env.example'), 'utf8')).toBe('API_KEY=\n');
       expect(readFileSync(join(w.wt, '.env.example'), 'utf8')).toBe('API_KEY=\n');
       expect(existsSync(join(w.ws, '.env'))).toBe(false);
+    });
+
+    it("carries a server.key git tracks, git status clean, and leaves an untracked server.key behind (X2, architect's ruling)", async () => {
+      await run();
+      expect([git(w.ws, 'status', '--porcelain'), git(w.wt, 'status', '--porcelain')]).toEqual(['', '']);
+      expect(readFileSync(join(w.ws, 'server.key'), 'utf8')).toBe('committed by mistake\n');
+      expect(readFileSync(join(w.wt, 'server.key'), 'utf8')).toBe('committed by mistake\n');
+      expect(existsSync(join(w.ws, 'secrets', 'server.key'))).toBe(false);
     });
 
     it('prints what it wrote, the source, the next steps and how cutover works (I7)', async () => {

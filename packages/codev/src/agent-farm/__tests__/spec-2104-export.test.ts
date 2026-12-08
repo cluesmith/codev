@@ -156,7 +156,9 @@ function build(): Fixture {
   write(join(ws, '.env.local'), `TOKEN=${CANARY.envLocal}\n`);
   write(join(ws, 'src', 'main.ts'), 'export const x = 1;\n');
   write(join(ws, 'notes', 'draft.md'), 'draft\n');
-  git(ws, 'add', 'README.md', '.gitignore', 'server.key', 'src/main.ts');
+  // A key committed by mistake: git tracks it, so it travels and is named (no canary in it).
+  write(join(ws, 'deploy', 'committed.key'), 'committed by mistake\n');
+  git(ws, 'add', 'README.md', '.gitignore', 'deploy/committed.key', 'src/main.ts');
   git(ws, 'commit', '-q', '-m', 'init');
   git(ws, 'worktree', 'add', '-q', '-b', 'builder/spir-7', wt);
 
@@ -421,18 +423,20 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
   // ==========================================================================
 
   describe('X2 contents and output', () => {
-    it('names each excluded credential file (with the git-tracked note), each .env file and each excluded folder with its bytes', async () => {
+    it('names each excluded credential file, each tracked one that travels, each .env file and each excluded folder with its bytes', async () => {
       seed();
       const { lines, result } = await run();
       for (const rel of Object.keys(CREDENTIAL_FILES)) {
         expect(lines.some((l) => l.startsWith(`Excluded credential file: ${rel} (`))).toBe(true);
       }
-      expect(lines).toContain('Excluded credential file: server.key (*.key); git tracks it, so git on the copy will show it deleted');
-      // The worktree checks out the same commit, so its copy is tracked there too.
+      expect(lines).toContain('Excluded credential file: server.key (*.key)');
+      // The worktree checks out the same commit, so its copy is tracked there too; both travel.
       expect(lines.filter((l) => l.includes('git tracks it'))).toEqual([
-        'Excluded credential file: .builders/spir-7/server.key (*.key); git tracks it, so git on the copy will show it deleted',
-        'Excluded credential file: server.key (*.key); git tracks it, so git on the copy will show it deleted',
+        "Included credential file: .builders/spir-7/deploy/committed.key (*.key): it travels because git tracks it, so the archive's .git holds it anyway",
+        "Included credential file: deploy/committed.key (*.key): it travels because git tracks it, so the archive's .git holds it anyway",
       ]);
+      expect(result.manifest.excluded.credentialFiles).not.toContain('deploy/committed.key');
+      expect(entryNames(await validated(f.out))).toEqual(expect.arrayContaining(['workspace/deploy/committed.key', 'workspace/.builders/spir-7/deploy/committed.key']));
       expect(lines).toContain('Excluded .env file: .env (--include-env carries it)');
       expect(lines).toContain('Excluded .env file: .env.local (--include-env carries it)');
       expect(lines).toContain('Excluded folder: dist (1000 B)');
