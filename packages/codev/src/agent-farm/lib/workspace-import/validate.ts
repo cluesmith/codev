@@ -490,6 +490,19 @@ export function carriedWorkspaceSessions(workspacePath: string, entries: Iterabl
   return sessions;
 }
 
+/**
+ * Why a conversation folder named `name` (directly under `~/.claude/projects`) is not one an
+ * import of `workspacePath` may create, or null when it may: it must be `encode(p)` for a
+ * known path, or start with `encode(workspace)` and `-` (Conversations, step 2). The CLI checks
+ * the archive's folders with this before writing; Tower's route checks the folders in place.
+ */
+export function conversationFolderNameRefusal(name: string, workspacePath: string, knownPaths: readonly string[]): string | null {
+  if (name === '' || name === '.' || name === '..' || name.includes('/') || name.includes('\0')) return 'is not a folder name';
+  if (knownPaths.some((p) => encodeClaudeProjectDir(p) === name)) return null;
+  if (name.startsWith(`${encodeClaudeProjectDir(workspacePath)}-`)) return null;
+  return `is not named for ${printable(workspacePath)} or one of its worktrees`;
+}
+
 // ============================================================================
 // Trust list (spec F2)
 // ============================================================================

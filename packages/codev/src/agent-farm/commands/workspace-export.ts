@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { formatCopyLabel } from '@cluesmith/codev-types';
-import { readClaudeVersion, resolveClaudeBin } from '../../lib/claude-cli.js';
+import { installedClaudeVersion } from '../../lib/claude-cli.js';
 import { expandHomePath } from '../../lib/host-paths.js';
 import { formatBytes } from '../../lib/migration-backup-audit.js';
 import { hostPlatform, isWindows } from '../../lib/platform.js';
@@ -500,14 +500,6 @@ async function writeConversations(writer: ArchiveWriter, selection: Conversation
   }
 }
 
-function defaultClaudeVersion(): string | null {
-  try {
-    return readClaudeVersion(resolveClaudeBin());
-  } catch {
-    return null;
-  }
-}
-
 /** `afx workspace export`. Throws, with the reason, on any refusal or failure; writes nothing then. */
 export async function workspaceExport(options: WorkspaceExportOptions, deps: WorkspaceExportDeps = {}): Promise<WorkspaceExportResult> {
   if (isWindows()) throw new Error(`afx workspace export is not supported on Windows: ${WINDOWS_REASON}`);
@@ -565,7 +557,7 @@ export async function workspaceExport(options: WorkspaceExportOptions, deps: Wor
   const trust = readTrustFlags(homeDir, knownPaths);
   const identity = readSourceIdentity(stateDir);
   const hostname = (deps.hostname ?? os.hostname)();
-  const claudeVersion = (deps.claudeVersion ?? defaultClaudeVersion)();
+  const claudeVersion = (deps.claudeVersion ?? installedClaudeVersion)();
 
   let writer: ArchiveWriter;
   try {

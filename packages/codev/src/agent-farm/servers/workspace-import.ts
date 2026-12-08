@@ -35,6 +35,7 @@ import { enqueue as enqueueMailbox, type EnqueueInput } from '../db/mailbox.js';
 import { importedFromJson, readSourceTower, type DbMailbox } from '../db/types.js';
 import { firstMessageText, IMPORT_SENDER } from '../lib/workspace-import/first-message.js';
 import {
+  conversationFolderNameRefusal,
   sourceRefusal,
   transcriptSessionId,
   validateRows,
@@ -167,8 +168,6 @@ function lstatOrNull(p: string): fs.Stats | null {
  */
 function conversationFolderRefusals(homeDir: string, workspacePath: string, knownPaths: readonly string[], folders: readonly string[]): ImportRefusal[] {
   const root = projectsRoot(homeDir);
-  const ownNames = new Set(knownPaths.map((p) => encodeClaudeProjectDir(p)));
-  const prefix = `${encodeClaudeProjectDir(workspacePath)}-`;
   const refusals: ImportRefusal[] = [];
   const seen = new Set<string>();
   for (const folder of folders) {
@@ -186,8 +185,9 @@ function conversationFolderRefusals(homeDir: string, workspacePath: string, know
       refuse(`is not a folder directly under ${printable(root)}`);
       continue;
     }
-    if (!ownNames.has(name) && !name.startsWith(prefix)) {
-      refuse(`is not named for ${printable(workspacePath)} or one of its worktrees`);
+    const nameWhy = conversationFolderNameRefusal(name, workspacePath, knownPaths);
+    if (nameWhy !== null) {
+      refuse(nameWhy);
       continue;
     }
     const stat = lstatOrNull(folder);

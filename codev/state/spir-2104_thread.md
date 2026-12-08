@@ -306,3 +306,49 @@
   under the workspace, so import will refuse this row, and with it the whole archive.` per row and
   still writes the archive. Test in `spec-2104-export.test.ts` (also checks `validateRows` refuses
   the exported rows for `containment`).
+- Delivered: `commands/workspace-import.ts` (`workspaceImport`, `towerImportCall`,
+  `ImportRefusedError`, `ImportFailedError`, `TowerNoAnswerError`) and `afx workspace import
+  <archive> [--dry-run] [-p <port>]` in `cli.ts`; `lib/claude-first-run.ts`
+  (`predictFirstRunScreens`); `signInCommand` in `codev-lib/harness-checks.ts` (Phase 11 can use
+  it); `installedClaudeVersion` in `codev-lib/claude-cli.ts`, now shared by export and import.
+  Tests: `spec-2104-import.test.ts` (36), `spec-2104-import.e2e.test.ts` (2, scratch Tower).
+- Order: Windows → Tower running → open + validate once → rows (C8 applied here, so Tower gets
+  rows that agree with the conversations), source, trust list, conversation folder names → this
+  machine (path, conversation folders, parents creatable, free space) → Tower dry run → (stop if
+  `--dry-run`) → parents, claim path, extract workspace, claim folders, extract conversations →
+  post rows with the extraction pass's hash and the trust offer pending.
+- Decisions:
+  - **The route runs for real in the unit tests**: the command's `tower` seam is
+    `answerImportRecords` over a scratch database and the same scratch home the command writes,
+    so every refusal and row is the route's own. The e2e adds the HTTP hop on a scratch Tower
+    (whose local key is the test process's own, so the in-process client authenticates).
+  - **A lost answer is settled by asking, never by guessing.** If the real post gets no answer
+    and the request may have arrived (a timeout or reset, not a refused connection), import asks
+    again with a dry run: rows for the path mean they were written (import claimed the path, and
+    the first dry run found none), so the files stay and it reports success; none means nothing
+    was written, so the files go; no answer at all means nothing is removed, and it says how to
+    tell (`afx workspace list`). Removing files under written rows would be worse than debris.
+  - **The folder-name rule is one function** (`conversationFolderNameRefusal` in validate.ts):
+    the CLI checks the archive's folders before writing, the route checks the folders in place.
+    Also refused before writing: a conversation entry directly under `conversations/claude/`,
+    outside any folder (it would land in `~/.claude/projects` itself, unclaimed).
+  - Free space: the computed total is checked against each destination's filesystem (the
+    workspace's nearest existing ancestor, and `~/.claude/projects`'s when conversations travel).
+  - First-run prediction refines the plan's rule with keys verified on a real machine:
+    onboarding when `.claude.json` is missing **or** lacks `hasCompletedOnboarding: true`; the
+    bypass warning is accepted by `skipDangerousModePermissionPrompt: true` in
+    `~/.claude/settings.json`; it checks the configured architect and builder commands and the
+    imported architect rows' commands. A file it cannot read is printed as "could not tell".
+  - Everything archive-derived is printed through `printable` (refusals, output lines): entry
+    names and manifest text are anyone's, and an escape sequence could rewrite the terminal.
+  - The ws path refusal for a Windows path comes from the manifest parser (Phase 2) before
+    anything else, so the I3 Windows case is that refusal.
+- Not done here (later phases): the trust offer itself (Phase 9; the output says it is kept for
+  `afx workspace start`); the cron hold and `afx workspace cutover` (Phase 7: the output already
+  names cutover, as I7 requires); sign-in gating of starts (Phase 11).
+- For the architect: import writes a workspace at whatever absolute path the manifest names, so
+  a hand-crafted archive could create a new folder in, say, `~/.config/systemd/user` if it does
+  not exist yet. The spec's I3 does not refuse such paths (export refuses protected directories,
+  X3). Not changed; raising it.
+- Test refactor: Phase 2's `craft()` moved to `__tests__/helpers/workspace-archive-craft.ts`
+  (`craftArchive`), shared by the archive and import tests.

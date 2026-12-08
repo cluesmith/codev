@@ -231,6 +231,22 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
+  // Spec 2104: put an exported workspace on this machine, as a copy until cutover.
+  workspaceCmd
+    .command('import <archive>')
+    .description("Put a workspace from `afx workspace export` on this machine at the same absolute path, with Tower's records of it and its agents' conversations; it is a copy until you run `afx workspace cutover`")
+    .option('--dry-run', 'Report every refusal and everything it would write; write nothing')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
+    .action(async (archive: string, options: { dryRun?: boolean; port?: string }) => {
+      const { workspaceImport } = await import('./commands/workspace-import.js');
+      try {
+        await workspaceImport({ archive, dryRun: options.dryRun === true, port: portOption(options.port) });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
   // Spec 1940: the workspace's explicit address name, for `<name>:architect` addresses.
   workspaceCmd
     .command('name [name]')

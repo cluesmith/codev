@@ -15,22 +15,20 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
-  closeSync, createWriteStream, ftruncateSync, lstatSync, mkdirSync, mkdtempSync, openSync,
+  closeSync, ftruncateSync, lstatSync, mkdirSync, mkdtempSync, openSync,
   readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync,
   writeFileSync, writeSync, chmodSync, existsSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { once } from 'node:events';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createGzip } from 'node:zlib';
-import { pack as tarPack } from 'tar-stream';
 import { createArchiveWriter, FileShrankError, type ArchiveWriter } from '../lib/workspace-archive/writer.js';
 import { ArchiveReader } from '../lib/workspace-archive/reader.js';
 import { ArchiveRefusal, EntryRules, type EntryHeaderLike } from '../lib/workspace-archive/entries.js';
 import { ManifestError, parseManifest, type ArchivePart, type ManifestFields } from '../lib/workspace-archive/manifest.js';
 import { lastCompleteLineLength } from '../lib/workspace-archive/jsonl.js';
+import { craftArchive, expectedPartChecksum, type CraftEntry, type CraftOptions } from './helpers/workspace-archive-craft.js';
 
 const FIELDS: ManifestFields = {
   codevVersion: '4.0.0-test',
@@ -56,11 +54,6 @@ const ROWS = { known_workspaces: { workspace_path: '/x/ws', name: 'ws', address_
 
 function sha256(data: Buffer | string): string {
   return createHash('sha256').update(data).digest('hex');
-}
-
-/** The spec's part checksum, computed here independently of the library. */
-function expectedPartChecksum(list: Array<[string, string, number, string]>): string {
-  return `sha256:${sha256(JSON.stringify(list))}`;
 }
 
 let root: string;
@@ -99,70 +92,14 @@ async function writeArchive(out: string, wsSrc: string, convSrc?: string): Promi
   await writer.finish(FIELDS);
 }
 
-interface CraftEntry {
-  name: string;
-  type?: string;
-  body?: string;
-  linkname?: string;
-  devmajor?: number;
-  devminor?: number;
-}
-
-/**
- * An archive built with tar-stream's `pack()` directly, with a manifest whose checksums and
- * total are correct for its entries, so that only the defect under test is wrong.
- */
-async function craft(
+/** {@link craftArchive} with this file's manifest fields and rows. */
+function craft(
   out: string,
   entries: CraftEntry[],
   tweak: (manifest: Record<string, unknown>) => void = () => {},
-  opts: { omitManifest?: boolean; omitRows?: boolean; rowsBody?: string; mtime?: Date } = {},
+  opts: Omit<CraftOptions, 'fields' | 'rows' | 'tweak'> = {},
 ): Promise<void> {
-  const rowsBody = opts.rowsBody ?? JSON.stringify(ROWS);
-  const parts: Record<ArchivePart, Array<[string, string, number, string]>> = { workspace: [], conversations: [] };
-  let total = Buffer.byteLength(rowsBody);
-  for (const e of entries) {
-    const type = e.type ?? 'file';
-    const name = type === 'directory' ? e.name.replace(/\/$/, '') : e.name;
-    const size = type === 'file' ? Buffer.byteLength(e.body ?? '') : 0;
-    const digest = type === 'file' ? sha256(e.body ?? '') : sha256(type === 'symlink' ? (e.linkname ?? '') : '');
-    const part: ArchivePart | null = name.startsWith('workspace/') ? 'workspace'
-      : name.startsWith('conversations/claude/') ? 'conversations' : null;
-    if (part) parts[part].push([name, type, size, digest]);
-    total += size;
-  }
-  const manifest: Record<string, unknown> = {
-    format: 'codev-workspace-export',
-    formatVersion: 1,
-    ...FIELDS,
-    uncompressedBytes: total,
-    checksums: {
-      'rows.json': `sha256:${sha256(rowsBody)}`,
-      workspace: expectedPartChecksum(parts.workspace),
-      conversations: expectedPartChecksum(parts.conversations),
-    },
-  };
-  tweak(manifest);
-
-  const pack = tarPack();
-  const output = createWriteStream(out);
-  pack.pipe(createGzip()).pipe(output);
-  const mtime = opts.mtime ?? new Date('2026-01-01T00:00:00Z');
-  const add = (header: Record<string, unknown>, body?: string) => new Promise<void>((resolve, reject) => {
-    const done = (err?: Error | null) => (err ? reject(err) : resolve());
-    const full = { mtime, ...header };
-    if (body === undefined) pack.entry(full as never, done);
-    else pack.entry(full as never, Buffer.from(body), done);
-  });
-  for (const e of entries) {
-    const type = e.type ?? 'file';
-    const { body, ...header } = e;
-    await add({ ...header, type }, type === 'file' ? (body ?? '') : undefined);
-  }
-  if (!opts.omitRows) await add({ name: 'rows.json', type: 'file' }, rowsBody);
-  if (!opts.omitManifest) await add({ name: 'manifest.json', type: 'file' }, JSON.stringify(manifest));
-  pack.finalize();
-  await once(output, 'finish');
+  return craftArchive(out, entries, { fields: FIELDS, rows: ROWS, tweak, ...opts });
 }
 
 async function expectRefusal(archive: string, entry: string | null, fragment: string): Promise<void> {

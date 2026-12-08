@@ -450,6 +450,16 @@ export interface HarnessCheck {
   reason: string | null;
 }
 
+/**
+ * The command that signs a harness in (Spec 2104 I7, #2102), or null for one with no login of
+ * its own (opencode is multi-provider) or one Codev does not check.
+ */
+export function signInCommand(name: string): string | null {
+  if (name === 'claude') return 'claude auth login';
+  if (name === 'codex') return 'codex login';
+  return null;
+}
+
 /** A row's version and note, as one line for a person. */
 function rowText(result: CheckResult): string {
   return result.note ? `${result.version}: ${result.note}` : result.version;
