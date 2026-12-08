@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-
 // Issue #2126: Codev 4.0.1 renamed the Site Manager to the Machine Manager, with its settings and
 // its role override, and reads only the new names. Tell the person installing when
 // ~/.codev/config.json still has an old setting (Tower refuses to start while it does) or
@@ -7,6 +5,9 @@
 //
 // The names live in one place, the built `lib/retired-names.js`, which needs nothing but Node.
 // Run before the package is built (a workspace's first install), there is nothing to read with.
+//
+// No shebang: postinstall imports it and the tests run it with `node`, and on a Windows checkout
+// (CRLF) a shebang line breaks vitest's import of it.
 
 import { pathToFileURL } from 'node:url';
 
