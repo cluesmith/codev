@@ -28,6 +28,7 @@ import { encodeClaudeProjectDir } from '../../utils/claude-session-discovery.js'
 import { validateProposedName } from '../../utils/workspace-address.js';
 import { printable, UNPRINTABLE_CHAR } from '../unprintable.js';
 import { EXPORT_COLUMNS, harnessFromCommand, type ArchitectHarness } from '../workspace-export/rows.js';
+import { isPlainPosixPath, worktreeInsideWorkspace } from './containment.js';
 
 type RowsPart = keyof WorkspaceRows;
 
@@ -72,11 +73,6 @@ const ROWS_KEYS: readonly RowsPart[] = ['known_workspaces', 'architect', 'builde
 
 /** A drive-letter path (`C:\x`, `C:/x`, `C:`) or a UNC path (`\\server\share`). */
 const WINDOWS_PATH = /^(?:[A-Za-z]:(?:[\\/]|$)|\\\\)/;
-
-/** An absolute POSIX path written the one way: no `.`, `..`, doubled or trailing `/`. */
-function isPlainPosixPath(p: string): boolean {
-  return p.startsWith('/') && !p.includes('\0') && path.posix.normalize(p) === p && (p === '/' || !p.endsWith('/'));
-}
 
 /**
  * Why `workspacePath` cannot be the path of an imported workspace on this machine, or null when
@@ -375,8 +371,7 @@ export function validateRows(
       refusals.add('builders', label, 'enum', `"type" ${shown(row.type as string, 64)} is not one of ${BUILDER_TYPES.join(', ')}`);
     }
     const worktree = row.worktree as string;
-    const inside = isPlainPosixPath(worktree) && worktree.startsWith(`${workspacePath}/`);
-    if (!inside) {
+    if (!worktreeInsideWorkspace(worktree, workspacePath)) {
       refusals.add('builders', label, 'containment', `"worktree" ${shown(worktree)} does not lie under the workspace path ${shown(workspacePath)}`);
     }
     const spawner = row.spawned_by_architect;

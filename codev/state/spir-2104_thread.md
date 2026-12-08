@@ -220,7 +220,7 @@
   that is inside the workspace, a later export carries the earlier archive, as the spec allows
   (only the output file itself is excluded).
 
-## Implement — Phase 5 `import_route` (2026-12-08, in progress)
+## Implement — Phase 5 `import_route` (2026-12-08)
 
 - 19:12 architect (binding): the owner ruled 'Site Manager' → 'Machine Manager' and 'site' (the
   machine) → 'machine' everywhere (#2126, builder air-2126 doing it as one PR). For this branch:
@@ -292,3 +292,17 @@
 - First `porch done` failed 30 tests, all in `canvas-relay.test.ts`: its mock request is
   `Readable.from([text])`, which yields strings, and `Buffer.concat` refuses them. Production
   requests yield Buffers. `parseJsonBody` now takes a text chunk as its UTF-8 bytes; tested.
+- Second `porch done` passed (build, full unit suite green); porch committed the phase.
+
+## Implement — Phase 6 `import_command` (2026-12-08)
+
+- Context refreshed at the plan-phase boundary; resumed from `.builder-state.md`.
+- 19:36 architect: import refusing a builder row whose worktree lies outside the workspace is
+  right; export should say so at the source, as a warning in its summary (not a failure), with one
+  test. No `--json` for export (the spec has none). Done first: the Containment rule now lives in
+  the leaf `lib/workspace-import/containment.ts` (`worktreeInsideWorkspace`, `isPlainPosixPath`),
+  which import's `validateRows` and export's `classifyExportRows` both call (a new
+  `outsideWorktrees` list); export prints one `Warning: builder <id>'s worktree <path> does not lie
+  under the workspace, so import will refuse this row, and with it the whole archive.` per row and
+  still writes the archive. Test in `spec-2104-export.test.ts` (also checks `validateRows` refuses
+  the exported rows for `containment`).

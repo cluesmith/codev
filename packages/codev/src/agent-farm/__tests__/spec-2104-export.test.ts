@@ -29,6 +29,7 @@ import {
 } from '../commands/workspace-export.js';
 import { ArchiveReader } from '../lib/workspace-archive/reader.js';
 import type { WalkEntry } from '../lib/workspace-export/walk.js';
+import { validateRows } from '../lib/workspace-import/validate.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 
@@ -460,6 +461,17 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       const rows = (await validated(f.out)).rows as { architect: { id: string }[]; builders: { id: string; spawned_by_architect: string | null }[] };
       expect(rows.architect.map((a) => a.id)).toEqual(['main']);
       expect(rows.builders).toEqual([expect.objectContaining({ id: 'spir-7', spawned_by_architect: null })]);
+    });
+
+    it('warns about a builder row whose worktree lies outside the workspace, and still exports it', async () => {
+      const outside = join(f.root, 'elsewhere-wt');
+      mkdirSync(outside, { recursive: true });
+      seed({ worktreePath: outside });
+      const { lines } = await run();
+      expect(lines).toContain(`  Warning: builder spir-7's worktree ${outside} does not lie under the workspace, so import will refuse this row, and with it the whole archive.`);
+      const rows = (await validated(f.out)).rows as { builders: { id: string; worktree: string }[] };
+      expect(rows.builders).toEqual([expect.objectContaining({ id: 'spir-7', worktree: outside })]);
+      expect(validateRows(rows, f.ws, null)).toMatchObject({ ok: false, refusals: [expect.objectContaining({ rule: 'containment' })] });
     });
 
     it('keeps a builder\'s spawning architect when that architect travels', async () => {

@@ -16,6 +16,7 @@ import { workspaceCopyOf } from '../../state.js';
 import { DEFAULT_ARCHITECT_NAME } from '../../utils/architect-name.js';
 import { detectHarnessFromCommand, getBuiltinHarness } from '../../utils/harness.js';
 import type { ManifestAgent } from '../workspace-archive/manifest.js';
+import { worktreeInsideWorkspace } from '../workspace-import/containment.js';
 
 /**
  * The columns `rows.json` carries, per table, in order. Import's row validation reads the
@@ -74,6 +75,11 @@ export interface ExportRowsRead {
    * `spawned_by_architect` is written as NULL, which import accepts and Tower routes to main.
    */
   reassigned: { builder: string; architect: string }[];
+  /**
+   * Builders whose worktree does not lie under the workspace. They are written as they are,
+   * but import refuses an archive holding one (Row validation, Containment), so export warns.
+   */
+  outsideWorktrees: { builder: string; worktree: string }[];
   /** The workspace's held mail, which stays on this machine. */
   heldMail: number;
   /** Non-null when the workspace is itself a copy not yet cut over (export refuses it). */
@@ -181,6 +187,10 @@ export function classifyExportRows(raw: RawExportRows, opts: ReadExportRowsOptio
     return { ...row, spawned_by_architect: null };
   });
 
+  const outsideWorktrees = builders
+    .filter((row) => !worktreeInsideWorkspace(row.worktree, known.workspace_path))
+    .map((row) => ({ builder: row.id, worktree: row.worktree }));
+
   for (const row of builders) {
     const sessions = opts.carriedSessions.get(row.worktree)?.size ?? 0;
     agents.push({
@@ -198,6 +208,7 @@ export function classifyExportRows(raw: RawExportRows, opts: ReadExportRowsOptio
     agents,
     leftOut,
     reassigned,
+    outsideWorktrees,
     heldMail,
     copyOf,
   };

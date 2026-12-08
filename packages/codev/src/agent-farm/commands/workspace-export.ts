@@ -411,6 +411,9 @@ function formatReport(r: Report): string[] {
   for (const { builder, architect } of r.rows.reassigned) {
     lines.push(`  builder ${builder} was spawned by architect ${architect}, which does not travel; on the copy it reports to main.`);
   }
+  for (const { builder, worktree } of r.rows.outsideWorktrees) {
+    lines.push(`  Warning: builder ${builder}'s worktree ${worktree} does not lie under the workspace, so import will refuse this row, and with it the whole archive.`);
+  }
   if (r.rows.rows.builders.length === 0) {
     lines.push(
       '  No builder rows: a stopped workspace has none (afx workspace stop removes them). Its worktrees still travel; '
