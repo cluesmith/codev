@@ -318,6 +318,30 @@ describe('Spec 2093 R3, R4: the table\'s Your time column', () => {
     expect(block.timeNote).toBe(`${OVERVIEW_TIME_NOTE} The record of your input could not be saved: disk full; this run's counts are kept in memory only.`);
   });
 
+  // Issue #2113 (R6): while the Tower reports your time to Codev Cloud, the note says so.
+  it('while reporting is on, the note says when it last sent and how many blocks are still owed', () => {
+    const readAt = new Date(2026, 11, 5, 14, 30).getTime();
+    const noteFor = (reporting: SiteUsage['time']['reporting'], state: SiteUsage['time']['state'] = 'read') => {
+      const usage = usageWith([], { state, since: null, reason: state === 'read' ? null : 'database is locked', reporting });
+      usage.data!.generatedAt = new Date(readAt).toISOString();
+      return overviewWorkspaces(tree(), null, time, usage).timeNote;
+    };
+    const sent = new Date(2026, 11, 5, 14, 6).getTime();
+    expect(noteFor(null)).toBe(OVERVIEW_TIME_NOTE);
+    expect(noteFor(undefined)).toBe(OVERVIEW_TIME_NOTE);
+    expect(noteFor({ lastSentAt: new Date(sent).toISOString(), owedBlocks: 0, problem: null, nextTryAt: null }))
+      .toBe(`${OVERVIEW_TIME_NOTE} Your time is reported to Codev Cloud: last sent t${sent}, 0 blocks still owed.`);
+    const lastWeek = new Date(2026, 10, 28, 9, 0).getTime();
+    const retry = new Date(2026, 11, 5, 15, 30).getTime();
+    expect(noteFor({ lastSentAt: new Date(lastWeek).toISOString(), owedBlocks: 1, problem: 'Codev Cloud does not take time reports yet', nextTryAt: new Date(retry).toISOString() }))
+      .toBe(`${OVERVIEW_TIME_NOTE} Your time is reported to Codev Cloud: last sent t${lastWeek} on ${new Date(lastWeek).toDateString()}, 1 block still owed. Codev Cloud does not take time reports yet. Next try t${retry}.`);
+    expect(noteFor({ lastSentAt: null, owedBlocks: 12, problem: 'this Tower is not connected to Codev Cloud', nextTryAt: null }))
+      .toBe(`${OVERVIEW_TIME_NOTE} Your time is reported to Codev Cloud: nothing sent yet, 12 blocks still owed. This Tower is not connected to Codev Cloud.`);
+    // With the time not known, the note still says reporting is on.
+    expect(noteFor({ lastSentAt: null, owedBlocks: null, problem: 'the record of your input could not be read: database is locked', nextTryAt: null }, 'unreadable'))
+      .toBe('Your time is not known: database is locked. Your time is reported to Codev Cloud: nothing sent yet, how many blocks are owed is not known. The record of your input could not be read: database is locked.');
+  });
+
   it.each<[string, ReadSnapshot<SiteUsageReport>, string]>([
     ['the record could not be read', usageWith([], { state: 'unreadable', since: null, reason: 'the record of your input could not be read: database is locked' }), 'the record of your input could not be read: database is locked'],
     ['no usage is read here', { ...usageWith([]), data: { ...usageWith([]).data!, usage: null, usageReason: 'not read: under a test' } }, 'not read: under a test'],

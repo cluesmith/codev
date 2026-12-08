@@ -14,7 +14,7 @@
  *   read that failed never looks like an empty list.
  */
 
-import type { SiteTokenSource, SiteUsageReport, SiteUsageRow } from '@cluesmith/codev-types';
+import type { SiteTokenSource, SiteUsageReport, SiteUsageRow, TimeReporting } from '@cluesmith/codev-types';
 import type { SiteDecisionsList } from './decisionsList.js';
 import { decisionRef } from './decisionsList.js';
 import { capitalized, SITE_NOUN } from './siteNoun.js';
@@ -179,7 +179,12 @@ export function overviewTimeColumn(usage: ReadSnapshot<SiteUsageReport>, formatT
   }
   if (report.usage === null) return notKnown(report.usageReason ?? 'not read');
   const { time, rows } = report.usage;
-  if (time.state === 'unreadable') return notKnown(time.reason ?? 'not read');
+  const readAt = Date.parse(report.generatedAt);
+  const reporting = time.reporting ? reportingText(time.reporting, readAt, formatTime) : null;
+  if (time.state === 'unreadable') {
+    const column = notKnown(time.reason ?? 'not read');
+    return reporting === null ? column : { ...column, note: `${column.note} ${reporting}` };
+  }
   const minutes = new Map<string | null, number>();
   for (const row of rows) {
     if (row.minutes > 0) minutes.set(row.path, (minutes.get(row.path) ?? 0) + row.minutes);
@@ -187,7 +192,29 @@ export function overviewTimeColumn(usage: ReadSnapshot<SiteUsageReport>, formatT
   const parts = [OVERVIEW_TIME_NOTE];
   if (time.since !== null) parts.push(`Recorded since ${sinceText(Date.parse(time.since), Date.parse(report.generatedAt), formatTime)}.`);
   if (time.state === 'unsaved') parts.push(`${capitalized(time.reason ?? 'the record could not be saved')}; this run's counts are kept in memory only.`);
+  if (reporting !== null) parts.push(reporting);
   return { minutes, placeholder: null, note: parts.join(' ') };
+}
+
+/**
+ * Issue #2113: while this Tower reports your time to Codev Cloud, that it does, when it last sent,
+ * how many blocks are still owed, and why it is not sending, when it is not.
+ */
+function reportingText(reporting: TimeReporting, readAt: number, formatTime: (epochMs: number) => string): string {
+  const sent = reporting.lastSentAt === null ? 'nothing sent yet' : `last sent ${whenText(Date.parse(reporting.lastSentAt), readAt, formatTime)}`;
+  const owed = reporting.owedBlocks === null
+    ? 'how many blocks are owed is not known'
+    : `${reporting.owedBlocks} ${reporting.owedBlocks === 1 ? 'block' : 'blocks'} still owed`;
+  const parts = [`Your time is reported to Codev Cloud: ${sent}, ${owed}.`];
+  if (reporting.problem !== null) parts.push(`${capitalized(reporting.problem)}.`);
+  if (reporting.nextTryAt !== null) parts.push(`Next try ${whenText(Date.parse(reporting.nextTryAt), readAt, formatTime)}.`);
+  return parts.join(' ');
+}
+
+/** A time of day, with its date when it is not the read's day. */
+function whenText(at: number, readAt: number, formatTime: (epochMs: number) => string): string {
+  const day = (epochMs: number) => new Date(epochMs).toDateString();
+  return day(at) === day(readAt) ? formatTime(at) : `${formatTime(at)} on ${day(at)}`;
 }
 
 /**

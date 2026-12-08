@@ -216,10 +216,11 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
     const first = await usageRead();
     expect(first.usage).not.toBeNull();
     expect(first.usage!.quota.map((q) => q.harness)).toEqual(['claude', 'codex', 'gemini', 'opencode']);
-    // This test starts neither Tower's session-token reader nor its record of the owner's input.
+    // This test starts neither Tower's session-token reader nor its record of the owner's input,
+    // nor its reporting of that time (Issue #2113).
     expect(first.usage!.tokens.state).toBe('unreadable');
     expect(first.usage!.tokens.sources[0]).toEqual({ harness: 'claude', state: 'unreadable', reason: SESSION_TOKENS_NOT_RUNNING });
-    expect(first.usage!.time).toEqual({ state: 'unreadable', since: null, reason: OWNER_TIME_NOT_RUNNING });
+    expect(first.usage!.time).toEqual({ state: 'unreadable', since: null, reason: OWNER_TIME_NOT_RUNNING, reporting: null });
     expect(first.usage!.rows).toEqual([]);
 
     let report = first;

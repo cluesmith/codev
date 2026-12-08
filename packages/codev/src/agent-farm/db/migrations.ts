@@ -35,7 +35,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 23;
+export const GLOBAL_CURRENT_VERSION = 24;
 
 export interface GlobalMigrationOptions {
   /**
@@ -687,6 +687,26 @@ export function runGlobalMigrations(
       db.prepare('INSERT INTO _migrations (version) VALUES (23)').run();
     })();
     log('[info] Added the owner_input_blocks table (Spec 2093)');
+  }
+
+  // Migration v24: the sent mark for reporting the owner's time (Issue #2113). One nullable
+  // column on owner_input_blocks, NULL (unsent) for every row that exists; OWNER_INPUT_BLOCKS_SCHEMA
+  // carries it for a fresh install, and for a table v23 creates on this same run, so the ADD COLUMN
+  // is gated on PRAGMA table_info as v16 to v20 are. One transaction: a failure leaves neither the
+  // column nor the marker.
+  const v24 = db.prepare('SELECT version FROM _migrations WHERE version = 24').get();
+  if (!v24) {
+    db.transaction(() => {
+      const columns = (db.prepare(`PRAGMA table_info(owner_input_blocks)`).all() as Array<{ name: string }>)
+        .map((c) => c.name);
+      // An empty column list means there is no table to extend (a partial database, such as the
+      // per-migration test harness builds).
+      if (columns.length > 0 && !columns.includes('sent_at')) {
+        db.exec(`ALTER TABLE owner_input_blocks ADD COLUMN sent_at INTEGER`);
+      }
+      db.prepare('INSERT INTO _migrations (version) VALUES (24)').run();
+    })();
+    log('[info] Added the sent_at column to owner_input_blocks (Issue #2113)');
   }
 }
 

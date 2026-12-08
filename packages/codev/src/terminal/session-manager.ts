@@ -243,8 +243,9 @@ export { PID_REUSE_TOLERANCE_MS };
  *
  * The comparison is between two clocks: the shellper's own `Date.now()` at
  * startup (recorded in the row) and the OS view from `getProcessStartTime`
- * (`ps -o lstart`, truncated to the second on macOS; `/proc/<pid>` ctime on
- * Linux). `PID_REUSE_TOLERANCE_MS` is the skew budget between them, not a
+ * (`ps -o lstart` on macOS; boot time plus `/proc/<pid>/stat`'s starttime on
+ * Linux, never the `/proc/<pid>` ctime, Issue #2109; both truncated to the
+ * second). `PID_REUSE_TOLERANCE_MS` is the skew budget between them, not a
  * magic number. Skew past it gives a false "reused" verdict, which now deletes
  * the row instead of keeping and retrying it. That is bounded: nothing is
  * signaled, and `reconnectSession` applies the same check, so such a row could
@@ -1769,7 +1770,7 @@ export class SessionManager extends EventEmitter {
  *
  * Platform-specific:
  * - macOS: parse `ps -p {pid} -o lstart=`
- * - Linux: read `/proc/{pid}/stat` field 22 (starttime in clock ticks)
+ * - Linux: `btime` from `/proc/stat` plus `/proc/{pid}/stat` field 22 (starttime in clock ticks)
  */
 export function getProcessStartTime(pid: number): Promise<number | null> {
   return processes().startTime(pid);

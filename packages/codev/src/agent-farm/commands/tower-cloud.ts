@@ -22,6 +22,7 @@ import { redeemToken, type RedeemResult } from '../lib/token-exchange.js';
 import { noBrowserReason, towerNameProblem, startDeviceSignIn, pollDeviceToken } from '../lib/device-sign-in.js';
 import { getTowerClient, type TowerTunnelStatus } from '../lib/tower-client.js';
 import { prompt, confirm } from '../../lib/cli-prompts.js';
+import type { TimeReporting } from '@cluesmith/codev-types';
 
 const CODEVOS_URL = process.env.CODEVOS_URL || DEFAULT_CLOUD_URL;
 const CALLBACK_TIMEOUT_MS = 120_000; // 2 minutes
@@ -352,6 +353,22 @@ export async function towerCloudStatus(port?: number): Promise<void> {
     logger.kv('Connection', 'unknown (tower not running)');
     logger.kv('Access URL', `${config.server_url}/t/${config.tower_name}/`);
   }
+}
+
+/**
+ * Issue #2113: while this Tower reports the owner's time to Codev Cloud, say so: when it last sent,
+ * how many blocks are still owed, and why it is not sending, when it is not. Nothing while it is off.
+ */
+export function renderTimeReporting(reporting: TimeReporting | null | undefined): void {
+  if (!reporting) return;
+  const when = (iso: string) => new Date(iso).toLocaleString();
+  logger.blank();
+  logger.header('Time Reporting');
+  logger.kv('Reporting', 'on: your time per workspace is sent to Codev Cloud (tower.reportTime)');
+  logger.kv('Last sent', reporting.lastSentAt === null ? 'nothing sent yet' : when(reporting.lastSentAt));
+  logger.kv('Still owed', reporting.owedBlocks === null ? 'not known' : `${reporting.owedBlocks} block${reporting.owedBlocks === 1 ? '' : 's'}`);
+  if (reporting.problem !== null) logger.kv('Note', reporting.problem);
+  if (reporting.nextTryAt !== null) logger.kv('Next try', when(reporting.nextTryAt));
 }
 
 /**

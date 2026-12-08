@@ -80,7 +80,7 @@ vi.mock('../utils/logger.js', () => ({
   }),
 }));
 
-import { towerRegister, towerDeregister, towerCloudStatus } from '../commands/tower-cloud.js';
+import { towerRegister, towerDeregister, towerCloudStatus, renderTimeReporting } from '../commands/tower-cloud.js';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -476,5 +476,38 @@ describe('tower cloud CLI flows (Phase 5)', () => {
       expect(tunnelServerSource).toContain('afx tower connect');
       expect(tunnelServerSource).not.toContain('afx tower register');
     });
+  });
+});
+
+// Issue #2113 (R6): while reporting is on, `afx tower status` says so.
+describe('afx tower status — time reporting', () => {
+  beforeEach(() => {
+    vi.mocked(logger.kv).mockClear();
+    vi.mocked(logger.header).mockClear();
+  });
+
+  it('says nothing while reporting is off, or from a Tower that predates it', () => {
+    renderTimeReporting(null);
+    renderTimeReporting(undefined);
+    expect(logger.header).not.toHaveBeenCalled();
+    expect(logger.kv).not.toHaveBeenCalled();
+  });
+
+  it('while it is on: that it is, when it last sent, how many blocks are owed, and why it is not sending', () => {
+    renderTimeReporting({ lastSentAt: null, owedBlocks: 1, problem: 'Codev Cloud does not take time reports yet', nextTryAt: '2026-12-05T11:00:00.000Z' });
+    expect(logger.header).toHaveBeenCalledWith('Time Reporting');
+    const kv = vi.mocked(logger.kv).mock.calls;
+    expect(kv.map((c) => c[0])).toEqual(['Reporting', 'Last sent', 'Still owed', 'Note', 'Next try']);
+    expect(kv[1][1]).toBe('nothing sent yet');
+    expect(kv[2][1]).toBe('1 block');
+    expect(kv[3][1]).toBe('Codev Cloud does not take time reports yet');
+    expect(kv[4][1]).toBe(new Date('2026-12-05T11:00:00.000Z').toLocaleString());
+  });
+
+  it('an owed count that could not be read is "not known", never zero', () => {
+    renderTimeReporting({ lastSentAt: '2026-12-05T10:06:00.000Z', owedBlocks: null, problem: null, nextTryAt: null });
+    const kv = vi.mocked(logger.kv).mock.calls;
+    expect(kv.map((c) => c[0])).toEqual(['Reporting', 'Last sent', 'Still owed']);
+    expect(kv[2][1]).toBe('not known');
   });
 });
