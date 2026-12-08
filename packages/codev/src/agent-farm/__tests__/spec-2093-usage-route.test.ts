@@ -57,7 +57,7 @@ const ctx = {
 
 /** The fields `GET /api/machine` has always carried (Spec 2041, Spec 2045): no more. */
 const MACHINE_STATUS_FIELDS: Array<keyof MachineStatus> = [
-  'codevVersion', 'cpus', 'harnesses', 'load', 'loadReason', 'memory', 'machineManager', 'volumes', 'workspaces',
+  'codevVersion', 'cpus', 'harnesses', 'load', 'loadReason', 'machineManager', 'memory', 'volumes', 'workspaces',
 ];
 
 let server: http.Server;

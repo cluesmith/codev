@@ -21,7 +21,7 @@ import { TestTower } from './helpers/machine-manager-test-tower.js';
 import { createStubClaude, type StubClaude } from '../../__tests__/helpers/stub-claude.js';
 import { version } from '../../version.js';
 
-const STATUS_FIELDS = ['codevVersion', 'cpus', 'harnesses', 'load', 'loadReason', 'memory', 'machineManager', 'volumes', 'workspaces'];
+const STATUS_FIELDS = ['codevVersion', 'cpus', 'harnesses', 'load', 'loadReason', 'machineManager', 'memory', 'volumes', 'workspaces'];
 
 let tower: TestTower;
 let stubs: string;
