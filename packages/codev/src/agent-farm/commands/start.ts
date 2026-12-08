@@ -6,7 +6,7 @@
  */
 
 import os from 'node:os';
-import { formatCopyNotice, type HeldStart } from '@cluesmith/codev-types';
+import { formatCopyNotice, type HeldStart, type SignInNotChecked } from '@cluesmith/codev-types';
 import type { StartOptions } from '../types.js';
 import { getConfig } from '../utils/index.js';
 import { logger, fatal } from '../utils/logger.js';
@@ -45,6 +45,14 @@ export function heldStartLines(held: readonly HeldStart[]): string[] {
     ...held.map((h) => `Architect '${printable(h.agent)}' not started: ${h.words}.`),
     'Tower keeps them waiting while it runs; after a Tower restart, run `afx workspace start` again.',
   ];
+}
+
+/**
+ * Spec 2104 S1: one line per architect started without a sign-in check, because its command names
+ * no harness Codev knows; the words name the setting that tells Tower its harness.
+ */
+export function signInNotCheckedLines(notChecked: readonly SignInNotChecked[]): string[] {
+  return notChecked.map((n) => `Architect '${printable(n.agent)}': ${n.words}.`);
 }
 
 /**
@@ -104,6 +112,8 @@ export async function start(options: StartOptions = {}, deps: StartDeps = {}): P
   // Spec 2104 (S1): architects not started because their harness reports signed out.
   const held = result.held ?? [];
   for (const line of heldStartLines(held)) logger.warn(line);
+  // Spec 2104 (S1): architects started without a sign-in check (their command names no known harness).
+  for (const line of signInNotCheckedLines(result.signInNotChecked ?? [])) logger.info(line);
   // Spec 2104 (F2): the deferred trust offer. Made only here, by this command in the person's
   // terminal: Tower's own activations (reconcile, the dashboard) never reach this code.
   if (result.pendingTrustOffer && result.pendingTrustOffer.length > 0) {

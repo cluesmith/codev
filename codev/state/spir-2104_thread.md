@@ -638,3 +638,31 @@ The F2 offer, at import and deferred to `afx workspace start`, in the CLI only.
 - Kept on purpose: the `site-manager/` home folder path (main keeps it), the v24 fresh-schema
   fixture (a record of v24's shape), a website `certs/site.pem` in an export test, and this
   project's own spec, plan and thread (history, as #2130 kept specs and plans).
+
+## Phase 11 ruling: gate only an identified harness — 2026-12-08
+
+- The architect's ruling on my one open decision (23:36): an agent whose command Codev cannot
+  identify (bash, a wrapper) is **not** held, since Tower cannot tell which sign-in it needs, and
+  holding a codex wrapper for claude's sign-in would be wrong. Phase 11 had gated such a command
+  as claude (Tower's launch default); that is reversed.
+- Identified = configured (`shell.architectHarness` / `shell.builderHarness` /
+  `shell.machineManagerHarness`, falling back to `architectHarness` for the Machine Manager as
+  before) or detected from the command. `identifiedArchitectHarness` / `identifiedBuilderHarness`
+  in utils/config.ts; `MachineManagerShell.identifiedHarness`. The launch-side defaults to claude
+  are unchanged: only the gate reads the identified one.
+- An unidentified agent starts as today, and the gate keeps a note (`noteNotChecked`, memory
+  only, cleared with the workspace's stop, the architect's removal or the Machine Manager's stop).
+  Words once, in harness-checks: `signInNotCheckedWords(command, setting)` — "sign-in not
+  checked: its command `X` names no harness Codev knows, so Tower cannot tell which sign-in it
+  needs; set `shell.…Harness` in … to name its harness". Only the command's first word is shown.
+- Surfaces: `afx workspace start` and `add-architect` print a line per architect; `afx status`
+  has a "Sign-in not checked:" section (`signInNotChecked` in --json, and on the workspace status
+  route); the Machine Manager's state carries `signInNotChecked`, shown by `afx manager status`,
+  `afx status`, `afx machine` and its pane; `afx spawn` prints the builder's note and spawns. The
+  crash relaunch of such an architect relaunches as before. The first-run screen naming (F1)
+  covers one that lands on a sign-in screen.
+- Tests for each side: unit (crash relaunch bash / wrapper not held, same wrapper with
+  `architectHarness` held; Machine Manager on node not held with its note, on a `claude` path
+  held; spawn note without a check, same wrapper with `builderHarness` refused; pane note) and the
+  scratch-Tower e2e (a second workspace with no setting starts while the named one is held).
+  The existing tests now name the stub's harness in settings.

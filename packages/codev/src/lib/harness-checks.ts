@@ -470,6 +470,16 @@ export function notSignedInWords(name: string): string {
   return `not signed in: ${how} on this machine, and Tower starts it within a minute`;
 }
 
+/**
+ * Spec 2104 S1: the words for an agent whose sign-in Tower did not check because its command names
+ * no harness Codev knows. `command` is the command's first word; `setting` is where a person names
+ * its harness (`shell.architectHarness` in .codev/config.json, …).
+ */
+export function signInNotCheckedWords(command: string, setting: string): string {
+  return `sign-in not checked: its command \`${command}\` names no harness Codev knows, so Tower cannot tell ` +
+    `which sign-in it needs; set ${setting} to name its harness`;
+}
+
 /** A row's version and note, as one line for a person. */
 function rowText(result: CheckResult): string {
   return result.note ? `${result.version}: ${result.note}` : result.version;

@@ -59,7 +59,7 @@ const {
 
 /** `MachineManagerState`'s fields, each named once: the compiler fails this if one is added or dropped. */
 const STATE_FIELDS = Object.keys({
-  state: true, harness: true, reason: true, firstRunScreen: true, readinessKnown: true, address: true, since: true, terminalId: true,
+  state: true, harness: true, reason: true, firstRunScreen: true, signInNotChecked: true, readinessKnown: true, address: true, since: true, terminalId: true,
 } satisfies Record<keyof MachineManagerState, true>).sort();
 
 /** A fake terminal: the screen mirror the readiness watch reads, and the exit hook. */

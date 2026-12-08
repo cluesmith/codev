@@ -1148,6 +1148,8 @@ async function handleAddArchitect(
       ...(result.mailNotice ? { mailNotice: result.mailNotice } : {}),
       // Spec 2104 (S1): not started because its harness reports signed out.
       ...(result.held ? { held: result.held } : {}),
+      // Spec 2104 (S1): started without a sign-in check, its command naming no known harness.
+      ...(result.signInNotChecked ? { signInNotChecked: result.signInNotChecked } : {}),
     }));
   } else {
     // Distinguish "workspace not active" (404) from validation errors (400).
@@ -1377,6 +1379,8 @@ async function handleWorkspaceAction(
         copyOf: workspaceCopyOf(instance.workspacePath),
         // Spec 2104 (S1): architects held back because their harness reports signed out.
         heldForSignIn: signInGate()?.heldStarts(instance.workspacePath) ?? [],
+        // Spec 2104 (S1): architects started without a sign-in check (no known harness).
+        signInNotChecked: signInGate()?.notCheckedStarts(instance.workspacePath) ?? [],
       })
     );
     return;
@@ -1406,6 +1410,8 @@ async function handleWorkspaceAction(
         pendingTrustOffer: pendingTrustOffer(workspacePath),
         // Spec 2104 (S1): architects held back because their harness reports signed out.
         held: result.held ?? [],
+        // Spec 2104 (S1): architects started without a sign-in check (no known harness).
+        signInNotChecked: result.signInNotChecked ?? [],
       }));
     } else {
       res.writeHead(400, { 'Content-Type': 'application/json' });

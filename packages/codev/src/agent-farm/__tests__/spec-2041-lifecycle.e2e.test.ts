@@ -42,7 +42,7 @@ const AFX = path.resolve(HERE, '../../../bin/afx.js');
 const GRACE_MS = 6_000;
 
 // Spec 2104 (F1) added `firstRunScreen`.
-const STATE_FIELDS = ['address', 'firstRunScreen', 'harness', 'readinessKnown', 'reason', 'since', 'state', 'terminalId'];
+const STATE_FIELDS = ['address', 'firstRunScreen', 'harness', 'readinessKnown', 'reason', 'signInNotChecked', 'since', 'state', 'terminalId'];
 
 interface CliResult {
   code: number;

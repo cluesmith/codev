@@ -18,8 +18,8 @@ import { resolve, basename } from 'node:path';
 import { existsSync, writeFileSync, readdirSync } from 'node:fs';
 import type { SpawnOptions, BuilderType, Config } from '../types.js';
 import { getConfig, ensureDirectories, getResolvedCommands, getBuilderHarness, assertBuilderHarnessNotRetired } from '../utils/index.js';
-import { builderHarnessName } from '../utils/config.js';
-import { CHECKED_HARNESSES, checkHarness, signInCommand, type CheckedHarness, type HarnessCheck } from '../../lib/harness-checks.js';
+import { identifiedBuilderHarness } from '../utils/config.js';
+import { CHECKED_HARNESSES, checkHarness, signInCommand, signInNotCheckedWords, type CheckedHarness, type HarnessCheck } from '../../lib/harness-checks.js';
 import type { HarnessProvider } from '../utils/harness.js';
 import { logger, fatal } from '../utils/logger.js';
 import { run } from '../utils/shell.js';
@@ -993,14 +993,24 @@ async function spawnPir(options: SpawnOptions, config: Config): Promise<void> {
 /** One harness's check, as `checkHarness` runs it (a seam for tests). */
 export type BuilderHarnessCheck = (name: CheckedHarness, opts: { root: string; env: NodeJS.ProcessEnv }) => Promise<HarnessCheck>;
 
+/** Spec 2104 S3: where a person names the builders' harness, for the not-checked words. */
+const BUILDER_HARNESS_SETTING = "`shell.builderHarness` in the workspace's .codev/config.json";
+
 /**
- * Spec 2104 S3 (#2102): why `afx spawn` refuses, when the builder harness's check reports signed
- * out (a builder started signed out stops at the harness's sign-in screen), naming the sign-in
- * command; null when it may spawn. A harness Codev does not check, and one whose sign-in its check
- * cannot read (OpenCode, a check that failed), spawns as before: only signed out refuses.
+ * Spec 2104 S3 (#2102): what the builder harness's sign-in means for `afx spawn`. `refuse` when
+ * its check reports signed out (a builder started signed out stops at the harness's sign-in
+ * screen), naming the sign-in command. `note` when the builder command names no harness Codev
+ * knows: Tower cannot tell which sign-in it needs, so it spawns as before and says the sign-in was
+ * not checked, naming the setting that tells Tower its harness. Null when it may spawn: signed
+ * in, or a harness whose sign-in its check cannot read (OpenCode, a check that failed).
  */
-export async function builderSignInRefusal(workspaceRoot: string, check: BuilderHarnessCheck = checkHarness): Promise<string | null> {
-  const name = builderHarnessName(workspaceRoot);
+export async function builderSignIn(
+  workspaceRoot: string,
+  check: BuilderHarnessCheck = checkHarness,
+): Promise<{ refuse: string } | { note: string } | null> {
+  const identified = identifiedBuilderHarness(workspaceRoot);
+  const name = identified.harness;
+  if (name === null) return { note: `Builder ${signInNotCheckedWords(identified.command, BUILDER_HARNESS_SETTING)}.` };
   if (!(CHECKED_HARNESSES as readonly string[]).includes(name)) return null;
   let result: HarnessCheck;
   try {
@@ -1011,8 +1021,10 @@ export async function builderSignInRefusal(workspaceRoot: string, check: Builder
   }
   if (result.signedIn !== false) return null;
   const command = signInCommand(name);
-  return `The builder harness ${name} is signed out on this machine, so a builder would stop at its sign-in screen. `
-    + `${command === null ? `Sign ${name} in` : `Run \`${command}\``}, then spawn again.`;
+  return {
+    refuse: `The builder harness ${name} is signed out on this machine, so a builder would stop at its sign-in screen. `
+      + `${command === null ? `Sign ${name} in` : `Run \`${command}\``}, then spawn again.`,
+  };
 }
 
 /**
@@ -1076,8 +1088,9 @@ export async function spawn(options: SpawnOptions): Promise<void> {
 
   // Spec 2104 S3 (#2102): refuse, before any worktree or row exists, when the builder harness
   // reports signed out.
-  const signInRefusal = await builderSignInRefusal(config.workspaceRoot);
-  if (signInRefusal) fatal(signInRefusal);
+  const signIn = await builderSignIn(config.workspaceRoot);
+  if (signIn && 'refuse' in signIn) fatal(signIn.refuse);
+  if (signIn) logger.info(signIn.note);
 
   const handlers: Record<BuilderType, () => Promise<void>> = {
     spec: () => spawnSpec(options, config),

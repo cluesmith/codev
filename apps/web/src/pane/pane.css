@@ -73,6 +73,12 @@
   color: var(--status-error);
 }
 
+.codev-mm-pane__note {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--text-secondary);
+}
+
 .codev-mm-pane__controls {
   display: flex;
   gap: 6px;

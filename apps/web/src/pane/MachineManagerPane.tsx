@@ -156,6 +156,10 @@ export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
         <p className="codev-mm-pane__status" role="status" data-state={state?.state ?? 'unknown'}>
           {describeMachineManager(state)}
         </p>
+        {/* Spec 2104 S1: started without a sign-in check, its command naming no known harness. */}
+        {state?.signInNotChecked && (
+          <p className="codev-mm-pane__note">Sign-in not checked: {state.signInNotChecked.replace(/^sign-in not checked: /, '')}.</p>
+        )}
         {label !== null && (
           <div className="codev-mm-pane__controls">
             <button

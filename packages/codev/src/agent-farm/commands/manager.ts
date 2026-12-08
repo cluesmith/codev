@@ -56,6 +56,8 @@ function colouredState(mm: MachineManagerState): string {
 export function renderMachineManagerUnderTower(mm: MachineManagerState): void {
   logger.kv('  Machine Manager', colouredState(mm));
   if (mm.reason) logger.info(`    ${mm.reason}`);
+  // Spec 2104 S1: started without a sign-in check, its command naming no harness Codev knows.
+  if (mm.signInNotChecked) logger.info(`    ${mm.signInNotChecked}`);
 }
 
 /** Why Tower could not be asked, worded for a person. */
@@ -91,6 +93,7 @@ export async function managerStatus(options: ManagerOptions & { json?: boolean }
   logger.kv('  Since', age === null ? mm.since : `${mm.since} (${age === 'just now' ? age : `${age} ago`})`);
   if (mm.terminalId) logger.kv('  Terminal', mm.terminalId);
   if (mm.reason) logger.kv('  Reason', mm.reason);
+  if (mm.signInNotChecked) logger.kv('  Sign-in', mm.signInNotChecked);
 }
 
 /**

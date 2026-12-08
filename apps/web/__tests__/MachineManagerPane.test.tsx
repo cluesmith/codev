@@ -157,6 +157,22 @@ describe("Spec 2041 — each state's view and controls", () => {
     expect(buttonNames()).toEqual([]);
   });
 
+  it('a Machine Manager started without a sign-in check says so and names the setting (Spec 2104 S1)', () => {
+    renderPane(machineManager('running', {
+      signInNotChecked: 'sign-in not checked: its command `bash` names no harness Codev knows, so Tower cannot tell '
+        + 'which sign-in it needs; set `shell.machineManagerHarness` in ~/.codev/config.json to name its harness',
+    }));
+    expect(screen.getByText(/^Sign-in not checked:/).textContent).toBe(
+      'Sign-in not checked: its command `bash` names no harness Codev knows, so Tower cannot tell which sign-in it '
+        + 'needs; set `shell.machineManagerHarness` in ~/.codev/config.json to name its harness.',
+    );
+  });
+
+  it('a Machine Manager whose sign-in was checked shows no such note', () => {
+    renderPane(machineManager('running'));
+    expect(screen.queryByText(/Sign-in not checked/)).toBeNull();
+  });
+
   it('off says so and how to turn it on, with Start for this session', () => {
     renderPane(machineManager('off'));
     expect(screen.getByRole('status').textContent).toBe(

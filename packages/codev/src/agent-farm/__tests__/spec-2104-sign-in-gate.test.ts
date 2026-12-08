@@ -60,9 +60,9 @@ const { PtySession } = await import('../../terminal/pty-session.js');
 const { buildArchitectCrashRelaunch } = await import('../servers/tower-utils.js');
 const { initMachineManager, shutdownMachineManager, startMachineManager, machineManagerAction, getMachineManagerStatus } = await import('../servers/machine-manager.js');
 const { machineManagerHoldNote } = await import('../servers/machine-manager-presence.js');
-const { describeMachineManagerState } = await import('../commands/manager.js');
+const { describeMachineManagerState, renderMachineManagerUnderTower } = await import('../commands/manager.js');
 const { notSignedInWords } = await import('../../lib/harness-checks.js');
-const { builderSignInRefusal, spawn } = await import('../commands/spawn.js');
+const { builderSignIn, spawn } = await import('../commands/spawn.js');
 
 type GateInstance = InstanceType<typeof SignInGate>;
 
@@ -478,6 +478,27 @@ describe('Spec 2104 S1 — a crash relaunch is held back while signed out', () =
     fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify({ shell: { architect: 'codex' } }));
     expect(relaunch.holdBack!()).toBeNull();
   });
+
+  it('a crash relaunch of an architect whose command names no known harness is never held, though claude is signed out', async () => {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2104-arch-'));
+    tmp.push(workspace);
+    const { refresher } = stubRefresher({ claude: false });
+    await refresher.refreshHarness('claude');
+    initSignInGate({ snapshot: () => refresher.snapshot(), refreshHarness: (n) => refresher.refreshHarness(n), restartSignInScreens: async () => 0, log: vi.fn() });
+    fs.mkdirSync(path.join(workspace, '.codev'));
+    const config = (shell: Record<string, string>) => fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify({ shell }));
+    const relaunch = buildArchitectCrashRelaunch({ workspacePath: workspace, architectName: 'main', baseArgs: [], baseEnv: {}, log: vi.fn() });
+
+    config({ architect: 'bash' });
+    expect(relaunch.holdBack!()).toBeNull();
+    config({ architect: './run-my-agent.sh --model x' });
+    expect(relaunch.holdBack!()).toBeNull();
+    expect(signInGate()!.heldStarts()).toEqual([]);
+
+    // Named in its settings, the same wrapper is checked, and held while signed out.
+    config({ architect: './run-my-agent.sh --model x', architectHarness: 'claude' });
+    expect(relaunch.holdBack!()?.reason).toBe(`Not relaunched: ${CLAUDE_WORDS}.`);
+  });
 });
 
 describe('Spec 2104 S1/S2 — the Machine Manager waits for the sign-in', () => {
@@ -538,9 +559,11 @@ describe('Spec 2104 S1/S2 — the Machine Manager waits for the sign-in', () => 
     process.env.HOME = path.join(root, 'home');
     process.env.USERPROFILE = path.join(root, 'home');
     delete process.env.CODEV_TOWER_MACHINE_MANAGER;
-    // An absolute command that exists (so the PATH check passes), from which no harness is detected:
-    // the Machine Manager runs as claude. Nothing is ever run.
+    // An absolute command that exists (so the PATH check passes), from which no harness is detected,
+    // named claude in the machine config so the gate checks it. Nothing is ever run.
     process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND = process.execPath;
+    fs.mkdirSync(path.join(root, 'home', '.codev'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'home', '.codev', 'config.json'), JSON.stringify({ shell: { machineManagerHarness: 'claude' } }));
     log.mockClear();
     signedIn = { claude: false };
     newTower();
@@ -613,6 +636,42 @@ describe('Spec 2104 S1/S2 — the Machine Manager waits for the sign-in', () => 
     expect(shellper.createSession).toHaveBeenCalledTimes(1);
     expect(logged(log)).toContain('Starting the Machine Manager: whether claude is signed in is not known');
   });
+
+  it('a command that names no known harness is not held: it starts though claude is signed out, and says its sign-in was not checked', async () => {
+    fs.writeFileSync(path.join(root, 'home', '.codev', 'config.json'), JSON.stringify({}));
+    restartTower();
+    await startMachineManager();
+    expect(shellper.createSession).toHaveBeenCalledTimes(1);
+    expect(signInGate()!.heldStarts()).toEqual([]);
+    const words = `sign-in not checked: its command \`${process.execPath}\` names no harness Codev knows, so Tower cannot tell `
+      + 'which sign-in it needs; set `shell.machineManagerHarness` in ~/.codev/config.json to name its harness';
+    expect(getMachineManagerStatus()).toMatchObject({ harness: 'claude', signInNotChecked: words });
+    expect(signInGate()!.notCheckedStarts(null)).toEqual([{ agent: 'manager', words }]);
+    expect(logged(log)).toContain(`Starting the Machine Manager: ${words}`);
+    // Its status lines say so.
+    const lines: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(' ')); });
+    renderMachineManagerUnderTower(getMachineManagerStatus());
+    vi.mocked(console.log).mockRestore();
+    expect(lines.join('\n')).toContain('set `shell.machineManagerHarness` in ~/.codev/config.json');
+
+    // A stop ends that launch's note.
+    await machineManagerAction('stop');
+    expect(getMachineManagerStatus().signInNotChecked).toBeNull();
+    expect(signInGate()!.notCheckedStarts()).toEqual([]);
+  });
+
+  it('with no setting, a command detected as claude is still checked, and held while signed out', async () => {
+    fs.writeFileSync(path.join(root, 'home', '.codev', 'config.json'), JSON.stringify({}));
+    const bin = path.join(root, 'bin');
+    fs.mkdirSync(bin);
+    fs.symlinkSync(process.execPath, path.join(bin, 'claude'));
+    process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND = path.join(bin, 'claude');
+    restartTower();
+    await startMachineManager();
+    expect(shellper.createSession).not.toHaveBeenCalled();
+    expect(getMachineManagerStatus()).toMatchObject({ state: 'not-signed-in', signInNotChecked: null });
+  });
 });
 
 describe.skipIf(process.platform === 'win32')('Spec 2104 S3 — afx spawn refuses on a signed-out builder harness', () => {
@@ -665,20 +724,31 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S3 — afx spawn refuse
 
   it('signed in, unknown, or a harness Codev does not check: no refusal', async () => {
     const answer = (signedIn: boolean | null) => vi.fn(async () => ({ name: 'claude' as const, installed: true, signedIn, plan: null, reason: null }));
-    expect(await builderSignInRefusal(ws, answer(true))).toBeNull();
-    expect(await builderSignInRefusal(ws, answer(null))).toBeNull();
-    expect(await builderSignInRefusal(ws, vi.fn(async () => { throw new Error('hung'); }))).toBeNull();
+    expect(await builderSignIn(ws, answer(true))).toBeNull();
+    expect(await builderSignIn(ws, answer(null))).toBeNull();
+    expect(await builderSignIn(ws, vi.fn(async () => { throw new Error('hung'); }))).toBeNull();
     fs.mkdirSync(path.join(ws, '.codev'), { recursive: true });
-    fs.writeFileSync(path.join(ws, '.codev', 'config.json'), JSON.stringify({ shell: { builder: 'my-agent --flag' } }));
-    const check = answer(false);
-    // `my-agent` is detected as no harness Codev knows, so it resolves to claude, as Tower launches it.
-    expect(await builderSignInRefusal(ws, check)).toContain('`claude auth login`');
     fs.writeFileSync(path.join(ws, '.codev', 'config.json'), JSON.stringify({ shell: { builder: 'opencode' } }));
     const opencode = vi.fn(async () => ({ name: 'opencode' as const, installed: true, signedIn: null, plan: null, reason: 'multi-provider' }));
-    expect(await builderSignInRefusal(ws, opencode)).toBeNull();
+    expect(await builderSignIn(ws, opencode)).toBeNull();
     fs.writeFileSync(path.join(ws, '.codev', 'config.json'), JSON.stringify({ shell: { builder: 'codex' } }));
     const codex = vi.fn(async () => ({ name: 'codex' as const, installed: true, signedIn: false, plan: null, reason: 'auth error' }));
-    expect(await builderSignInRefusal(ws, codex)).toContain('Run `codex login`, then spawn again.');
+    expect(await builderSignIn(ws, codex)).toEqual({ refuse: expect.stringContaining('Run `codex login`, then spawn again.') });
     expect(codex).toHaveBeenCalledWith('codex', expect.objectContaining({ root: ws }));
+  });
+
+  it('a builder command that names no known harness is not refused: no check runs, and the note names `shell.builderHarness`', async () => {
+    fs.mkdirSync(path.join(ws, '.codev'), { recursive: true });
+    fs.writeFileSync(path.join(ws, '.codev', 'config.json'), JSON.stringify({ shell: { builder: 'my-agent --flag' } }));
+    const check = vi.fn(async () => ({ name: 'claude' as const, installed: true, signedIn: false, plan: null, reason: null }));
+    expect(await builderSignIn(ws, check)).toEqual({
+      note: 'Builder sign-in not checked: its command `my-agent` names no harness Codev knows, so Tower cannot tell which '
+        + "sign-in it needs; set `shell.builderHarness` in the workspace's .codev/config.json to name its harness.",
+    });
+    expect(check).not.toHaveBeenCalled();
+
+    // Named in its settings, the same wrapper is checked, and refused while signed out.
+    fs.writeFileSync(path.join(ws, '.codev', 'config.json'), JSON.stringify({ shell: { builder: 'my-agent --flag', builderHarness: 'claude' } }));
+    expect(await builderSignIn(ws, check)).toEqual({ refuse: expect.stringContaining('`claude auth login`') });
   });
 });

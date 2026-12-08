@@ -8,6 +8,13 @@
  * starts it; so does **unknown** (OpenCode, a check that failed or could not run), as before, with
  * the reason logged.
  *
+ * Only an agent whose harness is configured or detected from its command is checked. One whose
+ * command names no harness Codev knows (a `bash` architect, a wrapper script) is never held: Tower
+ * cannot tell which sign-in it needs, and holding a codex wrapper for claude's sign-in would be
+ * wrong. It starts as before, and the status surfaces say its sign-in was not checked, naming the
+ * setting that tells Tower its harness ({@link SignInGate.noteNotChecked}). Should it land on a
+ * sign-in screen, the first-run screen naming (F1) says so.
+ *
  * A held start is kept in Tower's memory. While any is held, the gate re-checks its harness every
  * 30 s on a timer of its own (the refresher's 10-minute cycle is unchanged). When the check reports
  * signed in, the gate runs every start held for that harness, and restarts each live agent of that
@@ -18,7 +25,7 @@
  * at boot, and a workspace whose architects were held waits for `afx workspace start`.
  */
 
-import type { HeldStart, MachineHarness, MachineHarnessName } from '@cluesmith/codev-types';
+import type { HeldStart, MachineHarness, MachineHarnessName, SignInNotChecked } from '@cluesmith/codev-types';
 import type { FirstRunScreen } from '@cluesmith/codev-sdk/hold-verdict';
 import { notSignedInWords, signInCommand } from '../../lib/harness-checks.js';
 
@@ -97,6 +104,8 @@ function heldStartsOf(start: HeldBackStart): HeldStart[] {
 
 export class SignInGate {
   private readonly held = new Map<string, HeldBackStart>();
+  /** Starts that went ahead without a sign-in check (their command names no known harness), by key. */
+  private readonly notChecked = new Map<string, { workspacePath: string | null; agents: string[]; words: string }>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private pass: Promise<void> | null = null;
 
@@ -152,21 +161,49 @@ export class SignInGate {
     return heldStartsOf(start);
   }
 
-  /** Forget a held start without running it (its agent was started, stopped or removed); whether one was held. */
+  /**
+   * Forget a held start without running it (its agent was started, stopped or removed), and any
+   * not-checked note under the key; whether a start was held.
+   */
   release(key: string): boolean {
+    this.notChecked.delete(key);
     const had = this.held.delete(key);
     if (this.held.size === 0) this.disarm();
     return had;
   }
 
-  /** Forget every start held for `workspacePath` (`afx workspace stop`); how many were held. */
+  /** Forget every start held for `workspacePath` (`afx workspace stop`), and its notes; how many were held. */
   releaseWorkspace(workspacePath: string): number {
+    for (const [key, note] of this.notChecked) {
+      if (note.workspacePath === workspacePath) this.notChecked.delete(key);
+    }
     let released = 0;
     for (const [key, start] of this.held) {
       if (start.workspacePath === workspacePath && this.held.delete(key)) released++;
     }
     if (this.held.size === 0) this.disarm();
     return released;
+  }
+
+  /**
+   * A start that goes ahead without a sign-in check, because the agent's command names no harness
+   * Codev knows: Tower cannot tell which sign-in it needs, so it does not hold it. Logged, and kept
+   * for the status surfaces until the agent's workspace stops, it is removed, or a later start of
+   * it identifies its harness (`release`). One note per agent.
+   */
+  noteNotChecked(note: { key: string; workspacePath: string | null; agents: string[]; who: string; words: string }): SignInNotChecked[] {
+    this.held.delete(note.key);
+    if (this.held.size === 0) this.disarm();
+    this.notChecked.set(note.key, { workspacePath: note.workspacePath, agents: [...note.agents], words: note.words });
+    this.deps.log('INFO', `Starting ${note.who}: ${note.words}`);
+    return note.agents.map((agent) => ({ agent, words: note.words }));
+  }
+
+  /** The agents started without a sign-in check: of one workspace, of the Machine Manager (`null`), or all (omitted). */
+  notCheckedStarts(workspacePath?: string | null): SignInNotChecked[] {
+    return [...this.notChecked.values()]
+      .filter((n) => workspacePath === undefined || n.workspacePath === workspacePath)
+      .flatMap((n) => n.agents.map((agent) => ({ agent, words: n.words })));
   }
 
   isHeld(key: string): boolean {

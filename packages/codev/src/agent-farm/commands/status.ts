@@ -24,7 +24,7 @@ import { renderRemoteMessagingLine } from './peer-status.js';
 import { renderMachineManagerUnderTower } from './manager.js';
 import { printable, readHolds, type HoldsRead } from '../lib/worktree-hold.js';
 import { comparablePath } from '../lib/builder-scaffold.js';
-import { formatCopyNotice, type HeldStart, type MachineManagerState } from '@cluesmith/codev-types';
+import { formatCopyNotice, type HeldStart, type MachineManagerState, type SignInNotChecked } from '@cluesmith/codev-types';
 import chalk from 'chalk';
 
 /**
@@ -388,6 +388,9 @@ function emitStatusJson(params: {
   // Spec 2104 (S1): architects held back because their harness reports signed out; null when
   // Tower is down or predates it.
   heldForSignIn: HeldStart[] | null;
+  // Spec 2104 (S1): architects started without a sign-in check (their command names no known
+  // harness); null when Tower is down or predates it.
+  signInNotChecked: SignInNotChecked[] | null;
   visible: Builder[];
   views: Map<string, BuilderLiveView>;
   // Spec 1448: every held worktree under .builders/ (owner filters do not apply); null with
@@ -395,7 +398,7 @@ function emitStatusJson(params: {
   holds: HoldJson[] | null;
   holdsError: string | null;
 }): void {
-  const { tower, workspace, architects, overview, visible, views, ownerFilter, fleet, mailbox, machineManager, heldForSignIn, holds, holdsError } = params;
+  const { tower, workspace, architects, overview, visible, views, ownerFilter, fleet, mailbox, machineManager, heldForSignIn, signInNotChecked, holds, holdsError } = params;
 
   const payload = {
     // `running: false` covers both a Tower that is down and one that took the connection but did
@@ -410,6 +413,7 @@ function emitStatusJson(params: {
     mailbox,
     machineManager,
     heldForSignIn,
+    signInNotChecked,
     ownerFilter: ownerFilter ?? null,
     architects: architects.map((a) => ({ name: a.name ?? 'main', waiting: firstRunWaiting(overview, a.name ?? 'main') })),
     builders: visible.map((b) => ({
@@ -503,12 +507,14 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       unregisteredShellperCount: null,
     };
     let heldForSignIn: HeldStart[] | null = null;
+    let signInNotChecked: SignInNotChecked[] | null = null;
     if (towerRunning) {
       const ws = await client.getWorkspaceStatus(workspacePath);
       if (ws) {
         workspaceName = ws.name;
         workspaceActive = ws.active;
         heldForSignIn = ws.heldForSignIn ?? null;
+        signInNotChecked = ws.signInNotChecked ?? null;
       }
       const health = await client.getHealth();
       if (health) {
@@ -530,6 +536,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       mailbox: mailboxSummary,
       machineManager,
       heldForSignIn,
+      signInNotChecked,
       holds: holdsJson(holds, builders),
       holdsError: holds.ok ? null : holds.reason,
     });
@@ -624,6 +631,17 @@ export async function status(options: StatusOptions = {}): Promise<void> {
         logger.info('Architects not started:');
         for (const held of heldArchitects) {
           logger.info(`  ${chalk.cyan(printable(held.agent))}  ${chalk.yellow(held.words)}`);
+        }
+      }
+
+      // Spec 2104 (S1): architects started without a sign-in check, their command naming no
+      // harness Codev knows; the words name the setting that tells Tower its harness.
+      const notChecked = workspaceStatus.signInNotChecked ?? [];
+      if (notChecked.length > 0) {
+        logger.blank();
+        logger.info('Sign-in not checked:');
+        for (const note of notChecked) {
+          logger.info(`  ${chalk.cyan(printable(note.agent))}  ${note.words}`);
         }
       }
 

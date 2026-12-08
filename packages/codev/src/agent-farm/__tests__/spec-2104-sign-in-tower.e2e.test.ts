@@ -3,11 +3,16 @@
  * (`CODEV_TOWER_HARNESS_PATH`, `CODEV_CLAUDE_BIN`) that reports signed out, then signed in. The
  * Machine Manager is the stub harness (`machine-manager-stub.mjs`), and so is every architect
  * (`TOWER_ARCHITECT_CMD`); no real harness runs, and the Tower, its HOME, its database and the
- * workspace are throwaways.
+ * workspaces are throwaways. Codev identifies no harness from the stub's command, so the settings
+ * name it claude (`shell.machineManagerHarness`, `shell.architectHarness`) where the gate is to
+ * check it; a second workspace without that setting shows the other side.
  *
  * - Signed out: neither the Machine Manager nor the architect is started, and `afx workspace start`,
  *   `afx status` (and `--json`), `afx manager status`, `afx machine` and `GET /api/machine` each say
  *   `not signed in` with `claude auth login`.
+ * - An architect whose command names no harness Codev knows is not held (Tower cannot tell which
+ *   sign-in it needs): it starts though claude is signed out, and `afx workspace start` and
+ *   `afx status` say its sign-in was not checked, naming `shell.architectHarness`.
  * - Held starts are kept in Tower's memory only. After a restart the Machine Manager goes through the
  *   gate again at boot (held signed out, started signed in), and the held workspace is not started
  *   until `afx workspace start` runs again.
@@ -31,6 +36,8 @@ import { createStubClaude, STUB_LOGGED_IN_STATUS, STUB_LOGGED_OUT_STATUS, type S
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const AFX = path.resolve(HERE, '../../../bin/afx.js');
 const WORDS = 'not signed in: run `claude auth login` on this machine, and Tower starts it within a minute';
+const NOT_CHECKED_WORDS = `sign-in not checked: its command \`${process.execPath}\` names no harness Codev knows, so Tower `
+  + "cannot tell which sign-in it needs; set `shell.architectHarness` in the workspace's .codev/config.json to name its harness";
 
 interface CliResult {
   code: number;
@@ -43,6 +50,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
   let stubs: string;
   let claude: StubClaude;
   let workspace: string;
+  let unnamed: string;
   let towerTmp: string;
 
   /** The stub's `auth status` from now on: the CLI prints the status and exits 1 when signed out. */
@@ -57,9 +65,14 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
 
   /** The built `afx` in the workspace, against this Tower only. */
   function afx(...args: string[]): Promise<CliResult> {
+    return afxIn(workspace, ...args);
+  }
+
+  /** The built `afx` in `cwd`, against this Tower only. */
+  function afxIn(cwd: string, ...args: string[]): Promise<CliResult> {
     return new Promise((resolve) => {
       execFile(process.execPath, [AFX, ...args], {
-        cwd: workspace,
+        cwd,
         env: {
           ...(process.env as Record<string, string>),
           HOME: tower.home,
@@ -94,10 +107,19 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
     claude = createStubClaude();
     setSignedIn(false);
 
-    workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2104-ws-')));
-    fs.mkdirSync(path.join(workspace, 'codev'));
-    fs.writeFileSync(path.join(workspace, 'codev', '.keep'), '');
-    execFileSync('git', ['init', '-q'], { cwd: workspace, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
+    const newWorkspace = (prefix: string): string => {
+      const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+      fs.mkdirSync(path.join(dir, 'codev'));
+      fs.writeFileSync(path.join(dir, 'codev', '.keep'), '');
+      execFileSync('git', ['init', '-q'], { cwd: dir, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
+      return dir;
+    };
+    // Its architects run the stub, named claude so the gate checks them.
+    workspace = newWorkspace('codev-2104-ws-');
+    fs.mkdirSync(path.join(workspace, '.codev'));
+    fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify({ shell: { architectHarness: 'claude' } }));
+    // Its architects run the stub with no harness named: the gate cannot tell their sign-in.
+    unnamed = newWorkspace('codev-2104-unnamed-');
 
     // Tower lists no workspace inside its temp directory (`isTempDirectory`), and the status route
     // and `afx status` read that listing. A person's workspace is never there; this one is, so the
@@ -108,20 +130,25 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
       CODEV_TOWER_HARNESS_PATH: stubs,
       CODEV_CLAUDE_BIN: claude.bin,
       // The architects are the stub harness too; Tower detects no harness from the command, so they
-      // run, and are checked, as claude.
+      // run as claude, and are checked only where a setting names their harness.
       TOWER_ARCHITECT_CMD: STUB_COMMAND,
     });
+    // The Machine Manager is the stub, named claude so the gate checks it.
+    fs.mkdirSync(path.join(tower.home, '.codev'), { recursive: true });
+    fs.writeFileSync(path.join(tower.home, '.codev', 'config.json'), JSON.stringify({ shell: { machineManagerHarness: 'claude' } }));
     await tower.start();
   }, 90_000);
 
   afterAll(async () => {
     if (tower?.handle) {
       // The architect's shellper outlives Tower, as every agent's does: stop the workspace first.
-      await fetch(`${tower.base}/api/workspaces/${encodeWorkspacePath(workspace)}/deactivate`, { method: 'POST' }).catch(() => undefined);
+      for (const dir of [workspace, unnamed]) {
+        if (dir) await fetch(`${tower.base}/api/workspaces/${encodeWorkspacePath(dir)}/deactivate`, { method: 'POST' }).catch(() => undefined);
+      }
     }
     await tower?.destroy();
     claude?.cleanup();
-    for (const dir of [stubs, workspace, towerTmp]) if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    for (const dir of [stubs, workspace, unnamed, towerTmp]) if (dir) fs.rmSync(dir, { recursive: true, force: true });
   }, 60_000);
 
   it('S1: neither the Machine Manager nor the architect starts, and every surface says `not signed in` with `claude auth login`', async () => {
@@ -168,6 +195,41 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
     const add = await afx('workspace', 'add-architect', '--name', 'second');
     expect(add.code).toBe(1);
     expect(add.output).toContain(`has not started its architects: ${WORDS}`);
+  }, 120_000);
+
+  it('S1, a command that names no known harness: its architects start though claude is signed out, and say their sign-in was not checked', async () => {
+    const unnamedStatus = () => tower.json<TowerWorkspaceStatus>(`/api/workspaces/${encodeWorkspacePath(unnamed)}/status`);
+    const start = await afxIn(unnamed, 'workspace', 'start', '--no-browser');
+    expect(start.code, start.output).toBe(0);
+    expect(start.output).toContain(`Architect 'main': ${NOT_CHECKED_WORDS}.`);
+    expect(start.output).not.toContain('not started');
+    expect(start.output).toContain('Agent Farm started!');
+    const status = await unnamedStatus();
+    expect(status.terminals.filter((t) => t.type === 'architect').map((t) => t.architectName)).toEqual(['main']);
+    expect(status.heldForSignIn).toEqual([]);
+    expect(status.signInNotChecked).toEqual([{ agent: 'main', words: NOT_CHECKED_WORDS }]);
+
+    const cli = await afxIn(unnamed, 'status');
+    expect(cli.code, cli.output).toBe(0);
+    expect(cli.output).toContain('Sign-in not checked:');
+    expect(cli.output).toContain("set `shell.architectHarness` in the workspace's .codev/config.json");
+    expect(cli.output).not.toContain('Architects not started:');
+
+    const add = await afxIn(unnamed, 'workspace', 'add-architect', '--name', 'second');
+    expect(add.code, add.output).toBe(0);
+    expect(add.output).toContain("Started architect 'second'");
+    expect(add.output).toContain(`Architect 'second': ${NOT_CHECKED_WORDS}.`);
+    expect((await unnamedStatus()).signInNotChecked).toEqual([
+      { agent: 'main', words: NOT_CHECKED_WORDS },
+      { agent: 'second', words: NOT_CHECKED_WORDS },
+    ]);
+
+    // The named workspace in the same Tower is still held: only the unnamed one went ahead.
+    expect(await architectTerminals()).toEqual([]);
+
+    // Stopping it forgets the notes.
+    await fetch(`${tower.base}/api/workspaces/${encodeWorkspacePath(unnamed)}/deactivate`, { method: 'POST' });
+    expect((await unnamedStatus()).signInNotChecked).toEqual([]);
   }, 120_000);
 
   it('S2, after a restart still signed out: the Machine Manager is held again at boot; the workspace waits for `afx workspace start`', async () => {

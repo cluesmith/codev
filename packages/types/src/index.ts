@@ -284,6 +284,7 @@ export {
   type CutoverStartup,
   type CutoverResponse,
   type HeldStart,
+  type SignInNotChecked,
 } from './workspace-import.js';
 
 export {

@@ -45,6 +45,13 @@ export interface MachineManagerState {
    */
   firstRunScreen?: string | null;
   /**
+   * Spec 2104 (S1, #2102): set when Tower started it without checking its harness's sign-in,
+   * because its command names no harness Codev knows: words that say so and name the setting that
+   * tells Tower its harness (`shell.machineManagerHarness`). Null otherwise. Absent from a Tower
+   * older than Spec 2104.
+   */
+  signInNotChecked?: string | null;
+  /**
    * Whether Tower can tell a ready prompt from any other screen for this harness: false for a
    * harness the render gate has no screen profile for (opencode today), and for one whose
    * screen its classifier cannot read (codex while #1858 is open). Its state then reads

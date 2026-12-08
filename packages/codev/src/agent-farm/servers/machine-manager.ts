@@ -75,7 +75,7 @@ import {
 import type { DbTerminalSession } from './tower-types.js';
 import { setMachineManagerPresence } from './machine-manager-presence.js';
 import { MACHINE_MANAGER_KEY, signInGate } from './sign-in-gate.js';
-import { notSignedInWords } from '../../lib/harness-checks.js';
+import { notSignedInWords, signInNotCheckedWords } from '../../lib/harness-checks.js';
 
 // ============================================================================
 // Names and switches
@@ -370,12 +370,22 @@ function initialStatus(): MachineManagerState {
     harness: null,
     reason: 'Tower has not started it yet',
     firstRunScreen: null,
+    signInNotChecked: null,
     readinessKnown: false,
     address: MACHINE_MANAGER_ADDRESS,
     since: new Date().toISOString(),
     terminalId: null,
   };
 }
+
+/**
+ * Spec 2104 S1: the words for a Machine Manager started without a sign-in check (its command names
+ * no harness Codev knows), carried on every state of that launch; null otherwise.
+ */
+let _signInNotChecked: string | null = null;
+
+/** Spec 2104 S1: where a person names the Machine Manager's harness, for the not-checked words. */
+const MACHINE_MANAGER_HARNESS_SETTING = '`shell.machineManagerHarness` in ~/.codev/config.json';
 
 /** Run `op` after every earlier control has finished; its own failure does not block the next. */
 function serialise<T>(op: () => Promise<T>): Promise<T> {
@@ -455,6 +465,7 @@ function setState(
     harness: details.harness,
     reason: details.reason ?? null,
     firstRunScreen: details.firstRunScreen ?? null,
+    signInNotChecked: _signInNotChecked,
     readinessKnown: details.readinessKnown ?? (_live ? _live.profile !== null : harnessHasScreenProfile(details.harness)),
     address: MACHINE_MANAGER_ADDRESS,
     since: new Date().toISOString(),
@@ -1081,8 +1092,15 @@ async function startOnce(startedByPerson: boolean): Promise<boolean> {
     // Spec 2104 S1 (#2102): not started while its harness reports signed out. The gate starts it
     // once the harness signs in, as this start would have (a person's start keeps overriding
     // `machineManager.enabled: false`).
+    // Its command names no harness Codev knows: not held, since Tower cannot tell which sign-in it
+    // needs. It starts as before, and its state says its sign-in was not checked.
     const gate = signInGate();
-    if (gate) {
+    _signInNotChecked = null;
+    if (gate && settings.shell.identifiedHarness === null) {
+      const words = signInNotCheckedWords(splitCommand(settings.shell.command).command, MACHINE_MANAGER_HARNESS_SETTING);
+      gate.noteNotChecked({ key: MACHINE_MANAGER_KEY, workspacePath: null, agents: [MACHINE_MANAGER_ADDRESS], who: 'the Machine Manager', words });
+      _signInNotChecked = words;
+    } else if (gate) {
       if ((await gate.mayStart(harness, 'the Machine Manager')) === 'no') {
         gate.holdBack({
           key: MACHINE_MANAGER_KEY,
@@ -1112,6 +1130,11 @@ async function startOnce(startedByPerson: boolean): Promise<boolean> {
 async function stopOnce(): Promise<boolean> {
   const deps = _deps;
   const live = dropLive();
+  // Spec 2104 S1: a stop ends the launch its not-checked note was about.
+  if (live) {
+    _signInNotChecked = null;
+    signInGate()?.release(MACHINE_MANAGER_KEY);
+  }
   // Spec 2104 S1: a start held for sign-in is a start a stop cancels.
   if (deps && !live && signInGate()?.release(MACHINE_MANAGER_KEY)) {
     setState('stopped', { harness: _status.harness, reason: 'stopped on request before it could start; `afx manager start` starts it again' });

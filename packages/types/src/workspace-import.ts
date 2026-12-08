@@ -231,3 +231,16 @@ export interface HeldStart {
   /** The same, for a person: `not signed in: run \`claude auth login\` on this machine, …`. */
   words: string;
 }
+
+/**
+ * Spec 2104 S1: an agent Tower started without checking its sign-in, because its command names no
+ * harness Codev knows (a `bash` architect, a wrapper script), so Tower cannot tell which sign-in it
+ * needs. Not held: it starts as before. `afx workspace start`, `afx workspace add-architect` and
+ * `afx status` print one line for each, naming the setting that tells Tower its harness.
+ */
+export interface SignInNotChecked {
+  /** The architect's name, or `manager` for the Machine Manager. */
+  agent: string;
+  /** For a person: `sign-in not checked: its command \`bash\` names no harness Codev knows, …`. */
+  words: string;
+}
