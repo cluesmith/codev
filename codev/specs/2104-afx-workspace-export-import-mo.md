@@ -151,16 +151,23 @@ completed at spec-approval from the owner's rulings.
   directory, the Tower state directory, `~/.claude`, `~/.codex`, `~/.config` or `~/.ssh`; any git
   remote URL in the repository or a worktree carries a password or token in its userinfo, or the
   git config sets an `Authorization` `http.extraheader` (the refusal names the remote or key and
-  says how to fix it); the folder is not the top of a git repository; the workspace is a copy that
-  has not been cut over; the platform is Windows. *(test, one per refusal)*
+  says how to fix it); the folder is not the top of a git repository; the workspace path, or a
+  known worktree path, is reached through a symbolic link (its real path differs from the path
+  Tower stores), since resume on the source reads the real path's folder and the copy could not
+  reproduce it; the workspace is a copy that has not been cut over; the platform is Windows.
+  *(test, one per refusal)*
 - [ ] **X4** `rows.json` holds the workspace's rows of `known_workspaces`, `architect`, `builders`
   and `cron_tasks`, with the columns listed under **Table-by-table**; runtime columns are not
-  written. No other table is read for the archive. *(test)*
-- [ ] **X5** Claude Code conversation folders are selected by the rule under **Conversations**
-  (exact names for known paths; prefix candidates confirmed by each transcript's recorded `cwd`).
-  The output prints one line per agent row: `carried (N sessions, size)`, or `not carried: <reason>`.
-  A folder that shares the prefix but whose transcripts record a `cwd` outside the workspace is not
-  carried. *(test with synthetic transcripts, including a `/x/ws` vs `/x/ws-other` pair)*
+  written. No other table is serialized. Export also reads, without carrying, `workspace_imports`
+  (to refuse an uncut copy, X3) and the count of the workspace's held `mailbox` rows (to report
+  what stays behind). *(test)*
+- [ ] **X5** Claude Code conversations are selected **per session** by the rule under
+  **Conversations**: a transcript travels only when its recorded `cwd` is a known path or lies under
+  the workspace path; a transcript whose `cwd` is missing, malformed or outside is not carried and
+  is counted in the output. The output prints one line per agent row: `carried (N sessions, size)`,
+  or `not carried: <reason>`. *(test with synthetic transcripts, including a `/x/ws` vs `/x/ws-other`
+  prefix pair, a `/x/a.b` vs `/x/a-b` same-name collision in one folder, and a transcript with no
+  `cwd`)*
 - [ ] **X6** Export changes nothing on the source: `global.db` is opened read-only, and no file in
   the workspace is created, changed or removed other than the output file when it is written
   inside the workspace. *(test: row dump and file listing with mtimes, before and after)*
@@ -168,8 +175,9 @@ completed at spec-approval from the owner's rulings.
   to its last complete line. *(test: a transcript with a partial last line)*
 - [ ] **X8** **Secret canaries**: with a distinct canary string planted in every file under **Never
   in the archive** (Tower state files, harness credential and state files, a workspace `.env`, each
-  credential-file pattern), the decompressed archive contains none of the canaries; with
-  `--include-env` it contains the `.env` canary and no other. *(test)*
+  credential-file pattern) and in a `cron_tasks.last_output` row, the decompressed archive —
+  `rows.json` and `manifest.json` included — contains none of the canaries; with `--include-env` it
+  contains the `.env` canary and no other. *(test)*
 
 ### Import
 
@@ -180,6 +188,8 @@ completed at spec-approval from the owner's rulings.
   workspace path or the conversation root, no hard link, no device file, and no entry written
   through a symbolic link created by an earlier entry. A failed check is a refusal naming the
   entry. *(test with crafted archives)*
+- [ ] **I2a** Every row in `rows.json` passes **Row validation** before anything is written; a row
+  that fails is a refusal naming the table, the row and the rule. *(test per rule)*
 - [ ] **I3** **Same absolute path.** The workspace is created at exactly the manifest's
   `workspacePath`. Missing parent directories are created when the user may create them; when it
   may not, import refuses naming the path and why it must be that path. An archive from another
@@ -187,20 +197,25 @@ completed at spec-approval from the owner's rulings.
 - [ ] **I4** **Never overwrites.** Import refuses, naming each item, and writes nothing, when any of
   these is present: anything at the workspace path (even an empty folder); a `known_workspaces`,
   `architect`, `builders`, `cron_tasks` or `workspace_imports` row for the path; another workspace
-  holding the archive's address name; any conversation file the archive would write. `--dry-run`
-  reports every refusal at once and every item it would write, and writes nothing. The checks are
-  not trusted across the gap to the write: the workspace path is claimed by an exclusive create,
-  each conversation file is created exclusively (an existing file fails the create), and the row
-  transaction relies on the tables' primary keys and the address-name unique index, so anything that
-  appears after the check is still a refusal. *(test, one per item)*
+  already using the archive's explicit `address_name` under the address-name rules of Spec 1940 (an
+  archive with no explicit name is addressed by its basename, and a basename shared with another
+  workspace is tolerated exactly as Spec 1940 tolerates it today); any **conversation folder** the
+  archive would write — the folder, not only a file in it, because builder resume picks the newest
+  transcript in its folder and a pre-existing session there could be resumed in place of the
+  imported one (the #1145 class). `--dry-run` reports every refusal at once and every item it would
+  write, and writes nothing. The checks are not trusted across the gap to the write: the workspace
+  path and each conversation folder are claimed by an exclusive create, the rows' primary keys
+  refuse a duplicate, and the address-name rule check runs again inside the row transaction, so
+  anything that appears after the check is still a refusal. *(test, one per item)*
 - [ ] **I5** On success: the folder is in place; the conversation files are in place before any row
   is written; the rows are written in **one transaction** with runtime columns reset, `imported_from`
   set on each `architect` and `builders` row, and a `workspace_imports` row (**Data contract**); and one
   first message per architect is queued in the mailbox (**C3**). *(test)*
-- [ ] **I6** Import checks free disk space against the manifest's uncompressed total before
-  writing. A failure after the first write removes exactly what this import wrote — the folder it
-  created, the conversation files it created — and nothing else, and exits non-zero naming what it
-  could not remove. *(test with an injected failure after the folder and before the rows)*
+- [ ] **I6** Import's validation pass (I2) computes the archive's uncompressed total from the entries
+  themselves; it must equal the manifest's `uncompressedBytes` (a mismatch is a refusal), and the
+  computed total is what is checked against free disk space before writing. A failure after the
+  first write removes exactly what this import wrote — the workspace folder and the conversation
+  folders it created — and nothing else, and exits non-zero naming what it could not remove. *(test with an injected failure after the folder and before the rows)*
 - [ ] **I7** Import prints what it wrote, what it did not carry (from the manifest), the source
   Tower, and the next steps on this machine: the harness sign-in command if signed out, what
   first-run screens to expect (per **O1**'s ruling), `afx workspace start`, and how cutover works.
@@ -227,17 +242,29 @@ completed at spec-approval from the owner's rulings.
   `afx spawn <id> --resume` resumes one from its carried conversation and, while the workspace is a
   copy, first prints that its original may still be running on `<tower>` and that two builders on
   one branch will conflict. *(test; resume path in the scenario)*
-- [ ] **C5** `afx send` to an imported builder with no live terminal is **refused, not held**, and
-  exits non-zero: `<id> is stopped on this Tower. It came by import from <tower> (exported <time>),
-  where its original may still be running. Resume it here with: afx spawn <id> --resume`. Sends to
-  builders that did not come by import are unchanged. *(test)*
+- [ ] **C5** While the workspace is a copy, `afx send` to an imported builder with no live terminal
+  is **refused, not held**, and exits non-zero: `<id> is stopped on this Tower. It came by import from
+  <tower> (exported <time>), where its original may still be running. Resume it here with: afx spawn
+  <id> --resume`. After cutover, and for builders that did not come by import, sends behave as
+  today. *(test: copy, cut-over, and local builder)*
 - [ ] **C6** `afx workspace cutover [workspace] [--yes]` exists and acts as the owner rules under
   **O2**. Whatever the ruling: it refuses a workspace that is not a copy; it asks for confirmation on
   a terminal unless `--yes`; after it, the workspace is no longer labelled a copy and its cron tasks
-  fire. *(test)*
-- [ ] **C7** `afx workspace remove` of a copy also removes the conversation files its import wrote
-  (as recorded in `workspace_imports`), listing them in its report before deleting, and removes the
-  `workspace_imports` row; it removes no other conversation file. *(test)*
+  fire at their next matching minute (`@startup` tasks run only at Tower boot, so a copy's
+  `@startup` tasks next run when Tower next starts). *(test)*
+- [ ] **C7** `afx workspace remove` of a **copy** (not cut over) also removes the conversation
+  folders its import created (as recorded in `workspace_imports`), listing them in its report before
+  deleting; it removes no other conversation folder. Removing a workspace **after** cutover leaves
+  those folders in place — they are then the workspace's own history — and names them in its report.
+  In both cases the `workspace_imports` row is purged with the other records. *(test: copy and
+  cut-over)*
+- [ ] **C8** A sibling architect (not `main`) whose harness has Codev's session capability and whose
+  conversation is not carried is **not imported**: Tower would prune such a row on the first
+  `afx workspace start` (a session-capable sibling with nothing to resume). Export and import name
+  it, with how to add it again on the new machine (`afx workspace add-architect --name <name>`).
+  `main` in the same situation is imported with `session_id` NULL and starts fresh; a sibling on a
+  harness without the session capability (Codex) is imported and starts fresh, as Tower treats it
+  today. *(test)*
 
 ### Sign-in before agents (#2102)
 
@@ -323,7 +350,7 @@ by item at the gate; its requirements, restated:
    names it. → I4.
 5. **A copy is a copy until the person declares the cutover.** Builders arrive registered and
    stopped. An imported row records the Tower its original ran on, and `afx send` to such a stopped
-   builder says so. → C1–C6, `imported_from`.
+   builder says so. → C1–C8, `imported_from`.
 6. **Inherited scheduled tasks** must not fire unnoticed on the copy. → C3 (session tasks), C2
    (workspace cron tasks).
 7. **The trust question is the owner's.** → Q1, O1.
@@ -375,7 +402,8 @@ and whether the copy or the original is live at cutover (Q2).
   running. Making the machine is out of scope.
 - The target's Claude Code reads transcripts written by the source's version. Export records the
   source's `claude --version`; import prints it beside the target's. A transcript the target cannot
-  resume falls to today's fresh-start path (the file stays; the row's id is replaced).
+  resume falls to today's fresh-start path (the file stays; the row's id is replaced) for `main`; a
+  sibling architect's row would be pruned instead, as for any sibling with nothing to resume.
 - Session-scoped scheduled-task inheritance is Claude Code's behaviour, observed in the issue; Codev
   can neither list nor cancel those tasks itself. The first message (C3) is the mechanism.
 - The service side builds its half of the device-code flow against the contract below (the
@@ -425,10 +453,14 @@ contract.
 |---|---|---|
 | **#2102** sign-in before agents | **Yes** (S1–S3) | Without it a headless import's architects start into the sign-in screen and stay there. Small, and the Spec 2041 check already exists. |
 | **#2047** first-run screens | **Yes** (F1, F2) | Without it the move's agents wait silently at the trust question. Detection and wording are in scope for every ruling; what Codev may answer is Q1. |
-| **#2108** headless connect | **Yes** (H1–H5) | The CLI half, against the agreed contract. Ships before the service: the 404 path keeps today's behaviour. |
+| **#2108** headless connect | **Yes** (H1–H5) | The CLI half, against the agreed contract. Ships before the service: the 404 path keeps today's behaviour. It shares no mechanism with export/import and the move works without it (today's pasted token connects a headless machine), so if the owner wants this project smaller, it is the most separable part. |
 | **#2106** keep `codev/state` current until cutover | **No — its own later project** | Its proposed shape is a one-way push over the peer relay, which carries only text messages (48 KiB, 60/min) and has no file kind: it needs a Spec 1967 wire-contract change on both Towers and in the cloud relay, a different subsystem with its own review. The move works without it: the copy's `codev/state` is as of the export, as it was in the by-hand move, and the person refreshes it by hand until #2106 lands. #2106 stays open, with this reason added to it. |
 
 ## Design detail
+
+The shapes below are **contracts** the brief asked to be pinned (the table-by-table list, the archive
+a person can inspect, the agreed service contract, the state other features read), not an
+implementation sketch; code structure and order are the plan's.
 
 ### Archive format
 
@@ -460,14 +492,24 @@ conversations/claude/<folder>/… Claude Code project folders, by their folder n
   "checksums": { "rows.json": "sha256:…", "workspace": "sha256:…", "conversations": "sha256:…" },
   "excluded": { "credentialFiles": ["rel/path"], "envFiles": ["rel/path"], "folders": [{"path": "rel", "bytes": 0}], "special": ["rel/path"] },
   "conversations": [{ "harness": "claude", "folder": "-abs-path", "cwd": "/abs/path", "sessions": 3 }],
-  "agents": [{ "kind": "architect | builder", "id": "main", "harness": "claude", "carried": true, "reason": null }]
+  "agents": [{ "kind": "architect | builder", "id": "main", "harness": "claude | codex | unknown", "carried": true, "sessions": 1, "reason": null }]
 }
 ```
 
 `source.towerId`/`towerSlug` come from the source's `cloud-config.json` (`tower_id`, `tower_name`)
 when it is present and not deregistered; otherwise `null`, and `hostname` alone names the source.
 Export reads only those two fields of that file. `checksums.workspace` and `.conversations` are
-over the ordered list of (entry path, type, size, sha256) for each part. Import refuses a
+over the ordered list of (entry path, type, size, sha256) for each part, **computed over the bytes
+actually written into the archive**, never over a separate read of the source. An archive is
+therefore always self-consistent: a file that changed while a running workspace was exported (X7)
+travels as it was read, and import never refuses it for a checksum. `uncompressedBytes` is the sum
+of the written entries' sizes.
+
+**The archive is written and read by Codev itself, not by shelling out to a system `tar`.** Copying
+a transcript to its last complete line (X7), keeping links as links and skipping FIFOs (X2),
+checksumming written bytes (above), and refusing an entry written through an earlier entry's link
+(I2) all need per-entry control in both directions. Which tar implementation (a dependency or a
+small pax writer and reader) is the plan's choice. Import refuses a
 `formatVersion` it does not know, naming the Codev version that made the archive.
 
 ### Archive contents
@@ -510,9 +552,9 @@ Every table in `global.db` (schema version 23), plus this feature's new table:
 | Table | Travels? | Columns carried / reason |
 |---|---|---|
 | `known_workspaces` | **Yes** | `workspace_path`, `name`, `address_name`. `last_launched_at` is set at import. |
-| `architect` | **Yes** | `id`, `session_id`, `cmd`, `started_at`. Runtime `pid`, `port`, `terminal_id` reset (0, 0, NULL). `session_id` is set to NULL for an architect whose conversation is not carried. |
+| `architect` | **Yes** (except C8's case) | `id`, `session_id`, `cmd`, `started_at`. Runtime `pid`, `port`, `terminal_id` reset (0, 0, NULL). `session_id` is set to NULL for `main`, or a sibling on a harness without the session capability, when its conversation is not carried. |
 | `builders` | **Yes** (rows present at export) | All columns except runtime `pid`, `port`, `terminal_id` (reset). `afx workspace stop` deletes builder rows, so a stopped workspace exports none; its worktrees still travel and `afx spawn <id> --resume` or `afx workspace recover` revives them. Export says so. |
-| `cron_tasks` | **Yes** | `task_name`, `last_run`, `last_result`, `last_output`, `enabled` (keeps the person's enabled/disabled choices). `id` is recomputed from the same path and name, so it is unchanged. |
+| `cron_tasks` | **Yes** (two columns) | `task_name` and `enabled` only — the person's enabled/disabled choice, the one column that changes behaviour. `last_output` and `last_result` are not carried: they are display-only captured command output, which can hold anything a task printed (a token included). `last_run` is not carried: it only stops a second firing inside the same minute, so it carries no catch-up state. `id` is recomputed from the path and name. On the copy, `afx cron list` shows no last result until each task next runs. |
 | `terminal_sessions` | **Never** | Live PTY and shellper state (pids, sockets, Windows pipe secrets) of this machine. |
 | `site_manager` | **Never** | Machine scope; one per Tower. |
 | `peer_settings`, `peer_grants`, `peer_towers`, `peer_tower_names`, `peer_outbox`, `peer_answer_runs`, `peer_accepted`, `peer_records` | **Never** | This Tower's cloud registration, its trust decisions about other Towers, and its message records. Grants are the receiving owner's decision on each Tower. |
@@ -524,14 +566,40 @@ Every table in `global.db` (schema version 23), plus this feature's new table:
 | `port_allocations` | No | Legacy, unused since Spec 0098. |
 | `workspace_imports` (new) | No | Describes this Tower's import; a later export of the workspace records its own source. |
 
+### Row validation (import)
+
+`rows.json` is untrusted. Import accepts it only when all of these hold; anything else is a refusal
+naming the table, row and rule:
+
+- **Shape**: exactly the four keys; each row has exactly the columns **Table-by-table** lists for its
+  table — an unknown or missing column is a refusal, not ignored. Every value has its column's type
+  (TEXT, INTEGER or NULL where the schema allows NULL). No TEXT value exceeds 64 KiB, except
+  `builders.task_text`, which may reach 1 MiB.
+- **One workspace**: every `workspace_path` equals the manifest's `workspacePath`, character for
+  character, and that path is absolute in the target platform's form.
+- **Enums and names**: `builders.status` and `builders.type` are values the schema's CHECKs allow;
+  `architect.id` and `builders.id` are valid agent names by the address grammar; `address_name`
+  passes the existing address-name rules (Spec 1940); `session_id` is a UUID or NULL.
+- **Containment**: each `builders.worktree` lies under the workspace path; each
+  `builders.spawned_by_architect`, when set, names an `architect` row in the archive or is NULL.
+- **Uniqueness**: no two rows share a primary key; `cron_tasks.task_name` is unique.
+- **Derived values are recomputed, not trusted**: `cron_tasks.id` is computed from the path and task
+  name; runtime columns are set by import (**Table-by-table**); `imported_from` comes from the
+  manifest's `source` and `exportedAt`.
+- **Consistency with the files**: an `architect.session_id` that is not NULL has a carried
+  transcript of that id in the archive. Otherwise C8 applies: `main`, or a sibling on a harness
+  without the session capability, is imported with `session_id` NULL and the output says it starts
+  fresh; a session-capable sibling is not imported and the output says how to add it again.
+
 ### Data contract (new state)
 
 One migration (schema version 24):
 
 - **New table `workspace_imports`**: `workspace_path TEXT PRIMARY KEY`, `source TEXT NOT NULL`
   (JSON `{towerId, towerSlug, hostname}` from the manifest), `exported_at TEXT NOT NULL`,
-  `imported_at TEXT NOT NULL`, `archive_sha256 TEXT NOT NULL`, `conversation_files TEXT NOT NULL`
-  (JSON array of the absolute paths import created), `cutover_at TEXT` (NULL until cutover).
+  `imported_at TEXT NOT NULL`, `archive_sha256 TEXT NOT NULL`, `conversation_folders TEXT NOT NULL`
+  (JSON array of the absolute paths of the conversation folders import created), `cutover_at TEXT`
+  (NULL until cutover).
 - **New nullable column `imported_from TEXT`** on `architect` and `builders`: JSON
   `{towerId, towerSlug, hostname, exportedAt}`; NULL for rows that did not come by import. It stays
   after cutover as the record of where the row came from.
@@ -547,14 +615,34 @@ One migration (schema version 24):
 | **OpenCode** | **Not carried** | Builder-only in Codev and never resumed. Named per agent. |
 | **Gemini** | **N/A** | The Gemini agent harness is retired on main and fails closed; no Gemini agent can exist. |
 
-**Selection rule (Claude Code).** The known paths are the workspace path, each `builders` row's
-`worktree`, and each directory under `<workspace>/.builders/` that is a git worktree. For each, the
-folder `~/.claude/projects/<encode(path)>` (by Codev's own encoding function) is carried whole if it
-exists. In addition, a folder whose name starts with `encode(workspace path)` followed by `-` is a
-candidate (an agent started in a subfolder); a candidate — and any hashed (over-200-character)
-name — is carried only if every transcript's recorded `cwd` lies at or under the workspace path.
-Import writes each folder under the target's `~/.claude/projects/` by the same name (the path is
-the same, so the name is the same).
+**Selection rule (Claude Code), per session.** The encoding is lossy (`/x/a.b` and `/x/a-b` share
+one folder name; `/x/ws` is a prefix of `/x/ws-other`), so a folder name alone never decides.
+
+1. *Known paths*: the workspace path, each `builders` row's `worktree`, and each directory under
+   `<workspace>/.builders/` that is a git worktree. Resume on the source accepts both
+   `encode(path)` and `encode(realpath(path))`; X3 has already refused a known path whose real path
+   differs from it, so for every exported path the two are the same folder.
+2. *Candidate folders*: `~/.claude/projects/<encode(p)>` for each known path `p` (by Codev's own
+   encoding function, shared with resume), and every folder whose name starts with
+   `encode(workspace path)` followed by `-` (agents started in a subfolder; hashed
+   over-200-character names land here too).
+3. *Sessions*: in each candidate folder, a `<session>.jsonl` travels — with its `<session>/` folder —
+   only when every record in it that carries a `cwd` names the same path, and that path is a known
+   path or lies under the workspace path. A transcript with no `cwd`, an unreadable or malformed
+   one, or one naming more than one `cwd` is **not carried** (fail closed) and counted in the output.
+4. *Other content of a folder* (for example Claude Code's per-project `memory/`) travels only when
+   the folder is `encode(p)` for a known path and every transcript in it passed step 3 for that
+   same path — the folder is then unambiguously this workspace's. Otherwise it stays, and the output
+   names it.
+
+Import writes each carried file under the target's `~/.claude/projects/` by the same folder and file
+name (the path is the same, so the name is the same).
+
+**Which harness an agent ran under.** For an architect, export reads it from the row's `cmd` with
+Codev's existing harness resolution. `builders` has no harness column and the harness is chosen at
+each spawn, so for a builder export reports what it found — `carried (N sessions)` when Claude Code
+transcripts for its worktree passed selection, otherwise `no conversation found for this worktree`
+— and records `harness: "unknown"` unless sessions were found.
 
 ### Copy state and cutover
 
@@ -665,8 +753,10 @@ behaviour.
 
 **E2E-1 (no second machine)** — two scratch environments, A and B, each with its own Tower state
 directory (`CODEV_AGENT_FARM_DIR`), home directory (so `~/.claude/projects` is scratch), Tower port
-and stub harness CLIs (Tower's existing harness-stub seam). The workspace path is one fixed scratch
-path outside the OS temp directory's test-artifact rule, or under the existing test seam for it.
+and stub harness CLIs (Tower's existing harness-stub seam). The workspace path is a fresh random
+directory under one root shared by A and B (so concurrent runs never collide), outside the OS temp
+directory's test-artifact rule or under the existing test seam for it, and real-pathed before
+expected folder names are computed (macOS's `/tmp` → `/private/tmp` would otherwise trip X3).
 
 1. In A: create a git workspace with a builder worktree, `.af-cron/` task, `codev/state/` file,
    `.env`, a `*.pem`, `node_modules/` (gitignored); register it with Tower A; write an `architect`
@@ -689,7 +779,10 @@ partial last line; a running workspace; the `/x/ws` vs `/x/ws-other` prefix pair
 `rows.json`; a stopped workspace with no builder rows says so.
 
 **Import** — crafted archives: absolute entry, `..` entry, entry through an earlier symlink, hard
-link, device file, bad checksum, unknown `formatVersion`, Windows `workspacePath`; each never-overwrite
+link, device file, bad checksum, unknown `formatVersion`, Windows `workspacePath`, `uncompressedBytes`
+not matching the entries; crafted rows, one per **Row validation** rule (unknown column, a builder
+`worktree` outside the workspace, a second `workspace_path`, an out-of-enum `status`, an oversized
+value, a `session_id` with no carried transcript); each never-overwrite
 item (I4) one at a time and all at once with `--dry-run`; address name taken; insufficient disk
 space; an injected failure after the folder is written (I6 removes exactly what was written); two
 imports of one archive at once (the second refuses at the path).
@@ -698,7 +791,10 @@ imports of one archive at once (the second refuses at the path).
 message text with and without a carried conversation (C3); `afx spawn --resume` warning on a copy
 (C4); send refusal for an imported stopped builder and unchanged behaviour for a local one (C5);
 cutover refusals (not a copy; no `--yes` off a terminal) (C6); remove of a copy deletes exactly the
-recorded conversation files (C7).
+recorded conversation folders, and remove after cutover keeps them (C7); a session-capable sibling
+architect with no carried transcript is not imported and named, while `main` is imported with a NULL
+`session_id` (C8); import refuses when a builder worktree's conversation folder already exists on the
+target (I4).
 
 **Sign-in** — signed out: Site Manager and architect not started, wording and command in each surface;
 the check flips to signed in: started within 60 s; an agent on a recorded sign-in screen is
@@ -719,6 +815,8 @@ contract; auto-selection by environment; `--no-headless`; `--name`; `--reauth`; 
 |------|-------------|--------|------------|
 | A secret travels in the archive | Medium | High | Fixed deny list, refusal (not stripping) for git-config tokens, refusal when the workspace holds a home or state directory, canary test over the decompressed bytes (X8); conversations named as sensitive. |
 | A crafted archive writes outside the workspace | Low | High | Every entry validated before any write; no absolute, `..`, hard-link, device or through-symlink entries (I2); crafted-archive tests. |
+| A crafted `rows.json` points Tower at paths outside the workspace or injects bad state | Low | High | **Row validation** (I2a): exact columns, types, sizes, enums, containment, recomputed derived values. |
+| Another path's conversations travel because Claude Code's folder names collide | Low | Medium | Per-session selection by recorded `cwd`, fail-closed on missing or mixed `cwd` (X5). |
 | Two live architects of one name go unnoticed | Medium | Medium | Copy labels in every surface (C1), first message (C3), cutover ruled by the owner (Q2). |
 | Crons fire on both machines | High without the hold | High | Cron hold keyed on copy state, written in the same transaction as the workspace row (C2). |
 | Session-scoped tasks fire once before the first message is read | Low | Low–Medium | Message queued before start; the message and import output say so; the mechanism is the harness's. |
