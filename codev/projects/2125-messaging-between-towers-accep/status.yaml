@@ -1,7 +1,7 @@
 id: '2125'
 title: messaging-between-towers-accep
 protocol: spir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -17,7 +17,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T19:04:47.480Z'
-updated_at: '2026-12-08T19:44:32.472Z'
+updated_at: '2026-12-08T19:44:35.330Z'
+context_refreshes:
+  - boundary: enter:plan
+    at: '2026-12-08T19:44:35.329Z'
