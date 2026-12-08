@@ -442,7 +442,10 @@ function readStatementFields(object: Record<string, unknown>): PeerStatement | n
   return statement as unknown as PeerStatement;
 }
 
-/** The roles this Tower knows in a list: absent reads as none, and unknown names are ignored. */
+/**
+ * The roles this Tower knows in a list: absent reads as none, and unknown names are ignored. One
+ * role is known today (`PeerRole`); a second one changes this and the one-coordinator count together.
+ */
 function knownRoles(roles: readonly string[] | undefined): PeerRole[] {
   return roles?.includes(PEER_COORDINATOR_ROLE) ? [PEER_COORDINATOR_ROLE] : [];
 }

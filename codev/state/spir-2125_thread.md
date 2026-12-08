@@ -82,3 +82,6 @@
   a second coordinator is `bad-listing`. 25 new statement vectors + 17 `listingCases`, generated in a
   scratch script with node:crypto and cross-checked in Python (0 problems). Stand-in gains
   `designation`, `setCoordinator(account, towerId|null)`, `setDesignation`, `rolesOf`.
+- Vectors commit 5b8842a8d pushed and its hash sent to the architect (the service side builds
+  against it). Phase 1 review: codex COMMENT, claude APPROVE; only notes (a doc comment, the plan's
+  constant name, a comment on `knownRoles`). The vectors file did not change, so no new hash.

@@ -120,7 +120,10 @@ export interface PeerListing {
 // Spec 2125: roles on the account, in the statement (C-4) and the listing (C-5).
 // ---------------------------------------------------------------------------
 
-/** The one role a Tower acts on: the Tower the account's owner named to run the account. */
+/**
+ * The one role a Tower acts on: the account's coordinator. The service decides which Tower holds it
+ * (C-2: set only in the owner's signed-in session), at most one per account (C-1).
+ */
 export const PEER_COORDINATOR_ROLE = 'coordinator';
 /** The roles a Tower knows. Any other name fits the rule and is ignored. */
 export type PeerRole = typeof PEER_COORDINATOR_ROLE;

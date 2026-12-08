@@ -116,7 +116,7 @@ at this commit.
 - `packages/types/src/peer-wire.ts`:
   - `PeerStatement.fromTowerRoles?: string[]`.
   - `PeerListing.self.roles?` and `PeerListingTower.roles?: string[]`.
-  - `PEER_ROLE_PATTERN` (`^[a-z][a-z0-9-]{0,31}$`), `PEER_MAX_ROLES = 8`, and
+  - `PEER_ROLE_NAME_PATTERN` (`^[a-z][a-z0-9-]{0,31}$`), `PEER_MAX_ROLES = 8`, and
     `PEER_COORDINATOR_ROLE = 'coordinator'`.
 - `packages/types/src/index.ts`: re-export the new names.
 - `packages/codev/src/agent-farm/peer/contract.ts`:
