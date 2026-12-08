@@ -1,7 +1,7 @@
 id: '2122'
 title: experiment-a-wrapper-around-th
 protocol: experiment
-phase: execute
+phase: analyze
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T18:42:03.008Z'
-updated_at: '2026-12-08T19:44:45.396Z'
+updated_at: '2026-12-08T19:44:54.402Z'
