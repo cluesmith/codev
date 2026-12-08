@@ -9,6 +9,7 @@
 
 import type Database from 'better-sqlite3';
 import type { WorkspaceCopyOf } from '@cluesmith/codev-types';
+import { countHeld } from '../../db/mailbox.js';
 import { workspaceCopyOf } from '../../state.js';
 import { DEFAULT_ARCHITECT_NAME } from '../../utils/architect-name.js';
 import { detectHarnessFromCommand, getBuiltinHarness } from '../../utils/harness.js';
@@ -135,10 +136,11 @@ export function readExportRows(db: Database.Database, workspacePath: string, opt
     const cronTasks = db
       .prepare(`SELECT ${EXPORT_COLUMNS.cron_tasks.join(', ')} FROM cron_tasks WHERE workspace_path = ? ORDER BY task_name`)
       .all(workspacePath) as ExportCronTask[];
-    const held = db
-      .prepare("SELECT COUNT(*) AS n FROM mailbox WHERE workspace_path = ? AND status = 'held'")
-      .get(workspacePath) as { n: number };
-    return { known, architects, builders, cronTasks, heldMail: held.n, copyOf: workspaceCopyOf(workspacePath, db) };
+    return {
+      known, architects, builders, cronTasks,
+      heldMail: countHeld(db, workspacePath),
+      copyOf: workspaceCopyOf(workspacePath, db),
+    };
   });
   const { known, architects, builders, cronTasks, heldMail, copyOf } = read.deferred();
 

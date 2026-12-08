@@ -169,3 +169,5 @@
     pattern is an `ExcludePatternError`.
 - Fixed in place: Phase 2's `spec-2104-archive.test.ts` used `'/tmp'` as crafted link targets,
   which fails `scripts/tmp-residue-check.mjs` (the CI unit job). Renamed to `'/outside'`.
+- First `porch done` failed one test: `peer-storage-migration.test.ts` allows mailbox SQL only in
+  `db/mailbox.ts`. The held-mail count is now `countHeld(db, scope)` there; `rows.ts` calls it.

@@ -632,6 +632,17 @@ export function heldSummaryForWorkspace(
 }
 
 /**
+ * Every held row in this scope, held for release included: the mail that stays on this
+ * machine when the workspace is exported (Spec 2104). Counts only, never bodies.
+ */
+export function countHeld(db: Database.Database, scope: MailScope): number {
+  const row = db
+    .prepare(`SELECT COUNT(*) AS n FROM mailbox WHERE ${SCOPE_MATCH} AND status = 'held'`)
+    .get(scope) as { n: number };
+  return row.n;
+}
+
+/**
  * Rows held for release for recipients in this workspace (Spec 1967): mail from another Tower
  * that waits for a human's `afx inbox release`. Counted apart from {@link heldSummaryForWorkspace},
  * which counts mail waiting for a local agent. Counts only, never bodies.
