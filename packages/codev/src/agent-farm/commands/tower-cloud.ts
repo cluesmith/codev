@@ -19,6 +19,7 @@ import {
   type CloudConfig,
 } from '../lib/cloud-config.js';
 import { redeemToken, type RedeemResult } from '../lib/token-exchange.js';
+import { noBrowserReason, towerNameProblem, startDeviceSignIn, pollDeviceToken } from '../lib/device-sign-in.js';
 import { getTowerClient, type TowerTunnelStatus } from '../lib/tower-client.js';
 import { prompt, confirm } from '../../lib/cli-prompts.js';
 
@@ -56,6 +57,13 @@ export interface TowerRegisterOptions {
   claim?: boolean;
   serviceUrl?: string;
   port?: number;
+  /**
+   * true: device sign-in, a code entered on any device (Issue #2108). false: the
+   * browser flow. Unset: device sign-in when no browser can be opened here.
+   */
+  headless?: boolean;
+  /** The tower name to register; skips the name prompt. */
+  name?: string;
 }
 
 /**
@@ -63,16 +71,23 @@ export interface TowerRegisterOptions {
  *
  * Flow:
  * 1. Check existing registration
- * 2. Start ephemeral HTTP server for browser callback
- * 3. Open browser to codevos.ai registration page
- * 4. Wait for callback (2 min timeout), fallback to manual token paste
- * 5. Prompt for tower name (skip on --reauth)
- * 6. Exchange token for API key
- * 7. Write cloud-config.json
- * 8. Signal tower daemon if running
+ * 2. Get a registration token: by device sign-in (--headless, or when no browser
+ *    can be opened here), else by the browser flow: an ephemeral callback server,
+ *    the browser opened on the registration page, and a 2 minute wait for the
+ *    callback before falling back to a pasted token
+ * 3. Resolve the tower name (--name, the saved one on --reauth, else a prompt);
+ *    device sign-in needs it before step 2
+ * 4. Exchange token for API key
+ * 5. Write cloud-config.json
+ * 6. Signal tower daemon if running
  */
 export async function towerRegister(options: TowerRegisterOptions = {}): Promise<void> {
   const existing = readCloudConfig();
+
+  if (options.name !== undefined) {
+    const problem = towerNameProblem(options.name);
+    if (problem) fatal(`${problem} Pass a name of 1 to 64 characters to --name.`);
+  }
 
   // Check existing registration (a deregistered one is dead — nothing to confirm)
   if (existing && !options.reauth && !existing.deregistered_at) {
@@ -93,50 +108,35 @@ export async function towerRegister(options: TowerRegisterOptions = {}): Promise
   const rawUrl = options.serviceUrl || process.env.CODEVOS_URL || existing?.server_url || DEFAULT_CLOUD_URL;
   const serverUrl = rawUrl.replace(/^http:\/\/(?!localhost)/, 'https://');
 
-  // Start ephemeral callback server
-  const callbackServer = await startCallbackServer();
-  const callbackUrl = `http://localhost:${callbackServer.port}/callback`;
+  const noBrowser = options.headless === undefined ? noBrowserReason() : null;
+  let towerName: string | null = null;
+  let token: string | null = null;
+  let pasteAtOnce = false;
 
-  const callbackParam = `callback=${encodeURIComponent(callbackUrl)}`;
-  const browserUrl = options.reauth
-    ? `${serverUrl}/towers/register?reauth=true&${callbackParam}`
-    : `${serverUrl}/towers/register?${callbackParam}`;
+  if (options.headless ?? noBrowser !== null) {
+    if (noBrowser) {
+      logger.info(`No browser can be opened here (${noBrowser}): signing in with a code. Use --no-headless for the browser flow.`);
+    }
+    towerName = await resolveTowerName(options, existing);
+    const problem = towerNameProblem(towerName);
+    if (problem) fatal(problem);
 
-  logger.info('Opening browser for authentication...');
-  logger.kv('URL', browserUrl);
-
-  try {
-    await openBrowser(browserUrl);
-  } catch {
-    logger.warn('Could not open browser automatically.');
-    logger.info(`Open this URL manually: ${browserUrl}`);
-  }
-
-  logger.info('Waiting for authentication (2 minute timeout)...');
-
-  // Wait for callback or timeout
-  let token = await callbackServer.waitForToken(CALLBACK_TIMEOUT_MS);
-
-  if (!token) {
-    // Fallback: manual token paste
-    logger.warn('Browser callback timed out.');
-    token = await prompt('Paste registration token from browser');
-
+    token = await signInWithCode(serverUrl, towerName);
+    if (!token && options.headless) {
+      fatal(`${serverUrl} does not offer device sign-in yet. Run 'afx tower connect' without --headless for the browser flow: ` +
+        'open the link it prints on any device, and if the page it ends on does not load, ' +
+        'paste the token from that page\'s address bar at the prompt.');
+    }
     if (!token) {
-      fatal('No token provided. Registration cancelled.');
+      logger.warn(`${serverUrl} does not offer device sign-in yet: using the browser flow. ` +
+        'Open the link below on any device; if the page it ends on does not load, ' +
+        'paste the token from that page\'s address bar at the prompt.');
+      pasteAtOnce = true;
     }
   }
 
-  // Prompt for tower name (skip on reauth)
-  let towerName: string;
-  if (options.reauth && existing) {
-    towerName = existing.display_name ?? existing.tower_name;
-    logger.kv('Tower name', towerName);
-  } else {
-    const defaultName = hostname().toLowerCase().replace(/[^a-z0-9-]/g, '-');
-    towerName = await prompt('Tower name', defaultName);
-    if (!towerName) towerName = defaultName;
-  }
+  token ??= await browserSignIn(serverUrl, options.reauth, pasteAtOnce);
+  towerName ??= await resolveTowerName(options, existing);
 
   // Exchange token for API key
   logger.info('Exchanging token...');
@@ -173,6 +173,91 @@ export async function towerRegister(options: TowerRegisterOptions = {}): Promise
   logger.kv('Tower ID', towerId);
   logger.kv('API Key', maskApiKey(apiKey));
   logger.kv('Access URL', accessUrl);
+}
+
+/**
+ * The name to register: the saved one on --reauth, else --name, else a prompt
+ * defaulting to the hostname.
+ */
+async function resolveTowerName(options: TowerRegisterOptions, existing: CloudConfig | null): Promise<string> {
+  if (options.reauth && existing) {
+    const saved = existing.display_name ?? existing.tower_name;
+    logger.kv('Tower name', saved);
+    return saved;
+  }
+  if (options.name !== undefined) return options.name.trim();
+  const defaultName = hostname().toLowerCase().replace(/[^a-z0-9-]/g, '-');
+  return (await prompt('Tower name', defaultName)) || defaultName;
+}
+
+/**
+ * Device sign-in (Issue #2108): show a code to enter on any device and poll
+ * until it is approved. Resolves the registration token, or null when the
+ * service does not offer device sign-in.
+ */
+async function signInWithCode(serverUrl: string, towerName: string): Promise<string | null> {
+  try {
+    const auth = await startDeviceSignIn(serverUrl, towerName);
+    if (!auth) return null;
+    logger.info(`Open ${auth.verificationUri} on any device and enter the code: ${auth.userCode}`);
+    logger.info(`Or open: ${auth.verificationUriComplete}`);
+    logger.info('Waiting for approval...');
+    return await pollDeviceToken(serverUrl, auth);
+  } catch (err) {
+    fatal((err as Error).message);
+  }
+}
+
+/**
+ * The browser flow: open the registration page and take the token from its
+ * callback, or from a paste. The paste prompt comes after a 2 minute wait for
+ * the callback, or at once when the browser is probably on another device.
+ */
+async function browserSignIn(serverUrl: string, reauth: boolean | undefined, pasteAtOnce: boolean): Promise<string> {
+  const callbackServer = await startCallbackServer();
+  const callbackUrl = `http://localhost:${callbackServer.port}/callback`;
+
+  const callbackParam = `callback=${encodeURIComponent(callbackUrl)}`;
+  const browserUrl = reauth
+    ? `${serverUrl}/towers/register?reauth=true&${callbackParam}`
+    : `${serverUrl}/towers/register?${callbackParam}`;
+
+  logger.info('Opening browser for authentication...');
+  logger.kv('URL', browserUrl);
+
+  try {
+    await openBrowser(browserUrl);
+  } catch {
+    logger.warn('Could not open browser automatically.');
+    logger.info(`Open this URL manually: ${browserUrl}`);
+  }
+
+  if (pasteAtOnce) {
+    // Whichever comes first: the callback, or the pasted token.
+    const settled = new AbortController();
+    const pasted = prompt('Paste registration token from browser', undefined, { signal: settled.signal });
+    const called = callbackServer.waitForToken(CALLBACK_TIMEOUT_MS, settled.signal);
+    const token = await Promise.race([pasted, called.then((t) => t ?? pasted)]);
+    settled.abort();
+    if (!token) fatal('No token provided. Registration cancelled.');
+    return token;
+  }
+
+  logger.info('Waiting for authentication (2 minute timeout)...');
+
+  // Wait for callback or timeout
+  let token = await callbackServer.waitForToken(CALLBACK_TIMEOUT_MS);
+
+  if (!token) {
+    // Fallback: manual token paste
+    logger.warn('Browser callback timed out.');
+    token = await prompt('Paste registration token from browser');
+
+    if (!token) {
+      fatal('No token provided. Registration cancelled.');
+    }
+  }
+  return token;
 }
 
 /**
@@ -282,7 +367,8 @@ function formatUptime(ms: number): string {
 
 interface CallbackServer {
   port: number;
-  waitForToken(timeoutMs: number): Promise<string | null>;
+  /** The callback's token; null on timeout or once `signal` aborts. Closes the server. */
+  waitForToken(timeoutMs: number, signal?: AbortSignal): Promise<string | null>;
   close(): void;
 }
 
@@ -314,20 +400,22 @@ function startCallbackServer(): Promise<CallbackServer> {
 
       resolve({
         port: addr.port,
-        waitForToken(timeoutMs: number): Promise<string | null> {
+        waitForToken(timeoutMs: number, signal?: AbortSignal): Promise<string | null> {
           return new Promise((r) => {
-            tokenResolve = (token) => {
+            let done = false;
+            const finish = (token: string | null) => {
+              if (done) return;
+              done = true;
+              tokenResolve = null;
+              clearTimeout(timer);
+              signal?.removeEventListener('abort', abandon);
               server.close();
               r(token);
             };
-
-            setTimeout(() => {
-              if (tokenResolve) {
-                tokenResolve = null;
-                server.close();
-                r(null);
-              }
-            }, timeoutMs);
+            const abandon = () => finish(null);
+            const timer = setTimeout(abandon, timeoutMs);
+            signal?.addEventListener('abort', abandon, { once: true });
+            tokenResolve = finish;
           });
         },
         close() {

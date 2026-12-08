@@ -10,9 +10,14 @@ import * as readline from 'node:readline';
  * Prompt user for text input
  * @param question - The question to display
  * @param defaultValue - Optional default value shown in brackets
+ * @param options.signal - Withdraws the question: the prompt closes and resolves ''
  * @returns The user's input or the default value
  */
-export async function prompt(question: string, defaultValue?: string): Promise<string> {
+export async function prompt(
+  question: string,
+  defaultValue?: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<string> {
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
@@ -20,7 +25,14 @@ export async function prompt(question: string, defaultValue?: string): Promise<s
 
   return new Promise((resolve) => {
     const promptText = defaultValue ? `${question} [${defaultValue}]: ` : `${question}: `;
+    const withdraw = () => {
+      rl.close();
+      process.stdout.write('\n');
+      resolve('');
+    };
+    options.signal?.addEventListener('abort', withdraw, { once: true });
     rl.question(promptText, (answer) => {
+      options.signal?.removeEventListener('abort', withdraw);
       rl.close();
       resolve(answer.trim() || defaultValue || '');
     });

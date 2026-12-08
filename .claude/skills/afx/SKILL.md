@@ -446,6 +446,7 @@ afx tower status                # Daemon and cloud connection; this Tower's name
 afx tower connect               # Connect to Codev Cloud
 afx tower connect --service <url>   # To a cloud other than the default
 afx tower connect --claim       # Re-register, taking the name back from your disconnected tower
+afx tower connect --headless    # Sign in with a code entered on any device (default over SSH / no display)
 afx tower disconnect            # Disconnect from Codev Cloud
 ```
 

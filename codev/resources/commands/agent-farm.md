@@ -1546,6 +1546,9 @@ afx tower register [options]
 **Options:**
 - `--reauth` - Re-authenticate without changing tower name
 - `--claim` - Take the name back from a disconnected tower you own, instead of registering as `<name>-2`
+- `--headless` - Sign in with a code entered on any device (Issue #2108). The default when no browser can be opened here: an SSH session (`SSH_CONNECTION` or `SSH_TTY` set), or Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY`
+- `--no-headless` - Use the browser flow even when no browser seems available
+- `--name <name>` - Tower name to register (1 to 64 characters), instead of being asked; not with `--reauth`, which keeps the saved name
 - `-p, --port <port>` - Tower port to signal after registration (default: `CODEV_TOWER_PORT`, else 4100)
 
 **Description:**
@@ -1553,6 +1556,8 @@ afx tower register [options]
 Opens a browser to codevos.ai for authentication, then exchanges the token for an API key. If the browser callback times out, falls back to manual token paste. Writes credentials to `~/.agent-farm/cloud-config.json` and signals the running tower daemon to connect.
 
 The cloud owns the tower's routing name (its slug, as in `/t/<slug>/`). When the requested name is taken it registers the tower as `<name>-2` and Tower stores and advertises that slug; the success message says so. With `--claim`, a name held by another of your towers that is not connected is taken over instead. A rename made in the cloud UI reaches Tower the next time the tunnel reconnects.
+
+**Headless machines (`--headless`):** the CLI prints a link and a code (`Open <link> on any device and enter the code: XXXX-XXXX`), the person enters the code on Codev Cloud from any device and approves, and the CLI polls until then and registers as usual. If the cloud does not offer device sign-in yet, `--headless` stops and says so; when headless was only chosen because no browser could be opened, the CLI says so and runs the browser flow with its paste prompt shown at once: open the link on any device and paste the token from the address bar of the page it ends on.
 
 **Examples:**
 
@@ -1565,6 +1570,9 @@ afx tower register --reauth
 
 # Re-register a machine and take its old name back from a stale, disconnected row
 afx tower connect --claim
+
+# Connect a headless machine: enter the printed code on any device
+afx tower connect --headless --name lab-box
 
 # Register and signal tower on custom port
 afx tower register -p 4300
