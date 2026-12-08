@@ -23,10 +23,10 @@ plan_phases:
     status: complete
   - id: copy_labels_cutover
     title: Copy labels, cron hold and cutover
-    status: in_progress
+    status: complete
   - id: copy_edges
     title: Send refusal, resume warning and removal of a copy
-    status: pending
+    status: in_progress
   - id: trust_offer
     title: Trust offer at import and at workspace start
     status: pending
@@ -39,7 +39,7 @@ plan_phases:
   - id: whole_move_e2e_docs
     title: Whole-move scenario, Windows check and docs
     status: pending
-current_plan_phase: copy_labels_cutover
+current_plan_phase: copy_edges
 gates:
   spec-approval:
     status: approved
@@ -56,10 +56,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-08T21:04:42.488Z'
+updated_at: '2026-12-08T21:04:56.733Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-08T11:18:42.447Z'
@@ -82,3 +82,5 @@ context_refreshes:
   - boundary: plan-phase:copy_labels_cutover
     at: '2026-12-08T20:03:54.807Z'
     acknowledged_at: '2026-12-08T20:05:13.272Z'
+  - boundary: plan-phase:copy_edges
+    at: '2026-12-08T21:04:56.733Z'
