@@ -32,6 +32,7 @@ import {
   KEY_REFUSED,
   NOT_CONNECTED,
   TIME_REPORT_ABSENT_WAIT_MS,
+  TIME_REPORT_CALL_TIMEOUT_MS,
   TIME_REPORT_MAX_ROWS,
   TIME_REPORT_PASS_DELAY_MS,
   TimeReporter,
@@ -83,10 +84,19 @@ describe('Issue #2113 — TimeReporter', () => {
   let replies: Array<Reply | ((call: Call) => Reply)>;
   let logs: string[];
   let timers: Array<{ fn: () => void; ms: number; unref: ReturnType<typeof vi.fn> }>;
+  let hangingFetch: boolean;
+  let markFails: boolean;
 
   function reporter(): TimeReporter {
+    const store = sqliteTimeReportStore(() => db);
     return new TimeReporter({
-      store: sqliteTimeReportStore(() => db),
+      store: {
+        ...store,
+        mark: (rows, sentAt) => {
+          if (markFails) throw new Error('attempt to write a readonly database');
+          store.mark(rows, sentAt);
+        },
+      },
       settings: () => {
         if (settings instanceof Error) throw settings;
         return settings;
@@ -102,6 +112,10 @@ describe('Issue #2113 — TimeReporter', () => {
       },
       clearTimer: () => {},
       fetch: async (url, init) => {
+        if (hangingFetch) {
+          // No answer until the call's timeout aborts it.
+          return new Promise<Response>((_, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+        }
         const headers = init.headers as Record<string, string>;
         const call: Call = { url, headers, rows: (JSON.parse(init.body as string) as { rows: Call['rows'] }).rows };
         calls.push(call);
@@ -135,6 +149,8 @@ describe('Issue #2113 — TimeReporter', () => {
     replies = [];
     logs = [];
     timers = [];
+    hangingFetch = false;
+    markFails = false;
   });
 
   afterEach(() => {
@@ -202,9 +218,19 @@ describe('Issue #2113 — TimeReporter', () => {
     names = namesFrom({ '/x/alpha': 'alpha' });
     insert(ago(1), ALPHA, 2);
     insert(ago(1), '/x/alpha', 5);
-    await reporter().pass();
+    const r = reporter();
+    await r.pass();
     expect(sentRows()).toEqual([{ blockStart: ago(1), workspace: 'alpha', inputs: 7 }]);
     expect(marks().map((row) => (row as { sentAt: number | null }).sentAt)).toEqual([T0, T0]);
+
+    // One of them changes: the resend carries the whole sum, since the service keeps the later row.
+    const store = sqliteOwnerInputStore(() => db);
+    store.write([{ blockStart: ago(1), counts: new Map([[ALPHA, 3], ['/x/alpha', 5]]) }], { before: T0 - OWNER_INPUT_RETENTION_MS, keepUnsentSince: null });
+    clock += 1000;
+    await r.pass();
+    expect(calls[1].rows).toEqual([{ blockStart: ago(1), workspace: 'alpha', inputs: 8 }]);
+    expect(marks().map((row) => (row as { sentAt: number | null }).sentAt)).toEqual([T0 + 1000, T0]);
+    expect(r.status()?.owedBlocks).toBe(0);
   });
 
   it('never sends a listed workspace, by its address name or its directory name', async () => {
@@ -312,6 +338,21 @@ describe('Issue #2113 — TimeReporter', () => {
     expect(r.status()).toMatchObject({ owedBlocks: 0, problem: null });
   });
 
+  it('a pass that stops for another reason breaks the run of future refusals', async () => {
+    insert(ago(1), ALPHA, 2);
+    const future: Reply = { status: 400, body: { error: 'bad-row', index: 0, reason: 'future' } };
+    const r = reporter();
+    for (let pass = 1; pass < CLOCK_AHEAD_PASSES; pass++) {
+      replies = [future];
+      await r.pass();
+    }
+    replies = ['no-answer'];
+    await r.pass();
+    replies = [future];
+    await r.pass();
+    expect(r.status()?.problem).toBeNull();
+  });
+
   it('400 malformed: logs it, and sends nothing more until Tower starts again', async () => {
     insert(ago(1), ALPHA, 1);
     replies = [{ status: 400, body: { error: 'malformed' } }];
@@ -413,6 +454,50 @@ describe('Issue #2113 — TimeReporter', () => {
     expect(calls).toHaveLength(4);
   });
 
+  it('a call with no answer within its timeout is aborted, and nothing is marked', async () => {
+    insert(ago(1), ALPHA, 1);
+    hangingFetch = true;
+    const r = reporter();
+    const pass = r.pass();
+    const timeout = timers.find((timer) => timer.ms === TIME_REPORT_CALL_TIMEOUT_MS);
+    expect(timeout?.unref).toHaveBeenCalled();
+    timeout!.fn();
+    await pass;
+    expect(r.status()?.problem).toBe('no answer from Codev Cloud: it did not answer in time');
+    expect(marks()).toMatchObject([{ sentAt: null }]);
+  });
+
+  it('a sent mark that cannot be saved stops the pass and says why; the rows are sent again later', async () => {
+    insert(ago(1), ALPHA, 1);
+    markFails = true;
+    const r = reporter();
+    await r.pass();
+    expect(r.status()).toMatchObject({ owedBlocks: 1, problem: 'the sent mark could not be saved: attempt to write a readonly database' });
+    markFails = false;
+    await r.pass();
+    expect(calls).toHaveLength(2);
+    expect(r.status()).toMatchObject({ owedBlocks: 0, problem: null });
+  });
+
+  it('a 413 on a single row marks nothing and tries again at the next pass', async () => {
+    insert(ago(1), ALPHA, 1);
+    replies = [{ status: 413, body: { error: 'too-large' } }];
+    const r = reporter();
+    await r.pass();
+    expect(r.status()).toMatchObject({ owedBlocks: 1, problem: 'Codev Cloud answered HTTP 413' });
+    await r.pass();
+    expect(r.status()).toMatchObject({ owedBlocks: 0, problem: null });
+  });
+
+  it('a server address that is not a URL: no call, and the status says why', async () => {
+    insert(ago(1), ALPHA, 1);
+    connection = { ...CONNECTION, serverUrl: 'not a url' };
+    const r = reporter();
+    await r.pass();
+    expect(calls).toEqual([]);
+    expect(r.status()?.problem).toMatch(/server_url is not a URL/);
+  });
+
   it('calls no cloud over plain http but a loopback one', async () => {
     insert(ago(1), ALPHA, 1);
     connection = { ...CONNECTION, serverUrl: 'http://cloud.example.test' };
@@ -460,6 +545,17 @@ describe('Issue #2113 — TimeReporter', () => {
     expect(retryAfterMs(new Date(T0 + 30_000).toUTCString(), T0)).toBe(30_000);
     expect(retryAfterMs('soon', T0)).toBeNull();
     expect(retryAfterMs(null, T0)).toBeNull();
+    // A wait no Date can hold is unreadable, so the status can always say when the next try is.
+    expect(retryAfterMs('9'.repeat(400), T0)).toBeNull();
+    expect(retryAfterMs('9000000000000', T0)).toBeNull();
+  });
+
+  it('a 429 whose Retry-After is out of range waits one block, and the status still reads', async () => {
+    insert(ago(1), ALPHA, 1);
+    replies = [{ status: 429, retryAfter: '9'.repeat(400) }];
+    const r = reporter();
+    await r.pass();
+    expect(r.status()).toMatchObject({ owedBlocks: 1, nextTryAt: new Date(T0 + B).toISOString() });
   });
 });
 

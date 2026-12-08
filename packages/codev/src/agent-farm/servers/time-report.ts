@@ -22,11 +22,13 @@
  * - 400 `{ error: "bad-row", index, reason }`: nothing of the call was stored. `too-old`: the row is
  *   dropped (marked refused); `future`: it is kept for a later pass; `malformed`, `off-grid`: a
  *   defect here, so it is marked refused and logged. The rest is sent again, never the same call.
- *   Refusals as `future` on several passes in a row say this Tower's clock runs ahead.
+ *   Refusals as `future` on several passes in a row say this Tower's clock runs ahead. Each refusal
+ *   costs a call, so a call whose rows are all refused takes one call per row, once (a 429 then
+ *   spaces them).
  * - 400 `{ error: "malformed" }` (or a 400 this Tower cannot read): a defect here. Logged; nothing is
  *   sent until Tower starts again.
  * - 401: the key is refused. Nothing is sent until the connection to the service changes.
- * - 413: smaller calls.
+ * - 413: the call is split in halves until it fits; the next pass starts at 500 again.
  * - 429, 503: no call before its Retry-After (a block when it has none); then what is owed is sent.
  * - 404: the service does not take reports yet. Nothing is lost; no call for an hour. Logged once.
  *
@@ -94,9 +96,18 @@ export interface WorkspaceNames {
   directoryName: string;
 }
 
+/** A row of the record with its sent mark: null unsent, 0 refused for good, else when it was accepted. */
+export interface MarkedRow extends InputBlockRow {
+  sentAt: number | null;
+}
+
 export interface TimeReportStore {
-  /** Rows with input of blocks in [since, before), with no sent mark. */
-  readUnsent(since: number, before: number): InputBlockRow[];
+  /**
+   * The rows with input of every block in [since, before) that has an unsent one, sent rows
+   * included: two workspaces with one address name are one row on the wire, so a resend must carry
+   * the whole sum.
+   */
+  readOwed(since: number, before: number): MarkedRow[];
   /** Mark each row that still has the count sent: when it was accepted (epoch ms), or 0, refused for good. */
   mark(rows: readonly InputBlockRow[], sentAt: number): void;
   /** When the service last accepted a row the record still holds; null for none. */
@@ -107,15 +118,20 @@ interface StoredRow {
   block_start: number;
   workspace_path: string | null;
   inputs: number;
+  sent_at: number | null;
 }
 
 export function sqliteTimeReportStore(db: () => Database.Database): TimeReportStore {
   return {
-    readUnsent(since, before) {
+    readOwed(since, before) {
       return (db()
-        .prepare('SELECT block_start, workspace_path, inputs FROM owner_input_blocks WHERE sent_at IS NULL AND inputs > 0 AND block_start >= ? AND block_start < ?')
-        .all(since, before) as StoredRow[])
-        .map((row) => ({ blockStart: row.block_start, workspacePath: row.workspace_path, inputs: row.inputs }));
+        .prepare(
+          `SELECT block_start, workspace_path, inputs, sent_at FROM owner_input_blocks
+           WHERE inputs > 0 AND block_start >= ? AND block_start < ? AND block_start IN (
+             SELECT block_start FROM owner_input_blocks WHERE sent_at IS NULL AND inputs > 0 AND block_start >= ? AND block_start < ?)`,
+        )
+        .all(since, before, since, before) as StoredRow[])
+        .map((row) => ({ blockStart: row.block_start, workspacePath: row.workspace_path, inputs: row.inputs, sentAt: row.sent_at }));
     },
     mark(rows, sentAt) {
       const handle = db();
@@ -148,46 +164,62 @@ function sendableName(name: string): boolean {
 }
 
 /**
- * What is owed: the unsent rows, summed per (block, address name), with the rows each stands for,
- * leaving out listed workspaces; and the blocks whose rows wait for an address name.
+ * What is owed: per (block, address name), the sum of its rows, for each with an unsent row, with
+ * the rows it stands for; leaving out listed workspaces and rows refused for good. And the blocks
+ * whose unsent rows wait for an address name.
  */
 export function owedRows(
-  unsent: readonly InputBlockRow[],
+  rows: readonly MarkedRow[],
   exclude: ReadonlySet<string>,
   namesOf: (workspacePath: string) => WorkspaceNames,
 ): { sendable: OwedRow[]; waiting: Set<number> } {
   const names = new Map<string, WorkspaceNames>();
-  const byKey = new Map<string, OwedRow>();
+  const byKey = new Map<string, OwedRow & { unsent: boolean }>();
   const waiting = new Set<number>();
-  for (const row of unsent) {
+  for (const row of rows) {
+    if (row.sentAt === REFUSED) continue;
     let workspace: string | null = null;
     if (row.workspacePath !== null) {
       let own = names.get(row.workspacePath);
       if (own === undefined) names.set(row.workspacePath, (own = namesOf(row.workspacePath)));
       if (exclude.has(own.directoryName) || (own.addressName !== null && exclude.has(own.addressName))) continue;
       if (own.addressName === null || !sendableName(own.addressName)) {
-        waiting.add(row.blockStart);
+        if (row.sentAt === null) waiting.add(row.blockStart);
         continue;
       }
       workspace = own.addressName;
     }
     const key = JSON.stringify([row.blockStart, workspace]);
-    const owed = byKey.get(key) ?? { blockStart: row.blockStart, workspace, inputs: 0, rows: [] };
+    const owed = byKey.get(key) ?? { blockStart: row.blockStart, workspace, inputs: 0, rows: [], unsent: false };
     owed.inputs += row.inputs;
-    owed.rows.push(row);
+    owed.rows.push({ blockStart: row.blockStart, workspacePath: row.workspacePath, inputs: row.inputs });
+    owed.unsent ||= row.sentAt === null;
     byKey.set(key, owed);
   }
-  const sendable = [...byKey.values()].sort((a, b) => a.blockStart - b.blockStart);
+  const sendable = [...byKey.values()]
+    .filter((owed) => owed.unsent)
+    .map(({ unsent: _unsent, ...owed }) => owed)
+    .sort((a, b) => a.blockStart - b.blockStart);
   return { sendable, waiting };
 }
 
-/** Retry-After as seconds or an HTTP date, in ms from `now`; null when absent or unreadable. */
+/** The latest time a Date can hold (epoch ms). */
+const MAX_DATE_MS = 8.64e15;
+
+/**
+ * Retry-After as seconds or an HTTP date, in ms from `now`; null when absent or unreadable, which
+ * includes a wait past the latest time a Date can hold.
+ */
 export function retryAfterMs(value: string | null, now: number): number | null {
   if (value === null) return null;
   const trimmed = value.trim();
-  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
-  const date = Date.parse(trimmed);
-  return Number.isNaN(date) ? null : Math.max(0, date - now);
+  let ms: number | null = null;
+  if (/^\d+$/.test(trimmed)) ms = Number(trimmed) * 1000;
+  else {
+    const date = Date.parse(trimmed);
+    if (!Number.isNaN(date)) ms = Math.max(0, date - now);
+  }
+  return ms !== null && Number.isFinite(ms) && now + ms <= MAX_DATE_MS ? ms : null;
 }
 
 interface Timer {
@@ -315,8 +347,8 @@ export class TimeReporter {
   }
 
   private owed(settings: TimeReportSettings, now: number): { sendable: OwedRow[]; waiting: Set<number> } {
-    const unsent = this.deps.store.readUnsent(now - OWNER_INPUT_UNSENT_RETENTION_MS, blockStartOf(now));
-    return owedRows(unsent, settings.exclude, this.deps.namer());
+    const rows = this.deps.store.readOwed(now - OWNER_INPUT_UNSENT_RETENTION_MS, blockStartOf(now));
+    return owedRows(rows, settings.exclude, this.deps.namer());
   }
 
   private async run(): Promise<void> {
@@ -349,7 +381,14 @@ export class TimeReporter {
       this.halt = null;
     }
     if (now < this.notBefore) return;
-    if (!isSecureCloud(connection.serverUrl)) {
+    let secure: boolean;
+    try {
+      secure = isSecureCloud(connection.serverUrl);
+    } catch (err) {
+      this.note((err as Error).message, true);
+      return;
+    }
+    if (!secure) {
       this.note(INSECURE, true);
       return;
     }
@@ -366,7 +405,8 @@ export class TimeReporter {
       const result = await this.send(connection, owed.sendable.slice(i, i + TIME_REPORT_MAX_ROWS));
       future ||= result.future;
       if (result.stop !== null) {
-        this.futureStreak = future ? this.futureStreak + 1 : this.futureStreak;
+        // Only passes in a row that each saw a row refused as `future` make the streak.
+        this.futureStreak = future ? this.futureStreak + 1 : 0;
         this.stopped(result.stop, connection);
         return;
       }
@@ -497,7 +537,7 @@ export class TimeReporter {
     const at = now < thisBlocks ? thisBlocks : thisBlocks + USAGE_BLOCK_MS;
     this.timer = this.setTimer(() => {
       this.timer = null;
-      void this.pass();
+      this.pass().catch((err: unknown) => this.log('ERROR', `Time reporting: a pass failed: ${(err as Error).message}`));
       this.arm();
     }, at - now);
     this.timer.unref();

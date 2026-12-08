@@ -18,9 +18,10 @@
  * 25 h are deleted. So a crash loses at most the block in progress, and the oldest row says when the
  * record begins. While the owner reports their time to Codev Cloud (Issue #2113, `time-report.ts`),
  * a row with input that the service has not yet accepted is kept for 30 days instead; the usage
- * read never sees rows older than 25 h, so the Overview is the same either way. A start inside a block reads that block's rows back first, so a restart adds to
- * them. If the database cannot be written, the counts stay in memory, are served from there, and
- * the read says the record could not be saved, with the reason; the next flush tries again.
+ * read never sees rows older than 25 h, so the Overview is the same either way. A start inside a
+ * block reads that block's rows back first, so a restart adds to them. If the database cannot be
+ * written, the counts stay in memory, are served from there, and the read says the record could
+ * not be saved, with the reason; the next flush tries again.
  *
  * Nothing but counts is kept: no content, no keystrokes, no terminal ids. Log lines carry errors,
  * never a count or a path.
