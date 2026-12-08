@@ -52,3 +52,25 @@ Regression test `bugfix-2101-resume-without-forge.test.ts` drives the real `spaw
 git workspace with a fake forge that logs calls: 7 of 9 fail on the old source, 2 guard the
 reordering. `spawn-retirement.test.ts` fails locally until the package build creates the embedded
 skeleton (`Roles directory not found`), before any spawn code runs — environmental.
+
+## PR round 2 (2026-12-08): codex's point taken
+
+Architect reversed the ruling after reading codex against the code: the prompt need not be rebuilt
+on a no-conversation resume. `startBuilderSession`'s own #1267 comment calls `.builder-prompt.txt`
+the builder's real mission and its mode's ground truth, present on every resume, never to be
+rewritten; yet `resume=undefined` (no conversation) DID rewrite it — the soft→strict flip. Same
+defect as the forge dependency from the other side.
+
+- `writesBuilderPrompt()` (one helper, both handlers): fresh spawn → write; resume → write only when
+  no conversation AND no saved prompt. Fetch only when writing.
+- `startBuilderSession(prompt: string | null, …, resume, resumeNotice)`: null = launch from the
+  saved prompt. Write gated on `prompt !== null && !resume` (keeps the #1267 choke-point test).
+- Notice mechanism: `.builder-resume-notice.txt`, and the launch command's prompt argument becomes
+  `"$(cat notice prompt)"`. Saved file untouched; no copy of the mission; crash relaunches in the
+  loop read the same pair, as the rewritten prompt did before. `.builder-*` = scaffold already.
+- Task/protocol `--resume` left alone: they mint a new short id, so their resume never finds a
+  worktree (dies in `validateResumeWorktree`). Pre-existing, unreachable here.
+
+Tests now run the real `startBuilderSession` (Tower client faked): 16 tests, 15 fail on main's
+source, 6 fail on the previous PR head. No second local full-suite run (sibling builders); CI's
+unit job covers it.
