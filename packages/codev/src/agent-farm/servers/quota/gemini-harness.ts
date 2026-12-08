@@ -12,13 +12,13 @@
  * shares and which does not import from `commands/`.
  */
 
-import type { SiteHarness } from '@cluesmith/codev-types';
+import type { MachineHarness } from '@cluesmith/codev-types';
 import { isRealAgyCli, resolveAgyBin } from '../../../commands/consult/agy-bin.js';
 import type { AgySignIn } from './agy-quota.js';
 import { AGY_NOT_INSTALLED_REASON, AGY_SIGN_IN_UNKNOWN_REASON } from './agy-quota.js';
 
 /** A harness check's result, before the refresher stamps it. */
-export type HarnessCheckResult = Omit<SiteHarness, 'checkedAt' | 'error'>;
+export type HarnessCheckResult = Omit<MachineHarness, 'checkedAt' | 'error'>;
 
 export const AGY_NOT_CHECKED_UNDER_TEST = 'not checked: under a test or with a fixture usage home, Tower runs no agy unless CODEV_AGY_BIN names a stub';
 

@@ -181,7 +181,7 @@ export type TowerResize = (cols: number, rows: number) => Promise<TowerResizeOut
 
 /**
  * Resize a terminal through Tower (Spec 2041), so Tower's screen mirror, which the render gate
- * and the Site Manager's readiness read, follows the size (`PtySession.resize`, #1482). A resize
+ * and the Machine Manager's readiness read, follows the size (`PtySession.resize`, #1482). A resize
  * sent to the shellper alone leaves that mirror at the old size, and mail holds from the next turn.
  * `unreachable` only when the connection was refused: nothing is listening, so there is no
  * mirror to go stale. Anything else Tower says, a timeout included, is a refusal.

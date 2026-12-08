@@ -67,8 +67,8 @@ import {
 import { handleRequest, deliverCronMessage, dropSharedBuilds } from './tower-routes.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
 import { shutdownDelayedSends } from './delayed-send.js';
-import { initSiteManager, shutdownSiteManager, adoptSiteManagerSessions, startSiteManager } from './site-manager.js';
-import { startHarnessRefresher, stopHarnessRefresher } from './site-status.js';
+import { initMachineManager, shutdownMachineManager, adoptMachineManagerSessions, startMachineManager } from './machine-manager.js';
+import { startHarnessRefresher, stopHarnessRefresher } from './machine-status.js';
 import { startLoadHistory, stopLoadHistory } from './load-history.js';
 import { startOwnerInputRecorder, stopOwnerInputRecorder } from './owner-time.js';
 import { machineUnsentKeeping, startTimeReporter, stopTimeReporter } from './time-report.js';
@@ -92,6 +92,8 @@ import { DEFAULT_TOWER_PORT, AGENT_FARM_DIR } from '../lib/tower-client.js';
 import { validateHost, getExpectedKey, selectWsSubprotocol } from '../utils/server-utils.js';
 import { version } from '../../version.js';
 import { isWindows } from '../../lib/platform.js';
+import { machineConfigFiles } from '../../lib/config.js';
+import { findRetiredRoleOverride, findRetiredSettings, retiredRoleMessage, retiredSettingsMessage } from '../../lib/retired-names.js';
 import { WindowsJobHelper, getTowerJobHelper, setTowerJobHelper } from '../../lib/platform/windows/job-objects.js';
 import { sessionJobNamesToCheck, towerBootSessionWarning, towerSessionJobRefusal } from '../commands/windows/tower-lifecycle.js';
 
@@ -268,9 +270,9 @@ async function gracefulShutdown(signal: string): Promise<void> {
   // 7. Tear down instance module (Spec 0105 Phase 3)
   shutdownInstances();
 
-  // 7b. Spec 2041: forget the Site Manager's handle. Its shellper keeps running, as every
+  // 7b. Spec 2041: forget the Machine Manager's handle. Its shellper keeps running, as every
   // agent's does, and the next Tower reconnects it.
-  shutdownSiteManager();
+  shutdownMachineManager();
 
   // 8. Tear down terminal module (Spec 0105 Phase 4) — shuts down terminal manager
   shutdownTerminals();
@@ -324,7 +326,7 @@ function removeDeadSseClients(deadIds: string[]): void {
  * Detects and removes dead clients during broadcast.
  */
 function broadcastNotification(notification: { type: string; title: string; body: string; workspace?: string }): void {
-  // Every window refetches its overview (and the landing page its site agents, Spec 2045) on every
+  // Every window refetches its overview (and the landing page its machine agents, Spec 2045) on every
   // broadcast, whatever its type (builder-spawned, architects-updated, ...), so no refetch may reuse
   // a build from before this event (Issue #2036).
   // Not scoped to `notification.workspace`: a shared build is keyed by the spelling the requesting
@@ -533,6 +535,22 @@ function whenBootComplete(timeoutMs: number): Promise<boolean> {
     bootWaiters.push(release);
   });
 }
+
+// ============================================================================
+// The Machine Manager's old names (Issue #2126)
+// ============================================================================
+//
+// Codev 4.0.1 renamed the Site Manager's settings to the Machine Manager's and reads only the new
+// names. A machine config that still has an old one is refused here, before the port binds or
+// anything is touched, naming the file, the old name and the new; `afx tower start` prints it.
+// An override of the role under its old name is not read, and is reported.
+const retiredSettings = findRetiredSettings(machineConfigFiles());
+if (retiredSettings.length > 0) {
+  log('ERROR', retiredSettingsMessage(retiredSettings, 'Tower will not start'));
+  process.exit(1);
+}
+const retiredRole = findRetiredRoleOverride();
+if (retiredRole !== null) log('WARN', retiredRoleMessage(retiredRole));
 
 // ============================================================================
 // Create server — delegates all HTTP handling to tower-routes.ts
@@ -749,9 +767,9 @@ async function bootSequence(): Promise<void> {
 
   log('INFO', 'Shellper session manager initialized');
 
-  // Spec 2041: the Site Manager's module, before the reconcile, which hands it the Site
+  // Spec 2041: the Machine Manager's module, before the reconcile, which hands it the Machine
   // Manager's persisted row through `adoptMachineScopeSessions`.
-  initSiteManager({ log, towerPort: port, shellperManager, agentFarmDir: AGENT_FARM_DIR, notify: broadcastNotification });
+  initMachineManager({ log, towerPort: port, shellperManager, agentFarmDir: AGENT_FARM_DIR, notify: broadcastNotification });
 
   // Spec 0105 Phase 4: Initialize terminal management module
   initTerminals({
@@ -760,7 +778,7 @@ async function bootSequence(): Promise<void> {
     shellperManager,
     registerKnownWorkspace,
     getKnownWorkspacePaths,
-    adoptMachineScopeSessions: adoptSiteManagerSessions,
+    adoptMachineScopeSessions: adoptMachineManagerSessions,
   });
 
   // Issue #1047 observability: periodically report terminal ring-buffer
@@ -939,12 +957,12 @@ async function bootSequence(): Promise<void> {
   // API, and none of it is a prerequisite for a correct response.
   markBootComplete();
 
-  // Spec 2041: check the machine's harnesses (installed, signed in) for site status, now and
+  // Spec 2041: check the machine's harnesses (installed, signed in) for machine status, now and
   // every 10 minutes, off the request path. Never awaited: the checks start CLIs and wait on
-  // them, and `GET /api/site` reads only their last results.
+  // them, and `GET /api/machine` reads only their last results.
   startHarnessRefresher(log);
   // Spec 2093: sample the machine's load and memory in use now and every minute, kept in memory
-  // for 24 h, for the Overview's Machine charts (`GET /api/site/usage`).
+  // for 24 h, for the Overview's Machine charts (`GET /api/machine/usage`).
   startLoadHistory(log);
   // Spec 2093: read the harnesses' session records for the tokens each workspace used, now and every
   // 2 minutes, incrementally and within a 5 s budget per pass, for the Overview's Tokens column.
@@ -964,12 +982,12 @@ async function bootSequence(): Promise<void> {
   // request while the sweep runs can never match it.
   await runHuskSweep();
 
-  // Spec 2041: start the Site Manager unless the reconcile reconnected it or it is turned
+  // Spec 2041: start the Machine Manager unless the reconcile reconnected it or it is turned
   // off. After both startup sweeps: a just-spawned shellper is briefly unregistered and
   // childless, so neither the #341 orphan sweep nor the husk sweep above may run while it
-  // starts (the husk grace alone would not cover a grace of 0). Never awaited: a Site Manager
+  // starts (the husk grace alone would not cover a grace of 0). Never awaited: a Machine Manager
   // that cannot start never delays or fails Tower's start.
-  startSiteManager().catch((err) => log('ERROR', `Site Manager start failed: ${(err as Error).message}`));
+  startMachineManager().catch((err) => log('ERROR', `Machine Manager start failed: ${(err as Error).message}`));
 
   // Issue #1668: reconcile the IDE server across a Tower restart — adopt a live
   // one (no orphan) or respawn a recorded-but-dead one. Post-readiness and

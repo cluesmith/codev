@@ -9,7 +9,7 @@
  * - It goes to the workspace with the **most inputs** in it. A tie goes to the workspace of the
  *   last block before it that went to one (the previous block's workspace), when that workspace is
  *   among the tied; otherwise, and at the window's first active block, to the first of the tied by
- *   name. "No workspace" (the Site Manager's terminal) is a workspace here, named last.
+ *   name. "No workspace" (the Machine Manager's terminal) is a workspace here, named last.
  * - A run of one or two empty blocks between two active blocks goes to the workspace of the block
  *   before the gap. Longer silence counts as nothing, and so does the run after the last active one.
  * - A workspace's minutes are its blocks times six. Each block goes to exactly one workspace, so

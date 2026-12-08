@@ -18,9 +18,9 @@
  * by shellper-main.js + matching session id + matching cwd + matching
  * CODEV_ARCHITECT_NAME. Anything else that holds the id is foreign → mint fresh.
  *
- * Spec 2041: the Site Manager resumes the same way and has no workspace or
+ * Spec 2041: the Machine Manager resumes the same way and has no workspace or
  * architect name, so its identity is machine scope: shellper-main.js + matching
- * session id + cwd equal to its home + its identity variable `CODEV_SITE_MANAGER`.
+ * session id + cwd equal to its home + its identity variable `CODEV_MACHINE_MANAGER`.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -30,7 +30,7 @@ import { killSessionTree } from '../../lib/process-tree.js';
 import { listProcessCensus } from './process-census.js';
 import { SHELLPER_MARKER, shellperArgvText, shellperTeardownIdentities } from '../../terminal/shellper-cmdline.js';
 import { readJsonStringField } from '../../terminal/shellper-config-field.js';
-import { SITE_MANAGER_ENV, SITE_MANAGER_ENV_VALUE } from '../utils/site-manager-identity.js';
+import { MACHINE_MANAGER_ENV, MACHINE_MANAGER_ENV_VALUE, RETIRED_MACHINE_MANAGER_ENV } from '../utils/machine-manager-identity.js';
 
 export interface ProcessEntry {
   pid: number;
@@ -69,27 +69,27 @@ export interface ArchitectIdentity {
   architectName: string;
 }
 
-/** Spec 2041: the Site Manager's identity, in machine scope. */
-export interface SiteManagerHolderIdentity {
+/** Spec 2041: the Machine Manager's identity, in machine scope. */
+export interface MachineManagerHolderIdentity {
   /** Its home directory, the shellper's `cwd`. */
-  siteManagerHome: string;
+  machineManagerHome: string;
 }
 
-/** Whose superseded shellper may be reclaimed: an architect's or the Site Manager's. */
-export type SessionHolderIdentity = ArchitectIdentity | SiteManagerHolderIdentity;
+/** Whose superseded shellper may be reclaimed: an architect's or the Machine Manager's. */
+export type SessionHolderIdentity = ArchitectIdentity | MachineManagerHolderIdentity;
 
-function isSiteManagerIdentity(identity: SessionHolderIdentity): identity is SiteManagerHolderIdentity {
-  return 'siteManagerHome' in identity;
+function isMachineManagerIdentity(identity: SessionHolderIdentity): identity is MachineManagerHolderIdentity {
+  return 'machineManagerHome' in identity;
 }
 
-/** How a log line names the identity: `Architect 'main'` or `Site Manager`. */
+/** How a log line names the identity: `Architect 'main'` or `Machine Manager`. */
 function describeIdentity(identity: SessionHolderIdentity): string {
-  return isSiteManagerIdentity(identity) ? 'Site Manager' : `Architect '${identity.architectName}'`;
+  return isMachineManagerIdentity(identity) ? 'Machine Manager' : `Architect '${identity.architectName}'`;
 }
 
-/** The directory a log line names: the workspace, or the Site Manager's home. */
+/** The directory a log line names: the workspace, or the Machine Manager's home. */
 function identityDirectory(identity: SessionHolderIdentity): string {
-  return isSiteManagerIdentity(identity) ? identity.siteManagerHome : identity.workspacePath;
+  return isMachineManagerIdentity(identity) ? identity.machineManagerHome : identity.workspacePath;
 }
 
 /**
@@ -113,22 +113,31 @@ export function isOwnArchitectShellper(cmdline: string, identity: ArchitectIdent
 }
 
 /**
- * Spec 2041: true when `cmdline` is one of OUR OWN shellpers for the Site Manager: a
- * `shellper-main.js` whose JSON config carries `CODEV_SITE_MANAGER=1` and a cwd equal to its
+ * Spec 2041: true when `cmdline` is one of OUR OWN shellpers for the Machine Manager: a
+ * `shellper-main.js` whose JSON config carries `CODEV_MACHINE_MANAGER=1` and a cwd equal to its
  * home. The same airtight gate as for architects: anything not positively confirmed is false.
+ *
+ * Issue #2126: a shellper a Codev 4.0.0 Tower started carries that version's name for the variable,
+ * `CODEV_SITE_MANAGER=1`, in the same home (kept, so its conversation resumes). It is ours too, so
+ * it is reclaimed rather than left running beside a second Machine Manager.
  */
-export function isOwnSiteManagerShellper(cmdline: string, identity: SiteManagerHolderIdentity): boolean {
+export function isOwnMachineManagerShellper(cmdline: string, identity: MachineManagerHolderIdentity): boolean {
   if (!cmdline.includes(SHELLPER_MARKER)) return false;
-  if (readJsonStringField(cmdline, SITE_MANAGER_ENV) !== SITE_MANAGER_ENV_VALUE) return false;
+  if (
+    readJsonStringField(cmdline, MACHINE_MANAGER_ENV) !== MACHINE_MANAGER_ENV_VALUE &&
+    readJsonStringField(cmdline, RETIRED_MACHINE_MANAGER_ENV) !== MACHINE_MANAGER_ENV_VALUE
+  ) {
+    return false;
+  }
   const cfgCwd = readJsonStringField(cmdline, 'cwd');
   if (!cfgCwd) return false;
-  return hostPaths().sameDirectory(cfgCwd, identity.siteManagerHome);
+  return hostPaths().sameDirectory(cfgCwd, identity.machineManagerHome);
 }
 
-/** Whether `cmdline` is our own shellper for `identity`, an architect or the Site Manager. */
+/** Whether `cmdline` is our own shellper for `identity`, an architect or the Machine Manager. */
 export function isOwnShellper(cmdline: string, identity: SessionHolderIdentity): boolean {
-  return isSiteManagerIdentity(identity)
-    ? isOwnSiteManagerShellper(cmdline, identity)
+  return isMachineManagerIdentity(identity)
+    ? isOwnMachineManagerShellper(cmdline, identity)
     : isOwnArchitectShellper(cmdline, identity);
 }
 

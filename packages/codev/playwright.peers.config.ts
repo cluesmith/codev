@@ -66,8 +66,8 @@ export default defineConfig({
       HOME: dirs.home,
       // The key is the one in the Tower's own state directory, never an override from the caller.
       CODEV_TOWER_KEY: '',
-      // Spec 2041: a Tower Playwright starts never starts a real-harness Site Manager.
-      CODEV_TOWER_SITE_MANAGER: 'off',
+      // Spec 2041: a Tower Playwright starts never starts a real-harness Machine Manager.
+      CODEV_TOWER_MACHINE_MANAGER: 'off',
       // Spec 2093 (R11): no real credential, endpoint or agy for the Overview's figures.
       ...emptyUsageHome(path.join(dirs.home, 'empty-usage-home')),
     },

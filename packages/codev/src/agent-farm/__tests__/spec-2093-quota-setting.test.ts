@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { SiteHarnessQuota } from '@cluesmith/codev-types';
+import type { MachineHarnessQuota } from '@cluesmith/codev-types';
 import { readAgyAuthVerdict } from '../../commands/consult/agy-auth-cache.js';
 import { AgyQuotaReader, runAgyUsage } from '../servers/quota/agy-quota.js';
 import { ClaudeUsageReader, type UsageFetch } from '../servers/quota/claude-usage.js';
@@ -85,17 +85,17 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — tower.quotaCalls', 
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  async function ask(): Promise<SiteHarnessQuota[]> {
+  async function ask(): Promise<MachineHarnessQuota[]> {
     readers.ask();
     await Promise.all([claude.settled(), agy.settled(), codex.settled()]);
     return readers.ask();
   }
 
-  const entry = (quota: SiteHarnessQuota[], harness: string) => quota.find((q) => q.harness === harness)!;
+  const entry = (quota: MachineHarnessQuota[], harness: string) => quota.find((q) => q.harness === harness)!;
 
   it('off: nothing is read, called or run, across asks past the floor; Codex still shows', async () => {
     setting = () => false;
-    let quota: SiteHarnessQuota[] = [];
+    let quota: MachineHarnessQuota[] = [];
     for (let i = 0; i < 4; i++) {
       quota = await ask();
       now += 11 * MINUTE;

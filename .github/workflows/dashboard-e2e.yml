@@ -80,13 +80,13 @@ jobs:
           TOWER_TEST_PORT: '14102'
         run: pnpm exec playwright test --config playwright.peers.config.ts --retries 3
 
-      # Spec 2041: the Site Manager page suites (and Spec 2045's Site view suite) start and stop a
-      # Site Manager, so they run only through their own config, on a fresh Tower running the stub
-      # Site Manager, with its own port and the state, socket and home directories the config makes
+      # Spec 2041: the Machine Manager page suites (and Spec 2045's Machine view suite) start and stop a
+      # Machine Manager, so they run only through their own config, on a fresh Tower running the stub
+      # Machine Manager, with its own port and the state, socket and home directories the config makes
       # and removes.
-      - name: Run Site Manager page tests
+      - name: Run Machine Manager page tests
         if: ${{ !cancelled() && steps.install-browsers.outcome == 'success' }}
         working-directory: packages/codev
         env:
           TOWER_TEST_PORT: '14103'
-        run: pnpm exec playwright test --config playwright.site-manager.config.ts --retries 3
+        run: pnpm exec playwright test --config playwright.machine-manager.config.ts --retries 3

@@ -2,19 +2,19 @@
  * Spec 2093 (R6): the machine's load over the last 24 hours, for the Tower page's Machine charts.
  *
  * Tower samples every 60 s from its start: the 1-minute load average, and memory in use (the total
- * less the memory available to new work, the figure `GET /api/site` reports). It keeps the last 24 h
+ * less the memory available to new work, the figure `GET /api/machine` reports). It keeps the last 24 h
  * of samples in memory only, in a ring of 1,440; a restart starts them again. The usage read
- * (`GET /api/site/usage`) serves them as 5-minute buckets holding each bucket's peak, so a spike is
+ * (`GET /api/machine/usage`) serves them as 5-minute buckets holding each bucket's peak, so a spike is
  * never averaged away, with the latest sample beside them.
  *
  * A sample whose memory read fails keeps the load alone: its memory is null, a gap in the chart,
  * never zero. Where the OS keeps no load average (Windows) every load is null and the history says
- * why. Cost: one `loadavg` call and the memory read `/api/site` already makes (one `sysctl` on
+ * why. Cost: one `loadavg` call and the memory read `/api/machine` already makes (one `sysctl` on
  * macOS) a minute, and 1,440 samples of two numbers.
  */
 
 import os from 'node:os';
-import type { SiteLoadBucket, SiteLoadHistory, SiteLoadSample } from '@cluesmith/codev-types';
+import type { MachineLoadBucket, MachineLoadHistory, MachineLoadSample } from '@cluesmith/codev-types';
 import { isWindows } from '../../lib/platform.js';
 import { machineAvailableMemoryDeps, readAvailableMemory } from './available-memory.js';
 
@@ -38,7 +38,7 @@ export interface LoadHistorySources {
   load(): number;
   cpus(): number;
   memoryTotal(): number;
-  /** Memory available to new work in bytes, as `/api/site` reads it; throws when it cannot be read. */
+  /** Memory available to new work in bytes, as `/api/machine` reads it; throws when it cannot be read. */
   availableMemory(): Promise<number>;
   log?: (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
 }
@@ -133,7 +133,7 @@ export class LoadHistory {
   }
 
   /** The last 24 h as 5-minute peak buckets, with the latest sample. */
-  report(): SiteLoadHistory {
+  report(): MachineLoadHistory {
     const { sources } = this;
     const windowStart = sources.now() - LOAD_HISTORY_WINDOW_MS;
     const ordered = this.ordered();
@@ -149,11 +149,11 @@ export class LoadHistory {
         bucket.memoryUsedPeak = peak(bucket.memoryUsedPeak, sample.memoryUsed);
       }
     }
-    const served: SiteLoadBucket[] = [...buckets]
+    const served: MachineLoadBucket[] = [...buckets]
       .sort(([a], [b]) => a - b)
       .map(([start, bucket]) => ({ at: new Date(start).toISOString(), ...bucket }));
     const last = ordered.at(-1);
-    const latest: SiteLoadSample | null = last === undefined
+    const latest: MachineLoadSample | null = last === undefined
       ? null
       : { at: new Date(last.at).toISOString(), load: last.load, memoryUsed: last.memoryUsed };
     return {
@@ -168,7 +168,7 @@ export class LoadHistory {
   }
 }
 
-/** The machine's own sources: the figures `/api/site` reads. */
+/** The machine's own sources: the figures `/api/machine` reads. */
 export function machineLoadHistorySources(log?: LoadHistorySources['log']): LoadHistorySources {
   return {
     now: () => Date.now(),
@@ -197,6 +197,6 @@ export function stopLoadHistory(): void {
 }
 
 /** Tower's history; empty, with no `since`, when the sampler has not started. */
-export function loadHistoryReport(): SiteLoadHistory {
+export function loadHistoryReport(): MachineLoadHistory {
   return (towerHistory ?? new LoadHistory(machineLoadHistorySources())).report();
 }

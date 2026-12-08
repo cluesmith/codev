@@ -543,7 +543,7 @@ describe('OverviewCache mode selection from .codev/config.json (Spec 1647)', () 
   });
 });
 
-// Spec 2045: the site's agents read takes issue titles and PR draft flags from what the cache
+// Spec 2045: the machine's agents read takes issue titles and PR draft flags from what the cache
 // already holds, in either mode, and never makes the cache fetch.
 describe('OverviewCache.peekForgeFacts (Spec 2045)', () => {
   const DRAFT = { ...PR, number: 9, isDraft: true };

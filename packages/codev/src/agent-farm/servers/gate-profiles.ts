@@ -250,23 +250,23 @@ export function resolveProfile(identity: AppIdentity): GateProfile | null {
 }
 
 /** The kinds of agent whose harness the owner's config can name (Issue #2083). */
-export type ConfiguredAgentKind = 'architect' | 'builder' | 'site-manager';
+export type ConfiguredAgentKind = 'architect' | 'builder' | 'machine-manager';
 
 /** Where each kind's harness is named: the setting that makes its mail deliverable. */
 export const HARNESS_SETTING: Record<ConfiguredAgentKind, { key: string; file: string }> = {
   architect: { key: 'shell.architectHarness', file: '.codev/config.json' },
   builder: { key: 'shell.builderHarness', file: '.codev/config.json' },
-  'site-manager': { key: 'shell.siteManagerHarness', file: '~/.codev/config.json' },
+  'machine-manager': { key: 'shell.machineManagerHarness', file: '~/.codev/config.json' },
 };
 
 /**
- * The harness `config` names for a kind of agent, or null. The Site Manager's falls back to the
- * architect's, as its launch does (`resolveSiteManagerShell`). Read from the config the launch
- * reads: a workspace's for an architect or builder, the machine's for the Site Manager.
+ * The harness `config` names for a kind of agent, or null. The Machine Manager's falls back to the
+ * architect's, as its launch does (`resolveMachineManagerShell`). Read from the config the launch
+ * reads: a workspace's for an architect or builder, the machine's for the Machine Manager.
  */
 export function configuredHarnessIn(config: Pick<CodevConfig, 'shell'>, kind: ConfiguredAgentKind): string | null {
   const shell = config.shell;
-  if (kind === 'site-manager') return shell?.siteManagerHarness ?? shell?.architectHarness ?? null;
+  if (kind === 'machine-manager') return shell?.machineManagerHarness ?? shell?.architectHarness ?? null;
   return (kind === 'architect' ? shell?.architectHarness : shell?.builderHarness) ?? null;
 }
 

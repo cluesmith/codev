@@ -736,7 +736,7 @@ describe('tower-instances', () => {
   // =========================================================================
   // Spec 2041 — `manager` is reserved as an architect's name
   // =========================================================================
-  describe('addArchitect refuses the Site Manager\'s word (Spec 2041)', () => {
+  describe('addArchitect refuses the Machine Manager\'s word (Spec 2041)', () => {
     it('an architect named manager is refused, naming the reservation, and no terminal starts', async () => {
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inst-add-manager-'));
       const resolvedPath = workspaceKey(fs.realpathSync(tmpDir));
@@ -751,7 +751,7 @@ describe('tower-instances', () => {
         }));
 
         const result = await addArchitect(tmpDir, 'manager');
-        expect(result).toEqual({ success: false, error: "Architect name 'manager' is reserved: `manager` addresses the Site Manager." });
+        expect(result).toEqual({ success: false, error: "Architect name 'manager' is reserved: `manager` addresses the Machine Manager." });
         expect(createSession).not.toHaveBeenCalled();
       } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });

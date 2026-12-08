@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { SiteHarnessQuota } from '@cluesmith/codev-types';
+import type { MachineHarnessQuota } from '@cluesmith/codev-types';
 import { USAGE_BLOCK_MS, blockStartOf, usageWindow } from '../lib/usage-window.js';
 import { attributeDirectory, resolvedPathKey, workspaceRoots } from '../servers/session-tokens/attribute.js';
 import { ClaudeCounter } from '../servers/session-tokens/claude.js';
@@ -40,7 +40,7 @@ import {
   type TokenHarness,
 } from '../servers/session-tokens/reader.js';
 import { PROBE_STEP_BYTES, seekWindowStart, type ByteFile } from '../servers/session-tokens/seek.js';
-import { GEMINI_TOKENS_REASON, OPENCODE_TOKENS_REASON, usageOf } from '../servers/site-usage.js';
+import { GEMINI_TOKENS_REASON, OPENCODE_TOKENS_REASON, usageOf } from '../servers/machine-usage.js';
 import type { OwnerTimeReport } from '../servers/owner-time.js';
 
 const MINUTE = 60_000;
@@ -648,7 +648,7 @@ describe('Spec 2093 R5 — the listings', () => {
 
 describe('Spec 2093 R3, R10 — the usage read\'s tokens', () => {
   const time: OwnerTimeReport = { time: { state: 'read', since: null, reason: null }, minutes: [{ path: '/scratch/alpha', minutes: 12 }] };
-  const quota: SiteHarnessQuota[] = [];
+  const quota: MachineHarnessQuota[] = [];
   const report = (sources: SessionTokensReport['sources'], rows: SessionTokensReport['rows'] = new Map()): SessionTokensReport => ({ sources, asOf: NOW, rows });
   const read = (harness: TokenHarness) => ({ harness, state: 'read' as const, reason: null });
 

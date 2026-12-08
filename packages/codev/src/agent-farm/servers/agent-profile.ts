@@ -4,7 +4,7 @@
  * whose mail will be held `no-profile`.
  *
  * Free of Tower's registries on purpose: the launch sites that warn (architect launch, which
- * `tower-terminals` imports, and the Site Manager) must not import the mailbox wiring that
+ * `tower-terminals` imports, and the Machine Manager) must not import the mailbox wiring that
  * imports them.
  */
 
@@ -61,7 +61,7 @@ export interface SessionAgent {
 function configuredHarnessFor(agent: SessionAgent | undefined): string | null {
   if (!agent?.kind) return null;
   try {
-    if (agent.kind === 'site-manager') return configuredHarnessIn(loadMachineConfig(), agent.kind);
+    if (agent.kind === 'machine-manager') return configuredHarnessIn(loadMachineConfig(), agent.kind);
     return agent.scope === null ? null : configuredHarnessIn(loadConfig(agent.scope), agent.kind);
   } catch {
     return null;
@@ -114,10 +114,10 @@ function commandOf(line: string | string[] | undefined, fallback: string): strin
  * What `codev doctor` reports (Issue #2083): the start notice for each configured agent whose
  * mail the mailbox will hold `no-profile`, read from the persisted config as doctor's other shell
  * checks are (no CLI or environment overrides). `workspace` is the project's merged config and
- * `machine` the machine config the Site Manager reads; the Site Manager is skipped when off.
+ * `machine` the machine config the Machine Manager reads; the Machine Manager is skipped when off.
  *
  * Each agent is described by the sources its running terminal will offer: an architect or the
- * Site Manager runs its command's first word directly; a builder's terminal runs its launch script,
+ * Machine Manager runs its command's first word directly; a builder's terminal runs its launch script,
  * which identifies only a harness named exactly in command position.
  */
 export function configuredMailNotices(workspace: CodevConfig, machine: CodevConfig): string[] {
@@ -134,11 +134,11 @@ export function configuredMailNotices(workspace: CodevConfig, machine: CodevConf
     scriptHarness: () => harnessInvokedIn(builder),
     configuredHarness: () => configuredHarnessIn(workspace, 'builder'),
   }, `"${commandOf(builder, 'claude')}"`));
-  if (machine.siteManager?.enabled !== false) {
-    notices.push(heldMailNotice('site-manager', 'the Site Manager', {
-      command: commandOf(machine.shell?.siteManager ?? machine.shell?.architect, 'claude'),
+  if (machine.machineManager?.enabled !== false) {
+    notices.push(heldMailNotice('machine-manager', 'the Machine Manager', {
+      command: commandOf(machine.shell?.machineManager ?? machine.shell?.architect, 'claude'),
       scriptHarness: () => null,
-      configuredHarness: () => configuredHarnessIn(machine, 'site-manager'),
+      configuredHarness: () => configuredHarnessIn(machine, 'machine-manager'),
     }));
   }
   return notices.filter((n): n is string => n !== null);

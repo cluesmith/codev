@@ -2,7 +2,7 @@
  * `afx hold` / `afx unhold` (Spec 1448): set and lift a recorded "this worktree is in use".
  *
  * A hold is a git worktree lock carrying Codev's record (`lib/worktree-hold.ts`). It belongs
- * to the architects and the owner: a builder, and the Site Manager, are refused for both
+ * to the architects and the owner: a builder, and the Machine Manager, are refused for both
  * commands. The setter is `architect:<name>` (the name `afx whoami` resolves) or `human` when
  * no identity signal exists at all. Only the setter lifts a hold; anyone else, and anyone
  * lifting a lock set outside Codev, needs `--a-human-explicitly-approved-this`.
@@ -61,8 +61,8 @@ export function holdSetter(resolve: () => WhoamiIdentity = resolveIdentity): Hol
   if (identity.type === 'builder') {
     return { ok: false, code: 1, message: `a builder (${identity.name}) cannot set or lift a hold; holds belong to architects and the owner` };
   }
-  if (identity.type === 'site-manager') {
-    return { ok: false, code: 1, message: 'the Site Manager cannot set or lift a hold; holds belong to architects and the owner' };
+  if (identity.type === 'machine-manager') {
+    return { ok: false, code: 1, message: 'the Machine Manager cannot set or lift a hold; holds belong to architects and the owner' };
   }
   const by = `architect:${identity.name}`;
   if (!isSetterSpelling(by)) {

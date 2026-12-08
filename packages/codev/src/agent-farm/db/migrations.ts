@@ -29,13 +29,13 @@ import {
   MAILBOX_INDEXES,
   OWNER_INPUT_BLOCKS_SCHEMA,
   PEER_SCHEMA,
-  SITE_MANAGER_SCHEMA,
+  MACHINE_MANAGER_SCHEMA,
   TERMINAL_SESSIONS_COLUMNS,
   TERMINAL_SESSIONS_INDEXES,
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 24;
+export const GLOBAL_CURRENT_VERSION = 25;
 
 export interface GlobalMigrationOptions {
   /**
@@ -658,23 +658,23 @@ export function runGlobalMigrations(
   }
 
   // Migration v22: machine scope (Spec 2041).
-  // A terminal or a mail row may now belong to the machine rather than a workspace: the Site
+  // A terminal or a mail row may now belong to the machine rather than a workspace: the Machine
   // Manager's. SQLite can neither drop a NOT NULL nor alter a CHECK, so `terminal_sessions`
-  // (nullable workspace_path, the `site-manager` type) and `mailbox` (nullable workspace_path)
+  // (nullable workspace_path, the Machine Manager's type) and `mailbox` (nullable workspace_path)
   // are rebuilt from the same column text GLOBAL_SCHEMA uses, which also puts every column in
   // the fresh-install order. Rows are copied by name, every one of them; none of the existing
-  // rows is machine scope, so each passes the new CHECKs. The Site Manager's one-row identity
-  // table comes from SITE_MANAGER_SCHEMA. One transaction: a failure leaves neither a
+  // rows is machine scope, so each passes the new CHECKs. The Machine Manager's one-row identity
+  // table comes from MACHINE_MANAGER_SCHEMA. One transaction: a failure leaves neither a
   // half-rebuilt table nor the marker.
   const v22 = db.prepare('SELECT version FROM _migrations WHERE version = 22').get();
   if (!v22) {
     db.transaction(() => {
       rebuildTable(db, 'terminal_sessions', TERMINAL_SESSIONS_COLUMNS, TERMINAL_SESSIONS_INDEXES);
       rebuildTable(db, 'mailbox', MAILBOX_COLUMNS, MAILBOX_INDEXES);
-      db.exec(SITE_MANAGER_SCHEMA);
+      db.exec(MACHINE_MANAGER_SCHEMA);
       db.prepare('INSERT INTO _migrations (version) VALUES (22)').run();
     })();
-    log('[info] Added machine scope to terminal_sessions and mailbox, and the site_manager table (Spec 2041)');
+    log('[info] Added machine scope to terminal_sessions and mailbox, and the machine_manager table (Spec 2041)');
   }
 
   // Migration v23: the owner's input counts (Spec 2093). One new table from
@@ -708,26 +708,65 @@ export function runGlobalMigrations(
     })();
     log('[info] Added the sent_at column to owner_input_blocks (Issue #2113)');
   }
+
+  // Migration v25: the Site Manager is the Machine Manager (Issue #2126). Codev 4.0.0's v22 stored
+  // its terminal as type `site-manager` and its identity in a `site_manager` table; 4.0.1 names
+  // both for the Machine Manager. `terminal_sessions` is rebuilt (SQLite cannot alter a CHECK) from
+  // the shared column text with each `site-manager` row's type rewritten, so a running Machine
+  // Manager's row, shellper and all, is carried over and Tower reconnects it rather than starting a
+  // second one. The identity row moves to `machine_manager`, and `site_manager` is dropped. A
+  // database that came through v22 on this version already has both names (the shared text), and
+  // only the rebuild runs, changing nothing. One transaction: a failure leaves neither table
+  // half-done nor the marker.
+  const v25 = db.prepare('SELECT version FROM _migrations WHERE version = 25').get();
+  if (!v25) {
+    db.transaction(() => {
+      rebuildTable(db, 'terminal_sessions', TERMINAL_SESSIONS_COLUMNS, TERMINAL_SESSIONS_INDEXES, {
+        temporary: 'terminal_sessions_v25',
+        expressions: { type: "CASE type WHEN 'site-manager' THEN 'machine-manager' ELSE type END" },
+      });
+      const oldIdentity = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'site_manager'").get();
+      if (oldIdentity) {
+        db.exec(MACHINE_MANAGER_SCHEMA);
+        db.exec(`INSERT OR REPLACE INTO machine_manager (id, session_id, harness, updated_at)
+          SELECT id, session_id, harness, updated_at FROM site_manager`);
+        db.exec('DROP TABLE site_manager');
+      }
+      db.prepare('INSERT INTO _migrations (version) VALUES (25)').run();
+    })();
+    log('[info] Renamed the Site Manager to the Machine Manager in terminal_sessions and its identity table (Issue #2126)');
+  }
 }
 
 /**
- * Rebuild `table` with `columns` (migration v22): create the new shape under a temporary
+ * Rebuild `table` with `columns` (migrations v22 and v25): create the new shape under a temporary
  * name, copy every row by column name, drop the old table, rename, and recreate the indexes.
  * Copying by the columns both shapes share keeps rows intact whatever order the old table's
- * columns arrived in (later columns were added by ALTER TABLE, at the end). A database with
- * no such table (a partial one, such as the per-migration test harness builds) is left alone.
+ * columns arrived in (later columns were added by ALTER TABLE, at the end). `expressions` gives a
+ * column's value as SQL over the old row instead of the column itself (v25 rewrites `type`). A
+ * database with no such table (a partial one, such as the per-migration test harness builds) is
+ * left alone.
  */
-function rebuildTable(db: Database.Database, table: string, columns: string, indexes: string): void {
+function rebuildTable(
+  db: Database.Database,
+  table: string,
+  columns: string,
+  indexes: string,
+  options: { temporary?: string; expressions?: Record<string, string> } = {},
+): void {
   const columnNames = (name: string) =>
     (db.prepare('SELECT name FROM pragma_table_info(?)').all(name) as Array<{ name: string }>).map((c) => c.name);
   const oldColumns = columnNames(table);
   if (oldColumns.length === 0) return;
 
-  const temporary = `${table}_v22`;
+  const temporary = options.temporary ?? `${table}_v22`;
+  const expressions = options.expressions ?? {};
   db.exec(`DROP TABLE IF EXISTS ${temporary}`);
   db.exec(`CREATE TABLE ${temporary} (${columns})`);
-  const shared = columnNames(temporary).filter((name) => oldColumns.includes(name)).join(', ');
-  db.exec(`INSERT INTO ${temporary} (${shared}) SELECT ${shared} FROM ${table}`);
+  const sharedColumns = columnNames(temporary).filter((name) => oldColumns.includes(name));
+  const shared = sharedColumns.join(', ');
+  const values = sharedColumns.map((name) => expressions[name] ?? name).join(', ');
+  db.exec(`INSERT INTO ${temporary} (${shared}) SELECT ${values} FROM ${table}`);
   db.exec(`DROP TABLE ${table}`);
   db.exec(`ALTER TABLE ${temporary} RENAME TO ${table}`);
   db.exec(indexes);

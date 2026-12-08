@@ -58,7 +58,7 @@ export interface CronDeliveryResult {
 
 /** A resolved cron recipient plus the bytes to persist. */
 export interface CronTarget {
-  /** The recipient's scope: its workspace, or null for the Site Manager (Spec 2041). */
+  /** The recipient's scope: its workspace, or null for the Machine Manager (Spec 2041). */
   workspacePath: MailScope;
   /** Canonical recipient agent id (a builder id or a specific architect name). */
   toAgent: string;

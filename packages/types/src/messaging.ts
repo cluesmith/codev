@@ -39,15 +39,15 @@ export const DECISIONS_TAB_SENDER = 'decisions-tab';
  * - `kind: 'id'` always has a `name`: a builder id (or a tail of one, such as `1940`) or a
  *   shell id, resolved inside the workspace. The type requires it; an object read off the
  *   wire is still checked where it is used.
- * - `kind: 'site-manager'` is the Site Manager of a Tower (Spec 2041), written `manager`. It
+ * - `kind: 'machine-manager'` is the Machine Manager of a Tower (Spec 2041), written `manager`. It
  *   belongs to the machine, not to a workspace, so it has no `name` and never a `workspace`;
- *   no `tower` is the reader's own Tower's Site Manager.
+ *   no `tower` is the reader's own Tower's Machine Manager.
  */
 export type AgentAddress = AddressLocation & AddressAgent;
 
 /**
  * An address of an agent that belongs to a workspace: an architect, a builder or a shell.
- * Every kind but the Site Manager (Spec 2041), which belongs to none.
+ * Every kind but the Machine Manager (Spec 2041), which belongs to none.
  */
 export type WorkspaceAgentAddress = Extract<AgentAddress, { kind: 'architect' | 'id' }>;
 
@@ -63,14 +63,14 @@ export interface AddressLocation {
 
 /**
  * Which agent: an architect, by name or not, a builder or shell by its id, or the Tower's
- * Site Manager (Spec 2041).
+ * Machine Manager (Spec 2041).
  */
 export type AddressAgent =
   | { kind: 'architect'; /** The architect's name. Absent is the bare `architect` form. */ name?: string }
   | { kind: 'id'; /** The builder id (or a tail of one) or the shell id. */ name: string }
   | {
-      kind: 'site-manager';
-      /** The Site Manager belongs to no workspace: an address of this kind never names one. */
+      kind: 'machine-manager';
+      /** The Machine Manager belongs to no workspace: an address of this kind never names one. */
       workspace?: never;
     };
 

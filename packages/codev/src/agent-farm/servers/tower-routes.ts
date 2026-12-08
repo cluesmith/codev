@@ -28,7 +28,7 @@ import { sanitizeAgentEnv, withTowerPort } from '../../lib/agent-env.js';
 const execAsync = promisify(exec);
 import type { SessionManager } from '../../terminal/session-manager.js';
 import type { PtySessionInfo } from '../../terminal/pty-session.js';
-import type { AddressBookResponse, AgentAddress, BuilderSpawnedPayload, DashboardState, TowerVersionInfo, TowerLiveness, HeldMessage, SetWorkspaceAddressNameResponse, InboxDismissResponse, InboxReleaseResponse, SiteManagerAction } from '@cluesmith/codev-types';
+import type { AddressBookResponse, AgentAddress, BuilderSpawnedPayload, DashboardState, TowerVersionInfo, TowerLiveness, HeldMessage, SetWorkspaceAddressNameResponse, InboxDismissResponse, InboxReleaseResponse, MachineManagerAction } from '@cluesmith/codev-types';
 import {
   getArchitectByName,
   getArchitects,
@@ -71,7 +71,7 @@ import { PaneAssets, acceptsGzip, PANE_IMMUTABLE_CACHE } from './pane-assets.js'
 import { handleTunnelEndpoint } from './tower-tunnel.js';
 import { TUNNEL_PROXY_HEADER } from '../lib/tunnel-client.js';
 import { logSafe } from '../utils/log-safe.js';
-import { handleIdeApi, ensureIdeServerLive, ideAvailability, siteIdeAvailability } from './ide-server.js';
+import { handleIdeApi, ensureIdeServerLive, ideAvailability, machineIdeAvailability } from './ide-server.js';
 import { matchIdePrefix, forwardIdeHttp } from './ide-forward.js';
 import { getWorktreeConfig, getActivityHooks, getResolvedCommands } from '../utils/config.js';
 import { windowsShellRequest } from '../../lib/platform/windows/git-bash-launch.js';
@@ -90,14 +90,14 @@ import {
   crossWorkspaceOrigin,
   runningWorkspacePaths,
   peerSenderOf,
-  isSiteManagerSender,
+  isMachineManagerSender,
   type MessageRecipient,
   type ResolveError,
   type ResolveResult,
   type SenderContext,
-  type SiteManagerResolveResult,
+  type MachineManagerResolveResult,
 } from './tower-messages.js';
-import { siteManagerHoldNote, siteManagerPresence } from './site-manager-presence.js';
+import { machineManagerHoldNote, machineManagerPresence } from './machine-manager-presence.js';
 import { addressBook } from './tower-address-book.js';
 import { handleCommandRoute, COMMAND_ROUTE } from './command-relay.js';
 import { handleCanvasRoute, CANVAS_ROUTE_PREFIX } from './canvas-relay.js';
@@ -115,7 +115,7 @@ import {
   formatArchitectToBuilderMessage,
   formatBuilderMessage,
   formatCrossWorkspaceMessage,
-  formatSiteManagerMessage,
+  formatMachineManagerMessage,
   formatUserViaVsCodeMessage,
   formatUserViaDecisionsTabMessage,
   isSafeSenderId,
@@ -197,10 +197,10 @@ import {
   resolveHuskGraceMs,
   startTimeLookupFor,
 } from './shellper-husk-sweep.js';
-import { fleetMemory, isTowerShellper, readSiteStatus, towerSiteStatusSources } from './site-status.js';
-import { readSiteDecisions, towerSiteDecisionsSources } from './site-decisions.js';
-import { SharedSiteAgentsRead, siteAgentsReport, towerSiteAgentsSources } from './site-agents.js';
-import { readSiteUsage, towerSiteUsageSources } from './site-usage.js';
+import { fleetMemory, isTowerShellper, readMachineStatus, towerMachineStatusSources } from './machine-status.js';
+import { readMachineDecisions, towerMachineDecisionsSources } from './machine-decisions.js';
+import { SharedMachineAgentsRead, machineAgentsReport, towerMachineAgentsSources } from './machine-agents.js';
+import { readMachineUsage, towerMachineUsageSources } from './machine-usage.js';
 import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
 import type { CronTask } from './tower-cron.js';
 import {
@@ -223,7 +223,7 @@ import {
   getActiveShellLabels,
   updateTerminalLabel,
 } from './tower-terminals.js';
-import { getSiteManagerStatus, isSiteManagerTerminal, siteManagerAction } from './site-manager.js';
+import { getMachineManagerStatus, isMachineManagerTerminal, machineManagerAction } from './machine-manager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -232,18 +232,18 @@ const __dirname = path.dirname(__filename);
 // #1645: the gh reset probe is enabled here, in Tower, and nowhere else.
 const overviewCache = new OverviewCache({ probe: probeGhGraphqlRateLimit });
 
-// Spec 2045: the site's agents read, built from the overview's functions and its cache's held
+// Spec 2045: the machine's agents read, built from the overview's functions and its cache's held
 // forge facts, and shared across callers as the overview's builds are.
-const siteAgentsRead = new SharedSiteAgentsRead(towerSiteAgentsSources(overviewCache));
+const machineAgentsRead = new SharedMachineAgentsRead(towerMachineAgentsSources(overviewCache));
 
 /**
- * Forget the builds shared across requests: the overview's (Issue #2036) and the site's agents
+ * Forget the builds shared across requests: the overview's (Issue #2036) and the machine's agents
  * read (Spec 2045). Tower calls this on every SSE broadcast, so the refetch the broadcast triggers
  * in each window builds from state after the change instead of reusing a build from before it.
  */
 export function dropSharedBuilds(): void {
   overviewCache.dropSharedBuilds();
-  siteAgentsRead.drop();
+  machineAgentsRead.drop();
 }
 
 // Spec 1313: the in-memory SendBuffer (Spec 403) is retired. Every send is now
@@ -288,6 +288,34 @@ type RouteEntry = (
   ctx: RouteContext,
 ) => Promise<void> | void;
 
+/**
+ * Issue #2126: the Machine Manager's routes under their names before Codev 4.0.1 (the Site
+ * Manager's), each with its name now. Each answers 410 `RENAMED`, saying this Tower is newer and
+ * naming the new route, so an older client (a 4.0.0 `afx`, or a Tower page loaded before the
+ * update) says why it failed. Nothing answers under both names.
+ */
+export const RETIRED_MACHINE_ROUTES: ReadonlyArray<readonly [retired: string, current: string]> = [
+  ['GET /api/site-manager', 'GET /api/machine-manager'],
+  ['POST /api/site-manager/start', 'POST /api/machine-manager/start'],
+  ['POST /api/site-manager/stop', 'POST /api/machine-manager/stop'],
+  ['POST /api/site-manager/restart', 'POST /api/machine-manager/restart'],
+  ['GET /api/site', 'GET /api/machine'],
+  ['GET /api/site/decisions', 'GET /api/machine/decisions'],
+  ['GET /api/site/agents', 'GET /api/machine/agents'],
+  ['GET /api/site/usage', 'GET /api/machine/usage'],
+];
+
+/** The refusal of a route in {@link RETIRED_MACHINE_ROUTES}. */
+function handleRetiredMachineRoute(res: http.ServerResponse, retired: string, current: string): void {
+  const routePath = (route: string): string => route.slice(route.indexOf(' ') + 1);
+  res.writeHead(410, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({
+    error: 'RENAMED',
+    message: `this Tower is newer (Codev ${version}): the Site Manager is now the Machine Manager, and ` +
+      `${routePath(retired)} is ${routePath(current)}. Update the Codev that asked, and run it again`,
+  }));
+}
+
 const ROUTES: Record<string, RouteEntry> = {
   'GET /health':          (_req, res, _url, ctx) => handleHealthCheck(res, ctx),
   [`GET ${TOWER_LIVENESS_ROUTE}`]: (_req, res, _url, ctx) => handleLiveness(res, ctx),
@@ -297,23 +325,28 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/terminals':  (req, res, _url, ctx) => handleTerminalCreate(req, res, ctx),
   'GET /api/terminals':   (_req, res) => handleTerminalList(res),
   'GET /api/status':      (req, res) => handleStatus(req, res),
-  // Spec 2041: the Site Manager's state and controls. Not tunnel-blocked on purpose: the
+  // Spec 2041: the Machine Manager's state and controls. Not tunnel-blocked on purpose: the
   // landing page's Start, Stop and Restart work through Codev Cloud's proxy, as launch does.
-  'GET /api/site-manager': (_req, res) => handleSiteManagerState(res),
-  'POST /api/site-manager/start':   (_req, res) => handleSiteManagerAction(res, 'start'),
-  'POST /api/site-manager/stop':    (_req, res) => handleSiteManagerAction(res, 'stop'),
-  'POST /api/site-manager/restart': (_req, res) => handleSiteManagerAction(res, 'restart'),
-  // Spec 2041: how the machine stands (site status), behind the key like every non-public route.
-  'GET /api/site':        (_req, res, _url, ctx) => handleSiteStatus(res, ctx),
-  // Spec 2045: every running workspace's open decisions, for the landing page's Site view. Machine
-  // scope and behind the key, like `/api/site`.
-  'GET /api/site/decisions': (_req, res) => handleSiteDecisions(res),
-  // Spec 2045: every known workspace's architects and builders, for the Site view's tree. Machine
-  // scope and behind the key, like `/api/site`.
-  'GET /api/site/agents': (req, res) => handleSiteAgents(req, res),
+  'GET /api/machine-manager': (_req, res) => handleMachineManagerState(res),
+  'POST /api/machine-manager/start':   (_req, res) => handleMachineManagerAction(res, 'start'),
+  'POST /api/machine-manager/stop':    (_req, res) => handleMachineManagerAction(res, 'stop'),
+  'POST /api/machine-manager/restart': (_req, res) => handleMachineManagerAction(res, 'restart'),
+  // Spec 2041: how the machine stands (machine status), behind the key like every non-public route.
+  'GET /api/machine':        (_req, res, _url, ctx) => handleMachineStatus(res, ctx),
+  // Spec 2045: every running workspace's open decisions, for the landing page's Machine view. Machine
+  // scope and behind the key, like `/api/machine`.
+  'GET /api/machine/decisions': (_req, res) => handleMachineDecisions(res),
+  // Spec 2045: every known workspace's architects and builders, for the Machine view's tree. Machine
+  // scope and behind the key, like `/api/machine`.
+  'GET /api/machine/agents': (req, res) => handleMachineAgents(req, res),
   // Spec 2093: the machine's load over 24 h and the owner's usage, for the Overview. Machine scope
-  // and behind the key, like `/api/site`; its figures are on this read only, never on `/api/site`.
-  'GET /api/site/usage': (_req, res, _url, ctx) => handleSiteUsage(res, ctx),
+  // and behind the key, like `/api/machine`; its figures are on this read only, never on `/api/machine`.
+  'GET /api/machine/usage': (_req, res, _url, ctx) => handleMachineUsage(res, ctx),
+  // Issue #2126: the same routes under their names before 4.0.1, refused as renamed.
+  ...Object.fromEntries(RETIRED_MACHINE_ROUTES.map(([retired, current]): [string, RouteEntry] => [
+    retired,
+    (_req, res) => handleRetiredMachineRoute(res, retired, current),
+  ])),
   'POST /api/shutdown':   (req, res, _url, ctx) => handleShutdown(req, res, ctx),
   'GET /api/version':     (_req, res, _url, ctx) => handleVersion(res, ctx),
   'GET /api/overview':    (_req, res, url, ctx) => handleOverview(res, url, undefined, ctx),
@@ -644,7 +677,7 @@ export async function handleRequest(
       return handleInboxShow(req, res, inboxShowMatch);
     }
 
-    // The Site Manager pane's two built files (Spec 2041), and nothing else under /pane/.
+    // The Machine Manager pane's two built files (Spec 2041), and nothing else under /pane/.
     if (url.pathname.startsWith(PANE_ROUTE_PREFIX)) {
       return handlePaneRoute(req, res, url, ctx);
     }
@@ -685,7 +718,7 @@ function paneAssetsFor(ctx: RouteContext): PaneAssets {
 }
 
 /**
- * `GET /pane/<name>` (Spec 2041): the Site Manager pane's script or stylesheet, built into
+ * `GET /pane/<name>` (Spec 2041): the Machine Manager pane's script or stylesheet, built into
  * `dashboard-dist/pane/` beside the dashboard. Only the names in `PANE_FILES` are served, so no
  * part of a request's path reaches the filesystem; anything else is 404, as is a pane that was
  * never built (a source checkout without a dashboard build), which the landing page reports.
@@ -774,7 +807,7 @@ async function computeFleetHealthFields(
   try {
     const census = await listProcessCensus();
 
-    // The same fleet figure site status reports (Spec 2041), from one shared definition.
+    // The same fleet figure machine status reports (Spec 2041), from one shared definition.
     const { shellperPids: inScopePids, fleetRssKb } = fleetMemory(
       census,
       (cmdline) => isTowerShellper(cmdline, shellperManager.socketDir),
@@ -1401,7 +1434,7 @@ async function handleTerminalCreate(
     const roleId = typeof body.roleId === 'string' ? body.roleId : null;
     const requestPersistence = body.persistent === true;
 
-    // Spec 2041: `manager` is the Site Manager's word, never a builder's or a shell's id.
+    // Spec 2041: `manager` is the Machine Manager's word, never a builder's or a shell's id.
     const reservedId = termType && roleId !== null ? agentIdReservationError(roleId) : null;
     if (reservedId) {
       sendJson(res, 400, { error: 'INVALID_PARAMS', message: reservedId });
@@ -1526,9 +1559,9 @@ async function handleTerminalCreate(
 
 function handleTerminalList(res: http.ServerResponse): void {
   const manager = getTerminalManager();
-  // Spec 2041: the Site Manager's terminal belongs to no workspace, so it is not listed with
+  // Spec 2041: the Machine Manager's terminal belongs to no workspace, so it is not listed with
   // the workspace terminals.
-  const terminals = manager.listSessions().filter((session) => !isSiteManagerTerminal(session.id));
+  const terminals = manager.listSessions().filter((session) => !isMachineManagerTerminal(session.id));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ terminals }));
 }
@@ -1746,65 +1779,65 @@ async function handleStatus(req: http.IncomingMessage, res: http.ServerResponse)
   const viaTunnel = req.headers[TUNNEL_PROXY_HEADER] === '1';
   const [instances, available] = await Promise.all([getInstances(), ideAvailability(viaTunnel)]);
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ instances, ide: { available, viaTunnel }, siteManager: getSiteManagerStatus() }));
+  res.end(JSON.stringify({ instances, ide: { available, viaTunnel }, machineManager: getMachineManagerStatus() }));
 }
 
 /**
- * `GET /api/site` (Spec 2041): site status, the shared `SiteStatus`. Quick reads only: the harness
+ * `GET /api/machine` (Spec 2041): machine status, the shared `MachineStatus`. Quick reads only: the harness
  * lines come from the background refresher's last run, never a check started here.
  */
-async function handleSiteStatus(res: http.ServerResponse, ctx: RouteContext): Promise<void> {
-  const status = await readSiteStatus(towerSiteStatusSources(() => ctx.getShellperManager()?.socketDir ?? null));
+async function handleMachineStatus(res: http.ServerResponse, ctx: RouteContext): Promise<void> {
+  const status = await readMachineStatus(towerMachineStatusSources(() => ctx.getShellperManager()?.socketDir ?? null));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(status));
 }
 
 /**
- * `GET /api/site/decisions` (Spec 2045): each running workspace's Decisions file, the shared
- * `SiteDecisionsReport`. A file that has not changed since the last read is only stat'ed.
+ * `GET /api/machine/decisions` (Spec 2045): each running workspace's Decisions file, the shared
+ * `MachineDecisionsReport`. A file that has not changed since the last read is only stat'ed.
  */
-async function handleSiteDecisions(res: http.ServerResponse): Promise<void> {
-  const report = await readSiteDecisions(towerSiteDecisionsSources());
+async function handleMachineDecisions(res: http.ServerResponse): Promise<void> {
+  const report = await readMachineDecisions(towerMachineDecisionsSources());
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(report));
 }
 
 /**
- * `GET /api/site/agents` (Spec 2045): every known workspace and each running one's agents, the
- * shared `SiteAgentsReport`. One build is shared across callers; the IDE's availability is read
+ * `GET /api/machine/agents` (Spec 2045): every known workspace and each running one's agents, the
+ * shared `MachineAgentsReport`. One build is shared across callers; the IDE's availability is read
  * per request, since through Codev Cloud it needs the server to answer (as `/api/status`'s does).
  */
-async function handleSiteAgents(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+async function handleMachineAgents(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   const viaTunnel = req.headers[TUNNEL_PROXY_HEADER] === '1';
-  const report = await siteAgentsReport(siteAgentsRead, () => siteIdeAvailability(viaTunnel));
+  const report = await machineAgentsReport(machineAgentsRead, () => machineIdeAvailability(viaTunnel));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(report));
 }
 
 /**
- * `GET /api/site/usage` (Spec 2093): the machine's load over 24 h and the owner's usage, the shared
- * `SiteUsageReport`. Serves at once what the readers last found; asking lets a quota reader whose
+ * `GET /api/machine/usage` (Spec 2093): the machine's load over 24 h and the owner's usage, the shared
+ * `MachineUsageReport`. Serves at once what the readers last found; asking lets a quota reader whose
  * floor has passed start beside the answer (R7b), never on it.
  */
-function handleSiteUsage(res: http.ServerResponse, ctx: RouteContext): void {
-  const report = readSiteUsage(towerSiteUsageSources(ctx.log));
+function handleMachineUsage(res: http.ServerResponse, ctx: RouteContext): void {
+  const report = readMachineUsage(towerMachineUsageSources(ctx.log));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(report));
 }
 
-/** `GET /api/site-manager` (Spec 2041): the Site Manager's state, the shared `SiteManagerState`. */
-function handleSiteManagerState(res: http.ServerResponse): void {
+/** `GET /api/machine-manager` (Spec 2041): the Machine Manager's state, the shared `MachineManagerState`. */
+function handleMachineManagerState(res: http.ServerResponse): void {
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify(getSiteManagerStatus()));
+  res.end(JSON.stringify(getMachineManagerStatus()));
 }
 
 /**
- * `POST /api/site-manager/<action>` (Spec 2041): start, stop or restart it. Serialised and
- * idempotent in `site-manager.ts`; the answer is a `SiteManagerActionResponse`, 200 even when a
+ * `POST /api/machine-manager/<action>` (Spec 2041): start, stop or restart it. Serialised and
+ * idempotent in `machine-manager.ts`; the answer is a `MachineManagerActionResponse`, 200 even when a
  * start failed, whose state then says `failed` and why.
  */
-async function handleSiteManagerAction(res: http.ServerResponse, action: SiteManagerAction): Promise<void> {
-  const result = await siteManagerAction(action);
+async function handleMachineManagerAction(res: http.ServerResponse, action: MachineManagerAction): Promise<void> {
+  const result = await machineManagerAction(action);
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(result));
 }
@@ -1843,7 +1876,7 @@ async function handleOverview(res: http.ServerResponse, url: URL, workspaceOverr
 
   // The live facts (each builder's `lastDataAt` and served `agentState`, and the
   // live architects, main-first, for the VSCode Agents tree's architect tier and
-  // attribution badge): the same code the dashboard-state handler and the site's
+  // attribution badge): the same code the dashboard-state handler and the machine's
   // agents read run (`live-agents.ts`).
   data.architects = applyLiveAgentFacts(data.builders, entry, getTerminalManager(), workspaceRoot).architects;
 
@@ -2295,8 +2328,8 @@ function sendResolveError(res: http.ServerResponse, err: ResolveError): void {
  * stored under their SPECIFIC architect name (reverse-mapped from the terminal),
  * everything else under its resolved agent id.
  */
-function liveTargetIdentity(result: ResolveResult | SiteManagerResolveResult): { toAgent: string; isArchitectTarget: boolean } {
-  // The Site Manager (Spec 2041) is no architect, and is addressed by its one word.
+function liveTargetIdentity(result: ResolveResult | MachineManagerResolveResult): { toAgent: string; isArchitectTarget: boolean } {
+  // The Machine Manager (Spec 2041) is no architect, and is addressed by its one word.
   if (result.workspacePath === null) return { toAgent: result.agent, isArchitectTarget: false };
   const archName = architectNameForTerminal(result.workspacePath, result.terminalId);
   return { toAgent: archName ?? result.agent, isArchitectTarget: archName !== null };
@@ -2354,10 +2387,10 @@ function formatMessageForTarget(
   const { agent: toAgent, isArchitect: isArchitectTarget } = recipient;
   const from = sender.id;
 
-  // Spec 2041: a message from the Site Manager says so, with the reply that reaches it from
+  // Spec 2041: a message from the Machine Manager says so, with the reply that reaches it from
   // anywhere on this Tower. It belongs to no workspace, so it sends with none.
-  if (from !== undefined && sender.workspace === UNKNOWN_SENDER_WORKSPACE && isSiteManagerSender({ id: from })) {
-    return formatSiteManagerMessage(toAgent, message, raw);
+  if (from !== undefined && sender.workspace === UNKNOWN_SENDER_WORKSPACE && isMachineManagerSender({ id: from })) {
+    return formatMachineManagerMessage(toAgent, message, raw);
   }
 
   if (!raw && from !== undefined && !NON_AGENT_SENDERS.has(from) && sender.workspace !== UNKNOWN_SENDER_WORKSPACE) {
@@ -2365,9 +2398,9 @@ function formatMessageForTarget(
     if (origin !== null) return formatCrossWorkspaceMessage(origin, toAgent, isArchitectTarget, message);
   }
 
-  // Spec 2041: to the Site Manager from a sender with no address to give (none in a workspace,
+  // Spec 2041: to the Machine Manager from a sender with no address to give (none in a workspace,
   // or not an agent): its header names the sender as it can, and carries no reply line, since
-  // the Site Manager writes only workspace-qualified addresses and this sender has none.
+  // the Machine Manager writes only workspace-qualified addresses and this sender has none.
   if (recipient.workspacePath === null) {
     if (raw) return message;
     // A plain shell sends as `architect` (or `architect:<name>`), and its header says so.
@@ -2545,23 +2578,23 @@ function holdAndRespond(
 }
 
 /**
- * Spec 2041 (R1): beside a hold on mail to the Site Manager, why it cannot take mail now, in
+ * Spec 2041 (R1): beside a hold on mail to the Machine Manager, why it cannot take mail now, in
  * words for a person: not ready (waiting on a prompt in its terminal), starting, stopped or
  * failed. Additive and present only then; the hold's reason is unchanged.
  */
 function recipientNoteFor(scope: MailScope): { recipientNote?: string } {
   if (scope !== null) return {};
-  const presence = siteManagerPresence();
-  const note = presence === null ? null : siteManagerHoldNote(presence.state());
+  const presence = machineManagerPresence();
+  const note = presence === null ? null : machineManagerHoldNote(presence.state());
   return note === null ? {} : { recipientNote: note };
 }
 
 /**
- * The sender's workspace as a mailbox row records it: the Site Manager's own sends record
+ * The sender's workspace as a mailbox row records it: the Machine Manager's own sends record
  * none, since it belongs to none (Spec 2041); every other sender's is as given.
  */
 function storedSenderWorkspace(sender: SenderContext, senderWorkspace: string): string | null {
-  return isSiteManagerSender(sender) ? null : senderWorkspace;
+  return isMachineManagerSender(sender) ? null : senderWorkspace;
 }
 
 /** Machine-readable reason paired with `degraded: true` on an operator send response. */
@@ -2644,7 +2677,7 @@ function handleDelayedSend(
   const notBefore = now + deliverAfter * 1000;
 
   // Resolve to a canonical AGENT — live first, then registry (known agent, no live PTY yet).
-  // The scope is null for the Site Manager (Spec 2041).
+  // The scope is null for the Machine Manager (Spec 2041).
   let workspacePath: MailScope;
   let toAgent: string;
   let isArchitectTarget: boolean;
@@ -3345,8 +3378,8 @@ async function handleSend(
 export function handleInboxList(res: http.ServerResponse, url: URL, workspaceOverride?: string): void {
   const scoped = workspaceOverride !== undefined;
   const rawWorkspace = workspaceOverride ?? url.searchParams.get('workspace');
-  // Spec 2041: `?scope=machine` lists the machine-scope mail, the Site Manager's, which no
-  // workspace holds; `afx inbox` asks for it from the Site Manager's terminal. Only on the
+  // Spec 2041: `?scope=machine` lists the machine-scope mail, the Machine Manager's, which no
+  // workspace holds; `afx inbox` asks for it from the Machine Manager's terminal. Only on the
   // Tower-level route, never beside a workspace: a scoped call keeps to its workspace.
   const machineScope = !scoped && url.searchParams.get('scope') === 'machine';
   if (machineScope && rawWorkspace) {

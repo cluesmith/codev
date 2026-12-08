@@ -137,7 +137,7 @@ describe('POSIX: the pre-refactor forms', () => {
 
   // Issue #2109: a shellper started a day before Tower restarted. Its `/proc/<pid>` inode was made
   // again (the kernel had reclaimed it), so the directory's ctime is now, a day after the start
-  // that boot time plus starttime records. Read as the start time, that ctime made the live Site
+  // that boot time plus starttime records. Read as the start time, that ctime made the live Machine
   // Manager's shellper look like a reused pid: Tower dropped its row and started a second one.
   it('startTime on Linux is boot time plus the stat line\'s starttime, never the /proc/<pid> ctime', async () => {
     const bootSeconds = 1_796_400_000;

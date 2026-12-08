@@ -80,8 +80,8 @@ describe("Bridge Mode", () => {
         CODEV_AGENT_FARM_DIR: invalidAgentFarmDir,
         BRIDGE_MODE: "1",
         BRIDGE_TOWER_HOST: "not-a-valid-host",
-        // Spec 2041: a test Tower never starts a real-harness Site Manager.
-        CODEV_TOWER_SITE_MANAGER: "off",
+        // Spec 2041: a test Tower never starts a real-harness Machine Manager.
+        CODEV_TOWER_MACHINE_MANAGER: "off",
       },
     });
 

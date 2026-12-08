@@ -1,0 +1,215 @@
+/**
+ * Spec 2045 (R13a), Spec 2093: whether an answer from Tower's machine reads, or the machine reading the
+ * page hands the view (`GET /api/machine`), is the contract the Machine view's models rely on, down to each
+ * row. An answer that is not is a failed read ("not in the expected form"), shown as any failed read
+ * is; it never reaches a model, so a bad entry cannot throw inside the view. Every field a model
+ * reads is checked, and nothing it does not.
+ */
+
+import type { MachineAgentsReport, MachineDecisionsReport, MachineStatus, MachineUsageReport } from '@cluesmith/codev-types';
+
+type Check = (value: unknown) => boolean;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+const isString: Check = (value) => typeof value === 'string';
+const isBoolean: Check = (value) => typeof value === 'boolean';
+const isNumber: Check = (value) => typeof value === 'number' && Number.isFinite(value);
+/** A time the models place on an axis: a string `Date.parse` reads. */
+const isTime: Check = (value) => typeof value === 'string' && !Number.isNaN(Date.parse(value));
+const nullOr = (check: Check): Check => (value) => value === null || check(value);
+const oneOf = (...allowed: string[]): Check => (value) => typeof value === 'string' && allowed.includes(value);
+const arrayOf = (check: Check): Check => (value) => Array.isArray(value) && value.every(check);
+const optional = (check: Check): Check => (value) => value === undefined || check(value);
+
+/** A record whose listed fields each pass their check (absent fields are `undefined`). */
+function shape(fields: Record<string, Check>): Check {
+  return (value) => isRecord(value) && Object.entries(fields).every(([name, check]) => check(value[name]));
+}
+
+const isNeedsInput = shape({
+  kind: oneOf('permission', 'question', 'other'),
+  tool: optional(isString),
+  summary: optional(isString),
+});
+
+const isServedAgentState = shape({
+  state: oneOf('working', 'needs-input', 'idle', 'blocked', 'dead'),
+  since: isString,
+  alive: nullOr(isBoolean),
+  activity: nullOr(oneOf('working', 'needs-input', 'idle')),
+  activityAt: nullOr(isString),
+  backgroundWork: isBoolean,
+  needsInput: optional(isNeedsInput),
+});
+
+const isArchitectRow = shape({
+  name: isString,
+  tabId: isString,
+  agentState: nullOr(isServedAgentState),
+  lastDataAt: nullOr(isString),
+});
+
+const isBuilderRow = shape({
+  id: isString,
+  tabId: nullOr(isString),
+  issueId: nullOr(isString),
+  issueTitle: nullOr(isString),
+  phase: isString,
+  protocolPhase: isString,
+  planPhases: arrayOf(shape({ id: isString, status: isString })),
+  blockedGate: nullOr(isString),
+  blockedSince: nullOr(isString),
+  spawnedByArchitect: nullOr(isString),
+  worktreePath: isString,
+  pr: nullOr(shape({ number: isNumber, merged: isBoolean, draft: nullOr(isBoolean) })),
+  agentState: nullOr(isServedAgentState),
+  lastDataAt: nullOr(isString),
+});
+
+const isAgentsWorkspace = shape({
+  path: isString,
+  name: isString,
+  running: isBoolean,
+  lastUsed: nullOr(isString),
+  error: nullOr(isString),
+  architects: arrayOf(isArchitectRow),
+  builders: arrayOf(isBuilderRow),
+});
+
+const isAgentsReport = shape({
+  generatedAt: isString,
+  ide: shape({ available: isBoolean, reason: nullOr(isString) }),
+  workspaces: arrayOf(isAgentsWorkspace),
+});
+
+const isStamp = shape({
+  raw: isString,
+  instant: nullOr(isString),
+  timeOnly: optional((v) => v === true),
+  unconvertedReason: optional(oneOf('unknown-zone', 'nonexistent-time', 'ambiguous-time')),
+});
+
+/** One entry of an item's questions and answers: what the person asked, or an architect's answer. */
+const isQaEntry: Check = (value) => isRecord(value) && (
+  value.kind === 'asked'
+    ? shape({ time: isString, markdown: isString, answered: isBoolean })(value)
+    : value.kind === 'answer' && shape({ name: isString, time: isString, markdown: isString })(value)
+);
+
+const isDecisionItem = shape({
+  id: isString,
+  stamp: nullOr(isStamp),
+  question: isString,
+  bodyMarkdown: isString,
+  options: arrayOf(shape({ word: isString, description: isString, recommended: isBoolean })),
+  currentRuling: isString,
+  qa: arrayOf(isQaEntry),
+  fingerprint: isString,
+  problems: arrayOf(oneOf('id-missing', 'duplicate-id', 'your-word-missing', 'your-word-multiple')),
+  writable: isBoolean,
+});
+
+const isDecisionsWorkspace = shape({
+  path: isString,
+  name: isString,
+  hasFile: nullOr(isBoolean),
+  filePath: nullOr(isString),
+  open: nullOr(shape({
+    path: isString,
+    version: isString,
+    items: arrayOf(isDecisionItem),
+    problems: arrayOf(oneOf('open-missing', 'open-multiple', 'ruled-multiple')),
+  })),
+  reason: nullOr(isString),
+});
+
+const isDecisionsReport = shape({
+  generatedAt: isString,
+  workspaces: arrayOf(isDecisionsWorkspace),
+});
+
+/**
+ * What the machine line (`machineLine.ts`) and the decisions counts (`openDecisionCounts`) read. The
+ * load and memory are charted from the usage read (Spec 2093), so they are not read from here.
+ */
+const isMachineReading = shape({
+  volumes: arrayOf(shape({ path: isString, free: nullOr(isNumber), total: nullOr(isNumber), reason: nullOr(isString) })),
+  codevVersion: isString,
+  // `plan` (Spec 2093) may be absent from an older Tower's answer.
+  harnesses: arrayOf(shape({
+    name: isString, installed: nullOr(isBoolean), signedIn: nullOr(isBoolean), plan: optional(nullOr(isString)), reason: nullOr(isString),
+  })),
+  workspaces: arrayOf(shape({ path: isString, openDecisions: nullOr(isNumber) })),
+});
+
+const isQuotaAccount = shape({
+  label: nullOr(isString),
+  current: isBoolean,
+  plan: nullOr(isString),
+  asOf: isTime,
+  groups: arrayOf(shape({
+    name: nullOr(isString),
+    windows: arrayOf(shape({ label: isString, usedPercent: nullOr(isNumber), resetsAt: nullOr(isTime) })),
+  })),
+});
+
+const isHarnessQuota = shape({
+  harness: isString,
+  state: oneOf('read', 'reading', 'stale', 'refused', 'changed', 'signed-out', 'unavailable', 'unreadable', 'off'),
+  reason: nullOr(isString),
+  nextTryAt: nullOr(isTime),
+  accounts: arrayOf(isQuotaAccount),
+  signedInAt: optional(nullOr(isTime)),
+});
+
+/**
+ * What the Machine charts (`machineCharts.ts`), the Harnesses block (`harnesses.ts`) and the
+ * Workspaces table (`overview.ts`) read of the usage read: the load, the owner's quota, and each
+ * workspace's tokens and minutes with the tokens' and the time's states.
+ */
+const isUsageReport = shape({
+  generatedAt: isTime,
+  load: shape({
+    since: nullOr(isTime),
+    bucketMinutes: (value) => isNumber(value) && (value as number) > 0,
+    cpus: isNumber,
+    memoryTotal: isNumber,
+    loadReason: nullOr(isString),
+    buckets: arrayOf(shape({ at: isTime, loadPeak: nullOr(isNumber), memoryUsedPeak: nullOr(isNumber) })),
+    latest: nullOr(shape({ at: isTime, load: nullOr(isNumber), memoryUsed: nullOr(isNumber) })),
+  }),
+  usage: nullOr(shape({
+    quota: arrayOf(isHarnessQuota),
+    rows: arrayOf(shape({
+      path: nullOr(isString),
+      tokens: arrayOf(shape({ harness: isString, input: isNumber, cachedInput: isNumber, output: isNumber })),
+      minutes: isNumber,
+    })),
+    tokens: shape({
+      state: oneOf('read', 'reading', 'partial', 'unreadable'),
+      asOf: nullOr(isTime),
+      sources: arrayOf(shape({ harness: isString, state: oneOf('read', 'reading', 'unreadable', 'not-recorded'), reason: nullOr(isString) })),
+    }),
+    time: shape({ state: oneOf('read', 'unsaved', 'unreadable'), since: nullOr(isTime), reason: nullOr(isString) }),
+  })),
+  usageReason: nullOr(isString),
+});
+
+export function isMachineStatus(body: unknown): body is MachineStatus {
+  return isMachineReading(body);
+}
+
+export function isMachineAgentsReport(body: unknown): body is MachineAgentsReport {
+  return isAgentsReport(body);
+}
+
+export function isMachineDecisionsReport(body: unknown): body is MachineDecisionsReport {
+  return isDecisionsReport(body);
+}
+
+export function isMachineUsageReport(body: unknown): body is MachineUsageReport {
+  return isUsageReport(body);
+}

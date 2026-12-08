@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { SiteHarnessQuota } from '@cluesmith/codev-types';
+import type { MachineHarnessQuota } from '@cluesmith/codev-types';
 import { readAgyAuthVerdict } from '../../commands/consult/agy-auth-cache.js';
 import {
   AGY_API_KEY_REASON,
@@ -60,7 +60,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — Gemini quota from a
     });
   }
 
-  async function read(r: AgyQuotaReader): Promise<SiteHarnessQuota> {
+  async function read(r: AgyQuotaReader): Promise<MachineHarnessQuota> {
     r.ask();
     await r.settled();
     return r.ask();

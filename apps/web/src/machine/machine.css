@@ -1,0 +1,1106 @@
+/*
+ * Spec 2045, Issue #2060: the Tower page's Overview, Decisions and Workspaces tabs. Every rule is scoped to .codev-machine, so the page keeps its
+ * own styles (a test checks the built stylesheet against the classes tower.html uses).
+ *
+ * The palette is the architect's mockup's, on the page's dark background. Colours are tokens, and
+ * the contrast test (R20) reads them from here:
+ * - text: --machine-fg*, --machine-link, --machine-accent, --machine-working, --machine-attention, --machine-error;
+ *   each at least 4.5:1 against every --machine-bg-* surface below, except the two tints (the card
+ *   writes an item's id in the accent);
+ * - the tints carry only their own status text: --machine-bg-notice the attention colour,
+ *   --machine-bg-error the error colour;
+ * - --machine-on-accent is text on --machine-accent and --machine-accent-hover only (the Submit button).
+ * Every `color` here is a text token and every `background` a surface token, so nothing escapes it.
+ * The one exception is a state glyph's fill: a shape with no text on it, in a text colour (which
+ * is past the 3:1 a shape needs, being past 4.5:1).
+ *
+ * The shared Decisions card (workspace-views/styles.css) reads --codev-wv-* tokens; they are mapped
+ * to this palette below, so the card is checked by the same test.
+ */
+
+.codev-machine {
+  --machine-bg: #1a1a1a;
+  --machine-bg-raised: #222222;
+  --machine-bg-control: #1d1d1d;
+  --machine-bg-tertiary: #2a2a2a;
+  --machine-bg-card: #252525;
+  --machine-bg-decisions: #1b2230;
+  --machine-bg-attention: #3a2c12;
+  --machine-bg-hover: #333333;
+  --machine-bg-notice: #3a3329;
+  --machine-bg-error: #3a2d2d;
+
+  --machine-fg: #e8e8e8;
+  --machine-fg-secondary: #a3a3a3;
+  --machine-fg-muted: #9e9e9e;
+  --machine-link: #6aa5f8;
+  --machine-working: #3fcf7a;
+  --machine-attention: #f2b04a;
+  --machine-error: #f87171;
+
+  --machine-accent: #6aa5f8;
+  --machine-accent-hover: #9cc4ff;
+  --machine-on-accent: #10151c;
+
+  --machine-border: #343434;
+  --machine-border-soft: #2c2c2c;
+  --machine-border-decisions: #3b4a63;
+  /* A field's edge, at least 3:1 against the page (WCAG 1.4.11). */
+  --machine-border-field: #6b6b6b;
+
+  --machine-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --machine-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* The indent of each level of the tree. */
+  --machine-indent: 28px;
+  /* A row's open icons, and how far its first line of text sits below its top so that the line's
+     centre meets theirs. */
+  --machine-icon-height: 28px;
+  --machine-line-offset: 4px;
+
+  /* The shared Decisions card's tokens (workspace-views/styles.css), mapped to this palette. */
+  --codev-wv-bg: var(--machine-bg);
+  --codev-wv-bg-secondary: var(--machine-bg-card);
+  --codev-wv-bg-tertiary: var(--machine-bg-tertiary);
+  --codev-wv-bg-hover: var(--machine-bg-hover);
+  --codev-wv-fg: var(--machine-fg);
+  --codev-wv-fg-secondary: var(--machine-fg-secondary);
+  --codev-wv-fg-muted: var(--machine-fg-muted);
+  --codev-wv-border: var(--machine-border);
+  --codev-wv-accent: var(--machine-accent);
+  --codev-wv-accent-hover: var(--machine-accent-hover);
+  --codev-wv-on-accent: var(--machine-on-accent);
+  --codev-wv-link: var(--machine-link);
+  --codev-wv-font-family: var(--machine-font);
+  --codev-wv-font-mono: var(--machine-font-mono);
+  --codev-wv-status-active: var(--machine-working);
+  --codev-wv-status-waiting: var(--machine-attention);
+  --codev-wv-status-error: var(--machine-error);
+  --codev-wv-status-waiting-tint: var(--machine-bg-notice);
+  --codev-wv-status-error-tint: var(--machine-bg-error);
+
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--machine-bg);
+  color: var(--machine-fg);
+  font-family: var(--machine-font);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.codev-machine,
+.codev-machine * {
+  box-sizing: border-box;
+}
+
+/* --- Shared pieces --------------------------------------------------------------------------- */
+
+.codev-machine .codev-machine-muted {
+  color: var(--machine-fg-secondary);
+}
+
+.codev-machine .codev-machine-nowrap {
+  white-space: nowrap;
+}
+
+.codev-machine .codev-machine-mono {
+  font-family: var(--machine-font-mono);
+}
+
+.codev-machine .codev-machine-spacer {
+  flex: 1 1 auto;
+}
+
+.codev-machine .codev-machine-heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--machine-fg);
+}
+
+.codev-machine .codev-machine-note {
+  margin: 0;
+  padding: 6px 12px;
+  color: var(--machine-fg-secondary);
+  overflow-wrap: anywhere;
+}
+
+.codev-machine .codev-machine-note--error {
+  color: var(--machine-error);
+}
+
+.codev-machine .codev-machine-note__scope {
+  color: var(--machine-fg);
+}
+
+.codev-machine .codev-machine-empty {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--machine-fg-secondary);
+}
+
+.codev-machine a {
+  color: var(--machine-link);
+}
+
+.codev-machine .codev-machine-button {
+  padding: 3px 12px;
+  border: 1px solid var(--machine-border-field);
+  border-radius: 6px;
+  background: var(--machine-bg-tertiary);
+  color: var(--machine-fg);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.codev-machine .codev-machine-button[data-hovered]:not([data-disabled]) {
+  background: var(--machine-bg-hover);
+}
+
+.codev-machine .codev-machine-button[data-disabled] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Visible focus on every control (R20): React Aria's controls mark keyboard focus with
+   data-focus-visible, native ones match :focus-visible. */
+.codev-machine :is(a, button, input, [role='row']):focus-visible,
+.codev-machine [data-focus-visible] {
+  outline: 2px solid var(--machine-accent);
+  outline-offset: 1px;
+}
+
+.codev-machine [role='row'][data-focus-visible] {
+  outline-offset: -2px;
+}
+
+.codev-machine .codev-machine-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 9px;
+  background: var(--machine-bg-tertiary);
+  color: var(--machine-fg-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.codev-machine .codev-machine-chip[data-tone='attention'] {
+  background: var(--machine-bg-attention);
+  color: var(--machine-attention);
+}
+
+/* The two open icons, the same pair in the same order on every row (R9). */
+.codev-machine .codev-machine-icons {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.codev-machine .codev-machine-icon-tip {
+  display: inline-flex;
+}
+
+.codev-machine .codev-machine-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: var(--machine-icon-height);
+  padding: 0;
+  border: 1px solid var(--machine-border);
+  border-radius: 6px;
+  background: var(--machine-bg-control);
+  color: var(--machine-link);
+  cursor: pointer;
+}
+
+.codev-machine .codev-machine-icon[data-hovered]:not([data-disabled]) {
+  background: var(--machine-bg-hover);
+}
+
+.codev-machine .codev-machine-icon[data-disabled] {
+  color: var(--machine-fg-muted);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* The state glyphs: shape and colour both differ (R8). */
+.codev-machine .codev-machine-glyph,
+.codev-machine .codev-machine-glyph-space {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+}
+
+.codev-machine .codev-machine-glyph--working {
+  border-radius: 50%;
+  background: var(--machine-working);
+}
+
+.codev-machine .codev-machine-glyph--asking {
+  background: var(--machine-attention);
+  transform: rotate(45deg) scale(0.9);
+}
+
+.codev-machine .codev-machine-glyph--idle {
+  border: 2px solid var(--machine-fg-secondary);
+  border-radius: 50%;
+}
+
+.codev-machine .codev-machine-glyph--stopped {
+  height: 2px;
+  background: var(--machine-fg-muted);
+}
+
+.codev-machine .codev-machine-chevron,
+.codev-machine .codev-machine-chevron-space {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+}
+
+.codev-machine .codev-machine-chevron {
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--machine-fg-secondary);
+  cursor: pointer;
+}
+
+.codev-machine .codev-machine-chevron svg {
+  transition: transform 0.1s ease;
+}
+
+.codev-machine .codev-machine-decision[data-expanded] .codev-machine-chevron svg,
+.codev-machine [role='row'][data-expanded] .codev-machine-chevron svg {
+  transform: rotate(90deg);
+}
+
+/* --- The machine line (R1) ------------------------------------------------------------------ */
+
+.codev-machine .codev-machine-machine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--machine-border);
+  color: var(--machine-fg-secondary);
+}
+
+.codev-machine .codev-machine-machine__figures {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.codev-machine .codev-machine-machine__figure[data-tone='warning'] {
+  color: var(--machine-attention);
+  font-weight: 600;
+}
+
+.codev-machine .codev-machine-machine__note {
+  flex-basis: 100%;
+  order: 3;
+  margin: 0;
+  color: var(--machine-fg-secondary);
+}
+
+.codev-machine .codev-machine-machine__details {
+  flex: none;
+}
+
+/* --- The Machine charts (Spec 2093 R6) ------------------------------------------------------ */
+
+.codev-machine .codev-machine-charts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+
+.codev-machine .codev-machine-chart {
+  flex: 1 1 300px;
+  min-width: 0;
+  max-width: 520px;
+  margin: 0;
+}
+
+.codev-machine .codev-machine-chart__title {
+  color: var(--machine-fg-secondary);
+  font-size: 12px;
+}
+
+.codev-machine .codev-machine-chart__picture {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.codev-machine .codev-machine-chart__axis {
+  stroke: var(--machine-border-field);
+  stroke-width: 1;
+}
+
+.codev-machine .codev-machine-chart__reference {
+  stroke: var(--machine-fg-muted);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.codev-machine .codev-machine-chart__label {
+  fill: var(--machine-fg-secondary);
+  font-size: 10px;
+}
+
+.codev-machine .codev-machine-chart__latest {
+  fill: var(--machine-fg);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.codev-machine .codev-machine-chart__line {
+  fill: none;
+  stroke: var(--machine-link);
+  stroke-width: 1.5;
+}
+
+.codev-machine .codev-machine-chart__area {
+  fill: var(--machine-link);
+  fill-opacity: 0.15;
+  stroke: none;
+}
+
+/* Above the CPU count, or under 10% of memory available: the warning colour. */
+.codev-machine .codev-machine-chart__run[data-tone='warning'] .codev-machine-chart__line {
+  stroke: var(--machine-attention);
+}
+
+.codev-machine .codev-machine-chart__run[data-tone='warning'] .codev-machine-chart__area {
+  fill: var(--machine-attention);
+}
+
+.codev-machine .codev-machine-chart__unavailable {
+  margin: 4px 0 0;
+  color: var(--machine-fg-secondary);
+}
+
+/* --- The Harnesses block (Spec 2093 R7) ----------------------------------------------------- */
+
+.codev-machine .codev-machine-harnesses {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.codev-machine .codev-machine-harness__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.codev-machine .codev-machine-harness__name {
+  min-width: 72px;
+  font-weight: 600;
+}
+
+.codev-machine .codev-machine-harness__sign-in[data-tone='warning'],
+.codev-machine .codev-machine-harness__note[data-tone='warning'] {
+  color: var(--machine-attention);
+  font-weight: 600;
+}
+
+.codev-machine .codev-machine-harness__sign-in[data-tone='unknown'],
+.codev-machine .codev-machine-harness__note[data-tone='unknown'] {
+  color: var(--machine-fg-secondary);
+}
+
+.codev-machine .codev-machine-harness__account {
+  overflow-wrap: anywhere;
+}
+
+.codev-machine .codev-machine-harness__as-of {
+  margin-left: auto;
+  padding-left: 12px;
+  white-space: nowrap;
+}
+
+.codev-machine .codev-machine-harness__note,
+.codev-machine .codev-machine-harness__group,
+.codev-machine .codev-machine-harness__other {
+  margin: 2px 0 0 80px;
+}
+
+.codev-machine .codev-machine-harness__other {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.codev-machine .codev-machine-harness__group-name {
+  color: var(--machine-fg-secondary);
+  font-size: 12px;
+}
+
+.codev-machine .codev-machine-quota {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.codev-machine .codev-machine-quota__window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.codev-machine .codev-machine-quota__label {
+  min-width: 120px;
+  color: var(--machine-fg-secondary);
+}
+
+.codev-machine .codev-machine-quota__bar {
+  display: inline-block;
+  width: 96px;
+  height: 8px;
+}
+
+.codev-machine .codev-machine-quota__track {
+  fill: var(--machine-border);
+}
+
+.codev-machine .codev-machine-quota__fill {
+  fill: var(--machine-link);
+}
+
+.codev-machine .codev-machine-quota__fill[data-tone='warning'] {
+  fill: var(--machine-attention);
+}
+
+.codev-machine .codev-machine-quota__used {
+  min-width: 3.5em;
+  font-variant-numeric: tabular-nums;
+}
+
+.codev-machine .codev-machine-quota__window[data-tone='warning'] .codev-machine-quota__used {
+  color: var(--machine-attention);
+  font-weight: 600;
+}
+
+.codev-machine .codev-machine-harnesses__footnote {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+/* --- The body -------------------------------------------------------------------------------- */
+
+.codev-machine .codev-machine-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 16px;
+  min-width: 0;
+}
+
+/* --- Decisions (R2–R4) ----------------------------------------------------------------------- */
+
+.codev-machine .codev-machine-decisions {
+  overflow: hidden;
+  border: 1px solid var(--machine-border-decisions);
+  border-radius: 8px;
+  background: var(--machine-bg-decisions);
+}
+
+.codev-machine .codev-machine-decisions__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 9px 12px;
+}
+
+.codev-machine .codev-machine-decisions__count {
+  color: var(--machine-link);
+}
+
+.codev-machine .codev-machine-decisions__about {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.codev-machine .codev-machine-decisions__held:empty {
+  display: none;
+}
+
+.codev-machine .codev-machine-decisions__held .decisions-held {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 12px 8px;
+}
+
+.codev-machine .codev-machine-decisions__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.codev-machine .codev-machine-decision {
+  border-top: 1px solid var(--machine-border-decisions);
+}
+
+.codev-machine .codev-machine-decision__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 12px;
+}
+
+.codev-machine .codev-machine-decision__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+  padding-top: var(--machine-line-offset);
+}
+
+/* The recommendation and the age go together, at the row's right, onto a line of their own when
+   the question needs the room. */
+.codev-machine .codev-machine-decision__meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-left: auto;
+}
+
+.codev-machine .codev-machine-decision__ref {
+  flex: none;
+  font-family: var(--machine-font-mono);
+  text-decoration: none;
+}
+
+.codev-machine .codev-machine-decision__question {
+  flex: 1 1 14em;
+  min-width: 0;
+  color: var(--machine-fg);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.codev-machine .codev-machine-decision__main .codev-machine-muted {
+  font-size: 12px;
+}
+
+.codev-machine .codev-machine-decision__body {
+  padding: 0 12px 12px 42px;
+}
+
+/* --- Workspaces (R5–R8d) --------------------------------------------------------------------- */
+
+.codev-machine .codev-machine-workspaces {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.codev-machine .codev-machine-workspaces__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.codev-machine .codev-machine-filter {
+  display: flex;
+  flex: 0 1 280px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.codev-machine .codev-machine-filter__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 10px;
+  border: 1px solid var(--machine-border-field);
+  border-radius: 6px;
+  background: var(--machine-bg-control);
+  color: var(--machine-fg);
+  font: inherit;
+  font-size: 13px;
+}
+
+.codev-machine .codev-machine-filter__input::placeholder {
+  color: var(--machine-fg-muted);
+}
+
+.codev-machine .codev-machine-tree {
+  overflow: hidden;
+  border: 1px solid var(--machine-border);
+  border-radius: 8px;
+}
+
+.codev-machine .codev-machine-tree__item {
+  border-top: 1px solid var(--machine-border-soft);
+}
+
+.codev-machine .codev-machine-tree__item:first-child {
+  border-top: none;
+}
+
+.codev-machine .codev-machine-tree__item[data-level='1'] {
+  border-top-color: var(--machine-border);
+  background: var(--machine-bg-raised);
+}
+
+.codev-machine .codev-machine-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 12px 6px calc(12px + (var(--machine-row-level, 1) - 1) * var(--machine-indent));
+}
+
+.codev-machine .codev-machine-row[data-level='2'] { --machine-row-level: 2; }
+.codev-machine .codev-machine-row[data-level='3'] { --machine-row-level: 3; }
+.codev-machine .codev-machine-row[data-level='4'] { --machine-row-level: 4; }
+
+.codev-machine .codev-machine-row__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+  padding-top: var(--machine-line-offset);
+}
+
+/* A row's parts sit at its top, each lowered so that its centre meets the centre of the row's first
+   line and of its icons, however many lines the row wraps to (R21). */
+.codev-machine .codev-machine-row > :is(.codev-machine-chevron, .codev-machine-chevron-space),
+.codev-machine .codev-machine-decision__row > .codev-machine-chevron {
+  margin-top: calc((var(--machine-icon-height) - 22px) / 2);
+}
+
+.codev-machine .codev-machine-row > :is(.codev-machine-glyph, .codev-machine-glyph-space) {
+  margin-top: calc((var(--machine-icon-height) - 9px) / 2);
+}
+
+.codev-machine .codev-machine-row > .codev-machine-glyph--stopped {
+  margin-top: calc((var(--machine-icon-height) - 2px) / 2);
+}
+
+.codev-machine .codev-machine-row > .codev-machine-button {
+  margin-top: 1px;
+}
+
+.codev-machine .codev-machine-row__name {
+  color: var(--machine-fg);
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.codev-machine .codev-machine-row__name.codev-machine-mono {
+  color: var(--machine-link);
+  font-weight: 400;
+}
+
+.codev-machine .codev-machine-row__name--workspace {
+  font-size: 15px;
+}
+
+.codev-machine .codev-machine-row__title {
+  flex: 1 1 12em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.codev-machine .codev-machine-row__facts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-left: auto;
+}
+
+.codev-machine .codev-machine-row__error {
+  flex-basis: 100%;
+  color: var(--machine-error);
+  overflow-wrap: anywhere;
+}
+
+/* --- Issue #2061: Stop on a running workspace's row, its question, and the header's Add form -- */
+
+/* Stop, then the two open icons, kept together on the right. */
+.codev-machine .codev-machine-row__actions {
+  display: inline-flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.codev-machine .codev-machine-row__actions > .codev-machine-button {
+  height: var(--machine-icon-height);
+}
+
+.codev-machine .codev-machine-row__note {
+  flex-basis: 100%;
+  color: var(--machine-fg-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The question takes a line of its own under the row's name, its buttons after it. */
+.codev-machine .codev-machine-confirm {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding-top: 4px;
+}
+
+.codev-machine .codev-machine-confirm__question {
+  color: var(--machine-fg);
+  overflow-wrap: anywhere;
+}
+
+.codev-machine .codev-machine-button--danger {
+  border-color: var(--machine-error);
+  color: var(--machine-error);
+}
+
+.codev-machine .codev-machine-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--machine-border);
+  border-radius: 8px;
+  background: var(--machine-bg-raised);
+}
+
+.codev-machine .codev-machine-add__label {
+  font-size: 12px;
+  color: var(--machine-fg-secondary);
+}
+
+.codev-machine .codev-machine-add__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.codev-machine .codev-machine-add__input {
+  flex: 1 1 16em;
+  font-family: var(--machine-font-mono);
+}
+
+.codev-machine .codev-machine-add__hint {
+  margin: 0;
+  color: var(--machine-fg-secondary);
+  font-size: 12px;
+}
+
+.codev-machine .codev-machine-add .codev-machine-row__error {
+  margin: 0;
+}
+
+.codev-machine .codev-machine-role {
+  color: var(--machine-fg-muted);
+  font-size: 12px;
+}
+
+.codev-machine .codev-machine-state__word[data-glyph='working'] {
+  color: var(--machine-working);
+}
+
+.codev-machine .codev-machine-state__word[data-glyph='asking'],
+.codev-machine .codev-machine-asking {
+  color: var(--machine-attention);
+}
+
+.codev-machine .codev-machine-asking {
+  overflow-wrap: anywhere;
+}
+
+/* --- The Overview (Issue #2060): each heading and row is a link to its tab ------------------- */
+
+.codev-machine .codev-machine-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.codev-machine .codev-machine-overview__block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.codev-machine .codev-machine-overview__link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.codev-machine .codev-machine-overview__link:hover {
+  color: var(--machine-link);
+  text-decoration: underline;
+}
+
+.codev-machine .codev-machine-overview__lines {
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--machine-border);
+  border-radius: 8px;
+  list-style: none;
+}
+
+.codev-machine .codev-machine-overview__lines li + li {
+  border-top: 1px solid var(--machine-border-soft);
+}
+
+.codev-machine .codev-machine-overview__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+  padding: 7px 12px;
+  color: var(--machine-fg);
+  text-decoration: none;
+}
+
+.codev-machine .codev-machine-overview__line:hover {
+  background: var(--machine-bg-hover);
+}
+
+.codev-machine .codev-machine-overview__ref {
+  flex: none;
+  color: var(--machine-link);
+  font-family: var(--machine-font-mono);
+}
+
+.codev-machine .codev-machine-overview__text {
+  flex: 1 1 14em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.codev-machine .codev-machine-overview__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.codev-machine .codev-machine-overview .codev-machine-asking {
+  flex: 1 1 14em;
+  min-width: 0;
+}
+
+/* Spec 2093 R3: the Workspaces block's table, one row per workspace; its name is a link to its row. */
+.codev-machine .codev-machine-overview__table {
+  width: 100%;
+  border: 1px solid var(--machine-border);
+  border-radius: 8px;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+}
+
+.codev-machine .codev-machine-overview__table th,
+.codev-machine .codev-machine-overview__table td {
+  padding: 7px 12px;
+  text-align: left;
+  vertical-align: baseline;
+  font-weight: normal;
+}
+
+.codev-machine .codev-machine-overview__table thead th {
+  color: var(--machine-fg-secondary);
+  font-size: 12px;
+  border-bottom: 1px solid var(--machine-border);
+}
+
+.codev-machine .codev-machine-overview__table tbody tr + tr > * {
+  border-top: 1px solid var(--machine-border-soft);
+}
+
+.codev-machine .codev-machine-overview__table tbody tr:hover {
+  background: var(--machine-bg-hover);
+}
+
+.codev-machine .codev-machine-overview__table td {
+  overflow-wrap: anywhere;
+}
+
+.codev-machine .codev-machine-overview__cell-link {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+  color: var(--machine-fg);
+  text-decoration: none;
+}
+
+.codev-machine .codev-machine-overview__cell-link:hover .codev-machine-overview__name {
+  color: var(--machine-link);
+  text-decoration: underline;
+}
+
+/* A row with no row of its own on the Workspaces tab ("Not in a workspace", one no longer known). */
+.codev-machine .codev-machine-overview__cell-text {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+/* Spec 2093 R3: a figure column (Your time): right-aligned, digits of one width, never wrapped. */
+.codev-machine .codev-machine-overview__table .codev-machine-overview__figure {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+/* "All": the sum of the rows above it. */
+.codev-machine .codev-machine-overview__table tfoot > tr > * {
+  border-top: 1px solid var(--machine-border);
+  font-weight: 600;
+}
+
+.codev-machine .codev-machine-overview__table-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+/* On the Overview the machine line is a block of its own, not a strip under the tabs. */
+.codev-machine .codev-machine-overview .codev-machine-machine {
+  padding: 0;
+  border-bottom: none;
+}
+
+/* --- The footer (R17) ------------------------------------------------------------------------ */
+
+.codev-machine .codev-machine-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  color: var(--machine-fg-secondary);
+  font-size: 12px;
+}
+
+.codev-machine .codev-machine-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.codev-machine .codev-machine-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.codev-machine .codev-machine-footer__ask {
+  margin: 0 0 0 auto;
+}
+
+/* --- The shared Decisions card, inside the Machine list ----------------------------------------- */
+
+.codev-machine .codev-machine-decision__body .decisions-card,
+.codev-machine .codev-machine-decisions__held .decisions-card {
+  margin: 0;
+}
+
+/* --- Narrow widths (R21): rows wrap, icons stay on the right, nothing scrolls sideways ------- */
+
+@media (max-width: 600px) {
+  .codev-machine {
+    --machine-indent: 14px;
+  }
+
+  .codev-machine .codev-machine-body {
+    padding: 12px 8px;
+  }
+
+  .codev-machine .codev-machine-machine {
+    padding: 8px;
+  }
+
+  .codev-machine .codev-machine-overview .codev-machine-machine {
+    padding: 0;
+  }
+
+  .codev-machine .codev-machine-harness__note,
+  .codev-machine .codev-machine-harness__group,
+  .codev-machine .codev-machine-harness__other {
+    margin-left: 0;
+  }
+
+  .codev-machine .codev-machine-quota__label {
+    min-width: 0;
+  }
+
+  .codev-machine .codev-machine-row,
+  .codev-machine .codev-machine-decision__row {
+    padding-right: 8px;
+  }
+
+  .codev-machine .codev-machine-row {
+    padding-left: calc(6px + (var(--machine-row-level, 1) - 1) * var(--machine-indent));
+  }
+
+  .codev-machine .codev-machine-decision__row {
+    padding-left: 6px;
+  }
+
+  .codev-machine .codev-machine-decision__body {
+    padding: 0 8px 10px;
+  }
+
+  .codev-machine .codev-machine-decisions__about {
+    margin-left: 0;
+  }
+
+  .codev-machine .codev-machine-footer__ask {
+    margin-left: 0;
+  }
+}

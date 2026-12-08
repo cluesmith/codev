@@ -7,7 +7,7 @@ const HostContext = createContext<DecisionsViewHost | null>(null);
 
 /**
  * Spec 2045: provides the host to every Decisions piece below it. The Decisions view wraps itself
- * in one; a page that shows a `DecisionCard` on its own (the Tower page's Site list) wraps each
+ * in one; a page that shows a `DecisionCard` on its own (the Tower page's Machine list) wraps each
  * workspace's cards in one carrying that workspace's host.
  */
 export function DecisionsHostProvider({ host, children }: { host: DecisionsViewHost; children: ReactNode }) {

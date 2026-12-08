@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { SiteHarnessQuota } from '@cluesmith/codev-types';
+import type { MachineHarnessQuota } from '@cluesmith/codev-types';
 import {
   CLAUDE_CHANGED_REASON,
   CLAUDE_NO_SUBSCRIPTION_REASON,
@@ -103,7 +103,7 @@ function setup(over: { usageUrl?: { url: string } | { refused: string } } = {}) 
     log: (level, message) => logs.push(`${level} ${message}`),
   });
   /** Ask, let any call it starts finish, and ask again for the result. */
-  const read = async (): Promise<SiteHarnessQuota> => {
+  const read = async (): Promise<MachineHarnessQuota> => {
     reader.ask();
     await reader.settled();
     return reader.ask();
@@ -461,7 +461,7 @@ describe('Spec 2093 — Claude usage: no writes, no refresh, no leaks', () => {
 
   it('no log line, reason or error carries the token', async () => {
     const { read, state, logs, advance } = setup();
-    const seen: SiteHarnessQuota[] = [];
+    const seen: MachineHarnessQuota[] = [];
     const respond = [
       () => Promise.resolve(answer(200)),
       () => Promise.resolve(answer(401, { error: { message: `bad token ${TOKEN}` } })),

@@ -14,7 +14,7 @@
  */
 
 import type { AgentAddress, PeerWireSenderAddress, WorkspaceAgentAddress } from '@cluesmith/codev-types';
-import { formatAddress, isAddressComponent, SITE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
+import { formatAddress, isAddressComponent, MACHINE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import { normalizeRemoteBody, readWireSenderAddress, SLUG_PATTERN } from '../peer/contract.js';
 import { ARCHITECT_NAME_PATTERN, MAX_ARCHITECT_NAME_LENGTH } from './architect-name.js';
 import { WORKSPACE_NAME_COMMAND } from './workspace-address.js';
@@ -305,26 +305,26 @@ ${FOOTER}`;
 }
 
 // ============================================================================
-// Frames for a message from the Site Manager (Spec 2041)
+// Frames for a message from the Machine Manager (Spec 2041)
 // ============================================================================
 
 /**
- * The reply line on a message from the Site Manager: `manager` reaches it from any agent on
+ * The reply line on a message from the Machine Manager: `manager` reaches it from any agent on
  * this Tower, in any workspace or none (Spec 2041, R3).
  */
-export const SITE_MANAGER_REPLY_HINT = `(reply: afx send ${SITE_MANAGER_ADDRESS} "…")`;
+export const MACHINE_MANAGER_REPLY_HINT = `(reply: afx send ${MACHINE_MANAGER_ADDRESS} "…")`;
 
 /**
- * Format a message from the Site Manager (Spec 2041): a header that names it, and the reply
+ * Format a message from the Machine Manager (Spec 2041): a header that names it, and the reply
  * line that works from the recipient's terminal. Like every frame here it stays three lines,
  * the reply on the footer line (see {@link FOOTER}). Raw mode has no frame.
  */
-export function formatSiteManagerMessage(toAgent: string, message: string, raw: boolean = false): string {
+export function formatMachineManagerMessage(toAgent: string, message: string, raw: boolean = false): string {
   if (raw) return message;
   const timestamp = new Date().toISOString();
-  return `### [SITE MANAGER MESSAGE${recipient(toAgent)} | ${timestamp}] ###
+  return `### [MACHINE MANAGER MESSAGE${recipient(toAgent)} | ${timestamp}] ###
 ${message}
-${FOOTER}  ${SITE_MANAGER_REPLY_HINT}`;
+${FOOTER}  ${MACHINE_MANAGER_REPLY_HINT}`;
 }
 
 // ============================================================================
@@ -368,8 +368,8 @@ function addressForFrame(address: AgentAddress): string {
   if (address.tower !== undefined || address.owner !== undefined) {
     throw new Error('Cannot format a cross-workspace frame for an address that names a Tower.');
   }
-  // The Site Manager (Spec 2041) has neither a workspace nor a name: it is written `manager`.
-  const name = address.kind === 'site-manager' ? undefined : address.name;
+  // The Machine Manager (Spec 2041) has neither a workspace nor a name: it is written `manager`.
+  const name = address.kind === 'machine-manager' ? undefined : address.name;
   for (const part of [address.workspace, name]) {
     if (part !== undefined && !isAddressComponent(part)) {
       throw new Error('Cannot format a cross-workspace frame: a part of the address does not fit the address component rule.');
