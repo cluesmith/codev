@@ -33,6 +33,7 @@ import type { TokenCounts } from './session-tokens/counts.js';
 import { SESSION_TOKENS_NOT_RUNNING, sessionTokensReport, type SessionTokensReport } from './session-tokens/reader.js';
 import { harnessSnapshot } from './site-status.js';
 import { getListedWorkspacePaths } from './tower-instances.js';
+import { timeReportingStatus } from './time-report.js';
 
 /** Why Gemini's tokens are not counted. */
 export const GEMINI_TOKENS_REASON = 'Gemini keeps no session records Codev can read';
@@ -143,7 +144,10 @@ export function towerSiteUsageSources(log?: QuotaDeps['log']): SiteUsageSources 
         report: sessionTokensReport(getListedWorkspacePaths(), at),
         opencodeInstalled: harnessSnapshot().some((h) => h.name === 'opencode' && h.installed === true),
       };
-      return { usage: usageOf(at, ownerTimeReport(at), quota, tokens), reason: null };
+      const time = ownerTimeReport(at);
+      // Issue #2113: while the owner reports their time to Codev Cloud, the Overview says so.
+      time.time = { ...time.time, reporting: timeReportingStatus() };
+      return { usage: usageOf(at, time, quota, tokens), reason: null };
     },
   };
 }

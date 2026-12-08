@@ -236,8 +236,28 @@ export interface SiteUsage {
     /** The record's oldest block, when it is younger than the window; null otherwise. */
     since: string | null;
     reason: string | null;
+    /**
+     * Issue #2113: this Tower's reporting of the counts to Codev Cloud, while `tower.reportTime` is
+     * on; null while it is off. Absent from a Tower that predates it.
+     */
+    reporting?: TimeReporting | null;
   };
   quota: SiteHarnessQuota[];
+}
+
+/**
+ * Issue #2113: how this Tower's reporting of the owner's time to Codev Cloud stands, while it is on.
+ * Served by the usage read and by `GET /api/tunnel/status` (`afx tower status`).
+ */
+export interface TimeReporting {
+  /** When the service last accepted rows (ISO 8601); null when it has not since the record's oldest row. */
+  lastSentAt: string | null;
+  /** Closed blocks with input still to be sent; null when the record could not be read (see `problem`). */
+  owedBlocks: number | null;
+  /** Why nothing is being sent now, for a person; null while sending works. */
+  problem: string | null;
+  /** When Tower will try again, when the service asked it to wait (ISO 8601); null otherwise. */
+  nextTryAt: string | null;
 }
 
 export interface SiteUsageRow {

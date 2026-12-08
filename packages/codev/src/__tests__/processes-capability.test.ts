@@ -17,6 +17,8 @@ const fsStub = vi.hoisted(() => ({
   readFile: vi.fn(),
   stat: vi.fn(),
 }));
+/** `node:fs/promises`' readFile: the real one unless a test answers for it. */
+const fsPromisesStub = vi.hoisted(() => ({ readFile: vi.fn() }));
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -29,9 +31,17 @@ vi.mock('node:fs', async (importOriginal) => {
   return { ...merged, default: merged };
 });
 
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  fsPromisesStub.readFile.mockImplementation(actual.readFile);
+  const merged = { ...actual, readFile: fsPromisesStub.readFile };
+  return { ...merged, default: merged };
+});
+
 import { processes } from '../lib/platform/processes.js';
-import { posixProcesses, readProcCwds } from '../lib/platform/posix/processes.js';
+import { posixProcesses, readProcCwds, readProcStartTime } from '../lib/platform/posix/processes.js';
 import { windowsProcesses } from '../lib/platform/windows/processes.js';
+import { PID_REUSE_TOLERANCE_MS } from '../terminal/pid-reuse.js';
 import { useHostPlatform } from './helpers/host-platform.js';
 
 beforeEach(() => {
@@ -125,22 +135,41 @@ describe('POSIX: the pre-refactor forms', () => {
     }
   });
 
-  it('startTime on Linux uses the /proc/<pid> ctime after a parseable stat line', async () => {
+  // Issue #2109: a shellper started a day before Tower restarted. Its `/proc/<pid>` inode was made
+  // again (the kernel had reclaimed it), so the directory's ctime is now, a day after the start
+  // that boot time plus starttime records. Read as the start time, that ctime made the live Site
+  // Manager's shellper look like a reused pid: Tower dropped its row and started a second one.
+  it('startTime on Linux is boot time plus the stat line\'s starttime, never the /proc/<pid> ctime', async () => {
+    const bootSeconds = 1_796_400_000;
+    const startTicks = 8_640_000 + 12_345; // a day and 123.45 s after boot, at 100 ticks a second
+    const started = bootSeconds * 1000 + 86_400_000 + 123_450;
+    // Fields 3-9, then 10-17 (fault counts and cpu times), priority, nice, threads, itrealvalue,
+    // then field 22, starttime.
+    const statLine = `42 (node shellper) S 1 42 42 0 -1 4194560 ${Array.from({ length: 8 }, () => '0').join(' ')} 20 0 7 0 ${startTicks} 1234567 890`;
+    const answers: Record<string, string> = {
+      '/proc/42/stat': statLine,
+      '/proc/stat': 'cpu  1 2 3 4\nintr 99\nctxt 5\nbtime ' + bootSeconds + '\nprocesses 77\n',
+    };
+    fsPromisesStub.readFile.mockImplementation(async (file: string) => {
+      if (file in answers) return answers[file];
+      throw Object.assign(new Error(`ENOENT: ${file}`), { code: 'ENOENT' });
+    });
+    // The pre-#2109 reading: the same stat line through node:fs, then the directory's ctime.
+    fsStub.readFile.mockImplementation((_p: string, _enc: string, cb: (err: Error | null, data: string) => void) => cb(null, statLine));
+    fsStub.stat.mockImplementation((_p: string, cb: (err: Error | null, st: { ctimeMs: number }) => void) => {
+      cb(null, { ctimeMs: started + 86_400_000 });
+    });
     const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
     Object.defineProperty(process, 'platform', { value: 'linux' });
     try {
-      const fields = Array.from({ length: 30 }, (_v, i) => String(i));
-      fsStub.readFile.mockImplementation((_p: string, _enc: string, cb: (err: Error | null, data: string) => void) => {
-        cb(null, `42 (node) ${fields.join(' ')}`);
-      });
-      fsStub.stat.mockImplementation((_p: string, cb: (err: Error | null, st: { ctimeMs: number }) => void) => {
-        cb(null, { ctimeMs: 5555 });
-      });
-      await expect(posixProcesses.startTime(42)).resolves.toBe(5555);
-      expect(fsStub.readFile.mock.calls[0][0]).toBe('/proc/42/stat');
-      expect(fsStub.stat.mock.calls[0][0]).toBe('/proc/42');
+      await expect(posixProcesses.startTime(42)).resolves.toBe(started);
+      expect(fsStub.stat).not.toHaveBeenCalled();
     } finally {
       Object.defineProperty(process, 'platform', original);
+      const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+      fsPromisesStub.readFile.mockImplementation(actual.readFile);
+      fsStub.readFile.mockReset();
+      fsStub.stat.mockReset();
     }
   });
 
@@ -273,6 +302,67 @@ describe('Spec 1448 — working directories', () => {
 
     it('an unreadable /proc rejects', async () => {
       await expect(readProcCwds(`${root}/missing`)).rejects.toThrow(/ENOENT/);
+    });
+  });
+
+  describe.skipIf(process.platform === 'win32')('Linux: a process start time on a fake /proc (Issue #2109)', () => {
+    let root = '';
+    let write: (file: string, text: string) => void = () => {};
+    /** A stat line whose field 22 is `starttime`, with a comm that holds spaces and a ')'. */
+    const statLine = (starttime: string) =>
+      `420 (tricky) name) S 1 420 420 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 3 0 ${starttime} 9999 77`;
+    beforeEach(async () => {
+      const realFs = await vi.importActual<typeof import('node:fs')>('node:fs');
+      const os = await import('node:os');
+      const path = await import('node:path');
+      root = realFs.mkdtempSync(path.join(os.tmpdir(), 'codev-proc-'));
+      write = (file, text) => {
+        realFs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        realFs.writeFileSync(path.join(root, file), text);
+      };
+      write('stat', 'cpu  10 20 30 40\nintr 5 6\nbtime 1796400000\nprocesses 900\n');
+      return () => realFs.rmSync(root, { recursive: true, force: true });
+    });
+
+    it('is btime plus starttime at 100 ticks a second, whatever the directory\'s own times say', async () => {
+      write('420/stat', statLine('360012'));
+      // The directory was made just now; the process started an hour (and 0.12 s) after boot.
+      await expect(readProcStartTime(420, root)).resolves.toBe(1_796_400_000_000 + 3_600_120);
+    });
+
+    it('a pid with no stat file (gone) is unknown', async () => {
+      await expect(readProcStartTime(421, root)).resolves.toBeNull();
+    });
+
+    it('a /proc/stat without btime is unknown, not boot time zero', async () => {
+      write('420/stat', statLine('360012'));
+      write('stat', 'cpu  10 20 30 40\nprocesses 900\n');
+      await expect(readProcStartTime(420, root)).resolves.toBeNull();
+    });
+
+    it('a stat line without a closing parenthesis is unknown', async () => {
+      write('420/stat', '420 (truncated S 1 420');
+      await expect(readProcStartTime(420, root)).resolves.toBeNull();
+    });
+
+    it('a starttime that is not a whole number of ticks is unknown', async () => {
+      write('420/stat', statLine('soon'));
+      await expect(readProcStartTime(420, root)).resolves.toBeNull();
+      write('420/stat', statLine('360012.5'));
+      await expect(readProcStartTime(420, root)).resolves.toBeNull();
+      write('420/stat', '420 (short) S 1 420');
+      await expect(readProcStartTime(420, root)).resolves.toBeNull();
+    });
+  });
+
+  // The real kernel files: this process's start, read as the reconnect gate reads a shellper's, is
+  // within the gate's tolerance of the start Node itself knows (a shellper records `Date.now()`).
+  describe.runIf(process.platform === 'linux')('Linux: a process start time on the real /proc (Issue #2109)', () => {
+    it('this process\'s start time is within the reconnect tolerance of Date.now() - uptime', async () => {
+      const read = await readProcStartTime(process.pid);
+      expect(read).not.toBeNull();
+      const known = Date.now() - process.uptime() * 1000;
+      expect(Math.abs(read! - known)).toBeLessThan(PID_REUSE_TOLERANCE_MS);
     });
   });
 });

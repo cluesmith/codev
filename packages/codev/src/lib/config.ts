@@ -74,6 +74,13 @@ export interface CodevConfig {
      * rollout files on the machine, is not covered.
      */
     quotaCalls?: boolean;
+    /**
+     * Whether Tower sends the owner's input counts, per 6-minute block and workspace, to Codev Cloud
+     * (Issue #2113). Default false: nothing is sent unless the owner turns it on.
+     */
+    reportTime?: boolean;
+    /** Address names of workspaces whose counts are never sent (Issue #2113). */
+    reportTimeExclude?: string[];
   };
   /** Custom harness provider definitions. Keys are harness names, values define role injection. */
   harness?: Record<string, {
@@ -570,6 +577,14 @@ function validateTowerConfig(config: CodevConfig): void {
   }
   if (section.quotaCalls !== undefined && typeof section.quotaCalls !== 'boolean') {
     throw new Error(`tower.quotaCalls in ~/.codev/config.json must be true or false, got ${JSON.stringify(section.quotaCalls)}`);
+  }
+  if (section.reportTime !== undefined && typeof section.reportTime !== 'boolean') {
+    throw new Error(`tower.reportTime in ~/.codev/config.json must be true or false, got ${JSON.stringify(section.reportTime)}`);
+  }
+  const exclude = section.reportTimeExclude;
+  if (exclude !== undefined && !(Array.isArray(exclude) && exclude.every((name) => typeof name === 'string' && name !== ''))) {
+    // The value is not quoted: it holds workspace names, and this error reaches Tower's log.
+    throw new Error('tower.reportTimeExclude in ~/.codev/config.json must be a list of workspace names');
   }
 }
 
