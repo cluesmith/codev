@@ -48,7 +48,7 @@ import {
   validateRows,
   workspacePathRefusal,
 } from '../lib/workspace-import/validate.js';
-import { knownConversationPaths } from '../lib/workspace-export/conversations.js';
+import { conversationsRoot, knownConversationPaths } from '../lib/workspace-export/conversations.js';
 import { isOverTunnel, notOverTunnelMessage } from '../lib/tunnel-client.js';
 import { printable } from '../lib/unprintable.js';
 import { getRegisteredWorkspaces, getWorkspaceImport, insertWorkspaceImport, setCutover, setTrustAnswered } from '../state.js';
@@ -157,10 +157,6 @@ function readImportRequest(body: Record<string, unknown>): { ok: true; fields: I
 // Checks against the files in place
 // ============================================================================
 
-function projectsRoot(homeDir: string): string {
-  return path.join(homeDir, '.claude', 'projects');
-}
-
 function lstatOrNull(p: string): fs.Stats | null {
   try {
     return fs.lstatSync(p);
@@ -177,7 +173,7 @@ function lstatOrNull(p: string): fs.Stats | null {
  * or a name starting with `encode(workspace)` and `-` (Conversations, step 2).
  */
 function conversationFolderRefusals(homeDir: string, workspacePath: string, knownPaths: readonly string[], folders: readonly string[]): ImportRefusal[] {
-  const root = projectsRoot(homeDir);
+  const root = conversationsRoot(homeDir);
   const refusals: ImportRefusal[] = [];
   const seen = new Set<string>();
   for (const folder of folders) {
@@ -212,7 +208,7 @@ function conversationFolderRefusals(homeDir: string, workspacePath: string, know
  * that was already there is not the archive's.
  */
 function sessionsInPlace(homeDir: string, workspacePath: string, folders: readonly string[]): Set<string> {
-  const folder = path.join(projectsRoot(homeDir), encodeClaudeProjectDir(workspacePath));
+  const folder = path.join(conversationsRoot(homeDir), encodeClaudeProjectDir(workspacePath));
   const sessions = new Set<string>();
   // A folder that is missing or not a folder holds no transcript; the folder check names it.
   if (!folders.includes(folder) || lstatOrNull(folder)?.isDirectory() !== true) return sessions;

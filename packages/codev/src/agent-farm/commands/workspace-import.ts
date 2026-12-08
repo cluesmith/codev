@@ -47,6 +47,7 @@ import { AGENT_FARM_DIR, TowerClient } from '../lib/tower-client.js';
 import { describeTowerPort, resolveTowerPort } from '../lib/tower-port.js';
 import { ArchiveRefusal } from '../lib/workspace-archive/entries.js';
 import { ArchiveReader, type ValidatedArchive, type ValidatedEntry } from '../lib/workspace-archive/reader.js';
+import { conversationsRoot } from '../lib/workspace-export/conversations.js';
 import { harnessFromCommand } from '../lib/workspace-export/rows.js';
 import { importPathRefusals } from '../lib/workspace-import/protected-paths.js';
 import {
@@ -264,7 +265,7 @@ function planImport(
 ): { plan: Plan; refusals: string[] } {
   const { manifest, entries } = validated;
   const workspacePath = manifest.workspacePath;
-  const projectsRoot = path.join(homeDir, '.claude', 'projects');
+  const projectsRoot = conversationsRoot(homeDir);
   const refusals: string[] = [];
 
   const pathWhy = workspacePathRefusal(workspacePath);

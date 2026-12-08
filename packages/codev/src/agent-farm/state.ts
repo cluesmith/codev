@@ -7,7 +7,7 @@
 
 import path from 'node:path';
 import type Database from 'better-sqlite3';
-import type { WorkspaceCopyOf } from '@cluesmith/codev-types';
+import type { ImportedFrom, WorkspaceCopyOf } from '@cluesmith/codev-types';
 import type { DashboardState, ArchitectState, Builder, UtilTerminal, Annotation, WorkspaceImportRecord } from './types.js';
 import { getDb, closeDb } from './db/index.js';
 import type { DbArchitect, DbBuilder, DbUtil, DbAnnotation, DbWorkspaceImport } from './db/types.js';
@@ -17,6 +17,7 @@ import {
   dbUtilToUtilTerminal,
   dbAnnotationToAnnotation,
   dbWorkspaceImportToRecord,
+  parseImportedFrom,
   sourceTowerJson,
 } from './db/types.js';
 import { isPortConflictError } from './db/errors.js';
@@ -672,6 +673,37 @@ export function workspaceCopyOf(workspacePath: string, db: Database.Database = g
   const record = getWorkspaceImport(workspacePath, db);
   if (record === null || record.cutoverAt !== null) return null;
   return { ...record.source, exportedAt: record.exportedAt };
+}
+
+/** A builder that came by import into a workspace that is still a copy: see {@link importedBuilderOfCopy}. */
+export interface ImportedBuilderOfCopy {
+  /** Where the builder's row came from: the original's Tower and the export time. */
+  importedFrom: ImportedFrom;
+  /** The builder's issue, which `afx spawn <issue> --resume` takes; null for a builder with none. */
+  issueNumber: string | null;
+}
+
+/**
+ * The one answer to "is this builder an imported builder of a copy?" (Spec 2104 C4, C5): its
+ * row came by import (`imported_from` is set) and its workspace is not cut over. Null for a
+ * builder that did not come by import, for any builder once its workspace is cut over, and for
+ * no such row. The send refusal (C5) and the resume warning (C4) both read it. A record or
+ * column that cannot be read throws: it is never taken for "not imported".
+ */
+export function importedBuilderOfCopy(
+  workspacePath: string,
+  builderId: string,
+  db: Database.Database = getDb(),
+): ImportedBuilderOfCopy | null {
+  if (workspaceCopyOf(workspacePath, db) === null) return null;
+  const row = db
+    .prepare('SELECT imported_from, issue_number FROM builders WHERE workspace_path = ? AND id = ?')
+    .get(workspaceKey(workspacePath), builderId) as Pick<DbBuilder, 'imported_from' | 'issue_number'> | undefined;
+  if (row === undefined || row.imported_from === null) return null;
+  return {
+    importedFrom: parseImportedFrom(row.imported_from, `builders.imported_from of ${builderId} in ${workspaceKey(workspacePath)}`),
+    issueNumber: row.issue_number,
+  };
 }
 
 /**

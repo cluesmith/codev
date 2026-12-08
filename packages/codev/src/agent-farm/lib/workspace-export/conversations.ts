@@ -78,6 +78,15 @@ export interface ConversationSelection {
 }
 
 /**
+ * Where Claude Code keeps conversation folders under a home directory, one folder per working
+ * directory (`~/.claude/projects`). Export reads from it, import writes into it, and removing a
+ * copy deletes from it only the folders its import created.
+ */
+export function conversationsRoot(homeDir: string): string {
+  return join(homeDir, '.claude', 'projects');
+}
+
+/**
  * The paths whose conversations may travel (Conversations, step 1): the workspace path, each
  * builder row's worktree, and each directory under `<workspace>/.builders/` that holds a
  * `.git` entry (a git worktree). In that order, without repeats.

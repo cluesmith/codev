@@ -471,3 +471,28 @@ and shutdown use the shared check too. The IDE cookie route's `=== '1'` check is
 a different subsystem with its own refusal body. The import route refuses every body over the
 tunnel, the trust answer included. Both tests fail with the check turned off. The spec gets one
 line under C6.
+
+## Phase 8 copy_edges: send refusal, resume warning, removing a copy (2026-12-08)
+
+- One question, one function: `importedBuilderOfCopy(ws, id)` in state.ts ("its row has
+  imported_from and its workspace is not cut over"). Both the send refusal and the resume
+  warning read it. Texts in `lib/workspace-import/builder-notices.ts`.
+- C5: Tower answers `409 STOPPED_IMPORTED` with the spec's text. Deviation from the plan, toward
+  the spec: the plan named only the NOT_FOUND → registry branch, but the spec says "no live
+  terminal", so the dead-session branch (routing entry, PTY gone) refuses too. The
+  not-writable branch (process alive, connection down) still holds. The resume command in the
+  text is `afx spawn <issue> --resume`: spawn takes the issue, not the builder id, and
+  task/protocol/worktree builders cannot be resumed by spawn at all (fresh random ids).
+  `send.ts` needed no change: it already prints Tower's message and exits 1; the CLI test pins it.
+- C4: `warnIfResumingImportedBuilder` runs at the two resume sites that can resume (spec and
+  issue-driven), after the worktree check and before the conversation lookup. The test drives
+  the real `spawn()` and checks the warning comes before "(resuming conversation)".
+- C7: Tower's dry-run check carries `importRecord {copy, conversationFolders}`. The command
+  lists the folders (a copy's as deleted, a cut-over one's as kept), and for a copy deletes them
+  after the tree and before the purge, with the tree's link-safe deletion. A failure keeps the
+  records, so a second run finds them again (tested). Added guard: each recorded folder must sit
+  directly under this home's conversation root, or removal refuses and deletes nothing.
+  `conversationsRoot(homeDir)` replaces three hand-built `~/.claude/projects` paths
+  (export, import command, import route).
+- Negative checks: each new test fails with its code turned off (both send branches, the
+  warning, Tower's import record, the guard).

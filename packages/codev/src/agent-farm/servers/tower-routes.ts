@@ -37,7 +37,9 @@ import {
   getRegisteredWorkspaces,
   setWorkspaceAddressName,
   workspaceCopyOf,
+  importedBuilderOfCopy,
 } from '../state.js';
+import { stoppedImportedBuilderText } from '../lib/workspace-import/builder-notices.js';
 import { isSameWorkspace, validateProposedName, workspaceAddressName } from '../utils/workspace-address.js';
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 import { DEFAULT_COLS, defaultSessionOptions } from '../../terminal/index.js';
@@ -2792,6 +2794,20 @@ function handleDelayedSend(
   });
 }
 
+/**
+ * Spec 2104 C5: a send to a builder with no live terminal, when the builder came by import and
+ * its workspace is still a copy, is refused rather than held: its original may still be running
+ * on the source Tower, and held mail would wait for a builder nobody has resumed here. Answers
+ * `409 STOPPED_IMPORTED` and returns true when it refused; otherwise sends nothing. After
+ * cutover, and for a builder that did not come by import, the send is held as before.
+ */
+function refusedAsStoppedImported(res: http.ServerResponse, workspacePath: string, builderId: string): boolean {
+  const imported = importedBuilderOfCopy(workspacePath, builderId);
+  if (imported === null) return false;
+  sendJson(res, 409, { error: 'STOPPED_IMPORTED', message: stoppedImportedBuilderText(builderId, imported) });
+  return true;
+}
+
 async function handleSend(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -2986,6 +3002,7 @@ async function handleSend(
     if (result.code === 'NOT_FOUND' && !escape && !interrupt) {
       const reg = resolveAgentInRegistry(address, sender);
       if (!isResolveError(reg)) {
+        if (reg.kind === 'builder' && refusedAsStoppedImported(res, reg.workspacePath, reg.agent)) return;
         holdAndRespond(
           res,
           ctx,
@@ -3034,6 +3051,8 @@ async function handleSend(
       });
       return;
     }
+    // The Site Manager (no workspace) and architects never came by import as builders.
+    if (result.workspacePath !== null && !isArchitectTarget && refusedAsStoppedImported(res, result.workspacePath, toAgent)) return;
     holdAndRespond(
       res,
       ctx,

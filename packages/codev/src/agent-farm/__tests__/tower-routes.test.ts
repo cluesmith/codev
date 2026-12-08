@@ -2569,6 +2569,74 @@ describe('tower-routes', () => {
       expect(mailbox.findHeldForAgent(sendDbHolder.db, '/tmp/ws', 'spir-9')).toHaveLength(1);
     });
 
+    describe('Spec 2104 C5: a send to a stopped imported builder of a copy is refused, not held', () => {
+      const source = { towerId: 'tower-0001', towerSlug: 'studio-mac', hostname: 'studio.example.invalid' };
+      const exportedAt = '2026-12-01T10:00:00.000Z';
+      const refusal = 'spir-9 is stopped on this Tower. It came by import from studio-mac (exported 2026-12-01T10:00:00.000Z), '
+        + 'where its original may still be running. Resume it here with: afx spawn 9 --resume';
+
+      function importRecord(cutoverAt: string | null): void {
+        insertWorkspaceImport(sendDbHolder.db, {
+          workspacePath: '/tmp/ws', source, exportedAt, importedAt: '2026-12-02T09:00:00.000Z',
+          archiveSha256: 'f'.repeat(64), conversationFolders: [], trustOffer: null, trustAnsweredAt: null, cutoverAt,
+        });
+      }
+
+      function builderRow(importedFrom: string | null): void {
+        sendDbHolder.db.prepare(
+          `INSERT INTO builders (workspace_path, id, name, worktree, branch, type, status, issue_number, imported_from)
+           VALUES ('/tmp/ws', 'spir-9', 'spir-9', '/tmp/ws/.builders/spir-9', 'builder/spir-9', 'spec', 'implementing', '9', ?)`,
+        ).run(importedFrom);
+      }
+
+      const IMPORTED = JSON.stringify({ ...source, exportedAt });
+
+      /** POST /api/send to spir-9, which the registry knows and no live terminal answers. */
+      async function sendToStopped(): Promise<{ status: number; parsed: any }> {
+        mockParseJsonBody.mockResolvedValue({ to: 'spir-9', message: 'hello', workspace: '/tmp/ws' });
+        mockResolveTarget.mockReturnValue({ code: 'NOT_FOUND', message: 'no live terminal' });
+        mockResolveAgentInRegistry.mockReturnValue({ workspacePath: '/tmp/ws', agent: 'spir-9', kind: 'builder' });
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        return { status: statusCode(), parsed: JSON.parse(body()) };
+      }
+
+      it('refuses with 409 STOPPED_IMPORTED and the spec\'s text, holding nothing', async () => {
+        importRecord(null);
+        builderRow(IMPORTED);
+        expect(await sendToStopped()).toEqual({ status: 409, parsed: { error: 'STOPPED_IMPORTED', message: refusal } });
+        expect(mailbox.findHeldForAgent(sendDbHolder.db, '/tmp/ws', 'spir-9')).toHaveLength(0);
+      });
+
+      it('refuses the same send when the routing entry is there but its terminal is gone', async () => {
+        importRecord(null);
+        builderRow(IMPORTED);
+        mockParseJsonBody.mockResolvedValue({ to: 'spir-9', message: 'hello', workspace: '/tmp/ws' });
+        mockResolveTarget.mockReturnValue({ terminalId: 'term-spir-9', workspacePath: '/tmp/ws', agent: 'spir-9' });
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        expect(statusCode()).toBe(409);
+        expect(JSON.parse(body())).toEqual({ error: 'STOPPED_IMPORTED', message: refusal });
+        expect(mailbox.findHeldForAgent(sendDbHolder.db, '/tmp/ws', 'spir-9')).toHaveLength(0);
+      });
+
+      it('after cutover the same send is held as today (no-live-pty)', async () => {
+        importRecord('2026-12-05T08:00:00.000Z');
+        builderRow(IMPORTED);
+        const { status, parsed } = await sendToStopped();
+        expect(status).toBe(200);
+        expect(parsed).toMatchObject({ held: true, reason: 'no-live-pty', resolvedTo: 'spir-9' });
+      });
+
+      it('a builder that did not come by import is held as today, in a copy too', async () => {
+        importRecord(null);
+        builderRow(null);
+        const { status, parsed } = await sendToStopped();
+        expect(status).toBe(200);
+        expect(parsed).toMatchObject({ held: true, reason: 'no-live-pty', resolvedTo: 'spir-9' });
+      });
+    });
+
     // Issue #1478: the sender's identity must survive into the row both attribution
     // surfaces read — `from_agent` (what `afx inbox` renders) and `formatted_message`
     // (the builder's composer header). `formatMessageForTarget`'s any → builder branch

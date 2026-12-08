@@ -22,7 +22,8 @@ import type { HarnessProvider } from '../utils/harness.js';
 import { logger, fatal } from '../utils/logger.js';
 import { run } from '../utils/shell.js';
 import { hasUncommittedTrackedChanges } from '../utils/git.js';
-import { upsertBuilder } from '../state.js';
+import { importedBuilderOfCopy, upsertBuilder } from '../state.js';
+import { resumeCopyWarningText } from '../lib/workspace-import/builder-notices.js';
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 
 /**
@@ -77,6 +78,17 @@ import { ISSUE_KEY_SOURCE, isIssueKey, issueRef } from '../../lib/issue-id.js';
 // =============================================================================
 // ID and Session Management
 // =============================================================================
+
+/**
+ * Spec 2104 C4: before resuming a builder that came by import into a workspace that is still a
+ * copy, say that its original may still be running on the source Tower and that two builders on
+ * one branch will conflict; then the resume goes on. Says nothing after cutover or for a builder
+ * that did not come by import.
+ */
+export function warnIfResumingImportedBuilder(workspaceRoot: string, builderId: string): void {
+  const imported = importedBuilderOfCopy(workspaceRoot, builderId);
+  if (imported !== null) logger.warn(resumeCopyWarningText(builderId, imported));
+}
 
 /**
  * On --resume, ask the builder's harness for a resumable prior session for the
@@ -438,7 +450,10 @@ async function spawnSpec(options: SpawnOptions, config: Config): Promise<void> {
   else logger.kv('Branch', branchName);
   logger.kv('Worktree', worktreePath);
 
-  if (options.resume) validateResumeWorktree(worktreePath);
+  if (options.resume) {
+    validateResumeWorktree(worktreePath);
+    warnIfResumingImportedBuilder(config.workspaceRoot, builderId);
+  }
   const resume = discoverResumeSession(worktreePath, options.resume, getBuilderHarness(config.workspaceRoot));
   const writesPrompt = writesBuilderPrompt(options, worktreePath, resume);
 
@@ -848,7 +863,10 @@ async function spawnIssueDrivenBuilder(
   // / branch / agent management.
   const porchProjectId = prefix === 'pir' ? String(issueNumber) : `${prefix}-${issueNumber}`;
 
-  if (options.resume) validateResumeWorktree(worktreePath);
+  if (options.resume) {
+    validateResumeWorktree(worktreePath);
+    warnIfResumingImportedBuilder(config.workspaceRoot, builderId);
+  }
   const resume = discoverResumeSession(worktreePath, options.resume, getBuilderHarness(config.workspaceRoot));
   const writesPrompt = writesBuilderPrompt(options, worktreePath, resume);
 

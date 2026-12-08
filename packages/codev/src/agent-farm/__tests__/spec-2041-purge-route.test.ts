@@ -210,7 +210,12 @@ describe('Spec 2041 — the purge route, once the directory is gone and nothing 
     const answer = await answerRemoveRecords({ workspacePath: WS, dryRun: true }, deps);
     expect(answer).toEqual({
       status: 200,
-      body: { ok: true, dryRun: true, check: { workspacePath: WS, remains: [], otherWorkspaces: [OTHER], unsent: NO_UNSENT } },
+      // The fixture's workspace came by import (Spec 2104), so the check carries its record (C7).
+      body: {
+        ok: true,
+        dryRun: true,
+        check: { workspacePath: WS, remains: [], otherWorkspaces: [OTHER], unsent: NO_UNSENT, importRecord: { copy: true, conversationFolders: [] } },
+      },
     });
     expectUntouched(db, WS);
   });

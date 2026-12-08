@@ -34,7 +34,7 @@ import { createArchiveWriter, type ArchiveWriter, type ArchiveWriterOptions } fr
 import type { Manifest, ManifestAgent } from '../lib/workspace-archive/manifest.js';
 import { ROWS_NAME } from '../lib/workspace-archive/entries.js';
 import {
-  knownConversationPaths, selectConversations, type ConversationSelection, type UncarriedReason,
+  conversationsRoot, knownConversationPaths, selectConversations, type ConversationSelection, type UncarriedReason,
 } from '../lib/workspace-export/conversations.js';
 import {
   classifyExportRows, MIN_EXPORT_SCHEMA_VERSION, readRawExportRows, readRegisteredWorkspaces, type ExportRowsRead, type RawExportRows,
@@ -568,7 +568,7 @@ export async function workspaceExport(options: WorkspaceExportOptions, deps: Wor
   const credentialRefusals = await gitCredentialRefusals(workspacePath, walk.entries, git);
   if (credentialRefusals.length > 0) throw new ExportRefusedError(workspacePath, credentialRefusals);
 
-  const selection = selectConversations(path.join(homeDir, '.claude', 'projects'), workspacePath, knownPaths);
+  const selection = selectConversations(conversationsRoot(homeDir), workspacePath, knownPaths);
   const rows = classifyExportRows(raw, { carriedSessions: selection.sessionsByCwd });
   const trust = readTrustFlags(homeDir, knownPaths);
   const identity = readSourceIdentity(stateDir);

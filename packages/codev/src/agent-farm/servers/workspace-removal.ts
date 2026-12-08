@@ -41,12 +41,13 @@ import { parseJsonBody } from '../utils/server-utils.js';
 import { listProcessCensus } from './process-census.js';
 import { isTowerShellper } from './site-status.js';
 import { getRecordedWorkspacePaths } from './tower-instances.js';
-import { getRegisteredWorkspaces } from '../state.js';
+import { getRegisteredWorkspaces, getWorkspaceImport } from '../state.js';
 import { findRegisteredWorkspace, type WorkspaceLookup } from '../utils/workspace-address.js';
 import { getTerminalManager, getWorkspaceTerminals } from './tower-terminals.js';
 import {
   isWithin,
   type CancelledMail,
+  type ImportRecordForRemoval,
   type PurgeCounts,
   type RemoveRecordsRefusal,
   type RemoveRecordsResponse,
@@ -162,18 +163,29 @@ export async function workspaceRemains(workspacePath: string, deps: WorkspaceRem
   return remains;
 }
 
-/** The workspace's check: whether Tower knows it, what still runs, and the other workspaces. */
+/** Spec 2104 C7: whether the workspace is a copy, and the conversation folders its import created. */
+function importRecordFor(workspacePath: string, deps: WorkspaceRemovalDeps): ImportRecordForRemoval | null {
+  const record = getWorkspaceImport(workspacePath, deps.db());
+  return record === null ? null : { copy: record.cutoverAt === null, conversationFolders: record.conversationFolders };
+}
+
+/**
+ * The workspace's check: whether Tower knows it, what still runs, the other workspaces, and, for
+ * one that came by import, its import record.
+ */
 export async function checkWorkspaceForRemoval(target: string, deps: WorkspaceRemovalDeps): Promise<WorkspaceRemovalCheck> {
   const key = workspaceKey(target);
   const known = deps.knownWorkspaces();
   const match = isBuilderWorktreePath(key) ? undefined : known.find((p) => workspaceKey(p) === key);
   const workspacePath = match ?? null;
+  const importRecord = workspacePath === null ? null : importRecordFor(workspacePath, deps);
   return {
     workspacePath,
     remains: await workspaceRemains(workspacePath ?? key, deps),
     otherWorkspaces: known.filter((p) => workspaceKey(p) !== key),
     // Only a known workspace is purged, so only its unsent mail would be cancelled.
     ...(workspacePath !== null ? { unsent: unsentMail(workspacePath, deps) } : {}),
+    ...(importRecord !== null ? { importRecord } : {}),
   };
 }
 
