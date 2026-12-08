@@ -74,10 +74,15 @@ describe('WS attach serves the O(screen) snapshot (PIR #1354, real PTY + real WS
     const frames: Buffer[] = [];
     ws.on('message', (data: Buffer) => frames.push(Buffer.from(data)));
     await once(ws, 'open');
-    await until(() => frames.length > 0);
+    await until(() => frames.length >= 2);
+
+    // The replay payload, then the frame that says the replay has ended (#2119).
+    const decoded = frames.map((f) => decodeFrame(f));
+    expect(decoded[0].type).toBe('data');
+    expect(decoded[1]).toEqual({ type: 'control', message: { type: 'replay-complete', payload: {} } });
 
     // First data frame is the replay payload.
-    const dataFrames = frames.map((f) => decodeFrame(f)).filter((f) => f.type === 'data');
+    const dataFrames = decoded.filter((f) => f.type === 'data');
     expect(dataFrames.length).toBeGreaterThan(0);
     const replay = (dataFrames[0] as { type: 'data'; data: Buffer }).data.toString('utf-8');
 

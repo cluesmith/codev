@@ -21,3 +21,15 @@ key; nothing is held or resent, nothing stored on the device.
 
 Side observation (not this issue): after a reset, the delta-resume replay re-wrote the in-progress
 line once (`$ pack my bo$ pack my bo…`). To look at during the fix.
+
+## Fix (2026-12-08)
+
+- Server: `replay-complete` added to `ControlMessage`; sent after every attach replay (empty or not)
+  by `tower-websocket.ts` and the standalone `pty-manager.ts`. VS Code's adapter ignores unknown
+  control types, so it is unaffected.
+- Client: `Terminal.tsx` flushes on the frame and cancels the timer; the 500 ms timer stays as the
+  fallback for an older Tower. Dropped keys are counted from xterm's `onData`, the IME bridge's emit
+  and the virtual Esc/Tab, shown top-left ("N keys not sent: disconnected"), cleared by the next
+  delivered key. Terminal replies (DA/CPR/DECRPM) neither count nor clear.
+- Local note: on Node 26 the web vitest suite fails before any test body (Node's own `localStorage`
+  global shadows jsdom's); `NODE_OPTIONS=--no-experimental-webstorage` restores it. CI runs Node 22.
