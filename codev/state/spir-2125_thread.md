@@ -35,3 +35,18 @@
   FIRST plan step, and the architect gets the commit hash as soon as it is pushed (the service side
   builds against that file at that commit); (b) CORRECTED by the architect at 19:44:41Z: NOT in the owner's review trial; follow porch's
   reviews as it runs (plan round, per-phase reviews, PR review). Keep today's names (site) in code until told #2126 merged.
+
+## 2026-12-08 — Plan written (after context refresh)
+
+- Seven phases: (1) contract roles + C-10 vectors (hash to the architect once pushed); (2) grant model:
+  subjects x capabilities, every-architect, registration binding, migration v25 holding all new
+  schema; (3) coordinator at the receiver: per-request check 3, held-mail roles in the remote-sender
+  JSON, remembered holder + change log, discovery union + `reads`; (4) consent: `afx peer
+  coordinator`, connect question (injected I/O, section 5 as one decision function), reminder on five
+  surfaces + panel; (5) reads at the receiver: codev-types shapes/allowlists/bounds, peer/reads.ts
+  projection + pages + stateless cursors, capability checks, 4 s `busy`; (6) reads from the asker:
+  paging/join, strict validation, `afx site --tower|agents|decisions`; (7) docs both trees + the
+  end-to-end walkthrough.
+- #2126 not merged: everything in code/wire keeps `site` names (`what: "site"`).
+- Flagged for review: the `site` read's agents act as the inner entries of their workspace for page
+  splits; long paths in cursors use prefix + hash (512-char cursor bound vs 1 024-byte paths).
