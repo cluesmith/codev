@@ -288,7 +288,7 @@ export function getArchitectHarness(workspaceRoot?: string): HarnessProvider {
 }
 
 /** The Site Manager's command and harness (Spec 2041). */
-export interface SiteManagerShell {
+export interface MachineManagerShell {
   /** The command line, env vars expanded. */
   command: string;
   harness: HarnessProvider;
@@ -304,7 +304,7 @@ export interface SiteManagerShell {
  *
  * A retired or unknown harness throws, as for architects (#1338).
  */
-export function resolveSiteManagerShell(config: CodevConfig, commandOverride?: string): SiteManagerShell {
+export function resolveMachineManagerShell(config: CodevConfig, commandOverride?: string): MachineManagerShell {
   const shell = config.shell ?? {};
   const command = commandOverride
     || resolveCommand(shell.siteManager ?? shell.architect, DEFAULT_COMMANDS.architect);

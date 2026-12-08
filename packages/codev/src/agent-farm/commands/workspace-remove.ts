@@ -57,7 +57,7 @@ import {
   type UnsentMail,
 } from '../lib/workspace-removal-contract.js';
 import { logger } from '../utils/logger.js';
-import { siteManagerHome } from '../utils/site-manager-home.js';
+import { machineManagerHome } from '../utils/machine-manager-home.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 
 // ============================================================================
@@ -542,7 +542,7 @@ export interface WorkspaceRemoveDeps {
   cwd?: string;
   homeDir?: string;
   agentFarmDir?: string;
-  siteManagerHome?: string;
+  machineManagerHome?: string;
 }
 
 function realpathOr(p: string): string {
@@ -554,7 +554,7 @@ function realpathOr(p: string): string {
 }
 
 /** The protected directories a target may not be, lie in or hold. */
-function protectedRefusals(target: string, deps: Required<Pick<WorkspaceRemoveDeps, 'homeDir' | 'agentFarmDir' | 'siteManagerHome'>>): string[] {
+function protectedRefusals(target: string, deps: Required<Pick<WorkspaceRemoveDeps, 'homeDir' | 'agentFarmDir' | 'machineManagerHome'>>): string[] {
   const key = (p: string) => workspaceKey(path.resolve(realpathOr(p)));
   const t = key(target);
   const refusals: string[] = [];
@@ -565,7 +565,7 @@ function protectedRefusals(target: string, deps: Required<Pick<WorkspaceRemoveDe
   else if (isWithin(t, home)) refusals.push(`${target} holds the home directory`);
 
   const protectedDirs: Array<[string, string]> = [
-    [key(deps.siteManagerHome), "the Site Manager's home"],
+    [key(deps.machineManagerHome), "the Site Manager's home"],
     [key(deps.agentFarmDir), 'the agent-farm directory'],
   ];
   for (const [dir, what] of protectedDirs) {
@@ -682,7 +682,7 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
   const guarded = protectedRefusals(target, {
     homeDir: deps.homeDir ?? os.homedir(),
     agentFarmDir: deps.agentFarmDir ?? AGENT_FARM_DIR,
-    siteManagerHome: deps.siteManagerHome ?? siteManagerHome(deps.agentFarmDir ?? AGENT_FARM_DIR),
+    machineManagerHome: deps.machineManagerHome ?? machineManagerHome(deps.agentFarmDir ?? AGENT_FARM_DIR),
   });
   if (guarded.length > 0) {
     report.refusals.push(...guarded);

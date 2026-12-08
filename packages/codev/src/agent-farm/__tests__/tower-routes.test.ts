@@ -43,9 +43,9 @@ import { submitToSession, trySubmitToSession, resetSubmissionChains } from '../s
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 import { PeerSendHeldOnFaultError, type PeerSendRequest, type PeerSendResult, type Sender } from '../peer/sender.js';
 import { setSwitch } from '../peer/switch.js';
-import { setSiteManagerPresence } from '../servers/site-manager-presence.js';
+import { setMachineManagerPresence } from '../servers/machine-manager-presence.js';
 import { OwnerInputRecorder } from '../servers/owner-time.js';
-import type { SiteAgentsReport, SiteDecisionsReport, SiteManagerState } from '@cluesmith/codev-types';
+import type { MachineAgentsReport, MachineDecisionsReport, MachineManagerState } from '@cluesmith/codev-types';
 
 // ============================================================================
 // Mocks
@@ -156,7 +156,7 @@ vi.mock('../servers/tower-messages.js', async (importOriginal) => ({
   // Spec 1967: who sends to another Tower, read off the registry and the faked terminal map.
   peerSenderOf: (await importOriginal<typeof import('../servers/tower-messages.js')>()).peerSenderOf,
   // Spec 2041: who is the Site Manager, read off the sender alone.
-  isSiteManagerSender: (await importOriginal<typeof import('../servers/tower-messages.js')>()).isSiteManagerSender,
+  isMachineManagerSender: (await importOriginal<typeof import('../servers/tower-messages.js')>()).isMachineManagerSender,
   resolveTarget: (...args: unknown[]) => mockResolveTarget(...args),
   resolveAgentInRegistry: (...args: unknown[]) => mockResolveAgentInRegistry(...args),
   broadcastMessage: (...args: unknown[]) => mockBroadcastMessage(...args),
@@ -206,16 +206,16 @@ vi.mock('../utils/server-utils.js', async (importActual) => ({
 }));
 
 // Issue #1869: the /ide session mint makes sure the IDE server is live first.
-const { mockEnsureIdeServerLive, mockIdeAvailability, mockSiteIdeAvailability } = vi.hoisted(() => ({
+const { mockEnsureIdeServerLive, mockIdeAvailability, mockMachineIdeAvailability } = vi.hoisted(() => ({
   mockEnsureIdeServerLive: vi.fn(),
   mockIdeAvailability: vi.fn(async () => false),
-  mockSiteIdeAvailability: vi.fn(async (_viaTunnel: boolean) => ({ available: false, reason: 'stand-in: no IDE server' })),
+  mockMachineIdeAvailability: vi.fn(async (_viaTunnel: boolean) => ({ available: false, reason: 'stand-in: no IDE server' })),
 }));
 vi.mock('../servers/ide-server.js', async (importActual) => ({
   ...(await importActual<typeof import('../servers/ide-server.js')>()),
   ensureIdeServerLive: (...args: unknown[]) => mockEnsureIdeServerLive(...args),
   ideAvailability: (...args: unknown[]) => mockIdeAvailability(...args),
-  siteIdeAvailability: (viaTunnel: boolean) => mockSiteIdeAvailability(viaTunnel),
+  machineIdeAvailability: (viaTunnel: boolean) => mockMachineIdeAvailability(viaTunnel),
 }));
 
 vi.mock('../servers/analytics.js', () => ({
@@ -236,7 +236,7 @@ vi.mock('../servers/overview.js', async (importActual) => ({
     peekForgeFacts = mockPeekForgeFacts;
   },
   listWorkspaceBuilders: mockListWorkspaceBuilders,
-  // What site-status.ts reads for /api/site's builder owners: the real key rule, and no stored rows
+  // What machine-status.ts reads for /api/site's builder owners: the real key rule, and no stored rows
   // (the builders table is never read from these tests).
   builderRoleId: (await importActual<typeof import('../servers/overview.js')>()).builderRoleId,
   loadStoredBuilderIdentities: () => new Map(),
@@ -873,22 +873,22 @@ describe('tower-routes', () => {
   // =========================================================================
 
   describe('GET /api/site/decisions (Spec 2045)', () => {
-    let siteDir: string;
+    let machineDir: string;
     let origHome: string | undefined;
 
     beforeEach(() => {
-      siteDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'site-decisions-route-')));
+      machineDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'machine-decisions-route-')));
       origHome = process.env.HOME;
-      process.env.HOME = path.join(siteDir, 'home');
+      process.env.HOME = path.join(machineDir, 'home');
     });
 
     afterEach(() => {
       process.env.HOME = origHome;
-      fs.rmSync(siteDir, { recursive: true, force: true });
+      fs.rmSync(machineDir, { recursive: true, force: true });
     });
 
     function decisionsWorkspace(name: string, running: boolean) {
-      const workspacePath = path.join(siteDir, name);
+      const workspacePath = path.join(machineDir, name);
       fs.mkdirSync(path.join(workspacePath, 'codev', 'state'), { recursive: true });
       fs.writeFileSync(
         path.join(workspacePath, 'codev', 'state', 'pending-decisions.md'),
@@ -897,7 +897,7 @@ describe('tower-routes', () => {
       return { workspacePath, workspaceName: name, running, terminals: [] };
     }
 
-    it("answers SiteDecisionsReport: each running workspace's open section; a stopped one is left out", async () => {
+    it("answers MachineDecisionsReport: each running workspace's open section; a stopped one is left out", async () => {
       mockGetInstances.mockResolvedValue([decisionsWorkspace('main-ws', true), decisionsWorkspace('stopped-ws', false)]);
 
       const { res, statusCode, body, headers } = makeRes();
@@ -905,11 +905,11 @@ describe('tower-routes', () => {
 
       expect(statusCode()).toBe(200);
       expect(headers()['Content-Type']).toBe('application/json');
-      const report = JSON.parse(body()) as SiteDecisionsReport;
+      const report = JSON.parse(body()) as MachineDecisionsReport;
       expect(Object.keys(report).sort()).toEqual(['generatedAt', 'workspaces']);
       expect(report.workspaces.map((w) => w.name)).toEqual(['main-ws']);
       expect(report.workspaces[0]).toMatchObject({
-        path: path.join(siteDir, 'main-ws'), hasFile: true, filePath: 'codev/state/pending-decisions.md', reason: null,
+        path: path.join(machineDir, 'main-ws'), hasFile: true, filePath: 'codev/state/pending-decisions.md', reason: null,
       });
       expect(report.workspaces[0].open!.items.map((i) => i.id)).toEqual(['main-ws-1']);
     });
@@ -959,16 +959,16 @@ describe('tower-routes', () => {
       mockPeekForgeFacts.mockReturnValue({ issueTitles: new Map([['7', 'Make seven']]), prDrafts: new Map([[70, true]]) } as never);
     });
 
-    it("answers SiteAgentsReport: every known workspace, each running one's agents, the IDE's availability", async () => {
+    it("answers MachineAgentsReport: every known workspace, each running one's agents, the IDE's availability", async () => {
       const { res, statusCode, body, headers } = makeRes();
       await handleRequest(makeReq('GET', '/api/site/agents'), res, makeCtx());
 
       expect(statusCode()).toBe(200);
       expect(headers()['Content-Type']).toBe('application/json');
-      const report = JSON.parse(body()) as SiteAgentsReport;
+      const report = JSON.parse(body()) as MachineAgentsReport;
       expect(Object.keys(report).sort()).toEqual(['generatedAt', 'ide', 'workspaces']);
       expect(report.ide).toEqual({ available: false, reason: 'stand-in: no IDE server' });
-      expect(mockSiteIdeAvailability).toHaveBeenCalledWith(false);
+      expect(mockMachineIdeAvailability).toHaveBeenCalledWith(false);
       expect(report.workspaces.map((w) => [w.name, w.running, w.lastUsed, w.error])).toEqual([
         ['a', true, '2026-12-01T00:00:00.000Z', null],
         ['b', false, null, null],
@@ -990,7 +990,7 @@ describe('tower-routes', () => {
       const { res, statusCode } = makeRes();
       await handleRequest(req, res, makeCtx());
       expect(statusCode()).toBe(200);
-      expect(mockSiteIdeAvailability).toHaveBeenCalledWith(true);
+      expect(mockMachineIdeAvailability).toHaveBeenCalledWith(true);
     });
 
     it('is behind the key, like /api/site', async () => {
@@ -3089,15 +3089,15 @@ describe('tower-routes', () => {
         });
 
         /** The Site Manager as its module would register itself, with no live terminal. */
-        function siteManagerWithoutTerminal(state: SiteManagerState['state'], reason: string | null): void {
-          setSiteManagerPresence({
+        function machineManagerWithoutTerminal(state: MachineManagerState['state'], reason: string | null): void {
+          setMachineManagerPresence({
             terminalId: () => null,
-            state: () => ({ state, reason, harness: null, terminalId: null }) as unknown as SiteManagerState,
+            state: () => ({ state, reason, harness: null, terminalId: null }) as unknown as MachineManagerState,
           });
         }
 
         it('a Site Manager that is off is refused with why and the remedy, sent now or with a delay, and nothing is held', async () => {
-          siteManagerWithoutTerminal('off', 'siteManager.enabled is false');
+          machineManagerWithoutTerminal('off', 'siteManager.enabled is false');
           try {
             for (const extra of [{}, { options: { deliverAfter: 30 } }]) {
               const { status, body } = await send('manager', 'architect:main', extra);
@@ -3108,12 +3108,12 @@ describe('tower-routes', () => {
             }
             expect(allRows()).toHaveLength(0);
           } finally {
-            setSiteManagerPresence(null);
+            setMachineManagerPresence(null);
           }
         });
 
         it('a stopped Site Manager holds the mail `no-live-pty` in machine scope, and the sender is told it is stopped', async () => {
-          siteManagerWithoutTerminal('stopped', 'stopped by afx manager stop');
+          machineManagerWithoutTerminal('stopped', 'stopped by afx manager stop');
           try {
             const { status, body } = await send('manager', 'architect:main');
             expect(status).toBe(200);
@@ -3122,7 +3122,7 @@ describe('tower-routes', () => {
             expect(body.recipientNote).toContain('afx manager start');
             expect(allRows()).toEqual([expect.objectContaining({ workspace_path: null, to_agent: 'manager', status: 'held' })]);
           } finally {
-            setSiteManagerPresence(null);
+            setMachineManagerPresence(null);
           }
         });
 

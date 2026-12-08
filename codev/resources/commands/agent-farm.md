@@ -771,8 +771,8 @@ Each takes `-p, --port <port>`.
 One Site Manager per Tower, in no workspace. It sets up and tears down workspaces, watches what
 they share (disk, load, memory), keeps Codev and the harnesses fit, and answers for the machine.
 It never approves a gate, and it asks the person before removing a directory, stopping Tower or
-upgrading Codev. Its role prompt is `roles/site-manager.md` (an override at
-`~/.codev/roles/site-manager.md`).
+upgrading Codev. Its role prompt is `roles/machine-manager.md` (an override at
+`~/.codev/roles/machine-manager.md`).
 
 - It runs in `~/.agent-farm/site-manager/`, its own directory, on the command in
   `shell.siteManager` of `~/.codev/config.json`, else `shell.architect`, else the default.

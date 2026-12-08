@@ -17,8 +17,8 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { SiteManagerState } from '@cluesmith/codev-types';
-import { TestTower } from './helpers/site-manager-test-tower.js';
+import type { MachineManagerState } from '@cluesmith/codev-types';
+import { TestTower } from './helpers/machine-manager-test-tower.js';
 import { freeLoopbackPorts } from './helpers/two-towers.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -75,7 +75,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx with no --port,
 
   it("the Site Manager's own terminal: afx manager status, no --port, answers from this Tower; only its port is contacted", async () => {
     await tower.waitUntil(() => tower.runs().length > 0, 30_000, 'the Site Manager to start');
-    const result = path.join(tower.siteManagerHome, 'stub-afx.json');
+    const result = path.join(tower.machineManagerHome, 'stub-afx.json');
     fs.rmSync(result, { force: true });
 
     tower.command(`afx:${JSON.stringify(['manager', 'status', '--json'])}`);
@@ -86,8 +86,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx with no --port,
     expect(run.status, run.stderr).toBe(0);
     // Tower put its own port in the terminal; afx was given nothing else.
     expect(run.towerPort).toBe(String(tower.port));
-    const reported = JSON.parse(run.stdout) as SiteManagerState;
-    const own = await tower.json<SiteManagerState>('/api/site-manager');
+    const reported = JSON.parse(run.stdout) as MachineManagerState;
+    const own = await tower.json<MachineManagerState>('/api/site-manager');
     expect(reported.terminalId).not.toBeNull();
     expect(reported.terminalId).toBe(own.terminalId);
     expect(run.ports.length).toBeGreaterThan(0);

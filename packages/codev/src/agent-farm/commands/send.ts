@@ -26,11 +26,11 @@ import { checkTower } from '../lib/tower-check.js';
 import { ARCHITECT_NAME_PATTERN, MAX_ARCHITECT_NAME_LENGTH } from '../utils/architect-name.js';
 import { MAX_MESSAGE_BYTES, messageLimitError } from '../utils/message-format.js';
 import { formatVerdict, isUnverifiableVerdict } from '@cluesmith/codev-sdk/hold-verdict';
-import { parseAddress, SITE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
+import { parseAddress, MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 import { MAX_REQUEST_BODY_BYTES, type RemoteSendAnswer } from '@cluesmith/codev-types';
 import { olderTowerError } from '../utils/older-tower.js';
 import { namesATower } from '../utils/agent-names.js';
-import { SITE_MANAGER_ENV, SITE_MANAGER_ENV_VALUE, readSiteManagerFlag } from '../utils/site-manager-identity.js';
+import { MACHINE_MANAGER_ENV, MACHINE_MANAGER_ENV_VALUE, readMachineManagerFlag } from '../utils/machine-manager-identity.js';
 
 /**
  * `--file` attachment cap. One constant with the message-body ceiling (Issue #1573): the file's
@@ -262,23 +262,23 @@ export interface SenderIdentity {
  * is refused rather than read either way. Throws on any identity it will not send under.
  */
 export function detectSender(env: NodeJS.ProcessEnv = process.env): SenderIdentity {
-  const siteManager = readSiteManagerFlag(env);
+  const siteManager = readMachineManagerFlag(env);
   if (siteManager.state === 'invalid') {
     throw new Error(
-      `Refusing to send: ${SITE_MANAGER_ENV} is '${siteManager.value}', and Tower only ever sets it to ` +
-        `'${SITE_MANAGER_ENV_VALUE}' (issue #1094).`,
+      `Refusing to send: ${MACHINE_MANAGER_ENV} is '${siteManager.value}', and Tower only ever sets it to ` +
+        `'${MACHINE_MANAGER_ENV_VALUE}' (issue #1094).`,
     );
   }
   const architectName = env.CODEV_ARCHITECT_NAME?.trim();
   if (siteManager.state === 'set' && architectName) {
     throw new Error(
-      `Refusing to send: both ${SITE_MANAGER_ENV} and CODEV_ARCHITECT_NAME ('${architectName}') are set, and ` +
+      `Refusing to send: both ${MACHINE_MANAGER_ENV} and CODEV_ARCHITECT_NAME ('${architectName}') are set, and ` +
         'Tower sets only one of them in a terminal (issue #1094).',
     );
   }
   const builderId = detectCurrentBuilderId();
   if (builderId !== null) return { from: builderId, workspace: detectWorkspaceRoot() ?? undefined };
-  if (siteManager.state === 'set') return { from: SITE_MANAGER_ADDRESS, workspace: undefined };
+  if (siteManager.state === 'set') return { from: MACHINE_MANAGER_ADDRESS, workspace: undefined };
   return { from: architectSenderId(), workspace: detectWorkspaceRoot() ?? undefined };
 }
 
@@ -648,7 +648,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
     fatal(err instanceof Error ? err.message : String(err));
   }
   // `--all` is every builder of the sender's workspace, and the Site Manager has none.
-  if (options.all && from === SITE_MANAGER_ADDRESS && workspace === undefined) {
+  if (options.all && from === MACHINE_MANAGER_ADDRESS && workspace === undefined) {
     fatal(
       'The Site Manager belongs to no workspace, so it has no builders for --all to reach. ' +
         'Send to each by its address: afx send <workspace>:<id> "…" (`afx workspace list` shows them).',

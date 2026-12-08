@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressBookResponse } from '@cluesmith/codev-types';
-import { TestTower } from './helpers/site-manager-test-tower.js';
+import { TestTower } from './helpers/machine-manager-test-tower.js';
 import { encodeWorkspacePath } from './helpers/tower-test-utils.js';
 import { writeInertAgent } from './helpers/two-towers.js';
 import { workspaceSetup } from '../commands/workspace-setup.js';

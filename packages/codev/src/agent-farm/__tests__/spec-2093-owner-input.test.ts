@@ -20,7 +20,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { TOWER_KEY_HEADER, DECISIONS_TAB_SENDER, VSCODE_USER_SENDER, type SiteUsageReport } from '@cluesmith/codev-types';
+import { TOWER_KEY_HEADER, DECISIONS_TAB_SENDER, VSCODE_USER_SENDER, type MachineUsageReport } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import type { RouteContext } from '../servers/tower-routes.js';
 import type { IShellperClient } from '../../terminal/shellper-client.js';
@@ -119,10 +119,10 @@ describe('Spec 2093 — the owner\'s input, through Tower\'s wiring', () => {
     return row.n;
   }
 
-  async function usageRead(): Promise<SiteUsageReport> {
+  async function usageRead(): Promise<MachineUsageReport> {
     const response = await fetch(`http://127.0.0.1:${port}/api/site/usage`, { headers: keyed });
     expect(response.status).toBe(200);
-    return (await response.json()) as SiteUsageReport;
+    return (await response.json()) as MachineUsageReport;
   }
 
   beforeAll(async () => {

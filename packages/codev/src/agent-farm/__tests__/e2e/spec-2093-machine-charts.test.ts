@@ -1,7 +1,7 @@
 /**
  * Spec 2093 (plan phase 2): the Overview's Machine block draws its load and memory charts from the
  * usage read (`GET /api/site/usage`, R6, R10). Runs only through
- * `playwright.site-manager.config.ts`: a fresh Tower on a throwaway port, sampling its machine
+ * `playwright.machine-manager.config.ts`: a fresh Tower on a throwaway port, sampling its machine
  * from its start.
  *
  * - The charts come from the scratch Tower's own samples, through the read the page makes.
@@ -15,14 +15,14 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import type { SiteUsageReport } from '@cluesmith/codev-types';
-import { madeUpLoad, madeUpSite } from './made-up-machine.js';
+import type { MachineUsageReport } from '@cluesmith/codev-types';
+import { madeUpLoad, madeUpMachine } from './made-up-machine.js';
 import { startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
-import { openTower, recordRequests, screenshot, showSiteTab } from './site-manager-page.js';
+import { openTower, recordRequests, screenshot, showMachineViewTab } from './machine-manager-page.js';
 
 test.describe.configure({ mode: 'serial' });
 
-const overview = (page: Page) => page.locator('#site-tab-panel-overview');
+const overview = (page: Page) => page.locator('#machine-tab-panel-overview');
 const machineBlock = (page: Page) => overview(page).getByRole('region', { name: 'Machine', exact: true });
 const charts = (page: Page) => machineBlock(page).getByRole('figure');
 const pictures = (page: Page) => machineBlock(page).getByRole('img');
@@ -42,26 +42,26 @@ test('the Machine block draws the load and memory charts from the scratch Tower\
   await expect(charts(page).nth(0)).toContainText(/· since \S+/);
   const memory = pictures(page).last();
   await expect(memory).toHaveAttribute('aria-label', /^Memory in use now \S+ \S+ of \S+ \S+; peak /);
-  await expect(memory.locator('.codev-site-chart__line')).not.toHaveCount(0);
+  await expect(memory.locator('.codev-machine-chart__line')).not.toHaveCount(0);
   if (process.platform === 'win32') {
     await expect(charts(page).nth(0)).toContainText('Windows keeps no load averages');
   } else {
     await expect(pictures(page).first()).toHaveAttribute('aria-label', LOAD_TEXT);
-    await expect(pictures(page).first().locator('.codev-site-chart__reference')).toHaveCount(1);
+    await expect(pictures(page).first().locator('.codev-machine-chart__reference')).toHaveCount(1);
   }
   // The charts come before the machine line, which keeps the disk and version only.
   await expect(machineBlock(page).getByRole('list', { name: 'The machine' })).not.toContainText(/Load|Memory/);
   expect(usageReads(requests).length).toBeGreaterThanOrEqual(1);
 
   // The read is the Overview's alone: another tab makes none.
-  await showSiteTab(page, 'Workspaces');
+  await showMachineViewTab(page, 'Workspaces');
   const before = usageReads(requests).length;
-  await showSiteTab(page, 'Decisions');
-  await showSiteTab(page, 'Machine');
+  await showMachineViewTab(page, 'Decisions');
+  await showMachineViewTab(page, 'Machine');
   await page.waitForTimeout(1500);
   expect(usageReads(requests).length).toBe(before);
   // And back on the Overview, it reads at once.
-  await showSiteTab(page, 'Overview');
+  await showMachineViewTab(page, 'Overview');
   await expect.poll(() => usageReads(requests).length).toBeGreaterThan(before);
 });
 
@@ -83,8 +83,8 @@ test.describe('test scenario 16: a usage read that fails', () => {
     await expect(charts(page)).toHaveCount(2, { timeout: 15_000 });
     fail = true;
     // Shown again, the Overview reads at once.
-    await showSiteTab(page, 'Machine');
-    await showSiteTab(page, 'Overview');
+    await showMachineViewTab(page, 'Machine');
+    await showMachineViewTab(page, 'Overview');
     await expect(machineBlock(page).getByText(/^As read at .+; the latest read failed: Tower answered 503$/)).toBeVisible({ timeout: 15_000 });
     await expect(charts(page)).toHaveCount(2);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -102,13 +102,13 @@ test.describe('test scenario 16: a usage read that fails', () => {
 });
 
 /** A usage answer of made-up samples: 6 h with a spike above the CPU count, from a restart 6 h ago. */
-function madeUpUsage(now: number): SiteUsageReport {
+function madeUpUsage(now: number): MachineUsageReport {
   return { generatedAt: new Date(now).toISOString(), load: madeUpLoad(now), usage: null, usageReason: 'not read by this build' };
 }
 
 test('made-up samples: a spike above the CPU count in the warning colour, and "since" after a restart', async ({ page }) => {
   await page.route('**/api/site/usage', (route) => route.fulfill({ json: madeUpUsage(Date.now()) }));
-  await page.route('**/api/site', madeUpSite);
+  await page.route('**/api/site', madeUpMachine);
   await openTower(page);
   await expect(charts(page)).toHaveCount(2, { timeout: 15_000 });
   const load = pictures(page).first();
@@ -128,11 +128,11 @@ test.describe('the time axis as the browser draws it', () => {
     // The read's time pins the axis's end; the viewer's clock (UTC here) places the ticks. Before the
     // fix, "12:00 AM", 1 h 12 min before the end, was drawn over "now".
     await page.route('**/api/site/usage', (route) => route.fulfill({ json: madeUpUsage(Date.UTC(2026, 11, 6, 1, 12)) }));
-    await page.route('**/api/site', madeUpSite);
+    await page.route('**/api/site', madeUpMachine);
     await openTower(page);
     await expect(charts(page)).toHaveCount(2, { timeout: 15_000 });
     for (const picture of await pictures(page).all()) {
-      const ticks = picture.locator('.codev-site-chart__tick');
+      const ticks = picture.locator('.codev-machine-chart__tick');
       await expect(ticks).toHaveText(['06:00 AM', '12:00 PM', '06:00 PM', 'now']);
       const spans = await ticks.evaluateAll((els) => els.map((el) => {
         const box = (el as SVGGraphicsElement).getBBox();

@@ -1,6 +1,6 @@
 /**
  * Spec 2041 (plan phase 10): the landing page's machine-level tabs (spec test 19a). Machine shows
- * `/api/site`. Runs only through `playwright.site-manager.config.ts`, against its main Tower with
+ * `/api/site`. Runs only through `playwright.machine-manager.config.ts`, against its main Tower with
  * two workspaces launched here, one of them a git repository whose origin carries a credential.
  *
  * Spec 2045 (plan phase 8), Issue #2060: the first tab is Overview, whose machine line (R1)
@@ -11,7 +11,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test';
-import type { SiteStatus } from '@cluesmith/codev-types';
+import type { MachineStatus } from '@cluesmith/codev-types';
 import {
   keyedJson,
   launchWorkspaces,
@@ -23,7 +23,7 @@ import {
   setDocumentHidden,
   stopWorkspaces,
   type Workspaces,
-} from './site-manager-page.js';
+} from './machine-manager-page.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -36,12 +36,12 @@ let MADE: Workspaces | undefined;
 let WORKSPACES: string[] = [];
 
 const machinePanel = (page: Page) => page.getByRole('tabpanel', { name: 'Machine' });
-const sitePanel = (page: Page) => page.getByRole('tabpanel', { name: 'Overview' });
+const machineViewPanel = (page: Page) => page.getByRole('tabpanel', { name: 'Overview' });
 /** The Overview's machine line (R1). */
-const machineLine = (page: Page) => sitePanel(page).getByRole('list', { name: 'The machine' });
+const machineLine = (page: Page) => machineViewPanel(page).getByRole('list', { name: 'The machine' });
 const machineFigure = (page: Page, text: string | RegExp) => machineLine(page).getByRole('listitem').filter({ hasText: text });
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
-const siteReads = (requests: string[]) => requests.filter((url) => new URL(url).pathname.endsWith('/api/site')).length;
+const machineReads = (requests: string[]) => requests.filter((url) => new URL(url).pathname.endsWith('/api/site')).length;
 
 test.beforeAll(async ({ browser }) => {
   MADE = makeWorkspaces('spec-2041-machine-tab', ['machine-alpha', 'machine-beta'], ORIGIN_WITH_CREDENTIAL);
@@ -66,19 +66,19 @@ test.afterAll(async ({ browser }) => {
 test.describe('Spec 2041 — the machine tabs', () => {
   test('Machine shows load, memory, the disks by volume, each workspace, the Codev version and the harnesses', async ({ page }) => {
     await openTower(page);
-    const site = (await keyedJson<SiteStatus>(page, './api/site')).json;
+    const machine = (await keyedJson<MachineStatus>(page, './api/site')).json;
     await tab(page, 'Machine').click();
     const panel = machinePanel(page);
     await expect(panel.getByRole('heading', { name: 'Load and memory' })).toBeVisible();
 
     // Load and memory.
     const facts = panel.locator('.machine-facts').first();
-    if (site.load !== null) await expect(facts).toContainText(/Load \(1, 5, 15 min\)\s*\d+\.\d\d, \d+\.\d\d, \d+\.\d\d/);
-    await expect(facts).toContainText(`CPUs${site.cpus}`);
+    if (machine.load !== null) await expect(facts).toContainText(/Load \(1, 5, 15 min\)\s*\d+\.\d\d, \d+\.\d\d, \d+\.\d\d/);
+    await expect(facts).toContainText(`CPUs${machine.cpus}`);
     // The headline is memory available to new work, labelled with how it was measured; the raw
     // free figure stays as a detail.
-    expect(site.memory.available).not.toBeNull();
-    await expect(facts).toContainText(`Available to new work by ${site.memory.availableBasis}`);
+    expect(machine.memory.available).not.toBeNull();
+    await expect(facts).toContainText(`Available to new work by ${machine.memory.availableBasis}`);
     await expect(facts).toContainText('Free (as the OS reports it)');
     // Every figure is on screen beside its label: a long label wraps rather than push them out of view.
     for (const value of await facts.locator('dd').all()) await expect(value).toBeInViewport();
@@ -86,8 +86,8 @@ test.describe('Spec 2041 — the machine tabs', () => {
 
     // The disks: one row per volume, each with what it holds.
     const volumes = panel.getByRole('table').filter({ has: page.getByRole('columnheader', { name: 'Volume (a path on it)' }) });
-    await expect(volumes.locator('tbody tr')).toHaveCount(site.volumes.length);
-    for (const volume of site.volumes) {
+    await expect(volumes.locator('tbody tr')).toHaveCount(machine.volumes.length);
+    for (const volume of machine.volumes) {
       const row = volumes.locator('tbody tr').filter({ hasText: volume.path });
       if (volume.agentFarm) await expect(row).toContainText('the agent-farm directory');
     }
@@ -105,7 +105,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await expect(page.locator('body')).not.toContainText('s3cret-token');
 
     // The Codev version and a line per harness, Gemini's among them (Spec 2093).
-    await expect(panel.locator('.machine-facts').last()).toContainText(`Codev${site.codevVersion}`);
+    await expect(panel.locator('.machine-facts').last()).toContainText(`Codev${machine.codevVersion}`);
     for (const harness of ['claude', 'codex', 'opencode', 'gemini']) {
       await expect(panel.locator(`tr[data-harness="${harness}"]`)).toBeVisible();
     }
@@ -115,16 +115,16 @@ test.describe('Spec 2041 — the machine tabs', () => {
   test('a figure that cannot be read shows as unavailable, with its reason', async ({ page }) => {
     await page.route('**/api/site', async (route) => {
       const response = await route.fetch();
-      const site = await response.json() as SiteStatus;
-      site.load = null;
-      site.loadReason = 'test: this machine keeps no load averages';
-      site.memory = {
-        ...site.memory, fleetRss: null, byWorkspace: null, reason: 'test: the process table could not be read',
+      const machine = await response.json() as MachineStatus;
+      machine.load = null;
+      machine.loadReason = 'test: this machine keeps no load averages';
+      machine.memory = {
+        ...machine.memory, fleetRss: null, byWorkspace: null, reason: 'test: the process table could not be read',
         // As Tower sends a failed read: the basis without a level read.
         available: null, availableBasis: 'test: how it would be measured', availableReason: 'test: kern.memorystatus_level could not be read',
       };
-      site.volumes[0] = { ...site.volumes[0], free: null, total: null, reason: 'test: statfs failed' };
-      await route.fulfill({ response, json: site });
+      machine.volumes[0] = { ...machine.volumes[0], free: null, total: null, reason: 'test: statfs failed' };
+      await route.fulfill({ response, json: machine });
     });
     await openTower(page);
     // The Overview's machine line: "not known", with the reason as the figure's detail. Its load and
@@ -148,7 +148,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
   test("the Overview's machine line says when its figures are the last reading, because a later read failed", async ({ page }) => {
     await openTower(page);
     await expect(machineFigure(page, /^Disk /)).toBeVisible();
-    await expect(sitePanel(page)).not.toContainText('the latest read failed');
+    await expect(machineViewPanel(page)).not.toContainText('the latest read failed');
     await page.route('**/api/site', (route) => route.fulfill({ status: 503, json: { error: 'test: unavailable' } }));
     // Machine reads at once when shown; the read fails, and says so.
     await tab(page, 'Machine').click();
@@ -156,7 +156,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     // Overview reads at once when shown too; it fails, and the line keeps the last reading, marked.
     await tab(page, 'Overview').click();
     await expect(machineFigure(page, /^Disk /)).toBeVisible();
-    await expect(sitePanel(page).getByText(/^As read at .+; the latest read failed: HTTP 503$/)).toBeVisible();
+    await expect(machineViewPanel(page).getByText(/^As read at .+; the latest read failed: HTTP 503$/)).toBeVisible();
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
@@ -166,7 +166,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     // Spec 2093: load and memory are the Machine block's charts, above the line.
     await expect(figures.nth(0)).toHaveText(/^(Disk \S+ \S+ free( on .+)?|Disk not known)$/);
     await expect(figures.nth(1)).toHaveText(/^Codev \S+$/);
-    await sitePanel(page).getByRole('link', { name: 'Machine details' }).click();
+    await machineViewPanel(page).getByRole('link', { name: 'Machine details' }).click();
     await expect(tab(page, 'Machine')).toHaveAttribute('aria-selected', 'true');
     await expect(tab(page, 'Machine')).toBeFocused();
     await expect(machinePanel(page).getByRole('heading', { name: 'Disks' })).toBeVisible();
@@ -178,7 +178,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
       await page.getByRole('tab', { name: new RegExp(`^${name}\\b`) }).click();
       await page.reload();
       await expect(page.getByRole('tab', { name: new RegExp(`^${name}\\b`) }), id).toHaveAttribute('aria-selected', 'true');
-      await expect(page.locator(`#site-tab-panel-${id}`)).toBeVisible();
+      await expect(page.locator(`#machine-tab-panel-${id}`)).toBeVisible();
     }
 
     // Spec 2045 R18, Issue #2060: the tab was Home, then Site; a browser that remembers either opens on Overview.
@@ -186,7 +186,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
       await page.evaluate(([key, value]) => localStorage.setItem(key, value), [TAB_KEY, stored]);
       await page.reload();
       await expect(tab(page, 'Overview'), `stored ${stored}`).toHaveAttribute('aria-selected', 'true');
-      await expect(sitePanel(page)).toBeVisible();
+      await expect(machineViewPanel(page)).toBeVisible();
     }
     for (const name of ['Home', 'Site']) await expect(page.getByRole('tab', { name, exact: true, includeHidden: true })).toHaveCount(0);
 
@@ -194,7 +194,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
       await page.evaluate(([key, value]) => localStorage.setItem(key, value), [TAB_KEY, stored]);
       await page.reload();
       await expect(tab(page, 'Overview'), `stored ${JSON.stringify(stored)}`).toHaveAttribute('aria-selected', 'true');
-      await expect(sitePanel(page)).toBeVisible();
+      await expect(machineViewPanel(page)).toBeVisible();
     }
 
     // Storage that cannot be read: Overview, and the tabs still work.
@@ -215,7 +215,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
   test('a further tab, registered as a later one would be, appears with no other change to the page', async ({ page }) => {
     await openTower(page);
     await page.evaluate(() => {
-      (window as unknown as { registerSiteTab(tab: object): void }).registerSiteTab({
+      (window as unknown as { registerMachineTab(tab: object): void }).registerMachineTab({
         id: 'test-extra',
         label: 'Extra',
         render: (panel: HTMLElement) => { panel.textContent = 'An extra machine-level tab.'; },
@@ -228,7 +228,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
 
     await tab(page, 'Extra').click();
     await expect(page.getByRole('tabpanel', { name: 'Extra' })).toHaveText('An extra machine-level tab.');
-    await expect(sitePanel(page)).toBeHidden();
+    await expect(machineViewPanel(page)).toBeHidden();
     // It is in the keyboard's ring like the others.
     await tab(page, 'Extra').focus();
     await page.keyboard.press('ArrowRight');
@@ -255,37 +255,37 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await openTower(page);
 
     // Overview, shown first: read at once, then every 10 s.
-    await expect.poll(() => siteReads(requests)).toBe(1);
+    await expect.poll(() => machineReads(requests)).toBe(1);
     await expect(machineFigure(page, /^Disk /)).toBeVisible();
     await page.clock.runFor(10_000);
-    await expect.poll(() => siteReads(requests)).toBe(2);
+    await expect.poll(() => machineReads(requests)).toBe(2);
 
     // Machine shown: read at once, then every 10 s.
     await tab(page, 'Machine').click();
-    await expect.poll(() => siteReads(requests)).toBe(3);
+    await expect.poll(() => machineReads(requests)).toBe(3);
     await expect(machinePanel(page).getByRole('heading', { name: 'Disks' })).toBeVisible();
     await page.clock.runFor(10_000);
-    await expect.poll(() => siteReads(requests)).toBe(4);
+    await expect.poll(() => machineReads(requests)).toBe(4);
     await page.clock.runFor(10_000);
-    await expect.poll(() => siteReads(requests)).toBe(5);
+    await expect.poll(() => machineReads(requests)).toBe(5);
 
     // The browser tab hidden: no reads, however long.
     await setDocumentHidden(page, true);
     await page.clock.runFor(60_000);
     await settle();
-    expect(siteReads(requests)).toBe(5);
+    expect(machineReads(requests)).toBe(5);
 
     // Visible again: read at once, then every 10 s again.
     await setDocumentHidden(page, false);
-    await expect.poll(() => siteReads(requests)).toBe(6);
+    await expect.poll(() => machineReads(requests)).toBe(6);
     await page.clock.runFor(10_000);
-    await expect.poll(() => siteReads(requests)).toBe(7);
+    await expect.poll(() => machineReads(requests)).toBe(7);
 
     // Workspaces shown (a tab of the Site view, as Overview is): read at once, then on the same 10 s.
     await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
-    await expect.poll(() => siteReads(requests)).toBe(8);
+    await expect.poll(() => machineReads(requests)).toBe(8);
     await page.clock.runFor(10_000);
-    await expect.poll(() => siteReads(requests)).toBe(9);
+    await expect.poll(() => machineReads(requests)).toBe(9);
 
     // Moving among the Site view's tabs (one tab before Issue #2060) reads nothing; the poll goes on
     // on its 10 s.
@@ -293,26 +293,26 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await tab(page, 'Overview').click();
     await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
     await settle();
-    expect(siteReads(requests)).toBe(9);
+    expect(machineReads(requests)).toBe(9);
     await page.clock.runFor(10_000);
-    await expect.poll(() => siteReads(requests)).toBe(10);
+    await expect.poll(() => machineReads(requests)).toBe(10);
 
     // The window made narrow, the tabs still in view: they are looked at again, and read once.
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect.poll(() => siteReads(requests)).toBe(11);
+    await expect.poll(() => machineReads(requests)).toBe(11);
     // The narrow window showing the Site Manager hides the tabs: no reads; the tabs back, a read at once.
     await page.getByRole('group', { name: 'Pane shown' }).getByRole('button', { name: 'Site Manager' }).click();
     await page.clock.runFor(60_000);
     await settle();
-    expect(siteReads(requests)).toBe(11);
+    expect(machineReads(requests)).toBe(11);
     await page.getByRole('group', { name: 'Pane shown' }).getByRole('button', { name: 'Tabs' }).click();
-    await expect.poll(() => siteReads(requests)).toBe(12);
+    await expect.poll(() => machineReads(requests)).toBe(12);
 
     // Hidden on Workspaces, as on Machine: no reads.
     await setDocumentHidden(page, true);
     await page.clock.runFor(60_000);
     await settle();
-    expect(siteReads(requests)).toBe(12);
+    expect(machineReads(requests)).toBe(12);
   });
 });
 

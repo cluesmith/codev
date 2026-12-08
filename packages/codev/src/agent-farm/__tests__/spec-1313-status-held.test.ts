@@ -39,7 +39,7 @@ vi.mock('../lib/tower-client.js', () => ({
     getWorkspaceStatus: (...a: any[]) => mockGetWorkspaceStatus(...a),
     getOverview: (...a: any[]) => mockGetOverview(...a),
     // Spec 2041: a Tower from before the Site Manager; `afx status` then leaves it out.
-    getSiteManager: async () => ({ ok: false, error: 'Tower answered 404', unknownRoute: true }),
+    getMachineManager: async () => ({ ok: false, error: 'Tower answered 404', unknownRoute: true }),
     getPeerStatus: (...a: any[]) => mockGetPeerStatus(...a),
   }),
 }));

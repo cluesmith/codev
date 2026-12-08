@@ -44,13 +44,13 @@ export const ADDRESS_SCHEME = 'afx://';
  * `afx://<tower>/manager` from another Tower. The mailbox's machine-scope CHECK names its
  * recipient with this same constant, so the SQL and the grammar cannot drift apart.
  */
-export const SITE_MANAGER_ADDRESS = 'manager';
+export const MACHINE_MANAGER_ADDRESS = 'manager';
 
 /**
  * Words that cannot be an explicit workspace name, nor the workspace of a remote address:
  * each already means something in the agent position.
  */
-export const RESERVED_WORKSPACE_NAMES: readonly string[] = ['architect', 'arch', 'builder', SITE_MANAGER_ADDRESS];
+export const RESERVED_WORKSPACE_NAMES: readonly string[] = ['architect', 'arch', 'builder', MACHINE_MANAGER_ADDRESS];
 
 /** What a workspace name, an architect name or an id may be in a remote address. */
 const COMPONENT_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
@@ -74,10 +74,10 @@ export const MAX_ADDRESS_LENGTH = 512;
 /** The most of a refused value that a parse error quotes back. */
 const MAX_QUOTED_LENGTH = 64;
 
-const LOCAL_SHAPE = `[<workspace>:]architect[:<name>], [<workspace>:]<builder-or-shell-id> or ${SITE_MANAGER_ADDRESS}`;
+const LOCAL_SHAPE = `[<workspace>:]architect[:<name>], [<workspace>:]<builder-or-shell-id> or ${MACHINE_MANAGER_ADDRESS}`;
 const REMOTE_SHAPE =
   'afx://[<owner>@]<tower>/<workspace>:architect[:<name>], afx://[<owner>@]<tower>/<workspace>:<builder-id> ' +
-  `or afx://[<owner>@]<tower>/${SITE_MANAGER_ADDRESS}`;
+  `or afx://[<owner>@]<tower>/${MACHINE_MANAGER_ADDRESS}`;
 
 /**
  * Does `text` fit the component rule (lower-case letters, digits, `.`, `_`, `-`, starting
@@ -104,7 +104,7 @@ export function isRemoteAddress(address: AgentAddress): boolean {
  * Ids are generated and none can be it; this is the check for anything that names one.
  */
 export function isReservedAgentId(id: string): boolean {
-  return id.trim().toLowerCase() === SITE_MANAGER_ADDRESS;
+  return id.trim().toLowerCase() === MACHINE_MANAGER_ADDRESS;
 }
 
 /**
@@ -134,7 +134,7 @@ function parseAgentPath(path: string, expected: string): AddressParseResult {
 
   // `manager` is the Site Manager only where it is the whole path: it belongs to no
   // workspace. Qualified, it is an id (`codev:manager`) or a workspace (`manager:architect`).
-  if (parts.length === 1 && parts[0] === SITE_MANAGER_ADDRESS) {
+  if (parts.length === 1 && parts[0] === MACHINE_MANAGER_ADDRESS) {
     return { ok: true, address: { kind: 'site-manager' } };
   }
 
@@ -244,7 +244,7 @@ function parseRemote(rest: string): AddressParseResult {
   if (path === '') {
     return fail(
       'REMOTE_NO_WORKSPACE',
-      `an afx:// address must name a workspace and an agent after the Tower, or the Tower's \`${SITE_MANAGER_ADDRESS}\``,
+      `an afx:// address must name a workspace and an agent after the Tower, or the Tower's \`${MACHINE_MANAGER_ADDRESS}\``,
       REMOTE_SHAPE,
     );
   }
@@ -430,7 +430,7 @@ function loweredAgent(address: AddressAgent): AddressAgent {
 }
 
 function agentText(agent: AddressAgent): string {
-  if (agent.kind === 'site-manager') return SITE_MANAGER_ADDRESS;
+  if (agent.kind === 'site-manager') return MACHINE_MANAGER_ADDRESS;
   if (agent.kind === 'id') return agent.name;
   return agent.name === undefined ? 'architect' : `architect:${agent.name}`;
 }
@@ -500,7 +500,7 @@ export function tryFormatAddress(address: AgentAddress, reader: AddressReader = 
   const showTower = lowered.tower !== undefined && (showOwner || lowered.tower !== reader.tower);
   // A builder or shell whose id is `manager` (one from before the word was reserved) is
   // written with its workspace even in that workspace: alone, the word is the Site Manager.
-  const qualifyId = lowered.kind === 'id' && lowered.name === SITE_MANAGER_ADDRESS;
+  const qualifyId = lowered.kind === 'id' && lowered.name === MACHINE_MANAGER_ADDRESS;
 
   let text: string;
   if (showTower) {

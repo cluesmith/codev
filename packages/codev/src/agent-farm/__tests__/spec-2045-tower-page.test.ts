@@ -43,11 +43,11 @@ interface StatusInstance {
   proxyUrl: string;
 }
 
-interface SitePage {
-  mountSiteView(): void;
-  updateSiteView(patch: Record<string, unknown>): void;
-  nudgeSiteView(): void;
-  renderSiteHatch(): void;
+interface MachinePage {
+  mountMachineView(): void;
+  updateMachineView(patch: Record<string, unknown>): void;
+  nudgeMachineView(): void;
+  renderMachineHatch(): void;
   setInstances(instances: StatusInstance[] | null): void;
   mounted(): boolean;
 }
@@ -63,81 +63,81 @@ function constSource(name: string): string {
   return match![0];
 }
 
-function sitePage(mode = 'both'): SitePage {
+function machinePage(mode = 'both'): MachinePage {
   const sources = [
-    constSource('SITE_NOUN'),
+    constSource('MACHINE_NOUN'),
     constSource('VIEW_TABS'),
     'capitalized(word)',
-    'showSiteTabCounts(counts)',
-    'siteTabLabelHtml(tab)',
+    'showMachineTabCounts(counts)',
+    'machineTabLabelHtml(tab)',
     'reasonOf(err)',
-    'mountSiteView()',
-    'updateSiteView(patch)',
-    'nudgeSiteView()',
-    'siteViewInput()',
-    'cloudForSiteView(status)',
-    'showSiteHatch(reason)',
-    'renderSiteHatch()',
-    'siteHatchHtml(instances)',
-    'siteReading()',
-    'siteTabShown()',
+    'mountMachineView()',
+    'updateMachineView(patch)',
+    'nudgeMachineView()',
+    'machineViewInput()',
+    'cloudForMachineView(status)',
+    'showMachineHatch(reason)',
+    'renderMachineHatch()',
+    'machineHatchHtml(instances)',
+    'machineReading()',
+    'machineTabShown()',
     'escapeHtml(str)',
     'relUrl(path)',
   ].map((source) => (source.startsWith('const ') ? source : fnSource(source)));
   return new Function('mode', `
-    let siteViewMounted = false;
-    let siteHatchReason = null;
-    let siteHatchListHtml = null;
+    let machineViewMounted = false;
+    let machineHatchReason = null;
+    let machineHatchListHtml = null;
     let statusInstances = null;
-    let siteStatus = null;
-    let siteStatusAt = null;
-    let siteError = null;
+    let machineStatus = null;
+    let machineStatusAt = null;
+    let machineError = null;
     let lastCloudStatus = { registered: true, state: 'connected', towerName: 'x' };
     let lastPeerWarnings = null;
     let streamConnected = true;
-    let activeSiteTab = 'overview';
-    const siteTabs = [];
+    let activeMachineTab = 'overview';
+    const machineTabs = [];
     const paneMode = () => mode;
     const tabsShown = () => true;
     function openIde() {}
     function startWorkspace() {}
     function stopWorkspace() {}
-    function showSiteTabFocused() {}
+    function showMachineTabFocused() {}
     ${sources.join('\n')}
     return {
-      mountSiteView, updateSiteView, nudgeSiteView, renderSiteHatch,
+      mountMachineView, updateMachineView, nudgeMachineView, renderMachineHatch,
       setInstances(instances) { statusInstances = instances; },
-      mounted: () => siteViewMounted,
+      mounted: () => machineViewMounted,
     };
-  `)(mode) as SitePage;
+  `)(mode) as MachinePage;
 }
 
-type PaneGlobal = { site?: Record<string, unknown> } & Record<string, unknown>;
+type PaneGlobal = { machine?: Record<string, unknown> } & Record<string, unknown>;
 
 function setPane(pane: PaneGlobal | undefined): void {
-  (window as unknown as { codevSiteManagerPane?: PaneGlobal }).codevSiteManagerPane = pane;
+  (window as unknown as { codevMachineManagerPane?: PaneGlobal }).codevMachineManagerPane = pane;
 }
 
 /** A Site view stand-in that records what it is given. */
-function siteDouble(overrides: Record<string, unknown> = {}) {
+function machineDouble(overrides: Record<string, unknown> = {}) {
   const calls = { mount: [] as unknown[][], update: [] as unknown[], nudge: 0, unmount: 0 };
-  const site = {
+  const machine = {
     mount: (element: unknown, host: unknown) => { calls.mount.push([element, host]); },
     update: (patch: unknown) => { calls.update.push(patch); },
     nudge: () => { calls.nudge++; },
     unmount: () => { calls.unmount++; },
     ...overrides,
   };
-  return { site, calls };
+  return { machine, calls };
 }
 
-const hatch = () => document.getElementById('site-hatch')!;
-const hatchReason = () => document.getElementById('site-hatch-reason')!.textContent;
-const view = () => document.getElementById('site-view')!;
+const hatch = () => document.getElementById('machine-hatch')!;
+const hatchReason = () => document.getElementById('machine-hatch-reason')!.textContent;
+const view = () => document.getElementById('machine-view')!;
 /** The view's three elements, one per tab: Overview's, Decisions', Workspaces'. */
-const views = () => ['site-view', 'site-decisions-view', 'site-workspaces-view'].map((id) => document.getElementById(id)!);
+const views = () => ['machine-view', 'machine-decisions-view', 'machine-workspaces-view'].map((id) => document.getElementById(id)!);
 /** What the Decisions and Workspaces tabs say while the hatch is on Overview. */
-const elsewhere = () => [...document.querySelectorAll<HTMLElement>('.site-hatch-elsewhere')];
+const elsewhere = () => [...document.querySelectorAll<HTMLElement>('.machine-hatch-elsewhere')];
 
 const INSTANCES: StatusInstance[] = [
   { workspacePath: '/w/alpha', workspaceName: 'alpha', running: true, proxyUrl: '/workspace/L3cvYWxwaGE/' },
@@ -152,64 +152,64 @@ beforeEach(() => {
 });
 
 interface TabsPage {
-  initSiteTabs(): void;
-  selectSiteTab(id: string): void;
-  showSiteTabCounts(counts: Record<string, unknown>): void;
+  initMachineTabs(): void;
+  selectMachineTab(id: string): void;
+  showMachineTabCounts(counts: Record<string, unknown>): void;
   synced: string[];
 }
 
-/** The page's tab strip, from its own SITE_TABS, registration and selection. */
+/** The page's tab strip, from its own MACHINE_TABS, registration and selection. */
 function tabsPage(): TabsPage {
   const sources = [
-    constSource('SITE_NOUN'),
-    constSource('SITE_TAB_KEY'),
+    constSource('MACHINE_NOUN'),
+    constSource('MACHINE_TAB_KEY'),
     'capitalized(word)',
-    'rememberedSiteTab(stored)',
-    'initSiteTabs()',
-    'registerSiteTab(tab)',
-    'siteTabLabelHtml(tab)',
-    'showSiteTabCounts(counts)',
-    'selectSiteTab(id)',
-    'onSiteTabKeydown(event)',
+    'rememberedMachineTab(stored)',
+    'initMachineTabs()',
+    'registerMachineTab(tab)',
+    'machineTabLabelHtml(tab)',
+    'showMachineTabCounts(counts)',
+    'selectMachineTab(id)',
+    'onMachineTabKeydown(event)',
     'escapeHtml(str)',
   ].map((source) => (source.startsWith('const ') ? source : fnSource(source)));
-  const tabs = script.match(/const SITE_TABS = \[[\s\S]*?\n    \];/);
-  expect(tabs, 'SITE_TABS').not.toBeNull();
+  const tabs = script.match(/const MACHINE_TABS = \[[\s\S]*?\n    \];/);
+  expect(tabs, 'MACHINE_TABS').not.toBeNull();
   return new Function(`
     const synced = [];
-    const showSiteTab = () => {};
-    const hideSiteTab = () => {};
+    const showMachineViewTab = () => {};
+    const hideMachineViewTab = () => {};
     const renderMachineTab = () => {};
     const showMachineTab = () => {};
     const hideMachineTab = () => {};
-    const syncSiteShown = () => { synced.push(activeSiteTab); };
-    const siteTabs = [];
-    const renderedSiteTabs = new Set();
-    let activeSiteTab = null;
+    const syncMachineShown = () => { synced.push(activeMachineTab); };
+    const machineTabs = [];
+    const renderedMachineTabs = new Set();
+    let activeMachineTab = null;
     ${sources.join('\n')}
     ${tabs![0]}
-    return { initSiteTabs, selectSiteTab, showSiteTabCounts, synced };
+    return { initMachineTabs, selectMachineTab, showMachineTabCounts, synced };
   `)() as TabsPage;
 }
 
-const tabButtons = () => [...document.querySelectorAll<HTMLButtonElement>('#site-tabs [role="tab"]')];
+const tabButtons = () => [...document.querySelectorAll<HTMLButtonElement>('#machine-tabs [role="tab"]')];
 
 describe('Issue #2060: the tabs are Overview, Decisions, Workspaces and Machine', () => {
   it('in that order, each with its panel, Overview shown by default', () => {
-    tabsPage().initSiteTabs();
+    tabsPage().initMachineTabs();
     expect(tabButtons().map((b) => b.textContent)).toEqual(['Overview', 'Decisions', 'Workspaces', 'Machine']);
     expect(tabButtons().map((b) => b.getAttribute('aria-controls'))).toEqual([
-      'site-tab-panel-overview', 'site-tab-panel-decisions', 'site-tab-panel-workspaces', 'site-tab-panel-machine',
+      'machine-tab-panel-overview', 'machine-tab-panel-decisions', 'machine-tab-panel-workspaces', 'machine-tab-panel-machine',
     ]);
     expect(tabButtons()[0].getAttribute('aria-selected')).toBe('true');
-    expect(document.getElementById('site-tab-panel-overview')!.hidden).toBe(false);
-    for (const id of ['decisions', 'workspaces', 'machine']) expect(document.getElementById(`site-tab-panel-${id}`)!.hidden).toBe(true);
-    expect(document.getElementById('site-tab-panel-site')).toBeNull();
-    expect(document.getElementById('site-tab-panel-home')).toBeNull();
+    expect(document.getElementById('machine-tab-panel-overview')!.hidden).toBe(false);
+    for (const id of ['decisions', 'workspaces', 'machine']) expect(document.getElementById(`machine-tab-panel-${id}`)!.hidden).toBe(true);
+    expect(document.getElementById('machine-tab-panel-site')).toBeNull();
+    expect(document.getElementById('machine-tab-panel-home')).toBeNull();
   });
 
   it("a tab remembered as 'home' or 'site' from before either rename reads as Overview; others are as stored", () => {
-    const remembered = new Function(`${fnSource('rememberedSiteTab(stored)')}\nreturn rememberedSiteTab;`)() as (s: string | null) => string | null;
+    const remembered = new Function(`${fnSource('rememberedMachineTab(stored)')}\nreturn rememberedMachineTab;`)() as (s: string | null) => string | null;
     expect(remembered('home')).toBe('overview');
     expect(remembered('site')).toBe('overview');
     expect(remembered('machine')).toBe('machine');
@@ -220,29 +220,29 @@ describe('Issue #2060: the tabs are Overview, Decisions, Workspaces and Machine'
 
   it('tells the Site view each change of tab', () => {
     const page = tabsPage();
-    page.initSiteTabs();
-    page.selectSiteTab('workspaces');
-    page.selectSiteTab('machine');
-    page.selectSiteTab('machine');
+    page.initMachineTabs();
+    page.selectMachineTab('workspaces');
+    page.selectMachineTab('machine');
+    page.selectMachineTab('machine');
     expect(page.synced).toEqual(['overview', 'workspaces', 'machine']);
   });
 
   it('the Decisions label carries the open count and the Workspaces label the asking chip, and each drops it', () => {
     const page = tabsPage();
-    page.initSiteTabs();
+    page.initMachineTabs();
     const [, decisions, workspaces] = tabButtons();
     decisions.focus();
-    page.showSiteTabCounts({ decisions: '3', workspaces: '2 asking' });
+    page.showMachineTabCounts({ decisions: '3', workspaces: '2 asking' });
     expect(decisions.textContent).toBe('Decisions 3');
     expect(workspaces.textContent).toBe('Workspaces 2 asking');
-    expect(workspaces.querySelector('.site-tab-count--asking')?.textContent).toBe('2 asking');
-    expect(decisions.querySelector('.site-tab-count--asking')).toBeNull();
+    expect(workspaces.querySelector('.machine-tab-count--asking')?.textContent).toBe('2 asking');
+    expect(decisions.querySelector('.machine-tab-count--asking')).toBeNull();
     // The very same button, so a focused tab keeps its focus.
     expect(document.activeElement).toBe(decisions);
-    page.showSiteTabCounts({ decisions: null, workspaces: '1 asking' });
+    page.showMachineTabCounts({ decisions: null, workspaces: '1 asking' });
     expect(decisions.textContent).toBe('Decisions');
     expect(workspaces.textContent).toBe('Workspaces 1 asking');
-    page.showSiteTabCounts({ decisions: '<b>', workspaces: '' });
+    page.showMachineTabCounts({ decisions: '<b>', workspaces: '' });
     expect(decisions.querySelector('b')).toBeNull();
     expect(decisions.textContent).toBe('Decisions <b>');
     expect(workspaces.textContent).toBe('Workspaces');
@@ -259,7 +259,7 @@ describe('Spec 2045 R15: the event stream', () => {
     }
     const fakeWindow = { Notification: FakeNotification };
     const handle = new Function(
-      'window', 'Notification', 'showToast', 'refresh', 'nudgeSiteView', 'setStreamConnected', 'setTimeout',
+      'window', 'Notification', 'showToast', 'refresh', 'nudgeMachineView', 'setStreamConnected', 'setTimeout',
       `${fnSource('handleTowerEvent(data)')}\nreturn handleTowerEvent;`,
     )(
       fakeWindow,
@@ -300,16 +300,16 @@ describe('Spec 2045 R15: the event stream', () => {
 
 describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when it cannot be', () => {
   it("mounts the view into the Overview, Decisions and Workspaces tabs' panels with a host, and hands it everything at once", () => {
-    const { site, calls } = siteDouble();
-    setPane({ mount() {}, update() {}, site });
-    const page = sitePage();
-    page.mountSiteView();
+    const { machine, calls } = machineDouble();
+    setPane({ mount() {}, update() {}, machine });
+    const page = machinePage();
+    page.mountMachineView();
     expect(calls.mount).toHaveLength(1);
     const [panels, host] = calls.mount[0] as [Record<string, HTMLElement>, Record<string, unknown>];
     expect(panels).toEqual({ overview: view(), decisions: views()[1], workspaces: views()[2] });
-    expect(panels.overview.closest('#site-tab-panel-overview')).not.toBeNull();
-    expect(panels.decisions.closest('#site-tab-panel-decisions')).not.toBeNull();
-    expect(panels.workspaces.closest('#site-tab-panel-workspaces')).not.toBeNull();
+    expect(panels.overview.closest('#machine-tab-panel-overview')).not.toBeNull();
+    expect(panels.decisions.closest('#machine-tab-panel-decisions')).not.toBeNull();
+    expect(panels.workspaces.closest('#machine-tab-panel-workspaces')).not.toBeNull();
     expect(Object.keys(host).sort()).toEqual(['openIde', 'selectTab', 'showFallback', 'showTabCounts', 'startWorkspace', 'stopWorkspace']);
     expect(Object.values(host).every((fn) => typeof fn === 'function')).toBe(true);
     expect(calls.update).toEqual([{
@@ -328,10 +328,10 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
   });
 
   it("shows the hatch when the view reports, after mounting, that it could not be drawn (host.showFallback), and hands it nothing after", () => {
-    const { site, calls } = siteDouble();
-    setPane({ mount() {}, update() {}, site });
-    const page = sitePage();
-    page.mountSiteView();
+    const { machine, calls } = machineDouble();
+    setPane({ mount() {}, update() {}, machine });
+    const page = machinePage();
+    page.mountMachineView();
     expect(hatch().hidden).toBe(true);
     const host = calls.mount[0][1] as { showFallback(reason: string): void };
     host.showFallback('test: a render failed');
@@ -346,22 +346,22 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     // The view is taken down, so its reads stop behind the hatch.
     expect(calls.unmount).toBe(1);
     const updates = calls.update.length;
-    page.updateSiteView({ shown: true });
-    page.nudgeSiteView();
+    page.updateMachineView({ shown: true });
+    page.nudgeMachineView();
     expect(calls.update).toHaveLength(updates);
     expect(calls.nudge).toBe(0);
   });
 
   it('is mounted with ?pane=tabs too, and not with ?pane=manager, where the tabs are never shown', () => {
-    const tabs = siteDouble();
-    setPane({ mount() {}, update() {}, site: tabs.site });
-    sitePage('tabs').mountSiteView();
+    const tabs = machineDouble();
+    setPane({ mount() {}, update() {}, machine: tabs.machine });
+    machinePage('tabs').mountMachineView();
     expect(tabs.calls.mount).toHaveLength(1);
 
     loadBody();
-    const manager = siteDouble();
-    setPane({ mount() {}, update() {}, site: manager.site });
-    sitePage('manager').mountSiteView();
+    const manager = machineDouble();
+    setPane({ mount() {}, update() {}, machine: manager.machine });
+    machinePage('manager').mountMachineView();
     expect(manager.calls.mount).toHaveLength(0);
     expect(hatch().hidden).toBe(true);
   });
@@ -369,13 +369,13 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
   it.each([
     ['the pane\'s script is missing', undefined, "the pane's script did not load"],
     ['its global lacks site (a 2041 pane)', { mount() {}, update() {} }, "the pane's script has no Site view"],
-    ['its site lacks nudge', { mount() {}, update() {}, site: { mount() {}, update() {} } }, "the pane's script has no Site view"],
+    ['its site lacks nudge', { mount() {}, update() {}, machine: { mount() {}, update() {} } }, "the pane's script has no Site view"],
   ])('shows the hatch when %s', (_name, pane, reason) => {
     setPane(pane as PaneGlobal | undefined);
-    const page = sitePage();
-    page.mountSiteView();
+    const page = machinePage();
+    page.mountMachineView();
     expect(hatch().hidden).toBe(false);
-    expect(hatch().closest('#site-tab-panel-overview')).not.toBeNull();
+    expect(hatch().closest('#machine-tab-panel-overview')).not.toBeNull();
     expect(views().every((v) => v.hidden)).toBe(true);
     expect(hatchReason()).toBe(`The Site view could not be shown: ${reason}`);
     expect(elsewhere().every((e) => !e.hidden && e.textContent === `The Site view could not be shown: ${reason}. Overview lists the workspaces.`)).toBe(true);
@@ -383,94 +383,94 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
   });
 
   it('shows the hatch when mount throws, with its reason (nothing mounted, so nothing to take down)', () => {
-    const { site, calls } = siteDouble({ mount: () => { throw new Error('test: mount failed'); } });
-    setPane({ mount() {}, update() {}, site });
-    sitePage().mountSiteView();
+    const { machine, calls } = machineDouble({ mount: () => { throw new Error('test: mount failed'); } });
+    setPane({ mount() {}, update() {}, machine });
+    machinePage().mountMachineView();
     expect(hatchReason()).toBe('The Site view could not be shown: test: mount failed');
     expect(view().hidden).toBe(true);
     expect(calls.unmount).toBe(0);
   });
 
   it('a view whose unmount throws too still leaves the hatch shown', () => {
-    const { site } = siteDouble({
+    const { machine } = machineDouble({
       update: () => { throw new Error('test: update failed'); },
       unmount: () => { throw new Error('test: unmount failed'); },
     });
-    setPane({ mount() {}, update() {}, site });
-    sitePage().mountSiteView();
+    setPane({ mount() {}, update() {}, machine });
+    machinePage().mountMachineView();
     expect(hatchReason()).toBe('The Site view could not be shown: test: update failed');
     expect(hatch().hidden).toBe(false);
   });
 
   it('shows the hatch when the first update throws, right after mounting', () => {
-    const { site } = siteDouble({ update: () => { throw new TypeError('test: update failed'); } });
-    setPane({ mount() {}, update() {}, site });
-    const page = sitePage();
-    page.mountSiteView();
+    const { machine } = machineDouble({ update: () => { throw new TypeError('test: update failed'); } });
+    setPane({ mount() {}, update() {}, machine });
+    const page = machinePage();
+    page.mountMachineView();
     expect(hatchReason()).toBe('The Site view could not be shown: test: update failed');
     expect(page.mounted()).toBe(false);
   });
 
   it('shows the hatch when a later update or a nudge throws, and hands the view nothing after', () => {
     let failing = false;
-    const { site, calls } = siteDouble({
+    const { machine, calls } = machineDouble({
       update: (patch: unknown) => {
         if (failing) throw new TypeError('test: a later update failed');
         calls.update.push(patch);
       },
     });
-    setPane({ mount() {}, update() {}, site });
-    const page = sitePage();
-    page.mountSiteView();
-    page.updateSiteView({ shown: false });
-    page.nudgeSiteView();
+    setPane({ mount() {}, update() {}, machine });
+    const page = machinePage();
+    page.mountMachineView();
+    page.updateMachineView({ shown: false });
+    page.nudgeMachineView();
     expect(calls.update).toHaveLength(2);
     expect(calls.nudge).toBe(1);
 
     failing = true;
-    page.updateSiteView({ shown: true });
+    page.updateMachineView({ shown: true });
     expect(hatchReason()).toBe('The Site view could not be shown: test: a later update failed');
     // Taken down once, so its reads stop behind the hatch.
     expect(calls.unmount).toBe(1);
-    page.nudgeSiteView();
+    page.nudgeMachineView();
     expect(calls.nudge).toBe(1);
 
     loadBody();
-    const nudging = siteDouble({ nudge: () => { throw new Error('test: nudge failed'); } });
-    setPane({ mount() {}, update() {}, site: nudging.site });
-    const other = sitePage();
-    other.mountSiteView();
-    other.nudgeSiteView();
+    const nudging = machineDouble({ nudge: () => { throw new Error('test: nudge failed'); } });
+    setPane({ mount() {}, update() {}, machine: nudging.machine });
+    const other = machinePage();
+    other.mountMachineView();
+    other.nudgeMachineView();
     expect(hatchReason()).toBe('The Site view could not be shown: test: nudge failed');
   });
 
   it("a thrown value that is not an Error still gives a reason", () => {
-    const { site } = siteDouble({ mount: () => { throw 'a bare string'; } });
-    setPane({ mount() {}, update() {}, site });
-    sitePage().mountSiteView();
+    const { machine } = machineDouble({ mount: () => { throw 'a bare string'; } });
+    setPane({ mount() {}, update() {}, machine });
+    machinePage().mountMachineView();
     expect(hatchReason()).toBe('The Site view could not be shown: a bare string');
   });
 });
 
 describe("Spec 2045 R19b: the Site Manager pane's failure does not stop the Site view", () => {
   it("a Site Manager pane whose first update throws is shown missing, and the Site view still mounts", () => {
-    const sources = ['mountSiteManagerPane()', 'updateSiteManagerPane(state)'].map(fnSource);
+    const sources = ['mountMachineManagerPane()', 'updateMachineManagerPane(state)'].map(fnSource);
     const missing: Array<string | null> = [];
-    const page = new Function('showSiteManagerPaneMissing', `
-      let siteManagerPaneMounted = false;
-      let siteManagerState = null;
+    const page = new Function('showMachineManagerPaneMissing', `
+      let machineManagerPaneMounted = false;
+      let machineManagerState = null;
       const paneMode = () => 'both';
       ${sources.join('\n')}
-      return { mountSiteManagerPane, mounted: () => siteManagerPaneMounted };
-    `)((reason: string | null) => missing.push(reason)) as { mountSiteManagerPane(): void; mounted(): boolean };
-    const { site, calls } = siteDouble();
-    setPane({ mount() {}, update() { throw new Error('test: pane update failed'); }, site });
+      return { mountMachineManagerPane, mounted: () => machineManagerPaneMounted };
+    `)((reason: string | null) => missing.push(reason)) as { mountMachineManagerPane(): void; mounted(): boolean };
+    const { machine, calls } = machineDouble();
+    setPane({ mount() {}, update() { throw new Error('test: pane update failed'); }, machine });
 
-    expect(() => page.mountSiteManagerPane()).not.toThrow();
+    expect(() => page.mountMachineManagerPane()).not.toThrow();
     expect(missing).toEqual(['test: pane update failed']);
     expect(page.mounted()).toBe(false);
     // The page mounts the Site view after the pane (mountPanes): it is reached, and mounts.
-    sitePage().mountSiteView();
+    machinePage().mountMachineView();
     expect(calls.mount).toHaveLength(1);
     expect(hatch().hidden).toBe(true);
   });
@@ -479,10 +479,10 @@ describe("Spec 2045 R19b: the Site Manager pane's failure does not stop the Site
 describe('Spec 2045 R19b: what the hatch lists', () => {
   function hatchWith(instances: StatusInstance[] | null): HTMLElement {
     setPane(undefined);
-    const page = sitePage();
+    const page = machinePage();
     page.setInstances(instances);
-    page.mountSiteView();
-    return document.getElementById('site-hatch-list')!;
+    page.mountMachineView();
+    return document.getElementById('machine-hatch-list')!;
   }
 
   it('says it is reading before the status poll has answered', () => {
@@ -532,40 +532,40 @@ describe('Spec 2045 R19b: what the hatch lists', () => {
 
   it('follows the status poll while it is shown', () => {
     setPane(undefined);
-    const page = sitePage();
-    page.mountSiteView();
+    const page = machinePage();
+    page.mountMachineView();
     page.setInstances([INSTANCES[0]]);
-    page.renderSiteHatch();
-    expect([...document.querySelectorAll('#site-hatch-list a')].map((a) => a.textContent)).toEqual(['alpha']);
+    page.renderMachineHatch();
+    expect([...document.querySelectorAll('#machine-hatch-list a')].map((a) => a.textContent)).toEqual(['alpha']);
   });
 
   it('leaves its list, and the keyboard focus in it, alone when a poll changes nothing', () => {
     setPane(undefined);
-    const page = sitePage();
+    const page = machinePage();
     page.setInstances(INSTANCES);
-    page.mountSiteView();
-    const link = document.querySelector<HTMLAnchorElement>('#site-hatch-list a')!;
+    page.mountMachineView();
+    const link = document.querySelector<HTMLAnchorElement>('#machine-hatch-list a')!;
     link.focus();
     expect(document.activeElement).toBe(link);
 
     // The same answer again, as a fresh array: the very same elements, focus kept.
     page.setInstances(INSTANCES.map((i) => ({ ...i })));
-    page.renderSiteHatch();
-    expect(document.querySelector('#site-hatch-list a')).toBe(link);
+    page.renderMachineHatch();
+    expect(document.querySelector('#machine-hatch-list a')).toBe(link);
     expect(document.activeElement).toBe(link);
 
     // A change re-renders it.
     page.setInstances([INSTANCES[1], INSTANCES[2]]);
-    page.renderSiteHatch();
-    expect([...document.querySelectorAll('#site-hatch-list a')].map((a) => a.textContent)).toEqual(['beta <b>']);
+    page.renderMachineHatch();
+    expect([...document.querySelectorAll('#machine-hatch-list a')].map((a) => a.textContent)).toEqual(['beta <b>']);
   });
 });
 
 describe('Spec 2045 R14, R15: what the page no longer has, and where Peers went', () => {
   it("Peers is on the Machine tab, below its figures, and on none of the Site view's tabs", () => {
     const peers = document.getElementById('peers-container')!;
-    expect(peers.closest('#site-tab-panel-machine')).not.toBeNull();
-    expect(peers.closest('#site-tab-panel-overview, #site-tab-panel-decisions, #site-tab-panel-workspaces')).toBeNull();
+    expect(peers.closest('#machine-tab-panel-machine')).not.toBeNull();
+    expect(peers.closest('#machine-tab-panel-overview, #machine-tab-panel-decisions, #machine-tab-panel-workspaces')).toBeNull();
     expect(peers.previousElementSibling?.id).toBe('machine-content');
   });
 
@@ -574,7 +574,7 @@ describe('Spec 2045 R14, R15: what the page no longer has, and where Peers went'
     for (const label of ['Stop', 'Restart', 'Launch', '+ Create']) expect(buttons).not.toContain(label);
     expect(document.getElementById('project-path')).toBeNull();
     expect(document.querySelector('.launch-section, .instance, .recent-item, .copy-btn, .new-shell-row')).toBeNull();
-    for (const gone of ['stopInstance', 'restartInstance', 'launchInstance', 'createShell', 'copyPath', 'renderInstance', 'renderRecentItem', 'renderSiteSummary', './api/browse', 'api/restart', 'api/tabs/shell']) {
+    for (const gone of ['stopInstance', 'restartInstance', 'launchInstance', 'createShell', 'copyPath', 'renderInstance', 'renderRecentItem', 'renderMachineSummary', './api/browse', 'api/restart', 'api/tabs/shell']) {
       expect(script, gone).not.toContain(gone);
     }
     // The page posts a stop only from the host function the view's Stop calls after its confirmation.
@@ -637,20 +637,20 @@ describe('Spec 2045 R14, R15: what the page no longer has, and where Peers went'
 
 describe("Spec 2093 R2: the page says \"workspace\" (the owner's ruling)", () => {
   /** The Machine tab drawn from `site`, with the page's own functions. */
-  function machineTab(site: Record<string, unknown>): HTMLElement {
-    const sources = [constSource('SITE_NOUN'), 'capitalized(word)', 'renderMachineTab()', 'unavailableHtml(reason)', 'formatBytes(bytes)', 'escapeHtml(str)']
+  function machineTab(machine: Record<string, unknown>): HTMLElement {
+    const sources = [constSource('MACHINE_NOUN'), 'capitalized(word)', 'renderMachineTab()', 'unavailableHtml(reason)', 'formatBytes(bytes)', 'escapeHtml(str)']
       .map((source) => (source.startsWith('const ') ? source : fnSource(source)));
-    new Function('siteStatus', `
-      const siteStatusAt = new Date();
-      const siteError = null;
-      const SITE_REFRESH_MS = 10000;
+    new Function('machineStatus', `
+      const machineStatusAt = new Date();
+      const machineError = null;
+      const MACHINE_REFRESH_MS = 10000;
       ${sources.join('\n')}
       renderMachineTab();
-    `)(site);
+    `)(machine);
     return document.getElementById('machine-content')!;
   }
 
-  const SITE = {
+  const MACHINE = {
     load: { one: 1, five: 1, fifteen: 1 },
     loadReason: null,
     cpus: 8,
@@ -661,16 +661,16 @@ describe("Spec 2093 R2: the page says \"workspace\" (the owner's ruling)", () =>
   };
 
   it("the Machine tab's section heads Workspaces, its column Workspace, and its empty line says workspaces", () => {
-    const content = machineTab({ ...SITE, workspaces: [{ path: '/w/alpha', name: 'alpha', running: true, agents: [], repository: null, repositoryReason: 'none' }] });
+    const content = machineTab({ ...MACHINE, workspaces: [{ path: '/w/alpha', name: 'alpha', running: true, agents: [], repository: null, repositoryReason: 'none' }] });
     const section = content.querySelector('section[aria-labelledby="machine-workspaces-heading"]')!;
     expect(section.querySelector('h2')!.textContent).toBe('Workspaces');
     expect(section.querySelector('th')!.textContent).toBe('Workspace');
-    expect(machineTab({ ...SITE, workspaces: [] }).textContent).toContain('Tower knows no workspaces.');
+    expect(machineTab({ ...MACHINE, workspaces: [] }).textContent).toContain('Tower knows no workspaces.');
   });
 
   it("each Machine tab cell names its column, so a phone's narrow layout can stack a row's cells under their names", () => {
     const content = machineTab({
-      ...SITE,
+      ...MACHINE,
       volumes: [
         { path: '/', free: 1, total: 2, reason: null, agentFarm: true, workspaces: [] },
         { path: '/Volumes/x', free: null, total: null, reason: 'statfs failed', agentFarm: false, workspaces: [] },
@@ -695,7 +695,7 @@ describe("Spec 2093 R2: the page says \"workspace\" (the owner's ruling)", () =>
   it("the hatch's Start says a workspace is launching", async () => {
     const toasts: string[] = [];
     const launchPath = new Function('startWorkspace', 'showToast', `
-      ${constSource('SITE_NOUN')}
+      ${constSource('MACHINE_NOUN')}
       ${fnSource('capitalized(word)')}
       ${fnSource('launchPath(workspacePath)')}
       return launchPath;

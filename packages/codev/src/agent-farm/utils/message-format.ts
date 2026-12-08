@@ -14,7 +14,7 @@
  */
 
 import type { AgentAddress, PeerWireSenderAddress, WorkspaceAgentAddress } from '@cluesmith/codev-types';
-import { formatAddress, isAddressComponent, SITE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
+import { formatAddress, isAddressComponent, MACHINE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import { normalizeRemoteBody, readWireSenderAddress, SLUG_PATTERN } from '../peer/contract.js';
 import { ARCHITECT_NAME_PATTERN, MAX_ARCHITECT_NAME_LENGTH } from './architect-name.js';
 import { WORKSPACE_NAME_COMMAND } from './workspace-address.js';
@@ -312,19 +312,19 @@ ${FOOTER}`;
  * The reply line on a message from the Site Manager: `manager` reaches it from any agent on
  * this Tower, in any workspace or none (Spec 2041, R3).
  */
-export const SITE_MANAGER_REPLY_HINT = `(reply: afx send ${SITE_MANAGER_ADDRESS} "…")`;
+export const MACHINE_MANAGER_REPLY_HINT = `(reply: afx send ${MACHINE_MANAGER_ADDRESS} "…")`;
 
 /**
  * Format a message from the Site Manager (Spec 2041): a header that names it, and the reply
  * line that works from the recipient's terminal. Like every frame here it stays three lines,
  * the reply on the footer line (see {@link FOOTER}). Raw mode has no frame.
  */
-export function formatSiteManagerMessage(toAgent: string, message: string, raw: boolean = false): string {
+export function formatMachineManagerMessage(toAgent: string, message: string, raw: boolean = false): string {
   if (raw) return message;
   const timestamp = new Date().toISOString();
   return `### [SITE MANAGER MESSAGE${recipient(toAgent)} | ${timestamp}] ###
 ${message}
-${FOOTER}  ${SITE_MANAGER_REPLY_HINT}`;
+${FOOTER}  ${MACHINE_MANAGER_REPLY_HINT}`;
 }
 
 // ============================================================================

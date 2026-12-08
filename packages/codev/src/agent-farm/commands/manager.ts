@@ -6,7 +6,7 @@
  * Site Manager live.
  */
 
-import type { SiteManagerAction, SiteManagerState, SiteManagerStateName } from '@cluesmith/codev-types';
+import type { MachineManagerAction, MachineManagerState, MachineManagerStateName } from '@cluesmith/codev-types';
 import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
 import chalk from 'chalk';
 import { getTowerClient } from '../lib/tower-client.js';
@@ -20,10 +20,10 @@ export interface ManagerOptions {
 }
 
 /** The states in which the Site Manager has a terminal. */
-const LIVE_STATES: ReadonlySet<SiteManagerStateName> = new Set(['starting', 'running', 'not-ready']);
+const LIVE_STATES: ReadonlySet<MachineManagerStateName> = new Set(['starting', 'running', 'not-ready']);
 
 /** Whether the Site Manager has a terminal in this state. */
-export function isLiveState(state: SiteManagerStateName): boolean {
+export function isLiveState(state: MachineManagerStateName): boolean {
   return LIVE_STATES.has(state);
 }
 
@@ -32,7 +32,7 @@ export function isLiveState(state: SiteManagerStateName): boolean {
  * Tower cannot read, that its readiness is not known. `running (claude)`,
  * `running (opencode; readiness not known)`, `not ready (claude)`, `off`.
  */
-export function describeSiteManagerState(sm: SiteManagerState): string {
+export function describeMachineManagerState(sm: MachineManagerState): string {
   const name = sm.state === 'not-ready' ? 'not ready' : sm.state;
   const notes: string[] = [];
   if (sm.harness) notes.push(sm.harness);
@@ -41,8 +41,8 @@ export function describeSiteManagerState(sm: SiteManagerState): string {
 }
 
 /** The state, coloured for a terminal: green running, yellow while it needs a look, red failed. */
-function colouredState(sm: SiteManagerState): string {
-  const text = describeSiteManagerState(sm);
+function colouredState(sm: MachineManagerState): string {
+  const text = describeMachineManagerState(sm);
   if (sm.state === 'running') return chalk.green(text);
   if (sm.state === 'failed') return chalk.red(text);
   if (sm.state === 'not-ready' || sm.state === 'starting') return chalk.yellow(text);
@@ -53,7 +53,7 @@ function colouredState(sm: SiteManagerState): string {
  * The Site Manager as `afx status` shows it, under the Tower: its state and, when it has one,
  * its reason (for *not ready*, the reason carries the remedy, `afx manager attach`).
  */
-export function renderSiteManagerUnderTower(sm: SiteManagerState): void {
+export function renderMachineManagerUnderTower(sm: MachineManagerState): void {
   logger.kv('  Site Manager', colouredState(sm));
   if (sm.reason) logger.info(`    ${sm.reason}`);
 }
@@ -69,8 +69,8 @@ function towerFailure(result: { error: string; unknownRoute?: true; unanswered?:
   return new Error(`Tower refused: ${result.error}`);
 }
 
-async function readState(options: ManagerOptions): Promise<SiteManagerState> {
-  const result = await getTowerClient(options.port).getSiteManager();
+async function readState(options: ManagerOptions): Promise<MachineManagerState> {
+  const result = await getTowerClient(options.port).getMachineManager();
   if (!result.ok) throw towerFailure(result);
   return result.siteManager;
 }
@@ -95,12 +95,12 @@ export async function managerStatus(options: ManagerOptions & { json?: boolean }
  * Manager, stop on one that is not), saying so. A start or restart that does not leave it live
  * fails with its state and reason.
  */
-export async function managerControl(action: SiteManagerAction, options: ManagerOptions = {}): Promise<void> {
-  const result = await getTowerClient(options.port).siteManagerAction(action);
+export async function managerControl(action: MachineManagerAction, options: ManagerOptions = {}): Promise<void> {
+  const result = await getTowerClient(options.port).machineManagerAction(action);
   if (!result.ok) throw towerFailure(result);
   const { changed, siteManager: sm } = result.result;
   const live = isLiveState(sm.state);
-  const described = describeSiteManagerState(sm);
+  const described = describeMachineManagerState(sm);
 
   if (action === 'stop') {
     if (changed) logger.success(`Site Manager stopped`);
@@ -125,7 +125,7 @@ export async function managerControl(action: SiteManagerAction, options: Manager
 }
 
 /** The machine-scope row of the Site Manager's terminal, as attach reads it. */
-function siteManagerSessionRow(terminalId: string): AttachableSessionRow | undefined {
+function machineManagerSessionRow(terminalId: string): AttachableSessionRow | undefined {
   return getGlobalDb().prepare(`
     SELECT shellper_socket, shellper_pid, shellper_session_id, shellper_secret FROM terminal_sessions
     WHERE id = ? AND workspace_path IS NULL AND type = 'site-manager'
@@ -136,7 +136,7 @@ function siteManagerSessionRow(terminalId: string): AttachableSessionRow | undef
  * The Site Manager's recorded session, read without Tower: its shellper outlives Tower, as every
  * agent's does. More than one is a state only Tower can reconcile, so it is refused.
  */
-function recordedSiteManagerSession(): { terminalId: string; row: AttachableSessionRow } {
+function recordedMachineManagerSession(): { terminalId: string; row: AttachableSessionRow } {
   const rows = getGlobalDb().prepare(`
     SELECT id, shellper_socket, shellper_pid, shellper_session_id, shellper_secret FROM terminal_sessions
     WHERE workspace_path IS NULL AND type = 'site-manager'
@@ -159,21 +159,21 @@ function recordedSiteManagerSession(): { terminalId: string; row: AttachableSess
  */
 export async function managerAttach(options: ManagerOptions = {}): Promise<void> {
   const client = getTowerClient(options.port);
-  const result = await client.getSiteManager();
+  const result = await client.getMachineManager();
   let terminalId: string;
   let row: AttachableSessionRow | undefined;
   if (result.ok) {
     const sm = result.siteManager;
     if (!sm.terminalId) {
       throw new Error(
-        `the Site Manager has no terminal: it is ${describeSiteManagerState(sm)}${sm.reason ? ` (${sm.reason})` : ''}; ` +
+        `the Site Manager has no terminal: it is ${describeMachineManagerState(sm)}${sm.reason ? ` (${sm.reason})` : ''}; ` +
         'start it with `afx manager start`',
       );
     }
     terminalId = sm.terminalId;
-    row = siteManagerSessionRow(terminalId);
+    row = machineManagerSessionRow(terminalId);
   } else if (result.notRunning) {
-    ({ terminalId, row } = recordedSiteManagerSession());
+    ({ terminalId, row } = recordedMachineManagerSession());
     logger.warn("Tower is not running, so this terminal attaches to the Site Manager's recorded session directly");
   } else {
     throw towerFailure(result);

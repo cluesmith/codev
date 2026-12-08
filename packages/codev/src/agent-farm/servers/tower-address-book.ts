@@ -15,13 +15,13 @@
 import type {
   AddressBookAgent,
   AddressBookResponse,
-  AddressBookSiteManager,
+  AddressBookMachineManager,
   AddressBookWorkspace,
   AgentAddress,
 } from '@cluesmith/codev-types';
 import type { DiscoveryWorkspace } from '../peer/discovery.js';
-import { SITE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
-import { siteManagerPresence } from './site-manager-presence.js';
+import { MACHINE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
+import { machineManagerPresence } from './machine-manager-presence.js';
 import { getTerminalManager, getWorkspaceTerminals } from './tower-terminals.js';
 import type { WorkspaceTerminals } from './tower-types.js';
 import { getArchitects, getBuilders, getRegisteredWorkspaces } from '../state.js';
@@ -212,7 +212,7 @@ export function addressBook(from: SenderContext = {}): AddressBookResponse {
     if (named.name === null) workspace.unaddressableReason = named.reason;
     return workspace;
   });
-  const siteManager = siteManagerSlot(caller);
+  const siteManager = machineManagerSlot(caller);
   return siteManager === undefined ? { workspaces } : { workspaces, siteManager };
 }
 
@@ -222,13 +222,13 @@ export function addressBook(from: SenderContext = {}): AddressBookResponse {
  * here: `manager` resolved as the caller, live and then on record. Absent on a Tower that
  * runs no Site Manager.
  */
-function siteManagerSlot(caller: SenderContext): AddressBookSiteManager | undefined {
-  const presence = siteManagerPresence();
+function machineManagerSlot(caller: SenderContext): AddressBookMachineManager | undefined {
+  const presence = machineManagerPresence();
   if (presence === null) return undefined;
   const terminalId = presence.terminalId();
-  const reached = reachedBy(SITE_MANAGER_ADDRESS, caller);
+  const reached = reachedBy(MACHINE_MANAGER_ADDRESS, caller);
   return {
-    address: SITE_MANAGER_ADDRESS,
+    address: MACHINE_MANAGER_ADDRESS,
     live: terminalId !== null && hasLiveTerminal(terminalId),
     sendable: reached !== null && reached.workspacePath === null,
     state: presence.state(),

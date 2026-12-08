@@ -1,6 +1,6 @@
 import type { ServedAgentState } from './agent-state.js';
 import type { PeerCloudLimits, PeerListedSwitchState, PeerOutcome, PeerRequestKind } from './peer-wire.js';
-import type { SiteManagerState } from './site-manager.js';
+import type { MachineManagerState } from './machine-manager.js';
 
 /**
  * Tower API response shapes.
@@ -862,7 +862,7 @@ export interface AddressBookWorkspace {
  * The Site Manager in the address book (Spec 2041): the one agent that belongs to no
  * workspace, so it is listed beside the workspaces and never as one of them.
  */
-export interface AddressBookSiteManager {
+export interface AddressBookMachineManager {
   /** Its address as the caller writes it: `manager`. */
   address: string;
   /** Does it have a live terminal now? Mail to one that does not is held for it. */
@@ -873,7 +873,7 @@ export interface AddressBookSiteManager {
    */
   sendable: boolean;
   /** Its lifecycle state, as `GET /api/site-manager` reports it. */
-  state: SiteManagerState;
+  state: MachineManagerState;
 }
 
 /**
@@ -888,7 +888,7 @@ export interface AddressBookResponse {
    * The machine-scope slot (Spec 2041). Additive: absent from a Tower that has no Site
    * Manager to list, and a client that does not know it reads the workspaces as before.
    */
-  siteManager?: AddressBookSiteManager;
+  siteManager?: AddressBookMachineManager;
 }
 
 // --- Peers: the remote-messaging switch, grants and the peer list (Spec 1967; /api/peer/…) ---

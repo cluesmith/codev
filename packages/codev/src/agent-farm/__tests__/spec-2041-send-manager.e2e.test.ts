@@ -9,7 +9,7 @@
  * route, its resolvers, the mailbox and the render gate.
  *
  * The Site Manager is the stub harness launched under a command named `claude`, so the gate
- * reads its screen with claude's profile. Its screens (`site-manager-stub-screens.mjs`) stand
+ * reads its screen with claude's profile. Its screens (`machine-manager-stub-screens.mjs`) stand
  * in for a ready prompt and a folder-trust prompt; the test redraws the ready prompt before a
  * send that should be delivered, as the other e2e files draw a clean composer. `mbp`'s ready
  * grace is shortened, and its mailbox escalation is one second, so the held-mail notice comes
@@ -39,7 +39,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AddressBookResponse, SiteManagerState } from '@cluesmith/codev-types';
+import type { AddressBookResponse, MachineManagerState } from '@cluesmith/codev-types';
 import {
   makeWorkspace,
   runCli,
@@ -50,7 +50,7 @@ import {
   type HarnessTower,
   type TwoTowers,
 } from './helpers/two-towers.js';
-import { claudeNamedStub } from './helpers/site-manager-test-tower.js';
+import { claudeNamedStub } from './helpers/machine-manager-test-tower.js';
 import { encodeWorkspacePath, waitFor } from './helpers/tower-test-utils.js';
 
 vi.mock('../lib/tower-client.js', async (importOriginal) =>
@@ -104,7 +104,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     expect(rows, `one row with body ${JSON.stringify(body)}: ${JSON.stringify(rows)}`).toHaveLength(1);
     return rows[0];
   };
-  const smState = async (): Promise<SiteManagerState> => (await a.json<SiteManagerState>('GET', '/api/site-manager')).body;
+  const smState = async (): Promise<MachineManagerState> => (await a.json<MachineManagerState>('GET', '/api/site-manager')).body;
   const printed = (run: CliRun): string => [...run.stdout, ...run.stderr].join('\n');
 
   async function until(check: () => boolean | Promise<boolean>, what: string, timeoutMs = 20_000): Promise<void> {
@@ -112,7 +112,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     if (!ok) throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}\n--- Tower output (end) ---\n${a.output.join('').slice(-3_000)}`);
   }
 
-  async function stateIs(name: SiteManagerState['state'], timeoutMs = 20_000): Promise<SiteManagerState> {
+  async function stateIs(name: MachineManagerState['state'], timeoutMs = 20_000): Promise<MachineManagerState> {
     await until(async () => (await smState()).state === name, `the Site Manager to be ${name}`, timeoutMs);
     return smState();
   }

@@ -33,8 +33,8 @@ const { resetExpectedKeyCache, isPublicRoute } = await import('../utils/server-u
 const { PaneAssets, acceptsGzip, PANE_IMMUTABLE_CACHE } = await import('../servers/pane-assets.js');
 
 const TOWER_HTML = path.resolve(import.meta.dirname, '../../../templates/tower.html');
-const SCRIPT = `(function(){window.codevSiteManagerPane={site:{}};})();\n${'// padding so gzip has something to do\n'.repeat(40)}`;
-const STYLES = `.codev-sm-pane{display:flex}\n${'.codev-site-row{color:#ddd}\n'.repeat(40)}`;
+const SCRIPT = `(function(){window.codevMachineManagerPane={site:{}};})();\n${'// padding so gzip has something to do\n'.repeat(40)}`;
+const STYLES = `.codev-sm-pane{display:flex}\n${'.codev-machine-row{color:#ddd}\n'.repeat(40)}`;
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 function hashOf(text: string): string {

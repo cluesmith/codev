@@ -564,7 +564,7 @@ export function loadMachineConfig(): CodevConfig {
       validateCustomHarnessConfig(name, def);
     }
   }
-  validateSiteManagerConfig(merged);
+  validateMachineManagerConfig(merged);
   validateTowerConfig(merged);
   return merged;
 }
@@ -588,7 +588,7 @@ function validateTowerConfig(config: CodevConfig): void {
   }
 }
 
-function validateSiteManagerConfig(config: CodevConfig): void {
+function validateMachineManagerConfig(config: CodevConfig): void {
   const section: unknown = config.siteManager;
   if (section !== undefined) {
     if (!isPlainObject(section)) {

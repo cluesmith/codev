@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
-import type { SiteManagerState } from '@cluesmith/codev-types';
+import type { MachineManagerState } from '@cluesmith/codev-types';
 
 const holder = vi.hoisted(() => ({
   db: null as unknown as import('better-sqlite3').Database,
@@ -58,9 +58,9 @@ const { deliverAgentMail, MailboxDrainer, agentKey, splitAgentKey, scopeLabel } 
 type DeliveryPorts = import('../servers/mailbox-delivery.js').DeliveryPorts;
 type DeliverySession = import('../servers/mailbox-delivery.js').DeliverySession;
 type HeldOwnerNoticeInfo = import('../servers/mailbox-delivery.js').HeldOwnerNoticeInfo;
-const { resolveLiveSessionForAgent, resolveAgentForSession, makeDeliveryPorts, machineScopeNoticeKeyPrefix, formatSiteManagerNoticeBody } =
+const { resolveLiveSessionForAgent, resolveAgentForSession, makeDeliveryPorts, machineScopeNoticeKeyPrefix, formatMachineManagerNoticeBody } =
   await import('../servers/mailbox-wiring.js');
-const { setSiteManagerPresence, siteManagerHoldNote } = await import('../servers/site-manager-presence.js');
+const { setMachineManagerPresence, machineManagerHoldNote } = await import('../servers/machine-manager-presence.js');
 const { resetSubmissionChains } = await import('../servers/session-submit.js');
 
 const WS_A = '/ws/codev';
@@ -69,11 +69,11 @@ const MANAGER = 'manager';
 const SM_TERMINAL = 'sm-terminal';
 const NOW = 1_000_000;
 
-const RUNNING: SiteManagerState = { state: 'running', reason: null } as SiteManagerState;
-const NOT_READY: SiteManagerState = {
+const RUNNING: MachineManagerState = { state: 'running', reason: null } as MachineManagerState;
+const NOT_READY: MachineManagerState = {
   state: 'not-ready',
   reason: 'its terminal is showing a prompt',
-} as SiteManagerState;
+} as MachineManagerState;
 
 let db: Database.Database;
 
@@ -83,11 +83,11 @@ beforeEach(() => {
   db.exec(GLOBAL_SCHEMA);
   holder.db = db;
   holder.sessions.clear();
-  setSiteManagerPresence(null);
+  setMachineManagerPresence(null);
 });
 
 afterEach(() => {
-  setSiteManagerPresence(null);
+  setMachineManagerPresence(null);
   db.close();
 });
 
@@ -408,8 +408,8 @@ describe('Spec 2041 — the delivery path serves the machine scope', () => {
 // ============================================================================
 
 describe('Spec 2041 — the wiring finds the Site Manager and tells its senders', () => {
-  function present(state: SiteManagerState, terminalId: string | null = SM_TERMINAL): void {
-    setSiteManagerPresence({ terminalId: () => terminalId, state: () => state });
+  function present(state: MachineManagerState, terminalId: string | null = SM_TERMINAL): void {
+    setMachineManagerPresence({ terminalId: () => terminalId, state: () => state });
   }
 
   it('resolveLiveSessionForAgent: machine scope is the Site Manager\'s live terminal, and nothing else', () => {
@@ -475,12 +475,12 @@ describe('Spec 2041 — the wiring finds the Site Manager and tells its senders'
   });
 
   it('the notice and the hold note say why the Site Manager cannot take mail, and a running one adds nothing', () => {
-    expect(siteManagerHoldNote(RUNNING)).toBeNull();
-    expect(siteManagerHoldNote(NOT_READY)).toBe(
+    expect(machineManagerHoldNote(RUNNING)).toBeNull();
+    expect(machineManagerHoldNote(NOT_READY)).toBe(
       'The Site Manager is not ready: its terminal is showing a prompt. Messages to it are delivered once it reaches its ready prompt.',
     );
-    expect(siteManagerHoldNote({ state: 'stopped', reason: 'stopped by afx manager stop' } as SiteManagerState)).toContain('afx manager start');
-    const body = formatSiteManagerNoticeBody(
+    expect(machineManagerHoldNote({ state: 'stopped', reason: 'stopped by afx manager stop' } as MachineManagerState)).toContain('afx manager start');
+    const body = formatMachineManagerNoticeBody(
       { reason: 'busy', detail: 'user-text', streak: 1, heldCount: 1, ageMs: 240_000 },
       null,
     );

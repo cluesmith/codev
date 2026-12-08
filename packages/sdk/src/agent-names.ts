@@ -6,7 +6,7 @@
  * IDs (e.g. 'builder-spir-153') with identical semantics.
  */
 
-import { SITE_MANAGER_ADDRESS, isReservedAgentId } from './address.js';
+import { MACHINE_MANAGER_ADDRESS, isReservedAgentId } from './address.js';
 
 /**
  * Why `id` cannot be a builder's or a shell's id, or null when it can (Spec 2041). `manager`
@@ -16,7 +16,7 @@ import { SITE_MANAGER_ADDRESS, isReservedAgentId } from './address.js';
  */
 export function agentIdReservationError(id: string): string | null {
   if (!isReservedAgentId(id)) return null;
-  return `'${SITE_MANAGER_ADDRESS}' cannot be a builder or shell id: it is reserved for the Site Manager.`;
+  return `'${MACHINE_MANAGER_ADDRESS}' cannot be a builder or shell id: it is reserved for the Site Manager.`;
 }
 
 /**

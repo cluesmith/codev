@@ -456,8 +456,8 @@ export function isSameOriginForwardRequest(req: http.IncomingMessage): boolean {
     if (!ownOrigin && !isConfiguredOrigin(origin)) return false;
   }
 
-  const fetchSite = headerValue(req.headers['sec-fetch-site']);
-  if (fetchSite !== null && fetchSite !== 'same-origin' && fetchSite !== 'none') return false;
+  const fetchMachine = headerValue(req.headers['sec-fetch-site']);
+  if (fetchMachine !== null && fetchMachine !== 'same-origin' && fetchMachine !== 'none') return false;
 
   return true;
 }

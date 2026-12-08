@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, SiteManagerState, SiteManagerAction, SiteManagerActionResponse, SiteStatus, TimeReporting } from '@cluesmith/codev-types';
+import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -31,7 +31,7 @@ const REQUEST_TIMEOUT_MS = 10000;
  * How long a Site Manager control may take to answer (Spec 2041): Tower serialises them, so a
  * start can wait behind Tower's own start, and a start spawns the harness's shellper.
  */
-const SITE_MANAGER_ACTION_TIMEOUT_MS = 60_000;
+const MACHINE_MANAGER_ACTION_TIMEOUT_MS = 60_000;
 
 /**
  * How long a send to another Tower may take to answer (Spec 1967). The sending Tower may
@@ -314,7 +314,7 @@ export interface TowerTunnelStatus {
 export interface TowerStatus {
   instances?: Array<{ workspaceName: string; running: boolean; terminals: unknown[] }>;
   /** The Site Manager's state (Spec 2041). Absent from a Tower that predates it. */
-  siteManager?: SiteManagerState;
+  siteManager?: MachineManagerState;
 }
 
 export interface TowerTerminal {
@@ -525,9 +525,9 @@ function isUnknownRoute(result: { status: number; errorCode?: string }): boolean
  * A Site Manager call that failed. `unanswered`: Tower gave no answer (not running, or timed
  * out); `notRunning`, with it: the connection was refused, so Tower is provably not running.
  */
-export type SiteManagerFailure = { ok: false; error: string; unknownRoute?: true; unanswered?: true; notRunning?: true };
+export type MachineManagerFailure = { ok: false; error: string; unknownRoute?: true; unanswered?: true; notRunning?: true };
 
-function siteManagerFailure(result: { status: number; error?: string; errorCode?: string; connectionRefused?: boolean }): SiteManagerFailure {
+function machineManagerFailure(result: { status: number; error?: string; errorCode?: string; connectionRefused?: boolean }): MachineManagerFailure {
   const failure = { ok: false as const, error: result.error ?? `Tower answered ${result.status}` };
   if (isUnknownRoute(result)) return { ...failure, unknownRoute: true };
   if (result.connectionRefused) return { ...failure, unanswered: true, notRunning: true };
@@ -954,11 +954,11 @@ export class TowerClient {
    * older than the Site Manager; `unanswered` when nothing answered at all (Tower down, a
    * timeout, a reset).
    */
-  async getSiteManager(): Promise<
-    { ok: true; siteManager: SiteManagerState } | SiteManagerFailure
+  async getMachineManager(): Promise<
+    { ok: true; siteManager: MachineManagerState } | MachineManagerFailure
   > {
-    const result = await this.request<SiteManagerState>('/api/site-manager');
-    if (!result.ok || result.data === undefined) return siteManagerFailure(result);
+    const result = await this.request<MachineManagerState>('/api/site-manager');
+    if (!result.ok || result.data === undefined) return machineManagerFailure(result);
     return { ok: true, siteManager: result.data };
   }
 
@@ -968,15 +968,15 @@ export class TowerClient {
    * current state. A start that fails still answers, with `state: 'failed'` and its reason, so
    * the caller reads the state to judge the outcome.
    */
-  async siteManagerAction(action: SiteManagerAction): Promise<
-    { ok: true; result: SiteManagerActionResponse } | SiteManagerFailure
+  async machineManagerAction(action: MachineManagerAction): Promise<
+    { ok: true; result: MachineManagerActionResponse } | MachineManagerFailure
   > {
-    const result = await this.request<SiteManagerActionResponse>(
+    const result = await this.request<MachineManagerActionResponse>(
       `/api/site-manager/${action}`,
       { method: 'POST' },
-      SITE_MANAGER_ACTION_TIMEOUT_MS,
+      MACHINE_MANAGER_ACTION_TIMEOUT_MS,
     );
-    if (!result.ok || result.data === undefined) return siteManagerFailure(result);
+    if (!result.ok || result.data === undefined) return machineManagerFailure(result);
     return { ok: true, result: result.data };
   }
 
@@ -984,10 +984,10 @@ export class TowerClient {
    * Site status (`GET /api/site`): how the machine stands, in one answer. `unknownRoute` is set
    * when the Tower is older than site status; `unanswered` when nothing answered at all.
    */
-  async getSiteStatus(): Promise<{ ok: true; site: SiteStatus } | SiteManagerFailure> {
-    const result = await this.request<SiteStatus>('/api/site');
-    if (!result.ok || result.data === undefined) return siteManagerFailure(result);
-    return { ok: true, site: result.data };
+  async getMachineStatus(): Promise<{ ok: true; machine: MachineStatus } | MachineManagerFailure> {
+    const result = await this.request<MachineStatus>('/api/site');
+    if (!result.ok || result.data === undefined) return machineManagerFailure(result);
+    return { ok: true, machine: result.data };
   }
 
   // ── Peers: the remote-messaging switch and grants (Spec 1967) ──

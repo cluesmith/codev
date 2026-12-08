@@ -1,0 +1,166 @@
+/**
+ * Site status (Spec 2041): how the machine stands, in one answer. `GET /api/site` serves it,
+ * `afx site [--json]` prints it, and the landing page's Machine tab shows it. It reports numbers,
+ * not verdicts: judging "short of disk" is the Site Manager's job.
+ *
+ * Sizes are bytes. A figure that cannot be read is `null` with its reason beside it, never zero
+ * and never omitted.
+ */
+
+import type { MachineManagerState } from './machine-manager.js';
+
+export interface MachineStatus {
+  /** Load averages over 1, 5 and 15 minutes; null where the OS keeps none (Windows). */
+  load: MachineLoad | null;
+  /** Why `load` is null; null when it is set. */
+  loadReason: string | null;
+  /** Logical CPUs. */
+  cpus: number;
+  memory: MachineMemory;
+  /**
+   * Each volume that holds a known workspace or the agent-farm directory, listed once: volumes are
+   * told apart by the device id of a path on them.
+   */
+  volumes: MachineVolume[];
+  /** The workspaces Tower knows, as its landing page lists them. */
+  workspaces: MachineWorkspace[];
+  /** The installed Codev version (Tower's own). */
+  codevVersion: string;
+  /** Each harness the Site Manager may run, from `codev doctor`'s checks, refreshed in the background. */
+  harnesses: MachineHarness[];
+  /** The Site Manager's state, as `GET /api/site-manager` gives it. */
+  siteManager: MachineManagerState;
+}
+
+export interface MachineLoad {
+  one: number;
+  five: number;
+  fifteen: number;
+}
+
+export interface MachineMemory {
+  /** Physical memory. */
+  total: number;
+  /**
+   * The headline: memory available to new work, as the platform reckons it. Null with
+   * `availableReason` when it cannot be read, and then never replaced by `free`.
+   * - macOS: the kernel's memory-status level (`kern.memorystatus_level`, the percentage
+   *   `memory_pressure` reports as free) of `total`.
+   * - Linux: `process.availableMemory()`: `MemAvailable` from `/proc/meminfo`, or, for a process in
+   *   a memory-limited cgroup, the room left under that limit.
+   * - Windows: `process.availableMemory()`: available physical memory (`GlobalMemoryStatusEx`,
+   *   Task Manager's "Available").
+   */
+  available: number | null;
+  /** How `available` was measured, in words (on macOS, with the level read). */
+  availableBasis: string;
+  /** Why `available` is null; null when it is set. */
+  availableReason: string | null;
+  /**
+   * `os.freemem()`, a detail and never the headline. On macOS it counts free pages only, which
+   * macOS keeps low by design, so it reads as a machine out of memory when it is not. On Linux it
+   * is `MemAvailable`; on Windows, available physical memory.
+   */
+  free: number;
+  /**
+   * Resident memory of Tower's agents: each of this Tower's shellpers and its direct children (the
+   * figure `/health` gives as `fleetRssKb`, in bytes). Null with `reason` when the process table
+   * could not be read.
+   */
+  fleetRss: number | null;
+  /** The part of `fleetRss` that belongs to each workspace's terminals; null with `fleetRss`. */
+  byWorkspace: MachineWorkspaceMemory[] | null;
+  /** Why `fleetRss` and `byWorkspace` are null; null when they are set. */
+  reason: string | null;
+}
+
+export interface MachineWorkspaceMemory {
+  /** The workspace's path. */
+  workspace: string;
+  rss: number;
+}
+
+export interface MachineVolume {
+  /** The device id of the paths on it (`stat().dev`, as a decimal string); null with `reason`. */
+  device: string | null;
+  /** The path whose volume was read: the agent-farm directory or a workspace. */
+  path: string;
+  /** Space free to Tower's user; null with `reason`. */
+  free: number | null;
+  /** The volume's size; null with `reason`. */
+  total: number | null;
+  /** Why a figure above is null; null when all are set. */
+  reason: string | null;
+  /** Whether Tower's agent-farm directory is on it. */
+  agentFarm: boolean;
+  /** The paths of the known workspaces on it. */
+  workspaces: string[];
+}
+
+export interface MachineWorkspace {
+  path: string;
+  name: string;
+  /** Whether Tower holds any terminal for it now. */
+  running: boolean;
+  /** The agents Tower holds live terminals for now (not persisted rows). */
+  agents: MachineAgent[];
+  /**
+   * git's `origin` URL with any userinfo removed (`https://host/…`, `host:path`), read from the
+   * repository's config with no network call; null with `repositoryReason`.
+   */
+  repository: string | null;
+  /** Why `repository` is null (no origin, not a git repository, unreadable); null when it is set. */
+  repositoryReason: string | null;
+  /**
+   * Spec 2045: whether it has a Decisions file (`dashboard.decisionsFile`, by default
+   * `codev/state/pending-decisions.md`) at its configured path; null when that cannot be told (an
+   * invalid configured path, an unreadable directory, not a local path).
+   */
+  decisionsFile: boolean | null;
+  /**
+   * Spec 2045: its unruled items under `## Open`, as the Decisions tab's parser reads them; null
+   * when there is no file or it cannot be read.
+   */
+  openDecisions: number | null;
+  /** Spec 2045: why `decisionsFile` or `openDecisions` is null; null when both are set. */
+  decisionsReason: string | null;
+}
+
+export interface MachineAgent {
+  kind: 'architect' | 'builder' | 'shell';
+  /** Its tab id as Tower lists it (`architect`, `architect:<name>`, a builder id, `shell-1`), not a terminal id. */
+  id: string;
+  /** The architect's name, the builder's id, or the shell's label. */
+  name: string;
+  /**
+   * Spec 2045: for a builder, the architect recorded as its spawner (the builders table); null for
+   * architects, shells, and a builder with none recorded.
+   */
+  spawnedByArchitect: string | null;
+}
+
+/** Spec 2093 (R8): `gemini` is the Antigravity CLI (`agy`), the gemini consult lane's harness. */
+export type MachineHarnessName = 'claude' | 'codex' | 'gemini' | 'opencode';
+
+export interface MachineHarness {
+  name: MachineHarnessName;
+  /** Whether its CLI is installed; null before the first check finishes. */
+  installed: boolean | null;
+  /**
+   * Whether its CLI reports a login; null when not checked (opencode, not installed) or unreadable.
+   * Gemini's (Spec 2093 R8): Tower's latest `agy usage` run, else the consult lane's cached verdict
+   * (its age in `reason`), else null.
+   */
+  signedIn: boolean | null;
+  /**
+   * Spec 2093 (R7e): the plan its sign-in reports, as the harness names it (`max`, `pro`); null when
+   * the check reads none. Claude's is `subscriptionType` from `claude auth status --json`.
+   */
+  plan: string | null;
+  /** For a person: why a figure is null, or what the check said when one is false. */
+  reason: string | null;
+  /** When the result above was read (ISO 8601); null before the first check finishes. */
+  checkedAt: string | null;
+  /** The latest check's failure, when it failed: the result above is then the one before it. */
+  error: string | null;
+}

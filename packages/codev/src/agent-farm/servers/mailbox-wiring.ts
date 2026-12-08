@@ -44,8 +44,8 @@ import {
   type HeldSender,
   type MailScope,
 } from '../db/mailbox.js';
-import { SITE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
-import { siteManagerHoldNote, siteManagerPresence } from './site-manager-presence.js';
+import { MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
+import { machineManagerHoldNote, machineManagerPresence } from './machine-manager-presence.js';
 import path from 'node:path';
 import {
   MailboxDrainer,
@@ -107,7 +107,7 @@ export function setMailboxBroadcaster(fn: MailboxBroadcastFn): void {
  * builder id) transparently drains its predecessor's held mail.
  */
 export function resolveLiveSessionForAgent(scope: MailScope, toAgent: string): PtySession | null {
-  const tid = scope === null ? siteManagerTerminalFor(toAgent) : workspaceTerminalFor(scope, toAgent);
+  const tid = scope === null ? machineManagerTerminalFor(toAgent) : workspaceTerminalFor(scope, toAgent);
   if (!tid) return null;
   const session = getTerminalManager().getSession(tid);
   if (!session || !session.writable) return null;
@@ -125,9 +125,9 @@ function workspaceTerminalFor(workspacePath: string, toAgent: string): string | 
  * The machine-scope branch (Spec 2041): the one agent in machine scope is the Site Manager,
  * whose live terminal its own module holds, never the workspace map.
  */
-function siteManagerTerminalFor(toAgent: string): string | undefined {
-  if (toAgent !== SITE_MANAGER_ADDRESS) return undefined;
-  return siteManagerPresence()?.terminalId() ?? undefined;
+function machineManagerTerminalFor(toAgent: string): string | undefined {
+  if (toAgent !== MACHINE_MANAGER_ADDRESS) return undefined;
+  return machineManagerPresence()?.terminalId() ?? undefined;
 }
 
 /**
@@ -145,7 +145,7 @@ export function resolveAgentForSession(
   sessionId: string
 ): { workspacePath: MailScope; toAgent: string } | null {
   // The Site Manager's terminal is on no workspace's map (Spec 2041): its mail is machine scope.
-  if (siteManagerPresence()?.terminalId() === sessionId) return { workspacePath: null, toAgent: SITE_MANAGER_ADDRESS };
+  if (machineManagerPresence()?.terminalId() === sessionId) return { workspacePath: null, toAgent: MACHINE_MANAGER_ADDRESS };
   for (const [workspacePath, entry] of getWorkspaceTerminals()) {
     for (const registry of [entry.builders, entry.architects, entry.shells]) {
       for (const [agent, tid] of registry) {
@@ -194,7 +194,7 @@ export function resolveProfileForSession(session: DeliverySession, agent?: Sessi
 
 /** The kind of agent `toAgent` is in `scope`, by the registry Tower routes mail on (Issue #2083). */
 export function agentKindOf(scope: MailScope, toAgent: string): ConfiguredAgentKind | null {
-  if (scope === null) return toAgent === SITE_MANAGER_ADDRESS ? 'site-manager' : null;
+  if (scope === null) return toAgent === MACHINE_MANAGER_ADDRESS ? 'site-manager' : null;
   const entry = getWorkspaceTerminals().get(scope);
   if (entry?.builders.has(toAgent)) return 'builder';
   if (entry?.architects.has(toAgent)) return 'architect';
@@ -568,13 +568,13 @@ export function machineScopeNoticeKeyPrefix(toAgent: string): string {
 /**
  * The held-mail notice for the Site Manager's mail (Spec 2041, R1 and "held-mail notices reach
  * its senders"). Metadata only, never a body. `note` is why the Site Manager cannot take mail
- * now ({@link siteManagerHoldNote}), and decides the text: while it is not ready, starting,
+ * now ({@link machineManagerHoldNote}), and decides the text: while it is not ready, starting,
  * stopped or failed, that is what the sender is told.
  *
  * Like the owner notice, it names no command that touches the Site Manager's terminal for an
  * agent to run: a person answers its prompt, or starts it.
  */
-export function formatSiteManagerNoticeBody(
+export function formatMachineManagerNoticeBody(
   info: Pick<HeldOwnerNoticeInfo, 'reason' | 'detail' | 'streak'> & { heldCount: number; ageMs: number },
   note: string | null,
 ): string {
@@ -582,7 +582,7 @@ export function formatSiteManagerNoticeBody(
   const plural = info.heldCount === 1 ? 'message' : 'messages';
   const confirmed = info.streak > 1 ? `, re-confirmed across ${info.streak} consecutive gate checks` : '';
   const head =
-    `Your mail to the Site Manager (${SITE_MANAGER_ADDRESS}) is held: ${info.heldCount} ${plural} ~${mins}m ` +
+    `Your mail to the Site Manager (${MACHINE_MANAGER_ADDRESS}) is held: ${info.heldCount} ${plural} ~${mins}m ` +
     `(${formatVerdict(info.reason, info.detail)}${confirmed}).`;
   const after = 'Nothing needs resending: held mail is delivered by itself once it can be. `afx manager status` shows its state.';
   if (note !== null) return `${head} ${note} ${after}`;
@@ -627,8 +627,8 @@ function senderNoticeRecipient(sender: HeldSender): { workspacePath: string; age
 function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null }, log: LogFn): boolean {
   const db = getGlobalDb();
   const now = Date.now();
-  const presence = siteManagerPresence();
-  const note = presence === null ? null : siteManagerHoldNote(presence.state());
+  const presence = machineManagerPresence();
+  const note = presence === null ? null : machineManagerHoldNote(presence.state());
   let told = 0;
   for (const sender of findHeldSenders(db, null, info.toAgent, now)) {
     const to = senderNoticeRecipient(sender);
@@ -636,7 +636,7 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
       log('INFO', `[mailbox] held-mail notice for ${info.toAgent} skipped for sender ${sender.fromAgent ?? '?'}: it gave no workspace to reach it in`);
       continue;
     }
-    const body = formatSiteManagerNoticeBody(
+    const body = formatMachineManagerNoticeBody(
       { reason: info.reason, detail: info.detail, streak: info.streak, heldCount: sender.count, ageMs: now - sender.stuckSince },
       note,
     );

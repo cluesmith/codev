@@ -40,7 +40,7 @@ import {
 } from '../../lib/process-tree.js';
 import { listProcessCensus, type ProcessCensusEntry } from './process-census.js';
 import { parseJsonBody } from '../utils/server-utils.js';
-import type { SiteIdeAvailability } from '@cluesmith/codev-types';
+import type { MachineIdeAvailability } from '@cluesmith/codev-types';
 import {
   IDE_DEFAULT_PREFIX,
   IDE_DEFAULT_PORT,
@@ -664,7 +664,7 @@ export async function ideAvailability(viaTunnel: boolean): Promise<boolean> {
 export async function ideAvailabilityWithReason(
   viaTunnel: boolean,
   accepting: (port: number) => Promise<boolean> = isPortAccepting,
-): Promise<SiteIdeAvailability> {
+): Promise<MachineIdeAvailability> {
   const record = readIdeRecord();
   if (!record) return { available: false, reason: 'The Codev IDE server is not set up on this machine (afx ide start).' };
   if (!viaTunnel || await accepting(record.port)) return { available: true, reason: null };
@@ -679,7 +679,7 @@ export async function ideAvailabilityWithReason(
  * ruling on R13). That read runs on every event and on a backstop, so the check runs at most once
  * per period, and a dead port costs its connect timeout at most once per period, never once per read.
  */
-export const SITE_IDE_PROBE_TTL_MS = 10_000;
+export const MACHINE_IDE_PROBE_TTL_MS = 10_000;
 
 /**
  * A port check whose answer is held for `ttlMs` after it settles, for one port at a time: callers
@@ -692,7 +692,7 @@ export class HeldPortCheck {
   constructor(
     private readonly check: (port: number) => Promise<boolean> = isPortAccepting,
     private readonly now: () => number = () => Date.now(),
-    private readonly ttlMs: number = SITE_IDE_PROBE_TTL_MS,
+    private readonly ttlMs: number = MACHINE_IDE_PROBE_TTL_MS,
   ) {}
 
   accepting(port: number): Promise<boolean> {
@@ -714,15 +714,15 @@ export class HeldPortCheck {
   }
 }
 
-const siteIdePortCheck = new HeldPortCheck();
+const machineIdePortCheck = new HeldPortCheck();
 
 /**
  * The IDE's availability for the site's agents read (`GET /api/site/agents`, Spec 2045):
- * `ideAvailabilityWithReason`, with the tunnel's port check held for `SITE_IDE_PROBE_TTL_MS`.
+ * `ideAvailabilityWithReason`, with the tunnel's port check held for `MACHINE_IDE_PROBE_TTL_MS`.
  * Locally it connects to nothing. `/api/status` keeps its own unheld check (#1914).
  */
-export function siteIdeAvailability(viaTunnel: boolean): Promise<SiteIdeAvailability> {
-  return ideAvailabilityWithReason(viaTunnel, (port) => siteIdePortCheck.accepting(port));
+export function machineIdeAvailability(viaTunnel: boolean): Promise<MachineIdeAvailability> {
+  return ideAvailabilityWithReason(viaTunnel, (port) => machineIdePortCheck.accepting(port));
 }
 
 // Guards against two concurrent `/ide/` requests both triggering a respawn.

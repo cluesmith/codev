@@ -96,14 +96,14 @@ function commitAll(repo: string, message: string): void {
 let root: string;
 let home: string;
 let agentFarm: string;
-let siteManagerHome: string;
+let machineManagerHome: string;
 
 beforeEach(() => {
   root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-remove-')));
   home = path.join(root, 'home');
   agentFarm = path.join(home, '.agent-farm');
-  siteManagerHome = path.join(agentFarm, 'site-manager');
-  fs.mkdirSync(siteManagerHome, { recursive: true });
+  machineManagerHome = path.join(agentFarm, 'site-manager');
+  fs.mkdirSync(machineManagerHome, { recursive: true });
   vi.mocked(logger.error).mockClear();
 });
 
@@ -150,7 +150,7 @@ function standInTower(known: string[], remains: string[] = []) {
 }
 
 function deps(tower: ReturnType<typeof standInTower>['tower'], extra: Record<string, unknown> = {}) {
-  return { tower, homeDir: home, agentFarmDir: agentFarm, siteManagerHome, cwd: root, ...extra };
+  return { tower, homeDir: home, agentFarmDir: agentFarm, machineManagerHome, cwd: root, ...extra };
 }
 
 describe("Spec 2041 — the argument: a workspace's name or a path (architect's ruling, 2 Dec 2026)", () => {
@@ -348,7 +348,7 @@ describe('Spec 2041 — refused always, whatever the flags', () => {
 
   it("the Site Manager's home, the agent-farm directory, and anything inside or holding one", async () => {
     const stand = standInTower([]);
-    expect(await refusals(siteManagerHome, stand.tower)).toContain(`${siteManagerHome} is the Site Manager's home`);
+    expect(await refusals(machineManagerHome, stand.tower)).toContain(`${machineManagerHome} is the Site Manager's home`);
     expect(await refusals(agentFarm, stand.tower)).toContain(`${agentFarm} is the agent-farm directory`);
     const inside = path.join(agentFarm, 'kept');
     fs.mkdirSync(inside);
@@ -357,7 +357,7 @@ describe('Spec 2041 — refused always, whatever the flags', () => {
     const holder = path.join(root, 'ws', 'holder');
     const elsewhere = path.join(holder, 'agent-farm');
     fs.mkdirSync(elsewhere, { recursive: true });
-    const held = await refusals(holder, stand.tower, { agentFarmDir: elsewhere, siteManagerHome: path.join(elsewhere, 'site-manager') });
+    const held = await refusals(holder, stand.tower, { agentFarmDir: elsewhere, machineManagerHome: path.join(elsewhere, 'site-manager') });
     expect(held).toContain(`${holder} holds the agent-farm directory (${elsewhere})`);
     expect(stand.calls).toEqual([]);
   });

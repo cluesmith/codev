@@ -415,9 +415,9 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--json', 'Output the site status as JSON')
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (options: { json?: boolean; port?: string }) => {
-      const { siteStatus } = await import('./commands/site.js');
+      const { machineStatus } = await import('./commands/machine.js');
       try {
-        await siteStatus({ json: options.json, port: portOption(options.port) });
+        await machineStatus({ json: options.json, port: portOption(options.port) });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
         process.exit(1);

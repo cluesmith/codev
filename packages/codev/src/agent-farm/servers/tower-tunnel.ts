@@ -50,7 +50,7 @@ import type { TerminalManager } from '../../terminal/pty-manager.js';
 import { escapeHtml, readBody } from '../utils/server-utils.js';
 import { cloudMutationBlocked } from '../../lib/test-env.js';
 import type { WorkspaceKeyedMap } from './tower-terminals.js';
-import { isSiteManagerTerminal } from './site-manager.js';
+import { isMachineManagerTerminal } from './machine-manager.js';
 import { timeReportingStatus } from './time-report.js';
 
 /** Minimal dependencies required by the tunnel module */
@@ -109,7 +109,7 @@ async function gatherMetadata(): Promise<TowerMetadata> {
   if (manager) {
     for (const session of manager.listSessions()) {
       // Spec 2041: the Site Manager's terminal belongs to no workspace; it is not listed here.
-      if (isSiteManagerTerminal(session.id)) continue;
+      if (isMachineManagerTerminal(session.id)) continue;
       terminals.push({
         id: session.id,
         workspacePath: terminalToWorkspace.get(session.id) ?? '',

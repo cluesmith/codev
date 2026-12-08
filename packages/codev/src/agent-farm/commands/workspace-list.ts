@@ -8,7 +8,7 @@
  * way to reach it beside it.
  */
 
-import type { AddressBookAgent, AddressBookResponse, AddressBookSiteManager, AddressBookWorkspace } from '@cluesmith/codev-types';
+import type { AddressBookAgent, AddressBookResponse, AddressBookMachineManager, AddressBookWorkspace } from '@cluesmith/codev-types';
 import { logger } from '../utils/logger.js';
 import { getTowerClient } from '../lib/tower-client.js';
 import { detectSender } from './send.js';
@@ -65,7 +65,7 @@ function workspaceHeader(workspace: AddressBookWorkspace, nameWidth: number): st
  * send to says so after it.
  */
 export function formatAddressBook(book: AddressBookResponse): string[] {
-  const machine = book.siteManager === undefined ? [] : siteManagerLines(book.siteManager);
+  const machine = book.siteManager === undefined ? [] : machineManagerLines(book.siteManager);
   if (book.workspaces.length === 0) return ['No workspaces are registered with this Tower.', ...machine];
 
   const nameWidth = Math.max(...book.workspaces.map((w) => workspaceLabel(w).length));
@@ -93,7 +93,7 @@ export function formatAddressBook(book: AddressBookResponse): string[] {
  * them, never as one. Its line reads as an agent's does, with its state after it while it is
  * not running, and what stops this caller sending to it when it cannot.
  */
-function siteManagerLines(slot: AddressBookSiteManager): string[] {
+function machineManagerLines(slot: AddressBookMachineManager): string[] {
   const liveness = slot.live ? 'live' : 'no live terminal';
   const notes: string[] = [];
   if (slot.state.state !== 'running') notes.push(oneLine(slot.state.state));

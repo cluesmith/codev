@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { TestTower } from './helpers/site-manager-test-tower.js';
+import { TestTower } from './helpers/machine-manager-test-tower.js';
 import { encodeWorkspacePath } from './helpers/tower-test-utils.js';
 import { writeInertAgent } from './helpers/two-towers.js';
 import { workspaceSetup } from '../commands/workspace-setup.js';
@@ -52,7 +52,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx workspace remov
   let parent: string;
   let workspace: string;
 
-  const guarded = () => ({ agentFarmDir: tower.agentFarmDir, siteManagerHome: tower.siteManagerHome });
+  const guarded = () => ({ agentFarmDir: tower.agentFarmDir, machineManagerHome: tower.machineManagerHome });
 
   function recordCounts(): Record<string, number> {
     return Object.fromEntries(RECORD_TABLES.map((table) => [

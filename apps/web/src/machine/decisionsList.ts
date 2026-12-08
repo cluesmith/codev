@@ -1,0 +1,181 @@
+/**
+ * Spec 2045 (R2): the Decisions tab's one list of every open decision on this Tower, from the decisions
+ * read (`MachineDecisionsReport`). Pure: no React, no DOM.
+ *
+ * - **Membership.** The unruled items (nothing yet under `**Your word:**`) under `## Open` in each
+ *   running workspace's Decisions file, as the Decisions tab's parser gives them. An item with a
+ *   problem of its own is listed like any other; its card shows the problem.
+ * - **Identity.** A workspace and an item id together: `main-14` repeats across workspaces. A
+ *   repeated id inside one file (the parser's `duplicate-id`) is counted, as the tab's cards are.
+ * - **Order.** Oldest stamp instant first; items with no instant after all dated ones. Ties, and
+ *   the undated, by workspace name, then by place in the file, last first (the file is written
+ *   newest first, so its last item is its oldest).
+ * - **Notes.** A file that cannot be read gives one note with its reason, and no items. A
+ *   file-level problem gives one note naming it (worded at render by the tab's own text), beside
+ *   whatever items the parser still gives. A workspace with no file gives nothing.
+ */
+
+import type {
+  DecisionItem,
+  DecisionsDocument,
+  DecisionsFileProblem,
+  MachineDecisionsReport,
+  MachineDecisionsWorkspace,
+  MachineStatus,
+} from '@cluesmith/codev-types';
+import { formatAgeWords } from '@cluesmith/codev-sdk/builder-helpers';
+import type { DocumentGone } from '@cluesmith/codev-workspace-views';
+import { compareText } from './machineOrder.js';
+
+export interface MachineDecisionRow {
+  /** Unique in the list, stable across reads: the workspace, the id, and its count in the file. */
+  key: string;
+  workspacePath: string;
+  workspaceName: string;
+  item: DecisionItem;
+  /** Its place in its file's `## Open` section, from 0. */
+  position: number;
+  /** Its stamp's instant (epoch ms); null when it has none the parser could convert. */
+  instant: number | null;
+  /** "main recommends approve"; null when the item has no recommended option or no architect prefix. */
+  recommendation: string | null;
+  /** Its age in words ("12 min"); null with no instant. */
+  age: string | null;
+}
+
+export type MachineDecisionsNote =
+  | { key: string; kind: 'file-problem'; workspacePath: string; workspaceName: string; problem: DecisionsFileProblem }
+  | { key: string; kind: 'unreadable'; workspacePath: string; workspaceName: string; reason: string };
+
+export interface MachineDecisionsList {
+  rows: MachineDecisionRow[];
+  /** One muted line each, by workspace name. */
+  notes: MachineDecisionsNote[];
+}
+
+/** "alpha › main-14": a row's workspace and item id, as the list and the Overview name it. */
+export function decisionRef(row: Pick<MachineDecisionRow, 'workspaceName' | 'item'>): string {
+  return `${row.workspaceName} › ${row.item.id || '(no id)'}`;
+}
+
+/** The architect an item id names: `<architect>-<n>`; null for an id that does not follow it. */
+export function architectOfItemId(id: string): string | null {
+  const match = /^(.+)-\d+$/.exec(id);
+  return match ? match[1] : null;
+}
+
+/** "main recommends approve": the parser's recommended option, credited to the architect the id's prefix names. */
+export function decisionRecommendation(item: Pick<DecisionItem, 'id' | 'options'>): string | null {
+  const architect = architectOfItemId(item.id);
+  const recommended = item.options.find((option) => option.recommended);
+  if (architect === null || recommended === undefined) return null;
+  return `${architect} recommends ${recommended.word}`;
+}
+
+/** Whether an item is open: nothing written yet under its `**Your word:**` line. */
+export function isUnruled(item: Pick<DecisionItem, 'currentRuling'>): boolean {
+  return item.currentRuling === '';
+}
+
+function stampInstant(item: DecisionItem): number | null {
+  const iso = item.stamp?.instant ?? null;
+  if (iso === null) return null;
+  const at = Date.parse(iso);
+  return Number.isNaN(at) ? null : at;
+}
+
+function compareRows(a: MachineDecisionRow, b: MachineDecisionRow): number {
+  if (a.instant !== null && b.instant !== null && a.instant !== b.instant) return a.instant - b.instant;
+  if ((a.instant === null) !== (b.instant === null)) return a.instant === null ? 1 : -1;
+  return compareText(a.workspaceName, b.workspaceName)
+    || compareText(a.workspacePath, b.workspacePath)
+    || b.position - a.position;
+}
+
+function workspaceRows(ws: MachineDecisionsWorkspace, now: number): MachineDecisionRow[] {
+  if (ws.open === null) return [];
+  const seen = new Map<string, number>();
+  const rows: MachineDecisionRow[] = [];
+  ws.open.items.forEach((item, position) => {
+    const n = seen.get(item.id) ?? 0;
+    seen.set(item.id, n + 1);
+    if (!isUnruled(item)) return;
+    const instant = stampInstant(item);
+    rows.push({
+      key: `decision:${JSON.stringify([ws.path, item.id, n])}`,
+      workspacePath: ws.path,
+      workspaceName: ws.name,
+      item,
+      position,
+      instant,
+      recommendation: decisionRecommendation(item),
+      age: instant === null ? null : formatAgeWords(new Date(instant).toISOString(), now),
+    });
+  });
+  return rows;
+}
+
+function workspaceNotes(ws: MachineDecisionsWorkspace): MachineDecisionsNote[] {
+  const base = { workspacePath: ws.path, workspaceName: ws.name };
+  if (ws.reason !== null) {
+    return [{ key: `unreadable:${JSON.stringify([ws.path])}`, kind: 'unreadable', ...base, reason: ws.reason }];
+  }
+  return (ws.open?.problems ?? []).map((problem) => ({
+    key: `problem:${JSON.stringify([ws.path, problem])}`,
+    kind: 'file-problem' as const,
+    ...base,
+    problem,
+  }));
+}
+
+export function buildDecisionsList(report: MachineDecisionsReport, now: number): MachineDecisionsList {
+  const byName = [...report.workspaces].sort((a, b) => compareText(a.name, b.name) || compareText(a.path, b.path));
+  return {
+    rows: byName.flatMap((ws) => workspaceRows(ws, now)).sort(compareRows),
+    notes: byName.flatMap(workspaceNotes),
+  };
+}
+
+/** The rows open when the list is first shown: the first row when it is the only one, else none. */
+export function initialDecisionExpansion(list: MachineDecisionsList): Set<string> {
+  return list.rows.length === 1 ? new Set([list.rows[0].key]) : new Set();
+}
+
+/**
+ * Each workspace's open decisions, for the tree's chips. A running workspace the decisions read
+ * answered for counts its unruled items there, as the list does; any other (stopped, or before the
+ * first decisions read) counts what `/api/site` reported for it (R12), which Tower takes from the
+ * same parse cache. A workspace with no count in either has none.
+ */
+export function openDecisionCounts(decisions: MachineDecisionsReport | null, machine: MachineStatus | null): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const ws of machine?.workspaces ?? []) {
+    if (ws.openDecisions !== null) counts.set(ws.path, ws.openDecisions);
+  }
+  for (const ws of decisions?.workspaces ?? []) {
+    counts.set(ws.path, ws.open === null ? 0 : ws.open.items.filter(isUnruled).length);
+  }
+  return counts;
+}
+
+/** Whether two `openDecisionCounts` results hold the same counts. */
+export function sameDecisionCounts(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [path, count] of a) {
+    if (b.get(path) !== count) return false;
+  }
+  return true;
+}
+
+/**
+ * What a workspace's draft store (`useRulingState`) is reconciled against: its whole `## Open`
+ * section, ruled items included, so a draft whose item was ruled elsewhere is held and worded as
+ * the tab words it. `ws` is the workspace's entry in the latest read, or null when the read no
+ * longer lists it (it stopped): its items left the list, so its drafts are held (R3), as they are
+ * when the read found no file. An unreadable file is neither, so its drafts wait for the next good
+ * read.
+ */
+export function rulingInputs(ws: MachineDecisionsWorkspace | null): { doc: Pick<DecisionsDocument, 'items'> | null; gone: DocumentGone | null } {
+  if (ws === null) return { doc: null, gone: 'workspace-stopped' };
+  return { doc: ws.open, gone: ws.hasFile === false ? 'file-missing' : null };
+}

@@ -33,14 +33,14 @@ import Database from 'better-sqlite3';
 import { openDatabase } from '../../lib/sqlite.js';
 import { rethrowIfNativeLoadFailure } from '../../lib/native-deps.js';
 import { detectCurrentBuilderId, detectWorkspaceRoot, BuilderIdResolutionError } from './send.js';
-import { SITE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
+import { MACHINE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import type { WorkspaceAgentAddress } from '@cluesmith/codev-types';
 import { getRegisteredWorkspaces, lookupBuilderSpawningArchitect } from '../state.js';
 import { getGlobalDbPath } from '../db/index.js';
 import { normalizeWorkspacePath } from '../utils/workspace-path.js';
 import { printableAddressName, runningWorkspaces } from '../utils/workspace-address.js';
 import { TOWER_RESTART_COMMAND } from '../utils/older-tower.js';
-import { SITE_MANAGER_ENV, SITE_MANAGER_ENV_VALUE, readSiteManagerFlag } from '../utils/site-manager-identity.js';
+import { MACHINE_MANAGER_ENV, MACHINE_MANAGER_ENV_VALUE, readMachineManagerFlag } from '../utils/machine-manager-identity.js';
 
 export interface WhoamiOptions {
   json?: boolean;
@@ -196,18 +196,18 @@ export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIde
   // 0. The two Tower-injected identity variables (Spec 2041). Tower sets one or the other
   //    in a terminal, never both, and the Site Manager's only to `1`. Anything else is an
   //    identity no precedence may settle, so it is refused before anything is asked.
-  const siteManager = readSiteManagerFlag(env);
+  const siteManager = readMachineManagerFlag(env);
   const architectName = env.CODEV_ARCHITECT_NAME?.trim();
   if (siteManager.state === 'invalid') {
     throw new WhoamiError(
-      `Cannot determine agent identity: ${SITE_MANAGER_ENV} is '${siteManager.value}', and Tower only ever ` +
-        `sets it to '${SITE_MANAGER_ENV_VALUE}'. Refusing to guess (issue #1094).`,
+      `Cannot determine agent identity: ${MACHINE_MANAGER_ENV} is '${siteManager.value}', and Tower only ever ` +
+        `sets it to '${MACHINE_MANAGER_ENV_VALUE}'. Refusing to guess (issue #1094).`,
       'invalid',
     );
   }
   if (siteManager.state === 'set' && architectName) {
     throw new WhoamiError(
-      `Cannot determine agent identity: both ${SITE_MANAGER_ENV} and CODEV_ARCHITECT_NAME ('${architectName}') ` +
+      `Cannot determine agent identity: both ${MACHINE_MANAGER_ENV} and CODEV_ARCHITECT_NAME ('${architectName}') ` +
         'are set, and Tower sets only one of them in a terminal. Refusing to guess (issue #1094) — ' +
         'this terminal is either the Site Manager or an architect, not both.',
       'invalid',
@@ -242,7 +242,7 @@ export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIde
 
     // 2. Tower-injected Site Manager env var (Spec 2041): no workspace, whatever the cwd.
     if (siteManager.state === 'set') {
-      return { type: 'site-manager', name: SITE_MANAGER_ADDRESS, address: SITE_MANAGER_ADDRESS };
+      return { type: 'site-manager', name: MACHINE_MANAGER_ADDRESS, address: MACHINE_MANAGER_ADDRESS };
     }
 
     // 3. Tower-injected architect env var. Read directly, NOT via

@@ -67,8 +67,8 @@ import {
 import { handleRequest, deliverCronMessage, dropSharedBuilds } from './tower-routes.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
 import { shutdownDelayedSends } from './delayed-send.js';
-import { initSiteManager, shutdownSiteManager, adoptSiteManagerSessions, startSiteManager } from './site-manager.js';
-import { startHarnessRefresher, stopHarnessRefresher } from './site-status.js';
+import { initMachineManager, shutdownMachineManager, adoptMachineManagerSessions, startMachineManager } from './machine-manager.js';
+import { startHarnessRefresher, stopHarnessRefresher } from './machine-status.js';
 import { startLoadHistory, stopLoadHistory } from './load-history.js';
 import { startOwnerInputRecorder, stopOwnerInputRecorder } from './owner-time.js';
 import { machineUnsentKeeping, startTimeReporter, stopTimeReporter } from './time-report.js';
@@ -270,7 +270,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
 
   // 7b. Spec 2041: forget the Site Manager's handle. Its shellper keeps running, as every
   // agent's does, and the next Tower reconnects it.
-  shutdownSiteManager();
+  shutdownMachineManager();
 
   // 8. Tear down terminal module (Spec 0105 Phase 4) — shuts down terminal manager
   shutdownTerminals();
@@ -751,7 +751,7 @@ async function bootSequence(): Promise<void> {
 
   // Spec 2041: the Site Manager's module, before the reconcile, which hands it the Site
   // Manager's persisted row through `adoptMachineScopeSessions`.
-  initSiteManager({ log, towerPort: port, shellperManager, agentFarmDir: AGENT_FARM_DIR, notify: broadcastNotification });
+  initMachineManager({ log, towerPort: port, shellperManager, agentFarmDir: AGENT_FARM_DIR, notify: broadcastNotification });
 
   // Spec 0105 Phase 4: Initialize terminal management module
   initTerminals({
@@ -760,7 +760,7 @@ async function bootSequence(): Promise<void> {
     shellperManager,
     registerKnownWorkspace,
     getKnownWorkspacePaths,
-    adoptMachineScopeSessions: adoptSiteManagerSessions,
+    adoptMachineScopeSessions: adoptMachineManagerSessions,
   });
 
   // Issue #1047 observability: periodically report terminal ring-buffer
@@ -969,7 +969,7 @@ async function bootSequence(): Promise<void> {
   // childless, so neither the #341 orphan sweep nor the husk sweep above may run while it
   // starts (the husk grace alone would not cover a grace of 0). Never awaited: a Site Manager
   // that cannot start never delays or fails Tower's start.
-  startSiteManager().catch((err) => log('ERROR', `Site Manager start failed: ${(err as Error).message}`));
+  startMachineManager().catch((err) => log('ERROR', `Site Manager start failed: ${(err as Error).message}`));
 
   // Issue #1668: reconcile the IDE server across a Tower restart — adopt a live
   // one (no orphan) or respawn a recorded-but-dead one. Post-readiness and

@@ -41,7 +41,7 @@ test.describe('Bug #1: Tower proxy for workspaces', () => {
     // The activated workspace is a row of the Workspaces tab's tree.
     await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
     const tree = page.getByRole('treegrid', { name: 'Workspaces' });
-    const row = tree.getByRole('row', { name: WORKSPACE_NAME, exact: true }).filter({ has: page.locator('.codev-site-row--workspace') });
+    const row = tree.getByRole('row', { name: WORKSPACE_NAME, exact: true }).filter({ has: page.locator('.codev-machine-row--workspace') });
     await expect(row).toBeVisible({ timeout: 10_000 });
   });
 

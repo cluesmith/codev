@@ -4,7 +4,7 @@
  * Defines the schema for both local state (state.db) and global registry (global.db)
  */
 
-import { SITE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
+import { MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 
 /**
  * Legacy local state schema (the retired per-workspace state.db).
@@ -282,7 +282,7 @@ CREATE INDEX IF NOT EXISTS idx_terminal_sessions_type ON terminal_sessions(type)
 
 /**
  * See TERMINAL_SESSIONS_COLUMNS. The machine-scope CHECK names the Site Manager with the
- * address grammar's own word ({@link SITE_MANAGER_ADDRESS}), so the SQL and the address that
+ * address grammar's own word ({@link MACHINE_MANAGER_ADDRESS}), so the SQL and the address that
  * enqueues mail for it cannot drift apart.
  */
 export const MAILBOX_COLUMNS = `
@@ -314,7 +314,7 @@ export const MAILBOX_COLUMNS = `
   release_hold INTEGER NOT NULL DEFAULT 0, -- 1 = held for release: never drained, escalated or counted as waiting; only with status 'held'
   released_at INTEGER,                    -- epoch ms the owner released it (afx inbox release); NULL if never released
   -- Spec 2041: machine-scope mail is addressed to the Site Manager and to no one else.
-  CHECK (workspace_path IS NOT NULL OR to_agent = '${SITE_MANAGER_ADDRESS}')
+  CHECK (workspace_path IS NOT NULL OR to_agent = '${MACHINE_MANAGER_ADDRESS}')
 `;
 
 /** The indexes on `mailbox`, created by GLOBAL_SCHEMA and again after v22's rebuild. */
@@ -329,7 +329,7 @@ CREATE INDEX IF NOT EXISTS idx_mailbox_supersede ON mailbox(supersede_key);
  * machine-scope counterpart of `architect`. `session_id` is the conversation it resumes;
  * `harness` the harness it last ran under. Created by GLOBAL_SCHEMA and migration v22.
  */
-export const SITE_MANAGER_SCHEMA = `
+export const MACHINE_MANAGER_SCHEMA = `
 CREATE TABLE IF NOT EXISTS site_manager (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   session_id TEXT,
@@ -378,7 +378,7 @@ CREATE TABLE IF NOT EXISTS _migrations (
 CREATE TABLE IF NOT EXISTS terminal_sessions (${TERMINAL_SESSIONS_COLUMNS});
 
 ${TERMINAL_SESSIONS_INDEXES}
-${SITE_MANAGER_SCHEMA}
+${MACHINE_MANAGER_SCHEMA}
 
 -- File tabs (Spec 0099 Phase 4)
 CREATE TABLE IF NOT EXISTS file_tabs (

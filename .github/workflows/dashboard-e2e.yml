@@ -89,4 +89,4 @@ jobs:
         working-directory: packages/codev
         env:
           TOWER_TEST_PORT: '14103'
-        run: pnpm exec playwright test --config playwright.site-manager.config.ts --retries 3
+        run: pnpm exec playwright test --config playwright.machine-manager.config.ts --retries 3

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { SiteHarnessQuota } from '@cluesmith/codev-types';
+import type { MachineHarnessQuota } from '@cluesmith/codev-types';
 import {
   CODEX_NO_CALL_REASON,
   CODEX_QUOTA_FLOOR_MS,
@@ -86,7 +86,7 @@ function signIn(account: string): void {
   }));
 }
 
-async function read(reader: CodexQuotaReader): Promise<SiteHarnessQuota> {
+async function read(reader: CodexQuotaReader): Promise<MachineHarnessQuota> {
   reader.ask();
   await reader.settled();
   return reader.ask();

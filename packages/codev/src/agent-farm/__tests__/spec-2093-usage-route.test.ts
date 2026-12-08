@@ -21,7 +21,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { TOWER_KEY_HEADER, type SiteHarnessQuota, type SiteStatus, type SiteUsageReport } from '@cluesmith/codev-types';
+import { TOWER_KEY_HEADER, type MachineHarnessQuota, type MachineStatus, type MachineUsageReport } from '@cluesmith/codev-types';
 import type { RouteContext } from '../servers/tower-routes.js';
 import { createStubAgy, type StubAgy } from './helpers/stub-agy.js';
 
@@ -56,7 +56,7 @@ const ctx = {
 } as unknown as RouteContext;
 
 /** The fields `GET /api/site` has always carried (Spec 2041, Spec 2045): no more. */
-const SITE_STATUS_FIELDS: Array<keyof SiteStatus> = [
+const MACHINE_STATUS_FIELDS: Array<keyof MachineStatus> = [
   'codevVersion', 'cpus', 'harnesses', 'load', 'loadReason', 'memory', 'siteManager', 'volumes', 'workspaces',
 ];
 
@@ -93,9 +93,9 @@ describe('Spec 2093 — GET /api/site/usage', () => {
 
   it('serves the load history Tower samples, and no usage under a test without a fixture home', async () => {
     // The sampler's first sample is taken as it starts; wait for it to be kept.
-    let report: SiteUsageReport | null = null;
+    let report: MachineUsageReport | null = null;
     await expect.poll(async () => {
-      report = JSON.parse((await get('/api/site/usage', keyed)).body) as SiteUsageReport;
+      report = JSON.parse((await get('/api/site/usage', keyed)).body) as MachineUsageReport;
       return report.load.since;
     }).not.toBeNull();
     const { load, usage, usageReason, generatedAt } = report!;
@@ -111,10 +111,10 @@ describe('Spec 2093 — GET /api/site/usage', () => {
   });
 
   it('answers the same through the tunnel client as locally', async () => {
-    const local = JSON.parse((await get('/api/site/usage', keyed)).body) as SiteUsageReport;
+    const local = JSON.parse((await get('/api/site/usage', keyed)).body) as MachineUsageReport;
     const tunnelled = await get('/api/site/usage', { ...keyed, [TUNNEL_PROXY_HEADER]: '1' });
     expect(tunnelled.status).toBe(200);
-    const viaTunnel = JSON.parse(tunnelled.body) as SiteUsageReport;
+    const viaTunnel = JSON.parse(tunnelled.body) as MachineUsageReport;
     expect({ ...viaTunnel, generatedAt: null }).toEqual({ ...local, generatedAt: null });
   });
 
@@ -122,7 +122,7 @@ describe('Spec 2093 — GET /api/site/usage', () => {
     const answer = await get('/api/site', keyed);
     expect(answer.status).toBe(200);
     const status = JSON.parse(answer.body) as Record<string, unknown>;
-    expect(Object.keys(status).sort()).toEqual([...SITE_STATUS_FIELDS].sort());
+    expect(Object.keys(status).sort()).toEqual([...MACHINE_STATUS_FIELDS].sort());
     for (const field of ['usage', 'usageReason', 'buckets', 'loadPeak', 'memoryUsedPeak', 'tokens', 'quota', 'minutes']) {
       expect(answer.body).not.toContain(`"${field}"`);
     }
@@ -193,11 +193,11 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
     return home;
   }
 
-  async function usageRead(): Promise<SiteUsageReport> {
-    return JSON.parse((await get('/api/site/usage', keyed)).body) as SiteUsageReport;
+  async function usageRead(): Promise<MachineUsageReport> {
+    return JSON.parse((await get('/api/site/usage', keyed)).body) as MachineUsageReport;
   }
 
-  const quotaOf = (report: SiteUsageReport, harness: string): SiteHarnessQuota => report.usage!.quota.find((q) => q.harness === harness)!;
+  const quotaOf = (report: MachineUsageReport, harness: string): MachineHarnessQuota => report.usage!.quota.find((q) => q.harness === harness)!;
 
   it('under a test without a fixture home: "not read: under a test", and the stubs see nothing', async () => {
     delete process.env[USAGE_HOME_ENV];
@@ -270,7 +270,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
     })}\n`);
     startSessionTokens();
     try {
-      let report: SiteUsageReport | null = null;
+      let report: MachineUsageReport | null = null;
       await vi.waitFor(async () => {
         report = await usageRead();
         expect(report.usage!.tokens.state).toBe('read');
@@ -357,7 +357,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
     process.env[USAGE_HOME_ENV] = fixtureHome();
     process.env[CLAUDE_USAGE_URL_ENV] = CLAUDE_USAGE_URL;
     await usageRead();
-    let claude: SiteHarnessQuota | undefined;
+    let claude: MachineHarnessQuota | undefined;
     await vi.waitFor(async () => {
       claude = quotaOf(await usageRead(), 'claude');
       expect(claude.state).toBe('unreadable');

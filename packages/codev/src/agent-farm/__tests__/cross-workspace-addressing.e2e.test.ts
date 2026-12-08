@@ -522,7 +522,7 @@ describe('Spec 1940: cross-workspace addressing on a real Tower that has never c
    * Spec 2041: after the workspaces, the machine-scope block. This test Tower runs no Site
    * Manager (it is off), and mail to one that is off is refused, so no caller may send to it.
    */
-  const SITE_MANAGER_OFF = ['', 'Site Manager (this Tower, in no workspace)', 'manager no live terminal off, cannot be sent to from here'];
+  const MACHINE_MANAGER_OFF = ['', 'Site Manager (this Tower, in no workspace)', 'manager no live terminal off, cannot be sent to from here'];
 
   it('afx workspace list, as the builder, prints each address and the way in to the ones it may not name', async () => {
     const listed = await runAs(builder(), () => workspaceList());
@@ -540,7 +540,7 @@ describe('Spec 1940: cross-workspace addressing on a real Tower that has never c
       'codev-cloud:architect:data no live terminal reach through architect',
       'codev-cloud:architect:tunnel live reach through architect',
       `codev-cloud:${BUILDER} live`,
-      ...SITE_MANAGER_OFF,
+      ...MACHINE_MANAGER_OFF,
     ]);
   });
 
@@ -584,7 +584,7 @@ describe('Spec 1940: cross-workspace addressing on a real Tower that has never c
         // The running codev-cloud keeps the directory name; the stopped one has none of its own.
         `(no address name) ${parked} not running`,
         `no address name: it shares the directory name 'codev-cloud' with ${cloud}; give it a name of its own: afx workspace name <name>`,
-        ...SITE_MANAGER_OFF,
+        ...MACHINE_MANAGER_OFF,
       ]);
     });
 

@@ -26,8 +26,8 @@ export default defineConfig({
       entry: 'src/pane/main.tsx',
       formats: ['iife'],
       // Vite requires a name for an IIFE. The entry exports nothing, so the IIFE assigns
-      // nothing to it: the pane's one global is `window.codevSiteManagerPane`.
-      name: 'codevSiteManagerPaneBundle',
+      // nothing to it: the pane's one global is `window.codevMachineManagerPane`.
+      name: 'codevMachineManagerPaneBundle',
       fileName: () => 'site-manager-pane.js',
       cssFileName: 'site-manager-pane',
     },

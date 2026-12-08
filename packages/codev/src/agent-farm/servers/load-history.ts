@@ -14,7 +14,7 @@
  */
 
 import os from 'node:os';
-import type { SiteLoadBucket, SiteLoadHistory, SiteLoadSample } from '@cluesmith/codev-types';
+import type { MachineLoadBucket, MachineLoadHistory, MachineLoadSample } from '@cluesmith/codev-types';
 import { isWindows } from '../../lib/platform.js';
 import { machineAvailableMemoryDeps, readAvailableMemory } from './available-memory.js';
 
@@ -133,7 +133,7 @@ export class LoadHistory {
   }
 
   /** The last 24 h as 5-minute peak buckets, with the latest sample. */
-  report(): SiteLoadHistory {
+  report(): MachineLoadHistory {
     const { sources } = this;
     const windowStart = sources.now() - LOAD_HISTORY_WINDOW_MS;
     const ordered = this.ordered();
@@ -149,11 +149,11 @@ export class LoadHistory {
         bucket.memoryUsedPeak = peak(bucket.memoryUsedPeak, sample.memoryUsed);
       }
     }
-    const served: SiteLoadBucket[] = [...buckets]
+    const served: MachineLoadBucket[] = [...buckets]
       .sort(([a], [b]) => a - b)
       .map(([start, bucket]) => ({ at: new Date(start).toISOString(), ...bucket }));
     const last = ordered.at(-1);
-    const latest: SiteLoadSample | null = last === undefined
+    const latest: MachineLoadSample | null = last === undefined
       ? null
       : { at: new Date(last.at).toISOString(), load: last.load, memoryUsed: last.memoryUsed };
     return {
@@ -197,6 +197,6 @@ export function stopLoadHistory(): void {
 }
 
 /** Tower's history; empty, with no `since`, when the sampler has not started. */
-export function loadHistoryReport(): SiteLoadHistory {
+export function loadHistoryReport(): MachineLoadHistory {
   return (towerHistory ?? new LoadHistory(machineLoadHistorySources())).report();
 }

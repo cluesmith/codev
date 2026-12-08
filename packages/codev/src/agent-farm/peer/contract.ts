@@ -652,7 +652,7 @@ export type PayloadRefusalReason = 'malformed' | 'clock-skew' | 'expired' | 'too
  * not as `malformed`, so its sender is told the recipient cannot be messaged from another
  * Tower.
  */
-export function isSiteManagerWireAddress(value: unknown): boolean {
+export function isMachineManagerWireAddress(value: unknown): boolean {
   return isPlainObject(value) && value.kind === 'site-manager' && Object.keys(value).length === 1;
 }
 export type PayloadReadResult<Payload> = { ok: true; payload: Payload } | { ok: false; reason: PayloadRefusalReason };
@@ -675,11 +675,11 @@ export function readMessagePayload(bytes: Uint8Array, now: number): PayloadReadR
   if (!parsed.ok || parsed.duplicateKeys) return { ok: false, reason: 'malformed' };
   const { sentAt, to: rawTo, from: rawFrom, body } = parsed.value;
   const to = readWireAddress(rawTo, true);
-  const toSiteManager = isSiteManagerWireAddress(rawTo);
+  const toMachineManager = isMachineManagerWireAddress(rawTo);
   const from = rawFrom === null ? null : readWireAddress(rawFrom, false);
   if (
     !isJsonInteger(sentAt, 0) ||
-    (to === null && !toSiteManager) ||
+    (to === null && !toMachineManager) ||
     (rawFrom !== null && from === null) ||
     !isWellFormedString(body)
   ) {

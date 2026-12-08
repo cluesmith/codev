@@ -30,7 +30,7 @@
 
 import type Database from 'better-sqlite3';
 import { DECISIONS_TAB_SENDER, VSCODE_USER_SENDER } from '@cluesmith/codev-types';
-import type { SiteUsage } from '@cluesmith/codev-types';
+import type { MachineUsage } from '@cluesmith/codev-types';
 import { getGlobalDb } from '../db/index.js';
 import { setLocalEnqueueObserver } from '../db/mailbox.js';
 import type { LocalEnqueueEvent } from '../db/mailbox.js';
@@ -163,7 +163,7 @@ export function terminalWorkspace(terminals: ReadonlyMap<string, WorkspaceTermin
 
 /** What the usage read serves of the owner's time: the column's state, and each workspace's minutes. */
 export interface OwnerTimeReport {
-  time: SiteUsage['time'];
+  time: MachineUsage['time'];
   /** Each workspace with minutes in the window (path null: in no workspace). */
   minutes: Array<{ path: string | null; minutes: number }>;
 }

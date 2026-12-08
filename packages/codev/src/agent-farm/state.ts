@@ -189,13 +189,13 @@ export function setArchitectSessionId(workspacePath: string, name: string, sessi
 }
 
 /** The Site Manager's identity record (Spec 2041): the conversation it resumes, and its harness. */
-export interface SiteManagerRecord {
+export interface MachineManagerRecord {
   sessionId: string | null;
   harness: string | null;
 }
 
 /** The Site Manager's identity record, or null before it has ever started. */
-export function getSiteManagerRecord(): SiteManagerRecord | null {
+export function getMachineManagerRecord(): MachineManagerRecord | null {
   const row = getDb()
     .prepare('SELECT session_id, harness FROM site_manager WHERE id = 1')
     .get() as { session_id: string | null; harness: string | null } | undefined;
@@ -206,7 +206,7 @@ export function getSiteManagerRecord(): SiteManagerRecord | null {
  * Write the Site Manager's identity record, creating it on first use. Stopping the Site Manager
  * never deletes it, so turning it back on resumes its conversation where the harness can.
  */
-export function setSiteManagerRecord(record: SiteManagerRecord): void {
+export function setMachineManagerRecord(record: MachineManagerRecord): void {
   getDb().prepare(`
     INSERT INTO site_manager (id, session_id, harness, updated_at) VALUES (1, ?, ?, datetime('now'))
     ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, harness = excluded.harness, updated_at = excluded.updated_at

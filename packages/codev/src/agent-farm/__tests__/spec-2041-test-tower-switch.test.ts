@@ -6,7 +6,7 @@
  * that launches one either goes through `startTower` (which sets the switch off), sets
  * `CODEV_TOWER_SITE_MANAGER: 'off'` in the environment it gives Tower, or gives it a stub in
  * `CODEV_TOWER_SITE_MANAGER_COMMAND` (a test of the Site Manager itself). Tower itself refuses
- * to start a real harness under a test runner without a stub (`resolveSiteManagerSettings`),
+ * to start a real harness under a test runner without a stub (`resolveMachineManagerSettings`),
  * which covers in-process vitest; this covers what runs outside one.
  *
  * A file launches Tower when it names the built server (`servers/tower-server.js`) or runs

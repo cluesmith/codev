@@ -483,11 +483,11 @@ export function formatAgeWords(iso: string | null, now: number = Date.now()): st
   return `${age.count} ${age.unit === 'm' ? 'min' : age.unit}`;
 }
 
-/** Spec 2045: an agent's activity as the Tower page's Site view shows it; see {@link siteActivityState}. */
-export type SiteActivity = 'working' | 'asking' | 'idle' | 'exited';
+/** Spec 2045: an agent's activity as the Tower page's Site view shows it; see {@link machineActivityState}. */
+export type MachineActivity = 'working' | 'asking' | 'idle' | 'exited';
 
-export interface SiteActivityReading {
-  state: SiteActivity;
+export interface MachineActivityReading {
+  state: MachineActivity;
   /** When this state began, as well as it is known (ISO 8601); null when unknown. */
   since: string | null;
   /** What it asks; present only for `asking`, and only when the agent said. */
@@ -511,18 +511,18 @@ export interface SiteActivityReading {
  *   aged from `activityAt`, else from the gate's `since`.
  * - **No served state.** The PTY-silence rule: idle when silent past the threshold, else working.
  */
-export function siteActivityState(
+export function machineActivityState(
   agentState: ServedAgentState | null | undefined,
   lastDataAt: string | null | undefined,
   now: number = Date.now(),
-): SiteActivityReading {
+): MachineActivityReading {
   if (!agentState) { return silenceReading(lastDataAt ?? null, now); }
   if (agentState.state === 'blocked') { return gatedReading(agentState, lastDataAt ?? null, now); }
   return servedReading(agentState, lastDataAt ?? null, now);
 }
 
 /** The PTY-silence rule, for an agent Tower serves no state for (or no activity, at a gate). */
-function silenceReading(lastDataAt: string | null, now: number): SiteActivityReading {
+function silenceReading(lastDataAt: string | null, now: number): MachineActivityReading {
   if (lastDataAt !== null && olderThan(lastDataAt, IDLE_WAITING_THRESHOLD_MS, now)) {
     return { state: 'idle', since: lastDataAt };
   }
@@ -530,7 +530,7 @@ function silenceReading(lastDataAt: string | null, now: number): SiteActivityRea
 }
 
 /** A served state other than `blocked`, through the classifier's `working` staleness rule. */
-function servedReading(agentState: ServedAgentState, lastDataAt: string | null, now: number): SiteActivityReading {
+function servedReading(agentState: ServedAgentState, lastDataAt: string | null, now: number): MachineActivityReading {
   const classified = classifyServedState(agentState, lastDataAt, now);
   switch (classified) {
     case 'working':
@@ -550,7 +550,7 @@ function servedReading(agentState: ServedAgentState, lastDataAt: string | null, 
 }
 
 /** A builder at a gate: its own activity, read from the raw facts on the served row. */
-function gatedReading(agentState: ServedAgentState, lastDataAt: string | null, now: number): SiteActivityReading {
+function gatedReading(agentState: ServedAgentState, lastDataAt: string | null, now: number): MachineActivityReading {
   const since = agentState.activityAt ?? agentState.since;
   if (agentState.alive === false) { return { state: 'exited', since }; }
   switch (agentState.activity) {
@@ -574,7 +574,7 @@ function gatedReading(agentState: ServedAgentState, lastDataAt: string | null, n
  * its phase is `complete` or `verified`, or its agent exited with its PR merged. A separate rule from
  * the attention classifier's own (`isFinished`, phase only), which it leaves unchanged.
  */
-export function isSiteFinishedBuilder(b: {
+export function isMachineFinishedBuilder(b: {
   phase: string;
   protocolPhase?: string;
   exited: boolean;

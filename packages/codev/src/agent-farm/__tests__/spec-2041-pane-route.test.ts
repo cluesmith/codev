@@ -29,7 +29,7 @@ vi.mock('@cluesmith/codev-core/auth', () => ({
 const { handleRequest } = await import('../servers/tower-routes.js');
 const { isPublicRoute, resetExpectedKeyCache, PANE_FILES } = await import('../utils/server-utils.js');
 
-const SCRIPT = '(function(){window.codevSiteManagerPane={};})();\n';
+const SCRIPT = '(function(){window.codevMachineManagerPane={};})();\n';
 const STYLES = '.codev-sm-pane{display:flex}\n';
 const SECRET = 'not for the pane route';
 

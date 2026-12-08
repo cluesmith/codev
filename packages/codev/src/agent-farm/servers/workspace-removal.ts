@@ -39,7 +39,7 @@ import { shellperArgvText } from '../../terminal/shellper-cmdline.js';
 import { normalizeWorkspacePath, workspaceKey } from '../utils/workspace-path.js';
 import { parseJsonBody } from '../utils/server-utils.js';
 import { listProcessCensus } from './process-census.js';
-import { isTowerShellper } from './site-status.js';
+import { isTowerShellper } from './machine-status.js';
 import { getRecordedWorkspacePaths } from './tower-instances.js';
 import { getRegisteredWorkspaces } from '../state.js';
 import { findRegisteredWorkspace, type WorkspaceLookup } from '../utils/workspace-address.js';

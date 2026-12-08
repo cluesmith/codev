@@ -25,7 +25,7 @@ const WORKSPACE_NAME = path.basename(WORKSPACE_PATH);
  */
 function workspaceRow(page: Page) {
   return page.getByRole('treegrid', { name: 'Workspaces' }).getByRole('row', { name: WORKSPACE_NAME, exact: true })
-    .filter({ has: page.locator('.codev-site-row--workspace') });
+    .filter({ has: page.locator('.codev-machine-row--workspace') });
 }
 
 /** Select the Tower page's Workspaces tab, where the tree is. */
@@ -148,7 +148,7 @@ test.describe('Tower Mobile Compaction (Spec 0094)', () => {
 
   // Spec 2045 removed Home's cards, and with them this block's checks of their compact layout (the
   // path row, port items, card header, recent items and card buttons). The Site view's layout at
-  // 360 px, its icons on the right and no sideways scroll on any tab, is checked by `spec-2045-site-view`.
+  // 360 px, its icons on the right and no sideways scroll on any tab, is checked by `spec-2045-machine-view`.
 });
 
 test.describe('Tower Desktop Unchanged (Spec 0094)', () => {

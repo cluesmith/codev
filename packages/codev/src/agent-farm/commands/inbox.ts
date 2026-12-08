@@ -32,7 +32,7 @@ import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
-import { readSiteManagerFlag } from '../utils/site-manager-identity.js';
+import { readMachineManagerFlag } from '../utils/machine-manager-identity.js';
 
 /** How a machine-scope row (mail to the Site Manager, Spec 2041) shows where a workspace would. */
 const MACHINE_SCOPE_LABEL = '(machine)';
@@ -303,7 +303,7 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
 
   // Spec 2041: in the Site Manager's terminal, with no --workspace, its own mail: machine
   // scope, which no workspace holds. It sends to no other Tower, so it has no outbox to list.
-  if (options.workspace === undefined && readSiteManagerFlag().state === 'set') {
+  if (options.workspace === undefined && readMachineManagerFlag().state === 'set') {
     const machine = await client.request<InboxRow[]>('/api/inbox?scope=machine');
     if (!machine.ok) fatal(machine.error || 'Failed to fetch inbox');
     renderInbox(machine.data!, null);

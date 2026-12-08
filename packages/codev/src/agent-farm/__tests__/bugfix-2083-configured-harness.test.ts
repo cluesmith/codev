@@ -25,7 +25,7 @@ import {
   composerFingerprintForSession,
   formatLivenessWarning,
   formatOwnerNoticeBody,
-  formatSiteManagerNoticeBody,
+  formatMachineManagerNoticeBody,
   makeDeliveryPorts,
   resolveProfileForSession,
 } from '../servers/mailbox-wiring.js';
@@ -486,7 +486,7 @@ describe('no-profile notices name the setting (#2083)', () => {
   });
 
   it("the Site Manager's sender notice names its setting, not `afx manager attach`", () => {
-    const body = formatSiteManagerNoticeBody({ reason: 'no-profile', detail: null, streak: 4, heldCount: 1, ageMs: 240_000 }, null);
+    const body = formatMachineManagerNoticeBody({ reason: 'no-profile', detail: null, streak: 4, heldCount: 1, ageMs: 240_000 }, null);
     expect(body).toContain('naming the harness it starts in shell.siteManagerHarness (~/.codev/config.json)');
     expect(body).toContain('which no setting changes');
     expect(body).not.toContain('afx manager attach');

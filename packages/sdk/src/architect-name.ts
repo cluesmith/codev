@@ -12,7 +12,7 @@
  * process env, stays in the agent-farm package.)
  */
 
-import { SITE_MANAGER_ADDRESS } from './address.js';
+import { MACHINE_MANAGER_ADDRESS } from './address.js';
 
 export const ARCHITECT_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 export const MAX_ARCHITECT_NAME_LENGTH = 64;
@@ -40,8 +40,8 @@ export function validateArchitectName(name: string): string | null {
   if (name === DEFAULT_ARCHITECT_NAME) {
     return `Architect name '${DEFAULT_ARCHITECT_NAME}' is reserved for the workspace's default architect.`;
   }
-  if (name.toLowerCase() === SITE_MANAGER_ADDRESS) {
-    return `Architect name '${SITE_MANAGER_ADDRESS}' is reserved: \`${SITE_MANAGER_ADDRESS}\` addresses the Site Manager.`;
+  if (name.toLowerCase() === MACHINE_MANAGER_ADDRESS) {
+    return `Architect name '${MACHINE_MANAGER_ADDRESS}' is reserved: \`${MACHINE_MANAGER_ADDRESS}\` addresses the Site Manager.`;
   }
   if (name.length > MAX_ARCHITECT_NAME_LENGTH) {
     return `Architect name must be at most ${MAX_ARCHITECT_NAME_LENGTH} characters (got ${name.length}).`;

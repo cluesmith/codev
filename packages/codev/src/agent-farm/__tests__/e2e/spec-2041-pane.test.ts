@@ -1,7 +1,7 @@
 /**
  * Spec 2041 (plan phase 9): the Site Manager pane, built and served by a real test Tower, mounted
  * on a bare page before phase 10's landing page hosts it. Runs only through
- * `playwright.site-manager.config.ts`: a fresh Tower on a throwaway port, running the stub Site
+ * `playwright.machine-manager.config.ts`: a fresh Tower on a throwaway port, running the stub Site
  * Manager.
  *
  * The page is a fixture on the Tower's own origin (Playwright answers its URL), under the CSP
@@ -9,7 +9,7 @@
  * and `pane/site-manager-pane.js` from Tower by relative URL, mounts the pane, and hands it
  * `/api/status`'s `siteManager` on a poll, as the landing page will. It proves that:
  *
- * - the bundle adds exactly one global, `codevSiteManagerPane`, and runs with no CSP violation
+ * - the bundle adds exactly one global, `codevMachineManagerPane`, and runs with no CSP violation
  *   (no `eval`, no `new Function`, same-origin socket);
  * - the pane shows the Site Manager's state, and its terminal connects to the stub's terminal,
  *   by a socket path built from the page's directory (not appended to the fixture's file name);
@@ -54,7 +54,7 @@ const FIXTURE_HTML = `<!doctype html>
 </script>
 <script>
   (() => {
-    const pane = window.codevSiteManagerPane;
+    const pane = window.codevMachineManagerPane;
     const poll = async () => {
       const response = await fetch('./api/status', { headers: { 'codev-tower-key': localStorage.getItem('codev-tower-key') } });
       if (response.ok) pane.update((await response.json()).siteManager);
@@ -99,7 +99,7 @@ async function openFixture(page: Page): Promise<Observed> {
 }
 
 /** The Site Manager's terminal id, read in the page with the page's key. */
-async function siteManagerTerminalId(page: Page): Promise<string | null> {
+async function machineManagerTerminalId(page: Page): Promise<string | null> {
   return page.evaluate(async () => {
     const response = await fetch('./api/site-manager', { headers: { 'codev-tower-key': localStorage.getItem('codev-tower-key') ?? '' } });
     return ((await response.json()) as { terminalId: string | null }).terminalId;
@@ -140,12 +140,12 @@ test.describe('Spec 2041 — the Site Manager pane on a bare page', () => {
     const controls = pane.locator('.codev-sm-pane__header').getByRole('button');
 
     // One global, and nothing the cloud's CSP refuses.
-    expect(await page.evaluate(() => (window as unknown as { __globalsAdded: string[] }).__globalsAdded)).toEqual(['codevSiteManagerPane']);
+    expect(await page.evaluate(() => (window as unknown as { __globalsAdded: string[] }).__globalsAdded)).toEqual(['codevMachineManagerPane']);
 
     // The state from the page's poll, and the terminal for it.
     await expect(status).toHaveText(LIVE, { timeout: 30_000 });
     await expect(pane.locator('.terminal-container')).toBeVisible();
-    const firstId = await siteManagerTerminalId(page);
+    const firstId = await machineManagerTerminalId(page);
     expect(firstId).not.toBeNull();
 
     // Its socket: from the page's directory, to the Site Manager's terminal, carrying the stub's output.
@@ -172,7 +172,7 @@ test.describe('Spec 2041 — the Site Manager pane on a bare page', () => {
     await pane.getByRole('button', { name: 'Start' }).click();
     await expect(status).toHaveText(LIVE, { timeout: 30_000 });
     await expect(pane.locator('.terminal-container')).toBeVisible();
-    const secondId = await siteManagerTerminalId(page);
+    const secondId = await machineManagerTerminalId(page);
     expect(secondId).not.toBeNull();
     expect(secondId).not.toBe(firstId);
     await expect.poll(() => observed.sockets).toContain(`ws://${origin}/ws/terminal/${secondId}`);

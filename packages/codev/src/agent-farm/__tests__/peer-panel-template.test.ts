@@ -96,11 +96,11 @@ describe("Spec 2045: the panel's place, and its warnings in the Overview's machi
   });
 
   it("the Peers container is in the Machine tab, after its figures, and not in the Site view's tabs", () => {
-    const machine = html.match(/<div class="site-tab-panel" id="site-tab-panel-machine"[^>]*>([\s\S]*?)\n      <\/div>/);
+    const machine = html.match(/<div class="machine-tab-panel" id="machine-tab-panel-machine"[^>]*>([\s\S]*?)\n      <\/div>/);
     expect(machine).not.toBeNull();
     expect(machine![1]).toMatch(/id="machine-content"[\s\S]*id="peers-container"/);
     for (const tab of ['overview', 'decisions', 'workspaces']) {
-      const panel = html.match(new RegExp(`<div class="site-tab-panel" id="site-tab-panel-${tab}"[^>]*>([\\s\\S]*?)\\n      <\\/div>`));
+      const panel = html.match(new RegExp(`<div class="machine-tab-panel" id="machine-tab-panel-${tab}"[^>]*>([\\s\\S]*?)\\n      <\\/div>`));
       expect(panel, tab).not.toBeNull();
       expect(panel![1]).not.toContain('peers-container');
     }

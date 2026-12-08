@@ -36,12 +36,12 @@ vi.mock('@cluesmith/codev-core/auth', () => ({
 
 import {
   HeldPortCheck,
-  SITE_IDE_PROBE_TTL_MS,
+  MACHINE_IDE_PROBE_TTL_MS,
   ideAvailability,
   ideAvailabilityWithReason,
-  siteIdeAvailability,
+  machineIdeAvailability,
 } from '../servers/ide-server.js';
-import { SharedSiteAgentsRead, siteAgentsReport, type SiteAgentsSources } from '../servers/site-agents.js';
+import { SharedMachineAgentsRead, machineAgentsReport, type MachineAgentsSources } from '../servers/machine-agents.js';
 import { writeIdeRecord, deleteIdeRecord, type IdeServerRecord } from '../lib/ide-record.js';
 import { isRequestAllowed, resetExpectedKeyCache } from '../utils/server-utils.js';
 
@@ -145,7 +145,7 @@ describe('HeldPortCheck: the IDE port check held for the site read (Spec 2045)',
   }
 
   it('holds its answer for ten seconds', () => {
-    expect(SITE_IDE_PROBE_TTL_MS).toBe(10_000);
+    expect(MACHINE_IDE_PROBE_TTL_MS).toBe(10_000);
   });
 
   it('callers while a check is in flight join it: ten concurrent calls, one check', async () => {
@@ -166,7 +166,7 @@ describe('HeldPortCheck: the IDE port check held for the site read (Spec 2045)',
     c.settle();
     expect(await first).toBe(true);
 
-    now += SITE_IDE_PROBE_TTL_MS - 1;
+    now += MACHINE_IDE_PROBE_TTL_MS - 1;
     expect(await held.accepting(4242)).toBe(true);
     expect(c.ports).toHaveLength(1);
 
@@ -200,7 +200,7 @@ describe('HeldPortCheck: the IDE port check held for the site read (Spec 2045)',
 
 describe('the site agents report through Codev Cloud: the IDE port checked once per period (Spec 2045)', () => {
   /** A Tower with no workspaces: the report's IDE field is what is under test. */
-  const sources: SiteAgentsSources = {
+  const sources: MachineAgentsSources = {
     workspaces: async () => [],
     terminals: async () => { throw new Error('not reached'); },
     sessions: () => { throw new Error('not reached'); },
@@ -216,7 +216,7 @@ describe('the site agents report through Codev Cloud: the IDE port checked once 
   it('locally: the report connects to nothing', async () => {
     writeIdeRecord(recordFor(await deadPort()));
     const connect = vi.spyOn(net.Socket.prototype, 'connect');
-    const report = await siteAgentsReport(new SharedSiteAgentsRead(sources), () => siteIdeAvailability(false));
+    const report = await machineAgentsReport(new SharedMachineAgentsRead(sources), () => machineIdeAvailability(false));
     expect(report.ide).toEqual({ available: true, reason: null });
     expect(connect).not.toHaveBeenCalled();
   });
@@ -224,17 +224,17 @@ describe('the site agents report through Codev Cloud: the IDE port checked once 
   it('tunneled: ten concurrent reports and ten more after them make one loopback connect between them', async () => {
     writeIdeRecord(recordFor(await deadPort()));
     const connect = vi.spyOn(net.Socket.prototype, 'connect');
-    const shared = new SharedSiteAgentsRead(sources);
+    const shared = new SharedMachineAgentsRead(sources);
     const unavailable = {
       available: false,
       reason: 'The Codev IDE server is not running, and it cannot be started through Codev Cloud.',
     };
 
-    const burst = await Promise.all(Array.from({ length: 10 }, () => siteAgentsReport(shared, () => siteIdeAvailability(true))));
+    const burst = await Promise.all(Array.from({ length: 10 }, () => machineAgentsReport(shared, () => machineIdeAvailability(true))));
     expect(burst.map((r) => r.ide)).toEqual(Array(10).fill(unavailable));
     for (let i = 0; i < 10; i++) {
       shared.drop(); // as a broadcast does: the build is fresh each time, the port check still held
-      expect((await siteAgentsReport(shared, () => siteIdeAvailability(true))).ide).toEqual(unavailable);
+      expect((await machineAgentsReport(shared, () => machineIdeAvailability(true))).ide).toEqual(unavailable);
     }
     expect(connect).toHaveBeenCalledTimes(1);
   });

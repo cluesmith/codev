@@ -18,12 +18,12 @@
 
 import { promises as fsp, type BigIntStats } from 'node:fs';
 import path from 'node:path';
-import type { DecisionsDocument, SiteDecisionsOpen, SiteDecisionsWorkspace } from '@cluesmith/codev-types';
+import type { DecisionsDocument, MachineDecisionsOpen, MachineDecisionsWorkspace } from '@cluesmith/codev-types';
 import { configuredDecisionsPath, resolveDecisionsPath, type ResolvedDecisionsPath } from './file.js';
 import { parseDecisions, toDecisionsDocument } from './parse.js';
 
 /** One workspace's Decisions file, as the Site view's reads report it. */
-export type DecisionsFileRead = Omit<SiteDecisionsWorkspace, 'path' | 'name'>;
+export type DecisionsFileRead = Omit<MachineDecisionsWorkspace, 'path' | 'name'>;
 
 /** What the cache reads the disk and parses with, so tests can watch and steer it. */
 export interface DecisionsParseCacheDeps {
@@ -43,7 +43,7 @@ const DISK_DEPS: DecisionsParseCacheDeps = {
 interface Entry {
   key: string;
   /** Handed out by reference on every hit, to both site reads: callers must not mutate it. */
-  open: SiteDecisionsOpen;
+  open: MachineDecisionsOpen;
   /** It holds a time-only stamp, so it is parsed on every read. */
   timeOnly: boolean;
 }

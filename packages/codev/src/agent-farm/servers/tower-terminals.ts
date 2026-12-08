@@ -408,7 +408,7 @@ export function saveTerminalSession(
  * Unlike {@link saveTerminalSession} there is no workspace registry to guard against, and
  * nothing is registered as a known workspace. Throws on failure: the caller decides.
  */
-export function saveSiteManagerSession(row: {
+export function saveMachineManagerSession(row: {
   terminalId: string;
   pid: number | null;
   shellperSocket: string | null;

@@ -31,7 +31,7 @@ vi.mock('../lib/tower-client.js', () => ({
     // Spec 1313 round 3: status reads the overview for held-mail awareness; null → "no held info".
     getOverview: async () => null,
     // Spec 2041: a Tower from before the Site Manager; `afx status` then leaves it out.
-    getSiteManager: async () => ({ ok: false, error: 'Tower answered 404', unknownRoute: true }),
+    getMachineManager: async () => ({ ok: false, error: 'Tower answered 404', unknownRoute: true }),
   }),
 }));
 

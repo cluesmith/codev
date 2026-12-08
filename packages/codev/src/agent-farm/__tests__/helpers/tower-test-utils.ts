@@ -356,9 +356,9 @@ export async function endShellpersNamingSocketDir(socketDir: string): Promise<vo
  *
  * `/api/terminals` never lists the Site Manager, so `cleanupAllTerminals` cannot end it. A test
  * that enables one reads its pid here while the database still exists, stops its Tower, then
- * ends it with {@link endSiteManagerShellper}.
+ * ends it with {@link endMachineManagerShellper}.
  */
-export function siteManagerShellperPid(dbPath: string): number | null {
+export function machineManagerShellperPid(dbPath: string): number | null {
   if (!existsSync(dbPath)) return null;
   const db = new Database(dbPath, { readonly: true, fileMustExist: true });
   try {
@@ -376,7 +376,7 @@ export function siteManagerShellperPid(dbPath: string): number | null {
  * pid is still a process naming the Tower's own socket directory (never a reused pid). Called
  * after the Tower stops: a live Tower would restart it. POSIX only, as {@link pidsNamingSocketDir}.
  */
-export async function endSiteManagerShellper(pid: number | null, socketDir: string): Promise<void> {
+export async function endMachineManagerShellper(pid: number | null, socketDir: string): Promise<void> {
   if (pid === null || !pidsNamingSocketDir(socketDir).includes(pid)) return;
   try { process.kill(pid, 'SIGTERM'); } catch { return; }
   for (let i = 0; i < 50; i++) {

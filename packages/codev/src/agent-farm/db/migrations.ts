@@ -29,7 +29,7 @@ import {
   MAILBOX_INDEXES,
   OWNER_INPUT_BLOCKS_SCHEMA,
   PEER_SCHEMA,
-  SITE_MANAGER_SCHEMA,
+  MACHINE_MANAGER_SCHEMA,
   TERMINAL_SESSIONS_COLUMNS,
   TERMINAL_SESSIONS_INDEXES,
 } from './schema.js';
@@ -664,14 +664,14 @@ export function runGlobalMigrations(
   // are rebuilt from the same column text GLOBAL_SCHEMA uses, which also puts every column in
   // the fresh-install order. Rows are copied by name, every one of them; none of the existing
   // rows is machine scope, so each passes the new CHECKs. The Site Manager's one-row identity
-  // table comes from SITE_MANAGER_SCHEMA. One transaction: a failure leaves neither a
+  // table comes from MACHINE_MANAGER_SCHEMA. One transaction: a failure leaves neither a
   // half-rebuilt table nor the marker.
   const v22 = db.prepare('SELECT version FROM _migrations WHERE version = 22').get();
   if (!v22) {
     db.transaction(() => {
       rebuildTable(db, 'terminal_sessions', TERMINAL_SESSIONS_COLUMNS, TERMINAL_SESSIONS_INDEXES);
       rebuildTable(db, 'mailbox', MAILBOX_COLUMNS, MAILBOX_INDEXES);
-      db.exec(SITE_MANAGER_SCHEMA);
+      db.exec(MACHINE_MANAGER_SCHEMA);
       db.prepare('INSERT INTO _migrations (version) VALUES (22)').run();
     })();
     log('[info] Added machine scope to terminal_sessions and mailbox, and the site_manager table (Spec 2041)');

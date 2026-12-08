@@ -20,10 +20,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../../lib/config.js';
 import { renderRemoteMessagingLine } from './peer-status.js';
-import { renderSiteManagerUnderTower } from './manager.js';
+import { renderMachineManagerUnderTower } from './manager.js';
 import { printable, readHolds, type HoldsRead } from '../lib/worktree-hold.js';
 import { comparablePath } from '../lib/builder-scaffold.js';
-import type { SiteManagerState } from '@cluesmith/codev-types';
+import type { MachineManagerState } from '@cluesmith/codev-types';
 import chalk from 'chalk';
 
 /**
@@ -368,7 +368,7 @@ function emitStatusJson(params: {
   // Defaults (0 / false) when Tower is down.
   mailbox: { heldCount: number; escalated: boolean };
   // Spec 2041: the Site Manager's state; null when Tower is down or predates it.
-  siteManager: SiteManagerState | null;
+  siteManager: MachineManagerState | null;
   visible: Builder[];
   views: Map<string, BuilderLiveView>;
   // Spec 1448: every held worktree under .builders/ (owner filters do not apply); null with
@@ -469,8 +469,8 @@ export async function status(options: StatusOptions = {}): Promise<void> {
 
   // Spec 2041: the Site Manager belongs to the Tower, not to this workspace. A Tower that
   // predates it, or that does not answer, leaves it out.
-  const siteManagerResult = towerRunning ? await client.getSiteManager() : null;
-  const siteManager = siteManagerResult?.ok ? siteManagerResult.siteManager : null;
+  const machineManagerResult = towerRunning ? await client.getMachineManager() : null;
+  const siteManager = machineManagerResult?.ok ? machineManagerResult.siteManager : null;
 
   // Machine-readable mode (Spec 1057): gather workspace metadata when Tower is
   // up, then emit JSON and return before any human-facing output.
@@ -533,7 +533,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
         logger.kv('  Unregistered Shellpers', count > 0 ? chalk.yellow(String(count)) : String(count));
       }
     }
-    if (siteManager) renderSiteManagerUnderTower(siteManager);
+    if (siteManager) renderMachineManagerUnderTower(siteManager);
 
     showArtifactConfig(workspacePath);
 

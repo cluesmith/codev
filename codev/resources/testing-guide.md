@@ -23,7 +23,7 @@ port 4100. The Playwright suites in `packages/codev/src/agent-farm/__tests__/e2e
 
 ```bash
 # From packages/codev; TOWER_TEST_PORT is the throwaway Tower's port
-TOWER_TEST_PORT=14103 npx playwright test --config playwright.site-manager.config.ts spec-2045-site-view
+TOWER_TEST_PORT=14103 npx playwright test --config playwright.machine-manager.config.ts spec-2045-machine-view
 ```
 
 A Playwright Tower is not "under test" (`isUnderTest()` is false there), so every Tower webServer in

@@ -16,10 +16,10 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import type { AgentAddress, PeerStatement } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
-import { readMessagePayload, isSiteManagerWireAddress } from '../peer/contract.js';
+import { readMessagePayload, isMachineManagerWireAddress } from '../peer/contract.js';
 import { resolveGrantTargets } from '../peer/grants.js';
 import { createReceiver, type ReceiverDeps } from '../peer/receiver.js';
-import { Sender, siteManagerNotDeliverableMessage, type PeerSendRequest } from '../peer/sender.js';
+import { Sender, machineManagerNotDeliverableMessage, type PeerSendRequest } from '../peer/sender.js';
 import { setSwitch } from '../peer/switch.js';
 import type { VerifiedPeerRequest } from '../lib/tunnel-client.js';
 import { messagePayload } from './helpers/stand-in-relay.js';
@@ -78,13 +78,13 @@ describe('outbound: the sender', () => {
       outcome: 'refused',
       by: 'this-tower',
       reason: 'address',
-      message: siteManagerNotDeliverableMessage('devvm'),
+      message: machineManagerNotDeliverableMessage('devvm'),
       detail: null,
       retryAfterSec: null,
       messageId: null,
       peer: null,
     });
-    expect(siteManagerNotDeliverableMessage('devvm')).toBe(
+    expect(machineManagerNotDeliverableMessage('devvm')).toBe(
       'The Site Manager on devvm (afx://devvm/manager) cannot be reached from another Tower yet: ' +
         "mail between Towers reaches architects and builders only. This Tower's own Site Manager is `manager`.",
     );
@@ -123,9 +123,9 @@ describe('inbound: the payload and the receiver', () => {
   });
 
   it('only the bare Site Manager address is one: with a workspace or a name it is malformed', () => {
-    expect(isSiteManagerWireAddress({ kind: 'site-manager' })).toBe(true);
+    expect(isMachineManagerWireAddress({ kind: 'site-manager' })).toBe(true);
     for (const to of [{ kind: 'site-manager', workspace: 'codev' }, { kind: 'site-manager', name: 'manager' }, { kind: 'id', name: 'manager' }]) {
-      expect(isSiteManagerWireAddress(to), JSON.stringify(to)).toBe(false);
+      expect(isMachineManagerWireAddress(to), JSON.stringify(to)).toBe(false);
     }
     const withWorkspace = readMessagePayload(messagePayload({ sentAt: T0, to: { kind: 'site-manager', workspace: 'codev' }, body: 'hi' }), T0);
     expect(withWorkspace).toEqual({ ok: false, reason: 'malformed' });
