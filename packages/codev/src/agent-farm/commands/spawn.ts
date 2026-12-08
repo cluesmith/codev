@@ -61,6 +61,7 @@ import {
   slugify,
   findExistingIssueWorktree,
   issueDirName,
+  builderPromptPath,
   porchProjectName,
   validateResumeWorktree,
   createPtySession,
@@ -108,11 +109,20 @@ export function discoverResumeSession(
 }
 
 /**
- * Why a resume fetches the issue at all (#2101): only when no conversation can
- * be resumed, so the builder prompt is rebuilt from the protocol template, which
- * carries the issue. Completes "Failed to fetch issue #N, needed …".
+ * Whether this spawn writes the builder prompt, and so needs what the prompt is
+ * built from, the issue among it (#2101). A fresh spawn does. A resume launches
+ * from the prompt its spawn saved (#1267), whether it picks up the conversation
+ * or starts a fresh one; it rebuilds only when there is no conversation to pick
+ * up and no saved prompt to start from.
  */
-const PROMPT_REBUILD_NEED = 'to rebuild the builder prompt, since no conversation was found to resume';
+function writesBuilderPrompt(options: SpawnOptions, worktreePath: string, resume: unknown): boolean {
+  if (!options.resume) return true;
+  return !resume && !existsSync(builderPromptPath(worktreePath));
+}
+
+/** Why a resume fetches the issue at all (#2101). Completes "Failed to fetch issue #N, needed …". */
+const PROMPT_REBUILD_NEED =
+  'to rebuild the builder prompt: no conversation was found to resume, and the worktree has no saved .builder-prompt.txt';
 
 function logSpawnSuccess(label: string, terminalId: string, mode?: string): void {
   const client = getTowerClient();
@@ -426,14 +436,15 @@ async function spawnSpec(options: SpawnOptions, config: Config): Promise<void> {
 
   if (options.resume) validateResumeWorktree(worktreePath);
   const resume = discoverResumeSession(worktreePath, options.resume, getBuilderHarness(config.workspaceRoot));
+  const writesPrompt = writesBuilderPrompt(options, worktreePath, resume);
 
-  // Fetch forge issue context — not for a resumed conversation, which keeps the
-  // prompt it was spawned with and so needs nothing from the forge (#2101).
+  // Fetch forge issue context — only for a spawn that writes the prompt: a
+  // resume launches from its saved prompt and needs nothing from the forge (#2101).
   // When no spec file exists, this is fatal (we need a project name, and a
-  // resume without a conversation needs the issue to rebuild the prompt).
+  // resume with no saved prompt needs the issue to rebuild it).
   // When spec file exists, this is non-fatal (spec filename is the fallback).
   let forgeIssue: Awaited<ReturnType<typeof fetchIssueNonFatal>> = null;
-  if (!resume) {
+  if (writesPrompt) {
     if (!specFile && !resolverSpecName) {
       forgeIssue = await fetchGitHubIssue(issueNumber, {
         cwd: config.workspaceRoot, forgeConfig, neededFor: options.resume ? PROMPT_REBUILD_NEED : undefined,
@@ -444,8 +455,8 @@ async function spawnSpec(options: SpawnOptions, config: Config): Promise<void> {
   }
 
   // Derive specName for naming.
-  // Priority: GitHub issue title > porch project (resumed conversation) > resolver spec name > spec filename
-  const resumedName = resume ? porchProjectName(worktreePath, projectId) : null;
+  // Priority: GitHub issue title > porch project (resume) > resolver spec name > spec filename
+  const resumedName = options.resume ? porchProjectName(worktreePath, projectId) : null;
   let specName: string;
   if (forgeIssue) {
     specName = `${strippedId}-${slugify(forgeIssue.title)}`;
@@ -456,7 +467,7 @@ async function spawnSpec(options: SpawnOptions, config: Config): Promise<void> {
   } else if (specFile) {
     specName = basename(specFile, '.md');
   } else {
-    // Only a resumed conversation gets here: every other spawn without a spec fetched the issue.
+    // Only a resume gets here: every fresh spawn without a spec fetched the issue.
     specName = worktreeName;
   }
 
@@ -516,19 +527,20 @@ async function spawnSpec(options: SpawnOptions, config: Config): Promise<void> {
     templateContext.existing_branch = options.branch;
   }
 
-  const initialPrompt = buildPromptFromTemplate(config, protocol, templateContext);
-  const resumeNotice = options.resume ? `\n${buildResumeNotice(projectId)}\n` : '';
   const branchNotice = options.branch
     ? `\n## Existing Branch\nYou are continuing work on existing branch \`${options.branch}\`. This branch may have commits from another contributor. Review the existing commits before making changes.\n`
     : '';
-  const builderPrompt = `You are a Builder. Read codev/roles/builder.md for your full role definition.\n${resumeNotice}${branchNotice}\n${initialPrompt}`;
+  const builderPrompt = writesPrompt
+    ? `You are a Builder. Read codev/roles/builder.md for your full role definition.\n${branchNotice}\n${buildPromptFromTemplate(config, protocol, templateContext)}`
+    : null;
+  const resumeNotice = options.resume && !resume ? buildResumeNotice(projectId) : undefined;
 
   const role = options.noRole ? null : loadRolePrompt(config, 'builder');
   const commands = getResolvedCommands();
   const { terminalId } = await startBuilderSession(
     config, builderId, worktreePath, commands.builder,
     builderPrompt, role?.content ?? null, role?.source ?? null,
-    resume,
+    resume, resumeNotice,
   );
 
   upsertBuilder({
@@ -834,13 +846,13 @@ async function spawnIssueDrivenBuilder(
 
   if (options.resume) validateResumeWorktree(worktreePath);
   const resume = discoverResumeSession(worktreePath, options.resume, getBuilderHarness(config.workspaceRoot));
+  const writesPrompt = writesBuilderPrompt(options, worktreePath, resume);
 
-  // Fetch issue from GitHub — not for a resumed conversation, which keeps the
-  // prompt it was spawned with and so needs nothing from the forge (#2101). A
-  // resume without a conversation rebuilds the prompt, which needs the issue.
+  // Fetch issue from GitHub — only for a spawn that writes the prompt: a resume
+  // launches from its saved prompt and needs nothing from the forge (#2101).
   // Every fresh spawn fetches, so the fresh-spawn steps below assert `issue!`.
   let issue: ForgeIssue | null = null;
-  if (!resume) {
+  if (writesPrompt) {
     logger.info(`Fetching issue ${issueRef(issueNumber)}...`);
     issue = await fetchGitHubIssue(issueNumber, {
       cwd: config.workspaceRoot, forgeConfig, neededFor: options.resume ? PROMPT_REBUILD_NEED : undefined,
@@ -908,26 +920,25 @@ async function spawnIssueDrivenBuilder(
     project_id: porchProjectId,
     input_description: `work for issue ${issueRef(issueNumber)}`,
   };
-  // Absent only for a resumed conversation, which never writes the prompt (startBuilderSession).
-  if (issue) {
-    templateContext.issue = { number: issueNumber, title: issue.title, body: issue.body || '(No description provided)' };
-  }
   if (options.branch) {
     templateContext.existing_branch = options.branch;
   }
-  const prompt = buildPromptFromTemplate(config, protocol, templateContext);
-  const resumeNotice = options.resume ? `\n${buildResumeNotice(builderId)}\n` : '';
   const branchNotice = options.branch
     ? `\n## Existing Branch\nYou are continuing work on existing branch \`${options.branch}\`. This branch may have commits from another contributor. Review the existing commits before making changes.\n`
     : '';
-  const builderPrompt = `You are a Builder. Read codev/roles/builder.md for your full role definition.\n${resumeNotice}${branchNotice}\n${prompt}`;
+  let builderPrompt: string | null = null;
+  if (writesPrompt) {
+    templateContext.issue = { number: issueNumber, title: issue!.title, body: issue!.body || '(No description provided)' };
+    builderPrompt = `You are a Builder. Read codev/roles/builder.md for your full role definition.\n${branchNotice}\n${buildPromptFromTemplate(config, protocol, templateContext)}`;
+  }
+  const resumeNotice = options.resume && !resume ? buildResumeNotice(builderId) : undefined;
 
   const role = options.noRole ? null : loadRolePrompt(config, 'builder');
   const commands = getResolvedCommands();
   const { terminalId } = await startBuilderSession(
     config, builderId, worktreePath, commands.builder,
     builderPrompt, role?.content ?? null, role?.source ?? null,
-    resume,
+    resume, resumeNotice,
   );
 
   upsertBuilder({
