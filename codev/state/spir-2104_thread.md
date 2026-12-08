@@ -92,3 +92,41 @@
   has none), and `afx workspace remove` prints it only when non-zero. Phase 8's remove-a-copy test
   covers that printed line.
 - The worktree had no `node_modules`; ran `pnpm install --frozen-lockfile`.
+
+## Implement — Phase 2 `archive_format` (2026-12-08)
+
+- Context refreshed at the plan-phase boundary; resumed from `.builder-state.md`.
+- Dependency: **`tar-stream@^3.3.0`** in `packages/codev` (3.3.0 published 2026-11-23, the newest
+  3.x at least two weeks old). It ships its own types, so no local `.d.ts`. It pulls `streamx`,
+  `b4a`, `fast-fifo` and `bare-*` packages (Bare-runtime shims, unused on Node). Used only as a
+  header codec: Codev reads every source file and writes every extracted file itself.
+- Library in `agent-farm/lib/workspace-archive/`: `manifest.ts` (type, `parseManifest`),
+  `entries.ts` (new, not in the plan's file list: the per-entry rules, `ArchiveRefusal` and the
+  part checksum, shared by the writer and both reader passes so they cannot drift), `writer.ts`,
+  `reader.ts`, `exclusions.ts`, `jsonl.ts`.
+- Format decisions a later phase relies on:
+  - Part checksum = sha256 of `JSON.stringify([[name, type, size, sha256], …])` in archive order;
+    a folder's sha256 is of nothing, a symlink's is of its target. `uncompressedBytes` = every
+    entry's size except `manifest.json`'s (`rows.json` counts).
+  - No root entries: names are `workspace/<rel>` and `conversations/claude/<folder>/…`.
+  - Conversations carry files and folders only; the writer refuses a symlink there, so Phase 3's
+    selection must skip symlinks inside `~/.claude/projects/<folder>`.
+  - Modes travel as `& 0o777` (no set-id or sticky bits); uid/gid 0 and no user names in headers.
+  - Names over 100 bytes, or non-ASCII, get pax headers.
+- `extractPart(part, destRoot, { claimed })`: writes only into folders it creates or that the
+  caller claimed (Phase 6 passes the conversation folders it claimed by exclusive mkdir). A folder
+  that already exists, even when the archive only implies it as a parent, is a refusal (the #1145
+  class). Returns `archiveSha256`, and refuses if the file's bytes differ from validation's even
+  when every entry matches.
+- Validation reports a manifest of another format or format version ahead of any entry problem,
+  so a future layout gets the "made by Codev X" message rather than "outside the roots".
+- Small source files (≤ 8 MiB) are read whole and travel as read, so a file rewritten in place
+  during export still makes a consistent archive. A larger file that shrinks while streaming
+  fails the writer (`FileShrankError`, naming the file); the export then aborts and re-runs.
+- Found while testing: Node's `createReadStream`/`createWriteStream` close a caller's fd on
+  `destroy()` even with `autoClose: false`. Both passes and the writer use small fd-owned streams
+  instead, which never close the descriptor.
+- Tests: `spec-2104-archive.test.ts` (round trip, `tar -tzf`, every crafted refusal, extraction
+  re-validation, written-bytes checksums, jsonl, 0600/no-overwrite, entry-rule table, writer
+  misuse) and `spec-2104-exclusions.test.ts`. 110 tests. The archive file skips on Windows
+  (export and import refuse there).
