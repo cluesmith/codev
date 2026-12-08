@@ -41,6 +41,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 import { processes } from '../lib/platform/processes.js';
 import { posixProcesses, readProcCwds, readProcStartTime } from '../lib/platform/posix/processes.js';
 import { windowsProcesses } from '../lib/platform/windows/processes.js';
+import { PID_REUSE_TOLERANCE_MS } from '../terminal/pid-reuse.js';
 import { useHostPlatform } from './helpers/host-platform.js';
 
 beforeEach(() => {
@@ -349,6 +350,17 @@ describe('Spec 1448 — working directories', () => {
       await expect(readProcStartTime(420, root)).resolves.toBeNull();
       write('420/stat', '420 (short) S 1 420');
       await expect(readProcStartTime(420, root)).resolves.toBeNull();
+    });
+  });
+
+  // The real kernel files: this process's start, read as the reconnect gate reads a shellper's, is
+  // within the gate's tolerance of the start Node itself knows (a shellper records `Date.now()`).
+  describe.runIf(process.platform === 'linux')('Linux: a process start time on the real /proc (Issue #2109)', () => {
+    it('this process\'s start time is within the reconnect tolerance of Date.now() - uptime', async () => {
+      const read = await readProcStartTime(process.pid);
+      expect(read).not.toBeNull();
+      const known = Date.now() - process.uptime() * 1000;
+      expect(Math.abs(read! - known)).toBeLessThan(PID_REUSE_TOLERANCE_MS);
     });
   });
 });
