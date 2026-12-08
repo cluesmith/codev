@@ -1,7 +1,7 @@
 id: '2113'
 title: tower-opt-in-reporting-of-the-
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T04:14:42.359Z'
-updated_at: '2026-12-08T11:19:13.707Z'
+updated_at: '2026-12-08T11:19:19.622Z'
 pr_history:
   - phase: pr
     pr_number: 2115
