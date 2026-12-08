@@ -68,6 +68,12 @@ export interface Manifest {
   harnessVersions: { claude: string | null };
   includesEnv: boolean;
   trust: TrustEntry[];
+  /**
+   * Why the source's Claude Code state file was not read (missing, unreadable or malformed), so
+   * `trust` is empty for that reason; null when it was read, and `trust` holds what it said.
+   * Import uses it to say which.
+   */
+  trustNotRead: string | null;
   /** The sum of the sizes of every entry except `manifest.json` itself. */
   uncompressedBytes: number;
   checksums: ManifestChecksums;
@@ -176,7 +182,7 @@ function checksum(value: Json, path: string): string {
 
 const TOP_LEVEL_KEYS = [
   'format', 'formatVersion', 'codevVersion', 'exportedAt', 'platform', 'workspacePath',
-  'workspaceName', 'source', 'harnessVersions', 'includesEnv', 'trust', 'uncompressedBytes',
+  'workspaceName', 'source', 'harnessVersions', 'includesEnv', 'trust', 'trustNotRead', 'uncompressedBytes',
   'checksums', 'excluded', 'conversations', 'agents',
 ] as const;
 
@@ -217,6 +223,18 @@ export function parseManifest(text: string): Manifest {
   const harnessVersions = exactObject(top.harnessVersions, 'harnessVersions', ['claude']);
   const checksums = exactObject(top.checksums, 'checksums', ['rows.json', 'workspace', 'conversations']);
   const excluded = exactObject(top.excluded, 'excluded', ['credentialFiles', 'envFiles', 'folders', 'special']);
+  const trust = list(top.trust, 'trust', (v, p) => {
+    const t = exactObject(v, p, ['harness', 'path', 'trusted']);
+    return {
+      harness: oneOf(t.harness, `${p}.harness`, ['claude'] as const),
+      path: absolutePosixPath(t.path, `${p}.path`),
+      trusted: bool(t.trusted, `${p}.trusted`),
+    };
+  });
+  const trustNotRead = strOrNull(top.trustNotRead, 'trustNotRead');
+  if (trustNotRead !== null && trust.length > 0) {
+    throw fieldError('trustNotRead', 'says the source\'s Claude Code state was not read, yet "trust" lists what it said');
+  }
 
   return {
     format: FORMAT,
@@ -233,14 +251,8 @@ export function parseManifest(text: string): Manifest {
     },
     harnessVersions: { claude: strOrNull(harnessVersions.claude, 'harnessVersions.claude') },
     includesEnv: bool(top.includesEnv, 'includesEnv'),
-    trust: list(top.trust, 'trust', (v, p) => {
-      const t = exactObject(v, p, ['harness', 'path', 'trusted']);
-      return {
-        harness: oneOf(t.harness, `${p}.harness`, ['claude'] as const),
-        path: absolutePosixPath(t.path, `${p}.path`),
-        trusted: bool(t.trusted, `${p}.trusted`),
-      };
-    }),
+    trust,
+    trustNotRead,
     uncompressedBytes: count(top.uncompressedBytes, 'uncompressedBytes'),
     checksums: {
       'rows.json': checksum(checksums['rows.json'], 'checksums.rows.json'),

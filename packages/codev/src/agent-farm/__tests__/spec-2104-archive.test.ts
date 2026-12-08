@@ -40,6 +40,7 @@ const FIELDS: ManifestFields = {
   harnessVersions: { claude: '2.1.0' },
   includesEnv: false,
   trust: [{ harness: 'claude', path: '/x/ws', trusted: true }],
+  trustNotRead: null,
   excluded: {
     credentialFiles: ['secrets/id_rsa'],
     envFiles: ['.env'],
@@ -832,6 +833,16 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 workspace archive', () 
 
     it('accepts the spec shape', () => {
       expect(parseManifest(JSON.stringify(valid()))).toEqual(valid());
+    });
+
+    it('records why the trust list is empty, and refuses a reason beside entries or of another type (B2)', () => {
+      const notRead = { ...valid(), trust: [], trustNotRead: '/home/u/.claude.json is not valid JSON' };
+      expect(parseManifest(JSON.stringify(notRead))).toEqual(notRead);
+      expect(() => parseManifest(JSON.stringify({ ...valid(), trustNotRead: 'not read' })))
+        .toThrow('field "trustNotRead" says the source\'s Claude Code state was not read, yet "trust" lists what it said');
+      expect(() => parseManifest(JSON.stringify({ ...valid(), trust: [], trustNotRead: 7 }))).toThrow('field "trustNotRead"');
+      const { trustNotRead: _omitted, ...without } = valid();
+      expect(() => parseManifest(JSON.stringify(without))).toThrow('is missing field "trustNotRead"');
     });
 
     it('refuses an unknown field at any depth, a wrong type and another format', () => {

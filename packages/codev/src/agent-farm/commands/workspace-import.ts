@@ -441,6 +441,20 @@ function notCarriedLines(plan: Plan): string[] {
   return lines.length > 0 ? ['Not carried:', ...lines] : [];
 }
 
+/** What travelled of the source's trust decisions (F2), and when nothing did, why (B2). */
+function trustLines(plan: Plan): string[] {
+  const notRead = plan.validated.manifest.trustNotRead;
+  if (plan.trustOffer.length > 0) {
+    return [`Trust: the source's Claude Code had trusted ${plan.trustOffer.join(', ')}. `
+      + 'The offer to re-apply that here is kept for `afx workspace start`, run in your terminal.'];
+  }
+  if (notRead !== null) {
+    return [`Trust: no trust decision travelled: the source's Claude Code state was not read at export (${notRead}). `
+      + 'Claude Code will ask about each folder here.'];
+  }
+  return ["Trust: no trust decision travelled: the source's Claude Code state was read, and it had trusted none of these paths."];
+}
+
 function screenLines(prediction: FirstRunPrediction): string[] {
   const lines: string[] = [];
   for (const screen of prediction.screens) {
@@ -690,12 +704,7 @@ async function report(
   const agentCommands = [...(plan.rows?.architect.map((a) => a.cmd) ?? []), ...(commands ? [commands.architect, commands.builder] : [])];
   for (const line of screenLines(predictFirstRunScreens(homeDir, plan.knownPaths, agentCommands))) print(line);
 
-  if (plan.trustOffer.length > 0) {
-    print(`Trust: the source's Claude Code had trusted ${plan.trustOffer.join(', ')}. `
-      + 'The offer to re-apply that here is kept for `afx workspace start`, run in your terminal.');
-  } else {
-    print('Trust: no Claude Code trust decision travelled with the archive.');
-  }
+  for (const line of trustLines(plan)) print(line);
 
   print(`Next: start its architects with \`afx workspace start\`, run in ${plan.workspacePath}.`);
   if (plan.rows !== null && plan.rows.builders.length > 0) {

@@ -425,3 +425,10 @@ addition the architect asked for, to be listed in the PR.
   3.3.3 (v18), 3.3.8 (v19) and 4.0.0 (v24), generated from each tag's GLOBAL_SCHEMA and kept as
   SQL text beside the existing v20 fixture. Tests prove the database file's bytes and its folder
   listing are unchanged and `_migrations` still says the old version.
+- B2 (asked if cheap; built): the manifest gains `trustNotRead` (why the source's
+  `.claude.json` was not read, or null when it was); the parser refuses a reason beside trust
+  entries. Import says which applies when nothing travelled: not read (with the reason) or read
+  with none trusted. The ENOENT reason is now worded for either machine ("Claude Code had not
+  run under that home"), since it travels.
+- C5 (streaming): not in this project; a follow-up issue. C6 (top-up): stays with #2106, no
+  --replace.

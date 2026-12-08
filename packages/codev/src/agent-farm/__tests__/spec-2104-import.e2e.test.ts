@@ -39,7 +39,7 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import on a scratch Tower', 
     const fields: ManifestFields = {
       codevVersion: '4.0.0-test', exportedAt: EXPORTED_AT, platform: 'linux', workspacePath: ws, workspaceName: 'repo',
       source: { towerId: null, towerSlug: 'far', hostname: 'far.example.invalid' }, harnessVersions: { claude: '2.1.400' },
-      includesEnv: false, trust: [{ harness: 'claude', path: ws, trusted: true }],
+      includesEnv: false, trust: [{ harness: 'claude', path: ws, trusted: true }], trustNotRead: null,
       excluded: { credentialFiles: [], envFiles: [], folders: [], special: [] },
       conversations: [{ harness: 'claude', folder: encodeClaudeProjectDir(ws), cwd: ws, sessions: 1 }],
       agents: [{ kind: 'architect', id: 'main', harness: 'claude', carried: true, sessions: 1, reason: null }],

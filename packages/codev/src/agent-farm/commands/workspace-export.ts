@@ -601,6 +601,7 @@ export async function workspaceExport(options: WorkspaceExportOptions, deps: Wor
       harnessVersions: { claude: claudeVersion },
       includesEnv: includeEnv,
       trust: trust.flags.map((f) => ({ harness: 'claude' as const, path: f.path, trusted: f.trusted })),
+      trustNotRead: trust.reason,
       excluded: {
         credentialFiles: walk.credentialFiles.map((c) => c.path),
         envFiles: walk.envFiles.filter((e) => !e.included).map((e) => e.path),

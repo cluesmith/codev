@@ -341,6 +341,9 @@ completed at spec-approval from the owner's rulings.
     `projects["<path>"].hasTrustDialogAccepted` in the source's `~/.claude.json`. It reads no other
     key of that file and writes the result to the manifest's `trust` list. A missing, unreadable or
     malformed file, or a path with no entry, records nothing for that path, and the output says so.
+    The manifest's `trustNotRead` records why the file was not read (null when it was), so import
+    says which applies when nothing travelled: not read, and why, or read with none trusted
+    *(added at the architect's request, 2026-12-08)*.
   - **Import validates the list** like the rows (I2a): each entry names Claude Code, a known path of
     this archive (the workspace path, or a directory under its `.builders/` that the archive's folder
     holds as a git worktree), appears once, and holds a boolean. Any other entry refuses the whole
@@ -555,6 +558,7 @@ conversations/claude/<folder>/… Claude Code project folders, by their folder n
   "harnessVersions": { "claude": "2.1.339 | null" },
   "includesEnv": false,
   "trust": [{ "harness": "claude", "path": "/abs/path/to/workspace", "trusted": true }],
+  "trustNotRead": "… | null",
   "uncompressedBytes": 123456789,
   "checksums": { "rows.json": "sha256:…", "workspace": "sha256:…", "conversations": "sha256:…" },
   "excluded": { "credentialFiles": ["rel/path"], "envFiles": ["rel/path"], "folders": [{"path": "rel", "bytes": 0}], "special": ["rel/path"] },

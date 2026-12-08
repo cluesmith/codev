@@ -516,6 +516,7 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       expect(m.harnessVersions).toEqual({ claude: '2.1.400' });
       expect(m.exportedAt).toBe(NOW.toISOString());
       expect(m.trust).toEqual([{ harness: 'claude', path: f.ws, trusted: true }]);
+      expect(m.trustNotRead).toBeNull();
       expect(m.agents.map((a) => [a.kind, a.id, a.carried])).toEqual([['architect', 'main', true], ['builder', 'spir-7', true]]);
       expect(m.conversations).toEqual(expect.arrayContaining([
         { harness: 'claude', folder: encodeClaudeProjectDir(f.ws), cwd: f.ws, sessions: 1 },
@@ -569,6 +570,16 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       expect(lines.some((l) => l.includes('which does not travel'))).toBe(false);
       const rows = (await validated(f.out)).rows as { builders: { spawned_by_architect: string | null }[] };
       expect(rows.builders[0].spawned_by_architect).toBe('main');
+    });
+
+    it("records in the manifest why nothing about trust travelled when Claude Code's state cannot be read (B2)", async () => {
+      seed();
+      writeFileSync(join(f.home, '.claude.json'), 'not json');
+      const { lines, result } = await run();
+      const reason = `${join(f.home, '.claude.json')} is not valid JSON`;
+      expect(lines).toContain(`Trust: nothing recorded, because ${reason}`);
+      expect(result.manifest.trust).toEqual([]);
+      expect(result.manifest.trustNotRead).toBe(reason);
     });
 
     it('reports a source not connected to Codev Cloud by hostname alone', async () => {

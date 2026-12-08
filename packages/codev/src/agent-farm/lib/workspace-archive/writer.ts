@@ -343,6 +343,7 @@ class Writer implements ArchiveWriter {
         harnessVersions: fields.harnessVersions,
         includesEnv: fields.includesEnv,
         trust: fields.trust,
+        trustNotRead: fields.trustNotRead,
         uncompressedBytes: this.uncompressedBytes,
         checksums: {
           'rows.json': `sha256:${this.rowsSha256}`,

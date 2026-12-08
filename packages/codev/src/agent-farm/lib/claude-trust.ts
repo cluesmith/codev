@@ -41,7 +41,8 @@ export function readTrustFlags(home: string, paths: readonly string[]): TrustFla
     raw = readFileSync(file, 'utf-8');
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') return none(`${file} does not exist (Claude Code has not run on this machine)`);
+    // Worded for either machine: the reason travels in the manifest (`trustNotRead`).
+    if (code === 'ENOENT') return none(`${file} does not exist (Claude Code had not run under that home)`);
     return none(`${file} could not be read (${code ?? 'unknown error'})`);
   }
 

@@ -235,6 +235,22 @@ function expectNothingWritten(): void {
   for (const table of ['known_workspaces', 'architect', 'builders', 'cron_tasks', 'workspace_imports', 'mailbox']) expect(rowCount(table)).toBe(0);
 }
 
+/** An archive whose workspace is at `workspacePath`, with no agents and no conversations. */
+async function craftAt(workspacePath: string, fields: Partial<ManifestFields> = {}): Promise<string> {
+  const archive = join(w.root, 'crafted.tar.gz');
+  const name = basename(workspacePath);
+  await craftArchive(archive, [{ name: 'workspace/a.txt', body: 'a' }], {
+    fields: {
+      codevVersion: '4.0.0-test', exportedAt: NOW.toISOString(), platform: 'linux', workspacePath, workspaceName: name,
+      source: { towerId: null, towerSlug: null, hostname: 'source-host' }, harnessVersions: { claude: null }, includesEnv: false,
+      trust: [], trustNotRead: null, excluded: { credentialFiles: [], envFiles: [], folders: [], special: [] }, conversations: [], agents: [],
+      ...fields,
+    },
+    rows: { known_workspaces: { workspace_path: workspacePath, name, address_name: null }, architect: [], builders: [], cron_tasks: [] },
+  });
+  return archive;
+}
+
 describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
   // ==========================================================================
   // Success (I5, I7)
@@ -307,6 +323,19 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
     });
   });
 
+  describe('B2: why no trust decision travelled', () => {
+    it("says the source's Claude Code state was not read, and why", async () => {
+      await run({ archive: await craftAt(w.ws, { trustNotRead: '/home/u/.claude.json is not valid JSON' }) });
+      expect(lines).toContain("Trust: no trust decision travelled: the source's Claude Code state was not read at export "
+        + '(/home/u/.claude.json is not valid JSON). Claude Code will ask about each folder here.');
+    });
+
+    it("says the source's state was read and trusted none of these paths", async () => {
+      await run({ archive: await craftAt(w.ws, { trust: [{ harness: 'claude', path: w.ws, trusted: false }] }) });
+      expect(lines).toContain("Trust: no trust decision travelled: the source's Claude Code state was read, and it had trusted none of these paths.");
+    });
+  });
+
   describe('what the output cannot tell (a failed read is said, never taken as "none")', () => {
     it("says it could not tell the screens when this machine's .claude.json is not valid JSON", async () => {
       write(join(home, '.claude.json'), '{ not json');
@@ -373,7 +402,7 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
     const fields = (): ManifestFields => ({
       codevVersion: '4.0.0-test', exportedAt: NOW.toISOString(), platform: 'linux', workspacePath: w.ws, workspaceName: 'myrepo',
       source: { towerId: null, towerSlug: null, hostname: 'source-host' }, harnessVersions: { claude: null }, includesEnv: false,
-      trust: [], excluded: { credentialFiles: [], envFiles: [], folders: [], special: [] }, conversations: [], agents: [],
+      trust: [], trustNotRead: null, excluded: { credentialFiles: [], envFiles: [], folders: [], special: [] }, conversations: [], agents: [],
     });
     const rows = () => ({ known_workspaces: { workspace_path: w.ws, name: 'myrepo', address_name: null }, architect: [], builders: [], cron_tasks: [] });
     const base: CraftEntry[] = [{ name: 'workspace/a.txt', body: 'a' }];
@@ -469,21 +498,6 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
 
   describe('I3a: an archive may not put its workspace where sign-ins and machine state live', () => {
     const WHY = 'an archive may not choose to put a workspace where sign-ins, settings and machine state live';
-
-    /** An archive whose workspace is at `workspacePath`, with no agents and no conversations. */
-    async function craftAt(workspacePath: string): Promise<string> {
-      const archive = join(w.root, 'crafted.tar.gz');
-      const name = basename(workspacePath);
-      await craftArchive(archive, [{ name: 'workspace/a.txt', body: 'a' }], {
-        fields: {
-          codevVersion: '4.0.0-test', exportedAt: NOW.toISOString(), platform: 'linux', workspacePath, workspaceName: name,
-          source: { towerId: null, towerSlug: null, hostname: 'source-host' }, harnessVersions: { claude: null }, includesEnv: false,
-          trust: [], excluded: { credentialFiles: [], envFiles: [], folders: [], special: [] }, conversations: [], agents: [],
-        },
-        rows: { known_workspaces: { workspace_path: workspacePath, name, address_name: null }, architect: [], builders: [], cron_tasks: [] },
-      });
-      return archive;
-    }
 
     /** Refused with exactly `refusals`, Tower asked only as a dry run, and nothing at `target` or in the database. */
     async function expectRefusedBeforeWriting(promise: Promise<unknown>, target: string, refusals: string[]): Promise<void> {
