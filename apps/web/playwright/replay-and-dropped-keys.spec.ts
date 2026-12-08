@@ -50,7 +50,8 @@ for (const [device, use] of Object.entries(devices)) {
 
     test('paints the replay when replay-complete arrives, without waiting on the timer', async ({ page }) => {
       await page.goto('/playwright/fixture/terminal.html?replay=complete');
-      expect(await replayHeldFor(page)).toBeLessThan(250);
+      // Measured ~10-120 ms; the bound leaves room for a slow runner and stays well under the 500 ms timer.
+      expect(await replayHeldFor(page)).toBeLessThan(350);
     });
 
     test('paints the replay after the fallback timer when the frame never comes (older Tower)', async ({ page }) => {

@@ -534,6 +534,10 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           const filtered = filterDA(rc.initialBuffer);
           rc.initialBuffer = '';
           if (filtered) {
+            // Measure the container now: replay-complete can arrive before the
+            // mount's settling refit has run (Issue #2119), and the replay must
+            // be written at the settled width.
+            scrollCtrl.safeFit();
             // Begin replay: suppresses fit during the large write (Bugfix #625).
             scrollCtrl.beginReplay();
             term.write(filtered, () => {

@@ -49,7 +49,9 @@ export function terminalWsProtocols(authKey: string | null | undefined): string[
  * `replay-complete` (Issue #2119): sent once per connection, after the attach replay (the
  * screen snapshot, or the ring lines on a resume), even when that replay is empty. A client
  * holds the replay until it arrives and paints it in one piece. A client of an older Tower
- * never receives it, so it keeps a fallback timer.
+ * never receives it, so it keeps a fallback timer. `pause`/`resume` stay what they were
+ * (#1047): the backpressure bracket around a non-empty replay, never sent for an empty one,
+ * so they cannot mark the replay's end. New clients key off `replay-complete`.
  */
 export interface ControlMessage {
   type: 'resize' | 'ping' | 'pong' | 'pause' | 'resume' | 'error' | 'seq' | 'replay-complete';

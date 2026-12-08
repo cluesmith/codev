@@ -101,6 +101,15 @@ import { Terminal } from '../src/components/Terminal.js';
 const REPLAY = 'line 1\r\nline 2\r\n$ ';
 const written = () => term.write.mock.calls.map((call) => call[0] as string);
 
+/**
+ * Resize control frames a socket has sent. A flush ends with one; a second
+ * flush would send another (an extra SIGWINCH) even with nothing left to write.
+ */
+const resizesSent = (ws: MockWs) => ws.send.mock.calls
+  .map((call) => new Uint8Array(call[0] as ArrayBuffer))
+  .filter((bytes) => bytes[0] === 0x00)
+  .filter((bytes) => JSON.parse(new TextDecoder().decode(bytes.subarray(1))).type === 'resize').length;
+
 /** Mount, connect, and come back from one dropped connection; returns the new socket. */
 function reconnected(): MockWs {
   const first = wsInstances[0];
@@ -128,10 +137,12 @@ describe('Terminal paints the replay on replay-complete (Issue #2119)', () => {
   it('paints an open as soon as the frame arrives, without waiting on the timer', () => {
     act(() => { wsInstances[0].open(); wsInstances[0].replay(REPLAY, { replayComplete: true }); });
     expect(written()).toEqual([REPLAY]);
+    const resizes = resizesSent(wsInstances[0]);
 
-    // The fallback timer is cancelled: nothing is written twice.
+    // The fallback timer is cancelled: no second flush, so nothing written or resized again.
     act(() => { vi.advanceTimersByTime(1000); });
     expect(written()).toEqual([REPLAY]);
+    expect(resizesSent(wsInstances[0])).toBe(resizes);
   });
 
   it('writes live output straight through once an empty replay has completed', () => {
@@ -172,7 +183,9 @@ describe('Terminal paints the replay on replay-complete (Issue #2119)', () => {
     act(() => { wsInstances[0].open(); wsInstances[0].replay(REPLAY, { replayComplete: false }); });
     act(() => { vi.advanceTimersByTime(500); });
     act(() => { wsInstances[0].output('live'); });
+    const resizes = resizesSent(wsInstances[0]);
     act(() => { wsInstances[0].onmessage?.({ data: controlFrame('replay-complete') }); });
     expect(written()).toEqual([REPLAY, 'live']);
+    expect(resizesSent(wsInstances[0])).toBe(resizes);
   });
 });
