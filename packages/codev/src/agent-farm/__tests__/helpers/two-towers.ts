@@ -46,9 +46,9 @@ import {
   createIsolatedAgentFarmDir,
   encodeWorkspacePath,
   isPortListening,
-  endSiteManagerShellper,
+  endMachineManagerShellper,
   pidsNamingSocketDir,
-  siteManagerShellperPid,
+  machineManagerShellperPid,
   removeIsolatedAgentFarmDir,
   startTower,
   waitFor,
@@ -84,10 +84,10 @@ export class HarnessTower {
   /** Workspaces activated here, deactivated at teardown (which is what ends their shellpers). */
   readonly workspaces: string[] = [];
   /**
-   * Spec 2041: the stub command this Tower runs as its Site Manager, given by `startTwoTowers`;
+   * Spec 2041: the stub command this Tower runs as its Machine Manager, given by `startTwoTowers`;
    * null (the default) runs none. Teardown ends its shellper, which no deactivation reaches.
    */
-  siteManagerCommand: string | null = null;
+  machineManagerCommand: string | null = null;
   /** Spec 2041: more environment for this Tower's process, given by `startTwoTowers` (`env`). */
   env: Record<string, string> = {};
 
@@ -122,9 +122,9 @@ export class HarnessTower {
       SHELLPER_SOCKET_DIR: this.socketDir,
       HOME: this.home,
       AF_TEST_PEER_BACKOFF_MS: String(HARNESS_PEER_BACKOFF_MS),
-      // Spec 2041: `startTower` keeps the Site Manager off; a stub turns it on here.
-      ...(this.siteManagerCommand
-        ? { CODEV_TOWER_SITE_MANAGER: '', CODEV_TOWER_SITE_MANAGER_COMMAND: this.siteManagerCommand }
+      // Spec 2041: `startTower` keeps the Machine Manager off; a stub turns it on here.
+      ...(this.machineManagerCommand
+        ? { CODEV_TOWER_MACHINE_MANAGER: '', CODEV_TOWER_MACHINE_MANAGER_COMMAND: this.machineManagerCommand }
         : {}),
       ...this.env,
     };
@@ -371,8 +371,8 @@ export interface TwoTowersOptions {
   slugs?: [string, string];
   /** The two Towers' ports. Default: two the OS gives as free (`freeLoopbackPorts`). */
   ports?: [number, number];
-  /** Spec 2041: a stub command to run as a Tower's Site Manager. Default: neither runs one. */
-  siteManager?: { a?: string; b?: string };
+  /** Spec 2041: a stub command to run as a Tower's Machine Manager. Default: neither runs one. */
+  machineManager?: { a?: string; b?: string };
   /** Spec 2041: more environment for a Tower's process, on every start (a test-only knob). */
   env?: { a?: Record<string, string>; b?: Record<string, string> };
 }
@@ -472,8 +472,8 @@ export async function startTwoTowers(options: TwoTowersOptions = {}): Promise<Tw
   let stopped: Promise<TeardownReport> | null = null;
   const stop = (): Promise<TeardownReport> => (stopped ??= teardown(relay, [a, b], dirs));
 
-  a.siteManagerCommand = options.siteManager?.a ?? null;
-  b.siteManagerCommand = options.siteManager?.b ?? null;
+  a.machineManagerCommand = options.machineManager?.a ?? null;
+  b.machineManagerCommand = options.machineManager?.b ?? null;
   a.env = options.env?.a ?? {};
   b.env = options.env?.b ?? {};
 
@@ -497,11 +497,11 @@ async function teardown(relay: StandInRelay, towers: HarnessTower[], dirs: strin
     if (tower.handle) {
       for (const workspacePath of [...tower.workspaces]) await tower.deactivate(workspacePath).catch(() => {});
     }
-    // Spec 2041: no deactivation ends the Site Manager's shellper; read its pid while the
+    // Spec 2041: no deactivation ends the Machine Manager's shellper; read its pid while the
     // database exists, and end it once Tower (which would restart it) has stopped.
-    const siteManagerPid = tower.siteManagerCommand ? siteManagerShellperPid(tower.dbPath) : null;
+    const machineManagerPid = tower.machineManagerCommand ? machineManagerShellperPid(tower.dbPath) : null;
     await tower.stop();
-    await endSiteManagerShellper(siteManagerPid, tower.socketDir);
+    await endMachineManagerShellper(machineManagerPid, tower.socketDir);
     removeIsolatedAgentFarmDir(tower.agentFarmDir);
   }
   await relay.stop();
@@ -556,8 +556,8 @@ export function dbModuleFor(actual: typeof DbModule): typeof DbModule {
 export interface CliAgent {
   cwd: string;
   architect?: string;
-  /** Spec 2041: the command runs in the Site Manager's terminal, which Tower marks so. */
-  siteManager?: boolean;
+  /** Spec 2041: the command runs in the Machine Manager's terminal, which Tower marks so. */
+  machineManager?: boolean;
 }
 
 export interface CliRun {
@@ -598,7 +598,7 @@ async function runCliNow(tower: HarnessTower, agent: CliAgent, command: () => Pr
   cliTarget.dbPath = tower.dbPath;
   const cwd = process.cwd();
   const architectName = process.env.CODEV_ARCHITECT_NAME;
-  const siteManagerFlag = process.env.CODEV_SITE_MANAGER;
+  const machineManagerFlag = process.env.CODEV_MACHINE_MANAGER;
   const out: CliRun = { exitCode: null, result: undefined, stdout: [], stderr: [] };
   const log = vi.spyOn(console, 'log').mockImplementation((...args) => void out.stdout.push(printed(args)));
   const error = vi.spyOn(console, 'error').mockImplementation((...args) => void out.stderr.push(printed(args)));
@@ -613,8 +613,8 @@ async function runCliNow(tower: HarnessTower, agent: CliAgent, command: () => Pr
     process.chdir(agent.cwd);
     if (agent.architect === undefined) delete process.env.CODEV_ARCHITECT_NAME;
     else process.env.CODEV_ARCHITECT_NAME = agent.architect;
-    if (agent.siteManager === true) process.env.CODEV_SITE_MANAGER = '1';
-    else delete process.env.CODEV_SITE_MANAGER;
+    if (agent.machineManager === true) process.env.CODEV_MACHINE_MANAGER = '1';
+    else delete process.env.CODEV_MACHINE_MANAGER;
     out.result = await command();
   } catch (err) {
     if (!(err instanceof Exit)) throw err;
@@ -623,8 +623,8 @@ async function runCliNow(tower: HarnessTower, agent: CliAgent, command: () => Pr
     process.chdir(cwd);
     if (architectName === undefined) delete process.env.CODEV_ARCHITECT_NAME;
     else process.env.CODEV_ARCHITECT_NAME = architectName;
-    if (siteManagerFlag === undefined) delete process.env.CODEV_SITE_MANAGER;
-    else process.env.CODEV_SITE_MANAGER = siteManagerFlag;
+    if (machineManagerFlag === undefined) delete process.env.CODEV_MACHINE_MANAGER;
+    else process.env.CODEV_MACHINE_MANAGER = machineManagerFlag;
     log.mockRestore();
     error.mockRestore();
     write.mockRestore();

@@ -4,7 +4,7 @@
  * Defines the schema for both local state (state.db) and global registry (global.db)
  */
 
-import { SITE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
+import { MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 
 /**
  * Legacy local state schema (the retired per-workspace state.db).
@@ -249,16 +249,17 @@ CREATE INDEX IF NOT EXISTS idx_peer_records_peer ON peer_records(peer_tower_id, 
 
 /**
  * Spec 2041: the columns of `terminal_sessions` and `mailbox`, shared by GLOBAL_SCHEMA and
- * migration v22's table rebuilds, so a fresh install and an upgraded one cannot diverge.
- * A NULL `workspace_path` is machine scope: the row belongs to the site, not to a workspace.
- * The table CHECKs tie machine scope to the Site Manager, so a NULL row can never be
+ * migration v22's table rebuilds (and v25's of `terminal_sessions`, Issue #2126), so a fresh install
+ * and an upgraded one cannot diverge.
+ * A NULL `workspace_path` is machine scope: the row belongs to the machine, not to a workspace.
+ * The table CHECKs tie machine scope to the Machine Manager, so a NULL row can never be
  * anything else.
  */
 export const TERMINAL_SESSIONS_COLUMNS = `
   id TEXT PRIMARY KEY,                    -- terminal UUID from PtyManager
   workspace_path TEXT,                    -- workspace this terminal belongs to; NULL = machine scope (Spec 2041)
-  type TEXT NOT NULL                      -- 'architect', 'builder', 'shell', 'site-manager'
-    CHECK(type IN ('architect', 'builder', 'shell', 'site-manager')),
+  type TEXT NOT NULL                      -- 'architect', 'builder', 'shell', 'machine-manager'
+    CHECK(type IN ('architect', 'builder', 'shell', 'machine-manager')),
   role_id TEXT,                           -- builder ID or shell ID (null for architect)
   pid INTEGER,                            -- process ID of the terminal
   shellper_socket TEXT,                   -- Unix socket path for shellper process
@@ -270,24 +271,24 @@ export const TERMINAL_SESSIONS_COLUMNS = `
   shellper_session_id TEXT,               -- id the shellper was created with (Spec 1658)
   shellper_secret TEXT,                   -- per-session pipe secret; Windows only, else NULL (Spec 1658)
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  -- Spec 2041: the Site Manager is the only machine-scope terminal, and it is always one.
-  CHECK ((type = 'site-manager') = (workspace_path IS NULL))
+  -- Spec 2041: the Machine Manager is the only machine-scope terminal, and it is always one.
+  CHECK ((type = 'machine-manager') = (workspace_path IS NULL))
 `;
 
-/** The indexes on `terminal_sessions`, created by GLOBAL_SCHEMA and again after v22's rebuild. */
+/** The indexes on `terminal_sessions`, created by GLOBAL_SCHEMA and again after v22's and v25's rebuilds. */
 export const TERMINAL_SESSIONS_INDEXES = `
 CREATE INDEX IF NOT EXISTS idx_terminal_sessions_workspace ON terminal_sessions(workspace_path);
 CREATE INDEX IF NOT EXISTS idx_terminal_sessions_type ON terminal_sessions(type);
 `;
 
 /**
- * See TERMINAL_SESSIONS_COLUMNS. The machine-scope CHECK names the Site Manager with the
- * address grammar's own word ({@link SITE_MANAGER_ADDRESS}), so the SQL and the address that
+ * See TERMINAL_SESSIONS_COLUMNS. The machine-scope CHECK names the Machine Manager with the
+ * address grammar's own word ({@link MACHINE_MANAGER_ADDRESS}), so the SQL and the address that
  * enqueues mail for it cannot drift apart.
  */
 export const MAILBOX_COLUMNS = `
   id TEXT PRIMARY KEY,                    -- uuid
-  workspace_path TEXT,                    -- addressing scope; NULL = machine scope, mail to the Site Manager (Spec 2041)
+  workspace_path TEXT,                    -- addressing scope; NULL = machine scope, mail to the Machine Manager (Spec 2041)
   to_agent TEXT NOT NULL,                 -- recipient agent identity (drains across respawn)
   terminal_id TEXT,                       -- last-known PTY hint (nullable; not the identity)
   from_agent TEXT,
@@ -313,8 +314,8 @@ export const MAILBOX_COLUMNS = `
   remote_owner_email TEXT,                -- the sending Tower's owner, from the statement
   release_hold INTEGER NOT NULL DEFAULT 0, -- 1 = held for release: never drained, escalated or counted as waiting; only with status 'held'
   released_at INTEGER,                    -- epoch ms the owner released it (afx inbox release); NULL if never released
-  -- Spec 2041: machine-scope mail is addressed to the Site Manager and to no one else.
-  CHECK (workspace_path IS NOT NULL OR to_agent = '${SITE_MANAGER_ADDRESS}')
+  -- Spec 2041: machine-scope mail is addressed to the Machine Manager and to no one else.
+  CHECK (workspace_path IS NOT NULL OR to_agent = '${MACHINE_MANAGER_ADDRESS}')
 `;
 
 /** The indexes on `mailbox`, created by GLOBAL_SCHEMA and again after v22's rebuild. */
@@ -325,12 +326,13 @@ CREATE INDEX IF NOT EXISTS idx_mailbox_supersede ON mailbox(supersede_key);
 `;
 
 /**
- * Spec 2041: the Site Manager's identity record, one row per Tower (`id` is always 1), the
+ * Spec 2041: the Machine Manager's identity record, one row per Tower (`id` is always 1), the
  * machine-scope counterpart of `architect`. `session_id` is the conversation it resumes;
- * `harness` the harness it last ran under. Created by GLOBAL_SCHEMA and migration v22.
+ * `harness` the harness it last ran under. Created by GLOBAL_SCHEMA and migration v22; a 4.0.0
+ * database's `site_manager` table moves into it in migration v25 (Issue #2126).
  */
-export const SITE_MANAGER_SCHEMA = `
-CREATE TABLE IF NOT EXISTS site_manager (
+export const MACHINE_MANAGER_SCHEMA = `
+CREATE TABLE IF NOT EXISTS machine_manager (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   session_id TEXT,
   harness TEXT,
@@ -371,7 +373,7 @@ CREATE INDEX IF NOT EXISTS idx_owner_input_blocks_start ON owner_input_blocks(bl
  * the array of absolute paths of the conversation folders import created (removed again
  * with a copy); `trust_offer` the paths the source had trusted, NULL when none.
  * Timestamps are ISO 8601 text. Purged with the workspace's other records. Created by
- * GLOBAL_SCHEMA and migration v25.
+ * GLOBAL_SCHEMA and migration v26.
  */
 export const WORKSPACE_IMPORTS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS workspace_imports (
@@ -403,7 +405,7 @@ CREATE TABLE IF NOT EXISTS _migrations (
 CREATE TABLE IF NOT EXISTS terminal_sessions (${TERMINAL_SESSIONS_COLUMNS});
 
 ${TERMINAL_SESSIONS_INDEXES}
-${SITE_MANAGER_SCHEMA}
+${MACHINE_MANAGER_SCHEMA}
 
 -- File tabs (Spec 0099 Phase 4)
 CREATE TABLE IF NOT EXISTS file_tabs (
@@ -451,7 +453,7 @@ CREATE TABLE IF NOT EXISTS cron_tasks (
 
 -- Architect sessions (Spec 755 multi-architect; Bugfix #826 workspace-scoped;
 -- Issue #832 session_id). id is the architect's name ('main', siblings).
--- imported_from (Spec 2104, migration v25): JSON {towerId, towerSlug, hostname, exportedAt}
+-- imported_from (Spec 2104, migration v26): JSON {towerId, towerSlug, hostname, exportedAt}
 -- naming the Tower the row was imported from; NULL for a row that did not come by import.
 CREATE TABLE IF NOT EXISTS architect (
   workspace_path TEXT NOT NULL,
@@ -470,7 +472,7 @@ CREATE INDEX IF NOT EXISTS idx_architect_workspace ON architect(workspace_path);
 
 -- Builder sessions. Issue #1118: workspace_path + composite PK so the same
 -- builder id can exist in multiple workspaces without collision.
--- imported_from (Spec 2104, migration v25): as on architect.
+-- imported_from (Spec 2104, migration v26): as on architect.
 CREATE TABLE IF NOT EXISTS builders (
   workspace_path TEXT NOT NULL,
   id TEXT NOT NULL,

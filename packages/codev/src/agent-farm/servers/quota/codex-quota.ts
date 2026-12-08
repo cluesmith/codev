@@ -16,7 +16,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { SiteHarnessQuota, SiteQuotaAccount, SiteQuotaWindow } from '@cluesmith/codev-types';
+import type { MachineHarnessQuota, MachineQuotaAccount, MachineQuotaWindow } from '@cluesmith/codev-types';
 import { listCodexRollouts } from '../session-tokens/listing.js';
 
 /** The least time between two passes. */
@@ -46,10 +46,10 @@ interface CodexReading {
   accountId: string;
   plan: string | null;
   asOf: number;
-  windows: SiteQuotaWindow[];
+  windows: MachineQuotaWindow[];
 }
 
-type Status = Pick<SiteHarnessQuota, 'state' | 'reason' | 'nextTryAt'>;
+type Status = Pick<MachineHarnessQuota, 'state' | 'reason' | 'nextTryAt'>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -76,7 +76,7 @@ function resetTime(value: unknown): string | null {
 }
 
 /** A `token_count` line's quota, or null when the line is not one carrying `rate_limits`. */
-export function parseRateLimitsLine(line: string): { plan: string | null; at: number | null; windows: SiteQuotaWindow[] } | null {
+export function parseRateLimitsLine(line: string): { plan: string | null; at: number | null; windows: MachineQuotaWindow[] } | null {
   if (!line.includes('"rate_limits"')) return null;
   let parsed: unknown;
   try {
@@ -88,7 +88,7 @@ export function parseRateLimitsLine(line: string): { plan: string | null; at: nu
   const payload = parsed.payload;
   if (payload.type !== 'token_count' || !isRecord(payload.rate_limits)) return null;
   const limits = payload.rate_limits;
-  const windows: SiteQuotaWindow[] = [];
+  const windows: MachineQuotaWindow[] = [];
   for (const key of ['primary', 'secondary'] as const) {
     const window = limits[key];
     if (!isRecord(window) || typeof window.used_percent !== 'number' || !Number.isFinite(window.used_percent)) continue;
@@ -203,7 +203,7 @@ export class CodexQuotaReader {
   constructor(private readonly ports: CodexQuotaPorts) {}
 
   /** The last pass's result at once; starts a pass when the last one is a minute old. */
-  ask(): SiteHarnessQuota {
+  ask(): MachineHarnessQuota {
     const now = this.ports.now();
     if (this.inFlight === null && (this.lastPassAt === null || now - this.lastPassAt >= CODEX_QUOTA_FLOOR_MS)) {
       this.lastPassAt = now;
@@ -258,8 +258,8 @@ export class CodexQuotaReader {
       : { state: 'read', reason: null, nextTryAt: null };
   }
 
-  private snapshot(): SiteHarnessQuota {
-    const account = (reading: CodexReading): SiteQuotaAccount => {
+  private snapshot(): MachineHarnessQuota {
+    const account = (reading: CodexReading): MachineQuotaAccount => {
       const current = reading.accountId === this.current;
       return {
         label: current ? null : codexAccountLabel(reading.accountId),

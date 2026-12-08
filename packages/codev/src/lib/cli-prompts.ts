@@ -7,20 +7,46 @@
 import * as readline from 'node:readline';
 
 /**
- * Prompt user for text input
- * @param question - The question to display
- * @param defaultValue - Optional default value shown in brackets
- * @returns The user's input or the default value
+ * A readline interface on the terminal. Ctrl-C at its prompt ends the process
+ * as Ctrl-C does anywhere else: left to itself, readline only closes, and the
+ * command carries on (or exits 0) as if nobody had asked it to stop.
  */
-export async function prompt(question: string, defaultValue?: string): Promise<string> {
+function terminalInterface(): readline.Interface {
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
   });
+  rl.on('SIGINT', () => {
+    rl.close();
+    process.kill(process.pid, 'SIGINT');
+  });
+  return rl;
+}
+
+/**
+ * Prompt user for text input
+ * @param question - The question to display
+ * @param defaultValue - Optional default value shown in brackets
+ * @param options.signal - Withdraws the question: the prompt closes and resolves ''
+ * @returns The user's input or the default value
+ */
+export async function prompt(
+  question: string,
+  defaultValue?: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<string> {
+  const rl = terminalInterface();
 
   return new Promise((resolve) => {
     const promptText = defaultValue ? `${question} [${defaultValue}]: ` : `${question}: `;
+    const withdraw = () => {
+      rl.close();
+      process.stdout.write('\n');
+      resolve('');
+    };
+    options.signal?.addEventListener('abort', withdraw, { once: true });
     rl.question(promptText, (answer) => {
+      options.signal?.removeEventListener('abort', withdraw);
       rl.close();
       resolve(answer.trim() || defaultValue || '');
     });
@@ -34,10 +60,7 @@ export async function prompt(question: string, defaultValue?: string): Promise<s
  * @returns true if user confirmed, false otherwise
  */
 export async function confirm(question: string, defaultYes = true): Promise<boolean> {
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
+  const rl = terminalInterface();
 
   return new Promise((resolve) => {
     const hint = defaultYes ? '[Y/n]' : '[y/N]';

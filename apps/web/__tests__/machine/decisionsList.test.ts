@@ -1,0 +1,187 @@
+/**
+ * Spec 2045 Phase 5 (R2): the Decisions list's membership, identity, order, recommendation, notes
+ * and empty state, and the counts the tree's chips use.
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  architectOfItemId,
+  buildDecisionsList,
+  decisionRecommendation,
+  initialDecisionExpansion,
+  openDecisionCounts,
+  sameDecisionCounts,
+  rulingInputs,
+} from '../../src/machine/decisionsList.js';
+import type { MachineStatus, MachineWorkspace } from '@cluesmith/codev-types';
+import { HOUR, MIN, NOW, ago, decisionsReport, decisionsWorkspace, item, option } from './fixtures.js';
+
+const stamped = (id: string, msAgo: number, extra = {}) => item(id, { stamp: { raw: 'r', instant: ago(msAgo) }, ...extra });
+const unstamped = (id: string) => item(id, { stamp: null });
+
+describe('membership', () => {
+  it('lists the unruled items of every workspace in the read, and leaves ruled ones out', () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('codev', [stamped('main-2', HOUR), stamped('main-1', 2 * HOUR, { currentRuling: 'approve', writable: false })]),
+      decisionsWorkspace('shop-api', [stamped('main-14', 3 * HOUR)]),
+    ]), NOW);
+    expect(list.rows.map((r) => `${r.workspaceName} › ${r.item.id}`)).toEqual(['shop-api › main-14', 'codev › main-2']);
+  });
+
+  it('lists an item with a problem of its own like any other', () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('codev', [item('', { problems: ['id-missing'], writable: false }), item('main-3', { problems: ['your-word-missing'], writable: false })]),
+    ]), NOW);
+    expect(list.rows.map((r) => r.item.id)).toEqual(['main-3', '']);
+  });
+
+  it('is empty when no item is open, and a workspace with no file adds nothing', () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('codev', []),
+      decisionsWorkspace('bare', [], { hasFile: false, open: null }),
+    ]), NOW);
+    expect(list).toEqual({ rows: [], notes: [] });
+  });
+});
+
+describe('identity', () => {
+  it('keeps the same id in two workspaces apart', () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('codev', [stamped('main-1', HOUR)]),
+      decisionsWorkspace('shop-api', [stamped('main-1', 2 * HOUR)]),
+    ]), NOW);
+    expect(list.rows.map((r) => [r.workspacePath, r.item.id])).toEqual([['/Users/dev/shop-api', 'main-1'], ['/Users/dev/codev', 'main-1']]);
+    expect(new Set(list.rows.map((r) => r.key)).size).toBe(2);
+  });
+
+  it('keeps a repeated id in one file apart, and its keys stable when items re-order', () => {
+    const dup = (n: number) => stamped('main-5', n * MIN, { problems: ['duplicate-id'], writable: false, question: `copy ${n}` });
+    const keys = buildDecisionsList(decisionsReport([decisionsWorkspace('codev', [dup(1), dup(2)])]), NOW).rows.map((r) => r.key);
+    expect(new Set(keys).size).toBe(2);
+    const again = buildDecisionsList(decisionsReport([decisionsWorkspace('codev', [dup(1), dup(2)])]), NOW).rows.map((r) => r.key);
+    expect(again).toEqual(keys);
+  });
+});
+
+describe('order', () => {
+  it('puts the oldest instant first and the undated after every dated item', () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('a', [unstamped('main-9'), stamped('main-1', MIN)]),
+      decisionsWorkspace('b', [stamped('main-2', 2 * HOUR), item('main-3', { stamp: { raw: '3 Dec, 9am PST?', instant: null, unconvertedReason: 'unknown-zone' } })]),
+    ]), NOW);
+    expect(list.rows.map((r) => `${r.workspaceName}/${r.item.id}`)).toEqual(['b/main-2', 'a/main-1', 'a/main-9', 'b/main-3']);
+  });
+
+  it('breaks ties, and orders the undated, by workspace name, then by place in the file, last first', () => {
+    const at = 30 * MIN;
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('zeta', [stamped('main-1', at)]),
+      decisionsWorkspace('alpha', [unstamped('main-7'), unstamped('main-6'), stamped('main-2', at), stamped('main-3', at)]),
+    ]), NOW);
+    expect(list.rows.map((r) => `${r.workspaceName}/${r.item.id}`))
+      .toEqual(['alpha/main-3', 'alpha/main-2', 'zeta/main-1', 'alpha/main-6', 'alpha/main-7']);
+  });
+});
+
+describe('a row', () => {
+  it('credits the recommended option to the architect the id names, and ages its stamp', () => {
+    const [row] = buildDecisionsList(decisionsReport([decisionsWorkspace('codev', [stamped('main-96', 12 * MIN)])]), NOW).rows;
+    expect(row).toMatchObject({ recommendation: 'main recommends approve', age: '12 min', position: 0 });
+  });
+
+  it('recommends nothing for an id with no architect prefix, or an item with no options or none recommended', () => {
+    expect(decisionRecommendation({ id: 'pick-a-cache', options: [option('a', true)] })).toBeNull();
+    expect(decisionRecommendation({ id: 'review-7', options: [] })).toBeNull();
+    expect(decisionRecommendation({ id: 'review-7', options: [option('A'), option('B')] })).toBeNull();
+    expect(decisionRecommendation({ id: 'review-7', options: [option('A'), option('B', true)] })).toBe('review recommends B');
+    expect(architectOfItemId('ide-review-12')).toBe('ide-review');
+    expect(architectOfItemId('main')).toBeNull();
+  });
+
+  it('has no age without an instant', () => {
+    const [row] = buildDecisionsList(decisionsReport([decisionsWorkspace('codev', [unstamped('main-1')])]), NOW).rows;
+    expect(row.age).toBeNull();
+    expect(row.instant).toBeNull();
+  });
+});
+
+describe('notes', () => {
+  it('gives an unreadable file one note with its reason, and no items', () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('locked', [], { open: null, hasFile: true, reason: 'the Decisions file could not be read: EACCES' }),
+      decisionsWorkspace('outside', [], { open: null, hasFile: null, filePath: null, reason: 'dashboard.decisionsFile is outside the workspace' }),
+    ]), NOW);
+    expect(list.rows).toEqual([]);
+    expect(list.notes).toEqual([
+      expect.objectContaining({ kind: 'unreadable', workspaceName: 'locked', reason: 'the Decisions file could not be read: EACCES' }),
+      expect.objectContaining({ kind: 'unreadable', workspaceName: 'outside', reason: 'dashboard.decisionsFile is outside the workspace' }),
+    ]);
+  });
+
+  it('gives each file-level problem a note beside the items the parser still gives', () => {
+    const ws = decisionsWorkspace('codev', [item('main-1', { writable: false })]);
+    ws.open!.problems = ['open-multiple', 'ruled-multiple'];
+    const list = buildDecisionsList(decisionsReport([ws]), NOW);
+    expect(list.rows.map((r) => r.item.id)).toEqual(['main-1']);
+    expect(list.notes.map((n) => n.kind === 'file-problem' && n.problem)).toEqual(['open-multiple', 'ruled-multiple']);
+    expect(new Set(list.notes.map((n) => n.key)).size).toBe(2);
+  });
+});
+
+describe('first expansion', () => {
+  it('opens the only row, and none of several', () => {
+    const one = buildDecisionsList(decisionsReport([decisionsWorkspace('codev', [item('main-1')])]), NOW);
+    expect(initialDecisionExpansion(one)).toEqual(new Set([one.rows[0].key]));
+    const two = buildDecisionsList(decisionsReport([decisionsWorkspace('codev', [item('main-1'), item('main-2')])]), NOW);
+    expect(initialDecisionExpansion(two).size).toBe(0);
+  });
+});
+
+describe('open decision counts', () => {
+  const machineWorkspace = (name: string, openDecisions: number | null): MachineWorkspace => ({
+    path: `/Users/dev/${name}`,
+    name,
+    running: false,
+    agents: [],
+    repository: null,
+    repositoryReason: null,
+    decisionsFile: openDecisions !== null,
+    openDecisions,
+    decisionsReason: null,
+  });
+  const machine = (workspaces: MachineWorkspace[]) => ({ workspaces }) as unknown as MachineStatus;
+
+  it('counts unruled items from the decisions read, and /api/machine for the rest', () => {
+    const counts = openDecisionCounts(
+      decisionsReport([
+        decisionsWorkspace('codev', [item('main-1'), item('main-2', { currentRuling: 'approve' })]),
+        decisionsWorkspace('locked', [], { open: null, reason: 'unreadable' }),
+      ]),
+      machine([machineWorkspace('codev', 5), machineWorkspace('stopped', 2), machineWorkspace('none', null)]),
+    );
+    expect(Object.fromEntries(counts)).toEqual({ '/Users/dev/codev': 1, '/Users/dev/locked': 0, '/Users/dev/stopped': 2 });
+  });
+
+  it('uses /api/machine alone before the first decisions read', () => {
+    expect(Object.fromEntries(openDecisionCounts(null, machine([machineWorkspace('codev', 3)])))).toEqual({ '/Users/dev/codev': 3 });
+    expect(openDecisionCounts(null, null).size).toBe(0);
+  });
+
+  it('tells counts that are the same from counts that differ, whatever their order', () => {
+    const counts = (entries: Array<[string, number]>) => new Map(entries);
+    expect(sameDecisionCounts(counts([['/a', 1], ['/b', 0]]), counts([['/b', 0], ['/a', 1]]))).toBe(true);
+    expect(sameDecisionCounts(counts([['/a', 1]]), counts([['/a', 2]]))).toBe(false);
+    expect(sameDecisionCounts(counts([['/a', 1]]), counts([['/a', 1], ['/b', 0]]))).toBe(false);
+    expect(sameDecisionCounts(counts([['/a', 0]]), counts([['/b', 0]]))).toBe(false);
+  });
+});
+
+describe('ruling inputs', () => {
+  it('reconciles drafts against the whole open section, and holds them when the file or the workspace is gone', () => {
+    const ws = decisionsWorkspace('codev', [item('main-1', { currentRuling: 'approve' })]);
+    expect(rulingInputs(ws)).toEqual({ doc: ws.open, gone: null });
+    expect(rulingInputs(decisionsWorkspace('codev', [], { hasFile: false, open: null }))).toEqual({ doc: null, gone: 'file-missing' });
+    expect(rulingInputs(decisionsWorkspace('codev', [], { hasFile: true, open: null, reason: 'EACCES' }))).toEqual({ doc: null, gone: null });
+    // No longer in the read: it stopped, and its items left the list.
+    expect(rulingInputs(null)).toEqual({ doc: null, gone: 'workspace-stopped' });
+  });
+});

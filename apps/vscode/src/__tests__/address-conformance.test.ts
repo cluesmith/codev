@@ -25,13 +25,13 @@ describe('address conformance: the shared table', () => {
     expect(table.format.length).toBeGreaterThan(10);
   });
 
-  it('carries the Site Manager (Spec 2041), read and written through this import', () => {
-    expect(table.parse.filter((c) => c.address?.kind === 'site-manager').length).toBeGreaterThanOrEqual(4);
-    expect(table.format.filter((c) => c.address.kind === 'site-manager').length).toBeGreaterThanOrEqual(4);
-    expect(parseAddress('manager')).toEqual({ ok: true, address: { kind: 'site-manager' } });
-    expect(parseAddress('afx://t/manager')).toEqual({ ok: true, address: { kind: 'site-manager', tower: 't' } });
-    expect(formatAddress({ kind: 'site-manager', owner: 'o', tower: 't' }, {})).toBe('afx://o@t/manager');
-    expect(completeAddress({ kind: 'site-manager' }, { workspace: 'codev' })).toEqual({ kind: 'site-manager' });
+  it('carries the Machine Manager (Spec 2041), read and written through this import', () => {
+    expect(table.parse.filter((c) => c.address?.kind === 'machine-manager').length).toBeGreaterThanOrEqual(4);
+    expect(table.format.filter((c) => c.address.kind === 'machine-manager').length).toBeGreaterThanOrEqual(4);
+    expect(parseAddress('manager')).toEqual({ ok: true, address: { kind: 'machine-manager' } });
+    expect(parseAddress('afx://t/manager')).toEqual({ ok: true, address: { kind: 'machine-manager', tower: 't' } });
+    expect(formatAddress({ kind: 'machine-manager', owner: 'o', tower: 't' }, {})).toBe('afx://o@t/manager');
+    expect(completeAddress({ kind: 'machine-manager' }, { workspace: 'codev' })).toEqual({ kind: 'machine-manager' });
     const noWorkspace = parseAddress('afx://t/architect');
     expect(noWorkspace.ok).toBe(false);
     if (!noWorkspace.ok) expect(noWorkspace.error.code).toBe('REMOTE_NO_WORKSPACE');

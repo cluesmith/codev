@@ -1,14 +1,14 @@
 /**
  * Spec 2104 S1–S2 (#2102), on a scratch Tower: its harness checks run a stub `claude` CLI
  * (`CODEV_TOWER_HARNESS_PATH`, `CODEV_CLAUDE_BIN`) that reports signed out, then signed in. The
- * Site Manager is the stub harness (`site-manager-stub.mjs`), and so is every architect
+ * Machine Manager is the stub harness (`machine-manager-stub.mjs`), and so is every architect
  * (`TOWER_ARCHITECT_CMD`); no real harness runs, and the Tower, its HOME, its database and the
  * workspace are throwaways.
  *
- * - Signed out: neither the Site Manager nor the architect is started, and `afx workspace start`,
- *   `afx status` (and `--json`), `afx manager status`, `afx site` and `GET /api/site` each say
+ * - Signed out: neither the Machine Manager nor the architect is started, and `afx workspace start`,
+ *   `afx status` (and `--json`), `afx manager status`, `afx machine` and `GET /api/machine` each say
  *   `not signed in` with `claude auth login`.
- * - Held starts are kept in Tower's memory only. After a restart the Site Manager goes through the
+ * - Held starts are kept in Tower's memory only. After a restart the Machine Manager goes through the
  *   gate again at boot (held signed out, started signed in), and the held workspace is not started
  *   until `afx workspace start` runs again.
  *
@@ -22,9 +22,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { SiteManagerState, SiteStatus } from '@cluesmith/codev-types';
+import type { MachineManagerState, MachineStatus } from '@cluesmith/codev-types';
 import type { TowerWorkspaceStatus } from '@cluesmith/codev-sdk/tower-client';
-import { TestTower, STUB_COMMAND } from './helpers/site-manager-test-tower.js';
+import { TestTower, STUB_COMMAND } from './helpers/machine-manager-test-tower.js';
 import { encodeWorkspacePath } from './helpers/tower-test-utils.js';
 import { createStubClaude, STUB_LOGGED_IN_STATUS, STUB_LOGGED_OUT_STATUS, type StubClaude } from '../../__tests__/helpers/stub-claude.js';
 
@@ -77,13 +77,13 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
     });
   }
 
-  const siteManager = () => tower.json<SiteManagerState>('/api/site-manager');
+  const machineManager = () => tower.json<MachineManagerState>('/api/machine-manager');
   const workspaceStatus = () => tower.json<TowerWorkspaceStatus>(`/api/workspaces/${encodeWorkspacePath(workspace)}/status`);
   const architectTerminals = async () => (await workspaceStatus()).terminals.filter((t) => t.type === 'architect');
 
-  async function waitForSiteManager(states: SiteManagerState['state'][], what: string): Promise<SiteManagerState> {
-    await tower.waitUntil(async () => states.includes((await siteManager()).state), 30_000, what);
-    return siteManager();
+  async function waitForMachineManager(states: MachineManagerState['state'][], what: string): Promise<MachineManagerState> {
+    await tower.waitUntil(async () => states.includes((await machineManager()).state), 30_000, what);
+    return machineManager();
   }
 
   beforeAll(async () => {
@@ -124,13 +124,13 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
     for (const dir of [stubs, workspace, towerTmp]) if (dir) fs.rmSync(dir, { recursive: true, force: true });
   }, 60_000);
 
-  it('S1: neither the Site Manager nor the architect starts, and every surface says `not signed in` with `claude auth login`', async () => {
-    const sm = await waitForSiteManager(['not-signed-in'], 'the Site Manager to be held for sign-in');
+  it('S1: neither the Machine Manager nor the architect starts, and every surface says `not signed in` with `claude auth login`', async () => {
+    const sm = await waitForMachineManager(['not-signed-in'], 'the Machine Manager to be held for sign-in');
     expect(sm).toMatchObject({ state: 'not-signed-in', harness: 'claude', reason: WORDS, terminalId: null });
-    expect(tower.siteManagerRows()).toEqual([]);
+    expect(tower.machineManagerRows()).toEqual([]);
 
-    const site = await tower.json<SiteStatus>('/api/site');
-    expect(site.siteManager).toMatchObject({ state: 'not-signed-in', reason: WORDS });
+    const machine = await tower.json<MachineStatus>('/api/machine');
+    expect(machine.machineManager).toMatchObject({ state: 'not-signed-in', reason: WORDS });
 
     const start = await afx('workspace', 'start', '--no-browser');
     expect(start.code, start.output).toBe(0);
@@ -146,23 +146,23 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
     expect(status.code, status.output).toBe(0);
     expect(status.output).toContain('Architects not started:');
     expect(status.output).toMatch(new RegExp(`main\\s+${WORDS.replace(/[.*+?^${}()|[\]\\`]/g, '\\$&')}`));
-    expect(status.output).toContain(`Site Manager`);
+    expect(status.output).toContain(`Machine Manager`);
     expect(status.output).toContain('not signed in (claude)');
 
     const json = await afx('status', '--json');
     expect(json.code, json.output).toBe(0);
     const payload = JSON.parse(json.stdout);
     expect(payload.heldForSignIn).toEqual([{ agent: 'main', harness: 'claude', signInCommand: 'claude auth login', words: WORDS }]);
-    expect(payload.siteManager).toMatchObject({ state: 'not-signed-in', reason: WORDS });
+    expect(payload.machineManager).toMatchObject({ state: 'not-signed-in', reason: WORDS });
 
     const manager = await afx('manager', 'status');
     expect(manager.code, manager.output).toBe(0);
     expect(manager.output).toContain('not signed in (claude)');
     expect(manager.output).toContain(WORDS);
 
-    const siteCli = await afx('site');
-    expect(siteCli.code, siteCli.output).toBe(0);
-    expect(siteCli.output).toContain(`Site Manager: not signed in (claude) (${WORDS})`);
+    const machineCli = await afx('machine');
+    expect(machineCli.code, machineCli.output).toBe(0);
+    expect(machineCli.output).toContain(`Machine Manager: not signed in (claude) (${WORDS})`);
 
     // Adding an architect while the workspace's own are held says why it cannot.
     const add = await afx('workspace', 'add-architect', '--name', 'second');
@@ -170,9 +170,9 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
     expect(add.output).toContain(`has not started its architects: ${WORDS}`);
   }, 120_000);
 
-  it('S2, after a restart still signed out: the Site Manager is held again at boot; the workspace waits for `afx workspace start`', async () => {
+  it('S2, after a restart still signed out: the Machine Manager is held again at boot; the workspace waits for `afx workspace start`', async () => {
     await tower.restart();
-    await waitForSiteManager(['not-signed-in'], 'the Site Manager to be held again at boot');
+    await waitForMachineManager(['not-signed-in'], 'the Machine Manager to be held again at boot');
     // The held start was in the old Tower's memory only: nothing is held, and nothing started.
     expect((await workspaceStatus()).heldForSignIn).toEqual([]);
     expect(await architectTerminals()).toEqual([]);
@@ -182,12 +182,12 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
     expect(start.output).toContain(`Architect 'main' not started: ${WORDS}.`);
   }, 120_000);
 
-  it('S2, after a restart signed in: the Site Manager starts at boot; the workspace is not started until `afx workspace start`', async () => {
+  it('S2, after a restart signed in: the Machine Manager starts at boot; the workspace is not started until `afx workspace start`', async () => {
     setSignedIn(true);
     await tower.restart();
-    const sm = await waitForSiteManager(['starting', 'running', 'not-ready'], 'the Site Manager to start at boot');
+    const sm = await waitForMachineManager(['starting', 'running', 'not-ready'], 'the Machine Manager to start at boot');
     expect(sm.terminalId).not.toBeNull();
-    expect(tower.siteManagerRows()).toHaveLength(1);
+    expect(tower.machineManagerRows()).toHaveLength(1);
 
     expect(await architectTerminals()).toEqual([]);
     expect((await workspaceStatus()).heldForSignIn).toEqual([]);

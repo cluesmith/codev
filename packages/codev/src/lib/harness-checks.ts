@@ -3,7 +3,7 @@
  * that `codev doctor` and Tower both call, so a machine never has two detectors that disagree.
  *
  * Doctor prints the rows (`CheckResult`) these return, as it always has. Tower reads them through
- * `checkHarnesses`, which reduces each harness to installed / signed in, for `GET /api/site`.
+ * `checkHarnesses`, which reduces each harness to installed / signed in, for `GET /api/machine`.
  *
  * Every check is asynchronous: Tower runs them while it serves, and a CLI that takes its full
  * timeout must never stall Tower's event loop. Spawning goes through `commandLaunch()` (the

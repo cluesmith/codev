@@ -2,11 +2,11 @@
  * Spec 2093 (plan phase 1): the Tower page says "Workspaces" (R2), and its Overview's blocks are in
  * the owner's order (R0: Machine, Decisions, Harnesses, Workspaces), with the Workspaces block a
  * table whose rows land on their workspace's row of the Workspaces tab (R3). Runs only through
- * `playwright.site-manager.config.ts`: a fresh Tower on a throwaway port, running the stub Site
+ * `playwright.machine-manager.config.ts`: a fresh Tower on a throwaway port, running the stub Machine
  * Manager and stub architects, with scratch workspaces made here.
  *
  * Plan phase 3 (R7, R8): the Harnesses block, on the config's usage Tower
- * (`site-manager-usage-tower.ts`), whose fixture home, stub harnesses, stub agy and stub usage
+ * (`machine-manager-usage-tower.ts`), whose fixture home, stub harnesses, stub agy and stub usage
  * endpoint give it made-up quota for Claude, Codex and Gemini.
  *
  * Plan phase 4 (R3, R4): the table's Your time column, on the usage Tower, whose global.db holds
@@ -27,8 +27,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import type { SiteUsageReport } from '@cluesmith/codev-types';
-import { madeUpMachineUsage, madeUpSite } from './made-up-machine.js';
+import type { MachineUsageReport } from '@cluesmith/codev-types';
+import { madeUpMachineUsage, madeUpMachine } from './made-up-machine.js';
 import {
   keyedJson,
   launchWorkspaces,
@@ -37,23 +37,23 @@ import {
   removeWorkspaces,
   runDirs,
   screenshot,
-  showSiteTab,
-  siteTab,
+  showMachineViewTab,
+  machineViewTab,
   stopWorkspaces,
   workspaceRow,
-  type SiteTabName,
+  type MachineTabName,
   type Workspaces,
-} from './site-manager-page.js';
-import { RETIRED_WORKSPACE, USAGE_TOKENS, usageTower, usageWorkspace } from './site-manager-usage-tower.js';
+} from './machine-manager-page.js';
+import { RETIRED_WORKSPACE, USAGE_TOKENS, usageTower, usageWorkspace } from './machine-manager-usage-tower.js';
 
 test.describe.configure({ mode: 'serial' });
 
 const NAMES = ['spec2093-alpha', 'spec2093-beta'];
 let MADE: Workspaces | undefined;
 
-const TABS: SiteTabName[] = ['Overview', 'Decisions', 'Workspaces', 'Machine'];
+const TABS: MachineTabName[] = ['Overview', 'Decisions', 'Workspaces', 'Machine'];
 
-const overview = (page: Page) => page.locator('#site-tab-panel-overview');
+const overview = (page: Page) => page.locator('#machine-tab-panel-overview');
 const workspacesBlock = (page: Page) => overview(page).getByRole('region', { name: /^Workspaces\b/ });
 const workspaceTable = (page: Page) => workspacesBlock(page).getByRole('table', { name: 'Workspaces' });
 
@@ -81,10 +81,10 @@ test.afterAll(async ({ browser }) => {
 
 test('the four tabs are Overview, Decisions, Workspaces and Machine, and no tab shows "team"', async ({ page }) => {
   await openTower(page);
-  await expect(page.locator('#site-tabs [role="tab"]')).toHaveText(['Overview', /^Decisions\b/, /^Workspaces\b/, 'Machine']);
+  await expect(page.locator('#machine-tabs [role="tab"]')).toHaveText(['Overview', /^Decisions\b/, /^Workspaces\b/, 'Machine']);
   for (const tab of TABS) {
-    await showSiteTab(page, tab);
-    const panel = page.locator(`#site-tab-panel-${tab.toLowerCase()}`);
+    await showMachineViewTab(page, tab);
+    const panel = page.locator(`#machine-tab-panel-${tab.toLowerCase()}`);
     await expect(panel).toBeVisible();
     // Wait for the tab's own content before reading what it shows.
     if (tab === 'Workspaces') await expect(workspaceRow(page, NAMES[0])).toBeVisible({ timeout: 15_000 });
@@ -97,7 +97,7 @@ test('the four tabs are Overview, Decisions, Workspaces and Machine, and no tab 
 
 test("the Overview's blocks are Machine, Decisions, Harnesses, Workspaces, and the Workspaces heading counts only those running", async ({ page }) => {
   await openTower(page);
-  await expect(siteTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
+  await expect(machineViewTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
   const regions = overview(page).getByRole('region');
   await expect(regions).toHaveText([/^Machine/, /^Decisions/, /^Harnesses/, /^Workspaces · \d+ running/], { timeout: 15_000 });
   await expect(workspacesBlock(page).getByRole('heading')).not.toContainText(/stopped/i);
@@ -107,12 +107,12 @@ test("the Overview's blocks are Machine, Decisions, Harnesses, Workspaces, and t
 test("each table row's link lands on its workspace's row of the Workspaces tab", async ({ page }) => {
   await openTower(page);
   for (const name of NAMES) {
-    await showSiteTab(page, 'Overview');
+    await showMachineViewTab(page, 'Overview');
     const row = workspaceTable(page).getByRole('row').filter({ has: page.getByRole('link', { name: new RegExp(`^${name}$`) }) });
     // Each scratch workspace runs one stub architect.
     await expect(row).toHaveText(new RegExp(`^${name}\\s*1 architect`), { timeout: 15_000 });
     await row.getByRole('link').click();
-    await expect(siteTab(page, 'Workspaces')).toHaveAttribute('aria-selected', 'true');
+    await expect(machineViewTab(page, 'Workspaces')).toHaveAttribute('aria-selected', 'true');
     await expect(workspaceRow(page, name)).toBeFocused();
     await expect(workspaceRow(page, name)).toBeInViewport();
   }
@@ -124,7 +124,7 @@ test('the Harnesses block shows each harness\'s sign-in, plan, account and quota
   // The first usage read starts the readers; the page reads again only once a minute, so wait here
   // until Tower has the three readings, then load the page afresh.
   await expect.poll(async () => {
-    const { json } = await keyedJson<SiteUsageReport>(page, `${usage.url}/api/site/usage`);
+    const { json } = await keyedJson<MachineUsageReport>(page, `${usage.url}/api/machine/usage`);
     return ['claude', 'codex', 'gemini'].map((h) => json.usage?.quota.find((q) => q.harness === h)?.state ?? 'none');
   }, { timeout: 20_000 }).toEqual(['read', 'read', 'read']);
   await openTower(page, usage.url);
@@ -134,14 +134,14 @@ test('the Harnesses block shows each harness\'s sign-in, plan, account and quota
   await expect(rows).toHaveCount(3, { timeout: 15_000 });
   expect(await rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-harness')))).toEqual(['claude', 'codex', 'gemini']);
 
-  const windows = (name: string) => block.getByRole('list', { name }).locator('.codev-site-quota__used');
+  const windows = (name: string) => block.getByRole('list', { name }).locator('.codev-machine-quota__used');
   const claude = rows.nth(0);
-  await expect(claude.locator('.codev-site-harness__head')).toContainText('signed in');
-  await expect(claude.locator('.codev-site-harness__head')).toContainText('Max');
-  await expect(claude.locator('.codev-site-harness__head')).toContainText('owner@example.com');
+  await expect(claude.locator('.codev-machine-harness__head')).toContainText('signed in');
+  await expect(claude.locator('.codev-machine-harness__head')).toContainText('Max');
+  await expect(claude.locator('.codev-machine-harness__head')).toContainText('owner@example.com');
   await expect(windows('Claude quota')).toHaveText(['31%', '58%', '17%']);
 
-  await expect(rows.nth(1).locator('.codev-site-harness__head')).toContainText('Pro');
+  await expect(rows.nth(1).locator('.codev-machine-harness__head')).toContainText('Pro');
   await expect(windows('Codex quota')).toHaveText(['42%', '12%']);
 
   await expect(windows('Gemini quota: Gemini Models')).toHaveText(['10%', '35%']);
@@ -149,13 +149,13 @@ test('the Harnesses block shows each harness\'s sign-in, plan, account and quota
   // R8: signed in by the `agy usage` that just read those windows. The harness check, taken at
   // Tower's start before that run, still holds the consult lane's cached verdict; the row does not
   // show it beside a newer reading.
-  const gemini = rows.nth(2).locator('.codev-site-harness__head');
+  const gemini = rows.nth(2).locator('.codev-machine-harness__head');
   await expect(gemini).toContainText('signed in');
   await expect(gemini).not.toContainText('consult lane');
 
   await expect(block).toContainText('Claude and Gemini quota come from endpoints their makers do not document.');
   // Every bar is drawn, filled to its share.
-  await expect(block.locator('.codev-site-quota__fill')).toHaveCount(9);
+  await expect(block.locator('.codev-machine-quota__fill')).toHaveCount(9);
 });
 
 /** A screenshot of one element, into the test's output folder, attached to its report. */
@@ -176,7 +176,7 @@ test("the table's Tokens and Your time columns: each workspace's figures, one no
     await launchWorkspaces(page, made.paths);
     // The reader read the records at Tower's start; the workspace, now known, has their tokens.
     await expect.poll(async () => {
-      const { json } = await keyedJson<SiteUsageReport>(page, `${usage.url}/api/site/usage`);
+      const { json } = await keyedJson<MachineUsageReport>(page, `${usage.url}/api/machine/usage`);
       return [json.usage?.tokens.state, json.usage?.rows.find((row) => row.path === workspacePath)?.tokens.map((t) => t.harness)];
     }, { timeout: 15_000 }).toEqual(['read', ['claude', 'codex']]);
     // The owner's message through a UI counts once, when Tower persists it, in its workspace.
@@ -185,12 +185,12 @@ test("the table's Tokens and Your time columns: each workspace's figures, one no
     });
     expect(sent.status, JSON.stringify(sent.json)).toBe(200);
     await expect.poll(async () => {
-      const { json } = await keyedJson<SiteUsageReport>(page, `${usage.url}/api/site/usage`);
+      const { json } = await keyedJson<MachineUsageReport>(page, `${usage.url}/api/machine/usage`);
       return json.usage?.rows.find((row) => row.path === workspacePath)?.minutes ?? 0;
     }, { timeout: 15_000 }).toBe(6);
     // The screenshots show made-up machine figures, never the host's.
-    await page.route('**/api/site/usage', madeUpMachineUsage);
-    await page.route('**/api/site', madeUpSite);
+    await page.route('**/api/machine/usage', madeUpMachineUsage);
+    await page.route('**/api/machine', madeUpMachine);
     await page.setViewportSize({ width: 1280, height: 1400 });
     await openTower(page, usage.url);
 
@@ -214,13 +214,13 @@ test("the table's Tokens and Your time columns: each workspace's figures, one no
     );
     // Only a workspace on the Workspaces tab is a link.
     await expect(table.getByRole('link')).toHaveText([workspaceName!]);
-    await expect(workspacesBlock(page).locator('.codev-site-overview__table-note')).toHaveText(
+    await expect(workspacesBlock(page).locator('.codev-machine-overview__table-note')).toHaveText(
       /^Tokens from Claude and Codex session records, as of .+\. Gemini keeps no session records Codev can read\. Your time is an estimate, in 6-minute blocks, .* scattered touches lean high\. Recorded since .+\.$/,
     );
 
     // The PR's screenshots: the whole Overview, then each block, once every block has drawn.
     await expect(overview(page).getByRole('region', { name: 'Machine', exact: true }).getByRole('figure')).toHaveCount(2, { timeout: 15_000 });
-    await expect(overview(page).getByRole('region', { name: 'Harnesses' }).locator('.codev-site-quota__fill')).toHaveCount(9, { timeout: 15_000 });
+    await expect(overview(page).getByRole('region', { name: 'Harnesses' }).locator('.codev-machine-quota__fill')).toHaveCount(9, { timeout: 15_000 });
     await screenshot(page, 'spec-2093-overview');
     const blocks: Array<[string, Locator]> = [
       ['machine', overview(page).getByRole('region', { name: 'Machine', exact: true })],
@@ -239,15 +239,15 @@ test("while reporting is on, the note under Your time says so, with what is owed
   const usage = usageTower(runDirs(), Number(process.env.TOWER_TEST_PORT));
   const config = path.join(usage.dirs.home, '.codev', 'config.json');
   if (fs.existsSync(config)) throw new Error("The usage Tower's machine config exists already; this test writes and removes it");
-  const note = workspacesBlock(page).locator('.codev-site-overview__table-note');
+  const note = workspacesBlock(page).locator('.codev-machine-overview__table-note');
   fs.mkdirSync(path.dirname(config), { recursive: true });
   fs.writeFileSync(config, JSON.stringify({ tower: { reportTime: true } }));
   try {
     // The setting is read on each usage read, without a restart. The made-up counts from before the
     // Tower started are owed; it has no Codev Cloud registration, so nothing is sent. The page shows
     // made-up machine figures, never the host's, and the screenshot is of the Workspaces block only.
-    await page.route('**/api/site/usage', madeUpMachineUsage);
-    await page.route('**/api/site', madeUpSite);
+    await page.route('**/api/machine/usage', madeUpMachineUsage);
+    await page.route('**/api/machine', madeUpMachine);
     await openTower(page, usage.url);
     await expect(note).toHaveText(
       /Your time is reported to Codev Cloud: nothing sent yet, [1-9]\d* blocks? still owed\. This Tower is not connected to Codev Cloud\.$/,

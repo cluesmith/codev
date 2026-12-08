@@ -145,7 +145,7 @@ describe('Spec 1448 — afx hold', () => {
 
   it('refuses conflicting or unverifiable identity signals with exit 2, setting nothing', async () => {
     fx.addWorktree('spir-3', 'builder/spir-3');
-    shared.identity = () => { throw new WhoamiError('both CODEV_SITE_MANAGER and CODEV_ARCHITECT_NAME are set', 'invalid'); };
+    shared.identity = () => { throw new WhoamiError('both CODEV_MACHINE_MANAGER and CODEV_ARCHITECT_NAME are set', 'invalid'); };
     expect(await hold({ target: 'spir-3', reason: 'r' })).toBe(2);
     expect(output()).toContain('cannot tell who is asking');
     shared.identity = () => { throw new BuilderIdResolutionError('cannot verify this worktree'); };
@@ -153,14 +153,14 @@ describe('Spec 1448 — afx hold', () => {
     expect(lockOf('spir-3')).toBeNull();
   });
 
-  it('refuses a builder caller and the Site Manager, for hold and for unhold', async () => {
+  it('refuses a builder caller and the Machine Manager, for hold and for unhold', async () => {
     fx.addWorktree('spir-3', 'builder/spir-3');
     shared.identity = () => ({ type: 'builder', workspace: 'w', name: 'builder-spir-3', address: 'w:builder-spir-3' });
     expect(await hold({ target: 'spir-3', reason: 'r' })).toBe(1);
     expect(output()).toContain('a builder (builder-spir-3) cannot set or lift a hold');
-    shared.identity = () => ({ type: 'site-manager', name: 'manager', address: 'manager' });
+    shared.identity = () => ({ type: 'machine-manager', name: 'manager', address: 'manager' });
     expect(await hold({ target: 'spir-3', reason: 'r' })).toBe(1);
-    expect(output()).toContain('the Site Manager cannot set or lift a hold');
+    expect(output()).toContain('the Machine Manager cannot set or lift a hold');
     expect(lockOf('spir-3')).toBeNull();
 
     fx.git(fx.main, 'worktree', 'lock', '--reason', 'x', path.join(fx.main, '.builders', 'spir-3'));

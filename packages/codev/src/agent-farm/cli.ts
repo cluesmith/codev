@@ -5,7 +5,7 @@
  * programmatically from the main codev CLI.
  */
 
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import { start, stop } from './commands/index.js';
 import { towerStart, towerStop, towerLog } from './commands/tower.js';
 import { towerSweepHusks } from './commands/tower-sweep-husks.js';
@@ -175,7 +175,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   // Spec 2041: set up a workspace from a repository — clone it, then launch it (adopting it).
   workspaceCmd
     .command('setup <repo> [dir]')
-    .description('Clone a repository (https://, ssh://, user@host:path or an absolute path) and launch it as a workspace; without [dir], into siteManager.workspacesDir')
+    .description('Clone a repository (https://, ssh://, user@host:path or an absolute path) and launch it as a workspace; without [dir], into machineManager.workspacesDir')
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (repo: string, dir: string | undefined, options: { port?: string }) => {
       const { workspaceSetup } = await import('./commands/workspace-setup.js');
@@ -419,10 +419,10 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
-  // Site Manager commands (Spec 2041) — the machine-scope agent Tower runs
+  // Machine Manager commands (Spec 2041) — the machine-scope agent Tower runs
   const managerCmd = program
     .command('manager')
-    .description("The Site Manager, this machine's own agent: start, stop, restart, status, attach");
+    .description("The Machine Manager, this machine's own agent: start, stop, restart, status, attach");
 
   /** Run one `afx manager` command: a failure is printed and exits non-zero. */
   const runManager = async (run: (manager: typeof import('./commands/manager.js')) => Promise<void>): Promise<void> => {
@@ -438,9 +438,9 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   for (const action of ['start', 'stop', 'restart'] as const) {
     const what = {
-      start: 'Start the Site Manager (for this Tower session, even when the config turns it off)',
-      stop: 'Stop the Site Manager until it is started again or Tower next starts',
-      restart: 'Stop the Site Manager and start it again',
+      start: 'Start the Machine Manager (for this Tower session, even when the config turns it off)',
+      stop: 'Stop the Machine Manager until it is started again or Tower next starts',
+      restart: 'Stop the Machine Manager and start it again',
     }[action];
     managerCmd
       .command(action)
@@ -451,27 +451,27 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   managerCmd
     .command('status')
-    .description("Show the Site Manager's state: starting, running, not ready, stopped, off or failed")
+    .description("Show the Machine Manager's state: starting, running, not ready, stopped, off or failed")
     .option('--json', 'Output the state as JSON')
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) => runManager((manager) => manager.managerStatus({ json: options.json, port: managerPort(options) })));
 
   managerCmd
     .command('attach')
-    .description("Attach this terminal to the Site Manager's terminal (detach with Ctrl-\\; it keeps running)")
+    .description("Attach this terminal to the Machine Manager's terminal (detach with Ctrl-\\; it keeps running)")
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) => runManager((manager) => manager.managerAttach({ port: managerPort(options) })));
 
-  // Site status (Spec 2041) — how the machine stands, for the Site Manager and the person
+  // Machine status (Spec 2041) — how the machine stands, for the Machine Manager and the person
   program
-    .command('site')
-    .description('Show how this machine stands: load, memory, disk, workspaces, harnesses and the Site Manager')
-    .option('--json', 'Output the site status as JSON')
+    .command('machine')
+    .description('Show how this machine stands: load, memory, disk, workspaces, harnesses and the Machine Manager')
+    .option('--json', 'Output the machine status as JSON')
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (options: { json?: boolean; port?: string }) => {
-      const { siteStatus } = await import('./commands/site.js');
+      const { machineStatus } = await import('./commands/machine.js');
       try {
-        await siteStatus({ json: options.json, port: portOption(options.port) });
+        await machineStatus({ json: options.json, port: portOption(options.port) });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
         process.exit(1);
@@ -1526,9 +1526,18 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     });
 
   // Connect/disconnect handlers (shared with hidden backward-compat aliases)
-  const connectAction = async (options: { reauth?: boolean; claim?: boolean; service?: string; port?: string }) => {
+  const connectAction = async (options: {
+    reauth?: boolean; claim?: boolean; headless?: boolean; name?: string; service?: string; port?: string;
+  }) => {
     try {
-      await towerRegister({ reauth: options.reauth, claim: options.claim, serviceUrl: options.service, port: portOption(options.port) });
+      await towerRegister({
+        reauth: options.reauth,
+        claim: options.claim,
+        headless: options.headless,
+        name: options.name,
+        serviceUrl: options.service,
+        port: portOption(options.port),
+      });
       process.exit(0);
     } catch (error) {
       logger.error(error instanceof Error ? error.message : String(error));
@@ -1549,6 +1558,10 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   const connectOptions = (cmd: Command) => cmd
     .option('--reauth', 'Update API key without changing tower name')
     .option('--claim', 'Take the name back from a disconnected tower you own, instead of registering as <name>-2')
+    // --headless before --no-headless leaves it unset by default: towerRegister then decides
+    .option('--headless', 'Sign in with a code entered on any device (the default when no browser can be opened here)')
+    .option('--no-headless', 'Sign in through a browser on this machine, even when none seems available')
+    .addOption(new Option('--name <name>', 'Tower name to register, instead of being asked').conflicts('reauth'))
     .option('--service <url>', 'CodevOS service URL (default: https://cloud.codevos.ai)')
     .option('-p, --port <port>', 'Tower port to signal after connection (default: CODEV_TOWER_PORT, else 4100)');
 

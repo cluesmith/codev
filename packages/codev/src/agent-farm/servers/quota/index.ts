@@ -9,7 +9,7 @@
  * reads rollout files already on the machine (no credential, no call, no process) and runs either way.
  */
 
-import type { SiteHarnessName, SiteHarnessQuota } from '@cluesmith/codev-types';
+import type { MachineHarnessName, MachineHarnessQuota } from '@cluesmith/codev-types';
 import { readAgyAuthVerdict } from '../../../commands/consult/agy-auth-cache.js';
 import { loadMachineConfig } from '../../../lib/config.js';
 import { registerTestReset } from '../../../lib/test-env.js';
@@ -43,7 +43,7 @@ export class QuotaReaders {
   constructor(private readonly parts: QuotaReadersParts) {}
 
   /** One entry per harness: Claude, Codex, Gemini, OpenCode. */
-  ask(): SiteHarnessQuota[] {
+  ask(): MachineHarnessQuota[] {
     let off: { state: 'off' | 'unreadable'; reason: string } | null;
     try {
       off = this.parts.quotaCalls() ? null : { state: 'off', reason: QUOTA_OFF_REASON };
@@ -51,11 +51,11 @@ export class QuotaReaders {
       off = { state: 'unreadable', reason: err instanceof Error ? err.message : String(err) };
     }
     const codex = this.parts.codex.ask();
-    const opencode: SiteHarnessQuota = { harness: 'opencode', state: 'unavailable', reason: OPENCODE_QUOTA_REASON, nextTryAt: null, accounts: [] };
+    const opencode: MachineHarnessQuota = { harness: 'opencode', state: 'unavailable', reason: OPENCODE_QUOTA_REASON, nextTryAt: null, accounts: [] };
     if (off !== null) {
       this.parts.claude.dropInFlight();
       this.parts.agy.dropInFlight();
-      const entry = (harness: SiteHarnessName): SiteHarnessQuota => ({ harness, ...off, nextTryAt: null, accounts: [] });
+      const entry = (harness: MachineHarnessName): MachineHarnessQuota => ({ harness, ...off, nextTryAt: null, accounts: [] });
       return [entry('claude'), codex, entry('gemini'), opencode];
     }
     return [this.parts.claude.ask(), codex, this.parts.agy.ask(), opencode];

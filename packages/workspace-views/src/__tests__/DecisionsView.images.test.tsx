@@ -253,7 +253,7 @@ describe('DecisionsView images (#1938)', () => {
 
     it('drops an unknown element and an unknown attribute, keeping the text', () => {
       const { container } = show({
-        bodyMarkdown: '<p id="site-hatch" data-x="1" foo="bar" class="kept">para <custom-tag foo="bar">custom text</custom-tag> <marquee>moving text</marquee></p>',
+        bodyMarkdown: '<p id="machine-hatch" data-x="1" foo="bar" class="kept">para <custom-tag foo="bar">custom text</custom-tag> <marquee>moving text</marquee></p>',
       });
       const para = screen.getByText(/^para/);
       expect(para.getAttributeNames()).toEqual([]);

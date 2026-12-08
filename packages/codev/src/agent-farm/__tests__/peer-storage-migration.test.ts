@@ -312,13 +312,15 @@ describe('migration v21 on a database at today\'s schema', () => {
     const logs = migrate(db, dir);
 
     // The chain runs on past v21: v22 (Spec 2041) rebuilds mailbox, carrying every row; v23
-    // (Spec 2093) adds a table and v24 (Issue #2113) a column to it, and v25 (Spec 2104) a table
-    // and two columns elsewhere, leaving mailbox alone.
+    // (Spec 2093) adds a table and v24 (Issue #2113) a column to it, v25 (Issue #2126) rebuilds
+    // terminal_sessions, and v26 (Spec 2104) adds a table and two columns elsewhere, all leaving
+    // mailbox alone.
     expect(logs).toEqual([
       '[info] Added Tower-to-Tower messaging storage (Spec 1967)',
-      '[info] Added machine scope to terminal_sessions and mailbox, and the site_manager table (Spec 2041)',
+      '[info] Added machine scope to terminal_sessions and mailbox, and the machine_manager table (Spec 2041)',
       '[info] Added the owner_input_blocks table (Spec 2093)',
       '[info] Added the sent_at column to owner_input_blocks (Issue #2113)',
+      '[info] Renamed the Site Manager to the Machine Manager in terminal_sessions and its identity table (Issue #2126)',
       '[info] Added the workspace_imports table and imported_from columns (Spec 2104)',
     ]);
     expect(markers(db)).toContain(21);
@@ -1047,6 +1049,14 @@ describe('peer store: the outbox', () => {
   });
 });
 
+/**
+ * Windows only: the flood below is 1,000 commits to a file database with synchronous=FULL, each
+ * waiting on a sync to disk, so its time follows the runner's disk. On the Windows runner it took
+ * 19 to 52 s (28.2 s on main, 2026-12-08), against the 30 s Windows default: it failed on load,
+ * not on a fault. 120 s leaves twice the worst seen. POSIX keeps the default.
+ */
+const FLOOD_TIMEOUT_MS = process.platform === 'win32' ? 120_000 : undefined;
+
 describe('peer store: the record', () => {
   it('counts a flood as one row per sender, outcome, reason and minute', () => {
     const db = freshDb();
@@ -1068,7 +1078,7 @@ describe('peer store: the record', () => {
       outcome: 'held', reason: 'busy',
     });
     expect(store.listRecords(db, { peerTowerId: PEER, limit: 1 })).toEqual([expect.objectContaining({ id, count: 1, aggregate: false })]);
-  });
+  }, FLOOD_TIMEOUT_MS);
 });
 
 describe('peer store: accepted-once rows', () => {

@@ -1,14 +1,14 @@
 /**
- * Spec 2041: the Site Manager at the seams between Towers. `afx://<tower>/manager` is an
+ * Spec 2041: the Machine Manager at the seams between Towers. `afx://<tower>/manager` is an
  * address (the parser and the reservation land in this project), but mail between Towers does
- * not reach a Site Manager in this version. So:
+ * not reach a Machine Manager in this version. So:
  *
- * - outbound, the sender refuses another Tower's Site Manager as text (check 0), before any
+ * - outbound, the sender refuses another Tower's Machine Manager as text (check 0), before any
  *   state is read, any name is looked up or anything is stored, and hands this Tower's own
  *   back as the local address it is;
- * - inbound, a payload addressed to a Site Manager is refused `not-addressable`, and is never
+ * - inbound, a payload addressed to a Machine Manager is refused `not-addressable`, and is never
  *   read as a builder or shell id;
- * - a grant cannot name the Site Manager, and says why.
+ * - a grant cannot name the Machine Manager, and says why.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -16,10 +16,10 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import type { AgentAddress, PeerStatement } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
-import { readMessagePayload, isSiteManagerWireAddress } from '../peer/contract.js';
+import { readMessagePayload, isMachineManagerWireAddress } from '../peer/contract.js';
 import { resolveGrantTargets } from '../peer/grants.js';
 import { createReceiver, type ReceiverDeps } from '../peer/receiver.js';
-import { Sender, siteManagerNotDeliverableMessage, type PeerSendRequest } from '../peer/sender.js';
+import { Sender, machineManagerNotDeliverableMessage, type PeerSendRequest } from '../peer/sender.js';
 import { setSwitch } from '../peer/switch.js';
 import type { VerifiedPeerRequest } from '../lib/tunnel-client.js';
 import { messagePayload } from './helpers/stand-in-relay.js';
@@ -71,63 +71,63 @@ describe('outbound: the sender', () => {
     return { db, calls, send };
   }
 
-  it('refuses another Tower\'s Site Manager as not yet deliverable, before any lookup, storing nothing', async () => {
+  it('refuses another Tower\'s Machine Manager as not yet deliverable, before any lookup, storing nothing', async () => {
     const { db, calls, send } = sender();
-    const result = await send({ kind: 'site-manager', tower: 'devvm' });
+    const result = await send({ kind: 'machine-manager', tower: 'devvm' });
     expect(result).toEqual({
       outcome: 'refused',
       by: 'this-tower',
       reason: 'address',
-      message: siteManagerNotDeliverableMessage('devvm'),
+      message: machineManagerNotDeliverableMessage('devvm'),
       detail: null,
       retryAfterSec: null,
       messageId: null,
       peer: null,
     });
-    expect(siteManagerNotDeliverableMessage('devvm')).toBe(
-      'The Site Manager on devvm (afx://devvm/manager) cannot be reached from another Tower yet: ' +
-        "mail between Towers reaches architects and builders only. This Tower's own Site Manager is `manager`.",
+    expect(machineManagerNotDeliverableMessage('devvm')).toBe(
+      'The Machine Manager on devvm (afx://devvm/manager) cannot be reached from another Tower yet: ' +
+        "mail between Towers reaches architects and builders only. This Tower's own Machine Manager is `manager`.",
     );
     expect(calls).toEqual({ resolved: [], queued: 0 });
     expect(db.prepare('SELECT COUNT(*) AS n FROM peer_outbox').get()).toEqual({ n: 0 });
   });
 
-  it('hands this Tower\'s own Site Manager back as the local address it is', async () => {
+  it('hands this Tower\'s own Machine Manager back as the local address it is', async () => {
     const { calls, send } = sender();
-    expect(await send({ kind: 'site-manager', tower: 'mbp' })).toEqual({ outcome: 'local', address: { kind: 'site-manager' } });
+    expect(await send({ kind: 'machine-manager', tower: 'mbp' })).toEqual({ outcome: 'local', address: { kind: 'machine-manager' } });
     expect(calls.resolved).toEqual([]);
   });
 
   it('still sends to an id named manager in a workspace on another Tower, as an id', async () => {
     const { calls, send } = sender();
     await expect(send({ kind: 'id', tower: 'devvm', workspace: 'codev', name: 'manager' })).rejects.toThrow();
-    // It reached the outbox: it was read as an id in `codev`, not refused as the Site Manager.
+    // It reached the outbox: it was read as an id in `codev`, not refused as the Machine Manager.
     expect(calls).toEqual({ resolved: ['devvm'], queued: 1 });
   });
 });
 
 describe('inbound: the payload and the receiver', () => {
-  it('a payload addressed to a Site Manager is refused not-addressable, not malformed', () => {
-    const read = readMessagePayload(messagePayload({ sentAt: T0, to: { kind: 'site-manager' }, body: 'hi' }), T0);
+  it('a payload addressed to a Machine Manager is refused not-addressable, not malformed', () => {
+    const read = readMessagePayload(messagePayload({ sentAt: T0, to: { kind: 'machine-manager' }, body: 'hi' }), T0);
     expect(read).toEqual({ ok: false, reason: 'not-addressable' });
   });
 
   it('the step-12 checks still come first: an expired or malformed one is refused as that', () => {
-    const old = readMessagePayload(messagePayload({ sentAt: T0 - 31 * 24 * 60 * 60 * 1000, to: { kind: 'site-manager' }, body: 'hi' }), T0);
+    const old = readMessagePayload(messagePayload({ sentAt: T0 - 31 * 24 * 60 * 60 * 1000, to: { kind: 'machine-manager' }, body: 'hi' }), T0);
     expect(old).toEqual({ ok: false, reason: 'expired' });
     const badFrom = readMessagePayload(
-      messagePayload({ sentAt: T0, to: { kind: 'site-manager' }, from: { kind: 'nobody' }, body: 'hi' }),
+      messagePayload({ sentAt: T0, to: { kind: 'machine-manager' }, from: { kind: 'nobody' }, body: 'hi' }),
       T0,
     );
     expect(badFrom).toEqual({ ok: false, reason: 'malformed' });
   });
 
-  it('only the bare Site Manager address is one: with a workspace or a name it is malformed', () => {
-    expect(isSiteManagerWireAddress({ kind: 'site-manager' })).toBe(true);
-    for (const to of [{ kind: 'site-manager', workspace: 'codev' }, { kind: 'site-manager', name: 'manager' }, { kind: 'id', name: 'manager' }]) {
-      expect(isSiteManagerWireAddress(to), JSON.stringify(to)).toBe(false);
+  it('only the bare Machine Manager address is one: with a workspace or a name it is malformed', () => {
+    expect(isMachineManagerWireAddress({ kind: 'machine-manager' })).toBe(true);
+    for (const to of [{ kind: 'machine-manager', workspace: 'codev' }, { kind: 'machine-manager', name: 'manager' }, { kind: 'id', name: 'manager' }]) {
+      expect(isMachineManagerWireAddress(to), JSON.stringify(to)).toBe(false);
     }
-    const withWorkspace = readMessagePayload(messagePayload({ sentAt: T0, to: { kind: 'site-manager', workspace: 'codev' }, body: 'hi' }), T0);
+    const withWorkspace = readMessagePayload(messagePayload({ sentAt: T0, to: { kind: 'machine-manager', workspace: 'codev' }, body: 'hi' }), T0);
     expect(withWorkspace).toEqual({ ok: false, reason: 'malformed' });
   });
 
@@ -150,7 +150,7 @@ describe('inbound: the payload and the receiver', () => {
       onHeldChanged: () => {},
       log: () => {},
     };
-    const payload = messagePayload({ sentAt: T0, to: { kind: 'site-manager' }, from: { workspace: 'codev', kind: 'architect', name: 'main' }, body: 'hi' });
+    const payload = messagePayload({ sentAt: T0, to: { kind: 'machine-manager' }, from: { workspace: 'codev', kind: 'architect', name: 'main' }, body: 'hi' });
     const statement: PeerStatement = {
       v: 1,
       kind: 'message',
@@ -179,15 +179,15 @@ describe('inbound: the payload and the receiver', () => {
 describe('grants', () => {
   const world = { registered: [{ workspacePath: '/work/codev', explicitName: null }], running: ['/work/codev'], architectsOf: () => ['main'] };
 
-  it('a grant naming the Site Manager is refused as not grantable, saying why', () => {
+  it('a grant naming the Machine Manager is refused as not grantable, saying why', () => {
     for (const purpose of ['grant', 'revoke'] as const) {
       const result = resolveGrantTargets({ addresses: ['manager'] }, world, purpose);
       expect(result).toMatchObject({ ok: false, code: 'NOT_GRANTABLE' });
-      if (!result.ok) expect(result.message).toMatch(/^'manager' is this Tower's Site Manager, which mail from another Tower does not reach yet\./);
+      if (!result.ok) expect(result.message).toMatch(/^'manager' is this Tower's Machine Manager, which mail from another Tower does not reach yet\./);
     }
   });
 
-  it('another Tower\'s Site Manager is refused as leaving this Tower, as any remote address is', () => {
+  it('another Tower\'s Machine Manager is refused as leaving this Tower, as any remote address is', () => {
     expect(resolveGrantTargets({ addresses: ['afx://devvm/manager'] }, world, 'grant')).toMatchObject({
       ok: false,
       code: 'INVALID_PARAMS',

@@ -55,9 +55,9 @@ import type {
 
 /**
  * The scope mail is addressed in (Spec 2041): a workspace path, or `null` for machine scope,
- * mail to the Site Manager, which belongs to no workspace. Every query here that selects or
+ * mail to the Machine Manager, which belongs to no workspace. Every query here that selects or
  * updates rows by scope matches with {@link SCOPE_MATCH}, so a machine-scope row is matched
- * explicitly: an equality on `workspace_path` never matches NULL, which would hold the Site
+ * explicitly: an equality on `workspace_path` never matches NULL, which would hold the Machine
  * Manager's mail forever without a reason.
  */
 export type MailScope = string | null;
@@ -75,7 +75,7 @@ const SCOPE_MATCH = 'workspace_path IS ?';
  * id, `held` status, `escalated=0`, and the timestamps.
  */
 export interface EnqueueInput {
-  /** The recipient's scope: its workspace, or null for the Site Manager (Spec 2041). */
+  /** The recipient's scope: its workspace, or null for the Machine Manager (Spec 2041). */
   workspacePath: MailScope;
   toAgent: string;
   /** Raw message body (never logged). */
@@ -490,7 +490,7 @@ export function getById(db: Database.Database, id: string): DbMailbox | null {
 
 /**
  * List all currently-held rows, oldest first. Scoped to `scope` when provided (a workspace,
- * or `null` for machine scope: the Site Manager's mail, Spec 2041), else every scope (the
+ * or `null` for machine scope: the Machine Manager's mail, Spec 2041), else every scope (the
  * backstop's agent set). `id` breaks created_at ties
  * for deterministic ordering. Includes rows held for release (Spec 1967), which `afx inbox`
  * shows in their own group; the backstop takes its agent set from here, where such a row
@@ -801,7 +801,7 @@ export const NOTICE_SUPERSEDE_PREFIX = 'mailbox-notice:';
 
 /** Per-agent aggregate over an agent's ELIGIBLE, non-notice held rows (Spec 1313 round 3). */
 export interface StarvingAgent {
-  /** NULL is machine scope: the Site Manager (Spec 2041). */
+  /** NULL is machine scope: the Machine Manager (Spec 2041). */
   workspacePath: string | null;
   toAgent: string;
   /**
@@ -876,7 +876,7 @@ export function dismissHeldWithKey(
 
 /**
  * Dismiss every still-`held` local row whose `supersede_key` begins with `keyPrefix`, in any
- * scope (Spec 2041). The notices about the Site Manager's held mail go to its senders, in
+ * scope (Spec 2041). The notices about the Machine Manager's held mail go to its senders, in
  * their own workspaces, each under its own key with this prefix; once its mail drains they
  * are all moot. The prefix is compared as text, never as a LIKE pattern. Returns the number
  * of rows dismissed. Never reaches a remote row, which has no `supersede_key`, so nothing is
@@ -903,7 +903,7 @@ export interface HeldSender {
 
 /**
  * Who sent the ELIGIBLE held mail waiting for one agent, grouped by sender, oldest first
- * (Spec 2041). The Site Manager has no owner to tell that its mail is stuck, so its senders
+ * (Spec 2041). The Machine Manager has no owner to tell that its mail is stuck, so its senders
  * are told instead. The same rows as {@link findStarvingAgents} counts: due, not held for
  * release, and not themselves notices.
  */

@@ -1,0 +1,328 @@
+/**
+ * Spec 2041 (plan phase 9): the Machine Manager pane. Each state's view and controls; the terminal's
+ * socket path from `/`, `/index.html` and `/t/<tower>/`; Start through `/api/machine-manager/start`;
+ * the live region; and the `window` API the landing page uses.
+ *
+ * Spec 2045 R16 amends 2041's controls table: Start only while the Machine Manager is stopped, off or
+ * failed; no Stop or Restart in any state (they are `afx manager stop|restart`).
+ *
+ * The shared Terminal is stubbed to record its props: its own behaviour has its own tests.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, cleanup, act, fireEvent, waitFor } from '@testing-library/react';
+import type { MachineManagerState, MachineManagerStateName } from '@cluesmith/codev-types';
+
+const terminalProps = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+
+vi.mock('../src/components/Terminal.js', () => ({
+  Terminal: (props: Record<string, unknown>) => {
+    terminalProps.push(props);
+    return <div data-testid="terminal" data-ws-path={String(props.wsPath)} />;
+  },
+}));
+
+import { MachineManagerPane, paneSocketPath, describeMachineManager, startLabel } from '../src/pane/MachineManagerPane.js';
+import { createMachineManagerStore, type MachineManagerStore } from '../src/pane/machineManagerStore.js';
+import { createMachineManagerPaneApi } from '../src/pane/paneApi.js';
+
+function machineManager(state: MachineManagerStateName, overrides: Partial<MachineManagerState> = {}): MachineManagerState {
+  const live = state === 'starting' || state === 'running' || state === 'not-ready';
+  const reasons: Partial<Record<MachineManagerStateName, string>> = {
+    'not-ready': 'it has not reached its ready prompt within 45 s of starting; run `afx manager attach` to answer it',
+    off: 'turned off in ~/.codev/config.json (machineManager.enabled: false); set it to true, or remove it, to start it with Tower',
+    failed: 'its command "claude" was not found on PATH',
+    stopped: 'stopped on request; `afx manager start` starts it again',
+    'not-signed-in': 'not signed in: run `claude auth login` on this machine, and Tower starts it within a minute',
+  };
+  return {
+    state,
+    harness: state === 'off' ? null : 'claude',
+    reason: reasons[state] ?? null,
+    readinessKnown: true,
+    address: 'manager',
+    since: '2026-12-02T00:00:00.000Z',
+    terminalId: live ? 'term-1' : null,
+    ...overrides,
+  };
+}
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+function buttonNames(): string[] {
+  return screen.queryAllByRole('button').map((button) => button.textContent ?? '');
+}
+
+let fetchMock: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  terminalProps.length = 0;
+  fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  // The key Tower injects into the page it serves, which getWebKey reads first.
+  (window as unknown as { __CODEV_TOWER_KEY__?: string }).__CODEV_TOWER_KEY__ = 'pane-test-key';
+  window.history.replaceState({}, '', '/');
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  delete (window as unknown as { __CODEV_TOWER_KEY__?: string }).__CODEV_TOWER_KEY__;
+});
+
+function renderPane(state: MachineManagerState | null): MachineManagerStore {
+  const store = createMachineManagerStore();
+  store.set(state);
+  render(<MachineManagerPane store={store} />);
+  return store;
+}
+
+describe('Spec 2041 — the terminal socket path, from the page directory', () => {
+  it.each([
+    ['/', '/ws/terminal/term-1'],
+    ['/index.html', '/ws/terminal/term-1'],
+    ['/t/tower-a/', '/t/tower-a/ws/terminal/term-1'],
+    ['/t/tower-a/index.html', '/t/tower-a/ws/terminal/term-1'],
+  ])('from %s it is %s', (pagePath, expected) => {
+    expect(paneSocketPath(pagePath, 'term-1')).toBe(expected);
+  });
+
+  it('encodes the terminal id as one path segment', () => {
+    expect(paneSocketPath('/', 'a/b c')).toBe('/ws/terminal/a%2Fb%20c');
+  });
+
+  it.each(['/', '/index.html', '/t/tower-a/', '/t/tower-a/index.html'])('the pane at %s gives its terminal that path', (pagePath) => {
+    window.history.replaceState({}, '', pagePath);
+    renderPane(machineManager('running'));
+    expect(terminalProps.at(-1)?.wsPath).toBe(paneSocketPath(pagePath, 'term-1'));
+  });
+});
+
+describe("Spec 2041 — each state's view and controls", () => {
+  it.each([
+    ['starting', /^Starting \(claude\)\.$/],
+    ['running', /^Running \(claude\)\.$/],
+    ['not-ready', /^Not ready \(claude\): it has not reached its ready prompt in the time Tower allows\. Its terminal, below, may be showing a folder-trust or sign-in prompt to answer there, or it may still be starting\.$/],
+  ] as const)('%s shows the terminal and no button (Spec 2045 R16)', (state, line) => {
+    renderPane(machineManager(state));
+    expect(screen.getByRole('status').textContent).toMatch(line);
+    expect(screen.getByTestId('terminal')).toBeTruthy();
+    expect(buttonNames()).toEqual([]);
+  });
+
+  it("the terminal it shows uploads no pasted image, and needs no file opener", () => {
+    renderPane(machineManager('running'));
+    const props = terminalProps.at(-1)!;
+    expect(props.allowImagePaste).toBe(false);
+    expect(props.onFileOpen).toBeUndefined();
+  });
+
+  // Spec 2104 (F1): a first-run screen the render gate named reads as the sdk's words, with the
+  // way to answer it here (its terminal, below); an unnamed one keeps the wording above.
+  it.each([
+    ['folder-trust', 'Not ready (claude): waiting for your answer in its terminal: Claude Code asks whether to trust this folder. Answer it in its terminal, below.'],
+    ['onboarding', "Not ready (claude): waiting for your answer in its terminal: Claude Code's first-run setup asks you to choose its theme. Answer it in its terminal, below."],
+    ['bypass-permissions-warning', 'Not ready (claude): waiting for your answer in its terminal: Claude Code asks you to accept its bypass-permissions warning. Answer it in its terminal, below.'],
+    ['sign-in', 'Not ready (claude): waiting for you to sign in. Sign in in its terminal, below.'],
+  ] as const)('not ready at the %s screen names it, with its terminal shown (Spec 2104 F1)', (firstRunScreen, line) => {
+    renderPane(machineManager('not-ready', { firstRunScreen }));
+    expect(screen.getByRole('status').textContent).toBe(line);
+    expect(screen.getByTestId('terminal')).toBeTruthy();
+  });
+
+  it('a first-run screen this page does not know keeps the unnamed wording (Spec 2104 F1)', () => {
+    renderPane(machineManager('not-ready', { firstRunScreen: 'a-screen-from-a-newer-tower' }));
+    expect(screen.getByRole('status').textContent).toMatch(/^Not ready \(claude\): it has not reached its ready prompt/);
+  });
+
+  it('running whose readiness cannot be read says so, with the reason', () => {
+    renderPane(machineManager('running', { readinessKnown: false, reason: 'opencode has no screen profile' }));
+    expect(screen.getByRole('status').textContent).toBe('Running (claude); whether it is ready is not known: opencode has no screen profile.');
+  });
+
+  it('stopped says so, with Start, and no terminal', () => {
+    renderPane(machineManager('stopped'));
+    expect(screen.getByRole('status').textContent).toBe('Stopped: stopped on request; `afx manager start` starts it again.');
+    expect(screen.queryByTestId('terminal')).toBeNull();
+    expect(buttonNames()).toEqual(['Start']);
+  });
+
+  it('not signed in names the sign-in command, with no button: Tower starts it itself (Spec 2104 S1)', () => {
+    renderPane(machineManager('not-signed-in'));
+    expect(screen.getByRole('status').textContent).toBe(
+      'Not started (claude): not signed in: run `claude auth login` on this machine, and Tower starts it within a minute.',
+    );
+    expect(screen.queryByTestId('terminal')).toBeNull();
+    expect(buttonNames()).toEqual([]);
+  });
+
+  it('off says so and how to turn it on, with Start for this session', () => {
+    renderPane(machineManager('off'));
+    expect(screen.getByRole('status').textContent).toBe(
+      'Off: turned off in ~/.codev/config.json (machineManager.enabled: false); set it to true, or remove it, to start it with Tower.',
+    );
+    expect(screen.queryByTestId('terminal')).toBeNull();
+    expect(buttonNames()).toEqual(['Start for this session']);
+  });
+
+  it('failed gives the reason, with Start', () => {
+    renderPane(machineManager('failed'));
+    expect(screen.getByRole('status').textContent).toBe('Failed (claude): its command "claude" was not found on PATH.');
+    expect(screen.queryByTestId('terminal')).toBeNull();
+    expect(buttonNames()).toEqual(['Start']);
+  });
+
+  it('a live state with no terminal yet says it is waiting for one, with no button', () => {
+    renderPane(machineManager('starting', { terminalId: null }));
+    expect(screen.queryByTestId('terminal')).toBeNull();
+    expect(screen.getByText('Waiting for its terminal…')).toBeTruthy();
+    expect(buttonNames()).toEqual([]);
+  });
+
+  it('Spec 2045 R16: the controls table — Start only while not running, never Stop or Restart', () => {
+    const table: Record<MachineManagerStateName, string | null> = {
+      starting: null,
+      running: null,
+      'not-ready': null,
+      'not-signed-in': null,
+      stopped: 'Start',
+      off: 'Start for this session',
+      failed: 'Start',
+    };
+    for (const [state, label] of Object.entries(table) as [MachineManagerStateName, string | null][]) {
+      expect(startLabel(machineManager(state)), state).toBe(label);
+      renderPane(machineManager(state));
+      expect(buttonNames(), state).toEqual(label === null ? [] : [label]);
+      cleanup();
+    }
+    expect(startLabel(null)).toBeNull();
+  });
+
+  it('before the first state arrives it says it is reading it, with no controls', () => {
+    renderPane(null);
+    expect(screen.getByRole('status').textContent).toBe("Reading the Machine Manager's state…");
+    expect(buttonNames()).toEqual([]);
+    expect(screen.queryByTestId('terminal')).toBeNull();
+  });
+
+  it('a reason that already ends a sentence gets no second full stop', () => {
+    expect(describeMachineManager(machineManager('failed', { reason: 'it exited.' }))).toBe('Failed (claude): it exited.');
+  });
+});
+
+describe('Spec 2041 — the controls', () => {
+  it('Start posts to the relative action route with the key, and shows the state it answers with', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { action: 'start', changed: true, machineManager: machineManager('starting') }));
+    renderPane(machineManager('stopped'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Starting (claude).'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('./api/machine-manager/start');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toEqual({ 'codev-tower-key': 'pane-test-key' });
+    expect(screen.getByTestId('terminal')).toBeTruthy();
+  });
+
+  it('while Start is in flight it is disabled, and the state it answers with replaces it', async () => {
+    let answer!: (response: Response) => void;
+    fetchMock.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve; }));
+    renderPane(machineManager('failed'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start…' })).toBeTruthy());
+    expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { answer(jsonResponse(200, { action: 'start', changed: true, machineManager: machineManager('starting') })); });
+    expect(buttonNames()).toEqual([]);
+  });
+
+  it('a refused Start says why, and the state stays as it was', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(409, { error: 'the Machine Manager is being restarted' }));
+    renderPane(machineManager('stopped'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Start failed: the Machine Manager is being restarted'));
+    expect(screen.getByRole('status').textContent).toBe('Stopped: stopped on request; `afx manager start` starts it again.');
+    expect(buttonNames()).toEqual(['Start']);
+  });
+
+  it("a failed Start's message goes when the state changes, and stays while it does not", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(409, { error: 'the Machine Manager is being restarted' }));
+    const store = renderPane(machineManager('stopped'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+
+    // The same state again, from the page's poll: the failure still applies.
+    act(() => { store.set(machineManager('stopped')); });
+    expect(screen.getByRole('alert').textContent).toBe('Start failed: the Machine Manager is being restarted');
+
+    act(() => { store.set(machineManager('starting', { since: '2026-12-02T00:01:00.000Z' })); });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a request that fails says so', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    renderPane(machineManager('stopped'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Start failed: Failed to fetch'));
+  });
+
+  it("when the terminal's session is gone, it reads the state once and follows the new terminal", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, machineManager('running', { terminalId: 'term-2' })));
+    renderPane(machineManager('running'));
+    const onPermanentClose = terminalProps.at(-1)!.onPermanentClose as () => void;
+
+    act(() => { onPermanentClose(); });
+
+    await waitFor(() => expect(screen.getByTestId('terminal').dataset.wsPath).toBe('/ws/terminal/term-2'));
+    expect(fetchMock).toHaveBeenCalledWith('./api/machine-manager', { headers: { 'codev-tower-key': 'pane-test-key' } });
+  });
+});
+
+describe('Spec 2041 — the live region', () => {
+  it('the state line is a status region, and it changes as the state does', () => {
+    const store = renderPane(machineManager('running'));
+    const region = screen.getByRole('status');
+
+    act(() => { store.set(machineManager('not-ready')); });
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region.textContent).toMatch(/^Not ready/);
+
+    act(() => { store.set(machineManager('failed')); });
+    expect(region.textContent).toMatch(/^Failed/);
+
+    act(() => { store.set(machineManager('off')); });
+    expect(region.textContent).toMatch(/^Off/);
+  });
+});
+
+describe('Spec 2041 — window.codevMachineManagerPane', () => {
+  it('update before mount: the pane shows that state once mounted', () => {
+    const api = createMachineManagerPaneApi();
+    api.update(machineManager('failed'));
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+
+    act(() => { api.mount(host); });
+
+    expect(host.querySelector('[role="status"]')?.textContent).toMatch(/^Failed/);
+    act(() => { api.update(machineManager('running')); });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('Running (claude).');
+    host.remove();
+  });
+
+  it('mounting twice is an error', () => {
+    const api = createMachineManagerPaneApi();
+    const host = document.createElement('div');
+    act(() => { api.mount(host); });
+    expect(() => api.mount(document.createElement('div'))).toThrow('already mounted');
+  });
+});

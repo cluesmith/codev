@@ -623,3 +623,18 @@ The F2 offer, at import and deferred to `afx workspace start`, in the CLI only.
 - Tests: `spec-2104-sign-in-gate.test.ts` (in-process, fake timers, recorded first-run fixtures
   through Tower's own candidate builder) and `spec-2104-sign-in-tower.e2e.test.ts` (scratch Tower,
   stub `claude` signed out then in, built `afx` surfaces, both restart cases).
+
+## Merge of main after the rename (#2126, PR #2130) — 2026-12-08
+
+- Merged origin/main (681fbfcdb) at the clean point after Phase 11's commit 4265f2e2a. 23
+  conflicts, all mechanical: the rename against Spec 2104 lines in the same places.
+- Database: main's v25 is the rename; this branch's workspace_imports / imported_from step is
+  now **v26** (GLOBAL_CURRENT_VERSION 26). Main's version-pinned tests updated to 26; main's v25
+  upgrade test walks to GLOBAL_CURRENT_VERSION. The spec's one migration number updated.
+- The map applied to everything this branch added: `not-signed-in` lands on
+  `MachineManagerStateName`; `MACHINE_MANAGER_KEY = 'machine-manager'` in the sign-in gate;
+  `MachineHarness*` types; `afx machine` / `GET /api/machine` in tests; the presence note moved to
+  `machine-manager-presence.ts` (main deleted the old file in its rename).
+- Kept on purpose: the `site-manager/` home folder path (main keeps it), the v24 fresh-schema
+  fixture (a record of v24's shape), a website `certs/site.pem` in an export test, and this
+  project's own spec, plan and thread (history, as #2130 kept specs and plans).

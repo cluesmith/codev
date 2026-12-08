@@ -7,7 +7,7 @@ description: Agent Farm CLI — the tool for spawning builders, managing Tower, 
 
 **Which Tower.** Every command that talks to Tower takes `-p, --port`. Without it, afx uses
 `CODEV_TOWER_PORT`, which Tower sets to its own port in every terminal it starts (architects,
-builders, shells, the Site Manager, cron task commands), so an agent always talks to the Tower
+builders, shells, the Machine Manager, cron task commands), so an agent always talks to the Tower
 that started it; outside a Tower terminal it is unset, and the port is 4100. A `CODEV_TOWER_PORT`
 that is not a port is an error, and when no Tower answers on the port it names, the command fails
 saying so: afx never tries 4100 in its place.
@@ -111,7 +111,7 @@ it is persisted and will deliver; a resend arrives twice.
 | `afx send <workspace>:architect "…"` | The **front door** of another workspace: its `main` architect, else the first registered. Any sender, builders included. |
 | `afx send <workspace>:architect:<name> "…"` | A named architect in **another workspace** on this Tower. Architects and humans only: a builder is refused, and the error names the front door to use instead. (A builder may still write its own workspace's name in front of its own spawning architect; that is the same as `architect:<name>`.) |
 | `afx send <workspace>:<builder-id> "…"` | A builder in another workspace. |
-| `afx send manager "…"` | The **Site Manager**, this machine's own agent (see `afx manager`). Any agent on the Tower. It belongs to no workspace, so `manager` is never read as `<workspace>:manager`. |
+| `afx send manager "…"` | The **Machine Manager**, this machine's own agent (see `afx manager`). Any agent on the Tower. It belongs to no workspace, so `manager` is never read as `<workspace>:manager`. |
 | `afx send afx://<tower>/<workspace>:architect "…"` | An agent on **another of your own Towers**, through Codev Cloud. After the slash, any `<workspace>:` form above but a shell. Needs remote messaging on at both Towers and a grant on the receiving one (`afx peer`). A builder may not name an architect there, only the front door. |
 
 ```bash
@@ -354,7 +354,7 @@ afx unhold 585 --a-human-explicitly-approved-this  # another's hold, or a lock s
 
 - The target resolves as `afx cleanup -p` does. A worktree takes one hold: to change the reason,
   unhold and hold again.
-- Holds belong to architects and the human: a builder, or the Site Manager, is refused. Only the
+- Holds belong to architects and the human: a builder, or the Machine Manager, is refused. Only the
   setter lifts a hold; anyone else, and any lock set outside Codev, needs a human's explicit
   decision.
 - A hold is a git worktree lock, so `git worktree list` shows it `locked` and git refuses
@@ -390,19 +390,19 @@ with an explanation when identity cannot be determined — it never guesses and
 never defaults to `main` (issue #1094). Builders also get an `architect:`
 field naming their spawning architect when recorded. Works without Tower.
 
-In the Site Manager's terminal (Tower sets `CODEV_SITE_MANAGER=1` there and nowhere else) it
-reports type `site-manager`, name and address `manager`, with no workspace.
+In the Machine Manager's terminal (Tower sets `CODEV_MACHINE_MANAGER=1` there and nowhere else) it
+reports type `machine-manager`, name and address `manager`, with no workspace.
 
 The last line, `address:`, is this terminal's own address as another workspace on this Tower
 types it (`codev:architect:review`, `codev:builder-spir-42`); `address` in `--json`. When there is
 none it reads `address: none (<why, with the remedy>)` (`addressUnavailable` in `--json`): identity
 and exit code are unaffected.
 
-## afx site
+## afx machine
 
 ```bash
-afx site                        # How this machine stands, in one call
-afx site --json                 # The same figures as JSON (GET /api/site)
+afx machine                        # How this machine stands, in one call
+afx machine --json                 # The same figures as JSON (GET /api/machine)
 ```
 
 Load averages and CPUs; memory available to new work (on macOS from the kernel's memory-status
@@ -412,14 +412,14 @@ once); each workspace with its live agents (a builder's spawning architect in JS
 `spawnedByArchitect`), its repository (`origin`, never with a credential) and its open decisions
 (`decisions: N open`, from its Decisions file; JSON `decisionsFile`, `openDecisions`,
 `decisionsReason`); the installed Codev version; each harness, installed and signed in, from `codev doctor`'s checks
-(Tower re-runs them at most every 10 minutes); and the Site Manager's state. It reports numbers,
+(Tower re-runs them at most every 10 minutes); and the Machine Manager's state. It reports numbers,
 not verdicts. A figure that cannot be read says why.
 
 ## afx manager
 
-The **Site Manager** is this machine's own agent: one per Tower, in no workspace, running in
-`~/.agent-farm/site-manager/` on the harness in `shell.siteManager` (else `shell.architect`) of
-`~/.codev/config.json`. Tower starts it when Tower starts, unless `siteManager.enabled` is false.
+The **Machine Manager** is this machine's own agent: one per Tower, in no workspace, running in
+`~/.agent-farm/site-manager/` on the harness in `shell.machineManager` (else `shell.architect`) of
+`~/.codev/config.json`. Tower starts it when Tower starts, unless `machineManager.enabled` is false.
 On every launch Tower writes its role and the `afx` and `codev` skills into that directory.
 It sets up and tears down workspaces, watches what they share, keeps Codev and the harnesses fit,
 and answers questions about the machine. Reach it with `afx send manager "…"`.
@@ -432,7 +432,7 @@ afx manager stop                # Stop it until it is started again or Tower nex
 afx manager restart             # Stop it and start it again
 ```
 
-Each takes `-p, --port`. Start, stop and restart are idempotent and never leave two Site Managers.
+Each takes `-p, --port`. Start, stop and restart are idempotent and never leave two Machine Managers.
 `not ready` means its harness is waiting at a prompt on its screen (a fresh directory's
 folder-trust question, a sign-in): `afx manager attach` and answer it.
 
@@ -446,6 +446,7 @@ afx tower status                # Daemon and cloud connection; time reporting wh
 afx tower connect               # Connect to Codev Cloud
 afx tower connect --service <url>   # To a cloud other than the default
 afx tower connect --claim       # Re-register, taking the name back from your disconnected tower
+afx tower connect --headless    # Sign in with a code entered on any device (default over SSH / no display)
 afx tower disconnect            # Disconnect from Codev Cloud
 ```
 
@@ -515,7 +516,7 @@ afx workspace remove <workspace> --yes      # Delete the directory, then Tower's
 **`afx workspace setup <repo> [<dir>]`** clones, then launches (a repository without `codev/`
 is adopted). `<repo>` must be `https://…`, `ssh://…`, `user@host:path` or an absolute local
 path; anything else (`ext::…` and every `<transport>::` form, other schemes, a leading `-`) is
-refused before git runs. Without `<dir>` it clones into `siteManager.workspacesDir/<repo name>`
+refused before git runs. Without `<dir>` it clones into `machineManager.workspacesDir/<repo name>`
 from `~/.codev/config.json`. The destination must not exist. A failed clone leaves nothing; a
 clone that fails to launch stays, and the error names the path to retry with
 `cd <path> && afx workspace start`. Takes `-p, --port`.
@@ -531,7 +532,7 @@ longer listed), architect and builder records, file tabs, cron state and peer gr
 for its agents is dismissed, and mail they sent that has not left (for another Tower, or a
 delayed send not yet due) is cancelled, counted in the dry run. Refused whatever the flags: a workspace Tower does not know (a
 builder worktree never is: use `afx cleanup`), one still running (anything a stop left behind is
-listed), a symbolic link, a filesystem root, the home directory, the Site Manager's home, the
+listed), a symbolic link, a filesystem root, the home directory, the Machine Manager's home, the
 agent-farm directory, a directory inside or holding another workspace, a tree holding a mount
 point, any entry whose kind cannot be determined (on Windows, a reparse point that is not a
 symlink or junction) or whose existence cannot be checked, and a workspace holding its

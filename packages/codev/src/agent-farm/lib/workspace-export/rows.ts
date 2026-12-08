@@ -8,9 +8,9 @@
  *
  * Export reads a database back to schema v17 (Codev 3.3.0), read-only, so a machine can be left
  * without restarting its Tower first. Checked column by column against the migration history:
- * every column read here exists at v17 and no migration from v17 to v25 changes its meaning,
+ * every column read here exists at v17 and no migration from v17 to v26 changes its meaning,
  * except two that later versions add: `known_workspaces.address_name` (v20; absent means none)
- * and the `workspace_imports` table (v25; absent means the workspace is not a copy). The
+ * and the `workspace_imports` table (v26; absent means the workspace is not a copy). The
  * columns are checked again at runtime, and a missing one stops export, naming it.
  */
 
@@ -33,7 +33,7 @@ export const MIN_EXPORT_SCHEMA_VERSION = 17;
 export interface ExportSchema {
   /** `known_workspaces.address_name` (v20). */
   addressName: boolean;
-  /** The `workspace_imports` table (v25). */
+  /** The `workspace_imports` table (v26). */
   workspaceImports: boolean;
 }
 

@@ -75,8 +75,8 @@ async function startTower(port: number): Promise<ChildProcess> {
     env: {
       ...process.env,
       NODE_ENV: 'test',
-      // Spec 2041: a test Tower never starts a real-harness Site Manager.
-      CODEV_TOWER_SITE_MANAGER: 'off',
+      // Spec 2041: a test Tower never starts a real-harness Machine Manager.
+      CODEV_TOWER_MACHINE_MANAGER: 'off',
       AF_TEST_DB: `test-${port}.db`,
       CODEV_AGENT_FARM_DIR: newIsolatedAgentFarmDir(),
     },

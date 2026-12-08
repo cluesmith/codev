@@ -14,6 +14,7 @@ vi.mock('node:readline', () => ({
       callback('y'); // Default yes for tests
     }),
     close: vi.fn(),
+    on: vi.fn(),
   })),
 }));
 

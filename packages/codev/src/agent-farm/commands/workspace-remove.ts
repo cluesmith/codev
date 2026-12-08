@@ -10,7 +10,7 @@
  * - a target Tower does not know as a workspace (a builder worktree never is; `afx cleanup`
  *   owns those), and one that is running: a live terminal, a terminal-session row, or a shellper
  *   of Tower's working in its tree (Tower answers this, see `servers/workspace-removal.ts`);
- * - a target that is itself a symbolic link; a filesystem root, the home directory, the Site
+ * - a target that is itself a symbolic link; a filesystem root, the home directory, the Machine
  *   Manager's home or the agent-farm directory, or anything inside or holding one of them;
  * - a target inside another known workspace, or holding one;
  * - a target holding its repository's git data while a worktree of that repository lies outside
@@ -58,7 +58,7 @@ import {
   type UnsentMail,
 } from '../lib/workspace-removal-contract.js';
 import { logger } from '../utils/logger.js';
-import { siteManagerHome } from '../utils/site-manager-home.js';
+import { machineManagerHome } from '../utils/machine-manager-home.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 
 // ============================================================================
@@ -558,7 +558,7 @@ export interface WorkspaceRemoveDeps {
   cwd?: string;
   homeDir?: string;
   agentFarmDir?: string;
-  siteManagerHome?: string;
+  machineManagerHome?: string;
 }
 
 function realpathOr(p: string): string {
@@ -570,7 +570,7 @@ function realpathOr(p: string): string {
 }
 
 /** The protected directories a target may not be, lie in or hold. */
-function protectedRefusals(target: string, deps: Required<Pick<WorkspaceRemoveDeps, 'homeDir' | 'agentFarmDir' | 'siteManagerHome'>>): string[] {
+function protectedRefusals(target: string, deps: Required<Pick<WorkspaceRemoveDeps, 'homeDir' | 'agentFarmDir' | 'machineManagerHome'>>): string[] {
   const key = (p: string) => workspaceKey(path.resolve(realpathOr(p)));
   const t = key(target);
   const refusals: string[] = [];
@@ -581,7 +581,7 @@ function protectedRefusals(target: string, deps: Required<Pick<WorkspaceRemoveDe
   else if (isWithin(t, home)) refusals.push(`${target} holds the home directory`);
 
   const protectedDirs: Array<[string, string]> = [
-    [key(deps.siteManagerHome), "the Site Manager's home"],
+    [key(deps.machineManagerHome), "the Machine Manager's home"],
     [key(deps.agentFarmDir), 'the agent-farm directory'],
   ];
   for (const [dir, what] of protectedDirs) {
@@ -700,7 +700,7 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
   const guarded = protectedRefusals(target, {
     homeDir,
     agentFarmDir: deps.agentFarmDir ?? AGENT_FARM_DIR,
-    siteManagerHome: deps.siteManagerHome ?? siteManagerHome(deps.agentFarmDir ?? AGENT_FARM_DIR),
+    machineManagerHome: deps.machineManagerHome ?? machineManagerHome(deps.agentFarmDir ?? AGENT_FARM_DIR),
   });
   if (guarded.length > 0) {
     report.refusals.push(...guarded);
@@ -719,7 +719,7 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
     report.refusals.push(
       isBuilderWorktreePath(target)
         ? `${target} is a builder worktree, never a workspace: \`afx cleanup\` removes builder worktrees`
-        : `${target} is not a workspace Tower knows (see \`afx workspace list\` or \`afx site\`)`,
+        : `${target} is not a workspace Tower knows (see \`afx workspace list\` or \`afx machine\`)`,
     );
     report.notes.push('Nothing under it was inspected.');
     return report;

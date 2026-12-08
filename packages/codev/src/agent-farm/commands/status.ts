@@ -21,10 +21,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../../lib/config.js';
 import { renderRemoteMessagingLine } from './peer-status.js';
-import { renderSiteManagerUnderTower } from './manager.js';
+import { renderMachineManagerUnderTower } from './manager.js';
 import { printable, readHolds, type HoldsRead } from '../lib/worktree-hold.js';
 import { comparablePath } from '../lib/builder-scaffold.js';
-import { formatCopyNotice, type HeldStart, type SiteManagerState } from '@cluesmith/codev-types';
+import { formatCopyNotice, type HeldStart, type MachineManagerState } from '@cluesmith/codev-types';
 import chalk from 'chalk';
 
 /**
@@ -383,8 +383,8 @@ function emitStatusJson(params: {
   // Spec 1313 round 3: workspace held-mail summary (reused from the overview payload).
   // Defaults (0 / false) when Tower is down.
   mailbox: { heldCount: number; escalated: boolean };
-  // Spec 2041: the Site Manager's state; null when Tower is down or predates it.
-  siteManager: SiteManagerState | null;
+  // Spec 2041: the Machine Manager's state; null when Tower is down or predates it.
+  machineManager: MachineManagerState | null;
   // Spec 2104 (S1): architects held back because their harness reports signed out; null when
   // Tower is down or predates it.
   heldForSignIn: HeldStart[] | null;
@@ -395,7 +395,7 @@ function emitStatusJson(params: {
   holds: HoldJson[] | null;
   holdsError: string | null;
 }): void {
-  const { tower, workspace, architects, overview, visible, views, ownerFilter, fleet, mailbox, siteManager, heldForSignIn, holds, holdsError } = params;
+  const { tower, workspace, architects, overview, visible, views, ownerFilter, fleet, mailbox, machineManager, heldForSignIn, holds, holdsError } = params;
 
   const payload = {
     // `running: false` covers both a Tower that is down and one that took the connection but did
@@ -408,7 +408,7 @@ function emitStatusJson(params: {
     workspace,
     fleet,
     mailbox,
-    siteManager,
+    machineManager,
     heldForSignIn,
     ownerFilter: ownerFilter ?? null,
     architects: architects.map((a) => ({ name: a.name ?? 'main', waiting: firstRunWaiting(overview, a.name ?? 'main') })),
@@ -488,10 +488,10 @@ export async function status(options: StatusOptions = {}): Promise<void> {
   const activity = options.activity ? await gatherBuilderActivity(workspacePath, visible) : null;
   const views = buildLiveViews(workspacePath, visible, overview, activity);
 
-  // Spec 2041: the Site Manager belongs to the Tower, not to this workspace. A Tower that
+  // Spec 2041: the Machine Manager belongs to the Tower, not to this workspace. A Tower that
   // predates it, or that does not answer, leaves it out.
-  const siteManagerResult = towerRunning ? await client.getSiteManager() : null;
-  const siteManager = siteManagerResult?.ok ? siteManagerResult.siteManager : null;
+  const machineManagerResult = towerRunning ? await client.getMachineManager() : null;
+  const machineManager = machineManagerResult?.ok ? machineManagerResult.machineManager : null;
 
   // Machine-readable mode (Spec 1057): gather workspace metadata when Tower is
   // up, then emit JSON and return before any human-facing output.
@@ -528,7 +528,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       ownerFilter,
       fleet,
       mailbox: mailboxSummary,
-      siteManager,
+      machineManager,
       heldForSignIn,
       holds: holdsJson(holds, builders),
       holdsError: holds.ok ? null : holds.reason,
@@ -558,7 +558,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
         logger.kv('  Unregistered Shellpers', count > 0 ? chalk.yellow(String(count)) : String(count));
       }
     }
-    if (siteManager) renderSiteManagerUnderTower(siteManager);
+    if (machineManager) renderMachineManagerUnderTower(machineManager);
 
     showArtifactConfig(workspacePath);
 

@@ -2,7 +2,7 @@
  * Which Tower a command talks to (Spec 2041, architect's ruling of 2 Dec 2026).
  *
  * An agent a Tower launches must talk to that Tower. Tower sets `CODEV_TOWER_PORT` to its
- * own port in every session it creates (architects, builders, shells, the Site Manager,
+ * own port in every session it creates (architects, builders, shells, the Machine Manager,
  * cron task commands), so the port is, in order:
  *
  *   1. an explicit `--port` (or a port a caller passes);

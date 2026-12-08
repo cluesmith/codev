@@ -190,7 +190,7 @@ export type MailboxGateDetail =
  */
 export interface DbMailbox {
   id: string;
-  /** NULL is machine scope: mail to the Site Manager (Spec 2041). */
+  /** NULL is machine scope: mail to the Machine Manager (Spec 2041). */
   workspace_path: string | null;
   to_agent: string;
   terminal_id: string | null;

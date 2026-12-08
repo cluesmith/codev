@@ -1,7 +1,7 @@
 /**
- * Spec 2104, migration v25: the copy state of imported workspaces (`workspace_imports`, and
+ * Spec 2104, migration v26: the copy state of imported workspaces (`workspace_imports`, and
  * `imported_from` on `architect` and `builders`). Driven through the real production runner,
- * against a database at v24, and compared with a fresh install's tables.
+ * against a database at v25 (after Issue #2126's v25), and compared with a fresh install's tables.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -20,8 +20,8 @@ function migrate(): void {
   runGlobalMigrations(db, { log: (m) => logs.push(m), runDir: join(dir, 'run') });
 }
 
-/** `architect` and `builders` as migration v14 created them, the shape every v24 database has. */
-const PRE_V25_DDL = `
+/** `architect` and `builders` as migration v14 created them, the shape every v25 database has. */
+const PRE_V26_DDL = `
 CREATE TABLE architect (
   workspace_path TEXT NOT NULL,
   id TEXT NOT NULL,
@@ -65,10 +65,10 @@ function seedMarkers(through: number): void {
   for (let v = 1; v <= through; v++) db.prepare('INSERT INTO _migrations (version) VALUES (?)').run(v);
 }
 
-/** A database at v24 with an architect and a builder that came by no import. */
-function buildV24(): void {
-  seedMarkers(24);
-  db.exec(PRE_V25_DDL);
+/** A database at v25 with an architect and a builder that came by no import. */
+function buildV25(): void {
+  seedMarkers(25);
+  db.exec(PRE_V26_DDL);
   db.prepare(`INSERT INTO architect (workspace_path, id, pid, port, cmd, session_id) VALUES ('/w/one', 'main', 0, 0, 'claude', 'sess-1')`).run();
   db.prepare(`INSERT INTO builders (workspace_path, id, name, worktree, branch) VALUES ('/w/one', 'spir-1', 'spir-1', '/w/one/.builders/spir-1', 'builder/spir-1')`).run();
 }
@@ -86,7 +86,7 @@ const columnNames = (target: Database.Database, table: string) =>
 const hasMarker = (version: number) => Boolean(db.prepare('SELECT version FROM _migrations WHERE version = ?').get(version));
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'spec-2104-v25-'));
+  dir = mkdtempSync(join(tmpdir(), 'spec-2104-v26-'));
   db = new Database(join(dir, 'global.db'));
   logs = [];
 });
@@ -96,16 +96,16 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe('Spec 2104 — migration v25 (workspace_imports, imported_from)', () => {
+describe('Spec 2104 — migration v26 (workspace_imports, imported_from)', () => {
   it('is the current version', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(25);
+    expect(GLOBAL_CURRENT_VERSION).toBe(26);
   });
 
-  it('walks a v24 database to v25, adding the table and the columns and keeping every row', () => {
-    buildV24();
+  it('walks a v25 database to v26, adding the table and the columns and keeping every row', () => {
+    buildV25();
     migrate();
 
-    expect(hasMarker(25)).toBe(true);
+    expect(hasMarker(26)).toBe(true);
     expect(logs.some((m) => m.includes('Spec 2104'))).toBe(true);
     expect(db.prepare('SELECT id, session_id, imported_from FROM architect').all())
       .toEqual([{ id: 'main', session_id: 'sess-1', imported_from: null }]);
@@ -115,7 +115,7 @@ describe('Spec 2104 — migration v25 (workspace_imports, imported_from)', () =>
   });
 
   it('leaves workspace_imports, architect and builders exactly as a fresh install has them', () => {
-    buildV24();
+    buildV25();
     migrate();
 
     const fresh = new Database(':memory:');
@@ -137,7 +137,7 @@ describe('Spec 2104 — migration v25 (workspace_imports, imported_from)', () =>
   });
 
   it('refuses a second import record for one workspace path, and a record without its required values', () => {
-    buildV24();
+    buildV25();
     migrate();
 
     const insert = db.prepare(`INSERT INTO workspace_imports
@@ -151,7 +151,7 @@ describe('Spec 2104 — migration v25 (workspace_imports, imported_from)', () =>
   });
 
   it('is idempotent and keeps the rows', () => {
-    buildV24();
+    buildV25();
     migrate();
     db.prepare(`UPDATE architect SET imported_from = '{"x":1}'`).run();
     logs = [];
@@ -160,28 +160,28 @@ describe('Spec 2104 — migration v25 (workspace_imports, imported_from)', () =>
 
     expect(logs.some((m) => m.includes('Spec 2104'))).toBe(false);
     expect(db.prepare('SELECT imported_from FROM architect').get()).toEqual({ imported_from: '{"x":1}' });
-    expect((db.prepare('SELECT COUNT(*) AS n FROM _migrations WHERE version = 25').get() as { n: number }).n).toBe(1);
+    expect((db.prepare('SELECT COUNT(*) AS n FROM _migrations WHERE version = 26').get() as { n: number }).n).toBe(1);
   });
 
   it('on a partial database with no architect or builders table, adds the table alone and the marker', () => {
-    seedMarkers(24);
+    seedMarkers(25);
     migrate();
 
-    expect(hasMarker(25)).toBe(true);
+    expect(hasMarker(26)).toBe(true);
     expect(columnNames(db, 'workspace_imports')).toContain('cutover_at');
     expect(columnNames(db, 'architect')).toEqual([]);
     expect(columnNames(db, 'builders')).toEqual([]);
   });
 
   it('a failure part-way leaves neither the table, a column nor the marker', () => {
-    seedMarkers(24);
-    db.exec(PRE_V25_DDL.split('CREATE TABLE builders')[0]);
+    seedMarkers(25);
+    db.exec(PRE_V26_DDL.split('CREATE TABLE builders')[0]);
     // A view by the name: it has columns, so the step tries to extend it, and SQLite refuses.
     db.exec(`CREATE VIEW builders AS SELECT 1 AS workspace_path`);
 
     expect(() => migrate()).toThrow(/view/i);
 
-    expect(hasMarker(25)).toBe(false);
+    expect(hasMarker(26)).toBe(false);
     expect(columnNames(db, 'workspace_imports')).toEqual([]);
     expect(columnNames(db, 'architect')).not.toContain('imported_from');
   });

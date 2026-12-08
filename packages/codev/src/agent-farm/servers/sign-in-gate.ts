@@ -3,7 +3,7 @@
  *
  * A machine whose harness is signed out used to start every agent into the harness's sign-in
  * screen, and the agent stayed there after the person signed in. Tower now asks this gate before it
- * starts the Site Manager or an architect (`afx workspace start`, `afx workspace add-architect`, a
+ * starts the Machine Manager or an architect (`afx workspace start`, `afx workspace add-architect`, a
  * crash relaunch). Only a harness check that reports **signed out** holds a start back. Signed in
  * starts it; so does **unknown** (OpenCode, a check that failed or could not run), as before, with
  * the reason logged.
@@ -14,11 +14,11 @@
  * harness whose screen the render gate identifies as the harness's sign-in screen: an agent started
  * while the check could not tell, now waiting there.
  *
- * Held starts are not persisted. After a Tower restart the Site Manager goes through the gate again
+ * Held starts are not persisted. After a Tower restart the Machine Manager goes through the gate again
  * at boot, and a workspace whose architects were held waits for `afx workspace start`.
  */
 
-import type { HeldStart, SiteHarness, SiteHarnessName } from '@cluesmith/codev-types';
+import type { HeldStart, MachineHarness, MachineHarnessName } from '@cluesmith/codev-types';
 import type { FirstRunScreen } from '@cluesmith/codev-sdk/hold-verdict';
 import { notSignedInWords, signInCommand } from '../../lib/harness-checks.js';
 
@@ -45,7 +45,7 @@ export interface HeldBackStart {
   harness: string;
   /** The agents the start starts, by the names the surfaces show: `main`, a sibling, `manager`. */
   agents: string[];
-  /** The workspace the agents belong to (its key), or null for the Site Manager. */
+  /** The workspace the agents belong to (its key), or null for the Machine Manager. */
   workspacePath: string | null;
   /** Starts them. Run once, when the harness's check reports signed in. */
   start: () => unknown;
@@ -57,7 +57,7 @@ export interface SignInScreenCandidate {
   label: string;
   /** The render gate's app id for its screen (`GateProfile.app`); null when it has no profile. */
   app: string | null;
-  /** Whether Tower relaunches its harness when it exits (architects and the Site Manager). */
+  /** Whether Tower relaunches its harness when it exits (architects and the Machine Manager). */
   relaunches: boolean;
   /** The first-run screen the render gate identifies on it now, or null. */
   screen: () => Promise<FirstRunScreen | null>;
@@ -69,19 +69,19 @@ export type GateLog = (level: 'INFO' | 'WARN' | 'ERROR', message: string) => voi
 
 export interface SignInGateDeps {
   /** The harnesses as last checked (the refresher's snapshot). */
-  snapshot: () => SiteHarness[];
+  snapshot: () => MachineHarness[];
   /** Re-check one harness now; never rejects. */
-  refreshHarness: (name: SiteHarnessName) => Promise<void>;
+  refreshHarness: (name: MachineHarnessName) => Promise<void>;
   /** Restart every live agent of `harness` on its sign-in screen; resolves to how many were restarted. */
   restartSignInScreens: (harness: string) => Promise<number>;
   log: GateLog;
   intervalMs?: number;
 }
 
-const SITE_HARNESS_NAMES: ReadonlySet<string> = new Set<SiteHarnessName>(['claude', 'codex', 'gemini', 'opencode']);
+const MACHINE_HARNESS_NAMES: ReadonlySet<string> = new Set<MachineHarnessName>(['claude', 'codex', 'gemini', 'opencode']);
 
-function isSiteHarness(name: string): name is SiteHarnessName {
-  return SITE_HARNESS_NAMES.has(name);
+function isMachineHarness(name: string): name is MachineHarnessName {
+  return MACHINE_HARNESS_NAMES.has(name);
 }
 
 function message(err: unknown): string {
@@ -108,7 +108,7 @@ export class SignInGate {
    * could not read, and one whose last check failed.
    */
   reading(harness: string): SignInReading {
-    const entry = isSiteHarness(harness) ? this.deps.snapshot().find((h) => h.name === harness) : undefined;
+    const entry = isMachineHarness(harness) ? this.deps.snapshot().find((h) => h.name === harness) : undefined;
     if (!entry) return { answer: 'unknown', reason: `Codev does not check whether ${harness} is signed in` };
     if (entry.error !== null) return { answer: 'unknown', reason: `its last check failed: ${entry.error}` };
     if (entry.signedIn === true) return { answer: 'yes', reason: null };
@@ -121,7 +121,7 @@ export class SignInGate {
    * checked first, and the answer awaits that check. An unknown answer is logged with its reason.
    */
   async mayStart(harness: string, who: string): Promise<StartAnswer> {
-    if (isSiteHarness(harness) && this.deps.snapshot().find((h) => h.name === harness)?.checkedAt === null) {
+    if (isMachineHarness(harness) && this.deps.snapshot().find((h) => h.name === harness)?.checkedAt === null) {
       await this.deps.refreshHarness(harness);
     }
     return this.answer(harness, who);
@@ -173,7 +173,7 @@ export class SignInGate {
     return this.held.has(key);
   }
 
-  /** The held agents: of one workspace, of the Site Manager (`null`), or all (omitted). */
+  /** The held agents: of one workspace, of the Machine Manager (`null`), or all (omitted). */
   heldStarts(workspacePath?: string | null): HeldStart[] {
     const starts = [...this.held.values()].filter((s) => workspacePath === undefined || s.workspacePath === workspacePath);
     return starts.flatMap(heldStartsOf);
@@ -199,7 +199,7 @@ export class SignInGate {
   private async runPass(): Promise<void> {
     const harnesses = [...new Set([...this.held.values()].map((s) => s.harness))];
     for (const harness of harnesses) {
-      if (isSiteHarness(harness)) await this.deps.refreshHarness(harness);
+      if (isMachineHarness(harness)) await this.deps.refreshHarness(harness);
       if (this.reading(harness).answer !== 'yes') continue;
       const due = [...this.held.values()].filter((s) => s.harness === harness);
       for (const start of due) this.held.delete(start.key);
@@ -293,5 +293,5 @@ export function architectKey(workspacePath: string, name: string): string {
   return `architect:${workspacePath}:${name}`;
 }
 
-/** The held key of the Site Manager. */
-export const SITE_MANAGER_KEY = 'site-manager';
+/** The held key of the Machine Manager. */
+export const MACHINE_MANAGER_KEY = 'machine-manager';

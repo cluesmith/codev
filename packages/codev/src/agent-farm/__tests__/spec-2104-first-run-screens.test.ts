@@ -8,17 +8,17 @@
  * draws (given as a launch argument, not typed): onboarding's own sign-in step comes only after a
  * key on its theme screen. Each recording is rendered, at the size it was recorded, into the same
  * `SessionScreen` mirror Tower keeps for a terminal and read by the production readers, the render
- * gate's verdict (`classifyAgentScreen`) and the Site Manager's readiness (`readScreenReadiness`).
+ * gate's verdict (`classifyAgentScreen`) and the Machine Manager's readiness (`readScreenReadiness`).
  *
  * The negatives are never named: a signed-out Claude Code at its composer (recorded), and a
  * transcript quoting the trust question (written, `.written.` in its name: recording one would take
  * a model call).
  *
  * Then the words on each surface the server builds: the mail hold detail through `formatVerdict`,
- * the Site Manager's not-ready reason and hold note, and the held-mail notices. `afx status` and
- * `afx manager status` are in `spec-2104-first-run-cli.test.ts`; `afx site` and `GET /api/site` in
- * `spec-2041-site-status.test.ts`; the Site Manager's state in `spec-2041-site-manager-controls.test.ts`;
- * the page in `apps/web/__tests__/SiteManagerPane.test.tsx` and, at 360 px, in
+ * the Machine Manager's not-ready reason and hold note, and the held-mail notices. `afx status` and
+ * `afx manager status` are in `spec-2104-first-run-cli.test.ts`; `afx machine` and `GET /api/machine` in
+ * `spec-2041-machine-status.test.ts`; the Machine Manager's state in `spec-2041-machine-manager-controls.test.ts`;
+ * the page in `apps/web/__tests__/MachineManagerPane.test.tsx` and, at 360 px, in
  * `e2e/spec-2104-first-run-pane.test.ts`.
  */
 
@@ -35,20 +35,20 @@ import {
   isUnverifiableVerdict,
   type FirstRunScreen,
 } from '@cluesmith/codev-sdk/hold-verdict';
-import type { SiteManagerState } from '@cluesmith/codev-types';
+import type { MachineManagerState } from '@cluesmith/codev-types';
 import { SessionScreen } from '../../terminal/session-screen.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 import { recognizeFirstRunScreen } from '../servers/first-run-screens.js';
-import { classifyAgentScreen, formatOwnerNoticeBody, formatSiteManagerNoticeBody } from '../servers/mailbox-wiring.js';
+import { classifyAgentScreen, formatOwnerNoticeBody, formatMachineManagerNoticeBody } from '../servers/mailbox-wiring.js';
 import { AGY_PROFILE, CLAUDE_PROFILE, CODEX_PROFILE } from '../servers/gate-profiles.js';
-import { notReadyReason, readScreenReadiness } from '../servers/site-manager.js';
-import { siteManagerHoldNote } from '../servers/site-manager-presence.js';
-import { STUB_SCREENS } from './helpers/site-manager-stub-screens.mjs';
+import { notReadyReason, readScreenReadiness } from '../servers/machine-manager.js';
+import { machineManagerHoldNote } from '../servers/machine-manager-presence.js';
+import { STUB_SCREENS } from './helpers/machine-manager-stub-screens.mjs';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { enqueue, heldSummaryForWorkspace, setHeldVerdict } from '../db/mailbox.js';
 
 const FIXTURES = path.join(import.meta.dirname, 'fixtures', 'first-run');
-const READINESS_FIXTURES = path.join(import.meta.dirname, 'fixtures', 'site-manager-readiness');
+const READINESS_FIXTURES = path.join(import.meta.dirname, 'fixtures', 'machine-manager-readiness');
 const SIZES = [[110, 32], [80, 24]] as const;
 
 /** Each recorded screen, and the screen it is. */
@@ -213,7 +213,7 @@ describe('Spec 2104 F1 — the recognizer identifies positively, and only Claude
     }
   });
 
-  it("the stub Site Manager's named screens are named, and its unworded trust screen is not", async () => {
+  it("the stub Machine Manager's named screens are named, and its unworded trust screen is not", async () => {
     const named: Record<string, FirstRunScreen | null> = { 'folder-trust': 'folder-trust', onboarding: 'onboarding', 'sign-in': 'sign-in', trust: null };
     for (const [name, screen] of Object.entries(named)) {
       const raw = STUB_SCREENS[name as keyof typeof STUB_SCREENS];
@@ -245,7 +245,7 @@ describe('Spec 2104 F1 — the words', () => {
     expect(formatVerdict('no-live-pty', null)).toBe('no-live-pty');
   });
 
-  it("the Site Manager's not-ready reason names the screen and how to answer it; an unnamed screen keeps today's reason", () => {
+  it("the Machine Manager's not-ready reason names the screen and how to answer it; an unnamed screen keeps today's reason", () => {
     expect(notReadyReason(45_000, 'folder-trust')).toBe(
       `${WORDS['folder-trust']}. Run \`afx manager attach\` to answer it, or answer it in its pane on Tower's page`,
     );
@@ -254,13 +254,13 @@ describe('Spec 2104 F1 — the words', () => {
     expect(notReadyReason(45_000)).toContain('has not reached its ready prompt within 45 s');
   });
 
-  it("the hold note beside mail to a Site Manager at a named screen carries the words", () => {
-    const state: SiteManagerState = {
+  it("the hold note beside mail to a Machine Manager at a named screen carries the words", () => {
+    const state: MachineManagerState = {
       state: 'not-ready', harness: 'claude', reason: notReadyReason(45_000, 'onboarding'), firstRunScreen: 'onboarding',
       readinessKnown: true, address: 'manager', since: '2026-12-08T00:00:00.000Z', terminalId: 'sm-1',
     };
-    expect(siteManagerHoldNote(state)).toBe(
-      `The Site Manager is not ready: ${state.reason}. Messages to it are delivered once it reaches its ready prompt.`,
+    expect(machineManagerHoldNote(state)).toBe(
+      `The Machine Manager is not ready: ${state.reason}. Messages to it are delivered once it reaches its ready prompt.`,
     );
   });
 
@@ -275,8 +275,8 @@ describe('Spec 2104 F1 — the words', () => {
     expect(body).not.toContain('REPAINTED');
   });
 
-  it('the held-mail notice to a sender of the Site Manager names the screen', () => {
-    const body = formatSiteManagerNoticeBody({ reason: 'busy', detail: 'sign-in', streak: 1, heldCount: 1, ageMs: 60_000 }, null);
+  it('the held-mail notice to a sender of the Machine Manager names the screen', () => {
+    const body = formatMachineManagerNoticeBody({ reason: 'busy', detail: 'sign-in', streak: 1, heldCount: 1, ageMs: 60_000 }, null);
     expect(body).toContain(`(${WORDS['sign-in']})`);
     expect(body).toContain('A person answers that in its terminal (`afx manager attach`)');
     expect(body).not.toContain('Its prompt is in use');

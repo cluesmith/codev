@@ -410,6 +410,8 @@ describe('Terminal fit() scroll position preservation (Issue #423, #560)', () =>
     // Advance 500ms to trigger flushInitialBuffer
     vi.advanceTimersByTime(500);
     expect(capturedWriteCallback).not.toBeNull();
+    // The flush fits once right before the write (Issue #2119); from here the write is in progress.
+    mockFitInstance.fit.mockClear();
 
     // Trigger ResizeObserver while write is in progress
     mockResizeObserverCallback?.();
@@ -424,6 +426,27 @@ describe('Terminal fit() scroll position preservation (Issue #423, #560)', () =>
 
     // NOW fit() should have been called
     expect(mockFitInstance.fit).toHaveBeenCalled();
+  });
+
+  it('fits to the container right before writing the replay, even before the settling refit (Issue #2119)', () => {
+    render(<Terminal wsPath="/ws/terminal/test" />);
+    mockContainerRect();
+    const order: string[] = [];
+    mockFitInstance.fit.mockImplementation(() => { order.push('fit'); });
+    mockTermInstance.write.mockImplementation((data: string, cb?: () => void) => {
+      order.push(`write:${data}`);
+      cb?.();
+    });
+
+    // replay-complete arrives well before the mount's 300 ms settling refit.
+    mockWsInstance!.onopen!({} as Event);
+    const control = new TextEncoder().encode(JSON.stringify({ type: 'replay-complete', payload: {} }));
+    const data = new TextEncoder().encode('line 1\r\n$ ');
+    mockWsInstance!.onmessage!({ data: new Uint8Array([0x01, ...data]).buffer });
+    mockWsInstance!.onmessage!({ data: new Uint8Array([0x00, ...control]).buffer });
+
+    expect(order.indexOf('write:line 1\r\n$ ')).toBeGreaterThan(0);
+    expect(order[order.indexOf('write:line 1\r\n$ ') - 1]).toBe('fit');
   });
 
   it('does not use setInterval for scroll management (#627)', () => {

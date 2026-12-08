@@ -39,7 +39,7 @@ import { shellperArgvText } from '../../terminal/shellper-cmdline.js';
 import { normalizeWorkspacePath, workspaceKey } from '../utils/workspace-path.js';
 import { parseJsonBody } from '../utils/server-utils.js';
 import { listProcessCensus } from './process-census.js';
-import { isTowerShellper } from './site-status.js';
+import { isTowerShellper } from './machine-status.js';
 import { getRecordedWorkspacePaths } from './tower-instances.js';
 import { getRegisteredWorkspaces, getWorkspaceImport } from '../state.js';
 import { findRegisteredWorkspace, type WorkspaceLookup } from '../utils/workspace-address.js';
@@ -283,7 +283,7 @@ export async function answerRemoveRecords(
 // Production wiring
 // ============================================================================
 
-/** The live terminals Tower holds for workspaces (the Site Manager's is in none). */
+/** The live terminals Tower holds for workspaces (the Machine Manager's is in none). */
 function towerLiveTerminals(): LiveTerminal[] {
   const manager = getTerminalManager();
   const live: LiveTerminal[] = [];

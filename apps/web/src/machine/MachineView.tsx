@@ -1,0 +1,257 @@
+/**
+ * Spec 2045, Issue #2060: the Tower page's view of the machine, across three of its tabs. Overview (the
+ * root's own element) holds the critical lines of the others: the machine, the open decisions, the
+ * workspaces (Spec 2093 R0). Decisions holds the Decisions list (R2–R4); Workspaces the tree with
+ * its filter, Add and each running workspace's Stop (R5–R8d, Issue #2061), and the footer with the
+ * state legend and where the other workspace actions are asked for (R17). Both are
+ * drawn into the page's own panels for those tabs, through portals, so the three share one set of
+ * reads and one clock.
+ *
+ * The page hands it the machine reading, the cloud status, the peer warnings, which tab is selected,
+ * whether the tabs are shown and whether its event stream is up (`MachineInputStore`); the view owns its
+ * machine reads (`MachineReads`) and the clock its ages are worded against (`AgeClock`), and tells the
+ * page what the Decisions and Workspaces tabs' labels carry (`host.showTabCounts`).
+ *
+ * Each section sits behind its own error boundary, so a section that cannot be drawn says so and
+ * the others stay usable: the page is the person's way in to every workspace.
+ */
+
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+import { buildDecisionsList, openDecisionCounts, sameDecisionCounts } from './decisionsList.js';
+import { DecisionsPanel } from './DecisionsPanel.js';
+import { OverviewView } from './OverviewView.js';
+import type { OverviewTab } from './OverviewView.js';
+import { machineTabCounts } from './overview.js';
+import { ADDED_UNNAMED_TEXT, addRefusedText, stopRefusedText, stopSeenProblem } from './machineActions.js';
+import type { OverviewTarget } from './overview.js';
+import type { AgeClock } from './ageClock.js';
+import type { ExpansionMemory } from './machineExpansion.js';
+import type { MachineInputStore, MachineViewHost, WorkspaceLaunch } from './machineInput.js';
+import { MACHINE_NOUN } from './machineNoun.js';
+import { readProblem, readProblemText } from './machineReads.js';
+import type { MachineReads } from './machineReads.js';
+import { buildMachineTree, machineRowKey } from './machineTree.js';
+import { MachineTreeSection } from './MachineTreeView.js';
+import { formatReadTime, SectionBoundary, StateGlyph } from './MachineParts.js';
+
+function Legend() {
+  return (
+    <footer className="codev-machine-footer">
+      <ul className="codev-machine-legend" aria-label="States">
+        <li><StateGlyph glyph="working" label={null} />Working</li>
+        <li><StateGlyph glyph="asking" label={null} />Asking</li>
+        <li><StateGlyph glyph="idle" label={null} />Idle</li>
+        <li><StateGlyph glyph="stopped" label={null} />Stopped</li>
+      </ul>
+      <p className="codev-machine-footer__ask">To restart or remove a {MACHINE_NOUN.one}, ask the Machine Manager on the left.</p>
+    </footer>
+  );
+}
+
+/** The page's panels the view draws its Decisions and Workspaces tabs into. */
+export interface MachineViewPanels {
+  decisions: HTMLElement;
+  workspaces: HTMLElement;
+}
+
+/** The tabs whose content shows the open decisions: the decisions read runs only while one is shown (R4). */
+const DECISIONS_TABS: ReadonlySet<string | null> = new Set(['overview', 'decisions']);
+
+export interface MachineViewProps {
+  host: MachineViewHost;
+  input: MachineInputStore;
+  reads: MachineReads;
+  clock: AgeClock;
+  expansion: ExpansionMemory;
+  panels: MachineViewPanels;
+}
+
+export function MachineView({ host, input, reads, clock, expansion, panels }: MachineViewProps) {
+  const page = useSyncExternalStore(input.subscribe, input.get);
+  const state = useSyncExternalStore(reads.subscribe, reads.getState);
+  const tick = useSyncExternalStore(clock.subscribe, clock.now);
+
+  useEffect(() => {
+    reads.start();
+    return () => reads.stop();
+  }, [reads]);
+  const decisionsShown = page.shown && DECISIONS_TABS.has(page.tab);
+  useEffect(() => {
+    reads.setMachineShown(decisionsShown);
+  }, [reads, decisionsShown]);
+  // Spec 2093 (R10): the usage read (the Machine charts) runs only while the Overview is shown.
+  const overviewShown = page.shown && page.tab === 'overview';
+  useEffect(() => {
+    reads.setOverviewShown(overviewShown);
+  }, [reads, overviewShown]);
+
+  // Ages and stale states are judged at the latest of the clock's tick and the read's own time, so a
+  // fresh answer is never aged against a tick up to half a minute old.
+  const agentsNow = Math.max(tick, state.agents.readAt ?? 0);
+  const decisionsNow = Math.max(tick, state.decisions.readAt ?? 0);
+
+  // Each decisions read (every 2 s while shown) is a new object; the counts it gives are kept while
+  // they are the same, so the tree is not rebuilt for a read that changed nothing.
+  const freshCounts = useMemo(
+    () => openDecisionCounts(state.decisions.data, page.reading?.machine ?? null),
+    [state.decisions.data, page.reading],
+  );
+  const [counts, setCounts] = useState(freshCounts);
+  if (counts !== freshCounts && !sameDecisionCounts(counts, freshCounts)) setCounts(freshCounts);
+  const tree = useMemo(
+    () => (state.agents.data === null ? null : buildMachineTree({ agents: state.agents.data, openDecisions: counts, now: agentsNow })),
+    [state.agents.data, counts, agentsNow],
+  );
+  // The Overview's block and the Decisions label count the open decisions as last read, without the
+  // Decisions tab's ruled document laid over them (deliberately: one list, from the read). A ruling
+  // shows in them on the read it starts (`onRuled` below), a moment later.
+  const decisionsList = useMemo(
+    () => (state.decisions.data === null ? null : buildDecisionsList(state.decisions.data, decisionsNow)),
+    [state.decisions.data, decisionsNow],
+  );
+
+  // The Decisions and Workspaces tabs' labels carry what is waiting there.
+  const tabCounts = machineTabCounts(decisionsList, tree);
+  useEffect(() => {
+    host.showTabCounts({ decisions: tabCounts.decisions, workspaces: tabCounts.workspaces });
+  }, [host, tabCounts.decisions, tabCounts.workspaces]);
+
+  // A row the Overview sent the person to, for the visit to its tab: it ends when another tab is selected.
+  const seq = useRef(0);
+  // `focusIfFree`: a landing that follows an act answered later (Add, Stop) takes the focus only if
+  // the person has not moved it on meanwhile; a visit from the Overview always takes it.
+  const [landing, setLanding] = useState<(OverviewTarget & { seq: number; focusIfFree: boolean }) | null>(null);
+  // Issue #2061: a workspace added on this visit to the Workspaces tab: its row's key, whether Tower adopted
+  // its directory, and whether a read has shown it running yet (its row is then landed on).
+  const [added, setAdded] = useState<{ key: string; adopted: boolean; shown: boolean } | null>(null);
+  const [visitTab, setVisitTab] = useState(page.tab);
+  if (page.tab !== visitTab) {
+    setVisitTab(page.tab);
+    if (landing !== null && page.tab !== landing.tab) setLanding(null);
+    if (added !== null) setAdded(null);
+  }
+  const land = (target: OverviewTarget, focusIfFree = false) => {
+    seq.current += 1;
+    setLanding({ ...target, seq: seq.current, focusIfFree });
+  };
+  const go = (target: OverviewTarget) => {
+    land(target);
+    host.selectTab(target.tab);
+  };
+  const showTab = (tab: OverviewTab) => host.selectTab(tab);
+
+  // R13a: with the page's stream down and the latest read reaching nothing, Tower is unreachable:
+  // said once on each tab, not by each read.
+  const unreachable = state.unreachable !== null && page.streamConnected === false ? state.unreachable : null;
+  const agentsProblem = readProblem(state.agents);
+  const ide = state.agents.data?.ide ?? null;
+  const unreachableNote = unreachable && (
+    <p className="codev-machine-note codev-machine-note--error" role="alert">
+      Tower cannot be reached: {unreachable.reason}.
+      {state.agents.readAt !== null && ` What is shown is as read at ${formatReadTime(state.agents.readAt)}.`}
+    </p>
+  );
+
+  const startWorkspace = async (path: string) => {
+    await host.startWorkspace(path);
+    reads.nudge();
+  };
+
+  // Add: the route's answer names the workspace by its key, and its row is landed on (open, in view,
+  // focused if the focus is still free) once a read shows it running, on this visit only.
+  const addWorkspace = async (path: string) => {
+    let answer: WorkspaceLaunch;
+    try {
+      answer = await host.startWorkspace(path);
+    } catch (err) {
+      throw new Error(addRefusedText(err instanceof Error ? err.message : String(err)));
+    }
+    reads.nudge();
+    if (typeof answer?.workspacePath !== 'string') throw new Error(ADDED_UNNAMED_TEXT);
+    if (input.get().tab === 'workspaces') setAdded({ key: machineRowKey.workspace(answer.workspacePath), adopted: answer.adopted === true, shown: false });
+  };
+  useEffect(() => {
+    if (added === null || added.shown || tree === null || !tree.running.some((ws) => ws.key === added.key)) return;
+    setAdded({ ...added, shown: true });
+    land({ tab: 'workspaces', key: added.key }, true);
+  }, [added, tree]);
+
+  // Stop: settled only by the first agents read begun after Tower answered. Seen stopped, its row in
+  // the stopped group is landed on; otherwise the promise rejects with the row's line.
+  const stopWorkspace = async (path: string) => {
+    try {
+      await host.stopWorkspace(path);
+    } catch (err) {
+      throw new Error(stopRefusedText(err instanceof Error ? err.message : String(err)));
+    }
+    const problem = stopSeenProblem(await reads.readAgentsAgain(), path);
+    if (problem !== null) throw new Error(problem);
+    if (input.get().tab === 'workspaces') land({ tab: 'workspaces', key: machineRowKey.stoppedWorkspace(path) }, true);
+  };
+
+  return (
+    <>
+      <div className="codev-machine">
+        {unreachableNote}
+        <div className="codev-machine-body">
+          <OverviewView
+            decisions={decisionsList}
+            decisionsProblem={readProblem(state.decisions)}
+            tree={tree}
+            agentsProblem={agentsProblem}
+            showReadProblems={unreachable === null}
+            machine={{ reading: page.reading, error: page.readError, cloud: page.cloud, peers: page.peers }}
+            usage={state.usage}
+            onGo={go}
+            onTab={showTab}
+          />
+        </div>
+      </div>
+      {createPortal(
+        <div className="codev-machine">
+          {unreachableNote}
+          <div className="codev-machine-body">
+            <SectionBoundary name="Decisions list">
+              <DecisionsPanel
+                snapshot={state.decisions}
+                now={decisionsNow}
+                ide={ide}
+                onOpenIde={(folder) => host.openIde(folder)}
+                onRuled={() => reads.decisionsChanged()}
+                showReadProblem={unreachable === null}
+                reveal={landing?.tab === 'decisions' ? landing : null}
+              />
+            </SectionBoundary>
+          </div>
+        </div>,
+        panels.decisions,
+      )}
+      {createPortal(
+        <div className="codev-machine">
+          {unreachableNote}
+          <div className="codev-machine-body">
+            <SectionBoundary name={`${MACHINE_NOUN.one} tree`}>
+              <MachineTreeSection
+                tree={tree}
+                problemText={unreachable === null && agentsProblem ? readProblemText("the machine's agents", agentsProblem, formatReadTime) : null}
+                firstReadFailed={agentsProblem?.kind === 'first-failed'}
+                showReading={unreachable === null}
+                ide={ide}
+                memory={expansion}
+                onOpenIde={(folder) => host.openIde(folder)}
+                onStartWorkspace={startWorkspace}
+                onAddWorkspace={addWorkspace}
+                onStopWorkspace={stopWorkspace}
+                adoptedKey={added?.adopted ? added.key : null}
+                reveal={landing?.tab === 'workspaces' ? landing : null}
+              />
+            </SectionBoundary>
+            <Legend />
+          </div>
+        </div>,
+        panels.workspaces,
+      )}
+    </>
+  );
+}

@@ -123,7 +123,7 @@ function tower(request: RemoveRecordsRequest) {
 }
 
 function deps(extra: Partial<WorkspaceRemoveDeps> = {}): WorkspaceRemoveDeps {
-  return { tower, homeDir: home, agentFarmDir: path.join(home, '.agent-farm'), siteManagerHome: path.join(home, '.agent-farm', 'site-manager'), cwd: root, ...extra };
+  return { tower, homeDir: home, agentFarmDir: path.join(home, '.agent-farm'), machineManagerHome: path.join(home, '.agent-farm', 'site-manager'), cwd: root, ...extra };
 }
 
 const importRows = () => (db.prepare('SELECT COUNT(*) AS n FROM workspace_imports').get() as { n: number }).n;

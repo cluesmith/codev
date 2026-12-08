@@ -9,7 +9,7 @@
  *   starts and is logged; held starts are re-checked every 30 s and run within 60 s of the sign-in,
  *   and live agents on the sign-in screen are restarted (S2);
  * - a crashed architect's relaunch is held back and its terminal kept until the sign-in (S1);
- * - the Site Manager: held at its start with `not signed in` and the command, started within 60 s
+ * - the Machine Manager: held at its start with `not signed in` and the command, started within 60 s
  *   of the sign-in, a stop cancels the held start, and after a simulated Tower restart it is checked
  *   again at boot (started signed in, held signed out);
  * - `afx spawn` refuses on a signed-out builder harness, naming the command (S3).
@@ -23,11 +23,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import type { SiteHarnessName } from '@cluesmith/codev-types';
+import type { MachineHarnessName } from '@cluesmith/codev-types';
 import type { HarnessCheckResult } from '../servers/quota/gemini-harness.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { SessionScreen } from '../../terminal/session-screen.js';
-import { STUB_SCREENS } from './helpers/site-manager-stub-screens.mjs';
+import { STUB_SCREENS } from './helpers/machine-manager-stub-screens.mjs';
 import { createStubClaude, STUB_LOGGED_OUT_STATUS, type StubClaude } from '../../__tests__/helpers/stub-claude.js';
 
 const holder = vi.hoisted(() => ({
@@ -43,7 +43,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
 
 vi.mock('../utils/roles.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/roles.js')>();
-  return { ...actual, findSiteManagerRolePath: () => ({ path: holder.rolePath, source: 'bundled' as const }) };
+  return { ...actual, findMachineManagerRolePath: () => ({ path: holder.rolePath, source: 'bundled' as const }) };
 });
 
 vi.mock('../servers/tower-terminals.js', async (importOriginal) => {
@@ -51,16 +51,16 @@ vi.mock('../servers/tower-terminals.js', async (importOriginal) => {
   return { ...actual, getTerminalManager: () => holder.manager };
 });
 
-const { SignInGate, SIGN_IN_RECHECK_MS, restartSignInScreens, initSignInGate, shutdownSignInGate, signInGate, architectKey, SITE_MANAGER_KEY } =
+const { SignInGate, SIGN_IN_RECHECK_MS, restartSignInScreens, initSignInGate, shutdownSignInGate, signInGate, architectKey, MACHINE_MANAGER_KEY } =
   await import('../servers/sign-in-gate.js');
 const { signInScreenCandidates } = await import('../servers/sign-in-screens.js');
-const { HarnessRefresher } = await import('../servers/site-status.js');
+const { HarnessRefresher } = await import('../servers/machine-status.js');
 const { SessionManager } = await import('../../terminal/session-manager.js');
 const { PtySession } = await import('../../terminal/pty-session.js');
 const { buildArchitectCrashRelaunch } = await import('../servers/tower-utils.js');
-const { initSiteManager, shutdownSiteManager, startSiteManager, siteManagerAction, getSiteManagerStatus } = await import('../servers/site-manager.js');
-const { siteManagerHoldNote } = await import('../servers/site-manager-presence.js');
-const { describeSiteManagerState } = await import('../commands/manager.js');
+const { initMachineManager, shutdownMachineManager, startMachineManager, machineManagerAction, getMachineManagerStatus } = await import('../servers/machine-manager.js');
+const { machineManagerHoldNote } = await import('../servers/machine-manager-presence.js');
+const { describeMachineManagerState } = await import('../commands/manager.js');
 const { notSignedInWords } = await import('../../lib/harness-checks.js');
 const { builderSignInRefusal, spawn } = await import('../commands/spawn.js');
 
@@ -73,8 +73,8 @@ const fixture = (name: string) => fs.readFileSync(path.join(FIRST_RUN, name), 'u
 const CLAUDE_WORDS = 'not signed in: run `claude auth login` on this machine, and Tower starts it within a minute';
 
 /** A refresher whose claude check reports what `signedIn.claude` holds, and the others not installed. */
-function stubRefresher(signedIn: Partial<Record<SiteHarnessName, boolean | null>>, check = vi.fn()) {
-  check.mockImplementation(async (name: SiteHarnessName): Promise<HarnessCheckResult> => {
+function stubRefresher(signedIn: Partial<Record<MachineHarnessName, boolean | null>>, check = vi.fn()) {
+  check.mockImplementation(async (name: MachineHarnessName): Promise<HarnessCheckResult> => {
     const value = signedIn[name];
     if (value === undefined) return { name, installed: false, signedIn: null, plan: null, reason: `${name} is not installed` };
     return { name, installed: true, signedIn: value, plan: null, reason: value === null ? 'sign-in not checked: opencode is multi-provider' : null };
@@ -102,7 +102,7 @@ describe('Spec 2104 S2 — the refresher re-checks one harness on demand', () =>
 
   it('runs only that harness\'s check, and a second call while it runs shares it', async () => {
     const pending: Array<() => void> = [];
-    const check = vi.fn((name: SiteHarnessName) => new Promise<HarnessCheckResult>((resolve) => {
+    const check = vi.fn((name: MachineHarnessName) => new Promise<HarnessCheckResult>((resolve) => {
       pending.push(() => resolve({ name, installed: true, signedIn: true, plan: null, reason: null }));
     }));
     const finishAll = () => { for (const finish of pending.splice(0)) finish(); };
@@ -138,7 +138,7 @@ describe('Spec 2104 S1 — the gate answers from the harness check', () => {
   it('checks a harness not checked yet before it answers, then answers from the last reading', async () => {
     const { refresher, check } = stubRefresher({ claude: false });
     const { gate } = gateOver(refresher);
-    expect(await gate.mayStart('claude', 'the Site Manager')).toBe('no');
+    expect(await gate.mayStart('claude', 'the Machine Manager')).toBe('no');
     expect(check).toHaveBeenCalledWith('claude');
     // Checked now: the next answer reads the snapshot without a check.
     expect(await gate.mayStart('claude', 'an architect')).toBe('no');
@@ -180,7 +180,7 @@ describe('Spec 2104 S1 — the gate answers from the harness check', () => {
 });
 
 describe('Spec 2104 S2 — held starts run within 60 s of the sign-in', () => {
-  let signedIn: Partial<Record<SiteHarnessName, boolean | null>>;
+  let signedIn: Partial<Record<MachineHarnessName, boolean | null>>;
   let refresher: InstanceType<typeof HarnessRefresher>;
   let check: ReturnType<typeof vi.fn>;
   let gate: GateInstance;
@@ -455,7 +455,7 @@ describe('Spec 2104 S1 — a crash relaunch is held back while signed out', () =
     vi.useFakeTimers({ now: new Date('2026-12-08T10:00:00.000Z') });
     const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2104-arch-'));
     tmp.push(workspace);
-    const signedIn: Partial<Record<SiteHarnessName, boolean | null>> = { claude: false };
+    const signedIn: Partial<Record<MachineHarnessName, boolean | null>> = { claude: false };
     const { refresher } = stubRefresher(signedIn);
     await refresher.refreshHarness('claude');
     initSignInGate({ snapshot: () => refresher.snapshot(), refreshHarness: (n) => refresher.refreshHarness(n), restartSignInScreens: async () => 0, log: vi.fn() });
@@ -480,24 +480,24 @@ describe('Spec 2104 S1 — a crash relaunch is held back while signed out', () =
   });
 });
 
-describe('Spec 2104 S1/S2 — the Site Manager waits for the sign-in', () => {
+describe('Spec 2104 S1/S2 — the Machine Manager waits for the sign-in', () => {
   let root: string;
   let savedEnv: Record<string, string | undefined>;
   let shellper: EventEmitter & Record<string, ReturnType<typeof vi.fn>>;
-  let signedIn: Partial<Record<SiteHarnessName, boolean | null>>;
+  let signedIn: Partial<Record<MachineHarnessName, boolean | null>>;
   let refresher: InstanceType<typeof HarnessRefresher>;
   const log = vi.fn();
 
   function newTower(): void {
     ({ refresher } = stubRefresher(signedIn));
-    initSiteManager({ log, shellperManager: shellper as never, agentFarmDir: path.join(root, 'agent-farm') });
+    initMachineManager({ log, shellperManager: shellper as never, agentFarmDir: path.join(root, 'agent-farm') });
     initSignInGate({ snapshot: () => refresher.snapshot(), refreshHarness: (n) => refresher.refreshHarness(n), restartSignInScreens: async () => 0, log });
   }
 
   /** A Tower restart, as far as memory goes: its module state and its gate are gone. */
   function restartTower(): void {
     shutdownSignInGate();
-    shutdownSiteManager();
+    shutdownMachineManager();
     newTower();
   }
 
@@ -506,7 +506,7 @@ describe('Spec 2104 S1/S2 — the Site Manager waits for the sign-in', () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2104-sm-'));
     holder.db = new Database(path.join(root, 'global.db'));
     holder.db.exec(GLOBAL_SCHEMA);
-    holder.rolePath = path.join(root, 'site-manager.md');
+    holder.rolePath = path.join(root, 'machine-manager.md');
     fs.writeFileSync(holder.rolePath, 'ROLE');
     let nextId = 0;
     const ptys: Array<Record<string, unknown>> = [];
@@ -532,15 +532,15 @@ describe('Spec 2104 S1/S2 — the Site Manager waits for the sign-in', () => {
     savedEnv = {
       HOME: process.env.HOME,
       USERPROFILE: process.env.USERPROFILE,
-      CODEV_TOWER_SITE_MANAGER: process.env.CODEV_TOWER_SITE_MANAGER,
-      CODEV_TOWER_SITE_MANAGER_COMMAND: process.env.CODEV_TOWER_SITE_MANAGER_COMMAND,
+      CODEV_TOWER_MACHINE_MANAGER: process.env.CODEV_TOWER_MACHINE_MANAGER,
+      CODEV_TOWER_MACHINE_MANAGER_COMMAND: process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND,
     };
     process.env.HOME = path.join(root, 'home');
     process.env.USERPROFILE = path.join(root, 'home');
-    delete process.env.CODEV_TOWER_SITE_MANAGER;
+    delete process.env.CODEV_TOWER_MACHINE_MANAGER;
     // An absolute command that exists (so the PATH check passes), from which no harness is detected:
-    // the Site Manager runs as claude. Nothing is ever run.
-    process.env.CODEV_TOWER_SITE_MANAGER_COMMAND = process.execPath;
+    // the Machine Manager runs as claude. Nothing is ever run.
+    process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND = process.execPath;
     log.mockClear();
     signedIn = { claude: false };
     newTower();
@@ -548,7 +548,7 @@ describe('Spec 2104 S1/S2 — the Site Manager waits for the sign-in', () => {
 
   afterEach(() => {
     shutdownSignInGate();
-    shutdownSiteManager();
+    shutdownMachineManager();
     vi.useRealTimers();
     for (const [key, value] of Object.entries(savedEnv)) {
       if (value === undefined) delete process.env[key];
@@ -559,59 +559,59 @@ describe('Spec 2104 S1/S2 — the Site Manager waits for the sign-in', () => {
   });
 
   it('signed out: not started, `not signed in` with `claude auth login` in its state, its CLI line and its mail note', async () => {
-    await startSiteManager();
+    await startMachineManager();
     expect(shellper.createSession).not.toHaveBeenCalled();
-    const sm = getSiteManagerStatus();
+    const sm = getMachineManagerStatus();
     expect(sm).toMatchObject({ state: 'not-signed-in', harness: 'claude', reason: CLAUDE_WORDS, terminalId: null });
-    expect(describeSiteManagerState(sm)).toBe('not signed in (claude)');
-    expect(siteManagerHoldNote(sm)).toContain('`claude auth login`');
+    expect(describeMachineManagerState(sm)).toBe('not signed in (claude)');
+    expect(machineManagerHoldNote(sm)).toContain('`claude auth login`');
     expect(signInGate()!.heldStarts(null)).toEqual([{ agent: 'manager', harness: 'claude', signInCommand: 'claude auth login', words: CLAUDE_WORDS }]);
   });
 
   it('started within 60 s of the sign-in', async () => {
-    await startSiteManager();
+    await startMachineManager();
     signedIn.claude = true;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(shellper.createSession).toHaveBeenCalledTimes(1);
     // Started: it draws its ready prompt in this fake terminal, so it may be running already.
-    expect(['starting', 'running']).toContain(getSiteManagerStatus().state);
+    expect(['starting', 'running']).toContain(getMachineManagerStatus().state);
     expect(signInGate()!.heldStarts()).toEqual([]);
   });
 
   it('a person\'s stop cancels the held start', async () => {
-    await startSiteManager();
-    const stopped = await siteManagerAction('stop');
+    await startMachineManager();
+    const stopped = await machineManagerAction('stop');
     expect(stopped.changed).toBe(true);
-    expect(stopped.siteManager.state).toBe('stopped');
+    expect(stopped.machineManager.state).toBe('stopped');
     signedIn.claude = true;
     await vi.advanceTimersByTimeAsync(120_000);
     expect(shellper.createSession).not.toHaveBeenCalled();
   });
 
   it('after a Tower restart it is checked again at boot: started when signed in', async () => {
-    await startSiteManager();
+    await startMachineManager();
     signedIn.claude = true;
     restartTower();
-    await startSiteManager();
+    await startMachineManager();
     expect(shellper.createSession).toHaveBeenCalledTimes(1);
-    expect(getSiteManagerStatus().state).toBe('starting');
+    expect(getMachineManagerStatus().state).toBe('starting');
   });
 
   it('after a Tower restart it is checked again at boot: held when signed out', async () => {
-    await startSiteManager();
+    await startMachineManager();
     restartTower();
-    await startSiteManager();
+    await startMachineManager();
     expect(shellper.createSession).not.toHaveBeenCalled();
-    expect(getSiteManagerStatus().state).toBe('not-signed-in');
-    expect(signInGate()!.isHeld(SITE_MANAGER_KEY)).toBe(true);
+    expect(getMachineManagerStatus().state).toBe('not-signed-in');
+    expect(signInGate()!.isHeld(MACHINE_MANAGER_KEY)).toBe(true);
   });
 
   it('an unknown sign-in starts it as before', async () => {
     signedIn = { claude: null };
     restartTower();
-    await startSiteManager();
+    await startMachineManager();
     expect(shellper.createSession).toHaveBeenCalledTimes(1);
-    expect(logged(log)).toContain('Starting the Site Manager: whether claude is signed in is not known');
+    expect(logged(log)).toContain('Starting the Machine Manager: whether claude is signed in is not known');
   });
 });
 

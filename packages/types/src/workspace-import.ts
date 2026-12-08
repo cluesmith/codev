@@ -220,7 +220,7 @@ export type CutoverResponse =
  * with the sign-in command.
  */
 export interface HeldStart {
-  /** The architect's name, or `manager` for the Site Manager. */
+  /** The architect's name, or `manager` for the Machine Manager. */
   agent: string;
   harness: string;
   /**

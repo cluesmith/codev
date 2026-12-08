@@ -8,15 +8,15 @@
  * sits beside the title, and at 360 px, where the layout has no header and the label is a banner
  * above the tabs: in both, it must not widen the page.
  *
- * Runs only through `playwright.site-manager.config.ts`, against its throwaway Tower:
- *   TOWER_TEST_PORT=14103 npx playwright test --config playwright.site-manager.config.ts spec-2104
+ * Runs only through `playwright.machine-manager.config.ts`, against its throwaway Tower:
+ *   TOWER_TEST_PORT=14103 npx playwright test --config playwright.machine-manager.config.ts spec-2104
  */
 
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { openTower, screenshot } from './site-manager-page.js';
+import { openTower, screenshot } from './machine-manager-page.js';
 
 const COPY_OF = { towerId: 'tower-0001', towerSlug: 'studio-mac', hostname: 'studio.example.invalid', exportedAt: '2026-12-01T10:00:00.000Z' };
 const NOTICE = 'copy of studio-mac · not cut over (exported 2026-12-01T10:00:00.000Z)';

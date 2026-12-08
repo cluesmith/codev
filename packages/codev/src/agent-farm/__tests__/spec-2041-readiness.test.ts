@@ -1,8 +1,8 @@
 /**
- * Spec 2041 (plan phase 4, test 4a's classifier half): how Tower reads the Site Manager's
+ * Spec 2041 (plan phase 4, test 4a's classifier half): how Tower reads the Machine Manager's
  * readiness from its screen.
  *
- * - Recorded real screens (`fixtures/site-manager-readiness/`; how they were recorded:
+ * - Recorded real screens (`fixtures/machine-manager-readiness/`; how they were recorded:
  *   `codev/evidence/2041-site-manager-readiness/README.md`) go through the
  *   production reader, `readScreenReadiness`, on the same SessionScreen mirror Tower keeps: a
  *   claude ready prompt reads ready; claude's folder-trust and first-run screens and codex's
@@ -25,16 +25,16 @@ import type { GateProfile } from '../servers/render-gate.js';
 import {
   NOT_READY_SAMPLE_MS,
   READY_SAMPLE_MS,
-  SITE_MANAGER_READY_GRACE_MS,
+  MACHINE_MANAGER_READY_GRACE_MS,
   notReadyReason,
   readScreenReadiness,
   readinessGraceMs,
   watchReadiness,
   type ReadinessReading,
-} from '../servers/site-manager.js';
-import { STUB_SCREENS } from './helpers/site-manager-stub-screens.mjs';
+} from '../servers/machine-manager.js';
+import { STUB_SCREENS } from './helpers/machine-manager-stub-screens.mjs';
 
-const FIXTURE_DIR = fileURLToPath(new URL('./fixtures/site-manager-readiness', import.meta.url));
+const FIXTURE_DIR = fileURLToPath(new URL('./fixtures/machine-manager-readiness', import.meta.url));
 /** The geometry the fixtures were recorded at (`codev/evidence/2041-site-manager-readiness/capture.mjs`). */
 const COLS = 110;
 const ROWS = 32;
@@ -65,7 +65,7 @@ describe('Spec 2041 — readiness read from recorded real screens', () => {
     ]);
   });
 
-  // codex's "Update available" dialog (`codex-update*`) is what an unwatched codex Site Manager
+  // codex's "Update available" dialog (`codex-update*`) is what an unwatched codex Machine Manager
   // meets when a newer codex exists. It must read unknown at Tower's own 80x24 as at 110x32,
   // never not ready; and nothing is ever typed into it (architect's ruling, phase 4).
   for (const fixture of fixtures) {
@@ -156,7 +156,7 @@ describe('Spec 2041 — the readiness watch', () => {
   it('past the grace period a readable screen that is not a prompt is reported once; it then reads every 5 s and can still become ready', async () => {
     vi.useFakeTimers();
     const { calls, sample } = scripted([[0, NOT_READY], [70_000, READY]]);
-    await vi.advanceTimersByTimeAsync(SITE_MANAGER_READY_GRACE_MS + 1_000);
+    await vi.advanceTimersByTimeAsync(MACHINE_MANAGER_READY_GRACE_MS + 1_000);
     expect(calls).toEqual(['not-ready']);
     const atNotReady = sample.mock.calls.length;
     await vi.advanceTimersByTimeAsync(20_000);
@@ -169,7 +169,7 @@ describe('Spec 2041 — the readiness watch', () => {
   it('past the grace period an unreadable screen is reported with its reason, never as not ready', async () => {
     vi.useFakeTimers();
     const { calls } = scripted([[0, UNREADABLE]]);
-    await vi.advanceTimersByTimeAsync(SITE_MANAGER_READY_GRACE_MS + 30_000);
+    await vi.advanceTimersByTimeAsync(MACHINE_MANAGER_READY_GRACE_MS + 30_000);
     expect(calls).toEqual(['unreadable: no-region-end']);
   });
 
@@ -215,10 +215,10 @@ describe('Spec 2041 — the readiness watch', () => {
 
 describe('Spec 2041 — the grace period and its reason', () => {
   it("is the plan's 45 s, and a test may shorten it with a whole number of ms", () => {
-    expect(SITE_MANAGER_READY_GRACE_MS).toBe(45_000);
+    expect(MACHINE_MANAGER_READY_GRACE_MS).toBe(45_000);
     expect(readinessGraceMs({})).toBe(45_000);
-    expect(readinessGraceMs({ CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS: '3000' })).toBe(3_000);
-    expect(() => readinessGraceMs({ CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS: 'soon' })).toThrow(/whole number/);
+    expect(readinessGraceMs({ CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS: '3000' })).toBe(3_000);
+    expect(() => readinessGraceMs({ CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS: 'soon' })).toThrow(/whole number/);
   });
 
   it('the not-ready reason names the likely cause and the remedy', () => {

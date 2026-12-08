@@ -201,27 +201,27 @@ export function setArchitectSessionId(workspacePath: string, name: string, sessi
     .run(sessionId, ws, name);
 }
 
-/** The Site Manager's identity record (Spec 2041): the conversation it resumes, and its harness. */
-export interface SiteManagerRecord {
+/** The Machine Manager's identity record (Spec 2041): the conversation it resumes, and its harness. */
+export interface MachineManagerRecord {
   sessionId: string | null;
   harness: string | null;
 }
 
-/** The Site Manager's identity record, or null before it has ever started. */
-export function getSiteManagerRecord(): SiteManagerRecord | null {
+/** The Machine Manager's identity record, or null before it has ever started. */
+export function getMachineManagerRecord(): MachineManagerRecord | null {
   const row = getDb()
-    .prepare('SELECT session_id, harness FROM site_manager WHERE id = 1')
+    .prepare('SELECT session_id, harness FROM machine_manager WHERE id = 1')
     .get() as { session_id: string | null; harness: string | null } | undefined;
   return row ? { sessionId: row.session_id, harness: row.harness } : null;
 }
 
 /**
- * Write the Site Manager's identity record, creating it on first use. Stopping the Site Manager
+ * Write the Machine Manager's identity record, creating it on first use. Stopping the Machine Manager
  * never deletes it, so turning it back on resumes its conversation where the harness can.
  */
-export function setSiteManagerRecord(record: SiteManagerRecord): void {
+export function setMachineManagerRecord(record: MachineManagerRecord): void {
   getDb().prepare(`
-    INSERT INTO site_manager (id, session_id, harness, updated_at) VALUES (1, ?, ?, datetime('now'))
+    INSERT INTO machine_manager (id, session_id, harness, updated_at) VALUES (1, ?, ?, datetime('now'))
     ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, harness = excluded.harness, updated_at = excluded.updated_at
   `).run(record.sessionId, record.harness);
 }
@@ -230,7 +230,7 @@ export function setSiteManagerRecord(record: SiteManagerRecord): void {
  * Add or update a builder
  * Note: This is now synchronous
  *
- * Spec 2041: refuses the id `manager`, the Site Manager's word, for a builder or a shell.
+ * Spec 2041: refuses the id `manager`, the Machine Manager's word, for a builder or a shell.
  */
 export function upsertBuilder(builder: Builder): void {
   const reserved = agentIdReservationError(builder.id);

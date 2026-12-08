@@ -4,17 +4,17 @@
  * In-process with a mocked Tower client, as the Spec 1313 and Spec 2041 status suites are,
  * because both commands always ask a Tower and an e2e test would read the live one. `afx status`
  * names the screen an architect's or builder's held mail waits on, from the overview's
- * `heldDetails` (the gate detail on its newest held row), and shows the Site Manager's reason;
- * `afx manager status` shows the Site Manager's reason. A detail that names no first-run screen,
+ * `heldDetails` (the gate detail on its newest held row), and shows the Machine Manager's reason;
+ * `afx manager status` shows the Machine Manager's reason. A detail that names no first-run screen,
  * and an overview from an older Tower without `heldDetails`, keep today's output.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SiteManagerState } from '@cluesmith/codev-types';
+import type { MachineManagerState } from '@cluesmith/codev-types';
 
 const mockLoadState = vi.fn();
 const mockGetOverview = vi.fn();
-const mockGetSiteManager = vi.fn();
+const mockGetMachineManager = vi.fn();
 const kv = vi.fn();
 const info = vi.fn();
 
@@ -38,7 +38,7 @@ vi.mock('../lib/tower-client.js', () => ({
       ],
     }),
     getOverview: (...a: unknown[]) => mockGetOverview(...a),
-    getSiteManager: (...a: unknown[]) => mockGetSiteManager(...a),
+    getMachineManager: (...a: unknown[]) => mockGetMachineManager(...a),
     getPeerStatus: async () => ({ ok: false, status: 404, error: 'Not found', unknownRoute: true }),
   }),
 }));
@@ -71,7 +71,7 @@ function builder(id: string) {
   };
 }
 
-function siteManager(overrides: Partial<SiteManagerState> = {}): SiteManagerState {
+function machineManager(overrides: Partial<MachineManagerState> = {}): MachineManagerState {
   return {
     state: 'running', harness: 'claude', reason: null, firstRunScreen: null, readinessKnown: true, address: 'manager',
     since: '2026-12-08T00:00:00.000Z', terminalId: 'sm-terminal', ...overrides,
@@ -100,7 +100,7 @@ describe('Spec 2104 F1 — `afx status` names the first-run screen an agent wait
   beforeEach(() => {
     vi.clearAllMocks();
     mockLoadState.mockReturnValue({ architect: null, architects: [{ name: 'main' }, { name: 'review' }], builders: [builder('builder-a'), builder('builder-b')], utils: [], annotations: [] });
-    mockGetSiteManager.mockResolvedValue({ ok: true, siteManager: siteManager() });
+    mockGetMachineManager.mockResolvedValue({ ok: true, machineManager: machineManager() });
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   });
 
@@ -138,11 +138,11 @@ describe('Spec 2104 F1 — `afx status` names the first-run screen an agent wait
     expect(infoLines().some((l) => l.includes('↳'))).toBe(false);
   });
 
-  it("the Site Manager's line carries its reason: the words for a named screen", async () => {
+  it("the Machine Manager's line carries its reason: the words for a named screen", async () => {
     mockGetOverview.mockResolvedValue(overview());
-    mockGetSiteManager.mockResolvedValue({ ok: true, siteManager: siteManager({ state: 'not-ready', reason: SM_REASON, firstRunScreen: 'folder-trust' }) });
+    mockGetMachineManager.mockResolvedValue({ ok: true, machineManager: machineManager({ state: 'not-ready', reason: SM_REASON, firstRunScreen: 'folder-trust' }) });
     await status({});
-    expect(plain(kv.mock.calls.find(([key]) => key === '  Site Manager')?.[1])).toBe('not ready (claude)');
+    expect(plain(kv.mock.calls.find(([key]) => key === '  Machine Manager')?.[1])).toBe('not ready (claude)');
     expect(infoLines()).toContain(`    ${SM_REASON}`);
   });
 });
@@ -153,17 +153,17 @@ describe('Spec 2104 F1 — `afx manager status` shows the words', () => {
   });
 
   it('its reason is the screen’s words and how to answer it', async () => {
-    mockGetSiteManager.mockResolvedValue({ ok: true, siteManager: siteManager({ state: 'not-ready', reason: SM_REASON, firstRunScreen: 'folder-trust' }) });
+    mockGetMachineManager.mockResolvedValue({ ok: true, machineManager: machineManager({ state: 'not-ready', reason: SM_REASON, firstRunScreen: 'folder-trust' }) });
     await managerStatus({});
-    expect(plain(kv.mock.calls.find(([key]) => key === 'Site Manager')?.[1])).toBe('not ready (claude)');
+    expect(plain(kv.mock.calls.find(([key]) => key === 'Machine Manager')?.[1])).toBe('not ready (claude)');
     expect(kv.mock.calls.find(([key]) => key === '  Reason')?.[1]).toBe(SM_REASON);
   });
 
   it('--json carries the screen and the words', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
-      const sm = siteManager({ state: 'not-ready', reason: SM_REASON, firstRunScreen: 'folder-trust' });
-      mockGetSiteManager.mockResolvedValue({ ok: true, siteManager: sm });
+      const sm = machineManager({ state: 'not-ready', reason: SM_REASON, firstRunScreen: 'folder-trust' });
+      mockGetMachineManager.mockResolvedValue({ ok: true, machineManager: sm });
       await managerStatus({ json: true });
       expect(JSON.parse(String(logSpy.mock.calls[0][0]))).toEqual(sm);
     } finally {

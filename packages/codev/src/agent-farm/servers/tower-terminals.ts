@@ -150,9 +150,9 @@ export interface TerminalDeps {
   /** Get all known workspace paths (from tower-instances) */
   getKnownWorkspacePaths: () => string[];
   /**
-   * Spec 2041: the startup reconcile's machine-scope branch. Given the Site Manager's
+   * Spec 2041: the startup reconcile's machine-scope branch. Given the Machine Manager's
    * persisted rows, which the workspace passes below never judge, it reconnects one (or, when
-   * the Site Manager is configured off, stops it and removes its row). Runs inside the
+   * the Machine Manager is configured off, stops it and removes its row). Runs inside the
    * reconcile, so before the #341 orphan sweep. Absent, the rows are left as they are.
    */
   adoptMachineScopeSessions?: (rows: DbTerminalSession[]) => Promise<void>;
@@ -404,11 +404,11 @@ export function saveTerminalSession(
 }
 
 /**
- * Spec 2041: save the Site Manager's terminal session, in machine scope (NULL workspace).
+ * Spec 2041: save the Machine Manager's terminal session, in machine scope (NULL workspace).
  * Unlike {@link saveTerminalSession} there is no workspace registry to guard against, and
  * nothing is registered as a known workspace. Throws on failure: the caller decides.
  */
-export function saveSiteManagerSession(row: {
+export function saveMachineManagerSession(row: {
   terminalId: string;
   pid: number | null;
   shellperSocket: string | null;
@@ -420,10 +420,10 @@ export function saveSiteManagerSession(row: {
 }): void {
   getGlobalDb().prepare(`
     INSERT OR REPLACE INTO terminal_sessions (id, workspace_path, type, role_id, pid, shellper_socket, shellper_pid, shellper_start_time, label, cwd, command, shellper_session_id, shellper_secret)
-    VALUES (?, NULL, 'site-manager', NULL, ?, ?, ?, ?, 'Site Manager', ?, ?, ?, ?)
+    VALUES (?, NULL, 'machine-manager', NULL, ?, ?, ?, ?, 'Machine Manager', ?, ?, ?, ?)
   `).run(row.terminalId, row.pid, row.shellperSocket, row.shellperPid, row.shellperStartTime, row.cwd, row.command,
     row.shellperAuth?.sessionId ?? null, row.shellperAuth?.secret ?? null);
-  _deps?.log('INFO', `Saved the Site Manager's terminal session to SQLite: ${row.terminalId}`);
+  _deps?.log('INFO', `Saved the Machine Manager's terminal session to SQLite: ${row.terminalId}`);
 }
 
 /**
@@ -783,18 +783,18 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
     everyDbSession = [];
   }
 
-  // Spec 2041: a machine-scope row (the Site Manager's) has no workspace, so neither pass
+  // Spec 2041: a machine-scope row (the Machine Manager's) has no workspace, so neither pass
   // below may judge it: the missing-workspace check would kill its shellper and delete its
   // row on every Tower start. It is set aside here, never probed, swept or signaled.
   const allDbSessions: DbWorkspaceTerminalSession[] = everyDbSession.filter(isWorkspaceSession);
   const machineScopeRows = everyDbSession.filter((row) => !isWorkspaceSession(row));
   if (machineScopeRows.length > 0) {
-    _deps.log('INFO', `Leaving ${machineScopeRows.length} machine-scope session row(s) to the Site Manager`);
+    _deps.log('INFO', `Leaving ${machineScopeRows.length} machine-scope session row(s) to the Machine Manager`);
     if (_deps.adoptMachineScopeSessions) {
       try {
         await _deps.adoptMachineScopeSessions(machineScopeRows);
       } catch (err) {
-        _deps.log('ERROR', `Site Manager reconcile failed: ${(err as Error).message}`);
+        _deps.log('ERROR', `Machine Manager reconcile failed: ${(err as Error).message}`);
       }
     }
   }

@@ -4,7 +4,7 @@ import type { DecisionRulingResult, DecisionsViewHost } from '../../host.js';
 
 /**
  * What the drafts are reconciled against: the file's open items. Only `items` is read, so the Tower
- * page's Site list, whose read leaves out the `## Ruled` history, keeps drafts exactly as the tab does.
+ * page's Machine list, whose read leaves out the `## Ruled` history, keeps drafts exactly as the tab does.
  */
 export type RulingDocument = Pick<DecisionsDocument, 'items'>;
 
