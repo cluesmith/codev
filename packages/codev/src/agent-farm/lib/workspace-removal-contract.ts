@@ -63,6 +63,11 @@ export interface PurgeCounts {
   heldMailDismissed: number;
   /** Absent from a Tower older than the cancellation, as {@link WorkspaceRemovalCheck.unsent} is. */
   cancelled?: CancelledMail;
+  /**
+   * The workspace's import record (Spec 2104 `workspace_imports`), 0 or 1. Absent from a Tower
+   * older than workspace import, which has no such records.
+   */
+  importRecords?: number;
 }
 
 /** The unsent mail the purge cancelled. */

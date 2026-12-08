@@ -247,13 +247,14 @@ describe('Spec 1313 — migration + self-heal source guards', () => {
     const dbSrc = read('../db/migrations.ts');
     // The version constant MUST advance — else a fresh install records only 1..15
     // and the v16 block only converges on a later open (the omission #23 flagged).
-    // It now sits at 24 (Spec 1313 round 3 added the not_before mailbox migration at v17;
+    // It now sits at 25 (Spec 1313 round 3 added the not_before mailbox migration at v17;
     // Issue #1482 added the mailbox detail column at v18; Spec 1658 added the shellper
     // identity columns at v19; Spec 1940 added the workspace address name at v20; Spec 1967
     // added the Tower-to-Tower messaging storage at v21; Spec 2041 added machine scope at
     // v22; Spec 2093 added the owner's input counts at v23; Issue #2113 added their sent mark
-    // at v24); v16, v17 and v18 must all be registered under it.
-    expect(dbSrc).toContain('GLOBAL_CURRENT_VERSION = 24');
+    // at v24; Spec 2104 added the copy state of imported workspaces at v25); v16, v17 and v18
+    // must all be registered under it.
+    expect(dbSrc).toContain('GLOBAL_CURRENT_VERSION = 25');
     expect(dbSrc).toContain('Migration v16');
     expect(dbSrc).toContain('Migration v17');
     expect(dbSrc).toContain('Migration v18');

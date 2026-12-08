@@ -5,8 +5,8 @@
  * These types represent the database row format.
  */
 
-import type { Builder, ArchitectState, UtilTerminal, Annotation, BuilderType } from '../types.js';
-import type { PeerWireSenderAddress } from '@cluesmith/codev-types';
+import type { Builder, ArchitectState, UtilTerminal, Annotation, BuilderType, WorkspaceImportRecord } from '../types.js';
+import type { ImportedFrom, PeerWireSenderAddress, SourceTower } from '@cluesmith/codev-types';
 
 /**
  * Database row type for architect table.
@@ -24,6 +24,7 @@ export interface DbArchitect {
   started_at: string;
   terminal_id: string | null;
   session_id: string | null;   // Issue #832: persisted agent conversation session id (agent-neutral)
+  imported_from: string | null;   // Spec 2104: JSON ImportedFrom; null for a row that did not come by import
 }
 
 /**
@@ -47,6 +48,23 @@ export interface DbBuilder {
   spawned_by_architect: string | null;   // Spec 755: spawning architect's name; null for legacy rows
   started_at: string;
   updated_at: string;
+  imported_from: string | null;   // Spec 2104: JSON ImportedFrom; null for a row that did not come by import
+}
+
+/**
+ * Database row type for workspace_imports (Spec 2104). `source`, `conversation_folders`
+ * and `trust_offer` are JSON; see WORKSPACE_IMPORTS_SCHEMA.
+ */
+export interface DbWorkspaceImport {
+  workspace_path: string;
+  source: string;
+  exported_at: string;
+  imported_at: string;
+  archive_sha256: string;
+  conversation_folders: string;
+  trust_offer: string | null;
+  trust_answered_at: string | null;
+  cutover_at: string | null;
 }
 
 /**
@@ -219,6 +237,9 @@ export function dbArchitectToArchitectState(row: DbArchitect): ArchitectState {
     startedAt: row.started_at,
     terminalId: row.terminal_id ?? undefined,
     sessionId: row.session_id ?? undefined,
+    ...(row.imported_from != null
+      ? { importedFrom: parseImportedFrom(row.imported_from, `architect.imported_from of ${row.id} in ${row.workspace_path}`) }
+      : {}),
   };
 }
 
@@ -239,7 +260,100 @@ export function dbBuilderToBuilder(row: DbBuilder): Builder {
     issueNumber: row.issue_number ?? undefined,
     terminalId: row.terminal_id ?? undefined,
     spawnedByArchitect: row.spawned_by_architect ?? undefined,
+    ...(row.imported_from != null
+      ? { importedFrom: parseImportedFrom(row.imported_from, `builders.imported_from of ${row.id} in ${row.workspace_path}`) }
+      : {}),
   };
+}
+
+/**
+ * Convert a workspace_imports row to the application type (Spec 2104).
+ * @throws naming the column when a JSON column does not hold the shape Codev writes.
+ */
+export function dbWorkspaceImportToRecord(row: DbWorkspaceImport): WorkspaceImportRecord {
+  const where = `of ${row.workspace_path}`;
+  return {
+    workspacePath: row.workspace_path,
+    source: parseSourceTower(row.source, `workspace_imports.source ${where}`),
+    exportedAt: row.exported_at,
+    importedAt: row.imported_at,
+    archiveSha256: row.archive_sha256,
+    conversationFolders: parseStringArray(row.conversation_folders, `workspace_imports.conversation_folders ${where}`),
+    trustOffer: row.trust_offer === null ? null : parseStringArray(row.trust_offer, `workspace_imports.trust_offer ${where}`),
+    trustAnsweredAt: row.trust_answered_at,
+    cutoverAt: row.cutover_at,
+  };
+}
+
+/** The JSON stored in `workspace_imports.source` (Spec 2104); {@link parseSourceTower} reads it. */
+export function sourceTowerJson(source: SourceTower): string {
+  return JSON.stringify({ towerId: source.towerId, towerSlug: source.towerSlug, hostname: source.hostname });
+}
+
+/** The JSON stored in an `imported_from` column (Spec 2104); {@link parseImportedFrom} reads it. */
+export function importedFromJson(from: ImportedFrom): string {
+  return JSON.stringify({ towerId: from.towerId, towerSlug: from.towerSlug, hostname: from.hostname, exportedAt: from.exportedAt });
+}
+
+const SOURCE_TOWER_KEYS = ['towerId', 'towerSlug', 'hostname'] as const;
+const IMPORTED_FROM_KEYS = [...SOURCE_TOWER_KEYS, 'exportedAt'] as const;
+
+/**
+ * Read a `workspace_imports.source` value: exactly `{towerId, towerSlug, hostname}`.
+ * @throws naming `column` for anything else.
+ */
+export function parseSourceTower(text: string, column: string): SourceTower {
+  const value = parseJsonObject(text, column, SOURCE_TOWER_KEYS);
+  return checkedSourceTower(value, column);
+}
+
+/**
+ * Read an `imported_from` value: exactly `{towerId, towerSlug, hostname, exportedAt}`.
+ * @throws naming `column` for anything else.
+ */
+export function parseImportedFrom(text: string, column: string): ImportedFrom {
+  const value = parseJsonObject(text, column, IMPORTED_FROM_KEYS);
+  if (typeof value.exportedAt !== 'string' || value.exportedAt === '') {
+    throw new Error(`${column}: exportedAt is not a non-empty string`);
+  }
+  return { ...checkedSourceTower(value, column), exportedAt: value.exportedAt };
+}
+
+function checkedSourceTower(value: Record<string, unknown>, column: string): SourceTower {
+  const { towerId, towerSlug, hostname } = value;
+  if (towerId !== null && typeof towerId !== 'string') throw new Error(`${column}: towerId is neither a string nor null`);
+  if (towerSlug !== null && typeof towerSlug !== 'string') throw new Error(`${column}: towerSlug is neither a string nor null`);
+  if (typeof hostname !== 'string' || hostname === '') throw new Error(`${column}: hostname is not a non-empty string`);
+  return { towerId, towerSlug, hostname };
+}
+
+function parseJsonObject(text: string, column: string, keys: readonly string[]): Record<string, unknown> {
+  const value = parseJson(text, column);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`${column} is not a JSON object`);
+  }
+  const actual = Object.keys(value).sort();
+  const expected = [...keys].sort();
+  if (actual.length !== expected.length || actual.some((key, i) => key !== expected[i])) {
+    throw new Error(`${column} has the keys [${actual.join(', ')}], not [${expected.join(', ')}]`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function parseStringArray(text: string, column: string): string[] {
+  const value = parseJson(text, column);
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+    throw new Error(`${column} is not a JSON array of strings`);
+  }
+  return value as string[];
+}
+
+function parseJson(text: string, column: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new Error(`${column} is not valid JSON: ${(err as Error).message}`);
+  }
 }
 
 /**

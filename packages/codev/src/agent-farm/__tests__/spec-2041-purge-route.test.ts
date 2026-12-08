@@ -19,7 +19,7 @@ import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { enqueue, markDelivered } from '../db/mailbox.js';
 import { getOutbox, insertOutbox, putGrant, listGrants, resolveOutbox } from '../peer/store.js';
 import { heldOutboxForWorkspace } from '../peer/surfaces.js';
-import { getRegisteredWorkspaces } from '../state.js';
+import { getRegisteredWorkspaces, insertWorkspaceImport } from '../state.js';
 import { findRegisteredWorkspace } from '../utils/workspace-address.js';
 import {
   answerRemoveRecords,
@@ -44,6 +44,18 @@ function seedWorkspace(db: Database.Database, workspacePath: string): void {
     `tab-${workspacePath}`, workspacePath, `${workspacePath}/README.md`, T0,
   );
   db.prepare("INSERT INTO cron_tasks (id, workspace_path, task_name) VALUES (?, ?, 'nightly')").run(`cron-${workspacePath}`, workspacePath);
+  // Spec 2104: an imported workspace's record goes with the others.
+  insertWorkspaceImport(db, {
+    workspacePath,
+    source: { towerId: null, towerSlug: 'far', hostname: 'far.example.invalid' },
+    exportedAt: '2026-12-01T00:00:00.000Z',
+    importedAt: '2026-12-02T00:00:00.000Z',
+    archiveSha256: 'a'.repeat(64),
+    conversationFolders: [],
+    trustOffer: null,
+    trustAnsweredAt: null,
+    cutoverAt: null,
+  });
   putGrant(db, { peerTowerId: PEER, scope: 'architects', workspacePath, architect: null, mode: 'deliver' }, T0);
   const held = (toAgent: string) =>
     enqueue(db, { workspacePath, toAgent, body: 'b', formattedMessage: 'f', reason: 'busy' }, T0);
@@ -121,7 +133,7 @@ function count(db: Database.Database, table: string, workspacePath: string): num
   return (db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE workspace_path = ?`).get(workspacePath) as { n: number }).n;
 }
 
-const RECORD_TABLES = ['known_workspaces', 'architect', 'builders', 'file_tabs', 'cron_tasks'];
+const RECORD_TABLES = ['known_workspaces', 'architect', 'builders', 'file_tabs', 'cron_tasks', 'workspace_imports'];
 
 function expectUntouched(db: Database.Database, workspacePath: string): void {
   for (const table of RECORD_TABLES) expect(count(db, table, workspacePath), table).toBe(1);
@@ -233,6 +245,7 @@ describe('Spec 2041 — the purge route, once the directory is gone and nothing 
           terminalSessions: 0,
           fileTabs: 1,
           cronTasks: 1,
+          importRecords: 1,
           peerGrants: 1,
           heldMailDismissed: 2,
           cancelled: { peerMessages: 0, delayedSends: 0, peerMessagesInFlight: [] },

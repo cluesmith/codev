@@ -913,7 +913,8 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
   logger.success(`Removed ${report.target}.`);
   logger.info(
     `Tower's records removed: registry ${p.registry}, architects ${p.architects}, builders ${p.builders}, terminal sessions ${p.terminalSessions}, `
-    + `file tabs ${p.fileTabs}, cron tasks ${p.cronTasks}, peer grants ${p.peerGrants}; held mail dismissed ${p.heldMailDismissed}.`,
+    + `file tabs ${p.fileTabs}, cron tasks ${p.cronTasks}, peer grants ${p.peerGrants}`
+    + `${p.importRecords ? `, import record ${p.importRecords}` : ''}; held mail dismissed ${p.heldMailDismissed}.`,
   );
   if (p.cancelled !== undefined) {
     const c = p.cancelled;

@@ -252,6 +252,13 @@ export {
 } from './agent-state.js';
 
 export {
+  type SourceTower,
+  type ImportedFrom,
+  type WorkspaceCopyOf,
+  formatCopyLabel,
+} from './workspace-copy.js';
+
+export {
   PEER_ENTRY_PATH,
   TOWER_METADATA_PATH,
   judgeTowerPath,

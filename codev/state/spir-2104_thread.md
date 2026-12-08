@@ -70,3 +70,25 @@
   - E2E-1 now runs `afx spawn --resume` and checks the imported worktree works.
 - Rebuttal: `codev/projects/2104-afx-workspace-export-import-mo/2104-plan-iter1-rebuttals.md`.
 - At the plan-approval gate.
+
+## Implement — Phase 1 `copy_state_db` (2026-12-08)
+
+- Plan-approval approved by the human (main-157), relayed by architect main; I ran porch approve.
+- Context refreshed at the implement boundary; resumed from `.builder-state.md`.
+- PR #2115 (time reporting) landed on main and took migration v24, as the architect told me at
+  11:20. Merged `origin/main` (cf5f96b31) in before writing anything, so the migration is written
+  as **v25** directly. If #2108 lands a migration first, renumber again at merge.
+- Delivered: `workspace_imports` (shared `WORKSPACE_IMPORTS_SCHEMA` text in `GLOBAL_SCHEMA` and the
+  migration), `imported_from` on `architect`/`builders`, `codev-types` `SourceTower` /
+  `ImportedFrom` / `WorkspaceCopyOf` / `formatCopyLabel`, and the accessors in `state.ts`.
+- `setArchitect` and `setArchitectByName` now share one `ON CONFLICT DO UPDATE` writer that
+  overwrites every column they own (pid/port reset to 0 as before), so `imported_from` survives.
+- JSON columns are read strictly (exact keys, types) and a bad value fails the read naming the
+  column and row. Codev is the only writer, so a bad value means corruption, not input.
+- `workspace_imports` is keyed by `workspaceKey()`, like `known_workspaces` (the registry it sits
+  beside), not by `normalizeWorkspacePath()` as `architect` is. On POSIX the import path is
+  already real-pathed (X3), so the two agree for every imported workspace.
+- The purge removes the import record; `PurgeCounts.importRecords` is optional (an older Tower
+  has none), and `afx workspace remove` prints it only when non-zero. Phase 8's remove-a-copy test
+  covers that printed line.
+- The worktree had no `node_modules`; ran `pnpm install --frozen-lockfile`.

@@ -32,10 +32,11 @@ import {
   SITE_MANAGER_SCHEMA,
   TERMINAL_SESSIONS_COLUMNS,
   TERMINAL_SESSIONS_INDEXES,
+  WORKSPACE_IMPORTS_SCHEMA,
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 24;
+export const GLOBAL_CURRENT_VERSION = 25;
 
 export interface GlobalMigrationOptions {
   /**
@@ -707,6 +708,29 @@ export function runGlobalMigrations(
       db.prepare('INSERT INTO _migrations (version) VALUES (24)').run();
     })();
     log('[info] Added the sent_at column to owner_input_blocks (Issue #2113)');
+  }
+
+  // Migration v25: copy state for imported workspaces (Spec 2104). The workspace_imports table
+  // from WORKSPACE_IMPORTS_SCHEMA, the same text GLOBAL_SCHEMA embeds, and a nullable
+  // imported_from column on architect and builders, NULL for every row that exists (none came
+  // by import). Each ADD COLUMN is gated on PRAGMA table_info, as v16 to v20 and v24 are. One
+  // transaction: a failure leaves neither the table, the columns nor the marker.
+  const v25 = db.prepare('SELECT version FROM _migrations WHERE version = 25').get();
+  if (!v25) {
+    db.transaction(() => {
+      db.exec(WORKSPACE_IMPORTS_SCHEMA);
+      for (const table of ['architect', 'builders']) {
+        const columns = (db.prepare('SELECT name FROM pragma_table_info(?)').all(table) as Array<{ name: string }>)
+          .map((c) => c.name);
+        // An empty column list means there is no table to extend (a partial database, such as
+        // the per-migration test harness builds).
+        if (columns.length > 0 && !columns.includes('imported_from')) {
+          db.exec(`ALTER TABLE ${table} ADD COLUMN imported_from TEXT`);
+        }
+      }
+      db.prepare('INSERT INTO _migrations (version) VALUES (25)').run();
+    })();
+    log('[info] Added the workspace_imports table and imported_from columns (Spec 2104)');
   }
 }
 

@@ -312,12 +312,14 @@ describe('migration v21 on a database at today\'s schema', () => {
     const logs = migrate(db, dir);
 
     // The chain runs on past v21: v22 (Spec 2041) rebuilds mailbox, carrying every row; v23
-    // (Spec 2093) adds a table and v24 (Issue #2113) a column to it, leaving mailbox alone.
+    // (Spec 2093) adds a table and v24 (Issue #2113) a column to it, and v25 (Spec 2104) a table
+    // and two columns elsewhere, leaving mailbox alone.
     expect(logs).toEqual([
       '[info] Added Tower-to-Tower messaging storage (Spec 1967)',
       '[info] Added machine scope to terminal_sessions and mailbox, and the site_manager table (Spec 2041)',
       '[info] Added the owner_input_blocks table (Spec 2093)',
       '[info] Added the sent_at column to owner_input_blocks (Issue #2113)',
+      '[info] Added the workspace_imports table and imported_from columns (Spec 2104)',
     ]);
     expect(markers(db)).toContain(21);
     const after = db.prepare('SELECT * FROM mailbox ORDER BY id').all() as Array<Record<string, unknown>>;
