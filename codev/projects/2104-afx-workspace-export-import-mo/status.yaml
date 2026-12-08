@@ -20,10 +20,10 @@ plan_phases:
     status: complete
   - id: import_command
     title: afx workspace import command
-    status: in_progress
+    status: complete
   - id: copy_labels_cutover
     title: Copy labels, cron hold and cutover
-    status: pending
+    status: in_progress
   - id: copy_edges
     title: Send refusal, resume warning and removal of a copy
     status: pending
@@ -39,7 +39,7 @@ plan_phases:
   - id: whole_move_e2e_docs
     title: Whole-move scenario, Windows check and docs
     status: pending
-current_plan_phase: import_command
+current_plan_phase: copy_labels_cutover
 gates:
   spec-approval:
     status: approved
@@ -56,10 +56,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-08T20:03:45.579Z'
+updated_at: '2026-12-08T20:03:54.808Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-08T11:18:42.447Z'
@@ -79,3 +79,5 @@ context_refreshes:
   - boundary: plan-phase:import_command
     at: '2026-12-08T19:35:53.691Z'
     acknowledged_at: '2026-12-08T19:39:37.950Z'
+  - boundary: plan-phase:copy_labels_cutover
+    at: '2026-12-08T20:03:54.807Z'
