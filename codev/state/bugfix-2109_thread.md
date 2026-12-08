@@ -67,3 +67,12 @@ too, so it is for the architect to decide.
 - claude's "unreadable /proc keeps the row but refuses the reconnect": no duplicate follows;
   `startOnce` sees the remaining row and reports `failed` ("alive but Tower could not reconnect;
   it is not started twice"). Pre-existing, unchanged.
+
+## 2026-12-08 — the suspend question
+
+The architect asked whether a suspend moves `btime` (REALTIME - BOOTTIME) and so shifts every
+computed start. A suspend the kernel takes itself does not: resume injects the slept time into
+both clocks. A freeze the guest never sees, followed by a wall-clock step, would. Measured on the
+machine where it was seen (asleep about 37 h in four suspends): `btime` unchanged; ps-style starts
+matched logged starts within 0.3 s. Fix stands as is. The clocks paragraph is in the PR body under
+Testing. Waiting at the pr gate for the owner (main-154).
