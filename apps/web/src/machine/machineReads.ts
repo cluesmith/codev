@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (R4, R8d, R13a), Spec 2093 (R10): the Site view's three reads, `GET api/site/agents`,
+ * Spec 2045 (R4, R8d, R13a), Spec 2093 (R10): the Machine view's three reads, `GET api/site/agents`,
  * `GET api/site/decisions` and `GET api/site/usage`. Each is coalesced (a read asked for while one
  * runs becomes one more read after it), generation-guarded (an answer that started before a stop, or
  * before a ruling, is dropped) and never overlapping.
@@ -139,7 +139,7 @@ function errorMessage(err: unknown): string {
 
 export function createMachineReads(deps: MachineReadsDeps): MachineReads {
   const base = deps.baseUrl ?? './';
-  if (!base.endsWith('/')) throw new Error(`The Site reads' base URL must end in "/": ${JSON.stringify(base)}`);
+  if (!base.endsWith('/')) throw new Error(`The Machine reads' base URL must end in "/": ${JSON.stringify(base)}`);
   const now = deps.now ?? Date.now;
   const timers = deps.timers ?? globalTimers;
   const visibility = deps.visibility ?? documentVisibility;
@@ -397,14 +397,14 @@ export function createMachineReads(deps: MachineReadsDeps): MachineReads {
       for (const controller of inFlight) controller.abort();
       const waiters = agentsWaiters;
       agentsWaiters = [];
-      for (const waiter of waiters) waiter.reject(new Error("The Site view stopped reading the site's agents"));
+      for (const waiter of waiters) waiter.reject(new Error("The Machine view stopped reading the machine's agents"));
     },
     nudge() {
       agentsWanted = true;
       pumpAgents();
     },
     readAgentsAgain() {
-      if (!running) return Promise.reject(new Error("The Site view is not reading the site's agents"));
+      if (!running) return Promise.reject(new Error("The Machine view is not reading the machine's agents"));
       return new Promise((resolve, reject) => {
         agentsWaiters.push({ after: agentsBegun, resolve, reject });
         agentsWanted = true;
@@ -439,9 +439,9 @@ export function readProblem(snapshot: ReadSnapshot<unknown>): ReadProblem | null
 }
 
 /**
- * The line for a read's problem: "Could not read the site's agents: <why>", or, over the last good
+ * The line for a read's problem: "Could not read the machine's agents: <why>", or, over the last good
  * data, "As read at 14:02; the latest read failed: <why>". `subject` names what was read ("the
- * site's agents", "the open decisions"); `formatTime` words the time (the page's locale).
+ * machine's agents", "the open decisions"); `formatTime` words the time (the page's locale).
  */
 export function readProblemText(subject: string, problem: ReadProblem, formatTime: (epochMs: number) => string): string {
   if (problem.kind === 'first-failed') return `Could not read ${subject}: ${problem.reason}`;

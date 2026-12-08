@@ -1,5 +1,5 @@
 /**
- * Spec 2045: pieces every Site row shares: the two open icons (R9) and the state glyph (R8).
+ * Spec 2045: pieces every Machine row shares: the two open icons (R9) and the state glyph (R8).
  *
  * The icons are React Aria's `Link` and `Button`, not native elements: inside a tree row a native
  * control's press would also reach the row (and open or close it); React Aria's own controls keep
@@ -85,7 +85,7 @@ export class SectionBoundary extends Component<{ name: string; children: ReactNo
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error(`The Site view's ${this.props.name} could not be shown:`, error, info.componentStack);
+    console.error(`The Machine view's ${this.props.name} could not be shown:`, error, info.componentStack);
   }
 
   render() {

@@ -2,12 +2,12 @@
  * Spec 2041 (plan phase 11), test 26: Tower's landing page served under Codev Cloud's `/t/<tower>/`
  * prefix, through a local stand-in for the cloud's browser proxy (`prefix-stand-in.ts`: the prefix,
  * the cloud's CSP, and its refusal of `/__tower/`). Runs only through
- * `playwright.machine-manager.config.ts`: a fresh Tower on a throwaway port, running the stub Site
+ * `playwright.machine-manager.config.ts`: a fresh Tower on a throwaway port, running the stub Machine
  * Manager, with one workspace launched here.
  *
  * It proves that every request the page makes, from `/` and from `/index.html` under the prefix,
  * stays under the prefix and succeeds: the pane's script and styles (from their root-level static
- * route), its terminal socket, the event stream, the polls, the Site view's reads and the Machine
+ * route), its terminal socket, the event stream, the polls, the Machine view's reads and the Machine
  * tab's reading. That none
  * goes under `/__tower/`, and nothing breaks the cloud's CSP. That the page's links resolve under
  * the prefix and open through it. That the pane's bundle and the page, as the proxy serves them,
@@ -15,7 +15,7 @@
  * Codev Cloud serves it (a `codevos.ai` host), and then asks nothing of the tunnel.
  *
  * Spec 2045: the workspace is a row of the Workspaces tab's tree (Issue #2060), its links are the row's icons, and the
- * pane's one control is Start (R16), so the pane's test stops the Site Manager through the route.
+ * pane's one control is Start (R16), so the pane's test stops the Machine Manager through the route.
  */
 
 import { chromium, expect, test, type Page } from '@playwright/test';
@@ -137,7 +137,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
       const terminalId = await machineManagerTerminalId(page);
       expect(terminalId).not.toBeNull();
       await expect.poll(() => sockets.urls.slice(urlsBefore)).toContain(`${socketBase}ws/terminal/${terminalId}`);
-      await expect.poll(() => sockets.frames.slice(framesBefore).join(''), { timeout: 15_000 }).toContain('stub site manager');
+      await expect.poll(() => sockets.frames.slice(framesBefore).join(''), { timeout: 15_000 }).toContain('stub machine manager');
 
       // The Machine tab's reading, through the prefix.
       await page.getByRole('tab', { name: 'Machine' }).click();
@@ -177,7 +177,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     await recordViolations(page);
     const sockets = recordSockets(page);
     await openTower(page, STAND_IN.base);
-    const pane = page.getByRole('region', { name: 'Site Manager' });
+    const pane = page.getByRole('region', { name: 'Machine Manager' });
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
     const before = await machineManagerTerminalId(page);
 

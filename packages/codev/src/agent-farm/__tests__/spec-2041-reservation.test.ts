@@ -72,7 +72,7 @@ describe('a workspace name', () => {
 
 describe("an architect's name", () => {
   it.each(['manager', 'Manager'])('refuses %s, naming the reservation', (name) => {
-    expect(validateArchitectName(name)).toBe("Architect name 'manager' is reserved: `manager` addresses the Site Manager.");
+    expect(validateArchitectName(name)).toBe("Architect name 'manager' is reserved: `manager` addresses the Machine Manager.");
   });
 
   it('allows names that only contain it', () => {
@@ -98,7 +98,7 @@ describe("an architect's name", () => {
 
     it('is refused before Tower is asked, with the reservation', async () => {
       await expect(workspaceAddArchitect({ name: 'manager' })).rejects.toMatchObject({ code: 1 });
-      expect(mockLogger.error).toHaveBeenCalledWith("Architect name 'manager' is reserved: `manager` addresses the Site Manager.");
+      expect(mockLogger.error).toHaveBeenCalledWith("Architect name 'manager' is reserved: `manager` addresses the Machine Manager.");
       expect(mockGetTowerClient).not.toHaveBeenCalled();
     });
   });
@@ -106,7 +106,7 @@ describe("an architect's name", () => {
 
 describe('a builder or shell id', () => {
   it.each(['manager', 'Manager', ' manager '])('refuses %j, naming the reservation', (id) => {
-    expect(agentIdReservationError(id)).toBe("'manager' cannot be a builder or shell id: it is reserved for the Site Manager.");
+    expect(agentIdReservationError(id)).toBe("'manager' cannot be a builder or shell id: it is reserved for the Machine Manager.");
   });
 
   it('allows every id spawn generates, and ids that only contain the word', () => {
@@ -127,6 +127,6 @@ describe('a builder or shell id', () => {
         branch: '',
         type: 'shell',
       }),
-    ).toThrow("'manager' cannot be a builder or shell id: it is reserved for the Site Manager.");
+    ).toThrow("'manager' cannot be a builder or shell id: it is reserved for the Machine Manager.");
   });
 });

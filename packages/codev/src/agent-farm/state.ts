@@ -188,13 +188,13 @@ export function setArchitectSessionId(workspacePath: string, name: string, sessi
     .run(sessionId, ws, name);
 }
 
-/** The Site Manager's identity record (Spec 2041): the conversation it resumes, and its harness. */
+/** The Machine Manager's identity record (Spec 2041): the conversation it resumes, and its harness. */
 export interface MachineManagerRecord {
   sessionId: string | null;
   harness: string | null;
 }
 
-/** The Site Manager's identity record, or null before it has ever started. */
+/** The Machine Manager's identity record, or null before it has ever started. */
 export function getMachineManagerRecord(): MachineManagerRecord | null {
   const row = getDb()
     .prepare('SELECT session_id, harness FROM site_manager WHERE id = 1')
@@ -203,7 +203,7 @@ export function getMachineManagerRecord(): MachineManagerRecord | null {
 }
 
 /**
- * Write the Site Manager's identity record, creating it on first use. Stopping the Site Manager
+ * Write the Machine Manager's identity record, creating it on first use. Stopping the Machine Manager
  * never deletes it, so turning it back on resumes its conversation where the harness can.
  */
 export function setMachineManagerRecord(record: MachineManagerRecord): void {
@@ -217,7 +217,7 @@ export function setMachineManagerRecord(record: MachineManagerRecord): void {
  * Add or update a builder
  * Note: This is now synchronous
  *
- * Spec 2041: refuses the id `manager`, the Site Manager's word, for a builder or a shell.
+ * Spec 2041: refuses the id `manager`, the Machine Manager's word, for a builder or a shell.
  */
 export function upsertBuilder(builder: Builder): void {
   const reserved = agentIdReservationError(builder.id);

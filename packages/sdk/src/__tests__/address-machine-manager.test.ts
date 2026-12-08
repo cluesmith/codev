@@ -1,6 +1,6 @@
 /**
- * The Site Manager in the address grammar (Spec 2041, test 10). `manager` alone is a Tower's
- * Site Manager, which belongs to no workspace; `afx://[owner@]tower/manager` is the one
+ * The Machine Manager in the address grammar (Spec 2041, test 10). `manager` alone is a Tower's
+ * Machine Manager, which belongs to no workspace; `afx://[owner@]tower/manager` is the one
  * remote address with no workspace. The shared table (`address-cases.json`) carries the
  * parse and format rows every consumer runs; this file holds what a table row cannot say:
  * the round trip, completion, comparison, and the refusals with their messages.
@@ -22,13 +22,13 @@ import {
 const inCodev: AddressReader = { owner: 'ana', tower: 'mbp', workspace: 'codev' };
 
 describe('parse', () => {
-  it('reads the bare word as the Site Manager, with no workspace and no name', () => {
+  it('reads the bare word as the Machine Manager, with no workspace and no name', () => {
     expect(MACHINE_MANAGER_ADDRESS).toBe('manager');
     expect(parseAddress('manager')).toEqual({ ok: true, address: { kind: 'site-manager' } });
     expect(parseAddress(' MANAGER ')).toEqual({ ok: true, address: { kind: 'site-manager' } });
   });
 
-  it('reads afx://t/manager and afx://o@t/manager as a Site Manager on that Tower', () => {
+  it('reads afx://t/manager and afx://o@t/manager as a Machine Manager on that Tower', () => {
     expect(parseAddress('afx://t/manager')).toEqual({ ok: true, address: { kind: 'site-manager', tower: 't' } });
     expect(parseAddress('afx://o@t/manager')).toEqual({
       ok: true,
@@ -44,7 +44,7 @@ describe('parse', () => {
     }
   });
 
-  it('says the Site Manager is the exception when an afx:// address has no path', () => {
+  it('says the Machine Manager is the exception when an afx:// address has no path', () => {
     const parsed = parseAddress('afx://t/');
     expect(parsed.ok).toBe(false);
     if (!parsed.ok) {
@@ -73,14 +73,14 @@ describe('parse', () => {
     });
   });
 
-  it('never reads a longer word that starts or ends with manager as the Site Manager', () => {
+  it('never reads a longer word that starts or ends with manager as the Machine Manager', () => {
     for (const text of ['managers', 'site-manager', 'manager-2', 'builder-task-manager']) {
       const parsed = parseAddress(text);
       expect(parsed.ok && parsed.address.kind, text).toBe('id');
     }
   });
 
-  it('names the Site Manager in the local shape it expects', () => {
+  it('names the Machine Manager in the local shape it expects', () => {
     const parsed = parseAddress('a:b:c');
     expect(parsed.ok).toBe(false);
     if (!parsed.ok) expect(parsed.error.expected).toMatch(/ or manager$/);
@@ -88,12 +88,12 @@ describe('parse', () => {
 });
 
 describe('complete', () => {
-  it('never fills in a workspace for the Site Manager', () => {
+  it('never fills in a workspace for the Machine Manager', () => {
     expect(completeAddress({ kind: 'site-manager' }, { workspace: 'codev' })).toEqual({ kind: 'site-manager' });
     expect(completeAddress({ kind: 'site-manager' }, inCodev)).toEqual({ kind: 'site-manager', owner: 'ana', tower: 'mbp' });
   });
 
-  it('still fills in the reader\'s owner for another Tower\'s Site Manager', () => {
+  it('still fills in the reader\'s owner for another Tower\'s Machine Manager', () => {
     expect(completeAddress({ kind: 'site-manager', tower: 'devvm' }, inCodev)).toEqual({
       kind: 'site-manager',
       owner: 'ana',
@@ -143,7 +143,7 @@ describe('format, and the read-back invariant', () => {
     expect(formatAddress({ workspace: 'codev', kind: 'id', name: 'manager' }, { workspace: 'codev' })).toBe('codev:manager');
   });
 
-  it('has no text form for an id `manager` whose workspace is unknown: alone, it is the Site Manager', () => {
+  it('has no text form for an id `manager` whose workspace is unknown: alone, it is the Machine Manager', () => {
     expect(tryFormatAddress({ kind: 'id', name: 'manager' }, { workspace: 'codev' })).toEqual({
       ok: false,
       text: 'manager',
@@ -151,7 +151,7 @@ describe('format, and the read-back invariant', () => {
     });
   });
 
-  it('refuses to lay out a Site Manager address that names a workspace', () => {
+  it('refuses to lay out a Machine Manager address that names a workspace', () => {
     // The type forbids it; an object read off the wire can still carry one.
     const odd = { kind: 'site-manager', workspace: 'codev' } as unknown as AgentAddress;
     expect(() => tryFormatAddress(odd, {})).toThrow(/belongs to none/);
@@ -160,13 +160,13 @@ describe('format, and the read-back invariant', () => {
 });
 
 describe('compare', () => {
-  it('two Site Manager addresses on the same Tower are the same address', () => {
+  it('two Machine Manager addresses on the same Tower are the same address', () => {
     expect(sameAddress({ kind: 'site-manager' }, { kind: 'site-manager' })).toBe(true);
     expect(sameAddress({ kind: 'site-manager', tower: 't' }, { kind: 'site-manager', tower: 't' })).toBe(true);
     expect(sameAddress({ kind: 'site-manager', owner: 'o', tower: 't' }, { kind: 'site-manager', owner: 'o', tower: 't' })).toBe(true);
   });
 
-  it('is not the Site Manager of another Tower, nor an agent with the id `manager`', () => {
+  it('is not the Machine Manager of another Tower, nor an agent with the id `manager`', () => {
     expect(sameAddress({ kind: 'site-manager', tower: 't' }, { kind: 'site-manager', tower: 'u' })).toBe(false);
     expect(sameAddress({ kind: 'site-manager', owner: 'o', tower: 't' }, { kind: 'site-manager', owner: 'p', tower: 't' })).toBe(false);
     expect(sameAddress({ kind: 'site-manager' }, { kind: 'id', name: 'manager' })).toBe(false);

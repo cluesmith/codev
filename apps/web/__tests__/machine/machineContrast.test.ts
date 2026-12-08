@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (R20): every text colour the Site panel uses has a contrast of at least 4.5:1 against
+ * Spec 2045 (R20): every text colour the Machine panel uses has a contrast of at least 4.5:1 against
  * each background it can sit on, computed from the colours in `machine.css` itself.
  *
  * `machine.css` keeps its colours as tokens on `.codev-machine` (its header states the rules this test
@@ -77,7 +77,7 @@ function varName(value: string): string | null {
   return /^var\((--[\w-]+)\)$/.exec(value.trim())?.[1] ?? null;
 }
 
-describe('Spec 2045 R20: the Site panel\'s text contrast', () => {
+describe('Spec 2045 R20: the Machine panel\'s text contrast', () => {
   it('finds the palette', () => {
     expect(TEXT.length).toBeGreaterThanOrEqual(7);
     expect(SURFACES.length).toBeGreaterThanOrEqual(6);

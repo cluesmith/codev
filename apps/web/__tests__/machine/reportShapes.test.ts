@@ -1,5 +1,5 @@
 /**
- * Spec 2045 Phase 5 (R13a): an answer from either site read reaches the models only when every
+ * Spec 2045 Phase 5 (R13a): an answer from either machine read reaches the models only when every
  * entry the models read is the contract; one bad entry makes the whole answer a malformed read.
  */
 import { describe, it, expect } from 'vitest';

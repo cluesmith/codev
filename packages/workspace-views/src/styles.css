@@ -686,7 +686,7 @@ a.attention-row {
 /* The shared markdown renderer, re-themed to the dashboard. The tokens are declared on the
    renderer's own root, so the override must target that root, not an ancestor. Keyed on the
    Decisions markdown's own wrapper (Spec 2045), so a card shown outside the view (the Tower page's
-   Site list) is themed and its images clamped as in the tab. */
+   Machine list) is themed and its images clamped as in the tab. */
 .decisions-markdown .codev-artifact-canvas-rendered {
   --codev-canvas-foreground: var(--codev-wv-fg, #e0e0e0);
   --codev-canvas-background: transparent;

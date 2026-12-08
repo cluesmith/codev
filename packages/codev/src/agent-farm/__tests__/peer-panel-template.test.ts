@@ -95,7 +95,7 @@ describe("Spec 2045: the panel's place, and its warnings in the Overview's machi
     ...over,
   });
 
-  it("the Peers container is in the Machine tab, after its figures, and not in the Site view's tabs", () => {
+  it("the Peers container is in the Machine tab, after its figures, and not in the Machine view's tabs", () => {
     const machine = html.match(/<div class="machine-tab-panel" id="machine-tab-panel-machine"[^>]*>([\s\S]*?)\n      <\/div>/);
     expect(machine).not.toBeNull();
     expect(machine![1]).toMatch(/id="machine-content"[\s\S]*id="peers-container"/);

@@ -18,7 +18,7 @@
  * by shellper-main.js + matching session id + matching cwd + matching
  * CODEV_ARCHITECT_NAME. Anything else that holds the id is foreign → mint fresh.
  *
- * Spec 2041: the Site Manager resumes the same way and has no workspace or
+ * Spec 2041: the Machine Manager resumes the same way and has no workspace or
  * architect name, so its identity is machine scope: shellper-main.js + matching
  * session id + cwd equal to its home + its identity variable `CODEV_SITE_MANAGER`.
  */
@@ -69,25 +69,25 @@ export interface ArchitectIdentity {
   architectName: string;
 }
 
-/** Spec 2041: the Site Manager's identity, in machine scope. */
+/** Spec 2041: the Machine Manager's identity, in machine scope. */
 export interface MachineManagerHolderIdentity {
   /** Its home directory, the shellper's `cwd`. */
   machineManagerHome: string;
 }
 
-/** Whose superseded shellper may be reclaimed: an architect's or the Site Manager's. */
+/** Whose superseded shellper may be reclaimed: an architect's or the Machine Manager's. */
 export type SessionHolderIdentity = ArchitectIdentity | MachineManagerHolderIdentity;
 
 function isMachineManagerIdentity(identity: SessionHolderIdentity): identity is MachineManagerHolderIdentity {
   return 'machineManagerHome' in identity;
 }
 
-/** How a log line names the identity: `Architect 'main'` or `Site Manager`. */
+/** How a log line names the identity: `Architect 'main'` or `Machine Manager`. */
 function describeIdentity(identity: SessionHolderIdentity): string {
-  return isMachineManagerIdentity(identity) ? 'Site Manager' : `Architect '${identity.architectName}'`;
+  return isMachineManagerIdentity(identity) ? 'Machine Manager' : `Architect '${identity.architectName}'`;
 }
 
-/** The directory a log line names: the workspace, or the Site Manager's home. */
+/** The directory a log line names: the workspace, or the Machine Manager's home. */
 function identityDirectory(identity: SessionHolderIdentity): string {
   return isMachineManagerIdentity(identity) ? identity.machineManagerHome : identity.workspacePath;
 }
@@ -113,7 +113,7 @@ export function isOwnArchitectShellper(cmdline: string, identity: ArchitectIdent
 }
 
 /**
- * Spec 2041: true when `cmdline` is one of OUR OWN shellpers for the Site Manager: a
+ * Spec 2041: true when `cmdline` is one of OUR OWN shellpers for the Machine Manager: a
  * `shellper-main.js` whose JSON config carries `CODEV_SITE_MANAGER=1` and a cwd equal to its
  * home. The same airtight gate as for architects: anything not positively confirmed is false.
  */
@@ -125,7 +125,7 @@ export function isOwnMachineManagerShellper(cmdline: string, identity: MachineMa
   return hostPaths().sameDirectory(cfgCwd, identity.machineManagerHome);
 }
 
-/** Whether `cmdline` is our own shellper for `identity`, an architect or the Site Manager. */
+/** Whether `cmdline` is our own shellper for `identity`, an architect or the Machine Manager. */
 export function isOwnShellper(cmdline: string, identity: SessionHolderIdentity): boolean {
   return isMachineManagerIdentity(identity)
     ? isOwnMachineManagerShellper(cmdline, identity)

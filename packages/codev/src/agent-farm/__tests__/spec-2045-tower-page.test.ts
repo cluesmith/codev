@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 /**
- * Spec 2045 (plan phase 8), Issue #2060: the Tower page's right pane as the Site view. The
+ * Spec 2045 (plan phase 8), Issue #2060: the Tower page's right pane as the Machine view. The
  * template's own functions are evaluated against its own markup (jsdom), as
  * `peer-panel-template.test.ts` and `pir-1914-ide-cloud-availability.test.ts` evaluate theirs:
  *
  * - the tabs are Overview, Decisions, Workspaces and Machine, and a tab remembered as `home` or `site`
  *   reads as Overview (R18, #2060); the Decisions and Workspaces labels carry what the view says;
- * - an `overview-changed` event refreshes the Site view and pops no toast or notification (R15);
- * - the escape hatch (R19b) on Overview when the pane's script is missing, offers no Site view, or
+ * - an `overview-changed` event refreshes the Machine view and pops no toast or notification (R15);
+ * - the escape hatch (R19b) on Overview when the pane's script is missing, offers no Machine view, or
  *   its mount, an update or a nudge throws; what it lists; and what Decisions and Workspaces then say;
  * - the page says "workspace" (Spec 2093 R2, the owner's ruling): the tab, the Machine tab, the hatch;
  * - what R15 removes is gone from the page, and Peers is on the Machine tab (R14).
@@ -118,7 +118,7 @@ function setPane(pane: PaneGlobal | undefined): void {
   (window as unknown as { codevMachineManagerPane?: PaneGlobal }).codevMachineManagerPane = pane;
 }
 
-/** A Site view stand-in that records what it is given. */
+/** A Machine view stand-in that records what it is given. */
 function machineDouble(overrides: Record<string, unknown> = {}) {
   const calls = { mount: [] as unknown[][], update: [] as unknown[], nudge: 0, unmount: 0 };
   const machine = {
@@ -218,7 +218,7 @@ describe('Issue #2060: the tabs are Overview, Decisions, Workspaces and Machine'
     expect(remembered('no-such-tab')).toBe('no-such-tab');
   });
 
-  it('tells the Site view each change of tab', () => {
+  it('tells the Machine view each change of tab', () => {
     const page = tabsPage();
     page.initMachineTabs();
     page.selectMachineTab('workspaces');
@@ -274,7 +274,7 @@ describe('Spec 2045 R15: the event stream', () => {
     return seen;
   }
 
-  it('overview-changed refreshes the Site view and nothing else: no toast, no notification', () => {
+  it('overview-changed refreshes the Machine view and nothing else: no toast, no notification', () => {
     const seen = runEvent({ type: 'overview-changed', title: 'Agent state', body: 'main is idle', id: 1 });
     expect(seen.nudges).toBe(1);
     expect(seen.toasts).toEqual([]);
@@ -282,7 +282,7 @@ describe('Spec 2045 R15: the event stream', () => {
     expect(seen.refreshes).toBe(0);
   });
 
-  it('any other event still toasts and notifies as before, and also refreshes the Site view', () => {
+  it('any other event still toasts and notifies as before, and also refreshes the Machine view', () => {
     const seen = runEvent({ type: 'info', title: 'Builder spawned', body: 'aspir-2045', id: 2 });
     expect(seen.toasts).toEqual(['Builder spawned: aspir-2045']);
     expect(seen.notifications).toEqual(['Builder spawned']);
@@ -298,7 +298,7 @@ describe('Spec 2045 R15: the event stream', () => {
   });
 });
 
-describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when it cannot be', () => {
+describe('Spec 2045 R19b: the Machine view is mounted, and the hatch stands in when it cannot be', () => {
   it("mounts the view into the Overview, Decisions and Workspaces tabs' panels with a host, and hands it everything at once", () => {
     const { machine, calls } = machineDouble();
     setPane({ mount() {}, update() {}, machine });
@@ -335,12 +335,12 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     expect(hatch().hidden).toBe(true);
     const host = calls.mount[0][1] as { showFallback(reason: string): void };
     host.showFallback('test: a render failed');
-    expect(hatchReason()).toBe('The Site view could not be shown: test: a render failed');
+    expect(hatchReason()).toBe('The Machine view could not be shown: test: a render failed');
     expect(views().every((v) => v.hidden)).toBe(true);
     // Decisions and Workspaces say why, and where the list is.
     expect(elsewhere().map((e) => [e.hidden, e.textContent])).toEqual([
-      [false, 'The Site view could not be shown: test: a render failed. Overview lists the workspaces.'],
-      [false, 'The Site view could not be shown: test: a render failed. Overview lists the workspaces.'],
+      [false, 'The Machine view could not be shown: test: a render failed. Overview lists the workspaces.'],
+      [false, 'The Machine view could not be shown: test: a render failed. Overview lists the workspaces.'],
     ]);
     expect(page.mounted()).toBe(false);
     // The view is taken down, so its reads stop behind the hatch.
@@ -368,8 +368,8 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
 
   it.each([
     ['the pane\'s script is missing', undefined, "the pane's script did not load"],
-    ['its global lacks site (a 2041 pane)', { mount() {}, update() {} }, "the pane's script has no Site view"],
-    ['its site lacks nudge', { mount() {}, update() {}, machine: { mount() {}, update() {} } }, "the pane's script has no Site view"],
+    ['its global lacks machine (a 2041 pane)', { mount() {}, update() {} }, "the pane's script has no Machine view"],
+    ['its machine lacks nudge', { mount() {}, update() {}, machine: { mount() {}, update() {} } }, "the pane's script has no Machine view"],
   ])('shows the hatch when %s', (_name, pane, reason) => {
     setPane(pane as PaneGlobal | undefined);
     const page = machinePage();
@@ -377,8 +377,8 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     expect(hatch().hidden).toBe(false);
     expect(hatch().closest('#machine-tab-panel-overview')).not.toBeNull();
     expect(views().every((v) => v.hidden)).toBe(true);
-    expect(hatchReason()).toBe(`The Site view could not be shown: ${reason}`);
-    expect(elsewhere().every((e) => !e.hidden && e.textContent === `The Site view could not be shown: ${reason}. Overview lists the workspaces.`)).toBe(true);
+    expect(hatchReason()).toBe(`The Machine view could not be shown: ${reason}`);
+    expect(elsewhere().every((e) => !e.hidden && e.textContent === `The Machine view could not be shown: ${reason}. Overview lists the workspaces.`)).toBe(true);
     expect(page.mounted()).toBe(false);
   });
 
@@ -386,7 +386,7 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     const { machine, calls } = machineDouble({ mount: () => { throw new Error('test: mount failed'); } });
     setPane({ mount() {}, update() {}, machine });
     machinePage().mountMachineView();
-    expect(hatchReason()).toBe('The Site view could not be shown: test: mount failed');
+    expect(hatchReason()).toBe('The Machine view could not be shown: test: mount failed');
     expect(view().hidden).toBe(true);
     expect(calls.unmount).toBe(0);
   });
@@ -398,7 +398,7 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     });
     setPane({ mount() {}, update() {}, machine });
     machinePage().mountMachineView();
-    expect(hatchReason()).toBe('The Site view could not be shown: test: update failed');
+    expect(hatchReason()).toBe('The Machine view could not be shown: test: update failed');
     expect(hatch().hidden).toBe(false);
   });
 
@@ -407,7 +407,7 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     setPane({ mount() {}, update() {}, machine });
     const page = machinePage();
     page.mountMachineView();
-    expect(hatchReason()).toBe('The Site view could not be shown: test: update failed');
+    expect(hatchReason()).toBe('The Machine view could not be shown: test: update failed');
     expect(page.mounted()).toBe(false);
   });
 
@@ -429,7 +429,7 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
 
     failing = true;
     page.updateMachineView({ shown: true });
-    expect(hatchReason()).toBe('The Site view could not be shown: test: a later update failed');
+    expect(hatchReason()).toBe('The Machine view could not be shown: test: a later update failed');
     // Taken down once, so its reads stop behind the hatch.
     expect(calls.unmount).toBe(1);
     page.nudgeMachineView();
@@ -441,19 +441,19 @@ describe('Spec 2045 R19b: the Site view is mounted, and the hatch stands in when
     const other = machinePage();
     other.mountMachineView();
     other.nudgeMachineView();
-    expect(hatchReason()).toBe('The Site view could not be shown: test: nudge failed');
+    expect(hatchReason()).toBe('The Machine view could not be shown: test: nudge failed');
   });
 
   it("a thrown value that is not an Error still gives a reason", () => {
     const { machine } = machineDouble({ mount: () => { throw 'a bare string'; } });
     setPane({ mount() {}, update() {}, machine });
     machinePage().mountMachineView();
-    expect(hatchReason()).toBe('The Site view could not be shown: a bare string');
+    expect(hatchReason()).toBe('The Machine view could not be shown: a bare string');
   });
 });
 
-describe("Spec 2045 R19b: the Site Manager pane's failure does not stop the Site view", () => {
-  it("a Site Manager pane whose first update throws is shown missing, and the Site view still mounts", () => {
+describe("Spec 2045 R19b: the Machine Manager pane's failure does not stop the Machine view", () => {
+  it("a Machine Manager pane whose first update throws is shown missing, and the Machine view still mounts", () => {
     const sources = ['mountMachineManagerPane()', 'updateMachineManagerPane(state)'].map(fnSource);
     const missing: Array<string | null> = [];
     const page = new Function('showMachineManagerPaneMissing', `
@@ -469,7 +469,7 @@ describe("Spec 2045 R19b: the Site Manager pane's failure does not stop the Site
     expect(() => page.mountMachineManagerPane()).not.toThrow();
     expect(missing).toEqual(['test: pane update failed']);
     expect(page.mounted()).toBe(false);
-    // The page mounts the Site view after the pane (mountPanes): it is reached, and mounts.
+    // The page mounts the Machine view after the pane (mountPanes): it is reached, and mounts.
     machinePage().mountMachineView();
     expect(calls.mount).toHaveLength(1);
     expect(hatch().hidden).toBe(true);
@@ -562,7 +562,7 @@ describe('Spec 2045 R19b: what the hatch lists', () => {
 });
 
 describe('Spec 2045 R14, R15: what the page no longer has, and where Peers went', () => {
-  it("Peers is on the Machine tab, below its figures, and on none of the Site view's tabs", () => {
+  it("Peers is on the Machine tab, below its figures, and on none of the Machine view's tabs", () => {
     const peers = document.getElementById('peers-container')!;
     expect(peers.closest('#machine-tab-panel-machine')).not.toBeNull();
     expect(peers.closest('#machine-tab-panel-overview, #machine-tab-panel-decisions, #machine-tab-panel-workspaces')).toBeNull();
@@ -636,7 +636,7 @@ describe('Spec 2045 R14, R15: what the page no longer has, and where Peers went'
 });
 
 describe("Spec 2093 R2: the page says \"workspace\" (the owner's ruling)", () => {
-  /** The Machine tab drawn from `site`, with the page's own functions. */
+  /** The Machine tab drawn from `machine`, with the page's own functions. */
   function machineTab(machine: Record<string, unknown>): HTMLElement {
     const sources = [constSource('MACHINE_NOUN'), 'capitalized(word)', 'renderMachineTab()', 'unavailableHtml(reason)', 'formatBytes(bytes)', 'escapeHtml(str)']
       .map((source) => (source.startsWith('const ') ? source : fnSource(source)));

@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (R8b): which of the Site tree's rows are open.
+ * Spec 2045 (R8b): which of the Machine tree's rows are open.
  *
  * - **Defaults.** A running workspace is open when it has an open decision, an agent asking or an
  *   agent working; the others start collapsed to their row. Architect rows are open. The
@@ -113,7 +113,7 @@ export function createExpansionMemory(storage: ExpansionStorage | null): Expansi
   return {
     get: () => current,
     set(key, expanded) {
-      if (!isRememberedRowKey(key)) throw new Error(`Not a remembered Site row: ${JSON.stringify(key)}`);
+      if (!isRememberedRowKey(key)) throw new Error(`Not a remembered Machine row: ${JSON.stringify(key)}`);
       if (current.get(key) === expanded) return;
       const next = new Map(current);
       next.set(key, expanded);

@@ -1,5 +1,5 @@
 /**
- * Spec 2041 (plan phase 6, test 16): site status, read from injected sources standing in for the
+ * Spec 2041 (plan phase 6, test 16): machine status, read from injected sources standing in for the
  * machine (`os`, `statfs`, device ids, the process census, Tower's workspaces).
  *
  * - The contract: the answer carries exactly `MachineStatus`'s fields, and each part exactly its own.
@@ -150,7 +150,7 @@ function sources(m: Machine, statfsCalls: string[] = []): MachineStatusSources {
   };
 }
 
-describe('Spec 2041 — site status', () => {
+describe('Spec 2041 — machine status', () => {
   it('carries exactly the contract fields, in every part', async () => {
     const a = workspace('a', {
       running: true,
@@ -436,7 +436,7 @@ describe('Spec 2041 — afx site, for a person', () => {
       siteManager: MACHINE_MANAGER,
     };
     expect(renderMachineStatus(machine)).toEqual([
-      'Site (Codev 9.9.9)',
+      'Machine (Codev 9.9.9)',
       '  Load:        unknown (Windows keeps no load averages); 8 CPUs',
       '  Memory:      20.0 GB available of 32.0 GB, by THE BASIS',
       '  Fleet RSS:   2.0 GB',
@@ -464,7 +464,7 @@ describe('Spec 2041 — afx site, for a person', () => {
       expect.stringMatching(/^ {2}codex {5}installed, not signed in \(auth error\) \[checked .+\]$/),
       expect.stringMatching(/^ {2}opencode {2}not installed \[checked .+\]$/),
       '',
-      'Site Manager: running (claude)',
+      'Machine Manager: running (claude)',
     ]);
   });
 
@@ -521,7 +521,7 @@ describe('Spec 2041 — memory available to new work', () => {
     expect(read.basis).toBe("macOS's memory-status level, 40% (kern.memorystatus_level, as memory_pressure reports it)");
   });
 
-  it('macOS: the headline in site status, afx site and its JSON is the available figure, not the free pages', async () => {
+  it('macOS: the headline in machine status, afx site and its JSON is the available figure, not the free pages', async () => {
     const available = await readAvailableMemory(deps({}));
     const status = await readMachineStatus({
       ...sources({ devices: { '/af': '1' }, statfs: { '/af': { free: 1, total: 2 } }, available }),

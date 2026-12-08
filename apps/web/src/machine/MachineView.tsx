@@ -1,5 +1,5 @@
 /**
- * Spec 2045, Issue #2060: the Tower page's view of the site, across three of its tabs. Overview (the
+ * Spec 2045, Issue #2060: the Tower page's view of the machine, across three of its tabs. Overview (the
  * root's own element) holds the critical lines of the others: the machine, the open decisions, the
  * workspaces (Spec 2093 R0). Decisions holds the Decisions list (R2–R4); Workspaces the tree with
  * its filter, Add and each running workspace's Stop (R5–R8d, Issue #2061), and the footer with the
@@ -9,7 +9,7 @@
  *
  * The page hands it the machine reading, the cloud status, the peer warnings, which tab is selected,
  * whether the tabs are shown and whether its event stream is up (`MachineInputStore`); the view owns its
- * site reads (`MachineReads`) and the clock its ages are worded against (`AgeClock`), and tells the
+ * machine reads (`MachineReads`) and the clock its ages are worded against (`AgeClock`), and tells the
  * page what the Decisions and Workspaces tabs' labels carry (`host.showTabCounts`).
  *
  * Each section sits behind its own error boundary, so a section that cannot be drawn says so and
@@ -44,7 +44,7 @@ function Legend() {
         <li><StateGlyph glyph="idle" label={null} />Idle</li>
         <li><StateGlyph glyph="stopped" label={null} />Stopped</li>
       </ul>
-      <p className="codev-machine-footer__ask">To restart or remove a {MACHINE_NOUN.one}, ask the Site Manager on the left.</p>
+      <p className="codev-machine-footer__ask">To restart or remove a {MACHINE_NOUN.one}, ask the Machine Manager on the left.</p>
     </footer>
   );
 }
@@ -234,7 +234,7 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
             <SectionBoundary name={`${MACHINE_NOUN.one} tree`}>
               <MachineTreeSection
                 tree={tree}
-                problemText={unreachable === null && agentsProblem ? readProblemText("the site's agents", agentsProblem, formatReadTime) : null}
+                problemText={unreachable === null && agentsProblem ? readProblemText("the machine's agents", agentsProblem, formatReadTime) : null}
                 firstReadFailed={agentsProblem?.kind === 'first-failed'}
                 showReading={unreachable === null}
                 ide={ide}

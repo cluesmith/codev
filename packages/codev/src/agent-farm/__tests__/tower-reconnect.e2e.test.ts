@@ -62,7 +62,7 @@ function spawnTower(port: number, sockDir: string): ChildProcess {
     env: {
       ...process.env,
       NODE_ENV: 'test',
-      // Spec 2041: a test Tower never starts a real-harness Site Manager.
+      // Spec 2041: a test Tower never starts a real-harness Machine Manager.
       CODEV_TOWER_SITE_MANAGER: 'off',
       AF_TEST_DB: `test-${port}.db`,
       SHELLPER_SOCKET_DIR: sockDir,

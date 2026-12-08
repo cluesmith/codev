@@ -1,5 +1,5 @@
 /**
- * Issue #2060, Spec 2093 R2: the noun the Site view shows for a workspace, in one place. The
+ * Issue #2060, Spec 2093 R2: the noun the Machine view shows for a workspace, in one place. The
  * owner's ruling (Spec 2093): the Tower page says "workspace", as its routes, types and error text
  * do. Its twin is `MACHINE_NOUN` in `packages/codev/templates/tower.html` (the tab's label, the Machine
  * tab and the escape hatch's list, which the page draws without this bundle);

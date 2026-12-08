@@ -2,7 +2,7 @@
  * Spec 2041, test 8's first half, native Windows only (the on-demand `windows.yml` targeted job
  * runs it against the built checkout; it skips everywhere else). A real, isolated Tower
  * (throwaway CODEV_AGENT_FARM_DIR, socket dir, home and port) started with `afx tower start`,
- * running the stub Site Manager harness:
+ * running the stub Machine Manager harness:
  *
  * - its home directory `<agent-farm dir>\site-manager` is created and holds its role file;
  * - it is spawned in machine scope (a NULL-workspace row) with claude's fresh-launch arguments;
@@ -216,7 +216,7 @@ function machineVolumes(tower: IsolatedTower): Promise<MachineVolumeView[]> {
 const sameDir = (a: string, b: string): boolean =>
   fs.realpathSync.native(a).toLowerCase() === fs.realpathSync.native(b).toLowerCase();
 
-describe.skipIf(!onWindows)('Spec 2041 — the Site Manager on native Windows', () => {
+describe.skipIf(!onWindows)('Spec 2041 — the Machine Manager on native Windows', () => {
   it('home directory, spawn in machine scope, and reconnect across tower stop/start', async () => {
     if (/\s/.test(process.execPath) || /\s/.test(STUB)) {
       throw new Error(`the stub command is split on whitespace, so neither part may contain any: ${STUB_COMMAND}`);
@@ -228,7 +228,7 @@ describe.skipIf(!onWindows)('Spec 2041 — the Site Manager on native Windows', 
       expect(first.code, `${first.output}\n${towerLogTail(tower)}`).toBe(0);
       leftovers.push(ownerPid(tower)!);
 
-      await waitFor(() => machineManagerRows(tower).length === 1 && runs(smHome).length === 1, 60_000, 'the Site Manager to start', tower);
+      await waitFor(() => machineManagerRows(tower).length === 1 && runs(smHome).length === 1, 60_000, 'the Machine Manager to start', tower);
       const [row] = machineManagerRows(tower);
       const [run] = runs(smHome);
       leftovers.push(row.shellper_pid!, run.pid);
@@ -261,7 +261,7 @@ describe.skipIf(!onWindows)('Spec 2041 — the Site Manager on native Windows', 
       const second = afxRun(tower, ['tower', 'start']);
       expect(second.code, `${second.output}\n${towerLogTail(tower)}`).toBe(0);
       leftovers.push(ownerPid(tower)!);
-      await waitFor(() => towerLog(tower).includes('Reconnected the Site Manager'), 60_000, 'the Site Manager to be reconnected', tower);
+      await waitFor(() => towerLog(tower).includes('Reconnected the Machine Manager'), 60_000, 'the Machine Manager to be reconnected', tower);
 
       expect(machineManagerRows(tower)).toEqual([row]);
       expect(alive(run.pid)).toBe(true);

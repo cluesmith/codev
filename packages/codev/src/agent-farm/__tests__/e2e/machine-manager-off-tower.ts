@@ -1,13 +1,13 @@
 /**
- * The Site Manager page suites' second Tower (Spec 2041, plan phase 10): one whose Site Manager is
+ * The Machine Manager page suites' second Tower (Spec 2041, plan phase 10): one whose Machine Manager is
  * off by its machine config, so a test can walk the landing page's left pane through *off*,
  * *failed*, *not ready* and *stopped* on a real Tower, not a mocked status.
  *
  * - It runs beside the suites' main Tower, on the next port, in directories of its own inside the
  *   same run folder (`peers-isolation.ts`), so the run's teardown removes them with the rest.
- * - Its home's `~/.codev/config.json` says `siteManager.enabled: false`, so Tower leaves the Site
+ * - Its home's `~/.codev/config.json` says `siteManager.enabled: false`, so Tower leaves the Machine
  *   Manager off. A person's Start overrides that for the session (the test switch would not).
- * - Its Site Manager's command is a `claude`-named stub that does not exist until a test installs
+ * - Its Machine Manager's command is a `claude`-named stub that does not exist until a test installs
  *   it: the first Start fails because the command is not found, and a Start after
  *   {@link installOffTowerStub} runs the stub as claude, so its screens are read as claude's.
  * - It reads *not ready* after {@link OFF_TOWER_GRACE_MS}, not the real 45 s.
@@ -21,7 +21,7 @@ import type { PeersDirs } from './peers-isolation.js';
 
 const STUB = path.resolve(import.meta.dirname, '../helpers/machine-manager-stub.mjs');
 
-/** How long its Site Manager may take to reach its ready prompt before it is *not ready*. */
+/** How long its Machine Manager may take to reach its ready prompt before it is *not ready*. */
 export const OFF_TOWER_GRACE_MS = 2000;
 
 const LIVE_TOWER_PORT = 4100;
@@ -30,9 +30,9 @@ export interface OffTower {
   port: number;
   url: string;
   dirs: PeersDirs;
-  /** The Site Manager's command: absent until {@link installOffTowerStub}. */
+  /** The Machine Manager's command: absent until {@link installOffTowerStub}. */
   command: string;
-  /** The Site Manager's home, where the stub reads its screen. */
+  /** The Machine Manager's home, where the stub reads its screen. */
   machineManagerHome: string;
 }
 
@@ -40,7 +40,7 @@ export interface OffTower {
 export function offTower(runDirs: PeersDirs, mainPort: number): OffTower {
   const port = mainPort + 1;
   if (port > 65535 || port === LIVE_TOWER_PORT) {
-    throw new Error(`The Site Manager suites' second Tower runs on TOWER_TEST_PORT + 1, which may not be ${port}`);
+    throw new Error(`The Machine Manager suites' second Tower runs on TOWER_TEST_PORT + 1, which may not be ${port}`);
   }
   const root = path.join(path.dirname(runDirs.agentFarm), 'off-tower');
   const dirs: PeersDirs = {
@@ -57,7 +57,7 @@ export function offTower(runDirs: PeersDirs, mainPort: number): OffTower {
   };
 }
 
-/** Its directories, and the machine config that turns its Site Manager off. Before it starts. */
+/** Its directories, and the machine config that turns its Machine Manager off. Before it starts. */
 export function prepareOffTower(tower: OffTower): void {
   for (const dir of Object.values(tower.dirs)) fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(path.dirname(tower.command), { recursive: true });
@@ -66,7 +66,7 @@ export function prepareOffTower(tower: OffTower): void {
   fs.writeFileSync(config, JSON.stringify({ siteManager: { enabled: false } }));
 }
 
-/** Install its Site Manager's command: the stub, as claude, drawing `screen` when it starts. */
+/** Install its Machine Manager's command: the stub, as claude, drawing `screen` when it starts. */
 export function installOffTowerStub(tower: OffTower, screen: 'trust' | 'ready'): void {
   fs.mkdirSync(tower.machineManagerHome, { recursive: true });
   fs.writeFileSync(path.join(tower.machineManagerHome, 'stub-screen'), screen);

@@ -367,7 +367,7 @@ function emitStatusJson(params: {
   // Spec 1313 round 3: workspace held-mail summary (reused from the overview payload).
   // Defaults (0 / false) when Tower is down.
   mailbox: { heldCount: number; escalated: boolean };
-  // Spec 2041: the Site Manager's state; null when Tower is down or predates it.
+  // Spec 2041: the Machine Manager's state; null when Tower is down or predates it.
   siteManager: MachineManagerState | null;
   visible: Builder[];
   views: Map<string, BuilderLiveView>;
@@ -467,7 +467,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
   const activity = options.activity ? await gatherBuilderActivity(workspacePath, visible) : null;
   const views = buildLiveViews(workspacePath, visible, overview, activity);
 
-  // Spec 2041: the Site Manager belongs to the Tower, not to this workspace. A Tower that
+  // Spec 2041: the Machine Manager belongs to the Tower, not to this workspace. A Tower that
   // predates it, or that does not answer, leaves it out.
   const machineManagerResult = towerRunning ? await client.getMachineManager() : null;
   const siteManager = machineManagerResult?.ok ? machineManagerResult.siteManager : null;

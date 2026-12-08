@@ -122,7 +122,7 @@ function workspaceTerminalFor(workspacePath: string, toAgent: string): string | 
 }
 
 /**
- * The machine-scope branch (Spec 2041): the one agent in machine scope is the Site Manager,
+ * The machine-scope branch (Spec 2041): the one agent in machine scope is the Machine Manager,
  * whose live terminal its own module holds, never the workspace map.
  */
 function machineManagerTerminalFor(toAgent: string): string | undefined {
@@ -144,7 +144,7 @@ function machineManagerTerminalFor(toAgent: string): string | undefined {
 export function resolveAgentForSession(
   sessionId: string
 ): { workspacePath: MailScope; toAgent: string } | null {
-  // The Site Manager's terminal is on no workspace's map (Spec 2041): its mail is machine scope.
+  // The Machine Manager's terminal is on no workspace's map (Spec 2041): its mail is machine scope.
   if (machineManagerPresence()?.terminalId() === sessionId) return { workspacePath: null, toAgent: MACHINE_MANAGER_ADDRESS };
   for (const [workspacePath, entry] of getWorkspaceTerminals()) {
     for (const registry of [entry.builders, entry.architects, entry.shells]) {
@@ -517,7 +517,7 @@ export function formatOwnerNoticeBody(info: HeldOwnerNoticeInfo & { workspacePat
  * than silently suppressing the alarm for the episode.
  */
 function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
-  // The Site Manager has no owner: its senders are told instead (Spec 2041).
+  // The Machine Manager has no owner: its senders are told instead (Spec 2041).
   if (info.workspacePath === null) return escalateHeldToSenders({ ...info, workspacePath: null }, log);
   // An architect-addressed row gets no notice (it would starve in the same mailbox).
   if (getArchitectByName(info.workspacePath, info.toAgent)) return false;
@@ -566,12 +566,12 @@ export function machineScopeNoticeKeyPrefix(toAgent: string): string {
 }
 
 /**
- * The held-mail notice for the Site Manager's mail (Spec 2041, R1 and "held-mail notices reach
- * its senders"). Metadata only, never a body. `note` is why the Site Manager cannot take mail
+ * The held-mail notice for the Machine Manager's mail (Spec 2041, R1 and "held-mail notices reach
+ * its senders"). Metadata only, never a body. `note` is why the Machine Manager cannot take mail
  * now ({@link machineManagerHoldNote}), and decides the text: while it is not ready, starting,
  * stopped or failed, that is what the sender is told.
  *
- * Like the owner notice, it names no command that touches the Site Manager's terminal for an
+ * Like the owner notice, it names no command that touches the Machine Manager's terminal for an
  * agent to run: a person answers its prompt, or starts it.
  */
 export function formatMachineManagerNoticeBody(
@@ -582,7 +582,7 @@ export function formatMachineManagerNoticeBody(
   const plural = info.heldCount === 1 ? 'message' : 'messages';
   const confirmed = info.streak > 1 ? `, re-confirmed across ${info.streak} consecutive gate checks` : '';
   const head =
-    `Your mail to the Site Manager (${MACHINE_MANAGER_ADDRESS}) is held: ${info.heldCount} ${plural} ~${mins}m ` +
+    `Your mail to the Machine Manager (${MACHINE_MANAGER_ADDRESS}) is held: ${info.heldCount} ${plural} ~${mins}m ` +
     `(${formatVerdict(info.reason, info.detail)}${confirmed}).`;
   const after = 'Nothing needs resending: held mail is delivered by itself once it can be. `afx manager status` shows its state.';
   if (note !== null) return `${head} ${note} ${after}`;
@@ -590,14 +590,14 @@ export function formatMachineManagerNoticeBody(
     // Issue #2083: attaching to its terminal cannot clear this; name what does, as the builder
     // owner notice does.
     return (
-      `${head} The mailbox has no screen profile for the app in the Site Manager's terminal, so this ` +
+      `${head} The mailbox has no screen profile for the app in the Machine Manager's terminal, so this ` +
       `does not clear by itself: ${noProfileCauses('site-manager')}. Nothing needs resending. ` +
       '`afx manager status` shows its state.'
     );
   }
   if (isUnverifiableVerdict(info.reason, info.detail)) {
     return (
-      `${head} The render gate cannot verify the Site Manager's composer, so this does not clear by itself; ` +
+      `${head} The render gate cannot verify the Machine Manager's composer, so this does not clear by itself; ` +
       'a person can look at its terminal with `afx manager attach`.'
     );
   }
@@ -619,7 +619,7 @@ function senderNoticeRecipient(sender: HeldSender): { workspacePath: string; age
 }
 
 /**
- * Raise the held-mail notice for a machine-scope agent, the Site Manager (Spec 2041): it has no
+ * Raise the held-mail notice for a machine-scope agent, the Machine Manager (Spec 2041): it has no
  * owner architect, so each agent that sent it mail now stuck is told, once per episode, in its
  * own workspace, through the gate. A sender in no workspace has no one to tell, and the log
  * says so. Returns true if any notice was enqueued, as {@link escalateHeldToOwner} does.
@@ -729,7 +729,7 @@ function broadcastHeldStateChange(workspacePath?: string): void {
  */
 function broadcastEscalation(info: EscalationInfo): void {
   // Spec 2041: the event moves a workspace's held-mail indicator, and machine-scope mail (the
-  // Site Manager's) is in no workspace. Its escalation is flagged on the row (`afx inbox` shows
+  // Machine Manager's) is in no workspace. Its escalation is flagged on the row (`afx inbox` shows
   // it), logged, and its senders get the held-mail notice; the event is not raised for it.
   if (info.workspacePath === null) return;
   const payload: MailboxEscalationPayload = {

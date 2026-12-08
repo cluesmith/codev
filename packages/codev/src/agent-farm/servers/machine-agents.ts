@@ -1,6 +1,6 @@
 /**
- * The site's agents (Spec 2045), for `GET /api/site/agents`: every workspace Tower knows and, for
- * each running one, its architects and builders with exactly the facts the landing page's Site view
+ * The machine's agents (Spec 2045), for `GET /api/site/agents`: every workspace Tower knows and, for
+ * each running one, its architects and builders with exactly the facts the landing page's Machine view
  * shows in its tree, in one machine-scope read, so the page never calls a workspace's overview.
  *
  * Built from the functions the workspace overview runs, so a builder's phase, gate, owner, served
@@ -52,7 +52,7 @@ export interface MachineAgentsWorkspaceSource {
 export interface MachineAgentsSources {
   /**
    * Every workspace Tower knows, running or not: the landing page's list (`getInstances`), which
-   * never holds the Site Manager's machine-scope rows (Spec 2041) or a builder worktree.
+   * never holds the Machine Manager's machine-scope rows (Spec 2041) or a builder worktree.
    */
   workspaces(): Promise<MachineAgentsWorkspaceSource[]>;
   /** A workspace's terminals entry, rehydrated from SQLite and the shellpers first. */

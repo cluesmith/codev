@@ -250,8 +250,8 @@ CREATE INDEX IF NOT EXISTS idx_peer_records_peer ON peer_records(peer_tower_id, 
 /**
  * Spec 2041: the columns of `terminal_sessions` and `mailbox`, shared by GLOBAL_SCHEMA and
  * migration v22's table rebuilds, so a fresh install and an upgraded one cannot diverge.
- * A NULL `workspace_path` is machine scope: the row belongs to the site, not to a workspace.
- * The table CHECKs tie machine scope to the Site Manager, so a NULL row can never be
+ * A NULL `workspace_path` is machine scope: the row belongs to the machine, not to a workspace.
+ * The table CHECKs tie machine scope to the Machine Manager, so a NULL row can never be
  * anything else.
  */
 export const TERMINAL_SESSIONS_COLUMNS = `
@@ -270,7 +270,7 @@ export const TERMINAL_SESSIONS_COLUMNS = `
   shellper_session_id TEXT,               -- id the shellper was created with (Spec 1658)
   shellper_secret TEXT,                   -- per-session pipe secret; Windows only, else NULL (Spec 1658)
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  -- Spec 2041: the Site Manager is the only machine-scope terminal, and it is always one.
+  -- Spec 2041: the Machine Manager is the only machine-scope terminal, and it is always one.
   CHECK ((type = 'site-manager') = (workspace_path IS NULL))
 `;
 
@@ -281,13 +281,13 @@ CREATE INDEX IF NOT EXISTS idx_terminal_sessions_type ON terminal_sessions(type)
 `;
 
 /**
- * See TERMINAL_SESSIONS_COLUMNS. The machine-scope CHECK names the Site Manager with the
+ * See TERMINAL_SESSIONS_COLUMNS. The machine-scope CHECK names the Machine Manager with the
  * address grammar's own word ({@link MACHINE_MANAGER_ADDRESS}), so the SQL and the address that
  * enqueues mail for it cannot drift apart.
  */
 export const MAILBOX_COLUMNS = `
   id TEXT PRIMARY KEY,                    -- uuid
-  workspace_path TEXT,                    -- addressing scope; NULL = machine scope, mail to the Site Manager (Spec 2041)
+  workspace_path TEXT,                    -- addressing scope; NULL = machine scope, mail to the Machine Manager (Spec 2041)
   to_agent TEXT NOT NULL,                 -- recipient agent identity (drains across respawn)
   terminal_id TEXT,                       -- last-known PTY hint (nullable; not the identity)
   from_agent TEXT,
@@ -313,7 +313,7 @@ export const MAILBOX_COLUMNS = `
   remote_owner_email TEXT,                -- the sending Tower's owner, from the statement
   release_hold INTEGER NOT NULL DEFAULT 0, -- 1 = held for release: never drained, escalated or counted as waiting; only with status 'held'
   released_at INTEGER,                    -- epoch ms the owner released it (afx inbox release); NULL if never released
-  -- Spec 2041: machine-scope mail is addressed to the Site Manager and to no one else.
+  -- Spec 2041: machine-scope mail is addressed to the Machine Manager and to no one else.
   CHECK (workspace_path IS NOT NULL OR to_agent = '${MACHINE_MANAGER_ADDRESS}')
 `;
 
@@ -325,7 +325,7 @@ CREATE INDEX IF NOT EXISTS idx_mailbox_supersede ON mailbox(supersede_key);
 `;
 
 /**
- * Spec 2041: the Site Manager's identity record, one row per Tower (`id` is always 1), the
+ * Spec 2041: the Machine Manager's identity record, one row per Tower (`id` is always 1), the
  * machine-scope counterpart of `architect`. `session_id` is the conversation it resumes;
  * `harness` the harness it last ran under. Created by GLOBAL_SCHEMA and migration v22.
  */

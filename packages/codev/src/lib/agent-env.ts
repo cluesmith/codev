@@ -183,8 +183,8 @@ export function sanitizeAgentEnv(
     if (isClaudeSessionMarker(key)) continue;
     if (key === BUILDER_WORKTREE_ENV) continue;
     if (key === ARCHITECT_WORKSPACE_ENV) continue;
-    // Spec 2041: a Tower started from the Site Manager's own shell must not make every
-    // terminal it spawns the Site Manager. Tower sets it again in that terminal only.
+    // Spec 2041: a Tower started from the Machine Manager's own shell must not make every
+    // terminal it spawns the Machine Manager. Tower sets it again in that terminal only.
     if (key === MACHINE_MANAGER_ENV) continue;
     out[key] = value;
   }

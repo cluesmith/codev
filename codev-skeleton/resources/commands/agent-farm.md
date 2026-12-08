@@ -62,7 +62,7 @@ All workspaces share one Tower on port 4100; there are no per-project port block
 
 **Which Tower.** Every command that talks to Tower takes `-p, --port`. Without it, afx uses
 `CODEV_TOWER_PORT`, which Tower sets to its own port in every terminal it starts (architects,
-builders, shells, the Site Manager, cron task commands), so an agent always talks to the Tower
+builders, shells, the Machine Manager, cron task commands), so an agent always talks to the Tower
 that started it; outside a Tower terminal it is unset, and the port is 4100. A `CODEV_TOWER_PORT`
 that is not a port is an error, and when no Tower answers on the port it names, the command fails
 saying so: afx never tries 4100 in its place.
@@ -255,7 +255,7 @@ Refused whatever the flags:
 - a workspace that is running: a live terminal, a terminal-session row, or a shellper of Tower's
   working in its tree. Anything a stop left behind is listed;
 - a target that is itself a symbolic link;
-- a filesystem root, the home directory, the Site Manager's home or the agent-farm directory, or
+- a filesystem root, the home directory, the Machine Manager's home or the agent-farm directory, or
   anything inside or holding one of them;
 - a directory inside another known workspace, or holding one;
 - a tree holding a mount point (an entry on another device): deletion never crosses a
@@ -470,7 +470,7 @@ Resolves who the current terminal's agent is. Identity precedence:
 
 Works without Tower running (reads `global.db` read-only).
 
-In the Site Manager's terminal, where Tower sets `CODEV_SITE_MANAGER=1` (and nowhere else), it
+In the Machine Manager's terminal, where Tower sets `CODEV_SITE_MANAGER=1` (and nowhere else), it
 reports type `site-manager`, name and address `manager`, and no workspace.
 
 **Example output (architect terminal):**
@@ -528,7 +528,7 @@ afx site [--json] [-p <port>]
 
 **Description:**
 
-Prints Tower's site status (`GET /api/site`, which `--json` prints as is):
+Prints Tower's machine status (`GET /api/site`, which `--json` prints as is):
 
 - load averages (1, 5, 15 min) and the CPU count;
 - memory: total; available to new work, with how it was measured (macOS: the kernel's
@@ -552,12 +552,12 @@ Prints Tower's site status (`GET /api/site`, which `--json` prints as is):
   Tower ran, else by the Gemini consult lane's last recorded verdict, with its age; Tower runs no
   agy command to check it. Tower runs the checks off the request path at startup and at most every
   10 minutes, and says when each was last checked;
-- the Site Manager's state.
+- the Machine Manager's state.
 
 It reports numbers, not verdicts. A figure that cannot be read is shown with the reason (`null`
 and a `reason` in JSON), never as zero.
 
-The landing page's Site view reads the same report for the Overview's machine line, and three
+The landing page's Machine view reads the same report for the Overview's machine line, and three
 machine-scope reads beside it (the Overview draws its blocks from all four): `GET /api/site/agents`
 (every workspace with its architects and builders, as the workspace overview knows them, for the
 Workspaces tab's tree), `GET /api/site/decisions` (each running workspace's Decisions file, for the
@@ -629,7 +629,7 @@ What this Tower has sent stays in your Codev Cloud account until you delete it t
 
 ### afx manager
 
-The Site Manager: this machine's own agent (Spec 2041).
+The Machine Manager: this machine's own agent (Spec 2041).
 
 ```bash
 afx manager status [--json]
@@ -643,7 +643,7 @@ Each takes `-p, --port <port>`.
 
 **Description:**
 
-One Site Manager per Tower, in no workspace. It sets up and tears down workspaces, watches what
+One Machine Manager per Tower, in no workspace. It sets up and tears down workspaces, watches what
 they share (disk, load, memory), keeps Codev and the harnesses fit, and answers for the machine.
 It never approves a gate, and it asks the person before removing a directory, stopping Tower or
 upgrading Codev. Its role prompt is `roles/machine-manager.md` (an override at
@@ -668,7 +668,7 @@ upgrading Codev. Its role prompt is `roles/machine-manager.md` (an override at
 | `stop` | Stops it until it is started again or Tower next starts |
 | `restart` | Stops it and starts it again |
 
-Start, stop and restart are idempotent and never leave two Site Managers. `not-ready` means its
+Start, stop and restart are idempotent and never leave two Machine Managers. `not-ready` means its
 harness waits at a prompt on its screen (a fresh directory's folder-trust question, a sign-in):
 `afx manager attach` and answer it.
 
@@ -781,7 +781,7 @@ A hold is a **git worktree lock**. Its reason is one line of JSON, recording who
 
 The record lives in git's own administrative directory, so nothing done inside the worktree (`git clean`, `git stash -u`) removes it, `git worktree list` shows the worktree `locked`, and git itself refuses `git worktree remove --force` on it. A lock set any other way (plain `git worktree lock`) is a **foreign hold**: it keeps the worktree the same way and shows as `locked outside Codev: <reason>`. Git 2.31 or later is needed: older versions do not list locks, and `afx hold` fails rather than set a hold it cannot read back.
 
-Holds belong to architects and the human. The setter is `architect:<name>` (the name `afx whoami` resolves) or `human` when no agent identity resolves. A builder or the Site Manager is refused.
+Holds belong to architects and the human. The setter is `architect:<name>` (the name `afx whoami` resolves) or `human` when no agent identity resolves. A builder or the Machine Manager is refused.
 
 `afx status` lists every held worktree under `.builders/`, with or without a registry row, and the owner filters never hide it:
 
@@ -810,7 +810,7 @@ afx unhold <target> [--a-human-explicitly-approved-this]
 
 **Description:**
 
-Only the hold's setter lifts it (the caller's `architect:<name>` or `human` must equal the hold's `by`). Anyone else, and anyone lifting a foreign hold, is refused with the setter named, unless the flag is given. Builders and the Site Manager are refused. The target resolves as for `afx hold`; a lock git still lists for a worktree whose directory is gone can be lifted.
+Only the hold's setter lifts it (the caller's `architect:<name>` or `human` must equal the hold's `by`). Anyone else, and anyone lifting a foreign hold, is refused with the setter named, unless the flag is given. Builders and the Machine Manager are refused. The target resolves as for `afx hold`; a lock git still lists for a worktree whose directory is gone can be lifted.
 
 **Exit codes:** `0` lifted; `1` refused (nothing to lift, not the setter); `2` failed.
 

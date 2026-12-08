@@ -11,7 +11,7 @@
  * every broadcast (each one makes clients refetch), so the refetch a broadcast triggers always sees
  * state from after the change.
  *
- * Used by the workspace overview (`OverviewCache.getOverview`) and the site's agents read (Spec 2045).
+ * Used by the workspace overview (`OverviewCache.getOverview`) and the machine's agents read (Spec 2045).
  */
 
 /**

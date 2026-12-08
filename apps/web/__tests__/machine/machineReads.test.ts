@@ -1,5 +1,5 @@
 /**
- * Spec 2045 Phase 5 (R4, R8d, R13a), Spec 2093 (R10): the Site view's reads, with fake timers and an
+ * Spec 2045 Phase 5 (R4, R8d, R13a), Spec 2093 (R10): the Machine view's reads, with fake timers and an
  * injected fetch: the agents read's nudge limit and backstop, the decisions read's visible-only
  * cadence, the usage read's Overview-only cadence, the generation guard, and the failure states.
  */
@@ -241,12 +241,12 @@ describe('readAgentsAgain (Issue #2061)', () => {
   it('rejects when the reads stop first, and when they are not running', async () => {
     const control = controlledFetch();
     const r = make(control.fetch);
-    await expect(r.readAgentsAgain()).rejects.toThrow("The Site view is not reading the site's agents");
+    await expect(r.readAgentsAgain()).rejects.toThrow("The Machine view is not reading the machine's agents");
     r.start();
     await vi.advanceTimersByTimeAsync(0);
     const answer = r.readAgentsAgain();
     r.stop();
-    await expect(answer).rejects.toThrow("The Site view stopped reading the site's agents");
+    await expect(answer).rejects.toThrow("The Machine view stopped reading the machine's agents");
   });
 });
 
@@ -551,8 +551,8 @@ describe('failures (R13a)', () => {
 describe('the problem line', () => {
   it('says what could not be read, or the last reading and why the latest failed', () => {
     const at = (ms: number) => `T${ms}`;
-    expect(readProblemText("the site's agents", { kind: 'first-failed', reason: 'Tower answered 500' }, at))
-      .toBe("Could not read the site's agents: Tower answered 500");
+    expect(readProblemText("the machine's agents", { kind: 'first-failed', reason: 'Tower answered 500' }, at))
+      .toBe("Could not read the machine's agents: Tower answered 500");
     expect(readProblemText('the open decisions', { kind: 'stale', readAt: 7, reason: 'Tower answered 502' }, at))
       .toBe('As read at T7; the latest read failed: Tower answered 502');
   });

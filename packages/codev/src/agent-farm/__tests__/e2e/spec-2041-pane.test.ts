@@ -1,7 +1,7 @@
 /**
- * Spec 2041 (plan phase 9): the Site Manager pane, built and served by a real test Tower, mounted
+ * Spec 2041 (plan phase 9): the Machine Manager pane, built and served by a real test Tower, mounted
  * on a bare page before phase 10's landing page hosts it. Runs only through
- * `playwright.machine-manager.config.ts`: a fresh Tower on a throwaway port, running the stub Site
+ * `playwright.machine-manager.config.ts`: a fresh Tower on a throwaway port, running the stub Machine
  * Manager.
  *
  * The page is a fixture on the Tower's own origin (Playwright answers its URL), under the CSP
@@ -11,10 +11,10 @@
  *
  * - the bundle adds exactly one global, `codevMachineManagerPane`, and runs with no CSP violation
  *   (no `eval`, no `new Function`, same-origin socket);
- * - the pane shows the Site Manager's state, and its terminal connects to the stub's terminal,
+ * - the pane shows the Machine Manager's state, and its terminal connects to the stub's terminal,
  *   by a socket path built from the page's directory (not appended to the fixture's file name);
  * - Start works through `/api/site-manager/*`, and the terminal follows the new session. Spec 2045
- *   (R16) took Stop and Restart off the pane: it offers Start only while the Site Manager is not
+ *   (R16) took Stop and Restart off the pane: it offers Start only while the Machine Manager is not
  *   running, so the test stops it through the route, as `afx manager stop` does;
  * - the built pane is exactly its two files, and a static scan of them, as Tower serves them,
  *   finds no `eval`, no `Function` constructor and no `data:` font (the browser check above
@@ -35,7 +35,7 @@ const FIXTURE_HTML = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>Site Manager pane fixture</title>
+<title>Machine Manager pane fixture</title>
 <script>
   window.__violations = [];
   document.addEventListener('securitypolicyviolation', (e) => {
@@ -98,7 +98,7 @@ async function openFixture(page: Page): Promise<Observed> {
   return observed;
 }
 
-/** The Site Manager's terminal id, read in the page with the page's key. */
+/** The Machine Manager's terminal id, read in the page with the page's key. */
 async function machineManagerTerminalId(page: Page): Promise<string | null> {
   return page.evaluate(async () => {
     const response = await fetch('./api/site-manager', { headers: { 'codev-tower-key': localStorage.getItem('codev-tower-key') ?? '' } });
@@ -109,7 +109,7 @@ async function machineManagerTerminalId(page: Page): Promise<string | null> {
 /** The pane as the package carries it: `copy-dashboard` copies apps/web/dist, pane/ included. */
 const PANE_DIST = path.resolve(import.meta.dirname, '../../../../dashboard-dist/pane');
 
-test.describe('Spec 2041 — the Site Manager pane on a bare page', () => {
+test.describe('Spec 2041 — the Machine Manager pane on a bare page', () => {
   test('the built pane is exactly two files, with no eval, no Function constructor and no data: fonts', async ({ request }) => {
     expect(fs.readdirSync(PANE_DIST).sort()).toEqual(['site-manager-pane.css', 'site-manager-pane.js']);
 
@@ -148,10 +148,10 @@ test.describe('Spec 2041 — the Site Manager pane on a bare page', () => {
     const firstId = await machineManagerTerminalId(page);
     expect(firstId).not.toBeNull();
 
-    // Its socket: from the page's directory, to the Site Manager's terminal, carrying the stub's output.
+    // Its socket: from the page's directory, to the Machine Manager's terminal, carrying the stub's output.
     const origin = new URL(page.url()).host;
     await expect.poll(() => observed.sockets).toContain(`ws://${origin}/ws/terminal/${firstId}`);
-    await expect.poll(() => observed.frames.join(''), { timeout: 15_000 }).toContain('stub site manager');
+    await expect.poll(() => observed.frames.join(''), { timeout: 15_000 }).toContain('stub machine manager');
     expect(observed.sockets.some((url) => url.includes(FIXTURE))).toBe(false);
 
     // Running: no control at all (R16).
@@ -176,7 +176,7 @@ test.describe('Spec 2041 — the Site Manager pane on a bare page', () => {
     expect(secondId).not.toBeNull();
     expect(secondId).not.toBe(firstId);
     await expect.poll(() => observed.sockets).toContain(`ws://${origin}/ws/terminal/${secondId}`);
-    await expect.poll(() => observed.frames.slice(framesBefore).join(''), { timeout: 15_000 }).toContain('stub site manager');
+    await expect.poll(() => observed.frames.slice(framesBefore).join(''), { timeout: 15_000 }).toContain('stub machine manager');
     await expect(controls).toHaveCount(0);
 
     expect(await page.evaluate(() => (window as unknown as { __violations: string[] }).__violations)).toEqual([]);

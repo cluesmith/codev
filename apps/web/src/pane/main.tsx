@@ -1,10 +1,10 @@
 /**
- * The Site Manager pane's entry (Spec 2041): a second build of apps/web
+ * The Machine Manager pane's entry (Spec 2041): a second build of apps/web
  * (`vite.pane.config.ts`) that Tower's landing page loads from `pane/site-manager-pane.js`.
  * Its one global is `window.codevMachineManagerPane`; its styles are scoped to `.codev-sm-pane`,
  * beside the shared Terminal's own (`terminal.css`, xterm's).
  *
- * Spec 2045: the same global carries the Site view (`codevMachineManagerPane.site`, the Overview, Decisions and Workspaces tabs), styled by
+ * Spec 2045: the same global carries the Machine view (`codevMachineManagerPane.site`, the Overview, Decisions and Workspaces tabs), styled by
  * `machine.css` under `.codev-machine`, with the Decisions tab's own card and its markdown, whose styles
  * are the shared ones (`workspace-views/styles.css`, the renderer's default theme), imported whole.
  * Every class those stylesheets style is theirs alone: none is one the Tower page uses (a test

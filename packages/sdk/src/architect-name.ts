@@ -30,7 +30,7 @@ export const DEFAULT_ARCHITECT_NAME = 'main';
  * at the add-architect call site (which depended on a race-free in-memory map);
  * rejecting in the pure validator is more robust.
  *
- * Spec 2041: `manager` is reserved too. It is the word that addresses the Site Manager, so
+ * Spec 2041: `manager` is reserved too. It is the word that addresses the Machine Manager, so
  * it cannot be taken as an architect's name, as it cannot as a workspace name or an id.
  */
 export function validateArchitectName(name: string): string | null {
@@ -41,7 +41,7 @@ export function validateArchitectName(name: string): string | null {
     return `Architect name '${DEFAULT_ARCHITECT_NAME}' is reserved for the workspace's default architect.`;
   }
   if (name.toLowerCase() === MACHINE_MANAGER_ADDRESS) {
-    return `Architect name '${MACHINE_MANAGER_ADDRESS}' is reserved: \`${MACHINE_MANAGER_ADDRESS}\` addresses the Site Manager.`;
+    return `Architect name '${MACHINE_MANAGER_ADDRESS}' is reserved: \`${MACHINE_MANAGER_ADDRESS}\` addresses the Machine Manager.`;
   }
   if (name.length > MAX_ARCHITECT_NAME_LENGTH) {
     return `Architect name must be at most ${MAX_ARCHITECT_NAME_LENGTH} characters (got ${name.length}).`;

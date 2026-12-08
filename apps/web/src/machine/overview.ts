@@ -9,7 +9,7 @@
  *   then each stopped workspace with tokens or time in the window, by name; then "Not in a workspace"
  *   when any tokens or time belong to none; then "All", the sum of the rows above. Under it, a note
  *   naming the tokens' sources and as of when, and what the time is and misses.
- * - **The tab labels**: the open decisions' count, and the tree's "N asking" chip for the whole site.
+ * - **The tab labels**: the open decisions' count, and the tree's "N asking" chip for the whole machine.
  * - **A failed read** says so in its own block, in the words its tab uses (`readProblemText`), so a
  *   read that failed never looks like an empty list.
  */
@@ -513,7 +513,7 @@ export function overviewWorkspaces(
     tokensNote: rows.length === 0 ? null : tokens.note,
     timeNote: rows.length === 0 ? null : time.note,
     noneRunning: tree !== null && tree.running.length === 0,
-    note: readNote(tree !== null, problem, "the site's agents", "Reading the site's agents…", formatTime),
+    note: readNote(tree !== null, problem, "the machine's agents", "Reading the machine's agents…", formatTime),
     usageNote: rows.length === 0 ? null : keptUsageNote(usage, formatTime),
   };
 }

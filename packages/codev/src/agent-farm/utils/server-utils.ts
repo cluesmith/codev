@@ -143,7 +143,7 @@ export function keysMatch(presented: string, expected: string): boolean {
  * - A path a *browser navigation* reaches — a top-level redirect, an iframe
  *   load, a `<script>`/`<link>` tag — none of which can attach the
  *   `codev-tower-key` header: the launcher shell, the dashboard's static
- *   assets, the Site Manager pane's two files, the annotator files, the OAuth
+ *   assets, the Machine Manager pane's two files, the annotator files, the OAuth
  *   callback. Each carries either no
  *   secret or its own credential.
  * - A keyless probe: `/health`, `/health/live` and `/api/version`, which SDK and
@@ -155,7 +155,7 @@ export function keysMatch(presented: string, expected: string): boolean {
  * The privileged workspace `file` reader and every `api/` or `ws/` subpath are
  * explicitly excluded so a static-asset carve-out never exposes a data route.
  */
-/** The Site Manager pane's route (Spec 2041): its built files, from `dashboard-dist/pane/`. */
+/** The Machine Manager pane's route (Spec 2041): its built files, from `dashboard-dist/pane/`. */
 export const PANE_ROUTE_PREFIX = '/pane/';
 
 /**
@@ -184,7 +184,7 @@ export function isPublicRoute(method: string, pathname: string): boolean {
   // prefix, which would expose the keyed status/disconnect routes.
   if (pathname === '/api/tunnel/connect/callback') return true;
 
-  // The Site Manager pane's script and stylesheet (Spec 2041), loaded by tags on the landing
+  // The Machine Manager pane's script and stylesheet (Spec 2041), loaded by tags on the landing
   // page. Exact names only: nothing else under /pane/ is public.
   if (pathname.startsWith(PANE_ROUTE_PREFIX) && PANE_FILES.has(pathname.slice(PANE_ROUTE_PREFIX.length))) return true;
 

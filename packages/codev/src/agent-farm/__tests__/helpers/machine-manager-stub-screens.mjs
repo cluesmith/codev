@@ -1,5 +1,5 @@
 /**
- * Spec 2041: the screens the stub Site Manager harness (`machine-manager-stub.mjs`) can draw, for
+ * Spec 2041: the screens the stub Machine Manager harness (`machine-manager-stub.mjs`) can draw, for
  * the readiness tests. Each clears the screen and draws at the top, so it reads the same at any
  * terminal size. Classified with claude's screen profile (the stub runs under a command named
  * `claude`, `claudeNamedStub`):

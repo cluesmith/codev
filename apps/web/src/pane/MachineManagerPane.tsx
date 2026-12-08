@@ -1,11 +1,11 @@
 /**
- * The Site Manager pane (Spec 2041, R5): the left pane of Tower's landing page. It shows the
- * Site Manager's state, and its terminal while it has one, so a folder-trust or sign-in prompt is
+ * The Machine Manager pane (Spec 2041, R5): the left pane of Tower's landing page. It shows the
+ * Machine Manager's state, and its terminal while it has one, so a folder-trust or sign-in prompt is
  * answered right there.
  *
- * Its one control is Start, offered only while the Site Manager is not running (Spec 2045 R16,
+ * Its one control is Start, offered only while the Machine Manager is not running (Spec 2045 R16,
  * amending Spec 2041's Stop and Restart): there is then no agent to ask. Stopping or restarting a
- * running Site Manager is `afx manager stop|restart`; the routes keep all three actions.
+ * running Machine Manager is `afx manager stop|restart`; the routes keep all three actions.
  *
  * It reads the state the page already polls (`update`), and opens no event stream of its own.
  * Start goes to `/api/site-manager/start`, and its answer is the new state. Every URL is relative
@@ -34,9 +34,9 @@ function sentence(text: string): string {
   return text.endsWith('.') ? text : `${text}.`;
 }
 
-/** The one line that says what state the Site Manager is in; it is also what the live region announces. */
+/** The one line that says what state the Machine Manager is in; it is also what the live region announces. */
 export function describeMachineManager(state: MachineManagerState | null): string {
-  if (state === null) return "Reading the Site Manager's state…";
+  if (state === null) return "Reading the Machine Manager's state…";
   const harness = state.harness ? ` (${state.harness})` : '';
   switch (state.state) {
     case 'starting':
@@ -80,7 +80,7 @@ export function startLabel(state: MachineManagerState | null): string | null {
 function idleText(state: MachineManagerState | null): string {
   if (state === null) return '';
   if (state.state === 'starting' || state.state === 'running' || state.state === 'not-ready') return 'Waiting for its terminal…';
-  return 'The Site Manager has no terminal while it is not running.';
+  return 'The Machine Manager has no terminal while it is not running.';
 }
 
 /** The error text of a refused request: its JSON `error`, else its HTTP status. */
@@ -127,12 +127,12 @@ export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
     try {
       const response = await fetch(`${getApiBase()}api/site-manager`, { headers: getAuthHeaders() });
       if (!response.ok) {
-        setError(`Could not read the Site Manager's state: ${await refusal(response)}`);
+        setError(`Could not read the Machine Manager's state: ${await refusal(response)}`);
         return;
       }
       store.set(await response.json() as MachineManagerState);
     } catch (err) {
-      setError(`Could not read the Site Manager's state: ${(err as Error).message}`);
+      setError(`Could not read the Machine Manager's state: ${(err as Error).message}`);
     }
   };
 
@@ -140,9 +140,9 @@ export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
   const label = startLabel(state);
 
   return (
-    <section className="codev-sm-pane" aria-label="Site Manager">
+    <section className="codev-sm-pane" aria-label="Machine Manager">
       <header className="codev-sm-pane__header">
-        <h2 className="codev-sm-pane__title">Site Manager</h2>
+        <h2 className="codev-sm-pane__title">Machine Manager</h2>
         <p className="codev-sm-pane__status" role="status" data-state={state?.state ?? 'unknown'}>
           {describeMachineManager(state)}
         </p>

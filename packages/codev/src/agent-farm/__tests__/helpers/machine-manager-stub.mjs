@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Spec 2041: a stub Site Manager harness for the e2e tests, run as
+ * Spec 2041: a stub Machine Manager harness for the e2e tests, run as
  * `CODEV_TOWER_SITE_MANAGER_COMMAND="<node> <this file>"`. Tower detects no harness from that
  * command, so it gives the stub claude's arguments (`--session-id <id>` and the role on a fresh
  * launch, `--resume <id>` on a resume), and the stub stands in for claude:
  *
  * - each run appends `{pid, args, cwd, siteManager, architect, towerPort}` as a line to
- *   `stub-runs.jsonl` in its working directory (the Site Manager's home);
+ *   `stub-runs.jsonl` in its working directory (the Machine Manager's home);
  * - on `--session-id <id>` it writes the transcript claude would, under
  *   `$HOME/.claude/projects/<encoded cwd>/<id>.jsonl`, so Tower can resume the conversation;
  * - it prints a prompt and stays up;
@@ -76,7 +76,7 @@ function draw(name) {
 }
 
 const bootScreen = readFile('stub-screen');
-if (bootScreen === '') process.stdout.write(`stub site manager ${process.pid}\r\n> `);
+if (bootScreen === '') process.stdout.write(`stub machine manager ${process.pid}\r\n> `);
 else draw(bootScreen);
 
 setInterval(() => {

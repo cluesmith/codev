@@ -1,7 +1,7 @@
 /**
  * Spec 2041 (plan phase 11), tests 20 and 25: nothing today's landing page offers was lost when it
  * became two panes. Runs only through `playwright.machine-manager.config.ts`: a fresh Tower on a
- * throwaway port, running the stub Site Manager, with workspaces made here.
+ * throwaway port, running the stub Machine Manager, with workspaces made here.
  *
  * Test 20's parity checks drive each action of the parity inventory (spec, Current State) that the
  * four Playwright files carried over from today's page do not drive already, and assert the API
@@ -17,7 +17,7 @@
  * - the status poll and the one event stream: `spec-2041-two-pane` (test 19).
  *
  * Spec 2045 (R15) removed Home's Stop, Restart, New Shell, copy path, Launch and Recent controls:
- * stopping, restarting, adding and removing a workspace are asked of the Site Manager, or done with
+ * stopping, restarting, adding and removing a workspace are asked of the Machine Manager, or done with
  * `afx`. Their rows here now check that the controls are gone and that the routes behind them still
  * answer, and that the Workspaces tab's tree (Issue #2060) replaces Recent: a stopped workspace's Start
  * launches it.
@@ -123,7 +123,7 @@ for (const via of VIAS) {
       await expect(page.getByText('Recent Workspaces')).toHaveCount(0);
       await expect(page.getByText('Launch New Workspace')).toHaveCount(0);
       // Where they went, said on the page.
-      await expect(page.getByText('To restart or remove a workspace, ask the Site Manager on the left.')).toBeVisible();
+      await expect(page.getByText('To restart or remove a workspace, ask the Machine Manager on the left.')).toBeVisible();
     });
 
     test("New Shell's route still answers: a shell posted to the workspace's shell route opens full screen", async ({ page, context }) => {
@@ -213,7 +213,7 @@ for (const via of VIAS) {
       // Nothing it would fetch from outside the page's own place.
       expect(shown.icon).toBeUndefined();
 
-      // Spec 2045 R15: an overview-changed event (every agent's state change) refreshes the Site
+      // Spec 2045 R15: an overview-changed event (every agent's state change) refreshes the Machine
       // view, and shows neither a toast nor a notification.
       const quiet = `parity-quiet-${Date.now()}`;
       const agentsReads = () => requests.filter((url) => new URL(url).pathname.endsWith('/api/site/agents')).length;
@@ -244,7 +244,7 @@ test.describe("Spec 2041 — test 25: Tower's URLs work as before", () => {
       const socket = resolved(page, `./ws/terminal/${terminalId}`).replace(/^http:/, 'ws:');
       expect(socket).not.toContain('index.html');
       await expect.poll(() => sockets.urls.slice(urlsBefore)).toContain(socket);
-      await expect.poll(() => sockets.frames.slice(framesBefore).join(''), { timeout: 15_000 }).toContain('stub site manager');
+      await expect.poll(() => sockets.frames.slice(framesBefore).join(''), { timeout: 15_000 }).toContain('stub machine manager');
     }
   });
 

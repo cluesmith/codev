@@ -1,6 +1,6 @@
 /**
- * Spec 2041: an isolated test Tower that runs the stub Site Manager harness
- * (`machine-manager-stub.mjs`), kept across restarts. Shared by the Site Manager e2e tests. Every
+ * Spec 2041: an isolated test Tower that runs the stub Machine Manager harness
+ * (`machine-manager-stub.mjs`), kept across restarts. Shared by the Machine Manager e2e tests. Every
  * Tower here is a throwaway on its own port, agent-farm directory, socket directory and HOME;
  * none is the live one.
  */
@@ -66,7 +66,7 @@ export class TestTower {
     readonly port: number,
     readonly agentFarmDir: string,
     readonly socketDir: string,
-    /** HOME of the Tower and its Site Manager: its machine config and claude's transcripts. */
+    /** HOME of the Tower and its Machine Manager: its machine config and claude's transcripts. */
     readonly home: string,
     readonly env: Record<string, string>,
   ) {}
@@ -85,7 +85,7 @@ export class TestTower {
       CODEV_TOWER_SITE_MANAGER: '',
       CODEV_TOWER_SITE_MANAGER_COMMAND: STUB_COMMAND,
       // A husk grace of 0: the startup husk sweep would reap a shellper still being spawned
-      // (unregistered, childless), so the Site Manager starting at all proves it starts only
+      // (unregistered, childless), so the Machine Manager starting at all proves it starts only
       // after that sweep. The preview then lists any unregistered, childless shellper at once.
       SHELLPER_HUSK_GRACE_MS: '0',
       ...extraEnv,
@@ -106,7 +106,7 @@ export class TestTower {
 
   /** Start, and wait until boot (reconcile included) is complete. */
   async start(): Promise<void> {
-    // From Tower's first write: a Site Manager that fails at once is logged (on stderr) before
+    // From Tower's first write: a Machine Manager that fails at once is logged (on stderr) before
     // the port even answers.
     const handle = await startTower(this.port, this.env, { onOutput: (chunk) => this.output.push(chunk) });
     this.handle = handle;
@@ -130,7 +130,7 @@ export class TestTower {
     await this.start();
   }
 
-  /** Stop Tower, end its Site Manager's shellper (no terminal cleanup reaches it), remove every directory. */
+  /** Stop Tower, end its Machine Manager's shellper (no terminal cleanup reaches it), remove every directory. */
   async destroy(): Promise<void> {
     const pid = machineManagerShellperPid(this.dbPath);
     await this.stop();

@@ -1,9 +1,9 @@
 /**
- * The Site view's reads (Specs 2045 and 2093), beside the machine report `MachineStatus`. Each is
- * machine scope, answered by Tower, and read by the landing page's Site view:
+ * The Machine view's reads (Specs 2045 and 2093), beside the machine report `MachineStatus`. Each is
+ * machine scope, answered by Tower, and read by the landing page's Machine view:
  *
  * - `GET /api/site/agents` → `MachineAgentsReport`: every known workspace and, for each running one,
- *   its architects and builders with exactly the facts the Site view's tree shows. Built from the
+ *   its architects and builders with exactly the facts the Machine view's tree shows. Built from the
  *   same functions the workspace overview uses, so a builder's phase, gate, owner, served state and
  *   PR are the same facts everywhere. It never waits on the forge: what only the forge knows (an
  *   issue's title, a PR's draft flag) comes from what Tower already holds, or is reported unknown.
@@ -130,7 +130,7 @@ export interface MachineDecisionsReport {
 /**
  * A Decisions file's `## Open` section, as the Decisions tab's parser gives it: every item, ruled
  * ones included, so a held draft can be worded as the tab words it. The `## Ruled` history is left
- * out: the Site view never shows it, and it is the bulk of a long-lived file.
+ * out: the Machine view never shows it, and it is the bulk of a long-lived file.
  */
 export type MachineDecisionsOpen = Omit<DecisionsDocument, 'ruledMarkdown'>;
 
@@ -161,9 +161,9 @@ export interface MachineDecisionsWorkspace {
 
 /**
  * The machine's load over the last 24 hours and the owner's own usage: what the Tower page's
- * Overview charts and tabulates. Machine scope, behind the key like the other site reads, and
+ * Overview charts and tabulates. Machine scope, behind the key like the other machine reads, and
  * answered through Codev Cloud's tunnel as they are. Its figures are the owner's own: they are on
- * this read only, never on `GET /api/site` (so never on `afx site` or the Site Manager's tools).
+ * this read only, never on `GET /api/site` (so never on `afx site` or the Machine Manager's tools).
  */
 export interface MachineUsageReport {
   /** When Tower built this answer (ISO 8601). */

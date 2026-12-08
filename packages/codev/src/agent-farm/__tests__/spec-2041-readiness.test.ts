@@ -1,5 +1,5 @@
 /**
- * Spec 2041 (plan phase 4, test 4a's classifier half): how Tower reads the Site Manager's
+ * Spec 2041 (plan phase 4, test 4a's classifier half): how Tower reads the Machine Manager's
  * readiness from its screen.
  *
  * - Recorded real screens (`fixtures/machine-manager-readiness/`; how they were recorded:
@@ -65,7 +65,7 @@ describe('Spec 2041 — readiness read from recorded real screens', () => {
     ]);
   });
 
-  // codex's "Update available" dialog (`codex-update*`) is what an unwatched codex Site Manager
+  // codex's "Update available" dialog (`codex-update*`) is what an unwatched codex Machine Manager
   // meets when a newer codex exists. It must read unknown at Tower's own 80x24 as at 110x32,
   // never not ready; and nothing is ever typed into it (architect's ruling, phase 4).
   for (const fixture of fixtures) {

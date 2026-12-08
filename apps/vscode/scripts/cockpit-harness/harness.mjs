@@ -220,7 +220,7 @@ function towerEnv(L, run) {
     CODEV_AGENT_FARM_DIR: run.agentFarmDir, SHELLPER_SOCKET_DIR: run.socketDir, COCKPIT_REQUEST_LOG: L.requestLog,
     // Its own temp dir, in the scratchpad: the fixtures dir must not be under it (see fixturesParent).
     TMPDIR: L.towerTmp,
-    // Spec 2041: a test Tower never starts a real-harness Site Manager.
+    // Spec 2041: a test Tower never starts a real-harness Machine Manager.
     CODEV_TOWER_SITE_MANAGER: 'off',
   });
 }

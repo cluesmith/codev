@@ -1,5 +1,5 @@
 /*
- * The Site Manager pane (Spec 2041). Every rule is scoped to .codev-sm-pane, so the page that
+ * The Machine Manager pane (Spec 2041). Every rule is scoped to .codev-sm-pane, so the page that
  * hosts it keeps its own styles. The custom properties the shared Terminal's styles read
  * (terminal.css) are set here, on the pane, with the dashboard's values, so the pane looks
  * the same whatever its host defines.

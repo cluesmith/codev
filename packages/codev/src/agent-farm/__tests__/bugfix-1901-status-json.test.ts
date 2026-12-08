@@ -24,7 +24,7 @@ vi.mock('../lib/tower-client.js', () => ({
     getHealth: async () => ({ status: 'healthy', uptime: 1, activeWorkspaces: 0, memoryUsage: 0 }),
     getWorkspaceStatus: async () => null,
     getOverview: async () => null,
-    // Spec 2041: a Tower from before the Site Manager; `afx status` then leaves it out.
+    // Spec 2041: a Tower from before the Machine Manager; `afx status` then leaves it out.
     getMachineManager: async () => ({ ok: false, error: 'Tower answered 404', unknownRoute: true }),
   }),
 }));

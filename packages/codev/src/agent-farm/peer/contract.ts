@@ -548,7 +548,7 @@ function readWireAddress(value: unknown, workspaceRequired: boolean): PeerWireSe
   }
   const location = workspace === undefined ? {} : { workspace };
 
-  // Spec 2041: a Site Manager (`kind: 'site-manager'`) is no payload address in this version;
+  // Spec 2041: a Machine Manager (`kind: 'site-manager'`) is no payload address in this version;
   // it falls to the refusal below and is never read as an id.
   let address: PeerWireSenderAddress;
   if (kind === 'architect' && name === undefined) {
@@ -641,13 +641,13 @@ function finishPayload(json: string): PayloadEncodeResult {
 
 /**
  * R's step 12: what a payload's rules can refuse it for. `not-addressable` is a message to a
- * Site Manager (Spec 2041), which a payload may not address in this version.
+ * Machine Manager (Spec 2041), which a payload may not address in this version.
  */
 export type PayloadRefusalReason = 'malformed' | 'clock-skew' | 'expired' | 'too-large' | 'not-addressable';
 
 /**
- * Is `value` the address of a Tower's Site Manager as a payload would carry it, `{ kind:
- * 'site-manager' }` and nothing else (Spec 2041)? Mail between Towers does not reach a Site
+ * Is `value` the address of a Tower's Machine Manager as a payload would carry it, `{ kind:
+ * 'site-manager' }` and nothing else (Spec 2041)? Mail between Towers does not reach a Machine
  * Manager in this version: a well-formed message to one is refused as `not-addressable`,
  * not as `malformed`, so its sender is told the recipient cannot be messaged from another
  * Tower.

@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (R8c): the Site tree's filter. One text box narrows the tree as the person types,
+ * Spec 2045 (R8c): the Machine tree's filter. One text box narrows the tree as the person types,
  * matching workspace name, architect name, builder id, and issue title or number, case-blind.
  *
  * - A row that matches keeps its ancestors visible and opens them. Its own descendants stay

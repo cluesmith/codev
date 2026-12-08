@@ -365,10 +365,10 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
-  // Site Manager commands (Spec 2041) — the machine-scope agent Tower runs
+  // Machine Manager commands (Spec 2041) — the machine-scope agent Tower runs
   const managerCmd = program
     .command('manager')
-    .description("The Site Manager, this machine's own agent: start, stop, restart, status, attach");
+    .description("The Machine Manager, this machine's own agent: start, stop, restart, status, attach");
 
   /** Run one `afx manager` command: a failure is printed and exits non-zero. */
   const runManager = async (run: (manager: typeof import('./commands/manager.js')) => Promise<void>): Promise<void> => {
@@ -384,9 +384,9 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   for (const action of ['start', 'stop', 'restart'] as const) {
     const what = {
-      start: 'Start the Site Manager (for this Tower session, even when the config turns it off)',
-      stop: 'Stop the Site Manager until it is started again or Tower next starts',
-      restart: 'Stop the Site Manager and start it again',
+      start: 'Start the Machine Manager (for this Tower session, even when the config turns it off)',
+      stop: 'Stop the Machine Manager until it is started again or Tower next starts',
+      restart: 'Stop the Machine Manager and start it again',
     }[action];
     managerCmd
       .command(action)
@@ -397,22 +397,22 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   managerCmd
     .command('status')
-    .description("Show the Site Manager's state: starting, running, not ready, stopped, off or failed")
+    .description("Show the Machine Manager's state: starting, running, not ready, stopped, off or failed")
     .option('--json', 'Output the state as JSON')
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) => runManager((manager) => manager.managerStatus({ json: options.json, port: managerPort(options) })));
 
   managerCmd
     .command('attach')
-    .description("Attach this terminal to the Site Manager's terminal (detach with Ctrl-\\; it keeps running)")
+    .description("Attach this terminal to the Machine Manager's terminal (detach with Ctrl-\\; it keeps running)")
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) => runManager((manager) => manager.managerAttach({ port: managerPort(options) })));
 
-  // Site status (Spec 2041) — how the machine stands, for the Site Manager and the person
+  // Machine status (Spec 2041) — how the machine stands, for the Machine Manager and the person
   program
     .command('site')
-    .description('Show how this machine stands: load, memory, disk, workspaces, harnesses and the Site Manager')
-    .option('--json', 'Output the site status as JSON')
+    .description('Show how this machine stands: load, memory, disk, workspaces, harnesses and the Machine Manager')
+    .option('--json', 'Output the machine status as JSON')
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (options: { json?: boolean; port?: string }) => {
       const { machineStatus } = await import('./commands/machine.js');

@@ -658,12 +658,12 @@ export function runGlobalMigrations(
   }
 
   // Migration v22: machine scope (Spec 2041).
-  // A terminal or a mail row may now belong to the machine rather than a workspace: the Site
+  // A terminal or a mail row may now belong to the machine rather than a workspace: the Machine
   // Manager's. SQLite can neither drop a NOT NULL nor alter a CHECK, so `terminal_sessions`
   // (nullable workspace_path, the `site-manager` type) and `mailbox` (nullable workspace_path)
   // are rebuilt from the same column text GLOBAL_SCHEMA uses, which also puts every column in
   // the fresh-install order. Rows are copied by name, every one of them; none of the existing
-  // rows is machine scope, so each passes the new CHECKs. The Site Manager's one-row identity
+  // rows is machine scope, so each passes the new CHECKs. The Machine Manager's one-row identity
   // table comes from MACHINE_MANAGER_SCHEMA. One transaction: a failure leaves neither a
   // half-rebuilt table nor the marker.
   const v22 = db.prepare('SELECT version FROM _migrations WHERE version = 22').get();

@@ -1,8 +1,8 @@
 /**
- * Spec 2041 (test 9): `afx whoami` in the Site Manager's terminal reports a third identity
+ * Spec 2041 (test 9): `afx whoami` in the Machine Manager's terminal reports a third identity
  * type, `site-manager`, with name and address `manager` and no workspace, in text and
  * `--json`. The two Tower-injected identity variables set together is an error, as is the
- * Site Manager's set to a value Tower never writes; with neither, whoami behaves as before.
+ * Machine Manager's set to a value Tower never writes; with neither, whoami behaves as before.
  *
  * Fixture pattern as spec-1134-whoami.test.ts: global.db redirected to a per-test temp file,
  * cwd controlled with process.chdir(), env passed explicitly to resolveIdentity.
@@ -25,7 +25,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
 
 const { resolveIdentity, formatIdentity, identityToJson, whoami, WhoamiError } = await import('../commands/whoami.js');
 
-describe('Spec 2041 — afx whoami for the Site Manager', () => {
+describe('Spec 2041 — afx whoami for the Machine Manager', () => {
   let tmpRoot: string;
   let workspacePath: string;
   let worktreePath: string;
@@ -74,11 +74,11 @@ describe('Spec 2041 — afx whoami for the Site Manager', () => {
     const cases: Array<[string, NodeJS.ProcessEnv, 'site-manager' | 'architect' | RegExp]> = [
       ['neither: today\'s refusal', {}, /CODEV_ARCHITECT_NAME is not set/],
       ['the architect\'s only: the architect', { CODEV_ARCHITECT_NAME: 'review' }, 'architect'],
-      ['the Site Manager\'s only: the Site Manager', { [MACHINE_MANAGER_ENV]: '1' }, 'site-manager'],
+      ['the Machine Manager\'s only: the Machine Manager', { [MACHINE_MANAGER_ENV]: '1' }, 'site-manager'],
       ['both: an error, never a guess', { [MACHINE_MANAGER_ENV]: '1', CODEV_ARCHITECT_NAME: 'review' }, /both CODEV_SITE_MANAGER and CODEV_ARCHITECT_NAME \('review'\)/],
-      ['the Site Manager\'s set to another value: an error naming it', { [MACHINE_MANAGER_ENV]: 'yes' }, /CODEV_SITE_MANAGER is 'yes'/],
+      ['the Machine Manager\'s set to another value: an error naming it', { [MACHINE_MANAGER_ENV]: 'yes' }, /CODEV_SITE_MANAGER is 'yes'/],
       ['another value beside the architect\'s: still that error', { [MACHINE_MANAGER_ENV]: '0', CODEV_ARCHITECT_NAME: 'review' }, /CODEV_SITE_MANAGER is '0'/],
-      ['the Site Manager\'s empty: absent, so the architect', { [MACHINE_MANAGER_ENV]: '  ', CODEV_ARCHITECT_NAME: 'review' }, 'architect'],
+      ['the Machine Manager\'s empty: absent, so the architect', { [MACHINE_MANAGER_ENV]: '  ', CODEV_ARCHITECT_NAME: 'review' }, 'architect'],
     ];
 
     it.each(cases)('%s', (_note, env, expected) => {
@@ -99,14 +99,14 @@ describe('Spec 2041 — afx whoami for the Site Manager', () => {
     });
   });
 
-  it('is the Site Manager inside a workspace too: it belongs to none, whatever the cwd', () => {
+  it('is the Machine Manager inside a workspace too: it belongs to none, whatever the cwd', () => {
     process.chdir(workspacePath);
     const identity = resolveIdentity({ [MACHINE_MANAGER_ENV]: '1' });
     expect(identity).toEqual({ type: 'site-manager', name: 'manager', address: 'manager' });
     expect(identity.workspace).toBeUndefined();
   });
 
-  it('a builder worktree keeps its precedence over the Site Manager variable', () => {
+  it('a builder worktree keeps its precedence over the Machine Manager variable', () => {
     seedBuilder('builder-spir-42');
     process.chdir(worktreePath);
     expect(resolveIdentity({ [MACHINE_MANAGER_ENV]: '1' })).toMatchObject({ type: 'builder', name: 'builder-spir-42' });
@@ -134,7 +134,7 @@ describe('Spec 2041 — afx whoami for the Site Manager', () => {
       return () => chunks.join('');
     }
 
-    it('names the Site Manager and exits 0, in text and --json', async () => {
+    it('names the Machine Manager and exits 0, in text and --json', async () => {
       process.env[MACHINE_MANAGER_ENV] = '1';
       let out = captureStdout();
       await whoami();

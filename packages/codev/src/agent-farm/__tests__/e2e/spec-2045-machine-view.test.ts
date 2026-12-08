@@ -1,15 +1,15 @@
 /**
- * Spec 2045 (plan phase 9), Issue #2060: the Tower page's Site view, across its Overview, Decisions
+ * Spec 2045 (plan phase 9), Issue #2060: the Tower page's Machine view, across its Overview, Decisions
  * and Workspaces tabs, end to end in a real browser. Runs only
  * through `playwright.machine-manager.config.ts`: a fresh Tower on a throwaway port, running the stub
- * Site Manager, with workspace architects that run a stub (never a harness).
+ * Machine Manager, with workspace architects that run a stub (never a harness).
  *
  * - **The real path.** Three workspaces made here: `view-alpha` and `view-beta` running, each with a
  *   Decisions file (`main-1` in both, so the ids collide), and `view-gamma` known and stopped. A
  *   Decisions row expands and rules through the dashboard's own card and route; a refusal keeps the
- *   draft; an item ruled in the dashboard's tab holds the Site list's draft; Start on a stopped
+ *   draft; an item ruled in the dashboard's tab holds the Machine list's draft; Start on a stopped
  *   workspace moves it into the tree; the escape hatch (R19b) lists and starts workspaces; the
- *   Site Manager's pane offers Start only while it is not running, and nothing offers Restart.
+ *   Machine Manager's pane offers Start only while it is not running, and nothing offers Restart.
  * - **Add and Stop (#2061).** `view-delta` is added through the Workspaces tab's form (a refused path keeps
  *   the form and says why) and lands open, in view and focused; its Stop asks in the row (Cancel,
  *   Escape and moving away leave it running), a refusal and a stop the next read does not show are
@@ -157,7 +157,7 @@ function withRuling(text: string, heading: string, inserted: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// The Site view's tabs
+// The Machine view's tabs
 // ---------------------------------------------------------------------------
 
 const panel = (page: Page, tab: 'overview' | 'decisions' | 'workspaces' | 'machine') => page.locator(`#machine-tab-panel-${tab}`);
@@ -228,7 +228,7 @@ async function violations(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { __violations: string[] }).__violations);
 }
 
-/** Ask the Site view to read again, as the page does on each event from Tower (the pane's own API). */
+/** Ask the Machine view to read again, as the page does on each event from Tower (the pane's own API). */
 async function nudge(page: Page): Promise<void> {
   await page.evaluate(() => (window as unknown as { codevMachineManagerPane: { machine: { nudge(): void } } }).codevMachineManagerPane.machine.nudge());
 }
@@ -289,7 +289,7 @@ function stopped(name: string, lastUsedAgo: number): MachineAgentsWorkspace {
 type AirState = 'working' | 'asking';
 
 /**
- * The site: `codev` with architects `main` and `review` (and builders owned by `ide`, which is not
+ * The machine: `codev` with architects `main` and `review` (and builders owned by `ide`, which is not
  * running), `shop-api` with no architect, `docs-site` whose architect is asking, `mobile-app` idle
  * for two days, and three stopped workspaces.
  */
@@ -299,7 +299,7 @@ function agentsFixture(air: AirState = 'working', ide = { available: true, reaso
     : served('needs-input', 30_000, { needsInput: { kind: 'permission', tool: 'Bash', summary: 'npm test' } });
   const codevBuilders = [
     builder('codev', 'aspir-2045', {
-      issueTitle: 'Tower page: the right panel as a Site view',
+      issueTitle: 'Tower page: the right panel as a Machine view',
       phase: 'review',
       protocolPhase: 'review',
       blockedGate: 'pr',
@@ -385,7 +385,7 @@ function decisionsFixture(): MachineDecisionsReport {
     generatedAt: new Date().toISOString(),
     workspaces: [
       decisionsWorkspace('codev', [
-        item('main-96', 12 * MIN, 'Merge PR #2051, the Site view for the Tower page?', '- **Problem:** the right panel answers what exists, not what needs you.\n- **Fix:** the Site view.'),
+        item('main-96', 12 * MIN, 'Merge PR #2051, the Machine view for the Tower page?', '- **Problem:** the right panel answers what exists, not what needs you.\n- **Fix:** the Machine view.'),
         item('review-7', DAY, 'Which of two caching designs for the overview read?', '- **Options:** (a) `approve` = design B (b) `check-first` = compare again'),
       ]),
       decisionsWorkspace('shop-api', [item('main-14', 2 * HOUR, 'Merge PR #321, the refund rounding fix?', '- **Problem:** refunds round down.')]),
@@ -458,7 +458,7 @@ function usageFixture(minutes: Record<string, number>, tokens: Record<string, nu
 }
 
 /**
- * Answer the page's three site reads from `fixture` (read at each request, so a test changes what
+ * Answer the page's three machine reads from `fixture` (read at each request, so a test changes what
  * the next read sees), and every navigation to a fixture workspace's dashboard or to the IDE with a
  * stand-in page, so a new tab's URL can be checked without a real workspace behind it.
  */
@@ -530,7 +530,7 @@ async function expectRunning(page: Page, workspace: string, isRunning: boolean):
 // The real path
 // ---------------------------------------------------------------------------
 
-test.describe('Spec 2045 — the Site view on a real Tower', () => {
+test.describe('Spec 2045 — the Machine view on a real Tower', () => {
   test('Decisions lists every open item of every running workspace, oldest first, ids colliding across workspaces; a row rules through the shared card and leaves the list', async ({ page }) => {
     await openTower(page);
     await showMachineViewTab(page, 'Decisions');
@@ -605,7 +605,7 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
     await expect(comment(alphaCard)).toHaveValue(draft);
   });
 
-  test("an item ruled in the dashboard's Decisions tab holds the Site list's draft, named with its workspace, until discarded", async ({ page, context }) => {
+  test("an item ruled in the dashboard's Decisions tab holds the Machine list's draft, named with its workspace, until discarded", async ({ page, context }) => {
     await openTower(page);
     await showMachineViewTab(page, 'Decisions');
     const row = decisionRow(page, 'view-alpha › main-2');
@@ -625,7 +625,7 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
     await expect(tabCard.locator('pre.decisions-ruling-text')).toHaveText('approve');
     await dashboard.close();
 
-    // The Site list holds the draft at its top, read-only, and the item has left the list.
+    // The Machine list holds the draft at its top, read-only, and the item has left the list.
     const held = decisionsSection(page).getByRole('article', { name: 'Held draft for main-2 in view-alpha' });
     await expect(held).toBeVisible({ timeout: 15_000 });
     await expect(held.getByRole('note')).toHaveText('Text has been written under main-2 since you started this draft, so the tab no longer writes to it, and this draft was not sent.');
@@ -656,14 +656,14 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
     await openTower(page);
     await expect(machineViewTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
     await expect(panel(page, 'overview').locator('#machine-hatch')).toBeVisible();
-    await expect(page.locator('#machine-hatch-reason')).toHaveText("The Site view could not be shown: the pane's script did not load");
+    await expect(page.locator('#machine-hatch-reason')).toHaveText("The Machine view could not be shown: the pane's script did not load");
     await expect(hatch(page).getByRole('heading')).toHaveText(['Running workspaces', 'Stopped workspaces']);
     for (const name of ['view-alpha', 'view-beta']) await expect(hatch(page).getByRole('link', { name, exact: true })).toBeVisible({ timeout: 15_000 });
     // Decisions and Workspaces say why, and where the list is; their labels carry no count.
     for (const [name, tab] of [['Decisions', 'decisions'], ['Workspaces', 'workspaces']] as const) {
       await showMachineViewTab(page, name);
       await expect(machineViewTab(page, name)).toHaveText(name);
-      await expect(panel(page, tab).locator('.machine-hatch-elsewhere')).toHaveText("The Site view could not be shown: the pane's script did not load. Overview lists the workspaces.");
+      await expect(panel(page, tab).locator('.machine-hatch-elsewhere')).toHaveText("The Machine view could not be shown: the pane's script did not load. Overview lists the workspaces.");
     }
     await showMachineViewTab(page, 'Overview');
 
@@ -693,7 +693,7 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
     await page.keyboard.press('Enter');
     await expect(addField(page)).toBeFocused();
     await expect(addForm(page)).toContainText("A directory without codev/ is adopted: Codev's files are added to it.");
-    await expect(addForm(page)).toContainText('To clone a repository first, ask the Site Manager.');
+    await expect(addForm(page)).toContainText('To clone a repository first, ask the Machine Manager.');
     // Escape cancels, the focus back on Add.
     await page.keyboard.press('Escape');
     await expect(addForm(page)).toHaveCount(0);
@@ -798,7 +798,7 @@ test.describe('Spec 2045 — the Site view on a real Tower', () => {
     await expectRunning(page, DELTA, false);
   });
 
-  test("Stop is only on running workspaces' rows and acts only after its confirmation; nothing offers Restart; the Site Manager pane offers Start only while the Site Manager is not running (R15, R16, #2061)", async ({ page }) => {
+  test("Stop is only on running workspaces' rows and acts only after its confirmation; nothing offers Restart; the Machine Manager pane offers Start only while the Machine Manager is not running (R15, R16, #2061)", async ({ page }) => {
     await openTower(page);
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
     await expect(paneControls(page)).toHaveCount(0);
@@ -881,7 +881,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
 
     // The footer: the legend, and where workspace actions are asked for.
     await expect(page.getByRole('list', { name: 'States' })).toHaveText(/Working.*Asking.*Idle.*Stopped/);
-    await expect(page.getByText('To restart or remove a workspace, ask the Site Manager on the left.')).toBeVisible();
+    await expect(page.getByText('To restart or remove a workspace, ask the Machine Manager on the left.')).toBeVisible();
     await expect(page.getByRole('searchbox')).toHaveAttribute('placeholder', 'workspace, agent or issue');
 
     // The Decisions list: oldest first, credited recommendations.
@@ -1123,7 +1123,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
 
     await showMachineViewTab(page, 'Decisions');
     await decisionRow(page, 'codev › main-96').getByRole('button', { name: 'Show codev › main-96' }).click();
-    await expect(card(decisionRow(page, 'codev › main-96'), 'Merge PR #2051, the Site view for the Tower page?')).toBeVisible();
+    await expect(card(decisionRow(page, 'codev › main-96'), 'Merge PR #2051, the Machine view for the Tower page?')).toBeVisible();
     expect(await overflow('decisions')).toEqual({ doc: 0, panel: 0, tabs: 0 });
     const decisionIcons = await rowIcons(page);
 

@@ -1,5 +1,5 @@
 /**
- * A workspace's git `origin` URL, for site status (Spec 2041): read from the repository's own
+ * A workspace's git `origin` URL, for machine status (Spec 2041): read from the repository's own
  * config file, with no `git` process and no network call, and with any credential removed before
  * it leaves Tower.
  */

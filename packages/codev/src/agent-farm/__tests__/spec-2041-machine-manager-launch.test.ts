@@ -1,10 +1,10 @@
 /**
- * Spec 2041 (R2: the Site Manager runs on any supported harness): the Site Manager's real
+ * Spec 2041 (R2: the Machine Manager runs on any supported harness): the Machine Manager's real
  * launch, built for EVERY harness, as Tower's spawn builds it: the shell from the machine
  * config, the role and skills written into the home (`prepareMachineManagerHome`), then the command, arguments,
  * environment and role injection (`resolveMachineManagerLaunch`).
  *
- * Found by hand on 2 Dec 2026: an opencode Site Manager failed before opencode was ever spawned.
+ * Found by hand on 2 Dec 2026: an opencode Machine Manager failed before opencode was ever spawned.
  * OpenCode's `buildRoleInjection` refuses (it is for architects, whose directory is the person's
  * repository), and the tests had only resolved the opencode shell, never built its launch. Every
  * built-in harness has a row here, and a harness added without one fails the first test.
@@ -34,7 +34,7 @@ import { SKILL_PROVIDERS } from '../../lib/scaffold.js';
 import { getSkeletonDir } from '../../lib/skeleton.js';
 import { hashSkillDir, skillRelDir } from '../../lib/skill-refresh.js';
 
-const ROLE = 'THE SITE MANAGER ROLE';
+const ROLE = 'THE MACHINE MANAGER ROLE';
 /** The stand-in package's copy of one skill. */
 const skillText = (provider: string, name: string) => `THE ${provider} ${name} SKILL`;
 
@@ -52,7 +52,7 @@ beforeEach(() => {
   fs.mkdirSync(path.join(skeleton, 'roles'), { recursive: true });
   fs.writeFileSync(path.join(skeleton, 'roles', 'machine-manager.md'), ROLE);
   for (const provider of SKILL_PROVIDERS) {
-    // Every skill the package ships, so the copy is seen to take only the Site Manager's.
+    // Every skill the package ships, so the copy is seen to take only the Machine Manager's.
     for (const name of [...MACHINE_MANAGER_SKILLS, 'porch']) {
       const dir = path.join(skeleton, skillRelDir(provider, name));
       fs.mkdirSync(dir, { recursive: true });
@@ -110,7 +110,7 @@ type Row = {
   expect: (built: { command: string; launch: MachineManagerLaunch; roleFile: string }) => void;
 };
 
-/** Every built-in harness, as a Site Manager configured for it is launched. */
+/** Every built-in harness, as a Machine Manager configured for it is launched. */
 const BUILTIN_ROWS: Record<string, Row> = {
   claude: {
     config: { shell: { siteManager: 'claude' } },
@@ -146,7 +146,7 @@ const BUILTIN_ROWS: Record<string, Row> = {
   },
 };
 
-describe('the Site Manager launch, for every harness', () => {
+describe('the Machine Manager launch, for every harness', () => {
   it('has a row for every built-in harness', () => {
     expect(Object.keys(BUILTIN_ROWS).sort()).toEqual(Object.keys(BUILTIN_HARNESSES).sort());
   });
@@ -201,7 +201,7 @@ describe('the Site Manager launch, for every harness', () => {
   it('a skill missing from the package stops the launch with the reason, and no skill is copied', () => {
     fs.rmSync(path.join(skeleton, skillRelDir('codex', 'codev')), { recursive: true });
     const shell = resolveMachineManagerShell({ shell: { siteManager: 'claude' } });
-    expect(() => buildLaunch(shell)).toThrow("the Site Manager's codev skill (.codex/skills/codev/SKILL.md) was not found in the installed package");
+    expect(() => buildLaunch(shell)).toThrow("the Machine Manager's codev skill (.codex/skills/codev/SKILL.md) was not found in the installed package");
     expect(homeSkills()).toEqual({ claude: [], codex: [] });
   });
 
@@ -216,7 +216,7 @@ describe('the Site Manager launch, for every harness', () => {
     expect(homeFiles()).toEqual({});
   });
 
-  it('a harness that cannot take the role stops the launch with the Site Manager\'s reason, its own kept as the cause', () => {
+  it('a harness that cannot take the role stops the launch with the Machine Manager\'s reason, its own kept as the cause', () => {
     const refusing: HarnessProvider = {
       buildRoleInjection: () => { throw new Error('X is only supported as a builder shell, not as an architect shell.'); },
       buildScriptRoleInjection: () => ({ fragment: '', env: {} }),
@@ -228,14 +228,14 @@ describe('the Site Manager launch, for every harness', () => {
     } catch (err) {
       caught = err as Error;
     }
-    expect(caught?.message).toMatch(/^the Site Manager cannot run on the xtool harness, which has no way to take its role/);
+    expect(caught?.message).toMatch(/^the Machine Manager cannot run on the xtool harness, which has no way to take its role/);
     expect(caught?.message).toContain('shell.siteManagerHarness');
     expect(caught?.message).not.toMatch(/architect|builder/);
     expect((caught?.cause as Error).message).toMatch(/not as an architect shell/);
   });
 });
 
-describe('OpenCode: role files in the Site Manager\'s home only', () => {
+describe('OpenCode: role files in the Machine Manager\'s home only', () => {
   it('a person\'s opencode.json in the home keeps its keys and instructions, with the role added', () => {
     fs.writeFileSync(path.join(smHome, 'opencode.json'), JSON.stringify({ model: 'local/x', instructions: ['notes.md'] }));
     buildLaunch(resolveMachineManagerShell({ shell: { siteManager: 'opencode' } }));

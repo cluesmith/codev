@@ -155,7 +155,7 @@ vi.mock('../servers/tower-messages.js', async (importOriginal) => ({
   runningWorkspacePaths: (await importOriginal<typeof import('../servers/tower-messages.js')>()).runningWorkspacePaths,
   // Spec 1967: who sends to another Tower, read off the registry and the faked terminal map.
   peerSenderOf: (await importOriginal<typeof import('../servers/tower-messages.js')>()).peerSenderOf,
-  // Spec 2041: who is the Site Manager, read off the sender alone.
+  // Spec 2041: who is the Machine Manager, read off the sender alone.
   isMachineManagerSender: (await importOriginal<typeof import('../servers/tower-messages.js')>()).isMachineManagerSender,
   resolveTarget: (...args: unknown[]) => mockResolveTarget(...args),
   resolveAgentInRegistry: (...args: unknown[]) => mockResolveAgentInRegistry(...args),
@@ -223,7 +223,7 @@ vi.mock('../servers/analytics.js', () => ({
   clearAnalyticsCache: vi.fn(),
 }));
 
-// Spec 2045: the site's agents read takes the builder list and the held forge facts from here.
+// Spec 2045: the machine's agents read takes the builder list and the held forge facts from here.
 const { mockListWorkspaceBuilders, mockPeekForgeFacts } = vi.hoisted(() => ({
   mockListWorkspaceBuilders: vi.fn((): unknown[] => []),
   mockPeekForgeFacts: vi.fn(() => ({ issueTitles: null, prDrafts: null })),
@@ -793,7 +793,7 @@ describe('tower-routes', () => {
   // Terminal create: Tower's port on the final session env (Spec 1595)
   // =========================================================================
 
-  describe('POST /api/terminals refuses the Site Manager\'s word as an id (Spec 2041)', () => {
+  describe('POST /api/terminals refuses the Machine Manager\'s word as an id (Spec 2041)', () => {
     it.each(['builder', 'shell'])('a %s with id manager is refused, naming the reservation, and nothing starts', async (type) => {
       const createSession = vi.fn(async () => ({ id: 'term-new', pid: 1 }));
       mockGetTerminalManager.mockReturnValue({ createSession });
@@ -805,7 +805,7 @@ describe('tower-routes', () => {
       expect(statusCode()).toBe(400);
       expect(JSON.parse(body())).toEqual({
         error: 'INVALID_PARAMS',
-        message: "'manager' cannot be a builder or shell id: it is reserved for the Site Manager.",
+        message: "'manager' cannot be a builder or shell id: it is reserved for the Machine Manager.",
       });
       expect(createSession).not.toHaveBeenCalled();
     });
@@ -869,7 +869,7 @@ describe('tower-routes', () => {
   });
 
   // =========================================================================
-  // Spec 2045: the site's open decisions
+  // Spec 2045: the machine's open decisions
   // =========================================================================
 
   describe('GET /api/site/decisions (Spec 2045)', () => {
@@ -927,7 +927,7 @@ describe('tower-routes', () => {
   });
 
   // =========================================================================
-  // Spec 2045: the site's agents
+  // Spec 2045: the machine's agents
   // =========================================================================
 
   describe('GET /api/site/agents (Spec 2045)', () => {
@@ -3048,25 +3048,25 @@ describe('tower-routes', () => {
         });
       });
 
-      // Spec 2041 (test 10): `manager` alone is the Site Manager, which belongs to no
-      // workspace. On this unit Tower no Site Manager is registered unless a test says so, so
+      // Spec 2041 (test 10): `manager` alone is the Machine Manager, which belongs to no
+      // workspace. On this unit Tower no Machine Manager is registered unless a test says so, so
       // it is refused as not reachable; a workspace-qualified `manager` is an id nobody can
       // have, refused saying so.
-      describe('the Site Manager (Spec 2041)', () => {
-        it('a workspace-qualified manager is refused: the Site Manager belongs to no workspace', async () => {
+      describe('the Machine Manager (Spec 2041)', () => {
+        it('a workspace-qualified manager is refused: the Machine Manager belongs to no workspace', async () => {
           for (const to of ['codev:manager', 'codev-cloud:manager']) {
             const { status, body } = await send(to, 'architect:main');
             expect(status, to).toBe(404);
             expect(body.error, to).toBe('NOT_FOUND');
-            expect(body.message, to).toContain('the Site Manager belongs to no workspace; address it as `manager`');
+            expect(body.message, to).toContain('the Machine Manager belongs to no workspace; address it as `manager`');
           }
           expect(allRows()).toHaveLength(0);
         });
 
-        it('a builder id that merely ends in manager is not refused as the Site Manager', async () => {
+        it('a builder id that merely ends in manager is not refused as the Machine Manager', async () => {
           const { status, body } = await send('codev:spir-manager', 'architect:main');
           expect(status).toBe(404);
-          expect(body.message).not.toContain('Site Manager');
+          expect(body.message).not.toContain('Machine Manager');
         });
 
         it('a shell given the id manager before the reservation is still reached workspace-qualified, and can still send', async () => {
@@ -3079,7 +3079,7 @@ describe('tower-routes', () => {
           expect(to.body).toMatchObject({ ok: true, delivered: true, resolvedTo: 'manager' });
           await vi.waitFor(() => expect(writes['codev-cloud/manager'].mock.calls.at(-1)?.[0]).toBe('\r'));
 
-          // From it: it has no address of its own (`manager` alone is the Site Manager), so
+          // From it: it has no address of its own (`manager` alone is the Machine Manager), so
           // the frame names no sender address, and the message is still delivered.
           const from = await send('codev:architect:main', 'manager', { workspace: CLOUD, fromWorkspace: CLOUD });
           expect(from.status).toBe(200);
@@ -3088,7 +3088,7 @@ describe('tower-routes', () => {
           expect(writes['codev/main'].mock.calls.map((c) => c[0]).join('')).toContain('hello');
         });
 
-        /** The Site Manager as its module would register itself, with no live terminal. */
+        /** The Machine Manager as its module would register itself, with no live terminal. */
         function machineManagerWithoutTerminal(state: MachineManagerState['state'], reason: string | null): void {
           setMachineManagerPresence({
             terminalId: () => null,
@@ -3096,7 +3096,7 @@ describe('tower-routes', () => {
           });
         }
 
-        it('a Site Manager that is off is refused with why and the remedy, sent now or with a delay, and nothing is held', async () => {
+        it('a Machine Manager that is off is refused with why and the remedy, sent now or with a delay, and nothing is held', async () => {
           machineManagerWithoutTerminal('off', 'siteManager.enabled is false');
           try {
             for (const extra of [{}, { options: { deliverAfter: 30 } }]) {
@@ -3112,13 +3112,13 @@ describe('tower-routes', () => {
           }
         });
 
-        it('a stopped Site Manager holds the mail `no-live-pty` in machine scope, and the sender is told it is stopped', async () => {
+        it('a stopped Machine Manager holds the mail `no-live-pty` in machine scope, and the sender is told it is stopped', async () => {
           machineManagerWithoutTerminal('stopped', 'stopped by afx manager stop');
           try {
             const { status, body } = await send('manager', 'architect:main');
             expect(status).toBe(200);
             expect(body).toMatchObject({ ok: true, held: true, reason: 'no-live-pty', resolvedTo: 'manager' });
-            expect(body.recipientNote).toContain('The Site Manager is stopped: stopped by afx manager stop.');
+            expect(body.recipientNote).toContain('The Machine Manager is stopped: stopped by afx manager stop.');
             expect(body.recipientNote).toContain('afx manager start');
             expect(allRows()).toEqual([expect.objectContaining({ workspace_path: null, to_agent: 'manager', status: 'held' })]);
           } finally {
@@ -3126,11 +3126,11 @@ describe('tower-routes', () => {
           }
         });
 
-        it('bare manager is the Site Manager, not an id in the sender\'s workspace: unreachable on a Tower that runs none', async () => {
+        it('bare manager is the Machine Manager, not an id in the sender\'s workspace: unreachable on a Tower that runs none', async () => {
           const { status, body } = await send('manager', 'architect:main');
           expect(status).toBe(404);
           expect(body.error).toBe('NOT_FOUND');
-          expect(body.message).toBe('The Site Manager (`manager`) cannot be reached: this Tower runs no Site Manager.');
+          expect(body.message).toBe('The Machine Manager (`manager`) cannot be reached: this Tower runs no Machine Manager.');
           expect(allRows()).toHaveLength(0);
         });
       });
@@ -4106,8 +4106,8 @@ describe('tower-routes', () => {
           ['a reserved word', 'architect', 400, 'RESERVED_NAME'],
           ['a reserved word in another case', 'Builder', 400, 'RESERVED_NAME'],
           ['the alias arch', 'arch', 400, 'RESERVED_NAME'],
-          ['the Site Manager\'s word (Spec 2041)', 'manager', 400, 'RESERVED_NAME'],
-          ['the Site Manager\'s word in another case', 'Manager', 400, 'RESERVED_NAME'],
+          ['the Machine Manager\'s word (Spec 2041)', 'manager', 400, 'RESERVED_NAME'],
+          ['the Machine Manager\'s word in another case', 'Manager', 400, 'RESERVED_NAME'],
           ['a character outside the allowed set', 'my notes', 400, 'INVALID_NAME'],
           ['a colon', 'a:b', 400, 'INVALID_NAME'],
           ['an empty name', '', 400, 'INVALID_NAME'],

@@ -1,9 +1,9 @@
 /**
- * Spec 2041 (plan phase 9): the Site Manager pane. Each state's view and controls; the terminal's
+ * Spec 2041 (plan phase 9): the Machine Manager pane. Each state's view and controls; the terminal's
  * socket path from `/`, `/index.html` and `/t/<tower>/`; Start through `/api/site-manager/start`;
  * the live region; and the `window` API the landing page uses.
  *
- * Spec 2045 R16 amends 2041's controls table: Start only while the Site Manager is stopped, off or
+ * Spec 2045 R16 amends 2041's controls table: Start only while the Machine Manager is stopped, off or
  * failed; no Stop or Restart in any state (they are `afx manager stop|restart`).
  *
  * The shared Terminal is stubbed to record its props: its own behaviour has its own tests.
@@ -172,7 +172,7 @@ describe("Spec 2041 — each state's view and controls", () => {
 
   it('before the first state arrives it says it is reading it, with no controls', () => {
     renderPane(null);
-    expect(screen.getByRole('status').textContent).toBe("Reading the Site Manager's state…");
+    expect(screen.getByRole('status').textContent).toBe("Reading the Machine Manager's state…");
     expect(buttonNames()).toEqual([]);
     expect(screen.queryByTestId('terminal')).toBeNull();
   });
@@ -212,18 +212,18 @@ describe('Spec 2041 — the controls', () => {
   });
 
   it('a refused Start says why, and the state stays as it was', async () => {
-    fetchMock.mockResolvedValue(jsonResponse(409, { error: 'the Site Manager is being restarted' }));
+    fetchMock.mockResolvedValue(jsonResponse(409, { error: 'the Machine Manager is being restarted' }));
     renderPane(siteManager('stopped'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Start failed: the Site Manager is being restarted'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Start failed: the Machine Manager is being restarted'));
     expect(screen.getByRole('status').textContent).toBe('Stopped: stopped on request; `afx manager start` starts it again.');
     expect(buttonNames()).toEqual(['Start']);
   });
 
   it("a failed Start's message goes when the state changes, and stays while it does not", async () => {
-    fetchMock.mockResolvedValue(jsonResponse(409, { error: 'the Site Manager is being restarted' }));
+    fetchMock.mockResolvedValue(jsonResponse(409, { error: 'the Machine Manager is being restarted' }));
     const store = renderPane(siteManager('stopped'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
@@ -231,7 +231,7 @@ describe('Spec 2041 — the controls', () => {
 
     // The same state again, from the page's poll: the failure still applies.
     act(() => { store.set(siteManager('stopped')); });
-    expect(screen.getByRole('alert').textContent).toBe('Start failed: the Site Manager is being restarted');
+    expect(screen.getByRole('alert').textContent).toBe('Start failed: the Machine Manager is being restarted');
 
     act(() => { store.set(siteManager('starting', { since: '2026-12-02T00:01:00.000Z' })); });
     expect(screen.queryByRole('alert')).toBeNull();

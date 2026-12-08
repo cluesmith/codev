@@ -10,7 +10,7 @@
  * - a target Tower does not know as a workspace (a builder worktree never is; `afx cleanup`
  *   owns those), and one that is running: a live terminal, a terminal-session row, or a shellper
  *   of Tower's working in its tree (Tower answers this, see `servers/workspace-removal.ts`);
- * - a target that is itself a symbolic link; a filesystem root, the home directory, the Site
+ * - a target that is itself a symbolic link; a filesystem root, the home directory, the Machine
  *   Manager's home or the agent-farm directory, or anything inside or holding one of them;
  * - a target inside another known workspace, or holding one;
  * - a target holding its repository's git data while a worktree of that repository lies outside
@@ -565,7 +565,7 @@ function protectedRefusals(target: string, deps: Required<Pick<WorkspaceRemoveDe
   else if (isWithin(t, home)) refusals.push(`${target} holds the home directory`);
 
   const protectedDirs: Array<[string, string]> = [
-    [key(deps.machineManagerHome), "the Site Manager's home"],
+    [key(deps.machineManagerHome), "the Machine Manager's home"],
     [key(deps.agentFarmDir), 'the agent-farm directory'],
   ];
   for (const [dir, what] of protectedDirs) {

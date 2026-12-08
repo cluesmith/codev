@@ -1,5 +1,5 @@
 /**
- * Spec 2041 (plan phase 9): the Site Manager pane's route, `GET /pane/<name>`.
+ * Spec 2041 (plan phase 9): the Machine Manager pane's route, `GET /pane/<name>`.
  *
  * The landing page loads the pane's script and stylesheet by tags, which cannot carry the key,
  * so exactly those two files are served keyless. Nothing else under `/pane/` is public or

@@ -25,7 +25,7 @@ describe('address conformance: the shared table', () => {
     expect(table.format.length).toBeGreaterThan(10);
   });
 
-  it('carries the Site Manager (Spec 2041), read and written through this import', () => {
+  it('carries the Machine Manager (Spec 2041), read and written through this import', () => {
     expect(table.parse.filter((c) => c.address?.kind === 'site-manager').length).toBeGreaterThanOrEqual(4);
     expect(table.format.filter((c) => c.address.kind === 'site-manager').length).toBeGreaterThanOrEqual(4);
     expect(parseAddress('manager')).toEqual({ ok: true, address: { kind: 'site-manager' } });

@@ -1,6 +1,6 @@
 /**
  * Shared steps for the landing-page suites (Spec 2041, plan phase 10), run through
- * `playwright.machine-manager.config.ts` only: its main Tower runs the stub Site Manager, and
+ * `playwright.machine-manager.config.ts` only: its main Tower runs the stub Machine Manager, and
  * workspace architects run a stub (`helpers/architect-stub.mjs`).
  *
  * The key is the one Tower injects into its own page, kept by that page in the browser, as a
@@ -16,7 +16,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { peersDirs } from './peers-isolation.js';
 import { MACHINE_MANAGER_RUN_ROOT } from './machine-manager-teardown.js';
 
-/** The pane's state line once the Site Manager has a terminal. */
+/** The pane's state line once the Machine Manager has a terminal. */
 export const LIVE = /^(Starting|Running|Not ready)/;
 
 /** The run's directories, as the config made them for this run. */
@@ -92,7 +92,7 @@ export async function openTower(page: Page, url = '/'): Promise<void> {
   await expect(page.getByRole('tab', { name: 'Overview', includeHidden: true })).toBeAttached();
 }
 
-/** The Tower page's tabs (Issue #2060): the Site view's three, and Machine. */
+/** The Tower page's tabs (Issue #2060): the Machine view's three, and Machine. */
 export type MachineTabName = 'Overview' | 'Decisions' | 'Workspaces' | 'Machine';
 
 /**
@@ -175,8 +175,8 @@ export async function stopWorkspaces(page: Page, workspaces: string[]): Promise<
 }
 
 /**
- * Ask the page's Tower to start, stop or restart its Site Manager, through the route `afx manager`
- * uses (Spec 2045 R16: the pane offers only Start, and only while the Site Manager is not running).
+ * Ask the page's Tower to start, stop or restart its Machine Manager, through the route `afx manager`
+ * uses (Spec 2045 R16: the pane offers only Start, and only while the Machine Manager is not running).
  * Resolves with the HTTP status.
  */
 export async function machineManagerAction(page: Page, action: 'start' | 'stop' | 'restart'): Promise<number> {
@@ -186,7 +186,7 @@ export async function machineManagerAction(page: Page, action: 'start' | 'stop' 
   }, action);
 }
 
-/** The Site Manager's terminal id, as its Tower reports it. */
+/** The Machine Manager's terminal id, as its Tower reports it. */
 export async function machineManagerTerminalId(page: Page): Promise<string | null> {
   return (await keyedJson<{ terminalId: string | null }>(page, './api/site-manager')).json.terminalId;
 }

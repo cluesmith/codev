@@ -1,9 +1,9 @@
 /**
  * `afx manager start|stop|restart|status [--json]|attach` (Spec 2041): a person's controls for
- * the Site Manager, the machine-scope agent Tower runs. Every command asks Tower, which
+ * the Machine Manager, the machine-scope agent Tower runs. Every command asks Tower, which
  * serialises the controls and keeps them idempotent; each fails (non-zero exit, with the
  * reason) when Tower cannot be asked, and a start or restart fails when it does not leave a
- * Site Manager live.
+ * Machine Manager live.
  */
 
 import type { MachineManagerAction, MachineManagerState, MachineManagerStateName } from '@cluesmith/codev-types';
@@ -19,10 +19,10 @@ export interface ManagerOptions {
   port?: number;
 }
 
-/** The states in which the Site Manager has a terminal. */
+/** The states in which the Machine Manager has a terminal. */
 const LIVE_STATES: ReadonlySet<MachineManagerStateName> = new Set(['starting', 'running', 'not-ready']);
 
-/** Whether the Site Manager has a terminal in this state. */
+/** Whether the Machine Manager has a terminal in this state. */
 export function isLiveState(state: MachineManagerStateName): boolean {
   return LIVE_STATES.has(state);
 }
@@ -50,18 +50,18 @@ function colouredState(sm: MachineManagerState): string {
 }
 
 /**
- * The Site Manager as `afx status` shows it, under the Tower: its state and, when it has one,
+ * The Machine Manager as `afx status` shows it, under the Tower: its state and, when it has one,
  * its reason (for *not ready*, the reason carries the remedy, `afx manager attach`).
  */
 export function renderMachineManagerUnderTower(sm: MachineManagerState): void {
-  logger.kv('  Site Manager', colouredState(sm));
+  logger.kv('  Machine Manager', colouredState(sm));
   if (sm.reason) logger.info(`    ${sm.reason}`);
 }
 
 /** Why Tower could not be asked, worded for a person. */
 function towerFailure(result: { error: string; unknownRoute?: true; unanswered?: true }): Error {
   if (result.unknownRoute) {
-    return new Error('this Tower has no Site Manager: it runs an older Codev; the Site Manager starts once Tower runs this version');
+    return new Error('this Tower has no Machine Manager: it runs an older Codev; the Machine Manager starts once Tower runs this version');
   }
   if (result.unanswered) {
     return new Error(`Tower did not answer (${result.error}); is it running? Start it with \`afx tower start\``);
@@ -82,7 +82,7 @@ export async function managerStatus(options: ManagerOptions & { json?: boolean }
     console.log(JSON.stringify(sm, null, 2));
     return;
   }
-  logger.kv('Site Manager', colouredState(sm));
+  logger.kv('Machine Manager', colouredState(sm));
   logger.kv('  Address', sm.address);
   const age = formatAge(sm.since);
   logger.kv('  Since', age === null ? sm.since : `${sm.since} (${age === 'just now' ? age : `${age} ago`})`);
@@ -91,7 +91,7 @@ export async function managerStatus(options: ManagerOptions & { json?: boolean }
 }
 
 /**
- * `afx manager start|stop|restart`. Each succeeds with nothing to do (start on a live Site
+ * `afx manager start|stop|restart`. Each succeeds with nothing to do (start on a live Machine
  * Manager, stop on one that is not), saying so. A start or restart that does not leave it live
  * fails with its state and reason.
  */
@@ -103,19 +103,19 @@ export async function managerControl(action: MachineManagerAction, options: Mana
   const described = describeMachineManagerState(sm);
 
   if (action === 'stop') {
-    if (changed) logger.success(`Site Manager stopped`);
-    else logger.info(`Site Manager was not running: ${described}${sm.reason ? `: ${sm.reason}` : ''}`);
+    if (changed) logger.success(`Machine Manager stopped`);
+    else logger.info(`Machine Manager was not running: ${described}${sm.reason ? `: ${sm.reason}` : ''}`);
     return;
   }
   if (!live) {
     const verb = action === 'restart' ? 'restart' : 'start';
-    throw new Error(`Site Manager did not ${verb}: ${described}${sm.reason ? `: ${sm.reason}` : ''}`);
+    throw new Error(`Machine Manager did not ${verb}: ${described}${sm.reason ? `: ${sm.reason}` : ''}`);
   }
   if (!changed) {
-    logger.info(`Site Manager is already live: ${described}`);
+    logger.info(`Machine Manager is already live: ${described}`);
     return;
   }
-  logger.success(`Site Manager ${action === 'restart' ? 'restarted' : 'started'}: ${described}`);
+  logger.success(`Machine Manager ${action === 'restart' ? 'restarted' : 'started'}: ${described}`);
   // Why its readiness cannot be read, whatever the cause; when its mail will be held, this carries
   // the line that says so and names the setting (Issue #2083).
   if (!sm.readinessKnown && sm.reason) logger.warn(`  ${sm.reason}`);
@@ -124,7 +124,7 @@ export async function managerControl(action: MachineManagerAction, options: Mana
   }
 }
 
-/** The machine-scope row of the Site Manager's terminal, as attach reads it. */
+/** The machine-scope row of the Machine Manager's terminal, as attach reads it. */
 function machineManagerSessionRow(terminalId: string): AttachableSessionRow | undefined {
   return getGlobalDb().prepare(`
     SELECT shellper_socket, shellper_pid, shellper_session_id, shellper_secret FROM terminal_sessions
@@ -133,7 +133,7 @@ function machineManagerSessionRow(terminalId: string): AttachableSessionRow | un
 }
 
 /**
- * The Site Manager's recorded session, read without Tower: its shellper outlives Tower, as every
+ * The Machine Manager's recorded session, read without Tower: its shellper outlives Tower, as every
  * agent's does. More than one is a state only Tower can reconcile, so it is refused.
  */
 function recordedMachineManagerSession(): { terminalId: string; row: AttachableSessionRow } {
@@ -142,17 +142,17 @@ function recordedMachineManagerSession(): { terminalId: string; row: AttachableS
     WHERE workspace_path IS NULL AND type = 'site-manager'
   `).all() as Array<AttachableSessionRow & { id: string }>;
   if (rows.length === 0) {
-    throw new Error('Tower is not running and no Site Manager session is recorded; start Tower with `afx tower start`');
+    throw new Error('Tower is not running and no Machine Manager session is recorded; start Tower with `afx tower start`');
   }
   if (rows.length > 1) {
-    throw new Error(`Tower is not running and ${rows.length} Site Manager sessions are recorded; start Tower with \`afx tower start\` to reconcile them`);
+    throw new Error(`Tower is not running and ${rows.length} Machine Manager sessions are recorded; start Tower with \`afx tower start\` to reconcile them`);
   }
   const [{ id, ...row }] = rows;
   return { terminalId: id, row };
 }
 
 /**
- * `afx manager attach`: this terminal becomes a client of the Site Manager's terminal, as
+ * `afx manager attach`: this terminal becomes a client of the Machine Manager's terminal, as
  * `afx attach` is of a builder's. Detaching (Ctrl-\) leaves it running. Its resizes go through
  * Tower, so Tower's reading of the screen follows this terminal's size. With Tower not running
  * it attaches to the recorded session directly, as `afx attach` does, and says so.
@@ -166,7 +166,7 @@ export async function managerAttach(options: ManagerOptions = {}): Promise<void>
     const sm = result.siteManager;
     if (!sm.terminalId) {
       throw new Error(
-        `the Site Manager has no terminal: it is ${describeMachineManagerState(sm)}${sm.reason ? ` (${sm.reason})` : ''}; ` +
+        `the Machine Manager has no terminal: it is ${describeMachineManagerState(sm)}${sm.reason ? ` (${sm.reason})` : ''}; ` +
         'start it with `afx manager start`',
       );
     }
@@ -174,13 +174,13 @@ export async function managerAttach(options: ManagerOptions = {}): Promise<void>
     row = machineManagerSessionRow(terminalId);
   } else if (result.notRunning) {
     ({ terminalId, row } = recordedMachineManagerSession());
-    logger.warn("Tower is not running, so this terminal attaches to the Site Manager's recorded session directly");
+    logger.warn("Tower is not running, so this terminal attaches to the Machine Manager's recorded session directly");
   } else {
     throw towerFailure(result);
   }
   const target = attachTargetForSession(row);
   if (!target) {
-    throw new Error(`no shellper endpoint is recorded for the Site Manager's terminal ${terminalId}`);
+    throw new Error(`no shellper endpoint is recorded for the Machine Manager's terminal ${terminalId}`);
   }
   await attachTerminal(target.endpoint, target.auth, { resize: resizeThroughTower(client, terminalId) });
 }

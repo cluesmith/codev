@@ -1,5 +1,5 @@
 /**
- * Spec 2093: made-up machine figures for the Site Manager suites' screenshots, which may show no
+ * Spec 2093: made-up machine figures for the Machine Manager suites' screenshots, which may show no
  * real figure of the machine they run on: a load and memory history (the usage read's `load`) and a
  * disk (`/api/site`'s volumes).
  */

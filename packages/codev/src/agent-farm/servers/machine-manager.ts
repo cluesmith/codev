@@ -1,7 +1,7 @@
 /**
- * The Site Manager's session (Spec 2041): the one agent of a site, in machine scope.
+ * The Machine Manager's session (Spec 2041): the one agent of a machine, in machine scope.
  *
- * Tower starts one Site Manager when it starts, in its home `<agent-farm dir>/site-manager/`,
+ * Tower starts one Machine Manager when it starts, in its home `<agent-farm dir>/site-manager/`,
  * with the command and harness from the machine config only. It persists its terminal
  * session in machine scope (a `terminal_sessions` row with a NULL workspace, type
  * `site-manager`) and its resumable conversation id in the one-row `site_manager` table. The
@@ -16,7 +16,7 @@
  * ready prompt is seen, `running` once it is (or at once, for a harness whose screen cannot be
  * read), `not-ready` when no ready prompt appeared within the grace period, `stopped`, `off` and
  * `failed`. A person starts, stops and restarts it through {@link machineManagerAction}; those and
- * Tower's own start run one at a time, so there is never more than one Site Manager.
+ * Tower's own start run one at a time, so there is never more than one Machine Manager.
  */
 
 import fs from 'node:fs';
@@ -78,13 +78,13 @@ import { setMachineManagerPresence } from './machine-manager-presence.js';
 // Names and switches
 // ============================================================================
 
-/** The test switch: `off` keeps the Site Manager off whatever the config says. */
+/** The test switch: `off` keeps the Machine Manager off whatever the config says. */
 export const MACHINE_MANAGER_SWITCH_ENV = 'CODEV_TOWER_SITE_MANAGER';
-/** The test stub: replaces the Site Manager's command, never its harness config. */
+/** The test stub: replaces the Machine Manager's command, never its harness config. */
 export const MACHINE_MANAGER_COMMAND_ENV = 'CODEV_TOWER_SITE_MANAGER_COMMAND';
-/** The role file Tower writes into the Site Manager's home on every launch. */
+/** The role file Tower writes into the Machine Manager's home on every launch. */
 export const MACHINE_MANAGER_ROLE_FILE = '.machine-manager-role.md';
-const MACHINE_MANAGER_LABEL = 'Site Manager';
+const MACHINE_MANAGER_LABEL = 'Machine Manager';
 /** The architects' restart policy (`launchInstance`), so the crash-loop guard is theirs. */
 const RESTART_DELAY_MS = 2000;
 const MAX_RESTARTS = 50;
@@ -96,13 +96,13 @@ export { machineManagerHome };
 // Settings
 // ============================================================================
 
-/** Whether this Tower runs a Site Manager, and with what. */
+/** Whether this Tower runs a Machine Manager, and with what. */
 export type MachineManagerSettings =
   | { enabled: false; reason: string }
   | { enabled: true; shell: MachineManagerShell };
 
 /**
- * Read the Site Manager's settings: the test switch, then the machine config's
+ * Read the Machine Manager's settings: the test switch, then the machine config's
  * `siteManager.enabled`, then its command and harness. Throws, naming the cause, on a
  * malformed config, a retired or unknown harness, or a test Tower that would start a real
  * harness.
@@ -133,7 +133,7 @@ export function resolveMachineManagerSettings(
   const commandOverride = env[MACHINE_MANAGER_COMMAND_ENV] || undefined;
   if (!commandOverride && isUnderTestRunner()) {
     throw new Error(
-      `a Tower under a test runner never starts a real harness for the Site Manager; ` +
+      `a Tower under a test runner never starts a real harness for the Machine Manager; ` +
       `set ${MACHINE_MANAGER_SWITCH_ENV}=off, or ${MACHINE_MANAGER_COMMAND_ENV} to a stub`,
     );
   }
@@ -156,7 +156,7 @@ export const MACHINE_MANAGER_READY_GRACE_ENV = 'CODEV_TOWER_SITE_MANAGER_READY_G
 export const READY_SAMPLE_MS = 1_000;
 export const NOT_READY_SAMPLE_MS = 5_000;
 
-/** The remedy for a Site Manager that is not ready, as `afx status` and `afx manager status` print it. */
+/** The remedy for a Machine Manager that is not ready, as `afx status` and `afx manager status` print it. */
 export const MACHINE_MANAGER_ATTACH_COMMAND = 'afx manager attach';
 
 /** The grace period in force: the test override when it is a whole number of ms, else the plan's. */
@@ -170,7 +170,7 @@ export function readinessGraceMs(env: NodeJS.ProcessEnv = process.env): number {
   return ms;
 }
 
-/** Why a Site Manager is not ready: the text `afx status`, `afx manager status` and the notification carry. */
+/** Why a Machine Manager is not ready: the text `afx status`, `afx manager status` and the notification carry. */
 export function notReadyReason(graceMs: number): string {
   return `it has not reached its ready prompt within ${Math.round(graceMs / 1000)} s of starting; ` +
     `its terminal is often showing the harness's folder-trust or sign-in prompt. ` +
@@ -213,7 +213,7 @@ const NO_REGION_END_REASON =
 /** Why there is no reading at all: the render gate has no screen profile for the harness. */
 const NO_PROFILE_REASON = 'the render gate has no screen profile for it';
 
-/** The Site Manager, as the mailbox's profile resolution knows it: machine scope, its own harness setting. */
+/** The Machine Manager, as the mailbox's profile resolution knows it: machine scope, its own harness setting. */
 const MACHINE_MANAGER_AGENT: SessionAgent & { kind: 'site-manager' } = { kind: 'site-manager', scope: null };
 
 export interface ReadinessWatchOptions {
@@ -315,7 +315,7 @@ export interface MachineManagerDeps {
   notify?: (notification: { type: string; title: string; body: string }) => void;
 }
 
-/** The live Site Manager: its terminal, and the key its shellper session has in the SessionManager. */
+/** The live Machine Manager: its terminal, and the key its shellper session has in the SessionManager. */
 interface LiveMachineManager {
   terminalId: string;
   sessionKey: string;
@@ -332,11 +332,11 @@ let _live: LiveMachineManager | null = null;
 let _status: MachineManagerState = initialStatus();
 /**
  * Every start, stop, restart and reconnect runs after the one before it has finished, so two
- * at once (a person's Start racing Tower's own, two browser tabs) never make two Site Managers.
+ * at once (a person's Start racing Tower's own, two browser tabs) never make two Machine Managers.
  */
 let _queue: Promise<unknown> = Promise.resolve();
 /**
- * Every terminal that has been the Site Manager's in this Tower. Listings leave these out for
+ * Every terminal that has been the Machine Manager's in this Tower. Listings leave these out for
  * as long as the terminal manager holds them: an exited terminal stays there a while after
  * `_live` clears, and a stop clears `_live` before its terminal is gone. Terminal ids are never
  * reused, so remembering them is safe.
@@ -364,7 +364,7 @@ function serialise<T>(op: () => Promise<T>): Promise<T> {
 
 /**
  * The shellper manager relaunches a harness that exits (`session-restart` after a failing exit,
- * `session-fresh-restart` after a clean one). Each relaunch of the Site Manager's harness is a
+ * `session-fresh-restart` after a clean one). Each relaunch of the Machine Manager's harness is a
  * launch: it is watched for its ready prompt again, with its own grace period and notification.
  */
 const RELAUNCH_EVENTS = ['session-restart', 'session-fresh-restart'] as const;
@@ -373,7 +373,7 @@ function onHarnessRelaunch(sessionKey: string): void {
   const live = _live;
   if (!live || live.sessionKey !== sessionKey || !live.ptySession || !live.profile) return;
   const ptySession = live.ptySession;
-  _deps?.log('INFO', "The Site Manager's harness is being relaunched; watching for its ready prompt again");
+  _deps?.log('INFO', "The Machine Manager's harness is being relaunched; watching for its ready prompt again");
   // The terminal draws its own restart notice in the same exit dispatch, after this event, and
   // that bumps its last-output time. The baseline is taken once the dispatch has run, so only the
   // new harness's output counts; until then every reading is stale.
@@ -389,7 +389,7 @@ export function initMachineManager(deps: MachineManagerDeps): void {
   setMachineManagerPresence({ terminalId: getMachineManagerTerminalId, state: getMachineManagerStatus });
 }
 
-/** Forget the module state. The Site Manager's shellper outlives Tower, as every agent's does. */
+/** Forget the module state. The Machine Manager's shellper outlives Tower, as every agent's does. */
 export function shutdownMachineManager(): void {
   _live?.readiness?.cancel();
   for (const event of RELAUNCH_EVENTS) _deps?.shellperManager?.off(event, onHarnessRelaunch);
@@ -405,13 +405,13 @@ export function getMachineManagerStatus(): MachineManagerState {
   return { ..._status };
 }
 
-/** The Site Manager's terminal id while it is live, else null. */
+/** The Machine Manager's terminal id while it is live, else null. */
 export function getMachineManagerTerminalId(): string | null {
   return _live?.terminalId ?? null;
 }
 
 /**
- * Whether `terminalId` is, or was, the Site Manager's: listings that show workspace terminals
+ * Whether `terminalId` is, or was, the Machine Manager's: listings that show workspace terminals
  * leave it out, live or exited.
  */
 export function isMachineManagerTerminal(terminalId: string): boolean {
@@ -435,11 +435,11 @@ function setState(state: MachineManagerStateName, details: { harness: string | n
     terminalId: _live?.terminalId ?? null,
   };
   const suffix = details.reason ? `: ${details.reason}` : '';
-  _deps?.log(state === 'failed' ? 'ERROR' : state === 'not-ready' ? 'WARN' : 'INFO', `Site Manager ${state}${suffix}`);
+  _deps?.log(state === 'failed' ? 'ERROR' : state === 'not-ready' ? 'WARN' : 'INFO', `Machine Manager ${state}${suffix}`);
 }
 
 /**
- * The Site Manager is live on `ptySession`: hold it, and watch this launch for its ready
+ * The Machine Manager is live on `ptySession`: hold it, and watch this launch for its ready
  * prompt. It is *starting* until the prompt is seen, then *running*. Past the grace period with
  * no ready prompt: on a screen the classifier reads, *not ready*, with one notification per
  * launch; on a screen it cannot read, *running* with `readinessKnown: false` and the
@@ -452,14 +452,14 @@ function goLive(terminalId: string, sessionKey: string, harness: string | null, 
   try {
     profile = ptySession ? resolveProfileForSession(ptySession, MACHINE_MANAGER_AGENT) : null;
   } catch (err) {
-    // Readiness is a report, never a reason to fail a live Site Manager.
+    // Readiness is a report, never a reason to fail a live Machine Manager.
     profileFailure = `its screen profile could not be resolved: ${(err as Error).message}`;
   }
   const live: LiveMachineManager = { terminalId, sessionKey, harness, profile, ptySession: ptySession ?? null, readiness: null };
   _live = live;
   if (!ptySession || !profile) {
     // Issue #2083: its mail will be held too; say so, and what fixes it, where its state is read.
-    const notice = profileFailure || !_deps ? null : warnIfMailWillBeHeld(_deps.log, ptySession, MACHINE_MANAGER_AGENT, 'the Site Manager');
+    const notice = profileFailure || !_deps ? null : warnIfMailWillBeHeld(_deps.log, ptySession, MACHINE_MANAGER_AGENT, 'the Machine Manager');
     const reason = unknownReadinessReason(profileFailure ?? NO_PROFILE_REASON);
     setState('running', { harness, reason: notice ? `${reason}. ${notice}` : reason });
     return;
@@ -471,7 +471,7 @@ function goLive(terminalId: string, sessionKey: string, harness: string | null, 
 interface Relaunch { outputAfter: number | null }
 
 /**
- * Watch one launch of the live Site Manager's harness for its ready prompt: *starting* until it
+ * Watch one launch of the live Machine Manager's harness for its ready prompt: *starting* until it
  * appears, *not ready* past the grace period (one notification for this launch), *unknown*
  * when the screen cannot be read. For a relaunch, readings count only once the terminal has
  * drawn after its baseline, so the screen the exited harness left behind is never read as the
@@ -505,7 +505,7 @@ function watchLaunch(live: LiveMachineManager, ptySession: PtySession, profile: 
       setState('not-ready', { harness, reason });
       if (notified) return;
       notified = true;
-      _deps?.notify?.({ type: MACHINE_MANAGER_NOT_READY_EVENT, title: 'Site Manager not ready', body: reason });
+      _deps?.notify?.({ type: MACHINE_MANAGER_NOT_READY_EVENT, title: 'Machine Manager not ready', body: reason });
     },
     onUnreadable: (why) => {
       if (_live !== live || live.readiness !== watch) return;
@@ -515,7 +515,7 @@ function watchLaunch(live: LiveMachineManager, ptySession: PtySession, profile: 
   live.readiness = watch;
 }
 
-/** Stop watching the live Site Manager and forget it, leaving its terminal and shellper alone. */
+/** Stop watching the live Machine Manager and forget it, leaving its terminal and shellper alone. */
 function dropLive(): LiveMachineManager | null {
   const live = _live;
   live?.readiness?.cancel();
@@ -529,7 +529,7 @@ function dropLive(): LiveMachineManager | null {
 
 type Log = MachineManagerDeps['log'];
 
-/** The environment of the Site Manager's terminal: its identity, never an architect's. */
+/** The environment of the Machine Manager's terminal: its identity, never an architect's. */
 export function machineManagerEnv(baseEnv: NodeJS.ProcessEnv, towerPort: number | undefined): Record<string, string> {
   const env = sanitizeAgentEnv(baseEnv);
   delete env.CODEV_ARCHITECT_NAME;
@@ -551,7 +551,7 @@ export function ensureMachineManagerHome(agentFarmDir: string): string {
 export function writeMachineManagerRole(home: string, opts: { homeDir?: string; skeletonDir?: string } = {}): { content: string; file: string } {
   const found = findMachineManagerRolePath(opts);
   if (!found) {
-    throw new Error('the Site Manager role (roles/machine-manager.md) was not found in ~/.codev/roles/ or the installed package');
+    throw new Error('the Machine Manager role (roles/machine-manager.md) was not found in ~/.codev/roles/ or the installed package');
   }
   const content = fs.readFileSync(found.path, 'utf-8');
   const file = path.join(home, MACHINE_MANAGER_ROLE_FILE);
@@ -559,7 +559,7 @@ export function writeMachineManagerRole(home: string, opts: { homeDir?: string; 
   return { content, file };
 }
 
-/** The package's skills the Site Manager is given: the commands it runs (Spec 2041, owner's request 2 Dec). */
+/** The package's skills the Machine Manager is given: the commands it runs (Spec 2041, owner's request 2 Dec). */
 export const MACHINE_MANAGER_SKILLS = ['afx', 'codev'] as const;
 
 /**
@@ -575,7 +575,7 @@ export function writeMachineManagerSkills(home: string, opts: { skeletonDir?: st
     for (const name of MACHINE_MANAGER_SKILLS) {
       const rel = skillRelDir(provider, name);
       if (!fs.existsSync(path.join(skeletonDir, rel, 'SKILL.md'))) {
-        throw new Error(`the Site Manager's ${name} skill (${rel}/SKILL.md) was not found in the installed package`);
+        throw new Error(`the Machine Manager's ${name} skill (${rel}/SKILL.md) was not found in the installed package`);
       }
     }
   }
@@ -596,7 +596,7 @@ export function prepareMachineManagerHome(home: string, opts: { homeDir?: string
  * The launch's arguments and environment with the role given to the harness. A harness that
  * reads its role from its working directory (OpenCode) gets its files written into the home,
  * which is Codev's own directory, and no role arguments; any other gets its role arguments.
- * A harness that can take the role neither way stops the launch with the Site Manager's reason.
+ * A harness that can take the role neither way stops the launch with the Machine Manager's reason.
  */
 function withRole(
   shell: MachineManagerShell,
@@ -613,9 +613,9 @@ function withRole(
     injection = shell.harness.buildRoleInjection(role.content, role.file);
   } catch (err) {
     // The harness's own refusal is written for architects or builders; the reason the person
-    // reads is the Site Manager's, and the harness's stays on the error as its cause.
+    // reads is the Machine Manager's, and the harness's stays on the error as its cause.
     throw new Error(
-      `the Site Manager cannot run on the ${shell.harnessName} harness, which has no way to take its role. ` +
+      `the Machine Manager cannot run on the ${shell.harnessName} harness, which has no way to take its role. ` +
       'Choose another in ~/.codev/config.json (shell.siteManager and shell.siteManagerHarness), such as claude or codex',
       { cause: err },
     );
@@ -624,7 +624,7 @@ function withRole(
 }
 
 /**
- * Write a harness's role files into the Site Manager's home. A JSON file already there keeps
+ * Write a harness's role files into the Machine Manager's home. A JSON file already there keeps
  * its other keys (a person may choose the harness's model in it), and its `instructions` keep
  * their entries, with the role's added; one that does not parse as a JSON object stops the
  * launch, naming it, rather than being overwritten.
@@ -638,10 +638,10 @@ export function writeHomeRoleFiles(home: string, files: Array<{ relativePath: st
       try {
         existing = JSON.parse(fs.readFileSync(target, 'utf-8'));
       } catch (err) {
-        throw new Error(`${target} is not valid JSON, so the Site Manager's role cannot be added to it: ${(err as Error).message}`);
+        throw new Error(`${target} is not valid JSON, so the Machine Manager's role cannot be added to it: ${(err as Error).message}`);
       }
       if (existing === null || typeof existing !== 'object' || Array.isArray(existing)) {
-        throw new Error(`${target} is not a JSON object, so the Site Manager's role cannot be added to it`);
+        throw new Error(`${target} is not a JSON object, so the Machine Manager's role cannot be added to it`);
       }
       const incoming = JSON.parse(file.content) as Record<string, unknown>;
       const merged: Record<string, unknown> = { ...(existing as Record<string, unknown>), ...incoming };
@@ -685,7 +685,7 @@ export interface MachineManagerLaunch {
 
 /**
  * Resume the stored conversation, or start a fresh one: `resolveArchitectLaunch`'s rules for
- * the Site Manager. A harness without resume starts fresh with nothing to persist. A stored id
+ * the Machine Manager. A harness without resume starts fresh with nothing to persist. A stored id
  * is resumed only when the harness confirms it (its transcript exists for this home) and no
  * foreign process holds it; otherwise a new id is minted and pinned. A resume carries no role
  * injection (the conversation has it) and a precomputed fresh fallback for the crash-loop guard.
@@ -708,7 +708,7 @@ export function resolveMachineManagerLaunch(opts: {
   const skipResume = process.env['CODEV_SKIP_RESUME'] === '1';
   const canResume = !skipResume && storedSessionId !== null && sessionIsOwned(shell, storedSessionId, home, opts.homeDir);
   if (canResume && opts.foreignHolder) {
-    opts.log?.('WARN', `Site Manager stored session ${storedSessionId!.slice(0, 8)}… is held by a foreign process; minting a fresh session`);
+    opts.log?.('WARN', `Machine Manager stored session ${storedSessionId!.slice(0, 8)}… is held by a foreign process; minting a fresh session`);
   } else if (canResume) {
     const fallbackSessionId = crypto.randomUUID();
     const fresh = withRole(shell, [...baseArgs, ...session.newSessionArgs(fallbackSessionId)], role, home);
@@ -737,7 +737,7 @@ function persistSessionId(sessionId: string | null, harness: string, log: Log): 
   try {
     setMachineManagerRecord({ sessionId, harness });
   } catch (err) {
-    log('WARN', `Failed to persist the Site Manager's session id: ${(err as Error).message}`);
+    log('WARN', `Failed to persist the Machine Manager's session id: ${(err as Error).message}`);
   }
 }
 
@@ -749,7 +749,7 @@ function crashLoopFallbackFor(launch: MachineManagerLaunch, baseEnv: Record<stri
     args: fallback.args,
     env: { ...baseEnv, ...fallback.env },
     onApply: () => {
-      log('WARN', `Site Manager resume of session ${launch.sessionId!.slice(0, 8)}… is unrecoverable; falling back to a fresh session`);
+      log('WARN', `Machine Manager resume of session ${launch.sessionId!.slice(0, 8)}… is unrecoverable; falling back to a fresh session`);
       persistSessionId(fallback.sessionId, shell.harnessName, log);
     },
   };
@@ -771,7 +771,7 @@ function freshLaunchFor(shell: MachineManagerShell, home: string, role: { conten
       const sessionId = crypto.randomUUID();
       const built = withRole(shell, [...baseArgs, ...session.newSessionArgs(sessionId)], role, home);
       persistSessionId(sessionId, shell.harnessName, log);
-      log('INFO', `Site Manager exited cleanly; rerunning with a fresh session ${sessionId.slice(0, 8)}… in ${home}`);
+      log('INFO', `Machine Manager exited cleanly; rerunning with a fresh session ${sessionId.slice(0, 8)}… in ${home}`);
       return { args: built.args, env: { ...baseEnv, ...built.env } };
     },
   };
@@ -792,11 +792,11 @@ function crashRelaunchFor(shell: MachineManagerShell, home: string, baseEnv: Rec
       try {
         sessionId = getMachineManagerRecord()?.sessionId ?? null;
       } catch (err) {
-        log('WARN', `Site Manager crash relaunch could not read its conversation id (${(err as Error).message}); relaunching with the current args`);
+        log('WARN', `Machine Manager crash relaunch could not read its conversation id (${(err as Error).message}); relaunching with the current args`);
         return null;
       }
       if (!sessionId || !sessionIsOwned(shell, sessionId, home)) return null;
-      log('INFO', `Site Manager exited abnormally; resuming session ${sessionId.slice(0, 8)}… in ${home}`);
+      log('INFO', `Machine Manager exited abnormally; resuming session ${sessionId.slice(0, 8)}… in ${home}`);
       const resume = resumeLaunch(shell, session, sessionId);
       return { args: resume.args, env: { ...baseEnv, ...resume.env } };
     },
@@ -804,7 +804,7 @@ function crashRelaunchFor(shell: MachineManagerShell, home: string, baseEnv: Rec
 }
 
 /**
- * The restart options for a reconnected Site Manager: when its harness exits, the shellper
+ * The restart options for a reconnected Machine Manager: when its harness exits, the shellper
  * reruns it resuming the stored conversation (no live-holder check: the holder at this point
  * is its own child, as for architects), with the crash-loop fallback and, when asked, the
  * clean-exit rerun.
@@ -841,7 +841,7 @@ export function buildMachineManagerRestartOptions(opts: {
 // Reconnect (the startup reconcile's machine-scope branch, and on the fly)
 // ============================================================================
 
-/** Rows of the Site Manager's terminal sessions, which only it has in machine scope. */
+/** Rows of the Machine Manager's terminal sessions, which only it has in machine scope. */
 function persistedMachineManagerRows(): DbTerminalSession[] {
   return getGlobalDb()
     .prepare('SELECT * FROM terminal_sessions WHERE workspace_path IS NULL')
@@ -859,13 +859,13 @@ async function rowIsProvablyDead(row: DbTerminalSession): Promise<boolean> {
 }
 
 /**
- * Reconnect the persisted Site Manager, or stop it when it is configured off. Called by the
+ * Reconnect the persisted Machine Manager, or stop it when it is configured off. Called by the
  * startup reconcile with the machine-scope rows it set aside, before the #341 orphan sweep;
  * a start reconnects a row the reconcile could not reach the same way. Runs in turn with the
  * controls.
  *
- * - Enabled: the first row whose shellper answers becomes the live Site Manager, with restart
- *   options from the machine config. Any further live one is stopped: there is one Site Manager.
+ * - Enabled: the first row whose shellper answers becomes the live Machine Manager, with restart
+ *   options from the machine config. Any further live one is stopped: there is one Machine Manager.
  * - Configured off: each live one is stopped and its row removed; the identity record stays.
  * - Settings unreadable (a malformed config, a retired harness): a live one is reconnected
  *   without an auto-restart, never killed on uncertainty (#1338's fail-closed rule).
@@ -882,7 +882,7 @@ export function adoptMachineManagerSessions(rows: DbTerminalSession[]): Promise<
     try {
       settings = resolveMachineManagerSettings();
     } catch (err) {
-      deps.log('WARN', `Site Manager settings unreadable; a live Site Manager is reconnected without restarting it: ${(err as Error).message}`);
+      deps.log('WARN', `Machine Manager settings unreadable; a live Machine Manager is reconnected without restarting it: ${(err as Error).message}`);
     }
     await adoptSessions(deps, rows, settings);
   });
@@ -890,19 +890,19 @@ export function adoptMachineManagerSessions(rows: DbTerminalSession[]): Promise<
 
 /**
  * {@link adoptMachineManagerSessions}'s work, for a caller already in turn. `settings` null means
- * they could not be read: a live Site Manager is then reconnected without an auto-restart.
+ * they could not be read: a live Machine Manager is then reconnected without an auto-restart.
  */
 async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[], settings: MachineManagerSettings | null): Promise<void> {
   const shellperManager = deps.shellperManager;
   if (!shellperManager) {
-    deps.log('WARN', 'Shellper manager not initialized; cannot reconnect the Site Manager');
+    deps.log('WARN', 'Shellper manager not initialized; cannot reconnect the Machine Manager');
     return;
   }
   const home = machineManagerHome(deps.agentFarmDir);
 
   for (const row of rows) {
     if (!row.shellper_socket || row.shellper_pid === null || row.shellper_start_time === null) {
-      deps.log('INFO', `Removing Site Manager row ${row.id}: it records no shellper`);
+      deps.log('INFO', `Removing Machine Manager row ${row.id}: it records no shellper`);
       deleteRow(row.id);
       continue;
     }
@@ -912,13 +912,13 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
     if (keep && settings?.enabled) {
       try {
         // Recreated if it went missing, so the restart options (which write the role there)
-        // can be built and a reconnected Site Manager keeps its auto-restart.
+        // can be built and a reconnected Machine Manager keeps its auto-restart.
         ensureMachineManagerHome(deps.agentFarmDir);
         restartOptions = buildMachineManagerRestartOptions({
           shell: settings.shell, home, towerPort: deps.towerPort, includeFreshLaunch: true, log: deps.log,
         });
       } catch (err) {
-        deps.log('WARN', `Site Manager restart options unavailable; reconnecting without an auto-restart: ${(err as Error).message}`);
+        deps.log('WARN', `Machine Manager restart options unavailable; reconnecting without an auto-restart: ${(err as Error).message}`);
       }
     }
 
@@ -926,23 +926,23 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
       row.id, row.shellper_socket, row.shellper_pid, row.shellper_start_time, restartOptions, rowReconnectAuth(row),
     );
     if (isIdentityRefused(client)) {
-      deps.log('WARN', `Site Manager row ${row.id} refused reconnect on identity; removing the row without signaling pid ${row.shellper_pid}`);
+      deps.log('WARN', `Machine Manager row ${row.id} refused reconnect on identity; removing the row without signaling pid ${row.shellper_pid}`);
       deleteRow(row.id);
       continue;
     }
     if (!client) {
       if (await rowIsProvablyDead(row)) {
-        deps.log('INFO', `Site Manager row ${row.id}: its shellper is gone; removing the row`);
+        deps.log('INFO', `Machine Manager row ${row.id}: its shellper is gone; removing the row`);
         deleteRow(row.id);
       } else {
-        deps.log('WARN', `Site Manager row ${row.id}: reconnect failed but pid ${row.shellper_pid} is alive; leaving the row, retried on the next start`);
+        deps.log('WARN', `Machine Manager row ${row.id}: reconnect failed but pid ${row.shellper_pid} is alive; leaving the row, retried on the next start`);
       }
       continue;
     }
 
     if (!keep) {
-      const why = settings?.enabled === false ? settings.reason : 'a Site Manager is already live';
-      deps.log('INFO', `Stopping Site Manager session ${row.id} (shellper ${row.shellper_pid}): ${why}`);
+      const why = settings?.enabled === false ? settings.reason : 'a Machine Manager is already live';
+      deps.log('INFO', `Stopping Machine Manager session ${row.id} (shellper ${row.shellper_pid}): ${why}`);
       await shellperManager.killSession(row.id);
       deleteRow(row.id);
       continue;
@@ -971,9 +971,9 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
       shellperAuth: rowShellperAuth(row),
     });
     // Tower keeps no readiness across its own restart, so a reconnect is watched as a launch
-    // is: a Site Manager already at its prompt reads ready on the first sample.
+    // is: a Machine Manager already at its prompt reads ready on the first sample.
     goLive(row.id, row.id, settings?.enabled ? settings.shell.harnessName : null, ptySession);
-    deps.log('INFO', `Reconnected the Site Manager → ${row.id} (shellper ${row.shellper_pid})`);
+    deps.log('INFO', `Reconnected the Machine Manager → ${row.id} (shellper ${row.shellper_pid})`);
   }
 
   if (settings && !settings.enabled && _live === null) setState('off', { harness: null, reason: settings.reason });
@@ -984,22 +984,22 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
 // ============================================================================
 
 /**
- * Tower's own start, when it starts: start the Site Manager unless the reconcile reconnected it
- * or the config turns it off. Never throws and never blocks Tower: a Site Manager that cannot
+ * Tower's own start, when it starts: start the Machine Manager unless the reconcile reconnected it
+ * or the config turns it off. Never throws and never blocks Tower: a Machine Manager that cannot
  * start leaves its reason in its state.
  */
 export function startMachineManager(): Promise<void> {
   return serialise(async () => { await startOnce(false); });
 }
 
-/** Whether the Site Manager has a terminal now: starting, running or not ready. */
+/** Whether the Machine Manager has a terminal now: starting, running or not ready. */
 function isLive(): boolean {
   return _live !== null;
 }
 
 /**
  * A person's start, stop or restart (`afx manager`, the landing page). Each waits for any
- * control already running, and is idempotent: Start on a live Site Manager and Stop on one that
+ * control already running, and is idempotent: Start on a live Machine Manager and Stop on one that
  * is not live change nothing and answer the current state. Start overrides
  * `siteManager.enabled: false` for this Tower session. Restart is a stop followed by a start.
  * Never throws: a start that fails answers `failed` with its reason.
@@ -1014,9 +1014,9 @@ export function machineManagerAction(action: MachineManagerAction): Promise<Mach
 }
 
 /**
- * Start the Site Manager unless it is live. A persisted session the reconcile could not reach
+ * Start the Machine Manager unless it is live. A persisted session the reconcile could not reach
  * is reconnected first; one whose process is alive but cannot be reached is not started twice.
- * Returns whether a Site Manager was started or reconnected.
+ * Returns whether a Machine Manager was started or reconnected.
  */
 async function startOnce(startedByPerson: boolean): Promise<boolean> {
   const deps = _deps;
@@ -1042,7 +1042,7 @@ async function startOnce(startedByPerson: boolean): Promise<boolean> {
       if (remaining.length > 0) {
         setState('failed', {
           harness,
-          reason: `a Site Manager process (shellper pid ${remaining[0].shellper_pid}) is alive but Tower could not reconnect to it; it is not started twice`,
+          reason: `a Machine Manager process (shellper pid ${remaining[0].shellper_pid}) is alive but Tower could not reconnect to it; it is not started twice`,
         });
         return false;
       }
@@ -1061,7 +1061,7 @@ async function startOnce(startedByPerson: boolean): Promise<boolean> {
 }
 
 /**
- * Stop the live Site Manager: end its shellper (so it is not restarted), its terminal and its
+ * Stop the live Machine Manager: end its shellper (so it is not restarted), its terminal and its
  * row. Its identity record stays, so the next start resumes the conversation where the harness
  * can. Returns whether there was one to stop.
  */
@@ -1069,16 +1069,16 @@ async function stopOnce(): Promise<boolean> {
   const deps = _deps;
   const live = dropLive();
   if (!deps || !live) return false;
-  deps.log('INFO', `Stopping the Site Manager (terminal ${live.terminalId})`);
+  deps.log('INFO', `Stopping the Machine Manager (terminal ${live.terminalId})`);
   try {
     await deps.shellperManager?.killSession(live.sessionKey);
   } catch (err) {
-    deps.log('WARN', `Could not end the Site Manager's shellper session ${live.sessionKey}: ${(err as Error).message}`);
+    deps.log('WARN', `Could not end the Machine Manager's shellper session ${live.sessionKey}: ${(err as Error).message}`);
   }
   try {
     getTerminalManager().killSession(live.terminalId);
   } catch (err) {
-    deps.log('WARN', `Could not remove the Site Manager's terminal ${live.terminalId}: ${(err as Error).message}`);
+    deps.log('WARN', `Could not remove the Machine Manager's terminal ${live.terminalId}: ${(err as Error).message}`);
   }
   deleteTerminalSession(live.terminalId);
   setState('stopped', { harness: live.harness, reason: `stopped on request; \`afx manager start\` starts it again` });
@@ -1088,7 +1088,7 @@ async function stopOnce(): Promise<boolean> {
 async function spawnMachineManager(deps: MachineManagerDeps, shell: MachineManagerShell): Promise<void> {
   const shellperManager = deps.shellperManager;
   if (!shellperManager) {
-    throw new Error('Tower has no shellper session manager, and the Site Manager runs only in a persistent terminal');
+    throw new Error('Tower has no shellper session manager, and the Machine Manager runs only in a persistent terminal');
   }
   const home = ensureMachineManagerHome(deps.agentFarmDir);
   const role = prepareMachineManagerHome(home);
@@ -1106,7 +1106,7 @@ async function spawnMachineManager(deps: MachineManagerDeps, shell: MachineManag
     }));
   }
   const launch = resolveMachineManagerLaunch({ shell, home, role, storedSessionId, foreignHolder, log: deps.log });
-  if (launch.resumed) deps.log('INFO', `Resuming the Site Manager's session ${launch.sessionId!.slice(0, 8)}…`);
+  if (launch.resumed) deps.log('INFO', `Resuming the Machine Manager's session ${launch.sessionId!.slice(0, 8)}…`);
 
   const { command } = splitCommand(shell.command);
   const baseEnv = machineManagerEnv(process.env, deps.towerPort);
@@ -1124,7 +1124,7 @@ async function spawnMachineManager(deps: MachineManagerDeps, shell: MachineManag
     ...defaultSessionOptions({ restartOnExit: true, restartDelay: RESTART_DELAY_MS, maxRestarts: MAX_RESTARTS }),
   });
   // From here on a failure must not leave a shellper running untracked: the next start would
-  // make a second Site Manager. It is rolled back, and the error goes on to the caller.
+  // make a second Machine Manager. It is rolled back, and the error goes on to the caller.
   let terminalId: string | null = null;
   try {
     // Read before awaiting the replay: an instantly-exiting child can remove the session (#1198).
@@ -1154,7 +1154,7 @@ async function spawnMachineManager(deps: MachineManagerDeps, shell: MachineManag
     });
     persistSessionId(launch.sessionId, shell.harnessName, deps.log);
     goLive(created.id, sessionKey, shell.harnessName, ptySession);
-    deps.log('INFO', `Started the Site Manager (${shell.harnessName}) in ${home} → ${created.id}${isWindows() ? '' : ` (shellper ${info.pid})`}`);
+    deps.log('INFO', `Started the Machine Manager (${shell.harnessName}) in ${home} → ${created.id}${isWindows() ? '' : ` (shellper ${info.pid})`}`);
   } catch (err) {
     await rollbackSpawn(deps.log, shellperManager, sessionKey, terminalId);
     throw err;
@@ -1164,21 +1164,21 @@ async function spawnMachineManager(deps: MachineManagerDeps, shell: MachineManag
 /**
  * Undo a spawn that failed after its shellper started: end the shellper session, drop the
  * terminal and any row saved for it. Nothing is left that a later start could not see, so the
- * next start makes the only Site Manager. Each step is attempted whatever the others do.
+ * next start makes the only Machine Manager. Each step is attempted whatever the others do.
  */
 async function rollbackSpawn(log: Log, shellperManager: SessionManager, sessionKey: string, terminalId: string | null): Promise<void> {
-  log('WARN', `Site Manager start failed after its shellper started; ending shellper session ${sessionKey}`);
+  log('WARN', `Machine Manager start failed after its shellper started; ending shellper session ${sessionKey}`);
   if (terminalId) {
     try {
       getTerminalManager().killSession(terminalId);
     } catch (err) {
-      log('WARN', `Could not remove the Site Manager's terminal ${terminalId}: ${(err as Error).message}`);
+      log('WARN', `Could not remove the Machine Manager's terminal ${terminalId}: ${(err as Error).message}`);
     }
   }
   try {
     await shellperManager.killSession(sessionKey);
   } catch (err) {
-    log('WARN', `Could not end the Site Manager's shellper session ${sessionKey}: ${(err as Error).message}`);
+    log('WARN', `Could not end the Machine Manager's shellper session ${sessionKey}: ${(err as Error).message}`);
   }
   if (terminalId) deleteTerminalSession(terminalId);
 }

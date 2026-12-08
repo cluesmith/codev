@@ -1,8 +1,8 @@
 /**
- * Site status (Spec 2041): how the machine stands, for `GET /api/site`, `afx site` and the landing
+ * Machine status (Spec 2041): how the machine stands, for `GET /api/site`, `afx site` and the landing
  * page's Machine tab. One answer: load and CPUs, memory with fleet RSS by workspace, disk per
  * volume, the workspaces with their live agents, repositories and open decisions (Spec 2045), the
- * Codev version, the harnesses' install and sign-in state (Gemini's since Spec 2093), and the Site
+ * Codev version, the harnesses' install and sign-in state (Gemini's since Spec 2093), and the Machine
  * Manager's state.
  *
  * Everything on the request path is a quick read: the process table (as `/health` reads it),
@@ -70,7 +70,7 @@ export interface FleetMemory {
 /**
  * Sum the RSS of this Tower's shellpers and their direct children (Issue #1227's fleet figure),
  * and split it by the workspace each shellper's terminal belongs to. A shellper of no workspace
- * (the Site Manager's, or one Tower no longer tracks) counts toward the fleet only. Pure.
+ * (the Machine Manager's, or one Tower no longer tracks) counts toward the fleet only. Pure.
  */
 export function fleetMemory(
   census: readonly ProcessCensusEntry[],
@@ -106,7 +106,7 @@ export function isTowerShellper(cmdline: string, socketDir: string): boolean {
 // Reading the status
 // ============================================================================
 
-/** A workspace as Tower lists it (the fields of `InstanceStatus` site status reads). */
+/** A workspace as Tower lists it (the fields of `InstanceStatus` machine status reads). */
 export interface MachineWorkspaceSource {
   workspacePath: string;
   workspaceName: string;
@@ -114,7 +114,7 @@ export interface MachineWorkspaceSource {
   terminals: TerminalEntry[];
 }
 
-/** What site status reads, so tests can stand in for the machine. */
+/** What machine status reads, so tests can stand in for the machine. */
 export interface MachineStatusSources {
   /** `os.loadavg()`. */
   loadavg(): number[];
@@ -242,7 +242,7 @@ async function readVolumes(sources: MachineStatusSources, workspacePaths: readon
   return volumes;
 }
 
-/** Read the site's status. Never throws for an unreadable figure: it is null with a reason. */
+/** Read the machine's status. Never throws for an unreadable figure: it is null with a reason. */
 export async function readMachineStatus(sources: MachineStatusSources): Promise<MachineStatus> {
   const [workspaceList, fleet, available] = await Promise.all([
     sources.workspaces(),
@@ -305,7 +305,7 @@ function workspaceShellpers(): Map<number, string> {
   return new Map(rows.map((row) => [row.shellper_pid, row.workspace_path]));
 }
 
-/** The machine and this Tower, as site status reads them. */
+/** The machine and this Tower, as machine status reads them. */
 export function towerMachineStatusSources(shellperSocketDir: () => string | null): MachineStatusSources {
   return {
     loadavg: () => os.loadavg(),

@@ -14,7 +14,7 @@ import { MachineManagerPane } from './MachineManagerPane.js';
 import { createMachineManagerStore } from './machineManagerStore.js';
 
 /**
- * Spec 2045, Issue #2060: the Site view, mounted by the Tower page into its Overview, Decisions and
+ * Spec 2045, Issue #2060: the Machine view, mounted by the Tower page into its Overview, Decisions and
  * Workspaces tabs' panels (`panels`), one view with one set of reads. `host` is what the view does
  * through the page; `update` hands it what the page reads (any part of `MachineViewInput`, before or
  * after mounting); `nudge` says an event arrived on the page's one stream, so the agents may have
@@ -30,9 +30,9 @@ export interface CodevMachinePaneApi {
 
 /**
  * What the pane's script gives the page that hosts it (Spec 2041), as `window.codevMachineManagerPane`,
- * the bundle's one global: `mount` renders the Site Manager's pane into an element, once; `update`
- * hands it the Site Manager's state from the page's status poll (`/api/status`'s `siteManager`),
- * before or after mounting; `site` is the Site view (Spec 2045; its three tabs since #2060).
+ * the bundle's one global: `mount` renders the Machine Manager's pane into an element, once; `update`
+ * hands it the Machine Manager's state from the page's status poll (`/api/status`'s `siteManager`),
+ * before or after mounting; `machine` is the Machine view (Spec 2045; its three tabs since #2060).
  */
 export interface CodevMachineManagerPaneApi {
   mount(element: HTMLElement): void;
@@ -49,15 +49,15 @@ const HOST_METHODS = ['openIde', 'startWorkspace', 'stopWorkspace', 'selectTab',
 const PANEL_NAMES = ['overview', 'decisions', 'workspaces'] as const;
 
 function checkPanels(panels: unknown): asserts panels is MachineViewMountPanels {
-  if (panels === null || typeof panels !== 'object') throw new TypeError("The Site view needs its tabs' panels");
+  if (panels === null || typeof panels !== 'object') throw new TypeError("The Machine view needs its tabs' panels");
   const missing = PANEL_NAMES.filter((name) => !((panels as Record<string, unknown>)[name] instanceof HTMLElement));
-  if (missing.length > 0) throw new TypeError(`The Site view's panels lack ${missing.join(', ')}`);
+  if (missing.length > 0) throw new TypeError(`The Machine view's panels lack ${missing.join(', ')}`);
 }
 
 function checkHost(host: unknown): asserts host is MachineViewHost {
-  if (host === null || typeof host !== 'object') throw new TypeError('The Site view needs a host object');
+  if (host === null || typeof host !== 'object') throw new TypeError('The Machine view needs a host object');
   const missing = HOST_METHODS.filter((name) => typeof (host as Record<string, unknown>)[name] !== 'function');
-  if (missing.length > 0) throw new TypeError(`The Site view's host lacks ${missing.join(', ')}`);
+  if (missing.length > 0) throw new TypeError(`The Machine view's host lacks ${missing.join(', ')}`);
 }
 
 /** The browser's storage for remembered expansion; none when the browser refuses it (the choices then last for the page). */
@@ -77,7 +77,7 @@ function createMachinePaneApi(): CodevMachinePaneApi {
   let failed = false;
   return {
     mount(panels, host) {
-      if (root !== null) throw new Error('The Site view is already mounted');
+      if (root !== null) throw new Error('The Machine view is already mounted');
       checkPanels(panels);
       checkHost(host);
       const reads = createMachineReads({
@@ -91,7 +91,7 @@ function createMachinePaneApi(): CodevMachinePaneApi {
         // React reports it here, after `mount` has returned, so the page's try/catch around `mount`,
         // `update` and `nudge` never sees it: the page is told, and shows its fallback (R19b).
         onUncaughtError: (error) => {
-          console.error('The Site view failed:', error);
+          console.error('The Machine view failed:', error);
           if (failed) return;
           failed = true;
           host.showFallback(error instanceof Error ? error.message : String(error));
@@ -129,7 +129,7 @@ export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
   let root: Root | null = null;
   return {
     mount(element) {
-      if (root !== null) throw new Error('The Site Manager pane is already mounted');
+      if (root !== null) throw new Error('The Machine Manager pane is already mounted');
       root = createRoot(element);
       root.render(<MachineManagerPane store={store} />);
     },

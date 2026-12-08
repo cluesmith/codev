@@ -319,16 +319,16 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
   });
 
   it('says why the agents could not be read, and nothing else, when the first read failed', () => {
-    renderTree({ tree: null, problemText: "Could not read the site's agents: Tower answered 500", firstReadFailed: true });
-    expect(screen.getByRole('alert')).toHaveTextContent("Could not read the site's agents: Tower answered 500");
+    renderTree({ tree: null, problemText: "Could not read the machine's agents: Tower answered 500", firstReadFailed: true });
+    expect(screen.getByRole('alert')).toHaveTextContent("Could not read the machine's agents: Tower answered 500");
     expect(screen.queryByRole('treegrid')).toBeNull();
-    expect(screen.queryByText("Reading the site's agents…")).toBeNull();
+    expect(screen.queryByText("Reading the machine's agents…")).toBeNull();
   });
 
-  it('says when no workspace is running, pointing to the Site Manager', () => {
+  it('says when no workspace is running, pointing to the Machine Manager', () => {
     const report = agentsReport([workspace('gamma', { running: false })]);
     renderTree({ ide: report.ide, tree: buildMachineTree({ agents: report, openDecisions: new Map(), now: NOW }) }, report);
-    expect(screen.getByText(/No workspace is running\. To start one, use Add above or ask the Site Manager on the left, or use its Start button below\./)).toBeInTheDocument();
+    expect(screen.getByText(/No workspace is running\. To start one, use Add above or ask the Machine Manager on the left, or use its Start button below\./)).toBeInTheDocument();
     expect(rowNamed('Stopped workspaces · 1')).toBeInTheDocument();
   });
 });
@@ -501,7 +501,7 @@ describe("Issue #2061: Add in the Workspaces tab's header", () => {
     renderTree();
     act(() => { fireEvent.click(addButton()); });
     expect(document.activeElement).toBe(field());
-    expect(field()).toHaveAccessibleDescription("A directory without codev/ is adopted: Codev's files are added to it. To clone a repository first, ask the Site Manager.");
+    expect(field()).toHaveAccessibleDescription("A directory without codev/ is adopted: Codev's files are added to it. To clone a repository first, ask the Machine Manager.");
     expect(within(form()).getByRole('button', { name: 'Add' })).toBeDisabled();
     press('Escape');
     expect(screen.queryByRole('form')).toBeNull();

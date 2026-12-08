@@ -1,9 +1,9 @@
 /**
- * Spec 2041: a Site Manager spawn that fails after its shellper started is rolled back.
+ * Spec 2041: a Machine Manager spawn that fails after its shellper started is rolled back.
  *
  * Once `createSession()` has started a shellper, any later failure (the replay, the terminal,
  * the database) must end that shellper, drop its terminal and any row, and leave nothing live:
- * otherwise the shellper runs untracked and the next start makes a second Site Manager.
+ * otherwise the shellper runs untracked and the next start makes a second Machine Manager.
  * In-process, with the shellper and terminal managers as fakes and a real global.db schema.
  *
  * Also Bugfix #2066: the relaunch after a crash or kill resumes the recorded conversation once
@@ -92,7 +92,7 @@ beforeEach(() => {
     listSessions: vi.fn(() => []),
   };
   client = { waitForReplay: vi.fn(async () => Buffer.alloc(0)) };
-  // The shellper manager is an EventEmitter: the Site Manager listens for harness relaunches.
+  // The shellper manager is an EventEmitter: the Machine Manager listens for harness relaunches.
   shellper = Object.assign(new EventEmitter(), {
     createSession: vi.fn(async () => client),
     getSessionInfo: vi.fn(() => SHELLPER_INFO),
@@ -122,7 +122,7 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-describe('Spec 2041 — a failed Site Manager spawn is rolled back', () => {
+describe('Spec 2041 — a failed Machine Manager spawn is rolled back', () => {
   it('a healthy spawn is live, with its row (the baseline the failures differ from)', async () => {
     await startMachineManager();
 
@@ -171,7 +171,7 @@ describe('Spec 2041 — a failed Site Manager spawn is rolled back', () => {
     expect(isMachineManagerTerminal('some-workspace-terminal')).toBe(false);
   });
 
-  it('after a rolled-back spawn, the next start makes the one Site Manager', async () => {
+  it('after a rolled-back spawn, the next start makes the one Machine Manager', async () => {
     client.waitForReplay.mockRejectedValueOnce(new Error('socket closed'));
     await startMachineManager();
 
@@ -184,7 +184,7 @@ describe('Spec 2041 — a failed Site Manager spawn is rolled back', () => {
   });
 });
 
-describe('Bugfix #2066 — a crash or kill resumes the Site Manager\'s conversation once it exists', () => {
+describe('Bugfix #2066 — a crash or kill resumes the Machine Manager\'s conversation once it exists', () => {
   let savedProfile: string | undefined;
   beforeEach(() => {
     // The conversation store is found under os.homedir(): HOME on POSIX, USERPROFILE on Windows.
@@ -217,7 +217,7 @@ describe('Bugfix #2066 — a crash or kill resumes the Site Manager\'s conversat
     expect(opts.crashRelaunch.next()!.args).toEqual(['--resume', id]);
   });
 
-  it('the restart options for a reconnected Site Manager carry it too', async () => {
+  it('the restart options for a reconnected Machine Manager carry it too', async () => {
     await startMachineManager();
     const shell = resolveMachineManagerShell({}, process.execPath);
     const restart = buildMachineManagerRestartOptions({

@@ -19,7 +19,7 @@ const relative = (from: string, to: string) => relativeNative(from, to).split(se
 
 /**
  * The moved modules, by file name. Spec 2045 split the Decisions view's pieces into
- * `components/decisions/`, so a page outside the view (the Tower page's Site list) can show its cards
+ * `components/decisions/`, so a page outside the view (the Tower page's Machine list) can show its cards
  * without a copy of them.
  */
 const MOVED = [

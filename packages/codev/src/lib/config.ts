@@ -46,19 +46,19 @@ export interface CodevConfig {
     builderHarness?: string;
     shell?: string | string[];
     /**
-     * The Site Manager's command (Spec 2041). Read from the machine config only
+     * The Machine Manager's command (Spec 2041). Read from the machine config only
      * ({@link loadMachineConfig}); unset, it falls back to `architect`, then the default.
      */
     siteManager?: string | string[];
-    /** The Site Manager's harness: unset, `architectHarness`, then detection from its command. */
+    /** The Machine Manager's harness: unset, `architectHarness`, then detection from its command. */
     siteManagerHarness?: string;
   };
   /**
-   * The Site Manager (Spec 2041). Machine-level, like `mailbox`: read from
+   * The Machine Manager (Spec 2041). Machine-level, like `mailbox`: read from
    * `~/.codev/config.json` through {@link loadMachineConfig}, never from a project.
    */
   siteManager?: {
-    /** Start the Site Manager with Tower. Default true. */
+    /** Start the Machine Manager with Tower. Default true. */
     enabled?: boolean;
     /** Where `afx workspace setup` clones a repository when it is given no directory. */
     workspacesDir?: string;
@@ -553,7 +553,7 @@ function loadMachineLayers(): CodevConfig {
 
 /**
  * The machine's config (Spec 2041): defaults, the framework cache and `~/.codev/config.json`,
- * with no project or project-local layer, since what reads it (the Site Manager) belongs to no
+ * with no project or project-local layer, since what reads it (the Machine Manager) belongs to no
  * project. Validates what a machine-level reader uses: custom harness definitions and the
  * `siteManager` and `tower` sections. A malformed value throws, naming the key.
  */

@@ -470,8 +470,8 @@
     }
 
     /* ======================================================================
-       Two panes (Spec 2041): the Site Manager on the left, the machine's tabs
-       (Site, Machine) on the right, with a divider between them. Below 768px
+       Two panes (Spec 2041): the Machine Manager on the left, the machine's tabs
+       (Overview, Decisions, Workspaces, Machine) on the right, with a divider between them. Below 768px
        one pane is shown at a time, behind the pane switch. ?pane=manager and
        ?pane=tabs show one pane alone (data-pane on the frame).
        ====================================================================== */
@@ -698,7 +698,7 @@
     }
 
     /* The escape hatch (Spec 2045 R19b): the page's own plain list of the workspaces, on Overview, shown
-       when the pane's Site view cannot be; the Decisions and Workspaces tabs then say where it is. */
+       when the pane's Machine view cannot be; the Decisions and Workspaces tabs then say where it is. */
     .machine-hatch,
     .machine-hatch-elsewhere {
       padding: 24px 32px;
@@ -859,8 +859,8 @@
       }
     }
   </style>
-  <!-- The Site Manager pane (Spec 2041) and the Site view (Spec 2045, Issue #2060: the Overview, Decisions and Workspaces tabs),
-       built from apps/web. Without it the left pane says how to reach the Site Manager, and Overview shows the page's own
+  <!-- The Machine Manager pane (Spec 2041) and the Machine view (Spec 2045, Issue #2060: the Overview, Decisions and Workspaces tabs),
+       built from apps/web. Without it the left pane says how to reach the Machine Manager, and Overview shows the page's own
        list of the workspaces. -->
   <link rel="stylesheet" href="pane/site-manager-pane.css">
   <script src="pane/site-manager-pane.js" defer></script>
@@ -878,20 +878,20 @@
 
   <div class="machine-frame" id="machine-frame" data-pane="both" data-narrow-pane="tabs">
     <div class="pane-switch" role="group" aria-label="Pane shown">
-      <button type="button" class="pane-switch-btn" id="pane-switch-manager" aria-pressed="false" aria-controls="machine-manager-column" onclick="showNarrowPane('manager')">Site Manager</button>
+      <button type="button" class="pane-switch-btn" id="pane-switch-manager" aria-pressed="false" aria-controls="machine-manager-column" onclick="showNarrowPane('manager')">Machine Manager</button>
       <button type="button" class="pane-switch-btn" id="pane-switch-tabs" aria-pressed="true" aria-controls="tabs-column" onclick="showNarrowPane('tabs')">Tabs</button>
     </div>
 
     <div class="machine-manager-column" id="machine-manager-column">
       <div class="machine-manager-pane-host" id="site-manager-pane"></div>
       <div class="machine-manager-missing" id="machine-manager-missing" hidden>
-        <h2>Site Manager</h2>
-        <p id="machine-manager-missing-reason">The Site Manager's pane is not built into this Tower, so its terminal cannot be shown here.</p>
+        <h2>Machine Manager</h2>
+        <p id="machine-manager-missing-reason">The Machine Manager's pane is not built into this Tower, so its terminal cannot be shown here.</p>
         <p>Reach it from a terminal with <code>afx manager attach</code>.</p>
       </div>
     </div>
 
-    <div class="pane-divider" id="pane-divider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize the Site Manager pane" aria-controls="machine-manager-column" aria-valuemin="20" aria-valuemax="80" aria-valuenow="40"></div>
+    <div class="pane-divider" id="pane-divider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize the Machine Manager pane" aria-controls="machine-manager-column" aria-valuemin="20" aria-valuemax="80" aria-valuenow="40"></div>
 
     <div class="tabs-column" id="tabs-column">
       <div class="machine-tabs" id="machine-tabs" role="tablist" aria-label="Tower"></div>
@@ -946,7 +946,7 @@
   <script>
     // The noun the page shows for a workspace (Issue #2060; Spec 2093, the owner's ruling: the page
     // says "workspace"). Its twin is MACHINE_NOUN in apps/web/src/machine/machineNoun.ts, which words the
-    // Site view; apps/web's machineNoun.test.ts fails when the two disagree.
+    // Machine view; apps/web's machineNoun.test.ts fails when the two disagree.
     const MACHINE_NOUN = { one: 'workspace', many: 'workspaces' };
 
     function capitalized(word) {
@@ -955,11 +955,11 @@
 
     // State
     // The workspaces from the latest GET /api/status, running and stopped; null before its first
-    // answer. Only the escape hatch lists them (Spec 2045 R19b): the Site view reads its own.
+    // answer. Only the escape hatch lists them (Spec 2045 R19b): the Machine view reads its own.
     let statusInstances = null;
     // From GET /api/status (Issue #1914): Tower's own answer to "did this page's requests come
     // through Codev Cloud?", which picks how openIde opens the workbench. Whether the IDE is
-    // available at all, the Site view reads with its agents (Spec 2045).
+    // available at all, the Machine view reads with its agents (Spec 2045).
     let ideViaTunnel = false;
 
     // Auth helper: resolve the shared local key. Prefer the value Tower injects
@@ -1110,7 +1110,7 @@
       }
     }
 
-    // Whether the page's one event stream is up; null until it has connected or failed. The Site
+    // Whether the page's one event stream is up; null until it has connected or failed. The Machine
     // view says Tower cannot be reached only when the stream is down as well as its reads (R13a).
     let streamConnected = null;
 
@@ -1120,9 +1120,9 @@
       updateMachineView({ streamConnected });
     }
 
-    // One event from Tower's stream. Any event may mean an agent or a workspace changed, so the Site
+    // One event from Tower's stream. Any event may mean an agent or a workspace changed, so the Machine
     // view reads its agents again. overview-changed comes with every agent's state change and every
-    // held-mail change (Spec 1595): it refreshes the Site view and nothing else, never a toast or a
+    // held-mail change (Spec 1595): it refreshes the Machine view and nothing else, never a toast or a
     // browser notification (Spec 2045 R15). Every other event is shown, as before.
     function handleTowerEvent(data) {
       if (data.type === 'connected') {
@@ -1256,14 +1256,14 @@
     }
 
     // Launch a workspace (POST ./api/launch, as `afx workspace start` does): resolves with Tower's
-    // answer ({ adopted, workspacePath }), rejects with why it could not. The Site view's Start and
+    // answer ({ adopted, workspacePath }), rejects with why it could not. The Machine view's Start and
     // its Add (Issue #2061) come here and show a refusal on the page; the escape hatch's Start comes
     // through launchPath.
     function startWorkspace(workspacePath) {
       return postWorkspace('./api/launch', workspacePath);
     }
 
-    // Stop a running workspace (POST ./api/stop, as `afx workspace stop` does): only the Site view's
+    // Stop a running workspace (POST ./api/stop, as `afx workspace stop` does): only the Machine view's
     // Stop, after its row's confirmation (Issue #2061), comes here. Rejects with why it could not.
     async function stopWorkspace(workspacePath) {
       await postWorkspace('./api/stop', workspacePath);
@@ -1801,16 +1801,16 @@
     }
 
     // ========================================================================
-    // Two panes (Spec 2041): the Site Manager left, the machine's tabs right
+    // Two panes (Spec 2041): the Machine Manager left, the machine's tabs right
     // ========================================================================
     //
-    // The left pane is the Site Manager's own script (pane/site-manager-pane.js, built from
-    // apps/web), which defines window.codevMachineManagerPane. It reads the Site Manager's state from
+    // The left pane is the Machine Manager's own script (pane/site-manager-pane.js, built from
+    // apps/web), which defines window.codevMachineManagerPane. It reads the Machine Manager's state from
     // this page's status poll and opens no event stream of its own. Without that script the left
-    // pane says how to reach the Site Manager.
+    // pane says how to reach the Machine Manager.
     //
     // The right pane is a tab bar over machine-level tabs, each one entry in MACHINE_TABS. Overview,
-    // Decisions and Workspaces are the same script's Site view (Spec 2045, Issue #2060), one view drawn
+    // Decisions and Workspaces are the same script's Machine view (Spec 2045, Issue #2060), one view drawn
     // into the three panels, with the page's own escape hatch on Overview when it cannot be shown;
     // Machine shows ./api/site, and the Peers panel below it.
 
@@ -1820,7 +1820,7 @@
     // Below this width one pane is shown at a time (the CSS's own breakpoint).
     const NARROW_QUERY = '(max-width: 767px)';
 
-    // The Site Manager pane's share of the width, in percent, remembered per browser.
+    // The Machine Manager pane's share of the width, in percent, remembered per browser.
     const PANE_SPLIT_KEY = 'codev-tower-pane-split';
     const PANE_SPLIT_DEFAULT = 40;
     const PANE_SPLIT_MIN = 20;
@@ -1853,14 +1853,14 @@
       }
     }
 
-    // --- The Site Manager pane ----------------------------------------------
+    // --- The Machine Manager pane ----------------------------------------------
 
-    // The Site Manager's state from the latest status poll.
+    // The Machine Manager's state from the latest status poll.
     let machineManagerState = null;
     let machineManagerPaneMounted = false;
 
     function mountMachineManagerPane() {
-      // Shown alone, the tabs have no use for the Site Manager's terminal: it is not attached.
+      // Shown alone, the tabs have no use for the Machine Manager's terminal: it is not attached.
       if (paneMode() === 'tabs') return;
       const pane = window.codevMachineManagerPane;
       if (!pane) {
@@ -1874,7 +1874,7 @@
         return;
       }
       machineManagerPaneMounted = true;
-      // Through the guard, as every later update: a pane that throws here must not stop the Site
+      // Through the guard, as every later update: a pane that throws here must not stop the Machine
       // view from mounting after it.
       updateMachineManagerPane(machineManagerState);
     }
@@ -1885,8 +1885,8 @@
       try {
         window.codevMachineManagerPane.update(state);
       } catch (err) {
-        // As a pane that cannot mount: the left pane says how to reach the Site Manager.
-        console.error('Site Manager pane update failed:', err);
+        // As a pane that cannot mount: the left pane says how to reach the Machine Manager.
+        console.error('Machine Manager pane update failed:', err);
         machineManagerPaneMounted = false;
         showMachineManagerPaneMissing(err.message);
       }
@@ -1895,23 +1895,23 @@
     function showMachineManagerPaneMissing(error) {
       if (error) {
         document.getElementById('machine-manager-missing-reason').textContent =
-          `The Site Manager's pane could not be shown here: ${error}`;
+          `The Machine Manager's pane could not be shown here: ${error}`;
       }
       document.getElementById('site-manager-pane').hidden = true;
       document.getElementById('machine-manager-missing').hidden = false;
     }
 
-    // --- The Site view: Overview, Decisions and Workspaces (Spec 2045, Issue #2060) ----
+    // --- The Machine view: Overview, Decisions and Workspaces (Spec 2045, Issue #2060) ----
     //
-    // The Site view is the pane script's second part (codevMachineManagerPane.machine), mounted into the
-    // three tabs' panels, also with ?pane=tabs where the Site Manager's own pane is not attached. The
+    // The Machine view is the pane script's second part (codevMachineManagerPane.machine), mounted into the
+    // three tabs' panels, also with ?pane=tabs where the Machine Manager's own pane is not attached. The
     // page hands it what the page already reads (the ./api/site reading, Codev Cloud's status, the
     // Peers panel's warnings, which tab is selected and whether the tabs are shown, whether the
-    // event stream is up) and a nudge per event; the view reads the site's agents and open
+    // event stream is up) and a nudge per event; the view reads the machine's agents and open
     // decisions itself, and says what the Decisions and Workspaces labels carry (showMachineTabCounts).
     //
     // The escape hatch (R19b): this page is the person's way in to every workspace, and remotely their
-    // only door, so when the pane's script is missing, offers no Site view, or its mount or an
+    // only door, so when the pane's script is missing, offers no Machine view, or its mount or an
     // update throws, Overview shows the page's own plain list instead: the running workspaces, each a
     // link to its dashboard in another tab, and the stopped ones each with Start. No tree, no
     // decisions, no icons; the Decisions and Workspaces tabs say why, and that the list is on Overview.
@@ -1921,7 +1921,7 @@
     const VIEW_TABS = ['overview', 'decisions', 'workspaces'];
 
     let machineViewMounted = false;
-    // Why the Site view could not be shown; null while it is (or before the pane's script is known).
+    // Why the Machine view could not be shown; null while it is (or before the pane's script is known).
     let machineHatchReason = null;
     // The hatch list's markup as last written, so a status poll that changes nothing leaves the list
     // (and the keyboard focus on one of its links or buttons) alone.
@@ -1941,7 +1941,7 @@
       }
       const machine = pane.machine;
       if (!machine || typeof machine.mount !== 'function' || typeof machine.update !== 'function' || typeof machine.nudge !== 'function') {
-        showMachineHatch("the pane's script has no Site view");
+        showMachineHatch("the pane's script has no Machine view");
         return;
       }
       try {
@@ -1959,7 +1959,7 @@
           showFallback: showMachineHatch,
         });
       } catch (err) {
-        console.error('Site view mount failed:', err);
+        console.error('Machine view mount failed:', err);
         showMachineHatch(reasonOf(err));
         return;
       }
@@ -1973,7 +1973,7 @@
       try {
         window.codevMachineManagerPane.machine.update(patch);
       } catch (err) {
-        console.error('Site view update failed:', err);
+        console.error('Machine view update failed:', err);
         showMachineHatch(reasonOf(err));
       }
     }
@@ -1983,7 +1983,7 @@
       try {
         window.codevMachineManagerPane.machine.nudge();
       } catch (err) {
-        console.error('Site view nudge failed:', err);
+        console.error('Machine view nudge failed:', err);
         showMachineHatch(reasonOf(err));
       }
     }
@@ -2013,7 +2013,7 @@
         try {
           window.codevMachineManagerPane.machine.unmount();
         } catch (err) {
-          console.error('Site view unmount failed:', err);
+          console.error('Machine view unmount failed:', err);
         }
       }
       machineViewMounted = false;
@@ -2028,7 +2028,7 @@
 
     function renderMachineHatch() {
       if (machineHatchReason === null) return;
-      const why = `The Site view could not be shown: ${machineHatchReason}`;
+      const why = `The Machine view could not be shown: ${machineHatchReason}`;
       document.getElementById('machine-hatch-reason').textContent = why;
       for (const note of document.querySelectorAll('.machine-hatch-elsewhere .machine-hatch-reason')) {
         note.textContent = `${why}. Overview lists the ${MACHINE_NOUN.many}.`;
@@ -2138,7 +2138,7 @@
     }
 
     // The tabs came into view or left it (the browser tab, the pane switch, the window's width): a
-    // tab that reads the machine reads it at once, and the Site view learns whether it is shown.
+    // tab that reads the machine reads it at once, and the Machine view learns whether it is shown.
     function onTabsVisibilityChange() {
       refreshMachineIfShown();
       syncMachineShown();
@@ -2201,7 +2201,7 @@
       try {
         stored = localStorage.getItem(MACHINE_TAB_KEY);
       } catch (e) {
-        // Unreadable storage: Site.
+        // Unreadable storage: Overview.
       }
       selectMachineTab(rememberedMachineTab(stored));
     }
@@ -2236,7 +2236,7 @@
       return `${escapeHtml(tab.label)} <span class="machine-tab-count${kind}">${escapeHtml(tab.count)}</span>`;
     }
 
-    // What the Decisions and Workspaces labels carry, from the Site view (Issue #2060): null for nothing.
+    // What the Decisions and Workspaces labels carry, from the Machine view (Issue #2060): null for nothing.
     // Only a label that changes is redrawn, so a focused tab keeps its focus.
     function showMachineTabCounts(counts) {
       for (const id of ['decisions', 'workspaces']) {
@@ -2291,7 +2291,7 @@
       document.getElementById(`machine-tab-${machineTabs[next].id}`).focus();
     }
 
-    // --- Site status: the Overview's machine line and the Machine tab -----------
+    // --- Machine status: the Overview's machine line and the Machine tab -----------
 
     // ./api/site is read at once when one of the view's tabs or the Machine tab is shown, then this
     // often while one is shown and the browser tab is visible, and never otherwise. The Overview's
@@ -2322,7 +2322,7 @@
       if (renderedMachineTabs.has('machine')) renderMachineTab();
     }
 
-    // The last good reading, as the Site view takes it; null before the first.
+    // The last good reading, as the Machine view takes it; null before the first.
     function machineReading() {
       return machineStatus ? { machine: machineStatus, readAt: machineStatusAt.toISOString() } : null;
     }
@@ -2351,7 +2351,7 @@
       machineTimer = null;
     }
 
-    // The view's three tabs share one poll: they were Spec 2045's one Site tab (Issue #2060). Moving
+    // The view's three tabs share one poll: they were Spec 2045's one Machine tab (Issue #2060). Moving
     // among them leaves it on its 10 s; coming to them from another tab reads at once, as Machine does.
     function showMachineViewTab() {
       if (machineTimer === null) startMachinePolling();

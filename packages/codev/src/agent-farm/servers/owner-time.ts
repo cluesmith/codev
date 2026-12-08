@@ -6,7 +6,7 @@
  * - each chunk a live terminal client sends to one of Tower's terminals, beyond terminal replies
  *   (`PtySession.handleUserInput` → the terminal manager's live-input listener). The terminal's
  *   workspace is the one Tower's terminal registry files it under; a terminal it files under none
- *   (the Site Manager's) counts as no workspace;
+ *   (the Machine Manager's) counts as no workspace;
  * - each message the owner sends through a UI (the VS Code extension, the Decisions tab), once,
  *   when the mailbox persists it, in the recipient's workspace.
  *

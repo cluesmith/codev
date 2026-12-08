@@ -28,7 +28,7 @@ export type { OverviewData } from '@cluesmith/codev-types';
 const REQUEST_TIMEOUT_MS = 10000;
 
 /**
- * How long a Site Manager control may take to answer (Spec 2041): Tower serialises them, so a
+ * How long a Machine Manager control may take to answer (Spec 2041): Tower serialises them, so a
  * start can wait behind Tower's own start, and a start spawns the harness's shellper.
  */
 const MACHINE_MANAGER_ACTION_TIMEOUT_MS = 60_000;
@@ -313,7 +313,7 @@ export interface TowerTunnelStatus {
 
 export interface TowerStatus {
   instances?: Array<{ workspaceName: string; running: boolean; terminals: unknown[] }>;
-  /** The Site Manager's state (Spec 2041). Absent from a Tower that predates it. */
+  /** The Machine Manager's state (Spec 2041). Absent from a Tower that predates it. */
   siteManager?: MachineManagerState;
 }
 
@@ -520,9 +520,9 @@ function isUnknownRoute(result: { status: number; errorCode?: string }): boolean
   return result.status === 404 && result.errorCode === undefined;
 }
 
-/** A failed Site Manager request, said the way the address-book read says it. */
+/** A failed Machine Manager request, said the way the address-book read says it. */
 /**
- * A Site Manager call that failed. `unanswered`: Tower gave no answer (not running, or timed
+ * A Machine Manager call that failed. `unanswered`: Tower gave no answer (not running, or timed
  * out); `notRunning`, with it: the connection was refused, so Tower is provably not running.
  */
 export type MachineManagerFailure = { ok: false; error: string; unknownRoute?: true; unanswered?: true; notRunning?: true };
@@ -947,11 +947,11 @@ export class TowerClient {
     return { ok: true, result: result.data };
   }
 
-  // ── The Site Manager (Spec 2041) ──
+  // ── The Machine Manager (Spec 2041) ──
 
   /**
-   * The Site Manager's state (`GET /api/site-manager`). `unknownRoute` is set when the Tower is
-   * older than the Site Manager; `unanswered` when nothing answered at all (Tower down, a
+   * The Machine Manager's state (`GET /api/site-manager`). `unknownRoute` is set when the Tower is
+   * older than the Machine Manager; `unanswered` when nothing answered at all (Tower down, a
    * timeout, a reset).
    */
   async getMachineManager(): Promise<
@@ -963,7 +963,7 @@ export class TowerClient {
   }
 
   /**
-   * Start, stop or restart the Site Manager (`POST /api/site-manager/<action>`). Tower serialises
+   * Start, stop or restart the Machine Manager (`POST /api/site-manager/<action>`). Tower serialises
    * them and each is idempotent: an action with nothing to do answers `changed: false` with the
    * current state. A start that fails still answers, with `state: 'failed'` and its reason, so
    * the caller reads the state to judge the outcome.
@@ -981,8 +981,8 @@ export class TowerClient {
   }
 
   /**
-   * Site status (`GET /api/site`): how the machine stands, in one answer. `unknownRoute` is set
-   * when the Tower is older than site status; `unanswered` when nothing answered at all.
+   * Machine status (`GET /api/site`): how the machine stands, in one answer. `unknownRoute` is set
+   * when the Tower is older than machine status; `unanswered` when nothing answered at all.
    */
   async getMachineStatus(): Promise<{ ok: true; machine: MachineStatus } | MachineManagerFailure> {
     const result = await this.request<MachineStatus>('/api/site');
@@ -1475,7 +1475,7 @@ export class TowerClient {
      */
     unverifiedCause?: 'no-echo' | 'input-raced';
     /**
-     * Spec 2041: beside a hold on mail to the Site Manager, why it cannot take mail now, in
+     * Spec 2041: beside a hold on mail to the Machine Manager, why it cannot take mail now, in
      * words for a person: not ready (waiting on a prompt in its terminal), starting, stopped
      * or failed. The hold's `reason` is unchanged. Absent otherwise, and from older Towers.
      */

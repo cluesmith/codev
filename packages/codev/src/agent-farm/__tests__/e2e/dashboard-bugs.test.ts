@@ -49,7 +49,7 @@ test.describe('Bug #1: Tower proxy for workspaces', () => {
     await page.goto(TOWER_URL);
     await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
 
-    // The workspace row's dashboard icon (target="_blank", as every link in the Site view).
+    // The workspace row's dashboard icon (target="_blank", as every link in the Machine view).
     const openBtn = page.getByRole('link', { name: `Open ${WORKSPACE_NAME}'s dashboard`, exact: true });
     await expect(openBtn).toBeVisible({ timeout: 10_000 });
 

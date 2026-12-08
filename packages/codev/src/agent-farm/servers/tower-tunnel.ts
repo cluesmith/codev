@@ -108,7 +108,7 @@ async function gatherMetadata(): Promise<TowerMetadata> {
   const terminals: TowerMetadata['terminals'] = [];
   if (manager) {
     for (const session of manager.listSessions()) {
-      // Spec 2041: the Site Manager's terminal belongs to no workspace; it is not listed here.
+      // Spec 2041: the Machine Manager's terminal belongs to no workspace; it is not listed here.
       if (isMachineManagerTerminal(session.id)) continue;
       terminals.push({
         id: session.id,

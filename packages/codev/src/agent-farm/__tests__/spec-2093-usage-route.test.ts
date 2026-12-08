@@ -3,7 +3,7 @@
  *
  * It is behind the key, like every other `/api/site/*` read. It answers the same with and without
  * the tunnel client's marker (`x-codev-tunnel-proxy`), so the owner sees the page's figures through
- * Codev Cloud as locally. And `GET /api/site`, which `afx site` and the Site Manager read, gains
+ * Codev Cloud as locally. And `GET /api/site`, which `afx site` and the Machine Manager read, gains
  * none of its fields.
  *
  * Test isolation (R11): under a test without `CODEV_TOWER_USAGE_HOME` the read says "not read: under

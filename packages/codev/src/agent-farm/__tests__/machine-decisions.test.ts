@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (plan phase 2): the site's open decisions, `GET /api/site/decisions`'s read, over real
+ * Spec 2045 (plan phase 2): the machine's open decisions, `GET /api/site/decisions`'s read, over real
  * temporary workspaces and the real parse cache.
  *
  * - Running workspaces only, each with its Decisions file's facts; a stopped one is left out.
@@ -92,7 +92,7 @@ function sources(list: MachineDecisionsWorkspaceSource[], cache = new DecisionsP
   };
 }
 
-describe('Spec 2045 — the site decisions read', () => {
+describe('Spec 2045 — the machine decisions read', () => {
   it("answers for each running workspace with exactly the contract's fields; a stopped one is left out", async () => {
     const a = workspace('a', true, decisionsFile([item('main-1'), item('main-2', '`approve`')]));
     const b = workspace('b', true, null);

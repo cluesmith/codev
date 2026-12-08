@@ -1,7 +1,7 @@
 /**
- * Spec 2045: what the Tower page hands the Site view through `codevMachineManagerPane.site.update`,
+ * Spec 2045: what the Tower page hands the Machine view through `codevMachineManagerPane.site.update`,
  * and what the view does through the page (`host`). The page keeps its one event stream, its
- * status poll and its `/api/site` reading; the view keeps its two site reads (`machineReads.ts`).
+ * status poll and its `/api/site` reading; the view keeps its two machine reads (`machineReads.ts`).
  */
 
 import type { MachineStatus, TunnelStatus } from '@cluesmith/codev-types';
@@ -70,7 +70,7 @@ export interface MachineViewInput {
   tab: string | null;
   /**
    * Whether the page's event stream is connected; null while not known. With it down and the
-   * latest site read reaching nothing, the view says once that Tower cannot be reached (R13a).
+   * latest machine read reaching nothing, the view says once that Tower cannot be reached (R13a).
    */
   streamConnected: boolean | null;
 }
@@ -94,11 +94,11 @@ export interface MachineInputStore {
 
 const INPUT_KEYS = new Set<string>(Object.keys(INITIAL_MACHINE_INPUT));
 
-/** What the machine line says of a reading that is not `/api/site`'s contract, as of a failed site read. */
+/** What the machine line says of a reading that is not `/api/site`'s contract, as of a failed machine read. */
 export const MALFORMED_READING = "Tower's answer was not in the expected form";
 
 /**
- * A reading whose site is not the contract, or whose time is not a time, is a failed read: the
+ * A reading whose machine is not the contract, or whose time is not a time, is a failed read: the
  * view keeps the last good reading and says why the latest failed, as for any failed read (R13a),
  * so one bad figure cannot throw inside the view.
  */
@@ -122,10 +122,10 @@ export function createMachineInputStore(): MachineInputStore {
     get: () => current,
     update(patch) {
       if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
-        throw new TypeError('The Site view takes an object of what changed');
+        throw new TypeError('The Machine view takes an object of what changed');
       }
       const unknown = Object.keys(patch).filter((key) => !INPUT_KEYS.has(key));
-      if (unknown.length > 0) throw new TypeError(`The Site view does not take ${unknown.join(', ')}`);
+      if (unknown.length > 0) throw new TypeError(`The Machine view does not take ${unknown.join(', ')}`);
       current = { ...current, ...checkReading(patch) };
       for (const listener of listeners) listener();
     },

@@ -859,7 +859,7 @@ export interface AddressBookWorkspace {
 }
 
 /**
- * The Site Manager in the address book (Spec 2041): the one agent that belongs to no
+ * The Machine Manager in the address book (Spec 2041): the one agent that belongs to no
  * workspace, so it is listed beside the workspaces and never as one of them.
  */
 export interface AddressBookMachineManager {
@@ -885,7 +885,7 @@ export interface AddressBookMachineManager {
 export interface AddressBookResponse {
   workspaces: AddressBookWorkspace[];
   /**
-   * The machine-scope slot (Spec 2041). Additive: absent from a Tower that has no Site
+   * The machine-scope slot (Spec 2041). Additive: absent from a Tower that has no Machine
    * Manager to list, and a client that does not know it reads the workspaces as before.
    */
   siteManager?: AddressBookMachineManager;
@@ -1388,7 +1388,7 @@ export interface HeldMessage {
   id: string;
   /**
    * Normalized (realpath) workspace root the row was enqueued under; null for machine-scope
-   * mail, addressed to the Site Manager (Spec 2041).
+   * mail, addressed to the Machine Manager (Spec 2041).
    */
   workspacePath: string | null;
   /** Recipient agent (builder roleId or architect name). */

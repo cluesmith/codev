@@ -146,7 +146,7 @@ describe('expansion memory', () => {
 
   it('refuses a key of no remembered row kind', () => {
     const memory = createExpansionMemory(memoryStorage());
-    expect(() => memory.set(machineRowKey.builder('/x', 'b'), true)).toThrow(/Not a remembered Site row/);
+    expect(() => memory.set(machineRowKey.builder('/x', 'b'), true)).toThrow(/Not a remembered Machine row/);
   });
 
   it('keeps choices for the page when storage refuses to read or write', () => {

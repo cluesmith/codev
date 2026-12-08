@@ -95,7 +95,7 @@ describe('ideAvailability (Issue #1914)', () => {
     expect(await ideAvailability(true)).toBe(true);
   });
 
-  // Spec 2045: the Site view's IDE icons carry the reason. The same rule: locally the record is
+  // Spec 2045: the Machine view's IDE icons carry the reason. The same rule: locally the record is
   // read and nothing is connected to; over the tunnel, one loopback connect to the recorded port.
   describe('with its reason (Spec 2045)', () => {
     afterEach(() => vi.restoreAllMocks());
@@ -130,10 +130,10 @@ describe('ideAvailability (Issue #1914)', () => {
   });
 });
 
-// Spec 2045, the architect's ruling on R13: the site's agents read runs on every event and on a
+// Spec 2045, the architect's ruling on R13: the machine's agents read runs on every event and on a
 // backstop, so the tunnel's port check is held for a short period: one check per period, never one
 // per read, and a dead port's connect timeout paid at most once per period.
-describe('HeldPortCheck: the IDE port check held for the site read (Spec 2045)', () => {
+describe('HeldPortCheck: the IDE port check held for the machine read (Spec 2045)', () => {
   function counted(answer = false) {
     const ports: number[] = [];
     let release: (accepting: boolean) => void = () => {};
@@ -198,7 +198,7 @@ describe('HeldPortCheck: the IDE port check held for the site read (Spec 2045)',
   });
 });
 
-describe('the site agents report through Codev Cloud: the IDE port checked once per period (Spec 2045)', () => {
+describe('the machine agents report through Codev Cloud: the IDE port checked once per period (Spec 2045)', () => {
   /** A Tower with no workspaces: the report's IDE field is what is under test. */
   const sources: MachineAgentsSources = {
     workspaces: async () => [],
@@ -362,7 +362,7 @@ describe('dashboard source pins (Issue #1914)', () => {
   it('the open path comes from the /api/status poll; the dashboard no longer fetches ./api/ide', () => {
     expect(html).not.toContain("authFetch('./api/ide')");
     expect(html).not.toContain('refreshIdeStatus');
-    // Spec 2045: whether the IDE is available, the Site view reads with its agents; the page keeps
+    // Spec 2045: whether the IDE is available, the Machine view reads with its agents; the page keeps
     // only how to open it (through Codev Cloud, or after the local mint).
     const refresh = fnSource('refresh()');
     expect(refresh).toContain('data.ide.viaTunnel');

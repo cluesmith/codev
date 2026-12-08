@@ -1,11 +1,11 @@
 /**
- * Spec 2041: a test Tower never starts a real-harness Site Manager.
+ * Spec 2041: a test Tower never starts a real-harness Machine Manager.
  *
  * A Tower started by a test (or by an evidence script, a harness or a probe) would otherwise
- * start a Site Manager on the machine's real harness, spending the owner's quota. Every place
+ * start a Machine Manager on the machine's real harness, spending the owner's quota. Every place
  * that launches one either goes through `startTower` (which sets the switch off), sets
  * `CODEV_TOWER_SITE_MANAGER: 'off'` in the environment it gives Tower, or gives it a stub in
- * `CODEV_TOWER_SITE_MANAGER_COMMAND` (a test of the Site Manager itself). Tower itself refuses
+ * `CODEV_TOWER_SITE_MANAGER_COMMAND` (a test of the Machine Manager itself). Tower itself refuses
  * to start a real harness under a test runner without a stub (`resolveMachineManagerSettings`),
  * which covers in-process vitest; this covers what runs outside one.
  *
@@ -59,7 +59,7 @@ function candidateFiles(): string[] {
 
 const relative = (file: string): string => path.relative(REPO, file).split(path.sep).join('/');
 
-describe('Spec 2041 — every test launcher keeps the Site Manager off', () => {
+describe('Spec 2041 — every test launcher keeps the Machine Manager off', () => {
   const launchers = candidateFiles().filter((file) => LAUNCHES_TOWER.test(fs.readFileSync(file, 'utf8')));
 
   it('finds the launchers (the scan is not vacuous)', () => {

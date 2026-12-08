@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (R8d): the clock the Site view's ages are computed against. It ticks every 30 s while
+ * Spec 2045 (R8d): the clock the Machine view's ages are computed against. It ticks every 30 s while
  * anything listens, so "12 min" becomes "13 min" without a read; between ticks `now()` holds still,
  * so a render that reads it twice gets the same time (React's `useSyncExternalStore` needs that).
  */

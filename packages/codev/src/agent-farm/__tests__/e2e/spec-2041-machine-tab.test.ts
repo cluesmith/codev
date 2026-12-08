@@ -6,7 +6,7 @@
  * Spec 2045 (plan phase 8), Issue #2060: the first tab is Overview, whose machine line (R1)
  * replaces Home's summary (Spec 2093: its load and memory are the Machine block's charts, so the line
  * keeps the disk, the version and the warnings); a tab remembered as `home` or `site` reads as Overview (R18); and
- * `/api/site` is read while one of the Site view's tabs (Overview, Decisions, Workspaces) or Machine is
+ * `/api/site` is read while one of the Machine view's tabs (Overview, Decisions, Workspaces) or Machine is
  * shown and the page is visible: at once when shown, then every 10 s.
  */
 
@@ -249,7 +249,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await expect(tab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
   });
 
-  test("the Site view's tabs and Machine read the machine at once when shown, then every 10 s; not while the browser tab or the tabs are hidden", async ({ page }) => {
+  test("the Machine view's tabs and Machine read the machine at once when shown, then every 10 s; not while the browser tab or the tabs are hidden", async ({ page }) => {
     await page.clock.install();
     const requests = recordRequests(page);
     await openTower(page);
@@ -281,13 +281,13 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await page.clock.runFor(10_000);
     await expect.poll(() => machineReads(requests)).toBe(7);
 
-    // Workspaces shown (a tab of the Site view, as Overview is): read at once, then on the same 10 s.
+    // Workspaces shown (a tab of the Machine view, as Overview is): read at once, then on the same 10 s.
     await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
     await expect.poll(() => machineReads(requests)).toBe(8);
     await page.clock.runFor(10_000);
     await expect.poll(() => machineReads(requests)).toBe(9);
 
-    // Moving among the Site view's tabs (one tab before Issue #2060) reads nothing; the poll goes on
+    // Moving among the Machine view's tabs (one tab before Issue #2060) reads nothing; the poll goes on
     // on its 10 s.
     await page.getByRole('tab', { name: /^Decisions\b/ }).click();
     await tab(page, 'Overview').click();
@@ -300,8 +300,8 @@ test.describe('Spec 2041 — the machine tabs', () => {
     // The window made narrow, the tabs still in view: they are looked at again, and read once.
     await page.setViewportSize({ width: 390, height: 844 });
     await expect.poll(() => machineReads(requests)).toBe(11);
-    // The narrow window showing the Site Manager hides the tabs: no reads; the tabs back, a read at once.
-    await page.getByRole('group', { name: 'Pane shown' }).getByRole('button', { name: 'Site Manager' }).click();
+    // The narrow window showing the Machine Manager hides the tabs: no reads; the tabs back, a read at once.
+    await page.getByRole('group', { name: 'Pane shown' }).getByRole('button', { name: 'Machine Manager' }).click();
     await page.clock.runFor(60_000);
     await settle();
     expect(machineReads(requests)).toBe(11);

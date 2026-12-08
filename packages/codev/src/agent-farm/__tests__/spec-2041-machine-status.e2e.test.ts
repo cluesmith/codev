@@ -2,7 +2,7 @@
  * Spec 2041 (plan phase 6, test 16 on a real Tower): `GET /api/site` on an isolated test Tower.
  *
  * - With the key: the contract fields; the agent-farm volume, told apart by its device id; the
- *   Codev version; the Site Manager's state; harness lines from the shared checks, run against
+ *   Codev version; the Machine Manager's state; harness lines from the shared checks, run against
  *   stub CLIs (`CODEV_TOWER_HARNESS_PATH`), never the machine's own.
  * - A harness check that runs to its 10 s timeout (a stub codex whose `login status` never
  *   answers) does not delay the route: it answers at once, with that harness not checked yet.
@@ -132,9 +132,9 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — GET /api/site on a 
     } finally {
       spy.mockRestore();
     }
-    expect(printed[0]).toBe(`Site (Codev ${version})`);
+    expect(printed[0]).toBe(`Machine (Codev ${version})`);
     expect(printed).toContain('Volumes');
-    expect(printed.at(-1)).toMatch(/^Site Manager: off/);
+    expect(printed.at(-1)).toMatch(/^Machine Manager: off/);
   });
 
   it('refuses a request without the key', async () => {

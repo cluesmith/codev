@@ -1,5 +1,5 @@
 /**
- * Spec 2045 Phase 8: what the Tower page hands the Site view (`codevMachineManagerPane.site.update`).
+ * Spec 2045 Phase 8: what the Tower page hands the Machine view (`codevMachineManagerPane.site.update`).
  * A machine reading that is not `/api/site`'s contract is taken as a failed read: the last good
  * reading stays and the machine line says why the latest failed, so a bad answer cannot throw
  * inside the view (the phase 5 review's carry-forward).
@@ -25,7 +25,7 @@ function machine(): MachineStatus {
 
 const READ_AT = '2026-12-02T12:00:00.000Z';
 
-describe('the Site view input store', () => {
+describe('the Machine view input store', () => {
   it('starts with nothing read, and merges what the page hands over', () => {
     const store = createMachineInputStore();
     expect(store.get()).toEqual(INITIAL_MACHINE_INPUT);
@@ -45,8 +45,8 @@ describe('the Site view input store', () => {
   });
 
   it.each([
-    ['a site with no volumes list', { machine: { ...machine(), volumes: null }, readAt: READ_AT }],
-    ['a site that is text', { machine: 'not a site', readAt: READ_AT }],
+    ['a machine with no volumes list', { machine: { ...machine(), volumes: null }, readAt: READ_AT }],
+    ['a machine that is text', { machine: 'not a machine', readAt: READ_AT }],
     ['a reading with no time', { machine: machine() }],
     ['a reading whose time is not a time', { machine: machine(), readAt: 'yesterday' }],
     ['a reading that is not an object', 'reading'],

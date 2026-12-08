@@ -1,5 +1,5 @@
 /**
- * Spec 2041 (plan phase 3): the Site Manager's configuration, role and environment.
+ * Spec 2041 (plan phase 3): the Machine Manager's configuration, role and environment.
  *
  * - Its command and harness come from the machine config only: `shell.siteManager` →
  *   `shell.architect` → the default, and `shell.siteManagerHarness` → `shell.architectHarness`
@@ -109,7 +109,7 @@ describe('command and harness fallback chains', () => {
 
 describe('machine config only', () => {
   beforeEach(() => {
-    // A project config and a workspace-local config that try to choose the Site Manager.
+    // A project config and a workspace-local config that try to choose the Machine Manager.
     const projectChoice = { shell: { siteManager: 'opencode', architect: 'opencode', siteManagerHarness: 'opencode' }, siteManager: { enabled: false } };
     writeJson(path.join(project, '.codev', 'config.json'), projectChoice);
     writeJson(path.join(project, '.codev', 'config.local.json'), projectChoice);
@@ -253,7 +253,7 @@ describe('its terminal environment', () => {
     }
   });
 
-  it('every other terminal Tower starts loses an inherited Site Manager identity', () => {
+  it('every other terminal Tower starts loses an inherited Machine Manager identity', () => {
     expect(sanitizeAgentEnv({ PATH: '/usr/bin', CODEV_SITE_MANAGER: '1' })).toEqual({ PATH: '/usr/bin' });
   });
 });

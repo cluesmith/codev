@@ -80,13 +80,13 @@ export function loadRolePrompt(config: RoleConfig, roleName: string): RolePrompt
   };
 }
 
-/** The Site Manager's role, by name (Spec 2041). */
+/** The Machine Manager's role, by name (Spec 2041). */
 export const MACHINE_MANAGER_ROLE = 'machine-manager';
 
 /**
- * Where the Site Manager's role prompt comes from (Spec 2041): the user's override at
+ * Where the Machine Manager's role prompt comes from (Spec 2041): the user's override at
  * `~/.codev/roles/machine-manager.md`, else the package skeleton. Two steps, and never a
- * workspace: the Site Manager belongs to none, so this is deliberately not
+ * workspace: the Machine Manager belongs to none, so this is deliberately not
  * `resolveCodevFile`, which would also look in `<root>/.codev/`, `<root>/codev/` and a
  * root-keyed cache.
  *

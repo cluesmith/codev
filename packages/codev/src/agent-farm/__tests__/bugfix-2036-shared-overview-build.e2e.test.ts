@@ -74,7 +74,7 @@ describe('#2036 shared overview builds end at an overview-changed broadcast', ()
         AF_TEST_DB: `test-${PORT}.db`,
         SHELLPER_SOCKET_DIR: socketDir,
         CODEV_AGENT_FARM_DIR: agentFarm,
-        // Spec 2041: a test Tower runs no Site Manager, so it never launches a real harness.
+        // Spec 2041: a test Tower runs no Machine Manager, so it never launches a real harness.
         CODEV_TOWER_SITE_MANAGER: 'off',
       },
     });

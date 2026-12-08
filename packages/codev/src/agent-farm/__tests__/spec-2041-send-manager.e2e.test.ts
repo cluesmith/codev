@@ -1,6 +1,6 @@
 /**
- * Spec 2041 (plan phase 5): mail to and from the Site Manager, end to end, on two built test
- * Towers on the stand-in relay (`helpers/two-towers.ts`): `mbp` runs the stub Site Manager,
+ * Spec 2041 (plan phase 5): mail to and from the Machine Manager, end to end, on two built test
+ * Towers on the stand-in relay (`helpers/two-towers.ts`): `mbp` runs the stub Machine Manager,
  * `devvm` runs none.
  *
  * Every send is the real `afx send` path: the CLI's own `send` command run in this process as
@@ -8,7 +8,7 @@
  * built `afx` always connects to 4100, the live Tower, and is never run here). Then Tower's
  * route, its resolvers, the mailbox and the render gate.
  *
- * The Site Manager is the stub harness launched under a command named `claude`, so the gate
+ * The Machine Manager is the stub harness launched under a command named `claude`, so the gate
  * reads its screen with claude's profile. Its screens (`machine-manager-stub-screens.mjs`) stand
  * in for a ready prompt and a folder-trust prompt; the test redraws the ready prompt before a
  * send that should be delivered, as the other e2e files draw a clean composer. `mbp`'s ready
@@ -16,16 +16,16 @@
  * after three.
  *
  * - Test 15a: the address book's machine-scope slot, and `afx workspace list`'s `manager` row
- *   apart from the workspace rows, for an architect and for the Site Manager itself.
+ *   apart from the workspace rows, for an architect and for the Machine Manager itself.
  * - Test 12: `afx send manager` from an architect, a builder and a shell in no workspace is
  *   delivered onto its clean prompt; held `busy` while its prompt is occupied and drained once
  *   it clears; held `no-live-pty` while it is stopped and drained after it starts again.
  * - Test 14: `afx://devvm/manager` is refused as not deliverable; `afx://mbp/manager` is
- *   delivered locally; the Site Manager sending to another Tower is refused.
- * - Test 13: from the Site Manager, `live:architect` is delivered with the Site Manager's header
+ *   delivered locally; the Machine Manager sending to another Tower is refused.
+ * - Test 13: from the Machine Manager, `live:architect` is delivered with the Machine Manager's header
  *   and the `afx send manager` reply line; bare `architect`, a bare id and `--all` are refused
  *   with "name the workspace".
- * - Test 4c and 15: mail to a Site Manager that is not ready is held `busy`, and the sender is
+ * - Test 4c and 15: mail to a Machine Manager that is not ready is held `busy`, and the sender is
  *   told it is not ready, beside the hold and in the held-mail notice; `afx inbox` in its
  *   terminal lists only its own mail; answered, the mail drains and the notice is cleared.
  *
@@ -113,7 +113,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
   }
 
   async function stateIs(name: MachineManagerState['state'], timeoutMs = 20_000): Promise<MachineManagerState> {
-    await until(async () => (await smState()).state === name, `the Site Manager to be ${name}`, timeoutMs);
+    await until(async () => (await smState()).state === name, `the Machine Manager to be ${name}`, timeoutMs);
     return smState();
   }
 
@@ -142,7 +142,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
 
     // The mailbox escalation is read once, when Tower starts its drainer: one second here, so
     // the held-mail notice (three escalation periods) comes after three. A restart reads it,
-    // and reconnects the Site Manager.
+    // and reconnects the Machine Manager.
     fs.mkdirSync(path.join(a.home, '.codev'), { recursive: true });
     fs.writeFileSync(path.join(a.home, '.codev', 'config.json'), JSON.stringify({ mailbox: { escalationSeconds: 1 } }));
     await a.stop();
@@ -150,7 +150,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     await a.waitForTunnel();
 
     bootScreen('ready');
-    await until(() => fs.existsSync(path.join(smHome, 'stub-runs.jsonl')), 'the stub Site Manager to run');
+    await until(() => fs.existsSync(path.join(smHome, 'stub-runs.jsonl')), 'the stub Machine Manager to run');
     await draw('ready');
     await stateIs('running');
 
@@ -198,7 +198,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     const run = await runCli(a, architect, () => workspaceList({}));
     expect(run.exitCode, printed(run)).toBeNull();
     const lines = run.stdout;
-    const heading = lines.indexOf('Site Manager (this Tower, in no workspace)');
+    const heading = lines.indexOf('Machine Manager (this Tower, in no workspace)');
     expect(heading, lines.join('\n')).toBeGreaterThan(0);
     expect(lines[heading + 1]).toMatch(/^ {2}manager {4}live$/);
     // Every workspace block comes before it.
@@ -208,7 +208,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     expect(lines.join('\n')).not.toContain(smHome);
   });
 
-  it('test 15a: the Site Manager\'s own listing names every agent by its workspace', async () => {
+  it('test 15a: the Machine Manager\'s own listing names every agent by its workspace', async () => {
     const run = await runCli(a, siteManager, () => workspaceList({ json: true }));
     expect(run.exitCode, printed(run)).toBeNull();
     const book = JSON.parse(run.stdout.join('')) as AddressBookResponse;
@@ -237,7 +237,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
       expect(mailWithBody(body)).toMatchObject({ workspace_path: null, to_agent: 'manager' });
     }
 
-    // Each names its sender by full address, with a reply that works from the Site Manager's
+    // Each names its sender by full address, with a reply that works from the Machine Manager's
     // terminal; a shell in no workspace has no address, and gets an architect header with none.
     const fromArchitect = mailWithBody('From the codev architect').formatted_message;
     expect(fromArchitect).toContain('codev:architect:main');
@@ -267,31 +267,31 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
   // -------------------------------------------------------------------------
 
   it('test 14: another Tower\'s manager is refused; this Tower\'s, named in full, is delivered here', async () => {
-    const refused = await sendAs(architect, 'afx://devvm/manager', 'To devvm\'s Site Manager');
+    const refused = await sendAs(architect, 'afx://devvm/manager', 'To devvm\'s Machine Manager');
     expect(refused.exitCode).toBe(1);
     expect(printed(refused)).toContain('cannot be reached from another Tower yet');
-    expect(mail().some((row) => row.body === 'To devvm\'s Site Manager')).toBe(false);
+    expect(mail().some((row) => row.body === 'To devvm\'s Machine Manager')).toBe(false);
 
     await draw('ready');
-    const body = 'To my own Site Manager, the long way';
+    const body = 'To my own Machine Manager, the long way';
     const local = await sendAs(architect, 'afx://mbp/manager', body);
     expect(local.exitCode, printed(local)).toBeNull();
     await until(() => mailWithBody(body).status === 'delivered', 'the local send to be delivered');
     expect(mailWithBody(body)).toMatchObject({ workspace_path: null, to_agent: 'manager' });
   });
 
-  it('test 14: the Site Manager sending to another Tower is refused, with nothing stored', async () => {
-    const run = await sendAs(siteManager, 'afx://devvm/codev:architect', 'From the Site Manager to devvm');
+  it('test 14: the Machine Manager sending to another Tower is refused, with nothing stored', async () => {
+    const run = await sendAs(siteManager, 'afx://devvm/codev:architect', 'From the Machine Manager to devvm');
     expect(run.exitCode).toBe(1);
-    expect(printed(run)).toContain('The Site Manager sends to agents on this Tower only');
+    expect(printed(run)).toContain('The Machine Manager sends to agents on this Tower only');
     expect(a.readDb((db) => db.prepare('SELECT COUNT(*) AS n FROM peer_outbox').get())).toEqual({ n: 0 });
   });
 
   // -------------------------------------------------------------------------
-  // Test 13: from the Site Manager
+  // Test 13: from the Machine Manager
   // -------------------------------------------------------------------------
 
-  it('test 13: from the Site Manager, a workspace-qualified send is delivered with its header and reply line', async () => {
+  it('test 13: from the Machine Manager, a workspace-qualified send is delivered with its header and reply line', async () => {
     const state = await a.json<{ architects: Array<{ name: string; terminalId?: string }> }>(
       'GET',
       `/workspace/${encodeWorkspacePath(liveA)}/api/state`,
@@ -309,17 +309,17 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     const body = 'The Tower is healthy';
     const run = await sendAs(siteManager, 'live:architect', body);
     expect(run.exitCode, printed(run)).toBeNull();
-    await until(() => mailWithBody(body).status === 'delivered', 'the Site Manager\'s message to be delivered');
+    await until(() => mailWithBody(body).status === 'delivered', 'the Machine Manager\'s message to be delivered');
     const row = mailWithBody(body);
     expect(row).toMatchObject({ workspace_path: liveA, to_agent: 'main', from_agent: 'manager', from_workspace: null });
     const frame = row.formatted_message.split('\n');
     expect(frame).toHaveLength(3);
-    expect(frame[0]).toMatch(/^### \[SITE MANAGER MESSAGE → main \| .+\] ###$/);
+    expect(frame[0]).toMatch(/^### \[MACHINE MANAGER MESSAGE → main \| .+\] ###$/);
     expect(frame[1]).toBe(body);
     expect(frame[2]).toMatch(/ {2}\(reply: afx send manager "…"\)$/);
   });
 
-  it('test 13: bare `architect`, a bare id and `--all` from the Site Manager are refused: name the workspace', async () => {
+  it('test 13: bare `architect`, a bare id and `--all` from the Machine Manager are refused: name the workspace', async () => {
     for (const to of ['architect', BUILDER]) {
       const run = await sendAs(siteManager, to, `Unqualified, to ${to}`);
       expect(run.exitCode, to).toBe(1);
@@ -335,7 +335,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
   // Tests 4c and 15: not ready
   // -------------------------------------------------------------------------
 
-  it('test 4c and 15: mail to a Site Manager that is not ready is held, its sender told so beside the hold and in the notice', async () => {
+  it('test 4c and 15: mail to a Machine Manager that is not ready is held, its sender told so beside the hold and in the notice', async () => {
     bootScreen('trust');
     await a.json('POST', '/api/site-manager/restart');
     const notReady = await stateIs('not-ready', GRACE_MS + 20_000);
@@ -345,7 +345,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     const run = await sendAs(architect, 'manager', body);
     expect(run.exitCode, printed(run)).toBeNull();
     expect(printed(run)).toContain('Message held for manager (busy');
-    expect(printed(run)).toContain('The Site Manager is not ready');
+    expect(printed(run)).toContain('The Machine Manager is not ready');
     const held = mailWithBody(body);
     expect(held).toMatchObject({ status: 'held', reason: 'busy', workspace_path: null });
 
@@ -353,8 +353,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     const notice = (): MailRow | undefined =>
       mail().find((row) => row.supersede_key === `${NOTICE_PREFIX}main` && row.workspace_path === wsA);
     await until(() => notice() !== undefined, 'the held-mail notice to its sender', 30_000);
-    expect(notice()!.body).toContain('Your mail to the Site Manager (manager) is held');
-    expect(notice()!.body).toContain('The Site Manager is not ready');
+    expect(notice()!.body).toContain('Your mail to the Machine Manager (manager) is held');
+    expect(notice()!.body).toContain('The Machine Manager is not ready');
     expect(notice()!.to_agent).toBe('main');
 
     // Test 15: `afx inbox` in its terminal lists only its own mail: the held row for it, and
@@ -388,7 +388,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     const run = await sendAs(builder, 'manager', body);
     expect(run.exitCode, printed(run)).toBeNull();
     expect(printed(run)).toContain('Message held for manager (no-live-pty');
-    expect(printed(run)).toContain('The Site Manager is stopped');
+    expect(printed(run)).toContain('The Machine Manager is stopped');
     expect(mailWithBody(body)).toMatchObject({ status: 'held', reason: 'no-live-pty', workspace_path: null });
 
     bootScreen('ready');

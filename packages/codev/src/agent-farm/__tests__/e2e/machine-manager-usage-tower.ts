@@ -1,5 +1,5 @@
 /**
- * The Site Manager page suites' third Tower (Spec 2093, plan phase 3): one whose usage read finds
+ * The Machine Manager page suites' third Tower (Spec 2093, plan phase 3): one whose usage read finds
  * made-up quota, so a test sees the Overview's Harnesses block filled, on a real Tower.
  *
  * - It runs on TOWER_TEST_PORT + 2, in directories of its own inside the run folder, as the
@@ -83,7 +83,7 @@ export function usageTower(runDirs: PeersDirs, mainPort: number): UsageTower {
   const stubPort = mainPort + 3;
   for (const p of [port, stubPort]) {
     if (p > 65535 || p === LIVE_TOWER_PORT) {
-      throw new Error(`The Site Manager suites' usage Tower and its stub run on TOWER_TEST_PORT + 2 and + 3, which may not be ${p}`);
+      throw new Error(`The Machine Manager suites' usage Tower and its stub run on TOWER_TEST_PORT + 2 and + 3, which may not be ${p}`);
     }
   }
   const root = path.join(path.dirname(runDirs.agentFarm), 'usage-tower');

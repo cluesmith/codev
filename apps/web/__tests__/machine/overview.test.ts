@@ -241,9 +241,9 @@ describe('Spec 2093 R3: the Overview, Workspaces block', () => {
   });
 
   it('a read that failed says so: never as an empty table', () => {
-    expect(overviewWorkspaces(null, null, time, NO_USAGE).note).toEqual({ text: "Reading the site's agents…", alert: false });
+    expect(overviewWorkspaces(null, null, time, NO_USAGE).note).toEqual({ text: "Reading the machine's agents…", alert: false });
     const first = overviewWorkspaces(null, { kind: 'first-failed', reason: 'Tower answered 500' }, time, NO_USAGE);
-    expect(first).toMatchObject({ rows: [], noneRunning: false, note: { text: "Could not read the site's agents: Tower answered 500", alert: true } });
+    expect(first).toMatchObject({ rows: [], noneRunning: false, note: { text: "Could not read the machine's agents: Tower answered 500", alert: true } });
     const stale = overviewWorkspaces(tree(), { kind: 'stale', readAt: NOW - DAY, reason: 'timed out' }, time, NO_USAGE);
     expect(stale.rows).toHaveLength(3);
     expect(stale.note).toEqual({ text: `As read at t${NOW - DAY}; the latest read failed: timed out`, alert: false });

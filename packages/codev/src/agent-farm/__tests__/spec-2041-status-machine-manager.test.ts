@@ -1,5 +1,5 @@
 /**
- * Spec 2041 (plan phase 4): `afx status` shows the Site Manager under the Tower, with its
+ * Spec 2041 (plan phase 4): `afx status` shows the Machine Manager under the Tower, with its
  * reason; for *not ready* the reason carries the remedy, `afx manager attach`. `--json` carries
  * its state as `siteManager`, null when Tower is down or predates it.
  *
@@ -61,15 +61,15 @@ function siteManager(overrides: Partial<MachineManagerState>): MachineManagerSta
   };
 }
 
-/** The Site Manager line and the line after it, as `afx status` printed them. */
+/** The Machine Manager line and the line after it, as `afx status` printed them. */
 async function machineManagerLines(): Promise<{ line: string | null; reason: string | null }> {
   await status({});
-  const call = kv.mock.calls.find(([key]) => key === '  Site Manager');
+  const call = kv.mock.calls.find(([key]) => key === '  Machine Manager');
   const reasonCall = info.mock.calls.find(([text]) => String(text).startsWith('    '));
   return { line: call ? plain(call[1]) : null, reason: reasonCall ? String(reasonCall[0]).trim() : null };
 }
 
-describe('Spec 2041 — `afx status` shows the Site Manager under the Tower', () => {
+describe('Spec 2041 — `afx status` shows the Machine Manager under the Tower', () => {
   let logSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
@@ -110,7 +110,7 @@ describe('Spec 2041 — `afx status` shows the Site Manager under the Tower', ()
     expect(await machineManagerLines()).toEqual({ line: 'off', reason });
   });
 
-  it('a Tower from before the Site Manager: no line', async () => {
+  it('a Tower from before the Machine Manager: no line', async () => {
     mockGetMachineManager.mockResolvedValue({ ok: false, error: 'Tower answered 404', unknownRoute: true });
     expect(await machineManagerLines()).toEqual({ line: null, reason: null });
   });

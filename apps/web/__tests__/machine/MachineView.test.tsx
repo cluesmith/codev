@@ -1,5 +1,5 @@
 /**
- * Spec 2045 Phase 6, Issue #2060, Spec 2093: the Site view put together, and the pane API's `site`
+ * Spec 2045 Phase 6, Issue #2060, Spec 2093: the Machine view put together, and the pane API's `machine`
  * methods.
  *
  * - Overview in the view's own element; Decisions, and Workspaces with the footer (R17), in the page's
@@ -17,7 +17,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within, waitFor } from '@testing-library/react';
 import type { MachineAgentsReport, MachineStatus, MachineUsageReport } from '@cluesmith/codev-types';
-// The pane API also holds the Site Manager's pane, whose terminal (xterm) needs a canvas jsdom lacks.
+// The pane API also holds the Machine Manager's pane, whose terminal (xterm) needs a canvas jsdom lacks.
 vi.mock('../../src/components/Terminal.js', () => ({ Terminal: () => null }));
 
 import { MachineView } from '../../src/machine/MachineView.js';
@@ -161,7 +161,7 @@ function machineReads(): ReturnType<typeof fakeReads> {
   });
 }
 
-describe('Issue #2060: the Site view across the Overview, Decisions and Workspaces tabs', () => {
+describe('Issue #2060: the Machine view across the Overview, Decisions and Workspaces tabs', () => {
   it('draws Overview in its own element, and Decisions and Workspaces (with the footer) into the page\'s panels', () => {
     const reads = fakeReads({
       agents: { data: agentsReport([workspace('alpha')]), readAt: NOW, failure: null },
@@ -180,7 +180,7 @@ describe('Issue #2060: the Site view across the Overview, Decisions and Workspac
     expect(order).toEqual(['codev-machine-workspaces', 'codev-machine-footer']);
     expect(within(panels.workspaces).getByRole('treegrid', { name: 'Workspaces' })).toBeInTheDocument();
     expect(within(panels.workspaces).getByRole('list', { name: 'States' })).toHaveTextContent('WorkingAskingIdleStopped');
-    expect(within(panels.workspaces).getByText('To restart or remove a workspace, ask the Site Manager on the left.')).toBeInTheDocument();
+    expect(within(panels.workspaces).getByText('To restart or remove a workspace, ask the Machine Manager on the left.')).toBeInTheDocument();
   });
 
   it('starts its reads on mounting, runs the decisions read on Overview and Decisions only, the usage read on Overview only, and stops on unmounting', () => {
@@ -672,7 +672,7 @@ describe('Issue #2061: Add and Stop on the Workspaces tab, settled by what the a
       host.startWorkspace.mockResolvedValue({ success: true, workspacePath: '/Users/dev/fresh' } as WorkspaceLaunch);
       await add(panels.workspaces, '/Users/dev/fresh');
       await waitFor(() => expect(within(panels.workspaces).queryByRole('form')).toBeNull());
-      // Typing in the Site Manager's terminal when the read shows the workspace running.
+      // Typing in the Machine Manager's terminal when the read shows the workspace running.
       act(() => { elsewhere.focus(); });
       act(() => { reads.set({ agents: agents([workspace('alpha'), workspace('fresh', { builders: [builder('air-1')] }), workspace('gamma', { running: false })]) }); });
       await waitFor(() => expect(row(panels.workspaces, /^fresh/)).toHaveAttribute('aria-expanded', 'true'));
@@ -748,7 +748,7 @@ describe('Spec 2045 Phase 6: codevMachineManagerPane.site', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
 
-  it('is part of the one global the bundle adds, beside the Site Manager pane\'s mount and update', () => {
+  it('is part of the one global the bundle adds, beside the Machine Manager pane\'s mount and update', () => {
     const api = createMachineManagerPaneApi();
     expect(Object.keys(api).sort()).toEqual(['machine', 'mount', 'update']);
     expect(Object.keys(api.machine).sort()).toEqual(['mount', 'nudge', 'unmount', 'update']);

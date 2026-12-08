@@ -232,12 +232,12 @@ const __dirname = path.dirname(__filename);
 // #1645: the gh reset probe is enabled here, in Tower, and nowhere else.
 const overviewCache = new OverviewCache({ probe: probeGhGraphqlRateLimit });
 
-// Spec 2045: the site's agents read, built from the overview's functions and its cache's held
+// Spec 2045: the machine's agents read, built from the overview's functions and its cache's held
 // forge facts, and shared across callers as the overview's builds are.
 const machineAgentsRead = new SharedMachineAgentsRead(towerMachineAgentsSources(overviewCache));
 
 /**
- * Forget the builds shared across requests: the overview's (Issue #2036) and the site's agents
+ * Forget the builds shared across requests: the overview's (Issue #2036) and the machine's agents
  * read (Spec 2045). Tower calls this on every SSE broadcast, so the refetch the broadcast triggers
  * in each window builds from state after the change instead of reusing a build from before it.
  */
@@ -297,18 +297,18 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/terminals':  (req, res, _url, ctx) => handleTerminalCreate(req, res, ctx),
   'GET /api/terminals':   (_req, res) => handleTerminalList(res),
   'GET /api/status':      (req, res) => handleStatus(req, res),
-  // Spec 2041: the Site Manager's state and controls. Not tunnel-blocked on purpose: the
+  // Spec 2041: the Machine Manager's state and controls. Not tunnel-blocked on purpose: the
   // landing page's Start, Stop and Restart work through Codev Cloud's proxy, as launch does.
   'GET /api/site-manager': (_req, res) => handleMachineManagerState(res),
   'POST /api/site-manager/start':   (_req, res) => handleMachineManagerAction(res, 'start'),
   'POST /api/site-manager/stop':    (_req, res) => handleMachineManagerAction(res, 'stop'),
   'POST /api/site-manager/restart': (_req, res) => handleMachineManagerAction(res, 'restart'),
-  // Spec 2041: how the machine stands (site status), behind the key like every non-public route.
+  // Spec 2041: how the machine stands (machine status), behind the key like every non-public route.
   'GET /api/site':        (_req, res, _url, ctx) => handleMachineStatus(res, ctx),
-  // Spec 2045: every running workspace's open decisions, for the landing page's Site view. Machine
+  // Spec 2045: every running workspace's open decisions, for the landing page's Machine view. Machine
   // scope and behind the key, like `/api/site`.
   'GET /api/site/decisions': (_req, res) => handleMachineDecisions(res),
-  // Spec 2045: every known workspace's architects and builders, for the Site view's tree. Machine
+  // Spec 2045: every known workspace's architects and builders, for the Machine view's tree. Machine
   // scope and behind the key, like `/api/site`.
   'GET /api/site/agents': (req, res) => handleMachineAgents(req, res),
   // Spec 2093: the machine's load over 24 h and the owner's usage, for the Overview. Machine scope
@@ -644,7 +644,7 @@ export async function handleRequest(
       return handleInboxShow(req, res, inboxShowMatch);
     }
 
-    // The Site Manager pane's two built files (Spec 2041), and nothing else under /pane/.
+    // The Machine Manager pane's two built files (Spec 2041), and nothing else under /pane/.
     if (url.pathname.startsWith(PANE_ROUTE_PREFIX)) {
       return handlePaneRoute(req, res, url, ctx);
     }
@@ -685,7 +685,7 @@ function paneAssetsFor(ctx: RouteContext): PaneAssets {
 }
 
 /**
- * `GET /pane/<name>` (Spec 2041): the Site Manager pane's script or stylesheet, built into
+ * `GET /pane/<name>` (Spec 2041): the Machine Manager pane's script or stylesheet, built into
  * `dashboard-dist/pane/` beside the dashboard. Only the names in `PANE_FILES` are served, so no
  * part of a request's path reaches the filesystem; anything else is 404, as is a pane that was
  * never built (a source checkout without a dashboard build), which the landing page reports.
@@ -774,7 +774,7 @@ async function computeFleetHealthFields(
   try {
     const census = await listProcessCensus();
 
-    // The same fleet figure site status reports (Spec 2041), from one shared definition.
+    // The same fleet figure machine status reports (Spec 2041), from one shared definition.
     const { shellperPids: inScopePids, fleetRssKb } = fleetMemory(
       census,
       (cmdline) => isTowerShellper(cmdline, shellperManager.socketDir),
@@ -1401,7 +1401,7 @@ async function handleTerminalCreate(
     const roleId = typeof body.roleId === 'string' ? body.roleId : null;
     const requestPersistence = body.persistent === true;
 
-    // Spec 2041: `manager` is the Site Manager's word, never a builder's or a shell's id.
+    // Spec 2041: `manager` is the Machine Manager's word, never a builder's or a shell's id.
     const reservedId = termType && roleId !== null ? agentIdReservationError(roleId) : null;
     if (reservedId) {
       sendJson(res, 400, { error: 'INVALID_PARAMS', message: reservedId });
@@ -1526,7 +1526,7 @@ async function handleTerminalCreate(
 
 function handleTerminalList(res: http.ServerResponse): void {
   const manager = getTerminalManager();
-  // Spec 2041: the Site Manager's terminal belongs to no workspace, so it is not listed with
+  // Spec 2041: the Machine Manager's terminal belongs to no workspace, so it is not listed with
   // the workspace terminals.
   const terminals = manager.listSessions().filter((session) => !isMachineManagerTerminal(session.id));
   res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -1750,7 +1750,7 @@ async function handleStatus(req: http.IncomingMessage, res: http.ServerResponse)
 }
 
 /**
- * `GET /api/site` (Spec 2041): site status, the shared `MachineStatus`. Quick reads only: the harness
+ * `GET /api/site` (Spec 2041): machine status, the shared `MachineStatus`. Quick reads only: the harness
  * lines come from the background refresher's last run, never a check started here.
  */
 async function handleMachineStatus(res: http.ServerResponse, ctx: RouteContext): Promise<void> {
@@ -1792,7 +1792,7 @@ function handleMachineUsage(res: http.ServerResponse, ctx: RouteContext): void {
   res.end(JSON.stringify(report));
 }
 
-/** `GET /api/site-manager` (Spec 2041): the Site Manager's state, the shared `MachineManagerState`. */
+/** `GET /api/site-manager` (Spec 2041): the Machine Manager's state, the shared `MachineManagerState`. */
 function handleMachineManagerState(res: http.ServerResponse): void {
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(getMachineManagerStatus()));
@@ -1843,7 +1843,7 @@ async function handleOverview(res: http.ServerResponse, url: URL, workspaceOverr
 
   // The live facts (each builder's `lastDataAt` and served `agentState`, and the
   // live architects, main-first, for the VSCode Agents tree's architect tier and
-  // attribution badge): the same code the dashboard-state handler and the site's
+  // attribution badge): the same code the dashboard-state handler and the machine's
   // agents read run (`live-agents.ts`).
   data.architects = applyLiveAgentFacts(data.builders, entry, getTerminalManager(), workspaceRoot).architects;
 
@@ -2296,7 +2296,7 @@ function sendResolveError(res: http.ServerResponse, err: ResolveError): void {
  * everything else under its resolved agent id.
  */
 function liveTargetIdentity(result: ResolveResult | MachineManagerResolveResult): { toAgent: string; isArchitectTarget: boolean } {
-  // The Site Manager (Spec 2041) is no architect, and is addressed by its one word.
+  // The Machine Manager (Spec 2041) is no architect, and is addressed by its one word.
   if (result.workspacePath === null) return { toAgent: result.agent, isArchitectTarget: false };
   const archName = architectNameForTerminal(result.workspacePath, result.terminalId);
   return { toAgent: archName ?? result.agent, isArchitectTarget: archName !== null };
@@ -2354,7 +2354,7 @@ function formatMessageForTarget(
   const { agent: toAgent, isArchitect: isArchitectTarget } = recipient;
   const from = sender.id;
 
-  // Spec 2041: a message from the Site Manager says so, with the reply that reaches it from
+  // Spec 2041: a message from the Machine Manager says so, with the reply that reaches it from
   // anywhere on this Tower. It belongs to no workspace, so it sends with none.
   if (from !== undefined && sender.workspace === UNKNOWN_SENDER_WORKSPACE && isMachineManagerSender({ id: from })) {
     return formatMachineManagerMessage(toAgent, message, raw);
@@ -2365,9 +2365,9 @@ function formatMessageForTarget(
     if (origin !== null) return formatCrossWorkspaceMessage(origin, toAgent, isArchitectTarget, message);
   }
 
-  // Spec 2041: to the Site Manager from a sender with no address to give (none in a workspace,
+  // Spec 2041: to the Machine Manager from a sender with no address to give (none in a workspace,
   // or not an agent): its header names the sender as it can, and carries no reply line, since
-  // the Site Manager writes only workspace-qualified addresses and this sender has none.
+  // the Machine Manager writes only workspace-qualified addresses and this sender has none.
   if (recipient.workspacePath === null) {
     if (raw) return message;
     // A plain shell sends as `architect` (or `architect:<name>`), and its header says so.
@@ -2545,7 +2545,7 @@ function holdAndRespond(
 }
 
 /**
- * Spec 2041 (R1): beside a hold on mail to the Site Manager, why it cannot take mail now, in
+ * Spec 2041 (R1): beside a hold on mail to the Machine Manager, why it cannot take mail now, in
  * words for a person: not ready (waiting on a prompt in its terminal), starting, stopped or
  * failed. Additive and present only then; the hold's reason is unchanged.
  */
@@ -2557,7 +2557,7 @@ function recipientNoteFor(scope: MailScope): { recipientNote?: string } {
 }
 
 /**
- * The sender's workspace as a mailbox row records it: the Site Manager's own sends record
+ * The sender's workspace as a mailbox row records it: the Machine Manager's own sends record
  * none, since it belongs to none (Spec 2041); every other sender's is as given.
  */
 function storedSenderWorkspace(sender: SenderContext, senderWorkspace: string): string | null {
@@ -2644,7 +2644,7 @@ function handleDelayedSend(
   const notBefore = now + deliverAfter * 1000;
 
   // Resolve to a canonical AGENT — live first, then registry (known agent, no live PTY yet).
-  // The scope is null for the Site Manager (Spec 2041).
+  // The scope is null for the Machine Manager (Spec 2041).
   let workspacePath: MailScope;
   let toAgent: string;
   let isArchitectTarget: boolean;
@@ -3345,8 +3345,8 @@ async function handleSend(
 export function handleInboxList(res: http.ServerResponse, url: URL, workspaceOverride?: string): void {
   const scoped = workspaceOverride !== undefined;
   const rawWorkspace = workspaceOverride ?? url.searchParams.get('workspace');
-  // Spec 2041: `?scope=machine` lists the machine-scope mail, the Site Manager's, which no
-  // workspace holds; `afx inbox` asks for it from the Site Manager's terminal. Only on the
+  // Spec 2041: `?scope=machine` lists the machine-scope mail, the Machine Manager's, which no
+  // workspace holds; `afx inbox` asks for it from the Machine Manager's terminal. Only on the
   // Tower-level route, never beside a workspace: a scoped call keeps to its workspace.
   const machineScope = !scoped && url.searchParams.get('scope') === 'machine';
   if (machineScope && rawWorkspace) {

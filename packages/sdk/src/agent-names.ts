@@ -10,13 +10,13 @@ import { MACHINE_MANAGER_ADDRESS, isReservedAgentId } from './address.js';
 
 /**
  * Why `id` cannot be a builder's or a shell's id, or null when it can (Spec 2041). `manager`
- * alone addresses the Site Manager, so an agent with that id could be reached only with its
+ * alone addresses the Machine Manager, so an agent with that id could be reached only with its
  * workspace in front. Ids are generated and none is it; this is the check for anything that
  * names one.
  */
 export function agentIdReservationError(id: string): string | null {
   if (!isReservedAgentId(id)) return null;
-  return `'${MACHINE_MANAGER_ADDRESS}' cannot be a builder or shell id: it is reserved for the Site Manager.`;
+  return `'${MACHINE_MANAGER_ADDRESS}' cannot be a builder or shell id: it is reserved for the Machine Manager.`;
 }
 
 /**

@@ -1,6 +1,6 @@
 /**
  * Issue #2060, Spec 2093 R2: the noun the Tower page shows for a workspace is one constant in the
- * Site view (`machineNoun.ts`) and its twin in the page (`MACHINE_NOUN` in tower.html, for the tab's
+ * Machine view (`machineNoun.ts`) and its twin in the page (`MACHINE_NOUN` in tower.html, for the tab's
  * label, the Machine tab and the escape hatch). The owner's ruling (Spec 2093): it is "workspace",
  * never "team". This holds the two together, and fails if either says "team".
  */

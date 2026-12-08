@@ -14,7 +14,7 @@
  *
  * Issue #2061: the header's Add opens a form in place for a directory to launch; each running
  * workspace's row has a Stop, which asks in the row first and is settled by what the next agents
- * read shows (`MachineView.tsx`). Restart and Remove stay with the Site Manager.
+ * read shows (`MachineView.tsx`). Restart and Remove stay with the Machine Manager.
  */
 
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -383,7 +383,7 @@ function AddForm({ onAdd, onClose }: { onAdd: (path: string) => Promise<void>; o
         <Button className="codev-machine-button" isDisabled={pending} onPress={onClose}>Cancel</Button>
       </div>
       <p id={adoptId} className="codev-machine-add__hint">A directory without codev/ is adopted: Codev's files are added to it.</p>
-      <p id={cloneId} className="codev-machine-add__hint">To clone a repository first, ask the Site Manager.</p>
+      <p id={cloneId} className="codev-machine-add__hint">To clone a repository first, ask the Machine Manager.</p>
       {error && <p id={errorId} className="codev-machine-row__error" role="alert">{error}</p>}
     </form>
   );
@@ -433,7 +433,7 @@ interface Landing {
 /**
  * Whether a landing that follows a later answer may take the focus: only when the focus is nowhere,
  * or on this section's own buttons and rows, where the act left it. Not from a text field (the
- * filter, the Add form) or from elsewhere on the page (the Site Manager's terminal).
+ * filter, the Add form) or from elsewhere on the page (the Machine Manager's terminal).
  */
 function focusIsFree(section: HTMLElement): boolean {
   const active = section.ownerDocument.activeElement;
@@ -691,11 +691,11 @@ export function MachineTreeSection({
       {problemText && (
         <p className="codev-machine-note" role={firstReadFailed ? 'alert' : 'status'}>{problemText}</p>
       )}
-      {shown === null && !problemText && showReading && <p className="codev-machine-note">Reading the site's agents…</p>}
+      {shown === null && !problemText && showReading && <p className="codev-machine-note">Reading the machine's agents…</p>}
       {nothingMatches && <p className="codev-machine-empty" role="status">Nothing matches “{query.trim()}”.</p>}
       {nothingRunning && (
         <p className="codev-machine-empty">
-          No {MACHINE_NOUN.one} is running. To start one, use Add above or ask the Site Manager on the left
+          No {MACHINE_NOUN.one} is running. To start one, use Add above or ask the Machine Manager on the left
           {shown.stopped.count > 0 ? ', or use its Start button below.' : '.'}
         </p>
       )}

@@ -500,7 +500,7 @@ async function runIsolatedTower(afx, { restart = false } = {}) {
   const port = String(await freePort());
   // SHELLPER_SOCKET_DIR too: the boot-time orphan sweep is scoped by socket dir, so a shared
   // ~/.codev/run would let this empty-DB Tower treat a live install's shellpers as orphans.
-  // Spec 2041: a test Tower never starts a real-harness Site Manager.
+  // Spec 2041: a test Tower never starts a real-harness Machine Manager.
   const env = { ...process.env, CODEV_AGENT_FARM_DIR: stateDir, SHELLPER_SOCKET_DIR: path.join(stateDir, 'run'), CODEV_TOWER_SITE_MANAGER: 'off' };
   const logFile = path.join(stateDir, 'tower.log');
   const readLog = () => {

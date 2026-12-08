@@ -238,8 +238,8 @@ beforeEach(guardAgentFarmDir);
 // (`CODEV_BUILDER_WORKTREE`, Issue #1783), which would override every cwd the
 // identity tests set up. Tests that exercise it set it themselves.
 delete process.env[BUILDER_WORKTREE_ENV];
-// The Site Manager's identity variable (Spec 2041), for the same reason: a suite run from its
-// terminal would otherwise be the Site Manager wherever a test puts it.
+// The Machine Manager's identity variable (Spec 2041), for the same reason: a suite run from its
+// terminal would otherwise be the Machine Manager wherever a test puts it.
 delete process.env[MACHINE_MANAGER_ENV];
 // The same session also exports its shellper marker and Tower port (#1922). With the
 // marker set, `afx tower start` on Windows takes the CIM branch, which no `spawn` mock

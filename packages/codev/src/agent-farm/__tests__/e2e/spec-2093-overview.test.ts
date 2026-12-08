@@ -2,7 +2,7 @@
  * Spec 2093 (plan phase 1): the Tower page says "Workspaces" (R2), and its Overview's blocks are in
  * the owner's order (R0: Machine, Decisions, Harnesses, Workspaces), with the Workspaces block a
  * table whose rows land on their workspace's row of the Workspaces tab (R3). Runs only through
- * `playwright.machine-manager.config.ts`: a fresh Tower on a throwaway port, running the stub Site
+ * `playwright.machine-manager.config.ts`: a fresh Tower on a throwaway port, running the stub Machine
  * Manager and stub architects, with scratch workspaces made here.
  *
  * Plan phase 3 (R7, R8): the Harnesses block, on the config's usage Tower

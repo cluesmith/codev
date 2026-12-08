@@ -93,7 +93,7 @@ describe('configuredHarnessIn', () => {
     expect(configuredHarnessIn({}, 'builder')).toBeNull();
   });
 
-  it("the Site Manager's falls back to the architect's, as its launch does", () => {
+  it("the Machine Manager's falls back to the architect's, as its launch does", () => {
     expect(configuredHarnessIn({ shell: { architectHarness: 'codex' } }, 'site-manager')).toBe('codex');
     expect(configuredHarnessIn({ shell: { architectHarness: 'codex', siteManagerHarness: 'claude' } }, 'site-manager')).toBe('claude');
   });
@@ -139,8 +139,8 @@ describe('heldMailNotice: the one line at start', () => {
     expect(scriptHarness).toHaveBeenCalledTimes(1);
   });
 
-  it("points the Site Manager at the machine config", () => {
-    expect(heldMailNotice('site-manager', 'the Site Manager', sources()))
+  it("points the Machine Manager at the machine config", () => {
+    expect(heldMailNotice('site-manager', 'the Machine Manager', sources()))
       .toContain('Set shell.siteManagerHarness in ~/.codev/config.json');
   });
 });
@@ -275,14 +275,14 @@ describe('the live seam: sessions, config files, delivery (#2083)', () => {
     });
   });
 
-  describe('Site Manager started through a wrapper', () => {
+  describe('Machine Manager started through a wrapper', () => {
     it('resolves the profile from shell.siteManagerHarness in the machine config', () => {
       writeMachineConfig({ siteManager: './start-agent.sh claude', siteManagerHarness: 'codex' });
       const { s } = session('./start-agent.sh', ['claude'], tmp);
       expect(resolveProfileForSession(s, { kind: 'site-manager', scope: null })?.app).toBe('codex');
     });
 
-    it("falls back to shell.architectHarness, as the Site Manager's launch does", () => {
+    it("falls back to shell.architectHarness, as the Machine Manager's launch does", () => {
       writeMachineConfig({ architect: './start-agent.sh claude', architectHarness: 'claude' });
       const { s } = session('./start-agent.sh', ['claude'], tmp);
       expect(resolveProfileForSession(s, { kind: 'site-manager', scope: null })?.app).toBe('claude');
@@ -456,10 +456,10 @@ describe('configuredMailNotices: what codev doctor reports (#2083)', () => {
     ]);
   });
 
-  it('reports the Site Manager from the machine config, unless it is off', () => {
+  it('reports the Machine Manager from the machine config, unless it is off', () => {
     const machine = { shell: { architect: '~/bin/agent.sh' } };
     expect(configuredMailNotices({}, machine)).toEqual([
-      'Mail to the Site Manager will be held (no-profile): Tower cannot identify the agent that "~/bin/agent.sh" starts. ' +
+      'Mail to the Machine Manager will be held (no-profile): Tower cannot identify the agent that "~/bin/agent.sh" starts. ' +
       'Set shell.siteManagerHarness in ~/.codev/config.json to the harness it starts (claude or codex).',
     ]);
     expect(configuredMailNotices({}, { ...machine, siteManager: { enabled: false } })).toEqual([]);
@@ -485,7 +485,7 @@ describe('no-profile notices name the setting (#2083)', () => {
     expect(body).not.toContain('afx interrupt');
   });
 
-  it("the Site Manager's sender notice names its setting, not `afx manager attach`", () => {
+  it("the Machine Manager's sender notice names its setting, not `afx manager attach`", () => {
     const body = formatMachineManagerNoticeBody({ reason: 'no-profile', detail: null, streak: 4, heldCount: 1, ageMs: 240_000 }, null);
     expect(body).toContain('naming the harness it starts in shell.siteManagerHarness (~/.codev/config.json)');
     expect(body).toContain('which no setting changes');

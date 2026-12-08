@@ -1,7 +1,7 @@
 /**
  * Spec 2045 R19b, through the real pane API: a failure that no section's error boundary catches
- * unmounts the Site view, and React reports it on its own schedule, after `site.mount` (or
- * `site.update`) has returned, so it never reaches the page's try/catch. The bundle tells the page
+ * unmounts the Machine view, and React reports it on its own schedule, after `machine.mount` (or
+ * `machine.update`) has returned, so it never reaches the page's try/catch. The bundle tells the page
  * through `host.showFallback`, once, and the page shows its escape hatch.
  *
  * The view is replaced by one that fails while rendering, on its first render or once an update

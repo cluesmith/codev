@@ -1043,7 +1043,7 @@
   margin: 0 0 0 auto;
 }
 
-/* --- The shared Decisions card, inside the Site list ----------------------------------------- */
+/* --- The shared Decisions card, inside the Machine list ----------------------------------------- */
 
 .codev-machine .codev-machine-decision__body .decisions-card,
 .codev-machine .codev-machine-decisions__held .decisions-card {

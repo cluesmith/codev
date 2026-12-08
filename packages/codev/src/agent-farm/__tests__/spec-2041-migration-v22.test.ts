@@ -1,6 +1,6 @@
 /**
  * Spec 2041, migration v22: machine scope in `terminal_sessions` and `mailbox`, and the
- * Site Manager's identity table. Driven through the real production runner, against a
+ * Machine Manager's identity table. Driven through the real production runner, against a
  * database built at v21 the way an upgraded install has it (columns that arrived by ALTER
  * TABLE sit at the end), populated with every kind of row the rebuild must carry.
  */
@@ -170,7 +170,7 @@ describe('Spec 2041 — migration v22 (machine scope)', () => {
     }
   });
 
-  it('accepts a machine-scope Site Manager terminal and refuses every other mix of scope and type', () => {
+  it('accepts a machine-scope Machine Manager terminal and refuses every other mix of scope and type', () => {
     buildV21();
     migrate();
     const insert = db.prepare('INSERT INTO terminal_sessions (id, workspace_path, type) VALUES (?, ?, ?)');
@@ -182,7 +182,7 @@ describe('Spec 2041 — migration v22 (machine scope)', () => {
     expect(() => insert.run('ok', '/w/one', 'shell')).not.toThrow();
   });
 
-  it('accepts machine-scope mail only for the Site Manager', () => {
+  it('accepts machine-scope mail only for the Machine Manager', () => {
     buildV21();
     migrate();
     const insert = db.prepare(`INSERT INTO mailbox (id, workspace_path, to_agent, body, formatted_message, created_at, updated_at)

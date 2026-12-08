@@ -270,7 +270,7 @@ export async function answerRemoveRecords(
 // Production wiring
 // ============================================================================
 
-/** The live terminals Tower holds for workspaces (the Site Manager's is in none). */
+/** The live terminals Tower holds for workspaces (the Machine Manager's is in none). */
 function towerLiveTerminals(): LiveTerminal[] {
   const manager = getTerminalManager();
   const live: LiveTerminal[] = [];

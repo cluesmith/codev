@@ -84,7 +84,7 @@ export class HarnessTower {
   /** Workspaces activated here, deactivated at teardown (which is what ends their shellpers). */
   readonly workspaces: string[] = [];
   /**
-   * Spec 2041: the stub command this Tower runs as its Site Manager, given by `startTwoTowers`;
+   * Spec 2041: the stub command this Tower runs as its Machine Manager, given by `startTwoTowers`;
    * null (the default) runs none. Teardown ends its shellper, which no deactivation reaches.
    */
   machineManagerCommand: string | null = null;
@@ -122,7 +122,7 @@ export class HarnessTower {
       SHELLPER_SOCKET_DIR: this.socketDir,
       HOME: this.home,
       AF_TEST_PEER_BACKOFF_MS: String(HARNESS_PEER_BACKOFF_MS),
-      // Spec 2041: `startTower` keeps the Site Manager off; a stub turns it on here.
+      // Spec 2041: `startTower` keeps the Machine Manager off; a stub turns it on here.
       ...(this.machineManagerCommand
         ? { CODEV_TOWER_SITE_MANAGER: '', CODEV_TOWER_SITE_MANAGER_COMMAND: this.machineManagerCommand }
         : {}),
@@ -371,7 +371,7 @@ export interface TwoTowersOptions {
   slugs?: [string, string];
   /** The two Towers' ports. Default: two the OS gives as free (`freeLoopbackPorts`). */
   ports?: [number, number];
-  /** Spec 2041: a stub command to run as a Tower's Site Manager. Default: neither runs one. */
+  /** Spec 2041: a stub command to run as a Tower's Machine Manager. Default: neither runs one. */
   siteManager?: { a?: string; b?: string };
   /** Spec 2041: more environment for a Tower's process, on every start (a test-only knob). */
   env?: { a?: Record<string, string>; b?: Record<string, string> };
@@ -497,7 +497,7 @@ async function teardown(relay: StandInRelay, towers: HarnessTower[], dirs: strin
     if (tower.handle) {
       for (const workspacePath of [...tower.workspaces]) await tower.deactivate(workspacePath).catch(() => {});
     }
-    // Spec 2041: no deactivation ends the Site Manager's shellper; read its pid while the
+    // Spec 2041: no deactivation ends the Machine Manager's shellper; read its pid while the
     // database exists, and end it once Tower (which would restart it) has stopped.
     const machineManagerPid = tower.machineManagerCommand ? machineManagerShellperPid(tower.dbPath) : null;
     await tower.stop();
@@ -556,7 +556,7 @@ export function dbModuleFor(actual: typeof DbModule): typeof DbModule {
 export interface CliAgent {
   cwd: string;
   architect?: string;
-  /** Spec 2041: the command runs in the Site Manager's terminal, which Tower marks so. */
+  /** Spec 2041: the command runs in the Machine Manager's terminal, which Tower marks so. */
   siteManager?: boolean;
 }
 

@@ -1,7 +1,7 @@
 /**
- * Site status (Spec 2041): how the machine stands, in one answer. `GET /api/site` serves it,
+ * Machine status (Spec 2041): how the machine stands, in one answer. `GET /api/site` serves it,
  * `afx site [--json]` prints it, and the landing page's Machine tab shows it. It reports numbers,
- * not verdicts: judging "short of disk" is the Site Manager's job.
+ * not verdicts: judging "short of disk" is the Machine Manager's job.
  *
  * Sizes are bytes. A figure that cannot be read is `null` with its reason beside it, never zero
  * and never omitted.
@@ -26,9 +26,9 @@ export interface MachineStatus {
   workspaces: MachineWorkspace[];
   /** The installed Codev version (Tower's own). */
   codevVersion: string;
-  /** Each harness the Site Manager may run, from `codev doctor`'s checks, refreshed in the background. */
+  /** Each harness the Machine Manager may run, from `codev doctor`'s checks, refreshed in the background. */
   harnesses: MachineHarness[];
-  /** The Site Manager's state, as `GET /api/site-manager` gives it. */
+  /** The Machine Manager's state, as `GET /api/site-manager` gives it. */
   siteManager: MachineManagerState;
 }
 

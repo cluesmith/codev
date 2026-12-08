@@ -87,7 +87,7 @@ function freePort(): Promise<number> {
 async function isolatedTower(): Promise<IsolatedTower> {
   const stateDir = fs.mkdtempSync(path.join(workDir, 'state-'));
   const port = await freePort();
-  // Spec 2041: a test Tower never starts a real-harness Site Manager.
+  // Spec 2041: a test Tower never starts a real-harness Machine Manager.
   const env: NodeJS.ProcessEnv = { ...process.env, CODEV_AGENT_FARM_DIR: stateDir, SHELLPER_SOCKET_DIR: path.join(stateDir, 'run'), CODEV_TOWER_SITE_MANAGER: 'off' };
   delete env.CODEV_SHELLPER_SESSION;
   // vitest sets NODE_ENV=test, which would point the daemon at test.db.

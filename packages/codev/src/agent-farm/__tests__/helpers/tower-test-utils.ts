@@ -228,7 +228,7 @@ export async function startTower(
       AF_TEST_DB: `test-${actualPort}.db`,
       SHELLPER_SOCKET_DIR: socketDir,
       CODEV_AGENT_FARM_DIR: agentFarmDir,
-      // Spec 2041: a test Tower never starts a real-harness Site Manager. A test that wants one
+      // Spec 2041: a test Tower never starts a real-harness Machine Manager. A test that wants one
       // sets this to '' in `extraEnv` and gives a stub in CODEV_TOWER_SITE_MANAGER_COMMAND.
       CODEV_TOWER_SITE_MANAGER: 'off',
       ...extraEnv,
@@ -332,7 +332,7 @@ export function pidsNamingSocketDir(socketDir: string): number[] {
 
 /**
  * Spec 2041: end every process whose command line names `socketDir`, the shellpers a test Tower
- * started there (its Site Manager's and its workspaces'), which outlive it by design. Only for a
+ * started there (its Machine Manager's and its workspaces'), which outlive it by design. Only for a
  * socket directory the caller made for its own run, after its Tower has stopped: SIGTERM, then
  * SIGKILL for any still there after 5 s, and only pids that named the directory when asked.
  * POSIX only (`ps`).
@@ -352,9 +352,9 @@ export async function endShellpersNamingSocketDir(socketDir: string): Promise<vo
 }
 
 /**
- * Spec 2041: the shellper pid of the Site Manager in a test Tower's database, or null.
+ * Spec 2041: the shellper pid of the Machine Manager in a test Tower's database, or null.
  *
- * `/api/terminals` never lists the Site Manager, so `cleanupAllTerminals` cannot end it. A test
+ * `/api/terminals` never lists the Machine Manager, so `cleanupAllTerminals` cannot end it. A test
  * that enables one reads its pid here while the database still exists, stops its Tower, then
  * ends it with {@link endMachineManagerShellper}.
  */
@@ -372,7 +372,7 @@ export function machineManagerShellperPid(dbPath: string): number | null {
 }
 
 /**
- * Spec 2041: end a Site Manager shellper a stopped test Tower left behind, and only while that
+ * Spec 2041: end a Machine Manager shellper a stopped test Tower left behind, and only while that
  * pid is still a process naming the Tower's own socket directory (never a reused pid). Called
  * after the Tower stops: a live Tower would restart it. POSIX only, as {@link pidsNamingSocketDir}.
  */

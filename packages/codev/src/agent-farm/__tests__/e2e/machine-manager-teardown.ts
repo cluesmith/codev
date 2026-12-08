@@ -12,7 +12,7 @@
  * the temp directory, so it is removed by its own record.
  *
  * A shellper outlives its Tower by design (so a restart resumes it), and a Tower's graceful
- * shutdown leaves its shellpers running: the Site Manager's, and any a test's workspaces left.
+ * shutdown leaves its shellpers running: the Machine Manager's, and any a test's workspaces left.
  * Each socket directory is this run's own, made by this process, so every process still naming
  * one is this run's, and is ended (`endShellpersNamingSocketDir`).
  */

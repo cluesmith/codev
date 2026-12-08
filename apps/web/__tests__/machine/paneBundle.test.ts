@@ -174,7 +174,7 @@ describe('Spec 2045 Phase 6: the pane bundle', () => {
     // (Phase 8 removed Home's cards, and their classes with them.)
     expect(page.size).toBeGreaterThan(60);
     // A spot check that the page's classes are found: its tabs, its toasts, its dynamic states, the
-    // Site view's escape hatch.
+    // Machine view's escape hatch.
     for (const cls of ['machine-tab-panel', 'toast', 'peer-row--marked', 'running', 'stopped', 'machine-hatch-list']) expect(page.has(cls)).toBe(true);
     const css = file('site-manager-pane.css');
     const bundleParts = selectorParts(css);

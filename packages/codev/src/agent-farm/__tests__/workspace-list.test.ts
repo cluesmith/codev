@@ -28,7 +28,7 @@ vi.mock('../commands/send.js', () => ({
   detectCurrentBuilderId: () => mockDetectCurrentBuilderId(),
   architectSenderId: () => mockArchitectSenderId(),
   // Spec 2041: the sender as `afx send` reads it, from the three faked readers above (this
-  // file's callers never run in the Site Manager's terminal; its e2e covers that).
+  // file's callers never run in the Machine Manager's terminal; its e2e covers that).
   detectSender: () => ({
     from: mockDetectCurrentBuilderId() ?? mockArchitectSenderId(),
     workspace: mockDetectWorkspaceRoot() ?? undefined,

@@ -1,5 +1,5 @@
 /**
- * Spec 2041, test 6 (data half): with a machine-scope row present (the Site Manager's terminal
+ * Spec 2041, test 6 (data half): with a machine-scope row present (the Machine Manager's terminal
  * and its mail), every reader that walks whole tables still sees only workspaces. Nothing creates
  * such rows until phase 3; this pins that, once one exists, no reader lists it as a workspace,
  * crashes on it, or kills it.
@@ -54,7 +54,7 @@ const { computeRegisteredShellperPids } = await import('../servers/shellper-husk
 
 /** A pid that is certainly not running. */
 const DEAD_PID = 2_147_483_000;
-/** The Site Manager's shellper stands in as this test process: alive, and never to be signaled. */
+/** The Machine Manager's shellper stands in as this test process: alive, and never to be signaled. */
 const SM_SHELLPER_PID = process.pid;
 const SM_TERMINAL = 'sm-terminal';
 
@@ -171,7 +171,7 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
     expect(identity.address).toBe(`${path.basename(workspace)}:architect:main`);
   });
 
-  it('never resolves the Site Manager as a builder', () => {
+  it('never resolves the Machine Manager as a builder', () => {
     insertWorkspace();
     insertMachineScopeRows();
     process.chdir(workspace);
@@ -180,7 +180,7 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
     expect(findBuilderById(SM_TERMINAL)).toBeNull();
   });
 
-  it("keeps the Site Manager's shellper in the husk sweep's registered set, so it is never reaped", async () => {
+  it("keeps the Machine Manager's shellper in the husk sweep's registered set, so it is never reaped", async () => {
     insertMachineScopeRows();
 
     const registered = await computeRegisteredShellperPids(holder.db, async () => 1);

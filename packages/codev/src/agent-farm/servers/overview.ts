@@ -755,7 +755,7 @@ function issueIdKindFor(workspaceRoot: string): IssueIdKind | undefined {
 
 /**
  * What discovery does when a workspace's `.builders/` exists but cannot be read: the overview
- * lists no builders (`'empty'`); the site's agents read (Spec 2045) reports it as that workspace's
+ * lists no builders (`'empty'`); the machine's agents read (Spec 2045) reports it as that workspace's
  * error (`'throw'`), so an unreadable directory is never shown as a workspace with no builders.
  */
 export type UnreadableBuildersDir = 'empty' | 'throw';
@@ -926,7 +926,7 @@ export function discoverBuilders(
 }
 
 /**
- * A workspace's builders as the overview lists them (shared with the site's agents read, Spec
+ * A workspace's builders as the overview lists them (shared with the machine's agents read, Spec
  * 2045): discovered from `.builders/`, filtered to `activeBuilderRoleIds` when given (the lowercased
  * role ids of live sessions; omitted, every discovered worktree is listed), with each one's issue id
  * and spawner taken from the builders table where it records them.

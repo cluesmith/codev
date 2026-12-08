@@ -167,7 +167,7 @@ test.describe('Dashboard Terminals E2E', () => {
     });
     expect(output).toContain('dashboard-dist/index.html');
     expect(output).toContain('dashboard-dist/assets/');
-    // Spec 2041: the Site Manager pane is built into dashboard-dist/pane/ and travels with it.
+    // Spec 2041: the Machine Manager pane is built into dashboard-dist/pane/ and travels with it.
     expect(output).toContain('dashboard-dist/pane/site-manager-pane.js');
     expect(output).toContain('dashboard-dist/pane/site-manager-pane.css');
   });

@@ -17,7 +17,7 @@ function sampleTree(): MachineTree {
       workspace('codev', {
         architects: [architect('main'), architect('review')],
         builders: [
-          builder('aspir-2045', { issueTitle: 'Tower page: the Site view' }),
+          builder('aspir-2045', { issueTitle: 'Tower page: the Machine view' }),
           builder('air-2044', { issueTitle: 'Rename the Home tab' }),
           builder('aspir-1990', { spawnedByArchitect: 'review', issueTitle: 'Caching the overview' }),
           builder('bugfix-1800', { phase: 'verified', protocolPhase: 'verified', issueTitle: 'Old fix' }),

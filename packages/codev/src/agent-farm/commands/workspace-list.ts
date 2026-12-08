@@ -89,7 +89,7 @@ export function formatAddressBook(book: AddressBookResponse): string[] {
 }
 
 /**
- * The machine-scope block (Spec 2041): the Site Manager, after the workspaces and apart from
+ * The machine-scope block (Spec 2041): the Machine Manager, after the workspaces and apart from
  * them, never as one. Its line reads as an agent's does, with its state after it while it is
  * not running, and what stops this caller sending to it when it cannot.
  */
@@ -99,14 +99,14 @@ function machineManagerLines(slot: AddressBookMachineManager): string[] {
   if (slot.state.state !== 'running') notes.push(oneLine(slot.state.state));
   if (!slot.sendable) notes.push('cannot be sent to from here');
   const tail = notes.length === 0 ? liveness : `${liveness.padEnd('no live terminal'.length)}${GAP}${notes.join(', ')}`;
-  return ['', 'Site Manager (this Tower, in no workspace)', `${INDENT}${oneLine(slot.address)}${GAP}${tail}`];
+  return ['', 'Machine Manager (this Tower, in no workspace)', `${INDENT}${oneLine(slot.address)}${GAP}${tail}`];
 }
 
 export async function workspaceList(options: WorkspaceListOptions = {}): Promise<void> {
   // Who is asking, exactly as `afx send` says who is sending: the listing is of what THIS
   // caller may send to. A builder worktree whose id cannot be verified is an error here
   // too, not a reason to ask as somebody else (issue #1094).
-  // The Site Manager asks with no workspace (Spec 2041), so its listing is of the
+  // The Machine Manager asks with no workspace (Spec 2041), so its listing is of the
   // workspace-qualified addresses it may write.
   let from: string;
   let workspace: string | undefined;

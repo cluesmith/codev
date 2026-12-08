@@ -1,7 +1,7 @@
 /**
  * Spec 2041, test 15b: the session holder's machine-scope identity.
  *
- * The Site Manager resumes its conversation the way an architect does (#1224), but has no
+ * The Machine Manager resumes its conversation the way an architect does (#1224), but has no
  * workspace and no architect name. Its own superseded shellper is proven by
  * shellper-main.js + the session id + cwd equal to its home + `CODEV_SITE_MANAGER=1`, and is
  * reclaimed so the conversation resumes. Any other holder of its conversation id is foreign:
@@ -47,7 +47,7 @@ const architectShellper = (cwd = HOME): string =>
 
 const identity = { machineManagerHome: HOME };
 
-describe('the Site Manager shellper identity (Spec 2041)', () => {
+describe('the Machine Manager shellper identity (Spec 2041)', () => {
   it('is ours with the marker, CODEV_SITE_MANAGER=1 and cwd = its home', () => {
     expect(isOwnMachineManagerShellper(machineManagerShellper(), identity)).toBe(true);
     expect(isOwnShellper(machineManagerShellper(), identity)).toBe(true);
@@ -60,13 +60,13 @@ describe('the Site Manager shellper identity (Spec 2041)', () => {
     expect(isOwnMachineManagerShellper(`/usr/bin/claude --resume ${SID} {"CODEV_SITE_MANAGER":"1","cwd":"${HOME}"}`, identity)).toBe(false);
   });
 
-  it('an architect shellper is never the Site Manager, and the Site Manager never an architect', () => {
+  it('an architect shellper is never the Machine Manager, and the Machine Manager never an architect', () => {
     expect(isOwnMachineManagerShellper(architectShellper(), identity)).toBe(false);
     expect(isOwnArchitectShellper(machineManagerShellper(), { workspacePath: HOME, architectName: 'main' })).toBe(false);
   });
 });
 
-describe('classify and reconcile a stored Site Manager conversation (test 15b)', () => {
+describe('classify and reconcile a stored Machine Manager conversation (test 15b)', () => {
   it('its own superseded shellper is reclaimable, and nothing is foreign', () => {
     const list = (): ProcessEntry[] => [
       { pid: 501, cmdline: machineManagerShellper() },
@@ -75,7 +75,7 @@ describe('classify and reconcile a stored Site Manager conversation (test 15b)',
     expect(classifyArchitectSessionHolder({ sessionId: SID, identity, list })).toEqual({ reclaimable: [501, 502], foreign: false });
   });
 
-  it('any other holder is foreign: a bare claude, an architect shellper, a Site Manager shellper of another home', () => {
+  it('any other holder is foreign: a bare claude, an architect shellper, a Machine Manager shellper of another home', () => {
     for (const cmdline of [
       `/usr/bin/claude --resume ${SID}`,
       architectShellper(),
@@ -94,7 +94,7 @@ describe('classify and reconcile a stored Site Manager conversation (test 15b)',
     });
     expect(result).toEqual({ foreignHolder: false, reclaimedPids: [501] });
     expect(reap).toHaveBeenCalledWith([501]);
-    expect(log.mock.calls.some(([, msg]) => String(msg).startsWith('Site Manager session') && String(msg).includes(HOME))).toBe(true);
+    expect(log.mock.calls.some(([, msg]) => String(msg).startsWith('Machine Manager session') && String(msg).includes(HOME))).toBe(true);
   });
 
   it('reconcile never touches a foreign holder', async () => {
@@ -110,7 +110,7 @@ describe('classify and reconcile a stored Site Manager conversation (test 15b)',
 describe('what the launch does with that verdict (test 15b)', () => {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-holder-home-'));
   const smHome = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-holder-sm-'));
-  // The stored conversation exists for the Site Manager's home, as claude would keep it.
+  // The stored conversation exists for the Machine Manager's home, as claude would keep it.
   const store = path.join(homeDir, '.claude', 'projects', encodeClaudeProjectDir(smHome));
   fs.mkdirSync(store, { recursive: true });
   fs.writeFileSync(path.join(store, `${SID}.jsonl`), '{}\n');

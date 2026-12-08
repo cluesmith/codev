@@ -1,5 +1,5 @@
 /**
- * Spec 2045 Phase 6, Issue #2060: a section of the Site view that cannot be drawn says so in a line,
+ * Spec 2045 Phase 6, Issue #2060: a section of the Machine view that cannot be drawn says so in a line,
  * and the others stay. The machine line's case is driven with a bad reading in `MachineView.test.tsx`;
  * here the Decisions list, the Workspaces tree and the Overview's Workspaces block are made to throw.
  */
@@ -45,7 +45,7 @@ function idleReads(): MachineReads {
   };
 }
 
-describe('Spec 2045 Phase 6: the Site view\'s section boundaries', () => {
+describe('Spec 2045 Phase 6: the Machine view\'s section boundaries', () => {
   it('says which section could not be shown, on its own tab, and keeps the rest', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const panels = { decisions: document.createElement('div'), workspaces: document.createElement('div') };

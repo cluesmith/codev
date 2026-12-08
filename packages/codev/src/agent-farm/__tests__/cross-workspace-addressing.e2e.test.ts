@@ -519,10 +519,10 @@ describe('Spec 1940: cross-workspace addressing on a real Tower that has never c
   });
 
   /**
-   * Spec 2041: after the workspaces, the machine-scope block. This test Tower runs no Site
+   * Spec 2041: after the workspaces, the machine-scope block. This test Tower runs no Machine
    * Manager (it is off), and mail to one that is off is refused, so no caller may send to it.
    */
-  const MACHINE_MANAGER_OFF = ['', 'Site Manager (this Tower, in no workspace)', 'manager no live terminal off, cannot be sent to from here'];
+  const MACHINE_MANAGER_OFF = ['', 'Machine Manager (this Tower, in no workspace)', 'manager no live terminal off, cannot be sent to from here'];
 
   it('afx workspace list, as the builder, prints each address and the way in to the ones it may not name', async () => {
     const listed = await runAs(builder(), () => workspaceList());

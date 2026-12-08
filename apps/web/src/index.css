@@ -1,7 +1,7 @@
 /* Agent Farm Dashboard - React Edition */
 /* Based on existing vanilla CSS variables from Spec 0060 */
 
-/* The shared Terminal's toolbar and mobile keys; the Site Manager pane (Spec 2041) uses them too. */
+/* The shared Terminal's toolbar and mobile keys; the Machine Manager pane (Spec 2041) uses them too. */
 @import './components/terminal.css';
 
 :root {

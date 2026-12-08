@@ -312,7 +312,7 @@ export function remoteMailAllowed(
   if (mail.remote_tower_id === null) throw new Error('receiver: a local row has no remote permission to check');
   if (mail.released_at !== null) return true;
   if (!isRemoteMessagingOn(db)) return false;
-  // Spec 2041: no grant covers machine scope; the Site Manager is not reachable across Towers.
+  // Spec 2041: no grant covers machine scope; the Machine Manager is not reachable across Towers.
   if (mail.workspace_path === null) return false;
   const recipient: GrantRecipient = {
     workspacePath: mail.workspace_path,

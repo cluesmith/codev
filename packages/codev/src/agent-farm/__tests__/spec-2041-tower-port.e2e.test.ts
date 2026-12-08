@@ -1,7 +1,7 @@
 /**
  * Spec 2041 (architect's ruling, 2 Dec 2026): an agent a Tower launches talks to that Tower.
  *
- * The Site Manager on an isolated test Tower runs the built `afx` in its own terminal with no
+ * The Machine Manager on an isolated test Tower runs the built `afx` in its own terminal with no
  * `--port`, as an agent does. Under `helpers/port-recorder.mjs` every TCP connection the
  * command opens is recorded, so the test proves it reached the test Tower and never connected
  * to the default port, where the live Tower may be listening. Outside any Tower, a
@@ -73,13 +73,13 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx with no --port,
     });
   }
 
-  it("the Site Manager's own terminal: afx manager status, no --port, answers from this Tower; only its port is contacted", async () => {
-    await tower.waitUntil(() => tower.runs().length > 0, 30_000, 'the Site Manager to start');
+  it("the Machine Manager's own terminal: afx manager status, no --port, answers from this Tower; only its port is contacted", async () => {
+    await tower.waitUntil(() => tower.runs().length > 0, 30_000, 'the Machine Manager to start');
     const result = path.join(tower.machineManagerHome, 'stub-afx.json');
     fs.rmSync(result, { force: true });
 
     tower.command(`afx:${JSON.stringify(['manager', 'status', '--json'])}`);
-    await tower.waitUntil(() => fs.existsSync(result), 60_000, 'afx to finish in the Site Manager terminal');
+    await tower.waitUntil(() => fs.existsSync(result), 60_000, 'afx to finish in the Machine Manager terminal');
     const run = JSON.parse(fs.readFileSync(result, 'utf8')) as AfxRun;
 
     expect(run.error).toBeNull();

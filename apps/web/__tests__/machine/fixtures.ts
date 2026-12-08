@@ -1,5 +1,5 @@
 /**
- * Spec 2045 Phase 5: fixed reports for the Site view's model tests. Every time is relative to
+ * Spec 2045 Phase 5: fixed reports for the Machine view's model tests. Every time is relative to
  * `NOW`, which the tests pass in place of the clock.
  */
 import type {

@@ -246,15 +246,15 @@ export function architectSenderId(): string {
 /** Who a send, or an address-book read, is from: the sender's id and its workspace. */
 export interface SenderIdentity {
   from: string;
-  /** The workspace addresses are read in; absent for a sender in none, the Site Manager included. */
+  /** The workspace addresses are read in; absent for a sender in none, the Machine Manager included. */
   workspace: string | undefined;
 }
 
 /**
  * The sender of this terminal, in `afx whoami`'s order (Spec 2041): a builder worktree, then
- * the Site Manager, then this terminal's architect (or the bare `architect` of a plain shell).
+ * the Machine Manager, then this terminal's architect (or the bare `architect` of a plain shell).
  *
- * The Site Manager sends as `manager` and with NO workspace, wherever its shell has gone: it
+ * The Machine Manager sends as `manager` and with NO workspace, wherever its shell has gone: it
  * belongs to none, so Tower reads every address it writes as naming its own workspace, and a
  * bare `architect` or id from it is refused with "name the workspace", never guessed from the
  * directory it stands in. Its identity variable is what Tower put in its terminal, as an
@@ -634,7 +634,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
 
   logger.header('Sending Instruction');
 
-  // Detect sender identity and its workspace: builder ID if in a worktree, the Site Manager
+  // Detect sender identity and its workspace: builder ID if in a worktree, the Machine Manager
   // (no workspace, Spec 2041), otherwise this terminal's architect — `architect:<name>` when
   // the terminal names one, else the bare `architect` (issue #1478; see architectSenderId for
   // why it never guesses a name). In a confirmed builder worktree, detectCurrentBuilderId
@@ -647,10 +647,10 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   } catch (err) {
     fatal(err instanceof Error ? err.message : String(err));
   }
-  // `--all` is every builder of the sender's workspace, and the Site Manager has none.
+  // `--all` is every builder of the sender's workspace, and the Machine Manager has none.
   if (options.all && from === MACHINE_MANAGER_ADDRESS && workspace === undefined) {
     fatal(
-      'The Site Manager belongs to no workspace, so it has no builders for --all to reach. ' +
+      'The Machine Manager belongs to no workspace, so it has no builders for --all to reach. ' +
         'Send to each by its address: afx send <workspace>:<id> "…" (`afx workspace list` shows them).',
     );
   }
@@ -738,7 +738,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
             `${result.mailboxId ? ` — mailbox id ${result.mailboxId}` : ''}. ` +
             `It delivers automatically when the prompt is clear.`,
         );
-        // Spec 2041: why the Site Manager cannot take it now (not ready, stopped, …), as Tower
+        // Spec 2041: why the Machine Manager cannot take it now (not ready, stopped, …), as Tower
         // says it. It names the cause and the remedy, so it stands in for the warning below.
         if (result.recipientNote) {
           logger.warn(result.recipientNote);

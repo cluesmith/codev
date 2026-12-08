@@ -1,12 +1,12 @@
 /**
- * The Site Manager's state (Spec 2041): the one contract the CLI (`afx manager status --json`,
+ * The Machine Manager's state (Spec 2041): the one contract the CLI (`afx manager status --json`,
  * `afx status`), Tower's routes (`GET /api/site-manager`, `/api/status`'s `siteManager`) and the
  * landing page read. Every field is always present, so a reader never has to tell "absent"
  * from "unknown".
  */
 
 /**
- * Tower's lifecycle states for its Site Manager.
+ * Tower's lifecycle states for its Machine Manager.
  *
  * - `starting`: launched, and its ready prompt not yet seen.
  * - `running`: its ready prompt was seen since this launch; or its readiness cannot be read
@@ -54,7 +54,7 @@ export type MachineManagerAction = 'start' | 'stop' | 'restart';
 
 /**
  * The 200 response of `POST /api/site-manager/<action>`. An action that finds nothing to do
- * (start on a live Site Manager, stop on one that is not live) succeeds with `changed: false`
+ * (start on a live Machine Manager, stop on one that is not live) succeeds with `changed: false`
  * and the current state. A start that fails is still answered 200, with `state: 'failed'` and
  * its reason: the caller reads the state.
  */

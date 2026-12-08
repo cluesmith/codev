@@ -260,9 +260,9 @@ export const HARNESS_SETTING: Record<ConfiguredAgentKind, { key: string; file: s
 };
 
 /**
- * The harness `config` names for a kind of agent, or null. The Site Manager's falls back to the
+ * The harness `config` names for a kind of agent, or null. The Machine Manager's falls back to the
  * architect's, as its launch does (`resolveMachineManagerShell`). Read from the config the launch
- * reads: a workspace's for an architect or builder, the machine's for the Site Manager.
+ * reads: a workspace's for an architect or builder, the machine's for the Machine Manager.
  */
 export function configuredHarnessIn(config: Pick<CodevConfig, 'shell'>, kind: ConfiguredAgentKind): string | null {
   const shell = config.shell;

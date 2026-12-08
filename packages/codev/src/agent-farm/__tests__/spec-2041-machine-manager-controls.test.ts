@@ -1,5 +1,5 @@
 /**
- * Spec 2041 (plan phase 4): the Site Manager's states and controls, in-process, with the
+ * Spec 2041 (plan phase 4): the Machine Manager's states and controls, in-process, with the
  * shellper and terminal managers as fakes, a real global.db schema and fake timers.
  *
  * - The state contract: every state carries exactly `MachineManagerState`'s fields.
@@ -8,7 +8,7 @@
  *   readiness not known, the classifier's reason and no notification on a screen it cannot read
  *   (the architect's ruling for #1858) or for a harness with no screen profile.
  * - Controls (test 4b): start, stop and restart are idempotent and serialised (concurrent
- *   starts make one Site Manager); stop keeps the identity record; a person's start overrides
+ *   starts make one Machine Manager); stop keeps the identity record; a person's start overrides
  *   `siteManager.enabled: false` for the session but never the test switch (test 4's
  *   start-when-off half); a start that fails says why.
  */
@@ -117,7 +117,7 @@ function newPty(id: string): FakePty {
 function current(): FakePty {
   const id = getMachineManagerTerminalId();
   const pty = ptys.find((p) => p.id === id);
-  if (!pty) throw new Error('no live Site Manager terminal');
+  if (!pty) throw new Error('no live Machine Manager terminal');
   return pty;
 }
 
@@ -225,7 +225,7 @@ describe('Spec 2041 — readiness (test 4a, state half)', () => {
     expect(notReady).toMatchObject({ state: 'not-ready', readinessKnown: true });
     expect(notReady.reason).toContain('afx manager attach');
     expect(notify).toHaveBeenCalledTimes(1);
-    expect(notify).toHaveBeenCalledWith({ type: 'site-manager-not-ready', title: 'Site Manager not ready', body: notReady.reason });
+    expect(notify).toHaveBeenCalledWith({ type: 'site-manager-not-ready', title: 'Machine Manager not ready', body: notReady.reason });
 
     // Still not ready a minute on: no second notification.
     await vi.advanceTimersByTimeAsync(60_000);
@@ -299,7 +299,7 @@ describe('Spec 2041 — readiness (test 4a, state half)', () => {
 });
 
 describe('Spec 2041 — readiness after the harness is relaunched', () => {
-  /** The shellper key of the live Site Manager's session. */
+  /** The shellper key of the live Machine Manager's session. */
   function liveSessionKey(): string {
     const calls = shellper.createSession.mock.calls;
     return (calls[calls.length - 1][0] as { sessionId: string }).sessionId;
@@ -355,7 +355,7 @@ describe('Spec 2041 — readiness after the harness is relaunched', () => {
     expect(getMachineManagerStatus()).toMatchObject({ state: 'running', readinessKnown: true });
   });
 
-  it('a relaunch of another session is not the Site Manager\'s', async () => {
+  it('a relaunch of another session is not the Machine Manager\'s', async () => {
     await startMachineManager();
     await vi.advanceTimersByTimeAsync(0);
     shellper.emit('session-restart', 'some-builder-session', { restartCount: 1, delay: 2_000 });
@@ -377,7 +377,7 @@ describe('Spec 2041 — readiness after the harness is relaunched', () => {
 });
 
 describe('Spec 2041 — start, stop and restart (test 4b)', () => {
-  it('start on a live Site Manager changes nothing and answers the current state', async () => {
+  it('start on a live Machine Manager changes nothing and answers the current state', async () => {
     await startMachineManager();
     const before = getMachineManagerStatus();
 
@@ -412,7 +412,7 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
     expect(shellper.killSession).toHaveBeenCalledTimes(1);
   });
 
-  it("concurrent starts (Tower's own and two people's) make exactly one Site Manager", async () => {
+  it("concurrent starts (Tower's own and two people's) make exactly one Machine Manager", async () => {
     const results = await Promise.all([startMachineManager(), machineManagerAction('start'), machineManagerAction('start')]);
 
     expect(shellper.createSession).toHaveBeenCalledTimes(1);
@@ -421,7 +421,7 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
     expect(results[2]).toMatchObject({ changed: false });
   });
 
-  it('a stop and a start sent together run in order and leave one Site Manager', async () => {
+  it('a stop and a start sent together run in order and leave one Machine Manager', async () => {
     await startMachineManager();
     const [stop, start] = await Promise.all([machineManagerAction('stop'), machineManagerAction('start')]);
 

@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (plan phase 3): the site's agents read, `GET /api/site/agents`'s answer, over real
+ * Spec 2045 (plan phase 3): the machine's agents read, `GET /api/site/agents`'s answer, over real
  * temporary workspaces, a temporary global.db and a real overview cache, with Tower's terminals
  * and PTY sessions injected.
  *
@@ -255,7 +255,7 @@ const IMPLEMENTING = [
   '    status: pending',
 ];
 
-/** The site the tests share: two architects and four builders in `codev`, and three more workspaces. */
+/** The machine the tests share: two architects and four builders in `codev`, and three more workspaces. */
 function statusReport(): StandInWorkspace[] {
   return [
     standInWorkspace('codev', {
@@ -276,7 +276,7 @@ function statusReport(): StandInWorkspace[] {
 
 const builderOf = (w: MachineAgentsWorkspace, id: string) => w.builders.find((b) => b.id === id)!;
 
-describe('Spec 2045 — the site agents read', () => {
+describe('Spec 2045 — the machine agents read', () => {
   beforeEach(() => {
     sessions.clear();
   });
@@ -505,7 +505,7 @@ describe('Spec 2045 — the agents read is shared across callers', () => {
   });
 });
 
-/** `/api/site`'s sources for the stand-in site: quick stand-ins, but the real builder owners source. */
+/** `/api/site`'s sources for the stand-in machine: quick stand-ins, but the real builder owners source. */
 function machineStatusMachine(list: StandInWorkspace[]): MachineStatusSources {
   return {
     loadavg: () => [1, 1, 1],

@@ -268,7 +268,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
   // 7. Tear down instance module (Spec 0105 Phase 3)
   shutdownInstances();
 
-  // 7b. Spec 2041: forget the Site Manager's handle. Its shellper keeps running, as every
+  // 7b. Spec 2041: forget the Machine Manager's handle. Its shellper keeps running, as every
   // agent's does, and the next Tower reconnects it.
   shutdownMachineManager();
 
@@ -324,7 +324,7 @@ function removeDeadSseClients(deadIds: string[]): void {
  * Detects and removes dead clients during broadcast.
  */
 function broadcastNotification(notification: { type: string; title: string; body: string; workspace?: string }): void {
-  // Every window refetches its overview (and the landing page its site agents, Spec 2045) on every
+  // Every window refetches its overview (and the landing page its machine agents, Spec 2045) on every
   // broadcast, whatever its type (builder-spawned, architects-updated, ...), so no refetch may reuse
   // a build from before this event (Issue #2036).
   // Not scoped to `notification.workspace`: a shared build is keyed by the spelling the requesting
@@ -749,7 +749,7 @@ async function bootSequence(): Promise<void> {
 
   log('INFO', 'Shellper session manager initialized');
 
-  // Spec 2041: the Site Manager's module, before the reconcile, which hands it the Site
+  // Spec 2041: the Machine Manager's module, before the reconcile, which hands it the Machine
   // Manager's persisted row through `adoptMachineScopeSessions`.
   initMachineManager({ log, towerPort: port, shellperManager, agentFarmDir: AGENT_FARM_DIR, notify: broadcastNotification });
 
@@ -939,7 +939,7 @@ async function bootSequence(): Promise<void> {
   // API, and none of it is a prerequisite for a correct response.
   markBootComplete();
 
-  // Spec 2041: check the machine's harnesses (installed, signed in) for site status, now and
+  // Spec 2041: check the machine's harnesses (installed, signed in) for machine status, now and
   // every 10 minutes, off the request path. Never awaited: the checks start CLIs and wait on
   // them, and `GET /api/site` reads only their last results.
   startHarnessRefresher(log);
@@ -964,12 +964,12 @@ async function bootSequence(): Promise<void> {
   // request while the sweep runs can never match it.
   await runHuskSweep();
 
-  // Spec 2041: start the Site Manager unless the reconcile reconnected it or it is turned
+  // Spec 2041: start the Machine Manager unless the reconcile reconnected it or it is turned
   // off. After both startup sweeps: a just-spawned shellper is briefly unregistered and
   // childless, so neither the #341 orphan sweep nor the husk sweep above may run while it
-  // starts (the husk grace alone would not cover a grace of 0). Never awaited: a Site Manager
+  // starts (the husk grace alone would not cover a grace of 0). Never awaited: a Machine Manager
   // that cannot start never delays or fails Tower's start.
-  startMachineManager().catch((err) => log('ERROR', `Site Manager start failed: ${(err as Error).message}`));
+  startMachineManager().catch((err) => log('ERROR', `Machine Manager start failed: ${(err as Error).message}`));
 
   // Issue #1668: reconcile the IDE server across a Tower restart — adopt a live
   // one (no orphan) or respawn a recorded-but-dead one. Post-readiness and

@@ -1,13 +1,13 @@
 /**
- * Spec 2041 (plan phase 3): the Site Manager's session, against real test Towers running the
+ * Spec 2041 (plan phase 3): the Machine Manager's session, against real test Towers running the
  * stub harness (`helpers/machine-manager-stub.mjs`, given as CODEV_TOWER_SITE_MANAGER_COMMAND).
  *
- * - Test 1: a fresh Tower starts one Site Manager in machine scope, in its home, with its role.
+ * - Test 1: a fresh Tower starts one Machine Manager in machine scope, in its home, with its role.
  * - Test 2: a Tower restart reconnects the same shellper and process, starts no second one, and
  *   the husk preview shows nothing; in the test Tower and in the two-Tower harness.
  * - Test 3: when the harness exits Tower restarts it, resuming the stored conversation; a crash
  *   loop falls back to a fresh conversation; a clean exit reruns it fresh.
- * - Test 4 (configured-off half): a persisted live Site Manager is stopped, its row removed and
+ * - Test 4 (configured-off half): a persisted live Machine Manager is stopped, its row removed and
  *   its identity record kept, and none is started.
  * - Test 5: a missing or retired harness leaves Tower serving, with the reason logged.
  * - Test 6 (Tower half) and the acceptance checks, live and again after a restart: nothing about
@@ -29,7 +29,7 @@ import { startTwoTowers } from './helpers/two-towers.js';
 import { ROLE_SOURCE, STUB_COMMAND, TestTower, alive, readRuns, waitUntil } from './helpers/machine-manager-test-tower.js';
 import { formatAddressBook } from '../commands/workspace-list.js';
 
-/** Test 6's Tower half and the acceptance checks: nothing about the Site Manager is a workspace. */
+/** Test 6's Tower half and the acceptance checks: nothing about the Machine Manager is a workspace. */
 async function expectNothingWorkspaceShaped(tower: TestTower, terminalId: string): Promise<void> {
   const home = tower.machineManagerHome;
 
@@ -43,7 +43,7 @@ async function expectNothingWorkspaceShaped(tower: TestTower, terminalId: string
   expect(status.instances).toEqual([]);
 
   // The address book lists every known_workspaces row, and every workspaceTerminals key holding
-  // an open terminal, unfiltered: a Site Manager registered as a workspace (by its home or an
+  // an open terminal, unfiltered: a Machine Manager registered as a workspace (by its home or an
   // empty key) would be here. It is what `afx workspace list` prints.
   const book = await tower.json<AddressBookResponse>('/api/address-book');
   expect(book.workspaces).toEqual([]);
@@ -61,7 +61,7 @@ async function expectNothingWorkspaceShaped(tower: TestTower, terminalId: string
 // Tests 1, 2, 3, 4 and 6 on one test Tower
 // ---------------------------------------------------------------------------
 
-describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager session on a test Tower', () => {
+describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager session on a test Tower', () => {
   let tower: TestTower;
   let terminalId = '';
   let shellperPid = 0;
@@ -76,13 +76,13 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager se
     await tower?.destroy();
   }, 60_000);
 
-  it('test 1: one Site Manager in machine scope, in its home, with its role file', async () => {
-    await tower.waitUntil(() => tower.machineManagerRows().length > 0 && tower.runs().length > 0, 30_000, 'the Site Manager to start');
+  it('test 1: one Machine Manager in machine scope, in its home, with its role file', async () => {
+    await tower.waitUntil(() => tower.machineManagerRows().length > 0 && tower.runs().length > 0, 30_000, 'the Machine Manager to start');
     const role = fs.readFileSync(ROLE_SOURCE, 'utf8');
 
     const rows = tower.machineManagerRows();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ workspace_path: null, type: 'site-manager', role_id: null, cwd: tower.machineManagerHome, label: 'Site Manager' });
+    expect(rows[0]).toMatchObject({ workspace_path: null, type: 'site-manager', role_id: null, cwd: tower.machineManagerHome, label: 'Machine Manager' });
     expect(tower.query('SELECT COUNT(*) AS n FROM terminal_sessions WHERE workspace_path IS NULL')).toEqual([{ n: 1 }]);
     terminalId = rows[0].id;
     shellperPid = rows[0].shellper_pid!;
@@ -100,10 +100,10 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager se
     expect(run.args).toEqual(['--session-id', expect.any(String), '--append-system-prompt', role]);
     firstSessionId = run.args[1];
     expect(tower.identity()).toEqual({ session_id: firstSessionId, harness: 'claude' });
-    expect(tower.log()).toContain('Site Manager running');
+    expect(tower.log()).toContain('Machine Manager running');
   }, 60_000);
 
-  it('test 6 and acceptance: nothing about the live Site Manager is workspace-shaped', async () => {
+  it('test 6 and acceptance: nothing about the live Machine Manager is workspace-shaped', async () => {
     await expectNothingWorkspaceShaped(tower, terminalId);
   }, 30_000);
 
@@ -116,7 +116,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager se
     expect(rows[0]).toMatchObject({ id: terminalId, shellper_pid: shellperPid, workspace_path: null });
     expect(alive(shellperPid)).toBe(true);
     expect(alive(stubPid)).toBe(true);
-    expect(tower.log()).toContain(`Reconnected the Site Manager → ${terminalId}`);
+    expect(tower.log()).toContain(`Reconnected the Machine Manager → ${terminalId}`);
 
     // Nothing started a second one, then or a moment later (Tower's own start runs after boot).
     await new Promise((resolve) => setTimeout(resolve, 1_500));
@@ -168,12 +168,12 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager se
     expect(rerun.args[1]).not.toBe(fallbackId);
     expect(tower.identity()?.session_id).toBe(rerun.args[1]);
 
-    // Still the one Site Manager, on the same terminal and shellper.
+    // Still the one Machine Manager, on the same terminal and shellper.
     expect(tower.machineManagerRows()).toMatchObject([{ id: terminalId, shellper_pid: shellperPid }]);
   }, 120_000);
 
-  it('test 4: configured off, a persisted live Site Manager is stopped, its row removed and its identity kept', async () => {
-    expect(shellperPid, 'test 1 recorded the Site Manager shellper').toBeGreaterThan(0);
+  it('test 4: configured off, a persisted live Machine Manager is stopped, its row removed and its identity kept', async () => {
+    expect(shellperPid, 'test 1 recorded the Machine Manager shellper').toBeGreaterThan(0);
     const identity = tower.identity();
     const runsBefore = tower.runs().length;
     await tower.stop();
@@ -182,9 +182,9 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager se
     await tower.start();
 
     expect(tower.machineManagerRows()).toEqual([]);
-    await tower.waitUntil(() => !alive(shellperPid), 10_000, 'the Site Manager shellper to end');
+    await tower.waitUntil(() => !alive(shellperPid), 10_000, 'the Machine Manager shellper to end');
     expect(tower.identity()).toEqual(identity);
-    expect(tower.log()).toContain('Site Manager off: turned off in ~/.codev/config.json');
+    expect(tower.log()).toContain('Machine Manager off: turned off in ~/.codev/config.json');
 
     // And none is started.
     await new Promise((resolve) => setTimeout(resolve, 1_500));
@@ -197,16 +197,16 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager se
 // Test 5: a missing or retired harness
 // ---------------------------------------------------------------------------
 
-describe.skipIf(process.platform === 'win32')('Spec 2041 — a Site Manager that cannot start', () => {
+describe.skipIf(process.platform === 'win32')('Spec 2041 — a Machine Manager that cannot start', () => {
   for (const [what, command, reason] of [
-    ['missing', 'codev-no-such-harness-2041', /Site Manager failed: its command "codev-no-such-harness-2041" was not found on PATH/],
-    ['retired', 'gemini', /Site Manager failed: .*retired/i],
+    ['missing', 'codev-no-such-harness-2041', /Machine Manager failed: its command "codev-no-such-harness-2041" was not found on PATH/],
+    ['retired', 'gemini', /Machine Manager failed: .*retired/i],
   ] as const) {
     it(`test 5: a ${what} harness leaves Tower serving, with the reason`, async () => {
       const tower = await TestTower.create({ CODEV_TOWER_SITE_MANAGER_COMMAND: command });
       try {
         await tower.start();
-        await tower.waitUntil(() => /Site Manager failed/.test(tower.log()), 15_000, 'the Site Manager to fail');
+        await tower.waitUntil(() => /Machine Manager failed/.test(tower.log()), 15_000, 'the Machine Manager to fail');
         expect(tower.log()).toMatch(reason);
         expect((await fetch(`${tower.base}/health`)).status).toBe(200);
         await tower.json('/api/status');
@@ -223,8 +223,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — a Site Manager that
 // Test 2 in the two-Tower harness, and the tunnel's terminal metadata
 // ---------------------------------------------------------------------------
 
-describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager in the two-Tower harness', () => {
-  it('test 2: a restart of Tower a reconnects its Site Manager; the tunnel metadata never lists it', async () => {
+describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager in the two-Tower harness', () => {
+  it('test 2: a restart of Tower a reconnects its Machine Manager; the tunnel metadata never lists it', async () => {
     const towers = await startTwoTowers({ siteManager: { a: STUB_COMMAND } });
     try {
       const { a, b } = towers;
@@ -237,7 +237,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager in
           db.close();
         }
       };
-      await waitUntil(() => rowsOf(a.dbPath).length === 1 && readRuns(home).length === 1, 30_000, "Tower a's Site Manager to start");
+      await waitUntil(() => rowsOf(a.dbPath).length === 1 && readRuns(home).length === 1, 30_000, "Tower a's Machine Manager to start");
       const [before] = rowsOf(a.dbPath);
       const stubPid = readRuns(home)[0].pid;
 
@@ -252,7 +252,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Site Manager in
       const husks = (await (await a.fetch('/api/shellpers/husks')).json()) as { candidates: Array<{ pid: number }> };
       expect(husks.candidates.map((c) => c.pid)).not.toContain(before.shellper_pid);
 
-      // Tunnel init gathers its metadata after the reconcile reconnected the Site Manager.
+      // Tunnel init gathers its metadata after the reconcile reconnected the Machine Manager.
       const metadata = await towers.relay.tunnelRequest(a.towerId, { path: '/__tower/metadata' });
       expect(metadata.status).toBe(200);
       const body = JSON.parse(metadata.body.toString('utf8')) as {

@@ -1,6 +1,6 @@
 /**
  * Spec 2041, phase 5 (test 12's mailbox half, and R4's "every mailbox path matches the machine
- * scope explicitly"): the Site Manager's mail is addressed in machine scope (a NULL
+ * scope explicitly"): the Machine Manager's mail is addressed in machine scope (a NULL
  * `workspace_path`, agent `manager`), and every path that selects or updates rows by scope finds
  * it: drain, hold-reason update, supersede, dismiss, escalation, held counts, held-mail notices
  * and the inbox listing. One test per path, each with a workspace row beside it addressed to an
@@ -28,7 +28,7 @@ vi.mock('../db/index.js', async (importOriginal) => ({
   getGlobalDb: () => holder.db,
 }));
 
-// The wiring finds live terminals on the terminal map (no workspace's holds the Site Manager)
+// The wiring finds live terminals on the terminal map (no workspace's holds the Machine Manager)
 // and through the terminal manager; both are this test's.
 vi.mock('../servers/tower-terminals.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../servers/tower-terminals.js')>()),
@@ -91,15 +91,15 @@ afterEach(() => {
   db.close();
 });
 
-/** A held row for the Site Manager: machine scope. */
+/** A held row for the Machine Manager: machine scope. */
 function toManager(over: Partial<import('../db/mailbox.js').EnqueueInput> = {}, now = NOW) {
   return mailbox.enqueue(
     db,
     {
       workspacePath: null,
       toAgent: MANAGER,
-      body: 'to the site manager',
-      formattedMessage: '[to the site manager]',
+      body: 'to the machine manager',
+      formattedMessage: '[to the machine manager]',
       fromAgent: 'architect:main',
       fromWorkspace: WS_A,
       reason: 'busy',
@@ -136,7 +136,7 @@ describe('Spec 2041 — every mailbox path matches the machine scope explicitly'
     expect(mailbox.getById(db, row.id)).toMatchObject({ workspace_path: null, to_agent: MANAGER, status: 'held' });
   });
 
-  it('the machine scope is only ever the Site Manager\'s (the schema refuses any other agent there)', () => {
+  it('the machine scope is only ever the Machine Manager\'s (the schema refuses any other agent there)', () => {
     expect(() => toManager({ toAgent: 'architect' })).toThrow();
   });
 
@@ -148,7 +148,7 @@ describe('Spec 2041 — every mailbox path matches the machine scope explicitly'
     expect(mailbox.listHeld(db).map((r) => r.id).sort()).toEqual([machine.id, ws.id].sort());
   });
 
-  it('findHeldForAgent (the drain): the Site Manager\'s queue is its own', () => {
+  it('findHeldForAgent (the drain): the Machine Manager\'s queue is its own', () => {
     const machine = toManager();
     toWorkspaceManager();
     expect(mailbox.findHeldForAgent(db, null, MANAGER, NOW).map((r) => r.id)).toEqual([machine.id]);
@@ -210,13 +210,13 @@ describe('Spec 2041 — every mailbox path matches the machine scope explicitly'
     expect(mailbox.findEscalatable(db, 60_000, NOW).map((r) => r.id)).not.toContain(machine.id);
   });
 
-  it('findStarvingAgents (the held-mail notice pass) names the Site Manager in machine scope', () => {
+  it('findStarvingAgents (the held-mail notice pass) names the Machine Manager in machine scope', () => {
     toManager({}, NOW - 300_000);
     const starving = mailbox.findStarvingAgents(db, NOW);
     expect(starving).toContainEqual(expect.objectContaining({ workspacePath: null, toAgent: MANAGER }));
   });
 
-  it('findHeldSenders groups the Site Manager\'s held mail by who sent it, oldest first', () => {
+  it('findHeldSenders groups the Machine Manager\'s held mail by who sent it, oldest first', () => {
     toManager({ fromAgent: 'spir-1', fromWorkspace: WS_B }, NOW - 50);
     toManager({ fromAgent: 'architect:main', fromWorkspace: WS_A }, NOW - 40);
     toManager({ fromAgent: 'spir-1', fromWorkspace: WS_B }, NOW - 30);
@@ -330,14 +330,14 @@ describe('Spec 2041 — the delivery path serves the machine scope', () => {
     expect(scopeLabel(WS_A)).toBe('codev');
   });
 
-  it('a delivery pass for the Site Manager asks for its session in machine scope and delivers its row only', async () => {
+  it('a delivery pass for the Machine Manager asks for its session in machine scope and delivers its row only', async () => {
     const machine = toManager();
     const ws = toWorkspaceManager();
     const f = fakePorts(cleanSession());
     const outcome = await deliverAgentMail(f.ports, db, null, MANAGER);
     expect(f.asked).toContainEqual([null, MANAGER]);
     expect(outcome.delivered).toEqual([machine.id]);
-    expect(f.written).toEqual(['[to the site manager]']);
+    expect(f.written).toEqual(['[to the machine manager]']);
     expect(statusOf(machine.id)).toBe('delivered');
     expect(statusOf(ws.id)).toBe('held');
   });
@@ -377,7 +377,7 @@ describe('Spec 2041 — the delivery path serves the machine scope', () => {
     expect(f.escalations).toContainEqual({ workspacePath: null, toAgent: MANAGER });
   });
 
-  it('the held-mail notice pass raises the Site Manager\'s notice in machine scope, once, and clears it once drained', async () => {
+  it('the held-mail notice pass raises the Machine Manager\'s notice in machine scope, once, and clears it once drained', async () => {
     toManager({}, NOW - 300_000);
     const session = cleanSession();
     let clean = false;
@@ -404,18 +404,18 @@ describe('Spec 2041 — the delivery path serves the machine scope', () => {
 });
 
 // ============================================================================
-// The wiring: the Site Manager's session, and notices to its senders
+// The wiring: the Machine Manager's session, and notices to its senders
 // ============================================================================
 
-describe('Spec 2041 — the wiring finds the Site Manager and tells its senders', () => {
+describe('Spec 2041 — the wiring finds the Machine Manager and tells its senders', () => {
   function present(state: MachineManagerState, terminalId: string | null = SM_TERMINAL): void {
     setMachineManagerPresence({ terminalId: () => terminalId, state: () => state });
   }
 
-  it('resolveLiveSessionForAgent: machine scope is the Site Manager\'s live terminal, and nothing else', () => {
+  it('resolveLiveSessionForAgent: machine scope is the Machine Manager\'s live terminal, and nothing else', () => {
     const session = cleanSession();
     holder.sessions.set(SM_TERMINAL, session);
-    expect(resolveLiveSessionForAgent(null, MANAGER)).toBeNull(); // no Site Manager on this Tower
+    expect(resolveLiveSessionForAgent(null, MANAGER)).toBeNull(); // no Machine Manager on this Tower
     present(RUNNING);
     expect(resolveLiveSessionForAgent(null, MANAGER)).toBe(session);
     expect(resolveLiveSessionForAgent(null, 'architect')).toBeNull();
@@ -424,13 +424,13 @@ describe('Spec 2041 — the wiring finds the Site Manager and tells its senders'
     expect(resolveLiveSessionForAgent(null, MANAGER)).toBeNull();
   });
 
-  it('resolveAgentForSession maps the Site Manager\'s terminal back to machine scope (the fast drain trigger)', () => {
+  it('resolveAgentForSession maps the Machine Manager\'s terminal back to machine scope (the fast drain trigger)', () => {
     present(RUNNING);
     expect(resolveAgentForSession(SM_TERMINAL)).toEqual({ workspacePath: null, toAgent: MANAGER });
     expect(resolveAgentForSession('some-other-terminal')).toBeNull();
   });
 
-  it('the held-mail notice goes to each sender in its own workspace, says the Site Manager is not ready, and clears by prefix', () => {
+  it('the held-mail notice goes to each sender in its own workspace, says the Machine Manager is not ready, and clears by prefix', () => {
     present(NOT_READY);
     toManager({ fromAgent: 'architect:main', fromWorkspace: WS_A }, NOW - 300_000);
     toManager({ fromAgent: 'spir-1', fromWorkspace: WS_B }, NOW - 200_000);
@@ -450,8 +450,8 @@ describe('Spec 2041 — the wiring finds the Site Manager and tells its senders'
     const notices = mailbox.listHeld(db).filter((r) => r.supersede_key?.startsWith(machineScopeNoticeKeyPrefix(MANAGER)));
     expect(notices.map((r) => [r.workspace_path, r.to_agent]).sort()).toEqual([[WS_A, 'main'], [WS_B, 'spir-1']]);
     for (const row of notices) {
-      expect(row.body).toContain('Your mail to the Site Manager (manager) is held');
-      expect(row.body).toContain('The Site Manager is not ready: its terminal is showing a prompt.');
+      expect(row.body).toContain('Your mail to the Machine Manager (manager) is held');
+      expect(row.body).toContain('The Machine Manager is not ready: its terminal is showing a prompt.');
       expect(row.from_agent).toBe('af-mailbox');
     }
     expect(notices.find((r) => r.to_agent === 'spir-1')!.body).toContain('2 messages');
@@ -474,10 +474,10 @@ describe('Spec 2041 — the wiring finds the Site Manager and tells its senders'
     })).toBe(false);
   });
 
-  it('the notice and the hold note say why the Site Manager cannot take mail, and a running one adds nothing', () => {
+  it('the notice and the hold note say why the Machine Manager cannot take mail, and a running one adds nothing', () => {
     expect(machineManagerHoldNote(RUNNING)).toBeNull();
     expect(machineManagerHoldNote(NOT_READY)).toBe(
-      'The Site Manager is not ready: its terminal is showing a prompt. Messages to it are delivered once it reaches its ready prompt.',
+      'The Machine Manager is not ready: its terminal is showing a prompt. Messages to it are delivered once it reaches its ready prompt.',
     );
     expect(machineManagerHoldNote({ state: 'stopped', reason: 'stopped by afx manager stop' } as MachineManagerState)).toContain('afx manager start');
     const body = formatMachineManagerNoticeBody(

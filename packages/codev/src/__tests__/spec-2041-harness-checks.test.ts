@@ -145,7 +145,7 @@ beforeEach(() => {
   const cwd = path.join(tmpDir, 'cwd');
   fs.mkdirSync(cwd);
   process.chdir(cwd);
-  // agy is not a harness the Site Manager runs: keep its rows fixed (not installed).
+  // agy is not a harness the Machine Manager runs: keep its rows fixed (not installed).
   process.env.CODEV_AGY_BIN = path.join(tmpDir, 'no-agy');
   delete process.env.CODEV_ALLOW_REAL_CLAUDE;
   delete process.env.ANTHROPIC_API_KEY;

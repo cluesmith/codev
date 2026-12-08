@@ -1,8 +1,8 @@
 /**
- * `afx site [--json]` (Spec 2041): how the machine stands, in one call. It prints Tower's site
+ * `afx site [--json]` (Spec 2041): how the machine stands, in one call. It prints Tower's machine
  * status (`GET /api/site`): load, memory and fleet RSS, disk per volume, the workspaces with their
- * live agents, repositories and open decisions, the Codev version, the harnesses and the Site
- * Manager. Numbers, not verdicts. Named for the site so it is not confused with `afx manager`, the
+ * live agents, repositories and open decisions, the Codev version, the harnesses and the Machine
+ * Manager. Numbers, not verdicts. Named for the machine so it is not confused with `afx manager`, the
  * agent.
  */
 
@@ -53,7 +53,7 @@ function decisionsLine(w: MachineWorkspace): string | null {
 /** The status as lines for a person. Pure. */
 export function renderMachineStatus(machine: MachineStatus): string[] {
   const lines: string[] = [];
-  lines.push(`Site (Codev ${machine.codevVersion})`);
+  lines.push(`Machine (Codev ${machine.codevVersion})`);
 
   const load = machine.load ? `${machine.load.one.toFixed(2)} ${machine.load.five.toFixed(2)} ${machine.load.fifteen.toFixed(2)} (1, 5, 15 min)` : null;
   lines.push(`  Load:        ${orReason(load, machine.loadReason)}; ${machine.cpus} CPUs`);
@@ -94,7 +94,7 @@ export function renderMachineStatus(machine: MachineStatus): string[] {
 
   lines.push('');
   const sm = machine.siteManager;
-  lines.push(`Site Manager: ${describeMachineManagerState(sm)}${sm.reason ? ` (${sm.reason})` : ''}`);
+  lines.push(`Machine Manager: ${describeMachineManagerState(sm)}${sm.reason ? ` (${sm.reason})` : ''}`);
   return lines;
 }
 
@@ -102,7 +102,7 @@ export function renderMachineStatus(machine: MachineStatus): string[] {
 export async function machineStatus(options: MachineOptions = {}): Promise<void> {
   const result = await getTowerClient(options.port).getMachineStatus();
   if (!result.ok) {
-    if (result.unknownRoute) throw new Error('this Tower has no site status: it runs an older Codev');
+    if (result.unknownRoute) throw new Error('this Tower has no machine status: it runs an older Codev');
     if (result.unanswered) throw new Error(`Tower did not answer (${result.error}); is it running? Start it with \`afx tower start\``);
     throw new Error(`Tower refused: ${result.error}`);
   }

@@ -100,7 +100,7 @@ function reachedBy(
 /** Does `text`, sent by `caller` now, reach `seat` in the workspace at `workspacePath`? */
 function reaches(text: string, seat: Seat, workspacePath: string, caller: SenderContext): boolean {
   const reached = reachedBy(text, caller);
-  // A null scope is the Site Manager (Spec 2041), which is never a workspace's seat: a legacy
+  // A null scope is the Machine Manager (Spec 2041), which is never a workspace's seat: a legacy
   // agent with the id `manager` written without its workspace reaches it instead.
   if (reached === null || reached.workspacePath === null || !isSameWorkspace(reached.workspacePath, workspacePath)) return false;
   if ('terminalId' in reached) return reached.terminalId === seat.terminalId;
@@ -217,10 +217,10 @@ export function addressBook(from: SenderContext = {}): AddressBookResponse {
 }
 
 /**
- * The machine-scope slot (Spec 2041): the Site Manager, beside the workspaces and never one of
+ * The machine-scope slot (Spec 2041): the Machine Manager, beside the workspaces and never one of
  * them. `sendable` is the send route's own answer for this caller, as it is for every agent
  * here: `manager` resolved as the caller, live and then on record. Absent on a Tower that
- * runs no Site Manager.
+ * runs no Machine Manager.
  */
 function machineManagerSlot(caller: SenderContext): AddressBookMachineManager | undefined {
   const presence = machineManagerPresence();

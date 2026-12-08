@@ -1,7 +1,7 @@
 /**
- * Playwright configuration for the Site Manager page suites (Spec 2041, plan phases 9–11), alone.
+ * Playwright configuration for the Machine Manager page suites (Spec 2041, plan phases 9–11), alone.
  *
- * These suites start and stop a Site Manager, so like the Peers suites (`playwright.peers.config.ts`)
+ * These suites start and stop a Machine Manager, so like the Peers suites (`playwright.peers.config.ts`)
  * they run only against a fresh Tower on a throwaway port, with directories of its own, never the
  * live Tower. That isolation is the Peers suites' (`peers-isolation.ts`): the port check before
  * anything starts, one run folder this process makes and owns (agent-farm, socket and home
@@ -10,8 +10,8 @@
  * system temp directory (`MACHINE_MANAGER_RUN_ROOT`): this Tower runs a shellper, and under macOS's
  * per-user temp directory its socket path would pass the 104-byte `sun_path` limit.
  *
- * The Tower runs the stub Site Manager the vitest e2e tests use (`helpers/machine-manager-stub.mjs`),
- * never a real harness. A second Tower, on TOWER_TEST_PORT + 1, has its Site Manager off by its
+ * The Tower runs the stub Machine Manager the vitest e2e tests use (`helpers/machine-manager-stub.mjs`),
+ * never a real harness. A second Tower, on TOWER_TEST_PORT + 1, has its Machine Manager off by its
  * machine config, for the landing page's off, failed and not-ready states
  * (`machine-manager-off-tower.ts`). A third, on TOWER_TEST_PORT + 2, reads made-up quota from a fixture
  * home, its harness checks and agy against stubs, and calls a stub usage endpoint on TOWER_TEST_PORT
@@ -19,7 +19,7 @@
  * home, never the real one (`usage-home-env.ts`). Workspace architects on any of them run a stub
  * (`helpers/architect-stub.mjs`), never a harness. A
  * shellper outlives its stopped Tower by design, so the teardown also ends this run's
- * (`machine-manager-teardown.ts`). The suites share the Towers' Site Managers, so they run one at a
+ * (`machine-manager-teardown.ts`). The suites share the Towers' Machine Managers, so they run one at a
  * time.
  *
  * Run (build first, `pnpm build`; no directories needed from the caller):
@@ -41,7 +41,7 @@ const LIVE_TOWER_PORT = 4100;
 const port = process.env.TOWER_TEST_PORT;
 if (!port || !/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535 || Number(port) === LIVE_TOWER_PORT) {
   throw new Error(
-    `TOWER_TEST_PORT must be set to a throwaway Tower port (not ${LIVE_TOWER_PORT}, the live Tower) for the Site Manager suites.`,
+    `TOWER_TEST_PORT must be set to a throwaway Tower port (not ${LIVE_TOWER_PORT}, the live Tower) for the Machine Manager suites.`,
   );
 }
 
@@ -79,7 +79,7 @@ export default defineConfig({
         HOME: dirs.home,
         // The key is the one in the Tower's own state directory, never an override from the caller.
         CODEV_TOWER_KEY: '',
-        // The Site Manager runs, as the stub: whatever the caller's environment says.
+        // The Machine Manager runs, as the stub: whatever the caller's environment says.
         CODEV_TOWER_SITE_MANAGER: '',
         CODEV_TOWER_SITE_MANAGER_COMMAND: `${process.execPath} ${STUB}`,
         TOWER_ARCHITECT_CMD: `${process.execPath} ${ARCHITECT_STUB}`,

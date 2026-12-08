@@ -1,6 +1,6 @@
 /*
  * The shared Terminal's own styles: its toolbar, connection icon and mobile virtual keys.
- * The dashboard (through index.css) and the Site Manager pane (Spec 2041) both import this, so
+ * The dashboard (through index.css) and the Machine Manager pane (Spec 2041) both import this, so
  * neither carries a copy. The colours come from the custom properties each host defines.
  */
 

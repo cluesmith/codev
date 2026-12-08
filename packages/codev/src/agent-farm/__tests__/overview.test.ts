@@ -1399,7 +1399,7 @@ describe('overview', () => {
       expect(discoverBuilders(tmpDir)).toEqual([]);
     });
 
-    // Spec 2045: the overview lists none; the site's agents read reports the workspace's error.
+    // Spec 2045: the overview lists none; the machine's agents read reports the workspace's error.
     it('an unreadable .builders/ lists none, or throws with why when asked to (Spec 2045)', () => {
       fs.writeFileSync(path.join(tmpDir, '.builders'), 'not a directory');
       expect(discoverBuilders(tmpDir)).toEqual([]);

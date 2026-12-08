@@ -657,7 +657,7 @@ export async function ideAvailability(viaTunnel: boolean): Promise<boolean> {
 }
 
 /**
- * `ideAvailability` with, when the IDE cannot be offered, why, for a person (Spec 2045: the Site
+ * `ideAvailability` with, when the IDE cannot be offered, why, for a person (Spec 2045: the Machine
  * tab's IDE icons carry it as their tooltip). The same rule and the same reads; `accepting` is the
  * port check used over the tunnel (`isPortAccepting`, unless a caller holds its result).
  */
@@ -675,7 +675,7 @@ export async function ideAvailabilityWithReason(
 }
 
 /**
- * How long the site's agents read holds the IDE port check's answer (Spec 2045, the architect's
+ * How long the machine's agents read holds the IDE port check's answer (Spec 2045, the architect's
  * ruling on R13). That read runs on every event and on a backstop, so the check runs at most once
  * per period, and a dead port costs its connect timeout at most once per period, never once per read.
  */
@@ -717,7 +717,7 @@ export class HeldPortCheck {
 const machineIdePortCheck = new HeldPortCheck();
 
 /**
- * The IDE's availability for the site's agents read (`GET /api/site/agents`, Spec 2045):
+ * The IDE's availability for the machine's agents read (`GET /api/site/agents`, Spec 2045):
  * `ideAvailabilityWithReason`, with the tunnel's port check held for `MACHINE_IDE_PROBE_TTL_MS`.
  * Locally it connects to nothing. `/api/status` keeps its own unheld check (#1914).
  */
