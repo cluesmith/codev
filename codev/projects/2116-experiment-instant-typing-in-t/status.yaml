@@ -1,7 +1,7 @@
 id: '2116'
 title: experiment-instant-typing-in-t
 protocol: experiment
-phase: hypothesis
+phase: design
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T11:31:35.923Z'
-updated_at: '2026-12-08T11:31:35.924Z'
+updated_at: '2026-12-08T11:36:24.152Z'
