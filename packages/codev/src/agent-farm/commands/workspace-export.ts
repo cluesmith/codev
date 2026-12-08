@@ -455,7 +455,8 @@ function formatReport(r: Report): string[] {
     lines.push(`Excluded credential file: ${c.path} (${c.rule})${tracked}`);
   }
   for (const e of r.walk.envFiles) {
-    lines.push(e.included ? `Included .env file: ${e.path}` : `Excluded .env file: ${e.path} (--include-env carries it)`);
+    if (e.tracked) lines.push(`Included .env file: ${e.path} (git tracks it, so it travels without --include-env)`);
+    else lines.push(e.included ? `Included .env file: ${e.path}` : `Excluded .env file: ${e.path} (--include-env carries it)`);
   }
   for (const link of r.walk.envLinks) lines.push(envLinkLine(link, r.walk.envFiles));
   for (const f of r.walk.folders) {

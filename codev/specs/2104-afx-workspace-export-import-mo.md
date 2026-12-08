@@ -148,7 +148,11 @@ completed at spec-approval from the owner's rulings.
   is named. A `.env*` symbolic link (a builder folder's `.env` is often one, to the workspace's)
   travels as a link either way and is named with what its target does; when the target does not
   travel, the output says the link will dangle on the new machine until the target is in place
-  *(added at the architect's request after a trial on a scratch target, 2026-12-08)*. *(test)*
+  *(added at the architect's request after a trial on a scratch target, 2026-12-08)*. The `.env*`
+  rule is for files git does not track: a file git tracks travels whatever its name (a tracked
+  `.env.example` is carried without `--include-env` and named as tracked), so after import `git
+  status` is clean wherever the source's was *(added at the architect's request after a second
+  trial on a scratch target, 2026-12-08)*. *(test)*
 - [ ] **X3** Export **refuses**, writing nothing, when: the workspace path is, or holds, the home
   directory, the Tower state directory, `~/.claude`, `~/.codex`, `~/.config`, `~/.ssh`, or on macOS
   `~/Library` (on Windows `~/AppData`, listed for when Windows is supported); any git
@@ -614,7 +618,7 @@ deleted.
 |---|---|---|
 | Tower state directory: `cloud-config.json` (API key, server URL), `local-key`, `machine-id`, `ide-connection-token`, `ide-server.json`, `global.db*`, `*.tower-owner`, logs, `site-manager/` | Cloud and local credentials and per-machine identity; the Site Manager is machine scope | Canary in each scratch file (X8); export refuses a workspace holding the state dir (X3) |
 | Harness homes: `~/.claude.json` (trust, onboarding, account, MCP servers; export reads only the per-path trust booleans of F2, which travel as the manifest's `trust` list, never the file), `~/.claude/.credentials.json`, `~/.claude/settings.json`, `file-history/`, `session-env/`, `shell-snapshots/`, `history.jsonl`, `plugins/`; `~/.codex/` (incl. `auth.json`); any OpenCode or agy home | Sign-in and machine state; only `~/.claude/projects/<folder>` for the workspace's paths is read | Canaries (X8); refusal when the workspace holds a harness home (X3) |
-| Workspace `.env` and `.env.*` (unless `--include-env`) | The workspace's secrets | Canary in `.env` and `.env.local` (X8) |
+| Workspace `.env` and `.env.*` that git does not track (unless `--include-env`) | The workspace's secrets | Canary in `.env` and `.env.local` (X8) |
 | Workspace credential files, always, at any depth: `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`; `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` and any name starting with those except `*.pub`; `.netrc`, `_netrc`, `.git-credentials`, `.pypirc`; `.npmrc` and `.yarnrc.yml` when they hold `_authToken`, `_auth`, `_password`, `npmAuthToken` or `npmAuthIdent`; `.credentials.json`; `auth.json` inside a `.codex` folder | Files that sign something in; no flag brings them back (only `.env*` has one) | Canary in each pattern (X8) |
 | Git remote URLs with userinfo secrets, `http.extraheader` Authorization | Tokens in git config | Export refuses (X3), not strips |
 

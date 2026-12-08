@@ -85,6 +85,8 @@ interface World {
   dbPath: string;
   archive: string;
   parked: string;
+  /** `git status --porcelain` of the workspace and of the builder worktree, as exported. */
+  sourceStatus: [string, string];
 }
 
 let w: World;
@@ -116,16 +118,23 @@ beforeAll(async () => {
   const wt = join(ws, '.builders', 'spir-7');
   const srcHome = join(root, 'src-home');
   const stateDir = join(root, 'state');
-  w = { root, ws, wt, srcHome, stateDir, dbPath: join(stateDir, 'global.db'), archive: join(root, 'myrepo.codev-workspace.tar.gz'), parked: join(root, 'parked-myrepo') };
+  w = {
+    root, ws, wt, srcHome, stateDir, dbPath: join(stateDir, 'global.db'), archive: join(root, 'myrepo.codev-workspace.tar.gz'),
+    parked: join(root, 'parked-myrepo'), sourceStatus: ['', ''],
+  };
 
   mkdirSync(ws, { recursive: true });
   git(ws, 'init', '-q', '-b', 'main');
   write(join(ws, 'README.md'), '# myrepo\n');
-  write(join(ws, '.gitignore'), '.builders/\n');
+  write(join(ws, '.gitignore'), '.builders/\n.env\n');
   write(join(ws, 'src', 'main.ts'), 'export const x = 1;\n');
-  git(ws, 'add', 'README.md', '.gitignore', 'src/main.ts');
+  // A `.env*` file git tracks travels whatever its name; the untracked `.env` does not.
+  write(join(ws, '.env.example'), 'API_KEY=\n');
+  write(join(ws, '.env'), 'API_KEY=not-for-the-copy\n');
+  git(ws, 'add', 'README.md', '.gitignore', 'src/main.ts', '.env.example');
   git(ws, 'commit', '-q', '-m', 'init');
   git(ws, 'worktree', 'add', '-q', '-b', 'builder/spir-7', wt);
+  w.sourceStatus = [git(ws, 'status', '--porcelain'), git(wt, 'status', '--porcelain')];
 
   const projects = join(srcHome, '.claude', 'projects');
   write(join(projects, encodeClaudeProjectDir(ws), `${MAIN_SESSION}.jsonl`), transcript(ws, MAIN_SESSION));
@@ -280,6 +289,15 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
       // Dry run, then the real request: the same rows, the folders and the archive's hash.
       expect(calls.map((c) => c.dryRun === true)).toEqual([true, false]);
       expect(calls[1].archiveSha256).toBe(calls[0].archiveSha256);
+    });
+
+    it("leaves git status as clean as the source's: a tracked .env.example travels, the untracked .env does not (X2)", async () => {
+      expect(w.sourceStatus).toEqual(['', '']);
+      await run();
+      expect([git(w.ws, 'status', '--porcelain'), git(w.wt, 'status', '--porcelain')]).toEqual(w.sourceStatus);
+      expect(readFileSync(join(w.ws, '.env.example'), 'utf8')).toBe('API_KEY=\n');
+      expect(readFileSync(join(w.wt, '.env.example'), 'utf8')).toBe('API_KEY=\n');
+      expect(existsSync(join(w.ws, '.env'))).toBe(false);
     });
 
     it('prints what it wrote, the source, the next steps and how cutover works (I7)', async () => {

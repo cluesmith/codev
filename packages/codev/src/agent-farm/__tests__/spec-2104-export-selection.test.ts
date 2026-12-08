@@ -377,15 +377,31 @@ describe.skipIf(onWindows)('Spec 2104 workspace walk (X2)', () => {
     buildWorkspace();
     const without = walk();
     expect(without.envFiles).toEqual([
-      { path: '.env', included: false },
-      { path: '.env.local', included: false },
-      { path: 'app/.env.production', included: false },
+      { path: '.env', included: false, tracked: false },
+      { path: '.env.local', included: false, tracked: false },
+      { path: 'app/.env.production', included: false, tracked: false },
     ]);
     expect(pathsOf(without).filter((p) => p.includes('.env'))).toEqual([]);
 
     const withEnv = walk({ includeEnv: true });
     expect(withEnv.envFiles.every((e) => e.included)).toBe(true);
     expect(pathsOf(withEnv)).toEqual(expect.arrayContaining(['.env', '.env.local', 'app/.env.production']));
+  });
+
+  it('carries a .env* file git tracks without includeEnv, in the workspace and in a builder worktree', () => {
+    buildWorkspace();
+    file('.env.example', 'KEY=\n');
+    git(ws, 'add', '.env.example');
+    git(ws, 'commit', '-qm', 'example');
+    git(join(ws, '.builders', 'w1'), 'merge', '-q', '--ff-only', 'main');
+    const result = walk();
+    expect(result.envFiles.filter((e) => e.tracked)).toEqual([
+      { path: '.builders/w1/.env.example', included: true, tracked: true },
+      { path: '.env.example', included: true, tracked: true },
+    ]);
+    expect(pathsOf(result).filter((p) => p.includes('.env'))).toEqual(['.builders/w1/.env.example', '.env.example']);
+    // In write order: the folder before its contents.
+    expect(pathsOf(result).indexOf('.builders/w1')).toBeLessThan(pathsOf(result).indexOf('.builders/w1/.env.example'));
   });
 
   it('names each .env link and what its target does; with includeEnv a builder folder\'s link and its target both travel', () => {

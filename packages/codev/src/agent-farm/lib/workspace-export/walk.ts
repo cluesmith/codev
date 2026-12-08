@@ -2,7 +2,8 @@
  * Spec 2104 (X2, "Archive contents"): which files of the workspace folder an export writes.
  *
  * Everything under the workspace path travels except dependency and build folders git
- * ignores, credential files (always), `.env*` files (unless asked), `--exclude` matches, the
+ * ignores, credential files (always), `.env*` files git does not track (unless asked; one git
+ * tracks travels whatever its name, so git on the copy sees what it saw), `--exclude` matches, the
  * output file, and sockets, FIFOs and devices. The walk never follows a link: a symbolic link
  * travels as a link. Every exclusion a person would want to know about is reported, and so is
  * every `.env*` link, with whether its target travels (a builder folder's `.env` is often a
@@ -49,8 +50,11 @@ export interface WalkResult {
   entries: WalkEntry[];
   /** Credential files left out, by the deny-list rule that matched; `tracked` when git tracks one. */
   credentialFiles: { path: string; rule: string; tracked: boolean }[];
-  /** Every `.env*` file found: left out, or carried with `includeEnv`. */
-  envFiles: { path: string; included: boolean }[];
+  /**
+   * Every `.env*` file found: carried when git tracks it (`tracked`) or with `includeEnv`, else
+   * left out.
+   */
+  envFiles: { path: string; included: boolean; tracked: boolean }[];
   /** Every `.env*` symbolic link. It travels as a link (it holds a path, not a secret). */
   envLinks: EnvLink[];
   /** Dependency and build folders git ignores, with the bytes of the files in them. */
@@ -178,8 +182,10 @@ export function walkWorkspace(root: string, opts: WalkOptions): WalkResult {
     roots = kept;
   }
 
-  // Pass 2: emit, in order.
+  // Pass 2: emit, in order. A `.env*` file is emitted in its place and dropped afterwards unless
+  // git tracks it or `includeEnv` carries it, so the write order stays a folder before its contents.
   const credentialCandidates: { path: string; rule: string; repository: string }[] = [];
+  const envCandidates: { path: string; repository: string }[] = [];
   const visit = (absDir: string, relDir: string, repository: string) => {
     const names = readdirSync(absDir).sort();
     for (const name of names) {
@@ -212,8 +218,8 @@ export function walkWorkspace(root: string, opts: WalkOptions): WalkResult {
         if (rule !== null) {
           credentialCandidates.push({ path: relPath, rule, repository });
         } else if (isEnvFile(relPath)) {
-          result.envFiles.push({ path: relPath, included: opts.includeEnv });
-          if (opts.includeEnv) result.entries.push({ type: 'file', relPath, absPath, size: st.size });
+          envCandidates.push({ path: relPath, repository });
+          result.entries.push({ type: 'file', relPath, absPath, size: st.size });
         } else {
           result.entries.push({ type: 'file', relPath, absPath, size: st.size });
         }
@@ -223,21 +229,33 @@ export function walkWorkspace(root: string, opts: WalkOptions): WalkResult {
     }
   };
   visit(root, '', '');
+
+  const trackedEnv = trackedAmong(root, envCandidates);
+  result.envFiles = envCandidates.map((c) => {
+    const tracked = trackedEnv.has(c.path);
+    return { path: c.path, included: tracked || opts.includeEnv, tracked };
+  });
+  const leftOut = new Set(result.envFiles.filter((e) => !e.included).map((e) => e.path));
+  if (leftOut.size > 0) result.entries = result.entries.filter((e) => e.type !== 'file' || !leftOut.has(e.relPath));
   result.envLinks = envLinks.map((link) => classifyEnvLink(root, link, new Set(result.entries.map((e) => e.relPath))));
 
-  const credentialsByRepository = new Map<string, typeof credentialCandidates>();
-  for (const c of credentialCandidates) {
-    credentialsByRepository.set(c.repository, [...(credentialsByRepository.get(c.repository) ?? []), c]);
-  }
-  const trackedCredentials = new Set<string>();
-  for (const [repository, group] of credentialsByRepository) {
-    const tracked = checkTracked(join(root, repository), group.map((c) => relativeTo(repository, c.path)));
-    for (const c of group) if (tracked.has(relativeTo(repository, c.path))) trackedCredentials.add(c.path);
-  }
+  const trackedCredentials = trackedAmong(root, credentialCandidates);
   result.credentialFiles = credentialCandidates.map((c) => ({
     path: c.path, rule: c.rule, tracked: trackedCredentials.has(c.path),
   }));
   return result;
+}
+
+/** The workspace-relative paths among `candidates` that their repository's git tracks. */
+function trackedAmong(root: string, candidates: readonly { path: string; repository: string }[]): Set<string> {
+  const byRepository = new Map<string, string[]>();
+  for (const c of candidates) byRepository.set(c.repository, [...(byRepository.get(c.repository) ?? []), c.path]);
+  const tracked = new Set<string>();
+  for (const [repository, paths] of byRepository) {
+    const answer = checkTracked(join(root, repository), paths.map((p) => relativeTo(repository, p)));
+    for (const p of paths) if (answer.has(relativeTo(repository, p))) tracked.add(p);
+  }
+  return tracked;
 }
 
 /**

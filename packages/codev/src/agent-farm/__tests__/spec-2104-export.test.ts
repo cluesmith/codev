@@ -444,6 +444,18 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       expect(result.manifest.excluded.folders).toEqual(expect.arrayContaining([{ path: 'dist', bytes: 1000 }]));
     });
 
+    it('carries a .env* file git tracks without --include-env, and says why', async () => {
+      write(join(f.ws, '.env.example'), 'TOKEN=\n');
+      git(f.ws, 'add', '.env.example');
+      git(f.ws, 'commit', '-q', '-m', 'example');
+      seed();
+      const { lines, result } = await run();
+      expect(lines).toContain('Included .env file: .env.example (git tracks it, so it travels without --include-env)');
+      expect(lines).toContain('Excluded .env file: .env (--include-env carries it)');
+      expect(result.manifest.excluded.envFiles).toEqual(['.env', '.env.local']);
+      expect(entryNames(await validated(f.out))).toContain('workspace/.env.example');
+    });
+
     it('names each .env file it carries with --include-env', async () => {
       seed();
       const { lines, result } = await run({ includeEnv: true });
