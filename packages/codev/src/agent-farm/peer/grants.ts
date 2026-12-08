@@ -190,7 +190,7 @@ function targetOfAddress(
   }
   // Spec 2041: the Machine Manager is addressed, but mail from another Tower does not reach it in
   // this version, so no grant can admit any. Said so, not mistaken for an id with no workspace.
-  if (address.kind === 'site-manager') {
+  if (address.kind === 'machine-manager') {
     return refuse(
       'NOT_GRANTABLE',
       `'${shown(text)}' is this Tower's Machine Manager, which mail from another Tower does not reach yet. ${GRANTABLE}.`,

@@ -197,7 +197,7 @@ export interface MachineManagerRecord {
 /** The Machine Manager's identity record, or null before it has ever started. */
 export function getMachineManagerRecord(): MachineManagerRecord | null {
   const row = getDb()
-    .prepare('SELECT session_id, harness FROM site_manager WHERE id = 1')
+    .prepare('SELECT session_id, harness FROM machine_manager WHERE id = 1')
     .get() as { session_id: string | null; harness: string | null } | undefined;
   return row ? { sessionId: row.session_id, harness: row.harness } : null;
 }
@@ -208,7 +208,7 @@ export function getMachineManagerRecord(): MachineManagerRecord | null {
  */
 export function setMachineManagerRecord(record: MachineManagerRecord): void {
   getDb().prepare(`
-    INSERT INTO site_manager (id, session_id, harness, updated_at) VALUES (1, ?, ?, datetime('now'))
+    INSERT INTO machine_manager (id, session_id, harness, updated_at) VALUES (1, ?, ?, datetime('now'))
     ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, harness = excluded.harness, updated_at = excluded.updated_at
   `).run(record.sessionId, record.harness);
 }

@@ -73,7 +73,7 @@ describe('outbound: the sender', () => {
 
   it('refuses another Tower\'s Machine Manager as not yet deliverable, before any lookup, storing nothing', async () => {
     const { db, calls, send } = sender();
-    const result = await send({ kind: 'site-manager', tower: 'devvm' });
+    const result = await send({ kind: 'machine-manager', tower: 'devvm' });
     expect(result).toEqual({
       outcome: 'refused',
       by: 'this-tower',
@@ -94,7 +94,7 @@ describe('outbound: the sender', () => {
 
   it('hands this Tower\'s own Machine Manager back as the local address it is', async () => {
     const { calls, send } = sender();
-    expect(await send({ kind: 'site-manager', tower: 'mbp' })).toEqual({ outcome: 'local', address: { kind: 'site-manager' } });
+    expect(await send({ kind: 'machine-manager', tower: 'mbp' })).toEqual({ outcome: 'local', address: { kind: 'machine-manager' } });
     expect(calls.resolved).toEqual([]);
   });
 
@@ -108,26 +108,26 @@ describe('outbound: the sender', () => {
 
 describe('inbound: the payload and the receiver', () => {
   it('a payload addressed to a Machine Manager is refused not-addressable, not malformed', () => {
-    const read = readMessagePayload(messagePayload({ sentAt: T0, to: { kind: 'site-manager' }, body: 'hi' }), T0);
+    const read = readMessagePayload(messagePayload({ sentAt: T0, to: { kind: 'machine-manager' }, body: 'hi' }), T0);
     expect(read).toEqual({ ok: false, reason: 'not-addressable' });
   });
 
   it('the step-12 checks still come first: an expired or malformed one is refused as that', () => {
-    const old = readMessagePayload(messagePayload({ sentAt: T0 - 31 * 24 * 60 * 60 * 1000, to: { kind: 'site-manager' }, body: 'hi' }), T0);
+    const old = readMessagePayload(messagePayload({ sentAt: T0 - 31 * 24 * 60 * 60 * 1000, to: { kind: 'machine-manager' }, body: 'hi' }), T0);
     expect(old).toEqual({ ok: false, reason: 'expired' });
     const badFrom = readMessagePayload(
-      messagePayload({ sentAt: T0, to: { kind: 'site-manager' }, from: { kind: 'nobody' }, body: 'hi' }),
+      messagePayload({ sentAt: T0, to: { kind: 'machine-manager' }, from: { kind: 'nobody' }, body: 'hi' }),
       T0,
     );
     expect(badFrom).toEqual({ ok: false, reason: 'malformed' });
   });
 
   it('only the bare Machine Manager address is one: with a workspace or a name it is malformed', () => {
-    expect(isMachineManagerWireAddress({ kind: 'site-manager' })).toBe(true);
-    for (const to of [{ kind: 'site-manager', workspace: 'codev' }, { kind: 'site-manager', name: 'manager' }, { kind: 'id', name: 'manager' }]) {
+    expect(isMachineManagerWireAddress({ kind: 'machine-manager' })).toBe(true);
+    for (const to of [{ kind: 'machine-manager', workspace: 'codev' }, { kind: 'machine-manager', name: 'manager' }, { kind: 'id', name: 'manager' }]) {
       expect(isMachineManagerWireAddress(to), JSON.stringify(to)).toBe(false);
     }
-    const withWorkspace = readMessagePayload(messagePayload({ sentAt: T0, to: { kind: 'site-manager', workspace: 'codev' }, body: 'hi' }), T0);
+    const withWorkspace = readMessagePayload(messagePayload({ sentAt: T0, to: { kind: 'machine-manager', workspace: 'codev' }, body: 'hi' }), T0);
     expect(withWorkspace).toEqual({ ok: false, reason: 'malformed' });
   });
 
@@ -150,7 +150,7 @@ describe('inbound: the payload and the receiver', () => {
       onHeldChanged: () => {},
       log: () => {},
     };
-    const payload = messagePayload({ sentAt: T0, to: { kind: 'site-manager' }, from: { workspace: 'codev', kind: 'architect', name: 'main' }, body: 'hi' });
+    const payload = messagePayload({ sentAt: T0, to: { kind: 'machine-manager' }, from: { workspace: 'codev', kind: 'architect', name: 'main' }, body: 'hi' });
     const statement: PeerStatement = {
       v: 1,
       kind: 'message',

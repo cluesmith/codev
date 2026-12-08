@@ -48,7 +48,7 @@ describe('a workspace name', () => {
 
   it('allows a longer word that only contains it', () => {
     expect(validateProposedName('managers', A, [], [A])).toEqual({ ok: true, name: 'managers' });
-    expect(validateProposedName('site-manager', A, [], [A])).toEqual({ ok: true, name: 'site-manager' });
+    expect(validateProposedName('machine-manager', A, [], [A])).toEqual({ ok: true, name: 'machine-manager' });
   });
 
   it('a workspace whose directory is called manager is still reached in the workspace position', () => {
@@ -76,7 +76,7 @@ describe("an architect's name", () => {
   });
 
   it('allows names that only contain it', () => {
-    for (const name of ['manager-2', 'site-manager', 'managers']) expect(validateArchitectName(name), name).toBeNull();
+    for (const name of ['manager-2', 'machine-manager', 'managers']) expect(validateArchitectName(name), name).toBeNull();
   });
 
   describe('afx workspace add-architect --name manager', () => {

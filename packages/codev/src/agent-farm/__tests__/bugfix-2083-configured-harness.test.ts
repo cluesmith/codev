@@ -94,8 +94,8 @@ describe('configuredHarnessIn', () => {
   });
 
   it("the Machine Manager's falls back to the architect's, as its launch does", () => {
-    expect(configuredHarnessIn({ shell: { architectHarness: 'codex' } }, 'site-manager')).toBe('codex');
-    expect(configuredHarnessIn({ shell: { architectHarness: 'codex', machineManagerHarness: 'claude' } }, 'site-manager')).toBe('claude');
+    expect(configuredHarnessIn({ shell: { architectHarness: 'codex' } }, 'machine-manager')).toBe('codex');
+    expect(configuredHarnessIn({ shell: { architectHarness: 'codex', machineManagerHarness: 'claude' } }, 'machine-manager')).toBe('claude');
   });
 });
 
@@ -140,7 +140,7 @@ describe('heldMailNotice: the one line at start', () => {
   });
 
   it("points the Machine Manager at the machine config", () => {
-    expect(heldMailNotice('site-manager', 'the Machine Manager', sources()))
+    expect(heldMailNotice('machine-manager', 'the Machine Manager', sources()))
       .toContain('Set shell.machineManagerHarness in ~/.codev/config.json');
   });
 });
@@ -279,25 +279,25 @@ describe('the live seam: sessions, config files, delivery (#2083)', () => {
     it('resolves the profile from shell.machineManagerHarness in the machine config', () => {
       writeMachineConfig({ machineManager: './start-agent.sh claude', machineManagerHarness: 'codex' });
       const { s } = session('./start-agent.sh', ['claude'], tmp);
-      expect(resolveProfileForSession(s, { kind: 'site-manager', scope: null })?.app).toBe('codex');
+      expect(resolveProfileForSession(s, { kind: 'machine-manager', scope: null })?.app).toBe('codex');
     });
 
     it("falls back to shell.architectHarness, as the Machine Manager's launch does", () => {
       writeMachineConfig({ architect: './start-agent.sh claude', architectHarness: 'claude' });
       const { s } = session('./start-agent.sh', ['claude'], tmp);
-      expect(resolveProfileForSession(s, { kind: 'site-manager', scope: null })?.app).toBe('claude');
+      expect(resolveProfileForSession(s, { kind: 'machine-manager', scope: null })?.app).toBe('claude');
     });
 
     it('resolves nothing without either setting', () => {
       writeMachineConfig({ architect: './start-agent.sh claude' });
       const { s } = session('./start-agent.sh', ['claude'], tmp);
-      expect(resolveProfileForSession(s, { kind: 'site-manager', scope: null })).toBeNull();
+      expect(resolveProfileForSession(s, { kind: 'machine-manager', scope: null })).toBeNull();
     });
 
     it('a known command wins over the machine config', () => {
       writeMachineConfig({ machineManagerHarness: 'claude' });
       const { s } = session('codex', [], tmp);
-      expect(resolveProfileForSession(s, { kind: 'site-manager', scope: null })?.app).toBe('codex');
+      expect(resolveProfileForSession(s, { kind: 'machine-manager', scope: null })?.app).toBe('codex');
     });
   });
 

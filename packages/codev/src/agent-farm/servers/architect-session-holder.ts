@@ -30,7 +30,7 @@ import { killSessionTree } from '../../lib/process-tree.js';
 import { listProcessCensus } from './process-census.js';
 import { SHELLPER_MARKER, shellperArgvText, shellperTeardownIdentities } from '../../terminal/shellper-cmdline.js';
 import { readJsonStringField } from '../../terminal/shellper-config-field.js';
-import { MACHINE_MANAGER_ENV, MACHINE_MANAGER_ENV_VALUE } from '../utils/machine-manager-identity.js';
+import { MACHINE_MANAGER_ENV, MACHINE_MANAGER_ENV_VALUE, RETIRED_MACHINE_MANAGER_ENV } from '../utils/machine-manager-identity.js';
 
 export interface ProcessEntry {
   pid: number;
@@ -116,10 +116,19 @@ export function isOwnArchitectShellper(cmdline: string, identity: ArchitectIdent
  * Spec 2041: true when `cmdline` is one of OUR OWN shellpers for the Machine Manager: a
  * `shellper-main.js` whose JSON config carries `CODEV_MACHINE_MANAGER=1` and a cwd equal to its
  * home. The same airtight gate as for architects: anything not positively confirmed is false.
+ *
+ * Issue #2126: a shellper a Codev 4.0.0 Tower started carries that version's name for the variable,
+ * `CODEV_SITE_MANAGER=1`, in the same home (kept, so its conversation resumes). It is ours too, so
+ * it is reclaimed rather than left running beside a second Machine Manager.
  */
 export function isOwnMachineManagerShellper(cmdline: string, identity: MachineManagerHolderIdentity): boolean {
   if (!cmdline.includes(SHELLPER_MARKER)) return false;
-  if (readJsonStringField(cmdline, MACHINE_MANAGER_ENV) !== MACHINE_MANAGER_ENV_VALUE) return false;
+  if (
+    readJsonStringField(cmdline, MACHINE_MANAGER_ENV) !== MACHINE_MANAGER_ENV_VALUE &&
+    readJsonStringField(cmdline, RETIRED_MACHINE_MANAGER_ENV) !== MACHINE_MANAGER_ENV_VALUE
+  ) {
+    return false;
+  }
   const cfgCwd = readJsonStringField(cmdline, 'cwd');
   if (!cfgCwd) return false;
   return hostPaths().sameDirectory(cfgCwd, identity.machineManagerHome);

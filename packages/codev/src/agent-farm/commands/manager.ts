@@ -131,7 +131,7 @@ export async function managerControl(action: MachineManagerAction, options: Mana
 function machineManagerSessionRow(terminalId: string): AttachableSessionRow | undefined {
   return getGlobalDb().prepare(`
     SELECT shellper_socket, shellper_pid, shellper_session_id, shellper_secret FROM terminal_sessions
-    WHERE id = ? AND workspace_path IS NULL AND type = 'site-manager'
+    WHERE id = ? AND workspace_path IS NULL AND type = 'machine-manager'
   `).get(terminalId) as AttachableSessionRow | undefined;
 }
 
@@ -142,7 +142,7 @@ function machineManagerSessionRow(terminalId: string): AttachableSessionRow | un
 function recordedMachineManagerSession(): { terminalId: string; row: AttachableSessionRow } {
   const rows = getGlobalDb().prepare(`
     SELECT id, shellper_socket, shellper_pid, shellper_session_id, shellper_secret FROM terminal_sessions
-    WHERE workspace_path IS NULL AND type = 'site-manager'
+    WHERE workspace_path IS NULL AND type = 'machine-manager'
   `).all() as Array<AttachableSessionRow & { id: string }>;
   if (rows.length === 0) {
     throw new Error('Tower is not running and no Machine Manager session is recorded; start Tower with `afx tower start`');

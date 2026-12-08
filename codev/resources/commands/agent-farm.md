@@ -596,7 +596,7 @@ Resolves who the current terminal's agent is. Identity precedence:
 Works without Tower running (reads `global.db` read-only).
 
 In the Machine Manager's terminal, where Tower sets `CODEV_MACHINE_MANAGER=1` (and nowhere else), it
-reports type `site-manager`, name and address `manager`, and no workspace.
+reports type `machine-manager`, name and address `manager`, and no workspace.
 
 **Example output (architect terminal):**
 
@@ -787,7 +787,7 @@ upgrading Codev. Its role prompt is `roles/machine-manager.md` (an override at
   override still named `~/.codev/roles/site-manager.md` is reported and not read.
 - Its address is `manager`: `afx send manager "…"` from any agent on the Tower. It writes to
   others with a workspace-qualified address (`<workspace>:architect`). In its terminal,
-  `afx whoami` reports type `site-manager`.
+  `afx whoami` reports type `machine-manager`.
 
 | Command | Does |
 |---|---|

@@ -158,7 +158,7 @@ describe('Spec 1448 — afx hold', () => {
     shared.identity = () => ({ type: 'builder', workspace: 'w', name: 'builder-spir-3', address: 'w:builder-spir-3' });
     expect(await hold({ target: 'spir-3', reason: 'r' })).toBe(1);
     expect(output()).toContain('a builder (builder-spir-3) cannot set or lift a hold');
-    shared.identity = () => ({ type: 'site-manager', name: 'manager', address: 'manager' });
+    shared.identity = () => ({ type: 'machine-manager', name: 'manager', address: 'manager' });
     expect(await hold({ target: 'spir-3', reason: 'r' })).toBe(1);
     expect(output()).toContain('the Machine Manager cannot set or lift a hold');
     expect(lockOf('spir-3')).toBeNull();

@@ -30,7 +30,12 @@ import { parseAddress, MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/addr
 import { MAX_REQUEST_BODY_BYTES, type RemoteSendAnswer } from '@cluesmith/codev-types';
 import { olderTowerError } from '../utils/older-tower.js';
 import { namesATower } from '../utils/agent-names.js';
-import { MACHINE_MANAGER_ENV, MACHINE_MANAGER_ENV_VALUE, readMachineManagerFlag } from '../utils/machine-manager-identity.js';
+import {
+  MACHINE_MANAGER_ENV,
+  MACHINE_MANAGER_ENV_VALUE,
+  RETIRED_MACHINE_MANAGER_ENV_MESSAGE,
+  readMachineManagerFlag,
+} from '../utils/machine-manager-identity.js';
 
 /**
  * `--file` attachment cap. One constant with the message-body ceiling (Issue #1573): the file's
@@ -263,6 +268,7 @@ export interface SenderIdentity {
  */
 export function detectSender(env: NodeJS.ProcessEnv = process.env): SenderIdentity {
   const machineManager = readMachineManagerFlag(env);
+  if (machineManager.state === 'retired') throw new Error(`Refusing to send: ${RETIRED_MACHINE_MANAGER_ENV_MESSAGE}.`);
   if (machineManager.state === 'invalid') {
     throw new Error(
       `Refusing to send: ${MACHINE_MANAGER_ENV} is '${machineManager.value}', and Tower only ever sets it to ` +

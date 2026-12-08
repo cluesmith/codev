@@ -362,7 +362,7 @@ export function machineManagerShellperPid(dbPath: string): number | null {
   if (!existsSync(dbPath)) return null;
   const db = new Database(dbPath, { readonly: true, fileMustExist: true });
   try {
-    const row = db.prepare("SELECT shellper_pid FROM terminal_sessions WHERE type = 'site-manager'").get() as
+    const row = db.prepare("SELECT shellper_pid FROM terminal_sessions WHERE type = 'machine-manager'").get() as
       | { shellper_pid: number | null }
       | undefined;
     return row?.shellper_pid ?? null;

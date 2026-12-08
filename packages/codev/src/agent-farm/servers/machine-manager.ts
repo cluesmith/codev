@@ -4,7 +4,7 @@
  * Tower starts one Machine Manager when it starts, in its home `<agent-farm dir>/site-manager/`,
  * with the command and harness from the machine config only. It persists its terminal
  * session in machine scope (a `terminal_sessions` row with a NULL workspace, type
- * `site-manager`) and its resumable conversation id in the one-row `site_manager` table. The
+ * `machine-manager`) and its resumable conversation id in the one-row `machine_manager` table. The
  * shellper restarts its harness when it exits, with the architects' crash-loop guard; on a
  * Tower restart the startup reconcile hands its row here and it is reconnected to the same
  * live process, before the #341 orphan sweep.
@@ -214,7 +214,7 @@ const NO_REGION_END_REASON =
 const NO_PROFILE_REASON = 'the render gate has no screen profile for it';
 
 /** The Machine Manager, as the mailbox's profile resolution knows it: machine scope, its own harness setting. */
-const MACHINE_MANAGER_AGENT: SessionAgent & { kind: 'site-manager' } = { kind: 'site-manager', scope: null };
+const MACHINE_MANAGER_AGENT: SessionAgent & { kind: 'machine-manager' } = { kind: 'machine-manager', scope: null };
 
 export interface ReadinessWatchOptions {
   graceMs: number;

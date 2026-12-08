@@ -250,13 +250,13 @@ export function resolveProfile(identity: AppIdentity): GateProfile | null {
 }
 
 /** The kinds of agent whose harness the owner's config can name (Issue #2083). */
-export type ConfiguredAgentKind = 'architect' | 'builder' | 'site-manager';
+export type ConfiguredAgentKind = 'architect' | 'builder' | 'machine-manager';
 
 /** Where each kind's harness is named: the setting that makes its mail deliverable. */
 export const HARNESS_SETTING: Record<ConfiguredAgentKind, { key: string; file: string }> = {
   architect: { key: 'shell.architectHarness', file: '.codev/config.json' },
   builder: { key: 'shell.builderHarness', file: '.codev/config.json' },
-  'site-manager': { key: 'shell.machineManagerHarness', file: '~/.codev/config.json' },
+  'machine-manager': { key: 'shell.machineManagerHarness', file: '~/.codev/config.json' },
 };
 
 /**
@@ -266,7 +266,7 @@ export const HARNESS_SETTING: Record<ConfiguredAgentKind, { key: string; file: s
  */
 export function configuredHarnessIn(config: Pick<CodevConfig, 'shell'>, kind: ConfiguredAgentKind): string | null {
   const shell = config.shell;
-  if (kind === 'site-manager') return shell?.machineManagerHarness ?? shell?.architectHarness ?? null;
+  if (kind === 'machine-manager') return shell?.machineManagerHarness ?? shell?.architectHarness ?? null;
   return (kind === 'architect' ? shell?.architectHarness : shell?.builderHarness) ?? null;
 }
 

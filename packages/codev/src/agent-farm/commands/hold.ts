@@ -61,7 +61,7 @@ export function holdSetter(resolve: () => WhoamiIdentity = resolveIdentity): Hol
   if (identity.type === 'builder') {
     return { ok: false, code: 1, message: `a builder (${identity.name}) cannot set or lift a hold; holds belong to architects and the owner` };
   }
-  if (identity.type === 'site-manager') {
+  if (identity.type === 'machine-manager') {
     return { ok: false, code: 1, message: 'the Machine Manager cannot set or lift a hold; holds belong to architects and the owner' };
   }
   const by = `architect:${identity.name}`;

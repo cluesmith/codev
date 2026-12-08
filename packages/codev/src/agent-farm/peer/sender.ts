@@ -304,7 +304,7 @@ export class Sender {
     // Spec 2041: another Tower's Machine Manager is an address, and the word is reserved, but
     // mail between Towers does not reach one in this version. Refused here, as text, so it
     // never reaches the payload, whose addresses always name a workspace.
-    if (local.kind === 'site-manager') {
+    if (local.kind === 'machine-manager') {
       return this.refused({ reason: 'address', message: machineManagerNotDeliverableMessage(tower) });
     }
     // Spec 2041: nor does a Machine Manager send between Towers in this version. Refused with the

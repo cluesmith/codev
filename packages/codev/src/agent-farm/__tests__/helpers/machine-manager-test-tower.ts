@@ -150,11 +150,11 @@ export class TestTower {
 
   machineManagerRows(): MachineManagerRow[] {
     if (!fs.existsSync(this.dbPath)) return [];
-    return this.query<MachineManagerRow>("SELECT * FROM terminal_sessions WHERE type = 'site-manager'");
+    return this.query<MachineManagerRow>("SELECT * FROM terminal_sessions WHERE type = 'machine-manager'");
   }
 
   identity(): { session_id: string | null; harness: string | null } | null {
-    return this.query<{ session_id: string | null; harness: string | null }>('SELECT session_id, harness FROM site_manager WHERE id = 1')[0] ?? null;
+    return this.query<{ session_id: string | null; harness: string | null }>('SELECT session_id, harness FROM machine_manager WHERE id = 1')[0] ?? null;
   }
 
   runs(): StubRun[] {

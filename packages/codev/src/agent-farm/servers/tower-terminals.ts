@@ -420,7 +420,7 @@ export function saveMachineManagerSession(row: {
 }): void {
   getGlobalDb().prepare(`
     INSERT OR REPLACE INTO terminal_sessions (id, workspace_path, type, role_id, pid, shellper_socket, shellper_pid, shellper_start_time, label, cwd, command, shellper_session_id, shellper_secret)
-    VALUES (?, NULL, 'site-manager', NULL, ?, ?, ?, ?, 'Machine Manager', ?, ?, ?, ?)
+    VALUES (?, NULL, 'machine-manager', NULL, ?, ?, ?, ?, 'Machine Manager', ?, ?, ?, ?)
   `).run(row.terminalId, row.pid, row.shellperSocket, row.shellperPid, row.shellperStartTime, row.cwd, row.command,
     row.shellperAuth?.sessionId ?? null, row.shellperAuth?.secret ?? null);
   _deps?.log('INFO', `Saved the Machine Manager's terminal session to SQLite: ${row.terminalId}`);

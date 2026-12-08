@@ -1,6 +1,6 @@
 /**
  * Spec 2041 (test 9): `afx whoami` in the Machine Manager's terminal reports a third identity
- * type, `site-manager`, with name and address `manager` and no workspace, in text and
+ * type, `machine-manager`, with name and address `manager` and no workspace, in text and
  * `--json`. The two Tower-injected identity variables set together is an error, as is the
  * Machine Manager's set to a value Tower never writes; with neither, whoami behaves as before.
  *
@@ -70,11 +70,11 @@ describe('Spec 2041 — afx whoami for the Machine Manager', () => {
   });
 
   describe('each combination of the two identity variables, outside any worktree', () => {
-    const MACHINE_MANAGER = { type: 'site-manager', name: 'manager', address: 'manager' };
-    const cases: Array<[string, NodeJS.ProcessEnv, 'site-manager' | 'architect' | RegExp]> = [
+    const MACHINE_MANAGER = { type: 'machine-manager', name: 'manager', address: 'manager' };
+    const cases: Array<[string, NodeJS.ProcessEnv, 'machine-manager' | 'architect' | RegExp]> = [
       ['neither: today\'s refusal', {}, /CODEV_ARCHITECT_NAME is not set/],
       ['the architect\'s only: the architect', { CODEV_ARCHITECT_NAME: 'review' }, 'architect'],
-      ['the Machine Manager\'s only: the Machine Manager', { [MACHINE_MANAGER_ENV]: '1' }, 'site-manager'],
+      ['the Machine Manager\'s only: the Machine Manager', { [MACHINE_MANAGER_ENV]: '1' }, 'machine-manager'],
       ['both: an error, never a guess', { [MACHINE_MANAGER_ENV]: '1', CODEV_ARCHITECT_NAME: 'review' }, /both CODEV_MACHINE_MANAGER and CODEV_ARCHITECT_NAME \('review'\)/],
       ['the Machine Manager\'s set to another value: an error naming it', { [MACHINE_MANAGER_ENV]: 'yes' }, /CODEV_MACHINE_MANAGER is 'yes'/],
       ['another value beside the architect\'s: still that error', { [MACHINE_MANAGER_ENV]: '0', CODEV_ARCHITECT_NAME: 'review' }, /CODEV_MACHINE_MANAGER is '0'/],
@@ -91,7 +91,7 @@ describe('Spec 2041 — afx whoami for the Machine Manager', () => {
         return;
       }
       const identity = resolveIdentity(env);
-      if (expected === 'site-manager') {
+      if (expected === 'machine-manager') {
         expect(identity).toEqual(MACHINE_MANAGER);
       } else {
         expect(identity).toMatchObject({ type: 'architect', name: 'review' });
@@ -102,7 +102,7 @@ describe('Spec 2041 — afx whoami for the Machine Manager', () => {
   it('is the Machine Manager inside a workspace too: it belongs to none, whatever the cwd', () => {
     process.chdir(workspacePath);
     const identity = resolveIdentity({ [MACHINE_MANAGER_ENV]: '1' });
-    expect(identity).toEqual({ type: 'site-manager', name: 'manager', address: 'manager' });
+    expect(identity).toEqual({ type: 'machine-manager', name: 'manager', address: 'manager' });
     expect(identity.workspace).toBeUndefined();
   });
 
@@ -120,8 +120,8 @@ describe('Spec 2041 — afx whoami for the Machine Manager', () => {
 
   it('prints no workspace line, and type, name and address', () => {
     const identity = resolveIdentity({ [MACHINE_MANAGER_ENV]: '1' });
-    expect(formatIdentity(identity)).toBe('type: site-manager\nname: manager\naddress: manager');
-    expect(identityToJson(identity)).toEqual({ type: 'site-manager', name: 'manager', address: 'manager' });
+    expect(formatIdentity(identity)).toBe('type: machine-manager\nname: manager\naddress: manager');
+    expect(identityToJson(identity)).toEqual({ type: 'machine-manager', name: 'manager', address: 'manager' });
   });
 
   describe('the command', () => {
@@ -138,13 +138,13 @@ describe('Spec 2041 — afx whoami for the Machine Manager', () => {
       process.env[MACHINE_MANAGER_ENV] = '1';
       let out = captureStdout();
       await whoami();
-      expect(out()).toBe('type: site-manager\nname: manager\naddress: manager\n');
+      expect(out()).toBe('type: machine-manager\nname: manager\naddress: manager\n');
       expect(process.exitCode).toBeUndefined();
 
       vi.restoreAllMocks();
       out = captureStdout();
       await whoami({ json: true });
-      expect(JSON.parse(out())).toEqual({ type: 'site-manager', name: 'manager', address: 'manager' });
+      expect(JSON.parse(out())).toEqual({ type: 'machine-manager', name: 'manager', address: 'manager' });
       expect(process.exitCode).toBeUndefined();
     });
 

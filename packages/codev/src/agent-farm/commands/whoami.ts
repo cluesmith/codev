@@ -40,7 +40,12 @@ import { getGlobalDbPath } from '../db/index.js';
 import { normalizeWorkspacePath } from '../utils/workspace-path.js';
 import { printableAddressName, runningWorkspaces } from '../utils/workspace-address.js';
 import { TOWER_RESTART_COMMAND } from '../utils/older-tower.js';
-import { MACHINE_MANAGER_ENV, MACHINE_MANAGER_ENV_VALUE, readMachineManagerFlag } from '../utils/machine-manager-identity.js';
+import {
+  MACHINE_MANAGER_ENV,
+  MACHINE_MANAGER_ENV_VALUE,
+  RETIRED_MACHINE_MANAGER_ENV_MESSAGE,
+  readMachineManagerFlag,
+} from '../utils/machine-manager-identity.js';
 
 export interface WhoamiOptions {
   json?: boolean;
@@ -58,7 +63,7 @@ export interface WhoamiOptions {
 export type WhoamiIdentity = (
   | { type: 'builder'; workspace: string; name: string; architect?: string }
   | { type: 'architect'; workspace: string; name: string; rowMissing?: boolean }
-  | { type: 'site-manager'; workspace?: undefined; name: string }
+  | { type: 'machine-manager'; workspace?: undefined; name: string }
 ) &
   WhoamiAddress;
 
@@ -198,6 +203,9 @@ export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIde
   //    identity no precedence may settle, so it is refused before anything is asked.
   const machineManager = readMachineManagerFlag(env);
   const architectName = env.CODEV_ARCHITECT_NAME?.trim();
+  if (machineManager.state === 'retired') {
+    throw new WhoamiError(`Cannot determine agent identity: ${RETIRED_MACHINE_MANAGER_ENV_MESSAGE}.`, 'invalid');
+  }
   if (machineManager.state === 'invalid') {
     throw new WhoamiError(
       `Cannot determine agent identity: ${MACHINE_MANAGER_ENV} is '${machineManager.value}', and Tower only ever ` +
@@ -242,7 +250,7 @@ export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIde
 
     // 2. Tower-injected Machine Manager env var (Spec 2041): no workspace, whatever the cwd.
     if (machineManager.state === 'set') {
-      return { type: 'site-manager', name: MACHINE_MANAGER_ADDRESS, address: MACHINE_MANAGER_ADDRESS };
+      return { type: 'machine-manager', name: MACHINE_MANAGER_ADDRESS, address: MACHINE_MANAGER_ADDRESS };
     }
 
     // 3. Tower-injected architect env var. Read directly, NOT via

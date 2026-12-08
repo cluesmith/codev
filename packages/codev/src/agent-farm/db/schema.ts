@@ -257,8 +257,8 @@ CREATE INDEX IF NOT EXISTS idx_peer_records_peer ON peer_records(peer_tower_id, 
 export const TERMINAL_SESSIONS_COLUMNS = `
   id TEXT PRIMARY KEY,                    -- terminal UUID from PtyManager
   workspace_path TEXT,                    -- workspace this terminal belongs to; NULL = machine scope (Spec 2041)
-  type TEXT NOT NULL                      -- 'architect', 'builder', 'shell', 'site-manager'
-    CHECK(type IN ('architect', 'builder', 'shell', 'site-manager')),
+  type TEXT NOT NULL                      -- 'architect', 'builder', 'shell', 'machine-manager'
+    CHECK(type IN ('architect', 'builder', 'shell', 'machine-manager')),
   role_id TEXT,                           -- builder ID or shell ID (null for architect)
   pid INTEGER,                            -- process ID of the terminal
   shellper_socket TEXT,                   -- Unix socket path for shellper process
@@ -271,7 +271,7 @@ export const TERMINAL_SESSIONS_COLUMNS = `
   shellper_secret TEXT,                   -- per-session pipe secret; Windows only, else NULL (Spec 1658)
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   -- Spec 2041: the Machine Manager is the only machine-scope terminal, and it is always one.
-  CHECK ((type = 'site-manager') = (workspace_path IS NULL))
+  CHECK ((type = 'machine-manager') = (workspace_path IS NULL))
 `;
 
 /** The indexes on `terminal_sessions`, created by GLOBAL_SCHEMA and again after v22's rebuild. */
@@ -327,10 +327,11 @@ CREATE INDEX IF NOT EXISTS idx_mailbox_supersede ON mailbox(supersede_key);
 /**
  * Spec 2041: the Machine Manager's identity record, one row per Tower (`id` is always 1), the
  * machine-scope counterpart of `architect`. `session_id` is the conversation it resumes;
- * `harness` the harness it last ran under. Created by GLOBAL_SCHEMA and migration v22.
+ * `harness` the harness it last ran under. Created by GLOBAL_SCHEMA and migration v22; a 4.0.0
+ * database's `site_manager` table moves into it in migration v25 (Issue #2126).
  */
 export const MACHINE_MANAGER_SCHEMA = `
-CREATE TABLE IF NOT EXISTS site_manager (
+CREATE TABLE IF NOT EXISTS machine_manager (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   session_id TEXT,
   harness TEXT,

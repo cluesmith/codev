@@ -61,7 +61,7 @@ export interface SessionAgent {
 function configuredHarnessFor(agent: SessionAgent | undefined): string | null {
   if (!agent?.kind) return null;
   try {
-    if (agent.kind === 'site-manager') return configuredHarnessIn(loadMachineConfig(), agent.kind);
+    if (agent.kind === 'machine-manager') return configuredHarnessIn(loadMachineConfig(), agent.kind);
     return agent.scope === null ? null : configuredHarnessIn(loadConfig(agent.scope), agent.kind);
   } catch {
     return null;
@@ -135,10 +135,10 @@ export function configuredMailNotices(workspace: CodevConfig, machine: CodevConf
     configuredHarness: () => configuredHarnessIn(workspace, 'builder'),
   }, `"${commandOf(builder, 'claude')}"`));
   if (machine.machineManager?.enabled !== false) {
-    notices.push(heldMailNotice('site-manager', 'the Machine Manager', {
+    notices.push(heldMailNotice('machine-manager', 'the Machine Manager', {
       command: commandOf(machine.shell?.machineManager ?? machine.shell?.architect, 'claude'),
       scriptHarness: () => null,
-      configuredHarness: () => configuredHarnessIn(machine, 'site-manager'),
+      configuredHarness: () => configuredHarnessIn(machine, 'machine-manager'),
     }));
   }
   return notices.filter((n): n is string => n !== null);

@@ -134,8 +134,8 @@ afterEach(() => {
 });
 
 describe('Spec 2041 — migration v22 (machine scope)', () => {
-  it('is not the newest step: v23 (Spec 2093) and v24 (Issue #2113) follow it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(24);
+  it('is not the newest step: v23 (Spec 2093), v24 (Issue #2113) and v25 (Issue #2126) follow it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(25);
   });
 
   it('carries every terminal session and mail row over intact', () => {
@@ -160,7 +160,7 @@ describe('Spec 2041 — migration v22 (machine scope)', () => {
     const fresh = new Database(':memory:');
     try {
       fresh.exec(GLOBAL_SCHEMA);
-      for (const table of ['terminal_sessions', 'mailbox', 'site_manager']) {
+      for (const table of ['terminal_sessions', 'mailbox', 'machine_manager']) {
         expect({ table, info: tableInfo(db, table) }).toEqual({ table, info: tableInfo(fresh, table) });
         expect({ table, definition: definition(db, table) }).toEqual({ table, definition: definition(fresh, table) });
         expect({ table, indexes: indexes(db, table) }).toEqual({ table, indexes: indexes(fresh, table) });
@@ -175,8 +175,8 @@ describe('Spec 2041 — migration v22 (machine scope)', () => {
     migrate();
     const insert = db.prepare('INSERT INTO terminal_sessions (id, workspace_path, type) VALUES (?, ?, ?)');
 
-    expect(() => insert.run('sm', null, 'site-manager')).not.toThrow();
-    expect(() => insert.run('sm-in-ws', '/w/one', 'site-manager')).toThrow(/CHECK constraint failed/);
+    expect(() => insert.run('sm', null, 'machine-manager')).not.toThrow();
+    expect(() => insert.run('sm-in-ws', '/w/one', 'machine-manager')).toThrow(/CHECK constraint failed/);
     expect(() => insert.run('arch-no-ws', null, 'architect')).toThrow(/CHECK constraint failed/);
     expect(() => insert.run('unknown', '/w/one', 'dev')).toThrow(/CHECK constraint failed/);
     expect(() => insert.run('ok', '/w/one', 'shell')).not.toThrow();
@@ -197,8 +197,8 @@ describe('Spec 2041 — migration v22 (machine scope)', () => {
     buildV21();
     migrate();
 
-    db.prepare(`INSERT INTO site_manager (id, session_id, harness) VALUES (1, 'conv-1', 'claude')`).run();
-    expect(() => db.prepare(`INSERT INTO site_manager (id, session_id) VALUES (2, 'conv-2')`).run()).toThrow(/CHECK constraint failed/);
+    db.prepare(`INSERT INTO machine_manager (id, session_id, harness) VALUES (1, 'conv-1', 'claude')`).run();
+    expect(() => db.prepare(`INSERT INTO machine_manager (id, session_id) VALUES (2, 'conv-2')`).run()).toThrow(/CHECK constraint failed/);
   });
 
   it('is idempotent', () => {
@@ -222,7 +222,7 @@ describe('Spec 2041 — migration v22 (machine scope)', () => {
     migrate();
 
     const tables = (db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`).all() as Array<{ name: string }>).map((t) => t.name);
-    expect(tables).toContain('site_manager');
+    expect(tables).toContain('machine_manager');
     expect(tables).not.toContain('terminal_sessions');
     expect(tables).not.toContain('mailbox');
     expect(db.prepare('SELECT version FROM _migrations WHERE version = 22').get()).toBeTruthy();

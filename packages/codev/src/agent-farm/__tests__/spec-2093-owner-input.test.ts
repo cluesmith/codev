@@ -221,7 +221,7 @@ describe('Spec 2093 — terminalWorkspace', () => {
     expect(terminalWorkspace(terminals, 't1')).toBe('/w/one');
     expect(terminalWorkspace(terminals, 't2')).toBe('/w/one');
     expect(terminalWorkspace(terminals, 't3')).toBe('/w/two');
-    expect(terminalWorkspace(terminals, 'site-manager-terminal')).toBeNull();
+    expect(terminalWorkspace(terminals, 'machine-manager-terminal')).toBeNull();
     // Keys are names; only a terminal id matches.
     expect(terminalWorkspace(terminals, 'a0')).toBeNull();
   });

@@ -154,7 +154,7 @@ async function decide(deps: ReceiverDeps, request: VerifiedPeerRequest, known: K
 
   // 12. A `sentAt` ahead of this clock is recorded as `clock-skew`, which the clock surface reads.
   const read = readMessagePayload(request.payload, request.receivedAt);
-  if (!read.ok) return { outcome: 'refused', reason: read.reason };
+  if (!read.ok) return { outcome: 'refused', reason: read.reason, ...(read.detail === undefined ? {} : { detail: read.detail }) };
   const payload = read.payload;
   known.facts.fromAddress = remoteAddressText(statement.fromTowerSlug, payload.from);
   known.facts.toAddress = formatAddress(payload.to as AgentAddress);

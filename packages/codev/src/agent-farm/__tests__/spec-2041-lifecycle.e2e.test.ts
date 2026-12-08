@@ -180,7 +180,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
 
     const rows = tower.machineManagerRows();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ workspace_path: null, type: 'site-manager' });
+    expect(rows[0]).toMatchObject({ workspace_path: null, type: 'machine-manager' });
     await tower.waitUntil(() => tower.runs().length === 1, 10_000, 'the started harness to run');
     expect(fs.readFileSync(configPath, 'utf8')).toBe(configOff);
   }, 60_000);

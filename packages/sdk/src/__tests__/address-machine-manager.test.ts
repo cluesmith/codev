@@ -24,15 +24,15 @@ const inCodev: AddressReader = { owner: 'ana', tower: 'mbp', workspace: 'codev' 
 describe('parse', () => {
   it('reads the bare word as the Machine Manager, with no workspace and no name', () => {
     expect(MACHINE_MANAGER_ADDRESS).toBe('manager');
-    expect(parseAddress('manager')).toEqual({ ok: true, address: { kind: 'site-manager' } });
-    expect(parseAddress(' MANAGER ')).toEqual({ ok: true, address: { kind: 'site-manager' } });
+    expect(parseAddress('manager')).toEqual({ ok: true, address: { kind: 'machine-manager' } });
+    expect(parseAddress(' MANAGER ')).toEqual({ ok: true, address: { kind: 'machine-manager' } });
   });
 
   it('reads afx://t/manager and afx://o@t/manager as a Machine Manager on that Tower', () => {
-    expect(parseAddress('afx://t/manager')).toEqual({ ok: true, address: { kind: 'site-manager', tower: 't' } });
+    expect(parseAddress('afx://t/manager')).toEqual({ ok: true, address: { kind: 'machine-manager', tower: 't' } });
     expect(parseAddress('afx://o@t/manager')).toEqual({
       ok: true,
-      address: { kind: 'site-manager', owner: 'o', tower: 't' },
+      address: { kind: 'machine-manager', owner: 'o', tower: 't' },
     });
   });
 
@@ -74,7 +74,7 @@ describe('parse', () => {
   });
 
   it('never reads a longer word that starts or ends with manager as the Machine Manager', () => {
-    for (const text of ['managers', 'site-manager', 'manager-2', 'builder-task-manager']) {
+    for (const text of ['managers', 'machine-manager', 'manager-2', 'builder-task-manager']) {
       const parsed = parseAddress(text);
       expect(parsed.ok && parsed.address.kind, text).toBe('id');
     }
@@ -89,13 +89,13 @@ describe('parse', () => {
 
 describe('complete', () => {
   it('never fills in a workspace for the Machine Manager', () => {
-    expect(completeAddress({ kind: 'site-manager' }, { workspace: 'codev' })).toEqual({ kind: 'site-manager' });
-    expect(completeAddress({ kind: 'site-manager' }, inCodev)).toEqual({ kind: 'site-manager', owner: 'ana', tower: 'mbp' });
+    expect(completeAddress({ kind: 'machine-manager' }, { workspace: 'codev' })).toEqual({ kind: 'machine-manager' });
+    expect(completeAddress({ kind: 'machine-manager' }, inCodev)).toEqual({ kind: 'machine-manager', owner: 'ana', tower: 'mbp' });
   });
 
   it('still fills in the reader\'s owner for another Tower\'s Machine Manager', () => {
-    expect(completeAddress({ kind: 'site-manager', tower: 'devvm' }, inCodev)).toEqual({
-      kind: 'site-manager',
+    expect(completeAddress({ kind: 'machine-manager', tower: 'devvm' }, inCodev)).toEqual({
+      kind: 'machine-manager',
       owner: 'ana',
       tower: 'devvm',
     });
@@ -114,12 +114,12 @@ describe('complete', () => {
 
 describe('format, and the read-back invariant', () => {
   const cases: Array<[string, AgentAddress, AddressReader, string]> = [
-    ['in a workspace', { kind: 'site-manager' }, { workspace: 'codev' }, 'manager'],
-    ['outside every workspace', { kind: 'site-manager' }, {}, 'manager'],
-    ['my own connected Tower', { kind: 'site-manager', owner: 'ana', tower: 'mbp' }, inCodev, 'manager'],
-    ['my other Tower', { kind: 'site-manager', owner: 'ana', tower: 'devvm' }, inCodev, 'afx://devvm/manager'],
-    ['another owner\'s Tower', { kind: 'site-manager', owner: 'sam', tower: 'studio' }, inCodev, 'afx://sam@studio/manager'],
-    ['a Tower, read by a Tower never connected', { kind: 'site-manager', tower: 'devvm' }, {}, 'afx://devvm/manager'],
+    ['in a workspace', { kind: 'machine-manager' }, { workspace: 'codev' }, 'manager'],
+    ['outside every workspace', { kind: 'machine-manager' }, {}, 'manager'],
+    ['my own connected Tower', { kind: 'machine-manager', owner: 'ana', tower: 'mbp' }, inCodev, 'manager'],
+    ['my other Tower', { kind: 'machine-manager', owner: 'ana', tower: 'devvm' }, inCodev, 'afx://devvm/manager'],
+    ['another owner\'s Tower', { kind: 'machine-manager', owner: 'sam', tower: 'studio' }, inCodev, 'afx://sam@studio/manager'],
+    ['a Tower, read by a Tower never connected', { kind: 'machine-manager', tower: 'devvm' }, {}, 'afx://devvm/manager'],
   ];
 
   it.each(cases)('%s → %s', (_note, address, reader, text) => {
@@ -153,7 +153,7 @@ describe('format, and the read-back invariant', () => {
 
   it('refuses to lay out a Machine Manager address that names a workspace', () => {
     // The type forbids it; an object read off the wire can still carry one.
-    const odd = { kind: 'site-manager', workspace: 'codev' } as unknown as AgentAddress;
+    const odd = { kind: 'machine-manager', workspace: 'codev' } as unknown as AgentAddress;
     expect(() => tryFormatAddress(odd, {})).toThrow(/belongs to none/);
     expect(() => formatAddress(odd, { workspace: 'codev' })).toThrow(/belongs to none/);
   });
@@ -161,16 +161,16 @@ describe('format, and the read-back invariant', () => {
 
 describe('compare', () => {
   it('two Machine Manager addresses on the same Tower are the same address', () => {
-    expect(sameAddress({ kind: 'site-manager' }, { kind: 'site-manager' })).toBe(true);
-    expect(sameAddress({ kind: 'site-manager', tower: 't' }, { kind: 'site-manager', tower: 't' })).toBe(true);
-    expect(sameAddress({ kind: 'site-manager', owner: 'o', tower: 't' }, { kind: 'site-manager', owner: 'o', tower: 't' })).toBe(true);
+    expect(sameAddress({ kind: 'machine-manager' }, { kind: 'machine-manager' })).toBe(true);
+    expect(sameAddress({ kind: 'machine-manager', tower: 't' }, { kind: 'machine-manager', tower: 't' })).toBe(true);
+    expect(sameAddress({ kind: 'machine-manager', owner: 'o', tower: 't' }, { kind: 'machine-manager', owner: 'o', tower: 't' })).toBe(true);
   });
 
   it('is not the Machine Manager of another Tower, nor an agent with the id `manager`', () => {
-    expect(sameAddress({ kind: 'site-manager', tower: 't' }, { kind: 'site-manager', tower: 'u' })).toBe(false);
-    expect(sameAddress({ kind: 'site-manager', owner: 'o', tower: 't' }, { kind: 'site-manager', owner: 'p', tower: 't' })).toBe(false);
-    expect(sameAddress({ kind: 'site-manager' }, { kind: 'id', name: 'manager' })).toBe(false);
-    expect(sameAddress({ kind: 'site-manager' }, { kind: 'architect' })).toBe(false);
+    expect(sameAddress({ kind: 'machine-manager', tower: 't' }, { kind: 'machine-manager', tower: 'u' })).toBe(false);
+    expect(sameAddress({ kind: 'machine-manager', owner: 'o', tower: 't' }, { kind: 'machine-manager', owner: 'p', tower: 't' })).toBe(false);
+    expect(sameAddress({ kind: 'machine-manager' }, { kind: 'id', name: 'manager' })).toBe(false);
+    expect(sameAddress({ kind: 'machine-manager' }, { kind: 'architect' })).toBe(false);
   });
 });
 

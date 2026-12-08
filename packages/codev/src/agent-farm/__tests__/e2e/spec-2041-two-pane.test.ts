@@ -317,7 +317,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     await expect(toTabs).toHaveAttribute('aria-pressed', 'false');
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
     await expect(managerColumn(page).locator('.terminal-container')).toBeVisible();
-    await screenshot(page, 'narrow-site-manager');
+    await screenshot(page, 'narrow-machine-manager');
 
     await toTabs.click();
     await expect(tabsColumn(page)).toBeVisible();

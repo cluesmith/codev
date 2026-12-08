@@ -32,7 +32,7 @@ import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
-import { readMachineManagerFlag } from '../utils/machine-manager-identity.js';
+import { readMachineManagerFlag, RETIRED_MACHINE_MANAGER_ENV_MESSAGE } from '../utils/machine-manager-identity.js';
 
 /** How a machine-scope row (mail to the Machine Manager, Spec 2041) shows where a workspace would. */
 const MACHINE_SCOPE_LABEL = '(machine)';
@@ -303,7 +303,11 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
 
   // Spec 2041: in the Machine Manager's terminal, with no --workspace, its own mail: machine
   // scope, which no workspace holds. It sends to no other Tower, so it has no outbox to list.
-  if (options.workspace === undefined && readMachineManagerFlag().state === 'set') {
+  const machineManager = readMachineManagerFlag();
+  if (options.workspace === undefined && machineManager.state === 'retired') {
+    fatal(`Refusing to list the inbox: ${RETIRED_MACHINE_MANAGER_ENV_MESSAGE}`);
+  }
+  if (options.workspace === undefined && machineManager.state === 'set') {
     const machine = await client.request<InboxRow[]>('/api/inbox?scope=machine');
     if (!machine.ok) fatal(machine.error || 'Failed to fetch inbox');
     renderInbox(machine.data!, null);

@@ -391,7 +391,7 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
     await startMachineManager();
     const terminalId = getMachineManagerTerminalId()!;
     const sessionKey = (shellper.createSession.mock.calls[0][0] as { sessionId: string }).sessionId;
-    const identity = holder.db.prepare('SELECT session_id, harness FROM site_manager').all();
+    const identity = holder.db.prepare('SELECT session_id, harness FROM machine_manager').all();
 
     const stopped = await machineManagerAction('stop');
 
@@ -401,7 +401,7 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
     expect(shellper.killSession).toHaveBeenCalledWith(sessionKey);
     expect(holder.manager.killSession).toHaveBeenCalledWith(terminalId);
     expect(smRows()).toEqual([]);
-    expect(holder.db.prepare('SELECT session_id, harness FROM site_manager').all()).toEqual(identity);
+    expect(holder.db.prepare('SELECT session_id, harness FROM machine_manager').all()).toEqual(identity);
 
     // Its terminal's own exit, after the stop, does not turn it into a failure.
     ptys.find((p) => p.id === terminalId)!.exit(0);

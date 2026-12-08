@@ -369,7 +369,7 @@ function addressForFrame(address: AgentAddress): string {
     throw new Error('Cannot format a cross-workspace frame for an address that names a Tower.');
   }
   // The Machine Manager (Spec 2041) has neither a workspace nor a name: it is written `manager`.
-  const name = address.kind === 'site-manager' ? undefined : address.name;
+  const name = address.kind === 'machine-manager' ? undefined : address.name;
   for (const part of [address.workspace, name]) {
     if (part !== undefined && !isAddressComponent(part)) {
       throw new Error('Cannot format a cross-workspace frame: a part of the address does not fit the address component rule.');

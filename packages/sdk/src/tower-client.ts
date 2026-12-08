@@ -172,7 +172,7 @@ function parseCanvasCommandResult(body: unknown): CanvasCommandResult | null {
  * it is intentionally kept out of SQLite by the runtime filter at
  * `tower-routes.ts` (search for `['builder', 'shell'].includes(body.type)`).
  */
-export type TerminalType = 'architect' | 'builder' | 'shell' | 'dev' | 'site-manager';
+export type TerminalType = 'architect' | 'builder' | 'shell' | 'dev' | 'machine-manager';
 
 export interface TowerWorkspace {
   path: string;

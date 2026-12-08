@@ -65,7 +65,7 @@ const origCwd = process.cwd();
 function insertMachineScopeRows(): void {
   holder.db.prepare(
     `INSERT INTO terminal_sessions (id, workspace_path, type, role_id, pid, shellper_socket, shellper_pid, shellper_start_time, cwd)
-     VALUES (?, NULL, 'site-manager', 'manager', ?, ?, ?, 1, ?)`,
+     VALUES (?, NULL, 'machine-manager', 'manager', ?, ?, ?, 1, ?)`,
   ).run(SM_TERMINAL, SM_SHELLPER_PID, path.join(tmpRoot, 'shellper-sm.sock'), SM_SHELLPER_PID, path.join(tmpRoot, 'site-manager'));
   mailbox.enqueue(holder.db, {
     workspacePath: null as unknown as string, // machine scope: phase 5 gives enqueue a typed way in

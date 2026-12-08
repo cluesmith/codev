@@ -1,0 +1,177 @@
+-- global.db as a fresh Codev 3.3.8 install creates it: that release's GLOBAL_SCHEMA, verbatim
+-- (packages/codev/src/agent-farm/db/schema.ts at the v3.3.8 tag), with migration markers 1..19.
+-- Issue #2126's upgrade tests start from it. Generated once; never edit by hand.
+-- Schema versioning
+CREATE TABLE IF NOT EXISTS _migrations (
+  version INTEGER PRIMARY KEY,
+  applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Terminal sessions (Spec 0090 TICK-001)
+-- Tracks all terminal sessions across all workspaces for persistence and reconciliation
+CREATE TABLE IF NOT EXISTS terminal_sessions (
+  id TEXT PRIMARY KEY,                    -- terminal UUID from PtyManager
+  workspace_path TEXT NOT NULL,           -- workspace this terminal belongs to
+  type TEXT NOT NULL                      -- 'architect', 'builder', 'shell'
+    CHECK(type IN ('architect', 'builder', 'shell')),
+  role_id TEXT,                           -- builder ID or shell ID (null for architect)
+  pid INTEGER,                            -- process ID of the terminal
+  shellper_socket TEXT,                   -- Unix socket path for shellper process
+  shellper_pid INTEGER,                   -- shellper process PID
+  shellper_start_time INTEGER,            -- shellper process start time (epoch ms)
+  label TEXT,                             -- custom display label (Spec 468)
+  cwd TEXT,                               -- working directory of the terminal (Bugfix #506)
+  command TEXT,                           -- launch command; render-gate identity seam (Spec 1313)
+  shellper_session_id TEXT,               -- id the shellper was created with (Spec 1658)
+  shellper_secret TEXT,                   -- per-session pipe secret; Windows only, else NULL (Spec 1658)
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_terminal_sessions_workspace ON terminal_sessions(workspace_path);
+CREATE INDEX IF NOT EXISTS idx_terminal_sessions_type ON terminal_sessions(type);
+
+-- File tabs (Spec 0099 Phase 4)
+CREATE TABLE IF NOT EXISTS file_tabs (
+  id TEXT PRIMARY KEY,
+  workspace_path TEXT NOT NULL,
+  file_path TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_file_tabs_workspace ON file_tabs(workspace_path);
+
+-- Known workspaces (persistent workspace registry)
+CREATE TABLE IF NOT EXISTS known_workspaces (
+  workspace_path TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  last_launched_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Cron tasks (Spec 399)
+-- Tracks scheduled task state across all workspaces
+CREATE TABLE IF NOT EXISTS cron_tasks (
+  id TEXT PRIMARY KEY,
+  workspace_path TEXT NOT NULL,
+  task_name TEXT NOT NULL,
+  last_run INTEGER,
+  last_result TEXT,
+  last_output TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  UNIQUE(workspace_path, task_name)
+);
+
+-- ===========================================================================
+-- Issue #1118: tables absorbed from the retired per-workspace state.db.
+-- architect/utils/annotations move as-is; builders is RESHAPED to be
+-- workspace-scoped (composite PK), mirroring architect (Bugfix #826) — builder
+-- ids are <protocol>-<issueNumber>, unique within a workspace but reused across
+-- repos, so a single shared table must disambiguate by workspace_path.
+-- ===========================================================================
+
+-- Architect sessions (Spec 755 multi-architect; Bugfix #826 workspace-scoped;
+-- Issue #832 session_id). id is the architect's name ('main', siblings).
+CREATE TABLE IF NOT EXISTS architect (
+  workspace_path TEXT NOT NULL,
+  id TEXT NOT NULL,
+  pid INTEGER NOT NULL,
+  port INTEGER NOT NULL,
+  cmd TEXT NOT NULL,
+  started_at TEXT NOT NULL DEFAULT (datetime('now')),
+  terminal_id TEXT,
+  session_id TEXT,
+  PRIMARY KEY (workspace_path, id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_architect_workspace ON architect(workspace_path);
+
+-- Builder sessions. Issue #1118: workspace_path + composite PK so the same
+-- builder id can exist in multiple workspaces without collision.
+CREATE TABLE IF NOT EXISTS builders (
+  workspace_path TEXT NOT NULL,
+  id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  port INTEGER NOT NULL DEFAULT 0,
+  pid INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'spawning'
+    CHECK(status IN ('spawning', 'implementing', 'blocked', 'pr', 'complete')),
+  phase TEXT NOT NULL DEFAULT '',
+  worktree TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'spec'
+    CHECK(type IN ('spec', 'task', 'protocol', 'shell', 'worktree', 'bugfix', 'pir')),
+  task_text TEXT,
+  protocol_name TEXT,
+  issue_number TEXT,
+  terminal_id TEXT,
+  spawned_by_architect TEXT,
+  started_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (workspace_path, id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_builders_status ON builders(status);
+CREATE INDEX IF NOT EXISTS idx_builders_port ON builders(port);
+
+CREATE TRIGGER IF NOT EXISTS builders_updated_at
+  AFTER UPDATE ON builders
+  FOR EACH ROW
+  BEGIN
+    UPDATE builders SET updated_at = datetime('now')
+      WHERE workspace_path = NEW.workspace_path AND id = NEW.id;
+  END;
+
+-- Utility terminals (UUID-keyed; moved as-is).
+CREATE TABLE IF NOT EXISTS utils (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  port INTEGER NOT NULL DEFAULT 0,
+  pid INTEGER NOT NULL DEFAULT 0,
+  terminal_id TEXT,
+  started_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Annotations / file viewers (UUID-keyed; moved as-is).
+CREATE TABLE IF NOT EXISTS annotations (
+  id TEXT PRIMARY KEY,
+  file TEXT NOT NULL,
+  port INTEGER NOT NULL DEFAULT 0,
+  pid INTEGER NOT NULL DEFAULT 0,
+  parent_type TEXT NOT NULL CHECK(parent_type IN ('architect', 'builder', 'util')),
+  parent_id TEXT,
+  started_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Mailbox (Spec 1313): durable home for every 'afx send'.
+-- Persist-first delivery — a row is written before the send response returns, so
+-- nothing is lost to a Tower crash/restart/shutdown (the retired in-memory
+-- SendBuffer lost held messages on both). Rows address AGENTS (to_agent within
+-- workspace_path), not PTYs, so a respawned terminal drains its predecessor's
+-- mail. Delivery is authorized elsewhere by the render-gate (Phases 2/4); this
+-- table is pure durable state. Timestamps are epoch-ms integers (not SQLite
+-- datetime) so ordering and age math are trivial. Additive new table — fresh
+-- installs get it here; existing installs get it from migration v15.
+CREATE TABLE IF NOT EXISTS mailbox (
+  id TEXT PRIMARY KEY,                    -- uuid
+  workspace_path TEXT NOT NULL,           -- addressing scope
+  to_agent TEXT NOT NULL,                 -- recipient agent identity (drains across respawn)
+  terminal_id TEXT,                       -- last-known PTY hint (nullable; not the identity)
+  from_agent TEXT,
+  from_workspace TEXT,
+  body TEXT NOT NULL,                     -- raw message (never logged)
+  formatted_message TEXT NOT NULL,        -- what gets written to the PTY
+  no_enter INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'held'
+    CHECK(status IN ('held', 'delivered', 'superseded', 'dismissed')),
+  reason TEXT CHECK(reason IN ('busy', 'no-profile', 'no-live-pty')),  -- why-held; null once delivered
+  detail TEXT,                            -- Issue #1482: the gate verdict's detail behind a busy hold ('user-text' = a human at the line; 'no-region-end'/'no-composer-marker' = the classifier could not verify). Null for non-gate holds and once delivered. NO CHECK on purpose -- SQLite cannot ALTER one in, so migration v18 could not match it and a fresh install would diverge from an upgraded one; the value set is enforced in TypeScript (MailboxGateDetail)
+  supersede_key TEXT,                     -- cron-only; null for direct sends
+  escalated INTEGER NOT NULL DEFAULT 0,   -- set once escalation age crossed (visibility only)
+  not_before INTEGER,                     -- epoch ms; delayed-send due time (Spec 1313 round 3, --delay). null = deliver ASAP; a row is deliverable only when not_before IS NULL OR not_before <= now
+  created_at INTEGER NOT NULL,            -- epoch ms (enqueue order per agent)
+  updated_at INTEGER NOT NULL,
+  resolved_at INTEGER                     -- delivered/superseded/dismissed timestamp
+);
+
+CREATE INDEX IF NOT EXISTS idx_mailbox_workspace_status ON mailbox(workspace_path, status);
+CREATE INDEX IF NOT EXISTS idx_mailbox_agent_drain ON mailbox(workspace_path, to_agent, status);
+CREATE INDEX IF NOT EXISTS idx_mailbox_supersede ON mailbox(supersede_key);

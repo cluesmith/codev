@@ -68,7 +68,7 @@ describe('Spec 2093 — every browser-suite Tower reads usage from a fixture hom
     }
   });
 
-  it('the site-manager config starts three Towers and the stub usage endpoint', () => {
+  it('the machine-manager config starts three Towers and the stub usage endpoint', () => {
     const text = fs.readFileSync(path.join(PACKAGE_ROOT, 'playwright.machine-manager.config.ts'), 'utf-8');
     expect(towerServers(text)).toHaveLength(3);
     expect(text).toContain('${USAGE_STUB_SERVER} ${usage.stubPort}');

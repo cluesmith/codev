@@ -390,7 +390,7 @@ describe('Spec 2041 — fleet memory', () => {
       entry(12, 11, 5000, 'mcp-server (a grandchild: not counted)'),
       entry(20, 1, 200, 'shellper ours ws-b'),
       entry(21, 20, 2000, 'codex'),
-      entry(30, 1, 300, 'shellper ours site-manager'),
+      entry(30, 1, 300, 'shellper ours machine-manager'),
       entry(31, 30, 3000, 'claude'),
       entry(40, 1, 400, 'shellper theirs'),
       entry(41, 40, 4000, 'claude'),

@@ -9,7 +9,13 @@
 import path from 'node:path';
 import { AGENT_FARM_DIR } from '@cluesmith/codev-core/constants';
 
-/** The Machine Manager's home: `site-manager/` under Tower's agent-farm directory (#1515). */
+/**
+ * The Machine Manager's home: `site-manager/` under Tower's agent-farm directory (#1515).
+ *
+ * Issue #2126 kept the folder's 4.0.0 name. A harness keeps its conversations by the directory it
+ * runs in (claude under `~/.claude/projects/<the directory>`), so a home under a new name would
+ * resume nothing, and Codev never moves anything under `~/.claude`.
+ */
 export function machineManagerHome(agentFarmDir: string = AGENT_FARM_DIR): string {
   return path.join(agentFarmDir, 'site-manager');
 }

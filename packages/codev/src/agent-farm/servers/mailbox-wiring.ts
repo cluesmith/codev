@@ -194,7 +194,7 @@ export function resolveProfileForSession(session: DeliverySession, agent?: Sessi
 
 /** The kind of agent `toAgent` is in `scope`, by the registry Tower routes mail on (Issue #2083). */
 export function agentKindOf(scope: MailScope, toAgent: string): ConfiguredAgentKind | null {
-  if (scope === null) return toAgent === MACHINE_MANAGER_ADDRESS ? 'site-manager' : null;
+  if (scope === null) return toAgent === MACHINE_MANAGER_ADDRESS ? 'machine-manager' : null;
   const entry = getWorkspaceTerminals().get(scope);
   if (entry?.builders.has(toAgent)) return 'builder';
   if (entry?.architects.has(toAgent)) return 'architect';
@@ -591,7 +591,7 @@ export function formatMachineManagerNoticeBody(
     // owner notice does.
     return (
       `${head} The mailbox has no screen profile for the app in the Machine Manager's terminal, so this ` +
-      `does not clear by itself: ${noProfileCauses('site-manager')}. Nothing needs resending. ` +
+      `does not clear by itself: ${noProfileCauses('machine-manager')}. Nothing needs resending. ` +
       '`afx manager status` shows its state.'
     );
   }

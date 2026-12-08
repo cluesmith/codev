@@ -726,14 +726,14 @@
       "note": "Spec 2041: the Machine Manager",
       "input": "manager",
       "address": {
-        "kind": "site-manager"
+        "kind": "machine-manager"
       }
     },
     {
       "note": "Spec 2041: the Machine Manager, any case and spacing",
       "input": "  Manager ",
       "address": {
-        "kind": "site-manager"
+        "kind": "machine-manager"
       }
     },
     {
@@ -741,7 +741,7 @@
       "input": "afx://devvm/manager",
       "address": {
         "tower": "devvm",
-        "kind": "site-manager"
+        "kind": "machine-manager"
       }
     },
     {
@@ -750,7 +750,7 @@
       "address": {
         "owner": "sam",
         "tower": "studio",
-        "kind": "site-manager"
+        "kind": "machine-manager"
       }
     },
     {
@@ -1059,7 +1059,7 @@
     {
       "note": "Spec 2041: the Machine Manager, read in a workspace",
       "address": {
-        "kind": "site-manager"
+        "kind": "machine-manager"
       },
       "reader": {
         "workspace": "codev"
@@ -1069,7 +1069,7 @@
     {
       "note": "Spec 2041: the Machine Manager, read outside every workspace",
       "address": {
-        "kind": "site-manager"
+        "kind": "machine-manager"
       },
       "reader": {},
       "text": "manager"
@@ -1079,7 +1079,7 @@
       "address": {
         "owner": "ana",
         "tower": "mbp",
-        "kind": "site-manager"
+        "kind": "machine-manager"
       },
       "reader": {
         "owner": "ana",
@@ -1093,7 +1093,7 @@
       "address": {
         "owner": "ana",
         "tower": "devvm",
-        "kind": "site-manager"
+        "kind": "machine-manager"
       },
       "reader": {
         "owner": "ana",
@@ -1107,7 +1107,7 @@
       "address": {
         "owner": "sam",
         "tower": "studio",
-        "kind": "site-manager"
+        "kind": "machine-manager"
       },
       "reader": {
         "owner": "ana",
@@ -1119,7 +1119,7 @@
       "note": "Spec 2041: a Tower named, reader has no Tower name",
       "address": {
         "tower": "devvm",
-        "kind": "site-manager"
+        "kind": "machine-manager"
       },
       "reader": {
         "workspace": "codev"

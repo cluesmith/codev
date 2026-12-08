@@ -82,7 +82,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
 
     const rows = tower.machineManagerRows();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ workspace_path: null, type: 'site-manager', role_id: null, cwd: tower.machineManagerHome, label: 'Machine Manager' });
+    expect(rows[0]).toMatchObject({ workspace_path: null, type: 'machine-manager', role_id: null, cwd: tower.machineManagerHome, label: 'Machine Manager' });
     expect(tower.query('SELECT COUNT(*) AS n FROM terminal_sessions WHERE workspace_path IS NULL')).toEqual([{ n: 1 }]);
     terminalId = rows[0].id;
     shellperPid = rows[0].shellper_pid!;
@@ -232,7 +232,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
       const rowsOf = (dbPath: string): MachineManagerRow[] => {
         const db = new Database(dbPath, { readonly: true, fileMustExist: true });
         try {
-          return db.prepare("SELECT * FROM terminal_sessions WHERE type = 'site-manager'").all() as MachineManagerRow[];
+          return db.prepare("SELECT * FROM terminal_sessions WHERE type = 'machine-manager'").all() as MachineManagerRow[];
         } finally {
           db.close();
         }

@@ -135,7 +135,7 @@ function parseAgentPath(path: string, expected: string): AddressParseResult {
   // `manager` is the Machine Manager only where it is the whole path: it belongs to no
   // workspace. Qualified, it is an id (`codev:manager`) or a workspace (`manager:architect`).
   if (parts.length === 1 && parts[0] === MACHINE_MANAGER_ADDRESS) {
-    return { ok: true, address: { kind: 'site-manager' } };
+    return { ok: true, address: { kind: 'machine-manager' } };
   }
 
   // The first `architect` is the kind word. `architect:<x>` therefore always means a
@@ -260,8 +260,8 @@ function parseRemote(rest: string): AddressParseResult {
   if (!agent.ok) return agent;
 
   // The Machine Manager is the one agent on another Tower that is named without a workspace.
-  if (agent.address.kind === 'site-manager') {
-    return { ok: true, address: owner === undefined ? { kind: 'site-manager', tower } : { kind: 'site-manager', owner, tower } };
+  if (agent.address.kind === 'machine-manager') {
+    return { ok: true, address: owner === undefined ? { kind: 'machine-manager', tower } : { kind: 'machine-manager', owner, tower } };
   }
   const { workspace, kind, name } = agent.address;
 
@@ -388,7 +388,7 @@ export function completeAddress(address: AgentAddress, reader: AddressReader): A
   } else if (out.owner === undefined && reader.owner !== undefined) {
     out.owner = reader.owner;
   }
-  if (out.kind !== 'site-manager' && out.workspace === undefined && reader.workspace !== undefined) {
+  if (out.kind !== 'machine-manager' && out.workspace === undefined && reader.workspace !== undefined) {
     out.workspace = reader.workspace;
   }
   return out;
@@ -396,7 +396,7 @@ export function completeAddress(address: AgentAddress, reader: AddressReader): A
 
 /** The architect's name or the id; a Machine Manager address has neither. */
 function agentName(address: AddressAgent): string | undefined {
-  return address.kind === 'site-manager' ? undefined : address.name;
+  return address.kind === 'machine-manager' ? undefined : address.name;
 }
 
 /**
@@ -418,7 +418,7 @@ export function sameAddress(a: AgentAddress, b: AgentAddress): boolean {
  * object read off the wire may not, so that is checked here and not assumed.
  */
 function loweredAgent(address: AddressAgent): AddressAgent {
-  if (address.kind === 'site-manager') return { kind: 'site-manager' };
+  if (address.kind === 'machine-manager') return { kind: 'machine-manager' };
   const name: unknown = address.name;
   if (address.kind === 'architect') {
     return typeof name === 'string' ? { kind: 'architect', name: name.toLowerCase() } : { kind: 'architect' };
@@ -430,7 +430,7 @@ function loweredAgent(address: AddressAgent): AddressAgent {
 }
 
 function agentText(agent: AddressAgent): string {
-  if (agent.kind === 'site-manager') return MACHINE_MANAGER_ADDRESS;
+  if (agent.kind === 'machine-manager') return MACHINE_MANAGER_ADDRESS;
   if (agent.kind === 'id') return agent.name;
   return agent.name === undefined ? 'architect' : `architect:${agent.name}`;
 }
@@ -481,13 +481,13 @@ export type AddressTextResult =
 export function tryFormatAddress(address: AgentAddress, reader: AddressReader = {}): AddressTextResult {
   // Checked on the value, not trusted to the type: an object read off the wire may carry one.
   const workspace: unknown = address.workspace;
-  if (address.kind === 'site-manager' && workspace !== undefined) {
+  if (address.kind === 'machine-manager' && workspace !== undefined) {
     throw new Error('Cannot format a Machine Manager address that names a workspace: it belongs to none.');
   }
   const lowered: AgentAddress = loweredAgent(address);
   if (address.owner !== undefined) lowered.owner = address.owner.toLowerCase();
   if (address.tower !== undefined) lowered.tower = address.tower.toLowerCase();
-  if (lowered.kind !== 'site-manager' && address.workspace !== undefined) {
+  if (lowered.kind !== 'machine-manager' && address.workspace !== undefined) {
     lowered.workspace = address.workspace.toLowerCase();
   }
 
@@ -505,7 +505,7 @@ export function tryFormatAddress(address: AgentAddress, reader: AddressReader = 
   let text: string;
   if (showTower) {
     const authority = showOwner ? `${lowered.owner}@${lowered.tower}` : lowered.tower;
-    if (lowered.kind === 'site-manager') {
+    if (lowered.kind === 'machine-manager') {
       text = `${ADDRESS_SCHEME}${authority}/${agent}`;
     } else if (lowered.workspace === undefined) {
       throw new Error('Cannot format an address that names a Tower and no workspace.');

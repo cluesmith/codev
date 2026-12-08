@@ -233,7 +233,7 @@ function registeredMachineManager(): MachineManagerRegistryResult | ResolveError
   if (presence === null) return { code: 'NOT_FOUND', message: MACHINE_MANAGER_NOT_REACHABLE_MESSAGE };
   const state = presence.state();
   if (state.state === 'off') return { code: 'NOT_FOUND', message: machineManagerOffMessage(state.reason) };
-  return { workspacePath: null, agent: MACHINE_MANAGER_ADDRESS, kind: 'site-manager' };
+  return { workspacePath: null, agent: MACHINE_MANAGER_ADDRESS, kind: 'machine-manager' };
 }
 
 /**
@@ -449,7 +449,7 @@ export function resolveTarget(
   from: SenderContext = {},
 ): ResolveResult | MachineManagerResolveResult | ResolveError {
   // The Machine Manager (Spec 2041): machine scope, found by its own module, from any sender.
-  if (address.kind === 'site-manager') return resolveMachineManager();
+  if (address.kind === 'machine-manager') return resolveMachineManager();
   const sender = canonicalSender(from);
   const target = locateWorkspace(address, sender);
   if (isResolveError(target)) return target;
@@ -630,7 +630,7 @@ export interface RegistryResolveResult {
 export interface MachineManagerRegistryResult {
   workspacePath: null;
   agent: typeof MACHINE_MANAGER_ADDRESS;
-  kind: 'site-manager';
+  kind: 'machine-manager';
 }
 
 /**
@@ -668,7 +668,7 @@ export function resolveAgentInRegistry(
   address: AgentAddress,
   from: SenderContext = {},
 ): RegistryResolveResult | MachineManagerRegistryResult | ResolveError {
-  if (address.kind === 'site-manager') return registeredMachineManager();
+  if (address.kind === 'machine-manager') return registeredMachineManager();
   const sender = canonicalSender(from);
   const target = locateWorkspace(address, sender);
   if (isResolveError(target)) return target;
@@ -856,7 +856,7 @@ export function senderAgent(id: string): WorkspaceAgentAddress | null {
   const parsed = parseAddress(id);
   if (!parsed.ok) return null;
   const { address } = parsed;
-  if (address.kind === 'site-manager') return null;
+  if (address.kind === 'machine-manager') return null;
   if (address.workspace !== undefined || isRemoteAddress(address)) return null;
   if (address.name !== undefined && !isAddressComponent(address.name)) return null;
   // An id that merely looks like an architect's (`architect-3`) is neither: today's

@@ -139,7 +139,7 @@ function machineManagerRows(tower: IsolatedTower): Row[] {
   if (!fs.existsSync(dbPath)) return [];
   const db = new Database(dbPath, { readonly: true, fileMustExist: true });
   try {
-    return db.prepare("SELECT id, workspace_path, cwd, shellper_pid FROM terminal_sessions WHERE type = 'site-manager'").all() as Row[];
+    return db.prepare("SELECT id, workspace_path, cwd, shellper_pid FROM terminal_sessions WHERE type = 'machine-manager'").all() as Row[];
   } catch {
     return [];
   } finally {
