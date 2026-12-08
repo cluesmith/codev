@@ -1,9 +1,9 @@
 /**
- * Spec 2093 (R9, R10, R11, test scenarios 12–14): the usage read's route, `GET /api/site/usage`.
+ * Spec 2093 (R9, R10, R11, test scenarios 12–14): the usage read's route, `GET /api/machine/usage`.
  *
- * It is behind the key, like every other `/api/site/*` read. It answers the same with and without
+ * It is behind the key, like every other `/api/machine/*` read. It answers the same with and without
  * the tunnel client's marker (`x-codev-tunnel-proxy`), so the owner sees the page's figures through
- * Codev Cloud as locally. And `GET /api/site`, which `afx site` and the Machine Manager read, gains
+ * Codev Cloud as locally. And `GET /api/machine`, which `afx machine` and the Machine Manager read, gains
  * none of its fields.
  *
  * Test isolation (R11): under a test without `CODEV_TOWER_USAGE_HOME` the read says "not read: under
@@ -55,9 +55,9 @@ const ctx = {
   removeSseClient: vi.fn(),
 } as unknown as RouteContext;
 
-/** The fields `GET /api/site` has always carried (Spec 2041, Spec 2045): no more. */
+/** The fields `GET /api/machine` has always carried (Spec 2041, Spec 2045): no more. */
 const MACHINE_STATUS_FIELDS: Array<keyof MachineStatus> = [
-  'codevVersion', 'cpus', 'harnesses', 'load', 'loadReason', 'memory', 'siteManager', 'volumes', 'workspaces',
+  'codevVersion', 'cpus', 'harnesses', 'load', 'loadReason', 'memory', 'machineManager', 'volumes', 'workspaces',
 ];
 
 let server: http.Server;
@@ -84,18 +84,18 @@ afterAll(async () => {
   resetExpectedKeyCache();
 });
 
-describe('Spec 2093 — GET /api/site/usage', () => {
+describe('Spec 2093 — GET /api/machine/usage', () => {
   it('is behind the key', async () => {
-    expect((await get('/api/site/usage')).status).toBe(401);
-    expect((await get('/api/site/usage', { [TOWER_KEY_HEADER]: 'd'.repeat(64) })).status).toBe(401);
-    expect((await get('/api/site/usage', keyed)).status).toBe(200);
+    expect((await get('/api/machine/usage')).status).toBe(401);
+    expect((await get('/api/machine/usage', { [TOWER_KEY_HEADER]: 'd'.repeat(64) })).status).toBe(401);
+    expect((await get('/api/machine/usage', keyed)).status).toBe(200);
   });
 
   it('serves the load history Tower samples, and no usage under a test without a fixture home', async () => {
     // The sampler's first sample is taken as it starts; wait for it to be kept.
     let report: MachineUsageReport | null = null;
     await expect.poll(async () => {
-      report = JSON.parse((await get('/api/site/usage', keyed)).body) as MachineUsageReport;
+      report = JSON.parse((await get('/api/machine/usage', keyed)).body) as MachineUsageReport;
       return report.load.since;
     }).not.toBeNull();
     const { load, usage, usageReason, generatedAt } = report!;
@@ -111,15 +111,15 @@ describe('Spec 2093 — GET /api/site/usage', () => {
   });
 
   it('answers the same through the tunnel client as locally', async () => {
-    const local = JSON.parse((await get('/api/site/usage', keyed)).body) as MachineUsageReport;
-    const tunnelled = await get('/api/site/usage', { ...keyed, [TUNNEL_PROXY_HEADER]: '1' });
+    const local = JSON.parse((await get('/api/machine/usage', keyed)).body) as MachineUsageReport;
+    const tunnelled = await get('/api/machine/usage', { ...keyed, [TUNNEL_PROXY_HEADER]: '1' });
     expect(tunnelled.status).toBe(200);
     const viaTunnel = JSON.parse(tunnelled.body) as MachineUsageReport;
     expect({ ...viaTunnel, generatedAt: null }).toEqual({ ...local, generatedAt: null });
   });
 
-  it('GET /api/site gains none of its fields', async () => {
-    const answer = await get('/api/site', keyed);
+  it('GET /api/machine gains none of its fields', async () => {
+    const answer = await get('/api/machine', keyed);
     expect(answer.status).toBe(200);
     const status = JSON.parse(answer.body) as Record<string, unknown>;
     expect(Object.keys(status).sort()).toEqual([...MACHINE_STATUS_FIELDS].sort());
@@ -194,7 +194,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
   }
 
   async function usageRead(): Promise<MachineUsageReport> {
-    return JSON.parse((await get('/api/site/usage', keyed)).body) as MachineUsageReport;
+    return JSON.parse((await get('/api/machine/usage', keyed)).body) as MachineUsageReport;
   }
 
   const quotaOf = (report: MachineUsageReport, harness: string): MachineHarnessQuota => report.usage!.quota.find((q) => q.harness === harness)!;

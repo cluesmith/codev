@@ -43,7 +43,7 @@ import { execFileSync } from 'node:child_process';
 /** Each type's fields, each named once: the compiler fails these if one is added or dropped. */
 const STATUS_FIELDS = Object.keys({
   load: true, loadReason: true, cpus: true, memory: true, volumes: true, workspaces: true,
-  codevVersion: true, harnesses: true, siteManager: true,
+  codevVersion: true, harnesses: true, machineManager: true,
 } satisfies Record<keyof MachineStatus, true>).sort();
 const MEMORY_FIELDS = Object.keys({
   total: true, available: true, availableBasis: true, availableReason: true, free: true, fleetRss: true, byWorkspace: true, reason: true,
@@ -146,7 +146,7 @@ function sources(m: Machine, statfsCalls: string[] = []): MachineStatusSources {
     builderOwners: m.builderOwners ?? (() => new Map()),
     codevVersion: '9.9.9',
     harnesses: () => HARNESSES.map((h) => ({ ...h })),
-    siteManager: () => ({ ...MACHINE_MANAGER }),
+    machineManager: () => ({ ...MACHINE_MANAGER }),
   };
 }
 
@@ -180,7 +180,7 @@ describe('Spec 2041 — machine status', () => {
     });
     expect(status.codevVersion).toBe('9.9.9');
     expect(status.harnesses).toEqual(HARNESSES);
-    expect(status.siteManager).toEqual(MACHINE_MANAGER);
+    expect(status.machineManager).toEqual(MACHINE_MANAGER);
   });
 
   it('two workspaces on one device are listed once, beside the agent-farm volume', async () => {
@@ -402,7 +402,7 @@ describe('Spec 2041 — fleet memory', () => {
   });
 });
 
-describe('Spec 2041 — afx site, for a person', () => {
+describe('Spec 2041 — afx machine, for a person', () => {
   it('prints every part, and a reason where a figure is unknown', async () => {
     const { renderMachineStatus } = await import('../commands/machine.js');
     const machine: MachineStatus = {
@@ -433,7 +433,7 @@ describe('Spec 2041 — afx site, for a person', () => {
       ],
       codevVersion: '9.9.9',
       harnesses: HARNESSES,
-      siteManager: MACHINE_MANAGER,
+      machineManager: MACHINE_MANAGER,
     };
     expect(renderMachineStatus(machine)).toEqual([
       'Machine (Codev 9.9.9)',
@@ -468,7 +468,7 @@ describe('Spec 2041 — afx site, for a person', () => {
     ]);
   });
 
-  it('Spec 2045: afx site --json prints the report as served, the decisions and owner fields included', async () => {
+  it('Spec 2045: afx machine --json prints the report as served, the decisions and owner fields included', async () => {
     const served = {
       path: '/ws/a', name: 'a', running: true,
       agents: [
@@ -521,7 +521,7 @@ describe('Spec 2041 — memory available to new work', () => {
     expect(read.basis).toBe("macOS's memory-status level, 40% (kern.memorystatus_level, as memory_pressure reports it)");
   });
 
-  it('macOS: the headline in machine status, afx site and its JSON is the available figure, not the free pages', async () => {
+  it('macOS: the headline in machine status, afx machine and its JSON is the available figure, not the free pages', async () => {
     const available = await readAvailableMemory(deps({}));
     const status = await readMachineStatus({
       ...sources({ devices: { '/af': '1' }, statfs: { '/af': { free: 1, total: 2 } }, available }),

@@ -144,7 +144,7 @@ export function initialDecisionExpansion(list: MachineDecisionsList): Set<string
 /**
  * Each workspace's open decisions, for the tree's chips. A running workspace the decisions read
  * answered for counts its unruled items there, as the list does; any other (stopped, or before the
- * first decisions read) counts what `/api/site` reported for it (R12), which Tower takes from the
+ * first decisions read) counts what `/api/machine` reported for it (R12), which Tower takes from the
  * same parse cache. A workspace with no count in either has none.
  */
 export function openDecisionCounts(decisions: MachineDecisionsReport | null, machine: MachineStatus | null): Map<string, number> {

@@ -306,7 +306,7 @@ describe('quota states (R7e)', () => {
 });
 
 describe('the reads behind it', () => {
-  it('before GET /api/site answers: reading the harnesses, no rows', () => {
+  it('before GET /api/machine answers: reading the harnesses, no rows', () => {
     expect(view({ harnesses: null })).toEqual({ rows: [], note: { text: 'Reading the harnesses…', alert: false }, footnote: null });
     expect(view({ harnesses: null, harnessesError: 'HTTP 503' }).note).toEqual({ text: 'Could not read the harnesses: HTTP 503', alert: true });
   });

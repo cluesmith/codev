@@ -87,7 +87,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx with no --port,
     // Tower put its own port in the terminal; afx was given nothing else.
     expect(run.towerPort).toBe(String(tower.port));
     const reported = JSON.parse(run.stdout) as MachineManagerState;
-    const own = await tower.json<MachineManagerState>('/api/site-manager');
+    const own = await tower.json<MachineManagerState>('/api/machine-manager');
     expect(reported.terminalId).not.toBeNull();
     expect(reported.terminalId).toBe(own.terminalId);
     expect(run.ports.length).toBeGreaterThan(0);

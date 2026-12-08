@@ -717,7 +717,7 @@ export class HeldPortCheck {
 const machineIdePortCheck = new HeldPortCheck();
 
 /**
- * The IDE's availability for the machine's agents read (`GET /api/site/agents`, Spec 2045):
+ * The IDE's availability for the machine's agents read (`GET /api/machine/agents`, Spec 2045):
  * `ideAvailabilityWithReason`, with the tunnel's port check held for `MACHINE_IDE_PROBE_TTL_MS`.
  * Locally it connects to nothing. `/api/status` keeps its own unheld check (#1914).
  */

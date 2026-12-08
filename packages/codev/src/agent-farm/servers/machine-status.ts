@@ -1,5 +1,5 @@
 /**
- * Machine status (Spec 2041): how the machine stands, for `GET /api/site`, `afx site` and the landing
+ * Machine status (Spec 2041): how the machine stands, for `GET /api/machine`, `afx machine` and the landing
  * page's Machine tab. One answer: load and CPUs, memory with fleet RSS by workspace, disk per
  * volume, the workspaces with their live agents, repositories and open decisions (Spec 2045), the
  * Codev version, the harnesses' install and sign-in state (Gemini's since Spec 2093), and the Machine
@@ -149,7 +149,7 @@ export interface MachineStatusSources {
   builderOwners(workspacePath: string): ReadonlyMap<string, string>;
   codevVersion: string;
   harnesses(): MachineHarness[];
-  siteManager(): MachineManagerState;
+  machineManager(): MachineManagerState;
 }
 
 const AGENT_KINDS: ReadonlySet<string> = new Set(['architect', 'builder', 'shell']);
@@ -293,7 +293,7 @@ export async function readMachineStatus(sources: MachineStatusSources): Promise<
     workspaces,
     codevVersion: sources.codevVersion,
     harnesses: sources.harnesses(),
-    siteManager: sources.siteManager(),
+    machineManager: sources.machineManager(),
   };
 }
 
@@ -333,7 +333,7 @@ export function towerMachineStatusSources(shellperSocketDir: () => string | null
     builderOwners: (workspacePath) => builderOwnersOf(loadStoredBuilderIdentities(workspacePath)),
     codevVersion,
     harnesses: () => harnessSnapshot(),
-    siteManager: () => getMachineManagerStatus(),
+    machineManager: () => getMachineManagerStatus(),
   };
 }
 

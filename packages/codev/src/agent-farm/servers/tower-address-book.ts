@@ -212,8 +212,8 @@ export function addressBook(from: SenderContext = {}): AddressBookResponse {
     if (named.name === null) workspace.unaddressableReason = named.reason;
     return workspace;
   });
-  const siteManager = machineManagerSlot(caller);
-  return siteManager === undefined ? { workspaces } : { workspaces, siteManager };
+  const machineManager = machineManagerSlot(caller);
+  return machineManager === undefined ? { workspaces } : { workspaces, machineManager };
 }
 
 /**

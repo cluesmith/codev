@@ -314,7 +314,7 @@ export interface TowerTunnelStatus {
 export interface TowerStatus {
   instances?: Array<{ workspaceName: string; running: boolean; terminals: unknown[] }>;
   /** The Machine Manager's state (Spec 2041). Absent from a Tower that predates it. */
-  siteManager?: MachineManagerState;
+  machineManager?: MachineManagerState;
 }
 
 export interface TowerTerminal {
@@ -950,20 +950,20 @@ export class TowerClient {
   // ── The Machine Manager (Spec 2041) ──
 
   /**
-   * The Machine Manager's state (`GET /api/site-manager`). `unknownRoute` is set when the Tower is
+   * The Machine Manager's state (`GET /api/machine-manager`). `unknownRoute` is set when the Tower is
    * older than the Machine Manager; `unanswered` when nothing answered at all (Tower down, a
    * timeout, a reset).
    */
   async getMachineManager(): Promise<
-    { ok: true; siteManager: MachineManagerState } | MachineManagerFailure
+    { ok: true; machineManager: MachineManagerState } | MachineManagerFailure
   > {
-    const result = await this.request<MachineManagerState>('/api/site-manager');
+    const result = await this.request<MachineManagerState>('/api/machine-manager');
     if (!result.ok || result.data === undefined) return machineManagerFailure(result);
-    return { ok: true, siteManager: result.data };
+    return { ok: true, machineManager: result.data };
   }
 
   /**
-   * Start, stop or restart the Machine Manager (`POST /api/site-manager/<action>`). Tower serialises
+   * Start, stop or restart the Machine Manager (`POST /api/machine-manager/<action>`). Tower serialises
    * them and each is idempotent: an action with nothing to do answers `changed: false` with the
    * current state. A start that fails still answers, with `state: 'failed'` and its reason, so
    * the caller reads the state to judge the outcome.
@@ -972,7 +972,7 @@ export class TowerClient {
     { ok: true; result: MachineManagerActionResponse } | MachineManagerFailure
   > {
     const result = await this.request<MachineManagerActionResponse>(
-      `/api/site-manager/${action}`,
+      `/api/machine-manager/${action}`,
       { method: 'POST' },
       MACHINE_MANAGER_ACTION_TIMEOUT_MS,
     );
@@ -981,11 +981,11 @@ export class TowerClient {
   }
 
   /**
-   * Machine status (`GET /api/site`): how the machine stands, in one answer. `unknownRoute` is set
+   * Machine status (`GET /api/machine`): how the machine stands, in one answer. `unknownRoute` is set
    * when the Tower is older than machine status; `unanswered` when nothing answered at all.
    */
   async getMachineStatus(): Promise<{ ok: true; machine: MachineStatus } | MachineManagerFailure> {
-    const result = await this.request<MachineStatus>('/api/site');
+    const result = await this.request<MachineStatus>('/api/machine');
     if (!result.ok || result.data === undefined) return machineManagerFailure(result);
     return { ok: true, machine: result.data };
   }

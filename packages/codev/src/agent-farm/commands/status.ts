@@ -368,7 +368,7 @@ function emitStatusJson(params: {
   // Defaults (0 / false) when Tower is down.
   mailbox: { heldCount: number; escalated: boolean };
   // Spec 2041: the Machine Manager's state; null when Tower is down or predates it.
-  siteManager: MachineManagerState | null;
+  machineManager: MachineManagerState | null;
   visible: Builder[];
   views: Map<string, BuilderLiveView>;
   // Spec 1448: every held worktree under .builders/ (owner filters do not apply); null with
@@ -376,7 +376,7 @@ function emitStatusJson(params: {
   holds: HoldJson[] | null;
   holdsError: string | null;
 }): void {
-  const { tower, workspace, architects, visible, views, ownerFilter, fleet, mailbox, siteManager, holds, holdsError } = params;
+  const { tower, workspace, architects, visible, views, ownerFilter, fleet, mailbox, machineManager, holds, holdsError } = params;
 
   const payload = {
     // `running: false` covers both a Tower that is down and one that took the connection but did
@@ -389,7 +389,7 @@ function emitStatusJson(params: {
     workspace,
     fleet,
     mailbox,
-    siteManager,
+    machineManager,
     ownerFilter: ownerFilter ?? null,
     architects: architects.map((a) => ({ name: a.name ?? 'main' })),
     builders: visible.map((b) => ({
@@ -470,7 +470,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
   // Spec 2041: the Machine Manager belongs to the Tower, not to this workspace. A Tower that
   // predates it, or that does not answer, leaves it out.
   const machineManagerResult = towerRunning ? await client.getMachineManager() : null;
-  const siteManager = machineManagerResult?.ok ? machineManagerResult.siteManager : null;
+  const machineManager = machineManagerResult?.ok ? machineManagerResult.machineManager : null;
 
   // Machine-readable mode (Spec 1057): gather workspace metadata when Tower is
   // up, then emit JSON and return before any human-facing output.
@@ -504,7 +504,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       ownerFilter,
       fleet,
       mailbox: mailboxSummary,
-      siteManager,
+      machineManager,
       holds: holdsJson(holds, builders),
       holdsError: holds.ok ? null : holds.reason,
     });
@@ -533,7 +533,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
         logger.kv('  Unregistered Shellpers', count > 0 ? chalk.yellow(String(count)) : String(count));
       }
     }
-    if (siteManager) renderMachineManagerUnderTower(siteManager);
+    if (machineManager) renderMachineManagerUnderTower(machineManager);
 
     showArtifactConfig(workspacePath);
 

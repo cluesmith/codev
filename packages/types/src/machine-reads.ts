@@ -2,15 +2,15 @@
  * The Machine view's reads (Specs 2045 and 2093), beside the machine report `MachineStatus`. Each is
  * machine scope, answered by Tower, and read by the landing page's Machine view:
  *
- * - `GET /api/site/agents` → `MachineAgentsReport`: every known workspace and, for each running one,
+ * - `GET /api/machine/agents` → `MachineAgentsReport`: every known workspace and, for each running one,
  *   its architects and builders with exactly the facts the Machine view's tree shows. Built from the
  *   same functions the workspace overview uses, so a builder's phase, gate, owner, served state and
  *   PR are the same facts everywhere. It never waits on the forge: what only the forge knows (an
  *   issue's title, a PR's draft flag) comes from what Tower already holds, or is reported unknown.
- * - `GET /api/site/decisions` → `MachineDecisionsReport`: each running workspace's Decisions file, as
+ * - `GET /api/machine/decisions` → `MachineDecisionsReport`: each running workspace's Decisions file, as
  *   the dashboard's Decisions tab parses it. Tower caches each file's parse by modification time,
  *   size and inode, so a read with nothing changed costs a path resolution and a `stat` per file.
- * - `GET /api/site/usage` → `MachineUsageReport` (Spec 2093): the machine's load over 24 h, and the
+ * - `GET /api/machine/usage` → `MachineUsageReport` (Spec 2093): the machine's load over 24 h, and the
  *   owner's tokens, time and quota. Everything in it is computed off the request path.
  *
  * A figure that cannot be read is `null` with its reason beside it, never omitted. One workspace that
@@ -22,7 +22,7 @@ import type { ServedAgentState } from './agent-state.js';
 import type { MachineHarnessName } from './machine-status.js';
 
 // ---------------------------------------------------------------------------
-// GET /api/site/agents
+// GET /api/machine/agents
 // ---------------------------------------------------------------------------
 
 export interface MachineAgentsReport {
@@ -117,7 +117,7 @@ export interface MachineBuilderPr {
 }
 
 // ---------------------------------------------------------------------------
-// GET /api/site/decisions
+// GET /api/machine/decisions
 // ---------------------------------------------------------------------------
 
 export interface MachineDecisionsReport {
@@ -156,14 +156,14 @@ export interface MachineDecisionsWorkspace {
 }
 
 // ---------------------------------------------------------------------------
-// GET /api/site/usage (Spec 2093 R10)
+// GET /api/machine/usage (Spec 2093 R10)
 // ---------------------------------------------------------------------------
 
 /**
  * The machine's load over the last 24 hours and the owner's own usage: what the Tower page's
  * Overview charts and tabulates. Machine scope, behind the key like the other machine reads, and
  * answered through Codev Cloud's tunnel as they are. Its figures are the owner's own: they are on
- * this read only, never on `GET /api/site` (so never on `afx site` or the Machine Manager's tools).
+ * this read only, never on `GET /api/machine` (so never on `afx machine` or the Machine Manager's tools).
  */
 export interface MachineUsageReport {
   /** When Tower built this answer (ISO 8601). */
@@ -177,7 +177,7 @@ export interface MachineUsageReport {
 
 /**
  * Tower's samples of the machine (R6): the 1-minute load average and memory in use (total minus
- * the available figure `GET /api/site` reports), taken every 60 s from Tower's start and kept in
+ * the available figure `GET /api/machine` reports), taken every 60 s from Tower's start and kept in
  * memory for 24 h. A restart starts them again.
  */
 export interface MachineLoadHistory {

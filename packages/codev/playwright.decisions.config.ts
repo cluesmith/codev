@@ -44,7 +44,7 @@ export default defineConfig({
     command: `node dist/agent-farm/servers/tower-server.js ${port}`,
     env: {
       // Spec 2041: a Tower Playwright starts never starts a real-harness Machine Manager.
-      CODEV_TOWER_SITE_MANAGER: 'off',
+      CODEV_TOWER_MACHINE_MANAGER: 'off',
       // Spec 2093 (R11): no real credential, endpoint or agy for the Overview's figures.
       ...emptyUsageHome(path.join(process.env.CODEV_AGENT_FARM_DIR!, 'empty-usage-home')),
     },

@@ -262,15 +262,15 @@ export interface SenderIdentity {
  * is refused rather than read either way. Throws on any identity it will not send under.
  */
 export function detectSender(env: NodeJS.ProcessEnv = process.env): SenderIdentity {
-  const siteManager = readMachineManagerFlag(env);
-  if (siteManager.state === 'invalid') {
+  const machineManager = readMachineManagerFlag(env);
+  if (machineManager.state === 'invalid') {
     throw new Error(
-      `Refusing to send: ${MACHINE_MANAGER_ENV} is '${siteManager.value}', and Tower only ever sets it to ` +
+      `Refusing to send: ${MACHINE_MANAGER_ENV} is '${machineManager.value}', and Tower only ever sets it to ` +
         `'${MACHINE_MANAGER_ENV_VALUE}' (issue #1094).`,
     );
   }
   const architectName = env.CODEV_ARCHITECT_NAME?.trim();
-  if (siteManager.state === 'set' && architectName) {
+  if (machineManager.state === 'set' && architectName) {
     throw new Error(
       `Refusing to send: both ${MACHINE_MANAGER_ENV} and CODEV_ARCHITECT_NAME ('${architectName}') are set, and ` +
         'Tower sets only one of them in a terminal (issue #1094).',
@@ -278,7 +278,7 @@ export function detectSender(env: NodeJS.ProcessEnv = process.env): SenderIdenti
   }
   const builderId = detectCurrentBuilderId();
   if (builderId !== null) return { from: builderId, workspace: detectWorkspaceRoot() ?? undefined };
-  if (siteManager.state === 'set') return { from: MACHINE_MANAGER_ADDRESS, workspace: undefined };
+  if (machineManager.state === 'set') return { from: MACHINE_MANAGER_ADDRESS, workspace: undefined };
   return { from: architectSenderId(), workspace: detectWorkspaceRoot() ?? undefined };
 }
 

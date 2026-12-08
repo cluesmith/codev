@@ -10,7 +10,7 @@
  *
  * - Test 4, start-when-off half: configured off, Tower leaves it off; `afx manager start` starts
  *   it for this session and leaves the config as it was.
- * - The contract: `/api/site-manager` and `/api/status`'s `siteManager` carry exactly
+ * - The contract: `/api/machine-manager` and `/api/status`'s `machineManager` carry exactly
  *   `MachineManagerState`'s fields.
  * - Test 4a: a folder-trust screen past the grace period is *not ready*, with one notification
  *   and the remedy in `afx manager status`; answered, it is running. A slow boot that reaches
@@ -117,7 +117,7 @@ class EventLog {
   }
 
   notReady(): Array<{ type: string; title?: string; body?: string }> {
-    return this.events.filter((e) => e.type === 'site-manager-not-ready');
+    return this.events.filter((e) => e.type === 'machine-manager-not-ready');
   }
 }
 
@@ -129,7 +129,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
   let configPath = '';
   const events = new EventLog();
 
-  const state = () => tower.json<MachineManagerState>('/api/site-manager');
+  const state = () => tower.json<MachineManagerState>('/api/machine-manager');
   const afx = (...args: string[]) => runAfx(tower, [...args, '-p', String(tower.port)]);
   const configOff = JSON.stringify({ machineManager: { enabled: false } });
 
@@ -143,8 +143,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     const claude = claudeNamedStub(binDir);
     if (/\s/.test(claude)) throw new Error(`the Machine Manager command may not contain whitespace: ${claude}`);
     tower = await TestTower.create({
-      CODEV_TOWER_SITE_MANAGER_COMMAND: claude,
-      CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS: String(GRACE_MS),
+      CODEV_TOWER_MACHINE_MANAGER_COMMAND: claude,
+      CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS: String(GRACE_MS),
     });
     tower.bootScreen('trust');
     configPath = path.join(tower.home, '.codev', 'config.json');
@@ -185,12 +185,12 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     expect(fs.readFileSync(configPath, 'utf8')).toBe(configOff);
   }, 60_000);
 
-  it('the contract: /api/site-manager and /api/status carry exactly the state fields, and agree', async () => {
+  it('the contract: /api/machine-manager and /api/status carry exactly the state fields, and agree', async () => {
     const sm = await state();
-    const status = await tower.json<{ siteManager: MachineManagerState }>('/api/status');
+    const status = await tower.json<{ machineManager: MachineManagerState }>('/api/status');
     expect(Object.keys(sm).sort()).toEqual(STATE_FIELDS);
-    expect(Object.keys(status.siteManager).sort()).toEqual(STATE_FIELDS);
-    expect(status.siteManager).toEqual(sm);
+    expect(Object.keys(status.machineManager).sort()).toEqual(STATE_FIELDS);
+    expect(status.machineManager).toEqual(sm);
 
     const json = await afx('manager', 'status', '--json');
     expect(json.code, json.output).toBe(0);
@@ -206,7 +206,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     expect(notReady.reason).toContain('afx manager attach');
     await tower.waitUntil(() => events.notReady().length > 0, 5_000, 'the not-ready notification');
     expect(events.notReady()).toEqual([
-      expect.objectContaining({ type: 'site-manager-not-ready', title: 'Machine Manager not ready', body: notReady.reason }),
+      expect.objectContaining({ type: 'machine-manager-not-ready', title: 'Machine Manager not ready', body: notReady.reason }),
     ]);
 
     const status = await afx('manager', 'status');
@@ -228,8 +228,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
 
   it('test 4a: a slow boot that reaches its prompt inside the grace period raises no notification', async () => {
     const before = events.notReady().length;
-    const restart = await tower.post<MachineManagerActionResponse>('/api/site-manager/restart');
-    expect(restart).toMatchObject({ action: 'restart', changed: true, siteManager: { state: 'starting' } });
+    const restart = await tower.post<MachineManagerActionResponse>('/api/machine-manager/restart');
+    expect(restart).toMatchObject({ action: 'restart', changed: true, machineManager: { state: 'starting' } });
 
     await sleep(GRACE_MS / 2);
     expect((await state()).state).toBe('starting');
@@ -244,8 +244,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
   it('test 4a: a screen the classifier cannot read is running, readiness not known, with the reason, and raises nothing', async () => {
     const before = events.notReady().length;
     tower.bootScreen('unreadable');
-    const restart = await tower.post<MachineManagerActionResponse>('/api/site-manager/restart');
-    expect(restart.siteManager.state).toBe('starting');
+    const restart = await tower.post<MachineManagerActionResponse>('/api/machine-manager/restart');
+    expect(restart.machineManager.state).toBe('starting');
 
     const unknown = await waitForState((sm) => sm.state === 'running', GRACE_MS + 15_000, 'the unreadable Machine Manager to settle');
     expect(unknown).toMatchObject({ readinessKnown: false, harness: 'claude' });
@@ -293,8 +293,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     // Two people's starts over HTTP and one from the CLI, at once: one Machine Manager.
     const runsBefore = tower.runs().length;
     const [a, b, cli] = await Promise.all([
-      tower.post<MachineManagerActionResponse>('/api/site-manager/start'),
-      tower.post<MachineManagerActionResponse>('/api/site-manager/start'),
+      tower.post<MachineManagerActionResponse>('/api/machine-manager/start'),
+      tower.post<MachineManagerActionResponse>('/api/machine-manager/start'),
       afx('manager', 'start'),
     ]);
     expect(cli.code, cli.output).toBe(0);
@@ -429,7 +429,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     // person's start runs a command that is not there.
     await tower.stop();
     fs.writeFileSync(configPath, configOff);
-    tower.env.CODEV_TOWER_SITE_MANAGER_COMMAND = path.join(binDir, 'missing', 'claude');
+    tower.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND = path.join(binDir, 'missing', 'claude');
     await tower.start();
     expect(await state()).toMatchObject({ state: 'off' });
 

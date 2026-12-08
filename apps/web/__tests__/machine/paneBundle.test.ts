@@ -149,12 +149,12 @@ export function pageClasses(html: string): Set<string> {
 
 describe('Spec 2045 Phase 6: the pane bundle', () => {
   it('is one script and one stylesheet', () => {
-    expect(files.map((f) => f.name).sort()).toEqual(['site-manager-pane.css', 'site-manager-pane.js']);
+    expect(files.map((f) => f.name).sort()).toEqual(['machine-manager-pane.css', 'machine-manager-pane.js']);
   });
 
   it('has no eval, no Function constructor, no data: font and nothing from another host', () => {
-    const js = file('site-manager-pane.js');
-    const css = file('site-manager-pane.css');
+    const js = file('machine-manager-pane.js');
+    const css = file('machine-manager-pane.css');
     expect(js).not.toMatch(/\beval\s*\(/);
     expect(js).not.toMatch(/\bnew\s+Function\b/);
     expect(js).not.toMatch(/[^.\w$]Function\s*\(/);
@@ -176,7 +176,7 @@ describe('Spec 2045 Phase 6: the pane bundle', () => {
     // A spot check that the page's classes are found: its tabs, its toasts, its dynamic states, the
     // Machine view's escape hatch.
     for (const cls of ['machine-tab-panel', 'toast', 'peer-row--marked', 'running', 'stopped', 'machine-hatch-list']) expect(page.has(cls)).toBe(true);
-    const css = file('site-manager-pane.css');
+    const css = file('machine-manager-pane.css');
     const bundleParts = selectorParts(css);
     expect(bundleParts.length).toBeGreaterThan(300);
     expect(bundleParts.filter((part) => !needsClassOutside(part, page))).toEqual([]);

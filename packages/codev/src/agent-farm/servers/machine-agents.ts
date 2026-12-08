@@ -1,5 +1,5 @@
 /**
- * The machine's agents (Spec 2045), for `GET /api/site/agents`: every workspace Tower knows and, for
+ * The machine's agents (Spec 2045), for `GET /api/machine/agents`: every workspace Tower knows and, for
  * each running one, its architects and builders with exactly the facts the landing page's Machine view
  * shows in its tree, in one machine-scope read, so the page never calls a workspace's overview.
  *

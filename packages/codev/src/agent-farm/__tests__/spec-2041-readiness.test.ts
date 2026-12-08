@@ -212,8 +212,8 @@ describe('Spec 2041 — the grace period and its reason', () => {
   it("is the plan's 45 s, and a test may shorten it with a whole number of ms", () => {
     expect(MACHINE_MANAGER_READY_GRACE_MS).toBe(45_000);
     expect(readinessGraceMs({})).toBe(45_000);
-    expect(readinessGraceMs({ CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS: '3000' })).toBe(3_000);
-    expect(() => readinessGraceMs({ CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS: 'soon' })).toThrow(/whole number/);
+    expect(readinessGraceMs({ CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS: '3000' })).toBe(3_000);
+    expect(() => readinessGraceMs({ CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS: 'soon' })).toThrow(/whole number/);
   });
 
   it('the not-ready reason names the likely cause and the remedy', () => {

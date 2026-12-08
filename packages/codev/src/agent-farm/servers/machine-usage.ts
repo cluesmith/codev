@@ -1,10 +1,10 @@
 /**
- * Spec 2093 (R10): the usage read, `GET /api/site/usage`. The machine's load over the last 24 h
+ * Spec 2093 (R10): the usage read, `GET /api/machine/usage`. The machine's load over the last 24 h
  * (`LoadHistory`), and the owner's tokens, time and quota.
  *
- * Machine scope, behind the key like the other `/api/site/*` reads, and answered through Codev
+ * Machine scope, behind the key like the other `/api/machine/*` reads, and answered through Codev
  * Cloud's tunnel as they are. Its figures are the owner's own, so they are served here only, never
- * on `GET /api/site`, which `afx site` and the Machine Manager read. The read serves what the background
+ * on `GET /api/machine`, which `afx machine` and the Machine Manager read. The read serves what the background
  * readers last found, and asking is what lets the quota readers run (R7b: never in the background,
  * only while someone has the Overview open). The owner's minutes are worked out on the read, from
  * `owner_input_blocks` (at most 25 h of 6-minute blocks) and the counts still in memory.

@@ -137,7 +137,7 @@ describe.skipIf(!onWindows)('session job containment (native Windows)', () => {
       // The session's command starts Tower the unsupported way (a plain spawn), with its
       // own state, and records how it exited. The shellper sets the marker in the session.
       const launcher = `
-        const env = { ...process.env, CODEV_AGENT_FARM_DIR: ${JSON.stringify(stateDir)}, SHELLPER_SOCKET_DIR: ${JSON.stringify(path.join(stateDir, 'run'))}, CODEV_TOWER_SITE_MANAGER: 'off' };
+        const env = { ...process.env, CODEV_AGENT_FARM_DIR: ${JSON.stringify(stateDir)}, SHELLPER_SOCKET_DIR: ${JSON.stringify(path.join(stateDir, 'run'))}, CODEV_TOWER_MACHINE_MANAGER: 'off' };
         delete env.NODE_ENV;
         ${withMarker ? '' : 'delete env.CODEV_SHELLPER_SESSION;'}
         const t = require('child_process').spawn(process.execPath, [${JSON.stringify(towerServer)}, '${port}', '--log-file', ${JSON.stringify(logFile)}], { stdio: 'ignore', env });

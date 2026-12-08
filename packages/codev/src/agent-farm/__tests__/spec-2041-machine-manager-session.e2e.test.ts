@@ -1,6 +1,6 @@
 /**
  * Spec 2041 (plan phase 3): the Machine Manager's session, against real test Towers running the
- * stub harness (`helpers/machine-manager-stub.mjs`, given as CODEV_TOWER_SITE_MANAGER_COMMAND).
+ * stub harness (`helpers/machine-manager-stub.mjs`, given as CODEV_TOWER_MACHINE_MANAGER_COMMAND).
  *
  * - Test 1: a fresh Tower starts one Machine Manager in machine scope, in its home, with its role.
  * - Test 2: a Tower restart reconnects the same shellper and process, starts no second one, and
@@ -95,7 +95,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     expect(runs).toHaveLength(1);
     const [run] = runs;
     expect(fs.realpathSync(run.cwd)).toBe(tower.machineManagerHome);
-    expect(run).toMatchObject({ siteManager: '1', architect: null, towerPort: String(tower.port) });
+    expect(run).toMatchObject({ machineManager: '1', architect: null, towerPort: String(tower.port) });
     // A fresh claude launch: a pinned conversation id, and the role.
     expect(run.args).toEqual(['--session-id', expect.any(String), '--append-system-prompt', role]);
     firstSessionId = run.args[1];
@@ -203,7 +203,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — a Machine Manager t
     ['retired', 'gemini', /Machine Manager failed: .*retired/i],
   ] as const) {
     it(`test 5: a ${what} harness leaves Tower serving, with the reason`, async () => {
-      const tower = await TestTower.create({ CODEV_TOWER_SITE_MANAGER_COMMAND: command });
+      const tower = await TestTower.create({ CODEV_TOWER_MACHINE_MANAGER_COMMAND: command });
       try {
         await tower.start();
         await tower.waitUntil(() => /Machine Manager failed/.test(tower.log()), 15_000, 'the Machine Manager to fail');
@@ -225,7 +225,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — a Machine Manager t
 
 describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager in the two-Tower harness', () => {
   it('test 2: a restart of Tower a reconnects its Machine Manager; the tunnel metadata never lists it', async () => {
-    const towers = await startTwoTowers({ siteManager: { a: STUB_COMMAND } });
+    const towers = await startTwoTowers({ machineManager: { a: STUB_COMMAND } });
     try {
       const { a, b } = towers;
       const home = path.join(a.agentFarmDir, 'site-manager');

@@ -1,6 +1,6 @@
 /**
- * Spec 2045 (R4, R8d, R13a), Spec 2093 (R10): the Machine view's three reads, `GET api/site/agents`,
- * `GET api/site/decisions` and `GET api/site/usage`. Each is coalesced (a read asked for while one
+ * Spec 2045 (R4, R8d, R13a), Spec 2093 (R10): the Machine view's three reads, `GET api/machine/agents`,
+ * `GET api/machine/decisions` and `GET api/machine/usage`. Each is coalesced (a read asked for while one
  * runs becomes one more read after it), generation-guarded (an answer that started before a stop, or
  * before a ruling, is dropped) and never overlapping.
  *
@@ -245,7 +245,7 @@ export function createMachineReads(deps: MachineReadsDeps): MachineReads {
     }
     const generation = agentsGeneration;
     const number = ++agentsBegun;
-    const result = await read('api/site/agents', isMachineAgentsReport);
+    const result = await read('api/machine/agents', isMachineAgentsReport);
     agentsInFlight = false;
     if (generation === agentsGeneration) {
       applyResult('agents', result);
@@ -345,7 +345,7 @@ export function createMachineReads(deps: MachineReadsDeps): MachineReads {
 
   const decisions = shownRead({
     which: 'decisions',
-    path: 'api/site/decisions',
+    path: 'api/machine/decisions',
     isValid: isMachineDecisionsReport,
     intervalMs: DECISIONS_POLL_MS,
     shown: () => machineShown,
@@ -354,7 +354,7 @@ export function createMachineReads(deps: MachineReadsDeps): MachineReads {
   let overviewShown = false;
   const usage = shownRead({
     which: 'usage',
-    path: 'api/site/usage',
+    path: 'api/machine/usage',
     isValid: isMachineUsageReport,
     intervalMs: USAGE_POLL_MS,
     shown: () => overviewShown,

@@ -1,7 +1,7 @@
 /**
  * Spec 2041 (plan phase 4): `afx status` shows the Machine Manager under the Tower, with its
  * reason; for *not ready* the reason carries the remedy, `afx manager attach`. `--json` carries
- * its state as `siteManager`, null when Tower is down or predates it.
+ * its state as `machineManager`, null when Tower is down or predates it.
  *
  * In-process, because `afx status` always asks the Tower on 4100: an e2e test would read the
  * live one. Mocking harness mirrors bugfix-1901-status-json.test.ts.
@@ -48,7 +48,7 @@ import { status } from '../commands/status.js';
 const ANSI = /\x1b\[[0-9;]*m/g;
 const plain = (value: unknown) => String(value).replace(ANSI, '');
 
-function siteManager(overrides: Partial<MachineManagerState>): MachineManagerState {
+function machineManager(overrides: Partial<MachineManagerState>): MachineManagerState {
   return {
     state: 'running',
     harness: 'claude',
@@ -85,13 +85,13 @@ describe('Spec 2041 — `afx status` shows the Machine Manager under the Tower',
   });
 
   it('running: its harness, and no reason line', async () => {
-    mockGetMachineManager.mockResolvedValue({ ok: true, siteManager: siteManager({}) });
+    mockGetMachineManager.mockResolvedValue({ ok: true, machineManager: machineManager({}) });
     expect(await machineManagerLines()).toEqual({ line: 'running (claude)', reason: null });
   });
 
   it('not ready: the reason, which carries the remedy', async () => {
     const reason = 'it has not reached its ready prompt within 45 s of starting; its terminal is often showing the harness\'s folder-trust or sign-in prompt. Run `afx manager attach` to answer it';
-    mockGetMachineManager.mockResolvedValue({ ok: true, siteManager: siteManager({ state: 'not-ready', reason }) });
+    mockGetMachineManager.mockResolvedValue({ ok: true, machineManager: machineManager({ state: 'not-ready', reason }) });
     const lines = await machineManagerLines();
     expect(lines.line).toBe('not ready (claude)');
     expect(lines.reason).toBe(reason);
@@ -100,13 +100,13 @@ describe('Spec 2041 — `afx status` shows the Machine Manager under the Tower',
 
   it('readiness unknown: running, readiness not known, and why', async () => {
     const reason = "readiness cannot be read for this harness: the render gate's classifier finds its composer but not where the composer ends (no-region-end)";
-    mockGetMachineManager.mockResolvedValue({ ok: true, siteManager: siteManager({ harness: 'codex', readinessKnown: false, reason }) });
+    mockGetMachineManager.mockResolvedValue({ ok: true, machineManager: machineManager({ harness: 'codex', readinessKnown: false, reason }) });
     expect(await machineManagerLines()).toEqual({ line: 'running (codex; readiness not known)', reason });
   });
 
   it('off: the reason says how it was turned off', async () => {
     const reason = 'turned off in ~/.codev/config.json (machineManager.enabled: false)';
-    mockGetMachineManager.mockResolvedValue({ ok: true, siteManager: siteManager({ state: 'off', harness: null, terminalId: null, reason }) });
+    mockGetMachineManager.mockResolvedValue({ ok: true, machineManager: machineManager({ state: 'off', harness: null, terminalId: null, reason }) });
     expect(await machineManagerLines()).toEqual({ line: 'off', reason });
   });
 
@@ -115,16 +115,16 @@ describe('Spec 2041 — `afx status` shows the Machine Manager under the Tower',
     expect(await machineManagerLines()).toEqual({ line: null, reason: null });
   });
 
-  it('--json carries the state as siteManager; null when Tower is down', async () => {
-    const sm = siteManager({ state: 'not-ready', reason: 'why' });
-    mockGetMachineManager.mockResolvedValue({ ok: true, siteManager: sm });
+  it('--json carries the state as machineManager; null when Tower is down', async () => {
+    const sm = machineManager({ state: 'not-ready', reason: 'why' });
+    mockGetMachineManager.mockResolvedValue({ ok: true, machineManager: sm });
     await status({ json: true });
-    expect(JSON.parse(String(logSpy.mock.calls[0][0])).siteManager).toEqual(sm);
+    expect(JSON.parse(String(logSpy.mock.calls[0][0])).machineManager).toEqual(sm);
 
     logSpy.mockClear();
     mockProbe.mockResolvedValue({ state: 'not-running' });
     await status({ json: true });
-    expect(JSON.parse(String(logSpy.mock.calls[0][0])).siteManager).toBeNull();
+    expect(JSON.parse(String(logSpy.mock.calls[0][0])).machineManager).toBeNull();
     expect(mockGetMachineManager).toHaveBeenCalledTimes(1);
   });
 });

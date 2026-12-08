@@ -701,7 +701,7 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
     report.refusals.push(
       isBuilderWorktreePath(target)
         ? `${target} is a builder worktree, never a workspace: \`afx cleanup\` removes builder worktrees`
-        : `${target} is not a workspace Tower knows (see \`afx workspace list\` or \`afx site\`)`,
+        : `${target} is not a workspace Tower knows (see \`afx workspace list\` or \`afx machine\`)`,
     );
     report.notes.push('Nothing under it was inspected.');
     return report;

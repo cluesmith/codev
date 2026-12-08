@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import Database from 'better-sqlite3';
-import { handleRequest, deliverCronMessage } from '../servers/tower-routes.js';
+import { handleRequest, deliverCronMessage, RETIRED_MACHINE_ROUTES } from '../servers/tower-routes.js';
 import { resetHostPlatformForTests } from '../../lib/platform.js';
 import { setGitBashForTests } from '../../lib/platform/windows/git-bash-launch.js';
 import { getWorkspaceTerminals } from '../servers/tower-terminals.js';
@@ -236,7 +236,7 @@ vi.mock('../servers/overview.js', async (importActual) => ({
     peekForgeFacts = mockPeekForgeFacts;
   },
   listWorkspaceBuilders: mockListWorkspaceBuilders,
-  // What machine-status.ts reads for /api/site's builder owners: the real key rule, and no stored rows
+  // What machine-status.ts reads for /api/machine's builder owners: the real key rule, and no stored rows
   // (the builders table is never read from these tests).
   builderRoleId: (await importActual<typeof import('../servers/overview.js')>()).builderRoleId,
   loadStoredBuilderIdentities: () => new Map(),
@@ -872,7 +872,7 @@ describe('tower-routes', () => {
   // Spec 2045: the machine's open decisions
   // =========================================================================
 
-  describe('GET /api/site/decisions (Spec 2045)', () => {
+  describe('GET /api/machine/decisions (Spec 2045)', () => {
     let machineDir: string;
     let origHome: string | undefined;
 
@@ -901,7 +901,7 @@ describe('tower-routes', () => {
       mockGetInstances.mockResolvedValue([decisionsWorkspace('main-ws', true), decisionsWorkspace('stopped-ws', false)]);
 
       const { res, statusCode, body, headers } = makeRes();
-      await handleRequest(makeReq('GET', '/api/site/decisions'), res, makeCtx());
+      await handleRequest(makeReq('GET', '/api/machine/decisions'), res, makeCtx());
 
       expect(statusCode()).toBe(200);
       expect(headers()['Content-Type']).toBe('application/json');
@@ -914,13 +914,13 @@ describe('tower-routes', () => {
       expect(report.workspaces[0].open!.items.map((i) => i.id)).toEqual(['main-ws-1']);
     });
 
-    it('is behind the key, like /api/site', async () => {
+    it('is behind the key, like /api/machine', async () => {
       const { isPublicRoute, isRequestAllowed } = await import('../utils/server-utils.js');
-      expect(isPublicRoute('GET', '/api/site/decisions')).toBe(false);
+      expect(isPublicRoute('GET', '/api/machine/decisions')).toBe(false);
       (isRequestAllowed as any).mockReturnValueOnce(false);
 
       const { res, statusCode } = makeRes();
-      await handleRequest(makeReq('GET', '/api/site/decisions'), res, makeCtx());
+      await handleRequest(makeReq('GET', '/api/machine/decisions'), res, makeCtx());
       expect(statusCode()).toBe(401);
       expect(mockGetInstances).not.toHaveBeenCalled();
     });
@@ -930,7 +930,47 @@ describe('tower-routes', () => {
   // Spec 2045: the machine's agents
   // =========================================================================
 
-  describe('GET /api/site/agents (Spec 2045)', () => {
+  // =========================================================================
+  // Issue #2126: the Machine Manager's routes under their 4.0.0 names
+  // =========================================================================
+
+  describe('the routes before Codev 4.0.1 (Issue #2126)', () => {
+    it('lists every Machine Manager route, under its old name and its new one', () => {
+      expect(RETIRED_MACHINE_ROUTES.map(([retired, current]) => `${retired} → ${current}`)).toEqual([
+        'GET /api/site-manager → GET /api/machine-manager',
+        'POST /api/site-manager/start → POST /api/machine-manager/start',
+        'POST /api/site-manager/stop → POST /api/machine-manager/stop',
+        'POST /api/site-manager/restart → POST /api/machine-manager/restart',
+        'GET /api/site → GET /api/machine',
+        'GET /api/site/decisions → GET /api/machine/decisions',
+        'GET /api/site/agents → GET /api/machine/agents',
+        'GET /api/site/usage → GET /api/machine/usage',
+      ]);
+    });
+
+    it.each(RETIRED_MACHINE_ROUTES)('%s answers 410 RENAMED: this Tower is newer, and the new route', async (retired, current) => {
+      const [method, route] = retired.split(' ');
+      const { res, statusCode, body, headers } = makeRes();
+      await handleRequest(makeReq(method, route), res, makeCtx());
+      expect(statusCode()).toBe(410);
+      expect(headers()['Content-Type']).toBe('application/json');
+      const answer = JSON.parse(body()) as { error: string; message: string };
+      expect(answer.error).toBe('RENAMED');
+      expect(answer.message).toMatch(/^this Tower is newer \(Codev [^)]+\): the Site Manager is now the Machine Manager, and /);
+      expect(answer.message).toContain(`${route} is ${current.split(' ')[1]}. Update the Codev that asked, and run it again`);
+      expect(mockGetInstances).not.toHaveBeenCalled();
+    });
+
+    it('is behind the key, like the routes it names', async () => {
+      const { isRequestAllowed } = await import('../utils/server-utils.js');
+      (isRequestAllowed as any).mockReturnValueOnce(false);
+      const { res, statusCode } = makeRes();
+      await handleRequest(makeReq('GET', '/api/site'), res, makeCtx());
+      expect(statusCode()).toBe(401);
+    });
+  });
+
+  describe('GET /api/machine/agents (Spec 2045)', () => {
     const builderRow = {
       id: '7', issueId: '7', issueTitle: 'slug-of-7', phase: 'implement', protocolPhase: 'implement', mode: 'strict',
       gates: {}, worktreePath: '/ws/a/.builders/spir-7', roleId: 'builder-spir-7', protocol: 'spir', planPhases: [],
@@ -961,7 +1001,7 @@ describe('tower-routes', () => {
 
     it("answers MachineAgentsReport: every known workspace, each running one's agents, the IDE's availability", async () => {
       const { res, statusCode, body, headers } = makeRes();
-      await handleRequest(makeReq('GET', '/api/site/agents'), res, makeCtx());
+      await handleRequest(makeReq('GET', '/api/machine/agents'), res, makeCtx());
 
       expect(statusCode()).toBe(200);
       expect(headers()['Content-Type']).toBe('application/json');
@@ -986,20 +1026,20 @@ describe('tower-routes', () => {
 
     it("through Codev Cloud, the IDE's availability is read as the tunnel sees it", async () => {
       const { TUNNEL_PROXY_HEADER } = await import('../lib/tunnel-client.js');
-      const req = makeReq('GET', '/api/site/agents', { [TUNNEL_PROXY_HEADER]: '1' });
+      const req = makeReq('GET', '/api/machine/agents', { [TUNNEL_PROXY_HEADER]: '1' });
       const { res, statusCode } = makeRes();
       await handleRequest(req, res, makeCtx());
       expect(statusCode()).toBe(200);
       expect(mockMachineIdeAvailability).toHaveBeenCalledWith(true);
     });
 
-    it('is behind the key, like /api/site', async () => {
+    it('is behind the key, like /api/machine', async () => {
       const { isPublicRoute, isRequestAllowed } = await import('../utils/server-utils.js');
-      expect(isPublicRoute('GET', '/api/site/agents')).toBe(false);
+      expect(isPublicRoute('GET', '/api/machine/agents')).toBe(false);
       (isRequestAllowed as any).mockReturnValueOnce(false);
 
       const { res, statusCode } = makeRes();
-      await handleRequest(makeReq('GET', '/api/site/agents'), res, makeCtx());
+      await handleRequest(makeReq('GET', '/api/machine/agents'), res, makeCtx());
       expect(statusCode()).toBe(401);
       expect(mockGetInstances).not.toHaveBeenCalled();
     });

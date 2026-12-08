@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (plan phase 2): the machine's open decisions, `GET /api/site/decisions`'s read, over real
+ * Spec 2045 (plan phase 2): the machine's open decisions, `GET /api/machine/decisions`'s read, over real
  * temporary workspaces and the real parse cache.
  *
  * - Running workspaces only, each with its Decisions file's facts; a stopped one is left out.
@@ -185,7 +185,7 @@ function machine(list: MachineDecisionsWorkspaceSource[], cache: DecisionsParseC
     builderOwners: () => new Map(),
     codevVersion: '9.9.9',
     harnesses: () => [],
-    siteManager: () => ({ state: 'off', harness: null, reason: null, readinessKnown: true, address: 'manager', since: NOW.toISOString(), terminalId: null }),
+    machineManager: () => ({ state: 'off', harness: null, reason: null, readinessKnown: true, address: 'manager', since: NOW.toISOString(), terminalId: null }),
   };
 }
 
@@ -212,7 +212,7 @@ describe('Spec 2045 — budget: 50 known and 15 running workspaces', () => {
     const decisionsColdMs = performance.now() - started;
     expect(decisions.workspaces).toHaveLength(15);
     expect(decisions.workspaces.every((w) => w.open?.items.length === 8)).toBe(true);
-    // Cold for all 50, as the first `/api/site` after a Tower restart is.
+    // Cold for all 50, as the first `/api/machine` after a Tower restart is.
     started = performance.now();
     const status: MachineStatus = await readMachineStatus(machine(list, new DecisionsParseCache()));
     const machineColdMs = performance.now() - started;
@@ -222,8 +222,8 @@ describe('Spec 2045 — budget: 50 known and 15 running workspaces', () => {
     const decisionsMs = await medianOfFive(() => readMachineDecisions(sources(list, cache)));
     const machineMs = await medianOfFive(() => readMachineStatus(machine(list, cache)));
     if (process.env.SPEC_2045_TIMINGS) {
-      console.info(`Spec 2045 budget: /api/site/decisions cold ${decisionsColdMs.toFixed(1)} ms, warm ${decisionsMs.toFixed(1)} ms; ` +
-        `/api/site with R12 cold ${machineColdMs.toFixed(1)} ms, warm ${machineMs.toFixed(1)} ms (warm: median of 5)`);
+      console.info(`Spec 2045 budget: /api/machine/decisions cold ${decisionsColdMs.toFixed(1)} ms, warm ${decisionsMs.toFixed(1)} ms; ` +
+        `/api/machine with R12 cold ${machineColdMs.toFixed(1)} ms, warm ${machineMs.toFixed(1)} ms (warm: median of 5)`);
     }
     // A generous ceiling, under the 2 s poll, so a loaded machine does not make it flaky.
     expect(decisionsMs).toBeLessThan(1_000);

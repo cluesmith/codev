@@ -144,7 +144,7 @@ async function cmdUp(harness: string): Promise<void> {
       AF_TEST_DB: DB_NAME,
       SHELLPER_SOCKET_DIR: join(ROOT, 'run'),
       // Spec 2041: a test Tower never starts a real-harness Machine Manager.
-      CODEV_TOWER_SITE_MANAGER: 'off',
+      CODEV_TOWER_MACHINE_MANAGER: 'off',
       // Manual step 1's instrumentation. On by default here because every step in the runbook
       // is either measuring it or harmless alongside it.
       AF_LOG_INPUT_SIGNAL: '1',

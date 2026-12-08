@@ -862,8 +862,8 @@
   <!-- The Machine Manager pane (Spec 2041) and the Machine view (Spec 2045, Issue #2060: the Overview, Decisions and Workspaces tabs),
        built from apps/web. Without it the left pane says how to reach the Machine Manager, and Overview shows the page's own
        list of the workspaces. -->
-  <link rel="stylesheet" href="pane/site-manager-pane.css">
-  <script src="pane/site-manager-pane.js" defer></script>
+  <link rel="stylesheet" href="pane/machine-manager-pane.css">
+  <script src="pane/machine-manager-pane.js" defer></script>
 </head>
 <body>
   <header class="header">
@@ -883,7 +883,7 @@
     </div>
 
     <div class="machine-manager-column" id="machine-manager-column">
-      <div class="machine-manager-pane-host" id="site-manager-pane"></div>
+      <div class="machine-manager-pane-host" id="machine-manager-pane"></div>
       <div class="machine-manager-missing" id="machine-manager-missing" hidden>
         <h2>Machine Manager</h2>
         <p id="machine-manager-missing-reason">The Machine Manager's pane is not built into this Tower, so its terminal cannot be shown here.</p>
@@ -1170,7 +1170,7 @@
         renderCloudStatus(cloudStatus);
         updateMachineView({ cloud: cloudForMachineView(cloudStatus) });
         // After today's page is drawn, and guarded: the pane cannot take the right pane down.
-        updateMachineManagerPane(data.siteManager || null);
+        updateMachineManagerPane(data.machineManager || null);
       } catch (err) {
         console.error('Refresh error:', err);
         showToast('Failed to refresh: ' + err.message, 'error');
@@ -1804,7 +1804,7 @@
     // Two panes (Spec 2041): the Machine Manager left, the machine's tabs right
     // ========================================================================
     //
-    // The left pane is the Machine Manager's own script (pane/site-manager-pane.js, built from
+    // The left pane is the Machine Manager's own script (pane/machine-manager-pane.js, built from
     // apps/web), which defines window.codevMachineManagerPane. It reads the Machine Manager's state from
     // this page's status poll and opens no event stream of its own. Without that script the left
     // pane says how to reach the Machine Manager.
@@ -1812,7 +1812,7 @@
     // The right pane is a tab bar over machine-level tabs, each one entry in MACHINE_TABS. Overview,
     // Decisions and Workspaces are the same script's Machine view (Spec 2045, Issue #2060), one view drawn
     // into the three panels, with the page's own escape hatch on Overview when it cannot be shown;
-    // Machine shows ./api/site, and the Peers panel below it.
+    // Machine shows ./api/machine, and the Peers panel below it.
 
     // ?pane=manager or ?pane=tabs shows that pane alone; any other value shows both.
     const PANE_MODES = ['manager', 'tabs'];
@@ -1868,7 +1868,7 @@
         return;
       }
       try {
-        pane.mount(document.getElementById('site-manager-pane'));
+        pane.mount(document.getElementById('machine-manager-pane'));
       } catch (err) {
         showMachineManagerPaneMissing(err.message);
         return;
@@ -1897,7 +1897,7 @@
         document.getElementById('machine-manager-missing-reason').textContent =
           `The Machine Manager's pane could not be shown here: ${error}`;
       }
-      document.getElementById('site-manager-pane').hidden = true;
+      document.getElementById('machine-manager-pane').hidden = true;
       document.getElementById('machine-manager-missing').hidden = false;
     }
 
@@ -1905,7 +1905,7 @@
     //
     // The Machine view is the pane script's second part (codevMachineManagerPane.machine), mounted into the
     // three tabs' panels, also with ?pane=tabs where the Machine Manager's own pane is not attached. The
-    // page hands it what the page already reads (the ./api/site reading, Codev Cloud's status, the
+    // page hands it what the page already reads (the ./api/machine reading, Codev Cloud's status, the
     // Peers panel's warnings, which tab is selected and whether the tabs are shown, whether the
     // event stream is up) and a nudge per event; the view reads the machine's agents and open
     // decisions itself, and says what the Decisions and Workspaces labels carry (showMachineTabCounts).
@@ -2293,7 +2293,7 @@
 
     // --- Machine status: the Overview's machine line and the Machine tab -----------
 
-    // ./api/site is read at once when one of the view's tabs or the Machine tab is shown, then this
+    // ./api/machine is read at once when one of the view's tabs or the Machine tab is shown, then this
     // often while one is shown and the browser tab is visible, and never otherwise. The Overview's
     // machine line and the Machine tab draw the same reading, and the Workspaces tab's stopped workspaces take
     // their open decisions from it.
@@ -2307,7 +2307,7 @@
     async function refreshMachine() {
       const generation = ++machineGeneration;
       try {
-        const response = await authFetch('./api/site');
+        const response = await authFetch('./api/machine');
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const machine = await response.json();
         if (generation !== machineGeneration) return;

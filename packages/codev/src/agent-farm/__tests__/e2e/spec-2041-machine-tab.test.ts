@@ -1,12 +1,12 @@
 /**
  * Spec 2041 (plan phase 10): the landing page's machine-level tabs (spec test 19a). Machine shows
- * `/api/site`. Runs only through `playwright.machine-manager.config.ts`, against its main Tower with
+ * `/api/machine`. Runs only through `playwright.machine-manager.config.ts`, against its main Tower with
  * two workspaces launched here, one of them a git repository whose origin carries a credential.
  *
  * Spec 2045 (plan phase 8), Issue #2060: the first tab is Overview, whose machine line (R1)
  * replaces Home's summary (Spec 2093: its load and memory are the Machine block's charts, so the line
  * keeps the disk, the version and the warnings); a tab remembered as `home` or `site` reads as Overview (R18); and
- * `/api/site` is read while one of the Machine view's tabs (Overview, Decisions, Workspaces) or Machine is
+ * `/api/machine` is read while one of the Machine view's tabs (Overview, Decisions, Workspaces) or Machine is
  * shown and the page is visible: at once when shown, then every 10 s.
  */
 
@@ -41,7 +41,7 @@ const machineViewPanel = (page: Page) => page.getByRole('tabpanel', { name: 'Ove
 const machineLine = (page: Page) => machineViewPanel(page).getByRole('list', { name: 'The machine' });
 const machineFigure = (page: Page, text: string | RegExp) => machineLine(page).getByRole('listitem').filter({ hasText: text });
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
-const machineReads = (requests: string[]) => requests.filter((url) => new URL(url).pathname.endsWith('/api/site')).length;
+const machineReads = (requests: string[]) => requests.filter((url) => new URL(url).pathname.endsWith('/api/machine')).length;
 
 test.beforeAll(async ({ browser }) => {
   MADE = makeWorkspaces('spec-2041-machine-tab', ['machine-alpha', 'machine-beta'], ORIGIN_WITH_CREDENTIAL);
@@ -66,7 +66,7 @@ test.afterAll(async ({ browser }) => {
 test.describe('Spec 2041 — the machine tabs', () => {
   test('Machine shows load, memory, the disks by volume, each workspace, the Codev version and the harnesses', async ({ page }) => {
     await openTower(page);
-    const machine = (await keyedJson<MachineStatus>(page, './api/site')).json;
+    const machine = (await keyedJson<MachineStatus>(page, './api/machine')).json;
     await tab(page, 'Machine').click();
     const panel = machinePanel(page);
     await expect(panel.getByRole('heading', { name: 'Load and memory' })).toBeVisible();
@@ -113,7 +113,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
   });
 
   test('a figure that cannot be read shows as unavailable, with its reason', async ({ page }) => {
-    await page.route('**/api/site', async (route) => {
+    await page.route('**/api/machine', async (route) => {
       const response = await route.fetch();
       const machine = await response.json() as MachineStatus;
       machine.load = null;
@@ -149,7 +149,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await openTower(page);
     await expect(machineFigure(page, /^Disk /)).toBeVisible();
     await expect(machineViewPanel(page)).not.toContainText('the latest read failed');
-    await page.route('**/api/site', (route) => route.fulfill({ status: 503, json: { error: 'test: unavailable' } }));
+    await page.route('**/api/machine', (route) => route.fulfill({ status: 503, json: { error: 'test: unavailable' } }));
     // Machine reads at once when shown; the read fails, and says so.
     await tab(page, 'Machine').click();
     await expect(machinePanel(page)).toContainText('Could not read the machine\'s status: HTTP 503. The last reading is below.');

@@ -123,7 +123,7 @@ describe('machine config only', () => {
 
   it('with no machine config it is the default, whatever the project says', () => {
     expect(resolveMachineManagerShell(loadMachineConfig())).toMatchObject({ command: 'claude', harnessName: 'claude' });
-    const settings = resolveMachineManagerSettings({ CODEV_TOWER_SITE_MANAGER_COMMAND: 'node stub.mjs' });
+    const settings = resolveMachineManagerSettings({ CODEV_TOWER_MACHINE_MANAGER_COMMAND: 'node stub.mjs' });
     expect(settings.enabled).toBe(true);
   });
 
@@ -161,17 +161,17 @@ describe('machine config only', () => {
 describe('enabled, off, and the test switch', () => {
   it('the test switch keeps it off whatever the config says', () => {
     writeMachineConfig({ machineManager: { enabled: true } });
-    const settings = resolveMachineManagerSettings({ CODEV_TOWER_SITE_MANAGER: 'off', CODEV_TOWER_SITE_MANAGER_COMMAND: 'node stub.mjs' });
-    expect(settings).toEqual({ enabled: false, reason: expect.stringContaining('CODEV_TOWER_SITE_MANAGER=off') });
+    const settings = resolveMachineManagerSettings({ CODEV_TOWER_MACHINE_MANAGER: 'off', CODEV_TOWER_MACHINE_MANAGER_COMMAND: 'node stub.mjs' });
+    expect(settings).toEqual({ enabled: false, reason: expect.stringContaining('CODEV_TOWER_MACHINE_MANAGER=off') });
   });
 
   it('any other switch value is an error, not a guess', () => {
-    expect(() => resolveMachineManagerSettings({ CODEV_TOWER_SITE_MANAGER: 'on' })).toThrow(/must be "off" or unset/);
+    expect(() => resolveMachineManagerSettings({ CODEV_TOWER_MACHINE_MANAGER: 'on' })).toThrow(/must be "off" or unset/);
   });
 
   it('machineManager.enabled: false in the machine config turns it off, and says how to turn it on', () => {
     writeMachineConfig({ machineManager: { enabled: false } });
-    const settings = resolveMachineManagerSettings({ CODEV_TOWER_SITE_MANAGER_COMMAND: 'node stub.mjs' });
+    const settings = resolveMachineManagerSettings({ CODEV_TOWER_MACHINE_MANAGER_COMMAND: 'node stub.mjs' });
     expect(settings).toEqual({ enabled: false, reason: expect.stringContaining('machineManager.enabled: false') });
   });
 
@@ -180,7 +180,7 @@ describe('enabled, off, and the test switch', () => {
   });
 
   it('with a stub it is enabled and runs the stub', () => {
-    const settings = resolveMachineManagerSettings({ CODEV_TOWER_SITE_MANAGER_COMMAND: 'node /opt/stub/stub.mjs' });
+    const settings = resolveMachineManagerSettings({ CODEV_TOWER_MACHINE_MANAGER_COMMAND: 'node /opt/stub/stub.mjs' });
     expect(settings.enabled && settings.shell.command).toBe('node /opt/stub/stub.mjs');
   });
 });
@@ -239,7 +239,7 @@ describe('the home is under the agent-farm directory', () => {
 });
 
 describe('its terminal environment', () => {
-  it('carries CODEV_SITE_MANAGER=1 and Tower\'s port, and no architect or builder identity', () => {
+  it('carries CODEV_MACHINE_MANAGER=1 and Tower\'s port, and no architect or builder identity', () => {
     const env = machineManagerEnv({
       PATH: '/usr/bin',
       CODEV_ARCHITECT_NAME: 'main',
@@ -247,14 +247,14 @@ describe('its terminal environment', () => {
       CODEV_BUILDER_WORKTREE: '/w/.builders/x',
       CLAUDECODE: '1',
     }, 4321);
-    expect(env).toMatchObject({ PATH: '/usr/bin', CODEV_SITE_MANAGER: '1', CODEV_TOWER_PORT: '4321' });
+    expect(env).toMatchObject({ PATH: '/usr/bin', CODEV_MACHINE_MANAGER: '1', CODEV_TOWER_PORT: '4321' });
     for (const key of ['CODEV_ARCHITECT_NAME', 'CODEV_ARCHITECT_WORKSPACE', 'CODEV_BUILDER_WORKTREE', 'CLAUDECODE']) {
       expect(env).not.toHaveProperty(key);
     }
   });
 
   it('every other terminal Tower starts loses an inherited Machine Manager identity', () => {
-    expect(sanitizeAgentEnv({ PATH: '/usr/bin', CODEV_SITE_MANAGER: '1' })).toEqual({ PATH: '/usr/bin' });
+    expect(sanitizeAgentEnv({ PATH: '/usr/bin', CODEV_MACHINE_MANAGER: '1' })).toEqual({ PATH: '/usr/bin' });
   });
 });
 

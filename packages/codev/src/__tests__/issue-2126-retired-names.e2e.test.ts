@@ -69,7 +69,7 @@ async function startRefusedTower(): Promise<{ code: number | null; output: strin
         SHELLPER_SOCKET_DIR: socketDir,
         CODEV_AGENT_FARM_DIR: agentFarm,
         // Spec 2041: a test Tower never starts a real-harness Machine Manager.
-        CODEV_TOWER_SITE_MANAGER: 'off',
+        CODEV_TOWER_MACHINE_MANAGER: 'off',
       },
     });
     let output = '';

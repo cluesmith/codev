@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
  * Spec 2041: a stub Machine Manager harness for the e2e tests, run as
- * `CODEV_TOWER_SITE_MANAGER_COMMAND="<node> <this file>"`. Tower detects no harness from that
+ * `CODEV_TOWER_MACHINE_MANAGER_COMMAND="<node> <this file>"`. Tower detects no harness from that
  * command, so it gives the stub claude's arguments (`--session-id <id>` and the role on a fresh
  * launch, `--resume <id>` on a resume), and the stub stands in for claude:
  *
- * - each run appends `{pid, args, cwd, siteManager, architect, towerPort}` as a line to
+ * - each run appends `{pid, args, cwd, machineManager, architect, towerPort}` as a line to
  *   `stub-runs.jsonl` in its working directory (the Machine Manager's home);
  * - on `--session-id <id>` it writes the transcript claude would, under
  *   `$HOME/.claude/projects/<encoded cwd>/<id>.jsonl`, so Tower can resume the conversation;
@@ -42,7 +42,7 @@ fs.appendFileSync(
     pid: process.pid,
     args,
     cwd,
-    siteManager: process.env.CODEV_SITE_MANAGER ?? null,
+    machineManager: process.env.CODEV_MACHINE_MANAGER ?? null,
     architect: process.env.CODEV_ARCHITECT_NAME ?? null,
     towerPort: process.env.CODEV_TOWER_PORT ?? null,
   })}\n`,

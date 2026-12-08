@@ -229,8 +229,8 @@ export async function startTower(
       SHELLPER_SOCKET_DIR: socketDir,
       CODEV_AGENT_FARM_DIR: agentFarmDir,
       // Spec 2041: a test Tower never starts a real-harness Machine Manager. A test that wants one
-      // sets this to '' in `extraEnv` and gives a stub in CODEV_TOWER_SITE_MANAGER_COMMAND.
-      CODEV_TOWER_SITE_MANAGER: 'off',
+      // sets this to '' in `extraEnv` and gives a stub in CODEV_TOWER_MACHINE_MANAGER_COMMAND.
+      CODEV_TOWER_MACHINE_MANAGER: 'off',
       ...extraEnv,
     },
   });

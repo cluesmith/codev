@@ -1,5 +1,5 @@
 /**
- * Spec 2041 (plan phase 6, test 16 on a real Tower): `GET /api/site` on an isolated test Tower.
+ * Spec 2041 (plan phase 6, test 16 on a real Tower): `GET /api/machine` on an isolated test Tower.
  *
  * - With the key: the contract fields; the agent-farm volume, told apart by its device id; the
  *   Codev version; the Machine Manager's state; harness lines from the shared checks, run against
@@ -21,7 +21,7 @@ import { TestTower } from './helpers/machine-manager-test-tower.js';
 import { createStubClaude, type StubClaude } from '../../__tests__/helpers/stub-claude.js';
 import { version } from '../../version.js';
 
-const STATUS_FIELDS = ['codevVersion', 'cpus', 'harnesses', 'load', 'loadReason', 'memory', 'siteManager', 'volumes', 'workspaces'];
+const STATUS_FIELDS = ['codevVersion', 'cpus', 'harnesses', 'load', 'loadReason', 'memory', 'machineManager', 'volumes', 'workspaces'];
 
 let tower: TestTower;
 let stubs: string;
@@ -39,7 +39,7 @@ function keylessGet(port: number, urlPath: string): Promise<number> {
   });
 }
 
-describe.skipIf(process.platform === 'win32')('Spec 2041 — GET /api/site on a test Tower', () => {
+describe.skipIf(process.platform === 'win32')('Spec 2041 — GET /api/machine on a test Tower', () => {
   beforeAll(async () => {
     stubs = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2041-stubs-')));
     const which = ['/usr/bin/which', '/bin/which'].find((p) => fs.existsSync(p));
@@ -58,7 +58,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — GET /api/site on a 
     claude = createStubClaude();
 
     tower = await TestTower.create({
-      CODEV_TOWER_SITE_MANAGER: 'off',
+      CODEV_TOWER_MACHINE_MANAGER: 'off',
       CODEV_TOWER_HARNESS_PATH: stubs,
       CODEV_CLAUDE_BIN: claude.bin,
     });
@@ -73,13 +73,13 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — GET /api/site on a 
 
   it('answers at once while a 10 s harness check runs, with the contract fields', async () => {
     const started = Date.now();
-    const machine = await tower.json<MachineStatus>('/api/site');
+    const machine = await tower.json<MachineStatus>('/api/machine');
     const elapsed = Date.now() - started;
 
     expect(elapsed).toBeLessThan(3_000);
     expect(Object.keys(machine).sort()).toEqual(STATUS_FIELDS);
     expect(machine.codevVersion).toBe(version);
-    expect(machine.siteManager).toMatchObject({ state: 'off', address: 'manager' });
+    expect(machine.machineManager).toMatchObject({ state: 'off', address: 'manager' });
     expect(machine.cpus).toBeGreaterThan(0);
     expect(machine.memory.total).toBeGreaterThan(0);
     // Read on this platform, as the platform reckons it (macOS: kern.memorystatus_level).
@@ -102,11 +102,11 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — GET /api/site on a 
 
   it('reports the harnesses from the shared checks once they finish', async () => {
     await tower.waitUntil(async () => {
-      const machine = await tower.json<MachineStatus>('/api/site');
+      const machine = await tower.json<MachineStatus>('/api/machine');
       return machine.harnesses.every((h) => h.checkedAt !== null);
     }, 30_000, 'the harness checks to finish');
 
-    const machine = await tower.json<MachineStatus>('/api/site');
+    const machine = await tower.json<MachineStatus>('/api/machine');
     expect(machine.harnesses.map(({ name, installed, signedIn }) => ({ name, installed, signedIn }))).toEqual([
       { name: 'claude', installed: true, signedIn: true },
       // Its sign-in check timed out, so whether it is signed in is not known.
@@ -120,7 +120,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — GET /api/site on a 
     expect(machine.harnesses[2].reason).toBe('not installed: npm install -g opencode-ai');
   }, 45_000);
 
-  it('afx site prints it, as JSON and for a person', async () => {
+  it('afx machine prints it, as JSON and for a person', async () => {
     const { machineStatus } = await import('../commands/machine.js');
     const printed: string[] = [];
     const spy = vi.spyOn(console, 'log').mockImplementation((...args) => { printed.push(args.join(' ')); });
@@ -138,6 +138,6 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — GET /api/site on a 
   });
 
   it('refuses a request without the key', async () => {
-    expect(await keylessGet(tower.port, '/api/site')).toBe(401);
+    expect(await keylessGet(tower.port, '/api/machine')).toBe(401);
   });
 });

@@ -79,9 +79,9 @@ import { setMachineManagerPresence } from './machine-manager-presence.js';
 // ============================================================================
 
 /** The test switch: `off` keeps the Machine Manager off whatever the config says. */
-export const MACHINE_MANAGER_SWITCH_ENV = 'CODEV_TOWER_SITE_MANAGER';
+export const MACHINE_MANAGER_SWITCH_ENV = 'CODEV_TOWER_MACHINE_MANAGER';
 /** The test stub: replaces the Machine Manager's command, never its harness config. */
-export const MACHINE_MANAGER_COMMAND_ENV = 'CODEV_TOWER_SITE_MANAGER_COMMAND';
+export const MACHINE_MANAGER_COMMAND_ENV = 'CODEV_TOWER_MACHINE_MANAGER_COMMAND';
 /** The role file Tower writes into the Machine Manager's home on every launch. */
 export const MACHINE_MANAGER_ROLE_FILE = '.machine-manager-role.md';
 const MACHINE_MANAGER_LABEL = 'Machine Manager';
@@ -151,7 +151,7 @@ export function resolveMachineManagerSettings(
  */
 export const MACHINE_MANAGER_READY_GRACE_MS = 45_000;
 /** A test's grace period in ms, so a test need not wait out the real one. */
-export const MACHINE_MANAGER_READY_GRACE_ENV = 'CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS';
+export const MACHINE_MANAGER_READY_GRACE_ENV = 'CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS';
 /** How often its screen is read from a launch until it is ready, and once it is *not ready*. */
 export const READY_SAMPLE_MS = 1_000;
 export const NOT_READY_SAMPLE_MS = 5_000;
@@ -1009,7 +1009,7 @@ export function machineManagerAction(action: MachineManagerAction): Promise<Mach
     let changed = false;
     if (action === 'stop' || action === 'restart') changed = (await stopOnce()) || changed;
     if (action === 'start' || action === 'restart') changed = (await startOnce(true)) || changed;
-    return { action, changed, siteManager: getMachineManagerStatus() };
+    return { action, changed, machineManager: getMachineManagerStatus() };
   });
 }
 

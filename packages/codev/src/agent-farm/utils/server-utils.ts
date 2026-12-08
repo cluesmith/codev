@@ -163,7 +163,7 @@ export const PANE_ROUTE_PREFIX = '/pane/';
  * the landing page loads them by `<script>` and `<link>` tags, which cannot carry the key. They
  * hold no secret. Any other path under the prefix is keyed, and is answered 404.
  */
-export const PANE_FILES: ReadonlySet<string> = new Set(['site-manager-pane.js', 'site-manager-pane.css']);
+export const PANE_FILES: ReadonlySet<string> = new Set(['machine-manager-pane.js', 'machine-manager-pane.css']);
 
 export function isPublicRoute(method: string, pathname: string): boolean {
   if (method !== 'GET') return false;

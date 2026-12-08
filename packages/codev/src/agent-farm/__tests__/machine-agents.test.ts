@@ -1,5 +1,5 @@
 /**
- * Spec 2045 (plan phase 3): the machine's agents read, `GET /api/site/agents`'s answer, over real
+ * Spec 2045 (plan phase 3): the machine's agents read, `GET /api/machine/agents`'s answer, over real
  * temporary workspaces, a temporary global.db and a real overview cache, with Tower's terminals
  * and PTY sessions injected.
  *
@@ -505,7 +505,7 @@ describe('Spec 2045 — the agents read is shared across callers', () => {
   });
 });
 
-/** `/api/site`'s sources for the stand-in machine: quick stand-ins, but the real builder owners source. */
+/** `/api/machine`'s sources for the stand-in machine: quick stand-ins, but the real builder owners source. */
 function machineStatusMachine(list: StandInWorkspace[]): MachineStatusSources {
   return {
     loadavg: () => [1, 1, 1],
@@ -528,7 +528,7 @@ function machineStatusMachine(list: StandInWorkspace[]): MachineStatusSources {
     builderOwners: (workspacePath) => builderOwnersOf(loadStoredBuilderIdentities(workspacePath)),
     codevVersion: '9.9.9',
     harnesses: () => [],
-    siteManager: () => ({ state: 'off', harness: null, reason: null, readinessKnown: true, address: 'manager', since: NOW.toISOString(), terminalId: null }),
+    machineManager: () => ({ state: 'off', harness: null, reason: null, readinessKnown: true, address: 'manager', since: NOW.toISOString(), terminalId: null }),
   };
 }
 
@@ -575,7 +575,7 @@ describe('Spec 2045 — budget: 50 known and 15 running workspaces', () => {
 
     const warmMs = await medianOfFive(() => readMachineAgents(read));
 
-    // R12's owner field on `/api/site`: the builders table read for each workspace with a builder
+    // R12's owner field on `/api/machine`: the builders table read for each workspace with a builder
     // terminal, through the real source.
     const machine = machineStatusMachine(list);
     const statusReport = await readMachineStatus(machine);
@@ -584,8 +584,8 @@ describe('Spec 2045 — budget: 50 known and 15 running workspaces', () => {
     const machineMs = await medianOfFive(() => readMachineStatus(machine));
 
     if (process.env.SPEC_2045_TIMINGS) {
-      console.info(`Spec 2045 budget: /api/site/agents build cold ${coldMs.toFixed(1)} ms, warm ${warmMs.toFixed(1)} ms (warm: median of 5, unshared); ` +
-        `/api/site with the owner field warm ${machineMs.toFixed(1)} ms (median of 5)`);
+      console.info(`Spec 2045 budget: /api/machine/agents build cold ${coldMs.toFixed(1)} ms, warm ${warmMs.toFixed(1)} ms (warm: median of 5, unshared); ` +
+        `/api/machine with the owner field warm ${machineMs.toFixed(1)} ms (median of 5)`);
     }
     // A generous ceiling, under the 2 s poll, so a loaded machine does not make it flaky.
     expect(warmMs).toBeLessThan(1_000);

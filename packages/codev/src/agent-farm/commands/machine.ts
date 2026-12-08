@@ -1,6 +1,6 @@
 /**
- * `afx site [--json]` (Spec 2041): how the machine stands, in one call. It prints Tower's machine
- * status (`GET /api/site`): load, memory and fleet RSS, disk per volume, the workspaces with their
+ * `afx machine [--json]` (Spec 2041): how the machine stands, in one call. It prints Tower's machine
+ * status (`GET /api/machine`): load, memory and fleet RSS, disk per volume, the workspaces with their
  * live agents, repositories and open decisions, the Codev version, the harnesses and the Machine
  * Manager. Numbers, not verdicts. Named for the machine so it is not confused with `afx manager`, the
  * agent.
@@ -93,16 +93,18 @@ export function renderMachineStatus(machine: MachineStatus): string[] {
   for (const h of machine.harnesses) lines.push(`  ${harnessLine(h)}`);
 
   lines.push('');
-  const sm = machine.siteManager;
+  const sm = machine.machineManager;
   lines.push(`Machine Manager: ${describeMachineManagerState(sm)}${sm.reason ? ` (${sm.reason})` : ''}`);
   return lines;
 }
 
-/** `afx site [--json]`. Fails (non-zero exit, with the reason) when Tower cannot be asked. */
+/** `afx machine [--json]`. Fails (non-zero exit, with the reason) when Tower cannot be asked. */
 export async function machineStatus(options: MachineOptions = {}): Promise<void> {
   const result = await getTowerClient(options.port).getMachineStatus();
   if (!result.ok) {
-    if (result.unknownRoute) throw new Error('this Tower has no machine status: it runs an older Codev');
+    if (result.unknownRoute) {
+      throw new Error('this Tower is older: its Codev has no /api/machine (4.0.0 named it /api/site). Update it, then restart Tower');
+    }
     if (result.unanswered) throw new Error(`Tower did not answer (${result.error}); is it running? Start it with \`afx tower start\``);
     throw new Error(`Tower refused: ${result.error}`);
   }

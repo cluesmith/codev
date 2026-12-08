@@ -2,7 +2,7 @@
  * Spec 2093 (R7, R7e, R7f): the Overview's Harnesses block. Pure: no React, no DOM.
  *
  * One row per harness Tower checks (Claude, Codex, Gemini, OpenCode); a harness not installed is
- * left out. Each row: its sign-in and plan (from `GET /api/site`'s harness checks, shown whatever the
+ * left out. Each row: its sign-in and plan (from `GET /api/machine`'s harness checks, shown whatever the
  * quota says), the account its quota belongs to, and its quota windows from the usage read, each a
  * bar with the share used and when it resets, and the reading's time ("as of 14:20"). A window whose
  * reset has passed since the reading says "reset since; no newer reading". Other accounts are muted,
@@ -92,9 +92,9 @@ export interface HarnessesView {
 }
 
 export interface HarnessesInput {
-  /** `GET /api/site`'s harnesses; null before its first reading. */
+  /** `GET /api/machine`'s harnesses; null before its first reading. */
   harnesses: readonly MachineHarness[] | null;
-  /** Why `GET /api/site` could not be read; null when it was (or has not answered). */
+  /** Why `GET /api/machine` could not be read; null when it was (or has not answered). */
   harnessesError: string | null;
   usage: ReadSnapshot<MachineUsageReport>;
 }
@@ -233,7 +233,7 @@ function quotaView(
 }
 
 /**
- * The block's model. Before `GET /api/site` has answered, the block says it is reading the
+ * The block's model. Before `GET /api/machine` has answered, the block says it is reading the
  * harnesses (or why it cannot); its rows need the harness checks to know which are installed.
  */
 export function harnessesView(input: HarnessesInput, format: HarnessesFormat): HarnessesView {

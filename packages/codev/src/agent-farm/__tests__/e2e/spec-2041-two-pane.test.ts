@@ -44,7 +44,7 @@ let WORKSPACES: string[] = [];
 let OFF: OffTower;
 const NARROW = { width: 390, height: 844 };
 /** The pane's script, bare or at its hashed URL (Spec 2045 R19c): a glob would not match the query. */
-const PANE_SCRIPT_URL = /\/pane\/site-manager-pane\.js(\?|$)/;
+const PANE_SCRIPT_URL = /\/pane\/machine-manager-pane\.js(\?|$)/;
 
 function b64url(value: string): string {
   return Buffer.from(value).toString('base64url');
@@ -154,7 +154,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
   test("test 21: a workspace's links open in another browser tab, never inside the page", async ({ page, context }) => {
     // The IDE icon is enabled only where an IDE is recorded (the agents read says so, Spec 2045): say
     // one is, and answer its cookie mint and page.
-    await page.route('**/api/site/agents', async (route) => {
+    await page.route('**/api/machine/agents', async (route) => {
       const response = await route.fetch();
       const json = await response.json();
       await route.fulfill({ response, json: { ...json, ide: { available: true, reason: null } } });

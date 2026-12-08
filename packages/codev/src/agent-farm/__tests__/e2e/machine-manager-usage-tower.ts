@@ -260,7 +260,7 @@ export function usageTowerEnv(tower: UsageTower): Record<string, string> {
     SHELLPER_SOCKET_DIR: tower.dirs.socket,
     HOME: tower.dirs.home,
     CODEV_TOWER_KEY: '',
-    CODEV_TOWER_SITE_MANAGER: 'off',
+    CODEV_TOWER_MACHINE_MANAGER: 'off',
     TOWER_ARCHITECT_CMD: `${process.execPath} ${ARCHITECT_STUB}`,
     CODEV_TEST_ISOLATION: '1',
     CODEV_TOWER_HARNESS_PATH: tower.harnessPath,

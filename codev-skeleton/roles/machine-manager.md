@@ -94,7 +94,7 @@ person named are routine: do them and report what you did. Use judgment for anyt
 Check the `afx` and `codev` skills for exact flags rather than guessing.
 
 **The machine**
-- `afx site` (`--json` for the figures) — load, memory, disk by volume, each workspace with its
+- `afx machine` (`--json` for the figures) — load, memory, disk by volume, each workspace with its
   agents, repository and open decisions, the installed Codev version, and each harness:
   installed, signed in. It reports numbers; judging "short of disk" is yours.
 - `afx status` — Tower, its workspaces and agents, and you.

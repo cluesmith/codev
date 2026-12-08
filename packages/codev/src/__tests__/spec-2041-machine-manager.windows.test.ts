@@ -8,7 +8,7 @@
  * - it is spawned in machine scope (a NULL-workspace row) with claude's fresh-launch arguments;
  * - `afx tower stop` and `start` reconnect the same shellper and stub process, start no second
  *   one, and `/api/terminals` never lists it.
- * - `/api/site`'s volumes (test 8's second half): the agent-farm directory's volume, told apart by
+ * - `/api/machine`'s volumes (test 8's second half): the agent-farm directory's volume, told apart by
  *   its device id (`stat().dev`, the volume serial number on Windows), with its free and total space.
  */
 
@@ -70,8 +70,8 @@ async function isolatedTower(): Promise<IsolatedTower> {
     // Its machine config and claude's transcripts live here, never in the runner's own home.
     HOME: home,
     USERPROFILE: home,
-    CODEV_TOWER_SITE_MANAGER: '',
-    CODEV_TOWER_SITE_MANAGER_COMMAND: STUB_COMMAND,
+    CODEV_TOWER_MACHINE_MANAGER: '',
+    CODEV_TOWER_MACHINE_MANAGER_COMMAND: STUB_COMMAND,
   };
   delete env.CODEV_SHELLPER_SESSION;
   // vitest sets NODE_ENV=test, which would point the daemon at test.db.
@@ -147,7 +147,7 @@ function machineManagerRows(tower: IsolatedTower): Row[] {
   }
 }
 
-function runs(home: string): Array<{ pid: number; args: string[]; cwd: string; siteManager: string | null }> {
+function runs(home: string): Array<{ pid: number; args: string[]; cwd: string; machineManager: string | null }> {
   try {
     return fs.readFileSync(path.join(home, 'stub-runs.jsonl'), 'utf8')
       .split(/\r?\n/)
@@ -194,7 +194,7 @@ function machineVolumes(tower: IsolatedTower): Promise<MachineVolumeView[]> {
   const key = fs.readFileSync(path.join(tower.stateDir, 'local-key'), 'utf8').trim();
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { hostname: '127.0.0.1', port: tower.port, path: '/api/site', method: 'GET', timeout: 60_000, headers: { [TOWER_KEY_HEADER]: key } },
+      { hostname: '127.0.0.1', port: tower.port, path: '/api/machine', method: 'GET', timeout: 60_000, headers: { [TOWER_KEY_HEADER]: key } },
       (res) => {
         let data = '';
         res.setEncoding('utf8');
@@ -203,7 +203,7 @@ function machineVolumes(tower: IsolatedTower): Promise<MachineVolumeView[]> {
           try {
             resolve((JSON.parse(data) as { volumes: MachineVolumeView[] }).volumes);
           } catch (err) {
-            reject(new Error(`/api/site answered ${res.statusCode}: ${data} (${(err as Error).message})`));
+            reject(new Error(`/api/machine answered ${res.statusCode}: ${data} (${(err as Error).message})`));
           }
         });
       },
@@ -238,7 +238,7 @@ describe.skipIf(!onWindows)('Spec 2041 — the Machine Manager on native Windows
       expect(row.workspace_path).toBeNull();
       expect(sameDir(row.cwd!, smHome)).toBe(true);
       expect(sameDir(run.cwd, smHome)).toBe(true);
-      expect(run.siteManager).toBe('1');
+      expect(run.machineManager).toBe('1');
       expect(run.args.slice(0, 1).concat(run.args.slice(2, 3))).toEqual(['--session-id', '--append-system-prompt']);
       expect(await terminalIds(tower)).not.toContain(row.id);
 

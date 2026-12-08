@@ -959,10 +959,10 @@ async function bootSequence(): Promise<void> {
 
   // Spec 2041: check the machine's harnesses (installed, signed in) for machine status, now and
   // every 10 minutes, off the request path. Never awaited: the checks start CLIs and wait on
-  // them, and `GET /api/site` reads only their last results.
+  // them, and `GET /api/machine` reads only their last results.
   startHarnessRefresher(log);
   // Spec 2093: sample the machine's load and memory in use now and every minute, kept in memory
-  // for 24 h, for the Overview's Machine charts (`GET /api/site/usage`).
+  // for 24 h, for the Overview's Machine charts (`GET /api/machine/usage`).
   startLoadHistory(log);
   // Spec 2093: read the harnesses' session records for the tokens each workspace used, now and every
   // 2 minutes, incrementally and within a 5 s budget per pass, for the Overview's Tokens column.

@@ -120,7 +120,7 @@ describe('Spec 2093 — the owner\'s input, through Tower\'s wiring', () => {
   }
 
   async function usageRead(): Promise<MachineUsageReport> {
-    const response = await fetch(`http://127.0.0.1:${port}/api/site/usage`, { headers: keyed });
+    const response = await fetch(`http://127.0.0.1:${port}/api/machine/usage`, { headers: keyed });
     expect(response.status).toBe(200);
     return (await response.json()) as MachineUsageReport;
   }

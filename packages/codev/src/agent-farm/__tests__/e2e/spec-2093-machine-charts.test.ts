@@ -1,6 +1,6 @@
 /**
  * Spec 2093 (plan phase 2): the Overview's Machine block draws its load and memory charts from the
- * usage read (`GET /api/site/usage`, R6, R10). Runs only through
+ * usage read (`GET /api/machine/usage`, R6, R10). Runs only through
  * `playwright.machine-manager.config.ts`: a fresh Tower on a throwaway port, sampling its machine
  * from its start.
  *
@@ -27,7 +27,7 @@ const machineBlock = (page: Page) => overview(page).getByRole('region', { name: 
 const charts = (page: Page) => machineBlock(page).getByRole('figure');
 const pictures = (page: Page) => machineBlock(page).getByRole('img');
 const blockHeadings = (page: Page) => overview(page).getByRole('heading', { level: 2 });
-const usageReads = (urls: string[]) => urls.filter((url) => new URL(url).pathname.endsWith('/api/site/usage'));
+const usageReads = (urls: string[]) => urls.filter((url) => new URL(url).pathname.endsWith('/api/machine/usage'));
 
 /** The load chart's text: the load now (or Windows' reason, where the OS keeps none). */
 const LOAD_TEXT = process.platform === 'win32' ? /^Load not shown: Windows keeps no load averages$/ : /^Load now \d+\.\d of \d+ CPUs/;
@@ -67,7 +67,7 @@ test('the Machine block draws the load and memory charts from the scratch Tower\
 
 test.describe('test scenario 16: a usage read that fails', () => {
   test('a first read failing says so in place of the charts', async ({ page }) => {
-    await page.route('**/api/site/usage', (route) => route.fulfill({ status: 500, json: { error: 'test: failed' } }));
+    await page.route('**/api/machine/usage', (route) => route.fulfill({ status: 500, json: { error: 'test: failed' } }));
     await openTower(page);
     await expect(machineBlock(page).getByRole('alert')).toHaveText("Could not read the machine's load: Tower answered 500", { timeout: 15_000 });
     await expect(charts(page)).toHaveCount(0);
@@ -76,7 +76,7 @@ test.describe('test scenario 16: a usage read that fails', () => {
 
   test('a later failure keeps the last charts with their time, and says why', async ({ page }) => {
     let fail = false;
-    await page.route('**/api/site/usage', (route) => (fail
+    await page.route('**/api/machine/usage', (route) => (fail
       ? route.fulfill({ status: 503, json: { error: 'test: unavailable' } })
       : route.continue()));
     await openTower(page);
@@ -91,7 +91,7 @@ test.describe('test scenario 16: a usage read that fails', () => {
   });
 
   test("a Tower without the read says the charts are not available on its version; Decisions and Workspaces work", async ({ page }) => {
-    await page.route('**/api/site/usage', (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
+    await page.route('**/api/machine/usage', (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
     await openTower(page);
     await expect(machineBlock(page)).toContainText("The load charts are not available on this Tower's version.", { timeout: 15_000 });
     await expect(charts(page)).toHaveCount(0);
@@ -107,8 +107,8 @@ function madeUpUsage(now: number): MachineUsageReport {
 }
 
 test('made-up samples: a spike above the CPU count in the warning colour, and "since" after a restart', async ({ page }) => {
-  await page.route('**/api/site/usage', (route) => route.fulfill({ json: madeUpUsage(Date.now()) }));
-  await page.route('**/api/site', madeUpMachine);
+  await page.route('**/api/machine/usage', (route) => route.fulfill({ json: madeUpUsage(Date.now()) }));
+  await page.route('**/api/machine', madeUpMachine);
   await openTower(page);
   await expect(charts(page)).toHaveCount(2, { timeout: 15_000 });
   const load = pictures(page).first();
@@ -127,8 +127,8 @@ test.describe('the time axis as the browser draws it', () => {
   test('a 12-hour clock\'s tick labels never meet "now": at 01:12 the midnight tick is left out', async ({ page }) => {
     // The read's time pins the axis's end; the viewer's clock (UTC here) places the ticks. Before the
     // fix, "12:00 AM", 1 h 12 min before the end, was drawn over "now".
-    await page.route('**/api/site/usage', (route) => route.fulfill({ json: madeUpUsage(Date.UTC(2026, 11, 6, 1, 12)) }));
-    await page.route('**/api/site', madeUpMachine);
+    await page.route('**/api/machine/usage', (route) => route.fulfill({ json: madeUpUsage(Date.UTC(2026, 11, 6, 1, 12)) }));
+    await page.route('**/api/machine', madeUpMachine);
     await openTower(page);
     await expect(charts(page)).toHaveCount(2, { timeout: 15_000 });
     for (const picture of await pictures(page).all()) {
@@ -168,7 +168,7 @@ test.describe('test scenario 17: under Codev Cloud\'s prefix, through the tunnel
     await expect(pictures(page).last()).toHaveAttribute('aria-label', /^Memory in use now /);
 
     const prefix = new URL(standIn.base).pathname;
-    const usage = standIn.requests.filter((request) => request.path === `${prefix}api/site/usage`);
+    const usage = standIn.requests.filter((request) => request.path === `${prefix}api/machine/usage`);
     expect(usage.length).toBeGreaterThanOrEqual(1);
     expect(usage.every((request) => request.status === 200)).toBe(true);
     expect(standIn.refused).toEqual([]);

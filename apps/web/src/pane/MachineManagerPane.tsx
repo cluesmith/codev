@@ -8,7 +8,7 @@
  * running Machine Manager is `afx manager stop|restart`; the routes keep all three actions.
  *
  * It reads the state the page already polls (`update`), and opens no event stream of its own.
- * Start goes to `/api/site-manager/start`, and its answer is the new state. Every URL is relative
+ * Start goes to `/api/machine-manager/start`, and its answer is the new state. Every URL is relative
  * to the page's directory, so the pane works from `/`, from `/index.html` and under Codev Cloud's
  * `/t/<tower>/` prefix.
  */
@@ -108,12 +108,12 @@ export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
     setPending(true);
     setError(null);
     try {
-      const response = await fetch(`${getApiBase()}api/site-manager/start`, { method: 'POST', headers: getAuthHeaders() });
+      const response = await fetch(`${getApiBase()}api/machine-manager/start`, { method: 'POST', headers: getAuthHeaders() });
       if (!response.ok) {
         setError(`Start failed: ${await refusal(response)}`);
         return;
       }
-      store.set((await response.json() as MachineManagerActionResponse).siteManager);
+      store.set((await response.json() as MachineManagerActionResponse).machineManager);
     } catch (err) {
       setError(`Start failed: ${(err as Error).message}`);
     } finally {
@@ -125,7 +125,7 @@ export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
   // now rather than wait for the page's next poll, so the terminal reattaches within its grace window.
   const reread = async () => {
     try {
-      const response = await fetch(`${getApiBase()}api/site-manager`, { headers: getAuthHeaders() });
+      const response = await fetch(`${getApiBase()}api/machine-manager`, { headers: getAuthHeaders() });
       if (!response.ok) {
         setError(`Could not read the Machine Manager's state: ${await refusal(response)}`);
         return;

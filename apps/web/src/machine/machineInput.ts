@@ -1,7 +1,7 @@
 /**
  * Spec 2045: what the Tower page hands the Machine view through `codevMachineManagerPane.site.update`,
  * and what the view does through the page (`host`). The page keeps its one event stream, its
- * status poll and its `/api/site` reading; the view keeps its two machine reads (`machineReads.ts`).
+ * status poll and its `/api/machine` reading; the view keeps its two machine reads (`machineReads.ts`).
  */
 
 import type { MachineStatus, TunnelStatus } from '@cluesmith/codev-types';
@@ -52,9 +52,9 @@ export interface MachineViewHost {
 }
 
 export interface MachineViewInput {
-  /** The last good `/api/site` reading and when it was taken (ISO 8601); null before the first. */
+  /** The last good `/api/machine` reading and when it was taken (ISO 8601); null before the first. */
   reading: { machine: MachineStatus; readAt: string } | null;
-  /** Why the latest `/api/site` read failed; null when it succeeded. */
+  /** Why the latest `/api/machine` read failed; null when it succeeded. */
   readError: string | null;
   /** Codev Cloud's status as the page header reads it; null when the page has none. */
   cloud: Pick<TunnelStatus, 'registered' | 'state'> | null;
@@ -94,7 +94,7 @@ export interface MachineInputStore {
 
 const INPUT_KEYS = new Set<string>(Object.keys(INITIAL_MACHINE_INPUT));
 
-/** What the machine line says of a reading that is not `/api/site`'s contract, as of a failed machine read. */
+/** What the machine line says of a reading that is not `/api/machine`'s contract, as of a failed machine read. */
 export const MALFORMED_READING = "Tower's answer was not in the expected form";
 
 /**

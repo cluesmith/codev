@@ -470,7 +470,7 @@ Resolves who the current terminal's agent is. Identity precedence:
 
 Works without Tower running (reads `global.db` read-only).
 
-In the Machine Manager's terminal, where Tower sets `CODEV_SITE_MANAGER=1` (and nowhere else), it
+In the Machine Manager's terminal, where Tower sets `CODEV_MACHINE_MANAGER=1` (and nowhere else), it
 reports type `site-manager`, name and address `manager`, and no workspace.
 
 **Example output (architect terminal):**
@@ -518,17 +518,17 @@ explanation still goes to stderr) and exits 1.
 
 ---
 
-### afx site
+### afx machine
 
 How this machine stands, in one call (Spec 2041).
 
 ```bash
-afx site [--json] [-p <port>]
+afx machine [--json] [-p <port>]
 ```
 
 **Description:**
 
-Prints Tower's machine status (`GET /api/site`, which `--json` prints as is):
+Prints Tower's machine status (`GET /api/machine`, which `--json` prints as is):
 
 - load averages (1, 5, 15 min) and the CPU count;
 - memory: total; available to new work, with how it was measured (macOS: the kernel's
@@ -558,14 +558,14 @@ It reports numbers, not verdicts. A figure that cannot be read is shown with the
 and a `reason` in JSON), never as zero.
 
 The landing page's Machine view reads the same report for the Overview's machine line, and three
-machine-scope reads beside it (the Overview draws its blocks from all four): `GET /api/site/agents`
+machine-scope reads beside it (the Overview draws its blocks from all four): `GET /api/machine/agents`
 (every workspace with its architects and builders, as the workspace overview knows them, for the
-Workspaces tab's tree), `GET /api/site/decisions` (each running workspace's Decisions file, for the
-Decisions tab's list), and `GET /api/site/usage` (the machine's load and memory in use over the last
+Workspaces tab's tree), `GET /api/machine/decisions` (each running workspace's Decisions file, for the
+Decisions tab's list), and `GET /api/machine/usage` (the machine's load and memory in use over the last
 24 hours, for the Overview's Machine charts: Tower samples them every minute from its start and keeps
 them in memory only, so a restart starts them again; each harness's quota, for the Overview's
 Harnesses block; and each workspace's tokens and the owner's time in it, for the Overview's table).
-None calls the forge. The usage read's figures are not in `GET /api/site`, so `afx site` does not
+None calls the forge. The usage read's figures are not in `GET /api/machine`, so `afx machine` does not
 print them.
 
 Tokens are read in the background, every 2 minutes from Tower's start, from the session records
@@ -1450,7 +1450,7 @@ afx tower status [options]
 
 Shows the tower's slug, display name, connection state and the access URL built from the slug. If the cloud rejects the key after it had connected (tower deleted in the cloud, or key replaced), status says `deregistered`. The credentials are kept; run `afx tower connect` to register again.
 
-While `tower.reportTime` is on, a **Time Reporting** block comes first (Issue #2113): that this Tower reports your time to Codev Cloud, when it last sent, how many blocks are still owed, and why it is not sending when it is not. Nothing is shown while it is off. See "Reporting your time to Codev Cloud" under `afx site`.
+While `tower.reportTime` is on, a **Time Reporting** block comes first (Issue #2113): that this Tower reports your time to Codev Cloud, when it last sent, how many blocks are still owed, and why it is not sending when it is not. Nothing is shown while it is off. See "Reporting your time to Codev Cloud" under `afx machine`.
 
 A **Remote Messaging** block follows (Spec 1967): this Tower's name, the slug Codev Cloud gave it; whether remote messaging is on; and how many of your other Towers are online, from the last peer list.
 

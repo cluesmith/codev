@@ -872,7 +872,7 @@ export interface AddressBookMachineManager {
    * while it is off, when mail to it is refused.
    */
   sendable: boolean;
-  /** Its lifecycle state, as `GET /api/site-manager` reports it. */
+  /** Its lifecycle state, as `GET /api/machine-manager` reports it. */
   state: MachineManagerState;
 }
 
@@ -888,7 +888,7 @@ export interface AddressBookResponse {
    * The machine-scope slot (Spec 2041). Additive: absent from a Tower that has no Machine
    * Manager to list, and a client that does not know it reads the workspaces as before.
    */
-  siteManager?: AddressBookMachineManager;
+  machineManager?: AddressBookMachineManager;
 }
 
 // --- Peers: the remote-messaging switch, grants and the peer list (Spec 1967; /api/peer/…) ---

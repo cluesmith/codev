@@ -15,7 +15,7 @@ import type { MachineManagerState } from '@cluesmith/codev-types';
 export interface MachineManagerPresence {
   /** Its terminal while it is live, else null. */
   terminalId(): string | null;
-  /** Its lifecycle state, as `/api/site-manager` reports it. */
+  /** Its lifecycle state, as `/api/machine-manager` reports it. */
   state(): MachineManagerState;
 }
 

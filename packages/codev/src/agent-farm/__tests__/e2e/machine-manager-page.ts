@@ -181,14 +181,14 @@ export async function stopWorkspaces(page: Page, workspaces: string[]): Promise<
  */
 export async function machineManagerAction(page: Page, action: 'start' | 'stop' | 'restart'): Promise<number> {
   return page.evaluate(async (action) => {
-    const response = await fetch(`./api/site-manager/${action}`, { method: 'POST', headers: { 'codev-tower-key': localStorage.getItem('codev-tower-key') ?? '' } });
+    const response = await fetch(`./api/machine-manager/${action}`, { method: 'POST', headers: { 'codev-tower-key': localStorage.getItem('codev-tower-key') ?? '' } });
     return response.status;
   }, action);
 }
 
 /** The Machine Manager's terminal id, as its Tower reports it. */
 export async function machineManagerTerminalId(page: Page): Promise<string | null> {
-  return (await keyedJson<{ terminalId: string | null }>(page, './api/site-manager')).json.terminalId;
+  return (await keyedJson<{ terminalId: string | null }>(page, './api/machine-manager')).json.terminalId;
 }
 
 /**

@@ -63,7 +63,7 @@ function spawnTower(port: number, sockDir: string): ChildProcess {
       ...process.env,
       NODE_ENV: 'test',
       // Spec 2041: a test Tower never starts a real-harness Machine Manager.
-      CODEV_TOWER_SITE_MANAGER: 'off',
+      CODEV_TOWER_MACHINE_MANAGER: 'off',
       AF_TEST_DB: `test-${port}.db`,
       SHELLPER_SOCKET_DIR: sockDir,
       // #1515: the two Towers this test starts must share one agent-farm dir

@@ -75,7 +75,7 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '../../../../../../');
 const DECISIONS_FILE = 'codev/state/pending-decisions.md';
 const TOWER = 'machine-view-tower';
 /** The pane's script, bare or at its hashed URL (R19c): a glob would not match the query. */
-const PANE_SCRIPT_URL = /\/pane\/site-manager-pane\.js(\?|$)/;
+const PANE_SCRIPT_URL = /\/pane\/machine-manager-pane\.js(\?|$)/;
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -463,9 +463,9 @@ function usageFixture(minutes: Record<string, number>, tokens: Record<string, nu
  * stand-in page, so a new tab's URL can be checked without a real workspace behind it.
  */
 async function serveFixture(page: Page, context: BrowserContext, fixture: Fixture): Promise<void> {
-  await page.route('**/api/site/agents', (route) => route.fulfill({ json: fixture.agents }));
-  await page.route('**/api/site/decisions', (route) => route.fulfill({ json: fixture.decisions }));
-  await page.route('**/api/site/usage', (route) => route.fulfill({ json: usageFixture(fixture.minutes ?? {}, fixture.tokens ?? {}) }));
+  await page.route('**/api/machine/agents', (route) => route.fulfill({ json: fixture.agents }));
+  await page.route('**/api/machine/decisions', (route) => route.fulfill({ json: fixture.decisions }));
+  await page.route('**/api/machine/usage', (route) => route.fulfill({ json: usageFixture(fixture.minutes ?? {}, fixture.tokens ?? {}) }));
   await page.route('**/api/ide/session', (route) => route.fulfill({ status: 200, json: { ok: true } }));
   await context.route(
     (url) => url.pathname.includes('/workspace/') || url.pathname.endsWith('/ide/'),
@@ -1456,7 +1456,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
     const reads: number[] = [];
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname.endsWith('/api/site/decisions')) reads.push(Date.now());
+      if (new URL(request.url()).pathname.endsWith('/api/machine/decisions')) reads.push(Date.now());
     });
     await openTower(page);
     await expect(machineViewTab(page, 'Decisions')).toHaveText('Decisions 3', { timeout: 15_000 });
@@ -1587,7 +1587,7 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
     const page = await get(STAND_IN.base, {});
     expect(page.status).toBe(200);
     const html = page.body.toString('utf8');
-    for (const file of ['site-manager-pane.js', 'site-manager-pane.css']) {
+    for (const file of ['machine-manager-pane.js', 'machine-manager-pane.css']) {
       const match = new RegExp(`"(pane/${file.replace('.', '\\.')}\\?v=[0-9a-f]+)"`).exec(html);
       expect(match, `the page references ${file} at a hashed URL`).not.toBeNull();
       const hashed = `${STAND_IN.base}${match![1]}`;

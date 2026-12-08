@@ -124,7 +124,7 @@ test('the Harnesses block shows each harness\'s sign-in, plan, account and quota
   // The first usage read starts the readers; the page reads again only once a minute, so wait here
   // until Tower has the three readings, then load the page afresh.
   await expect.poll(async () => {
-    const { json } = await keyedJson<MachineUsageReport>(page, `${usage.url}/api/site/usage`);
+    const { json } = await keyedJson<MachineUsageReport>(page, `${usage.url}/api/machine/usage`);
     return ['claude', 'codex', 'gemini'].map((h) => json.usage?.quota.find((q) => q.harness === h)?.state ?? 'none');
   }, { timeout: 20_000 }).toEqual(['read', 'read', 'read']);
   await openTower(page, usage.url);
@@ -176,7 +176,7 @@ test("the table's Tokens and Your time columns: each workspace's figures, one no
     await launchWorkspaces(page, made.paths);
     // The reader read the records at Tower's start; the workspace, now known, has their tokens.
     await expect.poll(async () => {
-      const { json } = await keyedJson<MachineUsageReport>(page, `${usage.url}/api/site/usage`);
+      const { json } = await keyedJson<MachineUsageReport>(page, `${usage.url}/api/machine/usage`);
       return [json.usage?.tokens.state, json.usage?.rows.find((row) => row.path === workspacePath)?.tokens.map((t) => t.harness)];
     }, { timeout: 15_000 }).toEqual(['read', ['claude', 'codex']]);
     // The owner's message through a UI counts once, when Tower persists it, in its workspace.
@@ -185,12 +185,12 @@ test("the table's Tokens and Your time columns: each workspace's figures, one no
     });
     expect(sent.status, JSON.stringify(sent.json)).toBe(200);
     await expect.poll(async () => {
-      const { json } = await keyedJson<MachineUsageReport>(page, `${usage.url}/api/site/usage`);
+      const { json } = await keyedJson<MachineUsageReport>(page, `${usage.url}/api/machine/usage`);
       return json.usage?.rows.find((row) => row.path === workspacePath)?.minutes ?? 0;
     }, { timeout: 15_000 }).toBe(6);
     // The screenshots show made-up machine figures, never the host's.
-    await page.route('**/api/site/usage', madeUpMachineUsage);
-    await page.route('**/api/site', madeUpMachine);
+    await page.route('**/api/machine/usage', madeUpMachineUsage);
+    await page.route('**/api/machine', madeUpMachine);
     await page.setViewportSize({ width: 1280, height: 1400 });
     await openTower(page, usage.url);
 
@@ -246,8 +246,8 @@ test("while reporting is on, the note under Your time says so, with what is owed
     // The setting is read on each usage read, without a restart. The made-up counts from before the
     // Tower started are owed; it has no Codev Cloud registration, so nothing is sent. The page shows
     // made-up machine figures, never the host's, and the screenshot is of the Workspaces block only.
-    await page.route('**/api/site/usage', madeUpMachineUsage);
-    await page.route('**/api/site', madeUpMachine);
+    await page.route('**/api/machine/usage', madeUpMachineUsage);
+    await page.route('**/api/machine', madeUpMachine);
     await openTower(page, usage.url);
     await expect(note).toHaveText(
       /Your time is reported to Codev Cloud: nothing sent yet, [1-9]\d* blocks? still owed\. This Tower is not connected to Codev Cloud\.$/,

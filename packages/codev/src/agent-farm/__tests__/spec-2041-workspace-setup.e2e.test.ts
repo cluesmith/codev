@@ -71,7 +71,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx workspace setup
     parent = fs.realpathSync(fs.mkdtempSync(path.join(testBase, 'spec-2041-setup-')));
     destination = path.join(parent, 'cloned');
 
-    tower = await TestTower.create({ CODEV_TOWER_SITE_MANAGER: 'off' });
+    tower = await TestTower.create({ CODEV_TOWER_MACHINE_MANAGER: 'off' });
     await tower.start();
   }, 60_000);
 

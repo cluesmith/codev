@@ -1,6 +1,6 @@
 // The Decisions files' parses, kept for the Machine view's machine-scope reads (Spec 2045).
 //
-// The Machine view polls every running workspace's Decisions file, and `GET /api/site` counts every
+// The Machine view polls every running workspace's Decisions file, and `GET /api/machine` counts every
 // known workspace's open items. The dashboard's own route parses its one file on every read; across
 // a machine that is wasted work, so each workspace's parse is kept, keyed by the file's canonical path,
 // its modification time at the file system's full resolution, its size and its inode. A read with

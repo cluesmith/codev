@@ -1,7 +1,7 @@
 /**
  * The live facts of a workspace's agents, applied by every read that lists them: the workspace
  * overview (`/api/overview`), the dashboard state (`/api/state`, its architects) and the machine's
- * agents read (`/api/site/agents`, Spec 2045). One copy of this code serves all three, so an
+ * agents read (`/api/machine/agents`, Spec 2045). One copy of this code serves all three, so an
  * agent's served state, last output and the set of live architects are the same facts everywhere.
  *
  * Each read first takes the workspace's terminals entry after rehydrating it

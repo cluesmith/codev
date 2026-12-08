@@ -97,7 +97,7 @@ async function startTower(): Promise<ChildProcess> {
     // THE isolation seam — see the header. Without AF_TEST_DB this would attach to the
     // cohort's live global.db and start delivering their held mail.
     // Spec 2041: a test Tower never starts a real-harness Machine Manager.
-    env: { ...process.env, NODE_ENV: 'test', AF_TEST_DB: `test-1450-${PORT}.db`, CODEV_TOWER_SITE_MANAGER: 'off' },
+    env: { ...process.env, NODE_ENV: 'test', AF_TEST_DB: `test-1450-${PORT}.db`, CODEV_TOWER_MACHINE_MANAGER: 'off' },
   });
   let stderr = '';
   proc.stderr?.on('data', (d: Buffer) => (stderr += d.toString()));

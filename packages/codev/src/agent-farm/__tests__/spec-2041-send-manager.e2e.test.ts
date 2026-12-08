@@ -96,7 +96,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
   let architect: CliAgent;
   let builder: CliAgent;
   let nowhere: CliAgent;
-  let siteManager: CliAgent;
+  let machineManager: CliAgent;
 
   const mail = (): MailRow[] => a.readDb((db) => db.prepare('SELECT * FROM mailbox ORDER BY rowid').all() as MailRow[]);
   const mailWithBody = (body: string): MailRow => {
@@ -104,7 +104,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     expect(rows, `one row with body ${JSON.stringify(body)}: ${JSON.stringify(rows)}`).toHaveLength(1);
     return rows[0];
   };
-  const smState = async (): Promise<MachineManagerState> => (await a.json<MachineManagerState>('GET', '/api/site-manager')).body;
+  const smState = async (): Promise<MachineManagerState> => (await a.json<MachineManagerState>('GET', '/api/machine-manager')).body;
   const printed = (run: CliRun): string => [...run.stdout, ...run.stderr].join('\n');
 
   async function until(check: () => boolean | Promise<boolean>, what: string, timeoutMs = 20_000): Promise<void> {
@@ -134,8 +134,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     binDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-sm-bin-')));
     const claude = claudeNamedStub(binDir);
     towers = await startTwoTowers({
-      siteManager: { a: claude },
-      env: { a: { CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS: String(GRACE_MS) } },
+      machineManager: { a: claude },
+      env: { a: { CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS: String(GRACE_MS) } },
     });
     a = towers.a;
     smHome = path.join(a.agentFarmDir, 'site-manager');
@@ -171,7 +171,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     architect = { cwd: wsA, architect: 'main' };
     builder = { cwd: worktree };
     nowhere = { cwd: elsewhere };
-    siteManager = { cwd: smHome, siteManager: true };
+    machineManager = { cwd: smHome, machineManager: true };
   }, 240_000);
 
   afterAll(async () => {
@@ -185,8 +185,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
 
   it('test 15a: the address book carries the machine-scope slot, and the workspaces are unchanged', async () => {
     const { body: book } = await a.json<AddressBookResponse>('GET', '/api/address-book');
-    expect(book.siteManager).toMatchObject({ address: 'manager', live: true, sendable: true });
-    expect(book.siteManager!.state.state).toBe('running');
+    expect(book.machineManager).toMatchObject({ address: 'manager', live: true, sendable: true });
+    expect(book.machineManager!.state.state).toBe('running');
     expect(book.workspaces.map((w) => w.path).sort()).toEqual([wsA, liveA].sort());
     for (const workspace of book.workspaces) {
       for (const agent of workspace.agents) expect(['architect', 'builder', 'shell']).toContain(agent.kind);
@@ -209,14 +209,14 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
   });
 
   it('test 15a: the Machine Manager\'s own listing names every agent by its workspace', async () => {
-    const run = await runCli(a, siteManager, () => workspaceList({ json: true }));
+    const run = await runCli(a, machineManager, () => workspaceList({ json: true }));
     expect(run.exitCode, printed(run)).toBeNull();
     const book = JSON.parse(run.stdout.join('')) as AddressBookResponse;
     const addresses = book.workspaces.flatMap((w) => w.agents.map((agent) => agent.address));
     expect(addresses).toContain('codev:architect:main');
     expect(addresses).toContain(`codev:${BUILDER}`);
     for (const address of addresses) expect(address === null || address.includes(':')).toBe(true);
-    expect(book.siteManager).toMatchObject({ address: 'manager', sendable: true });
+    expect(book.machineManager).toMatchObject({ address: 'manager', sendable: true });
   });
 
   // -------------------------------------------------------------------------
@@ -281,7 +281,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
   });
 
   it('test 14: the Machine Manager sending to another Tower is refused, with nothing stored', async () => {
-    const run = await sendAs(siteManager, 'afx://devvm/codev:architect', 'From the Machine Manager to devvm');
+    const run = await sendAs(machineManager, 'afx://devvm/codev:architect', 'From the Machine Manager to devvm');
     expect(run.exitCode).toBe(1);
     expect(printed(run)).toContain('The Machine Manager sends to agents on this Tower only');
     expect(a.readDb((db) => db.prepare('SELECT COUNT(*) AS n FROM peer_outbox').get())).toEqual({ n: 0 });
@@ -307,7 +307,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     await new Promise((resolve) => setTimeout(resolve, 700)); // past the input settle (#1473)
 
     const body = 'The Tower is healthy';
-    const run = await sendAs(siteManager, 'live:architect', body);
+    const run = await sendAs(machineManager, 'live:architect', body);
     expect(run.exitCode, printed(run)).toBeNull();
     await until(() => mailWithBody(body).status === 'delivered', 'the Machine Manager\'s message to be delivered');
     const row = mailWithBody(body);
@@ -321,12 +321,12 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
 
   it('test 13: bare `architect`, a bare id and `--all` from the Machine Manager are refused: name the workspace', async () => {
     for (const to of ['architect', BUILDER]) {
-      const run = await sendAs(siteManager, to, `Unqualified, to ${to}`);
+      const run = await sendAs(machineManager, to, `Unqualified, to ${to}`);
       expect(run.exitCode, to).toBe(1);
       expect(printed(run)).toContain('must name the workspace');
       expect(mail().some((row) => row.body === `Unqualified, to ${to}`)).toBe(false);
     }
-    const all = await runCli(a, siteManager, () => send({ all: true, builder: 'To every builder' }));
+    const all = await runCli(a, machineManager, () => send({ all: true, builder: 'To every builder' }));
     expect(all.exitCode).toBe(1);
     expect(printed(all)).toContain('no builders for --all');
   });
@@ -337,7 +337,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
 
   it('test 4c and 15: mail to a Machine Manager that is not ready is held, its sender told so beside the hold and in the notice', async () => {
     bootScreen('trust');
-    await a.json('POST', '/api/site-manager/restart');
+    await a.json('POST', '/api/machine-manager/restart');
     const notReady = await stateIs('not-ready', GRACE_MS + 20_000);
     expect(notReady.reason).toBeTruthy();
 
@@ -359,7 +359,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
 
     // Test 15: `afx inbox` in its terminal lists only its own mail: the held row for it, and
     // not the notice held in the codev workspace (its architect is inert).
-    const inbox = await runCli(a, siteManager, () => inboxList({}));
+    const inbox = await runCli(a, machineManager, () => inboxList({}));
     expect(inbox.exitCode, printed(inbox)).toBeNull();
     const listed = printed(inbox);
     expect(listed).toContain(held.id);
@@ -381,7 +381,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
   // -------------------------------------------------------------------------
 
   it('test 12: held `no-live-pty` while it is stopped, with why, and drained after it starts again', async () => {
-    await a.json('POST', '/api/site-manager/stop');
+    await a.json('POST', '/api/machine-manager/stop');
     await stateIs('stopped');
 
     const body = 'Sent while it is stopped';
@@ -392,7 +392,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     expect(mailWithBody(body)).toMatchObject({ status: 'held', reason: 'no-live-pty', workspace_path: null });
 
     bootScreen('ready');
-    await a.json('POST', '/api/site-manager/start');
+    await a.json('POST', '/api/machine-manager/start');
     await stateIs('running', GRACE_MS + 20_000);
     await until(() => mailWithBody(body).status === 'delivered', 'the held message to drain after the respawn', 30_000);
   });

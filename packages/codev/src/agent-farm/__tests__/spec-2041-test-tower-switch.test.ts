@@ -4,8 +4,8 @@
  * A Tower started by a test (or by an evidence script, a harness or a probe) would otherwise
  * start a Machine Manager on the machine's real harness, spending the owner's quota. Every place
  * that launches one either goes through `startTower` (which sets the switch off), sets
- * `CODEV_TOWER_SITE_MANAGER: 'off'` in the environment it gives Tower, or gives it a stub in
- * `CODEV_TOWER_SITE_MANAGER_COMMAND` (a test of the Machine Manager itself). Tower itself refuses
+ * `CODEV_TOWER_MACHINE_MANAGER: 'off'` in the environment it gives Tower, or gives it a stub in
+ * `CODEV_TOWER_MACHINE_MANAGER_COMMAND` (a test of the Machine Manager itself). Tower itself refuses
  * to start a real harness under a test runner without a stub (`resolveMachineManagerSettings`),
  * which covers in-process vitest; this covers what runs outside one.
  *
@@ -22,10 +22,10 @@ const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.
 const REPO = path.resolve(PACKAGE, '../..');
 
 const LAUNCHES_TOWER = /servers\/tower-server\.js|['"]tower['"],\s*['"]start['"]/;
-// An object-literal key (`CODEV_TOWER_SITE_MANAGER: 'off'`) or an assignment
-// (`env.CODEV_TOWER_SITE_MANAGER = 'off'`, `env['CODEV_TOWER_SITE_MANAGER'] = 'off'`).
-const SWITCH_OFF = /CODEV_TOWER_SITE_MANAGER['"]?\]?\s*[:=]\s*['"]off['"]/;
-const GIVES_A_STUB = /CODEV_TOWER_SITE_MANAGER_COMMAND['"]?\]?\s*[:=]/;
+// An object-literal key (`CODEV_TOWER_MACHINE_MANAGER: 'off'`) or an assignment
+// (`env.CODEV_TOWER_MACHINE_MANAGER = 'off'`, `env['CODEV_TOWER_MACHINE_MANAGER'] = 'off'`).
+const SWITCH_OFF = /CODEV_TOWER_MACHINE_MANAGER['"]?\]?\s*[:=]\s*['"]off['"]/;
+const GIVES_A_STUB = /CODEV_TOWER_MACHINE_MANAGER_COMMAND['"]?\]?\s*[:=]/;
 
 /** Files that match the launch pattern but start no Tower, with the reason. */
 const NOT_LAUNCHERS: Record<string, string> = {
@@ -74,7 +74,7 @@ describe('Spec 2041 — every test launcher keeps the Machine Manager off', () =
     }
   });
 
-  it("each one sets CODEV_TOWER_SITE_MANAGER: 'off' for the Tower it starts, or gives it a stub", () => {
+  it("each one sets CODEV_TOWER_MACHINE_MANAGER: 'off' for the Tower it starts, or gives it a stub", () => {
     const missing = launchers
       .map(relative)
       .filter((file) => !(file in NOT_LAUNCHERS))
@@ -82,24 +82,24 @@ describe('Spec 2041 — every test launcher keeps the Machine Manager off', () =
         const source = fs.readFileSync(path.join(REPO, file), 'utf8');
         return !SWITCH_OFF.test(source) && !GIVES_A_STUB.test(source);
       });
-    expect(missing, `these start a Tower that would run a real harness: set CODEV_TOWER_SITE_MANAGER: 'off' (or use startTower): ${missing.join(', ')}`).toEqual([]);
+    expect(missing, `these start a Tower that would run a real harness: set CODEV_TOWER_MACHINE_MANAGER: 'off' (or use startTower): ${missing.join(', ')}`).toEqual([]);
   });
 
   it('recognizes both ways of setting it', () => {
     for (const form of [
-      "CODEV_TOWER_SITE_MANAGER: 'off'",
-      'env.CODEV_TOWER_SITE_MANAGER = "off"',
-      "env['CODEV_TOWER_SITE_MANAGER'] = 'off'",
+      "CODEV_TOWER_MACHINE_MANAGER: 'off'",
+      'env.CODEV_TOWER_MACHINE_MANAGER = "off"',
+      "env['CODEV_TOWER_MACHINE_MANAGER'] = 'off'",
     ]) {
       expect(SWITCH_OFF.test(form), form).toBe(true);
     }
-    expect(SWITCH_OFF.test("CODEV_TOWER_SITE_MANAGER: ''")).toBe(false);
-    expect(GIVES_A_STUB.test("env.CODEV_TOWER_SITE_MANAGER_COMMAND = stub")).toBe(true);
+    expect(SWITCH_OFF.test("CODEV_TOWER_MACHINE_MANAGER: ''")).toBe(false);
+    expect(GIVES_A_STUB.test("env.CODEV_TOWER_MACHINE_MANAGER_COMMAND = stub")).toBe(true);
   });
 
   it('startTower sets it off before the caller\'s extraEnv, so only a test that asks runs a stub', () => {
     const source = fs.readFileSync(path.join(PACKAGE, 'src/agent-farm/__tests__/helpers/tower-test-utils.ts'), 'utf8');
-    const off = source.search(/CODEV_TOWER_SITE_MANAGER: 'off'/);
+    const off = source.search(/CODEV_TOWER_MACHINE_MANAGER: 'off'/);
     const extra = source.indexOf('...extraEnv', off);
     expect(off).toBeGreaterThan(-1);
     expect(extra).toBeGreaterThan(off);

@@ -162,15 +162,15 @@ beforeEach(() => {
   savedEnv = {
     HOME: process.env.HOME,
     USERPROFILE: process.env.USERPROFILE,
-    CODEV_TOWER_SITE_MANAGER: process.env.CODEV_TOWER_SITE_MANAGER,
-    CODEV_TOWER_SITE_MANAGER_COMMAND: process.env.CODEV_TOWER_SITE_MANAGER_COMMAND,
+    CODEV_TOWER_MACHINE_MANAGER: process.env.CODEV_TOWER_MACHINE_MANAGER,
+    CODEV_TOWER_MACHINE_MANAGER_COMMAND: process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND,
   };
   // Both: os.homedir(), where the machine config is read, takes USERPROFILE on Windows.
   process.env.HOME = path.join(root, 'home');
   process.env.USERPROFILE = path.join(root, 'home');
-  delete process.env.CODEV_TOWER_SITE_MANAGER;
+  delete process.env.CODEV_TOWER_MACHINE_MANAGER;
   // An absolute command that exists, so the PATH check passes; nothing is ever run.
-  process.env.CODEV_TOWER_SITE_MANAGER_COMMAND = process.execPath;
+  process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND = process.execPath;
   log.mockClear();
   initMachineManager({ log, shellperManager: shellper as never, agentFarmDir: path.join(root, 'agent-farm'), notify });
 });
@@ -225,7 +225,7 @@ describe('Spec 2041 — readiness (test 4a, state half)', () => {
     expect(notReady).toMatchObject({ state: 'not-ready', readinessKnown: true });
     expect(notReady.reason).toContain('afx manager attach');
     expect(notify).toHaveBeenCalledTimes(1);
-    expect(notify).toHaveBeenCalledWith({ type: 'site-manager-not-ready', title: 'Machine Manager not ready', body: notReady.reason });
+    expect(notify).toHaveBeenCalledWith({ type: 'machine-manager-not-ready', title: 'Machine Manager not ready', body: notReady.reason });
 
     // Still not ready a minute on: no second notification.
     await vi.advanceTimersByTimeAsync(60_000);
@@ -383,7 +383,7 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
 
     const result = await machineManagerAction('start');
 
-    expect(result).toEqual({ action: 'start', changed: false, siteManager: before });
+    expect(result).toEqual({ action: 'start', changed: false, machineManager: before });
     expect(shellper.createSession).toHaveBeenCalledTimes(1);
   });
 
@@ -396,8 +396,8 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
     const stopped = await machineManagerAction('stop');
 
     expect(stopped.changed).toBe(true);
-    expect(stopped.siteManager).toMatchObject({ state: 'stopped', terminalId: null, harness: 'claude' });
-    expect(stopped.siteManager.reason).toContain('afx manager start');
+    expect(stopped.machineManager).toMatchObject({ state: 'stopped', terminalId: null, harness: 'claude' });
+    expect(stopped.machineManager.reason).toContain('afx manager start');
     expect(shellper.killSession).toHaveBeenCalledWith(sessionKey);
     expect(holder.manager.killSession).toHaveBeenCalledWith(terminalId);
     expect(smRows()).toEqual([]);
@@ -408,7 +408,7 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
     expect(getMachineManagerStatus().state).toBe('stopped');
 
     const again = await machineManagerAction('stop');
-    expect(again).toMatchObject({ action: 'stop', changed: false, siteManager: { state: 'stopped' } });
+    expect(again).toMatchObject({ action: 'stop', changed: false, machineManager: { state: 'stopped' } });
     expect(shellper.killSession).toHaveBeenCalledTimes(1);
   });
 
@@ -439,11 +439,11 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
     const result = await machineManagerAction('restart');
 
     expect(result.changed).toBe(true);
-    expect(['starting', 'running']).toContain(result.siteManager.state);
-    expect(result.siteManager.terminalId).not.toBe(first);
+    expect(['starting', 'running']).toContain(result.machineManager.state);
+    expect(result.machineManager.terminalId).not.toBe(first);
     expect(shellper.killSession).toHaveBeenCalledTimes(1);
     expect(shellper.createSession).toHaveBeenCalledTimes(2);
-    expect(smRows()).toEqual([{ id: result.siteManager.terminalId }]);
+    expect(smRows()).toEqual([{ id: result.machineManager.terminalId }]);
   });
 
   it('a terminal that ends on its own is failed, and a start makes a new one', async () => {
@@ -453,7 +453,7 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
 
     const result = await machineManagerAction('start');
     expect(result.changed).toBe(true);
-    expect(result.siteManager.terminalId).not.toBeNull();
+    expect(result.machineManager.terminalId).not.toBeNull();
   });
 
   it("configured off: Tower's start leaves it off; a person's start starts it for the session, config unchanged", async () => {
@@ -466,30 +466,30 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
 
     const started = await machineManagerAction('start');
     expect(started.changed).toBe(true);
-    expect(started.siteManager.terminalId).not.toBeNull();
+    expect(started.machineManager.terminalId).not.toBeNull();
     expect(JSON.parse(fs.readFileSync(path.join(root, 'home', '.codev', 'config.json'), 'utf8'))).toEqual({ machineManager: { enabled: false } });
 
     // A restart in the same session keeps it on.
     const restarted = await machineManagerAction('restart');
-    expect(restarted.siteManager.terminalId).not.toBeNull();
+    expect(restarted.machineManager.terminalId).not.toBeNull();
   });
 
   it("the test switch is never overridden: a person's start leaves it off", async () => {
-    process.env.CODEV_TOWER_SITE_MANAGER = 'off';
+    process.env.CODEV_TOWER_MACHINE_MANAGER = 'off';
 
     const result = await machineManagerAction('start');
 
-    expect(result).toMatchObject({ changed: false, siteManager: { state: 'off', terminalId: null } });
-    expect(result.siteManager.reason).toContain('CODEV_TOWER_SITE_MANAGER=off');
+    expect(result).toMatchObject({ changed: false, machineManager: { state: 'off', terminalId: null } });
+    expect(result.machineManager.reason).toContain('CODEV_TOWER_MACHINE_MANAGER=off');
     expect(shellper.createSession).not.toHaveBeenCalled();
   });
 
   it('a start that cannot run its command fails, saying why', async () => {
-    process.env.CODEV_TOWER_SITE_MANAGER_COMMAND = path.join(root, 'no-such-dir', 'claude');
+    process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND = path.join(root, 'no-such-dir', 'claude');
 
     const result = await machineManagerAction('start');
 
-    expect(result).toMatchObject({ changed: false, siteManager: { state: 'failed', terminalId: null, harness: 'claude' } });
-    expect(result.siteManager.reason).toContain('was not found on PATH');
+    expect(result).toMatchObject({ changed: false, machineManager: { state: 'failed', terminalId: null, harness: 'claude' } });
+    expect(result.machineManager.reason).toContain('was not found on PATH');
   });
 });

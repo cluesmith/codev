@@ -75,7 +75,7 @@ describe('Spec 2093 — every browser-suite Tower reads usage from a fixture hom
   });
 
   it('finds a Tower webServer that lacks the variable', () => {
-    const bad = 'webServer: [{ command: `node dist/agent-farm/servers/tower-server.js ${port}`, env: { CODEV_TOWER_SITE_MANAGER: \'off\' } }]';
+    const bad = 'webServer: [{ command: `node dist/agent-farm/servers/tower-server.js ${port}`, env: { CODEV_TOWER_MACHINE_MANAGER: \'off\' } }]';
     const [server] = towerServers(bad);
     expect(server).not.toMatch(/env:\s*(usageTowerEnv\(|\{[^]*\.\.\.emptyUsageHome\()/);
   });

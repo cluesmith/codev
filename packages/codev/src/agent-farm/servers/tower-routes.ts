@@ -288,6 +288,34 @@ type RouteEntry = (
   ctx: RouteContext,
 ) => Promise<void> | void;
 
+/**
+ * Issue #2126: the Machine Manager's routes under their names before Codev 4.0.1 (the Site
+ * Manager's), each with its name now. Each answers 410 `RENAMED`, saying this Tower is newer and
+ * naming the new route, so an older client (a 4.0.0 `afx`, or a Tower page loaded before the
+ * update) says why it failed. Nothing answers under both names.
+ */
+export const RETIRED_MACHINE_ROUTES: ReadonlyArray<readonly [retired: string, current: string]> = [
+  ['GET /api/site-manager', 'GET /api/machine-manager'],
+  ['POST /api/site-manager/start', 'POST /api/machine-manager/start'],
+  ['POST /api/site-manager/stop', 'POST /api/machine-manager/stop'],
+  ['POST /api/site-manager/restart', 'POST /api/machine-manager/restart'],
+  ['GET /api/site', 'GET /api/machine'],
+  ['GET /api/site/decisions', 'GET /api/machine/decisions'],
+  ['GET /api/site/agents', 'GET /api/machine/agents'],
+  ['GET /api/site/usage', 'GET /api/machine/usage'],
+];
+
+/** The refusal of a route in {@link RETIRED_MACHINE_ROUTES}. */
+function handleRetiredMachineRoute(res: http.ServerResponse, retired: string, current: string): void {
+  const routePath = (route: string): string => route.slice(route.indexOf(' ') + 1);
+  res.writeHead(410, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({
+    error: 'RENAMED',
+    message: `this Tower is newer (Codev ${version}): the Site Manager is now the Machine Manager, and ` +
+      `${routePath(retired)} is ${routePath(current)}. Update the Codev that asked, and run it again`,
+  }));
+}
+
 const ROUTES: Record<string, RouteEntry> = {
   'GET /health':          (_req, res, _url, ctx) => handleHealthCheck(res, ctx),
   [`GET ${TOWER_LIVENESS_ROUTE}`]: (_req, res, _url, ctx) => handleLiveness(res, ctx),
@@ -299,21 +327,26 @@ const ROUTES: Record<string, RouteEntry> = {
   'GET /api/status':      (req, res) => handleStatus(req, res),
   // Spec 2041: the Machine Manager's state and controls. Not tunnel-blocked on purpose: the
   // landing page's Start, Stop and Restart work through Codev Cloud's proxy, as launch does.
-  'GET /api/site-manager': (_req, res) => handleMachineManagerState(res),
-  'POST /api/site-manager/start':   (_req, res) => handleMachineManagerAction(res, 'start'),
-  'POST /api/site-manager/stop':    (_req, res) => handleMachineManagerAction(res, 'stop'),
-  'POST /api/site-manager/restart': (_req, res) => handleMachineManagerAction(res, 'restart'),
+  'GET /api/machine-manager': (_req, res) => handleMachineManagerState(res),
+  'POST /api/machine-manager/start':   (_req, res) => handleMachineManagerAction(res, 'start'),
+  'POST /api/machine-manager/stop':    (_req, res) => handleMachineManagerAction(res, 'stop'),
+  'POST /api/machine-manager/restart': (_req, res) => handleMachineManagerAction(res, 'restart'),
   // Spec 2041: how the machine stands (machine status), behind the key like every non-public route.
-  'GET /api/site':        (_req, res, _url, ctx) => handleMachineStatus(res, ctx),
+  'GET /api/machine':        (_req, res, _url, ctx) => handleMachineStatus(res, ctx),
   // Spec 2045: every running workspace's open decisions, for the landing page's Machine view. Machine
-  // scope and behind the key, like `/api/site`.
-  'GET /api/site/decisions': (_req, res) => handleMachineDecisions(res),
+  // scope and behind the key, like `/api/machine`.
+  'GET /api/machine/decisions': (_req, res) => handleMachineDecisions(res),
   // Spec 2045: every known workspace's architects and builders, for the Machine view's tree. Machine
-  // scope and behind the key, like `/api/site`.
-  'GET /api/site/agents': (req, res) => handleMachineAgents(req, res),
+  // scope and behind the key, like `/api/machine`.
+  'GET /api/machine/agents': (req, res) => handleMachineAgents(req, res),
   // Spec 2093: the machine's load over 24 h and the owner's usage, for the Overview. Machine scope
-  // and behind the key, like `/api/site`; its figures are on this read only, never on `/api/site`.
-  'GET /api/site/usage': (_req, res, _url, ctx) => handleMachineUsage(res, ctx),
+  // and behind the key, like `/api/machine`; its figures are on this read only, never on `/api/machine`.
+  'GET /api/machine/usage': (_req, res, _url, ctx) => handleMachineUsage(res, ctx),
+  // Issue #2126: the same routes under their names before 4.0.1, refused as renamed.
+  ...Object.fromEntries(RETIRED_MACHINE_ROUTES.map(([retired, current]): [string, RouteEntry] => [
+    retired,
+    (_req, res) => handleRetiredMachineRoute(res, retired, current),
+  ])),
   'POST /api/shutdown':   (req, res, _url, ctx) => handleShutdown(req, res, ctx),
   'GET /api/version':     (_req, res, _url, ctx) => handleVersion(res, ctx),
   'GET /api/overview':    (_req, res, url, ctx) => handleOverview(res, url, undefined, ctx),
@@ -1746,11 +1779,11 @@ async function handleStatus(req: http.IncomingMessage, res: http.ServerResponse)
   const viaTunnel = req.headers[TUNNEL_PROXY_HEADER] === '1';
   const [instances, available] = await Promise.all([getInstances(), ideAvailability(viaTunnel)]);
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ instances, ide: { available, viaTunnel }, siteManager: getMachineManagerStatus() }));
+  res.end(JSON.stringify({ instances, ide: { available, viaTunnel }, machineManager: getMachineManagerStatus() }));
 }
 
 /**
- * `GET /api/site` (Spec 2041): machine status, the shared `MachineStatus`. Quick reads only: the harness
+ * `GET /api/machine` (Spec 2041): machine status, the shared `MachineStatus`. Quick reads only: the harness
  * lines come from the background refresher's last run, never a check started here.
  */
 async function handleMachineStatus(res: http.ServerResponse, ctx: RouteContext): Promise<void> {
@@ -1760,7 +1793,7 @@ async function handleMachineStatus(res: http.ServerResponse, ctx: RouteContext):
 }
 
 /**
- * `GET /api/site/decisions` (Spec 2045): each running workspace's Decisions file, the shared
+ * `GET /api/machine/decisions` (Spec 2045): each running workspace's Decisions file, the shared
  * `MachineDecisionsReport`. A file that has not changed since the last read is only stat'ed.
  */
 async function handleMachineDecisions(res: http.ServerResponse): Promise<void> {
@@ -1770,7 +1803,7 @@ async function handleMachineDecisions(res: http.ServerResponse): Promise<void> {
 }
 
 /**
- * `GET /api/site/agents` (Spec 2045): every known workspace and each running one's agents, the
+ * `GET /api/machine/agents` (Spec 2045): every known workspace and each running one's agents, the
  * shared `MachineAgentsReport`. One build is shared across callers; the IDE's availability is read
  * per request, since through Codev Cloud it needs the server to answer (as `/api/status`'s does).
  */
@@ -1782,7 +1815,7 @@ async function handleMachineAgents(req: http.IncomingMessage, res: http.ServerRe
 }
 
 /**
- * `GET /api/site/usage` (Spec 2093): the machine's load over 24 h and the owner's usage, the shared
+ * `GET /api/machine/usage` (Spec 2093): the machine's load over 24 h and the owner's usage, the shared
  * `MachineUsageReport`. Serves at once what the readers last found; asking lets a quota reader whose
  * floor has passed start beside the answer (R7b), never on it.
  */
@@ -1792,14 +1825,14 @@ function handleMachineUsage(res: http.ServerResponse, ctx: RouteContext): void {
   res.end(JSON.stringify(report));
 }
 
-/** `GET /api/site-manager` (Spec 2041): the Machine Manager's state, the shared `MachineManagerState`. */
+/** `GET /api/machine-manager` (Spec 2041): the Machine Manager's state, the shared `MachineManagerState`. */
 function handleMachineManagerState(res: http.ServerResponse): void {
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(getMachineManagerStatus()));
 }
 
 /**
- * `POST /api/site-manager/<action>` (Spec 2041): start, stop or restart it. Serialised and
+ * `POST /api/machine-manager/<action>` (Spec 2041): start, stop or restart it. Serialised and
  * idempotent in `machine-manager.ts`; the answer is a `MachineManagerActionResponse`, 200 even when a
  * start failed, whose state then says `failed` and why.
  */

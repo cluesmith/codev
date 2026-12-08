@@ -94,10 +94,10 @@ describe('Spec 2041 — the pane route', () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2041-pane-route-'));
     const dist = path.join(root, 'dashboard-dist');
     fs.mkdirSync(path.join(dist, 'pane'), { recursive: true });
-    fs.writeFileSync(path.join(dist, 'pane', 'site-manager-pane.js'), SCRIPT);
-    fs.writeFileSync(path.join(dist, 'pane', 'site-manager-pane.css'), STYLES);
+    fs.writeFileSync(path.join(dist, 'pane', 'machine-manager-pane.js'), SCRIPT);
+    fs.writeFileSync(path.join(dist, 'pane', 'machine-manager-pane.css'), STYLES);
     // Files the route must never serve: one beside the pane's, one above it.
-    fs.writeFileSync(path.join(dist, 'pane', 'site-manager-pane.js.map'), SECRET);
+    fs.writeFileSync(path.join(dist, 'pane', 'machine-manager-pane.js.map'), SECRET);
     fs.writeFileSync(path.join(dist, 'secret.txt'), SECRET);
     fs.writeFileSync(path.join(root, 'secret.txt'), SECRET);
     built = await listen(contextFor(dist));
@@ -115,7 +115,7 @@ describe('Spec 2041 — the pane route', () => {
   });
 
   it('serves the script keyless, as JavaScript', async () => {
-    const answer = await send(built.port, 'GET', '/pane/site-manager-pane.js', false);
+    const answer = await send(built.port, 'GET', '/pane/machine-manager-pane.js', false);
     expect(answer.status).toBe(200);
     expect(answer.contentType).toBe('application/javascript');
     expect(answer.body).toBe(SCRIPT);
@@ -124,7 +124,7 @@ describe('Spec 2041 — the pane route', () => {
   });
 
   it('serves the stylesheet keyless, as CSS', async () => {
-    const answer = await send(built.port, 'GET', '/pane/site-manager-pane.css', false);
+    const answer = await send(built.port, 'GET', '/pane/machine-manager-pane.css', false);
     expect(answer.status).toBe(200);
     expect(answer.contentType).toBe('text/css');
     expect(answer.body).toBe(STYLES);
@@ -132,9 +132,9 @@ describe('Spec 2041 — the pane route', () => {
   });
 
   it.each([
-    ['another file beside them', '/pane/site-manager-pane.js.map'],
+    ['another file beside them', '/pane/machine-manager-pane.js.map'],
     ['the bare prefix', '/pane/'],
-    ['a path below a pane file', '/pane/site-manager-pane.js/x'],
+    ['a path below a pane file', '/pane/machine-manager-pane.js/x'],
     ['an encoded separator', '/pane/..%2fsecret.txt'],
   ])('refuses %s keyless, and with the key does not serve it', async (_label, rawPath) => {
     expect((await send(built.port, 'GET', rawPath, false)).status).toBe(401);
@@ -156,8 +156,8 @@ describe('Spec 2041 — the pane route', () => {
   });
 
   it.each(['POST', 'PUT', 'DELETE', 'HEAD'])('refuses %s: keyless as any keyed route, and 405 with the key', async (method) => {
-    expect((await send(built.port, method, '/pane/site-manager-pane.js', false)).status).toBe(401);
-    const keyed = await send(built.port, method, '/pane/site-manager-pane.js', true);
+    expect((await send(built.port, method, '/pane/machine-manager-pane.js', false)).status).toBe(401);
+    const keyed = await send(built.port, method, '/pane/machine-manager-pane.js', true);
     expect(keyed.status).toBe(405);
     expect(keyed.allow).toBe('GET');
   });
@@ -169,13 +169,13 @@ describe('Spec 2041 — the pane route', () => {
   });
 
   it('isPublicRoute lets through exactly the two names, by GET', () => {
-    expect([...PANE_FILES].sort()).toEqual(['site-manager-pane.css', 'site-manager-pane.js']);
-    expect(isPublicRoute('GET', '/pane/site-manager-pane.js')).toBe(true);
-    expect(isPublicRoute('GET', '/pane/site-manager-pane.css')).toBe(true);
-    expect(isPublicRoute('POST', '/pane/site-manager-pane.js')).toBe(false);
+    expect([...PANE_FILES].sort()).toEqual(['machine-manager-pane.css', 'machine-manager-pane.js']);
+    expect(isPublicRoute('GET', '/pane/machine-manager-pane.js')).toBe(true);
+    expect(isPublicRoute('GET', '/pane/machine-manager-pane.css')).toBe(true);
+    expect(isPublicRoute('POST', '/pane/machine-manager-pane.js')).toBe(false);
     expect(isPublicRoute('GET', '/pane/')).toBe(false);
     expect(isPublicRoute('GET', '/pane/index.html')).toBe(false);
-    expect(isPublicRoute('GET', '/pane/site-manager-pane.js.map')).toBe(false);
-    expect(isPublicRoute('GET', '/site-manager-pane.js')).toBe(false);
+    expect(isPublicRoute('GET', '/pane/machine-manager-pane.js.map')).toBe(false);
+    expect(isPublicRoute('GET', '/machine-manager-pane.js')).toBe(false);
   });
 });

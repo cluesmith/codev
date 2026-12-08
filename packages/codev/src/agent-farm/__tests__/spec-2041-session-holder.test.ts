@@ -3,7 +3,7 @@
  *
  * The Machine Manager resumes its conversation the way an architect does (#1224), but has no
  * workspace and no architect name. Its own superseded shellper is proven by
- * shellper-main.js + the session id + cwd equal to its home + `CODEV_SITE_MANAGER=1`, and is
+ * shellper-main.js + the session id + cwd equal to its home + `CODEV_MACHINE_MANAGER=1`, and is
  * reclaimed so the conversation resumes. Any other holder of its conversation id is foreign:
  * never touched, and a fresh conversation is started.
  */
@@ -41,23 +41,23 @@ function shellperCmdline(opts: { sessionId?: string; cwd: string; env: Record<st
 }
 
 const machineManagerShellper = (overrides: Partial<{ sessionId: string; cwd: string; flag: string }> = {}): string =>
-  shellperCmdline({ cwd: HOME, env: { CODEV_SITE_MANAGER: '1' }, ...overrides });
+  shellperCmdline({ cwd: HOME, env: { CODEV_MACHINE_MANAGER: '1' }, ...overrides });
 const architectShellper = (cwd = HOME): string =>
   shellperCmdline({ cwd, env: { CODEV_ARCHITECT_NAME: 'main' } });
 
 const identity = { machineManagerHome: HOME };
 
 describe('the Machine Manager shellper identity (Spec 2041)', () => {
-  it('is ours with the marker, CODEV_SITE_MANAGER=1 and cwd = its home', () => {
+  it('is ours with the marker, CODEV_MACHINE_MANAGER=1 and cwd = its home', () => {
     expect(isOwnMachineManagerShellper(machineManagerShellper(), identity)).toBe(true);
     expect(isOwnShellper(machineManagerShellper(), identity)).toBe(true);
   });
 
   it('is not ours with another cwd, another value, no variable, or no shellper marker', () => {
     expect(isOwnMachineManagerShellper(machineManagerShellper({ cwd: WS }), identity)).toBe(false);
-    expect(isOwnMachineManagerShellper(shellperCmdline({ cwd: HOME, env: { CODEV_SITE_MANAGER: 'yes' } }), identity)).toBe(false);
+    expect(isOwnMachineManagerShellper(shellperCmdline({ cwd: HOME, env: { CODEV_MACHINE_MANAGER: 'yes' } }), identity)).toBe(false);
     expect(isOwnMachineManagerShellper(shellperCmdline({ cwd: HOME, env: {} }), identity)).toBe(false);
-    expect(isOwnMachineManagerShellper(`/usr/bin/claude --resume ${SID} {"CODEV_SITE_MANAGER":"1","cwd":"${HOME}"}`, identity)).toBe(false);
+    expect(isOwnMachineManagerShellper(`/usr/bin/claude --resume ${SID} {"CODEV_MACHINE_MANAGER":"1","cwd":"${HOME}"}`, identity)).toBe(false);
   });
 
   it('an architect shellper is never the Machine Manager, and the Machine Manager never an architect', () => {

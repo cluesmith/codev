@@ -80,8 +80,8 @@ export default defineConfig({
         // The key is the one in the Tower's own state directory, never an override from the caller.
         CODEV_TOWER_KEY: '',
         // The Machine Manager runs, as the stub: whatever the caller's environment says.
-        CODEV_TOWER_SITE_MANAGER: '',
-        CODEV_TOWER_SITE_MANAGER_COMMAND: `${process.execPath} ${STUB}`,
+        CODEV_TOWER_MACHINE_MANAGER: '',
+        CODEV_TOWER_MACHINE_MANAGER_COMMAND: `${process.execPath} ${STUB}`,
         TOWER_ARCHITECT_CMD: `${process.execPath} ${ARCHITECT_STUB}`,
         // Spec 2093 (R11): no real credential, endpoint or agy for the Overview's figures.
         ...emptyUsageHome(path.join(dirs.home, 'empty-usage-home')),
@@ -98,9 +98,9 @@ export default defineConfig({
         HOME: off.dirs.home,
         CODEV_TOWER_KEY: '',
         // Off by the machine config in its home, so a person's Start can override it.
-        CODEV_TOWER_SITE_MANAGER: '',
-        CODEV_TOWER_SITE_MANAGER_COMMAND: off.command,
-        CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS: String(OFF_TOWER_GRACE_MS),
+        CODEV_TOWER_MACHINE_MANAGER: '',
+        CODEV_TOWER_MACHINE_MANAGER_COMMAND: off.command,
+        CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS: String(OFF_TOWER_GRACE_MS),
         TOWER_ARCHITECT_CMD: `${process.execPath} ${ARCHITECT_STUB}`,
         ...emptyUsageHome(path.join(off.dirs.home, 'empty-usage-home')),
       },

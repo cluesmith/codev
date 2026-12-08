@@ -65,7 +65,7 @@ function workspaceHeader(workspace: AddressBookWorkspace, nameWidth: number): st
  * send to says so after it.
  */
 export function formatAddressBook(book: AddressBookResponse): string[] {
-  const machine = book.siteManager === undefined ? [] : machineManagerLines(book.siteManager);
+  const machine = book.machineManager === undefined ? [] : machineManagerLines(book.machineManager);
   if (book.workspaces.length === 0) return ['No workspaces are registered with this Tower.', ...machine];
 
   const nameWidth = Math.max(...book.workspaces.map((w) => workspaceLabel(w).length));

@@ -101,13 +101,13 @@ beforeEach(() => {
   });
   savedEnv = {
     HOME: process.env.HOME,
-    CODEV_TOWER_SITE_MANAGER: process.env.CODEV_TOWER_SITE_MANAGER,
-    CODEV_TOWER_SITE_MANAGER_COMMAND: process.env.CODEV_TOWER_SITE_MANAGER_COMMAND,
+    CODEV_TOWER_MACHINE_MANAGER: process.env.CODEV_TOWER_MACHINE_MANAGER,
+    CODEV_TOWER_MACHINE_MANAGER_COMMAND: process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND,
   };
   process.env.HOME = path.join(root, 'home');
-  delete process.env.CODEV_TOWER_SITE_MANAGER;
+  delete process.env.CODEV_TOWER_MACHINE_MANAGER;
   // An absolute command that exists, so the PATH check passes; nothing is ever run.
-  process.env.CODEV_TOWER_SITE_MANAGER_COMMAND = process.execPath;
+  process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND = process.execPath;
   log.mockClear();
   initMachineManager({ log, shellperManager: shellper as never, agentFarmDir: path.join(root, 'agent-farm') });
 });

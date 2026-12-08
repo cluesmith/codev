@@ -46,7 +46,7 @@ function machine(extra: Partial<MachineStatus> = {}): MachineStatus {
     workspaces: [],
     codevVersion: '3.3.8',
     harnesses: [harness('claude', true, true), harness('codex', true, true), harness('opencode', false, null)],
-    siteManager: { state: 'running' } as MachineStatus['siteManager'],
+    machineManager: { state: 'running' } as MachineStatus['machineManager'],
     ...extra,
   };
 }

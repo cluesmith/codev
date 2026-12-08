@@ -1,7 +1,7 @@
 /**
  * The Machine Manager's identity variable (Spec 2041).
  *
- * Tower sets `CODEV_SITE_MANAGER=1` in the Machine Manager's terminal and in no other, and
+ * Tower sets `CODEV_MACHINE_MANAGER=1` in the Machine Manager's terminal and in no other, and
  * clears `CODEV_ARCHITECT_NAME` there, as it sets `CODEV_ARCHITECT_NAME` in an architect's.
  * The trust model is the architect's (#1214): the variable is what Tower put in the
  * terminal it started. Reading it never guesses: absent means "not the Machine Manager", and a
@@ -9,7 +9,7 @@
  */
 
 /** The variable Tower injects into the Machine Manager's terminal, and only there. */
-export const MACHINE_MANAGER_ENV = 'CODEV_SITE_MANAGER';
+export const MACHINE_MANAGER_ENV = 'CODEV_MACHINE_MANAGER';
 
 /** The one value Tower writes to it. */
 export const MACHINE_MANAGER_ENV_VALUE = '1';

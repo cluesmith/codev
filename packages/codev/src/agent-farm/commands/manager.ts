@@ -61,7 +61,10 @@ export function renderMachineManagerUnderTower(sm: MachineManagerState): void {
 /** Why Tower could not be asked, worded for a person. */
 function towerFailure(result: { error: string; unknownRoute?: true; unanswered?: true }): Error {
   if (result.unknownRoute) {
-    return new Error('this Tower has no Machine Manager: it runs an older Codev; the Machine Manager starts once Tower runs this version');
+    return new Error(
+      'this Tower is older: its Codev has no /api/machine-manager (4.0.0 named it /api/site-manager; ' +
+        'earlier versions have no Machine Manager). Update it, then restart Tower',
+    );
   }
   if (result.unanswered) {
     return new Error(`Tower did not answer (${result.error}); is it running? Start it with \`afx tower start\``);
@@ -72,7 +75,7 @@ function towerFailure(result: { error: string; unknownRoute?: true; unanswered?:
 async function readState(options: ManagerOptions): Promise<MachineManagerState> {
   const result = await getTowerClient(options.port).getMachineManager();
   if (!result.ok) throw towerFailure(result);
-  return result.siteManager;
+  return result.machineManager;
 }
 
 /** `afx manager status [--json]`. */
@@ -98,7 +101,7 @@ export async function managerStatus(options: ManagerOptions & { json?: boolean }
 export async function managerControl(action: MachineManagerAction, options: ManagerOptions = {}): Promise<void> {
   const result = await getTowerClient(options.port).machineManagerAction(action);
   if (!result.ok) throw towerFailure(result);
-  const { changed, siteManager: sm } = result.result;
+  const { changed, machineManager: sm } = result.result;
   const live = isLiveState(sm.state);
   const described = describeMachineManagerState(sm);
 
@@ -163,7 +166,7 @@ export async function managerAttach(options: ManagerOptions = {}): Promise<void>
   let terminalId: string;
   let row: AttachableSessionRow | undefined;
   if (result.ok) {
-    const sm = result.siteManager;
+    const sm = result.machineManager;
     if (!sm.terminalId) {
       throw new Error(
         `the Machine Manager has no terminal: it is ${describeMachineManagerState(sm)}${sm.reason ? ` (${sm.reason})` : ''}; ` +

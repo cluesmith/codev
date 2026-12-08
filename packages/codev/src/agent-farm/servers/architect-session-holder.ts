@@ -20,7 +20,7 @@
  *
  * Spec 2041: the Machine Manager resumes the same way and has no workspace or
  * architect name, so its identity is machine scope: shellper-main.js + matching
- * session id + cwd equal to its home + its identity variable `CODEV_SITE_MANAGER`.
+ * session id + cwd equal to its home + its identity variable `CODEV_MACHINE_MANAGER`.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -114,7 +114,7 @@ export function isOwnArchitectShellper(cmdline: string, identity: ArchitectIdent
 
 /**
  * Spec 2041: true when `cmdline` is one of OUR OWN shellpers for the Machine Manager: a
- * `shellper-main.js` whose JSON config carries `CODEV_SITE_MANAGER=1` and a cwd equal to its
+ * `shellper-main.js` whose JSON config carries `CODEV_MACHINE_MANAGER=1` and a cwd equal to its
  * home. The same airtight gate as for architects: anything not positively confirmed is false.
  */
 export function isOwnMachineManagerShellper(cmdline: string, identity: MachineManagerHolderIdentity): boolean {

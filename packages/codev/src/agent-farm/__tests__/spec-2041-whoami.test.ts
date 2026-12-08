@@ -30,7 +30,7 @@ describe('Spec 2041 — afx whoami for the Machine Manager', () => {
   let workspacePath: string;
   let worktreePath: string;
   const origCwd = process.cwd();
-  const saved = { architect: process.env.CODEV_ARCHITECT_NAME, siteManager: process.env[MACHINE_MANAGER_ENV] };
+  const saved = { architect: process.env.CODEV_ARCHITECT_NAME, machineManager: process.env[MACHINE_MANAGER_ENV] };
 
   function seedBuilder(id: string): void {
     const db = new Database(dbState.globalDbPath);
@@ -60,7 +60,7 @@ describe('Spec 2041 — afx whoami for the Machine Manager', () => {
 
   afterEach(() => {
     process.chdir(origCwd);
-    for (const [name, value] of [['CODEV_ARCHITECT_NAME', saved.architect], [MACHINE_MANAGER_ENV, saved.siteManager]] as const) {
+    for (const [name, value] of [['CODEV_ARCHITECT_NAME', saved.architect], [MACHINE_MANAGER_ENV, saved.machineManager]] as const) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
@@ -75,9 +75,9 @@ describe('Spec 2041 — afx whoami for the Machine Manager', () => {
       ['neither: today\'s refusal', {}, /CODEV_ARCHITECT_NAME is not set/],
       ['the architect\'s only: the architect', { CODEV_ARCHITECT_NAME: 'review' }, 'architect'],
       ['the Machine Manager\'s only: the Machine Manager', { [MACHINE_MANAGER_ENV]: '1' }, 'site-manager'],
-      ['both: an error, never a guess', { [MACHINE_MANAGER_ENV]: '1', CODEV_ARCHITECT_NAME: 'review' }, /both CODEV_SITE_MANAGER and CODEV_ARCHITECT_NAME \('review'\)/],
-      ['the Machine Manager\'s set to another value: an error naming it', { [MACHINE_MANAGER_ENV]: 'yes' }, /CODEV_SITE_MANAGER is 'yes'/],
-      ['another value beside the architect\'s: still that error', { [MACHINE_MANAGER_ENV]: '0', CODEV_ARCHITECT_NAME: 'review' }, /CODEV_SITE_MANAGER is '0'/],
+      ['both: an error, never a guess', { [MACHINE_MANAGER_ENV]: '1', CODEV_ARCHITECT_NAME: 'review' }, /both CODEV_MACHINE_MANAGER and CODEV_ARCHITECT_NAME \('review'\)/],
+      ['the Machine Manager\'s set to another value: an error naming it', { [MACHINE_MANAGER_ENV]: 'yes' }, /CODEV_MACHINE_MANAGER is 'yes'/],
+      ['another value beside the architect\'s: still that error', { [MACHINE_MANAGER_ENV]: '0', CODEV_ARCHITECT_NAME: 'review' }, /CODEV_MACHINE_MANAGER is '0'/],
       ['the Machine Manager\'s empty: absent, so the architect', { [MACHINE_MANAGER_ENV]: '  ', CODEV_ARCHITECT_NAME: 'review' }, 'architect'],
     ];
 
@@ -115,7 +115,7 @@ describe('Spec 2041 — afx whoami for the Machine Manager', () => {
   it('both variables set is refused before the worktree is asked', () => {
     seedBuilder('builder-spir-42');
     process.chdir(worktreePath);
-    expect(() => resolveIdentity({ [MACHINE_MANAGER_ENV]: '1', CODEV_ARCHITECT_NAME: 'main' })).toThrow(/both CODEV_SITE_MANAGER/);
+    expect(() => resolveIdentity({ [MACHINE_MANAGER_ENV]: '1', CODEV_ARCHITECT_NAME: 'main' })).toThrow(/both CODEV_MACHINE_MANAGER/);
   });
 
   it('prints no workspace line, and type, name and address', () => {
@@ -155,7 +155,7 @@ describe('Spec 2041 — afx whoami for the Machine Manager', () => {
       const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
       await whoami({ json: true });
       expect(process.exitCode).toBe(1);
-      expect(JSON.parse(out()).error).toMatch(/both CODEV_SITE_MANAGER and CODEV_ARCHITECT_NAME/);
+      expect(JSON.parse(out()).error).toMatch(/both CODEV_MACHINE_MANAGER and CODEV_ARCHITECT_NAME/);
       expect(err).toHaveBeenCalledWith(expect.stringMatching(/Refusing to guess/));
     });
   });

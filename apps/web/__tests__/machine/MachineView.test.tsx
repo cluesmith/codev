@@ -93,7 +93,7 @@ function machineStatus(): MachineStatus {
     workspaces: [],
     codevVersion: '3.3.8',
     harnesses: [{ name: 'claude', installed: true, signedIn: true, plan: 'max', reason: null }],
-    siteManager: null,
+    machineManager: null,
   } as unknown as MachineStatus;
 }
 
@@ -452,7 +452,7 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     expect(within(panels.workspaces).getByRole('treegrid')).toBeInTheDocument();
   });
 
-  it("a reading that is not /api/site's contract shows as a failed read, keeping the last good one", () => {
+  it("a reading that is not /api/machine's contract shows as a failed read, keeping the last good one", () => {
     const reads = fakeReads({ agents: { data: agentsReport([workspace('alpha')]), readAt: NOW, failure: null } });
     const input = createMachineInputStore();
     input.update({ reading: { machine: machineStatus(), readAt: new Date(NOW).toISOString() } });
@@ -740,7 +740,7 @@ describe('Spec 2045 Phase 6: codevMachineManagerPane.site', () => {
 
   beforeEach(() => {
     fetchMock = vi.fn(async (url: string) => {
-      if (url.endsWith('api/site/agents')) {
+      if (url.endsWith('api/machine/agents')) {
         return new Response(JSON.stringify(agentsReport([workspace('alpha')])), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       return new Response('{}', { status: 500 });
@@ -766,7 +766,7 @@ describe('Spec 2045 Phase 6: codevMachineManagerPane.site', () => {
     expect(() => api.machine.mount(panels, hostDouble())).toThrow(/already mounted/);
     await waitFor(() => expect(within(panels.workspaces).getByRole('treegrid', { name: 'Workspaces' })).toBeInTheDocument());
     expect(within(panels.overview).getByRole('heading', { name: 'Workspaces · 1 running' })).toBeInTheDocument();
-    expect(fetchMock.mock.calls.map(([url]) => url)).toContain('./api/site/agents');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toContain('./api/machine/agents');
   });
 
   it('refuses an update it does not understand, and takes a nudge before mounting', () => {

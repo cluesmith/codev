@@ -1,7 +1,7 @@
 /**
  * Spec 2093: made-up machine figures for the Machine Manager suites' screenshots, which may show no
  * real figure of the machine they run on: a load and memory history (the usage read's `load`) and a
- * disk (`/api/site`'s volumes).
+ * disk (`/api/machine`'s volumes).
  */
 
 import type { Route } from '@playwright/test';
@@ -34,7 +34,7 @@ export function madeUpLoad(now: number): MachineUsageReport['load'] {
   };
 }
 
-/** `/api/site` as the Tower answers it, with a made-up disk. */
+/** `/api/machine` as the Tower answers it, with a made-up disk. */
 export async function madeUpMachine(route: Route): Promise<void> {
   const response = await route.fetch();
   const machine = await response.json() as MachineStatus;

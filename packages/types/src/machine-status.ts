@@ -1,6 +1,6 @@
 /**
- * Machine status (Spec 2041): how the machine stands, in one answer. `GET /api/site` serves it,
- * `afx site [--json]` prints it, and the landing page's Machine tab shows it. It reports numbers,
+ * Machine status (Spec 2041): how the machine stands, in one answer. `GET /api/machine` serves it,
+ * `afx machine [--json]` prints it, and the landing page's Machine tab shows it. It reports numbers,
  * not verdicts: judging "short of disk" is the Machine Manager's job.
  *
  * Sizes are bytes. A figure that cannot be read is `null` with its reason beside it, never zero
@@ -28,8 +28,8 @@ export interface MachineStatus {
   codevVersion: string;
   /** Each harness the Machine Manager may run, from `codev doctor`'s checks, refreshed in the background. */
   harnesses: MachineHarness[];
-  /** The Machine Manager's state, as `GET /api/site-manager` gives it. */
-  siteManager: MachineManagerState;
+  /** The Machine Manager's state, as `GET /api/machine-manager` gives it. */
+  machineManager: MachineManagerState;
 }
 
 export interface MachineLoad {

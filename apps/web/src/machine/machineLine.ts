@@ -1,6 +1,6 @@
 /**
- * Spec 2045 (R1): the Overview's one machine line, from what the page already reads: `/api/site`
- * (what `afx site` reads), Codev Cloud's status as the page header reads it, and the Peers panel's
+ * Spec 2045 (R1): the Overview's one machine line, from what the page already reads: `/api/machine`
+ * (what `afx machine` reads), Codev Cloud's status as the page header reads it, and the Peers panel's
  * own warnings (R14). Pure: no React, no DOM. Spec 2093: the load and memory are charted above it
  * (R6, `machineCharts.ts`, with the same thresholds), and the harnesses have a block of their own
  * (R7, `harnesses.ts`), so the line carries neither.
@@ -48,7 +48,7 @@ export interface MachinePeerWarnings {
 }
 
 export interface MachineLineInput {
-  /** The last good `/api/site` reading and when it was taken (ISO 8601); null before the first. */
+  /** The last good `/api/machine` reading and when it was taken (ISO 8601); null before the first. */
   reading: { machine: MachineStatus; readAt: string } | null;
   /** Why the latest read failed; null when it succeeded. */
   error: string | null;

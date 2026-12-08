@@ -390,7 +390,7 @@ with an explanation when identity cannot be determined — it never guesses and
 never defaults to `main` (issue #1094). Builders also get an `architect:`
 field naming their spawning architect when recorded. Works without Tower.
 
-In the Machine Manager's terminal (Tower sets `CODEV_SITE_MANAGER=1` there and nowhere else) it
+In the Machine Manager's terminal (Tower sets `CODEV_MACHINE_MANAGER=1` there and nowhere else) it
 reports type `site-manager`, name and address `manager`, with no workspace.
 
 The last line, `address:`, is this terminal's own address as another workspace on this Tower
@@ -398,11 +398,11 @@ types it (`codev:architect:review`, `codev:builder-spir-42`); `address` in `--js
 none it reads `address: none (<why, with the remedy>)` (`addressUnavailable` in `--json`): identity
 and exit code are unaffected.
 
-## afx site
+## afx machine
 
 ```bash
-afx site                        # How this machine stands, in one call
-afx site --json                 # The same figures as JSON (GET /api/site)
+afx machine                        # How this machine stands, in one call
+afx machine --json                 # The same figures as JSON (GET /api/machine)
 ```
 
 Load averages and CPUs; memory available to new work (on macOS from the kernel's memory-status

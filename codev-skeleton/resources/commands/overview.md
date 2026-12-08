@@ -64,7 +64,7 @@ See [codev.md](codev.md) for full documentation.
 | `afx workspace remove` | Remove a stopped workspace's directory and Tower's records of it (dry run unless `--yes`) |
 | `afx spawn` | Spawn a new builder (`--max-load <n>` refuses with exit 75 while the machine is loaded) |
 | `afx status` | Show status of all agents |
-| `afx site` | How the machine stands: load, memory, disk, workspaces, harnesses |
+| `afx machine` | How the machine stands: load, memory, disk, workspaces, harnesses |
 | `afx manager` | The Machine Manager, the machine's own agent: status, attach, start, stop, restart |
 | `afx cleanup` | Remove a finished builder's worktree and local branch, or keep them and name every reason |
 | `afx hold` / `afx unhold` | Record, or lift, that a builder worktree is in use, so cleanup keeps it |

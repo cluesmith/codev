@@ -4,8 +4,8 @@
  * Answers "who am I, from Tower/global.db's perspective?" for any terminal:
  * builders resolve from their worktree cwd against global.db, architects from
  * the Tower-injected CODEV_ARCHITECT_NAME env var, and the Machine Manager (Spec
- * 2041) from the Tower-injected CODEV_SITE_MANAGER. Identity precedence is
- * fixed by the spec: builder-worktree cwd match → CODEV_SITE_MANAGER →
+ * 2041) from the Tower-injected CODEV_MACHINE_MANAGER. Identity precedence is
+ * fixed by the spec: builder-worktree cwd match → CODEV_MACHINE_MANAGER →
  * CODEV_ARCHITECT_NAME → unknown (exit non-zero). There is deliberately NO
  * implicit fallback to 'main' — an unverified identity misroutes downstream
  * consumers (issue #1094), so unknown must fail loud. For the same reason the
@@ -196,16 +196,16 @@ export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIde
   // 0. The two Tower-injected identity variables (Spec 2041). Tower sets one or the other
   //    in a terminal, never both, and the Machine Manager's only to `1`. Anything else is an
   //    identity no precedence may settle, so it is refused before anything is asked.
-  const siteManager = readMachineManagerFlag(env);
+  const machineManager = readMachineManagerFlag(env);
   const architectName = env.CODEV_ARCHITECT_NAME?.trim();
-  if (siteManager.state === 'invalid') {
+  if (machineManager.state === 'invalid') {
     throw new WhoamiError(
-      `Cannot determine agent identity: ${MACHINE_MANAGER_ENV} is '${siteManager.value}', and Tower only ever ` +
+      `Cannot determine agent identity: ${MACHINE_MANAGER_ENV} is '${machineManager.value}', and Tower only ever ` +
         `sets it to '${MACHINE_MANAGER_ENV_VALUE}'. Refusing to guess (issue #1094).`,
       'invalid',
     );
   }
-  if (siteManager.state === 'set' && architectName) {
+  if (machineManager.state === 'set' && architectName) {
     throw new WhoamiError(
       `Cannot determine agent identity: both ${MACHINE_MANAGER_ENV} and CODEV_ARCHITECT_NAME ('${architectName}') ` +
         'are set, and Tower sets only one of them in a terminal. Refusing to guess (issue #1094) — ' +
@@ -241,7 +241,7 @@ export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIde
     }
 
     // 2. Tower-injected Machine Manager env var (Spec 2041): no workspace, whatever the cwd.
-    if (siteManager.state === 'set') {
+    if (machineManager.state === 'set') {
       return { type: 'site-manager', name: MACHINE_MANAGER_ADDRESS, address: MACHINE_MANAGER_ADDRESS };
     }
 

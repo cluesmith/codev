@@ -1,6 +1,6 @@
 /**
  * Spec 2045 Phase 8: what the Tower page hands the Machine view (`codevMachineManagerPane.site.update`).
- * A machine reading that is not `/api/site`'s contract is taken as a failed read: the last good
+ * A machine reading that is not `/api/machine`'s contract is taken as a failed read: the last good
  * reading stays and the machine line says why the latest failed, so a bad answer cannot throw
  * inside the view (the phase 5 review's carry-forward).
  */
@@ -19,7 +19,7 @@ function machine(): MachineStatus {
     workspaces: [],
     codevVersion: '3.3.8',
     harnesses: [{ name: 'claude', installed: true, signedIn: true, reason: null }],
-    siteManager: null,
+    machineManager: null,
   } as unknown as MachineStatus;
 }
 

@@ -1,6 +1,6 @@
 /**
  * Spec 2045 (R13a), Spec 2093: whether an answer from Tower's machine reads, or the machine reading the
- * page hands the view (`GET /api/site`), is the contract the Machine view's models rely on, down to each
+ * page hands the view (`GET /api/machine`), is the contract the Machine view's models rely on, down to each
  * row. An answer that is not is a failed read ("not in the expected form"), shown as any failed read
  * is; it never reaches a model, so a bad entry cannot throw inside the view. Every field a model
  * reads is checked, and nothing it does not.

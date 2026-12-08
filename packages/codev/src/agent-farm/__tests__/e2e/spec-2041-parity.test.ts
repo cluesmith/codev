@@ -216,7 +216,7 @@ for (const via of VIAS) {
       // Spec 2045 R15: an overview-changed event (every agent's state change) refreshes the Machine
       // view, and shows neither a toast nor a notification.
       const quiet = `parity-quiet-${Date.now()}`;
-      const agentsReads = () => requests.filter((url) => new URL(url).pathname.endsWith('/api/site/agents')).length;
+      const agentsReads = () => requests.filter((url) => new URL(url).pathname.endsWith('/api/machine/agents')).length;
       const readsBefore = agentsReads();
       const changed = await keyedJson<{ success: boolean }>(page, './api/notify', { type: 'overview-changed', title: 'Overview changed', body: quiet });
       expect(changed.json.success).toBe(true);

@@ -137,7 +137,7 @@ async function startTower(opts: { port: number; tower: string; dbName: string; s
       AF_TEST_DB: opts.dbName,
       SHELLPER_SOCKET_DIR: opts.socketDir,
       // Spec 2041: a test Tower never starts a real-harness Machine Manager.
-      CODEV_TOWER_SITE_MANAGER: 'off',
+      CODEV_TOWER_MACHINE_MANAGER: 'off',
     },
   });
   const collect = (d: Buffer): void => {

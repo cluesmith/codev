@@ -5,15 +5,15 @@
  * Manager.
  *
  * The page is a fixture on the Tower's own origin (Playwright answers its URL), under the CSP
- * Codev Cloud's proxy sends, minus nothing the spec allows. It loads `pane/site-manager-pane.css`
- * and `pane/site-manager-pane.js` from Tower by relative URL, mounts the pane, and hands it
- * `/api/status`'s `siteManager` on a poll, as the landing page will. It proves that:
+ * Codev Cloud's proxy sends, minus nothing the spec allows. It loads `pane/machine-manager-pane.css`
+ * and `pane/machine-manager-pane.js` from Tower by relative URL, mounts the pane, and hands it
+ * `/api/status`'s `machineManager` on a poll, as the landing page will. It proves that:
  *
  * - the bundle adds exactly one global, `codevMachineManagerPane`, and runs with no CSP violation
  *   (no `eval`, no `new Function`, same-origin socket);
  * - the pane shows the Machine Manager's state, and its terminal connects to the stub's terminal,
  *   by a socket path built from the page's directory (not appended to the fixture's file name);
- * - Start works through `/api/site-manager/*`, and the terminal follows the new session. Spec 2045
+ * - Start works through `/api/machine-manager/*`, and the terminal follows the new session. Spec 2045
  *   (R16) took Stop and Restart off the pane: it offers Start only while the Machine Manager is not
  *   running, so the test stops it through the route, as `afx manager stop` does;
  * - the built pane is exactly its two files, and a static scan of them, as Tower serves them,
@@ -29,7 +29,7 @@ import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { CLOUD_CSP, DATA_FONT_PATTERNS } from './prefix-stand-in.js';
 
-const FIXTURE = 'site-manager-pane-fixture.html';
+const FIXTURE = 'machine-manager-pane-fixture.html';
 
 const FIXTURE_HTML = `<!doctype html>
 <html>
@@ -43,11 +43,11 @@ const FIXTURE_HTML = `<!doctype html>
   });
   window.__globalsBefore = Object.getOwnPropertyNames(window);
 </script>
-<link rel="stylesheet" href="pane/site-manager-pane.css">
+<link rel="stylesheet" href="pane/machine-manager-pane.css">
 </head>
 <body style="margin:0">
 <div id="pane" style="width:960px;height:640px"></div>
-<script src="pane/site-manager-pane.js"></script>
+<script src="pane/machine-manager-pane.js"></script>
 <script>
   window.__globalsAdded = Object.getOwnPropertyNames(window)
     .filter((name) => name !== '__globalsBefore' && !window.__globalsBefore.includes(name));
@@ -57,7 +57,7 @@ const FIXTURE_HTML = `<!doctype html>
     const pane = window.codevMachineManagerPane;
     const poll = async () => {
       const response = await fetch('./api/status', { headers: { 'codev-tower-key': localStorage.getItem('codev-tower-key') } });
-      if (response.ok) pane.update((await response.json()).siteManager);
+      if (response.ok) pane.update((await response.json()).machineManager);
     };
     pane.mount(document.getElementById('pane'));
     void poll();
@@ -101,7 +101,7 @@ async function openFixture(page: Page): Promise<Observed> {
 /** The Machine Manager's terminal id, read in the page with the page's key. */
 async function machineManagerTerminalId(page: Page): Promise<string | null> {
   return page.evaluate(async () => {
-    const response = await fetch('./api/site-manager', { headers: { 'codev-tower-key': localStorage.getItem('codev-tower-key') ?? '' } });
+    const response = await fetch('./api/machine-manager', { headers: { 'codev-tower-key': localStorage.getItem('codev-tower-key') ?? '' } });
     return ((await response.json()) as { terminalId: string | null }).terminalId;
   });
 }
@@ -111,11 +111,11 @@ const PANE_DIST = path.resolve(import.meta.dirname, '../../../../dashboard-dist/
 
 test.describe('Spec 2041 — the Machine Manager pane on a bare page', () => {
   test('the built pane is exactly two files, with no eval, no Function constructor and no data: fonts', async ({ request }) => {
-    expect(fs.readdirSync(PANE_DIST).sort()).toEqual(['site-manager-pane.css', 'site-manager-pane.js']);
+    expect(fs.readdirSync(PANE_DIST).sort()).toEqual(['machine-manager-pane.css', 'machine-manager-pane.js']);
 
     // Keyless, as the page's <script> and <link> tags ask for them.
-    const script = await request.get('/pane/site-manager-pane.js');
-    const styles = await request.get('/pane/site-manager-pane.css');
+    const script = await request.get('/pane/machine-manager-pane.js');
+    const styles = await request.get('/pane/machine-manager-pane.css');
     expect(script.status()).toBe(200);
     expect(styles.status()).toBe(200);
     const js = await script.text();
@@ -159,7 +159,7 @@ test.describe('Spec 2041 — the Machine Manager pane on a bare page', () => {
 
     // Stopped through the route: the pane says so, offers Start, and has no terminal.
     const stopped = await page.evaluate(async () => {
-      const response = await fetch('./api/site-manager/stop', { method: 'POST', headers: { 'codev-tower-key': localStorage.getItem('codev-tower-key') ?? '' } });
+      const response = await fetch('./api/machine-manager/stop', { method: 'POST', headers: { 'codev-tower-key': localStorage.getItem('codev-tower-key') ?? '' } });
       return response.status;
     });
     expect(stopped).toBe(200);

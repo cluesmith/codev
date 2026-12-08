@@ -1,6 +1,6 @@
 /**
  * The Machine Manager's state (Spec 2041): the one contract the CLI (`afx manager status --json`,
- * `afx status`), Tower's routes (`GET /api/site-manager`, `/api/status`'s `siteManager`) and the
+ * `afx status`), Tower's routes (`GET /api/machine-manager`, `/api/status`'s `machineManager`) and the
  * landing page read. Every field is always present, so a reader never has to tell "absent"
  * from "unknown".
  */
@@ -49,11 +49,11 @@ export interface MachineManagerState {
   terminalId: string | null;
 }
 
-/** The controls `POST /api/site-manager/<action>` accepts. */
+/** The controls `POST /api/machine-manager/<action>` accepts. */
 export type MachineManagerAction = 'start' | 'stop' | 'restart';
 
 /**
- * The 200 response of `POST /api/site-manager/<action>`. An action that finds nothing to do
+ * The 200 response of `POST /api/machine-manager/<action>`. An action that finds nothing to do
  * (start on a live Machine Manager, stop on one that is not live) succeeds with `changed: false`
  * and the current state. A start that fails is still answered 200, with `state: 'failed'` and
  * its reason: the caller reads the state.
@@ -61,8 +61,8 @@ export type MachineManagerAction = 'start' | 'stop' | 'restart';
 export interface MachineManagerActionResponse {
   action: MachineManagerAction;
   changed: boolean;
-  siteManager: MachineManagerState;
+  machineManager: MachineManagerState;
 }
 
 /** The SSE notification type Tower broadcasts once per launch when it is not ready. */
-export const MACHINE_MANAGER_NOT_READY_EVENT = 'site-manager-not-ready';
+export const MACHINE_MANAGER_NOT_READY_EVENT = 'machine-manager-not-ready';

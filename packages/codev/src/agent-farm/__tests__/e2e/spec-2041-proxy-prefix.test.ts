@@ -154,7 +154,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     expect(requests.filter((url) => !underPrefix(url))).toEqual([]);
     expect(sockets.urls.filter((url) => !underPrefix(url))).toEqual([]);
     const asked = new Set(requests.map((url) => new URL(url).pathname.slice(new URL(STAND_IN.base).pathname.length)));
-    for (const route of ['', 'index.html', 'pane/site-manager-pane.js', 'pane/site-manager-pane.css', 'api/status', 'api/events', 'api/site', 'api/site/agents', 'api/site/decisions', 'api/peer/panel', 'api/tunnel/status']) {
+    for (const route of ['', 'index.html', 'pane/machine-manager-pane.js', 'pane/machine-manager-pane.css', 'api/status', 'api/events', 'api/machine', 'api/machine/agents', 'api/machine/decisions', 'api/peer/panel', 'api/tunnel/status']) {
       expect(asked, route).toContain(route);
     }
 
@@ -186,7 +186,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     expect(await machineManagerAction(page, 'stop')).toBe(200);
     await expect(paneStatus(page)).toHaveText(/^Stopped/, { timeout: 15_000 });
     const [start] = await Promise.all([
-      page.waitForRequest((r) => r.url() === `${STAND_IN.base}api/site-manager/start` && r.method() === 'POST'),
+      page.waitForRequest((r) => r.url() === `${STAND_IN.base}api/machine-manager/start` && r.method() === 'POST'),
       pane.getByRole('button', { name: 'Start', exact: true }).click(),
     ]);
     expect((await start.response())!.status()).toBe(200);
@@ -241,8 +241,8 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
 
   test("test 26: the pane's bundle and the page, as the proxy serves them, hold no eval, no Function constructor and no data: font", async ({ request }) => {
     const page = await request.get(STAND_IN.base);
-    const script = await request.get(`${STAND_IN.base}pane/site-manager-pane.js`);
-    const styles = await request.get(`${STAND_IN.base}pane/site-manager-pane.css`);
+    const script = await request.get(`${STAND_IN.base}pane/machine-manager-pane.js`);
+    const styles = await request.get(`${STAND_IN.base}pane/machine-manager-pane.css`);
     for (const answer of [page, script, styles]) {
       expect(answer.status()).toBe(200);
       // The browser checks above ran under the cloud's policy.

@@ -6,8 +6,8 @@ import react from '@vitejs/plugin-react';
  * The dashboard's build empties `dist`; this one adds `dist/pane/` to it, and `copy-dashboard`
  * carries both into the codev package. It emits exactly two files under stable names, which
  * Tower's landing page loads by relative URL and Tower's `/pane/` route serves:
- * `site-manager-pane.js` (one self-contained script, no code splitting) and
- * `site-manager-pane.css`. No `eval`, `new Function` or `data:` fonts, for Codev Cloud's CSP.
+ * `machine-manager-pane.js` (one self-contained script, no code splitting) and
+ * `machine-manager-pane.css`. No `eval`, `new Function` or `data:` fonts, for Codev Cloud's CSP.
  */
 export default defineConfig({
   plugins: [react()],
@@ -28,8 +28,8 @@ export default defineConfig({
       // Vite requires a name for an IIFE. The entry exports nothing, so the IIFE assigns
       // nothing to it: the pane's one global is `window.codevMachineManagerPane`.
       name: 'codevMachineManagerPaneBundle',
-      fileName: () => 'site-manager-pane.js',
-      cssFileName: 'site-manager-pane',
+      fileName: () => 'machine-manager-pane.js',
+      cssFileName: 'machine-manager-pane',
     },
   },
 });

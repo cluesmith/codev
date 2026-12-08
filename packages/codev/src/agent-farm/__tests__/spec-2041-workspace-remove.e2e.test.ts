@@ -89,7 +89,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx workspace remov
     parent = fs.realpathSync(fs.mkdtempSync(path.join(testBase, 'spec-2041-remove-')));
     workspace = path.join(parent, 'doomed');
 
-    tower = await TestTower.create({ CODEV_TOWER_SITE_MANAGER: 'off' });
+    tower = await TestTower.create({ CODEV_TOWER_MACHINE_MANAGER: 'off' });
     await tower.start();
     await workspaceSetup({ repo: bare, dir: workspace, port: tower.port });
     await tower.waitUntil(async () => (await listed())?.active === true, 20_000, 'the set-up workspace to be running');
@@ -121,7 +121,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx workspace remov
     // holds this workspace.
     await tower.json(`/api/overview?workspace=${encodeURIComponent(parent)}`);
     const parentReport = await inspectRemoval(parent, { ...guarded(), tower: towerRemovalCall(tower.port) });
-    expect(parentReport.refusals).toEqual([`${parent} is not a workspace Tower knows (see \`afx workspace list\` or \`afx site\`)`]);
+    expect(parentReport.refusals).toEqual([`${parent} is not a workspace Tower knows (see \`afx workspace list\` or \`afx machine\`)`]);
 
     // By its name, as `afx workspace list` prints it, from a directory where it is no path:
     // Tower looks the name up in its registry.

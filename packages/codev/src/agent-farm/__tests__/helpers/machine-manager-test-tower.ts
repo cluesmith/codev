@@ -43,7 +43,7 @@ export interface StubRun {
   pid: number;
   args: string[];
   cwd: string;
-  siteManager: string | null;
+  machineManager: string | null;
   architect: string | null;
   towerPort: string | null;
 }
@@ -82,8 +82,8 @@ export class TestTower {
       SHELLPER_SOCKET_DIR: socketDir,
       HOME: home,
       // `startTower` sets the switch off; this Tower runs the stub.
-      CODEV_TOWER_SITE_MANAGER: '',
-      CODEV_TOWER_SITE_MANAGER_COMMAND: STUB_COMMAND,
+      CODEV_TOWER_MACHINE_MANAGER: '',
+      CODEV_TOWER_MACHINE_MANAGER_COMMAND: STUB_COMMAND,
       // A husk grace of 0: the startup husk sweep would reap a shellper still being spawned
       // (unregistered, childless), so the Machine Manager starting at all proves it starts only
       // after that sweep. The preview then lists any unregistered, childless shellper at once.

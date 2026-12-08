@@ -1,6 +1,6 @@
 /**
  * Spec 2041 (plan phase 9): the Machine Manager pane. Each state's view and controls; the terminal's
- * socket path from `/`, `/index.html` and `/t/<tower>/`; Start through `/api/site-manager/start`;
+ * socket path from `/`, `/index.html` and `/t/<tower>/`; Start through `/api/machine-manager/start`;
  * the live region; and the `window` API the landing page uses.
  *
  * Spec 2045 R16 amends 2041's controls table: Start only while the Machine Manager is stopped, off or
@@ -25,7 +25,7 @@ import { MachineManagerPane, paneSocketPath, describeMachineManager, startLabel 
 import { createMachineManagerStore, type MachineManagerStore } from '../src/pane/machineManagerStore.js';
 import { createMachineManagerPaneApi } from '../src/pane/paneApi.js';
 
-function siteManager(state: MachineManagerStateName, overrides: Partial<MachineManagerState> = {}): MachineManagerState {
+function machineManager(state: MachineManagerStateName, overrides: Partial<MachineManagerState> = {}): MachineManagerState {
   const live = state === 'starting' || state === 'running' || state === 'not-ready';
   const reasons: Partial<Record<MachineManagerStateName, string>> = {
     'not-ready': 'it has not reached its ready prompt within 45 s of starting; run `afx manager attach` to answer it',
@@ -93,7 +93,7 @@ describe('Spec 2041 — the terminal socket path, from the page directory', () =
 
   it.each(['/', '/index.html', '/t/tower-a/', '/t/tower-a/index.html'])('the pane at %s gives its terminal that path', (pagePath) => {
     window.history.replaceState({}, '', pagePath);
-    renderPane(siteManager('running'));
+    renderPane(machineManager('running'));
     expect(terminalProps.at(-1)?.wsPath).toBe(paneSocketPath(pagePath, 'term-1'));
   });
 });
@@ -104,33 +104,33 @@ describe("Spec 2041 — each state's view and controls", () => {
     ['running', /^Running \(claude\)\.$/],
     ['not-ready', /^Not ready \(claude\): it has not reached its ready prompt in the time Tower allows\. Its terminal, below, may be showing a folder-trust or sign-in prompt to answer there, or it may still be starting\.$/],
   ] as const)('%s shows the terminal and no button (Spec 2045 R16)', (state, line) => {
-    renderPane(siteManager(state));
+    renderPane(machineManager(state));
     expect(screen.getByRole('status').textContent).toMatch(line);
     expect(screen.getByTestId('terminal')).toBeTruthy();
     expect(buttonNames()).toEqual([]);
   });
 
   it("the terminal it shows uploads no pasted image, and needs no file opener", () => {
-    renderPane(siteManager('running'));
+    renderPane(machineManager('running'));
     const props = terminalProps.at(-1)!;
     expect(props.allowImagePaste).toBe(false);
     expect(props.onFileOpen).toBeUndefined();
   });
 
   it('running whose readiness cannot be read says so, with the reason', () => {
-    renderPane(siteManager('running', { readinessKnown: false, reason: 'opencode has no screen profile' }));
+    renderPane(machineManager('running', { readinessKnown: false, reason: 'opencode has no screen profile' }));
     expect(screen.getByRole('status').textContent).toBe('Running (claude); whether it is ready is not known: opencode has no screen profile.');
   });
 
   it('stopped says so, with Start, and no terminal', () => {
-    renderPane(siteManager('stopped'));
+    renderPane(machineManager('stopped'));
     expect(screen.getByRole('status').textContent).toBe('Stopped: stopped on request; `afx manager start` starts it again.');
     expect(screen.queryByTestId('terminal')).toBeNull();
     expect(buttonNames()).toEqual(['Start']);
   });
 
   it('off says so and how to turn it on, with Start for this session', () => {
-    renderPane(siteManager('off'));
+    renderPane(machineManager('off'));
     expect(screen.getByRole('status').textContent).toBe(
       'Off: turned off in ~/.codev/config.json (machineManager.enabled: false); set it to true, or remove it, to start it with Tower.',
     );
@@ -139,14 +139,14 @@ describe("Spec 2041 — each state's view and controls", () => {
   });
 
   it('failed gives the reason, with Start', () => {
-    renderPane(siteManager('failed'));
+    renderPane(machineManager('failed'));
     expect(screen.getByRole('status').textContent).toBe('Failed (claude): its command "claude" was not found on PATH.');
     expect(screen.queryByTestId('terminal')).toBeNull();
     expect(buttonNames()).toEqual(['Start']);
   });
 
   it('a live state with no terminal yet says it is waiting for one, with no button', () => {
-    renderPane(siteManager('starting', { terminalId: null }));
+    renderPane(machineManager('starting', { terminalId: null }));
     expect(screen.queryByTestId('terminal')).toBeNull();
     expect(screen.getByText('Waiting for its terminal…')).toBeTruthy();
     expect(buttonNames()).toEqual([]);
@@ -162,8 +162,8 @@ describe("Spec 2041 — each state's view and controls", () => {
       failed: 'Start',
     };
     for (const [state, label] of Object.entries(table) as [MachineManagerStateName, string | null][]) {
-      expect(startLabel(siteManager(state)), state).toBe(label);
-      renderPane(siteManager(state));
+      expect(startLabel(machineManager(state)), state).toBe(label);
+      renderPane(machineManager(state));
       expect(buttonNames(), state).toEqual(label === null ? [] : [label]);
       cleanup();
     }
@@ -178,21 +178,21 @@ describe("Spec 2041 — each state's view and controls", () => {
   });
 
   it('a reason that already ends a sentence gets no second full stop', () => {
-    expect(describeMachineManager(siteManager('failed', { reason: 'it exited.' }))).toBe('Failed (claude): it exited.');
+    expect(describeMachineManager(machineManager('failed', { reason: 'it exited.' }))).toBe('Failed (claude): it exited.');
   });
 });
 
 describe('Spec 2041 — the controls', () => {
   it('Start posts to the relative action route with the key, and shows the state it answers with', async () => {
-    fetchMock.mockResolvedValue(jsonResponse(200, { action: 'start', changed: true, siteManager: siteManager('starting') }));
-    renderPane(siteManager('stopped'));
+    fetchMock.mockResolvedValue(jsonResponse(200, { action: 'start', changed: true, machineManager: machineManager('starting') }));
+    renderPane(machineManager('stopped'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Starting (claude).'));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('./api/site-manager/start');
+    expect(url).toBe('./api/machine-manager/start');
     expect(init.method).toBe('POST');
     expect(init.headers).toEqual({ 'codev-tower-key': 'pane-test-key' });
     expect(screen.getByTestId('terminal')).toBeTruthy();
@@ -201,19 +201,19 @@ describe('Spec 2041 — the controls', () => {
   it('while Start is in flight it is disabled, and the state it answers with replaces it', async () => {
     let answer!: (response: Response) => void;
     fetchMock.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve; }));
-    renderPane(siteManager('failed'));
+    renderPane(machineManager('failed'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start…' })).toBeTruthy());
     expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
-    await act(async () => { answer(jsonResponse(200, { action: 'start', changed: true, siteManager: siteManager('starting') })); });
+    await act(async () => { answer(jsonResponse(200, { action: 'start', changed: true, machineManager: machineManager('starting') })); });
     expect(buttonNames()).toEqual([]);
   });
 
   it('a refused Start says why, and the state stays as it was', async () => {
     fetchMock.mockResolvedValue(jsonResponse(409, { error: 'the Machine Manager is being restarted' }));
-    renderPane(siteManager('stopped'));
+    renderPane(machineManager('stopped'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 
@@ -224,22 +224,22 @@ describe('Spec 2041 — the controls', () => {
 
   it("a failed Start's message goes when the state changes, and stays while it does not", async () => {
     fetchMock.mockResolvedValue(jsonResponse(409, { error: 'the Machine Manager is being restarted' }));
-    const store = renderPane(siteManager('stopped'));
+    const store = renderPane(machineManager('stopped'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
 
     // The same state again, from the page's poll: the failure still applies.
-    act(() => { store.set(siteManager('stopped')); });
+    act(() => { store.set(machineManager('stopped')); });
     expect(screen.getByRole('alert').textContent).toBe('Start failed: the Machine Manager is being restarted');
 
-    act(() => { store.set(siteManager('starting', { since: '2026-12-02T00:01:00.000Z' })); });
+    act(() => { store.set(machineManager('starting', { since: '2026-12-02T00:01:00.000Z' })); });
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('a request that fails says so', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
-    renderPane(siteManager('stopped'));
+    renderPane(machineManager('stopped'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 
@@ -247,30 +247,30 @@ describe('Spec 2041 — the controls', () => {
   });
 
   it("when the terminal's session is gone, it reads the state once and follows the new terminal", async () => {
-    fetchMock.mockResolvedValue(jsonResponse(200, siteManager('running', { terminalId: 'term-2' })));
-    renderPane(siteManager('running'));
+    fetchMock.mockResolvedValue(jsonResponse(200, machineManager('running', { terminalId: 'term-2' })));
+    renderPane(machineManager('running'));
     const onPermanentClose = terminalProps.at(-1)!.onPermanentClose as () => void;
 
     act(() => { onPermanentClose(); });
 
     await waitFor(() => expect(screen.getByTestId('terminal').dataset.wsPath).toBe('/ws/terminal/term-2'));
-    expect(fetchMock).toHaveBeenCalledWith('./api/site-manager', { headers: { 'codev-tower-key': 'pane-test-key' } });
+    expect(fetchMock).toHaveBeenCalledWith('./api/machine-manager', { headers: { 'codev-tower-key': 'pane-test-key' } });
   });
 });
 
 describe('Spec 2041 — the live region', () => {
   it('the state line is a status region, and it changes as the state does', () => {
-    const store = renderPane(siteManager('running'));
+    const store = renderPane(machineManager('running'));
     const region = screen.getByRole('status');
 
-    act(() => { store.set(siteManager('not-ready')); });
+    act(() => { store.set(machineManager('not-ready')); });
     expect(screen.getByRole('status')).toBe(region);
     expect(region.textContent).toMatch(/^Not ready/);
 
-    act(() => { store.set(siteManager('failed')); });
+    act(() => { store.set(machineManager('failed')); });
     expect(region.textContent).toMatch(/^Failed/);
 
-    act(() => { store.set(siteManager('off')); });
+    act(() => { store.set(machineManager('off')); });
     expect(region.textContent).toMatch(/^Off/);
   });
 });
@@ -278,14 +278,14 @@ describe('Spec 2041 — the live region', () => {
 describe('Spec 2041 — window.codevMachineManagerPane', () => {
   it('update before mount: the pane shows that state once mounted', () => {
     const api = createMachineManagerPaneApi();
-    api.update(siteManager('failed'));
+    api.update(machineManager('failed'));
     const host = document.createElement('div');
     document.body.appendChild(host);
 
     act(() => { api.mount(host); });
 
     expect(host.querySelector('[role="status"]')?.textContent).toMatch(/^Failed/);
-    act(() => { api.update(siteManager('running')); });
+    act(() => { api.update(machineManager('running')); });
     expect(host.querySelector('[role="status"]')?.textContent).toBe('Running (claude).');
     host.remove();
   });

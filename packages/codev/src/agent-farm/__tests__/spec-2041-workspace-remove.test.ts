@@ -239,7 +239,7 @@ describe("Spec 2041 — the argument: a workspace's name or a path (architect's 
     const stand = standInTower([cleanWorkspace('alpha')]);
     const report = await inspectRemoval('gamma', deps(stand.tower, { cwd: root }));
     expect(report.resolvedBy).toBe('path');
-    expect(report.refusals).toEqual([`${path.join(root, 'gamma')} is not a workspace Tower knows (see \`afx workspace list\` or \`afx site\`)`]);
+    expect(report.refusals).toEqual([`${path.join(root, 'gamma')} is not a workspace Tower knows (see \`afx workspace list\` or \`afx machine\`)`]);
   });
 });
 
@@ -310,7 +310,7 @@ describe('Spec 2041 — refused always, whatever the flags', () => {
 
   it('a path Tower does not know, and a builder worktree', async () => {
     const ws = cleanWorkspace();
-    expect(await refusals(ws, standInTower([]).tower)).toEqual([`${ws} is not a workspace Tower knows (see \`afx workspace list\` or \`afx site\`)`]);
+    expect(await refusals(ws, standInTower([]).tower)).toEqual([`${ws} is not a workspace Tower knows (see \`afx workspace list\` or \`afx machine\`)`]);
 
     git(ws, 'worktree', 'add', '-q', path.join(ws, '.builders', 'spir-7'), '-b', 'builder/spir-7');
     const worktree = path.join(ws, '.builders', 'spir-7');

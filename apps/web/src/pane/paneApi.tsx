@@ -31,7 +31,7 @@ export interface CodevMachinePaneApi {
 /**
  * What the pane's script gives the page that hosts it (Spec 2041), as `window.codevMachineManagerPane`,
  * the bundle's one global: `mount` renders the Machine Manager's pane into an element, once; `update`
- * hands it the Machine Manager's state from the page's status poll (`/api/status`'s `siteManager`),
+ * hands it the Machine Manager's state from the page's status poll (`/api/status`'s `machineManager`),
  * before or after mounting; `machine` is the Machine view (Spec 2045; its three tabs since #2060).
  */
 export interface CodevMachineManagerPaneApi {

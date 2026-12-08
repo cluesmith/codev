@@ -4,7 +4,7 @@
  *
  * Spec 2045: the link is now the IDE icon on a workspace's row of the tree (on the Workspaces tab
  * since Issue #2060).
- * `/api/site/agents` is intercepted to present one running workspace and whether
+ * `/api/machine/agents` is intercepted to present one running workspace and whether
  * the IDE is available (`ide: { available, reason }`), and `/api/status` to carry
  * how the page opens it (`ide.viaTunnel`); the cookie mint and the `/ide/`
  * navigation are intercepted at the context level, so the popup tab is covered
@@ -51,7 +51,7 @@ async function setup(page: Page, context: BrowserContext, ide: { available: bool
       }),
     }),
   );
-  await context.route('**/api/site/agents', (route) =>
+  await context.route('**/api/machine/agents', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',

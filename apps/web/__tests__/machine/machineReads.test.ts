@@ -122,7 +122,7 @@ describe('the agents read', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(fetch).toHaveBeenCalledTimes(1);
     const [url, init] = fetch.mock.calls[0];
-    expect(url).toBe('./api/site/agents');
+    expect(url).toBe('./api/machine/agents');
     expect(init.headers).toEqual(KEY);
     expect(r.getState().agents).toEqual({ data: AGENTS, readAt: Date.now(), failure: null });
   });
@@ -262,7 +262,7 @@ describe('the decisions read', () => {
     r.setMachineShown(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(callsTo(fetch, 'decisions')).toBe(1);
-    expect(fetch.mock.calls.find(([url]) => url.endsWith('decisions'))![0]).toBe('./api/site/decisions');
+    expect(fetch.mock.calls.find(([url]) => url.endsWith('decisions'))![0]).toBe('./api/machine/decisions');
     await vi.advanceTimersByTimeAsync(DECISIONS_POLL_MS * 3);
     expect(callsTo(fetch, 'decisions')).toBe(4);
 
@@ -368,7 +368,7 @@ describe('the usage read (Spec 2093 R10)', () => {
     r.setOverviewShown(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(callsTo(fetch, 'usage')).toBe(1);
-    expect(fetch.mock.calls.find(([url]) => url.endsWith('usage'))!).toEqual(['./api/site/usage', expect.objectContaining({ headers: KEY })]);
+    expect(fetch.mock.calls.find(([url]) => url.endsWith('usage'))!).toEqual(['./api/machine/usage', expect.objectContaining({ headers: KEY })]);
     expect(r.getState().usage).toEqual({ data: USAGE, readAt: Date.now(), failure: null });
     await vi.advanceTimersByTimeAsync(USAGE_POLL_MS - 1);
     expect(callsTo(fetch, 'usage')).toBe(1);

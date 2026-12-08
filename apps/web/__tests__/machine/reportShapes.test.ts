@@ -118,7 +118,7 @@ describe('the decisions read', () => {
   });
 });
 
-/** A machine reading as `GET /api/site` answers, with each field the view reads. */
+/** A machine reading as `GET /api/machine` answers, with each field the view reads. */
 const fullMachine = () => ({
   generatedAt: '2026-12-02T12:00:00.000Z',
   cpus: 18,
@@ -129,10 +129,10 @@ const fullMachine = () => ({
   workspaces: [{ path: '/w/codev', name: 'codev', running: true, openDecisions: null }, { path: '/w/off', name: 'off', running: false, openDecisions: 2 }],
   codevVersion: '3.3.8',
   harnesses: [{ name: 'claude', installed: true, signedIn: null, plan: 'max', reason: null }],
-  siteManager: null,
+  machineManager: null,
 });
 
-describe('the machine reading (GET /api/site), as the page hands it to the view', () => {
+describe('the machine reading (GET /api/machine), as the page hands it to the view', () => {
   it('accepts the contract, every nullable field the view reads included', () => {
     expect(isMachineStatus(fullMachine())).toBe(true);
     expect(isMachineStatus({ ...fullMachine(), load: null, loadReason: 'none kept' })).toBe(true);
@@ -163,7 +163,7 @@ describe('the machine reading (GET /api/site), as the page hands it to the view'
   });
 });
 
-/** A usage read as `GET /api/site/usage` answers (Spec 2093), with each field the view reads. */
+/** A usage read as `GET /api/machine/usage` answers (Spec 2093), with each field the view reads. */
 const fullUsage = () => ({
   generatedAt: '2026-12-05T14:20:00.000Z',
   load: {
@@ -222,7 +222,7 @@ const fullQuota = () => ({
   usageReason: null,
 });
 
-describe('the usage read (GET /api/site/usage, Spec 2093)', () => {
+describe('the usage read (GET /api/machine/usage, Spec 2093)', () => {
   it('accepts the contract, every nullable field the view reads included', () => {
     expect(isMachineUsageReport(fullUsage())).toBe(true);
     expect(isMachineUsageReport(withValue(fullUsage(), ['load', 'since'], null))).toBe(true);

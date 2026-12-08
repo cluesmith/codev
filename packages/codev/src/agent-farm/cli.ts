@@ -410,7 +410,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   // Machine status (Spec 2041) — how the machine stands, for the Machine Manager and the person
   program
-    .command('site')
+    .command('machine')
     .description('Show how this machine stands: load, memory, disk, workspaces, harnesses and the Machine Manager')
     .option('--json', 'Output the machine status as JSON')
     .option('-p, --port <port>', TOWER_PORT_HELP)
