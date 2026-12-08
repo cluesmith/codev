@@ -32,11 +32,17 @@ export interface ImportedFrom extends SourceTower {
 export type WorkspaceCopyOf = ImportedFrom;
 
 /**
+ * The one way every surface names the original's Tower: its slug, or
+ * `<hostname> (not connected to Codev Cloud)` when it has none.
+ */
+export function formatSourceTower(source: SourceTower): string {
+  return source.towerSlug ?? `${source.hostname} (not connected to Codev Cloud)`;
+}
+
+/**
  * The one wording of the copy label (spec C1): `copy of <tower> · not cut over`, where
- * `<tower>` is the source Tower's slug, or `<hostname> (not connected to Codev Cloud)`
- * when it has none.
+ * `<tower>` is {@link formatSourceTower}.
  */
 export function formatCopyLabel(copyOf: WorkspaceCopyOf): string {
-  const tower = copyOf.towerSlug ?? `${copyOf.hostname} (not connected to Codev Cloud)`;
-  return `copy of ${tower} · not cut over`;
+  return `copy of ${formatSourceTower(copyOf)} · not cut over`;
 }

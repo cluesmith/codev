@@ -1,0 +1,210 @@
+/**
+ * Spec 2104: the wire contract between `afx workspace import` (and later `afx workspace
+ * cutover`) and Tower. The CLI and Tower both read these types (#1189), so the request one
+ * sends is the request the other validates.
+ *
+ * Tower validates every request again for itself: it never trusts the CLI's checks.
+ */
+
+import type { SourceTower } from './workspace-copy.js';
+
+/** `POST`: write an imported workspace's rows, or record the answer to its trust offer. */
+export const IMPORT_RECORDS_ROUTE = '/api/workspaces/import-records';
+
+/** `POST`: declare a copy the live workspace (spec C6). */
+export const CUTOVER_ROUTE = '/api/workspaces/cutover';
+
+/**
+ * The largest import request Tower reads. An archive's `rows.json` may be up to 64 MiB (the
+ * archive reader's limit: a builder's `task_text` alone may reach 1 MiB), and the request
+ * carries those rows with a few short lists beside them.
+ */
+export const IMPORT_RECORDS_MAX_BODY_BYTES = 72 * 1024 * 1024;
+
+// ============================================================================
+// The rows (`rows.json`), as the archive carries them
+// ============================================================================
+
+/** The workspace's `known_workspaces` row: the columns that travel. */
+export interface WorkspaceRowKnown {
+  workspace_path: string;
+  name: string;
+  address_name: string | null;
+}
+
+/** An `architect` row: the columns that travel (import sets the workspace path). */
+export interface WorkspaceRowArchitect {
+  id: string;
+  session_id: string | null;
+  cmd: string;
+  started_at: string;
+}
+
+/** A `builders` row: every column except the runtime ones and `imported_from`. */
+export interface WorkspaceRowBuilder {
+  workspace_path: string;
+  id: string;
+  name: string;
+  status: string;
+  phase: string;
+  worktree: string;
+  branch: string;
+  type: string;
+  task_text: string | null;
+  protocol_name: string | null;
+  issue_number: string | null;
+  spawned_by_architect: string | null;
+  started_at: string;
+  updated_at: string;
+}
+
+/** A `cron_tasks` row: the task's name and the person's enabled choice (1 or 0). */
+export interface WorkspaceRowCronTask {
+  task_name: string;
+  enabled: number;
+}
+
+/** The content of an archive's `rows.json`. */
+export interface WorkspaceRows {
+  known_workspaces: WorkspaceRowKnown;
+  architect: WorkspaceRowArchitect[];
+  builders: WorkspaceRowBuilder[];
+  cron_tasks: WorkspaceRowCronTask[];
+}
+
+/** The four parts of `rows.json`, or the file as a whole. */
+export type WorkspaceRowsTable = keyof WorkspaceRows | 'rows.json';
+
+/** The rule a row broke (spec, "Row validation"). */
+export type RowRule =
+  | 'shape'
+  | 'unknown-column'
+  | 'missing-column'
+  | 'type'
+  | 'size'
+  | 'workspace-path'
+  | 'enum'
+  | 'agent-name'
+  | 'address-name'
+  | 'session-id'
+  | 'containment'
+  | 'reference'
+  | 'duplicate'
+  | 'session-not-carried';
+
+/** A row that failed validation: the table, the row and the rule, and the sentence saying so. */
+export interface RowRefusal {
+  table: WorkspaceRowsTable;
+  /** The row as a person finds it (`main`, `spir-12`, `nightly`, `#3`); null for the file or a whole table. */
+  row: string | null;
+  rule: RowRule;
+  message: string;
+}
+
+// ============================================================================
+// The import request and its answer
+// ============================================================================
+
+/**
+ * Write an imported workspace's rows. The CLI sends it once with `dryRun` before writing any
+ * file, then again, without it, once the folder and the conversation files are in place.
+ */
+export interface ImportRecordsRequest {
+  /** The manifest's `workspacePath`, where the folder was created. */
+  workspacePath: string;
+  /** The rows, after the CLI's row validation (spec C8 applied). */
+  rows: WorkspaceRows;
+  /** The manifest's `source`. */
+  source: SourceTower;
+  /** The manifest's `exportedAt`. */
+  exportedAt: string;
+  /** sha256 (hex) of the archive file's bytes as extracted. */
+  archiveSha256: string;
+  /** The absolute paths of the conversation folders this import created. */
+  conversationFolders: string[];
+  /** The paths the source's Claude Code had trusted, after validation (spec F2); null when none. */
+  trustOffer: string[] | null;
+  /** Report every refusal; write nothing. */
+  dryRun?: boolean;
+}
+
+/** Record the person's answer to a copy's trust offer (spec F2), yes or no. */
+export interface AnswerTrustRequest {
+  workspacePath: string;
+  answerTrust: { at: string };
+}
+
+export type ImportRefusalCode =
+  /** The request is not the shape this route reads. */
+  | 'BAD_REQUEST'
+  /** The workspace path cannot be used here (spec I3). */
+  | 'WORKSPACE_PATH'
+  /** A row failed validation (spec I2a). */
+  | 'INVALID_ROW'
+  /** The rows disagree with the conversation files in place. */
+  | 'SESSION_NOT_CARRIED'
+  /** A conversation folder is not one this import may record. */
+  | 'CONVERSATION_FOLDER'
+  /** A trust-offer path is not a known path of the workspace (spec F2). */
+  | 'TRUST_OFFER'
+  /** Tower already has a row for the path (spec I4). */
+  | 'ROW_EXISTS'
+  /** Another workspace already uses the archive's explicit address name (spec I4). */
+  | 'NAME_TAKEN'
+  /** An answer to a trust offer for a workspace that has no import record. */
+  | 'NOT_IMPORTED'
+  /** Tower failed while writing; the transaction was rolled back, so nothing was written. */
+  | 'WRITE_FAILED';
+
+/** One reason an import is refused, naming the item. */
+export interface ImportRefusal {
+  code: ImportRefusalCode;
+  /** What the refusal is about: a row, a table, a folder, a path, a name. */
+  item: string;
+  message: string;
+}
+
+/** What one import wrote, counted from the rows written. */
+export interface ImportWritten {
+  architects: number;
+  builders: number;
+  cronTasks: number;
+  /** Held first messages queued, one per imported architect (spec C3). */
+  firstMessages: number;
+}
+
+export type ImportRecordsResponse =
+  | { ok: true; dryRun: true }
+  | { ok: true; dryRun: false; workspacePath: string; written: ImportWritten }
+  | { ok: true; trustAnswered: boolean }
+  | { ok: false; refusals: ImportRefusal[] };
+
+// ============================================================================
+// Cutover (spec C6)
+// ============================================================================
+
+export interface CutoverRequest {
+  workspacePath: string;
+}
+
+export type CutoverRefusalCode = 'BAD_REQUEST' | 'NOT_A_COPY' | 'ALREADY_CUT_OVER';
+
+export type CutoverResponse =
+  | { ok: true; workspacePath: string; cutoverAt: string; source: SourceTower; messagesQueued: number }
+  | { ok: false; code: CutoverRefusalCode; message: string };
+
+// ============================================================================
+// Activation (#2102)
+// ============================================================================
+
+/**
+ * An agent Tower held back at activation instead of starting it, because its harness reports
+ * signed out. `afx workspace start` prints one line for each, with the sign-in command.
+ */
+export interface HeldStart {
+  /** The architect's name, or `manager` for the Machine Manager. */
+  agent: string;
+  harness: string;
+  /** The harness's sign-in command (`claude auth login`, `codex login`). */
+  signInCommand: string;
+}

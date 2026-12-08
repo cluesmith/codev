@@ -327,8 +327,20 @@ function checkedSourceTower(value: Record<string, unknown>, column: string): Sou
   return { towerId, towerSlug, hostname };
 }
 
+/**
+ * A {@link SourceTower} given as a value already parsed (the import request's `source`): exactly
+ * `{towerId, towerSlug, hostname}`, as {@link parseSourceTower} reads the stored column.
+ * @throws naming `where` for anything else.
+ */
+export function readSourceTower(value: unknown, where: string): SourceTower {
+  return checkedSourceTower(exactObject(value, where, SOURCE_TOWER_KEYS), where);
+}
+
 function parseJsonObject(text: string, column: string, keys: readonly string[]): Record<string, unknown> {
-  const value = parseJson(text, column);
+  return exactObject(parseJson(text, column), column, keys);
+}
+
+function exactObject(value: unknown, column: string, keys: readonly string[]): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error(`${column} is not a JSON object`);
   }

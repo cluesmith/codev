@@ -219,3 +219,73 @@
 - Not changed, worth knowing: by default the archive is written to the current directory. When
   that is inside the workspace, a later export carries the earlier archive, as the spec allows
   (only the output file itself is excluded).
+
+## Implement — Phase 5 `import_route` (2026-12-08, in progress)
+
+- 19:12 architect (binding): the owner ruled 'Site Manager' → 'Machine Manager' and 'site' (the
+  machine) → 'machine' everywhere (#2126, builder air-2126 doing it as one PR). For this branch:
+  do NOT rename anything now; when the architect says #2126 merged, merge main and apply the same
+  map to everything this branch added; in new prose (specs, docs, messages to people) say
+  'Machine Manager' and 'machine' from now on.
+- 19:12 architect: #2126's rename needs a migration and takes v25, so this branch's migration moves
+  to **v26** at merge (renumber: migrations.ts block + `GLOBAL_CURRENT_VERSION`, the
+  spec-2104-migration test, the version pins, the peer-storage-migration log-line list). Not now:
+  when the architect says #2126 merged.
+- Delivered:
+  - `packages/types/src/workspace-import.ts` (exported from the index): `IMPORT_RECORDS_ROUTE`,
+    `CUTOVER_ROUTE`, `IMPORT_RECORDS_MAX_BODY_BYTES` (72 MiB: rows.json may be 64 MiB), the row
+    types `WorkspaceRows` & co. (rows.ts's `ExportRows` types are now aliases of these: one
+    definition), `RowRefusal`/`RowRule`, `ImportRecordsRequest`, `AnswerTrustRequest`,
+    `ImportRefusal{code,item,message}`, `ImportRecordsResponse`, `CutoverRequest/Response`
+    (Phase 7 may refine), `HeldStart` (Phase 11). `formatSourceTower` added to workspace-copy.ts;
+    `formatCopyLabel` uses it, as does the first message.
+  - `lib/workspace-import/validate.ts`: `validateRows(rows, workspacePath, carried|null)` (every
+    refusal at once, then C8 → `{rows, adjustments, startsFresh}`), `workspacePathRefusal` (I3),
+    `sourceRefusal` (source fields printable ≤255 chars, `exportedAt` exactly as toISOString
+    writes it: these go into a PTY message), `validateTrustList`, `knownPathsInArchive`,
+    `carriedWorkspaceSessions`, `transcriptSessionId`, `COLUMN_TYPES`, `BUILDER_STATUSES/TYPES`.
+  - `lib/workspace-import/first-message.ts`: `firstMessageText`, `IMPORT_SENDER = 'af-import'`.
+  - `servers/workspace-import.ts`: `answerImportRecords(body, deps)`, `handleImportRecords`,
+    `towerWorkspaceImportDeps`; registered in tower-routes.ts beside the purge route.
+- Decisions a later phase relies on:
+  - **The route never trusts the CLI.** Dry run: rows + I4 (five tables, address name). Real
+    run, against the files in place: conversation folders must sit directly under
+    `<home>/.claude/projects`, be real folders (not links), be listed once and be named
+    `encode(known path)` or `encode(ws)-…` (C7 deletes exactly these); carried architect
+    sessions are read from disk in `encode(ws)`, and only when that folder is in the list;
+    any C8 change the route's own validation would make means rows and files disagree →
+    `SESSION_NOT_CARRIED`. So **Phase 6 must post rows already C8-adjusted** (its own
+    `validateRows` with `carriedWorkspaceSessions` from the archive), and post the real request
+    only after extraction.
+  - One `.immediate()` transaction re-runs the I4 checks first, then inserts with explicit SQL
+    (runtime columns 0/0/NULL, `imported_from`, cron id `getTaskId(ws, name)`, last_* NULL,
+    `last_launched_at` now), the import record (trust offer NULL when empty) and one held
+    mailbox row per architect via `enqueue` (reason `no-live-pty`, from `af-import`). A key or
+    address-name index conflict inside it maps to `ROW_EXISTS`/`NAME_TAKEN`; any other throw →
+    500 `WRITE_FAILED` ("wrote nothing", true: rolled back). The overview broadcast after commit
+    is guarded so it cannot turn a written import into a reported failure.
+  - Statuses: 200 ok; 409 when every refusal is ROW_EXISTS/NAME_TAKEN; else 400; 404 for a
+    trust answer with no import record. The CLI reads refusals from `errorBody`.
+  - Builder ids: by the address grammar (parses alone back to itself; not manager/architect/arch;
+    no edge spaces or control chars) — `task-Ab_3` (mixed-case short ids) is valid. Architect ids:
+    `main` or `validateArchitectName`. `enabled` must be 1 or 0.
+  - Trust offer known paths = the Conversations definition (workspace, each builder row's
+    worktree, each `.builders/<x>` holding `.git`), which is exactly what export recorded trust
+    for; the F2 parenthetical lists only the last kind, and a builder row whose worktree folder
+    is gone would otherwise refuse the whole import.
+  - A spawning architect is looked up among every architect row that names itself, so a row
+    refused for another column does not cascade a `reference` refusal onto its builders.
+  - Open item decided: a builder row whose worktree lies outside the workspace makes import
+    refuse (spec Containment); export still writes it (X3 does not list it). Codev's worktrees
+    are always under `.builders/`, so this only meets hand-made rows. Told the architect.
+- Fixed in place: `parseJsonBody` decoded each chunk on its own, so a multi-byte character split
+  across chunks became U+FFFD (any route; import bodies are large enough to hit it). It now
+  decodes once. Test in `server-utils.test.ts`.
+- Refactor: `printable` moved from `lib/worktree-hold.ts` to the leaf `lib/unprintable.ts`
+  (worktree-hold re-exports it), so the validators don't pull git/scaffold modules into the CLI.
+- Deviation from the plan's test layout: the route's logic is tested through
+  `answerImportRecords` with a scratch database, home and workspace, as Spec 2041's purge route
+  is (`spec-2104-import-route.test.ts`, 34 tests); the HTTP wiring on a real scratch Tower
+  (`startTower`, own state dir, HOME) is `spec-2104-import-route.e2e.test.ts` (2 tests: dry run,
+  import over 1 MiB, second import refused ×5, trust answer, 401 without the key) — unit tests
+  never start a Tower here. Validators: `spec-2104-import-validate.test.ts` (46).

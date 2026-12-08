@@ -256,7 +256,32 @@ export {
   type ImportedFrom,
   type WorkspaceCopyOf,
   formatCopyLabel,
+  formatSourceTower,
 } from './workspace-copy.js';
+
+export {
+  IMPORT_RECORDS_ROUTE,
+  CUTOVER_ROUTE,
+  IMPORT_RECORDS_MAX_BODY_BYTES,
+  type WorkspaceRowKnown,
+  type WorkspaceRowArchitect,
+  type WorkspaceRowBuilder,
+  type WorkspaceRowCronTask,
+  type WorkspaceRows,
+  type WorkspaceRowsTable,
+  type RowRule,
+  type RowRefusal,
+  type ImportRecordsRequest,
+  type AnswerTrustRequest,
+  type ImportRefusalCode,
+  type ImportRefusal,
+  type ImportWritten,
+  type ImportRecordsResponse,
+  type CutoverRequest,
+  type CutoverRefusalCode,
+  type CutoverResponse,
+  type HeldStart,
+} from './workspace-import.js';
 
 export {
   PEER_ENTRY_PATH,

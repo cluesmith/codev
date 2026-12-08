@@ -202,6 +202,7 @@ import { readSiteDecisions, towerSiteDecisionsSources } from './site-decisions.j
 import { SharedSiteAgentsRead, siteAgentsReport, towerSiteAgentsSources } from './site-agents.js';
 import { readSiteUsage, towerSiteUsageSources } from './site-usage.js';
 import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
+import { IMPORT_RECORDS_ROUTE, handleImportRecords, towerWorkspaceImportDeps } from './workspace-import.js';
 import type { CronTask } from './tower-cron.js';
 import {
   getWorkspaceTerminals,
@@ -342,6 +343,14 @@ const ROUTES: Record<string, RouteEntry> = {
       () => ctx.getShellperManager()?.socketDir ?? null,
       // The workspace left Recent, and mail it sent to other workspaces may have been cancelled.
       () => ctx.broadcastNotification({ type: 'overview-changed', title: 'Workspace removed', body: 'records purged' }),
+    )),
+  // Spec 2104: the rows of `afx workspace import`, written once its files are in place;
+  // `dryRun` reports every refusal without writing. Also records the answer to a trust offer.
+  [`POST ${IMPORT_RECORDS_ROUTE}`]: (req, res, _url, ctx) =>
+    handleImportRecords(req, res, towerWorkspaceImportDeps(
+      homedir,
+      // A new workspace is listed.
+      () => ctx.broadcastNotification({ type: 'overview-changed', title: 'Workspace imported', body: 'records written' }),
     )),
   'POST /api/send':       (req, res, _url, ctx) => handleSend(req, res, ctx),
   'GET /api/inbox':       (_req, res, url) => handleInboxList(res, url),

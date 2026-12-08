@@ -175,8 +175,9 @@ let localEnqueueObserver: ((event: LocalEnqueueEvent) => void) | null = null;
  * Spec 2093 (R4): the observer told of each local message {@link enqueue} persists, once, after its
  * row is written; null to stop. Every accepted local message passes through `enqueue` exactly once
  * and a refused one never does, so this is where the owner's messages through a UI are counted. An
- * observer that throws is logged and never refuses or loses the message. (The one caller inside a
- * transaction is {@link supersede}, cron's, whose sender is never counted.)
+ * observer that throws is logged and never refuses or loses the message. (The callers inside a
+ * transaction are {@link supersede}, cron's, and workspace import's first messages (Spec 2104);
+ * neither sender is ever counted, so a rollback leaves nothing counted that was not kept.)
  */
 export function setLocalEnqueueObserver(observer: ((event: LocalEnqueueEvent) => void) | null): void {
   localEnqueueObserver = observer;

@@ -8,7 +8,9 @@
  */
 
 import type Database from 'better-sqlite3';
-import type { WorkspaceCopyOf } from '@cluesmith/codev-types';
+import type {
+  WorkspaceCopyOf, WorkspaceRowArchitect, WorkspaceRowBuilder, WorkspaceRowCronTask, WorkspaceRowKnown, WorkspaceRows,
+} from '@cluesmith/codev-types';
 import { countHeld } from '../../db/mailbox.js';
 import { workspaceCopyOf } from '../../state.js';
 import { DEFAULT_ARCHITECT_NAME } from '../../utils/architect-name.js';
@@ -29,48 +31,15 @@ export const EXPORT_COLUMNS = {
   cron_tasks: ['task_name', 'enabled'],
 } as const;
 
-export interface ExportKnownWorkspace {
-  workspace_path: string;
-  name: string;
-  address_name: string | null;
-}
-
-export interface ExportArchitect {
-  id: string;
-  session_id: string | null;
-  cmd: string;
-  started_at: string;
-}
-
-export interface ExportBuilder {
-  workspace_path: string;
-  id: string;
-  name: string;
-  status: string;
-  phase: string;
-  worktree: string;
-  branch: string;
-  type: string;
-  task_text: string | null;
-  protocol_name: string | null;
-  issue_number: string | null;
-  spawned_by_architect: string | null;
-  started_at: string;
-  updated_at: string;
-}
-
-export interface ExportCronTask {
-  task_name: string;
-  enabled: number;
-}
-
-/** The content of `rows.json`. */
-export interface ExportRows {
-  known_workspaces: ExportKnownWorkspace;
-  architect: ExportArchitect[];
-  builders: ExportBuilder[];
-  cron_tasks: ExportCronTask[];
-}
+/**
+ * The rows `rows.json` carries. One definition, in codev-types, shared with the import
+ * request that carries the same rows to Tower.
+ */
+export type ExportKnownWorkspace = WorkspaceRowKnown;
+export type ExportArchitect = WorkspaceRowArchitect;
+export type ExportBuilder = WorkspaceRowBuilder;
+export type ExportCronTask = WorkspaceRowCronTask;
+export type ExportRows = WorkspaceRows;
 
 /** Which harness an architect ran under, and whether Codev resumes its sessions by id. */
 export interface ArchitectHarness {

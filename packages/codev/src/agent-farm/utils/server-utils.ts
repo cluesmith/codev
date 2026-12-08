@@ -50,7 +50,9 @@ export function readBody(req: http.IncomingMessage, maxSize = 1024 * 1024): Prom
  */
 export function parseJsonBody(req: http.IncomingMessage, maxSize = MAX_REQUEST_BODY_BYTES): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
-    let body = '';
+    // Bytes are kept and decoded once: a chunk can end inside a multi-byte UTF-8 character,
+    // which decoding each chunk on its own would turn into replacement characters.
+    const chunks: Buffer[] = [];
     let size = 0;
 
     req.on('data', (chunk: Buffer) => {
@@ -60,10 +62,11 @@ export function parseJsonBody(req: http.IncomingMessage, maxSize = MAX_REQUEST_B
         req.destroy();
         return;
       }
-      body += chunk.toString();
+      chunks.push(chunk);
     });
 
     req.on('end', () => {
+      const body = Buffer.concat(chunks).toString('utf-8');
       try {
         resolve(body ? JSON.parse(body) : {});
       } catch {
