@@ -14,10 +14,10 @@ plan_phases:
     status: complete
   - id: export_command
     title: afx workspace export command
-    status: in_progress
+    status: complete
   - id: import_route
     title: Import validation and Tower import route
-    status: pending
+    status: in_progress
   - id: import_command
     title: afx workspace import command
     status: pending
@@ -39,7 +39,7 @@ plan_phases:
   - id: whole_move_e2e_docs
     title: Whole-move scenario, Windows check and docs
     status: pending
-current_plan_phase: export_command
+current_plan_phase: import_route
 gates:
   spec-approval:
     status: approved
@@ -56,10 +56,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-08T12:50:47.514Z'
+updated_at: '2026-12-08T12:51:55.304Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-08T11:18:42.447Z'
@@ -73,3 +73,5 @@ context_refreshes:
   - boundary: plan-phase:export_command
     at: '2026-12-08T12:28:49.739Z'
     acknowledged_at: '2026-12-08T12:29:50.071Z'
+  - boundary: plan-phase:import_route
+    at: '2026-12-08T12:51:55.304Z'
