@@ -33,5 +33,5 @@
 - Spec as written; replies to the coordinator stay out of scope. `porch approve` run by me.
 - Architect's plan asks: (a) contract rows C-1..C-10 are FINAL; the shared vectors (C-10) go in the
   FIRST plan step, and the architect gets the commit hash as soon as it is pushed (the service side
-  builds against that file at that commit); (b) owner's review trial: one plan review round, no
-  per-step code reviews, PR review at the end. Keep today's names (site) in code until told #2126 merged.
+  builds against that file at that commit); (b) CORRECTED by the architect at 19:44:41Z: NOT in the owner's review trial; follow porch's
+  reviews as it runs (plan round, per-phase reviews, PR review). Keep today's names (site) in code until told #2126 merged.
