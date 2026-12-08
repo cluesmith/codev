@@ -14,6 +14,8 @@ interface VirtualKeyboardProps {
   modifierRef: React.RefObject<ModifierState>;
   /** Called after a key went straight to the PTY, bypassing xterm (Issue #1883); not when the socket was closed. */
   onKeySent?: () => void;
+  /** Called instead of `onKeySent` when the socket was closed and the key was dropped (Issue #2119). */
+  onKeyDropped?: () => void;
 }
 
 /**
@@ -35,7 +37,7 @@ function sendRawKey(ws: WebSocket | null, key: string): boolean {
  * Renders Esc, Tab, Ctrl (sticky), Cmd (sticky) above the terminal.
  * Uses onPointerDown with preventDefault to avoid stealing focus from xterm.
  */
-export function VirtualKeyboard({ wsRef, modifierRef, onKeySent }: VirtualKeyboardProps) {
+export function VirtualKeyboard({ wsRef, modifierRef, onKeySent, onKeyDropped }: VirtualKeyboardProps) {
   const [activeModifier, setActiveModifier] = useState<'ctrl' | 'cmd' | null>(null);
 
   useEffect(() => {
@@ -43,15 +45,20 @@ export function VirtualKeyboard({ wsRef, modifierRef, onKeySent }: VirtualKeyboa
     return () => { modifierRef.current.clearCallback = null; };
   }, [modifierRef]);
 
+  const sendKey = useCallback((key: string) => {
+    if (sendRawKey(wsRef.current, key)) onKeySent?.();
+    else onKeyDropped?.();
+  }, [wsRef, onKeySent, onKeyDropped]);
+
   const handleEsc = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
-    if (sendRawKey(wsRef.current, '\x1b')) onKeySent?.();
-  }, [wsRef, onKeySent]);
+    sendKey('\x1b');
+  }, [sendKey]);
 
   const handleTab = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
-    if (sendRawKey(wsRef.current, '\t')) onKeySent?.();
-  }, [wsRef, onKeySent]);
+    sendKey('\t');
+  }, [sendKey]);
 
   const handleCtrl = useCallback((e: React.PointerEvent) => {
     e.preventDefault();

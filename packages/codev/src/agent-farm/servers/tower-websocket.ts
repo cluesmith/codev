@@ -146,6 +146,9 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
     ws.send(encodeData(replayData));
     ws.send(encodeControl({ type: 'resume', payload: {} }));
   }
+  // The replay has ended, empty or not: the browser paints it now instead of after
+  // its fallback timer (Issue #2119).
+  ws.send(encodeControl({ type: 'replay-complete', payload: {} }));
 
   // Send current sequence number so client can resume from this point (Bugfix #442)
   const sendSeq = () => {

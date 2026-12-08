@@ -240,10 +240,26 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
   const fitRef = useRef<FitAddon | null>(null);
   const modifierRef = useRef<ModifierState>({ ctrl: false, cmd: false, clearCallback: null });
   const foreignInputRef = useRef<(() => void) | null>(null);
-  const handleVirtualKeySent = useCallback(() => foreignInputRef.current?.(), []);
   const isMobile = useMediaQuery(`(max-width: ${MOBILE_BREAKPOINT}px)`);
   const [connStatus, setConnStatus] = useState<'connected' | 'reconnecting' | 'disconnected'>('connected');
   const reconnectRef = useRef<(() => void) | null>(null);
+  // Keys typed while the socket was closed (Issue #2119), from every input path:
+  // shown until the next key that does get through. Held in memory only.
+  const [droppedKeys, setDroppedKeys] = useState(0);
+  const droppedKeysRef = useRef(0);
+  const noteKeyDropped = useCallback(() => {
+    droppedKeysRef.current += 1;
+    setDroppedKeys(droppedKeysRef.current);
+  }, []);
+  const noteKeyDelivered = useCallback(() => {
+    if (droppedKeysRef.current === 0) return;
+    droppedKeysRef.current = 0;
+    setDroppedKeys(0);
+  }, []);
+  const handleVirtualKeySent = useCallback(() => {
+    foreignInputRef.current?.();
+    noteKeyDelivered();
+  }, [noteKeyDelivered]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -557,6 +573,8 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           const text = new TextDecoder().decode(payload);
           if (rc.initialPhase) {
             rc.initialBuffer += text;
+            // Fallback for a Tower that never sends `replay-complete` (older
+            // than Issue #2119): the client cannot tell when its replay ends.
             if (!rc.flushTimer) {
               rc.flushTimer = setTimeout(flushInitialBuffer, 500);
             }
@@ -575,6 +593,11 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
             const msg = JSON.parse(new TextDecoder().decode(payload));
             if (msg.type === 'seq' && typeof msg.payload?.seq === 'number') {
               rc.lastSeq = msg.payload.seq;
+            } else if (msg.type === 'replay-complete' && rc.initialPhase) {
+              // Tower says the replay has ended (Issue #2119): paint it now rather
+              // than when the fallback timer fires.
+              if (rc.flushTimer) { clearTimeout(rc.flushTimer); rc.flushTimer = null; }
+              flushInitialBuffer();
             }
           } catch { /* ignore malformed control frames */ }
         }
@@ -674,7 +697,10 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     imeBridge = isTouchDevice && textarea && containerRef.current
       ? attachImeInput(textarea, containerRef.current, (edit) => {
           const ws = wsRef.current;
-          if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+          if (!ws || ws.readyState !== WebSocket.OPEN) {
+            noteKeyDropped();
+            return false;
+          }
           imeEditInFlight = true;
           try {
             term.input(edit, true);
@@ -691,7 +717,13 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       const fromIme = imeEditInFlight;
 
       const ws = wsRef.current;
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        // Dropped, never held for later (Issue #2119): a key replayed after the
+        // reconnect would land in a screen the person never saw. A terminal reply
+        // is not a key the person typed.
+        if (stripTerminalReplies(data)) noteKeyDropped();
+        return;
+      }
 
       // Suppress an exact duplicate within 150ms while in or near an IME
       // composition (composing, or <150ms after). A bridge edit is exact by
@@ -758,9 +790,13 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       }
 
       // Anything but the bridge's own edit moves the PTY line away from the
-      // textarea. Only input actually sent counts, and a terminal reply (a
-      // TUI's DA/CPR/DECRPM query answered by xterm) never touches the line.
-      if (!fromIme && stripTerminalReplies(data)) imeBridge?.noteForeignInput();
+      // textarea, and any delivered key clears the dropped-keys notice. Only
+      // input actually sent counts, and a terminal reply (a TUI's DA/CPR/DECRPM
+      // query answered by xterm) is neither a line edit nor a key.
+      if (stripTerminalReplies(data)) {
+        if (!fromIme) imeBridge?.noteForeignInput();
+        noteKeyDelivered();
+      }
       sendData(ws, data);
     });
 
@@ -861,9 +897,14 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           backgroundColor: '#1a1a1a',
         }}
       />
+      {droppedKeys > 0 && (
+        <div className="terminal-dropped-keys" role="status">
+          {droppedKeys} {droppedKeys === 1 ? 'key' : 'keys'} not sent: disconnected
+        </div>
+      )}
       <TerminalControls fitRef={fitRef} wsRef={wsRef} xtermRef={xtermRef} connStatus={connStatus} toolbarExtra={toolbarExtra} onReconnect={() => reconnectRef.current?.()} />
       {isMobile && (
-        <VirtualKeyboard wsRef={wsRef} modifierRef={modifierRef} onKeySent={handleVirtualKeySent} />
+        <VirtualKeyboard wsRef={wsRef} modifierRef={modifierRef} onKeySent={handleVirtualKeySent} onKeyDropped={noteKeyDropped} />
       )}
     </div>
   );
