@@ -7,3 +7,24 @@
 - Measured while specifying (python pty probe in the session scratchpad, nothing on Tower): the hidden-prompt signal is ECHO off with ICANON on (`read -s`, `getpass()`); bash's readline prompt and a Node raw-mode TUI are ECHO off with ICANON off, so "echo off" alone would mask Claude Code permanently. `stty -a` on the slave device from another process reads it in 2–8 ms.
 - Decisions in the spec: line goes as a new `line` control frame that Tower frames (message-write constants) and writes under the per-terminal submit lock as a leaf, 2 s bound then `busy`, never unserialized; per-connection ordering of data frames behind a pending line; `line-result` ack; `input-subscribe`/`input-mode` frames sent only to subscribers; framing reads bracketed-paste mode from Tower's own screen mirror; never-kept rule applies to drafts too; composing in the box does not hold mail; Windows reports hidden=unknown and the box still works with a hint.
 - Architect added (owner's question about a wrapper around the terminal): R8, how the box would sit under a conversation view; box code free of xterm behind an interface.
+
+## 2026-12-08: spec review round (codex, claude; both REQUEST_CHANGES, high confidence)
+
+Adopted:
+- Lock: a line is a third kind of holder with a wait-then-abandon acquisition (2 s, then `busy`, never unserialized), explicitly not the operator ceiling (which writes anyway at the same 2 s). A line is not counted as an operator, so an `--interrupt` behind it keeps its ceiling; past it the line is `interrupted`. (claude)
+- `^C` vs per-connection order: `^C` and terminal replies are exempt and go at once; the stall that ordering puts on direct xterm typing is stated (typ. 50–130 ms). (claude)
+- Bracketed paste: mirror mode OR the writeStrategyForApp harness floor (claude/codex), because the mirror can be born torn after a restart (#1361); multi-line text to a program that would not bracket returns `unbracketed` and needs a confirming Enter. (claude)
+- Hidden-input sampling: added a "person is about to type" trigger (box re-sends `input-subscribe` on focus and first keystroke after 2 s idle), so a no-output `read -s` is caught one round trip after the first key; "every change" reworded to "every observed change". (both)
+- One line in flight per connection (Tower rejects a second; the box queues it locally), so lines cannot hog the lock. (claude)
+- Causal old-Tower probe: `input-subscribe` then `ping`; a `pong` before any `input-mode` = unsupported. (codex)
+- `line` ids: integer ≥ 1, strictly increasing; no usable id → existing `error` frame, no result. (codex)
+- Setting is origin-wide (stated); clear-all is per origin. (codex)
+- Cross-window storage: ordinary localStorage last-write-wins, stated as such. (codex)
+- Credential patterns specified exactly (case, boundary, lengths), added github_pat_, glpat-, ASIA, AIza, JWT, bearer. (codex)
+- Masked field: autocomplete/spellcheck/autocorrect/autocapitalise off, password managers suppressed where possible. (codex)
+- Record-level `w` timestamp for eviction/expiry; no auto-focus on touch tab switches; AF_LOG_INPUT_SIGNAL caveat cross-referenced from R5. (claude)
+- Dropped Alt+Enter (claude's cut): Tab already hands text to the agent's composer.
+
+Not adopted:
+- Cutting R8 (codex): the architect asked for it; trimmed to "dependencies, plan names the interface shape".
+- Cutting the Tab hand-off and image paste (claude): Tab is how `/` and `@` completion work from the box (measured); image paste avoids a silent no-op in the box and reuses the existing upload.
