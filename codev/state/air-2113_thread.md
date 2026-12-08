@@ -48,3 +48,24 @@
   errs strict).
 - Every PR check passed on a5208f23d. The Windows run passed on that head (run 47989592822).
 - Migration v24: main is still at v23 as of this writing. Re-check at merge.
+
+## Gate check: the architect's ruling on listed workspaces (2026-12-08)
+
+- The architect checked the gate against the ten requirements and found them met. One of my open
+  decisions was ruled the other way: a workspace on `tower.reportTimeExclude` must not build a
+  30-day backlog that goes out when it is unlisted.
+- Done in e33e45170:
+  - While reporting is on, the record's flush prunes a listed workspace's unsent rows at 25 h,
+    like every row while reporting is off.
+  - `unsentKeeping` is shared matching with `owedRows` (address or directory name), and it looks up
+    names lazily.
+  - Those rows were already not owed.
+  - Unlisting sends only what the record then holds, which is at most the last 25 h as of the last
+    flush (every 6 minutes). This is the same rule as turning reporting on.
+  - Docs and the `afx` skill are updated in both trees.
+- Tests for both halves, each confirmed to fail with the prune disabled.
+- Residual, kept per "other decisions stand": with a malformed setting the list cannot be read, so
+  nothing is pruned early. A listed workspace's rows from a malformed period would be sent only
+  if the fix also took its name off the list.
+- No Windows run: the only change to `tower-server.ts` is the renamed function passed to the
+  recorder.
