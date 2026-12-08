@@ -6,17 +6,18 @@ plan_phases: []
 current_plan_phase: null
 gates:
   pr:
-    status: pending
+    status: approved
     requested_at: '2026-12-08T05:13:28.075Z'
     reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-08T11:19:13.706Z'
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T04:14:42.359Z'
-updated_at: '2026-12-08T05:13:28.082Z'
+updated_at: '2026-12-08T11:19:13.707Z'
 pr_history:
   - phase: pr
     pr_number: 2115
     branch: builder/air-2113
     created_at: '2026-12-08T05:13:17.530Z'
-pr_ready_for_human: true
+pr_ready_for_human: false
