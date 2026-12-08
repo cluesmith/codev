@@ -68,6 +68,7 @@ vi.mock('node:readline', () => ({
       readlineQuestionMock(prompt, cb);
     },
     close: vi.fn(),
+    on: vi.fn(),
   }),
 }));
 

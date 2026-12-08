@@ -5,7 +5,7 @@
  * programmatically from the main codev CLI.
  */
 
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import { start, stop } from './commands/index.js';
 import { towerStart, towerStop, towerLog } from './commands/tower.js';
 import { towerSweepHusks } from './commands/tower-sweep-husks.js';
@@ -1472,9 +1472,18 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     });
 
   // Connect/disconnect handlers (shared with hidden backward-compat aliases)
-  const connectAction = async (options: { reauth?: boolean; claim?: boolean; service?: string; port?: string }) => {
+  const connectAction = async (options: {
+    reauth?: boolean; claim?: boolean; headless?: boolean; name?: string; service?: string; port?: string;
+  }) => {
     try {
-      await towerRegister({ reauth: options.reauth, claim: options.claim, serviceUrl: options.service, port: portOption(options.port) });
+      await towerRegister({
+        reauth: options.reauth,
+        claim: options.claim,
+        headless: options.headless,
+        name: options.name,
+        serviceUrl: options.service,
+        port: portOption(options.port),
+      });
       process.exit(0);
     } catch (error) {
       logger.error(error instanceof Error ? error.message : String(error));
@@ -1495,6 +1504,10 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   const connectOptions = (cmd: Command) => cmd
     .option('--reauth', 'Update API key without changing tower name')
     .option('--claim', 'Take the name back from a disconnected tower you own, instead of registering as <name>-2')
+    // --headless before --no-headless leaves it unset by default: towerRegister then decides
+    .option('--headless', 'Sign in with a code entered on any device (the default when no browser can be opened here)')
+    .option('--no-headless', 'Sign in through a browser on this machine, even when none seems available')
+    .addOption(new Option('--name <name>', 'Tower name to register, instead of being asked').conflicts('reauth'))
     .option('--service <url>', 'CodevOS service URL (default: https://cloud.codevos.ai)')
     .option('-p, --port <port>', 'Tower port to signal after connection (default: CODEV_TOWER_PORT, else 4100)');
 

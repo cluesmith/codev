@@ -1413,9 +1413,14 @@ afx tower register [options]
 **Options:**
 - `--reauth` - Re-authenticate without changing tower name
 - `--claim` - Take the name back from a disconnected tower you own, instead of registering as `<name>-2`
+- `--headless` - Sign in with a code entered on any device (Issue #2108). The default when no browser can be opened here: an SSH session (`SSH_CONNECTION` or `SSH_TTY` set), or Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY`
+- `--no-headless` - Use the browser flow even when no browser seems available
+- `--name <name>` - Tower name to register (1 to 64 characters), instead of being asked; not with `--reauth`, which keeps the saved name
 - `-p, --port <port>` - Tower port to signal after registration (default: `CODEV_TOWER_PORT`, else 4100)
 
 The cloud owns the routing name (the slug in `/t/<slug>/`). Tower stores the slug the cloud assigns (e.g. `<name>-2` when the name is taken) and follows a cloud-side rename on its next reconnect.
+
+**Headless machines (`--headless`):** the CLI prints a link and a code (`Open <link> on any device and enter the code: BCDF-GHJK`), the person enters the code on Codev Cloud from any device and approves, and the CLI polls until then and registers as usual. If the cloud does not offer device sign-in yet, `--headless` stops and says so; when headless was only chosen because no browser could be opened, the CLI says so and runs the browser flow with its paste prompt shown at once: open the link on any device and paste the token from the address bar of the page it ends on.
 
 #### afx tower deregister
 

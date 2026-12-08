@@ -45,6 +45,7 @@ vi.mock('node:readline', () => ({
       cb(readlineAnswers.shift() || '');
     }),
     close: vi.fn(),
+    on: vi.fn(),
   })),
 }));
 
@@ -105,6 +106,11 @@ describe('tower cloud CLI flows (Phase 5)', () => {
     readlineAnswers.length = 0;
     vi.mocked(openBrowser).mockClear();
     for (const fn of Object.values(logger)) vi.mocked(fn).mockClear();
+    // A desktop, wherever the suite runs: over SSH or on a display-less Linux
+    // runner, `afx tower connect` would pick device sign-in (Issue #2108).
+    vi.stubEnv('DISPLAY', ':0');
+    vi.stubEnv('SSH_CONNECTION', '');
+    vi.stubEnv('SSH_TTY', '');
 
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : String(input);
@@ -123,6 +129,7 @@ describe('tower cloud CLI flows (Phase 5)', () => {
 
   afterEach(() => {
     fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
     rmSync(TEST_DIR, { recursive: true, force: true });
   });
 
