@@ -217,8 +217,9 @@ completed at spec-approval from the owner's rulings.
   first write removes exactly what this import wrote — the workspace folder and the conversation
   folders it created — and nothing else, and exits non-zero naming what it could not remove. *(test with an injected failure after the folder and before the rows)*
 - [ ] **I7** Import prints what it wrote, what it did not carry (from the manifest), the source
-  Tower, and the next steps on this machine: the harness sign-in command if signed out, what
-  first-run screens to expect (per **O1**'s ruling), `afx workspace start`, and how cutover works.
+  Tower, and the next steps on this machine: the harness sign-in command if signed out, the outcome
+  of the trust offer (F2: re-applied, declined, or kept for `afx workspace start`), the first-run
+  screens the agents will still show (F1), `afx workspace start`, and how cutover works.
 
 ### Copy until cutover
 
@@ -294,7 +295,43 @@ completed at spec-approval from the owner's rulings.
   as the hold reason on mail to that agent. An unrecognised screen keeps today's wording. Codex and
   OpenCode screens keep today's wording. *(tests; page at 360 px width without truncating the
   instruction, verified with Playwright)*
-- [ ] **F2** What Codev may answer for the person is completed from the owner's ruling on **O1**.
+- [ ] **F2** **Trust decisions travel, and are re-applied only with the person's yes on a terminal**
+  (owner's ruling T4, main-151). F1's naming is the base everywhere: any screen not answered by
+  this step is named and waits for the person.
+  - **Export** records, for each **known path** whose conversations travel (the workspace path and
+    its worktree paths), only whether the source's Claude Code had trusted it: the boolean
+    `projects["<path>"].hasTrustDialogAccepted` in the source's `~/.claude.json`. It reads no other
+    key of that file and writes the result to the manifest's `trust` list. A missing, unreadable or
+    malformed file, or a path with no entry, records nothing for that path, and the output says so.
+  - **Import validates the list** like the rows (I2a): each entry names Claude Code, a known path of
+    this archive (the workspace path, or a directory under its `.builders/` that the archive's folder
+    holds as a git worktree), appears once, and holds a boolean. Any other entry refuses the whole
+    import.
+  - **Import offers, once, on a terminal** (stdin and stdout are both a TTY), after the import
+    itself has succeeded. It lists each path the source had trusted. Under each path it shows what
+    trusting that folder will let run there, read from the imported files: the MCP server names in
+    `.mcp.json`, and the hook events with their commands in `.claude/settings.json` and
+    `.claude/settings.local.json`. It then asks
+    `Re-apply these Claude Code trust decisions on this machine? [y/N]`, defaulting to No. No flag
+    answers it, `--yes` included, and it is never offered in non-interactive use.
+  - **On yes**, import sets `hasTrustDialogAccepted` to true for exactly those paths, where the
+    target's entry is absent or false, and changes no other key. The write is atomic (a temporary
+    file in the same folder, then a rename, keeping the file's mode). Import refuses to write, saying
+    so, when the target file is not valid JSON or its `projects` is not an object. It reads the file
+    back afterwards and reports any path whose value did not hold, since a running Claude Code can
+    rewrite the file.
+  - **Deferred once.** If import could not ask — not a terminal, or the target has no
+    `~/.claude.json` yet because Claude Code has never run there — the offer is kept in the import
+    record. The next `afx workspace start` of the workspace on a terminal makes it, again once.
+    After any answer, yes or no, it is never offered again.
+  - Onboarding and theme, the bypass-permissions warning and sign-in are machine-wide, not per path.
+    They do not travel; F1 names them and the person answers them. Codex trust and other harnesses'
+    trust do not travel.
+
+  *(tests: export reads only the boolean, with a canary in every other key of a scratch
+  `~/.claude.json`; list validation refusals; offer text with an `.mcp.json` and a hook; no offer
+  off a terminal; yes writes only those keys; no leaves the file byte-identical; a malformed target
+  file is not written; the deferred offer is made once at start and never again)*
 
 ### Headless connect (#2108)
 
@@ -326,8 +363,8 @@ completed at spec-approval from the owner's rulings.
 
 ### Owner decisions (completed at spec-approval)
 
-- [ ] **O1** The trust and onboarding question is ruled by the owner (Open Questions **Q1**), and F2
-  is written from the ruling.
+- [x] **O1** Ruled by the owner 2026-12-08 04:07 UTC ("RULED main-151: carry"): option **T4**, written
+  into F2. The risks he accepted are stated under Q1.
 - [ ] **O2** The cutover question is ruled by the owner (Open Questions **Q2**), and C6 is written
   from the ruling.
 
@@ -353,12 +390,13 @@ by item at the gate; its requirements, restated:
    builder says so. → C1–C8, `imported_from`.
 6. **Inherited scheduled tasks** must not fire unnoticed on the copy. → C3 (session tasks), C2
    (workspace cron tasks).
-7. **The trust question is the owner's.** → Q1, O1.
+7. **The trust question is the owner's.** → Q1, O1: ruled T4 (main-151), written into F2.
 8. **Headless connect:** the CLI's side of a device-code flow and what it needs from the service,
    agreed with the service before the spec fixes it; the pasted-token fallback stays. → **Headless
    connect contract** (agreed by the service side 2026-12-08, relayed by the architect), H1–H5.
 9. **Harnesses:** Claude Code measured; Codex, Gemini and OpenCode carried or named as not carried.
-   → **Conversations**.
+   → **Conversations** (any harness other than Claude Code, custom ones included: not carried, named
+   per agent).
 10. **Windows:** say what is supported; unsupported is acceptable if the command says so at once. → E2.
 11. **Testing without a second machine.** → E1, E2E-1.
 12. **The four parts** (#2102, #2047, #2108, #2106) staged as plan steps or argued out with a reason.
@@ -488,6 +526,7 @@ conversations/claude/<folder>/… Claude Code project folders, by their folder n
   "source": { "towerId": "… | null", "towerSlug": "… | null", "hostname": "…" },
   "harnessVersions": { "claude": "2.1.339 | null" },
   "includesEnv": false,
+  "trust": [{ "harness": "claude", "path": "/abs/path/to/workspace", "trusted": true }],
   "uncompressedBytes": 123456789,
   "checksums": { "rows.json": "sha256:…", "workspace": "sha256:…", "conversations": "sha256:…" },
   "excluded": { "credentialFiles": ["rel/path"], "envFiles": ["rel/path"], "folders": [{"path": "rel", "bytes": 0}], "special": ["rel/path"] },
@@ -537,7 +576,7 @@ deleted.
 | Excluded | Why | How the test proves it |
 |---|---|---|
 | Tower state directory: `cloud-config.json` (API key, server URL), `local-key`, `machine-id`, `ide-connection-token`, `ide-server.json`, `global.db*`, `*.tower-owner`, logs, `site-manager/` | Cloud and local credentials and per-machine identity; the Site Manager is machine scope | Canary in each scratch file (X8); export refuses a workspace holding the state dir (X3) |
-| Harness homes: `~/.claude.json` (trust, onboarding, account, MCP servers), `~/.claude/.credentials.json`, `~/.claude/settings.json`, `file-history/`, `session-env/`, `shell-snapshots/`, `history.jsonl`, `plugins/`; `~/.codex/` (incl. `auth.json`); any OpenCode or agy home | Sign-in and machine state; only `~/.claude/projects/<folder>` for the workspace's paths is read | Canaries (X8); refusal when the workspace holds a harness home (X3) |
+| Harness homes: `~/.claude.json` (trust, onboarding, account, MCP servers; export reads only the per-path trust booleans of F2, which travel as the manifest's `trust` list, never the file), `~/.claude/.credentials.json`, `~/.claude/settings.json`, `file-history/`, `session-env/`, `shell-snapshots/`, `history.jsonl`, `plugins/`; `~/.codex/` (incl. `auth.json`); any OpenCode or agy home | Sign-in and machine state; only `~/.claude/projects/<folder>` for the workspace's paths is read | Canaries (X8); refusal when the workspace holds a harness home (X3) |
 | Workspace `.env` and `.env.*` (unless `--include-env`) | The workspace's secrets | Canary in `.env` and `.env.local` (X8) |
 | Workspace credential files, always, at any depth: `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`; `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` and any name starting with those except `*.pub`; `.netrc`, `_netrc`, `.git-credentials`, `.pypirc`; `.npmrc` and `.yarnrc.yml` when they hold `_authToken`, `_auth`, `_password`, `npmAuthToken` or `npmAuthIdent`; `.credentials.json`; `auth.json` inside a `.codex` folder | Files that sign something in; no flag brings them back (only `.env*` has one) | Canary in each pattern (X8) |
 | Git remote URLs with userinfo secrets, `http.extraheader` Authorization | Tokens in git config | Export refuses (X3), not strips |
@@ -598,7 +637,9 @@ One migration (schema version 24):
 - **New table `workspace_imports`**: `workspace_path TEXT PRIMARY KEY`, `source TEXT NOT NULL`
   (JSON `{towerId, towerSlug, hostname}` from the manifest), `exported_at TEXT NOT NULL`,
   `imported_at TEXT NOT NULL`, `archive_sha256 TEXT NOT NULL`, `conversation_folders TEXT NOT NULL`
-  (JSON array of the absolute paths of the conversation folders import created), `cutover_at TEXT`
+  (JSON array of the absolute paths of the conversation folders import created), `trust_offer TEXT`
+  (JSON array of the paths the source had trusted, after validation; NULL when there are none),
+  `trust_answered_at TEXT` (NULL until the person answers the F2 offer, yes or no), `cutover_at TEXT`
   (NULL until cutover).
 - **New nullable column `imported_from TEXT`** on `architect` and `builders`: JSON
   `{towerId, towerSlug, hostname, exportedAt}`; NULL for rows that did not come by import. It stays
@@ -613,7 +654,10 @@ One migration (schema version 24):
 | **Claude Code** | **Yes** | Codev resumes it from `session_id` (architects) or the newest transcript (builders). |
 | **Codex** | **Not carried** | Codev does not resume Codex conversations; its agents start fresh. Named per agent in export and import output. |
 | **OpenCode** | **Not carried** | Builder-only in Codev and never resumed. Named per agent. |
-| **Gemini** | **N/A** | The Gemini agent harness is retired on main and fails closed; no Gemini agent can exist. |
+| **Any other harness, custom ones included** | **Not carried** | Only the built-in name `gemini` is retired. A custom harness, under that name or any other, can run agents, and Codev resumes none of them. Named per agent. |
+
+**Rule:** conversations of any harness other than Claude Code are not carried, and each such agent is
+named in export and import output.
 
 **Selection rule (Claude Code), per session.** The encoding is lossy (`/x/a.b` and `/x/a-b` share
 one folder name; `/x/ws` is a prefix of `/x/ws-other`), so a folder name alone never decides.
@@ -716,7 +760,21 @@ is what lets that folder's `.claude/settings.json` hooks and `.mcp.json` servers
 | **T3 — Write private flags, by explicit opt-in** | A command the person runs (e.g. `afx machine prepare`) lists each flag and each folder Tower launches agents in, asks once, and writes the harness's private state (for Claude Code, entries in `~/.claude.json`). It refuses a folder holding project-level MCP or hook config (#1620's refusal rule). | Pre-trusting an imported folder lets its hooks and MCP servers run without a person seeing the question. Undocumented private-state formats break silently when the harness changes. Reverses #1620's precedent. |
 | **T4 — Carry the person's own decisions** | Export records, per carried path, only whether the source harness had trusted it; import shows the list and asks once on a terminal to re-apply those decisions for those exact paths. Never in non-interactive use. | Same private-state write as T3, limited to decisions the person already made on the source; export reads `~/.claude.json` (reading only those booleans). |
 
-The spec does not choose. If the owner rules no change from today, T1 is what exists.
+**Ruled 2026-12-08 04:07 UTC by the owner: T4** ("RULED main-151: carry"), with T1's naming as the
+base everywhere. It is written into F2. Risks he accepted, and what limits them:
+
+- **Claude Code's private file format.** `projects["<path>"].hasTrustDialogAccepted` in
+  `~/.claude.json` is undocumented and can change without notice. Import writes only that key, and
+  only after a yes. It refuses a file whose shape it does not recognise, and reads the value back to
+  report a write that did not hold. A format change therefore shows up as "not re-applied", and the
+  agents fall back to asking on their screens (T1).
+- **An altered archive would arrive pre-trusted.** The archive is not signed, so import cannot tell
+  a genuine archive from one whose trust list or folder content was changed: checksums catch
+  corruption, not tampering. Trusting a folder lets its `.mcp.json` servers and `.claude/` hooks
+  run. What import checks before it offers: the list's shape and that every path is a known path of
+  this archive (otherwise it refuses the whole import); that it is on a terminal; and it puts in
+  front of the person, per path, the MCP servers and hook commands that trusting will let run. The
+  default answer is No. Nothing is applied without the person's yes.
 
 **Q2 — Which side is live, before and at cutover, and what happens to the other?** Codev on one
 machine cannot see the other machine's agents except over the peer relay, so whichever option is
@@ -803,6 +861,10 @@ restarted; unknown sign-in starts as today; `afx spawn` refusal (S1–S3).
 **First-run screens** — each recorded Claude Code screen drives its wording in each surface; an
 unknown screen keeps today's wording; the page header at 360 px (F1).
 
+**Trust (T4)** — the tests listed under F2, plus an archive whose `trust` list names a path outside
+the archive's known paths (import refused) and one whose folder carries an `.mcp.json` and a hook
+(both shown in the offer).
+
 **Headless connect** — against a stub service: the happy path; every answer and status in the
 contract; auto-selection by environment; `--no-headless`; `--name`; `--reauth`; 404 with and without
 `--headless`; Ctrl-C; output and log capture never contain `deviceCode` or the token (H1–H5).
@@ -819,6 +881,8 @@ contract; auto-selection by environment; `--no-headless`; `--name`; `--reauth`; 
 | Another path's conversations travel because Claude Code's folder names collide | Low | Medium | Per-session selection by recorded `cwd`, fail-closed on missing or mixed `cwd` (X5). |
 | Two live architects of one name go unnoticed | Medium | Medium | Copy labels in every surface (C1), first message (C3), cutover ruled by the owner (Q2). |
 | Crons fire on both machines | High without the hold | High | Cron hold keyed on copy state, written in the same transaction as the workspace row (C2). |
+| A re-applied trust decision lets an imported folder's MCP servers or hooks run (T4, accepted by the owner) | Low | High | Offered only on a terminal, default No, never by flag; the list is validated against the archive's known paths; each path's MCP servers and hook commands are shown before the question (F2). An unsigned archive cannot be proven genuine, and the spec says so. |
+| Claude Code changes `~/.claude.json`'s format (T4, accepted) | Medium | Low | Only one key is written; an unrecognised shape is not written; the value is read back; on failure the agents ask on their screens (F1). |
 | Session-scoped tasks fire once before the first message is read | Low | Low–Medium | Message queued before start; the message and import output say so; the mechanism is the harness's. |
 | Claude Code changes its folder encoding or transcript format | Low | Medium | One encoding function shared with resume; `cwd` confirmation for candidates; versions recorded and printed. |
 | Import fails part-way and leaves debris | Low | Medium | Validate-then-write order, rows last in one transaction, removal of exactly what was written (I6). A killed process can still leave files; the next import's refusal names them. |
@@ -834,7 +898,9 @@ contract; auto-selection by environment; `--no-headless`; `--name`; `--reauth`; 
 - Making the machine; moving the archive between machines; databases of the workspace's own app.
 - Keeping `codev/state` current on the copy (#2106, its own later project — see **Scope of the four
   parts**).
-- Carrying Codex or OpenCode conversations, the Site Manager, held mail, or peer grants.
+- Carrying conversations of any harness other than Claude Code (Codex, OpenCode, custom harnesses),
+  the Site Manager, held mail, or peer grants; carrying onboarding, theme, bypass-permissions or
+  sign-in state, or any harness's trust other than Claude Code's per-path decision (F2).
 - Windows support for export, import and cutover.
 - The service's half of the device-code flow (built elsewhere against the contract above).
 
