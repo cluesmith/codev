@@ -76,3 +76,9 @@ both clocks. A freeze the guest never sees, followed by a wall-clock step, would
 machine where it was seen (asleep about 37 h in four suspends): `btime` unchanged; ps-style starts
 matched logged starts within 0.3 s. Fix stands as is. The clocks paragraph is in the PR body under
 Testing. Waiting at the pr gate for the owner (main-154).
+
+## merged
+
+The owner ruled main-154 "approve" (approve and merge), relayed 04:12 UTC. Porch approve pushed 5d50aca; porch next then pushed its own "protocol complete" commit 8d6942d, so that was the head merged. Its checks were push-kind pass and test jobs skipped as porch-state-only; the full suite was green on db7d729, and the code is identical. Merged with --merge --admin --match-head-commit 8d6942d: merge commit ca4e1dab9 at 04:14:34 UTC. Issue #2109 closed.
+
+porch done --merged refused at first: I never ran porch done --pr when the PR opened. I recorded --pr 2110, then --merged 2110. Those two porch commits, and this note, sit on the builder branch after the merge, not on main.
