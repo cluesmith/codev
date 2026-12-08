@@ -633,12 +633,14 @@ this spec.
   need nothing from it (C-6, C-7).
 - A machine connected before its account has a coordinator is an "already connected" machine: it
   gets the reminder once its listing names one.
-- Issue #2126 (the machine rename) merges before this project's PR; this branch merges it then and
-  applies its map to what it added. If it has not merged when implementation begins, everything
-  this spec names with "machine" is built under today's names ("site": `afx site`, `/api/site`,
-  the `site` read) and renamed with the rest when #2126 lands; the wire's `what` value is renamed
-  only if #2126 has merged before this project's PR, so that no released Tower ever speaks two
-  spellings.
+- Everything another Tower receives uses the new names from the first commit that adds it,
+  whatever the state of issue #2126: the read is `what: "machine"`, and every field inside the
+  remote reads is named as section 6 names it (`machineManager`, not `siteManager`). The remote
+  read types are new and separate from the local report's types, so they take the new names at
+  once, and no released Tower ever speaks two spellings on the wire. Only the local command family
+  (`afx site`), the local routes (`/api/site*`) and the local report types keep today's names until
+  issue #2126 (the machine rename) merges; this branch then merges it and applies its map to what
+  it added. (Owner ruling main-171, 2026-12-08.)
 - Local trust is unchanged: any process holding the local Tower key acts as the owner (Spec 1940,
   Decision 4).
 - The coordinator's own Tower has remote messaging on; that is a person's act there, as today.

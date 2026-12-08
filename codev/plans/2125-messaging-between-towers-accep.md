@@ -36,12 +36,15 @@ The work runs in eight phases. Each is one commit and each builds only on earlie
 Phase 5 was split at the single-page/paging seam on plan review: paging is its own unit of work,
 and the asking side (phase 6) can prove local-equals-remote before it.
 
-**Names.** Issue #2126 (the site → machine rename) had not merged when this plan was written. Until
-the architect says it has, everything this plan adds uses today's names: the `afx site` command
-family, the `/api/site*` routes, the `site` read on the wire (`what: "site"`, the spec's `machine`),
-the Site Manager, and `siteManager` in shapes. Once #2126 merges, main is merged into this branch
-and #2126's map is applied to what this branch added. The wire value is renamed only if that happens
-before this PR (spec, Assumptions). New prose for people says "machine" and "Machine Manager".
+**Names (owner ruling main-171).** Everything another Tower receives uses the new names from the
+first commit that adds it, whatever the state of issue #2126 (the site → machine rename, PR #2130):
+the read is `what: "machine"`, and every field inside the remote reads is named as spec section 6
+names it (`machineManager`, not `siteManager`). The remote read types in `codev-types` are new and
+separate from the local report types, so they take the new names now. Only the local command family
+(`afx site`), the local routes (`/api/site*`), the local report types (`SiteStatus`, …) and the Site
+Manager in code keep today's names until the architect says #2126 has merged. Main is then merged
+into this branch, #2126's map is applied to what this branch added, and the migration takes the next
+free number. New prose for people says "machine" and "Machine Manager".
 
 ## Phases (Machine Readable)
 
@@ -367,7 +370,7 @@ Discovery answers from the union of grants and says what may be read.
 - `packages/codev/src/agent-farm/peer/discovery.ts`:
   - The grants considered are the same union as check 3.
   - A peer holding only read grants is answered with no addresses.
-  - The answer gains `reads` (the reads the asker may make: `site`, `agents`, `decisions`).
+  - The answer gains `reads` (the reads the asker may make: `machine`, `agents`, `decisions`).
   - `answerQuery`'s "no grant at all" refusal counts read grants as grants.
 - `packages/codev/src/agent-farm/peer/contract.ts`:
   - `encodeDiscoveryAnswer(addresses, reads)` adds `reads`.
@@ -592,7 +595,7 @@ answers.
 
 #### Objective
 
-A Tower answers the `site`, `agents` and `decisions` reads, to a peer holding the capability, from
+A Tower answers the `machine`, `agents` and `decisions` reads, to a peer holding the capability, from
 allowlisted, bounded projections. It answers its own local command from the same projection. In this
 phase every answer is one page (`next: null`). A projection too large for one answer is refused with
 the existing `too-large` reason until phase 7 pages it. No test before phase 7 builds such a Tower.
@@ -600,10 +603,10 @@ the existing `too-large` reason until phase 7 pages it. No test before phase 7 b
 #### Files to Create / Modify
 
 - New `packages/types/src/peer-reads.ts` (exported from `src/index.ts`):
-  - the read names (`site`, `agents`, `decisions`) and the capability each needs (`read`, `read`,
+  - the read names (`machine`, `agents`, `decisions`) and the capability each needs (`read`, `read`,
     `read-decisions`);
-  - the shapes `PeerSiteRead`, `PeerAgentsRead` and `PeerDecisionsRead`, exactly section 6's fields
-    under today's names (`siteManager: { state, since }`);
+  - the shapes `PeerMachineRead`, `PeerAgentsRead` and `PeerDecisionsRead`, exactly section 6's
+    fields under section 6's names (`machineManager: { state, since }`);
   - each shape's field list as `as const` data (the allowlist that the projection fills and the
     validator checks);
   - the bounds table as constants;
@@ -629,7 +632,7 @@ the existing `too-large` reason until phase 7 pages it. No test before phase 7 b
   the helper goes in a neutral module that both can import, with no import cycle.
 - New `packages/codev/src/agent-farm/peer/reads.ts`, one module for both halves so they cannot
   drift:
-  - **Projection.** `projectSite(SiteStatus)`, `projectAgents(SiteAgentsReport)` and
+  - **Projection.** `projectMachine(SiteStatus)`, `projectAgents(SiteAgentsReport)` and
     `projectDecisions(SiteDecisionsReport)`.
     - Each fills section 6's fields one by one from the local read. Shells are dropped from
       `agents[]`.
@@ -654,7 +657,7 @@ the existing `too-large` reason until phase 7 pages it. No test before phase 7 b
      with `retryAfterSec`.
   5. A `workspace` matching nothing is refused `no-such-agent`, with that said in `detail`.
 
-  The query path becomes async for reads. `ReceiverDeps` gains `reads: { site(), agents(),
+  The query path becomes async for reads. `ReceiverDeps` gains `reads: { machine(), agents(),
   decisions() }`, wired in `servers/tower-tunnel.ts` to the same `readSiteStatus` /
   `siteAgentsReport` / `readSiteDecisions` calls the `/api/site*` routes make.
   `encodeDiscoveryAnswer(addresses, reads)` builds its JSON by hand within a byte budget that starts
@@ -662,7 +665,7 @@ the existing `too-large` reason until phase 7 pages it. No test before phase 7 b
 - `packages/codev/src/agent-farm/peer/records.ts`: the inbound record writes `query_what`,
   `answer_size` and `admitted_by`.
 - `packages/codev/src/agent-farm/servers/peer-routes.ts`:
-  - **`GET /api/peer/read?read=site|agents|decisions[&workspace=<name>]`**, without `tower`: this
+  - **`GET /api/peer/read?read=machine|agents|decisions[&workspace=<name>]`** (the read's wire name), without `tower`: this
     Tower's own projection, whole (no cap applies locally). The `tower` parameter comes in phase 6.
   - The route deps gain the same three reads.
 - `packages/codev/src/agent-farm/servers/tower-tunnel.ts`: wire the reads. Test-only
@@ -688,7 +691,7 @@ the existing `too-large` reason until phase 7 pages it. No test before phase 7 b
 - [ ] Excluded code points in a workspace name and a question are removed.
 - [ ] A question of 1 200 code points arrives cut to 1 000 code points, ending in "…".
 - [ ] A workspace path over 1 024 bytes is not listed and is counted in `unlisted`.
-- [ ] `read` without `read-decisions` answers `site` and `agents` and refuses `decisions`;
+- [ ] `read` without `read-decisions` answers `machine` and `agents` and refuses `decisions`;
       `read-decisions` alone does the reverse. A Tower grant with `--read` answers reads for that
       Tower only.
 - [ ] A read that cannot be built in time is refused `busy` with `retryAfterSec` within the 5-second
@@ -778,7 +781,7 @@ incomplete (phase 7 follows it).
   - A line names the Tower and when it was read.
   - **JSON shapes, per the spec.**
     - Bare local `afx site --json` is unchanged (today's `SiteStatus`).
-    - Local `afx site --workspace <name> [--json]` (without `--tower`) reads the **narrowed `site`
+    - Local `afx site --workspace <name> [--json]` (without `--tower`) reads the **narrowed `machine`
       read**, in the remote shape, from `GET /api/peer/read`.
     - `afx site agents` and `afx site decisions` always print their read shape, locally or remotely.
       Locally `--workspace` narrows them.
@@ -795,7 +798,7 @@ incomplete (phase 7 follows it).
 
 - [ ] `afx site agents --json` and `afx site decisions --json` print the same object locally and,
       with `--tower`, remotely, apart from `remote`.
-- [ ] Local `afx site --workspace <name> --json` prints the narrowed `site` read in the remote
+- [ ] Local `afx site --workspace <name> --json` prints the narrowed `machine` read in the remote
       shape. Bare local `afx site --json` prints today's shape, unchanged.
 - [ ] `afx site --tower` uses the same renderer as `afx site`.
 - [ ] An answer with a listed field missing, of the wrong type, out of bounds, or holding an excluded
@@ -843,15 +846,15 @@ ago, is refused `malformed`.
 - `packages/codev/src/agent-farm/peer/reads.ts`:
   - **Pages.** `pageRead(read, projection, { workspace, cursor })` puts as many whole entries in a
     page as fit under 65 536 bytes. Workspaces are the entries. Within a workspace the inner entries
-    are its agents (`site`), its architects then builders (`agents`), or its items (`decisions`). A
+    are its agents (`machine`), its architects then builders (`agents`), or its items (`decisions`). A
     workspace whose inner entries do not all fit is split and continues on the next page with
     `continued: true`.
 
-    Putting the `site` read's agents inside their workspace as inner entries is this plan's reading
+    Putting the `machine` read's agents inside their workspace as inner entries is this plan's reading
     of "agents stay with their workspace" (confirmed in plan review). They never leave their
     workspace, and a workspace with very many agents can still split, so every page makes progress.
 
-    The `site` read's machine-wide fields are on every page. Its per-workspace lists (`workspaces`,
+    The `machine` read's machine-wide fields are on every page. Its per-workspace lists (`workspaces`,
     `memory.byWorkspace`, each volume's `workspaces`) hold only that page's workspaces.
   - **Cursor.** A cursor is a compact binary record, followed by a tag, then encoded as base64url.
     - The record holds:
@@ -966,10 +969,26 @@ human's. The spec's headline paths are proven end to end on scratch Towers.
 - `codev/resources/arch.md` (Agent Farm Internals: messaging between Towers): the role grant, the
   capabilities, reads as queries, and pages. Routed per Spec 987 at review; the hot tier is
   unchanged unless review decides otherwise.
+- `docs/releases/UNRELEASED.md`: a release notes entry as its own `##` section (owner ruling
+  main-171). It covers the account's coordinator and the question at connect, reads of another Tower
+  (`afx site --tower`, `afx site agents`, `afx site decisions`), the new grant flags, and the upgrade
+  note: an already connected machine shows a reminder until a person answers.
+- **Evidence for the PR (owner ruling main-171).** Both are made by hand on a scratch Tower (own
+  port, own `AF_DIR`/`HOME` under the scratch directory) with the stand-in relay. Neither may show a
+  machine path, account name or e-mail address; scratch names are used throughout, and the files are
+  checked by eye and by grep before they are committed.
+  - A transcript of the real question at a pseudo-terminal: `afx tower connect` against the stand-in,
+    run under `script(1)` so stdin and stdout are terminals, answered once yes and once no. It goes
+    in the PR body, and in `codev/reviews/2125-messaging-between-towers-accep/connect-question.txt`.
+  - Screenshots of the Peers panel served by that scratch Tower, not mocked: the coordinator's row,
+    what it may do, and the reminder, at desktop width (1280 px) and phone width (390 px). Taken with
+    Playwright's Chromium and saved as
+    `codev/reviews/2125-messaging-between-towers-accep/peers-desktop.png` and `peers-phone.png`, as
+    earlier reviews keep theirs. They are linked from the PR body.
 - New `packages/codev/src/agent-farm/__tests__/peer-coordinator-walkthrough.e2e.test.ts`:
   1. **Fresh machine, yes.** A scratch Tower connects with a yes while the stand-in names the other
      Tower as coordinator. With no further command, the coordinator's message to
-     `afx://<tower>/<workspace>:architect` is delivered and its `site`, `agents` and `decisions`
+     `afx://<tower>/<workspace>:architect` is delivered and its `machine`, `agents` and `decisions`
      reads are answered.
   2. **Fresh machine, no.** The same with a no: the switch stays off, and mail and reads are refused
      `remote-off`.
@@ -984,6 +1003,9 @@ human's. The spec's headline paths are proven end to end on scratch Towers.
 #### Deliverables
 
 - [ ] Docs in both trees, the walkthrough e2e, and the doc tests green.
+- [ ] The release notes entry.
+- [ ] The hand-run connect transcript and the two Peers panel screenshots, free of machine paths and
+      account names.
 
 #### Acceptance Criteria
 
@@ -1053,7 +1075,7 @@ most 3 workers, in the background).
 |------|-------------|--------|------------|
 | Review changes the vectors after the hash went to the architect | Medium | Medium | Send the new hash with what changed. The vectors are generated independently and cross-checked before the first push |
 | Main lands another migration numbered v25 before merge | Medium | Low | Merge main before the PR. The migration is gated on column presence, so renumbering is safe. The migration test covers v24 → latest |
-| #2126 (the rename) merges mid-project | High | Low | Merge main and apply its map to this branch's additions, as the architect directs. The wire value is renamed only if that happens before this PR |
+| #2126 (the rename, PR #2130) merges mid-project | High | Low | The wire and remote read types use the new names from the start, so nothing another Tower receives changes. Merge main when the architect says, apply its map to the local names this branch added, and renumber the migration to the next free number |
 | Rebuilding `peer_grants` loses or changes a grant | Low | High | `rebuildTable` copies every shared column in one transaction, and the new columns take DDL defaults that give today's meaning. The migration test compares every grant's meaning before and after on a populated v24 database |
 | A large read misses the 4-second deadline on a loaded machine | Medium | Low | `busy` with `retryAfterSec`. The local reads are already cached (decisions by mtime, harnesses in the background). The e2e measures the build time |
 | A workspace removed between pages makes the resume point ambiguous | Low | Low | Resume at the stored prefix, so nothing unchanged is skipped. What is resent is replaced by the asker's join, never doubled. Unit test with two workspaces sharing a prefix |
@@ -1067,9 +1089,19 @@ most 3 workers, in the background).
 ## Documentation Updates
 
 Phase 8: the afx skill (four copies), the role files and command reference in `codev/` and
-`codev-skeleton/`, the cross-Tower lines of CLAUDE.md/AGENTS.md and their templates, and
-`codev/resources/arch.md`. Hot-tier changes (`arch-critical.md`, `lessons-critical.md`) are decided
+`codev-skeleton/`, the cross-Tower lines of CLAUDE.md/AGENTS.md and their templates,
+`codev/resources/arch.md`, and the release notes entry in `docs/releases/UNRELEASED.md`. Hot-tier changes (`arch-critical.md`, `lessons-critical.md`) are decided
 at review, per Spec 987's routing.
+
+## Approval
+
+The owner approved the plan as decision main-171 (2026-12-08), with three additions folded in
+above:
+- the wire names (the Names paragraph, and phases 5 to 7);
+- the PR evidence (phase 8);
+- the release notes entry (phase 8).
+
+Approval also means the full per-phase reviews, as porch runs them.
 
 ## Plan review, iteration 1
 

@@ -59,3 +59,13 @@
   resume after a removed workspace resends, never skips; terminal confirmation for `deny`; the
   `towerRegister` http→https rewrite gets a loopback exemption (adjacent fix, so connect can reach the
   stand-in); `peer_grants` new columns carry DDL defaults so `rebuildTable` works.
+
+## 2026-12-08 — Plan approved (main-171)
+
+- Owner approved with the architect's three additions, now in the spec and plan: (1) everything
+  another Tower receives uses the new names from the first commit (`what: "machine"`,
+  `machineManager` in the remote reads; the spec's Assumptions line corrected); only local commands,
+  routes and report types keep "site" until #2126 / PR #2130 merges; (2) the PR carries a hand-run
+  pty transcript of the connect question and Peers panel screenshots (desktop + phone) from a scratch
+  Tower; (3) a release notes entry in docs/releases/UNRELEASED.md.
+- The migration takes the next free number when the architect says to merge main.
