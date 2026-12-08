@@ -1,7 +1,7 @@
 id: bugfix-2119
 title: web-terminal-paint-the-replay-
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T18:07:14.954Z'
-updated_at: '2026-12-08T18:12:34.992Z'
+updated_at: '2026-12-08T18:30:49.190Z'
