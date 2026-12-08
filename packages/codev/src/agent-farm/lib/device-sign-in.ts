@@ -10,6 +10,8 @@
  * The contract (paths, fields, answers) was agreed with the service side; change
  * none of it without telling the architect. The device code is a secret: it is
  * sent only to the token endpoint and never printed, logged or put in an error.
+ * Neither endpoint follows a redirect: one is an answer the contract does not
+ * name, and following it would re-send the body somewhere else.
  */
 
 import { logger } from '../utils/logger.js';
@@ -78,7 +80,7 @@ function answerLabel(status: number, code: string | null): string {
  * it does not offer device sign-in; throws on any answer that stops the flow.
  */
 export async function startDeviceSignIn(serverUrl: string, name: string): Promise<DeviceAuthorization | null> {
-  const response = await postJson(`${serverUrl}/api/towers/register/device`, { name });
+  const response = await postJson(`${serverUrl}/api/towers/register/device`, { name }, { followRedirects: false });
 
   if (response.status === 404) return null;
   if (response.status === 429) {
@@ -134,7 +136,7 @@ export async function pollDeviceToken(serverUrl: string, auth: DeviceAuthorizati
 
     let response: Response;
     try {
-      response = await postJson(url, { deviceCode: auth.deviceCode });
+      response = await postJson(url, { deviceCode: auth.deviceCode }, { followRedirects: false });
     } catch (err) {
       logger.warn(`Could not reach ${serverUrl} (${(err as Error).message}). Still waiting for approval.`);
       continue;

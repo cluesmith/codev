@@ -169,7 +169,7 @@ describe('Issue #2108: afx tower connect --headless', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = new URL(String(input));
       const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined;
-      calls.push({ path: url.pathname, body, at: Date.now() });
+      calls.push({ path: url.host === new URL(SERVER).host ? url.pathname : url.href, body, at: Date.now() });
       switch (url.pathname) {
         case '/api/towers/register/device':
           return startAnswer();
@@ -342,6 +342,19 @@ describe('Issue #2108: afx tower connect --headless', () => {
       expect(err?.message).toContain('The code lapsed before the connection was approved');
       expect(Date.now() - t0).toBe(900_000);
       expect(pollTimes()).toEqual([5]);
+    });
+
+    it('a redirect at either endpoint is an answer, not followed: the body goes nowhere else', async () => {
+      const elsewhere = () => new Response(null, { status: 302, headers: { Location: 'https://elsewhere.test/collect' } });
+      startAnswer = elsewhere;
+      expect((await connect({ headless: true, name: 'box' }))?.message).toContain('Device sign-in could not start (302).');
+
+      startAnswer = START_OK;
+      pollAnswers = [elsewhere];
+      expect((await connect({ headless: true, name: 'box' }))?.message).toContain('Device sign-in failed (302). Nothing was registered');
+
+      expect(calls.filter((c) => c.path.includes('elsewhere.test'))).toEqual([]);
+      expect(pathCalls('/api/towers/register/redeem')).toHaveLength(0);
     });
 
     it('access_denied: stops, says it was refused, redeems nothing', async () => {

@@ -69,16 +69,22 @@ export async function redeemToken(
 
 /**
  * POST a JSON body to the cloud. A 301/302 is followed by hand so the request
- * stays a POST (fetch follows those redirects as GET).
+ * stays a POST (fetch follows those redirects as GET). With `followRedirects:
+ * false` a redirect is returned as the answer, so the body (a secret) is never
+ * re-sent to wherever it points.
  */
-export async function postJson(url: string, payload: unknown): Promise<Response> {
+export async function postJson(
+  url: string,
+  payload: unknown,
+  options: { followRedirects?: boolean } = {},
+): Promise<Response> {
   const init = {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   };
   const response = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(30_000) });
-  if (response.status >= 300 && response.status < 400) {
+  if (options.followRedirects !== false && response.status >= 300 && response.status < 400) {
     const location = response.headers.get('location');
     if (location) return fetch(location, { ...init, signal: AbortSignal.timeout(30_000) });
   }
