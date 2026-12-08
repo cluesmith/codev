@@ -1,0 +1,14 @@
+id: '2108'
+title: afx-tower-connect-no-way-to-co
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-08T04:13:03.745Z'
+updated_at: '2026-12-08T04:13:03.746Z'
