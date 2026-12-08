@@ -566,6 +566,21 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       expect((await refusal({}, { stateDir: join(f.ws, 'state') })).refusals.join('\n')).toMatch(/holds the Tower state directory/);
     });
 
+    it.skipIf(process.getuid?.() === 0)('refuses, never passes, when a protected directory cannot be resolved', async () => {
+      seed();
+      const locked = join(f.root, 'locked-home');
+      mkdirSync(join(locked, 'me'), { recursive: true });
+      chmodSync(locked, 0o000);
+      try {
+        const err = await refusal({}, { homeDir: join(locked, 'me') });
+        expect(err.refusals).toEqual([
+          `${f.ws} could not be checked against the home and state directories (EACCES). Export refuses a folder it cannot check.`,
+        ]);
+      } finally {
+        chmodSync(locked, 0o755);
+      }
+    });
+
     it.each([
       ['.claude', /Claude Code's home/],
       ['.codex', /Codex's home/],

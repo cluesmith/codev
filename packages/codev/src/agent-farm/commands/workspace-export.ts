@@ -39,6 +39,7 @@ import {
 } from '../lib/workspace-export/conversations.js';
 import { classifyExportRows, readRawExportRows, type ExportRowsRead, type RawExportRows } from '../lib/workspace-export/rows.js';
 import { walkWorkspace, type WalkEntry, type WalkResult } from '../lib/workspace-export/walk.js';
+import { protectedMatches } from '../lib/workspace-import/protected-paths.js';
 import { isWithin } from '../lib/workspace-removal-contract.js';
 import { getRegisteredWorkspaces } from '../state.js';
 import { stripUserinfo } from '../utils/git-origin.js';
@@ -165,28 +166,17 @@ export function resolveExportWorkspace(
 // Refusals (X3)
 // ============================================================================
 
-/** The directories a workspace may not be or hold: they hold credentials and machine state. */
-function protectedDirectories(homeDir: string, stateDir: string): Array<[string, string]> {
-  return [
-    [homeDir, 'the home directory'],
-    [stateDir, 'the Tower state directory'],
-    [path.join(homeDir, '.claude'), "Claude Code's home (~/.claude)"],
-    [path.join(homeDir, '.codex'), "Codex's home (~/.codex)"],
-    [path.join(homeDir, '.config'), '~/.config'],
-    [path.join(homeDir, '.ssh'), '~/.ssh'],
-  ];
-}
-
+/** The workspace is, or holds, a directory of credentials and machine state (one list, shared with import's I3a). */
 function protectedRefusals(workspacePath: string, homeDir: string, stateDir: string): string[] {
-  const key = (p: string) => workspaceKey(path.resolve(realpathOr(p)));
-  const ws = key(workspacePath);
-  const refusals: string[] = [];
-  for (const [dir, what] of protectedDirectories(homeDir, stateDir)) {
-    const d = key(dir);
-    if (ws === d) refusals.push(`${workspacePath} is ${what}. Export a repository folder that holds no home or state directory.`);
-    else if (isWithin(ws, d)) refusals.push(`${workspacePath} holds ${what} (${dir}). Export a repository folder that holds no home or state directory.`);
+  const fix = 'Export a repository folder that holds no home or state directory.';
+  try {
+    return protectedMatches(workspacePath, homeDir, stateDir).map((m) => (m.relation === 'is'
+      ? `${workspacePath} is ${m.what}. ${fix}`
+      : `${workspacePath} holds ${m.what} (${m.dir}). ${fix}`));
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? String(err);
+    return [`${workspacePath} could not be checked against the home and state directories (${code}). Export refuses a folder it cannot check.`];
   }
-  return refusals;
 }
 
 /**

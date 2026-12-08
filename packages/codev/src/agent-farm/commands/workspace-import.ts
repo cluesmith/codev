@@ -10,7 +10,9 @@
  * 2. Open the archive once and validate every entry, the manifest and the checksums (I2);
  *    validate the rows (I2a, C8 applied here, so Tower gets rows that agree with the
  *    conversations), the source, the trust list (F2) and the conversation folder names.
- * 3. Check this machine (I3, I4, I6): nothing at the workspace path or any conversation folder,
+ * 3. Check this machine (I3, I3a, I4, I6): the workspace path not where sign-ins and machine state
+ *    live (the home directory, a dot-folder of it, Tower's state directory, by real path); nothing
+ *    at the workspace path or any conversation folder,
  *    the parents creatable, enough free space for the computed total; then ask Tower, with
  *    `dryRun`, about the rows and the address name. Every refusal is reported at once.
  *    `--dry-run` stops here.
@@ -41,10 +43,11 @@ import { formatBytes } from '../../lib/migration-backup-audit.js';
 import { hostPlatform, isWindows } from '../../lib/platform.js';
 import { printable } from '../lib/unprintable.js';
 import { predictFirstRunScreens, type FirstRunPrediction } from '../lib/claude-first-run.js';
-import { TowerClient } from '../lib/tower-client.js';
+import { AGENT_FARM_DIR, TowerClient } from '../lib/tower-client.js';
 import { ArchiveRefusal } from '../lib/workspace-archive/entries.js';
 import { ArchiveReader, type ValidatedArchive, type ValidatedEntry } from '../lib/workspace-archive/reader.js';
 import { harnessFromCommand } from '../lib/workspace-export/rows.js';
+import { importPathRefusals } from '../lib/workspace-import/protected-paths.js';
 import {
   carriedWorkspaceSessions,
   conversationFolderNameRefusal,
@@ -91,6 +94,8 @@ export interface WorkspaceCommands {
 export interface WorkspaceImportDeps {
   cwd?: string;
   homeDir?: string;
+  /** The Tower state directory (`AGENT_FARM_DIR`), where I3a forbids a workspace. */
+  stateDir?: string;
   tower?: ImportRecordsCall;
   towerRunning?: () => Promise<boolean>;
   /** Free bytes on the filesystem holding `dir` (an existing folder). */
@@ -253,7 +258,9 @@ function rowRefusalText(table: string, row: string | null, rule: string, message
 }
 
 /** Steps 2 and 3, short of Tower: every refusal the archive and this machine give. */
-function planImport(archive: string, validated: ValidatedArchive, homeDir: string, freeBytes: (dir: string) => number): { plan: Plan; refusals: string[] } {
+function planImport(
+  archive: string, validated: ValidatedArchive, homeDir: string, stateDir: string, freeBytes: (dir: string) => number,
+): { plan: Plan; refusals: string[] } {
   const { manifest, entries } = validated;
   const workspacePath = manifest.workspacePath;
   const projectsRoot = path.join(homeDir, '.claude', 'projects');
@@ -287,6 +294,7 @@ function planImport(archive: string, validated: ValidatedArchive, homeDir: strin
 
   // This machine. A workspace path that cannot exist here is not looked at.
   if (pathWhy === null) {
+    for (const why of importPathRefusals(workspacePath, homeDir, stateDir)) refusals.push(`manifest.json workspacePath: ${why}`);
     const atPath = lstatOrNull(workspacePath);
     if (atPath !== null) {
       const what = atPath.isSymbolicLink() ? 'a symbolic link' : atPath.isDirectory() ? 'a folder' : 'a file';
@@ -483,6 +491,7 @@ export async function workspaceImport(options: WorkspaceImportOptions, deps: Wor
   }
   const cwd = deps.cwd ?? process.cwd();
   const homeDir = deps.homeDir ?? os.homedir();
+  const stateDir = deps.stateDir ?? AGENT_FARM_DIR;
   const rawPrint = deps.print ?? ((line: string) => console.log(line));
   const print = (line: string): void => rawPrint(printable(line));
   const tower = deps.tower ?? towerImportCall(options.port);
@@ -508,7 +517,7 @@ export async function workspaceImport(options: WorkspaceImportOptions, deps: Wor
       throw err;
     }
 
-    const { plan, refusals } = planImport(archive, validated, homeDir, deps.freeBytes ?? defaultFreeBytes);
+    const { plan, refusals } = planImport(archive, validated, homeDir, stateDir, deps.freeBytes ?? defaultFreeBytes);
     if (workspacePathRefusal(plan.workspacePath) === null && sourceRefusal(validated.manifest.source, validated.manifest.exportedAt) === null) {
       const answer = await tower(importRequest(plan, validated.archiveSha256, true));
       if (!answer.ok) {

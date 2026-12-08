@@ -193,6 +193,16 @@ completed at spec-approval from the owner's rulings.
   `workspacePath`. Missing parent directories are created when the user may create them; when it
   may not, import refuses naming the path and why it must be that path. An archive from another
   platform family whose path cannot exist here (a Windows path) is refused. *(test)*
+- [ ] **I3a** **Never where sign-ins and machine state live** *(added at the architect's request,
+  2026-12-08)*. Import refuses a manifest `workspacePath` that X3 would refuse (the same list, one
+  helper), and any path that is, or lies inside, a dot-folder of the home directory or that lies
+  inside the Tower state directory. The path is judged as written and by the real path of its
+  deepest existing ancestor, so a symbolic link on the way (or, on macOS, another spelling of a
+  folder's case) cannot dodge the rule; a dot-folder that is a symbolic link counts at its target
+  too. The refusal names the path and the rule and comes before anything is written; `--dry-run`
+  reports the same refusal; a path that cannot be checked is refused, never passed. Why: an archive
+  is input from outside and must not choose freely where on this machine it writes (a workspace at
+  `~/.claude/skills/x` would plant a skill). *(test, one per case)*
 - [ ] **I4** **Never overwrites.** Import refuses, naming each item, and writes nothing, when any of
   these is present: anything at the workspace path (even an empty folder); a `known_workspaces`,
   `architect`, `builders`, `cron_tasks` or `workspace_imports` row for the path; another workspace

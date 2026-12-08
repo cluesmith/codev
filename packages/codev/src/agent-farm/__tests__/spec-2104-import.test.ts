@@ -9,6 +9,9 @@
  * - I1: refused on Windows and without Tower.
  * - I2/I2a: each crafted archive, and a row that fails validation, refused with nothing written.
  * - I3: a missing parent is created; an unwritable one refuses with the path and the reason.
+ * - I3a: a path X3's list refuses, a path in a dot-folder of the home directory and one in Tower's
+ *   state directory are refused before anything is written, a symbolic link on the way included;
+ *   `--dry-run` reports the same refusal; a home it cannot read is a refusal, never a pass.
  * - I4: something at the path (an empty folder), and an existing conversation folder, refused and
  *   named; `--dry-run` reports every item and writes nothing; of two concurrent imports one wins.
  * - I5: files before rows; one transaction of rows with the first messages.
@@ -23,10 +26,10 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from
 import Database from 'better-sqlite3';
 import { execFileSync } from 'node:child_process';
 import {
-  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { ImportRecordsRequest, ImportRecordsResponse } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { GLOBAL_CURRENT_VERSION } from '../db/migrations.js';
@@ -190,6 +193,7 @@ function deps(extra: Partial<WorkspaceImportDeps> = {}): WorkspaceImportDeps {
   return {
     cwd: w.root,
     homeDir: home,
+    stateDir: join(w.root, 'target-state'),
     tower: route,
     towerRunning: async () => true,
     freeBytes: () => Number.MAX_SAFE_INTEGER,
@@ -451,6 +455,159 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
         + "it must be exactly this path, because the workspace's worktrees, its conversation folders and Tower's records all hold it",
       );
       expect(existsSync(w.ws)).toBe(false);
+    });
+  });
+
+  // ==========================================================================
+  // I3a
+  // ==========================================================================
+
+  describe('I3a: an archive may not put its workspace where sign-ins and machine state live', () => {
+    const WHY = 'an archive may not choose to put a workspace where sign-ins, settings and machine state live';
+
+    /** An archive whose workspace is at `workspacePath`, with no agents and no conversations. */
+    async function craftAt(workspacePath: string): Promise<string> {
+      const archive = join(w.root, 'crafted.tar.gz');
+      const name = basename(workspacePath);
+      await craftArchive(archive, [{ name: 'workspace/a.txt', body: 'a' }], {
+        fields: {
+          codevVersion: '4.0.0-test', exportedAt: NOW.toISOString(), platform: 'linux', workspacePath, workspaceName: name,
+          source: { towerId: null, towerSlug: null, hostname: 'source-host' }, harnessVersions: { claude: null }, includesEnv: false,
+          trust: [], excluded: { credentialFiles: [], envFiles: [], folders: [], special: [] }, conversations: [], agents: [],
+        },
+        rows: { known_workspaces: { workspace_path: workspacePath, name, address_name: null }, architect: [], builders: [], cron_tasks: [] },
+      });
+      return archive;
+    }
+
+    /** Refused with exactly `refusals`, Tower asked only as a dry run, and nothing at `target` or in the database. */
+    async function expectRefusedBeforeWriting(promise: Promise<unknown>, target: string, refusals: string[]): Promise<void> {
+      const err = await rejection(promise, ImportRefusedError);
+      expect(err.refusals).toEqual(refusals);
+      expect(existsSync(target)).toBe(false);
+      expect(calls.every((c) => c.dryRun === true)).toBe(true);
+      for (const table of ['known_workspaces', 'architect', 'builders', 'cron_tasks', 'workspace_imports', 'mailbox']) expect(rowCount(table)).toBe(0);
+    }
+
+    it('refuses a path that is the Tower state directory, as export\'s list says', async () => {
+      await expectRefusedBeforeWriting(run({}, { stateDir: w.ws }), w.ws, [
+        `manifest.json workspacePath: ${w.ws} is the Tower state directory; ${WHY}`,
+      ]);
+    });
+
+    it('refuses a path that holds the Tower state directory', async () => {
+      const stateDir = join(w.ws, 'state');
+      await expectRefusedBeforeWriting(run({}, { stateDir }), w.ws, [
+        `manifest.json workspacePath: ${w.ws} holds the Tower state directory (${stateDir}); ${WHY}`,
+      ]);
+    });
+
+    it('refuses a path that is the home directory, or holds it, naming each entry of the list it meets', async () => {
+      await expectRefusedBeforeWriting(run({}, { homeDir: w.ws }), w.ws, [
+        `manifest.json workspacePath: ${w.ws} is the home directory; ${WHY}`,
+        `manifest.json workspacePath: ${w.ws} holds Claude Code's home (~/.claude) (${join(w.ws, '.claude')}); ${WHY}`,
+        `manifest.json workspacePath: ${w.ws} holds Codex's home (~/.codex) (${join(w.ws, '.codex')}); ${WHY}`,
+        `manifest.json workspacePath: ${w.ws} holds ~/.config (${join(w.ws, '.config')}); ${WHY}`,
+        `manifest.json workspacePath: ${w.ws} holds ~/.ssh (${join(w.ws, '.ssh')}); ${WHY}`,
+      ]);
+      calls = [];
+      const inner = join(w.ws, 'me');
+      const err = await rejection(run({}, { homeDir: inner }), ImportRefusedError);
+      expect(err.refusals).toEqual([
+        `manifest.json workspacePath: ${w.ws} holds the home directory (${inner}); ${WHY}`,
+        `manifest.json workspacePath: ${w.ws} holds Claude Code's home (~/.claude) (${join(inner, '.claude')}); ${WHY}`,
+        `manifest.json workspacePath: ${w.ws} holds Codex's home (~/.codex) (${join(inner, '.codex')}); ${WHY}`,
+        `manifest.json workspacePath: ${w.ws} holds ~/.config (${join(inner, '.config')}); ${WHY}`,
+        `manifest.json workspacePath: ${w.ws} holds ~/.ssh (${join(inner, '.ssh')}); ${WHY}`,
+      ]);
+      expect(existsSync(w.ws)).toBe(false);
+    });
+
+    it('refuses a path inside an existing dot-folder of the home directory', async () => {
+      mkdirSync(join(home, '.ssh'), { recursive: true });
+      const target = join(home, '.ssh', 'myrepo');
+      await expectRefusedBeforeWriting(run({ archive: await craftAt(target) }), target, [
+        `manifest.json workspacePath: ${target} is inside ${join(home, '.ssh')}, a dot-folder of the home directory; ${WHY}`,
+      ]);
+    });
+
+    it('refuses a path inside a dot-folder that does not exist yet, and does not create it', async () => {
+      const target = join(home, '.newtool', 'skills', 'myrepo');
+      await expectRefusedBeforeWriting(run({ archive: await craftAt(target) }), join(home, '.newtool'), [
+        `manifest.json workspacePath: ${target} is inside ${join(home, '.newtool')}, a dot-folder of the home directory; ${WHY}`,
+      ]);
+    });
+
+    it('refuses a path that is a dot-folder of the home directory, naming both rules when export\'s list has it too', async () => {
+      const target = join(home, '.codex');
+      await expectRefusedBeforeWriting(run({ archive: await craftAt(target) }), target, [
+        `manifest.json workspacePath: ${target} is Codex's home (~/.codex); ${WHY}`,
+        `manifest.json workspacePath: ${target} is a dot-folder of the home directory; ${WHY}`,
+      ]);
+    });
+
+    it('refuses a path inside the Tower state directory, outside the home directory', async () => {
+      const stateDir = join(w.root, 'tower-state');
+      mkdirSync(stateDir, { recursive: true });
+      const target = join(stateDir, 'myrepo');
+      try {
+        await expectRefusedBeforeWriting(run({ archive: await craftAt(target) }, { stateDir }), target, [
+          `manifest.json workspacePath: ${target} is inside the Tower state directory (${stateDir}); ${WHY}`,
+        ]);
+      } finally {
+        rmSync(stateDir, { recursive: true, force: true });
+      }
+    });
+
+    it('refuses a path reached through a symbolic link into a dot-folder, naming its real path', async () => {
+      mkdirSync(join(home, '.ssh'), { recursive: true });
+      symlinkSync(join(home, '.ssh'), join(home, 'via'));
+      const target = join(home, 'via', 'myrepo');
+      await expectRefusedBeforeWriting(run({ archive: await craftAt(target) }), join(home, '.ssh', 'myrepo'), [
+        `manifest.json workspacePath: ${target} (its real path is ${join(home, '.ssh', 'myrepo')}) is inside ${join(home, '.ssh')}, `
+        + `a dot-folder of the home directory; ${WHY}`,
+      ]);
+    });
+
+    it('refuses a path under the target of a dot-folder that is a symbolic link', async () => {
+      mkdirSync(join(home, 'dotfiles', 'config'), { recursive: true });
+      symlinkSync(join('dotfiles', 'config'), join(home, '.config'));
+      const target = join(home, 'dotfiles', 'config', 'gh');
+      await expectRefusedBeforeWriting(run({ archive: await craftAt(target) }), target, [
+        `manifest.json workspacePath: ${target} is inside ${join(home, '.config')}, a dot-folder of the home directory; ${WHY}`,
+      ]);
+    });
+
+    it('refuses a dot-folder spelled in another case, where the filesystem ignores case', async (ctx) => {
+      const otherCase = join(dirname(home), basename(home).toUpperCase());
+      if (!existsSync(otherCase)) ctx.skip();
+      mkdirSync(join(home, '.ssh'), { recursive: true });
+      const target = join(otherCase, '.ssh', 'myrepo');
+      await expectRefusedBeforeWriting(run({ archive: await craftAt(target) }), target, [
+        `manifest.json workspacePath: ${target} (its real path is ${join(home, '.ssh', 'myrepo')}) is inside ${join(home, '.ssh')}, `
+        + `a dot-folder of the home directory; ${WHY}`,
+      ]);
+    });
+
+    it('--dry-run reports the same refusal and writes nothing', async () => {
+      mkdirSync(join(home, '.ssh'), { recursive: true });
+      const target = join(home, '.ssh', 'myrepo');
+      await expectRefusedBeforeWriting(run({ archive: await craftAt(target), dryRun: true }), target, [
+        `manifest.json workspacePath: ${target} is inside ${join(home, '.ssh')}, a dot-folder of the home directory; ${WHY}`,
+      ]);
+      expect(lines[0]).toMatch(/^Dry run of importing .*; nothing is written\.$/);
+    });
+
+    it.skipIf(asRoot)('refuses, never passes, when the home directory cannot be read', async () => {
+      chmodSync(home, 0o300);
+      try {
+        await expectRefusedBeforeWriting(run(), w.ws, [
+          `manifest.json workspacePath: ${w.ws} could not be checked against the home directory and the Tower state directory (EACCES); `
+          + 'import refuses a path it cannot check',
+        ]);
+      } finally {
+        chmodSync(home, 0o700);
+      }
     });
   });
 

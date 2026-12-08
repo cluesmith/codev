@@ -352,3 +352,27 @@
   X3). Not changed; raising it.
 - Test refactor: Phase 2's `craft()` moved to `__tests__/helpers/workspace-archive-craft.ts`
   (`craftArchive`), shared by the archive and import tests.
+
+## I3a: import refuses protected paths (architect's addition, 2026-12-08 20:05)
+
+- The architect answered the question above: add the rule. Prescribed: import refuses a manifest
+  path export's X3 would refuse (same helper, one list), and any path inside a dot-folder of the
+  home directory or inside Tower's state directory; real path of the deepest existing ancestor;
+  refuse before anything is written, naming the path and the rule; `--dry-run` reports it; tests
+  per case; spec rule I3a; listed in the PR as an addition the architect asked for.
+- Built: `lib/workspace-import/protected-paths.ts` holds X3's list (`protectedDirectories`),
+  `protectedMatches` (is/holds, which export's refusal now uses) and `importPathRefusals` (I3a),
+  called in `planImport` before the "already exists" check, so dry run and real run share it.
+- Decisions inside the prescription:
+  - A path that *is* a dot-folder of home (`~/.newtool`) counts as inside it: its contents
+    would be written there. A dot-folder that does not exist yet counts too.
+  - Paths are compared as written and by real path. The real path uses `realpathSync.native`,
+    which on macOS returns the on-disk case (the JS realpath keeps the typed case, and POSIX keys
+    are case-sensitive, so `/users/MWK/.ssh/x` would otherwise pass).
+  - A home dot-folder that is a symbolic link (dotfiles setups: `~/.config` → `~/dotfiles/config`)
+    counts at its target too; otherwise a path under the target dodges the rule.
+  - A path that cannot be resolved, or a home that cannot be listed, is a refusal ("could not be
+    checked"), never a pass. Export gets the same: its old helper fell back to the path as
+    written on any realpath error; now that is a refusal too (new export test).
+- Tests: 12 in spec-2104-import.test.ts (`I3a`), each also confirmed failing with the rule
+  switched off; 1 new export test. Tower's route is unchanged: it writes rows, not files.
