@@ -84,6 +84,11 @@ describe('Server Utilities', () => {
       }) as unknown as http.IncomingMessage;
       expect(await parseJsonBody(req)).toEqual({ text: 'aé漢😀b' });
     });
+
+    it('reads a stream that yields text rather than bytes', async () => {
+      const req = Readable.from(['{"text":', '"é"}']) as unknown as http.IncomingMessage;
+      expect(await parseJsonBody(req)).toEqual({ text: 'é' });
+    });
   });
 
   describe('isPublicRoute — IDE routes require the key (Issue #1668)', () => {

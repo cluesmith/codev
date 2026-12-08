@@ -51,11 +51,13 @@ export function readBody(req: http.IncomingMessage, maxSize = 1024 * 1024): Prom
 export function parseJsonBody(req: http.IncomingMessage, maxSize = MAX_REQUEST_BODY_BYTES): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     // Bytes are kept and decoded once: a chunk can end inside a multi-byte UTF-8 character,
-    // which decoding each chunk on its own would turn into replacement characters.
+    // which decoding each chunk on its own would turn into replacement characters. A stream
+    // that yields text (a test's `Readable.from([text])`) is taken as its UTF-8 bytes.
     const chunks: Buffer[] = [];
     let size = 0;
 
-    req.on('data', (chunk: Buffer) => {
+    req.on('data', (data: Buffer | string) => {
+      const chunk = typeof data === 'string' ? Buffer.from(data, 'utf-8') : data;
       size += chunk.length;
       if (size > maxSize) {
         reject(new Error('Request body too large'));

@@ -289,3 +289,6 @@
   (`startTower`, own state dir, HOME) is `spec-2104-import-route.e2e.test.ts` (2 tests: dry run,
   import over 1 MiB, second import refused ×5, trust answer, 401 without the key) — unit tests
   never start a Tower here. Validators: `spec-2104-import-validate.test.ts` (46).
+- First `porch done` failed 30 tests, all in `canvas-relay.test.ts`: its mock request is
+  `Readable.from([text])`, which yields strings, and `Buffer.concat` refuses them. Production
+  requests yield Buffers. `parseJsonBody` now takes a text chunk as its UTF-8 bytes; tested.
