@@ -61,3 +61,20 @@ Experiment 2122 (issue #2122): a wrapper around the agent terminal for Claude Co
 - Environment note: on this machine's Node 26 the dashboard suite shows 97 failures because Node's
   own (undefined) `localStorage` global shadows jsdom's; with `--localstorage-file` all 1,032 pass.
   Not related to the experiment.
+
+## 2026-12-08, review round
+
+- Outside review of the write-up and prototype: Codex and Claude both REQUEST_CHANGES; Gemini's
+  lane timed out (10 min) and skipped.
+- Fixed in code: interrupt hand-back now reads Claude Code's input box on screen instead of a 1.5 s
+  timer over a lagging transcript (re-measured live: handed back at 0.3 s, Idle 0.49 s; marker at
+  4 s); server allowlist now covers content blocks and their fields; question replies shaped by the
+  hook that asked; a handed-back prompt no longer drops text typed meanwhile. New tests: server
+  allowlist and hook shapes, screen check, system reminder.
+- Fixed in notes: turns 30 (+2 for the re-measure = 32); size 1,738 (1,799 after fixes); mail share
+  scored by H6's own definition (cards only, 9.7%, inside the bound) with 12.0% given; H1, H3 fail;
+  H4 open for (b) under the consumer terms' automation clause; H5 8 of 13 fully.
+- New finding: the page's "not working after Stop" correction is lost on reload (shows "Working…"
+  until Claude Code's 60 s idle notice). Strengthens the Tower BUGFIX candidate.
+- Rebutted: prompt lateness is from Enter (not paint); the fixture's "400 rows / pages of 200" is
+  invented text, not a quota figure.

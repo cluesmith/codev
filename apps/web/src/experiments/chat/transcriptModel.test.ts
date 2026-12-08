@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { buildModel, type Item } from './transcriptModel.js';
 import { outgoingMail } from './ChatView.js';
 import { splitMail } from './mail.js';
+import { composerHolds } from './interrupt.js';
 
 const user = (content: unknown, extra: Record<string, unknown> = {}) => ({ type: 'user', uuid: Math.random().toString(36), timestamp: '2026-12-08T10:00:00Z', message: { role: 'user', content }, ...extra });
 const assistant = (id: string, block: Record<string, unknown>) => ({ type: 'assistant', uuid: Math.random().toString(36), timestamp: '2026-12-08T10:00:01Z', message: { id, role: 'assistant', content: [block] } });
@@ -62,6 +63,14 @@ describe('buildModel', () => {
     expect(model.items[0]).toMatchObject({ kind: 'notice', label: 'Task notification', summary: 'Background command "sleep 20" completed (exit code 0)' });
   });
 
+  it('turns a system reminder inside a prompt into a closed notice, keeping the prompt', () => {
+    const model = buildModel([user('Please check the build.\n<system-reminder>\nThe task list is empty.\n</system-reminder>', { origin: { kind: 'human' } })]);
+    // Notices taken out of a message are drawn before what remains of it.
+    expect(model.items.map((i) => i.kind)).toEqual(['notice', 'prompt']);
+    expect(model.items[0]).toMatchObject({ kind: 'notice', label: 'System reminder', summary: 'The task list is empty.' });
+    expect(model.items[1]).toMatchObject({ kind: 'prompt', text: 'Please check the build.' });
+  });
+
   it('keeps thinking whose text is not recorded, with its duration', () => {
     const model = buildModel([{ ...assistant('m3', { type: 'thinking', thinking: '' }), thinkingDurationMs: 548 }]);
     expect(model.items[0]).toMatchObject({ kind: 'thinking', text: '', durationMs: 548 });
@@ -80,5 +89,35 @@ describe('outgoingMail', () => {
 
   it('is null for any other shell command', () => {
     expect(outgoingMail(tool('ls -la', ''))).toBeNull();
+  });
+});
+
+describe('composerHolds', () => {
+  const screen = (box: string) => [
+    '❯ Write the numbers from 1 to 400 as words',
+    '',
+    '⏺ One',
+    '',
+    '────────────────────────────────────────',
+    box,
+    '────────────────────────────────────────',
+    '  ? for shortcuts',
+  ];
+
+  it('sees a prompt handed back to Claude Code\'s input box', () => {
+    expect(composerHolds(screen('❯ Write the numbers from 1 to 400 as words, one per line'), 'Write the numbers from 1 to 400 as words, one per line')).toBe(true);
+  });
+
+  it('compares only what a narrow terminal shows of the first line', () => {
+    expect(composerHolds(screen('❯ Write the numbers fr'), 'Write the numbers from 1 to 400\nand more')).toBe(true);
+  });
+
+  it('is false for an empty input box, even with the same prompt above it in the history', () => {
+    expect(composerHolds(screen('❯ '), 'Write the numbers from 1 to 400 as words')).toBe(false);
+  });
+
+  it('is false for other text in the box, or too little to tell', () => {
+    expect(composerHolds(screen('❯ something else'), 'Write the numbers from 1 to 400 as words')).toBe(false);
+    expect(composerHolds(screen('❯ Wri'), 'Write the numbers from 1 to 400 as words')).toBe(false);
   });
 });

@@ -62,6 +62,8 @@ const NOT_CONNECTED = 'Not connected, so nothing was sent. Your text is still he
 export function ChatInput({ storageKey, api, busy, connected, onInterrupt, submits, restore }: ChatInputProps) {
   const store = useMemo(() => new InputStore(storageKey), [storageKey]);
   const [text, setText] = useState(() => store.draft());
+  const textRef = useRef(text);
+  textRef.current = text;
   const [notice, setNotice] = useState<string | null>(null);
   const browse = useRef<{ index: number; draft: string } | null>(null);
   const images = useRef<string[]>([]);
@@ -74,8 +76,13 @@ export function ChatInput({ storageKey, api, busy, connected, onInterrupt, submi
   useEffect(() => { setUnconfirmed(false); }, [submits]);
   useEffect(() => {
     if (!restore) return;
-    setText((current) => current || restore.text);
-    setNotice('Stopped before Claude answered, so your message is back in the box.');
+    // Never lose what was typed meanwhile: the returned message goes above it.
+    const current = textRef.current;
+    const typed = current.trim() !== '';
+    setText(typed ? `${restore.text}\n${current}` : restore.text);
+    setNotice(typed
+      ? 'Stopped before Claude answered, so your message is back in the box, above what you typed since.'
+      : 'Stopped before Claude answered, so your message is back in the box.');
   }, [restore]);
 
   useEffect(() => {

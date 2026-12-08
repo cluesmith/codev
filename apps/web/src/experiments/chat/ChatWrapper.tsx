@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChatView } from './ChatView.js';
 import { ChatInput, type TerminalApi } from './ChatInput.js';
 import { useChatStream } from './useChatStream.js';
+import { composerHolds } from './interrupt.js';
 import './chat.css';
 
 export function chatViewRequested(search: string = window.location.search): boolean {
@@ -54,26 +55,37 @@ export function ChatWrapper({ terminalId, tabKey, renderTerminal }: ChatWrapperP
   //    notice: the page treats activity that began before its own Stop as over;
   //  - stopped before any output, it writes no marker and puts the prompt back in ITS OWN input
   //    box, hidden here, where the next line would be appended to it: the page clears that box
-  //    (Ctrl+U and Backspace per line) and puts the text back in the page's own box.
+  //    (Ctrl+U and Backspace per line) and puts the text back in the page's own box. Whether that
+  //    happened is read from the screen (interrupt.ts), every 250 ms for up to 4 s; the transcript
+  //    only ends the wait early, when a reply or the interrupt marker arrives.
   const [stoppedAt, setStoppedAt] = useState<number | null>(null);
   const [restore, setRestore] = useState<{ text: string; n: number } | null>(null);
   const modelRef = useRef(stream.model);
   modelRef.current = stream.model;
+  const stopWatch = useRef<ReturnType<typeof setInterval> | null>(null);
+  useEffect(() => () => { if (stopWatch.current) clearInterval(stopWatch.current); }, []);
   const interrupt = useCallback(() => {
     if (!api?.send('\x1b')) return;
     const at = Date.now();
     setStoppedAt(at);
-    setTimeout(() => {
+    if (stopWatch.current) clearInterval(stopWatch.current);
+    const done = () => { if (stopWatch.current) clearInterval(stopWatch.current); stopWatch.current = null; };
+    stopWatch.current = setInterval(() => {
       const items = modelRef.current.items;
       let i = items.length - 1;
       while (i >= 0 && items[i].kind !== 'prompt') i--;
-      if (i < 0) return;
-      const answered = items.slice(i + 1).some((x) => x.kind === 'text' || x.kind === 'tool' || x.kind === 'thinking' || x.kind === 'error');
-      if (answered) return;
-      const text = (items[i] as { text: string }).text;
-      api.send('\x15\x7f'.repeat(text.split('\n').length) + '\x15');
-      setRestore({ text, n: at });
-    }, 1500);
+      if (i >= 0) {
+        const text = (items[i] as { text: string }).text;
+        if (composerHolds(api.visibleRows(), text)) {
+          api.send('\x15\x7f'.repeat(text.split('\n').length) + '\x15');
+          setRestore({ text, n: at });
+          return done();
+        }
+        // A reply or the marker: nothing was handed back. (Thinking alone is not a reply.)
+        if (items.slice(i + 1).some((x) => x.kind === 'text' || x.kind === 'tool' || x.kind === 'error')) return done();
+      }
+      if (Date.now() - at > 4000) done();
+    }, 250);
   }, [api]);
   const since = stream.served.since ?? 0;
   const busy = stream.served.activity === 'working' && !(stoppedAt !== null && since <= stoppedAt);

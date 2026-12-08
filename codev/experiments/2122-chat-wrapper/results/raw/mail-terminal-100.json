@@ -21,5 +21,31 @@
   ],
   "mailRows": 25,
   "mailShare": 0.284,
+  "replyRows": 32,
+  "replyRowsSource": "counted by hand in the screen dump: each reply to mail from its first line to its last, without the turn-time line (2 + 13 + 8 + 9); the dump stays in the scratchpad, as it holds the session's banner",
+  "towerReplies": [
+    {
+      "from": "builder-spir-7",
+      "status": 200,
+      "ok": true,
+      "delivered": true,
+      "deferred": false
+    },
+    {
+      "from": "builder-bugfix-12",
+      "status": 200,
+      "ok": true,
+      "delivered": true,
+      "deferred": false
+    },
+    {
+      "from": "builder-air-3",
+      "status": 200,
+      "ok": true,
+      "delivered": true,
+      "deferred": false
+    }
+  ],
+  "towerRepliesSource": "copied from this run's console log: the harness printed Tower's replies but did not store them (it does now)",
   "turnsUsed": 5
 }

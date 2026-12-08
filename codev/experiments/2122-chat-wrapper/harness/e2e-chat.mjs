@@ -74,7 +74,7 @@ async function shot(pg, file) {
 }
 
 async function step(name, fn) {
-  if (ONLY && !ONLY.includes(name)) return;
+  if (ONLY && !ONLY.some((o) => name === o || name.startsWith(`${o}-`))) return;
   log(`step ${name}`);
   const started = Date.now();
   try {
@@ -205,7 +205,8 @@ await step('plan', async () => {
   return { presses, answeredIn, cardTitle: title, modeOfPlanTurn: modeLabel, fileEdited: changed };
 });
 
-await step('interrupt', async () => {
+const STOP_AFTER_MS = Number(opt('--stop-after', 1500));
+await step(`interrupt-stop-at-${STOP_AFTER_MS / 1000}s`, async () => {
   // Interrupt alone (typing ahead while the agent works is its own check: Claude Code queues the
   // text and runs it after the turn, interrupted or not). Two outcomes are both a working Stop:
   // stopped after output began, Claude Code writes a marker (drawn as "Interrupted"); stopped
@@ -214,7 +215,7 @@ await step('interrupt', async () => {
   const before = await marks();
   const prompt = 'Write the numbers from 1 to 400 as words, one per line, as plain text with no tools.';
   await say(prompt);
-  await sleep(Number(opt('--stop-after', 1500)));
+  await sleep(STOP_AFTER_MS);
   const stopAt = Date.now();
   await page.locator('[data-testid="chat-interrupt"]').click();
   const restoredNotice = page.locator('.c2122-input-notice', { hasText: 'back in the box' });

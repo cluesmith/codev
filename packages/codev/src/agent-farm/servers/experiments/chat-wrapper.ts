@@ -52,7 +52,7 @@ interface AgentRef extends ResolvedAgent {
   launchSessionId: string | null;
 }
 
-interface PendingAsk {
+export interface PendingAsk {
   id: string;
   key: string;
   kind: 'permission' | 'question';
@@ -145,14 +145,40 @@ function currentTranscript(agent: AgentRef): { sessionId: string; file: string }
   return null;
 }
 
+const cutResult = (s: string): string => (s.length > MAX_RESULT_CHARS ? `${s.slice(0, MAX_RESULT_CHARS)}\n… [${s.length - MAX_RESULT_CHARS} more characters]` : s);
+
+/**
+ * One content block, as the page draws it (transcriptModel.ts): only these block types, and only
+ * these fields of each. Anything else stays in Tower. Images become a placeholder (the page does not
+ * draw them; the data can be megabytes); long tool results are cut.
+ */
+export function sanitizeBlock(block: Record<string, any>): Record<string, unknown> | null {
+  switch (block?.type) {
+    case 'text': return { type: 'text', text: String(block.text ?? '') };
+    case 'thinking': return { type: 'thinking', thinking: String(block.thinking ?? '') };
+    case 'redacted_thinking': return { type: 'redacted_thinking' };
+    case 'image': return { type: 'image' };
+    case 'tool_use': return { type: 'tool_use', id: String(block.id ?? ''), name: String(block.name ?? ''), input: block.input ?? {} };
+    case 'tool_result': {
+      const c = block.content;
+      const content = typeof c === 'string'
+        ? cutResult(c)
+        : Array.isArray(c)
+          ? c.map((x: Record<string, any>) => (x?.type === 'text' && typeof x.text === 'string' ? { type: 'text', text: cutResult(x.text) } : x?.type === 'image' ? { type: 'image' } : null)).filter(Boolean)
+          : '';
+      return { type: 'tool_result', tool_use_id: String(block.tool_use_id ?? ''), content, is_error: block.is_error === true };
+    }
+    default: return null;
+  }
+}
+
 /**
  * An allowlist, not a filter: the transcript holds far more than the conversation (request shapes,
  * prompt snapshots with the loaded instructions, an account's organisation, hook commands; measured
  * on Claude Code 2.1.339). Only user, assistant and system turn entries leave Tower, with only the
- * fields the page draws, and long tool results are cut so a large file read does not travel whole
- * to a phone. Returns null for an entry the page never sees.
+ * fields the page draws (blocks through sanitizeBlock). Returns null for an entry the page never sees.
  */
-function sanitizeEntry(entry: Record<string, any>): Record<string, unknown> | null {
+export function sanitizeEntry(entry: Record<string, any>): Record<string, unknown> | null {
   if (entry.type !== 'user' && entry.type !== 'assistant' && entry.type !== 'system') return null;
   if (entry.type === 'system' && entry.subtype === 'stop_hook_summary') return null;
   const out: Record<string, unknown> = { type: entry.type };
@@ -163,20 +189,9 @@ function sanitizeEntry(entry: Record<string, any>): Record<string, unknown> | nu
   if (entry.type === 'system' && typeof entry.content === 'string') out.content = entry.content;
   const message = entry.message;
   if (message && typeof message === 'object') {
-    const cut = (s: string) => (s.length > MAX_RESULT_CHARS ? `${s.slice(0, MAX_RESULT_CHARS)}\n… [${s.length - MAX_RESULT_CHARS} more characters]` : s);
-    let content = message.content;
-    if (Array.isArray(content)) {
-      content = content.map((block: Record<string, any>) => {
-        // Images are sent as a placeholder (the page does not draw them; the data can be megabytes).
-        if (block?.type === 'image') return { type: 'image' };
-        if (block?.type !== 'tool_result') return block?.type === 'thinking' ? { type: 'thinking', thinking: block.thinking ?? '' } : block;
-        if (typeof block.content === 'string') return { ...block, content: cut(block.content) };
-        if (Array.isArray(block.content)) {
-          return { ...block, content: block.content.map((c: Record<string, any>) => (c?.type === 'text' && typeof c.text === 'string' ? { ...c, text: cut(c.text) } : c?.type === 'image' ? { type: 'image' } : c)) };
-        }
-        return block;
-      });
-    }
+    const content = typeof message.content === 'string'
+      ? message.content
+      : Array.isArray(message.content) ? message.content.map(sanitizeBlock).filter(Boolean) : '';
     out.message = { id: message.id, role: message.role, content };
   }
   if (entry.permissionDecision && typeof entry.permissionDecision === 'object') {
@@ -339,21 +354,26 @@ async function handleAsk(req: http.IncomingMessage, res: http.ServerResponse): P
   if (!res.writableEnded) writeJson(res, 200, outcome);
 }
 
-/** The page's answer, as the hook output Claude Code reads (hooks reference, Decision control). */
-function hookOutput(ask: PendingAsk, answer: Record<string, unknown>): unknown | null {
+/**
+ * The page's answer, as the hook output Claude Code reads (hooks reference, Decision control). The
+ * shape follows the hook that asked, not the tool: the question tool normally arrives on PreToolUse,
+ * but if that hook let it through unanswered it can come back on PermissionRequest.
+ */
+export function hookOutput(ask: Pick<PendingAsk, 'kind' | 'hookEvent' | 'input' | 'suggestions'>, answer: Record<string, unknown>): unknown | null {
   if (answer.fallback) return null;
   if (ask.kind === 'question') {
     const answers = answer.answers;
     if (!answers || typeof answers !== 'object') return null;
-    const input = (ask.input ?? {}) as Record<string, unknown>;
-    return {
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: 'allow',
-        updatedInput: { ...input, answers },
-      },
-    };
+    const updatedInput = { ...((ask.input ?? {}) as Record<string, unknown>), answers };
+    if (ask.hookEvent === 'PreToolUse') {
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput } };
+    }
+    if (ask.hookEvent === 'PermissionRequest') {
+      return { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow', updatedInput } } };
+    }
+    return null;
   }
+  if (ask.hookEvent !== 'PermissionRequest') return null;
   if (answer.behavior === 'allow') {
     const decision: Record<string, unknown> = { behavior: 'allow' };
     if (answer.always && Array.isArray(ask.suggestions) && ask.suggestions.length) decision.updatedPermissions = ask.suggestions;

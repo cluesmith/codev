@@ -83,9 +83,14 @@ const MESSAGES = [
   { from: 'builder-bugfix-12', message: 'Project 12: pr gate ready for approval.\nProblem: the date picker dropped the time zone on save.\nRoot cause: the form serialised local time without an offset.\nFix: send ISO strings with the offset; the server already parses them.\nTesting: two new unit tests and one browser check at phone width.\nNo reply needed.' },
   { from: 'builder-air-3', message: 'Blocked on the API rate limit for the import job: it fails after about 400 rows.\nOptions I see: batch the rows in pages of 200, or ask for a higher limit.\nI will wait for your word before choosing.\nNo reply needed for now.' },
 ];
+const towerReplies = [];
 for (const m of MESSAGES) {
   const res = await fetch(`http://127.0.0.1:${PORT}/api/send`, { method: 'POST', headers, body: JSON.stringify({ to: 'architect', message: m.message, from: m.from, workspace: run.ws }) });
-  log('send', m.from, res.status, (await res.text()).slice(0, 120));
+  const text = await res.text();
+  log('send', m.from, res.status, text.slice(0, 120));
+  let reply = {};
+  try { reply = JSON.parse(text); } catch { /* recorded as not JSON below */ }
+  towerReplies.push({ from: m.from, status: res.status, ok: reply.ok ?? null, delivered: reply.delivered ?? null, deferred: reply.deferred ?? null });
   await sleep(2500);
   await waitIdle(`after ${m.from}`);
 }
@@ -123,7 +128,7 @@ for (let i = 0; i < conv.length; i++) {
   }
 }
 const mailRows = items.reduce((n, x) => n + x.rows, 0);
-const result = { cols: COLS, conversationRows: conv.length, items, mailRows, mailShare: +(mailRows / conv.length).toFixed(3), turnsUsed: 1 + MESSAGES.length + 1 };
+const result = { cols: COLS, conversationRows: conv.length, items, mailRows, mailShare: +(mailRows / conv.length).toFixed(3), towerReplies, turnsUsed: 1 + MESSAGES.length + 1 };
 fs.writeFileSync(path.join(OUT, `mail-terminal-${COLS}.json`), JSON.stringify(result, null, 2));
 // For checking the classification by eye in the scratchpad only (fixture text, never committed).
 if (process.env.C2122_RAW) fs.writeFileSync(process.env.C2122_RAW, conv.join('\n'));

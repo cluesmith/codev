@@ -2,7 +2,7 @@
   "steps": {
     "phone": {
       "pass": true,
-      "ms": 7801,
+      "ms": 7883,
       "chat": {
         "scrollWidth": 390,
         "innerWidth": 390,
@@ -16,7 +16,7 @@
       "inputVisible": true,
       "termBtnVisible": true,
       "backVisible": true,
-      "at": "2026-12-08T19:41:20.791Z"
+      "at": "2026-12-08T19:57:58.984Z"
     },
     "clear": {
       "pass": true,
@@ -88,22 +88,22 @@
     },
     "switch": {
       "pass": true,
-      "ms": 2946,
-      "itemsBefore": 16,
-      "itemsAfter": 16,
+      "ms": 2952,
+      "itemsBefore": 6,
+      "itemsAfter": 6,
       "xtermVisible": true,
-      "at": "2026-12-08T19:37:11.536Z"
+      "at": "2026-12-08T19:57:58.984Z"
     },
     "interrupt-stop-at-0.3s": {
       "pass": true,
-      "ms": 3787,
+      "ms": 2588,
       "outcome": "handed-back",
-      "idleAfterMs": 1926,
+      "idleAfterMs": 488,
       "terminalBoxEmpty": true,
       "boxHasPrompt": true,
       "finishedAnyway": false,
-      "markersAfter": 2,
-      "at": "2026-12-08T19:34:43.480Z"
+      "markersAfter": 0,
+      "at": "2026-12-08T19:57:39.714Z"
     },
     "interrupt-stop-at-1.5s": {
       "pass": true,
@@ -118,21 +118,21 @@
     },
     "interrupt-stop-at-4s": {
       "pass": true,
-      "ms": 5865,
+      "ms": 5860,
       "outcome": "marker",
-      "idleAfterMs": 299,
+      "idleAfterMs": 285,
       "terminalBoxEmpty": true,
       "boxHasPrompt": null,
       "finishedAnyway": false,
-      "markersAfter": 2,
-      "at": "2026-12-08T19:34:21.485Z"
+      "markersAfter": 1,
+      "at": "2026-12-08T19:57:46.785Z"
     },
     "reload": {
       "pass": true,
-      "ms": 60,
-      "itemsBefore": 1,
-      "itemsAfter": 1,
-      "at": "2026-12-08T19:43:45.898Z"
+      "ms": 91,
+      "itemsBefore": 6,
+      "itemsAfter": 6,
+      "at": "2026-12-08T19:57:58.984Z"
     },
     "draft": {
       "pass": true,
@@ -155,29 +155,8 @@
       "at": "2026-12-08T19:43:45.898Z"
     }
   },
-  "turnsUsed": 14,
-  "linesSent": 4,
+  "turnsUsed": 16,
+  "linesSent": 6,
   "enterLost": 0,
-  "consoleErrors": [
-    "Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING",
-    "Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING",
-    "Failed to load resource: net::ERR_CONNECTION_RESET",
-    "Failed to load resource: net::ERR_CONNECTION_RESET",
-    "Failed to load resource: net::ERR_CONNECTION_RESET",
-    "Failed to load resource: net::ERR_CONNECTION_RESET",
-    "WebSocket connection to 'ws://localhost:14321/workspace/L3ByaXZhdGUvdG1wL2MyMTIyLTE0MzIwL3dzLWNsYXVkZQ/ws/terminal/0c8fba37-8d26-40db-badd-2896218329e4?resume=58' failed: Error during WebSocket handsh",
-    "Failed to load resource: net::ERR_CONNECTION_RESET",
-    "Failed to load resource: net::ERR_CONNECTION_RESET",
-    "Failed to load resource: net::ERR_CONNECTION_RESET",
-    "Failed to load resource: net::ERR_CONNECTION_RESET",
-    "WebSocket connection to 'ws://localhost:14321/workspace/L3ByaXZhdGUvdG1wL2MyMTIyLTE0MzIwL3dzLWNsYXVkZQ/ws/terminal/0c8fba37-8d26-40db-badd-2896218329e4?resume=58' failed: Error during WebSocket handsh",
-    "Failed to load resource: net::ERR_CONNECTION_RESET",
-    "Failed to load resource: net::ERR_CONNECTION_RESET",
-    "Failed to load resource: net::ERR_SOCKET_NOT_CONNECTED",
-    "Failed to load resource: net::ERR_CONNECTION_RESET",
-    "Failed to load resource: net::ERR_CONNECTION_RESET",
-    "Failed to load resource: net::ERR_CONNECTION_RESET",
-    "Failed to load resource: net::ERR_CONNECTION_RESET",
-    "Failed to load resource: net::ERR_EMPTY_RESPONSE"
-  ]
+  "consoleErrors": []
 }
