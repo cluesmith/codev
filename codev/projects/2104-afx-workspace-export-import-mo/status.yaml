@@ -17,10 +17,10 @@ plan_phases:
     status: complete
   - id: import_route
     title: Import validation and Tower import route
-    status: in_progress
+    status: complete
   - id: import_command
     title: afx workspace import command
-    status: pending
+    status: in_progress
   - id: copy_labels_cutover
     title: Copy labels, cron hold and cutover
     status: pending
@@ -39,7 +39,7 @@ plan_phases:
   - id: whole_move_e2e_docs
     title: Whole-move scenario, Windows check and docs
     status: pending
-current_plan_phase: import_route
+current_plan_phase: import_command
 gates:
   spec-approval:
     status: approved
@@ -56,10 +56,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-08T19:35:41.229Z'
+updated_at: '2026-12-08T19:35:53.691Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-08T11:18:42.447Z'
@@ -76,3 +76,5 @@ context_refreshes:
   - boundary: plan-phase:import_route
     at: '2026-12-08T12:51:55.304Z'
     acknowledged_at: '2026-12-08T12:53:31.053Z'
+  - boundary: plan-phase:import_command
+    at: '2026-12-08T19:35:53.691Z'
