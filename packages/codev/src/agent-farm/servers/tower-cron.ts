@@ -248,21 +248,43 @@ async function runStartupTasks(): Promise<void> {
 
   const workspaces = deps.getKnownWorkspacePaths();
   for (const wsPath of workspaces) {
-    // A copy's @startup tasks next run when Tower next starts after cutover (C6).
+    // A copy's @startup tasks run once at its cutover instead (C6).
     if (heldForPass(wsPath, 'startup')) continue;
-    const tasks = loadWorkspaceTasks(wsPath);
-    for (const task of tasks) {
-      if (!isTaskEnabled(task)) continue;
-
-      const schedule = parseCronExpression(task.schedule);
-      if (!schedule.startup) continue;
-
-      deps.log('INFO', `Running startup task: ${task.name}`);
-      await executeTask(task).catch(err => {
-        deps?.log('ERROR', `Startup task '${task.name}' failed: ${err}`);
-      });
-    }
+    await runStartupTaskList(startupTasksOf(wsPath));
   }
+}
+
+/** The workspace's enabled `@startup` tasks. */
+function startupTasksOf(workspacePath: string): CronTask[] {
+  return loadWorkspaceTasks(workspacePath).filter((task) => isTaskEnabled(task) && parseCronExpression(task.schedule).startup);
+}
+
+/** Run `@startup` tasks one after another, each failure logged and the next still run. */
+async function runStartupTaskList(tasks: readonly CronTask[]): Promise<void> {
+  for (const task of tasks) {
+    deps?.log('INFO', `Running startup task: ${task.name}`);
+    await executeTask(task).catch(err => {
+      deps?.log('ERROR', `Startup task '${task.name}' failed: ${err}`);
+    });
+  }
+}
+
+/**
+ * Spec 2104 C6 (architect's ruling, 2026-12-08): cutover is when a copy goes live on this Tower,
+ * so each of its enabled `@startup` tasks, which the hold kept from running, runs once now, as at
+ * a Tower start: once, however many Tower starts the hold skipped. Starts them in the background,
+ * in order, and returns their names. Throws, starting none, when the scheduler is not running or
+ * the workspace's tasks are still held.
+ */
+export function runStartupTasksAtCutover(workspacePath: string): string[] {
+  if (!deps) throw new Error('the cron scheduler is not running');
+  const hold = cronHold(workspacePath);
+  if (hold !== null) throw new Error(`its cron tasks are still held: ${hold}`);
+  const tasks = startupTasksOf(workspacePath);
+  runStartupTaskList(tasks).catch((err) => {
+    deps?.log('ERROR', `Startup tasks at the cutover of ${workspacePath} failed: ${err}`);
+  });
+  return tasks.map((task) => task.name);
 }
 
 // ============================================================================

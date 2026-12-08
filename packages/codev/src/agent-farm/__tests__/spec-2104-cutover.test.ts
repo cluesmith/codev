@@ -61,8 +61,8 @@ const { getDb } = await import('../db/index.js');
 const { answerCutover, handleCutover } = await import('../servers/workspace-import.js');
 const { TUNNEL_PROXY_HEADER } = await import('../lib/tunnel-client.js');
 const { cutoverMessageText, CUTOVER_SENDER } = await import('../lib/workspace-import/first-message.js');
-const { initCron, shutdownCron, tick } = await import('../servers/tower-cron.js');
-const { workspaceCutover, cutoverQuestion } = await import('../commands/workspace-cutover.js');
+const { initCron, shutdownCron, tick, runStartupTasksAtCutover } = await import('../servers/tower-cron.js');
+const { workspaceCutover, cutoverQuestion, startupLine, SCHEDULE_TIMING_LINE } = await import('../commands/workspace-cutover.js');
 
 const SOURCE = { towerId: 'tower-0001', towerSlug: 'studio-mac', hostname: 'studio.example.invalid' };
 const COPY_OF: WorkspaceCopyOf = { ...SOURCE, exportedAt: '2026-12-01T10:00:00.000Z' };
@@ -101,6 +101,7 @@ function routeDeps(onImported = vi.fn()) {
     activeWorkspaces: async () => [],
     now: () => NOW,
     onImported,
+    startStartupTasks: runStartupTasksAtCutover,
   };
 }
 
@@ -145,7 +146,11 @@ describe('Spec 2104 C6: the cutover route', () => {
 
     const answer = answerCutover({ workspacePath: ws }, routeDeps(onImported));
     const cutoverAt = new Date(NOW).toISOString();
-    expect(answer).toEqual({ status: 200, body: { ok: true, workspacePath: ws, cutoverAt, source: SOURCE, messagesQueued: 2 } });
+    // No scheduler runs in this test, so the answer says why no @startup task was started.
+    expect(answer).toEqual({
+      status: 200,
+      body: { ok: true, workspacePath: ws, cutoverAt, source: SOURCE, messagesQueued: 2, startup: { notStarted: 'the cron scheduler is not running' } },
+    });
     expect(getWorkspaceImport(ws, db())?.cutoverAt).toBe(cutoverAt);
     expect(workspaceCopyOf(ws, db())).toBeNull();
 
@@ -218,6 +223,66 @@ describe('Spec 2104 C6: the cutover route', () => {
     expect((await post({})).body).toMatchObject({ ok: true, messagesQueued: 1 });
   });
 
+  describe("@startup tasks run once at cutover (architect's ruling, 2026-12-08)", () => {
+    /** The workspace's tasks: two @startup ones, a disabled one, and one every minute. */
+    function cronFiles(): void {
+      mkdirSync(join(ws, '.af-cron'));
+      writeFileSync(join(ws, '.af-cron', 'boot.yaml'), 'name: boot\nschedule: "@startup"\ncommand: echo boot\nmessage: "booted"\n');
+      writeFileSync(join(ws, '.af-cron', 'warm.yaml'), 'name: warm\nschedule: "@startup"\ncommand: echo warm\nmessage: "warmed"\n');
+      writeFileSync(join(ws, '.af-cron', 'off.yaml'), 'name: off\nschedule: "@startup"\ncommand: echo off\nmessage: "off"\nenabled: false\n');
+      writeFileSync(join(ws, '.af-cron', 'minute.yaml'), 'name: minute\nschedule: "* * * * *"\ncommand: echo minute\nmessage: "ran"\n');
+      mockExec.mockImplementation((_cmd: string, _opts: unknown, cb: (err: null, out: string, errOut: string) => void) => cb(null, 'ok', ''));
+    }
+
+    function startCron(known: string[]): void {
+      initCron({
+        log: vi.fn(),
+        getKnownWorkspacePaths: () => known,
+        deliver: vi.fn().mockResolvedValue({ outcome: 'delivered', reason: null, mailboxId: 'mbx-test' }),
+        isCopy: (path) => workspaceCopyOf(path) !== null,
+      });
+    }
+
+    const runs = (command: string) => mockExec.mock.calls.filter((call) => call[0] === command).length;
+
+    async function cutOverAndSettle() {
+      const answer = answerCutover({ workspacePath: ws }, routeDeps());
+      await vi.waitFor(() => expect(runs('echo warm')).toBe(1));
+      // A tick after cutover runs the minute task and never a @startup one again.
+      await tick();
+      await vi.waitFor(() => expect(runs('echo minute')).toBe(1));
+      return answer;
+    }
+
+    it('with no Tower restart while held: each enabled @startup task runs once, and the answer names them', async () => {
+      importRecord(ws);
+      cronFiles();
+      const known: string[] = [];
+      startCron(known); // Tower was running before the import.
+      known.push(ws);
+      await tick();
+      expect(mockExec).not.toHaveBeenCalled();
+
+      const answer = await cutOverAndSettle();
+      expect(answer.body).toMatchObject({ ok: true, startup: { started: ['boot', 'warm'] } });
+      expect([runs('echo boot'), runs('echo warm'), runs('echo off')]).toEqual([1, 1, 0]);
+    });
+
+    it('with Tower restarted twice while held: still once each', async () => {
+      importRecord(ws);
+      cronFiles();
+      startCron([ws]);
+      shutdownCron();
+      startCron([ws]);
+      await tick();
+      expect(mockExec).not.toHaveBeenCalled();
+
+      const answer = await cutOverAndSettle();
+      expect(answer.body).toMatchObject({ ok: true, startup: { started: ['boot', 'warm'] } });
+      expect([runs('echo boot'), runs('echo warm'), runs('echo off')]).toEqual([1, 1, 0]);
+    });
+  });
+
   it("releases the cron hold: the next matching tick runs the workspace's task", async () => {
     importRecord(ws);
     mkdirSync(join(ws, '.af-cron'));
@@ -267,7 +332,10 @@ function commandDeps(workspaces: AddressBookWorkspace[], opts: { interactive?: b
     addressBook: async () => ({ workspaces }),
     cutover: async (request: CutoverRequest): Promise<CutoverResponse> => {
       run.calls.push(request);
-      return opts.reply ?? { ok: true, workspacePath: request.workspacePath, cutoverAt: '2026-12-08T09:30:00.000Z', source: SOURCE, messagesQueued: 2 };
+      return opts.reply ?? {
+        ok: true, workspacePath: request.workspacePath, cutoverAt: '2026-12-08T09:30:00.000Z', source: SOURCE, messagesQueued: 2,
+        startup: { started: ['boot', 'warm'] },
+      };
     },
     print: (line: string) => run.lines.push(line),
   };
@@ -278,17 +346,31 @@ describe('Spec 2104 C6: afx workspace cutover', () => {
   it('with --yes, cuts over the workspace holding the working directory and prints what to run on the original', async () => {
     const { deps, run } = commandDeps([listed(ws, COPY_OF)], { cwd: join(ws) });
     const result = await workspaceCutover({ yes: true }, deps);
-    expect(result).toEqual({ outcome: 'cut-over', workspacePath: ws, cutoverAt: '2026-12-08T09:30:00.000Z', messagesQueued: 2 });
+    expect(result).toEqual({
+      outcome: 'cut-over', workspacePath: ws, cutoverAt: '2026-12-08T09:30:00.000Z', messagesQueued: 2, startup: { started: ['boot', 'warm'] },
+    });
     expect(run.calls).toEqual([{ workspacePath: ws }]);
     expect(run.questions).toEqual([]);
     expect(run.lines).toEqual([
       `${ws} is now the live workspace on this Tower (cut over at 2026-12-08T09:30:00.000Z). It is no longer labelled a copy.`,
-      'Its cron tasks fire from their next matching minute; @startup tasks run when Tower next starts.',
+      '@startup cron tasks started at cutover, once each, as at a Tower start: 2 (boot, warm).',
+      'Its scheduled cron tasks first run at their next matching minute: Tower checks once a minute, on a cycle counted from when Tower started, so the first check comes within a minute.',
       'Each of its 2 architects has a message saying so, delivered at its next clear prompt.',
       `Codev did not stop the original on studio-mac. On that machine, stop it: run \`afx workspace stop\` from ${ws}.`,
       "Until then, both sides' architects are live.",
     ]);
     neverTouchedAnotherTower();
+  });
+
+  it('says how many @startup tasks started: none, or why none could be, or that an older Tower did not say', () => {
+    expect(startupLine({ started: [] })).toBe('@startup cron tasks started at cutover: 0 (it has none).');
+    expect(startupLine({ notStarted: 'the cron scheduler is not running' })).toBe(
+      'Its @startup cron tasks were not started at cutover (the cron scheduler is not running); they run when Tower next starts.',
+    );
+    expect(startupLine(undefined)).toBe(
+      'Tower did not say whether it started the @startup cron tasks (it is older than this command); they run when Tower next starts.',
+    );
+    expect(SCHEDULE_TIMING_LINE).toContain('within a minute');
   });
 
   it('on a terminal asks once, and cuts over only on yes', async () => {

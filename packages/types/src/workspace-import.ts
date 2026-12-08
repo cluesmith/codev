@@ -199,8 +199,14 @@ export interface CutoverRequest {
 /** `NOT_OVER_TUNNEL`: the request reached Tower through Codev Cloud's tunnel; cutover is the person's act at this machine. */
 export type CutoverRefusalCode = 'BAD_REQUEST' | 'NOT_A_COPY' | 'ALREADY_CUT_OVER' | 'NOT_OVER_TUNNEL';
 
+/**
+ * The workspace's `@startup` cron tasks at cutover (architect's ruling, 2026-12-08): the names of
+ * those started, once each, or why none could be started (they then run at Tower's next start).
+ */
+export type CutoverStartup = { started: string[] } | { notStarted: string };
+
 export type CutoverResponse =
-  | { ok: true; workspacePath: string; cutoverAt: string; source: SourceTower; messagesQueued: number }
+  | { ok: true; workspacePath: string; cutoverAt: string; source: SourceTower; messagesQueued: number; startup: CutoverStartup }
   | { ok: false; code: CutoverRefusalCode; message: string };
 
 // ============================================================================

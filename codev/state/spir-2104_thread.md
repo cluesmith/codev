@@ -496,3 +496,19 @@ line under C6.
   (export, import command, import route).
 - Negative checks: each new test fails with its code turned off (both send branches, the
   warning, Tower's import record, the guard).
+
+## Trial additions after Phase 8 (architect, 2026-12-08 21:19)
+
+A second trial on a scratch target passed; three changes from it, each at the architect's request:
+1. A `.env*` file git tracks travels without `--include-env` (walk.ts: env candidates are
+   emitted in place, then dropped unless tracked or `--include-env`; the tracked check is the
+   one credential files already used, now shared as `trackedAmong`). Credential files git
+   tracks are still left out, as the spec's "always" says; raised with the architect. Test:
+   after import, git status is clean where the source's was.
+2. `@startup` at cutover: `runStartupTasksAtCutover(ws)` in tower-cron starts each enabled
+   `@startup` task once, in the background, in order, and names them. The cutover answer
+   carries `startup: {started: [...]} | {notStarted: why}`; the command prints the count. A
+   failure is reported, never thrown, since the cutover is already recorded. Tests: with no
+   restart while held, and with two restarts while held, each task runs exactly once.
+3. The cutover output says when scheduled tasks first run (next matching minute; Tower checks
+   once a minute on a cycle counted from its start).

@@ -19,6 +19,7 @@ import {
   type AddressBookWorkspace,
   type CutoverRequest,
   type CutoverResponse,
+  type CutoverStartup,
   type SourceTower,
 } from '@cluesmith/codev-types';
 import { hostPlatform } from '../../lib/platform.js';
@@ -52,8 +53,31 @@ export interface WorkspaceCutoverDeps {
 }
 
 export type WorkspaceCutoverResult =
-  | { outcome: 'cut-over'; workspacePath: string; cutoverAt: string; messagesQueued: number }
+  | { outcome: 'cut-over'; workspacePath: string; cutoverAt: string; messagesQueued: number; startup: CutoverStartup | null }
   | { outcome: 'declined'; workspacePath: string };
+
+/**
+ * When a cut-over workspace's scheduled cron tasks first run (architect's request, 2026-12-08):
+ * Tower's scheduler checks every 60 seconds on a cycle that began when Tower started.
+ */
+export const SCHEDULE_TIMING_LINE =
+  'Its scheduled cron tasks first run at their next matching minute: Tower checks once a minute, '
+  + 'on a cycle counted from when Tower started, so the first check comes within a minute.';
+
+/**
+ * How many `@startup` cron tasks the cutover started (architect's ruling, 2026-12-08: each runs
+ * once at cutover, as at a Tower start), or why none were. An answer without it is from a Tower
+ * older than the ruling, and is said so, never read as none.
+ */
+export function startupLine(startup: CutoverStartup | undefined): string {
+  if (startup === undefined) {
+    return 'Tower did not say whether it started the @startup cron tasks (it is older than this command); they run when Tower next starts.';
+  }
+  if ('notStarted' in startup) return `Its @startup cron tasks were not started at cutover (${printable(startup.notStarted)}); they run when Tower next starts.`;
+  const n = startup.started.length;
+  if (n === 0) return '@startup cron tasks started at cutover: 0 (it has none).';
+  return `@startup cron tasks started at cutover, once each, as at a Tower start: ${n} (${startup.started.map((name) => printable(name)).join(', ')}).`;
+}
 
 const WINDOWS_REASON = 'a workspace moves by absolute path, and Windows paths, links and conversation folders are not handled yet.';
 const LIST_COMMAND = 'afx workspace list';
@@ -217,11 +241,15 @@ export async function workspaceCutover(
 
   const tower = printable(formatSourceTower(answer.source));
   print(`${shown} is now the live workspace on this Tower (cut over at ${answer.cutoverAt}). It is no longer labelled a copy.`);
-  print('Its cron tasks fire from their next matching minute; @startup tasks run when Tower next starts.');
+  print(startupLine(answer.startup));
+  print(SCHEDULE_TIMING_LINE);
   print(answer.messagesQueued === 0
     ? 'It has no architects to tell.'
     : `Each of its ${answer.messagesQueued === 1 ? 'architect' : `${answer.messagesQueued} architects`} has a message saying so, delivered at its next clear prompt.`);
   print(`Codev did not stop the original on ${tower}. On that machine, stop it: run \`afx workspace stop\` from ${shown}.`);
   print("Until then, both sides' architects are live.");
-  return { outcome: 'cut-over', workspacePath: answer.workspacePath, cutoverAt: answer.cutoverAt, messagesQueued: answer.messagesQueued };
+  return {
+    outcome: 'cut-over', workspacePath: answer.workspacePath, cutoverAt: answer.cutoverAt, messagesQueued: answer.messagesQueued,
+    startup: answer.startup ?? null,
+  };
 }

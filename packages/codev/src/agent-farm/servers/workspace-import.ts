@@ -31,6 +31,7 @@ import {
   IMPORT_RECORDS_MAX_BODY_BYTES,
   type CutoverRefusalCode,
   type CutoverResponse,
+  type CutoverStartup,
   type ImportRecordsResponse,
   type ImportRefusal,
   type ImportWritten,
@@ -57,7 +58,7 @@ import { formatBuilderMessage } from '../utils/message-format.js';
 import { parseJsonBody } from '../utils/server-utils.js';
 import { validateProposedName } from '../utils/workspace-address.js';
 import { workspaceKey } from '../utils/workspace-path.js';
-import { getTaskId } from './tower-cron.js';
+import { getTaskId, runStartupTasksAtCutover } from './tower-cron.js';
 import { runningWorkspacePaths } from './tower-messages.js';
 import { whenStartupReconcileSettled } from './tower-terminals.js';
 
@@ -76,6 +77,12 @@ export interface WorkspaceImportDeps {
   enqueue?: (db: Database.Database, input: EnqueueInput, now: number) => DbMailbox;
   /** Told once the route has changed Tower's records (an import written, a cutover recorded), so every window's overview refetches. */
   onImported?: () => void;
+  /**
+   * Start, once each, the workspace's `@startup` cron tasks when its cutover is recorded, and
+   * name them; throws when they cannot be started. Only the cutover calls it; Tower's is
+   * `runStartupTasksAtCutover`.
+   */
+  startStartupTasks?: (workspacePath: string) => string[];
 }
 
 interface ImportRequestFields {
@@ -513,7 +520,9 @@ function cutoverRefused(status: number, code: CutoverRefusalCode, message: strin
 /**
  * Answer one cutover request, `{workspacePath}`. Refuses a workspace with no import record and
  * one already cut over. Otherwise, in one transaction, sets `cutover_at` and queues one message
- * per architect of the workspace, each delivered through the mailbox and its gate.
+ * per architect of the workspace, each delivered through the mailbox and its gate. Then, the
+ * hold released, starts each of its `@startup` cron tasks once (architect's ruling, 2026-12-08)
+ * and names them in the answer, or says why they could not be started.
  */
 export function answerCutover(body: unknown, deps: WorkspaceImportDeps): CutoverAnswer {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
@@ -531,7 +540,8 @@ export function answerCutover(body: unknown, deps: WorkspaceImportDeps): Cutover
   const now = deps.now();
   const enqueue = deps.enqueue ?? enqueueMailbox;
 
-  const cut = db.transaction((): CutoverAnswer => {
+  type Recorded = { cutoverAt: string; source: SourceTower; messagesQueued: number };
+  const cut = db.transaction((): CutoverAnswer | Recorded => {
     const record = getWorkspaceImport(ws, db);
     if (record === null) {
       return cutoverRefused(404, 'NOT_A_COPY', `${printable(ws)} is not a copy on this Tower: it did not come by afx workspace import, so there is nothing to cut over`);
@@ -554,18 +564,32 @@ export function answerCutover(body: unknown, deps: WorkspaceImportDeps): Cutover
         fromWorkspace: ws,
       }, now);
     }
-    return { status: 200, body: { ok: true, workspacePath: ws, cutoverAt, source: record.source, messagesQueued: architects.length } };
+    return { cutoverAt, source: record.source, messagesQueued: architects.length };
   });
-  const answer = cut.immediate();
-  if (answer.body.ok) {
-    try {
-      deps.onImported?.();
-    } catch (err) {
-      // The cutover is recorded; a refresh not sent only leaves open windows' labels behind.
-      console.error(`[workspace-import] overview refresh after the cutover of ${printable(ws)} failed: ${(err as Error).message}`);
-    }
+  const result = cut.immediate();
+  if ('status' in result) return result;
+  try {
+    deps.onImported?.();
+  } catch (err) {
+    // The cutover is recorded; a refresh not sent only leaves open windows' labels behind.
+    console.error(`[workspace-import] overview refresh after the cutover of ${printable(ws)} failed: ${(err as Error).message}`);
   }
-  return answer;
+  return { status: 200, body: { ok: true, workspacePath: ws, ...result, startup: startupAtCutover(ws, deps) } };
+}
+
+/**
+ * The workspace's `@startup` tasks at its cutover, run once now that it is live here: their names,
+ * or why none could be started. The cutover is already recorded, so a failure here is reported,
+ * never thrown: the tasks then run at Tower's next start.
+ */
+function startupAtCutover(workspacePath: string, deps: WorkspaceImportDeps): CutoverStartup {
+  if (deps.startStartupTasks === undefined) return { notStarted: 'this Tower was given no cron scheduler to start them with' };
+  try {
+    return { started: deps.startStartupTasks(workspacePath) };
+  } catch (err) {
+    console.error(`[workspace-import] @startup tasks at the cutover of ${printable(workspacePath)} not started: ${(err as Error).message}`);
+    return { notStarted: (err as Error).message };
+  }
 }
 
 /**
@@ -609,6 +633,7 @@ export function towerWorkspaceImportDeps(homeDir: () => string, onImported: () =
     },
     now: Date.now,
     onImported,
+    startStartupTasks: runStartupTasksAtCutover,
   };
 }
 

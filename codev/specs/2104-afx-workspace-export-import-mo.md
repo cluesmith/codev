@@ -284,8 +284,13 @@ completed at spec-approval from the owner's rulings.
     Codev does not stop the original on <tower>; stop it there yourself. Continue? [y/N]`. Off a
     terminal it needs `--yes`, and without it refuses;
   - sets `cutover_at`. The workspace is then no longer labelled a copy, and its cron tasks fire at
-    their next matching minute. `@startup` tasks run only at Tower boot, so a copy's `@startup`
-    tasks next run when Tower next starts;
+    their next matching minute; the output says so, and that Tower checks once a minute on a cycle
+    counted from its own start, so the first check comes within a minute. Cutover is when the
+    workspace goes live on this Tower, so each of its `@startup` tasks, which the hold kept from
+    running, runs **once** at cutover, as at a Tower start, however many Tower starts the hold
+    skipped; the output says how many were started, or why none could be (they then run at Tower's
+    next start) *(added at the architect's request after a second trial on a scratch target,
+    2026-12-08; test: with and without a Tower restart while held)*;
   - queues one mailbox message for each architect of the workspace, delivered through the gate:
     this workspace is now the live one, cut over at `<time>`, and the original on `<tower>` is
     for the person to stop;
