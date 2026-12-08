@@ -8,10 +8,10 @@ plan_phases:
     status: complete
   - id: archive_format
     title: Workspace archive format library
-    status: in_progress
+    status: complete
   - id: export_selection
     title: 'Export selection: rows, workspace walk, conversations, trust, source'
-    status: pending
+    status: in_progress
   - id: export_command
     title: afx workspace export command
     status: pending
@@ -39,7 +39,7 @@ plan_phases:
   - id: whole_move_e2e_docs
     title: Whole-move scenario, Windows check and docs
     status: pending
-current_plan_phase: archive_format
+current_plan_phase: export_selection
 gates:
   spec-approval:
     status: approved
@@ -56,10 +56,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-08T12:00:34.224Z'
+updated_at: '2026-12-08T12:00:44.609Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-08T11:18:42.447Z'
@@ -67,3 +67,5 @@ context_refreshes:
   - boundary: plan-phase:archive_format
     at: '2026-12-08T11:34:54.636Z'
     acknowledged_at: '2026-12-08T11:35:51.137Z'
+  - boundary: plan-phase:export_selection
+    at: '2026-12-08T12:00:44.609Z'
