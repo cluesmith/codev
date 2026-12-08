@@ -1,7 +1,7 @@
 id: '2108'
 title: afx-tower-connect-no-way-to-co
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T04:13:03.745Z'
-updated_at: '2026-12-08T11:29:49.737Z'
+updated_at: '2026-12-08T11:29:59.241Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
