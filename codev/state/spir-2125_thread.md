@@ -27,3 +27,11 @@
   consent text says architects may act on coordinator mail; read deadline -> refused `busy`;
   connect checks Tower before asking and the answer call names its registration; agent-run `deny`
   cannot silence the reminder; discovery answers carry `reads`; #2126 fallback; key-amplification risk.
+
+## 2026-12-08 19:44Z — spec-approval approved by the owner (decision main-168: approve)
+
+- Spec as written; replies to the coordinator stay out of scope. `porch approve` run by me.
+- Architect's plan asks: (a) contract rows C-1..C-10 are FINAL; the shared vectors (C-10) go in the
+  FIRST plan step, and the architect gets the commit hash as soon as it is pushed (the service side
+  builds against that file at that commit); (b) owner's review trial: one plan review round, no
+  per-step code reviews, PR review at the end. Keep today's names (site) in code until told #2126 merged.
