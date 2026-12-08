@@ -1,5 +1,5 @@
 /**
- * The Site Manager pane's two built files as Tower serves them (Spec 2045 R19c).
+ * The Machine Manager pane's two built files as Tower serves them (Spec 2045 R19c).
  *
  * The landing page references each file at a URL carrying a hash of its bytes, so a browser may
  * keep it for good and a page load after the first downloads nothing; the first load is gzipped.

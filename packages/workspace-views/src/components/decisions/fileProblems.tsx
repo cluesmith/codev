@@ -3,7 +3,7 @@ import type { DecisionsFileProblem } from '@cluesmith/codev-types';
 
 /**
  * What the Decisions tab says about a file-level problem, in its own words. Spec 2045: exported so
- * the Tower page's Site list, which shows each workspace's file problems as one line, says exactly
+ * the Tower page's Machine list, which shows each workspace's file problems as one line, says exactly
  * what the tab says rather than a copy of it.
  */
 export const DECISIONS_FILE_PROBLEM_TEXT: Record<DecisionsFileProblem, ReactNode> = {

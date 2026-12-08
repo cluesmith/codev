@@ -1,5 +1,5 @@
 /**
- * Spec 2045 Phase 4: the Decisions view's pieces, shown outside the view as the Tower page's Site
+ * Spec 2045 Phase 4: the Decisions view's pieces, shown outside the view as the Tower page's Machine
  * list shows them. A card in another tree rules through its own store and host exactly as the tab
  * does; two workspaces' items with the same id keep their drafts, their rulings and their DOM ids
  * apart; held drafts name their workspace; and the anchor a deep link scrolls to.
@@ -46,7 +46,7 @@ function makeItem(id: string, question: string, overrides: Partial<DecisionItem>
   };
 }
 
-/** A document as the Site read gives it: the open section only, no `## Ruled` history. */
+/** A document as the Machine read gives it: the open section only, no `## Ruled` history. */
 function openSection(version: string, ...items: DecisionItem[]): Omit<DecisionsDocument, 'ruledMarkdown'> {
   return { path: 'codev/state/pending-decisions.md', version, items, problems: [] };
 }

@@ -47,16 +47,16 @@ export const WORKSPACE_SVG_SUITE = '**/bugfix-2084-workspace-svg.test.ts';
 export const PEERS_SUITE = ['**/peers-panel.test.ts', '**/spec-1313-held-count-indicator.test.ts'];
 
 /**
- * The Site Manager page suites (Spec 2041, Spec 2045's Site view and Spec 2093's Overview) start and stop a Site Manager,
- * so they run only through `playwright.site-manager.config.ts`, which starts a fresh Tower with a
- * stub Site Manager and directories of its own. This config may reuse the live Tower, whose Site
+ * The Machine Manager page suites (Spec 2041, Spec 2045's Machine view and Spec 2093's Overview) start and stop a Machine Manager,
+ * so they run only through `playwright.machine-manager.config.ts`, which starts a fresh Tower with a
+ * stub Machine Manager and directories of its own. This config may reuse the live Tower, whose Machine
  * Manager is real.
  */
-export const SITE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.test.ts', '**/spec-2093-*.test.ts'];
+export const MACHINE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.test.ts', '**/spec-2093-*.test.ts'];
 
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
-  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, ...PEERS_SUITE, ...SITE_MANAGER_SUITE],
+  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE],
   timeout: 60_000,
   retries: 0,
   globalSetup: './src/agent-farm/__tests__/e2e/global-setup.ts',
@@ -66,8 +66,8 @@ export default defineConfig({
   webServer: {
     command: `node dist/agent-farm/servers/tower-server.js ${port}`,
     env: {
-      // Spec 2041: a Tower Playwright starts never starts a real-harness Site Manager.
-      CODEV_TOWER_SITE_MANAGER: 'off',
+      // Spec 2041: a Tower Playwright starts never starts a real-harness Machine Manager.
+      CODEV_TOWER_MACHINE_MANAGER: 'off',
       // Spec 2093 (R11): no real credential, endpoint or agy for the Overview's figures. This
       // config's Tower otherwise runs with the developer's own HOME, so the empty home is its own.
       ...emptyUsageHome(path.join(os.tmpdir(), 'codev-playwright-empty-usage-home')),

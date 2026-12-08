@@ -96,8 +96,8 @@ let ownTowerPids: number[] = [];
 const env: NodeJS.ProcessEnv = {
   ...process.env,
   CODEV_AGENT_FARM_DIR: stateDir,
-  // Spec 2041: a test Tower never starts a real-harness Site Manager.
-  CODEV_TOWER_SITE_MANAGER: 'off',
+  // Spec 2041: a test Tower never starts a real-harness Machine Manager.
+  CODEV_TOWER_MACHINE_MANAGER: 'off',
   SHELLPER_SOCKET_DIR: path.join(stateDir, 'run'),
   PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`,
 };

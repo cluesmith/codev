@@ -145,7 +145,7 @@ interface TerminalProps {
   onPermanentClose?: () => void;
   /**
    * Whether pasting an image uploads it and pastes its path (Issue #252). Default `true`. The
-   * Site Manager's pane (Spec 2041) turns it off: from Tower's root the upload would go to a
+   * Machine Manager's pane (Spec 2041) turns it off: from Tower's root the upload would go to a
    * route with no workspace. Text paste is unchanged either way. Read when the terminal
    * connects, as the other handlers are: a change takes effect with the next `wsPath`.
    */

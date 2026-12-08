@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unsupportedWindowsNodeMessage, verifyNativeBindings } from './native-deps-guard.mjs';
+import { reportRetiredNames } from './retired-names-notice.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const forgeRoot = join(here, 'forge');
@@ -63,3 +64,4 @@ function verifyWindowsNativeBindings() {
 chmodForgeScripts(forgeRoot);
 chmodNodePtySpawnHelper();
 verifyWindowsNativeBindings();
+await reportRetiredNames();

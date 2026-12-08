@@ -3,13 +3,13 @@
  *
  * Answers "who am I, from Tower/global.db's perspective?" for any terminal:
  * builders resolve from their worktree cwd against global.db, architects from
- * the Tower-injected CODEV_ARCHITECT_NAME env var, and the Site Manager (Spec
- * 2041) from the Tower-injected CODEV_SITE_MANAGER. Identity precedence is
- * fixed by the spec: builder-worktree cwd match → CODEV_SITE_MANAGER →
+ * the Tower-injected CODEV_ARCHITECT_NAME env var, and the Machine Manager (Spec
+ * 2041) from the Tower-injected CODEV_MACHINE_MANAGER. Identity precedence is
+ * fixed by the spec: builder-worktree cwd match → CODEV_MACHINE_MANAGER →
  * CODEV_ARCHITECT_NAME → unknown (exit non-zero). There is deliberately NO
  * implicit fallback to 'main' — an unverified identity misroutes downstream
  * consumers (issue #1094), so unknown must fail loud. For the same reason the
- * two identity variables set together, or the Site Manager's set to a value
+ * two identity variables set together, or the Machine Manager's set to a value
  * Tower never writes, is an error before anything else is asked.
  *
  * Read-only invariant: this command never opens global.db read-write. Builder
@@ -33,14 +33,19 @@ import Database from 'better-sqlite3';
 import { openDatabase } from '../../lib/sqlite.js';
 import { rethrowIfNativeLoadFailure } from '../../lib/native-deps.js';
 import { detectCurrentBuilderId, detectWorkspaceRoot, BuilderIdResolutionError } from './send.js';
-import { SITE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
+import { MACHINE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import type { WorkspaceAgentAddress } from '@cluesmith/codev-types';
 import { getRegisteredWorkspaces, lookupBuilderSpawningArchitect } from '../state.js';
 import { getGlobalDbPath } from '../db/index.js';
 import { normalizeWorkspacePath } from '../utils/workspace-path.js';
 import { printableAddressName, runningWorkspaces } from '../utils/workspace-address.js';
 import { TOWER_RESTART_COMMAND } from '../utils/older-tower.js';
-import { SITE_MANAGER_ENV, SITE_MANAGER_ENV_VALUE, readSiteManagerFlag } from '../utils/site-manager-identity.js';
+import {
+  MACHINE_MANAGER_ENV,
+  MACHINE_MANAGER_ENV_VALUE,
+  RETIRED_MACHINE_MANAGER_ENV_MESSAGE,
+  readMachineManagerFlag,
+} from '../utils/machine-manager-identity.js';
 
 export interface WhoamiOptions {
   json?: boolean;
@@ -52,13 +57,13 @@ export interface WhoamiOptions {
  * (architect) marks a best-effort diagnostic: the env var named an architect
  * but no matching `architect` table row exists — surfaced as a stderr
  * warning, never a failure (rows are legitimately absent after crashes).
- * The Site Manager (Spec 2041) belongs to no workspace: it has none, and its
+ * The Machine Manager (Spec 2041) belongs to no workspace: it has none, and its
  * name and address are both `manager`.
  */
 export type WhoamiIdentity = (
   | { type: 'builder'; workspace: string; name: string; architect?: string }
   | { type: 'architect'; workspace: string; name: string; rowMissing?: boolean }
-  | { type: 'site-manager'; workspace?: undefined; name: string }
+  | { type: 'machine-manager'; workspace?: undefined; name: string }
 ) &
   WhoamiAddress;
 
@@ -131,7 +136,7 @@ function workspaceDisplayName(workspaceRoot: string | null, db: Database.Databas
  * added.
  */
 function runningWorkspacesInDb(db: Database.Database): string[] {
-  // Spec 2041: a machine-scope row (the Site Manager's) is no workspace.
+  // Spec 2041: a machine-scope row (the Machine Manager's) is no workspace.
   const rows = db.prepare('SELECT workspace_path FROM terminal_sessions WHERE workspace_path IS NOT NULL').all() as Array<{ workspace_path: string }>;
   return runningWorkspaces(rows.map((row) => row.workspace_path));
 }
@@ -194,22 +199,25 @@ function ownAddress(agent: WorkspaceAgentAddress, workspaceRoot: string | null, 
  */
 export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIdentity {
   // 0. The two Tower-injected identity variables (Spec 2041). Tower sets one or the other
-  //    in a terminal, never both, and the Site Manager's only to `1`. Anything else is an
+  //    in a terminal, never both, and the Machine Manager's only to `1`. Anything else is an
   //    identity no precedence may settle, so it is refused before anything is asked.
-  const siteManager = readSiteManagerFlag(env);
+  const machineManager = readMachineManagerFlag(env);
   const architectName = env.CODEV_ARCHITECT_NAME?.trim();
-  if (siteManager.state === 'invalid') {
+  if (machineManager.state === 'retired') {
+    throw new WhoamiError(`Cannot determine agent identity: ${RETIRED_MACHINE_MANAGER_ENV_MESSAGE}.`, 'invalid');
+  }
+  if (machineManager.state === 'invalid') {
     throw new WhoamiError(
-      `Cannot determine agent identity: ${SITE_MANAGER_ENV} is '${siteManager.value}', and Tower only ever ` +
-        `sets it to '${SITE_MANAGER_ENV_VALUE}'. Refusing to guess (issue #1094).`,
+      `Cannot determine agent identity: ${MACHINE_MANAGER_ENV} is '${machineManager.value}', and Tower only ever ` +
+        `sets it to '${MACHINE_MANAGER_ENV_VALUE}'. Refusing to guess (issue #1094).`,
       'invalid',
     );
   }
-  if (siteManager.state === 'set' && architectName) {
+  if (machineManager.state === 'set' && architectName) {
     throw new WhoamiError(
-      `Cannot determine agent identity: both ${SITE_MANAGER_ENV} and CODEV_ARCHITECT_NAME ('${architectName}') ` +
+      `Cannot determine agent identity: both ${MACHINE_MANAGER_ENV} and CODEV_ARCHITECT_NAME ('${architectName}') ` +
         'are set, and Tower sets only one of them in a terminal. Refusing to guess (issue #1094) — ' +
-        'this terminal is either the Site Manager or an architect, not both.',
+        'this terminal is either the Machine Manager or an architect, not both.',
       'invalid',
     );
   }
@@ -240,9 +248,9 @@ export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIde
       return identity;
     }
 
-    // 2. Tower-injected Site Manager env var (Spec 2041): no workspace, whatever the cwd.
-    if (siteManager.state === 'set') {
-      return { type: 'site-manager', name: SITE_MANAGER_ADDRESS, address: SITE_MANAGER_ADDRESS };
+    // 2. Tower-injected Machine Manager env var (Spec 2041): no workspace, whatever the cwd.
+    if (machineManager.state === 'set') {
+      return { type: 'machine-manager', name: MACHINE_MANAGER_ADDRESS, address: MACHINE_MANAGER_ADDRESS };
     }
 
     // 3. Tower-injected architect env var. Read directly, NOT via
@@ -287,7 +295,7 @@ export function resolveIdentity(env: NodeJS.ProcessEnv = process.env): WhoamiIde
 
 /** Format an identity as the human-readable `key: value` lines. */
 export function formatIdentity(identity: WhoamiIdentity): string {
-  // The Site Manager belongs to no workspace, so it has no workspace line.
+  // The Machine Manager belongs to no workspace, so it has no workspace line.
   const lines = [
     ...(identity.workspace === undefined ? [] : [`workspace: ${identity.workspace}`]),
     `type: ${identity.type}`,
@@ -306,7 +314,7 @@ export function formatIdentity(identity: WhoamiIdentity): string {
 /**
  * Format an identity as the JSON payload (`architect` omitted when unknown). `address` is
  * the caller's own address; when there is none it is absent and `addressUnavailable` says
- * why. `workspace` is absent for the Site Manager, which belongs to none.
+ * why. `workspace` is absent for the Machine Manager, which belongs to none.
  */
 export function identityToJson(identity: WhoamiIdentity): Record<string, string> {
   const payload: Record<string, string> = {};

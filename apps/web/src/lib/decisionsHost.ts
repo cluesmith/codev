@@ -1,7 +1,7 @@
 /**
  * The dashboard as the Decisions view's host (Spec 1963): the decisions routes through lib/api.ts,
  * with the key, and links and full-size images in new browser tabs. Spec 2045: the same host for
- * any workspace's routes, so the Tower page's Site list rules each workspace's items as its
+ * any workspace's routes, so the Tower page's Machine list rules each workspace's items as its
  * dashboard does.
  */
 

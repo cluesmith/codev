@@ -34,7 +34,7 @@ vi.mock('../lib/tower-client.js', () => ({
     // null: Tower up but this workspace not active in it, the text path that returns early.
     getWorkspaceStatus: async () => (shared.workspaceActive ? { name: 'w', active: true, terminals: [] } : null),
     getOverview: async () => null,
-    getSiteManager: async () => ({ ok: false, error: 'Tower answered 404', unknownRoute: true }),
+    getMachineManager: async () => ({ ok: false, error: 'Tower answered 404', unknownRoute: true }),
     getPeerStatus: async () => ({ ok: false, error: 'Tower answered 404', unknownRoute: true }),
   }),
 }));

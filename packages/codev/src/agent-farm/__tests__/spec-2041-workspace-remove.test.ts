@@ -4,7 +4,7 @@
  * - Dry run by default: it reports what it would delete, ignored files included, and deletes
  *   nothing. With `--yes` every check runs again; then the tree is deleted, then Tower purges.
  * - Refused always: a workspace Tower does not know (a builder worktree included), one that is
- *   running, a symbolic link, a filesystem root, the home directory, the Site Manager's home,
+ *   running, a symbolic link, a filesystem root, the home directory, the Machine Manager's home,
  *   the agent-farm directory (inside or holding it), a target holding or inside another
  *   workspace, and a tree holding a mount point (an injected `lstat`) or an entry whose kind
  *   cannot be determined. Links, Windows junctions included, are listed with their targets and
@@ -96,14 +96,14 @@ function commitAll(repo: string, message: string): void {
 let root: string;
 let home: string;
 let agentFarm: string;
-let siteManagerHome: string;
+let machineManagerHome: string;
 
 beforeEach(() => {
   root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-remove-')));
   home = path.join(root, 'home');
   agentFarm = path.join(home, '.agent-farm');
-  siteManagerHome = path.join(agentFarm, 'site-manager');
-  fs.mkdirSync(siteManagerHome, { recursive: true });
+  machineManagerHome = path.join(agentFarm, 'site-manager');
+  fs.mkdirSync(machineManagerHome, { recursive: true });
   vi.mocked(logger.error).mockClear();
 });
 
@@ -150,7 +150,7 @@ function standInTower(known: string[], remains: string[] = []) {
 }
 
 function deps(tower: ReturnType<typeof standInTower>['tower'], extra: Record<string, unknown> = {}) {
-  return { tower, homeDir: home, agentFarmDir: agentFarm, siteManagerHome, cwd: root, ...extra };
+  return { tower, homeDir: home, agentFarmDir: agentFarm, machineManagerHome, cwd: root, ...extra };
 }
 
 describe("Spec 2041 — the argument: a workspace's name or a path (architect's ruling, 2 Dec 2026)", () => {
@@ -239,7 +239,7 @@ describe("Spec 2041 — the argument: a workspace's name or a path (architect's 
     const stand = standInTower([cleanWorkspace('alpha')]);
     const report = await inspectRemoval('gamma', deps(stand.tower, { cwd: root }));
     expect(report.resolvedBy).toBe('path');
-    expect(report.refusals).toEqual([`${path.join(root, 'gamma')} is not a workspace Tower knows (see \`afx workspace list\` or \`afx site\`)`]);
+    expect(report.refusals).toEqual([`${path.join(root, 'gamma')} is not a workspace Tower knows (see \`afx workspace list\` or \`afx machine\`)`]);
   });
 });
 
@@ -310,7 +310,7 @@ describe('Spec 2041 — refused always, whatever the flags', () => {
 
   it('a path Tower does not know, and a builder worktree', async () => {
     const ws = cleanWorkspace();
-    expect(await refusals(ws, standInTower([]).tower)).toEqual([`${ws} is not a workspace Tower knows (see \`afx workspace list\` or \`afx site\`)`]);
+    expect(await refusals(ws, standInTower([]).tower)).toEqual([`${ws} is not a workspace Tower knows (see \`afx workspace list\` or \`afx machine\`)`]);
 
     git(ws, 'worktree', 'add', '-q', path.join(ws, '.builders', 'spir-7'), '-b', 'builder/spir-7');
     const worktree = path.join(ws, '.builders', 'spir-7');
@@ -346,9 +346,9 @@ describe('Spec 2041 — refused always, whatever the flags', () => {
     expect(stand.calls).toEqual([]);
   });
 
-  it("the Site Manager's home, the agent-farm directory, and anything inside or holding one", async () => {
+  it("the Machine Manager's home, the agent-farm directory, and anything inside or holding one", async () => {
     const stand = standInTower([]);
-    expect(await refusals(siteManagerHome, stand.tower)).toContain(`${siteManagerHome} is the Site Manager's home`);
+    expect(await refusals(machineManagerHome, stand.tower)).toContain(`${machineManagerHome} is the Machine Manager's home`);
     expect(await refusals(agentFarm, stand.tower)).toContain(`${agentFarm} is the agent-farm directory`);
     const inside = path.join(agentFarm, 'kept');
     fs.mkdirSync(inside);
@@ -357,7 +357,7 @@ describe('Spec 2041 — refused always, whatever the flags', () => {
     const holder = path.join(root, 'ws', 'holder');
     const elsewhere = path.join(holder, 'agent-farm');
     fs.mkdirSync(elsewhere, { recursive: true });
-    const held = await refusals(holder, stand.tower, { agentFarmDir: elsewhere, siteManagerHome: path.join(elsewhere, 'site-manager') });
+    const held = await refusals(holder, stand.tower, { agentFarmDir: elsewhere, machineManagerHome: path.join(elsewhere, 'site-manager') });
     expect(held).toContain(`${holder} holds the agent-farm directory (${elsewhere})`);
     expect(stand.calls).toEqual([]);
   });

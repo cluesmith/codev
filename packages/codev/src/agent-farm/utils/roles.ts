@@ -80,22 +80,22 @@ export function loadRolePrompt(config: RoleConfig, roleName: string): RolePrompt
   };
 }
 
-/** The Site Manager's role, by name (Spec 2041). */
-export const SITE_MANAGER_ROLE = 'site-manager';
+/** The Machine Manager's role, by name (Spec 2041). */
+export const MACHINE_MANAGER_ROLE = 'machine-manager';
 
 /**
- * Where the Site Manager's role prompt comes from (Spec 2041): the user's override at
- * `~/.codev/roles/site-manager.md`, else the package skeleton. Two steps, and never a
- * workspace: the Site Manager belongs to none, so this is deliberately not
+ * Where the Machine Manager's role prompt comes from (Spec 2041): the user's override at
+ * `~/.codev/roles/machine-manager.md`, else the package skeleton. Two steps, and never a
+ * workspace: the Machine Manager belongs to none, so this is deliberately not
  * `resolveCodevFile`, which would also look in `<root>/.codev/`, `<root>/codev/` and a
  * root-keyed cache.
  *
  * Returns null when neither exists, which only a broken install can give.
  */
-export function findSiteManagerRolePath(opts: { homeDir?: string; skeletonDir?: string } = {}): RolePromptPath | null {
-  const override = resolve(opts.homeDir ?? homedir(), '.codev', 'roles', `${SITE_MANAGER_ROLE}.md`);
+export function findMachineManagerRolePath(opts: { homeDir?: string; skeletonDir?: string } = {}): RolePromptPath | null {
+  const override = resolve(opts.homeDir ?? homedir(), '.codev', 'roles', `${MACHINE_MANAGER_ROLE}.md`);
   if (existsSync(override)) return { path: override, source: 'local' };
-  const bundled = resolve(opts.skeletonDir ?? getSkeletonDir(), 'roles', `${SITE_MANAGER_ROLE}.md`);
+  const bundled = resolve(opts.skeletonDir ?? getSkeletonDir(), 'roles', `${MACHINE_MANAGER_ROLE}.md`);
   if (existsSync(bundled)) return { path: bundled, source: 'bundled' };
   return null;
 }

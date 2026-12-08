@@ -157,7 +157,7 @@ export type WriteResult = PacedSubmitResult<WriteAbort>;
 export interface DeliveredBroadcast {
   type: 'message';
   from: { project?: string; agent?: string };
-  /** `project` is absent for machine-scope mail, to the Site Manager (Spec 2041). */
+  /** `project` is absent for machine-scope mail, to the Machine Manager (Spec 2041). */
   to: { project?: string; agent: string };
   content: string;
   metadata: { source: 'mailbox' };
@@ -348,7 +348,7 @@ export interface DeliveryPorts {
  */
 export interface HeldOwnerNoticeInfo {
   /**
-   * The starving agent's workspace (the notice is enqueued within it), or null for the Site
+   * The starving agent's workspace (the notice is enqueued within it), or null for the Machine
    * Manager (Spec 2041), whose senders are told instead.
    */
   workspacePath: MailScope;
@@ -385,7 +385,7 @@ export interface HeldOwnerNoticeInfo {
  * broken/unknown classifier is discoverable rather than silent.
  */
 export interface LivenessInfo {
-  /** null for machine scope: the Site Manager (Spec 2041). */
+  /** null for machine scope: the Machine Manager (Spec 2041). */
   workspacePath: MailScope;
   toAgent: string;
   /** Consecutive not-clean checks at the moment the streak crossed the threshold. */
@@ -405,7 +405,7 @@ export interface LivenessInfo {
  * rule — since this rides the SSE bus to the dashboard's notification surface.
  */
 export interface UnverifiedDeliveryInfo {
-  /** null for machine scope: the Site Manager (Spec 2041). */
+  /** null for machine scope: the Machine Manager (Spec 2041). */
   workspacePath: MailScope;
   toAgent: string;
   mailboxId: string;
@@ -425,7 +425,7 @@ export interface UnverifiedDeliveryInfo {
  * dashboard/VSCode indicator, which is count/attention only.
  */
 export interface EscalationInfo {
-  /** null for machine scope: the Site Manager (Spec 2041). */
+  /** null for machine scope: the Machine Manager (Spec 2041). */
   workspacePath: MailScope;
   toAgent: string;
   mailboxId: string;
@@ -787,7 +787,7 @@ export function echoNeedle(formattedMessage: string): string {
  * (visible `\0`) and shared so callers never hand-roll the separator.
  */
 export function agentKey(scope: MailScope, toAgent: string): string {
-  // Machine scope (the Site Manager, Spec 2041) keys as the empty scope: a workspace path is
+  // Machine scope (the Machine Manager, Spec 2041) keys as the empty scope: a workspace path is
   // never empty, so the two cannot collide, and {@link splitAgentKey} reads it back as null.
   return `${scope ?? ''}\0${toAgent}`;
 }
@@ -800,7 +800,7 @@ export function splitAgentKey(key: string): { scope: MailScope; toAgent: string 
 }
 
 /**
- * How a log line names a scope: the workspace's directory name, or `(machine)` for the Site
+ * How a log line names a scope: the workspace's directory name, or `(machine)` for the Machine
  * Manager's mail (Spec 2041), as `afx inbox` shows it.
  */
 export function scopeLabel(scope: MailScope): string {
@@ -869,7 +869,7 @@ export function broadcastForRow(row: DbMailbox, now: number): DeliveredBroadcast
       project: row.from_workspace ? path.basename(row.from_workspace) : undefined,
       agent: row.from_agent ?? undefined,
     },
-    // Spec 2041: machine-scope mail (to the Site Manager) belongs to no project.
+    // Spec 2041: machine-scope mail (to the Machine Manager) belongs to no project.
     to: { project: row.workspace_path === null ? undefined : scopeLabel(row.workspace_path), agent: row.to_agent },
     content: row.body,
     metadata: { source: 'mailbox' },
@@ -1704,7 +1704,7 @@ export class MailboxDrainer {
     try {
       const agents = new Map<string, { workspacePath: MailScope; toAgent: string }>();
       for (const row of listHeld(db)) {
-        // A machine-scope row (mail to the Site Manager, Spec 2041) is drained as any other:
+        // A machine-scope row (mail to the Machine Manager, Spec 2041) is drained as any other:
         // its scope is null, and the ports find its session by that scope.
         agents.set(agentKey(row.workspace_path, row.to_agent), {
           workspacePath: row.workspace_path,
@@ -1823,7 +1823,7 @@ export class MailboxDrainer {
     const cutoff = now - this.ownerNoticeMs;
     const withEligibleHeld = new Set<string>();
     for (const agent of findStarvingAgents(db, now)) {
-      // Machine-scope mail (the Site Manager's, Spec 2041) is noticed as any other; the
+      // Machine-scope mail (the Machine Manager's, Spec 2041) is noticed as any other; the
       // binding tells its senders, since it has no owner.
       const key = agentKey(agent.workspacePath, agent.toAgent);
       withEligibleHeld.add(key);

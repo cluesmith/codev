@@ -1,0 +1,298 @@
+/**
+ * Spec 2045 Phase 6: the Decisions list as rendered. Rows (R2), expanding in place to the Decisions
+ * tab's own card and ruling through the workspace's rule route (R3), held drafts at the top, the
+ * failure and note lines (R2, R13a), an image that does not load (the card's note; the item can
+ * still be ruled), and item content that stays inert (R19a).
+ *
+ * `fetch` is stubbed: the cards' host is the dashboard's own (`createDecisionsHost`), at each
+ * workspace's `./workspace/<enc>/`.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, cleanup, fireEvent, act, within, waitFor } from '@testing-library/react';
+import type { DecisionItem, DecisionsDocument, MachineDecisionsReport } from '@cluesmith/codev-types';
+import { encodeWorkspacePath } from '@cluesmith/codev-sdk/workspace';
+import { DecisionsPanel } from '../../src/machine/DecisionsPanel.js';
+import type { DecisionsPanelProps } from '../../src/machine/DecisionsPanel.js';
+import type { ReadSnapshot } from '../../src/machine/machineReads.js';
+import { ago, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW } from './fixtures.js';
+
+let fetchMock: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  fetchMock = vi.fn(async () => jsonResponse(500, {}));
+  vi.stubGlobal('fetch', fetchMock);
+  (window as unknown as { __CODEV_TOWER_KEY__?: string }).__CODEV_TOWER_KEY__ = 'machine-test-key';
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  delete (window as unknown as { __CODEV_TOWER_KEY__?: string }).__CODEV_TOWER_KEY__;
+});
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+function snapshot(report: MachineDecisionsReport | null, failure: ReadSnapshot<MachineDecisionsReport>['failure'] = null): ReadSnapshot<MachineDecisionsReport> {
+  return { data: report, readAt: report ? NOW - 5_000 : null, failure };
+}
+
+function renderPanel(report: MachineDecisionsReport | null, overrides: Partial<DecisionsPanelProps> = {}) {
+  const onOpenIde = vi.fn();
+  const onRuled = vi.fn();
+  const props: DecisionsPanelProps = {
+    snapshot: snapshot(report),
+    now: NOW,
+    ide: { available: true, reason: null },
+    onOpenIde,
+    onRuled,
+    showReadProblem: true,
+    ...overrides,
+  };
+  const view = render(<DecisionsPanel {...props} />);
+  return { ...view, props, onOpenIde, onRuled };
+}
+
+function rows(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>('.codev-machine-decision')];
+}
+
+function rowFor(ref: string): HTMLElement {
+  const row = rows().find((r) => r.querySelector('.codev-machine-decision__ref')?.textContent === ref);
+  if (!row) throw new Error(`No row ${ref}`);
+  return row;
+}
+
+function expand(ref: string) {
+  act(() => { fireEvent.click(screen.getByRole('button', { name: `Show ${ref}` })); });
+}
+
+/** The document the rule route answers with: `id` ruled with `word`. */
+function ruledDocument(items: DecisionItem[], id: string, word: string): DecisionsDocument {
+  return {
+    path: 'codev/state/pending-decisions.md',
+    version: 'v-after',
+    items: items.map((i) => (i.id === id ? { ...i, currentRuling: word, writable: false } : i)),
+    problems: [],
+    ruledMarkdown: '',
+  };
+}
+
+const ALPHA = '/Users/dev/alpha';
+const BETA = '/Users/dev/beta';
+
+describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
+  it('lists the unruled items of every workspace, oldest first, each row with its ref, question, recommendation, age and icons', () => {
+    renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [
+        item('main-2', { stamp: { raw: 'r', instant: ago(12 * MIN) } }),
+        item('main-1', { currentRuling: 'approve', writable: false }),
+      ]),
+      decisionsWorkspace('beta', [item('review-7', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })]),
+    ]));
+    expect(screen.getByRole('heading', { name: 'Decisions' }).parentElement).toHaveTextContent('Decisions· 2 open');
+    expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['beta › review-7', 'alpha › main-2']);
+    const row = rowFor('alpha › main-2');
+    expect(row).toHaveTextContent('Question main-2?');
+    expect(row).toHaveTextContent('main recommends approve');
+    expect(row).toHaveTextContent('12 min');
+    const dashboard = within(row).getByRole('link', { name: 'Open main-2 in alpha\'s Decisions tab' });
+    expect(dashboard.getAttribute('href')).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/?tab=decisions&item=main-2`);
+    expect(dashboard).toHaveAttribute('target', '_blank');
+    expect(within(row).getByRole('button', { name: 'Open alpha in the Codev IDE' })).toBeInTheDocument();
+    // Collapsed: more than one item.
+    expect(row.querySelector('.decisions-card')).toBeNull();
+  });
+
+  it('opens the only row when the list holds one item', () => {
+    renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]));
+    expect(rowFor('alpha › main-1').querySelector('.decisions-card')).not.toBeNull();
+  });
+
+  it('opens a lone item that arrives on an empty list, and leaves later items as the person set them', () => {
+    const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [])]));
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]))} />);
+    expect(rowFor('alpha › main-1').querySelector('.decisions-card')).not.toBeNull();
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')])]))} />);
+    expect(rowFor('alpha › main-1').querySelector('.decisions-card')).not.toBeNull();
+    expect(rowFor('alpha › main-2').querySelector('.decisions-card')).toBeNull();
+  });
+
+  it('shows an item with its own problem read-only, saying why, as the tab does', () => {
+    renderPanel(decisionsReport([decisionsWorkspace('alpha', [
+      item('main-1', { problems: ['duplicate-id'], writable: false }),
+      item('main-1', { problems: ['duplicate-id'], writable: false, question: 'The other main-1?' }),
+    ])]));
+    const [first] = rows();
+    act(() => { fireEvent.click(within(first).getByRole('button', { name: 'Show alpha › main-1' })); });
+    const card = first.querySelector('.decisions-card') as HTMLElement;
+    expect(card).toHaveTextContent('Another open item has the same id. Items that share an id are read-only until the ids differ.');
+    expect(within(card).queryByRole('button', { name: 'Submit' })).toBeNull();
+    for (const radio of within(card).queryAllByRole('radio')) expect(radio).toBeDisabled();
+  });
+
+  it('anchors an id at its first listed row when its first occurrence is ruled', () => {
+    renderPanel(decisionsReport([decisionsWorkspace('alpha', [
+      item('main-1', { currentRuling: 'approve', writable: false }),
+      item('main-1', { question: 'Second main-1?' }),
+    ])]));
+    // The only listed row: open, and carrying the id's anchor.
+    expect(document.getElementById(`decisions-item:${encodeURIComponent(ALPHA)}:main-1`)).toHaveTextContent('Second main-1?');
+  });
+
+  it('says "No decisions are open." when there are none', () => {
+    renderPanel(decisionsReport([decisionsWorkspace('alpha', [])]));
+    expect(screen.getByText('No decisions are open.')).toBeInTheDocument();
+  });
+
+  it('rules through the workspace\'s own rule route, and the ruled item leaves the list at once', async () => {
+    const items = [item('main-1'), item('main-2', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })];
+    fetchMock.mockImplementation(async () => jsonResponse(200, { ok: true, document: ruledDocument(items, 'main-1', 'approve') }));
+    const { onRuled } = renderPanel(decisionsReport([decisionsWorkspace('alpha', items)]));
+    expand('alpha › main-1');
+    const card = rowFor('alpha › main-1');
+    act(() => { fireEvent.click(within(card).getByRole('radio', { name: /approve/ })); });
+    act(() => { fireEvent.click(within(card).getByRole('button', { name: 'Submit' })); });
+    await waitFor(() => expect(onRuled).toHaveBeenCalledTimes(1));
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/api/decisions/rule`);
+    expect(init.method).toBe('POST');
+    // With the pane's key, as every request the page makes.
+    expect(Object.values(init.headers as Record<string, string>)).toContain('machine-test-key');
+    expect(JSON.parse(String(init.body))).toEqual({ id: 'main-1', fingerprint: 'fp-main-1', word: 'approve' });
+    await waitFor(() => expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-2']));
+  });
+
+  it('keeps two workspaces\' items with the same id apart: each rules to its own workspace', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(409, { ok: false, code: 'stale', message: 'The item changed since you opened it.' }));
+    renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1')]),
+      decisionsWorkspace('beta', [item('main-1')]),
+    ]));
+    expand('alpha › main-1');
+    expand('beta › main-1');
+    const beta = rowFor('beta › main-1');
+    act(() => { fireEvent.change(within(beta).getByRole('textbox'), { target: { value: 'only for beta' } }); });
+    expect(within(rowFor('alpha › main-1')).getByRole('textbox')).toHaveValue('');
+    act(() => { fireEvent.click(within(beta).getByRole('button', { name: 'Submit' })); });
+    await waitFor(() => expect(within(rowFor('beta › main-1')).getByRole('alert')).toHaveTextContent('The item changed since you opened it.'));
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe(`./workspace/${encodeWorkspacePath(BETA)}/api/decisions/rule`);
+    // A refusal keeps the draft.
+    expect(within(rowFor('beta › main-1')).getByRole('textbox')).toHaveValue('only for beta');
+    // Each card carries its own anchor.
+    expect(document.getElementById(`decisions-item:${encodeURIComponent(ALPHA)}:main-1`)).not.toBeNull();
+    expect(document.getElementById(`decisions-item:${encodeURIComponent(BETA)}:main-1`)).not.toBeNull();
+  });
+
+  it('holds a draft whose item was ruled elsewhere at the top of the list, named with its workspace, until discarded', () => {
+    const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')])]));
+    expand('alpha › main-1');
+    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox'), { target: { value: 'my unsent word' } }); });
+    const ruled = decisionsReport([decisionsWorkspace('alpha', [item('main-1', { currentRuling: 'approve', writable: false }), item('main-2')])]);
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(ruled)} />);
+    const held = screen.getByRole('region', { name: 'Held drafts in alpha' });
+    expect(within(held).getByText('alpha ›')).toBeInTheDocument();
+    expect(within(held).getByText('my unsent word')).toBeInTheDocument();
+    // The list is above-and-separate: the ruled row has left it.
+    expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-2']);
+    act(() => { fireEvent.click(within(held).getByRole('button', { name: 'Discard' })); });
+    expect(screen.queryByRole('region', { name: 'Held drafts in alpha' })).toBeNull();
+  });
+
+  it('holds an unsent draft when its workspace stops and leaves the read, until discarded', () => {
+    const { rerender, props } = renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1')]),
+      decisionsWorkspace('beta', [item('review-7')]),
+    ]));
+    expand('beta › review-7');
+    act(() => { fireEvent.change(within(rowFor('beta › review-7')).getByRole('textbox'), { target: { value: 'wait for CI' } }); });
+    // beta stopped: the next read lists only alpha.
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]))} />);
+    expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-1']);
+    const held = screen.getByRole('region', { name: 'Held drafts in beta' });
+    expect(within(held).getByText('beta ›')).toBeInTheDocument();
+    expect(within(held).getByRole('note')).toHaveTextContent('Its workspace is no longer running, so this draft was not sent.');
+    expect(within(held).getByText('wait for CI')).toBeInTheDocument();
+    act(() => { fireEvent.click(within(held).getByRole('button', { name: 'Discard' })); });
+    expect(screen.queryByRole('region', { name: 'Held drafts in beta' })).toBeNull();
+  });
+
+  it('says when the first read failed, and when a later one did over the last good list', () => {
+    const { rerender, props } = renderPanel(null, {
+      snapshot: { data: null, readAt: null, failure: { kind: 'refused', reason: 'Tower answered 500', at: NOW } },
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not read the open decisions: Tower answered 500');
+    const report = decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')])]);
+    rerender(<DecisionsPanel {...props} snapshot={{ data: report, readAt: NOW - 60_000, failure: { kind: 'unreachable', reason: 'Tower did not answer within 10 s', at: NOW } }} />);
+    expect(screen.getByRole('status')).toHaveTextContent(/^As read at .+; the latest read failed: Tower did not answer within 10 s$/);
+    expect(rows()).toHaveLength(2);
+  });
+
+  it('names an unreadable file, and a file-level problem in the tab\'s own words', () => {
+    renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [], { open: null, hasFile: null, reason: 'its configured path is outside the workspace' }),
+      decisionsWorkspace('beta', [item('main-1')], {
+        open: { path: 'codev/state/pending-decisions.md', version: 'v', items: [item('main-1')], problems: ['open-multiple'] },
+      }),
+    ]));
+    const notes = screen.getAllByRole('note').filter((n) => n.classList.contains('codev-machine-note'));
+    expect(notes.map((n) => n.textContent)).toEqual([
+      'alpha: its Decisions file could not be read: its configured path is outside the workspace',
+      'beta: This file has more than one ## Open section. Every item is read-only until there is one.',
+    ]);
+  });
+
+  it('shows the card\'s note for an image that does not load, and the item can still be ruled', async () => {
+    const items = [item('main-1', { bodyMarkdown: 'See ![the shot](shots/one.png) here.' })];
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes('api/decisions/image')) return jsonResponse(404, { ok: false, message: 'There is no such file.' });
+      return jsonResponse(200, { ok: true, document: ruledDocument(items, 'main-1', 'approve') });
+    });
+    const { onRuled } = renderPanel(decisionsReport([decisionsWorkspace('alpha', items)]));
+    const card = rowFor('alpha › main-1');
+    await waitFor(() => expect(within(card).getByText('Image not loaded')).toBeInTheDocument());
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/api/decisions/image?path=shots%2Fone.png`);
+    act(() => { fireEvent.click(within(card).getByRole('radio', { name: /approve/ })); });
+    act(() => { fireEvent.click(within(card).getByRole('button', { name: 'Submit' })); });
+    await waitFor(() => expect(onRuled).toHaveBeenCalled());
+  });
+
+  it('renders item content inert (R19a): no script, no handler, no javascript: link', () => {
+    const open = vi.fn();
+    vi.stubGlobal('open', open);
+    const marker = window as unknown as { __machineR19a?: number };
+    delete marker.__machineR19a;
+    renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1', {
+      bodyMarkdown: [
+        '<script>window.__machineR19a = 1</script>',
+        '<img src="x.png" onerror="window.__machineR19a = 2">',
+        '[click me](javascript:window.__machineR19a=3)',
+        '<a href="javascript:window.__machineR19a=4">raw link</a>',
+      ].join('\n\n'),
+    })])]));
+    const card = rowFor('alpha › main-1').querySelector('.decisions-card') as HTMLElement;
+    expect(card).not.toBeNull();
+    // The body was rendered (so the checks below are about it), without what makes it run.
+    expect(card).toHaveTextContent('click me');
+    expect(card).toHaveTextContent('raw link');
+    // The markdown link is refused by the renderer (left as text); the raw one is kept, its href removed.
+    expect([...card.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['raw link', null]]);
+    expect(card.querySelector('script')).toBeNull();
+    expect(card.querySelector('[onerror]')).toBeNull();
+    for (const link of card.querySelectorAll('a')) {
+      expect(link.getAttribute('href') ?? '').not.toMatch(/^\s*javascript:/i);
+      act(() => { fireEvent.click(link); });
+    }
+    expect(open).not.toHaveBeenCalled();
+    expect(marker.__machineR19a).toBeUndefined();
+  });
+
+  it('opens an http(s) link from an item in a new tab with no opener', () => {
+    const open = vi.fn();
+    vi.stubGlobal('open', open);
+    renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1', { bodyMarkdown: '[the PR](https://example.com/pr/1)' })])]));
+    act(() => { fireEvent.click(screen.getByText('the PR')); });
+    expect(open).toHaveBeenCalledWith('https://example.com/pr/1', '_blank', 'noopener');
+  });
+});

@@ -192,8 +192,8 @@ async function startTower(opts: {
   const log: string[] = [];
   const proc = spawn('node', [opts.tower, String(opts.port)], {
     stdio: ['ignore', 'pipe', 'pipe'],
-    // Spec 2041: a test Tower never starts a real-harness Site Manager.
-    env: { ...process.env, NODE_ENV: 'test', AF_TEST_DB: opts.dbName, SHELLPER_SOCKET_DIR: opts.socketDir, CODEV_TOWER_SITE_MANAGER: 'off' },
+    // Spec 2041: a test Tower never starts a real-harness Machine Manager.
+    env: { ...process.env, NODE_ENV: 'test', AF_TEST_DB: opts.dbName, SHELLPER_SOCKET_DIR: opts.socketDir, CODEV_TOWER_MACHINE_MANAGER: 'off' },
   });
   const collect = (d: Buffer): void => {
     for (const line of d.toString().split('\n')) if (line.trim()) log.push(line);

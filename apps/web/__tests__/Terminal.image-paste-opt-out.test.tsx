@@ -1,5 +1,5 @@
 /**
- * Spec 2041: `Terminal`'s `allowImagePaste={false}`, which the Site Manager pane passes. Pasting
+ * Spec 2041: `Terminal`'s `allowImagePaste={false}`, which the Machine Manager pane passes. Pasting
  * an image then uploads nothing, by the keyboard shortcut or by a native paste event, and text
  * paste works as before. With the prop omitted, image paste is unchanged: the existing tests in
  * Terminal.clipboard.test.tsx cover that, unmodified.

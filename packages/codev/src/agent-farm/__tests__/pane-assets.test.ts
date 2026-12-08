@@ -33,8 +33,8 @@ const { resetExpectedKeyCache, isPublicRoute } = await import('../utils/server-u
 const { PaneAssets, acceptsGzip, PANE_IMMUTABLE_CACHE } = await import('../servers/pane-assets.js');
 
 const TOWER_HTML = path.resolve(import.meta.dirname, '../../../templates/tower.html');
-const SCRIPT = `(function(){window.codevSiteManagerPane={site:{}};})();\n${'// padding so gzip has something to do\n'.repeat(40)}`;
-const STYLES = `.codev-sm-pane{display:flex}\n${'.codev-site-row{color:#ddd}\n'.repeat(40)}`;
+const SCRIPT = `(function(){window.codevMachineManagerPane={machine:{}};})();\n${'// padding so gzip has something to do\n'.repeat(40)}`;
+const STYLES = `.codev-mm-pane{display:flex}\n${'.codev-machine-row{color:#ddd}\n'.repeat(40)}`;
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 function hashOf(text: string): string {
@@ -58,8 +58,8 @@ function makeDist(files: { script?: string; styles?: string } = { script: SCRIPT
   const dist = fs.mkdtempSync(path.join(root, 'dist-'));
   const pane = path.join(dist, 'pane');
   fs.mkdirSync(pane);
-  if (files.script !== undefined) fs.writeFileSync(path.join(pane, 'site-manager-pane.js'), files.script);
-  if (files.styles !== undefined) fs.writeFileSync(path.join(pane, 'site-manager-pane.css'), files.styles);
+  if (files.script !== undefined) fs.writeFileSync(path.join(pane, 'machine-manager-pane.js'), files.script);
+  if (files.styles !== undefined) fs.writeFileSync(path.join(pane, 'machine-manager-pane.css'), files.styles);
   return { dist, pane };
 }
 
@@ -96,50 +96,50 @@ describe('PaneAssets', () => {
   it('holds each pane file with the first 16 hex characters of its SHA-256 and its gzip', () => {
     const { pane } = makeDist();
     const assets = new PaneAssets(pane);
-    const script = assets.get('site-manager-pane.js');
+    const script = assets.get('machine-manager-pane.js');
     expect(script?.hash).toBe(hashOf(SCRIPT));
     expect(script?.plain.toString()).toBe(SCRIPT);
     expect(zlib.gunzipSync(script!.gzip).toString()).toBe(SCRIPT);
-    expect(assets.get('site-manager-pane.css')?.hash).toBe(hashOf(STYLES));
+    expect(assets.get('machine-manager-pane.css')?.hash).toBe(hashOf(STYLES));
   });
 
   it('serves no other name, and nothing for a file that is not there', () => {
     const { pane } = makeDist({ script: SCRIPT });
-    fs.writeFileSync(path.join(pane, 'site-manager-pane.js.map'), '{}');
+    fs.writeFileSync(path.join(pane, 'machine-manager-pane.js.map'), '{}');
     const assets = new PaneAssets(pane);
-    expect(assets.get('site-manager-pane.js.map')).toBeNull();
-    expect(assets.get('../site-manager-pane.js')).toBeNull();
-    expect(assets.get('site-manager-pane.css')).toBeNull();
+    expect(assets.get('machine-manager-pane.js.map')).toBeNull();
+    expect(assets.get('../machine-manager-pane.js')).toBeNull();
+    expect(assets.get('machine-manager-pane.css')).toBeNull();
   });
 
   it('compresses once per version of a file, and again only after the file changes', () => {
     const { pane } = makeDist();
     const compress = vi.fn((bytes: Buffer) => zlib.gzipSync(bytes));
     const assets = new PaneAssets(pane, compress);
-    for (let i = 0; i < 5; i += 1) assets.get('site-manager-pane.js');
+    for (let i = 0; i < 5; i += 1) assets.get('machine-manager-pane.js');
     expect(compress).toHaveBeenCalledTimes(1);
 
-    rebuild(path.join(pane, 'site-manager-pane.js'), `${SCRIPT}// rebuilt\n`);
-    const rebuilt = assets.get('site-manager-pane.js');
+    rebuild(path.join(pane, 'machine-manager-pane.js'), `${SCRIPT}// rebuilt\n`);
+    const rebuilt = assets.get('machine-manager-pane.js');
     expect(rebuilt?.hash).toBe(hashOf(`${SCRIPT}// rebuilt\n`));
-    for (let i = 0; i < 5; i += 1) assets.get('site-manager-pane.js');
+    for (let i = 0; i < 5; i += 1) assets.get('machine-manager-pane.js');
     expect(compress).toHaveBeenCalledTimes(2);
   });
 
   it('forgets a file that goes away, and reads it afresh when it comes back', () => {
     const { pane } = makeDist();
     const assets = new PaneAssets(pane);
-    expect(assets.get('site-manager-pane.js')).not.toBeNull();
-    fs.rmSync(path.join(pane, 'site-manager-pane.js'));
-    expect(assets.get('site-manager-pane.js')).toBeNull();
-    fs.writeFileSync(path.join(pane, 'site-manager-pane.js'), 'window.x = 1;\n');
-    expect(assets.get('site-manager-pane.js')?.hash).toBe(hashOf('window.x = 1;\n'));
+    expect(assets.get('machine-manager-pane.js')).not.toBeNull();
+    fs.rmSync(path.join(pane, 'machine-manager-pane.js'));
+    expect(assets.get('machine-manager-pane.js')).toBeNull();
+    fs.writeFileSync(path.join(pane, 'machine-manager-pane.js'), 'window.x = 1;\n');
+    expect(assets.get('machine-manager-pane.js')?.hash).toBe(hashOf('window.x = 1;\n'));
   });
 
   it('throws a filesystem error that is not a missing file', () => {
     const { pane } = makeDist({ styles: STYLES });
-    fs.mkdirSync(path.join(pane, 'site-manager-pane.js'));
-    expect(() => new PaneAssets(pane).get('site-manager-pane.js')).toThrow();
+    fs.mkdirSync(path.join(pane, 'machine-manager-pane.js'));
+    expect(() => new PaneAssets(pane).get('machine-manager-pane.js')).toThrow();
   });
 });
 
@@ -190,8 +190,8 @@ async function listen(ctx: RouteContext): Promise<number> {
 /** The pane references the landing page carries, as written in its tags. */
 async function paneReferences(port: number): Promise<{ script: string; styles: string }> {
   const page = (await send(port, '/')).body.toString();
-  const script = /<script src="(pane\/site-manager-pane\.js[^"]*)"/.exec(page)?.[1];
-  const styles = /<link rel="stylesheet" href="(pane\/site-manager-pane\.css[^"]*)"/.exec(page)?.[1];
+  const script = /<script src="(pane\/machine-manager-pane\.js[^"]*)"/.exec(page)?.[1];
+  const styles = /<link rel="stylesheet" href="(pane\/machine-manager-pane\.css[^"]*)"/.exec(page)?.[1];
   if (!script || !styles) throw new Error('the landing page has no pane script or stylesheet tag');
   return { script, styles };
 }
@@ -205,8 +205,8 @@ describe('Spec 2045 — the pane route, cached and gzipped', () => {
     const { dist } = makeDist();
     const port = await listen(contextFor(dist));
     const refs = await paneReferences(port);
-    expect(refs.script).toBe(`pane/site-manager-pane.js?v=${hashOf(SCRIPT)}`);
-    expect(refs.styles).toBe(`pane/site-manager-pane.css?v=${hashOf(STYLES)}`);
+    expect(refs.script).toBe(`pane/machine-manager-pane.js?v=${hashOf(SCRIPT)}`);
+    expect(refs.styles).toBe(`pane/machine-manager-pane.css?v=${hashOf(STYLES)}`);
 
     for (const [ref, text, type] of [[refs.script, SCRIPT, 'application/javascript'], [refs.styles, STYLES, 'text/css']]) {
       const answer = await send(port, `/${ref}`);
@@ -221,7 +221,7 @@ describe('Spec 2045 — the pane route, cached and gzipped', () => {
   it('a bare URL and a stale hash answer no-cache', async () => {
     const { dist } = makeDist();
     const port = await listen(contextFor(dist));
-    for (const rawPath of ['/pane/site-manager-pane.js', '/pane/site-manager-pane.js?v=0000000000000000', '/pane/site-manager-pane.js?v=']) {
+    for (const rawPath of ['/pane/machine-manager-pane.js', '/pane/machine-manager-pane.js?v=0000000000000000', '/pane/machine-manager-pane.js?v=']) {
       const answer = await send(port, rawPath);
       expect(answer.status, rawPath).toBe(200);
       expect(answer.headers['cache-control'], rawPath).toBe('no-cache');
@@ -252,7 +252,7 @@ describe('Spec 2045 — the pane route, cached and gzipped', () => {
     }
 
     // The bare URL is no-cache in both encodings, and varies all the same.
-    const bare = await send(port, '/pane/site-manager-pane.css', { 'Accept-Encoding': 'gzip' });
+    const bare = await send(port, '/pane/machine-manager-pane.css', { 'Accept-Encoding': 'gzip' });
     expect(bare.headers['cache-control']).toBe('no-cache');
     expect(bare.headers.vary).toBe('Accept-Encoding');
     expect(zlib.gunzipSync(bare.body).toString()).toBe(STYLES);
@@ -261,7 +261,7 @@ describe('Spec 2045 — the pane route, cached and gzipped', () => {
   it('keeps the front door Vary on Origin beside Accept-Encoding', async () => {
     const { dist } = makeDist();
     const port = await listen(contextFor(dist));
-    const answer = await send(port, '/pane/site-manager-pane.js', { Origin: `http://localhost:${port}`, 'Accept-Encoding': 'gzip' });
+    const answer = await send(port, '/pane/machine-manager-pane.js', { Origin: `http://localhost:${port}`, 'Accept-Encoding': 'gzip' });
     expect(answer.status).toBe(200);
     expect(answer.headers['access-control-allow-origin']).toBe(`http://localhost:${port}`);
     expect(answer.headers.vary).toBe('Origin, Accept-Encoding');
@@ -274,7 +274,7 @@ describe('Spec 2045 — the pane route, cached and gzipped', () => {
       const port = await listen(contextFor(dist));
       const { script, styles } = await paneReferences(port);
       for (let i = 0; i < 4; i += 1) {
-        for (const ref of [script, styles, 'pane/site-manager-pane.js']) {
+        for (const ref of [script, styles, 'pane/machine-manager-pane.js']) {
           expect((await send(port, `/${ref}`, { 'Accept-Encoding': 'gzip' })).headers['content-encoding']).toBe('gzip');
         }
         await paneReferences(port);
@@ -292,9 +292,9 @@ describe('Spec 2045 — the pane route, cached and gzipped', () => {
     const before = await paneReferences(port);
 
     const rebuiltScript = `${SCRIPT}window.rebuilt = true;\n`;
-    rebuild(path.join(pane, 'site-manager-pane.js'), rebuiltScript);
+    rebuild(path.join(pane, 'machine-manager-pane.js'), rebuiltScript);
     const after = await paneReferences(port);
-    expect(after.script).toBe(`pane/site-manager-pane.js?v=${hashOf(rebuiltScript)}`);
+    expect(after.script).toBe(`pane/machine-manager-pane.js?v=${hashOf(rebuiltScript)}`);
     expect(after.script).not.toBe(before.script);
     expect(after.styles).toBe(before.styles);
 
@@ -311,7 +311,7 @@ describe('Spec 2045 — the pane route, cached and gzipped', () => {
     const port = await listen(contextFor(dist));
     const { script, styles } = await paneReferences(port);
     const conditional = { 'If-None-Match': '*', 'If-Modified-Since': new Date(Date.now() + 86_400_000).toUTCString() };
-    for (const ref of [script, styles, 'pane/site-manager-pane.js', 'pane/site-manager-pane.css']) {
+    for (const ref of [script, styles, 'pane/machine-manager-pane.js', 'pane/machine-manager-pane.css']) {
       for (const headers of [{}, conditional, { ...conditional, 'Accept-Encoding': 'gzip' }]) {
         const answer = await send(port, `/${ref}`, headers);
         expect(answer.status, ref).toBe(200);
@@ -322,40 +322,40 @@ describe('Spec 2045 — the pane route, cached and gzipped', () => {
   });
 
   it('serves the hashed URL keyless: the key check reads the path, not the query', async () => {
-    expect(isPublicRoute('GET', new URL('http://x/pane/site-manager-pane.js?v=0123456789abcdef').pathname)).toBe(true);
-    expect(isPublicRoute('GET', new URL('http://x/pane/site-manager-pane.css?v=0123456789abcdef').pathname)).toBe(true);
+    expect(isPublicRoute('GET', new URL('http://x/pane/machine-manager-pane.js?v=0123456789abcdef').pathname)).toBe(true);
+    expect(isPublicRoute('GET', new URL('http://x/pane/machine-manager-pane.css?v=0123456789abcdef').pathname)).toBe(true);
     const { dist } = makeDist();
     const port = await listen(contextFor(dist));
     const { script } = await paneReferences(port);
     expect((await send(port, `/${script}`)).status).toBe(200);
     // A name that is not a pane file stays keyed, query or not.
-    expect((await send(port, `/pane/site-manager-pane.js.map?v=${hashOf(SCRIPT)}`)).status).toBe(401);
+    expect((await send(port, `/pane/machine-manager-pane.js.map?v=${hashOf(SCRIPT)}`)).status).toBe(401);
   });
 
   it('leaves a missing pane file referenced bare, and answers it 404', async () => {
     const { dist } = makeDist({ styles: STYLES });
     const port = await listen(contextFor(dist));
     const refs = await paneReferences(port);
-    expect(refs.script).toBe('pane/site-manager-pane.js');
-    expect(refs.styles).toBe(`pane/site-manager-pane.css?v=${hashOf(STYLES)}`);
-    expect((await send(port, '/pane/site-manager-pane.js')).status).toBe(404);
+    expect(refs.script).toBe('pane/machine-manager-pane.js');
+    expect(refs.styles).toBe(`pane/machine-manager-pane.css?v=${hashOf(STYLES)}`);
+    expect((await send(port, '/pane/machine-manager-pane.js')).status).toBe(404);
   });
 
   it('leaves an unreadable pane file referenced bare, and answers it 500 without its path', async () => {
     const { dist, pane } = makeDist({ styles: STYLES });
-    fs.mkdirSync(path.join(pane, 'site-manager-pane.js'));
+    fs.mkdirSync(path.join(pane, 'machine-manager-pane.js'));
     const log = vi.fn();
     const port = await listen(contextFor(dist, log));
 
     const page = await send(port, '/');
     expect(page.status).toBe(200);
-    expect(page.body.toString()).toContain('<script src="pane/site-manager-pane.js" defer>');
-    expect(log).toHaveBeenCalledWith('WARN', expect.stringContaining('site-manager-pane.js could not be read'));
+    expect(page.body.toString()).toContain('<script src="pane/machine-manager-pane.js" defer>');
+    expect(log).toHaveBeenCalledWith('WARN', expect.stringContaining('machine-manager-pane.js could not be read'));
 
-    const answer = await send(port, '/pane/site-manager-pane.js');
+    const answer = await send(port, '/pane/machine-manager-pane.js');
     expect(answer.status).toBe(500);
     expect(answer.body.toString()).toBe('Pane file could not be read');
     expect(answer.body.toString()).not.toContain(root);
-    expect(log).toHaveBeenCalledWith('ERROR', expect.stringContaining('site-manager-pane.js could not be read'));
+    expect(log).toHaveBeenCalledWith('ERROR', expect.stringContaining('machine-manager-pane.js could not be read'));
   });
 });

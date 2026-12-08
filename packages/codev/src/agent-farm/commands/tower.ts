@@ -26,6 +26,7 @@ import { followFile } from '../../lib/file-follow.js';
 import { defaultWindowsStopDeps, forceKillTowerWindows, pidList, stopTowerWindows } from './windows/tower-lifecycle.js';
 import { cimRefusalMessage, daemonEnvironment, launchViaCim } from './windows/tower-lifecycle.js';
 import { isInsideCodevSession } from '../../terminal/shellper-endpoint.js';
+import { findRetiredRoleOverride, retiredRoleMessage } from '../../lib/retired-names.js';
 
 // Log file location
 const LOG_FILE = resolve(AGENT_FARM_DIR, 'tower.log');
@@ -280,6 +281,11 @@ export async function towerStart(options: TowerStartOptions = {}): Promise<void>
     logToFile(`Port ${port} held but ${tower.route} unanswered (${tower.error}); refusing to start`);
     fatal(await unresponsivePortMessage(port, tower));
   }
+
+  // Issue #2126: an override of the Machine Manager's role under its old name is not read. Said here,
+  // where a person sees it (Tower's log says it too); an old setting stops Tower itself, which says why.
+  const retiredRole = findRetiredRoleOverride();
+  if (retiredRole !== null) logger.warn(retiredRoleMessage(retiredRole));
 
   const config = getConfig();
 

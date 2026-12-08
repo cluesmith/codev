@@ -1,5 +1,5 @@
 {
-  "$comment": "Spec 1940: the one table of address cases. Run by codev-sdk, packages/codev and apps/vscode, each through its own import of the parser, so the three cannot disagree. parse: input -> structured address, or the parse error code. format: address + reader context -> the shortest form correct for that reader; each row also round-trips (parse the text, fill what it leaves out from the reader, get the address back). Spec 2041 adds the Site Manager: `manager` alone, and `afx://[owner@]tower/manager`, the one remote address with no workspace.",
+  "$comment": "Spec 1940: the one table of address cases. Run by codev-sdk, packages/codev and apps/vscode, each through its own import of the parser, so the three cannot disagree. parse: input -> structured address, or the parse error code. format: address + reader context -> the shortest form correct for that reader; each row also round-trips (parse the text, fill what it leaves out from the reader, get the address back). Spec 2041 adds the Machine Manager: `manager` alone, and `afx://[owner@]tower/manager`, the one remote address with no workspace.",
   "parse": [
     {
       "note": "G short 1: my spawning architect",
@@ -723,34 +723,34 @@
       "error": "INVALID_COMPONENT"
     },
     {
-      "note": "Spec 2041: the Site Manager",
+      "note": "Spec 2041: the Machine Manager",
       "input": "manager",
       "address": {
-        "kind": "site-manager"
+        "kind": "machine-manager"
       }
     },
     {
-      "note": "Spec 2041: the Site Manager, any case and spacing",
+      "note": "Spec 2041: the Machine Manager, any case and spacing",
       "input": "  Manager ",
       "address": {
-        "kind": "site-manager"
+        "kind": "machine-manager"
       }
     },
     {
-      "note": "Spec 2041: another Tower's Site Manager",
+      "note": "Spec 2041: another Tower's Machine Manager",
       "input": "afx://devvm/manager",
       "address": {
         "tower": "devvm",
-        "kind": "site-manager"
+        "kind": "machine-manager"
       }
     },
     {
-      "note": "Spec 2041: another owner's Site Manager",
+      "note": "Spec 2041: another owner's Machine Manager",
       "input": "afx://sam@studio/manager",
       "address": {
         "owner": "sam",
         "tower": "studio",
-        "kind": "site-manager"
+        "kind": "machine-manager"
       }
     },
     {
@@ -1057,9 +1057,9 @@
       "text": "afx://sam@studio/codev-cloud:architect:data"
     },
     {
-      "note": "Spec 2041: the Site Manager, read in a workspace",
+      "note": "Spec 2041: the Machine Manager, read in a workspace",
       "address": {
-        "kind": "site-manager"
+        "kind": "machine-manager"
       },
       "reader": {
         "workspace": "codev"
@@ -1067,19 +1067,19 @@
       "text": "manager"
     },
     {
-      "note": "Spec 2041: the Site Manager, read outside every workspace",
+      "note": "Spec 2041: the Machine Manager, read outside every workspace",
       "address": {
-        "kind": "site-manager"
+        "kind": "machine-manager"
       },
       "reader": {},
       "text": "manager"
     },
     {
-      "note": "Spec 2041: the Site Manager of my own connected Tower",
+      "note": "Spec 2041: the Machine Manager of my own connected Tower",
       "address": {
         "owner": "ana",
         "tower": "mbp",
-        "kind": "site-manager"
+        "kind": "machine-manager"
       },
       "reader": {
         "owner": "ana",
@@ -1089,11 +1089,11 @@
       "text": "manager"
     },
     {
-      "note": "Spec 2041: the Site Manager of my other Tower",
+      "note": "Spec 2041: the Machine Manager of my other Tower",
       "address": {
         "owner": "ana",
         "tower": "devvm",
-        "kind": "site-manager"
+        "kind": "machine-manager"
       },
       "reader": {
         "owner": "ana",
@@ -1103,11 +1103,11 @@
       "text": "afx://devvm/manager"
     },
     {
-      "note": "Spec 2041: another owner's Site Manager",
+      "note": "Spec 2041: another owner's Machine Manager",
       "address": {
         "owner": "sam",
         "tower": "studio",
-        "kind": "site-manager"
+        "kind": "machine-manager"
       },
       "reader": {
         "owner": "ana",
@@ -1119,7 +1119,7 @@
       "note": "Spec 2041: a Tower named, reader has no Tower name",
       "address": {
         "tower": "devvm",
-        "kind": "site-manager"
+        "kind": "machine-manager"
       },
       "reader": {
         "workspace": "codev"

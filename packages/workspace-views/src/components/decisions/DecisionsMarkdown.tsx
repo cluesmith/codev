@@ -20,7 +20,7 @@ function isSvgType(type: string): boolean {
  * an http(s) link goes to the host's `openExternal`, any other link is inert, an image (outside a
  * link) that has loaded goes to the host's `showImage`, and the page never navigates away. It sits
  * on the markdown itself, so the rule holds wherever a card is shown (the Decisions view, or the
- * Tower page's Site list).
+ * Tower page's Machine list).
  */
 function handleLinkClick(host: DecisionsViewHost, event: MouseEvent<HTMLDivElement>) {
   if (!(event.target instanceof Element)) return;
