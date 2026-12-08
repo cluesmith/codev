@@ -39,3 +39,20 @@
 - Also: `--name` checked after trim; trailing slash stripped from the service URL (it made `//api/...`,
   which a proxy could 404 and we would misreport as "device sign-in not offered").
 - Kept: an empty paste still cancels (the brief says the paste prompt is unchanged apart from timing).
+
+## 2026-12-08 CMAP round 2 (claude APPROVE, codex REQUEST_CHANGES), Windows
+
+- Codex: device endpoints re-POSTed through any redirect, so a redirect could carry the device code
+  elsewhere. Fixed: they never follow one (a redirect is an unnamed answer, so the flow stops). Redeem is
+  untouched, since the contract fixes it, and its manual follow was only an http→https safety net
+  (`cbab99f7f`).
+- Codex: an in-flight poll can run up to 30 s past `expiresIn`. Not changed: aborting at the deadline
+  could throw away a token the service already issued (the contract's lost-answer case). Wording in the
+  PR made precise.
+- Claude: no test drove the real command tree. Added `air-2108-connect-options.test.ts`; swapping the
+  `--headless`/`--no-headless` declarations fails it.
+- Left for the architect: WSL without WSLg falls under the brief's "Linux with no display" rule though
+  its browser flow works; the rule is kept as written.
+- Windows on `17fbcc7`: all green except `peer-storage-migration` "counts a flood…", which timed out
+  twice (31.6 s, 52.3 s; limit 30 s). Pre-existing: `main`'s own Windows run today took 28.2 s for it.
+  It is 1,000 file-backed SQLite writes with synchronous=FULL, bound by runner disk. Named in the PR.
