@@ -28,3 +28,8 @@ Adopted:
 Not adopted:
 - Cutting R8 (codex): the architect asked for it; trimmed to "dependencies, plan names the interface shape".
 - Cutting the Tab hand-off and image paste (claude): Tab is how `/` and `@` completion work from the box (measured); image paste avoids a silent no-op in the box and reuses the existing upload.
+
+## 2026-12-08: on hold at spec-approval
+
+- Spec sent to the owner as decision main-163. Not approved. The owner's words, relayed by the architect: "I really don't like the 'just the input' design. We should go either one way or the other. Fully commit to wrapping everything or leaving things the way they are and patching them." He has asked for an experiment on a wrapper design for Claude Code first.
+- Instruction: stay at the gate; no plan, no build, no `porch approve`. The Tower half (line frame under the submit lock, hidden-input report) and the box are the likely input half of a wrapper; the experiment decides.
