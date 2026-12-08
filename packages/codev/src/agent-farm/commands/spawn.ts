@@ -115,7 +115,11 @@ export function discoverResumeSession(
  * or starts a fresh one; it rebuilds only when there is no conversation to pick
  * up and no saved prompt to start from.
  */
-function writesBuilderPrompt(options: SpawnOptions, worktreePath: string, resume: unknown): boolean {
+function writesBuilderPrompt(
+  options: SpawnOptions,
+  worktreePath: string,
+  resume: ReturnType<typeof discoverResumeSession>,
+): boolean {
   if (!options.resume) return true;
   return !resume && !existsSync(builderPromptPath(worktreePath));
 }
@@ -497,8 +501,8 @@ async function spawnSpec(options: SpawnOptions, config: Config): Promise<void> {
 
   // Pre-initialize porch so the builder doesn't need to figure out project ID
   if (!options.resume) {
-    const porchProjectName = specName.replace(/^[0-9]+-/, '');
-    await initPorchInWorktree(worktreePath, protocol, projectId, porchProjectName);
+    const porchName = specName.replace(/^[0-9]+-/, '');
+    await initPorchInWorktree(worktreePath, protocol, projectId, porchName);
   }
 
   if (forgeIssue) {
