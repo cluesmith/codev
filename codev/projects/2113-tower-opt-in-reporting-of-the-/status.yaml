@@ -14,10 +14,12 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T04:14:42.359Z'
-updated_at: '2026-12-08T11:19:19.622Z'
+updated_at: '2026-12-08T11:20:36.998Z'
 pr_history:
   - phase: pr
     pr_number: 2115
     branch: builder/air-2113
     created_at: '2026-12-08T05:13:17.530Z'
+    merged: true
+    merged_at: '2026-12-08T11:20:36.997Z'
 pr_ready_for_human: false
