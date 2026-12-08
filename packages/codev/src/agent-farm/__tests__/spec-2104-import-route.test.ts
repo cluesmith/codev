@@ -109,6 +109,7 @@ function deps(overrides: Partial<WorkspaceImportDeps> = {}): WorkspaceImportDeps
   return {
     db: () => db,
     homeDir: () => home,
+    stateDir: () => join(scratch, 'tower-state'),
     activeWorkspaces: async () => [],
     now: () => T0,
     ...overrides,
@@ -346,11 +347,19 @@ describe.skipIf(onWindows)('Spec 2104 import route: never overwrites (I4)', () =
     const answer = await answerImportRecords(request({ dryRun: true }), deps());
     expect(answer.status).toBe(409);
     expect(refusalsOf(answer.body)).toEqual([['ROW_EXISTS', 'known_workspaces'], ['NAME_TAKEN', 'myrepo']]);
+    // A refused dry run still names this Tower, so import can say which Tower refused.
+    expect(answer.body).toMatchObject({ ok: false, tower: { stateDir: join(scratch, 'tower-state') } });
+  });
+
+  it('a request refused before it is read as a dry run names no Tower', async () => {
+    const answer = await answerImportRecords(request({ dryRun: true, archiveSha256: 'not-hex' }), deps());
+    expect(answer.status).toBe(400);
+    expect(answer.body).not.toHaveProperty('tower');
   });
 
   it('dryRun passes, writing nothing, when nothing is in the way; no conversation file is needed yet', async () => {
     const answer = await answerImportRecords(request({ dryRun: true }), deps());
-    expect(answer).toEqual({ status: 200, body: { ok: true, dryRun: true } });
+    expect(answer).toEqual({ status: 200, body: { ok: true, dryRun: true, tower: { stateDir: join(scratch, 'tower-state') } } });
     expectNothingWritten();
   });
 

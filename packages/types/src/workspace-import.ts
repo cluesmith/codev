@@ -173,11 +173,18 @@ export interface ImportWritten {
   firstMessages: number;
 }
 
+/** Which Tower answered a dry run, so import can name the Tower it is about to write to. */
+export interface ImportTower {
+  /** The answering Tower's state directory (the one holding its `global.db`). */
+  stateDir: string;
+}
+
 export type ImportRecordsResponse =
-  | { ok: true; dryRun: true }
+  | { ok: true; dryRun: true; tower: ImportTower }
   | { ok: true; dryRun: false; workspacePath: string; written: ImportWritten }
   | { ok: true; trustAnswered: boolean }
-  | { ok: false; refusals: ImportRefusal[] };
+  /** `tower` is present when the refused request was a dry run. */
+  | { ok: false; refusals: ImportRefusal[]; tower?: ImportTower };
 
 // ============================================================================
 // Cutover (spec C6)

@@ -53,6 +53,8 @@ const BUILDER_SESSION = '44444444-4444-4444-8444-444444444444';
 const NOW = new Date('2026-12-08T01:15:00.000Z');
 const T0 = Date.UTC(2026, 11, 8, 12, 0, 0, 0);
 const ARCHITECT_CMD = 'claude --dangerously-skip-permissions';
+/** The state directory the scratch route answers with: a name only, never created. */
+const TOWER_STATE = '/srv/scratch-tower-state';
 
 const savedGitEnv = { global: process.env.GIT_CONFIG_GLOBAL, nosystem: process.env.GIT_CONFIG_NOSYSTEM };
 
@@ -182,7 +184,7 @@ afterEach(() => {
 });
 
 function routeDeps(): RouteDeps {
-  return { db: () => db, homeDir: () => home, activeWorkspaces: async () => [], now: () => T0 };
+  return { db: () => db, homeDir: () => home, stateDir: () => TOWER_STATE, activeWorkspaces: async () => [], now: () => T0 };
 }
 
 /** Tower's route, run for real over the scratch database and home, as the command's `tower`. */
@@ -265,8 +267,9 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
     });
 
     it('prints what it wrote, the source, the next steps and how cutover works (I7)', async () => {
-      await run();
-      expect(lines[0]).toBe(`Imported ${w.ws} from source-host (not connected to Codev Cloud) (exported ${NOW.toISOString()}): copy of source-host (not connected to Codev Cloud) · not cut over.`);
+      await run({ port: 4321 });
+      expect(lines[0]).toBe(`Tower: port 4321, from --port; its state directory is ${TOWER_STATE}`);
+      expect(lines[1]).toBe(`Imported ${w.ws} from source-host (not connected to Codev Cloud) (exported ${NOW.toISOString()}): copy of source-host (not connected to Codev Cloud) · not cut over.`);
       expect(lines).toContain(`Wrote the conversation folder ${folderOf(w.wt)} (1 session)`);
       expect(lines).toContain("Tower wrote its records: the workspace, 1 architect, 1 builder, 1 cron task; 1 first message queued for the architects.");
       expect(lines).toContain('Source: source-host (not connected to Codev Cloud). Claude Code 2.1.400 there, 2.1.500 here.');
@@ -682,6 +685,34 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
       expect(lines).toContain("Would create Tower's records: the workspace, 1 architect, 1 builder, 1 cron task, and 1 first message to the architects");
       expect(readdirSync(w.ws)).toEqual([]);
       expect(rowCount('workspace_imports')).toBe(0);
+    });
+
+    it('names the Tower it would write to, port and state directory, in the dry run and before writing', async () => {
+      await expect(run({ dryRun: true, port: 4321 })).resolves.toEqual({ outcome: 'dry-run', workspacePath: w.ws });
+      const towerLine = `Tower: port 4321, from --port; its state directory is ${TOWER_STATE}`;
+      expect(lines.slice(0, 2)).toEqual([`Dry run of importing ${w.archive}; nothing is written.`, towerLine]);
+
+      lines = [];
+      let wsWhenNamed: boolean | null = null;
+      await run({ port: 4321 }, { print: (line) => { if (line === towerLine) wsWhenNamed = existsSync(w.ws); lines.push(line); } });
+      expect(lines).toContain(towerLine);
+      expect(wsWhenNamed).toBe(false);
+    });
+
+    it('names the Tower that refused a dry run', async () => {
+      db.prepare("INSERT INTO known_workspaces (workspace_path, name) VALUES (?, 'myrepo')").run(w.ws);
+      await rejection(run({ dryRun: true, port: 4321 }), ImportRefusedError);
+      expect(lines[1]).toBe(`Tower: port 4321, from --port; its state directory is ${TOWER_STATE}`);
+    });
+
+    it("refuses when Tower's dry-run answer does not name its state directory (another Codev)", async () => {
+      const oldTower: ImportRecordsCall = async (request) => {
+        const answer = await route(request);
+        return answer.ok && 'tower' in answer ? { ok: true, dryRun: true } as unknown as ImportRecordsResponse : answer;
+      };
+      const err = await rejection(run({}, { tower: oldTower }), Error);
+      expect(err.message).toMatch(/does not name its state directory: it runs another Codev/);
+      expectNothingWritten();
     });
 
     it('--dry-run with nothing in the way says so and writes nothing', async () => {

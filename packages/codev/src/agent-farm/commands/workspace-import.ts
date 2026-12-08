@@ -44,6 +44,7 @@ import { hostPlatform, isWindows } from '../../lib/platform.js';
 import { printable } from '../lib/unprintable.js';
 import { predictFirstRunScreens, type FirstRunPrediction } from '../lib/claude-first-run.js';
 import { AGENT_FARM_DIR, TowerClient } from '../lib/tower-client.js';
+import { describeTowerPort, resolveTowerPort } from '../lib/tower-port.js';
 import { ArchiveRefusal } from '../lib/workspace-archive/entries.js';
 import { ArchiveReader, type ValidatedArchive, type ValidatedEntry } from '../lib/workspace-archive/reader.js';
 import { harnessFromCommand } from '../lib/workspace-export/rows.js';
@@ -518,21 +519,33 @@ export async function workspaceImport(options: WorkspaceImportOptions, deps: Wor
     }
 
     const { plan, refusals } = planImport(archive, validated, homeDir, stateDir, deps.freeBytes ?? defaultFreeBytes);
+    // The Tower that answers the dry run is the one the records go to: named before anything is
+    // written, so a person who left --port off sees which Tower it is.
+    let towerLine: string | null = null;
     if (workspacePathRefusal(plan.workspacePath) === null && sourceRefusal(validated.manifest.source, validated.manifest.exportedAt) === null) {
       const answer = await tower(importRequest(plan, validated.archiveSha256, true));
       if (!answer.ok) {
         // Rows that failed here fail the same way there (one validator): name them once.
         refusals.push(...refusalTexts(answer.refusals.filter((r) => plan.rows !== null || r.code !== 'INVALID_ROW')));
       }
+      const answered = 'tower' in answer ? answer.tower : undefined;
+      if (answered !== undefined) {
+        towerLine = `Tower: ${describeTowerPort(resolveTowerPort(options.port))}; its state directory is ${answered.stateDir}`;
+      } else if (answer.ok) {
+        // A refusal of the request itself carries no Tower; a dry run Tower accepted always does.
+        throw new Error("Tower's dry-run answer does not name its state directory: it runs another Codev. Restart Tower with this Codev, then import again.");
+      }
     }
 
     if (options.dryRun === true) {
       print(`Dry run of importing ${archive}; nothing is written.`);
+      if (towerLine !== null) print(towerLine);
       for (const line of planLines(plan, 'Would create')) print(line);
       if (refusals.length > 0) throw new ImportRefusedError(archive, refusals);
       print('Nothing refuses this import.');
       return { outcome: 'dry-run', workspacePath: plan.workspacePath };
     }
+    if (towerLine !== null) print(towerLine);
     if (refusals.length > 0) throw new ImportRefusedError(archive, refusals);
 
     const { written, conversationFolders } = await writeImport(plan, reader, tower);

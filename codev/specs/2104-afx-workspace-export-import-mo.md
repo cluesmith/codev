@@ -233,7 +233,10 @@ completed at spec-approval from the owner's rulings.
 - [ ] **I7** Import prints what it wrote, what it did not carry (from the manifest), the source
   Tower, and the next steps on this machine: the harness sign-in command if signed out, the outcome
   of the trust offer (F2: re-applied, declined, or kept for `afx workspace start`), the first-run
-  screens the agents will still show (F1), `afx workspace start`, and how cutover works.
+  screens the agents will still show (F1), `afx workspace start`, and how cutover works. In the
+  dry run and before writing, it names the Tower it writes to: the port, with where the port came
+  from, and the state directory that Tower reports, so a person who left `--port` off sees which
+  Tower it is *(added at the architect's request after a trial on a scratch target, 2026-12-08)*.
 
 ### Copy until cutover
 

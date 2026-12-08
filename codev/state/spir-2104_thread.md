@@ -398,3 +398,10 @@ addition the architect asked for, to be listed in the PR.
   builder folder's regular `.env` was already covered by `--include-env` (the name rule applies
   at any depth). Chosen over leaving the link out: once the person puts the workspace's `.env`
   in place by hand, the builder folders' links work again with no further step.
+- A2 (built): import names the Tower it writes to, in the dry run and before writing:
+  `Tower: port N, <where the port came from>; its state directory is D`. The port's wording is
+  `describeTowerPort` (--port, CODEV_TOWER_PORT, or the default). The state directory is
+  Tower's own answer, not the CLI's environment: every dry-run answer of the import route now
+  carries `tower: { stateDir }` (the folder of the global.db it writes), refused ones included,
+  so a Tower started with other state is named truthfully. An accepted dry-run answer without it
+  means Tower runs another Codev, and import stops. No new prompt.

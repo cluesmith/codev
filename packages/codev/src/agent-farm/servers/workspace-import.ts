@@ -5,7 +5,8 @@
  * everything it is given again, for itself, with the same functions the CLI ran:
  *
  * - the workspace path (I3), the rows (I2a, C8), the source and export time;
- * - with `dryRun`, every row and address-name refusal (I4), writing nothing;
+ * - with `dryRun`, every row and address-name refusal (I4), writing nothing, and this Tower's
+ *   state directory, so import can name the Tower it is about to write to;
  * - otherwise, against the files now in place: that the conversation folders are ones an
  *   import may record, that each architect session it keeps has its transcript, and that
  *   each trust-offer path is a known path of the workspace (F2).
@@ -30,7 +31,7 @@ import {
   type SourceTower,
   type WorkspaceRows,
 } from '@cluesmith/codev-types';
-import { getGlobalDb } from '../db/index.js';
+import { getGlobalDb, getGlobalDbPath } from '../db/index.js';
 import { enqueue as enqueueMailbox, type EnqueueInput } from '../db/mailbox.js';
 import { importedFromJson, readSourceTower, type DbMailbox } from '../db/types.js';
 import { firstMessageText, IMPORT_SENDER } from '../lib/workspace-import/first-message.js';
@@ -59,6 +60,8 @@ export interface WorkspaceImportDeps {
   db: () => Database.Database;
   /** The home directory whose `.claude/projects` holds the conversation folders. */
   homeDir: () => string;
+  /** This Tower's state directory, named in every dry-run answer. */
+  stateDir: () => string;
   /** The workspaces running now, for the address-name rules (Spec 1940). */
   activeWorkspaces: () => Promise<string[]>;
   now: () => number;
@@ -430,7 +433,9 @@ export async function answerImportRecords(body: unknown, deps: WorkspaceImportDe
   if (request.dryRun) {
     refusals.push(...existingRowRefusals(db, ws));
     if (validated.ok) refusals.push(...addressNameRefusals(db, ws, validated.rows.known_workspaces.address_name, active));
-    return refusals.length > 0 ? refused(statusFor(refusals), refusals) : { status: 200, body: { ok: true, dryRun: true } };
+    const tower = { stateDir: deps.stateDir() };
+    if (refusals.length > 0) return { status: statusFor(refusals), body: { ok: false, refusals, tower } };
+    return { status: 200, body: { ok: true, dryRun: true, tower } };
   }
   if (refusals.length > 0 || !validated.ok) return refused(statusFor(refusals), refusals);
 
@@ -501,6 +506,7 @@ export function towerWorkspaceImportDeps(homeDir: () => string, onImported: () =
   return {
     db: getGlobalDb,
     homeDir,
+    stateDir: () => path.dirname(getGlobalDbPath()),
     // Which workspaces run is incomplete until the startup reconcile settles (Issue #1978).
     activeWorkspaces: async () => {
       await whenStartupReconcileSettled();
