@@ -69,3 +69,16 @@
   pty transcript of the connect question and Peers panel screenshots (desktop + phone) from a scratch
   Tower; (3) a release notes entry in docs/releases/UNRELEASED.md.
 - The migration takes the next free number when the architect says to merge main.
+
+## 2026-12-08 — Main merged (rename, PR #2130); phase 1 contract_roles under way
+
+- Merged origin/main at 681fbfcdb with no conflicts (this branch held only spec/plan/thread then).
+  Applied the rename map to the spec and plan: local names are now `afx machine`, `/api/machine*`,
+  `MachineStatus` etc.; the rename took migration v25, so mine is v26 (spir-2104 holds 26 on its
+  branch: renumber at merge if it lands first). The worktree had no node_modules; installed from the
+  lockfile.
+- Phase 1: `fromTowerRoles` is the only optional statement field (`STATEMENT_FIELD_RULES` stays the
+  thirteen required; `isRoleList` checks the optional one). Listing `roles` read on self and entries,
+  a second coordinator is `bad-listing`. 25 new statement vectors + 17 `listingCases`, generated in a
+  scratch script with node:crypto and cross-checked in Python (0 problems). Stand-in gains
+  `designation`, `setCoordinator(account, towerId|null)`, `setDesignation`, `rolesOf`.

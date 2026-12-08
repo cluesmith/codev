@@ -97,6 +97,10 @@ const SLUG_RULE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const HANDLE_RULE = /^[a-z][a-z0-9-]{0,62}$/;
 const STATEMENT_ID_RULE = /^[A-Za-z0-9_-]{22}$/;
 const SHA256_HEX_RULE = /^[0-9a-f]{64}$/;
+/** Spec 2125, C-4: a role name; a list holds at most 8, none repeated. */
+const ROLE_RULE = /^[a-z][a-z0-9-]{0,31}$/;
+const MAX_ROLES = 8;
+const COORDINATOR = 'coordinator';
 const MAX_EMAIL_BYTES = 254;
 const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 
@@ -209,9 +213,24 @@ const FIELD_RULES: Record<(typeof STATEMENT_FIELDS)[number], (value: unknown) =>
   payloadSha256: (value) => typeof value === 'string' && SHA256_HEX_RULE.test(value),
 };
 
-/** The fields of a statement that do not fit their rule, by name; empty when all fit. */
+/** C-4's rule for a list of roles, written here apart from the Tower's reader. */
+function isRoleList(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_ROLES &&
+    value.every((role) => typeof role === 'string' && ROLE_RULE.test(role)) &&
+    new Set(value).size === value.length
+  );
+}
+
+/**
+ * The fields of a statement that do not fit their rule, by name; empty when all fit. The
+ * thirteen are required; `fromTowerRoles` (Spec 2125, C-4) is checked when present.
+ */
 export function statementFieldProblems(fields: Record<string, unknown>): string[] {
-  return STATEMENT_FIELDS.filter((name) => !(name in fields) || !FIELD_RULES[name](fields[name]));
+  const problems: string[] = STATEMENT_FIELDS.filter((name) => !(name in fields) || !FIELD_RULES[name](fields[name]));
+  if ('fromTowerRoles' in fields && !isRoleList(fields.fromTowerRoles)) problems.push('fromTowerRoles');
+  return problems;
 }
 
 /** What C knows when it issues a statement: its records, the validated headers and its clock. */
@@ -227,6 +246,8 @@ export interface StatementInputs {
   requestId: string;
   issuedAt: number;
   statementId: string;
+  /** Spec 2125, C-4: the sender's roles, written after the thirteen fields; left out by a cloud without roles. */
+  fromTowerRoles?: string[];
 }
 
 export interface IssuedStatement {
@@ -236,7 +257,7 @@ export interface IssuedStatement {
   header: string;
   /** `x-codev-peer-mac`: base64url of HMAC-SHA-256 over the bytes under the session secret. */
   mac: string;
-  fields: Record<(typeof STATEMENT_FIELDS)[number], unknown>;
+  fields: Record<(typeof STATEMENT_FIELDS)[number], unknown> & { fromTowerRoles?: string[] };
 }
 
 export type IssueResult = ({ ok: true } & IssuedStatement) | { ok: false; problems: string[] };
@@ -263,6 +284,7 @@ export function issueStatement(inputs: StatementInputs, payload: Uint8Array, sec
     issuedAt: inputs.issuedAt,
     statementId: inputs.statementId,
     payloadSha256: createHash('sha256').update(payload).digest('hex'),
+    ...(inputs.fromTowerRoles === undefined ? {} : { fromTowerRoles: [...inputs.fromTowerRoles] }),
   };
   const problems = statementFieldProblems(fields);
   if (problems.length > 0) return { ok: false, problems };
@@ -422,6 +444,11 @@ export interface StandInRelayOptions {
   relayTimeoutMs?: number;
   mode?: StandInRelayMode;
   limits?: Partial<StandInLimits>;
+  /**
+   * Spec 2125: a cloud that knows the account's coordinator, stating `fromTowerRoles` in every
+   * statement and `roles` in every listing (C-4, C-5). Default off: a cloud that predates it.
+   */
+  designation?: boolean;
 }
 
 /** A request sent down a Tower's tunnel by the test, as anything in the cloud might. */
@@ -529,6 +556,9 @@ export class StandInRelay {
   private readonly relayTimeoutMs: number;
   private readonly limits: StandInLimits;
   private mode: StandInRelayMode;
+  private designation: boolean;
+  /** Spec 2125, C-1: the coordinator's Tower id, at most one per account, keyed by owner id. */
+  private readonly coordinators = new Map<string, string>();
   private readonly towers = new Map<string, StandInTower>();
   private readonly sessions = new Map<string, StandInSession>();
   private readonly sockets = new Set<WebSocket>();
@@ -559,6 +589,7 @@ export class StandInRelay {
     this.relayTimeoutMs = options.relayTimeoutMs ?? PEER_RELAY_TIMEOUT_MS;
     this.limits = { ...STAND_IN_LIMITS, ...options.limits };
     this.mode = options.mode ?? 'relay';
+    this.designation = options.designation ?? false;
     this.httpServer = http.createServer((req, res) => {
       this.handleHttp(req, res).catch(() => {
         if (!res.headersSent) res.writeHead(500);
@@ -649,9 +680,36 @@ export class StandInRelay {
     this.checkedSlugs.set(towerId, slug);
   }
 
-  /** Move a Tower to another account; its per-pair counters stay as they were. */
+  /** Move a Tower to another account; its per-pair counters stay as they were, and it loses the role (C-3). */
   moveTower(towerId: string, account: StandInAccount): void {
-    this.tower(towerId).account = account;
+    const tower = this.tower(towerId);
+    if (this.coordinators.get(tower.account.ownerId) === towerId) this.coordinators.delete(tower.account.ownerId);
+    tower.account = account;
+  }
+
+  /**
+   * Spec 2125, C-1 and C-2: give the account's coordinator role to one of its Towers, moving it
+   * from any other, or clear it with `null`. Stated only while `designation` is on.
+   */
+  setCoordinator(account: StandInAccount, towerId: string | null): void {
+    if (towerId === null) {
+      this.coordinators.delete(account.ownerId);
+      return;
+    }
+    if (this.tower(towerId).account.ownerId !== account.ownerId) throw new Error(`stand-in: ${towerId} is not on that account`);
+    this.coordinators.set(account.ownerId, towerId);
+  }
+
+  /** Turn the designation on or off for later statements and listings: a cloud upgraded, or an older one. */
+  setDesignation(on: boolean): void {
+    this.designation = on;
+  }
+
+  /** What C states as a Tower's roles: `undefined` while the designation is off (the field is left out). */
+  rolesOf(towerId: string): string[] | undefined {
+    if (!this.designation) return undefined;
+    const tower = this.tower(towerId);
+    return this.coordinators.get(tower.account.ownerId) === towerId ? [COORDINATOR] : [];
   }
 
   /** Replace a Tower's key. C closes its session, and with it the secret [r5]. */
@@ -1138,6 +1196,7 @@ export class StandInRelay {
               requestId: call.requestId,
               issuedAt: this.now(),
               statementId: newStatementId(),
+              fromTowerRoles: this.rolesOf(sender.towerId),
             },
             payload,
             session.secret,
@@ -1310,10 +1369,14 @@ export class StandInRelay {
     if (this.count(`peer-routes:${caller.towerId}`) > this.limits.peerRoutesPerTowerPerMinute) this.rateLimited(req, res, call);
     if (this.count(`listing:${caller.towerId}`) > this.limits.listingPerTowerPerMinute) this.rateLimited(req, res, call);
 
+    const rolesField = (towerId: string) => {
+      const roles = this.rolesOf(towerId);
+      return roles === undefined ? {} : { roles };
+    };
     const listing: PeerListing = {
       v: PEER_PROTOCOL_VERSION,
       relay: this.mode === 'relay' ? { protocols: [...RELAYED_VERSIONS] } : null,
-      self: { towerId: caller.towerId, slug: caller.slug },
+      self: { towerId: caller.towerId, slug: caller.slug, ...rolesField(caller.towerId) },
       limits: {
         messagesPerTowerPerMinute: this.limits.messagesPerTowerPerMinute,
         messagesPerPairPerMinute: this.limits.messagesPerPairPerMinute,
@@ -1327,6 +1390,7 @@ export class StandInRelay {
           online: this.isOnline(tower.towerId) !== null,
           protocols: [...this.statedProtocols(tower)],
           remoteMessaging: tower.remoteMessaging,
+          ...rolesField(tower.towerId),
         })),
     };
     const json = JSON.stringify(listing);
@@ -1431,6 +1495,8 @@ export class StandInRelay {
       statementId: newStatementId(),
       payloadSha256: createHash('sha256').update(payload).digest('hex'),
     };
+    const roles = this.rolesOf(sender.towerId);
+    if (roles !== undefined) fields.fromTowerRoles = roles;
     for (const [name, value] of Object.entries(options.statement ?? {})) {
       if (value === undefined) delete fields[name];
       else fields[name] = value;

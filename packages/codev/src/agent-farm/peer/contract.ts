@@ -26,15 +26,18 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { isIPv4 } from 'node:net';
 import {
+  PEER_COORDINATOR_ROLE,
   PEER_FRESHNESS_MS,
   PEER_MAX_ANSWER_BYTES,
   PEER_MAX_BODY_BYTES,
   PEER_MAX_DETAIL_CHARS,
   PEER_MAX_PAYLOAD_BYTES,
+  PEER_MAX_ROLES,
   PEER_MAX_STATEMENT_HEADER_BYTES,
   PEER_MESSAGE_LIFETIME_MS,
   PEER_PROTOCOL_VERSION,
   PEER_PROTOCOLS_SPOKEN,
+  PEER_ROLE_NAME_PATTERN,
   type PeerAnswer,
   type PeerAnswerReason,
   type PeerCloudLimits,
@@ -50,6 +53,7 @@ import {
   type PeerQueryPayload,
   type PeerReceiverRefusalReason,
   type PeerRequestKind,
+  type PeerRole,
   type PeerStatement,
   type PeerSwitchState,
   type PeerUnavailableReason,
@@ -382,8 +386,28 @@ function isStatementEmail(value: unknown): boolean {
   return bytes >= MIN_EMAIL_BYTES && bytes <= MAX_EMAIL_BYTES;
 }
 
-/** Every field of a version 1 statement, and the rule its value must fit. */
-export const STATEMENT_FIELD_RULES: { readonly [Field in keyof PeerStatement]: (value: unknown) => boolean } = {
+/**
+ * A list of roles under Spec 2125's rule (C-4, C-5): an array of at most 8 strings, each a role
+ * name, none repeated. Names this Tower does not know fit the rule and are ignored by readers.
+ */
+export function isRoleList(value: unknown): value is string[] {
+  if (!Array.isArray(value) || value.length > PEER_MAX_ROLES) return false;
+  const seen = new Set<string>();
+  for (const role of value) {
+    if (typeof role !== 'string' || !PEER_ROLE_NAME_PATTERN.test(role) || seen.has(role)) return false;
+    seen.add(role);
+  }
+  return true;
+}
+
+/** The statement's fields that every version 1 statement carries. */
+type RequiredStatementField = Exclude<keyof PeerStatement, 'fromTowerRoles'>;
+
+/**
+ * Every field a version 1 statement must carry, and the rule its value must fit. The one optional
+ * field, `fromTowerRoles`, is read by its own rule (`isRoleList`) when present.
+ */
+export const STATEMENT_FIELD_RULES: { readonly [Field in RequiredStatementField]: (value: unknown) => boolean } = {
   v: (value) => isJsonInteger(value, 1),
   kind: (value) => value === 'message' || value === 'query',
   toTowerId: matches(CLOUD_ID_PATTERN),
@@ -399,16 +423,33 @@ export const STATEMENT_FIELD_RULES: { readonly [Field in keyof PeerStatement]: (
   payloadSha256: matches(SHA256_HEX_PATTERN),
 };
 
-const STATEMENT_FIELDS = Object.keys(STATEMENT_FIELD_RULES) as Array<keyof PeerStatement>;
+const STATEMENT_FIELDS = Object.keys(STATEMENT_FIELD_RULES) as RequiredStatementField[];
 
-/** The statement's fields if every one is present and fits its rule; unknown fields are dropped. */
+/**
+ * The statement's fields if every required one is present and fits its rule, and
+ * `fromTowerRoles`, when present, fits the role rule (a present value outside it fails, as
+ * C-4 says); unknown fields are dropped.
+ */
 function readStatementFields(object: Record<string, unknown>): PeerStatement | null {
   for (const field of STATEMENT_FIELDS) {
     if (!Object.hasOwn(object, field) || !STATEMENT_FIELD_RULES[field](object[field])) return null;
   }
+  const hasRoles = Object.hasOwn(object, 'fromTowerRoles');
+  if (hasRoles && !isRoleList(object.fromTowerRoles)) return null;
   const statement = {} as Record<keyof PeerStatement, unknown>;
   for (const field of STATEMENT_FIELDS) statement[field] = object[field];
+  if (hasRoles) statement.fromTowerRoles = [...(object.fromTowerRoles as string[])];
   return statement as unknown as PeerStatement;
+}
+
+/** The roles this Tower knows in a list: absent reads as none, and unknown names are ignored. */
+function knownRoles(roles: readonly string[] | undefined): PeerRole[] {
+  return roles?.includes(PEER_COORDINATOR_ROLE) ? [PEER_COORDINATOR_ROLE] : [];
+}
+
+/** The known roles a verified statement says its sending Tower holds (C-4). */
+export function statementRoles(statement: PeerStatement): PeerRole[] {
+  return knownRoles(statement.fromTowerRoles);
 }
 
 // ===========================================================================
@@ -1128,6 +1169,8 @@ export function readPeerListing(bytes: Uint8Array): ListingReadResult {
   if (!isPlainObject(self) || !matches(CLOUD_ID_PATTERN)(self.towerId) || !isListedTowerName(self.slug)) {
     return bad('self is not an object with a Tower id and a Tower name');
   }
+  if (Object.hasOwn(self, 'roles') && !isRoleList(self.roles)) return bad('self.roles is not a list of roles');
+  let coordinators = knownRoles(self.roles as string[] | undefined).length;
 
   if (!isPlainObject(body.limits)) return bad('limits is not an object');
   const limits = {} as PeerCloudLimits;
@@ -1151,22 +1194,36 @@ export function readPeerListing(bytes: Uint8Array): ListingReadResult {
     if (!LISTED_SWITCH_STATES.includes(entry.remoteMessaging as PeerListedSwitchState)) {
       return bad(`${at}.remoteMessaging is not "on", "off" or "unknown"`);
     }
+    if (Object.hasOwn(entry, 'roles') && !isRoleList(entry.roles)) return bad(`${at}.roles is not a list of roles`);
     if (ids.has(entry.towerId as string)) return bad(`${at}.towerId repeats this Tower's or another entry's`);
     if (names.has(entry.slug as string)) return bad(`${at}.slug repeats this Tower's or another entry's`);
+    coordinators += knownRoles(entry.roles as string[] | undefined).length;
+    if (coordinators > 1) return bad(`${at}.roles names a second coordinator in one listing`);
     ids.add(entry.towerId as string);
     names.add(entry.slug as string);
-    towers.push({
+    const tower: PeerListingTower = {
       towerId: entry.towerId as string,
       slug: entry.slug as string,
       online: entry.online,
       protocols: [...entry.protocols],
       remoteMessaging: entry.remoteMessaging as PeerListedSwitchState,
-    });
+    };
+    if (Object.hasOwn(entry, 'roles')) tower.roles = [...(entry.roles as string[])];
+    towers.push(tower);
   }
-  return {
-    ok: true,
-    listing: { v: PEER_PROTOCOL_VERSION, relay, self: { towerId: self.towerId as string, slug: self.slug as string }, limits, towers },
-  };
+  const listedSelf: PeerListing['self'] = { towerId: self.towerId as string, slug: self.slug as string };
+  if (Object.hasOwn(self, 'roles')) listedSelf.roles = [...(self.roles as string[])];
+  return { ok: true, listing: { v: PEER_PROTOCOL_VERSION, relay, self: listedSelf, limits, towers } };
+}
+
+/** Who a fitting listing names as the account's coordinator (C-5): this Tower, another, or none. */
+export type ListingCoordinator = 'self' | { towerId: string; slug: string } | null;
+
+/** The account's coordinator as a listing read by `readPeerListing` names it. */
+export function listingCoordinator(listing: PeerListing): ListingCoordinator {
+  if (knownRoles(listing.self.roles).length > 0) return 'self';
+  const tower = listing.towers.find((entry) => knownRoles(entry.roles).length > 0);
+  return tower ? { towerId: tower.towerId, slug: tower.slug } : null;
 }
 
 /** Why a call to the listing or the switch-state report did not succeed. */

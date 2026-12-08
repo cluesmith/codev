@@ -392,9 +392,11 @@ describe('section 11: the shared vectors, with the stand-in as the issuing side'
     for (const c of vectors.cases.filter((v) => v.verdict === 'verified')) {
       const statement = parsedStatement(c);
       const text = Buffer.from(c.statement, 'base64url').toString('utf8');
-      // C writes its thirteen fields with JSON.stringify, in its order. A case written any
-      // other way (keys reversed, an unknown field, `1.0`) is one another issuer could make.
-      if (!statement || JSON.stringify(Object.keys(statement)) !== JSON.stringify(STATEMENT_FIELDS)) continue;
+      // C writes its thirteen fields with JSON.stringify, in its order, then `fromTowerRoles`
+      // when it states roles (Spec 2125). A case written any other way (keys reversed, an
+      // unknown field, `1.0`) is one another issuer could make.
+      const keys = statement ? JSON.stringify(Object.keys(statement)) : null;
+      if (keys !== JSON.stringify(STATEMENT_FIELDS) && keys !== JSON.stringify([...STATEMENT_FIELDS, 'fromTowerRoles'])) continue;
       if (JSON.stringify(statement) !== text) continue;
 
       const result = issueStatement(
@@ -410,6 +412,7 @@ describe('section 11: the shared vectors, with the stand-in as the issuing side'
           requestId: statement.requestId,
           issuedAt: statement.issuedAt,
           statementId: statement.statementId,
+          fromTowerRoles: statement.fromTowerRoles,
         },
         Buffer.from(c.payload, 'base64url'),
         Buffer.from(c.secret, 'base64url'),
@@ -421,8 +424,10 @@ describe('section 11: the shared vectors, with the stand-in as the issuing side'
       issuedNames.push(c.name);
     }
     expect(issuedNames).toContain('the worked case of section 11: a message, verified');
-    // 42 of the 47 verified cases today; the other five are written as C does not write.
-    expect(issuedNames.length).toBeGreaterThanOrEqual(42);
+    expect(issuedNames).toContain('fromTowerRoles ["coordinator"]: verified');
+    expect(issuedNames).toContain('fromTowerRoles [] on a query: verified');
+    // 42 of Spec 1967's 47 verified cases, and 8 of Spec 2125's 10; the others are written as C does not write.
+    expect(issuedNames.length).toBeGreaterThanOrEqual(50);
   });
 
   it('its own field rules refuse every statement the vectors decide at step 4, and pass every verified one', () => {
@@ -440,9 +445,9 @@ describe('section 11: the shared vectors, with the stand-in as the issuing side'
         refused++;
       }
     }
-    // Every verified case, and the 73 step-4 cases whose duplicate key is not the point.
+    // Every verified case, and the 73 + 14 step-4 cases (Specs 1967 and 2125) whose duplicate key is not the point.
     expect(passed).toBe(vectors.cases.filter((c) => c.verdict === 'verified').length);
-    expect(refused).toBeGreaterThanOrEqual(73);
+    expect(refused).toBeGreaterThanOrEqual(87);
   });
 });
 
@@ -715,6 +720,98 @@ describe('section 7: limits, and what counts', () => {
 // ===========================================================================
 // Sections 5 and 6: the forward and R's answer
 // ===========================================================================
+
+describe('Spec 2125: the account\'s coordinator, stated in statements and listings (C-4, C-5)', () => {
+  const towersCall = async (tower: StandInTower) =>
+    (await call(relay, 'GET', '/api/peer/towers', { key: tower.apiKey })).json as {
+      self: { roles?: string[] };
+      towers: Array<{ towerId: string; roles?: string[] }>;
+    };
+
+  it('by default is a cloud that predates the designation: no fromTowerRoles, no roles in the listing', async () => {
+    relay.setCoordinator(ana, mbp.towerId);
+    const fake = await connect(devvm);
+    await relayCall(relay, mbp.apiKey, { to: devvm.towerId });
+    expect(statementOf(fake.received[0])).not.toHaveProperty('fromTowerRoles');
+    expect(Object.keys(statementOf(fake.received[0]))).toEqual([...STATEMENT_FIELDS]);
+    const listing = await towersCall(mbp);
+    expect(listing.self).not.toHaveProperty('roles');
+    expect(listing.towers.every((t) => !('roles' in t))).toBe(true);
+  });
+
+  it('with the designation on, states the sender\'s roles after the thirteen fields, on both kinds, and they verify', async () => {
+    await relay.stop();
+    await startRelay({ designation: true });
+    relay.setCoordinator(ana, mbp.towerId);
+    const fake = await connect(devvm);
+    await connect(mbp);
+    await relayCall(relay, mbp.apiKey, { to: devvm.towerId });
+    await relayCall(relay, mbp.apiKey, { to: devvm.towerId, kind: 'query', payload: queryPayload(T0) });
+    await relayCall(relay, spare.apiKey, { to: devvm.towerId });
+    const [message, query, fromSpare] = fake.received.map(statementOf);
+    expect(Object.keys(message)).toEqual([...STATEMENT_FIELDS, 'fromTowerRoles']);
+    expect(message.fromTowerRoles).toEqual(['coordinator']);
+    expect(query.fromTowerRoles).toEqual(['coordinator']);
+    expect(fromSpare.fromTowerRoles).toEqual([]);
+
+    // The Tower's own reading agrees.
+    const verdict = verifyRelayedRequest({
+      statementHeader: String(fake.received[0].headers['x-codev-peer-statement']),
+      macHeader: String(fake.received[0].headers['x-codev-peer-mac']),
+      body: fake.received[0].body,
+      sessionSecret: secretOf(fake),
+      receiverTowerId: devvm.towerId,
+      now: clock,
+    });
+    expect(verdict).toMatchObject({ verdict: 'verified', statement: { fromTowerRoles: ['coordinator'] } });
+  });
+
+  it('lists roles on self and on every Tower of the account, one coordinator at most, and moves or clears it', async () => {
+    await relay.stop();
+    await startRelay({ designation: true });
+    expect(await towersCall(devvm)).toMatchObject({ self: { roles: [] } });
+    expect((await towersCall(devvm)).towers.map((t) => t.roles)).toEqual([[], []]);
+
+    relay.setCoordinator(ana, mbp.towerId);
+    const fromDevvm = await towersCall(devvm);
+    expect(fromDevvm.self.roles).toEqual([]);
+    expect(fromDevvm.towers.find((t) => t.towerId === mbp.towerId)?.roles).toEqual(['coordinator']);
+    expect((await towersCall(mbp)).self.roles).toEqual(['coordinator']);
+
+    relay.setCoordinator(ana, spare.towerId);
+    const moved = await towersCall(devvm);
+    expect(moved.towers.filter((t) => t.roles?.includes('coordinator')).map((t) => t.towerId)).toEqual([spare.towerId]);
+
+    // Another account's Tower cannot hold this account's role, and leaving the account clears it (C-3).
+    expect(() => relay.setCoordinator(ana, bobTower.towerId)).toThrow(/not on that account/);
+    relay.moveTower(spare.towerId, bob);
+    expect((await towersCall(devvm)).towers.some((t) => t.roles?.includes('coordinator'))).toBe(false);
+    expect(relay.rolesOf(spare.towerId)).toEqual([]);
+
+    relay.setCoordinator(ana, mbp.towerId);
+    relay.setCoordinator(ana, null);
+    expect(relay.rolesOf(mbp.towerId)).toEqual([]);
+    relay.setDesignation(false);
+    expect(relay.rolesOf(mbp.towerId)).toBeUndefined();
+  });
+
+  it('states roles in the requests it originates, which a test may still craft', async () => {
+    await relay.stop();
+    await startRelay({ designation: true });
+    relay.setCoordinator(ana, spare.towerId);
+    await connect(devvm);
+    const stated = await relay.forward(devvm.towerId, { fromTowerId: spare.towerId });
+    expect(JSON.parse(stated.statementBytes.toString('utf8')).fromTowerRoles).toEqual(['coordinator']);
+    const crafted = await relay.forward(devvm.towerId, { fromTowerId: mbp.towerId, statement: { fromTowerRoles: undefined } });
+    expect(JSON.parse(crafted.statementBytes.toString('utf8'))).not.toHaveProperty('fromTowerRoles');
+  });
+
+  it('never issues a statement whose roles break the rule: the field rules refuse it', () => {
+    const base = { v: 1, kind: 'message' } as Record<string, unknown>;
+    expect(statementFieldProblems({ ...base, fromTowerRoles: ['coordinator', 'coordinator'] })).toContain('fromTowerRoles');
+    expect(statementFieldProblems({ ...base, fromTowerRoles: ['coordinator'] })).not.toContain('fromTowerRoles');
+  });
+});
 
 describe('sections 5 and 6: the forward, and what C checks of the answer', () => {
   it("forwards POST /__tower/peer with the payload bytes untouched, and a statement from its own records that verifies under the session's secret", async () => {

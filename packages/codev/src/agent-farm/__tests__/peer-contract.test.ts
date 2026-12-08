@@ -33,7 +33,9 @@ import {
   encodeQueryPayload,
   encodeReceiverAnswer,
   encodeSwitchStateReport,
+  isRoleList,
   isWireAddress,
+  listingCoordinator,
   normalizeRemoteBody,
   prepareRemoteBody,
   printableDetail,
@@ -41,6 +43,7 @@ import {
   readPeerListing,
   readQueryPayload,
   readRelayRequestHeaders,
+  statementRoles,
   verifyRelayedRequest,
   type RelayCallResult,
 } from '../peer/contract.js';
@@ -341,6 +344,34 @@ describe("R's checks, steps 1 to 7", () => {
     // The same name in two different objects is not a repetition.
     const separate = goodStatement.replace('}', ',"x":{"v":1},"y":[{"v":1},{"v":2}]}');
     expect(verifyRelayedRequest(forwarded(body, separate)).verdict).toBe('verified');
+  });
+
+  it('reads fromTowerRoles (Spec 2125, C-4): optional, kept as given when it fits, not verified at step 4 when not', () => {
+    const verify = (roles: unknown) => verifyRelayedRequest(forwarded(body, JSON.stringify(statementFor(body, { fromTowerRoles: roles }))));
+
+    const absent = verifyRelayedRequest(forwarded(body, goodStatement));
+    if (absent.verdict !== 'verified') throw new Error('expected verified');
+    expect(absent.statement).not.toHaveProperty('fromTowerRoles');
+    expect(statementRoles(absent.statement)).toEqual([]);
+
+    const coordinator = verify(['observer', 'coordinator']);
+    if (coordinator.verdict !== 'verified') throw new Error('expected verified');
+    expect(coordinator.statement.fromTowerRoles).toEqual(['observer', 'coordinator']);
+    expect(statementRoles(coordinator.statement)).toEqual(['coordinator']);
+
+    const none = verify([]);
+    if (none.verdict !== 'verified') throw new Error('expected verified');
+    expect(none.statement.fromTowerRoles).toEqual([]);
+    expect(statementRoles(none.statement)).toEqual([]);
+
+    // A present value outside the rule fails step 4, and the record still learns the sending Tower.
+    for (const roles of [null, 'coordinator', {}, ['coordinator', 'coordinator'], ['Coordinator'], [1]]) {
+      expect(verify(roles), JSON.stringify(roles)).toEqual({
+        verdict: 'not-verified',
+        step: 4,
+        fromTowerId: '01JMBP000000000000000000AA',
+      });
+    }
   });
 
   it('step 3: statement bytes that are not UTF-8, or start with a byte-order mark, are not a JSON object', () => {
@@ -973,6 +1004,24 @@ function listingWith(path: string, value: unknown): Record<string, unknown> {
 
 const listingBytes = (value: unknown) => utf8(typeof value === 'string' ? value : JSON.stringify(value));
 
+describe("the role rule (Spec 2125, C-4 and C-5)", () => {
+  it('admits up to 8 distinct role names of 1 to 32 characters, lower-case and starting with a letter', () => {
+    const eight = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'coordinator'];
+    for (const roles of [[], ['coordinator'], eight, ['r' + 'o'.repeat(31)], ['a-1'], ['observer', 'coordinator']]) {
+      expect(isRoleList(roles), JSON.stringify(roles)).toBe(true);
+    }
+  });
+
+  it('refuses anything else: not a list, 9 roles, a repeat, a non-string, and a name outside the pattern', () => {
+    const nine = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'];
+    const outside = [
+      undefined, null, 'coordinator', {}, nine, ['coordinator', 'coordinator'], [1], [null], [['coordinator']],
+      [''], ['Coordinator'], ['1a'], ['-a'], ['a_b'], ['a b'], ['r' + 'o'.repeat(32)], [`co${cp(0x200b)}ordinator`],
+    ];
+    for (const roles of outside) expect(isRoleList(roles), JSON.stringify(roles)).toBe(false);
+  });
+});
+
 describe('the listing, read strictly (section 3)', () => {
   it('reads a listing that fits, leaving out the fields it does not know', () => {
     const extra = { ...LISTING, later: true, self: { ...LISTING.self, extra: 1 }, towers: [{ ...LISTING.towers[0], since: 3 }] };
@@ -1009,6 +1058,52 @@ describe('the listing, read strictly (section 3)', () => {
     ['towers.0.slug', 'ana-s-mbp', "towers[0].slug repeats this Tower's or another entry's"],
   ])('refuses %s set to %j, naming the field', (path, value, problem) => {
     expect(readPeerListing(listingBytes(listingWith(path, value)))).toEqual({ ok: false, problem });
+  });
+
+  it('reads roles on self and on each entry (Spec 2125, C-5), keeping an absent field absent', () => {
+    const withRoles = { ...LISTING, self: { ...LISTING.self, roles: [] }, towers: [{ ...LISTING.towers[0], roles: ['observer', 'coordinator'] }] };
+    const read = readPeerListing(listingBytes(withRoles));
+    expect(read).toEqual({ ok: true, listing: withRoles });
+    if (!read.ok) throw new Error('expected a listing');
+    expect(listingCoordinator(read.listing)).toEqual({ towerId: '01JDEVVM0000000000000000AA', slug: 'devvm' });
+
+    const without = readPeerListing(listingBytes(LISTING));
+    if (!without.ok) throw new Error('expected a listing');
+    expect(without.listing.self).not.toHaveProperty('roles');
+    expect(without.listing.towers[0]).not.toHaveProperty('roles');
+    expect(listingCoordinator(without.listing)).toBeNull();
+
+    const self = readPeerListing(listingBytes(listingWith('self.roles', ['coordinator'])));
+    if (!self.ok) throw new Error('expected a listing');
+    expect(listingCoordinator(self.listing)).toBe('self');
+  });
+
+  it.each([
+    ['self.roles', null, 'self.roles is not a list of roles'],
+    ['self.roles', ['Coordinator'], 'self.roles is not a list of roles'],
+    ['towers.0.roles', 'coordinator', 'towers[0].roles is not a list of roles'],
+    ['towers.0.roles', ['coordinator', 'coordinator'], 'towers[0].roles is not a list of roles'],
+  ])('refuses %s set to %j (Spec 2125, C-5)', (path, value, problem) => {
+    expect(readPeerListing(listingBytes(listingWith(path, value)))).toEqual({ ok: false, problem });
+  });
+
+  it('refuses a listing naming two coordinators, self included (Spec 2125, C-5)', () => {
+    const selfAndEntry = { ...LISTING, self: { ...LISTING.self, roles: ['coordinator'] }, towers: [{ ...LISTING.towers[0], roles: ['coordinator'] }] };
+    expect(readPeerListing(listingBytes(selfAndEntry))).toEqual({
+      ok: false,
+      problem: 'towers[0].roles names a second coordinator in one listing',
+    });
+    const twoEntries = {
+      ...LISTING,
+      towers: [
+        { ...LISTING.towers[0], roles: ['coordinator'] },
+        { ...LISTING.towers[0], towerId: '01JBLDBX0000000000000000AA', slug: 'buildbox', roles: ['coordinator'] },
+      ],
+    };
+    expect(readPeerListing(listingBytes(twoEntries))).toEqual({
+      ok: false,
+      problem: 'towers[1].roles names a second coordinator in one listing',
+    });
   });
 
   it('refuses two entries for one Tower, and a name listed twice', () => {

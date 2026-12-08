@@ -91,6 +91,11 @@ export interface PeerListingTower {
   /** What that Tower's live session stated, or its last session's (`[]` if none). */
   protocols: number[];
   remoteMessaging: PeerListedSwitchState;
+  /**
+   * The roles this Tower holds on the account (Spec 2125, C-5), under the role rule. Absent from a
+   * cloud that predates roles, and read as `[]`.
+   */
+  roles?: string[];
 }
 
 /** C's own rate limits, approximate and C's to change. */
@@ -104,12 +109,25 @@ export interface PeerListing {
   v: number;
   /** `null` when this cloud has no relay. */
   relay: { protocols: number[] } | null;
-  /** The caller's own Tower as C has it now. */
-  self: { towerId: string; slug: string };
+  /** The caller's own Tower as C has it now; `roles` as on a listed Tower. */
+  self: { towerId: string; slug: string; roles?: string[] };
   limits: PeerCloudLimits;
   /** Every other Tower on the caller's account. */
   towers: PeerListingTower[];
 }
+
+// ---------------------------------------------------------------------------
+// Spec 2125: roles on the account, in the statement (C-4) and the listing (C-5).
+// ---------------------------------------------------------------------------
+
+/** The one role a Tower acts on: the Tower the account's owner named to run the account. */
+export const PEER_COORDINATOR_ROLE = 'coordinator';
+/** The roles a Tower knows. Any other name fits the rule and is ignored. */
+export type PeerRole = typeof PEER_COORDINATOR_ROLE;
+/** A role name: lower-case, starting with a letter, at most 32 characters. */
+export const PEER_ROLE_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+/** At most this many roles in one list, none repeated. */
+export const PEER_MAX_ROLES = 8;
 
 // ---------------------------------------------------------------------------
 // Section 4: the relay call, S → C.
@@ -193,6 +211,12 @@ export interface PeerStatement {
   statementId: string;
   /** SHA-256 of exactly the bytes C forwards, lowercase hex. */
   payloadSha256: string;
+  /**
+   * The roles `fromTowerId` holds on its own account when C issues the statement (Spec 2125, C-4):
+   * `["coordinator"]` or `[]`, under the role rule. Absent from a cloud that predates roles, and
+   * read as `[]`. The only field a statement may leave out.
+   */
+  fromTowerRoles?: string[];
 }
 
 // ---------------------------------------------------------------------------

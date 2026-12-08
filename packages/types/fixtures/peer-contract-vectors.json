@@ -1,5 +1,5 @@
 {
-  "$comment": "Spec 1967, Wire Contract section 11: the shared test vectors for protocol 1. Each case is what R must decide at steps 1 to 8 of section 5 (step 8 never fails here: every case has its own statementId). verdict is verified, not-verified, or refused with the reason (steps 3 and 7). The Tower runs this file unchanged; Codev Cloud runs a copy. Byte values are base64url without padding; times are epoch ms.",
+  "$comment": "Spec 1967, Wire Contract section 11: the shared test vectors for protocol 1. Each case is what R must decide at steps 1 to 8 of section 5 (step 8 never fails here: every case has its own statementId). verdict is verified, not-verified, or refused with the reason (steps 3 and 7). The Tower runs this file unchanged; Codev Cloud runs a copy. Byte values are base64url without padding; times are epoch ms. Spec 2125 (C-10) adds statement cases for the optional fromTowerRoles field: each verified one carries rolesRead, the roles R takes from it (absent reads as [], and unknown roles are ignored). It also adds listingCases: listing bodies (base64url), whether each fits contract section 3 with the roles rule of C-5, and the coordinator it names (\"self\", a listed Tower id, or null).",
   "protocol": 1,
   "cases": [
     {
@@ -1563,6 +1563,405 @@
       "receiverNow": 1764100000500,
       "verdict": "verified",
       "reason": null
+    },
+    {
+      "name": "fromTowerRoles absent: verified (a cloud that predates roles; read as none)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJhQm5wYTZrSVR5M0ZJdHJuSnVPUVJnIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMifQ",
+      "mac": "okc_RIirX5egI3o90obKHQ6KI0k03Poi_A-FOZXpOZk",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "verified",
+      "reason": null,
+      "rolesRead": []
+    },
+    {
+      "name": "fromTowerRoles []: verified",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJYY0d2d1YzV08xQWZ0ZWZ5Y0hpZEZBIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6W119",
+      "mac": "IDunb3FtsiRCVJOYzyaCxBMLMPbYNxkCTIwAKMtl4tA",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "verified",
+      "reason": null,
+      "rolesRead": []
+    },
+    {
+      "name": "fromTowerRoles [\"coordinator\"]: verified",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJrNnV1ejZNUUlMV0JaZ21xaXNtSE1RIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6WyJjb29yZGluYXRvciJdfQ",
+      "mac": "ZsVBb2ZTZ2isDfA4JSFMb8lgGzRdcoLijXB984gLkGQ",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "verified",
+      "reason": null,
+      "rolesRead": [
+        "coordinator"
+      ]
+    },
+    {
+      "name": "fromTowerRoles [\"coordinator\"] on a query: verified",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoicXVlcnkiLCJ0b1Rvd2VySWQiOiIwMUpERVZWTTAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlcklkIjoiMDFKTUJQMDAwMDAwMDAwMDAwMDAwMDAwQUEiLCJmcm9tVG93ZXJTbHVnIjoiYW5hLXMtbWJwIiwiZnJvbU93bmVySWQiOiJ1c3JfYW5hIiwiZnJvbU93bmVySGFuZGxlIjpudWxsLCJmcm9tT3duZXJFbWFpbCI6ImFuYUBleGFtcGxlLmNvbSIsInNhbWVPd25lciI6dHJ1ZSwicmVxdWVzdElkIjoiNmYxYzJhOWUtM2I0ZC00YzVlLThmNjAtNzE4MjkzYTRiNWM2IiwiaXNzdWVkQXQiOjE3NjQxMDAwMDAxMjMsInN0YXRlbWVudElkIjoiamZZZnROTVVDNmdpa0gyaThCbFBHUSIsInBheWxvYWRTaGEyNTYiOiJiMWM5ZjNlMzA4ZTVkMmE5N2RhNmE3OTcwMWJlMThlZDA3NDdjM2U1ZTcwYmJjODNmNzQzODEyNDdlNmU3ZTJkIiwiZnJvbVRvd2VyUm9sZXMiOlsiY29vcmRpbmF0b3IiXX0",
+      "mac": "LOPBpAt6SaA7jCDFlYzszlCFjugPVQLrvJ6BHWoM2mA",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsIndoYXQiOiJhZGRyZXNzZXMifQ",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "verified",
+      "reason": null,
+      "rolesRead": [
+        "coordinator"
+      ]
+    },
+    {
+      "name": "fromTowerRoles [] on a query: verified",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoicXVlcnkiLCJ0b1Rvd2VySWQiOiIwMUpERVZWTTAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlcklkIjoiMDFKTUJQMDAwMDAwMDAwMDAwMDAwMDAwQUEiLCJmcm9tVG93ZXJTbHVnIjoiYW5hLXMtbWJwIiwiZnJvbU93bmVySWQiOiJ1c3JfYW5hIiwiZnJvbU93bmVySGFuZGxlIjpudWxsLCJmcm9tT3duZXJFbWFpbCI6ImFuYUBleGFtcGxlLmNvbSIsInNhbWVPd25lciI6dHJ1ZSwicmVxdWVzdElkIjoiNmYxYzJhOWUtM2I0ZC00YzVlLThmNjAtNzE4MjkzYTRiNWM2IiwiaXNzdWVkQXQiOjE3NjQxMDAwMDAxMjMsInN0YXRlbWVudElkIjoicjdTMlNPdTZ5UTVNWUtMRUQ5bzdxZyIsInBheWxvYWRTaGEyNTYiOiJiMWM5ZjNlMzA4ZTVkMmE5N2RhNmE3OTcwMWJlMThlZDA3NDdjM2U1ZTcwYmJjODNmNzQzODEyNDdlNmU3ZTJkIiwiZnJvbVRvd2VyUm9sZXMiOltdfQ",
+      "mac": "YKDhUpR6TvjCll_z5-AMrOvNYV3wbR7MhAQzzJ-TQkA",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsIndoYXQiOiJhZGRyZXNzZXMifQ",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "verified",
+      "reason": null,
+      "rolesRead": []
+    },
+    {
+      "name": "fromTowerRoles [\"observer\"]: verified (an unknown role, ignored)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiItQjY5aW44M0o4RnhjOU9uaTVfbkdRIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6WyJvYnNlcnZlciJdfQ",
+      "mac": "o43UDNCG-CKc7oqpnRJ25yADcxNibfI2ePLWfTog0AI",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "verified",
+      "reason": null,
+      "rolesRead": []
+    },
+    {
+      "name": "fromTowerRoles [\"observer\",\"coordinator\"]: verified (the unknown role ignored)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJITGJRTTVpRzVzSDJYQmpkeFZ0TUNRIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6WyJvYnNlcnZlciIsImNvb3JkaW5hdG9yIl19",
+      "mac": "1Mko2cuDQDNC7vh2PXyVI4-iPQhphWYmRmPNpAQ_bR8",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "verified",
+      "reason": null,
+      "rolesRead": [
+        "coordinator"
+      ]
+    },
+    {
+      "name": "fromTowerRoles of 8 roles: verified (the most allowed)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJyWkVLVVNyWHc3S3I3dTByV1gyUlB3IiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6WyJjb29yZGluYXRvciIsImExIiwiYjIiLCJjMyIsImQ0IiwiZTUiLCJmNiIsImc3Il19",
+      "mac": "oWjNWYsqUKMS-8uwY4l6TeCMKqbWcRI2_ZzlfKmWiro",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "verified",
+      "reason": null,
+      "rolesRead": [
+        "coordinator"
+      ]
+    },
+    {
+      "name": "fromTowerRoles with a role name of 32 characters: verified (the longest allowed, unknown and ignored)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJkZG1MTjN5RC1SRS1Dci0tQ1owdGFRIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6WyJyb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vbyJdfQ",
+      "mac": "sTtF4GmPkGPyBSZ0p5j3Kdkxs3lkIYfSpAXbzsK9czk",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "verified",
+      "reason": null,
+      "rolesRead": []
+    },
+    {
+      "name": "fromTowerRoles as the first field: verified (field order does not matter)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJmcm9tVG93ZXJSb2xlcyI6WyJjb29yZGluYXRvciJdLCJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJmcEQzRjFrRk1sR3F6YkRwQkNtT3R3IiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMifQ",
+      "mac": "9JWo1F5LUWRdlEF3stOszEMPT3O8OCJiXXYmUxslUF0",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "verified",
+      "reason": null,
+      "rolesRead": [
+        "coordinator"
+      ]
+    },
+    {
+      "name": "fromTowerRoles as the string \"coordinator\": not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJEVFBmMW9PRW1lalNjbjlqYjJWbTFRIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6ImNvb3JkaW5hdG9yIn0",
+      "mac": "w1lPPAbsxWhybAqrBlbsYcPW7q3x2tuxGR0SZ5G9sFQ",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    },
+    {
+      "name": "fromTowerRoles null: not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJzUmdGZGNSeGtyR0g2WEJMYmJwUGFBIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6bnVsbH0",
+      "mac": "ISE71C0piM_gtl9mYUQ4mezdqHh6_4Tu7hCFJOLKiSE",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    },
+    {
+      "name": "fromTowerRoles as an object: not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJkYU5vWjhRZGRzSkN5eFlzWFhEaXlnIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6eyJjb29yZGluYXRvciI6dHJ1ZX19",
+      "mac": "UjusFu5hEjvPd5hQ93M2fWhbmkbno-KFAArN-lTp_U8",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    },
+    {
+      "name": "fromTowerRoles of 9 roles: not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJGbVVod1B1YkFpclJXNU1keEhEckd3IiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6WyJhMSIsImIyIiwiYzMiLCJkNCIsImU1IiwiZjYiLCJnNyIsImg4IiwiaTkiXX0",
+      "mac": "OIbw20vOwvVPMYu92eELFIJkJKESB-W2juVBD5Qlauk",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    },
+    {
+      "name": "fromTowerRoles repeating \"coordinator\": not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJaaWdZaHZVcUo5bVRZOFJoOGFtOU5nIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6WyJjb29yZGluYXRvciIsImNvb3JkaW5hdG9yIl19",
+      "mac": "KTM_pvzFVDHbZLARDgoFHaArGIApOxh1bubmihyESPc",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    },
+    {
+      "name": "fromTowerRoles with a capital letter (\"Coordinator\"): not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJLZk1EQnI3Rm1NOGhyQktrSzVOZ013IiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6WyJDb29yZGluYXRvciJdfQ",
+      "mac": "hjcUePL3SGGVWQm9FLT2bXILirTsCBeKo3sgoxEfIDc",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    },
+    {
+      "name": "fromTowerRoles with a role name of 33 characters: not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiI0S3pmV1U4clZ1cHp0UlRlNVdwZ0VRIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6WyJyb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb28iXX0",
+      "mac": "ip3ucMaNacnt3P3XPba8RRO7qzQK7tesanuEKQAcCZ4",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    },
+    {
+      "name": "fromTowerRoles with an empty role name: not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJBaWJPdzZrWTBXRGVoTnVWV3FtX05RIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6WyIiXX0",
+      "mac": "92IZgbPokFoMWfN7mLp_wrJkAUmVB_9n1-TnBM5cn8g",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    },
+    {
+      "name": "fromTowerRoles with a role name starting with a digit: not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJsRnVnbDJ5Nk52X3ZOb01wMHRzV3dRIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6WyIxY29vcmRpbmF0b3IiXX0",
+      "mac": "MxEraqltzPp7Yi80HeL_L7zJa1s_zMNTUi39fVw8IZ0",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    },
+    {
+      "name": "fromTowerRoles with a role name starting with \"-\": not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJMRjlieDl5T0tvN2VLbFM3dEtibU5RIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6WyItY29vcmRpbmF0b3IiXX0",
+      "mac": "8414VhEBuoagDPlTz3n42yyiXrea5mOpl6NrIt9SQrI",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    },
+    {
+      "name": "fromTowerRoles with a role name containing \"_\": not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJzTzh4c290QTZicjR3aElNemNKckhBIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6WyJjb19vcmRpbmF0b3IiXX0",
+      "mac": "1CdDAYppu6PT_v4tf4pg3ApNZPYVsX86j5r_81FFOBM",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    },
+    {
+      "name": "fromTowerRoles with a number for a role: not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJJZXFYb21PQlNhY3ZZZGZ4Ym0talRnIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6WzFdfQ",
+      "mac": "F-RMEE0gTFAVtqlzwhEvnKdV6w9BK0ZJ3xlYd-Pzf0w",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    },
+    {
+      "name": "fromTowerRoles with null for a role: not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJzRlNuRjQtalAyYnhWdURtQkFPMGlRIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6W251bGxdfQ",
+      "mac": "i5mNVOlHFIA2K6MyWkgsZ4S6kX5SYUKyNbHTZopcZio",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    },
+    {
+      "name": "fromTowerRoles with a nested list: not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJKUlJYODJzUmlMeDhXVk9fTkE5TkpRIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6W1siY29vcmRpbmF0b3IiXV19",
+      "mac": "RqXvhfbTHi5xEKO4NdXuXEVHni8EPEkO7m9i8sLwzGM",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    },
+    {
+      "name": "fromTowerRoles given twice as a key: not verified (step 4)",
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "statement": "eyJ2IjoxLCJraW5kIjoibWVzc2FnZSIsInRvVG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwiZnJvbVRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsImZyb21Ub3dlclNsdWciOiJhbmEtcy1tYnAiLCJmcm9tT3duZXJJZCI6InVzcl9hbmEiLCJmcm9tT3duZXJIYW5kbGUiOm51bGwsImZyb21Pd25lckVtYWlsIjoiYW5hQGV4YW1wbGUuY29tIiwic2FtZU93bmVyIjp0cnVlLCJyZXF1ZXN0SWQiOiI2ZjFjMmE5ZS0zYjRkLTRjNWUtOGY2MC03MTgyOTNhNGI1YzYiLCJpc3N1ZWRBdCI6MTc2NDEwMDAwMDEyMywic3RhdGVtZW50SWQiOiJoLTBYZ2VYYi1QZ2ZCWGRBcGI3NDNnIiwicGF5bG9hZFNoYTI1NiI6IjI1ZDhlZjUzOGY3ZDI0YzAxMTAxODIxYTMwNzNhMTBhYzI1NGZjY2QwOTY4ZDRjMjExNzY4MmU0N2EyZDBiZTMiLCJmcm9tVG93ZXJSb2xlcyI6W10sImZyb21Ub3dlclJvbGVzIjpbImNvb3JkaW5hdG9yIl19",
+      "mac": "LZDPKR4ZcTf2JUKT2SPJROxcaFOio572HH_yIxmWyJg",
+      "payload": "eyJzZW50QXQiOjE3NjQxMDAwMDAwMDAsInRvIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJsb2NhbCJ9LCJmcm9tIjp7IndvcmtzcGFjZSI6ImNvZGV2Iiwia2luZCI6ImFyY2hpdGVjdCIsIm5hbWUiOiJtYWluIn0sImJvZHkiOiJDSSBpcyBncmVlbiBvbiB0aGUgdHVubmVsIGJyYW5jaCJ9",
+      "receiverTowerId": "01JDEVVM0000000000000000AA",
+      "receiverNow": 1764100000500,
+      "verdict": "not-verified",
+      "reason": null
+    }
+  ],
+  "listingCases": [
+    {
+      "name": "no roles anywhere (a cloud that predates roles): fits, no coordinator",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIn0sImxpbWl0cyI6eyJtZXNzYWdlc1BlclRvd2VyUGVyTWludXRlIjo2MCwibWVzc2FnZXNQZXJQYWlyUGVyTWludXRlIjozMCwicXVlcmllc1BlclBhaXJQZXJNaW51dGUiOjEwfSwidG93ZXJzIjpbeyJ0b3dlcklkIjoiMDFKTUJQMDAwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYW5hLXMtbWJwIiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24ifSx7InRvd2VySWQiOiIwMUpCTERCWDAwMDAwMDAwMDAwMDAwMDBBQSIsInNsdWciOiJidWlsZGJveCIsIm9ubGluZSI6dHJ1ZSwicHJvdG9jb2xzIjpbMV0sInJlbW90ZU1lc3NhZ2luZyI6Im9uIn1dfQ",
+      "fits": true,
+      "coordinator": null
+    },
+    {
+      "name": "roles [] everywhere: fits, no coordinator",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIiwicm9sZXMiOltdfSwibGltaXRzIjp7Im1lc3NhZ2VzUGVyVG93ZXJQZXJNaW51dGUiOjYwLCJtZXNzYWdlc1BlclBhaXJQZXJNaW51dGUiOjMwLCJxdWVyaWVzUGVyUGFpclBlck1pbnV0ZSI6MTB9LCJ0b3dlcnMiOlt7InRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsInNsdWciOiJhbmEtcy1tYnAiLCJvbmxpbmUiOnRydWUsInByb3RvY29scyI6WzFdLCJyZW1vdGVNZXNzYWdpbmciOiJvbiIsInJvbGVzIjpbXX0seyJ0b3dlcklkIjoiMDFKQkxEQlgwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYnVpbGRib3giLCJvbmxpbmUiOnRydWUsInByb3RvY29scyI6WzFdLCJyZW1vdGVNZXNzYWdpbmciOiJvbiIsInJvbGVzIjpbXX1dfQ",
+      "fits": true,
+      "coordinator": null
+    },
+    {
+      "name": "self holds coordinator: fits, this Tower is the coordinator",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIiwicm9sZXMiOlsiY29vcmRpbmF0b3IiXX0sImxpbWl0cyI6eyJtZXNzYWdlc1BlclRvd2VyUGVyTWludXRlIjo2MCwibWVzc2FnZXNQZXJQYWlyUGVyTWludXRlIjozMCwicXVlcmllc1BlclBhaXJQZXJNaW51dGUiOjEwfSwidG93ZXJzIjpbeyJ0b3dlcklkIjoiMDFKTUJQMDAwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYW5hLXMtbWJwIiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24iLCJyb2xlcyI6W119LHsidG93ZXJJZCI6IjAxSkJMREJYMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImJ1aWxkYm94Iiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24iLCJyb2xlcyI6W119XX0",
+      "fits": true,
+      "coordinator": "self"
+    },
+    {
+      "name": "one listed Tower holds coordinator: fits, that Tower is the coordinator",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIiwicm9sZXMiOltdfSwibGltaXRzIjp7Im1lc3NhZ2VzUGVyVG93ZXJQZXJNaW51dGUiOjYwLCJtZXNzYWdlc1BlclBhaXJQZXJNaW51dGUiOjMwLCJxdWVyaWVzUGVyUGFpclBlck1pbnV0ZSI6MTB9LCJ0b3dlcnMiOlt7InRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsInNsdWciOiJhbmEtcy1tYnAiLCJvbmxpbmUiOnRydWUsInByb3RvY29scyI6WzFdLCJyZW1vdGVNZXNzYWdpbmciOiJvbiIsInJvbGVzIjpbImNvb3JkaW5hdG9yIl19LHsidG93ZXJJZCI6IjAxSkJMREJYMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImJ1aWxkYm94Iiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24iLCJyb2xlcyI6W119XX0",
+      "fits": true,
+      "coordinator": "01JMBP000000000000000000AA"
+    },
+    {
+      "name": "roles on the listed Towers only, absent on self: fits",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIn0sImxpbWl0cyI6eyJtZXNzYWdlc1BlclRvd2VyUGVyTWludXRlIjo2MCwibWVzc2FnZXNQZXJQYWlyUGVyTWludXRlIjozMCwicXVlcmllc1BlclBhaXJQZXJNaW51dGUiOjEwfSwidG93ZXJzIjpbeyJ0b3dlcklkIjoiMDFKTUJQMDAwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYW5hLXMtbWJwIiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24iLCJyb2xlcyI6W119LHsidG93ZXJJZCI6IjAxSkJMREJYMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImJ1aWxkYm94Iiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24iLCJyb2xlcyI6WyJjb29yZGluYXRvciJdfV19",
+      "fits": true,
+      "coordinator": "01JBLDBX0000000000000000AA"
+    },
+    {
+      "name": "an unknown role beside the coordinator on another Tower: fits, the unknown role ignored",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIiwicm9sZXMiOlsib2JzZXJ2ZXIiXX0sImxpbWl0cyI6eyJtZXNzYWdlc1BlclRvd2VyUGVyTWludXRlIjo2MCwibWVzc2FnZXNQZXJQYWlyUGVyTWludXRlIjozMCwicXVlcmllc1BlclBhaXJQZXJNaW51dGUiOjEwfSwidG93ZXJzIjpbeyJ0b3dlcklkIjoiMDFKTUJQMDAwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYW5hLXMtbWJwIiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24iLCJyb2xlcyI6WyJjb29yZGluYXRvciJdfSx7InRvd2VySWQiOiIwMUpCTERCWDAwMDAwMDAwMDAwMDAwMDBBQSIsInNsdWciOiJidWlsZGJveCIsIm9ubGluZSI6dHJ1ZSwicHJvdG9jb2xzIjpbMV0sInJlbW90ZU1lc3NhZ2luZyI6Im9uIiwicm9sZXMiOlsib2JzZXJ2ZXIiXX1dfQ",
+      "fits": true,
+      "coordinator": "01JMBP000000000000000000AA"
+    },
+    {
+      "name": "a listed Tower with 8 roles, one of them coordinator: fits",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIiwicm9sZXMiOltdfSwibGltaXRzIjp7Im1lc3NhZ2VzUGVyVG93ZXJQZXJNaW51dGUiOjYwLCJtZXNzYWdlc1BlclBhaXJQZXJNaW51dGUiOjMwLCJxdWVyaWVzUGVyUGFpclBlck1pbnV0ZSI6MTB9LCJ0b3dlcnMiOlt7InRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsInNsdWciOiJhbmEtcy1tYnAiLCJvbmxpbmUiOnRydWUsInByb3RvY29scyI6WzFdLCJyZW1vdGVNZXNzYWdpbmciOiJvbiIsInJvbGVzIjpbImNvb3JkaW5hdG9yIiwiYTEiLCJiMiIsImMzIiwiZDQiLCJlNSIsImY2IiwiZzciXX0seyJ0b3dlcklkIjoiMDFKQkxEQlgwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYnVpbGRib3giLCJvbmxpbmUiOnRydWUsInByb3RvY29scyI6WzFdLCJyZW1vdGVNZXNzYWdpbmciOiJvbiIsInJvbGVzIjpbXX1dfQ",
+      "fits": true,
+      "coordinator": "01JMBP000000000000000000AA"
+    },
+    {
+      "name": "self and a listed Tower both hold coordinator: does not fit",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIiwicm9sZXMiOlsiY29vcmRpbmF0b3IiXX0sImxpbWl0cyI6eyJtZXNzYWdlc1BlclRvd2VyUGVyTWludXRlIjo2MCwibWVzc2FnZXNQZXJQYWlyUGVyTWludXRlIjozMCwicXVlcmllc1BlclBhaXJQZXJNaW51dGUiOjEwfSwidG93ZXJzIjpbeyJ0b3dlcklkIjoiMDFKTUJQMDAwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYW5hLXMtbWJwIiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24iLCJyb2xlcyI6WyJjb29yZGluYXRvciJdfSx7InRvd2VySWQiOiIwMUpCTERCWDAwMDAwMDAwMDAwMDAwMDBBQSIsInNsdWciOiJidWlsZGJveCIsIm9ubGluZSI6dHJ1ZSwicHJvdG9jb2xzIjpbMV0sInJlbW90ZU1lc3NhZ2luZyI6Im9uIiwicm9sZXMiOltdfV19",
+      "fits": false,
+      "coordinator": null
+    },
+    {
+      "name": "two listed Towers both hold coordinator: does not fit",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIiwicm9sZXMiOltdfSwibGltaXRzIjp7Im1lc3NhZ2VzUGVyVG93ZXJQZXJNaW51dGUiOjYwLCJtZXNzYWdlc1BlclBhaXJQZXJNaW51dGUiOjMwLCJxdWVyaWVzUGVyUGFpclBlck1pbnV0ZSI6MTB9LCJ0b3dlcnMiOlt7InRvd2VySWQiOiIwMUpNQlAwMDAwMDAwMDAwMDAwMDAwMDBBQSIsInNsdWciOiJhbmEtcy1tYnAiLCJvbmxpbmUiOnRydWUsInByb3RvY29scyI6WzFdLCJyZW1vdGVNZXNzYWdpbmciOiJvbiIsInJvbGVzIjpbImNvb3JkaW5hdG9yIl19LHsidG93ZXJJZCI6IjAxSkJMREJYMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImJ1aWxkYm94Iiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24iLCJyb2xlcyI6WyJjb29yZGluYXRvciJdfV19",
+      "fits": false,
+      "coordinator": null
+    },
+    {
+      "name": "self.roles as the string \"coordinator\": does not fit",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIiwicm9sZXMiOiJjb29yZGluYXRvciJ9LCJsaW1pdHMiOnsibWVzc2FnZXNQZXJUb3dlclBlck1pbnV0ZSI6NjAsIm1lc3NhZ2VzUGVyUGFpclBlck1pbnV0ZSI6MzAsInF1ZXJpZXNQZXJQYWlyUGVyTWludXRlIjoxMH0sInRvd2VycyI6W3sidG93ZXJJZCI6IjAxSk1CUDAwMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImFuYS1zLW1icCIsIm9ubGluZSI6dHJ1ZSwicHJvdG9jb2xzIjpbMV0sInJlbW90ZU1lc3NhZ2luZyI6Im9uIn0seyJ0b3dlcklkIjoiMDFKQkxEQlgwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYnVpbGRib3giLCJvbmxpbmUiOnRydWUsInByb3RvY29scyI6WzFdLCJyZW1vdGVNZXNzYWdpbmciOiJvbiJ9XX0",
+      "fits": false,
+      "coordinator": null
+    },
+    {
+      "name": "self.roles null: does not fit",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIiwicm9sZXMiOm51bGx9LCJsaW1pdHMiOnsibWVzc2FnZXNQZXJUb3dlclBlck1pbnV0ZSI6NjAsIm1lc3NhZ2VzUGVyUGFpclBlck1pbnV0ZSI6MzAsInF1ZXJpZXNQZXJQYWlyUGVyTWludXRlIjoxMH0sInRvd2VycyI6W3sidG93ZXJJZCI6IjAxSk1CUDAwMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImFuYS1zLW1icCIsIm9ubGluZSI6dHJ1ZSwicHJvdG9jb2xzIjpbMV0sInJlbW90ZU1lc3NhZ2luZyI6Im9uIn0seyJ0b3dlcklkIjoiMDFKQkxEQlgwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYnVpbGRib3giLCJvbmxpbmUiOnRydWUsInByb3RvY29scyI6WzFdLCJyZW1vdGVNZXNzYWdpbmciOiJvbiJ9XX0",
+      "fits": false,
+      "coordinator": null
+    },
+    {
+      "name": "a listed Tower's roles null: does not fit",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIn0sImxpbWl0cyI6eyJtZXNzYWdlc1BlclRvd2VyUGVyTWludXRlIjo2MCwibWVzc2FnZXNQZXJQYWlyUGVyTWludXRlIjozMCwicXVlcmllc1BlclBhaXJQZXJNaW51dGUiOjEwfSwidG93ZXJzIjpbeyJ0b3dlcklkIjoiMDFKTUJQMDAwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYW5hLXMtbWJwIiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24iLCJyb2xlcyI6bnVsbH0seyJ0b3dlcklkIjoiMDFKQkxEQlgwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYnVpbGRib3giLCJvbmxpbmUiOnRydWUsInByb3RvY29scyI6WzFdLCJyZW1vdGVNZXNzYWdpbmciOiJvbiJ9XX0",
+      "fits": false,
+      "coordinator": null
+    },
+    {
+      "name": "a listed Tower's roles repeating \"coordinator\": does not fit",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIn0sImxpbWl0cyI6eyJtZXNzYWdlc1BlclRvd2VyUGVyTWludXRlIjo2MCwibWVzc2FnZXNQZXJQYWlyUGVyTWludXRlIjozMCwicXVlcmllc1BlclBhaXJQZXJNaW51dGUiOjEwfSwidG93ZXJzIjpbeyJ0b3dlcklkIjoiMDFKTUJQMDAwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYW5hLXMtbWJwIiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24iLCJyb2xlcyI6WyJjb29yZGluYXRvciIsImNvb3JkaW5hdG9yIl19LHsidG93ZXJJZCI6IjAxSkJMREJYMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImJ1aWxkYm94Iiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24ifV19",
+      "fits": false,
+      "coordinator": null
+    },
+    {
+      "name": "a listed Tower's roles with a capital letter: does not fit",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIn0sImxpbWl0cyI6eyJtZXNzYWdlc1BlclRvd2VyUGVyTWludXRlIjo2MCwibWVzc2FnZXNQZXJQYWlyUGVyTWludXRlIjozMCwicXVlcmllc1BlclBhaXJQZXJNaW51dGUiOjEwfSwidG93ZXJzIjpbeyJ0b3dlcklkIjoiMDFKTUJQMDAwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYW5hLXMtbWJwIiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24iLCJyb2xlcyI6WyJDb29yZGluYXRvciJdfSx7InRvd2VySWQiOiIwMUpCTERCWDAwMDAwMDAwMDAwMDAwMDBBQSIsInNsdWciOiJidWlsZGJveCIsIm9ubGluZSI6dHJ1ZSwicHJvdG9jb2xzIjpbMV0sInJlbW90ZU1lc3NhZ2luZyI6Im9uIn1dfQ",
+      "fits": false,
+      "coordinator": null
+    },
+    {
+      "name": "a listed Tower with 9 roles: does not fit",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIn0sImxpbWl0cyI6eyJtZXNzYWdlc1BlclRvd2VyUGVyTWludXRlIjo2MCwibWVzc2FnZXNQZXJQYWlyUGVyTWludXRlIjozMCwicXVlcmllc1BlclBhaXJQZXJNaW51dGUiOjEwfSwidG93ZXJzIjpbeyJ0b3dlcklkIjoiMDFKTUJQMDAwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYW5hLXMtbWJwIiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24iLCJyb2xlcyI6WyJhMSIsImIyIiwiYzMiLCJkNCIsImU1IiwiZjYiLCJnNyIsImg4IiwiaTkiXX0seyJ0b3dlcklkIjoiMDFKQkxEQlgwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYnVpbGRib3giLCJvbmxpbmUiOnRydWUsInByb3RvY29scyI6WzFdLCJyZW1vdGVNZXNzYWdpbmciOiJvbiJ9XX0",
+      "fits": false,
+      "coordinator": null
+    },
+    {
+      "name": "a listed Tower's role name of 33 characters: does not fit",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIn0sImxpbWl0cyI6eyJtZXNzYWdlc1BlclRvd2VyUGVyTWludXRlIjo2MCwibWVzc2FnZXNQZXJQYWlyUGVyTWludXRlIjozMCwicXVlcmllc1BlclBhaXJQZXJNaW51dGUiOjEwfSwidG93ZXJzIjpbeyJ0b3dlcklkIjoiMDFKTUJQMDAwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYW5hLXMtbWJwIiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24ifSx7InRvd2VySWQiOiIwMUpCTERCWDAwMDAwMDAwMDAwMDAwMDBBQSIsInNsdWciOiJidWlsZGJveCIsIm9ubGluZSI6dHJ1ZSwicHJvdG9jb2xzIjpbMV0sInJlbW90ZU1lc3NhZ2luZyI6Im9uIiwicm9sZXMiOlsicm9vb29vb29vb29vb29vb29vb29vb29vb29vb29vb29vIl19XX0",
+      "fits": false,
+      "coordinator": null
+    },
+    {
+      "name": "a listed Tower with a number for a role: does not fit",
+      "listing": "eyJ2IjoxLCJyZWxheSI6eyJwcm90b2NvbHMiOlsxXX0sInNlbGYiOnsidG93ZXJJZCI6IjAxSkRFVlZNMDAwMDAwMDAwMDAwMDAwMEFBIiwic2x1ZyI6ImRldnZtIn0sImxpbWl0cyI6eyJtZXNzYWdlc1BlclRvd2VyUGVyTWludXRlIjo2MCwibWVzc2FnZXNQZXJQYWlyUGVyTWludXRlIjozMCwicXVlcmllc1BlclBhaXJQZXJNaW51dGUiOjEwfSwidG93ZXJzIjpbeyJ0b3dlcklkIjoiMDFKTUJQMDAwMDAwMDAwMDAwMDAwMDAwQUEiLCJzbHVnIjoiYW5hLXMtbWJwIiwib25saW5lIjp0cnVlLCJwcm90b2NvbHMiOlsxXSwicmVtb3RlTWVzc2FnaW5nIjoib24ifSx7InRvd2VySWQiOiIwMUpCTERCWDAwMDAwMDAwMDAwMDAwMDBBQSIsInNsdWciOiJidWlsZGJveCIsIm9ubGluZSI6dHJ1ZSwicHJvdG9jb2xzIjpbMV0sInJlbW90ZU1lc3NhZ2luZyI6Im9uIiwicm9sZXMiOlsxXX1dfQ",
+      "fits": false,
+      "coordinator": null
     }
   ]
 }
