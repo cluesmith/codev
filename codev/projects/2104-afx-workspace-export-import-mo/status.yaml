@@ -1,9 +1,45 @@
 id: '2104'
 title: afx-workspace-export-import-mo
 protocol: spir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: copy_state_db
+    title: Copy state in global.db
+    status: in_progress
+  - id: archive_format
+    title: Workspace archive format library
+    status: pending
+  - id: export_selection
+    title: 'Export selection: rows, workspace walk, conversations, trust, source'
+    status: pending
+  - id: export_command
+    title: afx workspace export command
+    status: pending
+  - id: import_route
+    title: Import validation and Tower import route
+    status: pending
+  - id: import_command
+    title: afx workspace import command
+    status: pending
+  - id: copy_labels_cutover
+    title: Copy labels, cron hold and cutover
+    status: pending
+  - id: copy_edges
+    title: Send refusal, resume warning and removal of a copy
+    status: pending
+  - id: trust_offer
+    title: Trust offer at import and at workspace start
+    status: pending
+  - id: first_run_screens
+    title: First-run screen naming (#2047)
+    status: pending
+  - id: sign_in_gate
+    title: Sign-in before agents (#2102)
+    status: pending
+  - id: whole_move_e2e_docs
+    title: Whole-move scenario, Windows check and docs
+    status: pending
+current_plan_phase: copy_state_db
 gates:
   spec-approval:
     status: approved
@@ -20,7 +56,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-08T11:18:39.410Z'
+updated_at: '2026-12-08T11:18:42.448Z'
+context_refreshes:
+  - boundary: enter:implement
+    at: '2026-12-08T11:18:42.447Z'
