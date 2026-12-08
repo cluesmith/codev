@@ -214,13 +214,20 @@ export type CutoverResponse =
 // ============================================================================
 
 /**
- * An agent Tower held back at activation instead of starting it, because its harness reports
- * signed out. `afx workspace start` prints one line for each, with the sign-in command.
+ * An agent Tower held back instead of starting it, because its harness reports signed out (spec
+ * S1). Tower starts it within a minute of the harness signing in, while it keeps running (S2).
+ * `afx workspace start`, `afx workspace add-architect` and `afx status` print one line for each,
+ * with the sign-in command.
  */
 export interface HeldStart {
-  /** The architect's name, or `manager` for the Machine Manager. */
+  /** The architect's name, or `manager` for the Site Manager. */
   agent: string;
   harness: string;
-  /** The harness's sign-in command (`claude auth login`, `codex login`). */
-  signInCommand: string;
+  /**
+   * The harness's sign-in command (`claude auth login`, `codex login`); null for a harness whose
+   * command Codev does not know.
+   */
+  signInCommand: string | null;
+  /** The same, for a person: `not signed in: run \`claude auth login\` on this machine, …`. */
+  words: string;
 }

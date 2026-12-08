@@ -58,6 +58,9 @@ export function describeSiteManager(state: SiteManagerState | null): string {
       return `Not ready${harness}: it has not reached its ready prompt in the time Tower allows. `
         + 'Its terminal, below, may be showing a folder-trust or sign-in prompt to answer there, '
         + 'or it may still be starting.';
+    case 'not-signed-in':
+      // Spec 2104 S1 (#2102): its reason names the sign-in command and that Tower starts it.
+      return sentence(`Not started${harness}: ${state.reason}`);
     case 'stopped':
       return state.reason ? sentence(`Stopped: ${state.reason}`) : 'Stopped.';
     case 'off':

@@ -15,11 +15,13 @@
  * - `not-ready`: launched, and past the grace period its screen, which the classifier reads,
  *   is not a ready prompt. Its terminal often shows the harness's folder-trust or sign-in
  *   prompt.
+ * - `not-signed-in`: not started, because its harness reports signed out (Spec 2104 S1, #2102).
+ *   Its reason names the sign-in command; Tower starts it within a minute of the sign-in.
  * - `stopped`: not running: Tower has not started it yet, or a person stopped it.
  * - `off`: turned off by configuration (`siteManager.enabled: false`), or by the test switch.
  * - `failed`: it could not start, or its terminal ended and was not restarted.
  */
-export type SiteManagerStateName = 'starting' | 'running' | 'not-ready' | 'stopped' | 'off' | 'failed';
+export type SiteManagerStateName = 'starting' | 'running' | 'not-ready' | 'not-signed-in' | 'stopped' | 'off' | 'failed';
 
 export interface SiteManagerState {
   state: SiteManagerStateName;
@@ -29,8 +31,8 @@ export interface SiteManagerState {
    */
   harness: string | null;
   /**
-   * For a person to read: why it is not ready, off, failed or stopped, or why its readiness
-   * cannot be read. Always set for `not-ready`, `failed` and `off`, and for `running` with
+   * For a person to read: why it is not ready, not signed in, off, failed or stopped, or why its
+   * readiness cannot be read. Always set for `not-ready`, `not-signed-in`, `failed` and `off`, and for `running` with
    * `readinessKnown: false`; null for `starting` and for `running` with its readiness known.
    */
   reason: string | null;

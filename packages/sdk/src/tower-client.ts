@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, SiteManagerState, SiteManagerAction, SiteManagerActionResponse, SiteStatus, TimeReporting, WorkspaceCopyOf } from '@cluesmith/codev-types';
+import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, SiteManagerState, SiteManagerAction, SiteManagerActionResponse, SiteStatus, TimeReporting, WorkspaceCopyOf, HeldStart } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -229,6 +229,11 @@ export interface TowerWorkspaceStatus {
    * null for a workspace that is not a copy. Absent from a Tower that predates it.
    */
   copyOf?: WorkspaceCopyOf | null;
+  /**
+   * Spec 2104 (S1): its architects Tower holds back because their harness reports signed out,
+   * one per architect. Absent from a Tower that predates it.
+   */
+  heldForSignIn?: HeldStart[];
 }
 
 export interface TowerHealth {
@@ -792,15 +797,17 @@ export class TowerClient {
    * absent from a Tower that predates it.
    * `pendingTrustOffer` (Spec 2104 F2): the paths of a trust offer still waiting for the person's
    * answer, null when there is none, absent from a Tower that predates it.
+   * `held` (Spec 2104 S1): the architects Tower did not start because their harness reports signed
+   * out, one per architect; absent from a Tower that predates it.
    */
   async activateWorkspace(
     workspacePath: string
   ): Promise<{
-    ok: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null; pendingTrustOffer?: string[] | null;
+    ok: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null; pendingTrustOffer?: string[] | null; held?: HeldStart[];
   }> {
     const encoded = encodeWorkspacePath(workspacePath);
     const result = await this.request<{
-      success: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null; pendingTrustOffer?: string[] | null;
+      success: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null; pendingTrustOffer?: string[] | null; held?: HeldStart[];
     }>(
       `/api/workspaces/${encoded}/activate`,
       { method: 'POST' }
@@ -817,6 +824,7 @@ export class TowerClient {
       mailNotices: result.data?.mailNotices,
       copyOf: result.data?.copyOf,
       pendingTrustOffer: result.data?.pendingTrustOffer,
+      held: result.data?.held,
     };
   }
 
@@ -831,14 +839,14 @@ export class TowerClient {
   async addArchitect(
     workspacePath: string,
     name?: string,
-  ): Promise<{ ok: boolean; name?: string; terminalId?: string; error?: string; mailNotice?: string }> {
+  ): Promise<{ ok: boolean; name?: string; terminalId?: string; error?: string; mailNotice?: string; held?: HeldStart }> {
     const encoded = encodeWorkspacePath(workspacePath);
     // Spec 755: distinguish `undefined` (auto-number) from `""` (server
     // must reject as invalid). Truthiness check would swallow the empty
     // string and silently auto-number — wrong. Send the name iff it was
     // explicitly supplied.
     const body = name === undefined ? {} : { name };
-    const result = await this.request<{ success: boolean; name?: string; terminalId?: string; error?: string; mailNotice?: string }>(
+    const result = await this.request<{ success: boolean; name?: string; terminalId?: string; error?: string; mailNotice?: string; held?: HeldStart }>(
       `/api/workspaces/${encoded}/architects`,
       {
         method: 'POST',
@@ -858,6 +866,8 @@ export class TowerClient {
       error: result.data?.error,
       // Issue #2083: set when Tower will hold this architect's mail `no-profile`.
       mailNotice: result.data?.mailNotice,
+      // Spec 2104 (S1): set when Tower did not start it because its harness reports signed out.
+      held: result.data?.held,
     };
   }
 

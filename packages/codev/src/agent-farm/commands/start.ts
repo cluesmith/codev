@@ -6,7 +6,7 @@
  */
 
 import os from 'node:os';
-import { formatCopyNotice } from '@cluesmith/codev-types';
+import { formatCopyNotice, type HeldStart } from '@cluesmith/codev-types';
 import type { StartOptions } from '../types.js';
 import { getConfig } from '../utils/index.js';
 import { logger, fatal } from '../utils/logger.js';
@@ -32,6 +32,19 @@ export interface StartDeps {
   ask?: (question: string) => Promise<string>;
   /** Records the answer to the trust offer; Tower's import route by default. */
   answerTrust?: AnswerTrustCall;
+}
+
+/**
+ * Spec 2104 (S1–S2, #2102): what `afx workspace start` says of the architects Tower held back
+ * because their harness reports signed out: one line each, with the sign-in command, then that
+ * Tower keeps them waiting only while it runs.
+ */
+export function heldStartLines(held: readonly HeldStart[]): string[] {
+  if (held.length === 0) return [];
+  return [
+    ...held.map((h) => `Architect '${printable(h.agent)}' not started: ${h.words}.`),
+    'Tower keeps them waiting while it runs; after a Tower restart, run `afx workspace start` again.',
+  ];
 }
 
 /**
@@ -88,6 +101,9 @@ export async function start(options: StartOptions = {}, deps: StartDeps = {}): P
     logger.warn(`This workspace is a ${printable(formatCopyNotice(result.copyOf))}. `
       + 'Its cron tasks are held. When it should be the live one, run `afx workspace cutover` here.');
   }
+  // Spec 2104 (S1): architects not started because their harness reports signed out.
+  const held = result.held ?? [];
+  for (const line of heldStartLines(held)) logger.warn(line);
   // Spec 2104 (F2): the deferred trust offer. Made only here, by this command in the person's
   // terminal: Tower's own activations (reconcile, the dashboard) never reach this code.
   if (result.pendingTrustOffer && result.pendingTrustOffer.length > 0) {
@@ -107,7 +123,7 @@ export async function start(options: StartOptions = {}, deps: StartDeps = {}): P
   const workspaceUrl = client.getWorkspaceUrl(workspacePath);
 
   logger.blank();
-  logger.success('Agent Farm started!');
+  logger.success(held.length > 0 ? 'Workspace activated; its architects start once signed in.' : 'Agent Farm started!');
   logger.kv('Overview', workspaceUrl);
 
   // Open browser only if Tower wasn't already running (user already has it open)

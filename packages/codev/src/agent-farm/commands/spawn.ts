@@ -18,6 +18,8 @@ import { resolve, basename } from 'node:path';
 import { existsSync, writeFileSync, readdirSync } from 'node:fs';
 import type { SpawnOptions, BuilderType, Config } from '../types.js';
 import { getConfig, ensureDirectories, getResolvedCommands, getBuilderHarness, assertBuilderHarnessNotRetired } from '../utils/index.js';
+import { builderHarnessName } from '../utils/config.js';
+import { CHECKED_HARNESSES, checkHarness, signInCommand, type CheckedHarness, type HarnessCheck } from '../../lib/harness-checks.js';
 import type { HarnessProvider } from '../utils/harness.js';
 import { logger, fatal } from '../utils/logger.js';
 import { run } from '../utils/shell.js';
@@ -988,6 +990,31 @@ async function spawnPir(options: SpawnOptions, config: Config): Promise<void> {
 // Main entry point
 // =============================================================================
 
+/** One harness's check, as `checkHarness` runs it (a seam for tests). */
+export type BuilderHarnessCheck = (name: CheckedHarness, opts: { root: string; env: NodeJS.ProcessEnv }) => Promise<HarnessCheck>;
+
+/**
+ * Spec 2104 S3 (#2102): why `afx spawn` refuses, when the builder harness's check reports signed
+ * out (a builder started signed out stops at the harness's sign-in screen), naming the sign-in
+ * command; null when it may spawn. A harness Codev does not check, and one whose sign-in its check
+ * cannot read (OpenCode, a check that failed), spawns as before: only signed out refuses.
+ */
+export async function builderSignInRefusal(workspaceRoot: string, check: BuilderHarnessCheck = checkHarness): Promise<string | null> {
+  const name = builderHarnessName(workspaceRoot);
+  if (!(CHECKED_HARNESSES as readonly string[]).includes(name)) return null;
+  let result: HarnessCheck;
+  try {
+    result = await check(name as CheckedHarness, { root: workspaceRoot, env: process.env });
+  } catch (err) {
+    logger.debug(`[spawn preflight] the ${name} sign-in check failed (${(err as Error).message}); spawning as before`);
+    return null;
+  }
+  if (result.signedIn !== false) return null;
+  const command = signInCommand(name);
+  return `The builder harness ${name} is signed out on this machine, so a builder would stop at its sign-in screen. `
+    + `${command === null ? `Sign ${name} in` : `Run \`${command}\``}, then spawn again.`;
+}
+
 /**
  * Spawn a new builder
  */
@@ -1046,6 +1073,11 @@ export async function spawn(options: SpawnOptions): Promise<void> {
   // unknown-harness name still surfaces at its existing resolution call site, so
   // behavior is unchanged for every supported harness and every mode.
   assertBuilderHarnessNotRetired(config.workspaceRoot);
+
+  // Spec 2104 S3 (#2102): refuse, before any worktree or row exists, when the builder harness
+  // reports signed out.
+  const signInRefusal = await builderSignInRefusal(config.workspaceRoot);
+  if (signInRefusal) fatal(signInRefusal);
 
   const handlers: Record<BuilderType, () => Promise<void>> = {
     spec: () => spawnSpec(options, config),

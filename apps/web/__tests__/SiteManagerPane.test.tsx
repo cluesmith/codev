@@ -32,6 +32,7 @@ function siteManager(state: SiteManagerStateName, overrides: Partial<SiteManager
     off: 'turned off in ~/.codev/config.json (siteManager.enabled: false); set it to true, or remove it, to start it with Tower',
     failed: 'its command "claude" was not found on PATH',
     stopped: 'stopped on request; `afx manager start` starts it again',
+    'not-signed-in': 'not signed in: run `claude auth login` on this machine, and Tower starts it within a minute',
   };
   return {
     state,
@@ -147,6 +148,15 @@ describe("Spec 2041 — each state's view and controls", () => {
     expect(buttonNames()).toEqual(['Start']);
   });
 
+  it('not signed in names the sign-in command, with no button: Tower starts it itself (Spec 2104 S1)', () => {
+    renderPane(siteManager('not-signed-in'));
+    expect(screen.getByRole('status').textContent).toBe(
+      'Not started (claude): not signed in: run `claude auth login` on this machine, and Tower starts it within a minute.',
+    );
+    expect(screen.queryByTestId('terminal')).toBeNull();
+    expect(buttonNames()).toEqual([]);
+  });
+
   it('off says so and how to turn it on, with Start for this session', () => {
     renderPane(siteManager('off'));
     expect(screen.getByRole('status').textContent).toBe(
@@ -175,6 +185,7 @@ describe("Spec 2041 — each state's view and controls", () => {
       starting: null,
       running: null,
       'not-ready': null,
+      'not-signed-in': null,
       stopped: 'Start',
       off: 'Start for this session',
       failed: 'Start',

@@ -63,6 +63,12 @@ export async function workspaceAddArchitect(
     process.exit(1);
   }
 
+  // Spec 2104 (S1): not started because its harness reports signed out; Tower starts it later.
+  if (result.held) {
+    logger.warn(`Architect '${result.name}' not started: ${result.held.words}.`);
+    logger.info('Tower keeps it waiting while it runs; after a Tower restart, add it again.');
+    return;
+  }
   logger.success(`Started architect '${result.name}' (terminal ${result.terminalId}).`);
   // Issue #2083: Tower cannot identify this architect's app, so its mail will be held.
   if (result.mailNotice) logger.warn(result.mailNotice);

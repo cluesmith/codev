@@ -45,6 +45,9 @@ export function siteManagerHoldNote(state: SiteManagerState): string | null {
   switch (state.state) {
     case 'not-ready':
       return `The Site Manager is not ready${why}. Messages to it are delivered once it reaches its ready prompt.`;
+    case 'not-signed-in':
+      // Spec 2104 S1: its reason names the sign-in command.
+      return `The Site Manager has not started${why}. Messages to it are delivered once it has started and reached its ready prompt.`;
     case 'starting':
       return 'The Site Manager is starting. Messages to it are delivered once it reaches its ready prompt.';
     case 'stopped':

@@ -51,6 +51,9 @@ import {
   DEFAULT_ARCHITECT_NAME,
 } from '../utils/architect-name.js';
 import { RetiredHarnessError } from '../utils/harness.js';
+import { architectHarnessName } from '../utils/config.js';
+import type { HeldStart } from '@cluesmith/codev-types';
+import { architectKey, signInGate, workspaceArchitectsKey } from './sign-in-gate.js';
 import { warnIfMailWillBeHeld } from './agent-profile.js';
 import { setArchitect, setArchitectByName, getArchitects, getArchitectByName } from '../state.js';
 import { workspaceKey } from '../utils/workspace-path.js';
@@ -499,6 +502,51 @@ function builderWorktreeRefusal(workspacePath: string): string | null {
 }
 
 /**
+ * Spec 2104 S1 (#2102): the harness the workspace's architects run on, for the sign-in gate; null
+ * (logged) when it cannot be resolved, which starts them as before.
+ */
+function architectHarnessForGate(workspacePath: string): string | null {
+  try {
+    return architectHarnessName(workspacePath);
+  } catch (err) {
+    _deps?.log('WARN', `Could not resolve the architect harness of ${workspacePath} for the sign-in check (${(err as Error).message}); starting as before`);
+    return null;
+  }
+}
+
+/**
+ * Spec 2104 S1 (#2102): hold the workspace's architects (`main` and its persisted siblings) back
+ * while their harness reports signed out; the gate runs this launch again once it signs in. Null
+ * when they may start, which also forgets an earlier hold of them.
+ */
+async function holdArchitectsForSignIn(workspacePath: string, resolvedPath: string): Promise<HeldStart[] | null> {
+  const gate = signInGate();
+  if (!gate) return null;
+  const harness = architectHarnessForGate(workspacePath);
+  const key = workspaceArchitectsKey(resolvedPath);
+  if (harness === null || (await gate.mayStart(harness, `the architects of ${workspacePath}`)) !== 'no') {
+    gate.release(key);
+    return null;
+  }
+  const agents = [DEFAULT_ARCHITECT_NAME];
+  try {
+    for (const a of getArchitects(resolvedPath)) if (a.name !== DEFAULT_ARCHITECT_NAME) agents.push(a.name);
+  } catch (err) {
+    _deps?.log('WARN', `Could not read the sibling architects of ${resolvedPath} to list them as held (${(err as Error).message}); they start with main`);
+  }
+  return gate.holdBack({
+    key,
+    harness,
+    agents,
+    workspacePath: resolvedPath,
+    start: async () => {
+      const result = await launchInstance(workspacePath);
+      if (!result.success) _deps?.log('ERROR', `Starting the held architects of ${workspacePath} failed: ${result.error}`);
+    },
+  });
+}
+
+/**
  * Launch a new agent-farm instance.
  * Phase 4 (Spec 0090): Tower manages terminals directly, no dashboard-server.
  * Auto-adopts non-codev directories and creates architect terminal.
@@ -512,6 +560,8 @@ export async function launchInstance(workspacePath: string): Promise<{
   workspacePath?: string;
   /** Issue #2083: one line per architect started whose mail will be held `no-profile`. */
   mailNotices?: string[];
+  /** Spec 2104 S1: one line per architect held back because its harness reports signed out. */
+  held?: HeldStart[];
 }> {
   if (!_deps) return { success: false, error: 'Tower is still starting up. Try again shortly.' };
 
@@ -580,7 +630,12 @@ export async function launchInstance(workspacePath: string): Promise<{
     // entirely. Gating on `main` specifically guarantees main is always
     // created/present after launchInstance returns success.
     const mailNotices: string[] = [];
+    const held: HeldStart[] = [];
     if (!entry.architects.has('main')) {
+      // Spec 2104 S1 (#2102): not started while their harness reports signed out.
+      const heldArchitects = await holdArchitectsForSignIn(workspacePath, resolvedPath);
+      if (heldArchitects) return { success: true, adopted, workspacePath: resolvedPath, held: heldArchitects };
+
       const manager = _deps.getTerminalManager();
 
       // Read architect command: env var override (for CI/testing), unified config, or default
@@ -919,6 +974,8 @@ export async function launchInstance(workspacePath: string): Promise<{
         const res = await addArchitect(workspacePath, a.name);
         if (!res.success) {
           _deps.log('WARN', `Failed to re-spawn persisted sibling architect '${a.name}': ${res.error}`);
+        } else if (res.held) {
+          held.push(res.held);
         } else if (res.mailNotice) {
           mailNotices.push(res.mailNotice);
         }
@@ -927,7 +984,13 @@ export async function launchInstance(workspacePath: string): Promise<{
       _deps.log('WARN', `Sibling reconciliation failed: ${(siblingErr as Error).message}`);
     }
 
-    return { success: true, adopted, workspacePath: resolvedPath, ...(mailNotices.length > 0 ? { mailNotices } : {}) };
+    return {
+      success: true,
+      adopted,
+      workspacePath: resolvedPath,
+      ...(mailNotices.length > 0 ? { mailNotices } : {}),
+      ...(held.length > 0 ? { held } : {}),
+    };
   } catch (err) {
     return { success: false, error: `Failed to launch: ${(err as Error).message}` };
   }
@@ -975,6 +1038,10 @@ export async function stopInstance(workspacePath: string): Promise<{ success: bo
 
   // Get workspace terminals
   const entry = _deps.workspaceTerminals.get(resolvedPath) || _deps.workspaceTerminals.get(workspacePath);
+
+  // Spec 2104 S1: a stopped workspace's architects are no longer waiting to start on sign-in.
+  const releasedHolds = signInGate()?.releaseWorkspace(resolvedPath) ?? 0;
+  if (releasedHolds > 0) _deps.log('INFO', `Stopping ${resolvedPath}: forgot ${releasedHolds} start(s) held for sign-in`);
 
   // Spec 786 Phase 3: mark the workspace as "intentionally stopping" so the
   // architect exit handlers triggered by the upcoming kills know NOT to delete
@@ -1079,6 +1146,11 @@ export interface AddArchitectResult {
   error?: string;
   /** Issue #2083: set when this architect's mail will be held `no-profile`, to show who started it. */
   mailNotice?: string;
+  /**
+   * Spec 2104 S1: set when the architect was not started because its harness reports signed out
+   * (`success` is true, with no terminal); Tower starts it within a minute of the sign-in.
+   */
+  held?: HeldStart;
 }
 
 /**
@@ -1109,12 +1181,23 @@ export async function addArchitect(
   }
 
   const entry = _deps.workspaceTerminals.get(resolvedPath) || _deps.workspaceTerminals.get(workspacePath);
+  const gate = signInGate();
   if (!entry || entry.architects.size === 0) {
+    // Spec 2104 S1: its architects are held for sign-in, which is the reason to give.
+    const heldMain = gate?.heldStarts(resolvedPath).find((h) => h.agent === DEFAULT_ARCHITECT_NAME);
+    if (heldMain) {
+      return {
+        success: false,
+        error: `Workspace '${workspacePath}' has not started its architects: ${heldMain.words}. Add the architect once it is running.`,
+      };
+    }
     return {
       success: false,
       error: `Workspace '${workspacePath}' is not running. Start it with 'afx workspace start' first.`,
     };
   }
+  // Spec 2104 S1: an architect held for sign-in is taken, as one that is running.
+  const heldNames = gate?.heldAgents(resolvedPath) ?? new Set<string>();
 
   // Pick the architect's name: explicit or auto-numbered.
   // Spec 755: distinguish "no name supplied" (undefined, auto-number) from
@@ -1139,9 +1222,37 @@ export async function addArchitect(
         error: `Architect '${trimmed}' is already registered in this workspace.`,
       };
     }
+    if (heldNames.has(trimmed)) {
+      return {
+        success: false,
+        error: `Architect '${trimmed}' is already registered in this workspace, and waits for its harness to sign in.`,
+      };
+    }
     name = trimmed;
   } else {
-    name = autoNumberArchitectName(entry.architects.keys());
+    name = autoNumberArchitectName([...entry.architects.keys(), ...heldNames]);
+  }
+
+  // Spec 2104 S1 (#2102): not started while its harness reports signed out; the gate adds it
+  // once it signs in.
+  if (gate) {
+    const key = architectKey(resolvedPath, name);
+    const harness = architectHarnessForGate(workspacePath);
+    if (harness !== null && (await gate.mayStart(harness, `architect '${name}' of ${workspacePath}`)) === 'no') {
+      const chosen = name;
+      const [held] = gate.holdBack({
+        key,
+        harness,
+        agents: [chosen],
+        workspacePath: resolvedPath,
+        start: async () => {
+          const result = await addArchitect(workspacePath, chosen);
+          if (!result.success) _deps?.log('ERROR', `Starting held architect '${chosen}' of ${workspacePath} failed: ${result.error}`);
+        },
+      });
+      return { success: true, name, held };
+    }
+    gate.release(key);
   }
 
   // Resolve architect command (mirrors launchInstance — env var, config, default).
@@ -1443,7 +1554,14 @@ export async function removeArchitect(
   }
 
   const entry = _deps.workspaceTerminals.get(resolvedPath) || _deps.workspaceTerminals.get(workspacePath);
+  // Spec 2104 S1: an architect held back for sign-in (added while signed out, or its crash
+  // relaunch held) loses that start here. One that never started has nothing else to remove.
+  const releasedHeld = signInGate()?.release(architectKey(resolvedPath, name)) ?? false;
+  if (releasedHeld) {
+    _deps.log('INFO', `Architect '${name}' of ${workspacePath}: its start, held for sign-in, is cancelled by its removal`);
+  }
   if (!entry || entry.architects.size === 0) {
+    if (releasedHeld) return { success: true };
     return {
       success: false,
       error: `Workspace '${workspacePath}' is not running. Start it with 'afx workspace start' first.`,
@@ -1507,6 +1625,7 @@ export async function removeArchitect(
       _deps.log('INFO', `Purged stale architect state for '${name}' from workspace ${workspacePath} (no live terminal; registration=${hasStaleRow}, terminal rows=${staleTerminalIds.length}, zombie shellpers=${zombiePids.length})`);
       return { success: true };
     }
+    if (releasedHeld) return { success: true };
     return { success: false, error: `Architect '${name}' not found in workspace '${workspacePath}'.` };
   }
 

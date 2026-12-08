@@ -74,6 +74,8 @@ import {
 } from './tower-terminals.js';
 import type { DbTerminalSession } from './tower-types.js';
 import { setSiteManagerPresence } from './site-manager-presence.js';
+import { SITE_MANAGER_KEY, signInGate } from './sign-in-gate.js';
+import { notSignedInWords } from '../../lib/harness-checks.js';
 
 // ============================================================================
 // Names and switches
@@ -1076,6 +1078,24 @@ async function startOnce(startedByPerson: boolean): Promise<boolean> {
       setState('failed', { harness, reason: `its command "${command}" was not found on PATH; install the ${harness} harness, or set shell.siteManager in ~/.codev/config.json` });
       return false;
     }
+    // Spec 2104 S1 (#2102): not started while its harness reports signed out. The gate starts it
+    // once the harness signs in, as this start would have (a person's start keeps overriding
+    // `siteManager.enabled: false`).
+    const gate = signInGate();
+    if (gate) {
+      if ((await gate.mayStart(harness, 'the Site Manager')) === 'no') {
+        gate.holdBack({
+          key: SITE_MANAGER_KEY,
+          harness,
+          agents: [SITE_MANAGER_ADDRESS],
+          workspacePath: null,
+          start: () => serialise(async () => { await startOnce(startedByPerson); }),
+        });
+        setState('not-signed-in', { harness, reason: notSignedInWords(harness) });
+        return false;
+      }
+      gate.release(SITE_MANAGER_KEY);
+    }
     await spawnSiteManager(deps, settings.shell);
     return true;
   } catch (err) {
@@ -1092,6 +1112,11 @@ async function startOnce(startedByPerson: boolean): Promise<boolean> {
 async function stopOnce(): Promise<boolean> {
   const deps = _deps;
   const live = dropLive();
+  // Spec 2104 S1: a start held for sign-in is a start a stop cancels.
+  if (deps && !live && signInGate()?.release(SITE_MANAGER_KEY)) {
+    setState('stopped', { harness: _status.harness, reason: 'stopped on request before it could start; `afx manager start` starts it again' });
+    return true;
+  }
   if (!deps || !live) return false;
   deps.log('INFO', `Stopping the Site Manager (terminal ${live.terminalId})`);
   try {

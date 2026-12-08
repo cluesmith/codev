@@ -68,7 +68,9 @@ import { handleRequest, deliverCronMessage, dropSharedBuilds } from './tower-rou
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
 import { shutdownDelayedSends } from './delayed-send.js';
 import { initSiteManager, shutdownSiteManager, adoptSiteManagerSessions, startSiteManager } from './site-manager.js';
-import { startHarnessRefresher, stopHarnessRefresher } from './site-status.js';
+import { harnessSnapshot, refreshTowerHarness, startHarnessRefresher, stopHarnessRefresher } from './site-status.js';
+import { initSignInGate, restartSignInScreens, shutdownSignInGate } from './sign-in-gate.js';
+import { signInScreenCandidates } from './sign-in-screens.js';
 import { startLoadHistory, stopLoadHistory } from './load-history.js';
 import { startOwnerInputRecorder, stopOwnerInputRecorder } from './owner-time.js';
 import { machineUnsentKeeping, startTimeReporter, stopTimeReporter } from './time-report.js';
@@ -233,6 +235,8 @@ async function gracefulShutdown(signal: string): Promise<void> {
   clearInterval(sseHeartbeatInterval);
   // Spec 2041: the harness checks' refresh timer.
   stopHarnessRefresher();
+  // Spec 2104 S2: the sign-in gate's re-check timer; held starts are not kept across a restart.
+  shutdownSignInGate();
   // Spec 2093: the load sampler's timer, and the session-token reader's.
   stopLoadHistory();
   stopSessionTokens();
@@ -656,6 +660,17 @@ async function bootSequence(): Promise<void> {
     log('ERROR', `Shellper session ${sessionId}: ${err.message}`);
   });
 
+  // Spec 2104 S1 (#2102): the relaunch of a crashed agent is held back until its harness signs
+  // in. The terminal stays (no restart-wait teardown) and says why.
+  shellperManager.on('session-relaunch-held', (sessionId: string, reason: string) => {
+    const ptySession = getTerminalManager().findByShellperSessionId(sessionId);
+    if (!ptySession) {
+      log('WARN', `Shellper session ${sessionId}'s relaunch is held back but no matching terminal session was found to keep`);
+      return;
+    }
+    ptySession.holdRelaunch(reason);
+  });
+
   // #1264: SessionManager stopped respawning a session for a reason the user
   // needs to see. Put it in the terminal itself, not just the Tower log — the
   // person affected is watching a pane that just went quiet, and has no reason
@@ -923,6 +938,16 @@ async function bootSequence(): Promise<void> {
     deleteWorkspaceTerminalSessions,
     deleteFileTabsForWorkspace,
     getTerminalsForWorkspace,
+  });
+
+  // Spec 2104 S1–S2 (#2102): the sign-in gate, which every start of the Site Manager or an
+  // architect asks first. Before boot completes, so no start can run without it.
+  const signInShellperManager = shellperManager;
+  initSignInGate({
+    snapshot: harnessSnapshot,
+    refreshHarness: refreshTowerHarness,
+    restartSignInScreens: (harness) => restartSignInScreens(harness, signInScreenCandidates(getTerminalManager(), signInShellperManager), log),
+    log,
   });
 
   // Spec 399: Initialize cron scheduler after instances are ready.

@@ -30,10 +30,10 @@ export function isLiveState(state: SiteManagerStateName): boolean {
 /**
  * One line for a person: the state, then its harness and, for a live harness whose screen
  * Tower cannot read, that its readiness is not known. `running (claude)`,
- * `running (opencode; readiness not known)`, `not ready (claude)`, `off`.
+ * `running (opencode; readiness not known)`, `not ready (claude)`, `not signed in (claude)`, `off`.
  */
 export function describeSiteManagerState(sm: SiteManagerState): string {
-  const name = sm.state === 'not-ready' ? 'not ready' : sm.state;
+  const name = sm.state === 'not-ready' ? 'not ready' : sm.state === 'not-signed-in' ? 'not signed in' : sm.state;
   const notes: string[] = [];
   if (sm.harness) notes.push(sm.harness);
   if (isLiveState(sm.state) && !sm.readinessKnown) notes.push('readiness not known');
@@ -45,7 +45,7 @@ function colouredState(sm: SiteManagerState): string {
   const text = describeSiteManagerState(sm);
   if (sm.state === 'running') return chalk.green(text);
   if (sm.state === 'failed') return chalk.red(text);
-  if (sm.state === 'not-ready' || sm.state === 'starting') return chalk.yellow(text);
+  if (sm.state === 'not-ready' || sm.state === 'not-signed-in' || sm.state === 'starting') return chalk.yellow(text);
   return chalk.gray(text);
 }
 

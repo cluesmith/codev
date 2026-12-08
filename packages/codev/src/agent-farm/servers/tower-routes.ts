@@ -229,6 +229,7 @@ import {
   updateTerminalLabel,
 } from './tower-terminals.js';
 import { getSiteManagerStatus, isSiteManagerTerminal, siteManagerAction } from './site-manager.js';
+import { signInGate } from './sign-in-gate.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1112,6 +1113,8 @@ async function handleAddArchitect(
       name: result.name,
       terminalId: result.terminalId,
       ...(result.mailNotice ? { mailNotice: result.mailNotice } : {}),
+      // Spec 2104 (S1): not started because its harness reports signed out.
+      ...(result.held ? { held: result.held } : {}),
     }));
   } else {
     // Distinguish "workspace not active" (404) from validation errors (400).
@@ -1339,6 +1342,8 @@ async function handleWorkspaceAction(
         terminals: instance.terminals,
         // Spec 2104 (C1): `afx status` labels a copy until it is cut over.
         copyOf: workspaceCopyOf(instance.workspacePath),
+        // Spec 2104 (S1): architects held back because their harness reports signed out.
+        heldForSignIn: signInGate()?.heldStarts(instance.workspacePath) ?? [],
       })
     );
     return;
@@ -1366,6 +1371,8 @@ async function handleWorkspaceAction(
         // Spec 2104 (F2): a trust offer still waiting for the person. Tower only reports it;
         // `afx workspace start`, in the person's terminal, is what makes the offer.
         pendingTrustOffer: pendingTrustOffer(workspacePath),
+        // Spec 2104 (S1): architects held back because their harness reports signed out.
+        held: result.held ?? [],
       }));
     } else {
       res.writeHead(400, { 'Content-Type': 'application/json' });

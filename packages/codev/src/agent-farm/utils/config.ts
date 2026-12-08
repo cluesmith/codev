@@ -287,6 +287,25 @@ export function getArchitectHarness(workspaceRoot?: string): HarnessProvider {
   );
 }
 
+/**
+ * The architect harness's name, as `getArchitectHarness` resolves it: `shell.architectHarness`,
+ * else the one detected from the override-aware architect command, else claude. What the sign-in
+ * gate checks before an architect starts (Spec 2104 S1).
+ */
+export function architectHarnessName(workspaceRoot: string): string {
+  const configured = loadUserConfig(workspaceRoot)?.shell?.architectHarness;
+  return configured ?? detectHarnessFromCommand(getResolvedCommands(workspaceRoot).architect) ?? 'claude';
+}
+
+/**
+ * The builder harness's name, as `getBuilderHarness` resolves it: `shell.builderHarness`, else
+ * the one detected from the override-aware builder command, else claude (Spec 2104 S3).
+ */
+export function builderHarnessName(workspaceRoot: string): string {
+  const configured = loadUserConfig(workspaceRoot)?.shell?.builderHarness;
+  return configured ?? detectHarnessFromCommand(getResolvedCommands(workspaceRoot).builder) ?? 'claude';
+}
+
 /** The Site Manager's command and harness (Spec 2041). */
 export interface SiteManagerShell {
   /** The command line, env vars expanded. */

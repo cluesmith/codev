@@ -590,3 +590,36 @@ The F2 offer, at import and deferred to `afx workspace start`, in the CLI only.
   line, and the screen reads unrecognized (the safe direction), not misnamed.
 - Environment note: `apps/web` Terminal.* tests fail on this machine's Node 25 (`localStorage`
   undefined without `--localstorage-file`); unrelated to this change, not in porch's check.
+
+## Phase 11: sign_in_gate (#2102, S1–S3) — 2026-12-08
+
+- New `servers/sign-in-gate.ts`: `SignInGate` answers yes / no / unknown from the harness refresher
+  (a harness not checked yet is checked first; a failed check, OpenCode, or a harness Codev does
+  not check is unknown, which starts as today and logs why). Only `no` holds. Held starts live in
+  Tower memory, keyed (`site-manager`, `architects:<ws>`, `architect:<ws>:<name>`); a 30 s
+  unref'd interval re-checks each held harness (new `HarnessRefresher.refreshHarness(name)`,
+  sharing an in-flight check) and, on the first `yes`, restarts that harness's live agents the
+  render gate reads on the sign-in screen, then runs the held starts.
+- Restart = SIGKILL to the shellper session (new `servers/sign-in-screens.ts`), never a clean
+  exit, so the crash relaunch resumes the conversation (#2066) instead of #1264's fresh restart.
+  Only terminals Tower relaunches (`restartOnExit`, shellper-backed) are candidates.
+- Held paths: Site Manager start (new state `not-signed-in`, reason = words + command; a stop
+  cancels it); `afx workspace start` (held main + persisted siblings, returned as `held`);
+  `afx workspace add-architect` (held, no row written; removal cancels it); a crashed architect's
+  relaunch (`CrashRelaunch.holdBack` in the session manager; the terminal's 10 s restart wait is
+  suspended by `PtySession.holdRelaunch`, so the architect row and session id survive the wait).
+  `afx workspace stop` releases a workspace's held starts.
+- Surfaces: `afx workspace start` (per architect line + "after a Tower restart, run `afx workspace
+  start` again"), `afx status` ("Architects not started:" section; `heldForSignIn` in --json),
+  `afx manager status`, `afx site`, `GET /api/site`, the Site Manager pane. Words live once:
+  `notSignedInWords()` in harness-checks.
+- S3: `afx spawn` runs the builder harness's check before any state; signed out → fatal naming the
+  command. Unknown / thrown check → spawns as today.
+- Deviations for the review: (1) builders on a sign-in screen are not restarted (their launch
+  script relaunches them, Tower does not); (2) only the crash relaunch is gated, not #1264's
+  clean-exit fresh restart, nor the Site Manager's own crash relaunch (the plan names its start);
+  (3) `HeldStart.signInCommand` is nullable and gained `words`; (4) a held crash relaunch is lost
+  with Tower like every held start (spec: memory only).
+- Tests: `spec-2104-sign-in-gate.test.ts` (in-process, fake timers, recorded first-run fixtures
+  through Tower's own candidate builder) and `spec-2104-sign-in-tower.e2e.test.ts` (scratch Tower,
+  stub `claude` signed out then in, built `afx` surfaces, both restart cases).

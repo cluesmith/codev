@@ -64,7 +64,8 @@
 }
 
 .codev-sm-pane__status[data-state='starting'],
-.codev-sm-pane__status[data-state='not-ready'] {
+.codev-sm-pane__status[data-state='not-ready'],
+.codev-sm-pane__status[data-state='not-signed-in'] {
   color: var(--status-waiting);
 }
 

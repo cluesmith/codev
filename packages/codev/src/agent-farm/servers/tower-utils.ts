@@ -14,7 +14,9 @@ import type { ServerResponse } from 'node:http';
 import type { RateLimitEntry } from './tower-types.js';
 import crypto from 'node:crypto';
 import { loadRolePrompt, type RoleConfig } from '../utils/roles.js';
-import { getArchitectHarness } from '../utils/config.js';
+import { architectHarnessName, getArchitectHarness } from '../utils/config.js';
+import { architectKey, signInGate } from './sign-in-gate.js';
+import { notSignedInWords } from '../../lib/harness-checks.js';
 import { RetiredHarnessError, type HarnessProvider } from '../utils/harness.js';
 import { resolveLifecycleReporterInjection } from '../utils/lifecycle-reporter.js';
 import { getArchitectByName, setArchitectSessionId } from '../state.js';
@@ -675,6 +677,10 @@ export function buildArchitectFreshLaunch(opts: {
  *
  * No #1224 live-holder check, deliberately, as in `resolveArchitectRestart`: the
  * holder of this conversation was the child that just exited.
+ *
+ * Spec 2104 S1 (#2102): the relaunch is held back while the architect's harness reports
+ * signed out (the sign-in gate's last reading), and runs once it signs in. A harness name that
+ * cannot be resolved, or a reading that is not signed out, relaunches as before.
  */
 export function buildArchitectCrashRelaunch(opts: {
   workspacePath: string;
@@ -702,6 +708,24 @@ export function buildArchitectCrashRelaunch(opts: {
       log('INFO', `Resuming architect '${architectName}' session ${sessionId.slice(0, 8)}… after a failing exit in ${workspacePath}`);
       const resume = architectResumeLaunch(harness, harness.session, baseArgs, sessionId);
       return { args: resume.args, env: { ...baseEnv, ...resume.env } };
+    },
+    holdBack: () => {
+      const gate = signInGate();
+      if (!gate) return null;
+      let harnessName: string;
+      try {
+        harnessName = architectHarnessName(workspacePath);
+      } catch (err) {
+        log('WARN', `Architect '${architectName}' crash relaunch could not resolve its harness for the sign-in check (${err instanceof Error ? err.message : err}); relaunching in ${workspacePath}`);
+        return null;
+      }
+      if (gate.mayStartNow(harnessName, `architect '${architectName}' after a failing exit in ${workspacePath}`) !== 'no') return null;
+      return {
+        reason: `Not relaunched: ${notSignedInWords(harnessName)}.`,
+        hold: (relaunch) => {
+          gate.holdBack({ key: architectKey(workspacePath, architectName), harness: harnessName, agents: [architectName], workspacePath, start: relaunch });
+        },
+      };
     },
   };
 }

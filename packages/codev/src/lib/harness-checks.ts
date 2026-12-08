@@ -460,6 +460,16 @@ export function signInCommand(name: string): string | null {
   return null;
 }
 
+/**
+ * What every surface says of an agent Tower holds back because `name` reports signed out (Spec 2104
+ * S1, #2102): `not signed in`, the sign-in command, and that Tower starts it once signed in.
+ */
+export function notSignedInWords(name: string): string {
+  const command = signInCommand(name);
+  const how = command === null ? `sign ${name} in` : `run \`${command}\``;
+  return `not signed in: ${how} on this machine, and Tower starts it within a minute`;
+}
+
 /** A row's version and note, as one line for a person. */
 function rowText(result: CheckResult): string {
   return result.note ? `${result.version}: ${result.note}` : result.version;

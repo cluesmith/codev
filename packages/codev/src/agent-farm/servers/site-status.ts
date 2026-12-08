@@ -378,6 +378,7 @@ export class HarnessRefresher {
   private readonly results = new Map<SiteHarnessName, SiteHarness>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private inFlight: Promise<void> | null = null;
+  private readonly inFlightByName = new Map<SiteHarnessName, Promise<void>>();
 
   constructor(private readonly options: HarnessRefresherOptions) {
     const reason = options.disabledReason ?? NOT_CHECKED_YET;
@@ -401,11 +402,27 @@ export class HarnessRefresher {
   /** Run every check now, unless a run is already going; resolves when it ends. */
   refresh(): Promise<void> {
     if (!this.inFlight) {
-      this.inFlight = Promise.all(SITE_HARNESSES.map((name) => this.refreshOne(name)))
+      this.inFlight = Promise.all(SITE_HARNESSES.map((name) => this.refreshHarness(name)))
         .then(() => undefined)
         .finally(() => { this.inFlight = null; });
     }
     return this.inFlight;
+  }
+
+  /**
+   * Re-check one harness now (Spec 2104 S2: the sign-in gate re-checks a signed-out harness every
+   * 30 s, and awaits a harness's first check before it decides a start). A check of it already
+   * running is shared, not doubled; the 10-minute cycle is unchanged. When the checks are turned
+   * off it runs nothing and resolves at once, so the harness stays not checked.
+   */
+  refreshHarness(name: SiteHarnessName): Promise<void> {
+    if (this.options.disabledReason) return Promise.resolve();
+    let running = this.inFlightByName.get(name);
+    if (!running) {
+      running = this.refreshOne(name).finally(() => { this.inFlightByName.delete(name); });
+      this.inFlightByName.set(name, running);
+    }
+    return running;
   }
 
   private async refreshOne(name: SiteHarnessName): Promise<void> {
@@ -493,6 +510,14 @@ export function startHarnessRefresher(log?: HarnessRefresherOptions['log']): voi
 export function stopHarnessRefresher(): void {
   towerRefresher?.stop();
   towerRefresher = null;
+}
+
+/**
+ * Re-check one harness on Tower's refresher now (Spec 2104 S2); resolves at once when Tower has no
+ * refresher running, which leaves the harness not checked.
+ */
+export function refreshTowerHarness(name: SiteHarnessName): Promise<void> {
+  return towerRefresher?.refreshHarness(name) ?? Promise.resolve();
 }
 
 /** The harnesses as last checked; each "not checked yet" before the refresher's first run. */

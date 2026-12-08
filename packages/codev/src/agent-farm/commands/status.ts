@@ -24,7 +24,7 @@ import { renderRemoteMessagingLine } from './peer-status.js';
 import { renderSiteManagerUnderTower } from './manager.js';
 import { printable, readHolds, type HoldsRead } from '../lib/worktree-hold.js';
 import { comparablePath } from '../lib/builder-scaffold.js';
-import { formatCopyNotice, type SiteManagerState } from '@cluesmith/codev-types';
+import { formatCopyNotice, type HeldStart, type SiteManagerState } from '@cluesmith/codev-types';
 import chalk from 'chalk';
 
 /**
@@ -385,6 +385,9 @@ function emitStatusJson(params: {
   mailbox: { heldCount: number; escalated: boolean };
   // Spec 2041: the Site Manager's state; null when Tower is down or predates it.
   siteManager: SiteManagerState | null;
+  // Spec 2104 (S1): architects held back because their harness reports signed out; null when
+  // Tower is down or predates it.
+  heldForSignIn: HeldStart[] | null;
   visible: Builder[];
   views: Map<string, BuilderLiveView>;
   // Spec 1448: every held worktree under .builders/ (owner filters do not apply); null with
@@ -392,7 +395,7 @@ function emitStatusJson(params: {
   holds: HoldJson[] | null;
   holdsError: string | null;
 }): void {
-  const { tower, workspace, architects, overview, visible, views, ownerFilter, fleet, mailbox, siteManager, holds, holdsError } = params;
+  const { tower, workspace, architects, overview, visible, views, ownerFilter, fleet, mailbox, siteManager, heldForSignIn, holds, holdsError } = params;
 
   const payload = {
     // `running: false` covers both a Tower that is down and one that took the connection but did
@@ -406,6 +409,7 @@ function emitStatusJson(params: {
     fleet,
     mailbox,
     siteManager,
+    heldForSignIn,
     ownerFilter: ownerFilter ?? null,
     architects: architects.map((a) => ({ name: a.name ?? 'main', waiting: firstRunWaiting(overview, a.name ?? 'main') })),
     builders: visible.map((b) => ({
@@ -498,11 +502,13 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       rssKb: null,
       unregisteredShellperCount: null,
     };
+    let heldForSignIn: HeldStart[] | null = null;
     if (towerRunning) {
       const ws = await client.getWorkspaceStatus(workspacePath);
       if (ws) {
         workspaceName = ws.name;
         workspaceActive = ws.active;
+        heldForSignIn = ws.heldForSignIn ?? null;
       }
       const health = await client.getHealth();
       if (health) {
@@ -523,6 +529,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       fleet,
       mailbox: mailboxSummary,
       siteManager,
+      heldForSignIn,
       holds: holdsJson(holds, builders),
       holdsError: holds.ok ? null : holds.reason,
     });
@@ -607,6 +614,16 @@ export async function status(options: StatusOptions = {}): Promise<void> {
             const typeColor = term.type === 'dev' ? chalk.green : chalk.gray;
             logger.info(`  ${typeColor(term.type)} - ${term.label} (${term.active ? 'active' : 'stopped'})`);
           }
+        }
+      }
+
+      // Spec 2104 (S1): architects Tower holds back because their harness reports signed out.
+      const heldArchitects = workspaceStatus.heldForSignIn ?? [];
+      if (heldArchitects.length > 0) {
+        logger.blank();
+        logger.info('Architects not started:');
+        for (const held of heldArchitects) {
+          logger.info(`  ${chalk.cyan(printable(held.agent))}  ${chalk.yellow(held.words)}`);
         }
       }
 

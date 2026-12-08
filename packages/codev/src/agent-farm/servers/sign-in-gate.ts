@@ -1,0 +1,297 @@
+/**
+ * The sign-in gate (Spec 2104 S1–S2, #2102).
+ *
+ * A machine whose harness is signed out used to start every agent into the harness's sign-in
+ * screen, and the agent stayed there after the person signed in. Tower now asks this gate before it
+ * starts the Site Manager or an architect (`afx workspace start`, `afx workspace add-architect`, a
+ * crash relaunch). Only a harness check that reports **signed out** holds a start back. Signed in
+ * starts it; so does **unknown** (OpenCode, a check that failed or could not run), as before, with
+ * the reason logged.
+ *
+ * A held start is kept in Tower's memory. While any is held, the gate re-checks its harness every
+ * 30 s on a timer of its own (the refresher's 10-minute cycle is unchanged). When the check reports
+ * signed in, the gate runs every start held for that harness, and restarts each live agent of that
+ * harness whose screen the render gate identifies as the harness's sign-in screen: an agent started
+ * while the check could not tell, now waiting there.
+ *
+ * Held starts are not persisted. After a Tower restart the Site Manager goes through the gate again
+ * at boot, and a workspace whose architects were held waits for `afx workspace start`.
+ */
+
+import type { HeldStart, SiteHarness, SiteHarnessName } from '@cluesmith/codev-types';
+import type { FirstRunScreen } from '@cluesmith/codev-sdk/hold-verdict';
+import { notSignedInWords, signInCommand } from '../../lib/harness-checks.js';
+
+/** How often a harness that holds starts back is checked again (S2: started within 60 s of the sign-in). */
+export const SIGN_IN_RECHECK_MS = 30_000;
+
+/**
+ * Whether a start may go ahead: `yes` (signed in), `no` (signed out: hold it back) or `unknown`
+ * (starts as before).
+ */
+export type StartAnswer = 'yes' | 'no' | 'unknown';
+
+/** A harness's reading, as the gate answers from it. */
+export interface SignInReading {
+  answer: StartAnswer;
+  /** Why the answer is `unknown`; null otherwise. */
+  reason: string | null;
+}
+
+/** A start held back for sign-in. */
+export interface HeldBackStart {
+  /** One per held start: holding a second start under a key replaces the first. */
+  key: string;
+  harness: string;
+  /** The agents the start starts, by the names the surfaces show: `main`, a sibling, `manager`. */
+  agents: string[];
+  /** The workspace the agents belong to (its key), or null for the Site Manager. */
+  workspacePath: string | null;
+  /** Starts them. Run once, when the harness's check reports signed in. */
+  start: () => unknown;
+}
+
+/** An agent's terminal, as the restart of sign-in screens sees it. */
+export interface SignInScreenCandidate {
+  /** For the log. */
+  label: string;
+  /** The render gate's app id for its screen (`GateProfile.app`); null when it has no profile. */
+  app: string | null;
+  /** Whether Tower relaunches its harness when it exits (architects and the Site Manager). */
+  relaunches: boolean;
+  /** The first-run screen the render gate identifies on it now, or null. */
+  screen: () => Promise<FirstRunScreen | null>;
+  /** End its harness, so Tower relaunches it; false when it could not be signalled. */
+  restart: () => boolean;
+}
+
+export type GateLog = (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
+
+export interface SignInGateDeps {
+  /** The harnesses as last checked (the refresher's snapshot). */
+  snapshot: () => SiteHarness[];
+  /** Re-check one harness now; never rejects. */
+  refreshHarness: (name: SiteHarnessName) => Promise<void>;
+  /** Restart every live agent of `harness` on its sign-in screen; resolves to how many were restarted. */
+  restartSignInScreens: (harness: string) => Promise<number>;
+  log: GateLog;
+  intervalMs?: number;
+}
+
+const SITE_HARNESS_NAMES: ReadonlySet<string> = new Set<SiteHarnessName>(['claude', 'codex', 'gemini', 'opencode']);
+
+function isSiteHarness(name: string): name is SiteHarnessName {
+  return SITE_HARNESS_NAMES.has(name);
+}
+
+function message(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** One line per agent of a held start, for the surfaces. */
+function heldStartsOf(start: HeldBackStart): HeldStart[] {
+  const command = signInCommand(start.harness);
+  const words = notSignedInWords(start.harness);
+  return start.agents.map((agent) => ({ agent, harness: start.harness, signInCommand: command, words }));
+}
+
+export class SignInGate {
+  private readonly held = new Map<string, HeldBackStart>();
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private pass: Promise<void> | null = null;
+
+  constructor(private readonly deps: SignInGateDeps) {}
+
+  /**
+   * The harness's reading as last checked: `no` only when its last check reported signed out;
+   * `unknown` for a harness Codev does not check, one not checked yet, one whose sign-in its check
+   * could not read, and one whose last check failed.
+   */
+  reading(harness: string): SignInReading {
+    const entry = isSiteHarness(harness) ? this.deps.snapshot().find((h) => h.name === harness) : undefined;
+    if (!entry) return { answer: 'unknown', reason: `Codev does not check whether ${harness} is signed in` };
+    if (entry.error !== null) return { answer: 'unknown', reason: `its last check failed: ${entry.error}` };
+    if (entry.signedIn === true) return { answer: 'yes', reason: null };
+    if (entry.signedIn === false) return { answer: 'no', reason: null };
+    return { answer: 'unknown', reason: entry.reason ?? 'its check did not say' };
+  }
+
+  /**
+   * Whether `who` (for the log) may start on `harness` now. A harness Tower has not checked yet is
+   * checked first, and the answer awaits that check. An unknown answer is logged with its reason.
+   */
+  async mayStart(harness: string, who: string): Promise<StartAnswer> {
+    if (isSiteHarness(harness) && this.deps.snapshot().find((h) => h.name === harness)?.checkedAt === null) {
+      await this.deps.refreshHarness(harness);
+    }
+    return this.answer(harness, who);
+  }
+
+  /** As `mayStart`, from the last reading only, for a caller that cannot wait (a crash relaunch). */
+  mayStartNow(harness: string, who: string): StartAnswer {
+    return this.answer(harness, who);
+  }
+
+  private answer(harness: string, who: string): StartAnswer {
+    const { answer, reason } = this.reading(harness);
+    if (answer === 'unknown') this.deps.log('INFO', `Starting ${who}: whether ${harness} is signed in is not known (${reason})`);
+    return answer;
+  }
+
+  /** Hold `start` back until its harness signs in; returns a line per agent for the surfaces. */
+  holdBack(start: HeldBackStart): HeldStart[] {
+    this.held.set(start.key, start);
+    const command = signInCommand(start.harness);
+    this.deps.log('WARN',
+      `Not starting ${start.agents.join(', ')}${start.workspacePath ? ` of ${start.workspacePath}` : ''}: ${start.harness} reports signed out; `
+      + `it starts within a minute of ${command ? `\`${command}\`` : 'its sign-in'} on this machine`);
+    if (!this.timer) {
+      this.timer = setInterval(() => { void this.recheck(); }, this.deps.intervalMs ?? SIGN_IN_RECHECK_MS);
+      this.timer.unref?.();
+    }
+    return heldStartsOf(start);
+  }
+
+  /** Forget a held start without running it (its agent was started, stopped or removed); whether one was held. */
+  release(key: string): boolean {
+    const had = this.held.delete(key);
+    if (this.held.size === 0) this.disarm();
+    return had;
+  }
+
+  /** Forget every start held for `workspacePath` (`afx workspace stop`); how many were held. */
+  releaseWorkspace(workspacePath: string): number {
+    let released = 0;
+    for (const [key, start] of this.held) {
+      if (start.workspacePath === workspacePath && this.held.delete(key)) released++;
+    }
+    if (this.held.size === 0) this.disarm();
+    return released;
+  }
+
+  isHeld(key: string): boolean {
+    return this.held.has(key);
+  }
+
+  /** The held agents: of one workspace, of the Site Manager (`null`), or all (omitted). */
+  heldStarts(workspacePath?: string | null): HeldStart[] {
+    const starts = [...this.held.values()].filter((s) => workspacePath === undefined || s.workspacePath === workspacePath);
+    return starts.flatMap(heldStartsOf);
+  }
+
+  /** The agent names held for `workspacePath`. */
+  heldAgents(workspacePath: string): Set<string> {
+    return new Set(this.heldStarts(workspacePath).map((h) => h.agent));
+  }
+
+  /**
+   * One re-check pass: each harness with held starts is checked again, and when it reports signed
+   * in its held starts run (in the order they were held) and its agents on the sign-in screen are
+   * restarted. A pass already running is shared. Runs on the gate's timer; exposed for tests.
+   */
+  recheck(): Promise<void> {
+    if (!this.pass) {
+      this.pass = this.runPass().finally(() => { this.pass = null; });
+    }
+    return this.pass;
+  }
+
+  private async runPass(): Promise<void> {
+    const harnesses = [...new Set([...this.held.values()].map((s) => s.harness))];
+    for (const harness of harnesses) {
+      if (isSiteHarness(harness)) await this.deps.refreshHarness(harness);
+      if (this.reading(harness).answer !== 'yes') continue;
+      const due = [...this.held.values()].filter((s) => s.harness === harness);
+      for (const start of due) this.held.delete(start.key);
+      // The agents already running on the sign-in screen first: a held start about to run has no
+      // screen of its own yet, and must not be read by an old one.
+      try {
+        const restarted = await this.deps.restartSignInScreens(harness);
+        if (restarted > 0) this.deps.log('INFO', `${harness} is signed in: restarted ${restarted} agent(s) waiting on its sign-in screen`);
+      } catch (err) {
+        this.deps.log('WARN', `Could not restart the agents on ${harness}'s sign-in screen: ${message(err)}`);
+      }
+      const agents = due.flatMap((s) => s.agents.map((a) => (s.workspacePath ? `${a} (${s.workspacePath})` : a)));
+      this.deps.log('INFO', `${harness} is signed in: starting ${agents.join(', ')}`);
+      for (const start of due) {
+        try {
+          await start.start();
+        } catch (err) {
+          this.deps.log('ERROR', `Starting ${start.agents.join(', ')} after ${harness} signed in failed: ${message(err)}`);
+        }
+      }
+    }
+    if (this.held.size === 0) this.disarm();
+  }
+
+  private disarm(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /** Forget every held start and stop the timer (Tower's shutdown). */
+  stop(): void {
+    this.held.clear();
+    this.disarm();
+  }
+}
+
+/**
+ * Restart each candidate that runs `harness`, is relaunched by Tower and shows the harness's
+ * sign-in screen; resolves to how many were restarted. A builder is not relaunched by Tower (its
+ * own launch script is), so it is left as it is: its screen reads `waiting for you to sign in`.
+ */
+export async function restartSignInScreens(harness: string, candidates: readonly SignInScreenCandidate[], log: GateLog): Promise<number> {
+  let restarted = 0;
+  for (const candidate of candidates) {
+    if (candidate.app !== harness || !candidate.relaunches) continue;
+    let screen: FirstRunScreen | null;
+    try {
+      screen = await candidate.screen();
+    } catch (err) {
+      log('WARN', `Could not read the screen of ${candidate.label}: ${message(err)}`);
+      continue;
+    }
+    if (screen !== 'sign-in') continue;
+    if (candidate.restart()) {
+      restarted++;
+      log('INFO', `Restarting ${candidate.label}: it was on ${harness}'s sign-in screen, and ${harness} is now signed in`);
+    } else {
+      log('WARN', `Could not restart ${candidate.label} on ${harness}'s sign-in screen: its harness could not be signalled`);
+    }
+  }
+  return restarted;
+}
+
+let towerGate: SignInGate | null = null;
+
+/** Create Tower's gate (its start). */
+export function initSignInGate(deps: SignInGateDeps): SignInGate {
+  towerGate?.stop();
+  towerGate = new SignInGate(deps);
+  return towerGate;
+}
+
+/** Drop Tower's gate and its held starts (its shutdown). */
+export function shutdownSignInGate(): void {
+  towerGate?.stop();
+  towerGate = null;
+}
+
+/** Tower's gate; null before Tower creates it (a start then goes ahead as before). */
+export function signInGate(): SignInGate | null {
+  return towerGate;
+}
+
+/** The held key of a workspace's architects, held together at `afx workspace start`. */
+export function workspaceArchitectsKey(workspacePath: string): string {
+  return `architects:${workspacePath}`;
+}
+
+/** The held key of one architect (an added one, or a crash relaunch). */
+export function architectKey(workspacePath: string, name: string): string {
+  return `architect:${workspacePath}:${name}`;
+}
+
+/** The held key of the Site Manager. */
+export const SITE_MANAGER_KEY = 'site-manager';
