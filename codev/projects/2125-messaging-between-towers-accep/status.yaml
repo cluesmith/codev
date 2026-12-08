@@ -1,9 +1,33 @@
 id: '2125'
 title: messaging-between-towers-accep
 protocol: spir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: contract_roles
+    title: The coordinator role on the wire, and the shared vectors
+    status: in_progress
+  - id: grant_model
+    title: 'Grant model: subjects, capabilities, every-architect and registration binding'
+    status: pending
+  - id: coordinator_receiver
+    title: 'The coordinator at the receiving Tower: per-request check, held mail, holder record, discovery'
+    status: pending
+  - id: consent
+    title: 'Consent: afx peer coordinator, the question at connect, the reminder and the Peers panel'
+    status: pending
+  - id: reads_receiver
+    title: 'Reads at the receiving Tower: projections, bounds, capabilities and deadline, one page'
+    status: pending
+  - id: reads_asker
+    title: 'Reads from the asking Tower: strict validation and the afx site commands'
+    status: pending
+  - id: reads_pages
+    title: 'Pages: authenticated cursors at the receiving Tower, following and joining at the asking Tower'
+    status: pending
+  - id: docs_walkthrough
+    title: Docs, skills and role files in both trees, and the end-to-end walkthrough
+    status: pending
+current_plan_phase: contract_roles
 gates:
   spec-approval:
     status: approved
@@ -20,10 +44,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T19:04:47.480Z'
-updated_at: '2026-12-08T23:08:14.672Z'
+updated_at: '2026-12-08T23:09:23.625Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-08T19:44:35.329Z'
