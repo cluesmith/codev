@@ -1,7 +1,7 @@
 id: bugfix-2131
 title: terminal-output-that-arrives-w
 protocol: bugfix
-phase: investigate
+phase: fix
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T22:47:37.740Z'
-updated_at: '2026-12-08T22:47:37.741Z'
+updated_at: '2026-12-08T22:53:47.611Z'
