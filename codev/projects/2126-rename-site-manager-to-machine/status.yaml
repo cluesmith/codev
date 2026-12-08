@@ -1,7 +1,7 @@
 id: '2126'
 title: rename-site-manager-to-machine
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T19:12:29.653Z'
-updated_at: '2026-12-08T23:07:55.020Z'
+updated_at: '2026-12-08T23:08:10.813Z'
 pr_history:
   - phase: pr
     pr_number: 2130
