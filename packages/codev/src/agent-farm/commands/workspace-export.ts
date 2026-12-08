@@ -38,7 +38,7 @@ import {
   knownConversationPaths, selectConversations, type ConversationSelection, type UncarriedReason,
 } from '../lib/workspace-export/conversations.js';
 import { classifyExportRows, readRawExportRows, type ExportRowsRead, type RawExportRows } from '../lib/workspace-export/rows.js';
-import { walkWorkspace, type WalkEntry, type WalkResult } from '../lib/workspace-export/walk.js';
+import { walkWorkspace, type EnvLink, type WalkEntry, type WalkResult } from '../lib/workspace-export/walk.js';
 import { protectedMatches } from '../lib/workspace-import/protected-paths.js';
 import { isWithin } from '../lib/workspace-removal-contract.js';
 import { getRegisteredWorkspaces } from '../state.js';
@@ -348,6 +348,24 @@ function openStateReadOnly(dbPath: string): Database.Database {
 // Output
 // ============================================================================
 
+/** One `.env*` link: it travels as a link; whether its target does, and if not, that it will dangle. */
+function envLinkLine(link: EnvLink, envFiles: WalkResult['envFiles']): string {
+  const head = `.env link: ${link.path} (to ${link.linkTarget}) travels as a link`;
+  const dangles = 'so on the new machine it dangles until the target is put in place';
+  switch (link.target) {
+    case 'carried':
+      return `${head}; its target ${link.targetPath === '' ? 'is the workspace folder, which travels' : `${link.targetPath} travels too`}`;
+    case 'left-out': {
+      const envFile = envFiles.some((e) => e.path === link.targetPath && !e.included);
+      return `${head}; its target ${link.targetPath} does not travel${envFile ? ' (--include-env carries it)' : ''}, ${dangles}`;
+    }
+    case 'outside':
+      return `${head}; its target lies outside the workspace and never travels, ${dangles}`;
+    case 'missing':
+      return `${head}; its target does not exist on this machine either`;
+  }
+}
+
 function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -433,6 +451,7 @@ function formatReport(r: Report): string[] {
   for (const e of r.walk.envFiles) {
     lines.push(e.included ? `Included .env file: ${e.path}` : `Excluded .env file: ${e.path} (--include-env carries it)`);
   }
+  for (const link of r.walk.envLinks) lines.push(envLinkLine(link, r.walk.envFiles));
   for (const f of r.walk.folders) {
     lines.push(`Excluded folder: ${f.path} (${f.partial ? 'at least ' : ''}${formatBytes(f.bytes)})`);
   }

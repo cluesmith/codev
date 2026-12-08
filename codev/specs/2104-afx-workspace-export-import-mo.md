@@ -145,7 +145,10 @@ completed at spec-approval from the owner's rulings.
   file itself. Symbolic links travel as links, never followed. Sockets, FIFOs and devices are
   skipped. Every excluded credential file and `.env*` file is named by path in the output; excluded
   folders are named by path with their total size; with `--include-env` each included `.env*` file
-  is named. *(test)*
+  is named. A `.env*` symbolic link (a builder folder's `.env` is often one, to the workspace's)
+  travels as a link either way and is named with what its target does; when the target does not
+  travel, the output says the link will dangle on the new machine until the target is in place
+  *(added at the architect's request after a trial on a scratch target, 2026-12-08)*. *(test)*
 - [ ] **X3** Export **refuses**, writing nothing, when: the workspace path is, or holds, the home
   directory, the Tower state directory, `~/.claude`, `~/.codex`, `~/.config`, `~/.ssh`, or on macOS
   `~/Library` (on Windows `~/AppData`, listed for when Windows is supported); any git

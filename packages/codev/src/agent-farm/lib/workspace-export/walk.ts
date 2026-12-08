@@ -4,12 +4,14 @@
  * Everything under the workspace path travels except dependency and build folders git
  * ignores, credential files (always), `.env*` files (unless asked), `--exclude` matches, the
  * output file, and sockets, FIFOs and devices. The walk never follows a link: a symbolic link
- * travels as a link. Every exclusion a person would want to know about is reported.
+ * travels as a link. Every exclusion a person would want to know about is reported, and so is
+ * every `.env*` link, with whether its target travels (a builder folder's `.env` is often a
+ * link to the workspace's, which dangles on the copy when that file is left out).
  */
 
 import { spawnSync } from 'node:child_process';
-import { lstatSync, readFileSync, readdirSync, type Dirent, type Stats } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, type Dirent, type Stats } from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { compileIgnoreRule, type IgnoreRule } from '../../../lib/tree-snapshot.js';
 import { DEPENDENCY_FOLDER_NAMES, credentialFileRule, isEnvFile } from '../workspace-archive/exclusions.js';
 
@@ -30,12 +32,27 @@ export type WalkEntry =
 
 export type SpecialKind = 'socket' | 'FIFO' | 'block device' | 'character device';
 
+/**
+ * A `.env*` link and what its target does: `carried` travels too; `left-out` lies in the
+ * workspace but does not travel (`targetPath` names it); `outside` lies outside the workspace,
+ * which never travels; `missing` does not exist here either. Any but `carried` dangles on the copy.
+ */
+export interface EnvLink {
+  path: string;
+  linkTarget: string;
+  target: 'carried' | 'left-out' | 'outside' | 'missing';
+  /** The target's path in the workspace, for `carried` and `left-out`. */
+  targetPath: string | null;
+}
+
 export interface WalkResult {
   entries: WalkEntry[];
   /** Credential files left out, by the deny-list rule that matched; `tracked` when git tracks one. */
   credentialFiles: { path: string; rule: string; tracked: boolean }[];
   /** Every `.env*` file found: left out, or carried with `includeEnv`. */
   envFiles: { path: string; included: boolean }[];
+  /** Every `.env*` symbolic link. It travels as a link (it holds a path, not a secret). */
+  envLinks: EnvLink[];
   /** Dependency and build folders git ignores, with the bytes of the files in them. */
   folders: { path: string; bytes: number; partial: boolean }[];
   /** Paths left out by an `--exclude` pattern (the topmost match only). */
@@ -131,9 +148,10 @@ export function walkWorkspace(root: string, opts: WalkOptions): WalkResult {
   });
   const outputPath = opts.outputPath === undefined ? undefined : resolve(opts.outputPath);
   const result: WalkResult = {
-    entries: [], credentialFiles: [], envFiles: [], folders: [], patternExcluded: [], special: [],
+    entries: [], credentialFiles: [], envFiles: [], envLinks: [], folders: [], patternExcluded: [], special: [],
     outputFileSkipped: false,
   };
+  const envLinks: { relPath: string; absPath: string }[] = [];
 
   const excludedByPattern = (relPath: string, isDirectory: boolean): Pattern | undefined =>
     patterns.find((p) => (!p.rule.directoryOnly || isDirectory) && p.rule.regex.test(relPath));
@@ -188,6 +206,7 @@ export function walkWorkspace(root: string, opts: WalkOptions): WalkResult {
         visit(absPath, relPath, isRepositoryRoot(absPath) ? relPath : repository);
       } else if (st.isSymbolicLink()) {
         result.entries.push({ type: 'symlink', relPath, absPath });
+        if (isEnvFile(relPath)) envLinks.push({ relPath, absPath });
       } else if (st.isFile()) {
         const rule = credentialFileRule(relPath, () => readTextOrNull(absPath));
         if (rule !== null) {
@@ -204,6 +223,7 @@ export function walkWorkspace(root: string, opts: WalkOptions): WalkResult {
     }
   };
   visit(root, '', '');
+  result.envLinks = envLinks.map((link) => classifyEnvLink(root, link, new Set(result.entries.map((e) => e.relPath))));
 
   const credentialsByRepository = new Map<string, typeof credentialCandidates>();
   for (const c of credentialCandidates) {
@@ -218,6 +238,30 @@ export function walkWorkspace(root: string, opts: WalkOptions): WalkResult {
     path: c.path, rule: c.rule, tracked: trackedCredentials.has(c.path),
   }));
   return result;
+}
+
+/**
+ * What an `.env*` link's target does, judged by real path, so a target reached through another
+ * link inside the workspace is found where it is carried. A target that does not resolve is
+ * `missing`; one that cannot be read for another reason stops the walk, rather than guess.
+ */
+function classifyEnvLink(root: string, link: { relPath: string; absPath: string }, carried: ReadonlySet<string>): EnvLink {
+  const linkTarget = readlinkSync(link.absPath);
+  let real: string;
+  try {
+    real = realpathSync(link.absPath);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP') return { path: link.relPath, linkTarget, target: 'missing', targetPath: null };
+    throw err;
+  }
+  const rel = relative(realpathSync(root), real);
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    return { path: link.relPath, linkTarget, target: 'outside', targetPath: null };
+  }
+  const targetPath = rel.split(sep).join('/');
+  // '' is the workspace folder itself, which travels.
+  return { path: link.relPath, linkTarget, target: targetPath === '' || carried.has(targetPath) ? 'carried' : 'left-out', targetPath };
 }
 
 /** Collect dependency-folder candidates under `startRel`, entering no candidate. */

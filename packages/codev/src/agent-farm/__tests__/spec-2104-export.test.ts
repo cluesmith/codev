@@ -393,6 +393,22 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       expect(result.manifest.excluded.envFiles).toEqual([]);
     });
 
+    it("says a builder folder's .env link will dangle without --include-env, and carries both the link and its target with it", async () => {
+      seed();
+      symlinkSync(join('..', '..', '.env'), join(f.wt, '.env'));
+      const without = await run();
+      expect(without.lines).toContain(
+        '.env link: .builders/spir-7/.env (to ../../.env) travels as a link; its target .env does not travel (--include-env carries it), '
+        + 'so on the new machine it dangles until the target is put in place',
+      );
+      rmSync(f.out);
+      const withEnv = await run({ includeEnv: true });
+      expect(withEnv.lines).toContain('.env link: .builders/spir-7/.env (to ../../.env) travels as a link; its target .env travels too');
+      const entries = (await validated(f.out)).entries;
+      expect(entries.find((e) => e.name === 'workspace/.env')?.type).toBe('file');
+      expect(entries.find((e) => e.name === 'workspace/.builders/spir-7/.env')).toMatchObject({ type: 'symlink', linkname: '../../.env' });
+    });
+
     it('carries the folder with .git, the worktree and public keys; links as links; leaves out --exclude matches', async () => {
       seed();
       symlinkSync('README.md', join(f.ws, 'readme-link'));

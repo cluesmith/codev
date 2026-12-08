@@ -388,6 +388,28 @@ describe.skipIf(onWindows)('Spec 2104 workspace walk (X2)', () => {
     expect(pathsOf(withEnv)).toEqual(expect.arrayContaining(['.env', '.env.local', 'app/.env.production']));
   });
 
+  it('names each .env link and what its target does; with includeEnv a builder folder\'s link and its target both travel', () => {
+    buildWorkspace();
+    file('config/dev-settings', 'D=1\n');
+    writeFileSync(join(scratch, 'outside.env'), 'OUTSIDE=1\n');
+    symlinkSync(join('..', '..', '.env'), join(ws, '.builders', 'w1', '.env'));
+    symlinkSync(join('config', 'dev-settings'), join(ws, '.env.dev'));
+    symlinkSync(join(scratch, 'outside.env'), join(ws, '.env.shared'));
+    symlinkSync('nowhere', join(ws, 'app', '.env.gone'));
+
+    expect(walk().envLinks).toEqual([
+      { path: '.builders/w1/.env', linkTarget: '../../.env', target: 'left-out', targetPath: '.env' },
+      { path: '.env.dev', linkTarget: 'config/dev-settings', target: 'carried', targetPath: 'config/dev-settings' },
+      { path: '.env.shared', linkTarget: join(scratch, 'outside.env'), target: 'outside', targetPath: null },
+      { path: 'app/.env.gone', linkTarget: 'nowhere', target: 'missing', targetPath: null },
+    ]);
+    // The links travel either way; with includeEnv the target of the builder folder's link travels too.
+    const withEnv = walk({ includeEnv: true });
+    expect(withEnv.envLinks[0]).toEqual({ path: '.builders/w1/.env', linkTarget: '../../.env', target: 'carried', targetPath: '.env' });
+    expect(pathsOf(withEnv)).toEqual(expect.arrayContaining(['.env', '.builders/w1/.env', '.env.dev', '.env.shared', 'app/.env.gone']));
+    expect(withEnv.entries.find((e) => e.relPath === '.builders/w1/.env')).toMatchObject({ type: 'symlink' });
+  });
+
   it('applies --exclude patterns gitignore-style and names what they matched', () => {
     buildWorkspace();
     const result = walk({ exclude: ['*.log', 'scratch/temp/'] });

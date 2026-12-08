@@ -382,3 +382,19 @@
   "is or holds". The AppData entry is dormant today: export and import both refuse on Windows
   at once, so it is tested at the list level with the platform forced to win32. Each new test
   was confirmed to fail with the entries removed.
+
+## A trial on a scratch target: the architect's fixes and rulings (2026-12-08 20:14-20:21)
+
+The trial worked end to end (archive, dry run, folder and records, git state equal to the source,
+first-run screens predicted). The architect asked for two fixes (A1, A2), confirmations (B1, B2),
+estimates (C3-C6), then ruled: C3 and C4 to be built here, C5 to a follow-up issue, C6 stays
+with #2106 (no --replace), and B2's manifest to record why the trust list is empty. Each is an
+addition the architect asked for, to be listed in the PR.
+
+- A1 (built): a `.env*` symbolic link travels as a link either way (it holds a path, not a
+  secret); the walk records each with what its target does (carried, left out, outside the
+  workspace, missing), judged by real path, and export's summary names it, saying when it will
+  dangle on the new machine and that `--include-env` carries an env file it points to. A
+  builder folder's regular `.env` was already covered by `--include-env` (the name rule applies
+  at any depth). Chosen over leaving the link out: once the person puts the workspace's `.env`
+  in place by hand, the builder folders' links work again with no further step.
