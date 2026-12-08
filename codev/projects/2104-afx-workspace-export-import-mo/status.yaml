@@ -26,10 +26,10 @@ plan_phases:
     status: complete
   - id: copy_edges
     title: Send refusal, resume warning and removal of a copy
-    status: in_progress
+    status: complete
   - id: trust_offer
     title: Trust offer at import and at workspace start
-    status: pending
+    status: in_progress
   - id: first_run_screens
     title: First-run screen naming (#2047)
     status: pending
@@ -39,7 +39,7 @@ plan_phases:
   - id: whole_move_e2e_docs
     title: Whole-move scenario, Windows check and docs
     status: pending
-current_plan_phase: copy_edges
+current_plan_phase: trust_offer
 gates:
   spec-approval:
     status: approved
@@ -56,10 +56,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-08T21:38:43.431Z'
+updated_at: '2026-12-08T21:42:26.402Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-08T11:18:42.447Z'
@@ -85,3 +85,5 @@ context_refreshes:
   - boundary: plan-phase:copy_edges
     at: '2026-12-08T21:04:56.733Z'
     acknowledged_at: '2026-12-08T21:05:37.687Z'
+  - boundary: plan-phase:trust_offer
+    at: '2026-12-08T21:42:26.402Z'
