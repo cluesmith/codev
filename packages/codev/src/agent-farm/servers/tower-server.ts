@@ -71,7 +71,7 @@ import { initSiteManager, shutdownSiteManager, adoptSiteManagerSessions, startSi
 import { startHarnessRefresher, stopHarnessRefresher } from './site-status.js';
 import { startLoadHistory, stopLoadHistory } from './load-history.js';
 import { startOwnerInputRecorder, stopOwnerInputRecorder } from './owner-time.js';
-import { machineKeepsUnsent, startTimeReporter, stopTimeReporter } from './time-report.js';
+import { machineUnsentKeeping, startTimeReporter, stopTimeReporter } from './time-report.js';
 import { startSessionTokens, stopSessionTokens } from './session-tokens/reader.js';
 import type { RouteContext } from './tower-routes.js';
 import { setCodevConfigNotifier, stopAllCodevConfigWatchers } from './codev-config-watcher.js';
@@ -953,7 +953,7 @@ async function bootSequence(): Promise<void> {
   // block and workspace, in global.db (open by now), for the Overview's Your time column.
   // Issue #2113: while `tower.reportTime` is on, unsent counts are kept for 30 days, and sent to
   // Codev Cloud after each block boundary while the tunnel is connected.
-  startOwnerInputRecorder(log, machineKeepsUnsent);
+  startOwnerInputRecorder(log, machineUnsentKeeping);
   startTimeReporter(log, () => getTunnelPeerSession()?.sessionId ?? null);
 
   // Issue #1227: run the stricter husk sweep once at startup too, same

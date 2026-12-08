@@ -37,10 +37,11 @@ import {
   TIME_REPORT_PASS_DELAY_MS,
   TimeReporter,
   UNNAMED_WAITING,
-  machineKeepsUnsent,
   machineTimeReportSettings,
+  machineUnsentKeeping,
   retryAfterMs,
   sqliteTimeReportStore,
+  unsentKeeping,
   type TimeReportConnection,
   type TimeReportSettings,
   type WorkspaceNames,
@@ -244,6 +245,34 @@ describe('Issue #2113 — TimeReporter', () => {
     expect(sentRows()).toEqual([{ blockStart: ago(1), workspace: 'gamma', inputs: 4 }]);
     // A listed workspace's blocks are not owed.
     expect(r.status()?.owedBlocks).toBe(0);
+  });
+
+  it('taking a workspace off the list sends at most the last 25 h, never the listed period', async () => {
+    const twoDaysAgo = blockStartOf(T0 - 2 * 24 * 60 * 60 * 1000);
+    insert(twoDaysAgo, ALPHA, 3);
+    insert(twoDaysAgo, BETA, 4);
+    insert(ago(1), BETA, 2);
+    settings = { on: true, exclude: new Set(['beta']) };
+    // The record's flush at start prunes, by the list as it then stands.
+    new OwnerInputRecorder({
+      store: sqliteOwnerInputStore(() => db),
+      workspaceOfTerminal: () => null,
+      keepUnsent: () => unsentKeeping(() => settings as TimeReportSettings, () => names),
+      now: () => clock,
+      setTimer: () => ({ unref: () => {} }),
+      clearTimer: () => {},
+    }).start();
+    const r = reporter();
+    await r.pass();
+    // An unlisted workspace's unsent row is kept and sent; a listed one's is neither kept nor owed.
+    expect(sentRows()).toEqual([{ blockStart: twoDaysAgo, workspace: 'alpha', inputs: 3 }]);
+    expect(r.status()?.owedBlocks).toBe(0);
+
+    settings = { on: true, exclude: new Set() };
+    clock += 1000;
+    await r.pass();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].rows).toEqual([{ blockStart: ago(1), workspace: 'beta', inputs: 2 }]);
   });
 
   it('a block sent before its workspace was listed is not sent again when its count changes; others are', async () => {
@@ -564,11 +593,11 @@ describe('Issue #2113 — the record keeps the sent mark, and what is owed', () 
   let db: Database.Database;
   let clock: number;
 
-  function recorder(keepUnsent: boolean) {
+  function recorder(keepUnsent: boolean, exclude: string[] = []) {
     return new OwnerInputRecorder({
       store: sqliteOwnerInputStore(() => db),
       workspaceOfTerminal: () => ALPHA,
-      keepUnsent: () => keepUnsent,
+      keepUnsent: () => unsentKeeping(() => ({ on: keepUnsent, exclude: new Set(exclude) }), () => namesFrom()),
       now: () => clock,
       setTimer: () => ({ unref: () => {} }),
       clearTimer: () => {},
@@ -620,6 +649,29 @@ describe('Issue #2113 — the record keeps the sent mark, and what is owed', () 
       { blockStart: old, workspacePath: ALPHA, inputs: 3, sentAt: null },
       { blockStart: blockStartOf(T0), workspacePath: null, inputs: 0, sentAt: null },
     ]);
+  });
+
+  it('while reporting is on, a listed workspace\'s unsent rows go at 25 h like every row; the others are kept', () => {
+    insert(old, ALPHA, 3);
+    insert(old, BETA, 2);
+    insert(ago(3), BETA, 1);
+    recorder(true, ['beta']).start();
+    expect(rows()).toEqual([
+      { blockStart: old, workspacePath: ALPHA, inputs: 3, sentAt: null },
+      { blockStart: ago(3), workspacePath: BETA, inputs: 1, sentAt: null },
+      { blockStart: blockStartOf(T0), workspacePath: null, inputs: 0, sentAt: null },
+    ]);
+  });
+
+  it('unsentKeeping: off keeps nothing past 25 h; on lists by address or directory name; malformed drops nothing early', () => {
+    const namer = vi.fn(() => namesFrom({ [BETA]: 'renamed' }));
+    expect(unsentKeeping(() => ({ on: false, exclude: new Set(['alpha']) }), namer)).toBeNull();
+    const keeping = unsentKeeping(() => ({ on: true, exclude: new Set(['alpha', 'renamed']) }), namer);
+    expect(namer).not.toHaveBeenCalled();
+    expect([ALPHA, BETA, '/w/gamma'].map((p) => keeping?.listed(p))).toEqual([true, true, false]);
+    expect(namer).toHaveBeenCalledTimes(1);
+    const malformed = unsentKeeping(() => { throw new Error('tower.reportTime in ~/.codev/config.json must be true or false, got "yes"'); }, namer);
+    expect(malformed?.listed(ALPHA)).toBe(false);
   });
 
   it('while it is off, every row is pruned at 25 h, as before', () => {
@@ -714,10 +766,11 @@ describe('Issue #2113 — tower.reportTime and tower.reportTimeExclude', () => {
 
   it('is off by default, and reads the list lower-cased', () => {
     expect(machineTimeReportSettings()).toEqual({ on: false, exclude: new Set() });
-    expect(machineKeepsUnsent()).toBe(false);
+    expect(machineUnsentKeeping()).toBeNull();
     write({ tower: { reportTime: true, reportTimeExclude: ['Alpha', 'beta'] } });
     expect(machineTimeReportSettings()).toEqual({ on: true, exclude: new Set(['alpha', 'beta']) });
-    expect(machineKeepsUnsent()).toBe(true);
+    // Kept for sending; which workspaces are listed is asked of the record's rows (not here).
+    expect(machineUnsentKeeping()).not.toBeNull();
   });
 
   it('a malformed value is an error naming the key; the list is never quoted', () => {
@@ -729,7 +782,7 @@ describe('Issue #2113 — tower.reportTime and tower.reportTimeExclude', () => {
       write({ tower: { reportTime: true, reportTimeExclude: bad } });
       expect(() => loadMachineConfig()).toThrow(/^tower\.reportTimeExclude in ~\/\.codev\/config\.json must be a list of workspace names$/);
     }
-    // Meanwhile the record drops nothing it owes.
-    expect(machineKeepsUnsent()).toBe(true);
+    // Meanwhile the record drops nothing early.
+    expect(machineUnsentKeeping()?.listed('/w/alpha')).toBe(false);
   });
 });

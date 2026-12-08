@@ -610,13 +610,15 @@ its address name or its directory name, is never sent, including a change to a b
 before you listed it. A workspace with no address name (two running workspaces share a directory
 name) is held until you give it one. Nothing is sent while the setting is off or while this Tower is
 not connected to Codev Cloud (`afx tower connect`). A send that fails is retried: unsent counts are
-kept for 30 days, then dropped.
+kept for 30 days, then dropped. A listed workspace's counts are not kept for sending: they are
+dropped after 25 hours, as every count is while reporting is off.
 
 Tower reads the setting at each send, without a restart, and sends after each block boundary. When
 you turn it on, the first send carries what the record then holds, up to the last 25 hours. When you
-take a name off the list, the unsent counts the record still holds for it are sent too. While reporting
-is on, the note under Your time on the Overview and `afx tower status` say so, with when Tower last
-sent and how many blocks are still owed, and why it is not sending when it is not. Any value of
+take a name off the list, only what the record then holds for it is sent, up to the last 25
+hours, never the period it was listed. While reporting is on, the note under Your time on the
+Overview and `afx tower status` say so, with when Tower last sent and how many blocks are still
+owed, and why it is not sending when it is not. Any value of
 `tower.reportTime` but `true` or `false`, or a `tower.reportTimeExclude` that is not a list of
 names, is an error naming the key.
 

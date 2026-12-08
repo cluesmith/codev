@@ -454,8 +454,9 @@ There is NO `afx tower restart` — use `afx tower stop && afx tower start`.
 **Reporting your time to Codev Cloud** (Issue #2113) is off unless the owner turns it on:
 `{ "tower": { "reportTime": true } }` in `~/.codev/config.json`. Then, while connected, Tower sends
 Codev Cloud each closed 6-minute block's input counts per workspace, by address name (counts, never
-minutes or paths); workspaces named in `tower.reportTimeExclude` are never sent. Turning it on
-sends what the record holds, up to 25 hours back; unsent counts are kept 30 days. The Overview's
+minutes or paths); workspaces named in `tower.reportTimeExclude` are never sent, and their counts
+go after 25 hours, so taking one off the list sends at most the last 25 hours. Turning it on sends
+what the record holds, up to 25 hours back; other unsent counts are kept 30 days. The Overview's
 Your time note and `afx tower status` show when it last sent and how many blocks are owed. What this
 Tower has sent stays in your Codev Cloud account until you delete it there. Turning it on is the
 owner's decision: never set it yourself.

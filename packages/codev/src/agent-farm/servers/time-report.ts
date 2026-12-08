@@ -12,7 +12,9 @@
  * A row's workspace is sent by its address name (Spec 1940), null for input in no workspace. A
  * workspace listed in `tower.reportTimeExclude`, by its address name or its directory name, is never
  * sent: the list is read on every pass, so a block sent before its workspace was listed is not sent
- * again when its count changes. A workspace with no address name the service can take (two running
+ * again when its count changes. A listed workspace's rows are not kept for sending, but pruned at
+ * 25 h like every row while reporting is off (`unsentKeeping`), so taking it off the list sends at
+ * most the last 25 h, never the listed period. A workspace with no address name the service can take (two running
  * workspaces share a directory name; a name past 255 characters or with a control character) is owed
  * and waits until it has one.
  *
@@ -47,7 +49,7 @@ import { USAGE_BLOCK_MS, blockStartOf } from '../lib/usage-window.js';
 import { isSecureCloud } from '../peer/cloud-client.js';
 import { getRegisteredWorkspaces } from '../state.js';
 import { workspaceAddressName } from '../utils/workspace-address.js';
-import { OWNER_INPUT_UNSENT_RETENTION_MS } from './owner-time.js';
+import { OWNER_INPUT_UNSENT_RETENTION_MS, type UnsentKeeping } from './owner-time.js';
 import { runningWorkspacePaths } from './tower-messages.js';
 
 export const TIME_REPORT_PATH = '/api/towers/time';
@@ -163,6 +165,11 @@ function sendableName(name: string): boolean {
   return name.length >= 1 && name.length <= MAX_WORKSPACE_NAME_LENGTH && !/[\u0000-\u001f\u007f-\u009f]/.test(name);
 }
 
+/** Is a workspace listed in `tower.reportTimeExclude`, by its directory name or its address name. */
+function isListed(names: WorkspaceNames, exclude: ReadonlySet<string>): boolean {
+  return exclude.has(names.directoryName) || (names.addressName !== null && exclude.has(names.addressName));
+}
+
 /**
  * What is owed: per (block, address name), the sum of its rows, for each with an unsent row, with
  * the rows it stands for; leaving out listed workspaces and rows refused for good. And the blocks
@@ -182,7 +189,7 @@ export function owedRows(
     if (row.workspacePath !== null) {
       let own = names.get(row.workspacePath);
       if (own === undefined) names.set(row.workspacePath, (own = namesOf(row.workspacePath)));
-      if (exclude.has(own.directoryName) || (own.addressName !== null && exclude.has(own.addressName))) continue;
+      if (isListed(own, exclude)) continue;
       if (own.addressName === null || !sendableName(own.addressName)) {
         if (row.sentAt === null) waiting.add(row.blockStart);
         continue;
@@ -557,14 +564,41 @@ export function machineTimeReportSettings(): TimeReportSettings {
   };
 }
 
-/** Whether the record keeps unsent rows for sending: unless the setting is plainly off, keep them. */
-export function machineKeepsUnsent(): boolean {
+/**
+ * What the record keeps for sending, asked at each flush: null while reporting is off (every row
+ * goes at 25 h); while it is on, unsent rows with input but those of listed workspaces. A malformed
+ * setting is reported where reporting is shown; meanwhile nothing is dropped early.
+ */
+export function unsentKeeping(
+  settings: () => TimeReportSettings,
+  namer: () => (workspacePath: string) => WorkspaceNames,
+): UnsentKeeping | null {
+  let current: TimeReportSettings;
   try {
-    return machineTimeReportSettings().on;
+    current = settings();
   } catch {
-    // A malformed setting is reported where reporting is shown; meanwhile nothing owed is dropped.
-    return true;
+    return { listed: () => false };
   }
+  if (!current.on) return null;
+  if (current.exclude.size === 0) return { listed: () => false };
+  const exclude = current.exclude;
+  let namesOf: ((workspacePath: string) => WorkspaceNames) | null = null;
+  return { listed: (workspacePath) => isListed((namesOf ??= namer())(workspacePath), exclude) };
+}
+
+/** The workspaces' names as they stand on this Tower: address name (Spec 1940) and directory name. */
+function towerNamer(): (workspacePath: string) => WorkspaceNames {
+  const registered = getRegisteredWorkspaces();
+  const running = runningWorkspacePaths();
+  return (workspacePath) => ({
+    addressName: workspaceAddressName(workspacePath, registered, running).name,
+    directoryName: path.basename(workspacePath).toLowerCase(),
+  });
+}
+
+/** `unsentKeeping` by the machine config and this Tower's workspaces. */
+export function machineUnsentKeeping(): UnsentKeeping | null {
+  return unsentKeeping(machineTimeReportSettings, towerNamer);
 }
 
 let towerReporter: TimeReporter | null = null;
@@ -585,14 +619,7 @@ export function startTimeReporter(log: TimeReporterDeps['log'], tunnelSessionId:
       if (config === null || config.deregistered_at) return null;
       return { serverUrl: config.server_url, apiKey: config.api_key, sessionId };
     },
-    namer: () => {
-      const registered = getRegisteredWorkspaces();
-      const running = runningWorkspacePaths();
-      return (workspacePath) => ({
-        addressName: workspaceAddressName(workspacePath, registered, running).name,
-        directoryName: path.basename(workspacePath).toLowerCase(),
-      });
-    },
+    namer: towerNamer,
     log,
   });
   towerReporter.start();

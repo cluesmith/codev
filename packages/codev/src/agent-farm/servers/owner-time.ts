@@ -17,11 +17,12 @@
  * rows are replaced by its counts and a coverage row (no workspace, no input), and rows older than
  * 25 h are deleted. So a crash loses at most the block in progress, and the oldest row says when the
  * record begins. While the owner reports their time to Codev Cloud (Issue #2113, `time-report.ts`),
- * a row with input that the service has not yet accepted is kept for 30 days instead; the usage
- * read never sees rows older than 25 h, so the Overview is the same either way. A start inside a
- * block reads that block's rows back first, so a restart adds to them. If the database cannot be
- * written, the counts stay in memory, are served from there, and the read says the record could
- * not be saved, with the reason; the next flush tries again.
+ * a row with input that the service has not yet accepted is kept for 30 days instead, but for a
+ * workspace listed in `tower.reportTimeExclude`; the usage read never sees rows older than 25 h, so
+ * the Overview is the same either way. A start inside a block reads that block's rows back first,
+ * so a restart adds to them. If the database cannot be written, the counts stay in memory, are
+ * served from there, and the read says the record could not be saved, with the reason; the next
+ * flush tries again.
  *
  * Nothing but counts is kept: no content, no keystrokes, no terminal ids. Log lines carry errors,
  * never a count or a path.
@@ -76,6 +77,17 @@ export interface OwnerInputPrune {
    * Null while it is off, when every row older than `before` goes.
    */
   keepUnsentSince: number | null;
+  /**
+   * A workspace listed in `tower.reportTimeExclude`: its unsent rows are not kept for sending but go
+   * at `before`, like every row while reporting is off. So taking it off the list sends at most
+   * what the last 25 h hold, never the listed period.
+   */
+  listed?: (workspacePath: string) => boolean;
+}
+
+/** While reporting is on (Issue #2113): which workspaces' unsent rows are not kept for sending. */
+export interface UnsentKeeping {
+  listed(workspacePath: string): boolean;
 }
 
 interface StoredRow {
@@ -104,6 +116,10 @@ export function sqliteOwnerInputStore(db: () => Database.Database): OwnerInputSt
       const pruneSent = handle.prepare(
         'DELETE FROM owner_input_blocks WHERE block_start < ? AND (sent_at IS NOT NULL OR inputs = 0 OR block_start < ?)',
       );
+      const keptPaths = handle.prepare(
+        'SELECT DISTINCT workspace_path FROM owner_input_blocks WHERE block_start < ? AND workspace_path IS NOT NULL AND sent_at IS NULL AND inputs > 0',
+      );
+      const pruneWorkspace = handle.prepare('DELETE FROM owner_input_blocks WHERE block_start < ? AND workspace_path = ?');
       handle.transaction(() => {
         for (const { blockStart, counts } of blocks) {
           const marks = new Map<string | null, { inputs: number; sentAt: number }>();
@@ -119,7 +135,15 @@ export function sqliteOwnerInputStore(db: () => Database.Database): OwnerInputSt
           }
         }
         if (prune.keepUnsentSince === null) pruneAll.run(prune.before);
-        else pruneSent.run(prune.before, prune.keepUnsentSince);
+        else {
+          pruneSent.run(prune.before, prune.keepUnsentSince);
+          const listed = prune.listed;
+          if (listed !== undefined) {
+            for (const { workspace_path: workspacePath } of keptPaths.all(prune.before) as Array<{ workspace_path: string }>) {
+              if (listed(workspacePath)) pruneWorkspace.run(prune.before, workspacePath);
+            }
+          }
+        }
       })();
     },
   };
@@ -151,10 +175,11 @@ interface Timer {
 export interface OwnerInputRecorderDeps {
   store: OwnerInputStore;
   /**
-   * Whether unsent rows with input are kept for 30 days (Issue #2113: while reporting is on), asked
-   * at each flush. Defaults to never.
+   * Asked at each flush (Issue #2113): while reporting is on, unsent rows with input are kept for
+   * 30 days, but for workspaces it lists; null while it is off, when every row goes at 25 h.
+   * Defaults to off.
    */
-  keepUnsent?: () => boolean;
+  keepUnsent?: () => UnsentKeeping | null;
   /** The workspace a terminal belongs to; null for none. */
   workspaceOfTerminal: (sessionId: string) => string | null;
   /** Epoch ms. Defaults to `Date.now`. */
@@ -289,8 +314,12 @@ export class OwnerInputRecorder {
     const blocks = [...this.unsaved].map(([blockStart, counts]) => ({ blockStart, counts }));
     blocks.push({ blockStart: this.current.blockStart, counts: this.current.counts });
     try {
-      const keepUnsentSince = this.deps.keepUnsent?.() ? now - OWNER_INPUT_UNSENT_RETENTION_MS : null;
-      this.store.write(blocks, { before: pruneBefore, keepUnsentSince });
+      const keeping = this.deps.keepUnsent?.() ?? null;
+      this.store.write(blocks, {
+        before: pruneBefore,
+        keepUnsentSince: keeping === null ? null : now - OWNER_INPUT_UNSENT_RETENTION_MS,
+        listed: keeping === null ? undefined : (workspacePath) => keeping.listed(workspacePath),
+      });
       this.unsaved.clear();
       if (this.saveError !== null) this.log('INFO', 'Owner input record: saved again');
       this.saveError = null;
@@ -326,7 +355,7 @@ let towerRecorder: OwnerInputRecorder | null = null;
  * terminals' live input and to the mailbox. After the database opens; stopped before the
  * terminals are torn down.
  */
-export function startOwnerInputRecorder(log?: OwnerInputRecorderDeps['log'], keepUnsent?: () => boolean): void {
+export function startOwnerInputRecorder(log?: OwnerInputRecorderDeps['log'], keepUnsent?: OwnerInputRecorderDeps['keepUnsent']): void {
   if (towerRecorder !== null) return;
   const recorder = new OwnerInputRecorder({
     store: sqliteOwnerInputStore(getGlobalDb),
