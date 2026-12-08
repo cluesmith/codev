@@ -1,7 +1,7 @@
 id: '2104'
 title: afx-workspace-export-import-mo
 protocol: spir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -17,7 +17,7 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-08T04:13:41.764Z'
+updated_at: '2026-12-08T04:13:49.007Z'
