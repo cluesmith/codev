@@ -53,7 +53,7 @@ const { getMachineManagerRecord } = await import('../state.js');
 const { resolveMachineManagerShell } = await import('../utils/config.js');
 const { encodeClaudeProjectDir } = await import('../utils/claude-session-discovery.js');
 
-const SHELLPER_INFO = { pid: 424_242, startTime: 1, socketPath: '/var/run/codev/sm.sock', shellperSessionId: 'shellper-sm', secret: 'k' };
+const SHELLPER_INFO = { pid: 424_242, startTime: 1, socketPath: '/var/run/codev/mm.sock', shellperSessionId: 'shellper-mm', secret: 'k' };
 
 let root: string;
 let savedEnv: Record<string, string | undefined>;
@@ -64,7 +64,7 @@ let exitHandlers: Array<(code?: number, signal?: string | null) => void>;
 let shellper: EventEmitter & Record<string, ReturnType<typeof vi.fn>>;
 const log = vi.fn();
 
-function smRows(): unknown[] {
+function mmRows(): unknown[] {
   return holder.db.prepare('SELECT id FROM terminal_sessions WHERE workspace_path IS NULL').all();
 }
 
@@ -86,7 +86,7 @@ beforeEach(() => {
     cwd: root,
   };
   holder.manager = {
-    createSessionRaw: vi.fn(() => ({ id: 'sm-terminal' })),
+    createSessionRaw: vi.fn(() => ({ id: 'mm-terminal' })),
     getSession: vi.fn(() => pty),
     killSession: vi.fn(() => true),
     listSessions: vi.fn(() => []),
@@ -127,8 +127,8 @@ describe('Spec 2041 — a failed Machine Manager spawn is rolled back', () => {
     await startMachineManager();
 
     expect(getMachineManagerStatus().state).toBe('running');
-    expect(getMachineManagerTerminalId()).toBe('sm-terminal');
-    expect(smRows()).toEqual([{ id: 'sm-terminal' }]);
+    expect(getMachineManagerTerminalId()).toBe('mm-terminal');
+    expect(mmRows()).toEqual([{ id: 'mm-terminal' }]);
     expect(shellper.killSession).not.toHaveBeenCalled();
   });
 
@@ -142,7 +142,7 @@ describe('Spec 2041 — a failed Machine Manager spawn is rolled back', () => {
     expect(holder.manager.createSessionRaw).not.toHaveBeenCalled();
     expect(getMachineManagerTerminalId()).toBeNull();
     expect(getMachineManagerStatus()).toMatchObject({ state: 'failed', reason: 'socket closed' });
-    expect(smRows()).toEqual([]);
+    expect(mmRows()).toEqual([]);
   });
 
   it('saving the row fails: the terminal and the shellper session are both ended', async () => {
@@ -151,23 +151,23 @@ describe('Spec 2041 — a failed Machine Manager spawn is rolled back', () => {
     await startMachineManager();
 
     const sessionKey = (shellper.createSession.mock.calls[0][0] as { sessionId: string }).sessionId;
-    expect(holder.manager.killSession).toHaveBeenCalledWith('sm-terminal');
+    expect(holder.manager.killSession).toHaveBeenCalledWith('mm-terminal');
     expect(shellper.killSession).toHaveBeenCalledWith(sessionKey);
     expect(getMachineManagerTerminalId()).toBeNull();
     expect(getMachineManagerStatus()).toMatchObject({ state: 'failed', reason: 'database is locked' });
-    expect(smRows()).toEqual([]);
+    expect(mmRows()).toEqual([]);
   });
 
   it('its terminal stays out of the listings after it ends, while the terminal manager still holds it', async () => {
     await startMachineManager();
-    expect(isMachineManagerTerminal('sm-terminal')).toBe(true);
+    expect(isMachineManagerTerminal('mm-terminal')).toBe(true);
 
     for (const handler of exitHandlers) handler(1, null);
 
     expect(getMachineManagerTerminalId()).toBeNull();
     expect(getMachineManagerStatus().state).toBe('failed');
-    expect(isMachineManagerTerminal('sm-terminal')).toBe(true);
-    expect(smRows()).toEqual([]);
+    expect(isMachineManagerTerminal('mm-terminal')).toBe(true);
+    expect(mmRows()).toEqual([]);
     expect(isMachineManagerTerminal('some-workspace-terminal')).toBe(false);
   });
 
@@ -180,7 +180,7 @@ describe('Spec 2041 — a failed Machine Manager spawn is rolled back', () => {
     expect(shellper.createSession).toHaveBeenCalledTimes(2);
     expect(shellper.killSession).toHaveBeenCalledTimes(1);
     expect(getMachineManagerStatus().state).toBe('running');
-    expect(smRows()).toEqual([{ id: 'sm-terminal' }]);
+    expect(mmRows()).toEqual([{ id: 'mm-terminal' }]);
   });
 });
 

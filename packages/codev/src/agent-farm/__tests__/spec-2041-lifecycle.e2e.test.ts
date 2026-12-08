@@ -133,13 +133,13 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
   const afx = (...args: string[]) => runAfx(tower, [...args, '-p', String(tower.port)]);
   const configOff = JSON.stringify({ machineManager: { enabled: false } });
 
-  async function waitForState(check: (sm: MachineManagerState) => boolean, timeoutMs: number, what: string): Promise<MachineManagerState> {
+  async function waitForState(check: (mm: MachineManagerState) => boolean, timeoutMs: number, what: string): Promise<MachineManagerState> {
     await tower.waitUntil(async () => check(await state()), timeoutMs, what);
     return state();
   }
 
   beforeAll(async () => {
-    binDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-sm-bin-')));
+    binDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-mm-bin-')));
     const claude = claudeNamedStub(binDir);
     if (/\s/.test(claude)) throw new Error(`the Machine Manager command may not contain whitespace: ${claude}`);
     tower = await TestTower.create({
@@ -162,7 +162,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
 
   it('test 4: configured off, Tower leaves it off; `afx manager start` starts it for the session, config unchanged', async () => {
     // Tower decides once boot is over, which can be just after /api/status first answers.
-    const off = await waitForState((sm) => sm.state !== 'stopped', 15_000, "Tower's own start to decide");
+    const off = await waitForState((mm) => mm.state !== 'stopped', 15_000, "Tower's own start to decide");
     expect(off).toMatchObject({ state: 'off', terminalId: null, harness: null, address: 'manager' });
     expect(off.reason).toContain('machineManager.enabled: false');
     expect(tower.machineManagerRows()).toEqual([]);
@@ -186,11 +186,11 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
   }, 60_000);
 
   it('the contract: /api/machine-manager and /api/status carry exactly the state fields, and agree', async () => {
-    const sm = await state();
+    const mm = await state();
     const status = await tower.json<{ machineManager: MachineManagerState }>('/api/status');
-    expect(Object.keys(sm).sort()).toEqual(STATE_FIELDS);
+    expect(Object.keys(mm).sort()).toEqual(STATE_FIELDS);
     expect(Object.keys(status.machineManager).sort()).toEqual(STATE_FIELDS);
-    expect(status.machineManager).toEqual(sm);
+    expect(status.machineManager).toEqual(mm);
 
     const json = await afx('manager', 'status', '--json');
     expect(json.code, json.output).toBe(0);
@@ -201,7 +201,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     const starting = await state();
     expect(starting).toMatchObject({ state: 'starting', readinessKnown: true, reason: null });
 
-    const notReady = await waitForState((sm) => sm.state === 'not-ready', GRACE_MS + 15_000, 'the Machine Manager to be not ready');
+    const notReady = await waitForState((mm) => mm.state === 'not-ready', GRACE_MS + 15_000, 'the Machine Manager to be not ready');
     expect(notReady).toMatchObject({ readinessKnown: true, harness: 'claude', terminalId: starting.terminalId });
     expect(notReady.reason).toContain('afx manager attach');
     await tower.waitUntil(() => events.notReady().length > 0, 5_000, 'the not-ready notification');
@@ -221,7 +221,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
 
     // The person answers the prompt.
     tower.command('screen:ready');
-    const running = await waitForState((sm) => sm.state === 'running', 15_000, 'the answered Machine Manager to be running');
+    const running = await waitForState((mm) => mm.state === 'running', 15_000, 'the answered Machine Manager to be running');
     expect(running).toMatchObject({ readinessKnown: true, reason: null, terminalId: starting.terminalId });
     expect(events.notReady()).toHaveLength(1);
   }, 60_000);
@@ -234,7 +234,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     await sleep(GRACE_MS / 2);
     expect((await state()).state).toBe('starting');
     tower.command('screen:ready');
-    await waitForState((sm) => sm.state === 'running', 10_000, 'the slow boot to reach its prompt');
+    await waitForState((mm) => mm.state === 'running', 10_000, 'the slow boot to reach its prompt');
 
     await sleep(GRACE_MS / 2 + 2_000);
     expect(await state()).toMatchObject({ state: 'running', readinessKnown: true });
@@ -247,7 +247,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     const restart = await tower.post<MachineManagerActionResponse>('/api/machine-manager/restart');
     expect(restart.machineManager.state).toBe('starting');
 
-    const unknown = await waitForState((sm) => sm.state === 'running', GRACE_MS + 15_000, 'the unreadable Machine Manager to settle');
+    const unknown = await waitForState((mm) => mm.state === 'running', GRACE_MS + 15_000, 'the unreadable Machine Manager to settle');
     expect(unknown).toMatchObject({ readinessKnown: false, harness: 'claude' });
     expect(unknown.reason).toContain('readiness cannot be read for this harness');
     expect(unknown.reason).toContain('no-region-end');
@@ -314,7 +314,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     const rows = tower.machineManagerRows();
     expect(rows).toHaveLength(1);
     expect(rows[0].id).not.toBe(first);
-    await waitForState((sm) => sm.state === 'running' && sm.terminalId === rows[0].id, 15_000, 'the restarted Machine Manager to be running');
+    await waitForState((mm) => mm.state === 'running' && mm.terminalId === rows[0].id, 15_000, 'the restarted Machine Manager to be running');
   }, 90_000);
 
   it('`afx manager attach` from a 120x36 terminal resizes through Tower, so Tower\'s terminal follows', async () => {
@@ -355,7 +355,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     await tower.restart();
     await events.open(tower.base);
 
-    const after = await waitForState((sm) => sm.state === 'running', 15_000, 'the reconnected Machine Manager to be running');
+    const after = await waitForState((mm) => mm.state === 'running', 15_000, 'the reconnected Machine Manager to be running');
     expect(after).toMatchObject({ terminalId: before.terminalId, readinessKnown: true, reason: null });
     expect(tower.log()).toContain(`Reconnected the Machine Manager → ${before.terminalId}`);
   }, 60_000);
@@ -388,11 +388,11 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
       await events.open(tower.base);
     }
     expect(output).toContain('Detached.');
-    await waitForState((sm) => sm.state === 'running' && sm.terminalId === before.terminalId, 15_000, 'the reconnected Machine Manager to be running');
+    await waitForState((mm) => mm.state === 'running' && mm.terminalId === before.terminalId, 15_000, 'the reconnected Machine Manager to be running');
   }, 90_000);
 
   it('a harness its shellper relaunches is watched again: stopped at a trust prompt, it is not ready, with its own notification', async () => {
-    const before = await waitForState((sm) => sm.state === 'running' && sm.readinessKnown, 15_000, 'a running Machine Manager');
+    const before = await waitForState((mm) => mm.state === 'running' && mm.readinessKnown, 15_000, 'a running Machine Manager');
     const notified = events.notReady().length;
     const runs = tower.runs().length;
     tower.bootScreen('trust');
@@ -400,13 +400,13 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
       // The harness crashes; its shellper relaunches it, and the new run stops at a trust prompt.
       tower.command('crash');
       await tower.waitUntil(() => tower.runs().length > runs, 15_000, 'the shellper to relaunch the harness');
-      const notReady = await waitForState((sm) => sm.state === 'not-ready', GRACE_MS + 15_000, 'the relaunched Machine Manager to be not ready');
+      const notReady = await waitForState((mm) => mm.state === 'not-ready', GRACE_MS + 15_000, 'the relaunched Machine Manager to be not ready');
       expect(notReady).toMatchObject({ terminalId: before.terminalId, readinessKnown: true });
       await tower.waitUntil(() => events.notReady().length > notified, 5_000, "the relaunch's not-ready notification");
       expect(events.notReady()).toHaveLength(notified + 1);
 
       tower.command('screen:ready');
-      const running = await waitForState((sm) => sm.state === 'running', 15_000, 'the answered Machine Manager to be running');
+      const running = await waitForState((mm) => mm.state === 'running', 15_000, 'the answered Machine Manager to be running');
       expect(running).toMatchObject({ terminalId: before.terminalId, readinessKnown: true, reason: null });
       expect(tower.log()).toContain("The Machine Manager's harness is being relaunched; watching for its ready prompt again");
     } finally {

@@ -30,7 +30,7 @@ const STUB = fileURLToPath(new URL('../agent-farm/__tests__/helpers/machine-mana
 const STUB_COMMAND = `${process.execPath} ${STUB}`;
 // Killed in afterAll only if each pid still belongs to the process recorded (#1915).
 const leftovers = trackedPids();
-const workDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2041-sm-')));
+const workDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2041-mm-')));
 
 interface IsolatedTower {
   stateDir: string;
@@ -222,22 +222,22 @@ describe.skipIf(!onWindows)('Spec 2041 — the Machine Manager on native Windows
       throw new Error(`the stub command is split on whitespace, so neither part may contain any: ${STUB_COMMAND}`);
     }
     const tower = await isolatedTower();
-    const smHome = path.join(tower.stateDir, 'site-manager');
+    const mmHome = path.join(tower.stateDir, 'site-manager');
     try {
       const first = afxRun(tower, ['tower', 'start']);
       expect(first.code, `${first.output}\n${towerLogTail(tower)}`).toBe(0);
       leftovers.push(ownerPid(tower)!);
 
-      await waitFor(() => machineManagerRows(tower).length === 1 && runs(smHome).length === 1, 60_000, 'the Machine Manager to start', tower);
+      await waitFor(() => machineManagerRows(tower).length === 1 && runs(mmHome).length === 1, 60_000, 'the Machine Manager to start', tower);
       const [row] = machineManagerRows(tower);
-      const [run] = runs(smHome);
+      const [run] = runs(mmHome);
       leftovers.push(row.shellper_pid!, run.pid);
 
-      expect(fs.statSync(smHome).isDirectory()).toBe(true);
-      expect(fs.existsSync(path.join(smHome, '.machine-manager-role.md'))).toBe(true);
+      expect(fs.statSync(mmHome).isDirectory()).toBe(true);
+      expect(fs.existsSync(path.join(mmHome, '.machine-manager-role.md'))).toBe(true);
       expect(row.workspace_path).toBeNull();
-      expect(sameDir(row.cwd!, smHome)).toBe(true);
-      expect(sameDir(run.cwd, smHome)).toBe(true);
+      expect(sameDir(row.cwd!, mmHome)).toBe(true);
+      expect(sameDir(run.cwd, mmHome)).toBe(true);
       expect(run.machineManager).toBe('1');
       expect(run.args.slice(0, 1).concat(run.args.slice(2, 3))).toEqual(['--session-id', '--append-system-prompt']);
       expect(await terminalIds(tower)).not.toContain(row.id);
@@ -266,7 +266,7 @@ describe.skipIf(!onWindows)('Spec 2041 — the Machine Manager on native Windows
       expect(machineManagerRows(tower)).toEqual([row]);
       expect(alive(run.pid)).toBe(true);
       await new Promise((r) => setTimeout(r, 2_000));
-      expect(runs(smHome)).toHaveLength(1);
+      expect(runs(mmHome)).toHaveLength(1);
       expect(await terminalIds(tower)).not.toContain(row.id);
     } finally {
       afxRun(tower, ['tower', 'stop']);

@@ -92,7 +92,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
   let binDir = '';
   let wsA = '';
   let liveA = '';
-  let smHome = '';
+  let mmHome = '';
   let architect: CliAgent;
   let builder: CliAgent;
   let nowhere: CliAgent;
@@ -104,7 +104,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     expect(rows, `one row with body ${JSON.stringify(body)}: ${JSON.stringify(rows)}`).toHaveLength(1);
     return rows[0];
   };
-  const smState = async (): Promise<MachineManagerState> => (await a.json<MachineManagerState>('GET', '/api/machine-manager')).body;
+  const mmState = async (): Promise<MachineManagerState> => (await a.json<MachineManagerState>('GET', '/api/machine-manager')).body;
   const printed = (run: CliRun): string => [...run.stdout, ...run.stderr].join('\n');
 
   async function until(check: () => boolean | Promise<boolean>, what: string, timeoutMs = 20_000): Promise<void> {
@@ -113,32 +113,32 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
   }
 
   async function stateIs(name: MachineManagerState['state'], timeoutMs = 20_000): Promise<MachineManagerState> {
-    await until(async () => (await smState()).state === name, `the Machine Manager to be ${name}`, timeoutMs);
-    return smState();
+    await until(async () => (await mmState()).state === name, `the Machine Manager to be ${name}`, timeoutMs);
+    return mmState();
   }
 
   /** Tell the running stub to draw a screen, and give the gate time to see it settle. */
   async function draw(screen: 'ready' | 'trust'): Promise<void> {
-    fs.writeFileSync(path.join(smHome, 'stub-command'), `screen:${screen}`);
-    await until(() => !fs.existsSync(path.join(smHome, 'stub-command')), 'the stub to take its command', 5_000);
+    fs.writeFileSync(path.join(mmHome, 'stub-command'), `screen:${screen}`);
+    await until(() => !fs.existsSync(path.join(mmHome, 'stub-command')), 'the stub to take its command', 5_000);
     await new Promise((resolve) => setTimeout(resolve, 700));
   }
 
   /** The screen each later launch of the stub draws first. */
-  const bootScreen = (screen: 'ready' | 'trust') => fs.writeFileSync(path.join(smHome, 'stub-screen'), screen);
+  const bootScreen = (screen: 'ready' | 'trust') => fs.writeFileSync(path.join(mmHome, 'stub-screen'), screen);
 
   const sendAs = (agent: CliAgent, to: string, message: string, extra: Record<string, unknown> = {}) =>
     runCli(a, agent, () => send({ builder: to, message, ...extra }));
 
   beforeAll(async () => {
-    binDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-sm-bin-')));
+    binDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-mm-bin-')));
     const claude = claudeNamedStub(binDir);
     towers = await startTwoTowers({
       machineManager: { a: claude },
       env: { a: { CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS: String(GRACE_MS) } },
     });
     a = towers.a;
-    smHome = path.join(a.agentFarmDir, 'site-manager');
+    mmHome = path.join(a.agentFarmDir, 'site-manager');
 
     // The mailbox escalation is read once, when Tower starts its drainer: one second here, so
     // the held-mail notice (three escalation periods) comes after three. A restart reads it,
@@ -150,7 +150,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     await a.waitForTunnel();
 
     bootScreen('ready');
-    await until(() => fs.existsSync(path.join(smHome, 'stub-runs.jsonl')), 'the stub Machine Manager to run');
+    await until(() => fs.existsSync(path.join(mmHome, 'stub-runs.jsonl')), 'the stub Machine Manager to run');
     await draw('ready');
     await stateIs('running');
 
@@ -171,7 +171,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     architect = { cwd: wsA, architect: 'main' };
     builder = { cwd: worktree };
     nowhere = { cwd: elsewhere };
-    machineManager = { cwd: smHome, machineManager: true };
+    machineManager = { cwd: mmHome, machineManager: true };
   }, 240_000);
 
   afterAll(async () => {
@@ -191,7 +191,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     for (const workspace of book.workspaces) {
       for (const agent of workspace.agents) expect(['architect', 'builder', 'shell']).toContain(agent.kind);
     }
-    expect(JSON.stringify(book.workspaces)).not.toContain(smHome);
+    expect(JSON.stringify(book.workspaces)).not.toContain(mmHome);
   });
 
   it('test 15a: `afx workspace list` shows `manager` after the workspace rows, never as one', async () => {
@@ -205,7 +205,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     const workspaceHeaders = lines.filter((line) => line.includes(wsA) || line.includes(liveA));
     expect(workspaceHeaders).toHaveLength(2);
     for (const header of workspaceHeaders) expect(lines.indexOf(header)).toBeLessThan(heading);
-    expect(lines.join('\n')).not.toContain(smHome);
+    expect(lines.join('\n')).not.toContain(mmHome);
   });
 
   it('test 15a: the Machine Manager\'s own listing names every agent by its workspace', async () => {

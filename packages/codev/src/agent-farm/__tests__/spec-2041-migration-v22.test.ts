@@ -175,8 +175,8 @@ describe('Spec 2041 — migration v22 (machine scope)', () => {
     migrate();
     const insert = db.prepare('INSERT INTO terminal_sessions (id, workspace_path, type) VALUES (?, ?, ?)');
 
-    expect(() => insert.run('sm', null, 'machine-manager')).not.toThrow();
-    expect(() => insert.run('sm-in-ws', '/w/one', 'machine-manager')).toThrow(/CHECK constraint failed/);
+    expect(() => insert.run('mm', null, 'machine-manager')).not.toThrow();
+    expect(() => insert.run('mm-in-ws', '/w/one', 'machine-manager')).toThrow(/CHECK constraint failed/);
     expect(() => insert.run('arch-no-ws', null, 'architect')).toThrow(/CHECK constraint failed/);
     expect(() => insert.run('unknown', '/w/one', 'dev')).toThrow(/CHECK constraint failed/);
     expect(() => insert.run('ok', '/w/one', 'shell')).not.toThrow();
@@ -188,7 +188,7 @@ describe('Spec 2041 — migration v22 (machine scope)', () => {
     const insert = db.prepare(`INSERT INTO mailbox (id, workspace_path, to_agent, body, formatted_message, created_at, updated_at)
       VALUES (?, ?, ?, 'b', 'b', 1, 1)`);
 
-    expect(() => insert.run('to-sm', null, 'manager')).not.toThrow();
+    expect(() => insert.run('to-mm', null, 'manager')).not.toThrow();
     expect(() => insert.run('to-nobody', null, 'main')).toThrow(/CHECK constraint failed/);
     expect(() => insert.run('to-ws', '/w/one', 'manager')).not.toThrow();
   });

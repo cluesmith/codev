@@ -66,7 +66,7 @@ const { resetSubmissionChains } = await import('../servers/session-submit.js');
 const WS_A = '/ws/codev';
 const WS_B = '/ws/codev-cloud';
 const MANAGER = 'manager';
-const SM_TERMINAL = 'sm-terminal';
+const MM_TERMINAL = 'mm-terminal';
 const NOW = 1_000_000;
 
 const RUNNING: MachineManagerState = { state: 'running', reason: null } as MachineManagerState;
@@ -257,7 +257,7 @@ describe('Spec 2041 — every mailbox path matches the machine scope explicitly'
 // The delivery path: drain, the drainer's passes, its agent keys
 // ============================================================================
 
-function cleanSession(id = SM_TERMINAL): DeliverySession & { writes: string[] } {
+function cleanSession(id = MM_TERMINAL): DeliverySession & { writes: string[] } {
   const writes: string[] = [];
   return {
     id,
@@ -408,13 +408,13 @@ describe('Spec 2041 — the delivery path serves the machine scope', () => {
 // ============================================================================
 
 describe('Spec 2041 — the wiring finds the Machine Manager and tells its senders', () => {
-  function present(state: MachineManagerState, terminalId: string | null = SM_TERMINAL): void {
+  function present(state: MachineManagerState, terminalId: string | null = MM_TERMINAL): void {
     setMachineManagerPresence({ terminalId: () => terminalId, state: () => state });
   }
 
   it('resolveLiveSessionForAgent: machine scope is the Machine Manager\'s live terminal, and nothing else', () => {
     const session = cleanSession();
-    holder.sessions.set(SM_TERMINAL, session);
+    holder.sessions.set(MM_TERMINAL, session);
     expect(resolveLiveSessionForAgent(null, MANAGER)).toBeNull(); // no Machine Manager on this Tower
     present(RUNNING);
     expect(resolveLiveSessionForAgent(null, MANAGER)).toBe(session);
@@ -426,7 +426,7 @@ describe('Spec 2041 — the wiring finds the Machine Manager and tells its sende
 
   it('resolveAgentForSession maps the Machine Manager\'s terminal back to machine scope (the fast drain trigger)', () => {
     present(RUNNING);
-    expect(resolveAgentForSession(SM_TERMINAL)).toEqual({ workspacePath: null, toAgent: MANAGER });
+    expect(resolveAgentForSession(MM_TERMINAL)).toEqual({ workspacePath: null, toAgent: MANAGER });
     expect(resolveAgentForSession('some-other-terminal')).toBeNull();
   });
 

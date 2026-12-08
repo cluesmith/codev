@@ -67,7 +67,7 @@ const GB = 1024 ** 3;
 
 const MACHINE_MANAGER: MachineManagerState = {
   state: 'running', harness: 'claude', reason: null, readinessKnown: true, address: 'manager',
-  since: '2026-12-02T00:00:00.000Z', terminalId: 'term-sm',
+  since: '2026-12-02T00:00:00.000Z', terminalId: 'term-mm',
 };
 
 const HARNESSES: MachineHarness[] = [
@@ -79,7 +79,7 @@ const HARNESSES: MachineHarness[] = [
 let dir: string;
 
 beforeEach(() => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2041-site-')));
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2041-machine-')));
 });
 
 afterEach(() => {

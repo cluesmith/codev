@@ -52,11 +52,11 @@ function b64url(value: string): string {
 
 const managerColumn = (page: Page) => page.locator('#machine-manager-column');
 const tabsColumn = (page: Page) => page.locator('#tabs-column');
-const paneStatus = (page: Page) => page.locator('.codev-sm-pane__status');
+const paneStatus = (page: Page) => page.locator('.codev-mm-pane__status');
 const divider = (page: Page) => page.getByRole('separator', { name: 'Resize the Machine Manager pane' });
 const paneSwitch = (page: Page) => page.getByRole('group', { name: 'Pane shown' });
 /** The pane's controls (its terminal has buttons of its own). */
-const paneControls = (page: Page) => page.locator('.codev-sm-pane__header').getByRole('button');
+const paneControls = (page: Page) => page.locator('.codev-mm-pane__header').getByRole('button');
 const hatch = (page: Page) => page.locator('#machine-hatch');
 
 test.beforeAll(async ({ browser }) => {
@@ -87,7 +87,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     await openTower(page);
 
     // Left: the Machine Manager's pane and its terminal.
-    await expect(managerColumn(page).locator('.codev-sm-pane')).toBeVisible();
+    await expect(managerColumn(page).locator('.codev-mm-pane')).toBeVisible();
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
     await expect(managerColumn(page).locator('.terminal-container')).toBeVisible();
 
@@ -139,7 +139,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     await expect.poll(() => otherSockets.urls.filter((u) => new URL(u).pathname === socketPath).length).toBeGreaterThan(0);
     // Typed into one, echoed by the terminal to both.
     const marker = `two-tabs-${Date.now()}`;
-    await page.locator('.codev-sm-pane .xterm-helper-textarea').focus();
+    await page.locator('.codev-mm-pane .xterm-helper-textarea').focus();
     await page.keyboard.type(marker);
     await expect.poll(() => sockets.frames.join(''), { timeout: 15_000 }).toContain(marker);
     await expect.poll(() => otherSockets.frames.join(''), { timeout: 15_000 }).toContain(marker);
@@ -426,7 +426,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     await expect(missing).toBeVisible();
     await expect(missing).toContainText('not built into this Tower');
     await expect(missing).toContainText('afx manager attach');
-    await expect(page.locator('.codev-sm-pane')).toHaveCount(0);
+    await expect(page.locator('.codev-mm-pane')).toHaveCount(0);
     await expectHatch(page, "the pane's script did not load", ['two-pane-alpha', 'two-pane-beta']);
 
     // A workspace's link opens its dashboard in another browser tab, not inside the page.

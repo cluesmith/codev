@@ -32,20 +32,20 @@ export function isLiveState(state: MachineManagerStateName): boolean {
  * Tower cannot read, that its readiness is not known. `running (claude)`,
  * `running (opencode; readiness not known)`, `not ready (claude)`, `off`.
  */
-export function describeMachineManagerState(sm: MachineManagerState): string {
-  const name = sm.state === 'not-ready' ? 'not ready' : sm.state;
+export function describeMachineManagerState(mm: MachineManagerState): string {
+  const name = mm.state === 'not-ready' ? 'not ready' : mm.state;
   const notes: string[] = [];
-  if (sm.harness) notes.push(sm.harness);
-  if (isLiveState(sm.state) && !sm.readinessKnown) notes.push('readiness not known');
+  if (mm.harness) notes.push(mm.harness);
+  if (isLiveState(mm.state) && !mm.readinessKnown) notes.push('readiness not known');
   return notes.length > 0 ? `${name} (${notes.join('; ')})` : name;
 }
 
 /** The state, coloured for a terminal: green running, yellow while it needs a look, red failed. */
-function colouredState(sm: MachineManagerState): string {
-  const text = describeMachineManagerState(sm);
-  if (sm.state === 'running') return chalk.green(text);
-  if (sm.state === 'failed') return chalk.red(text);
-  if (sm.state === 'not-ready' || sm.state === 'starting') return chalk.yellow(text);
+function colouredState(mm: MachineManagerState): string {
+  const text = describeMachineManagerState(mm);
+  if (mm.state === 'running') return chalk.green(text);
+  if (mm.state === 'failed') return chalk.red(text);
+  if (mm.state === 'not-ready' || mm.state === 'starting') return chalk.yellow(text);
   return chalk.gray(text);
 }
 
@@ -53,9 +53,9 @@ function colouredState(sm: MachineManagerState): string {
  * The Machine Manager as `afx status` shows it, under the Tower: its state and, when it has one,
  * its reason (for *not ready*, the reason carries the remedy, `afx manager attach`).
  */
-export function renderMachineManagerUnderTower(sm: MachineManagerState): void {
-  logger.kv('  Machine Manager', colouredState(sm));
-  if (sm.reason) logger.info(`    ${sm.reason}`);
+export function renderMachineManagerUnderTower(mm: MachineManagerState): void {
+  logger.kv('  Machine Manager', colouredState(mm));
+  if (mm.reason) logger.info(`    ${mm.reason}`);
 }
 
 /** Why Tower could not be asked, worded for a person. */
@@ -80,17 +80,17 @@ async function readState(options: ManagerOptions): Promise<MachineManagerState> 
 
 /** `afx manager status [--json]`. */
 export async function managerStatus(options: ManagerOptions & { json?: boolean } = {}): Promise<void> {
-  const sm = await readState(options);
+  const mm = await readState(options);
   if (options.json) {
-    console.log(JSON.stringify(sm, null, 2));
+    console.log(JSON.stringify(mm, null, 2));
     return;
   }
-  logger.kv('Machine Manager', colouredState(sm));
-  logger.kv('  Address', sm.address);
-  const age = formatAge(sm.since);
-  logger.kv('  Since', age === null ? sm.since : `${sm.since} (${age === 'just now' ? age : `${age} ago`})`);
-  if (sm.terminalId) logger.kv('  Terminal', sm.terminalId);
-  if (sm.reason) logger.kv('  Reason', sm.reason);
+  logger.kv('Machine Manager', colouredState(mm));
+  logger.kv('  Address', mm.address);
+  const age = formatAge(mm.since);
+  logger.kv('  Since', age === null ? mm.since : `${mm.since} (${age === 'just now' ? age : `${age} ago`})`);
+  if (mm.terminalId) logger.kv('  Terminal', mm.terminalId);
+  if (mm.reason) logger.kv('  Reason', mm.reason);
 }
 
 /**
@@ -101,18 +101,18 @@ export async function managerStatus(options: ManagerOptions & { json?: boolean }
 export async function managerControl(action: MachineManagerAction, options: ManagerOptions = {}): Promise<void> {
   const result = await getTowerClient(options.port).machineManagerAction(action);
   if (!result.ok) throw towerFailure(result);
-  const { changed, machineManager: sm } = result.result;
-  const live = isLiveState(sm.state);
-  const described = describeMachineManagerState(sm);
+  const { changed, machineManager: mm } = result.result;
+  const live = isLiveState(mm.state);
+  const described = describeMachineManagerState(mm);
 
   if (action === 'stop') {
     if (changed) logger.success(`Machine Manager stopped`);
-    else logger.info(`Machine Manager was not running: ${described}${sm.reason ? `: ${sm.reason}` : ''}`);
+    else logger.info(`Machine Manager was not running: ${described}${mm.reason ? `: ${mm.reason}` : ''}`);
     return;
   }
   if (!live) {
     const verb = action === 'restart' ? 'restart' : 'start';
-    throw new Error(`Machine Manager did not ${verb}: ${described}${sm.reason ? `: ${sm.reason}` : ''}`);
+    throw new Error(`Machine Manager did not ${verb}: ${described}${mm.reason ? `: ${mm.reason}` : ''}`);
   }
   if (!changed) {
     logger.info(`Machine Manager is already live: ${described}`);
@@ -121,8 +121,8 @@ export async function managerControl(action: MachineManagerAction, options: Mana
   logger.success(`Machine Manager ${action === 'restart' ? 'restarted' : 'started'}: ${described}`);
   // Why its readiness cannot be read, whatever the cause; when its mail will be held, this carries
   // the line that says so and names the setting (Issue #2083).
-  if (!sm.readinessKnown && sm.reason) logger.warn(`  ${sm.reason}`);
-  if (sm.state === 'starting') {
+  if (!mm.readinessKnown && mm.reason) logger.warn(`  ${mm.reason}`);
+  if (mm.state === 'starting') {
     logger.info(`  If it stops at a folder-trust or sign-in prompt, answer it with \`afx manager attach\``);
   }
 }
@@ -166,14 +166,14 @@ export async function managerAttach(options: ManagerOptions = {}): Promise<void>
   let terminalId: string;
   let row: AttachableSessionRow | undefined;
   if (result.ok) {
-    const sm = result.machineManager;
-    if (!sm.terminalId) {
+    const mm = result.machineManager;
+    if (!mm.terminalId) {
       throw new Error(
-        `the Machine Manager has no terminal: it is ${describeMachineManagerState(sm)}${sm.reason ? ` (${sm.reason})` : ''}; ` +
+        `the Machine Manager has no terminal: it is ${describeMachineManagerState(mm)}${mm.reason ? ` (${mm.reason})` : ''}; ` +
         'start it with `afx manager start`',
       );
     }
-    terminalId = sm.terminalId;
+    terminalId = mm.terminalId;
     row = machineManagerSessionRow(terminalId);
   } else if (result.notRunning) {
     ({ terminalId, row } = recordedMachineManagerSession());

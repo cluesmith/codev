@@ -93,8 +93,8 @@ export function renderMachineStatus(machine: MachineStatus): string[] {
   for (const h of machine.harnesses) lines.push(`  ${harnessLine(h)}`);
 
   lines.push('');
-  const sm = machine.machineManager;
-  lines.push(`Machine Manager: ${describeMachineManagerState(sm)}${sm.reason ? ` (${sm.reason})` : ''}`);
+  const mm = machine.machineManager;
+  lines.push(`Machine Manager: ${describeMachineManagerState(mm)}${mm.reason ? ` (${mm.reason})` : ''}`);
   return lines;
 }
 

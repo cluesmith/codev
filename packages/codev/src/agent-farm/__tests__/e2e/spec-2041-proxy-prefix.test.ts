@@ -49,7 +49,7 @@ let MADE: Workspaces | undefined;
 let WORKSPACE = '';
 let STAND_IN: PrefixStandIn;
 
-const paneStatus = (page: Page) => page.locator('.codev-sm-pane__status');
+const paneStatus = (page: Page) => page.locator('.codev-mm-pane__status');
 
 test.beforeAll(async ({ browser }) => {
   MADE = makeWorkspaces('spec-2041-proxy', ['proxy-alpha']);

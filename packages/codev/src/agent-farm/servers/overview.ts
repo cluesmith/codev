@@ -1496,7 +1496,7 @@ export class OverviewCache {
 
   /**
    * Spec 2045: the issue titles and open-PR draft flags this cache already holds for
-   * `workspaceRoot`, for the site's agents read, which never waits on the forge. It reads the
+   * `workspaceRoot`, for the machine's agents read, which never waits on the forge. It reads the
    * four-section and the bundled entries alike, and never dispatches a fetch, consults the rate
    * limiter or touches a shared build. A held list is served whatever its age: the overview's own
    * reads refresh it, and a failed refresh replaces it with nothing, which reads as not known.

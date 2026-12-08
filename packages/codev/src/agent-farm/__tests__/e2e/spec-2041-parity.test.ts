@@ -237,7 +237,7 @@ test.describe("Spec 2041 — test 25: Tower's URLs work as before", () => {
       await openTower(page, entry);
       await showMachineViewTab(page, 'Workspaces');
       await expect(workspaceRow(page, 'parity-alpha')).toBeVisible({ timeout: 15_000 });
-      await expect(page.locator('.codev-sm-pane__status')).toHaveText(LIVE, { timeout: 30_000 });
+      await expect(page.locator('.codev-mm-pane__status')).toHaveText(LIVE, { timeout: 30_000 });
       const terminalId = await machineManagerTerminalId(page);
       expect(terminalId).not.toBeNull();
       // From the page's directory, never appended to `index.html`.

@@ -74,8 +74,8 @@ export class TestTower {
   static async create(extraEnv: Record<string, string> = {}): Promise<TestTower> {
     // Real paths, so the home Tower computes and the stub's cwd are the same string.
     const agentFarmDir = fs.realpathSync(createIsolatedAgentFarmDir());
-    const socketDir = fs.mkdtempSync(path.join(socketTempRoot(), 'codev-sock-sm-'));
-    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-sm-home-')));
+    const socketDir = fs.mkdtempSync(path.join(socketTempRoot(), 'codev-sock-mm-'));
+    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-mm-home-')));
     const [port] = await freeLoopbackPorts(1);
     return new TestTower(port, agentFarmDir, socketDir, home, {
       CODEV_AGENT_FARM_DIR: agentFarmDir,

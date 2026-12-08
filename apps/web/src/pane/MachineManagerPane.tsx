@@ -140,17 +140,17 @@ export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
   const label = startLabel(state);
 
   return (
-    <section className="codev-sm-pane" aria-label="Machine Manager">
-      <header className="codev-sm-pane__header">
-        <h2 className="codev-sm-pane__title">Machine Manager</h2>
-        <p className="codev-sm-pane__status" role="status" data-state={state?.state ?? 'unknown'}>
+    <section className="codev-mm-pane" aria-label="Machine Manager">
+      <header className="codev-mm-pane__header">
+        <h2 className="codev-mm-pane__title">Machine Manager</h2>
+        <p className="codev-mm-pane__status" role="status" data-state={state?.state ?? 'unknown'}>
           {describeMachineManager(state)}
         </p>
         {label !== null && (
-          <div className="codev-sm-pane__controls">
+          <div className="codev-mm-pane__controls">
             <button
               type="button"
-              className="codev-sm-pane__button"
+              className="codev-mm-pane__button"
               disabled={pending}
               onClick={() => { void start(); }}
             >
@@ -158,9 +158,9 @@ export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
             </button>
           </div>
         )}
-        {error !== null && <p className="codev-sm-pane__error" role="alert">{error}</p>}
+        {error !== null && <p className="codev-mm-pane__error" role="alert">{error}</p>}
       </header>
-      <div className="codev-sm-pane__body">
+      <div className="codev-mm-pane__body">
         {terminalId !== null ? (
           <Terminal
             key={terminalId}
@@ -169,7 +169,7 @@ export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
             onPermanentClose={() => { void reread(); }}
           />
         ) : (
-          <p className="codev-sm-pane__idle">{idleText(state)}</p>
+          <p className="codev-mm-pane__idle">{idleText(state)}</p>
         )}
       </div>
     </section>

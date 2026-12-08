@@ -56,7 +56,7 @@ function machineManager(overrides: Partial<MachineManagerState>): MachineManager
     readinessKnown: true,
     address: 'manager',
     since: '2026-12-02T00:00:00.000Z',
-    terminalId: 'sm-terminal',
+    terminalId: 'mm-terminal',
     ...overrides,
   };
 }
@@ -116,10 +116,10 @@ describe('Spec 2041 — `afx status` shows the Machine Manager under the Tower',
   });
 
   it('--json carries the state as machineManager; null when Tower is down', async () => {
-    const sm = machineManager({ state: 'not-ready', reason: 'why' });
-    mockGetMachineManager.mockResolvedValue({ ok: true, machineManager: sm });
+    const mm = machineManager({ state: 'not-ready', reason: 'why' });
+    mockGetMachineManager.mockResolvedValue({ ok: true, machineManager: mm });
     await status({ json: true });
-    expect(JSON.parse(String(logSpy.mock.calls[0][0])).machineManager).toEqual(sm);
+    expect(JSON.parse(String(logSpy.mock.calls[0][0])).machineManager).toEqual(mm);
 
     logSpy.mockClear();
     mockProbe.mockResolvedValue({ state: 'not-running' });

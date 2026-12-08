@@ -121,7 +121,7 @@ function current(): FakePty {
   return pty;
 }
 
-function smRows(): Array<{ id: string }> {
+function mmRows(): Array<{ id: string }> {
   return holder.db.prepare('SELECT id FROM terminal_sessions WHERE workspace_path IS NULL').all() as Array<{ id: string }>;
 }
 
@@ -143,7 +143,7 @@ beforeEach(() => {
   let nextId = 0;
   holder.manager = {
     createSessionRaw: vi.fn(() => {
-      const pty = newPty(`sm-terminal-${++nextId}`);
+      const pty = newPty(`mm-terminal-${++nextId}`);
       ptys.push(pty);
       return { id: pty.id };
     }),
@@ -154,7 +154,7 @@ beforeEach(() => {
   let nextPid = 500_000;
   shellper = Object.assign(new EventEmitter(), {
     createSession: vi.fn(async () => ({ waitForReplay: async () => Buffer.alloc(0) })),
-    getSessionInfo: vi.fn(() => ({ pid: ++nextPid, startTime: 1, socketPath: `/var/run/codev/sm-${nextPid}.sock`, shellperSessionId: 's', secret: 'k' })),
+    getSessionInfo: vi.fn(() => ({ pid: ++nextPid, startTime: 1, socketPath: `/var/run/codev/mm-${nextPid}.sock`, shellperSessionId: 's', secret: 'k' })),
     killSession: vi.fn(async () => {}),
     reconnectSession: vi.fn(async () => null),
   });
@@ -252,10 +252,10 @@ describe('Spec 2041 — readiness (test 4a, state half)', () => {
     bootScreen = 'unreadable';
     await startMachineManager();
     await vi.advanceTimersByTimeAsync(MACHINE_MANAGER_READY_GRACE_MS + 1_000);
-    const sm = getMachineManagerStatus();
-    expect(sm).toMatchObject({ state: 'running', readinessKnown: false, harness: 'claude' });
-    expect(sm.reason).toContain('readiness cannot be read for this harness');
-    expect(sm.reason).toContain('no-region-end');
+    const mm = getMachineManagerStatus();
+    expect(mm).toMatchObject({ state: 'running', readinessKnown: false, harness: 'claude' });
+    expect(mm.reason).toContain('readiness cannot be read for this harness');
+    expect(mm.reason).toContain('no-region-end');
     await vi.advanceTimersByTimeAsync(120_000);
     expect(notify).not.toHaveBeenCalled();
 
@@ -269,9 +269,9 @@ describe('Spec 2041 — readiness (test 4a, state half)', () => {
     ptyCommand = process.execPath;
     bootScreen = 'trust';
     await startMachineManager();
-    const sm = getMachineManagerStatus();
-    expect(sm).toMatchObject({ state: 'running', readinessKnown: false });
-    expect(sm.reason).toContain('no screen profile');
+    const mm = getMachineManagerStatus();
+    expect(mm).toMatchObject({ state: 'running', readinessKnown: false });
+    expect(mm.reason).toContain('no screen profile');
     await vi.advanceTimersByTimeAsync(120_000);
     expect(getMachineManagerStatus().state).toBe('running');
     expect(notify).not.toHaveBeenCalled();
@@ -400,7 +400,7 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
     expect(stopped.machineManager.reason).toContain('afx manager start');
     expect(shellper.killSession).toHaveBeenCalledWith(sessionKey);
     expect(holder.manager.killSession).toHaveBeenCalledWith(terminalId);
-    expect(smRows()).toEqual([]);
+    expect(mmRows()).toEqual([]);
     expect(holder.db.prepare('SELECT session_id, harness FROM machine_manager').all()).toEqual(identity);
 
     // Its terminal's own exit, after the stop, does not turn it into a failure.
@@ -416,7 +416,7 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
     const results = await Promise.all([startMachineManager(), machineManagerAction('start'), machineManagerAction('start')]);
 
     expect(shellper.createSession).toHaveBeenCalledTimes(1);
-    expect(smRows()).toHaveLength(1);
+    expect(mmRows()).toHaveLength(1);
     expect(results[1]).toMatchObject({ changed: false });
     expect(results[2]).toMatchObject({ changed: false });
   });
@@ -428,8 +428,8 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
     expect(stop.changed).toBe(true);
     expect(start.changed).toBe(true);
     expect(shellper.createSession).toHaveBeenCalledTimes(2);
-    expect(smRows()).toHaveLength(1);
-    expect(smRows()[0].id).toBe(getMachineManagerTerminalId());
+    expect(mmRows()).toHaveLength(1);
+    expect(mmRows()[0].id).toBe(getMachineManagerTerminalId());
   });
 
   it('restart stops it and starts a new one', async () => {
@@ -443,7 +443,7 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
     expect(result.machineManager.terminalId).not.toBe(first);
     expect(shellper.killSession).toHaveBeenCalledTimes(1);
     expect(shellper.createSession).toHaveBeenCalledTimes(2);
-    expect(smRows()).toEqual([{ id: result.machineManager.terminalId }]);
+    expect(mmRows()).toEqual([{ id: result.machineManager.terminalId }]);
   });
 
   it('a terminal that ends on its own is failed, and a start makes a new one', async () => {

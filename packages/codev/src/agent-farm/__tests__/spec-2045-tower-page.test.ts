@@ -53,7 +53,7 @@ interface MachinePage {
 }
 
 /**
- * The template's Site-tab functions, with the page state they read. `paneMode` and the host's
+ * The template's Machine-view functions, with the page state they read. `paneMode` and the host's
  * functions are stand-ins: the host is checked by identity of its methods' names.
  */
 /** A `const NAME = …;` declaration of the page's script, as written. */

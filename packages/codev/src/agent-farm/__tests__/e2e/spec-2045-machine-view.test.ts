@@ -179,14 +179,14 @@ const workspaceTable = (block: Locator) => block.getByRole('table', { name: 'Wor
 const workspaceLink = (block: Locator, name: string) => workspaceTable(block).getByRole('link', { name: new RegExp(`^${name}\\b`) });
 /** The Overview's asking lines. */
 const askingLines = (block: Locator) => block.getByRole('listitem').filter({ has: block.page().getByRole('img', { name: 'Asking' }) });
-const paneControls = (page: Page) => page.locator('.codev-sm-pane__header').getByRole('button');
+const paneControls = (page: Page) => page.locator('.codev-mm-pane__header').getByRole('button');
 /** The Workspaces tab's Add, its form and the form's field (#2061). */
 const addButton = (page: Page) => page.getByRole('button', { name: 'Add a workspace' });
 const addForm = (page: Page) => page.getByRole('form', { name: 'Add a workspace' });
 const addField = (page: Page) => addForm(page).getByRole('textbox', { name: "Directory on Tower's machine" });
 /** A running workspace's question before a stop, by the start of its words. */
 const stopQuestion = (row: Locator, name: string) => row.getByRole('group', { name: new RegExp(`^Stop ${name}\\?`) });
-const paneStatus = (page: Page) => page.locator('.codev-sm-pane__status');
+const paneStatus = (page: Page) => page.locator('.codev-mm-pane__status');
 
 /** A tree row by its name (a workspace, architect, builder, fold or group); `first` among rows of the same name. */
 function treeRow(page: Page, name: string): Locator {
@@ -238,7 +238,7 @@ async function nudge(page: Page): Promise<void> {
 // ---------------------------------------------------------------------------
 
 /** Where the fixture's workspaces claim to be: nothing is there, and nothing reads it. */
-const FIXTURE_ROOT = '/srv/site-fixture';
+const FIXTURE_ROOT = '/srv/machine-fixture';
 const fixturePath = (name: string) => `${FIXTURE_ROOT}/${name}`;
 
 function iso(ago: number): string {

@@ -55,8 +55,8 @@ const { computeRegisteredShellperPids } = await import('../servers/shellper-husk
 /** A pid that is certainly not running. */
 const DEAD_PID = 2_147_483_000;
 /** The Machine Manager's shellper stands in as this test process: alive, and never to be signaled. */
-const SM_SHELLPER_PID = process.pid;
-const SM_TERMINAL = 'sm-terminal';
+const MM_SHELLPER_PID = process.pid;
+const MM_TERMINAL = 'mm-terminal';
 
 let tmpRoot: string;
 let workspace: string;
@@ -66,11 +66,11 @@ function insertMachineScopeRows(): void {
   holder.db.prepare(
     `INSERT INTO terminal_sessions (id, workspace_path, type, role_id, pid, shellper_socket, shellper_pid, shellper_start_time, cwd)
      VALUES (?, NULL, 'machine-manager', 'manager', ?, ?, ?, 1, ?)`,
-  ).run(SM_TERMINAL, SM_SHELLPER_PID, path.join(tmpRoot, 'shellper-sm.sock'), SM_SHELLPER_PID, path.join(tmpRoot, 'site-manager'));
+  ).run(MM_TERMINAL, MM_SHELLPER_PID, path.join(tmpRoot, 'shellper-mm.sock'), MM_SHELLPER_PID, path.join(tmpRoot, 'site-manager'));
   mailbox.enqueue(holder.db, {
     workspacePath: null as unknown as string, // machine scope: phase 5 gives enqueue a typed way in
     toAgent: 'manager',
-    terminalId: SM_TERMINAL,
+    terminalId: MM_TERMINAL,
     fromAgent: 'main',
     fromWorkspace: workspace,
     body: 'hello',
@@ -177,7 +177,7 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
     process.chdir(workspace);
 
     expect(findBuilderById('manager')).toBeNull();
-    expect(findBuilderById(SM_TERMINAL)).toBeNull();
+    expect(findBuilderById(MM_TERMINAL)).toBeNull();
   });
 
   it("keeps the Machine Manager's shellper in the husk sweep's registered set, so it is never reaped", async () => {
@@ -185,7 +185,7 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
 
     const registered = await computeRegisteredShellperPids(holder.db, async () => 1);
 
-    expect([...registered]).toContain(SM_SHELLPER_PID);
+    expect([...registered]).toContain(MM_SHELLPER_PID);
   });
 
   it('never hands a machine-scope row to a per-workspace session reader', () => {
@@ -206,8 +206,8 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
     });
 
     expect(report.moved).toEqual([{ from: workspace, to: workspace.toUpperCase() }]);
-    const sm = holder.db.prepare('SELECT workspace_path FROM terminal_sessions WHERE id = ?').get(SM_TERMINAL) as { workspace_path: string | null };
-    expect(sm.workspace_path).toBeNull();
+    const mm = holder.db.prepare('SELECT workspace_path FROM terminal_sessions WHERE id = ?').get(MM_TERMINAL) as { workspace_path: string | null };
+    expect(mm.workspace_path).toBeNull();
     const mail = holder.db.prepare("SELECT workspace_path FROM mailbox WHERE to_agent = 'manager'").get() as { workspace_path: string | null };
     expect(mail.workspace_path).toBeNull();
   });
@@ -227,7 +227,7 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
       signals.push([pid, signal]);
       // Liveness probes pass through; no real signal is sent to the test process.
       if (signal === 0) return realKill(pid, 0);
-      if (pid === SM_SHELLPER_PID) return true;
+      if (pid === MM_SHELLPER_PID) return true;
       return realKill(pid, signal);
     }) as typeof process.kill);
     const reconnectSession = vi.fn(async () => null);
@@ -242,9 +242,9 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
     await reconcileTerminalSessions();
 
     const left = holder.db.prepare('SELECT id, workspace_path FROM terminal_sessions ORDER BY id').all();
-    expect(left).toEqual([{ id: SM_TERMINAL, workspace_path: null }]);
-    expect(signals.filter(([pid, signal]) => pid === SM_SHELLPER_PID && signal !== 0)).toEqual([]);
-    expect(reconnectSession.mock.calls.map((call) => (call as unknown[])[0])).not.toContain(SM_TERMINAL);
+    expect(left).toEqual([{ id: MM_TERMINAL, workspace_path: null }]);
+    expect(signals.filter(([pid, signal]) => pid === MM_SHELLPER_PID && signal !== 0)).toEqual([]);
+    expect(reconnectSession.mock.calls.map((call) => (call as unknown[])[0])).not.toContain(MM_TERMINAL);
     expect(registerKnownWorkspace).not.toHaveBeenCalled();
     expect(holder.db.prepare('SELECT COUNT(*) AS n FROM known_workspaces').get()).toEqual({ n: 0 });
     expect([...getWorkspaceTerminals().keys()]).toEqual([]);

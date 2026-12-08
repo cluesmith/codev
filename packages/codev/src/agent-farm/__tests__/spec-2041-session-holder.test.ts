@@ -109,16 +109,16 @@ describe('classify and reconcile a stored Machine Manager conversation (test 15b
 
 describe('what the launch does with that verdict (test 15b)', () => {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-holder-home-'));
-  const smHome = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-holder-sm-'));
+  const mmHome = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-holder-mm-'));
   // The stored conversation exists for the Machine Manager's home, as claude would keep it.
-  const store = path.join(homeDir, '.claude', 'projects', encodeClaudeProjectDir(smHome));
+  const store = path.join(homeDir, '.claude', 'projects', encodeClaudeProjectDir(mmHome));
   fs.mkdirSync(store, { recursive: true });
   fs.writeFileSync(path.join(store, `${SID}.jsonl`), '{}\n');
   const shell = resolveMachineManagerShell({ shell: { machineManager: 'claude' } });
-  const role = { content: 'ROLE', file: path.join(smHome, '.machine-manager-role.md') };
+  const role = { content: 'ROLE', file: path.join(mmHome, '.machine-manager-role.md') };
 
   it('reclaimed (no foreign holder): resumes the stored conversation', () => {
-    const launch = resolveMachineManagerLaunch({ shell, home: smHome, role, storedSessionId: SID, foreignHolder: false, homeDir });
+    const launch = resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: SID, foreignHolder: false, homeDir });
     expect(launch.resumed).toBe(true);
     expect(launch.args).toEqual(['--resume', SID]);
     expect(launch.sessionId).toBe(SID);
@@ -128,7 +128,7 @@ describe('what the launch does with that verdict (test 15b)', () => {
     const saved = process.env.CODEV_SKIP_RESUME;
     process.env.CODEV_SKIP_RESUME = '1';
     try {
-      const launch = resolveMachineManagerLaunch({ shell, home: smHome, role, storedSessionId: SID, foreignHolder: false, homeDir });
+      const launch = resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: SID, foreignHolder: false, homeDir });
       expect(launch.resumed).toBe(false);
       expect(launch.sessionId).not.toBe(SID);
       expect(launch.args).toEqual(['--session-id', launch.sessionId, '--append-system-prompt', 'ROLE']);
@@ -139,7 +139,7 @@ describe('what the launch does with that verdict (test 15b)', () => {
   });
 
   it('held by a foreign process: a fresh conversation, with the role, and a new id', () => {
-    const launch = resolveMachineManagerLaunch({ shell, home: smHome, role, storedSessionId: SID, foreignHolder: true, homeDir });
+    const launch = resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: SID, foreignHolder: true, homeDir });
     expect(launch.resumed).toBe(false);
     expect(launch.sessionId).not.toBe(SID);
     expect(launch.args).toEqual(['--session-id', launch.sessionId, '--append-system-prompt', 'ROLE']);

@@ -217,13 +217,13 @@ describe('the role prompt resolves with no workspace', () => {
   });
 
   it('is written into the home, and refused loudly when missing', () => {
-    const smHome = ensureMachineManagerHome(path.join(root, 'agent-farm'));
-    expect(smHome).toBe(machineManagerHome(path.join(root, 'agent-farm')));
-    expect(fs.statSync(smHome).isDirectory()).toBe(true);
-    const role = writeMachineManagerRole(smHome, { homeDir: home, skeletonDir: skeleton });
-    expect(role).toEqual({ content: 'SKELETON ROLE', file: path.join(smHome, MACHINE_MANAGER_ROLE_FILE) });
+    const mmHome = ensureMachineManagerHome(path.join(root, 'agent-farm'));
+    expect(mmHome).toBe(machineManagerHome(path.join(root, 'agent-farm')));
+    expect(fs.statSync(mmHome).isDirectory()).toBe(true);
+    const role = writeMachineManagerRole(mmHome, { homeDir: home, skeletonDir: skeleton });
+    expect(role).toEqual({ content: 'SKELETON ROLE', file: path.join(mmHome, MACHINE_MANAGER_ROLE_FILE) });
     expect(fs.readFileSync(role.file, 'utf-8')).toBe('SKELETON ROLE');
-    expect(() => writeMachineManagerRole(smHome, { homeDir: home, skeletonDir: path.join(root, 'nothing') })).toThrow(/machine-manager\.md/);
+    expect(() => writeMachineManagerRole(mmHome, { homeDir: home, skeletonDir: path.join(root, 'nothing') })).toThrow(/machine-manager\.md/);
   });
 
   it('the skeleton ships it, and our own instance has no dead copy', () => {
@@ -261,9 +261,9 @@ describe('its terminal environment', () => {
 describe('a harness without resume', () => {
   it('starts fresh with the role and nothing to persist', () => {
     const shell = resolveMachineManagerShell({ shell: { machineManager: 'codex' } });
-    const smHome = path.join(root, 'sm');
+    const mmHome = path.join(root, 'mm');
     const launch = resolveMachineManagerLaunch({
-      shell, home: smHome, role: { content: 'ROLE', file: path.join(smHome, MACHINE_MANAGER_ROLE_FILE) },
+      shell, home: mmHome, role: { content: 'ROLE', file: path.join(mmHome, MACHINE_MANAGER_ROLE_FILE) },
       storedSessionId: 'stale-id', foreignHolder: false,
     });
     expect(launch.sessionId).toBeNull();

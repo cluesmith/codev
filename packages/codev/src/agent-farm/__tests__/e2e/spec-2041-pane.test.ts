@@ -132,12 +132,12 @@ test.describe('Spec 2041 — the Machine Manager pane on a bare page', () => {
 
   test('renders the state, connects its terminal to the stub, offers no control while it runs, and Start works', async ({ page }) => {
     const observed = await openFixture(page);
-    const pane = page.locator('.codev-sm-pane');
+    const pane = page.locator('.codev-mm-pane');
     // The pane's state line (the terminal's connection icon is a status region of its own).
-    const status = pane.locator('.codev-sm-pane__status');
+    const status = pane.locator('.codev-mm-pane__status');
     await expect(status).toHaveAttribute('role', 'status');
     // The pane's controls (its terminal has buttons of its own).
-    const controls = pane.locator('.codev-sm-pane__header').getByRole('button');
+    const controls = pane.locator('.codev-mm-pane__header').getByRole('button');
 
     // One global, and nothing the cloud's CSP refuses.
     expect(await page.evaluate(() => (window as unknown as { __globalsAdded: string[] }).__globalsAdded)).toEqual(['codevMachineManagerPane']);

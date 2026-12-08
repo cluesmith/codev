@@ -41,7 +41,7 @@ const skillText = (provider: string, name: string) => `THE ${provider} ${name} S
 let root: string;
 let home: string;
 let skeleton: string;
-let smHome: string;
+let mmHome: string;
 let savedEnv: Record<string, string | undefined>;
 
 beforeEach(() => {
@@ -63,7 +63,7 @@ beforeEach(() => {
   process.env.HOME = home;
   process.env.USERPROFILE = home;
   delete process.env.CODEV_SKIP_RESUME;
-  smHome = ensureMachineManagerHome(path.join(root, 'agent-farm'));
+  mmHome = ensureMachineManagerHome(path.join(root, 'agent-farm'));
 });
 
 afterEach(() => {
@@ -76,17 +76,17 @@ afterEach(() => {
 
 /** Tower's spawn, up to the point where it hands the command to the shellper. */
 function buildLaunch(shell: MachineManagerShell): { command: string; launch: MachineManagerLaunch; roleFile: string } {
-  const role = prepareMachineManagerHome(smHome, { homeDir: home, skeletonDir: skeleton });
-  const launch = resolveMachineManagerLaunch({ shell, home: smHome, role, storedSessionId: null, foreignHolder: false, homeDir: home });
+  const role = prepareMachineManagerHome(mmHome, { homeDir: home, skeletonDir: skeleton });
+  const launch = resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: null, foreignHolder: false, homeDir: home });
   return { command: splitCommand(shell.command).command, launch, roleFile: role.file };
 }
 
 /** The files at the top of the home besides the role file, with their contents (skills apart). */
 function homeFiles(): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const name of fs.readdirSync(smHome)) {
-    if (name === MACHINE_MANAGER_ROLE_FILE || !fs.statSync(path.join(smHome, name)).isFile()) continue;
-    out[name] = fs.readFileSync(path.join(smHome, name), 'utf-8');
+  for (const name of fs.readdirSync(mmHome)) {
+    if (name === MACHINE_MANAGER_ROLE_FILE || !fs.statSync(path.join(mmHome, name)).isFile()) continue;
+    out[name] = fs.readFileSync(path.join(mmHome, name), 'utf-8');
   }
   return out;
 }
@@ -95,7 +95,7 @@ function homeFiles(): Record<string, string> {
 function homeSkills(): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const provider of SKILL_PROVIDERS) {
-    const dir = path.join(smHome, `.${provider}`, 'skills');
+    const dir = path.join(mmHome, `.${provider}`, 'skills');
     out[provider] = fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
   }
   return out;
@@ -161,7 +161,7 @@ describe('the Machine Manager launch, for every harness', () => {
       expect(homeSkills()).toEqual(EXPECTED_SKILLS);
       for (const provider of SKILL_PROVIDERS) {
         for (const skill of MACHINE_MANAGER_SKILLS) {
-          expect(fs.readFileSync(path.join(smHome, skillRelDir(provider, skill), 'SKILL.md'), 'utf-8')).toBe(skillText(provider, skill));
+          expect(fs.readFileSync(path.join(mmHome, skillRelDir(provider, skill), 'SKILL.md'), 'utf-8')).toBe(skillText(provider, skill));
         }
       }
     });
@@ -169,9 +169,9 @@ describe('the Machine Manager launch, for every harness', () => {
     it(`${name}: with the package's own role and skills, the role says what Codev is and the skills are the package's`, () => {
       const shell = resolveMachineManagerShell(row.config);
       // No stand-in: the installed package's role and skills, as Tower launches it.
-      const role = prepareMachineManagerHome(smHome, { homeDir: home });
+      const role = prepareMachineManagerHome(mmHome, { homeDir: home });
       // The launch builds with it, and the role file every harness is pointed at carries the section.
-      resolveMachineManagerLaunch({ shell, home: smHome, role, storedSessionId: null, foreignHolder: false, homeDir: home });
+      resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: null, foreignHolder: false, homeDir: home });
       expect(fs.readFileSync(role.file, 'utf-8')).toBe(role.content);
       const what = role.content.indexOf('## What Codev is');
       expect(what).toBeGreaterThan(0);
@@ -183,7 +183,7 @@ describe('the Machine Manager launch, for every harness', () => {
       for (const provider of SKILL_PROVIDERS) {
         for (const skill of MACHINE_MANAGER_SKILLS) {
           const rel = skillRelDir(provider, skill);
-          expect(hashSkillDir(path.join(smHome, rel)), rel).toBe(hashSkillDir(path.join(getSkeletonDir(), rel)));
+          expect(hashSkillDir(path.join(mmHome, rel)), rel).toBe(hashSkillDir(path.join(getSkeletonDir(), rel)));
         }
       }
     });
@@ -192,7 +192,7 @@ describe('the Machine Manager launch, for every harness', () => {
   it('every launch refreshes the skills: an edited or stale copy is replaced by the package\'s', () => {
     const shell = resolveMachineManagerShell({ shell: { machineManager: 'claude' } });
     buildLaunch(shell);
-    const copy = path.join(smHome, skillRelDir('claude', 'afx'), 'SKILL.md');
+    const copy = path.join(mmHome, skillRelDir('claude', 'afx'), 'SKILL.md');
     fs.writeFileSync(copy, 'EDITED');
     buildLaunch(shell);
     expect(fs.readFileSync(copy, 'utf-8')).toBe(skillText('claude', 'afx'));
@@ -237,18 +237,18 @@ describe('the Machine Manager launch, for every harness', () => {
 
 describe('OpenCode: role files in the Machine Manager\'s home only', () => {
   it('a person\'s opencode.json in the home keeps its keys and instructions, with the role added', () => {
-    fs.writeFileSync(path.join(smHome, 'opencode.json'), JSON.stringify({ model: 'local/x', instructions: ['notes.md'] }));
+    fs.writeFileSync(path.join(mmHome, 'opencode.json'), JSON.stringify({ model: 'local/x', instructions: ['notes.md'] }));
     buildLaunch(resolveMachineManagerShell({ shell: { machineManager: 'opencode' } }));
-    expect(JSON.parse(fs.readFileSync(path.join(smHome, 'opencode.json'), 'utf-8')))
+    expect(JSON.parse(fs.readFileSync(path.join(mmHome, 'opencode.json'), 'utf-8')))
       .toEqual({ model: 'local/x', instructions: ['notes.md', MACHINE_MANAGER_ROLE_FILE] });
     // A second launch adds nothing twice.
     buildLaunch(resolveMachineManagerShell({ shell: { machineManager: 'opencode' } }));
-    expect(JSON.parse(fs.readFileSync(path.join(smHome, 'opencode.json'), 'utf-8')).instructions)
+    expect(JSON.parse(fs.readFileSync(path.join(mmHome, 'opencode.json'), 'utf-8')).instructions)
       .toEqual(['notes.md', MACHINE_MANAGER_ROLE_FILE]);
   });
 
   it('an opencode.json that is not a JSON object stops the launch, naming it, and is left as it was', () => {
-    const file = path.join(smHome, 'opencode.json');
+    const file = path.join(mmHome, 'opencode.json');
     for (const bad of ['{ not json', '[1, 2]']) {
       fs.writeFileSync(file, bad);
       expect(() => buildLaunch(resolveMachineManagerShell({ shell: { machineManager: 'opencode' } }))).toThrow(file);
@@ -257,8 +257,8 @@ describe('OpenCode: role files in the Machine Manager\'s home only', () => {
   });
 
   it('writeHomeRoleFiles writes a file that is not JSON as given', () => {
-    writeHomeRoleFiles(smHome, [{ relativePath: path.join('sub', 'role.txt'), content: 'R' }]);
-    expect(fs.readFileSync(path.join(smHome, 'sub', 'role.txt'), 'utf-8')).toBe('R');
+    writeHomeRoleFiles(mmHome, [{ relativePath: path.join('sub', 'role.txt'), content: 'R' }]);
+    expect(fs.readFileSync(path.join(mmHome, 'sub', 'role.txt'), 'utf-8')).toBe('R');
   });
 
   it('an architect on OpenCode is still refused, and a builder worktree still gets the same opencode.json', () => {

@@ -30,7 +30,7 @@ const { handleRequest } = await import('../servers/tower-routes.js');
 const { isPublicRoute, resetExpectedKeyCache, PANE_FILES } = await import('../utils/server-utils.js');
 
 const SCRIPT = '(function(){window.codevMachineManagerPane={};})();\n';
-const STYLES = '.codev-sm-pane{display:flex}\n';
+const STYLES = '.codev-mm-pane{display:flex}\n';
 const SECRET = 'not for the pane route';
 
 interface Answer {

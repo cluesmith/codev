@@ -1,5 +1,5 @@
 /**
- * Spec 2045: what the Tower page hands the Machine view through `codevMachineManagerPane.site.update`,
+ * Spec 2045: what the Tower page hands the Machine view through `codevMachineManagerPane.machine.update`,
  * and what the view does through the page (`host`). The page keeps its one event stream, its
  * status poll and its `/api/machine` reading; the view keeps its two machine reads (`machineReads.ts`).
  */

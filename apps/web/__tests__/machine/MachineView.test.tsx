@@ -12,7 +12,7 @@
  * - Tower unreachable (the page's stream down and the latest read reaching nothing) is said once on
  *   each tab, not by each read (R13a).
  * - A section that cannot be drawn says so, and the others stay.
- * - `codevMachineManagerPane.site`: mount, update, nudge, and their refusals.
+ * - `codevMachineManagerPane.machine`: mount, update, nudge, and their refusals.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within, waitFor } from '@testing-library/react';
@@ -735,7 +735,7 @@ describe('Issue #2061: Add and Stop on the Workspaces tab, settled by what the a
   });
 });
 
-describe('Spec 2045 Phase 6: codevMachineManagerPane.site', () => {
+describe('Spec 2045 Phase 6: codevMachineManagerPane.machine', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
