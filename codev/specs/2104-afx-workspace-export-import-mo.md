@@ -147,7 +147,8 @@ completed at spec-approval from the owner's rulings.
   folders are named by path with their total size; with `--include-env` each included `.env*` file
   is named. *(test)*
 - [ ] **X3** Export **refuses**, writing nothing, when: the workspace path is, or holds, the home
-  directory, the Tower state directory, `~/.claude`, `~/.codex`, `~/.config` or `~/.ssh`; any git
+  directory, the Tower state directory, `~/.claude`, `~/.codex`, `~/.config`, `~/.ssh`, or on macOS
+  `~/Library` (on Windows `~/AppData`, listed for when Windows is supported); any git
   remote URL in the repository or a worktree carries a password or token in its userinfo, or the
   git config sets an `Authorization` `http.extraheader` (the refusal names the remote or key and
   says how to fix it); the folder is not the top of a git repository; the workspace path, or a
@@ -196,7 +197,8 @@ completed at spec-approval from the owner's rulings.
 - [ ] **I3a** **Never where sign-ins and machine state live** *(added at the architect's request,
   2026-12-08)*. Import refuses a manifest `workspacePath` that X3 would refuse (the same list, one
   helper), and any path that is, or lies inside, a dot-folder of the home directory or that lies
-  inside the Tower state directory. The path is judged as written and by the real path of its
+  inside the Tower state directory, `~/Library` on macOS (LaunchAgents there are loaded at login) or
+  `~/AppData` on Windows (Roaming, Local, LocalLow). The path is judged as written and by the real path of its
   deepest existing ancestor, so a symbolic link on the way (or, on macOS, another spelling of a
   folder's case) cannot dodge the rule; a dot-folder that is a symbolic link counts at its target
   too. The refusal names the path and the rule and comes before anything is written; `--dry-run`

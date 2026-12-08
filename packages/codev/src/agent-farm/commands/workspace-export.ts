@@ -170,7 +170,8 @@ export function resolveExportWorkspace(
 function protectedRefusals(workspacePath: string, homeDir: string, stateDir: string): string[] {
   const fix = 'Export a repository folder that holds no home or state directory.';
   try {
-    return protectedMatches(workspacePath, homeDir, stateDir).map((m) => (m.relation === 'is'
+    // X3 is "is or holds"; a workspace inside one of these folders is import's concern (I3a).
+    return protectedMatches(workspacePath, homeDir, stateDir).filter((m) => m.relation !== 'inside').map((m) => (m.relation === 'is'
       ? `${workspacePath} is ${m.what}. ${fix}`
       : `${workspacePath} holds ${m.what} (${m.dir}). ${fix}`));
   } catch (err) {

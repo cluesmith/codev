@@ -9,8 +9,9 @@
  * - I1: refused on Windows and without Tower.
  * - I2/I2a: each crafted archive, and a row that fails validation, refused with nothing written.
  * - I3: a missing parent is created; an unwritable one refuses with the path and the reason.
- * - I3a: a path X3's list refuses, a path in a dot-folder of the home directory and one in Tower's
- *   state directory are refused before anything is written, a symbolic link on the way included;
+ * - I3a: a path X3's list refuses, a path in a dot-folder of the home directory, in Tower's state
+ *   directory, in ~/Library (macOS) or in ~/AppData (Windows, the list alone: import refuses on
+ *   Windows at once) are refused before anything is written, a symbolic link on the way included;
  *   `--dry-run` reports the same refusal; a home it cannot read is a refusal, never a pass.
  * - I4: something at the path (an empty folder), and an existing conversation folder, refused and
  *   named; `--dry-run` reports every item and writes nothing; of two concurrent imports one wins.
@@ -39,6 +40,7 @@ import {
   type ImportRecordsCall, type WorkspaceImportDeps, type WorkspaceImportOptions, type WorkspaceImportResult,
 } from '../commands/workspace-import.js';
 import { answerImportRecords, type WorkspaceImportDeps as RouteDeps } from '../servers/workspace-import.js';
+import { importPathRefusals } from '../lib/workspace-import/protected-paths.js';
 import type { ManifestFields } from '../lib/workspace-archive/manifest.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
@@ -503,12 +505,14 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
     });
 
     it('refuses a path that is the home directory, or holds it, naming each entry of the list it meets', async () => {
+      forceHostPlatform('darwin');
       await expectRefusedBeforeWriting(run({}, { homeDir: w.ws }), w.ws, [
         `manifest.json workspacePath: ${w.ws} is the home directory; ${WHY}`,
         `manifest.json workspacePath: ${w.ws} holds Claude Code's home (~/.claude) (${join(w.ws, '.claude')}); ${WHY}`,
         `manifest.json workspacePath: ${w.ws} holds Codex's home (~/.codex) (${join(w.ws, '.codex')}); ${WHY}`,
         `manifest.json workspacePath: ${w.ws} holds ~/.config (${join(w.ws, '.config')}); ${WHY}`,
         `manifest.json workspacePath: ${w.ws} holds ~/.ssh (${join(w.ws, '.ssh')}); ${WHY}`,
+        `manifest.json workspacePath: ${w.ws} holds ~/Library (${join(w.ws, 'Library')}); ${WHY}`,
       ]);
       calls = [];
       const inner = join(w.ws, 'me');
@@ -519,6 +523,7 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
         `manifest.json workspacePath: ${w.ws} holds Codex's home (~/.codex) (${join(inner, '.codex')}); ${WHY}`,
         `manifest.json workspacePath: ${w.ws} holds ~/.config (${join(inner, '.config')}); ${WHY}`,
         `manifest.json workspacePath: ${w.ws} holds ~/.ssh (${join(inner, '.ssh')}); ${WHY}`,
+        `manifest.json workspacePath: ${w.ws} holds ~/Library (${join(inner, 'Library')}); ${WHY}`,
       ]);
       expect(existsSync(w.ws)).toBe(false);
     });
@@ -557,6 +562,36 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
       } finally {
         rmSync(stateDir, { recursive: true, force: true });
       }
+    });
+
+    it('refuses a path inside ~/Library on macOS, where LaunchAgents are loaded at login', async () => {
+      forceHostPlatform('darwin');
+      const library = join(home, 'Library');
+      const target = join(library, 'LaunchAgents', 'myrepo');
+      await expectRefusedBeforeWriting(run({ archive: await craftAt(target) }), library, [
+        `manifest.json workspacePath: ${target} is inside ~/Library (${library}); ${WHY}`,
+      ]);
+      calls = [];
+      await expectRefusedBeforeWriting(run({ archive: await craftAt(library) }), library, [
+        `manifest.json workspacePath: ${library} is ~/Library; ${WHY}`,
+      ]);
+    });
+
+    it('lists ~/Library on macOS only, and ~/AppData on Windows only', () => {
+      const stateDir = join(w.root, 'target-state');
+      const inLibrary = join(home, 'Library', 'Application Support', 'tool', 'myrepo');
+      const inAppData = join(home, 'AppData', 'Roaming', 'tool', 'myrepo');
+      forceHostPlatform('win32');
+      expect(importPathRefusals(inAppData, home, stateDir)).toEqual([
+        `${inAppData} is inside ~/AppData (${join(home, 'AppData')}); ${WHY}`,
+      ]);
+      for (const local of ['Local', 'LocalLow']) {
+        expect(importPathRefusals(join(home, 'AppData', local, 'myrepo'), home, stateDir)).toHaveLength(1);
+      }
+      expect(importPathRefusals(inLibrary, home, stateDir)).toEqual([]);
+      forceHostPlatform('linux');
+      expect(importPathRefusals(inLibrary, home, stateDir)).toEqual([]);
+      expect(importPathRefusals(inAppData, home, stateDir)).toEqual([]);
     });
 
     it('refuses a path reached through a symbolic link into a dot-folder, naming its real path', async () => {

@@ -566,6 +566,15 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       expect((await refusal({}, { stateDir: join(f.ws, 'state') })).refusals.join('\n')).toMatch(/holds the Tower state directory/);
     });
 
+    it('refuses when the workspace is ~/Library on macOS', async () => {
+      forceHostPlatform('darwin');
+      const target = join(f.home, 'Library');
+      mkdirSync(target, { recursive: true });
+      seed({ workspacePath: target });
+      const err = await refusal({ workspace: target });
+      expect(err.refusals).toEqual([`${target} is ~/Library. Export a repository folder that holds no home or state directory.`]);
+    });
+
     it.skipIf(process.getuid?.() === 0)('refuses, never passes, when a protected directory cannot be resolved', async () => {
       seed();
       const locked = join(f.root, 'locked-home');

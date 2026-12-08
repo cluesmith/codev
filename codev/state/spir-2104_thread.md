@@ -376,3 +376,9 @@
     written on any realpath error; now that is a refusal too (new export test).
 - Tests: 12 in spec-2104-import.test.ts (`I3a`), each also confirmed failing with the rule
   switched off; 1 new export test. Tower's route is unchanged: it writes rows, not files.
+- Follow-up (architect, 20:13): the ~/Library gap is closed. The shared list gains `~/Library`
+  on macOS and `~/AppData` on Windows; each entry carries `refuseInside`, and import refuses a
+  path inside such an entry (the state directory, ~/Library, ~/AppData). Export's X3 is still
+  "is or holds". The AppData entry is dormant today: export and import both refuse on Windows
+  at once, so it is tested at the list level with the platform forced to win32. Each new test
+  was confirmed to fail with the entries removed.
