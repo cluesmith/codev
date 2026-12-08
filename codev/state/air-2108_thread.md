@@ -56,3 +56,11 @@
 - Windows on `17fbcc7`: all green except `peer-storage-migration` "counts a flood…", which timed out
   twice (31.6 s, 52.3 s; limit 30 s). Pre-existing: `main`'s own Windows run today took 28.2 s for it.
   It is 1,000 file-backed SQLite writes with synchronous=FULL, bound by runner disk. Named in the PR.
+
+## 2026-12-08 architect gate check
+
+- Accepted: the poll-abort rebuttal and the WSL rule as written. Asked: fix the flaky Windows test in
+  this PR. `peer-storage-migration` "counts a flood…" now has 120 s on Windows (default on POSIX), its
+  content unchanged, with a comment saying why (disk-bound commits; 19–52 s seen against 30 s).
+- The service side is confirming the three contract readings (429 wait, retry after no answer, no
+  redirects) through the architect.

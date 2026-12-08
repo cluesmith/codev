@@ -1044,6 +1044,14 @@ describe('peer store: the outbox', () => {
   });
 });
 
+/**
+ * Windows only: the flood below is 1,000 commits to a file database with synchronous=FULL, each
+ * waiting on a sync to disk, so its time follows the runner's disk. On the Windows runner it took
+ * 19 to 52 s (28.2 s on main, 2026-12-08), against the 30 s Windows default: it failed on load,
+ * not on a fault. 120 s leaves twice the worst seen. POSIX keeps the default.
+ */
+const FLOOD_TIMEOUT_MS = process.platform === 'win32' ? 120_000 : undefined;
+
 describe('peer store: the record', () => {
   it('counts a flood as one row per sender, outcome, reason and minute', () => {
     const db = freshDb();
@@ -1065,7 +1073,7 @@ describe('peer store: the record', () => {
       outcome: 'held', reason: 'busy',
     });
     expect(store.listRecords(db, { peerTowerId: PEER, limit: 1 })).toEqual([expect.objectContaining({ id, count: 1, aggregate: false })]);
-  });
+  }, FLOOD_TIMEOUT_MS);
 });
 
 describe('peer store: accepted-once rows', () => {
