@@ -38,7 +38,7 @@ const SPAWNING_ARCHITECT_NAME =
   (process.env.CODEV_ARCHITECT_NAME && process.env.CODEV_ARCHITECT_NAME.trim()) || DEFAULT_ARCHITECT_NAME;
 import { loadRolePrompt } from '../utils/roles.js';
 import { buildAgentName, stripLeadingZeros } from '../utils/agent-names.js';
-import { fetchIssue as fetchIssueNonFatal } from '../../lib/github.js';
+import { fetchIssue as fetchIssueNonFatal, type ForgeIssue } from '../../lib/github.js';
 import {
   type TemplateContext,
   buildPromptFromTemplate,
@@ -61,6 +61,7 @@ import {
   slugify,
   findExistingIssueWorktree,
   issueDirName,
+  porchProjectName,
   validateResumeWorktree,
   createPtySession,
   builderScriptLaunch,
@@ -105,6 +106,13 @@ export function discoverResumeSession(
   logger.info('No prior conversation found for this worktree; starting a fresh session.');
   return undefined;
 }
+
+/**
+ * Why a resume fetches the issue at all (#2101): only when no conversation can
+ * be resumed, so the builder prompt is rebuilt from the protocol template, which
+ * carries the issue. Completes "Failed to fetch issue #N, needed …".
+ */
+const PROMPT_REBUILD_NEED = 'to rebuild the builder prompt, since no conversation was found to resume';
 
 function logSpawnSuccess(label: string, terminalId: string, mode?: string): void {
   const client = getTowerClient();
@@ -373,29 +381,6 @@ async function spawnSpec(options: SpawnOptions, config: Config): Promise<void> {
     }
   }
 
-  // Fetch forge issue context.
-  // When no spec file exists, this is fatal (we need a project name).
-  // When spec file exists, this is non-fatal (spec filename is the fallback).
-  let forgeIssue: Awaited<ReturnType<typeof fetchIssueNonFatal>> = null;
-  if (!specFile && !resolverSpecName) {
-    // Fatal fetch — we need the issue title for naming
-    forgeIssue = await fetchGitHubIssue(issueNumber, { cwd: config.workspaceRoot, forgeConfig });
-  } else {
-    forgeIssue = await fetchIssueNonFatal(issueNumber, { forgeConfig });
-  }
-
-  // Derive specName for naming.
-  // Priority: GitHub issue title > resolver spec name > spec filename
-  let specName: string;
-  if (forgeIssue) {
-    specName = `${strippedId}-${slugify(forgeIssue.title)}`;
-  } else if (resolverSpecName) {
-    specName = resolverSpecName;
-  } else {
-    // No GitHub issue — fall back to spec filename (specFile must exist here)
-    specName = basename(specFile!, '.md');
-  }
-
   const builderId = buildAgentName('spec', projectId, protocol);
 
   // Spec 653: worktree path uses project ID only — no title suffix.
@@ -431,6 +416,49 @@ async function spawnSpec(options: SpawnOptions, config: Config): Promise<void> {
   }
   const worktreePath = resolve(config.buildersDir, worktreeName);
 
+  logger.header(`${options.resume ? 'Resuming' : 'Spawning'} Builder ${builderId} (${protocol})`);
+  logger.kv('Issue', `#${issueNumber}`);
+  logger.kv('Spec', specFile ?? '(will be created by Specify phase)');
+  if (options.branch) logger.kv('Existing Branch', branchName);
+  else logger.kv('Branch', branchName);
+  logger.kv('Worktree', worktreePath);
+
+  if (options.resume) validateResumeWorktree(worktreePath);
+  const resume = discoverResumeSession(worktreePath, options.resume, getBuilderHarness(config.workspaceRoot));
+
+  // Fetch forge issue context — not for a resumed conversation, which keeps the
+  // prompt it was spawned with and so needs nothing from the forge (#2101).
+  // When no spec file exists, this is fatal (we need a project name, and a
+  // resume without a conversation needs the issue to rebuild the prompt).
+  // When spec file exists, this is non-fatal (spec filename is the fallback).
+  let forgeIssue: Awaited<ReturnType<typeof fetchIssueNonFatal>> = null;
+  if (!resume) {
+    if (!specFile && !resolverSpecName) {
+      forgeIssue = await fetchGitHubIssue(issueNumber, {
+        cwd: config.workspaceRoot, forgeConfig, neededFor: options.resume ? PROMPT_REBUILD_NEED : undefined,
+      });
+    } else {
+      forgeIssue = await fetchIssueNonFatal(issueNumber, { forgeConfig });
+    }
+  }
+
+  // Derive specName for naming.
+  // Priority: GitHub issue title > porch project (resumed conversation) > resolver spec name > spec filename
+  const resumedName = resume ? porchProjectName(worktreePath, projectId) : null;
+  let specName: string;
+  if (forgeIssue) {
+    specName = `${strippedId}-${slugify(forgeIssue.title)}`;
+  } else if (resumedName) {
+    specName = `${strippedId}-${resumedName}`;
+  } else if (resolverSpecName) {
+    specName = resolverSpecName;
+  } else if (specFile) {
+    specName = basename(specFile, '.md');
+  } else {
+    // Only a resumed conversation gets here: every other spawn without a spec fetched the issue.
+    specName = worktreeName;
+  }
+
   // For file references (template context, plan lookup), use the actual spec filename
   // when it exists. specName drives naming (worktree/branch/porch) but actual files
   // on disk may have a different name (e.g., "444-spawn-improvements" vs "444-af-spawn-should-not").
@@ -440,21 +468,13 @@ async function spawnSpec(options: SpawnOptions, config: Config): Promise<void> {
   const planFile = resolve(config.codevDir, 'plans', `${actualSpecName}.md`);
   const hasPlan = existsSync(planFile);
 
-  logger.header(`${options.resume ? 'Resuming' : 'Spawning'} Builder ${builderId} (${protocol})`);
-  logger.kv('Issue', `#${issueNumber}`);
-  logger.kv('Spec', specFile ?? '(will be created by Specify phase)');
-  if (options.branch) logger.kv('Existing Branch', branchName);
-  else logger.kv('Branch', branchName);
-  logger.kv('Worktree', worktreePath);
-
   await ensureDirectories(config);
   await checkDependencies();
 
-  if (options.resume) {
-    validateResumeWorktree(worktreePath);
-  } else if (options.branch) {
+  // A resumed worktree was validated above, before the session lookup.
+  if (options.branch) {
     await createWorktreeFromBranch(config, branchName, worktreePath, { remote: options.remote });
-  } else {
+  } else if (!options.resume) {
     await createWorktree(config, branchName, worktreePath);
   }
 
@@ -494,8 +514,6 @@ async function spawnSpec(options: SpawnOptions, config: Config): Promise<void> {
   if (options.branch) {
     templateContext.existing_branch = options.branch;
   }
-
-  const resume = discoverResumeSession(worktreePath, options.resume, getBuilderHarness(config.workspaceRoot));
 
   const initialPrompt = buildPromptFromTemplate(config, protocol, templateContext);
   const resumeNotice = options.resume ? `\n${buildResumeNotice(projectId)}\n` : '';
@@ -769,10 +787,6 @@ async function spawnIssueDrivenBuilder(
 
   logger.header(`${options.resume ? 'Resuming' : 'Spawning'} ${protocolLabel} Builder for Issue #${issueNumber}`);
 
-  // Fetch issue from GitHub
-  logger.info(`Fetching issue ${issueRef(issueNumber)}...`);
-  const issue = await fetchGitHubIssue(issueNumber, { cwd: config.workspaceRoot, forgeConfig });
-
   const builderId = buildAgentName(prefix, String(issueNumber));
 
   // When resuming, find the existing worktree by issue number pattern
@@ -805,10 +819,38 @@ async function spawnIssueDrivenBuilder(
 
   const worktreePath = resolve(config.buildersDir, worktreeName);
 
+  // Porch project ID:
+  //   - PIR uses the bare issue number (matches SPIR's convention, so
+  //     artifacts land at codev/{plans,reviews}/<N>-<slug>.md).
+  //   - BUGFIX uses <prefix>-<N> (historical, kept untouched).
+  //
+  // Distinct from the worktree dir (.builders/<prefix>-<N>/), the branch
+  // (builder/<prefix>-<N>), and the Tower agent name (builder-<prefix>-<N>).
+  // All four are namespaced differently — porch state ID lines up with
+  // artifacts; the other three encode protocol for collision-free worktree
+  // / branch / agent management.
+  const porchProjectId = prefix === 'pir' ? String(issueNumber) : `${prefix}-${issueNumber}`;
+
+  if (options.resume) validateResumeWorktree(worktreePath);
+  const resume = discoverResumeSession(worktreePath, options.resume, getBuilderHarness(config.workspaceRoot));
+
+  // Fetch issue from GitHub — not for a resumed conversation, which keeps the
+  // prompt it was spawned with and so needs nothing from the forge (#2101). A
+  // resume without a conversation rebuilds the prompt, which needs the issue.
+  // Every fresh spawn fetches, so the fresh-spawn steps below assert `issue!`.
+  let issue: ForgeIssue | null = null;
+  if (!resume) {
+    logger.info(`Fetching issue ${issueRef(issueNumber)}...`);
+    issue = await fetchGitHubIssue(issueNumber, {
+      cwd: config.workspaceRoot, forgeConfig, neededFor: options.resume ? PROMPT_REBUILD_NEED : undefined,
+    });
+  }
+  const title = issue?.title ?? porchProjectName(worktreePath, porchProjectId);
+
   const protocolDef = loadProtocol(config, protocol);
   const mode = resolveMode(options, protocolDef);
 
-  logger.kv('Title', issue.title);
+  if (title) logger.kv('Title', title);
   if (options.branch) logger.kv('Existing Branch', branchName);
   else logger.kv('Branch', branchName);
   logger.kv('Worktree', worktreePath);
@@ -820,7 +862,7 @@ async function spawnIssueDrivenBuilder(
     if (protocolDef?.hooks?.['pre-spawn']) {
       await executePreSpawnHooks(protocolDef, {
         issueNumber,
-        issue,
+        issue: issue!,
         worktreePath,
         force: options.force,
         noComment: options.noComment,
@@ -828,7 +870,7 @@ async function spawnIssueDrivenBuilder(
       });
     } else {
       // Fallback: hardcoded behavior for backwards compatibility
-      await checkBugfixCollisions(issueNumber, worktreePath, issue, !!options.force, forgeConfig);
+      await checkBugfixCollisions(issueNumber, worktreePath, issue!, !!options.force, forgeConfig);
       if (!options.noComment) {
         logger.info('Commenting on issue...');
         try {
@@ -846,27 +888,14 @@ async function spawnIssueDrivenBuilder(
   await ensureDirectories(config);
   await checkDependencies();
 
-  // Porch project ID:
-  //   - PIR uses the bare issue number (matches SPIR's convention, so
-  //     artifacts land at codev/{plans,reviews}/<N>-<slug>.md).
-  //   - BUGFIX uses <prefix>-<N> (historical, kept untouched).
-  //
-  // Distinct from the worktree dir (.builders/<prefix>-<N>/), the branch
-  // (builder/<prefix>-<N>), and the Tower agent name (builder-<prefix>-<N>).
-  // All four are namespaced differently — porch state ID lines up with
-  // artifacts; the other three encode protocol for collision-free worktree
-  // / branch / agent management.
-  const porchProjectId = prefix === 'pir' ? String(issueNumber) : `${prefix}-${issueNumber}`;
-
-  if (options.resume) {
-    validateResumeWorktree(worktreePath);
-  } else if (options.branch) {
+  // A resumed worktree was validated above, before the session lookup.
+  if (options.branch) {
     await createWorktreeFromBranch(config, branchName, worktreePath, { remote: options.remote });
-    const slug = slugify(issue.title);
+    const slug = slugify(issue!.title);
     await initPorchInWorktree(worktreePath, protocol, porchProjectId, slug);
-  } else {
+  } else if (!options.resume) {
     await createWorktree(config, branchName, worktreePath);
-    const slug = slugify(issue.title);
+    const slug = slugify(issue!.title);
     await initPorchInWorktree(worktreePath, protocol, porchProjectId, slug);
   }
 
@@ -877,8 +906,11 @@ async function spawnIssueDrivenBuilder(
     // NOT the builder agent name (which includes the `builder-` prefix).
     project_id: porchProjectId,
     input_description: `work for issue ${issueRef(issueNumber)}`,
-    issue: { number: issueNumber, title: issue.title, body: issue.body || '(No description provided)' },
   };
+  // Absent only for a resumed conversation, which never writes the prompt (startBuilderSession).
+  if (issue) {
+    templateContext.issue = { number: issueNumber, title: issue.title, body: issue.body || '(No description provided)' };
+  }
   if (options.branch) {
     templateContext.existing_branch = options.branch;
   }
@@ -889,7 +921,6 @@ async function spawnIssueDrivenBuilder(
     : '';
   const builderPrompt = `You are a Builder. Read codev/roles/builder.md for your full role definition.\n${resumeNotice}${branchNotice}\n${prompt}`;
 
-  const resume = discoverResumeSession(worktreePath, options.resume, getBuilderHarness(config.workspaceRoot));
   const role = options.noRole ? null : loadRolePrompt(config, 'builder');
   const commands = getResolvedCommands();
   const { terminalId } = await startBuilderSession(
@@ -900,7 +931,7 @@ async function spawnIssueDrivenBuilder(
 
   upsertBuilder({
     id: builderId,
-    name: `${protocolLabel} #${issueNumber}: ${issue.title.substring(0, 40)}${issue.title.length > 40 ? '...' : ''}`,
+    name: `${protocolLabel} #${issueNumber}${title ? `: ${title.substring(0, 40)}${title.length > 40 ? '...' : ''}` : ''}`,
     status: 'implementing', phase: 'init',
     worktree: worktreePath, branch: branchName, type: prefix, issueNumber, terminalId,
     spawnedByArchitect: SPAWNING_ARCHITECT_NAME,
@@ -958,6 +989,13 @@ export async function spawn(options: SpawnOptions): Promise<void> {
     await run('git worktree prune', { cwd: config.workspaceRoot });
   } catch {
     // Non-fatal - continue with spawn even if prune fails
+  }
+
+  // A resume without --protocol takes the protocol from the worktree. Resolve
+  // it before dispatch, so a BUGFIX or PIR worktree resumes through its own
+  // handler rather than spawnSpec's (#782: a PIR resume died "Spec not found").
+  if (options.resume && options.issueNumber && !options.protocol) {
+    options = { ...options, protocol: await resolveIssueProtocol(options, config) };
   }
 
   const mode = getSpawnMode(options);

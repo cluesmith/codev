@@ -33,7 +33,7 @@ import { resolveLifecycleReporterInjection } from '../utils/lifecycle-reporter.j
 import { defaultSessionOptions } from '../../terminal/index.js';
 import { run, runStreaming, commandExists } from '../utils/shell.js';
 import { fetchIssueOrThrow, type ForgeIssue } from '../../lib/github.js';
-import { executeForgeCommand, type ForgeConfig } from '../../lib/forge.js';
+import { executeForgeCommand, getForgeCommand, type ForgeConfig } from '../../lib/forge.js';
 import { getTowerClient } from '../lib/tower-client.js';
 import { towerPort } from '../lib/tower-port.js';
 import { BUILDER_WORKTREE_ENV } from '../../lib/agent-env.js';
@@ -554,18 +554,36 @@ export function findExistingBugfixWorktree(buildersDir: string, issueNumber: num
 }
 
 /**
+ * The name a builder's porch project was created with, read from its directory
+ * in the worktree (`codev/projects/<porchProjectId>-<name>/`). A resumed
+ * conversation is named from it rather than from the forge (#2101). Null when
+ * the worktree holds no porch project for this id.
+ */
+export function porchProjectName(worktreePath: string, porchProjectId: string): string | null {
+  const projectsDir = resolve(worktreePath, 'codev', 'projects');
+  if (!existsSync(projectsDir)) return null;
+  const prefix = `${porchProjectId}-`;
+  const dir = readdirSync(projectsDir, { withFileTypes: true })
+    .find(e => e.isDirectory() && e.name.startsWith(prefix));
+  return dir ? dir.name.slice(prefix.length) : null;
+}
+
+/**
  * Fetch a GitHub issue via the `issue-view` concept command (fatal on failure).
  * Delegates to shared github utility but wraps with fatal() for spawn context.
+ * `neededFor` says in the error what the issue was fetched for.
  */
 export async function fetchGitHubIssue(
   issueNumber: number | string,
-  options?: { cwd?: string; forgeConfig?: ForgeConfig | null },
+  options?: { cwd?: string; forgeConfig?: ForgeConfig | null; neededFor?: string },
 ): Promise<ForgeIssue> {
   try {
     return await fetchIssueOrThrow(issueNumber, options);
   } catch (error) {
+    const command = getForgeCommand('issue-view', options?.forgeConfig) ?? '(disabled in the forge config)';
     fatal(
-      `Failed to fetch issue #${issueNumber}. ` +
+      `Failed to fetch issue #${issueNumber}${options?.neededFor ? `, needed ${options.neededFor}` : ''}. ` +
+      `The 'issue-view' forge command failed: ${command}\n` +
       `Ensure the 'issue-view' forge concept command is configured ` +
       `(default: 'gh' CLI must be installed and authenticated). ` +
       `Configure forge commands in .codev/config.json if using a non-GitHub forge.`,
