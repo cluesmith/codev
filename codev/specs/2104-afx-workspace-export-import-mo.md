@@ -248,11 +248,26 @@ completed at spec-approval from the owner's rulings.
   <tower> (exported <time>), where its original may still be running. Resume it here with: afx spawn
   <id> --resume`. After cutover, and for builders that did not come by import, sends behave as
   today. *(test: copy, cut-over, and local builder)*
-- [ ] **C6** `afx workspace cutover [workspace] [--yes]` exists and acts as the owner rules under
-  **O2**. Whatever the ruling: it refuses a workspace that is not a copy; it asks for confirmation on
-  a terminal unless `--yes`; after it, the workspace is no longer labelled a copy and its cron tasks
-  fire at their next matching minute (`@startup` tasks run only at Tower boot, so a copy's
-  `@startup` tasks next run when Tower next starts). *(test)*
+- [ ] **C6** **The original stays live while the copy rehearses; cutover is declared on the copy**
+  (owner's ruling L1, main-152). Before cutover the copy's architects run, labelled as copies (C1),
+  and its cron tasks are held (C2). `afx workspace cutover [workspace] [--yes]`, run on the copy's
+  machine:
+  - refuses a workspace that is not a copy, including one already cut over;
+  - on a terminal, asks once, defaulting to No: `This makes <workspace> on this Tower the live one.
+    Codev does not stop the original on <tower>; stop it there yourself. Continue? [y/N]`. Off a
+    terminal it needs `--yes`, and without it refuses;
+  - sets `cutover_at`. The workspace is then no longer labelled a copy, and its cron tasks fire at
+    their next matching minute. `@startup` tasks run only at Tower boot, so a copy's `@startup`
+    tasks next run when Tower next starts;
+  - queues one mailbox message for each architect of the workspace, delivered through the gate:
+    this workspace is now the live one, cut over at `<time>`, and the original on `<tower>` is
+    for the person to stop;
+  - prints the command to run on the original's machine, `afx workspace stop` from `<path>` there,
+    and says that until then both sides' architects are live.
+
+  **Codev never touches the original.** Cutover sends nothing to the original's Tower and changes
+  nothing there. *(tests: each refusal; prompt and `--yes`; cron release; the queued messages; the
+  printed command; no request to any other Tower)*
 - [ ] **C7** `afx workspace remove` of a **copy** (not cut over) also removes the conversation
   folders its import created (as recorded in `workspace_imports`), listing them in its report before
   deleting; it removes no other conversation folder. Removing a workspace **after** cutover leaves
@@ -373,8 +388,9 @@ completed at spec-approval from the owner's rulings.
 
 - [x] **O1** Ruled by the owner 2026-12-08 04:07 UTC ("RULED main-151: carry"): option **T4**, written
   into F2. The risks he accepted are stated under Q1.
-- [ ] **O2** The cutover question is ruled by the owner (Open Questions **Q2**), and C6 is written
-  from the ruling.
+- [x] **O2** Ruled by the owner 2026-12-08 04:09 UTC ("RULED main-152: rehearse"): option **L1**,
+  written into C6. His direction for later (the original and the copy working together) is recorded
+  under **Later: the original and the copy working together**; nothing is built for it.
 
 ## Constraints
 
@@ -708,8 +724,41 @@ transcripts for its worktree passed selection, otherwise `no conversation found 
   queued in the import transaction; it drains through the gate when that architect's terminal
   registers. A session task due in the moment between the architect's start and its first clear
   prompt can fire once before the message is read; the message says so.
-- **Cutover** (C6): `afx workspace cutover` sets `cutover_at` on the copy. What else it does —
-  and what happens to the original — is Q2.
+- **Cutover** (C6, L1): `afx workspace cutover` on the copy sets `cutover_at`, releases the cron
+  hold, tells the copy's architects, and prints how to stop the original. It never acts on the
+  original.
+
+### Later: the original and the copy working together
+
+The owner's direction (main-152) is that the original and the copy may later work together, perhaps
+with two architects and one of them, maybe the first, taking the lead. **Nothing here is built for
+it, and no behaviour changes for it.** The design must simply not rule it out.
+
+**What already serves it.**
+- Each imported row's `imported_from`, and the workspace's `workspace_imports.source`, name the
+  original's Tower (id, slug, hostname). The copy label shows it. The copy always knows which side
+  is the original, which is the "first one".
+- Mail between Towers exists (Spec 1967): `afx send afx://<tower>/<workspace>:architect`. Since the
+  path, and so usually the workspace's address, is the same on both sides, each side can address the
+  other's front door. Grants stay each owner's decision.
+- Nothing expires a copy. A copy that is never cut over stays a labelled copy indefinitely.
+
+**Where this design assumes the copy is only a rehearsal that ends in a cutover.**
+
+| Assumption | Hard block or default? | How it could change later |
+|---|---|---|
+| **Cron hold** while a copy (C2) | Default | One check of copy state in the scheduler. A later setting could pick, per task, which side fires it. Both sides firing every task is what the hold prevents. |
+| **The copy's first message** (C3): "you are a copy; the original may still be live; cancel inherited scheduled tasks" | Default | It is text queued once at import. A later mode could word it as a partner's introduction. The scheduled-task part stays true in any mode. |
+| **Refusal to export a copy** (X3) | Default | It exists to prevent chains of copies whose lineage the manifest's single `source` cannot record. Lifting it later is additive (a lineage list in the manifest). |
+| **Send refusal** to a stopped imported builder (C5) | Default | It is scoped to copy state and is one branch in the send path. A later setting could hold the mail, or forward it to the original over the relay. |
+| **Label wording** `copy of <tower> · not cut over` (C1) | Default | Wording read from `workspace_imports`. A later mode would add a state column there (additive) and word it differently. |
+| **Cutover is one-way** (`cutover_at`, C6) | Default | Working together means not cutting over. Nothing forces a cutover, and a later state can be added beside `cutover_at` without changing it. |
+| **The original does not know a copy exists** (export writes nothing on the source, X6) | Default, deliberately | For the original to lead, it must learn of its copies. A later step can add that without changing export's read-only property: the copy announcing itself over the relay, or a record the person chooses to keep. |
+| **No refresh of a copy** (import never overwrites, I4) | Not a block for this direction | Keeping a working copy current is #2106's later project (state sync), not a re-import. |
+| **Builder conflict warning** on resuming an imported builder (C4) | Default | Working together would assign each builder to one side. The warning is only output. |
+
+None of these is a hard block that would be costly to undo. Each is a check of copy state, a piece
+of text, or an additive schema change.
 
 ### Headless connect contract
 
@@ -796,8 +845,11 @@ option acts on the original's side.
 | **L3 — Export as a move: the original retires** | `afx workspace export --move` marks the source workspace retired: stops its architects, holds its crons, and answers sends with the copy's location. The copy is live on import; no cutover step. | — | The original stops before the copy is proven; a failed import leaves nothing live until the person un-retires the original. Adds a source-side state. |
 | **L4 — Retire then cut over, both by the person** | As L1. | `afx workspace retire` on the original's machine (stop agents, hold crons, point sends at the copy), then `afx workspace cutover` on the copy, which reminds if the first was not done. | Two steps; a dead original machine cannot run the first (needs a `--original-unreachable` path). |
 
-The spec does not choose. C6's invariant parts hold for every option; the option adds its row's
-behaviour.
+**Ruled 2026-12-08 04:09 UTC by the owner: L1** ("RULED main-152: rehearse"), written into C6. He
+added: "The idea is that they work together in future. I would love to experiment with dual
+architects with one architect (the first one?) taking the lead." That is a direction for later, not
+scope here; **Later: the original and the copy working together** records what this design already
+gives it and where it assumes a rehearsal.
 
 ### Important (shape the design; decided here, open to the gate)
 
@@ -887,7 +939,7 @@ contract; auto-selection by environment; `--no-headless`; `--name`; `--reauth`; 
 | A crafted archive writes outside the workspace | Low | High | Every entry validated before any write; no absolute, `..`, hard-link, device or through-symlink entries (I2); crafted-archive tests. |
 | A crafted `rows.json` points Tower at paths outside the workspace or injects bad state | Low | High | **Row validation** (I2a): exact columns, types, sizes, enums, containment, recomputed derived values. |
 | Another path's conversations travel because Claude Code's folder names collide | Low | Medium | Per-session selection by recorded `cwd`, fail-closed on missing or mixed `cwd` (X5). |
-| Two live architects of one name go unnoticed | Medium | Medium | Copy labels in every surface (C1), first message (C3), cutover ruled by the owner (Q2). |
+| Two live architects of one name go unnoticed | Medium | Medium | Copy labels in every surface (C1), first message (C3). At cutover (L1, accepted by the owner) Codev does not stop the original: the prompt, the printed command and the architects' message all say the person must stop it (C6). |
 | Crons fire on both machines | High without the hold | High | Cron hold keyed on copy state, written in the same transaction as the workspace row (C2). |
 | A re-applied trust decision lets an imported folder's MCP servers or hooks run (T4, accepted by the owner) | Low | High | Offered only on a terminal, default No, never by flag; the list is validated against the archive's known paths; each path's MCP servers and hook commands are shown before the question (F2). An unsigned archive cannot be proven genuine, and the spec says so. |
 | Claude Code changes `~/.claude.json`'s format (T4, accepted) | Medium | Low | Only one key is written; an unrecognised shape is not written; the value is read back; on failure the agents ask on their screens (F1). |
