@@ -11,10 +11,10 @@ Issue: #2125, with the architect's brief in its first comment. It builds on Spec
 of messaging between Towers) and 1967 (stage 2, the Tower half, merged). Where this spec is silent,
 those specs govern; "contract section N" means Spec 1967's wire contract.
 
-**Names.** The owner ruled on 2026-12-08 (issue #2126, being built now as one PR) that the Site
-Manager becomes the **Machine Manager** and "site", meaning the machine, becomes **machine**
-everywhere: `afx site` → `afx machine`, `/api/site` → `/api/machine`. This spec uses the new
-names throughout. Where it describes code on `main` today, that code still says "site".
+**Names.** The owner ruled on 2026-12-08 (issue #2126, merged as PR #2130 before this project's
+implementation began) that the Site Manager becomes the **Machine Manager** and "site", meaning the
+machine, becomes **machine** everywhere: `afx site` → `afx machine`, `/api/site` → `/api/machine`.
+This spec uses the new names throughout.
 
 ## Problem Statement
 
@@ -637,10 +637,9 @@ this spec.
   whatever the state of issue #2126: the read is `what: "machine"`, and every field inside the
   remote reads is named as section 6 names it (`machineManager`, not `siteManager`). The remote
   read types are new and separate from the local report's types, so they take the new names at
-  once, and no released Tower ever speaks two spellings on the wire. Only the local command family
-  (`afx site`), the local routes (`/api/site*`) and the local report types keep today's names until
-  issue #2126 (the machine rename) merges; this branch then merges it and applies its map to what
-  it added. (Owner ruling main-171, 2026-12-08.)
+  once, and no released Tower ever speaks two spellings on the wire. (Owner ruling main-171,
+  2026-12-08.) Issue #2126 merged (PR #2130) before implementation began, so the local command
+  family, routes and report types use the new names too (`afx machine`, `/api/machine*`).
 - Local trust is unchanged: any process holding the local Tower key acts as the owner (Spec 1940,
   Decision 4).
 - The coordinator's own Tower has remote messaging on; that is a person's act there, as today.
