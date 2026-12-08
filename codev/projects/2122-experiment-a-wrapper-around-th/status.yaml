@@ -7,8 +7,9 @@ current_plan_phase: null
 gates:
   experiment-complete:
     status: pending
+    requested_at: '2026-12-08T20:02:16.178Z'
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T18:42:03.008Z'
-updated_at: '2026-12-08T19:44:54.402Z'
+updated_at: '2026-12-08T20:02:16.180Z'
