@@ -1,0 +1,213 @@
+{
+  "claudeCodeVersion": "2.1.339",
+  "authOk": true,
+  "apiKeySource": "none",
+  "permissionPromptTool": null,
+  "turns": 3,
+  "turnMarks": [
+    {
+      "turn": 1,
+      "sentAt": 2,
+      "resultAt": 4770
+    },
+    {
+      "turn": 2,
+      "sentAt": 4770,
+      "resultAt": 12375
+    },
+    {
+      "turn": 3,
+      "sentAt": 12375,
+      "resultAt": 14694
+    }
+  ],
+  "eventCounts": {
+    "system:hook_started": 1,
+    "control_response": 1,
+    "system:hook_response": 1,
+    "system:init": 3,
+    "system:status": 6,
+    "stream_event:message_start": 6,
+    "stream_event:content_block_start:tool_use": 5,
+    "stream_event:content_block_delta:input_json_delta": 54,
+    "assistant:tool_use": 5,
+    "stream_event:content_block_stop": 12,
+    "user:tool_result": 5,
+    "stream_event:message_delta": 6,
+    "stream_event:message_stop": 6,
+    "rate_limit_event": 1,
+    "system:permission_denied": 1,
+    "stream_event:content_block_start:thinking": 4,
+    "system:thinking_tokens": 8,
+    "stream_event:content_block_delta:thinking_delta": 8,
+    "stream_event:content_block_delta:signature_delta": 4,
+    "assistant:thinking": 4,
+    "stream_event:content_block_start:text": 3,
+    "stream_event:content_block_delta:text_delta": 72,
+    "assistant:text": 3,
+    "result": 3,
+    "system:task_started": 1,
+    "user:text:subagent": 1,
+    "system:task_progress": 1,
+    "assistant:tool_use:subagent": 1,
+    "user:tool_result:subagent": 1,
+    "system:task_updated": 1,
+    "system:task_notification": 1
+  },
+  "controlRequests": [],
+  "permissionDenials": [
+    [
+      "Bash"
+    ],
+    [],
+    []
+  ],
+  "streamedBlocks": [
+    {
+      "kind": "tool_use",
+      "start": 1175,
+      "first": 1175,
+      "stop": 1367,
+      "side": false,
+      "chars": 61,
+      "firstToStopMs": 192
+    },
+    {
+      "kind": "tool_use",
+      "start": 1367,
+      "first": 1367,
+      "stop": 1562,
+      "side": false,
+      "chars": 66,
+      "firstToStopMs": 195
+    },
+    {
+      "kind": "tool_use",
+      "start": 1562,
+      "first": 1562,
+      "stop": 1815,
+      "side": false,
+      "chars": 104,
+      "firstToStopMs": 253
+    },
+    {
+      "kind": "thinking",
+      "start": 2586,
+      "first": 2882,
+      "stop": 3987,
+      "side": false,
+      "chars": 0,
+      "firstToStopMs": 1105
+    },
+    {
+      "kind": "text",
+      "start": 3987,
+      "first": 3988,
+      "stop": 4759,
+      "side": false,
+      "chars": 449,
+      "firstToStopMs": 771
+    },
+    {
+      "kind": "thinking",
+      "start": 5704,
+      "first": 5979,
+      "stop": 6175,
+      "side": false,
+      "chars": 0,
+      "firstToStopMs": 196
+    },
+    {
+      "kind": "tool_use",
+      "start": 6175,
+      "first": 6175,
+      "stop": 6896,
+      "side": false,
+      "chars": 365,
+      "firstToStopMs": 721
+    },
+    {
+      "kind": "thinking",
+      "start": 11260,
+      "first": 11460,
+      "stop": 11978,
+      "side": false,
+      "chars": 0,
+      "firstToStopMs": 518
+    },
+    {
+      "kind": "text",
+      "start": 11978,
+      "first": 11978,
+      "stop": 12361,
+      "side": false,
+      "chars": 201,
+      "firstToStopMs": 383
+    },
+    {
+      "kind": "thinking",
+      "start": 13128,
+      "first": 13318,
+      "stop": 13515,
+      "side": false,
+      "chars": 0,
+      "firstToStopMs": 197
+    },
+    {
+      "kind": "tool_use",
+      "start": 13515,
+      "first": 13515,
+      "stop": 13516,
+      "side": false,
+      "chars": 35,
+      "firstToStopMs": 1
+    },
+    {
+      "kind": "text",
+      "start": 14367,
+      "first": 14367,
+      "stop": 14678,
+      "side": false,
+      "chars": 266,
+      "firstToStopMs": 311
+    }
+  ],
+  "subagentEvents": 3,
+  "initKeys": [
+    "additional_directories",
+    "agents",
+    "analytics_disabled",
+    "apiKeySource",
+    "capabilities",
+    "claude_code_version",
+    "cwd",
+    "fast_mode_disabled_reason",
+    "fast_mode_state",
+    "mcp_servers",
+    "memory_paths",
+    "messaging_socket_path",
+    "model",
+    "original_cwd",
+    "output_style",
+    "per_turn_effort_active",
+    "permissionMode",
+    "plugins",
+    "product_feedback_disabled",
+    "sandbox_enabled",
+    "served_by_anthropic",
+    "session_id",
+    "skills",
+    "slash_commands",
+    "subtype",
+    "terminal_slash_commands",
+    "tools",
+    "type",
+    "ultrathink_available",
+    "ultrathink_typed_raises",
+    "uuid",
+    "view_mode",
+    "written_at"
+  ],
+  "stderrBytes": 0,
+  "exitCode": 0
+}

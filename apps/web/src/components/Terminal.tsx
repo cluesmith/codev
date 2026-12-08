@@ -150,6 +150,21 @@ interface TerminalProps {
    * connects, as the other handlers are: a change takes effect with the next `wsPath`.
    */
   allowImagePaste?: boolean;
+  /**
+   * Experiment 2122 (chat wrapper prototype): receives this terminal's typed-input path, so the
+   * chat view's input box sends on the same socket as keystrokes. EXPERIMENT CODE.
+   */
+  onApi?: (api: TerminalInputApi | null) => void;
+}
+
+/** Experiment 2122: what the chat wrapper may do with a terminal. EXPERIMENT CODE. */
+export interface TerminalInputApi {
+  send: (data: string) => boolean;
+  isConnected: () => boolean;
+  bracketedPaste: () => boolean;
+  focus: () => void;
+  /** The rows on screen now, as text (the harness masks account lines before a screenshot). */
+  visibleRows: () => string[];
 }
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'];
@@ -233,7 +248,7 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
  * Terminal component — renders an xterm.js instance connected to the
  * node-pty backend via WebSocket using the hybrid binary protocol.
  */
-export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true }: TerminalProps) {
+export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true, onApi }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -836,6 +851,32 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       fitRef.current = null;
     };
   }, [wsPath]);
+
+  // Experiment 2122: hand the chat wrapper the typed-input path (this socket), as keystrokes use.
+  useEffect(() => {
+    if (!onApi) return;
+    onApi({
+      send: (data: string) => {
+        const ws = wsRef.current;
+        if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+        sendData(ws, data);
+        foreignInputRef.current?.();
+        return true;
+      },
+      isConnected: () => wsRef.current?.readyState === WebSocket.OPEN,
+      bracketedPaste: () => !!xtermRef.current?.modes.bracketedPasteMode,
+      focus: () => xtermRef.current?.focus(),
+      visibleRows: () => {
+        const term = xtermRef.current;
+        if (!term) return [];
+        const buf = term.buffer.active;
+        const rows: string[] = [];
+        for (let i = 0; i < term.rows; i++) rows.push(buf.getLine(buf.viewportY + i)?.translateToString(true) ?? '');
+        return rows;
+      },
+    });
+    return () => onApi(null);
+  }, [onApi]);
 
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}>

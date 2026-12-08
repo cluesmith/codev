@@ -1,0 +1,25 @@
+{
+  "cols": 100,
+  "conversationRows": 88,
+  "items": [
+    {
+      "kind": "afx-message",
+      "rows": 8
+    },
+    {
+      "kind": "afx-message",
+      "rows": 9
+    },
+    {
+      "kind": "afx-message",
+      "rows": 7
+    },
+    {
+      "kind": "task-notification",
+      "rows": 1
+    }
+  ],
+  "mailRows": 25,
+  "mailShare": 0.284,
+  "turnsUsed": 5
+}

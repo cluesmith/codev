@@ -1,0 +1,183 @@
+{
+  "steps": {
+    "phone": {
+      "pass": true,
+      "ms": 7801,
+      "chat": {
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "bodyScrollWidth": 390
+      },
+      "term": {
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "bodyScrollWidth": 390
+      },
+      "inputVisible": true,
+      "termBtnVisible": true,
+      "backVisible": true,
+      "at": "2026-12-08T19:41:20.791Z"
+    },
+    "clear": {
+      "pass": true,
+      "ms": 1517,
+      "itemsBefore": 1,
+      "itemsAfter": 1,
+      "at": "2026-12-08T19:27:41.431Z"
+    },
+    "permission": {
+      "pass": true,
+      "ms": 2368,
+      "askShownMs": 1300,
+      "toolLines": [
+        "▸●Bashpython3 -c 'print(6*7)'"
+      ],
+      "at": "2026-12-08T19:20:04.691Z"
+    },
+    "question": {
+      "pass": true,
+      "ms": 2156,
+      "at": "2026-12-08T19:20:04.691Z"
+    },
+    "plan": {
+      "pass": true,
+      "ms": 11460,
+      "presses": 2,
+      "answeredIn": "wrapper",
+      "cardTitle": "Claude has a plan and asks to start",
+      "modeOfPlanTurn": "Mode: plan ⇄",
+      "fileEdited": false,
+      "at": "2026-12-08T19:20:04.691Z"
+    },
+    "mail": {
+      "pass": true,
+      "ms": 120551,
+      "cardShownMs": 237,
+      "closedHeight": 24.84375,
+      "openHeight": 140.703125,
+      "bodyShown": true,
+      "at": "2026-12-08T19:20:04.691Z",
+      "note": "towerReply not recorded in this run (harness read the wrong field); the delivery itself is shown by the card"
+    },
+    "mention": {
+      "pass": true,
+      "ms": 3824,
+      "replyHasFirstLine": true,
+      "readToolUsed": false,
+      "at": "2026-12-08T19:27:41.431Z"
+    },
+    "image": {
+      "pass": true,
+      "ms": 15483,
+      "pathInBox": true,
+      "imageItemsShown": 1,
+      "replySaysRed": true,
+      "at": "2026-12-08T19:31:24.319Z"
+    },
+    "model": {
+      "pass": true,
+      "ms": 1356,
+      "commandShown": "▸/modelhaiku",
+      "at": "2026-12-08T19:31:24.319Z"
+    },
+    "compact": {
+      "pass": true,
+      "ms": 84328,
+      "compactShown": true,
+      "at": "2026-12-08T19:27:41.431Z"
+    },
+    "switch": {
+      "pass": true,
+      "ms": 2946,
+      "itemsBefore": 16,
+      "itemsAfter": 16,
+      "xtermVisible": true,
+      "at": "2026-12-08T19:37:11.536Z"
+    },
+    "interrupt-stop-at-0.3s": {
+      "pass": true,
+      "ms": 3787,
+      "outcome": "handed-back",
+      "idleAfterMs": 1926,
+      "terminalBoxEmpty": true,
+      "boxHasPrompt": true,
+      "finishedAnyway": false,
+      "markersAfter": 2,
+      "at": "2026-12-08T19:34:43.480Z"
+    },
+    "interrupt-stop-at-1.5s": {
+      "pass": true,
+      "ms": 3455,
+      "outcome": "marker",
+      "idleAfterMs": 283,
+      "terminalBoxEmpty": true,
+      "boxHasPrompt": null,
+      "finishedAnyway": false,
+      "markersAfter": 1,
+      "at": "2026-12-08T19:34:14.562Z"
+    },
+    "interrupt-stop-at-4s": {
+      "pass": true,
+      "ms": 5865,
+      "outcome": "marker",
+      "idleAfterMs": 299,
+      "terminalBoxEmpty": true,
+      "boxHasPrompt": null,
+      "finishedAnyway": false,
+      "markersAfter": 2,
+      "at": "2026-12-08T19:34:21.485Z"
+    },
+    "reload": {
+      "pass": true,
+      "ms": 60,
+      "itemsBefore": 1,
+      "itemsAfter": 1,
+      "at": "2026-12-08T19:43:45.898Z"
+    },
+    "draft": {
+      "pass": true,
+      "ms": 470,
+      "kept": true,
+      "at": "2026-12-08T19:43:45.898Z"
+    },
+    "drop": {
+      "pass": true,
+      "ms": 13427,
+      "keyToPaintMs": {
+        "n": 22,
+        "median": 0.5,
+        "max": 6.3
+      },
+      "notice": "Not connected, so nothing was sent. Your text is still here: press Enter again once reconnected.",
+      "keptWhileOffline": true,
+      "sentAnyway": false,
+      "keptAfterReconnect": true,
+      "at": "2026-12-08T19:43:45.898Z"
+    }
+  },
+  "turnsUsed": 14,
+  "linesSent": 4,
+  "enterLost": 0,
+  "consoleErrors": [
+    "Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING",
+    "Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "WebSocket connection to 'ws://localhost:14321/workspace/L3ByaXZhdGUvdG1wL2MyMTIyLTE0MzIwL3dzLWNsYXVkZQ/ws/terminal/0c8fba37-8d26-40db-badd-2896218329e4?resume=58' failed: Error during WebSocket handsh",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "WebSocket connection to 'ws://localhost:14321/workspace/L3ByaXZhdGUvdG1wL2MyMTIyLTE0MzIwL3dzLWNsYXVkZQ/ws/terminal/0c8fba37-8d26-40db-badd-2896218329e4?resume=58' failed: Error during WebSocket handsh",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_SOCKET_NOT_CONNECTED",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_CONNECTION_RESET",
+    "Failed to load resource: net::ERR_EMPTY_RESPONSE"
+  ]
+}

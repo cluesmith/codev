@@ -1,0 +1,183 @@
+{
+  "claudeCodeVersion": "2.1.339",
+  "authOk": true,
+  "apiKeySource": "none",
+  "permissionPromptTool": "stdio",
+  "turns": 3,
+  "turnMarks": [
+    {
+      "turn": 1,
+      "sentAt": 2,
+      "resultAt": 3303
+    },
+    {
+      "turn": 3,
+      "sentAt": 3303,
+      "resultAt": 5155
+    }
+  ],
+  "eventCounts": {
+    "system:hook_started": 1,
+    "control_response": 1,
+    "system:init": 2,
+    "system:status": 4,
+    "system:hook_response": 1,
+    "stream_event:message_start": 4,
+    "stream_event:content_block_start:tool_use": 4,
+    "stream_event:content_block_delta:input_json_delta": 40,
+    "assistant:tool_use": 4,
+    "stream_event:content_block_stop": 7,
+    "user:tool_result": 4,
+    "stream_event:message_delta": 4,
+    "stream_event:message_stop": 4,
+    "rate_limit_event": 1,
+    "control_request": 2,
+    "stream_event:content_block_start:thinking": 1,
+    "system:thinking_tokens": 2,
+    "stream_event:content_block_delta:thinking_delta": 2,
+    "stream_event:content_block_delta:signature_delta": 1,
+    "assistant:thinking": 1,
+    "stream_event:content_block_start:text": 2,
+    "stream_event:content_block_delta:text_delta": 20,
+    "assistant:text": 2,
+    "result": 2
+  },
+  "controlRequests": [
+    {
+      "t": 1939,
+      "subtype": "can_use_tool",
+      "tool": "Bash",
+      "keys": [
+        "decision_reason",
+        "decision_reason_type",
+        "description",
+        "display_name",
+        "input",
+        "permission_suggestions",
+        "subtype",
+        "tool_name",
+        "tool_use_id"
+      ]
+    },
+    {
+      "t": 4435,
+      "subtype": "can_use_tool",
+      "tool": "AskUserQuestion",
+      "keys": [
+        "display_name",
+        "input",
+        "requires_user_interaction",
+        "subtype",
+        "tool_name",
+        "tool_use_id"
+      ]
+    }
+  ],
+  "permissionDenials": [
+    [],
+    []
+  ],
+  "streamedBlocks": [
+    {
+      "kind": "tool_use",
+      "start": 1208,
+      "first": 1208,
+      "stop": 1399,
+      "side": false,
+      "chars": 61,
+      "firstToStopMs": 191
+    },
+    {
+      "kind": "tool_use",
+      "start": 1399,
+      "first": 1399,
+      "stop": 1600,
+      "side": false,
+      "chars": 66,
+      "firstToStopMs": 201
+    },
+    {
+      "kind": "tool_use",
+      "start": 1600,
+      "first": 1600,
+      "stop": 1925,
+      "side": false,
+      "chars": 91,
+      "firstToStopMs": 325
+    },
+    {
+      "kind": "thinking",
+      "start": 2701,
+      "first": 2975,
+      "stop": 2975,
+      "side": false,
+      "chars": 0,
+      "firstToStopMs": 0
+    },
+    {
+      "kind": "text",
+      "start": 2975,
+      "first": 2975,
+      "stop": 3301,
+      "side": false,
+      "chars": 236,
+      "firstToStopMs": 326
+    },
+    {
+      "kind": "tool_use",
+      "start": 3929,
+      "first": 3929,
+      "stop": 4351,
+      "side": false,
+      "chars": 269,
+      "firstToStopMs": 422
+    },
+    {
+      "kind": "text",
+      "start": 5069,
+      "first": 5069,
+      "stop": 5149,
+      "side": false,
+      "chars": 83,
+      "firstToStopMs": 80
+    }
+  ],
+  "subagentEvents": 0,
+  "initKeys": [
+    "additional_directories",
+    "agents",
+    "analytics_disabled",
+    "apiKeySource",
+    "capabilities",
+    "claude_code_version",
+    "cwd",
+    "fast_mode_disabled_reason",
+    "fast_mode_state",
+    "mcp_servers",
+    "memory_paths",
+    "messaging_socket_path",
+    "model",
+    "original_cwd",
+    "output_style",
+    "per_turn_effort_active",
+    "permissionMode",
+    "plugins",
+    "product_feedback_disabled",
+    "sandbox_enabled",
+    "served_by_anthropic",
+    "session_id",
+    "skills",
+    "slash_commands",
+    "subtype",
+    "terminal_slash_commands",
+    "tools",
+    "type",
+    "ultrathink_available",
+    "ultrathink_typed_raises",
+    "uuid",
+    "view_mode",
+    "written_at"
+  ],
+  "stderrBytes": 0,
+  "exitCode": 0
+}

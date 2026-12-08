@@ -12,5 +12,52 @@ Experiment 2122 (issue #2122): a wrapper around the agent terminal for Claude Co
 - Sign-in probe (status fields only, no account, no token): Claude Code under a scratch HOME is
   signed out. So the scratch Tower keeps its own HOME, state dir, sockets and ports, but the
   `claude` it launches runs on the person's real HOME (their own unmodified binary and sign-in),
-  in scratch workspaces only. Fixture transcripts land under the real `~/.claude/projects/` keyed
-  by the scratch paths and are purged at the end. Told the architect.
+  in scratch workspaces only. Told the architect.
+- Architect agreed with four conditions (18:46): (1) nothing of mine deletes, edits, links or moves
+  anything under `~/.claude` or `~/.claude.json`, no purge; fixture transcript folders are listed
+  in the notes and removal is the owner's word; (2) hooks and settings for scratch sessions only in
+  the scratch workspaces' own `.claude/`, reporting to the scratch port, never 4100; (3) scratch
+  Tower with the Site Manager off and remote messaging off; (4) Haiku, short scripted sessions,
+  one at a time, stop and ask before going past a few dozen turns in total; print sign-in status
+  only as signed-in yes/no. Turn ledger kept in the notes.
+
+## 2026-12-08, design and execute
+
+- Scratch Tower on port 14320 (`harness/scratch-tower.sh`): own HOME, state dir, sockets; Machine
+  Manager (still `siteManager` in config until #2126 lands) off. `claude` runs on the real HOME for
+  the sign-in only, with `--setting-sources project,local`, Haiku, `DISABLE_AUTOUPDATER`.
+- Two harness snags worth knowing: the folder-trust screen preselects "No, exit" when the folder
+  configures hooks; and `env -i` drops `USER`, without which Claude Code reads as signed out (the
+  keychain lookup is by account name). Both fixed in the harness.
+- The transcript file holds far more than the conversation (environment, credential-org and
+  request-copy entries among them), so the prototype's server allowlists entry types and fields;
+  fixture transcripts are never committed.
+- Candidate (a) lateness, corrected analysis (counting only new occurrences on screen, prompts from
+  Enter): median 0.14 s, worst 1.24 s (an Agent call written together with the turn's text).
+  Thinking text is not recorded at all. Candidate (b) streams text and tool input; without a
+  permission prompt tool, `claude -p` refuses Bash and cannot use AskUserQuestion; with
+  `--permission-prompt-tool stdio` both arrive as `can_use_tool` control requests.
+- Prototype behind `?view=chat` passes the browser checks: permission, question and plan answered
+  from the page through the scratch workspace's hooks; interrupt; queued input; afx mail collapsed;
+  switch and reload; draft kept; offline Enter refused; phone width without sideways scroll.
+- Surprises: Claude Code records a delivered afx message inside `<pasted_content>` tags (Tower
+  delivers by paste); the terminal draws the mail header as a markdown heading; Tower's launch
+  scaffolds Codev into the scratch workspace (CLAUDE.md, `codev/`, the architect role), so the
+  scratch architect reacts to fixture mail as a real architect would (it reached for
+  `codev check pr`; refused).
+- Architect, 19:12: Site Manager becomes Machine Manager (#2126). Keep today's names in code until
+  told it merged; new prose says Machine Manager.
+
+## 2026-12-08, analyze
+
+- Interrupt works, but needs two corrections in the page (both found only by running it): no Stop
+  hook on an interrupt leaves Tower's state "working" for ~60 s; stopped before output, Claude
+  Code hands the prompt back to its own hidden input box. Earlier "lost Enter" was the second.
+- Image paste works once the path goes in its own paste. `@` paths typed in full attach.
+- Mail: 28.4% of terminal rows → 12.0% of wrapper height (each message 7–9 rows → one line); most
+  of the rest is the agent's replies to mail. H6 fails narrowly on both bounds.
+- Model use ended at 30 Haiku turns.
+- Recommendation in notes: road (1), candidate (a), Claude Code first.
+- Environment note: on this machine's Node 26 the dashboard suite shows 97 failures because Node's
+  own (undefined) `localStorage` global shadows jsdom's; with `--localstorage-file` all 1,032 pass.
+  Not related to the experiment.

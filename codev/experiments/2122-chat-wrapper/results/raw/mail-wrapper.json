@@ -1,0 +1,70 @@
+{
+  "desktop": {
+    "width": 848,
+    "terminalColumnsWorth": 101,
+    "items": 16,
+    "mailItems": 4,
+    "totalPx": 1028,
+    "mailPx": 123,
+    "share": 0.12,
+    "byKind": {
+      "afx-message": [
+        25,
+        25,
+        25
+      ],
+      "notice": [
+        25
+      ],
+      "mail-out": [],
+      "conversation": [
+        25,
+        69,
+        25,
+        24,
+        17,
+        25,
+        19,
+        17,
+        248,
+        17,
+        166,
+        187
+      ]
+    }
+  },
+  "phone": {
+    "width": 390,
+    "terminalColumnsWorth": 46,
+    "items": 16,
+    "mailItems": 4,
+    "totalPx": 1353,
+    "mailPx": 123,
+    "share": 0.091,
+    "byKind": {
+      "afx-message": [
+        25,
+        25,
+        25
+      ],
+      "notice": [
+        25
+      ],
+      "mail-out": [],
+      "conversation": [
+        25,
+        109,
+        25,
+        24,
+        17,
+        25,
+        19,
+        17,
+        369,
+        17,
+        268,
+        248
+      ]
+    }
+  }
+}

@@ -173,6 +173,8 @@ import { OverviewCache } from './overview.js';
 import { handleAgentLifecycle } from './agent-state/route.js';
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
+// Experiment 2122 (chat wrapper prototype). EXPERIMENT CODE.
+import { handleChatExperiment } from './experiments/chat-wrapper.js';
 import { applyLiveAgentFacts, liveArchitects, liveBuilderRoleIds } from './live-agents.js';
 import {
   fetchIssue,
@@ -537,6 +539,13 @@ export async function handleRequest(
     }
 
     // Pattern-based routes (require regex or prefix matching)
+
+    // Experiment 2122: the chat wrapper prototype's transcript stream and answer relay.
+    if (url.pathname.startsWith('/api/experiments/chat/')) {
+      await handleChatExperiment(req, res, url);
+      return;
+    }
+
 
     // IDE management endpoint: /api/ide (Issue #1668). Local-only — blocked from
     // the tunnel in tunnel-client (like /api/tunnel/*) — and reached only after

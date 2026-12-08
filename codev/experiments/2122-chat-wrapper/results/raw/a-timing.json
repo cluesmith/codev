@@ -1,0 +1,293 @@
+{
+  "claudeCodeVersion": "2.1.339",
+  "turns": 3,
+  "answeredInTerminal": {
+    "permission": 1,
+    "question": 1,
+    "trust": 0
+  },
+  "ptyChunks": 150,
+  "transcriptLines": 101,
+  "entryTypes": {
+    "file-history-snapshot": 4,
+    "user": 9,
+    "attachment": 19,
+    "atis-latch": 4,
+    "api-request-shape": 1,
+    "api-request-blob": 11,
+    "api-request": 7,
+    "last-prompt": 3,
+    "mode": 3,
+    "session-owner": 3,
+    "api-request-route": 3,
+    "tools-used": 3,
+    "data-flow-records": 8,
+    "assistant": 11,
+    "ai-title": 2,
+    "system": 8,
+    "queue-operation": 2
+  },
+  "lateness": {
+    "painted": 13,
+    "of": 20,
+    "medianMs": 137,
+    "maxMs": 1244,
+    "minMs": 105
+  },
+  "byKind": {
+    "prompt": {
+      "n": 3,
+      "painted": 3,
+      "late": [
+        125,
+        116,
+        108
+      ]
+    },
+    "thinking": {
+      "n": 2,
+      "painted": 0,
+      "late": []
+    },
+    "tool_use:Read": {
+      "n": 2,
+      "painted": 2,
+      "late": [
+        875,
+        450
+      ]
+    },
+    "tool_result": {
+      "n": 5,
+      "painted": 0,
+      "late": []
+    },
+    "tool_use:Bash": {
+      "n": 1,
+      "painted": 1,
+      "late": [
+        262
+      ]
+    },
+    "text": {
+      "n": 4,
+      "painted": 4,
+      "late": [
+        235,
+        288,
+        137,
+        136
+      ]
+    },
+    "tool_use:Agent": {
+      "n": 1,
+      "painted": 1,
+      "late": [
+        1244
+      ]
+    },
+    "user:task-notification": {
+      "n": 1,
+      "painted": 1,
+      "late": [
+        105
+      ]
+    },
+    "tool_use:AskUserQuestion": {
+      "n": 1,
+      "painted": 1,
+      "late": [
+        114
+      ]
+    }
+  },
+  "turnMarks": [
+    {
+      "turn": 1,
+      "sentAt": 3030
+    },
+    {
+      "turn": 2,
+      "sentAt": 10613
+    },
+    {
+      "turn": 3,
+      "sentAt": 21021
+    }
+  ],
+  "elements": [
+    {
+      "kind": "prompt",
+      "side": false,
+      "transcriptAt": 3455,
+      "turnStartAt": 3030,
+      "paintAt": 3330,
+      "lateMs": 125
+    },
+    {
+      "kind": "thinking",
+      "side": false,
+      "transcriptAt": 5573,
+      "turnStartAt": 3030,
+      "textRecorded": false,
+      "thinkingDurationMs": 548,
+      "paintAt": null,
+      "lateMs": null
+    },
+    {
+      "kind": "tool_use",
+      "tool": "Read",
+      "side": false,
+      "transcriptAt": 5573,
+      "turnStartAt": 3030,
+      "paintAt": 4698,
+      "lateMs": 875
+    },
+    {
+      "kind": "tool_result",
+      "side": false,
+      "transcriptAt": 5573,
+      "turnStartAt": 3030,
+      "paintAt": null,
+      "lateMs": null
+    },
+    {
+      "kind": "tool_use",
+      "tool": "Read",
+      "side": false,
+      "transcriptAt": 5573,
+      "turnStartAt": 3030,
+      "paintAt": 5123,
+      "lateMs": 450
+    },
+    {
+      "kind": "tool_result",
+      "side": false,
+      "transcriptAt": 5573,
+      "turnStartAt": 3030,
+      "paintAt": null,
+      "lateMs": null
+    },
+    {
+      "kind": "tool_use",
+      "tool": "Bash",
+      "side": false,
+      "transcriptAt": 5573,
+      "turnStartAt": 3030,
+      "paintAt": 5311,
+      "lateMs": 262
+    },
+    {
+      "kind": "tool_result",
+      "side": false,
+      "transcriptAt": 5573,
+      "turnStartAt": 3030,
+      "paintAt": null,
+      "lateMs": null
+    },
+    {
+      "kind": "text",
+      "side": false,
+      "transcriptAt": 6632,
+      "turnStartAt": 3030,
+      "chars": 248,
+      "paintAt": 6397,
+      "lateMs": 235
+    },
+    {
+      "kind": "prompt",
+      "side": false,
+      "transcriptAt": 11029,
+      "turnStartAt": 10613,
+      "paintAt": 10913,
+      "lateMs": 116
+    },
+    {
+      "kind": "thinking",
+      "side": false,
+      "transcriptAt": 14165,
+      "turnStartAt": 10613,
+      "textRecorded": false,
+      "thinkingDurationMs": 502,
+      "paintAt": null,
+      "lateMs": null
+    },
+    {
+      "kind": "tool_use",
+      "tool": "Agent",
+      "side": false,
+      "transcriptAt": 14165,
+      "turnStartAt": 10613,
+      "paintAt": 12921,
+      "lateMs": 1244
+    },
+    {
+      "kind": "tool_result",
+      "side": false,
+      "transcriptAt": 14165,
+      "turnStartAt": 10613,
+      "paintAt": null,
+      "lateMs": null
+    },
+    {
+      "kind": "text",
+      "side": false,
+      "transcriptAt": 14165,
+      "turnStartAt": 10613,
+      "chars": 215,
+      "paintAt": 13877,
+      "lateMs": 288
+    },
+    {
+      "kind": "user:task-notification",
+      "side": false,
+      "transcriptAt": 15538,
+      "turnStartAt": 10613,
+      "paintAt": 15433,
+      "lateMs": 105
+    },
+    {
+      "kind": "text",
+      "side": false,
+      "transcriptAt": 17034,
+      "turnStartAt": 10613,
+      "chars": 78,
+      "paintAt": 16897,
+      "lateMs": 137
+    },
+    {
+      "kind": "prompt",
+      "side": false,
+      "transcriptAt": 21429,
+      "turnStartAt": 21021,
+      "paintAt": 21321,
+      "lateMs": 108
+    },
+    {
+      "kind": "tool_use",
+      "tool": "AskUserQuestion",
+      "side": false,
+      "transcriptAt": 22621,
+      "turnStartAt": 21021,
+      "paintAt": 22507,
+      "lateMs": 114
+    },
+    {
+      "kind": "tool_result",
+      "side": false,
+      "transcriptAt": 22959,
+      "turnStartAt": 21021,
+      "paintAt": null,
+      "lateMs": null
+    },
+    {
+      "kind": "text",
+      "side": false,
+      "transcriptAt": 23788,
+      "turnStartAt": 21021,
+      "chars": 83,
+      "paintAt": 23652,
+      "lateMs": 136
+    }
+  ]
+}

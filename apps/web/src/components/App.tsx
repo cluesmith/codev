@@ -10,6 +10,9 @@ import { SplitPane } from './SplitPane.js';
 import { TabBar } from './TabBar.js';
 import { ArchitectTabStrip } from './ArchitectTabStrip.js';
 import { Terminal } from './Terminal.js';
+// Experiment 2122 (chat wrapper prototype, `?view=chat`). EXPERIMENT CODE.
+import { ChatWrapper, chatViewRequested } from '../experiments/chat/ChatWrapper.js';
+import type { TerminalApi } from '../experiments/chat/ChatInput.js';
 import { WorkView } from './WorkView.js';
 import { HeldCountBadge } from './HeldCountBadge.js';
 import { MobileLayout } from './MobileLayout.js';
@@ -122,12 +125,22 @@ export function App() {
     }
   }, [activeTab?.id, activeTab?.type]);
 
-  const renderTerminal = (tab: { type: string; terminalId?: string; persistent?: boolean }) => {
+  // Experiment 2122: with `?view=chat`, an architect's or builder's terminal is drawn as a chat
+  // view over the (still mounted) terminal; shells stay terminals. URL only, nothing persists.
+  const [chatOn] = useState(() => chatViewRequested());
+  const withChat = (
+    tab: { id?: string; type: string; terminalId?: string },
+    render: (onApi?: (api: TerminalApi | null) => void) => ReactNode,
+  ): ReactNode => (chatOn && tab.terminalId && (tab.type === 'architect' || tab.type === 'builder')
+    ? <ChatWrapper terminalId={tab.terminalId} tabKey={tab.id ?? tab.terminalId} renderTerminal={(onApi) => render(onApi)} />
+    : render(undefined));
+
+  const renderTerminal = (tab: { id?: string; type: string; terminalId?: string; persistent?: boolean }) => {
     const wsPath = getTerminalWsPath(tab);
     if (!wsPath) return <div className="no-terminal">No terminal session</div>;
     // Spec 0092: Pass file open handler for clickable file paths in terminal
     // Spec 0104: Pass persistent flag for shellper-backed session indicator
-    return <Terminal wsPath={wsPath} onFileOpen={handleFileOpen} persistent={tab.persistent} onPermanentClose={refresh} />;
+    return withChat(tab, (onApi) => <Terminal wsPath={wsPath} onFileOpen={handleFileOpen} persistent={tab.persistent} onPermanentClose={refresh} onApi={onApi} />);
   };
 
   const renderAnnotation = (tab: { annotationId?: string; initialLine?: number }) => {
@@ -167,19 +180,21 @@ export function App() {
           style={{ display: isActive ? undefined : 'none' }}
         >
           {wsPath
-            ? <Terminal
+            ? withChat(tab, (onApi) => <Terminal
                 wsPath={wsPath}
                 onFileOpen={handleFileOpen}
                 persistent={tab.persistent}
                 toolbarExtra={isActive ? toolbarExtra : undefined}
                 onPermanentClose={refresh}
-              />
+                onApi={onApi}
+              />)
             : <div className="no-terminal">No terminal session</div>
           }
         </div>
       );
     });
-  }, [handleFileOpen, refresh]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handleFileOpen, refresh, chatOn]);
 
   const renderPersistentContent = (terminalTypes: string[]) => {
     const persistentTabs = tabs.filter(t =>
@@ -319,13 +334,14 @@ export function App() {
   } else if (architectTabs.length === 1) {
     const wsPath = getTerminalWsPath(architectTab!);
     leftPane = wsPath
-      ? <Terminal
+      ? withChat(architectTab!, (onApi) => <Terminal
           wsPath={wsPath}
           onFileOpen={handleFileOpen}
           persistent={architectTab!.persistent}
           toolbarExtra={architectToolbarExtra}
           onPermanentClose={refresh}
-        />
+          onApi={onApi}
+        />)
       : <div className="no-architect">No architect terminal</div>;
   } else {
     // Resolve which architect is active on the left pane. Prefer the
