@@ -18,8 +18,14 @@
  * scratch workspace made before it started, which the test launches. The PR's screenshots, of the
  * whole Overview and of each block, are taken there into the test's output folder, with made-up
  * machine figures in place of the host's.
+ *
+ * Issue #2113 (R6): with `tower.reportTime` turned on in the usage Tower's machine config, the note
+ * under Your time says the time is reported, what is owed, and that this Tower, not connected to
+ * Codev Cloud, sends nothing; turned off again, the note no longer says so.
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { SiteUsageReport } from '@cluesmith/codev-types';
 import { madeUpMachineUsage, madeUpSite } from './made-up-machine.js';
@@ -227,4 +233,32 @@ test("the table's Tokens and Your time columns: each workspace's figures, one no
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await stopWorkspaces(page, made.paths);
   }
+});
+
+test("while reporting is on, the note under Your time says so, with what is owed and why nothing is sent (usage Tower)", async ({ page }) => {
+  const usage = usageTower(runDirs(), Number(process.env.TOWER_TEST_PORT));
+  const config = path.join(usage.dirs.home, '.codev', 'config.json');
+  if (fs.existsSync(config)) throw new Error("The usage Tower's machine config exists already; this test writes and removes it");
+  const note = workspacesBlock(page).locator('.codev-site-overview__table-note');
+  fs.mkdirSync(path.dirname(config), { recursive: true });
+  fs.writeFileSync(config, JSON.stringify({ tower: { reportTime: true } }));
+  try {
+    // The setting is read on each usage read, without a restart. The made-up counts from before the
+    // Tower started are owed; it has no Codev Cloud registration, so nothing is sent. The page shows
+    // made-up machine figures, never the host's, and the screenshot is of the Workspaces block only.
+    await page.route('**/api/site/usage', madeUpMachineUsage);
+    await page.route('**/api/site', madeUpSite);
+    await openTower(page, usage.url);
+    await expect(note).toHaveText(
+      /Your time is reported to Codev Cloud: nothing sent yet, [1-9]\d* blocks? still owed\. This Tower is not connected to Codev Cloud\.$/,
+      { timeout: 15_000 },
+    );
+    await elementShot(workspacesBlock(page), 'issue-2113-overview-reporting');
+  } finally {
+    fs.rmSync(config, { force: true });
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
+  await openTower(page, usage.url);
+  await expect(note).toHaveText(/scattered touches lean high\./, { timeout: 15_000 });
+  await expect(note).not.toContainText('Codev Cloud');
 });
