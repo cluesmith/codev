@@ -150,3 +150,32 @@ describe("codev doctor's findings", () => {
     expect(retiredNameFindings([file], home)).toEqual([]);
   });
 });
+
+describe("the install's notice never fails the install", () => {
+  async function report(load: () => Promise<unknown>): Promise<string> {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args) => { lines.push(args.join(' ')); });
+    try {
+      const { reportRetiredNames } = await import('../../scripts/retired-names-notice.mjs');
+      await expect(reportRetiredNames(load)).resolves.toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
+    return lines.join('\n');
+  }
+
+  it('prints each notice', async () => {
+    expect(await report(async () => ({ retiredNameNotices: () => ['first', 'second'] }))).toBe('\nfirst\n\n\nsecond\n');
+  });
+
+  it('prints nothing when there is nothing to read with yet (no build)', async () => {
+    expect(await report(async () => { throw Object.assign(new Error('missing'), { code: 'ERR_MODULE_NOT_FOUND' }); })).toBe('');
+  });
+
+  it('says the check did not run, and how to run it, on any other failure', async () => {
+    const out = await report(async () => { throw new SyntaxError('Unexpected token'); });
+    expect(out).toContain('Codev: could not check ~/.codev');
+    expect(out).toContain('(Unexpected token)');
+    expect(out).toContain('Run `codev doctor` to check.');
+  });
+});

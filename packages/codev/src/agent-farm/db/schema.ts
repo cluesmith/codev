@@ -249,7 +249,8 @@ CREATE INDEX IF NOT EXISTS idx_peer_records_peer ON peer_records(peer_tower_id, 
 
 /**
  * Spec 2041: the columns of `terminal_sessions` and `mailbox`, shared by GLOBAL_SCHEMA and
- * migration v22's table rebuilds, so a fresh install and an upgraded one cannot diverge.
+ * migration v22's table rebuilds (and v25's of `terminal_sessions`, Issue #2126), so a fresh install
+ * and an upgraded one cannot diverge.
  * A NULL `workspace_path` is machine scope: the row belongs to the machine, not to a workspace.
  * The table CHECKs tie machine scope to the Machine Manager, so a NULL row can never be
  * anything else.
@@ -274,7 +275,7 @@ export const TERMINAL_SESSIONS_COLUMNS = `
   CHECK ((type = 'machine-manager') = (workspace_path IS NULL))
 `;
 
-/** The indexes on `terminal_sessions`, created by GLOBAL_SCHEMA and again after v22's rebuild. */
+/** The indexes on `terminal_sessions`, created by GLOBAL_SCHEMA and again after v22's and v25's rebuilds. */
 export const TERMINAL_SESSIONS_INDEXES = `
 CREATE INDEX IF NOT EXISTS idx_terminal_sessions_workspace ON terminal_sessions(workspace_path);
 CREATE INDEX IF NOT EXISTS idx_terminal_sessions_type ON terminal_sessions(type);
