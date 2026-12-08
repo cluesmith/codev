@@ -16,6 +16,7 @@ import { gatherBuilderActivity, type BuilderActivity } from '../lib/builder-acti
 import type { Builder } from '../types.js';
 import type { OverviewBuilder, OverviewData } from '@cluesmith/codev-types';
 import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
+import { firstRunWords } from '@cluesmith/codev-sdk/hold-verdict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../../lib/config.js';
@@ -106,6 +107,8 @@ interface BuilderLiveView {
   terminal: { live: boolean | null; lastDataAt: string | null };
   /** Held mail addressed to the builder (Spec 1313); 0 when unknown. */
   heldCount: number;
+  /** Spec 2104 (F1): the words for the first-run screen its held mail waits on, else null. */
+  waiting: string | null;
   /** Session and process activity; null unless `--activity`. */
   activity: BuilderActivity | null;
 }
@@ -156,10 +159,20 @@ function buildLiveViews(
       porch: porch.get(builder.worktree) ?? { phase: null, gate: null },
       terminal: { live: overview ? live !== undefined : null, lastDataAt: live?.lastDataAt ?? null },
       heldCount: live?.heldCount ?? 0,
+      waiting: firstRunWaiting(overview, builder.id),
       activity: activity?.get(builder.id) ?? null,
     });
   }
   return views;
+}
+
+/**
+ * Spec 2104 (F1): the words for the harness first-run screen `agent`'s held mail waits on, read
+ * from the gate detail on its newest held row (`OverviewData.heldDetails`); null when it names
+ * none, or when Tower could not be asked.
+ */
+function firstRunWaiting(overview: OverviewData | null, agent: string): string | null {
+  return firstRunWords(overview?.heldDetails?.[agent.toLowerCase()]);
 }
 
 /** `"6m ago"` / `"just now"` for an ISO time; `"unknown"` when it cannot be read. */
@@ -253,6 +266,7 @@ function renderBuilders(
       cells.push(n > 0 ? chalk.yellow(String(n)) : chalk.gray('0'));
     }
     logger.row(cells, widths);
+    if (view.waiting) logger.info(`  ${chalk.yellow(`↳ ${view.waiting}`)}`);
   }
 }
 
@@ -360,6 +374,8 @@ function emitStatusJson(params: {
   // for tooling — `JSON.stringify` would otherwise drop an `undefined` key.
   workspace: { path: string; name: string | null; active: boolean };
   architects: Array<{ name: string }>;
+  // Spec 2104 (F1): each architect's first-run screen words (by name lowercased), from the overview.
+  overview: OverviewData | null;
   ownerFilter: string | undefined;
   // Issue #1227: null (not omitted) when Tower is down or the running Tower
   // predates these fields — same nullable-not-optional contract as `workspace.name`.
@@ -376,7 +392,7 @@ function emitStatusJson(params: {
   holds: HoldJson[] | null;
   holdsError: string | null;
 }): void {
-  const { tower, workspace, architects, visible, views, ownerFilter, fleet, mailbox, siteManager, holds, holdsError } = params;
+  const { tower, workspace, architects, overview, visible, views, ownerFilter, fleet, mailbox, siteManager, holds, holdsError } = params;
 
   const payload = {
     // `running: false` covers both a Tower that is down and one that took the connection but did
@@ -391,7 +407,7 @@ function emitStatusJson(params: {
     mailbox,
     siteManager,
     ownerFilter: ownerFilter ?? null,
-    architects: architects.map((a) => ({ name: a.name ?? 'main' })),
+    architects: architects.map((a) => ({ name: a.name ?? 'main', waiting: firstRunWaiting(overview, a.name ?? 'main') })),
     builders: visible.map((b) => ({
       id: b.id,
       name: b.name,
@@ -423,6 +439,7 @@ function liveJson(view: BuilderLiveView) {
     gate: view.porch.gate,
     lastActivityAt: view.terminal.lastDataAt,
     terminalLive: view.terminal.live,
+    waiting: view.waiting,
     activity: view.activity,
   };
 }
@@ -499,6 +516,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       tower,
       workspace: { path: workspacePath, name: workspaceName ?? null, active: workspaceActive },
       architects,
+      overview,
       visible,
       views,
       ownerFilter,
@@ -576,6 +594,9 @@ export async function status(options: StatusOptions = {}): Promise<void> {
             const termIdValue = term.terminalId ?? term.id;
             const termId = ` terminal=${termIdValue}`;
             logger.info(`  ${chalk.cyan(name)} (${pid}${port}${termId})`);
+            // Spec 2104 (F1): the first-run screen its held mail waits on, by name.
+            const waiting = firstRunWaiting(overview, term.architectName || 'main');
+            if (waiting) logger.info(`    ${chalk.yellow(`↳ ${waiting}`)}`);
           }
         }
 

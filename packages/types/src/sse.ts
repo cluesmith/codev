@@ -52,7 +52,10 @@ export interface MailboxEscalationPayload {
    * self-clearing) | `'no-region-end'` |
    * `'no-composer-marker'` (the classifier could not verify the composer at all — a drifted
    * profile, a torn frame, or Tower's dimensions diverging from the real PTY; this hold does
-   * NOT clear on its own).
+   * NOT clear on its own). Spec 2104 (F1): `'first-run:folder-trust'` | `'first-run:onboarding'` |
+   * `'first-run:bypass-permissions-warning'` | `'sign-in'` — a harness first-run screen the gate
+   * positively identified; it clears once a person answers it (worded by the sdk's
+   * `firstRunWords`).
    * `null` for a non-gate hold.
    *
    * `recent-input` and `composer-redraw` DO reach this payload: escalation is age-based, so a

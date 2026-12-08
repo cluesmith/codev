@@ -117,6 +117,24 @@ describe("Spec 2041 — each state's view and controls", () => {
     expect(props.onFileOpen).toBeUndefined();
   });
 
+  // Spec 2104 (F1): a first-run screen the render gate named reads as the sdk's words, with the
+  // way to answer it here (its terminal, below); an unnamed one keeps the wording above.
+  it.each([
+    ['folder-trust', 'Not ready (claude): waiting for your answer in its terminal: Claude Code asks whether to trust this folder. Answer it in its terminal, below.'],
+    ['onboarding', "Not ready (claude): waiting for your answer in its terminal: Claude Code's first-run setup asks you to choose its theme. Answer it in its terminal, below."],
+    ['bypass-permissions-warning', 'Not ready (claude): waiting for your answer in its terminal: Claude Code asks you to accept its bypass-permissions warning. Answer it in its terminal, below.'],
+    ['sign-in', 'Not ready (claude): waiting for you to sign in. Sign in in its terminal, below.'],
+  ] as const)('not ready at the %s screen names it, with its terminal shown (Spec 2104 F1)', (firstRunScreen, line) => {
+    renderPane(siteManager('not-ready', { firstRunScreen }));
+    expect(screen.getByRole('status').textContent).toBe(line);
+    expect(screen.getByTestId('terminal')).toBeTruthy();
+  });
+
+  it('a first-run screen this page does not know keeps the unnamed wording (Spec 2104 F1)', () => {
+    renderPane(siteManager('not-ready', { firstRunScreen: 'a-screen-from-a-newer-tower' }));
+    expect(screen.getByRole('status').textContent).toMatch(/^Not ready \(claude\): it has not reached its ready prompt/);
+  });
+
   it('running whose readiness cannot be read says so, with the reason', () => {
     renderPane(siteManager('running', { readinessKnown: false, reason: 'opencode has no screen profile' }));
     expect(screen.getByRole('status').textContent).toBe('Running (claude); whether it is ready is not known: opencode has no screen profile.');

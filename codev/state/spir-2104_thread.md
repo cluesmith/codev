@@ -552,3 +552,41 @@ The F2 offer, at import and deferred to `afx workspace start`, in the CLI only.
 - Not shown in the listing: other commands a project settings file can name (`statusLine`,
   `apiKeyHelper`) and enabled plugins, which trusting may also let run (unverified). The spec
   names MCP servers and hooks only; raised in the review as a possible follow-up.
+
+## Phase 10 first_run_screens (2026-12-08)
+
+- `servers/first-run-screens.ts`: `recognizeFirstRunScreen(harness, screenText)` names Claude
+  Code's folder-trust question, onboarding (theme), bypass-permissions warning and sign-in screen.
+  Positive identification only: more than one of the screen's own lines, each matched whole, and
+  the screen's last non-empty line must be the dialog's (so a transcript quoting the question, with
+  a composer below it, is never named). Codex, agy and OpenCode: never named.
+- The words live once, in the sdk (`hold-verdict.ts`: `FIRST_RUN_SCREENS`, `firstRunScreenWords`,
+  `firstRunWords`, `firstRunGateDetail`); CLI, server and page import them. `formatVerdict` renders
+  a first-run detail as its words. New `MailboxGateDetail` values `first-run:folder-trust`,
+  `first-run:onboarding`, `first-run:bypass-permissions-warning`, `sign-in` (outside
+  `isUnverifiableVerdict`, so they never escalate).
+- The render gate runs the recognizer on any not-clean Claude Code verdict (never on a clean one,
+  so naming a screen can never turn a hold into a delivery).
+- Site Manager: the readiness reading carries the screen; a named screen is not ready AT ONCE
+  (#2047 "at once"; architect confirmed 22:20), its reason the words plus `afx manager attach` /
+  its pane. `SiteManagerState.firstRunScreen` (new, optional) lets the page word it. Unrecognized
+  screens keep the 45 s grace and today's reason.
+- `afx status`: the held summary carries each agent's newest gate detail (`latestDetail`); the
+  overview's new `heldDetails` map feeds a `↳ <words>` line under an architect or builder, and
+  `waiting` in `--json`. Held-mail notices (owner, Site Manager senders) and `afx inbox show` word
+  the screens; the old "REPAINTED" self-clearing text no longer applies to them.
+- Fixtures, at the architect's direction (22:20): all four screens are LIVE recordings of Claude
+  Code 2.1.340, run signed out under `env -i` with HOME and CLAUDE_CONFIG_DIR scratch, autoupdate
+  and telemetry off, on a node-pty that was sent no key, at 110x32 and 80x24; scratch homes removed.
+  The trust path was replaced with a neutral one. Sign-in is the screen `/login` draws (a launch
+  argument, not typed): a signed-out 2.1.340 past onboarding goes straight to its composer, and
+  onboarding's own sign-in step needs a key on the theme screen. The bypass warning shows before
+  any sign-in. The capture found a real gap: the live sign-in screen ends in `Esc to cancel`,
+  which the recognizer written from published text did not allow (a mutation check confirms the
+  written fixture hid it). Only written fixture: the quoted-transcript negative (`.written.`).
+- Playwright `e2e/spec-2104-first-run-pane.test.ts` (off Tower, port 14103): the header at 360 px
+  shows the whole instruction; 1/1 passed; screenshot checked by eye.
+- Known limit, for the review: below about 70 columns a real Claude Code wraps its question
+  line, and the screen reads unrecognized (the safe direction), not misnamed.
+- Environment note: `apps/web` Terminal.* tests fail on this machine's Node 25 (`localStorage`
+  undefined without `--localstorage-file`); unrelated to this change, not in porch's check.

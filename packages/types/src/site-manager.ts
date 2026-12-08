@@ -35,6 +35,14 @@ export interface SiteManagerState {
    */
   reason: string | null;
   /**
+   * Spec 2104 (F1, #2047): the harness first-run screen its terminal shows, when the render gate
+   * positively identified one (Claude Code only): `folder-trust`, `onboarding`,
+   * `bypass-permissions-warning` or `sign-in` (the sdk's `FirstRunScreen`, whose words are
+   * `firstRunScreenWords`). Set only with `not-ready`; null otherwise. Absent from a Tower older
+   * than Spec 2104.
+   */
+  firstRunScreen?: string | null;
+  /**
    * Whether Tower can tell a ready prompt from any other screen for this harness: false for a
    * harness the render gate has no screen profile for (opencode today), and for one whose
    * screen its classifier cannot read (codex while #1858 is open). Its state then reads

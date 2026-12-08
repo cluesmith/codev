@@ -583,6 +583,11 @@ export interface HeldAgentCount {
   count: number;
   /** True if any of this agent's held rows has crossed the escalation age. */
   escalated: boolean;
+  /**
+   * Spec 2104 (F1): the gate detail of this agent's most recently updated counted row, or null
+   * when it has none. It names a harness first-run screen when the gate last saw one.
+   */
+  latestDetail: MailboxGateDetail | null;
 }
 
 /** Workspace-level held summary: total, whether any row is escalated, and the per-agent split. */
@@ -616,18 +621,24 @@ export function heldSummaryForWorkspace(
   scope: MailScope,
   now: number = Date.now()
 ): WorkspaceHeldSummary {
+  const eligible = `${SCOPE_MATCH} AND status = 'held' AND release_hold = 0 AND (not_before IS NULL OR not_before <= ?)`;
   const rows = db
     .prepare(
-      `SELECT to_agent AS toAgent, COUNT(*) AS count, MAX(escalated) AS esc FROM mailbox WHERE ${SCOPE_MATCH} AND status = 'held' AND release_hold = 0 AND (not_before IS NULL OR not_before <= ?) GROUP BY to_agent`
+      `SELECT to_agent AS toAgent, COUNT(*) AS count, MAX(escalated) AS esc FROM mailbox WHERE ${eligible} GROUP BY to_agent`
     )
     .all(scope, now) as Array<{ toAgent: string; count: number; esc: number }>;
+  // Each agent's newest counted row (Spec 2104 F1): its detail is the gate's latest reading of that screen.
+  const latest = db.prepare(
+    `SELECT detail FROM mailbox WHERE ${eligible} AND to_agent = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1`
+  );
   let total = 0;
   let escalated = false;
   const byAgent: HeldAgentCount[] = rows.map((r) => {
     total += r.count;
     const rowEsc = r.esc === 1;
     if (rowEsc) escalated = true;
-    return { toAgent: r.toAgent, count: r.count, escalated: rowEsc };
+    const newest = latest.get(scope, now, r.toAgent) as { detail: MailboxGateDetail | null } | undefined;
+    return { toAgent: r.toAgent, count: r.count, escalated: rowEsc, latestDetail: newest?.detail ?? null };
   });
   return { total, escalated, byAgent };
 }

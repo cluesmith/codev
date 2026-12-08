@@ -521,6 +521,21 @@ describe('Spec 2041 — memory available to new work', () => {
     expect(read.basis).toBe("macOS's memory-status level, 40% (kern.memorystatus_level, as memory_pressure reports it)");
   });
 
+  // Spec 2104 (F1, #2047): a Site Manager waiting at a first-run screen the render gate named.
+  // GET /api/site carries its state as Tower holds it (the reason is the screen's words, the
+  // screen named for the page), and `afx site` prints the words.
+  it('Spec 2104 F1: a Site Manager at a named first-run screen: GET /api/site carries the words and the screen; afx site prints the words', async () => {
+    const reason = "waiting for your answer in its terminal: Claude Code asks whether to trust this folder. Run `afx manager attach` to answer it, or answer it in its pane on Tower's page";
+    const named: SiteManagerState = { ...SITE_MANAGER, state: 'not-ready', reason, firstRunScreen: 'folder-trust' };
+    const status = await readSiteStatus({
+      ...sources({ devices: { '/af': '1' }, statfs: { '/af': { free: 1, total: 2 } } }),
+      siteManager: () => ({ ...named }),
+    });
+    expect(status.siteManager).toEqual(named);
+    const { renderSiteStatus } = await import('../commands/site.js');
+    expect(renderSiteStatus(status).find((l) => l.startsWith('Site Manager:'))).toBe(`Site Manager: not ready (claude) (${reason})`);
+  });
+
   it('macOS: the headline in site status, afx site and its JSON is the available figure, not the free pages', async () => {
     const available = await readAvailableMemory(deps({}));
     const status = await readSiteStatus({

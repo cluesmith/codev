@@ -371,6 +371,14 @@ export interface OverviewData {
    */
   mailboxEscalated: boolean;
   /**
+   * Spec 2104 (F1): the render gate's detail on each agent's newest counted held row, keyed by
+   * the agent's address name lowercased (a builder's `roleId`, an architect's name). Only agents
+   * whose newest row carries a detail are listed. A detail naming a harness first-run screen
+   * (`first-run:folder-trust`, …, `sign-in`) is worded by the sdk's `firstRunWords`. Metadata
+   * only, never bodies. Absent from a Tower older than Spec 2104: read it as `{}`.
+   */
+  heldDetails?: Record<string, string>;
+  /**
    * Spec 1967: mail from another Tower held for release for recipients in this workspace. It
    * waits for a human's `afx inbox release`, not for an agent, so it is not part of `heldCount`.
    * Count only, never bodies. Absent from a Tower older than Spec 1967: read it as 0.
@@ -1423,7 +1431,10 @@ export interface HeldMessage {
    * elsewhere on the screen, which is safe to write onto. `'no-region-end'` /
    * `'no-composer-marker'` — the classifier could not verify the composer at all (a drifted
    * profile, a torn frame, or Tower's dimensions diverging from the real PTY); this hold does
-   * NOT clear on its own.
+   * NOT clear on its own. Spec 2104 (F1): `'first-run:folder-trust'`, `'first-run:onboarding'`,
+   * `'first-run:bypass-permissions-warning'`, `'sign-in'` — a harness first-run screen the gate
+   * positively identified; it clears once a person answers it (worded by the sdk's
+   * `firstRunWords`).
    * `null` for a non-gate hold (`no-live-pty`, `no-profile`) and once delivered.
    */
   detail: string | null;

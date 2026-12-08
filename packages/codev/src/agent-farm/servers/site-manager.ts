@@ -55,6 +55,7 @@ import {
   type SiteManagerStateName,
 } from '@cluesmith/codev-types';
 import { SITE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
+import { firstRunScreenOfDetail, firstRunScreenWords, type FirstRunScreen } from '@cluesmith/codev-sdk/hold-verdict';
 import type { GateProfile } from './render-gate.js';
 import { resolveProfile } from './gate-profiles.js';
 import { classifyAgentScreen, resolveProfileForSession } from './mailbox-wiring.js';
@@ -170,8 +171,16 @@ export function readinessGraceMs(env: NodeJS.ProcessEnv = process.env): number {
   return ms;
 }
 
-/** Why a Site Manager is not ready: the text `afx status`, `afx manager status` and the notification carry. */
-export function notReadyReason(graceMs: number): string {
+/**
+ * Why a Site Manager is not ready: the text `afx status`, `afx manager status`, `afx site`,
+ * `GET /api/site` and the notification carry. On a first-run screen the render gate recognized
+ * (Spec 2104 F1), its words name the screen; on any other screen, today's wording.
+ */
+export function notReadyReason(graceMs: number, screen: FirstRunScreen | null = null): string {
+  if (screen !== null) {
+    return `${firstRunScreenWords(screen)}. Run \`${SITE_MANAGER_ATTACH_COMMAND}\` to answer it, ` +
+      'or answer it in its pane on Tower\'s page';
+  }
   return `it has not reached its ready prompt within ${Math.round(graceMs / 1000)} s of starting; ` +
     `its terminal is often showing the harness's folder-trust or sign-in prompt. ` +
     `Run \`${SITE_MANAGER_ATTACH_COMMAND}\` to answer it`;
@@ -191,14 +200,15 @@ function harnessHasScreenProfile(harness: string | null): boolean {
  * - `ready`: a clean, empty composer, its ready prompt;
  * - `not-ready`: a screen the classifier reads that is not a ready prompt: a folder-trust or
  *   sign-in dialog, a menu or text in the composer (no composer marker, or user text), or no
- *   output yet;
+ *   output yet. `screen` names a harness first-run screen the render gate positively identified
+ *   (Spec 2104 F1), null for any other;
  * - `unreadable`: a screen the classifier cannot read at all: it finds a composer but not where
  *   it ends (`no-region-end`, as on a harness whose status line has drifted from its profile,
  *   #1858), or the classifier failed. Nothing is guessed from it either way.
  */
 export type ReadinessReading =
   | { kind: 'ready' }
-  | { kind: 'not-ready' }
+  | { kind: 'not-ready'; screen: FirstRunScreen | null }
   | { kind: 'unreadable'; reason: string };
 
 /** The reason a harness's readiness cannot be read, as `afx status` and `afx manager status` print it. */
@@ -222,8 +232,13 @@ export interface ReadinessWatchOptions {
   sample: () => Promise<ReadinessReading>;
   /** Called once, when the ready prompt is first seen; the watch then ends. */
   onReady: () => void;
-  /** Past the grace period, whenever the reading turns to a readable screen that is not a ready prompt. */
-  onNotReady: () => void;
+  /**
+   * Whenever the reading turns to a readable screen that is not a ready prompt (or from one such
+   * screen to another): past the grace period, or at once for a first-run screen the render gate
+   * named (Spec 2104 F1, #2047), which only a person answers, so waiting out the grace tells nobody
+   * anything.
+   */
+  onNotReady: (screen: FirstRunScreen | null) => void;
   /** Past the grace period, whenever the reading turns to (or between reasons of) an unreadable screen. */
   onUnreadable: (reason: string) => void;
   sampleMs?: number;
@@ -236,9 +251,11 @@ export interface ReadinessWatch {
 
 /**
  * Watch a launch for its first ready prompt: read the screen at once and then every `sampleMs`
- * until it is ready. Past the grace period, report each change of reading (not ready, or
- * unreadable with its reason) and read every `notReadySampleMs`, so it can still become ready.
- * Launch-scoped: it ends once ready, and a cancelled watch calls nothing more.
+ * until it is ready. Past the grace period, report each change of reading (not ready, with the
+ * first-run screen it names if any, or unreadable with its reason) and read every
+ * `notReadySampleMs`, so it can still become ready. A named first-run screen ends the grace
+ * period at once (Spec 2104 F1). Launch-scoped: it ends once ready, and a cancelled watch calls
+ * nothing more.
  */
 export function watchReadiness(opts: ReadinessWatchOptions): ReadinessWatch {
   const sampleMs = opts.sampleMs ?? READY_SAMPLE_MS;
@@ -264,13 +281,15 @@ export function watchReadiness(opts: ReadinessWatchOptions): ReadinessWatch {
       opts.onReady();
       return;
     }
-    if (!pastGrace && Date.now() - startedAt >= opts.graceMs) pastGrace = true;
+    if (!pastGrace && (Date.now() - startedAt >= opts.graceMs || (reading.kind === 'not-ready' && reading.screen !== null))) {
+      pastGrace = true;
+    }
     if (pastGrace) {
-      const key = reading.kind === 'unreadable' ? `unreadable:${reading.reason}` : 'not-ready';
+      const key = reading.kind === 'unreadable' ? `unreadable:${reading.reason}` : `not-ready:${reading.screen ?? ''}`;
       if (key !== reported) {
         reported = key;
         if (reading.kind === 'unreadable') opts.onUnreadable(reading.reason);
-        else opts.onNotReady();
+        else opts.onNotReady(reading.screen);
         if (cancelled) return;
       }
     }
@@ -291,13 +310,13 @@ export function watchReadiness(opts: ReadinessWatchOptions): ReadinessWatch {
  * Read a session's screen with the render gate's own verdict on its screen mirror. Only a
  * clean, empty composer is a ready prompt; `no-region-end` is a screen the classifier cannot
  * read; anything else it reads (no composer marker, text in the composer, no output yet) is
- * not a ready prompt.
+ * not a ready prompt, naming the first-run screen the gate recognized (Spec 2104 F1), if any.
  */
 export async function readScreenReadiness(session: PtySession, profile: GateProfile): Promise<ReadinessReading> {
   const verdict = await classifyAgentScreen(session, profile);
   if (verdict.clean) return { kind: 'ready' };
   if (verdict.detail === 'no-region-end') return { kind: 'unreadable', reason: NO_REGION_END_REASON };
-  return { kind: 'not-ready' };
+  return { kind: 'not-ready', screen: firstRunScreenOfDetail(verdict.detail) };
 }
 
 // ============================================================================
@@ -348,6 +367,7 @@ function initialStatus(): SiteManagerState {
     state: 'stopped',
     harness: null,
     reason: 'Tower has not started it yet',
+    firstRunScreen: null,
     readinessKnown: false,
     address: SITE_MANAGER_ADDRESS,
     since: new Date().toISOString(),
@@ -424,11 +444,15 @@ export function isSiteManagerTerminal(terminalId: string): boolean {
  * cannot read), is the live terminal's own (its screen profile) while there is one, else
  * whether the harness has a screen profile.
  */
-function setState(state: SiteManagerStateName, details: { harness: string | null; reason?: string; readinessKnown?: boolean }): void {
+function setState(
+  state: SiteManagerStateName,
+  details: { harness: string | null; reason?: string; readinessKnown?: boolean; firstRunScreen?: FirstRunScreen | null },
+): void {
   _status = {
     state,
     harness: details.harness,
     reason: details.reason ?? null,
+    firstRunScreen: details.firstRunScreen ?? null,
     readinessKnown: details.readinessKnown ?? (_live ? _live.profile !== null : harnessHasScreenProfile(details.harness)),
     address: SITE_MANAGER_ADDRESS,
     since: new Date().toISOString(),
@@ -492,17 +516,17 @@ function watchLaunch(live: LiveSiteManager, ptySession: PtySession, profile: Gat
   const watch = watchReadiness({
     graceMs,
     sample: async () => (relaunch && (relaunch.outputAfter === null || ptySession.lastDataAt <= relaunch.outputAfter)
-      ? { kind: 'not-ready' }
+      ? { kind: 'not-ready', screen: null }
       : readScreenReadiness(ptySession, profile)),
     onReady: () => {
       if (_live !== live || live.readiness !== watch) return;
       live.readiness = null;
       setState('running', { harness });
     },
-    onNotReady: () => {
+    onNotReady: (screen) => {
       if (_live !== live || live.readiness !== watch) return;
-      const reason = notReadyReason(graceMs);
-      setState('not-ready', { harness, reason });
+      const reason = notReadyReason(graceMs, screen);
+      setState('not-ready', { harness, reason, firstRunScreen: screen });
       if (notified) return;
       notified = true;
       _deps?.notify?.({ type: SITE_MANAGER_NOT_READY_EVENT, title: 'Site Manager not ready', body: reason });

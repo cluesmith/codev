@@ -37,7 +37,8 @@ export function siteManagerPresence(): SiteManagerPresence | null {
  * (waiting on a prompt in its terminal, often a folder-trust or sign-in prompt), starting,
  * stopped or failed. Null when it is running, whatever the hold: then the hold's own reason
  * says why. The hold's reason itself is unchanged (`busy` or `no-live-pty`); this is words for
- * a person, beside it.
+ * a person, beside it. While it is not ready at a first-run screen the render gate named (Spec
+ * 2104 F1), its state's reason is that screen's words (`notReadyReason`), so the note names it.
  */
 export function siteManagerHoldNote(state: SiteManagerState): string | null {
   const why = state.reason === null ? '' : `: ${state.reason}`;
