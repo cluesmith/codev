@@ -3,7 +3,7 @@
 # directory: Tower, its state, its shellper sockets and its HOME live in one run folder,
 # /tmp/c2122-<port> (short: a shellper socket path must stay under 104 bytes).
 #
-#   harness/scratch-tower.sh start [--port 14320]   # prints the URLs
+#   harness/scratch-tower.sh start [--port 14320] [--model haiku]   # prints the URLs
 #   harness/scratch-tower.sh stop  [--port 14320] [--clean]
 #
 # Run from the worktree root after building (pnpm --filter @cluesmith/codev build).
@@ -20,15 +20,19 @@ set -euo pipefail
 
 cmd="${1:-}"; shift || true
 PORT=14320
+MODEL=haiku
 CLEAN=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) PORT="$2"; shift 2 ;;
+    --model) MODEL="$2"; shift 2 ;;
     --clean) CLEAN=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 if [ "$PORT" = 4100 ]; then echo "refusing: port 4100 is the live Tower" >&2; exit 2; fi
+# The model is fixed by flag in the architect's launch command (never by /model in a session).
+case "$MODEL" in ''|*[!a-z0-9.-]*) echo "refusing: --model must be a plain model alias such as haiku or opus" >&2; exit 2 ;; esac
 
 ROOT="$(git rev-parse --show-toplevel)"
 EXP="$ROOT/codev/experiments/2122-chat-wrapper"
@@ -61,7 +65,8 @@ start)
   # The scratch HOME's machine config: no Site Manager (it would start an extra agent).
   printf '{\n  "siteManager": { "enabled": false }\n}\n' > "$RUN/home/.codev/config.json"
 
-  # Claude Code on the person's own HOME and sign-in; everything else stays scratch. Small model,
+  # Claude Code on the person's own HOME and sign-in; everything else stays scratch. The model is
+  # --model's (haiku for the experiment's fixture sessions, opus for the owner's trial),
   # prompts on (default permission mode), and only the workspace's own settings: the person's user
   # settings (status line, plugins, their default mode) stay out of fixture sessions.
   CLAUDE_BIN="$(command -v claude)"
@@ -75,7 +80,7 @@ export HOME='$REAL_HOME'
 # has no USER, and without it Claude Code reports itself signed out (measured).
 export USER='$(id -un)' LOGNAME='$(id -un)'
 export DISABLE_AUTOUPDATER=1
-exec '$CLAUDE_BIN' --model haiku --permission-mode default --setting-sources project,local "\$@"
+exec '$CLAUDE_BIN' --model $MODEL --permission-mode default --setting-sources project,local "\$@"
 SH
   chmod +x "$RUN/bin/cc"
 

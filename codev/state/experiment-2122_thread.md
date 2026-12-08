@@ -78,3 +78,17 @@ Experiment 2122 (issue #2122): a wrapper around the agent terminal for Claude Co
   until Claude Code's 60 s idle notice). Strengthens the Tower BUGFIX candidate.
 - Rebutted: prompt lateness is from Enter (not paint); the fixture's "400 rows / pages of 200" is
   invented text, not a quota figure.
+
+## 2026-12-08, the owner's trial
+
+- The owner asked to try the prototype. First plan: a separate test Tower reachable through Codev
+  Cloud, with a proof that `afx tower connect --headless` writes only under the test state dir.
+  Partial result before the plan changed: with the test env, the connect wrote nothing before its
+  first network call (fetch to the cloud, blocked by a tracing preload). Then the owner ruled "It
+  can run on a local port": no cloud at all; the connect script and proof were dropped and removed.
+- Trial Tower: port 14321, bound to 127.0.0.1 only (no BRIDGE_MODE), own state/sockets/HOME in
+  /tmp/c2122-14321, manager off, one architect on Claude Code 2.1.340 with --model opus (flag in
+  bin/cc; scratch-tower.sh gained --model). I answered the folder-trust screen (scratch folder,
+  own hooks). Trial files: trial/TRIAL.md, trial/send-sample-mail.mjs, trial/stop-trial-tower.sh.
+- Running until the architect says. New fixture transcripts from the owner's trial will land in
+  ~/.claude/projects/-private-tmp-c2122-14321-ws-claude/.
