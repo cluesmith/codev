@@ -45,6 +45,11 @@ export interface ArchiveWriterOptions {
 export interface AddFileOptions {
   /** Copy a `.jsonl` transcript only up to its last complete line (X7). */
   jsonlTruncate?: boolean;
+  /**
+   * Copy at most this many bytes. Export passes the length it checked a transcript at, so
+   * lines appended after the check, which the check never read, do not travel.
+   */
+  maxBytes?: number;
 }
 
 export interface WrittenEntry {
@@ -272,7 +277,8 @@ class Writer implements ArchiveWriter {
       try {
         const st = fstatSync(fd);
         if (!st.isFile()) throw new Error(`${sourcePath} is not a regular file`);
-        const size = opts.jsonlTruncate ? lastCompleteLineLengthOfFd(fd, st.size) : st.size;
+        const available = opts.jsonlTruncate ? lastCompleteLineLengthOfFd(fd, st.size) : st.size;
+        const size = opts.maxBytes === undefined ? available : Math.min(available, opts.maxBytes);
         this.opts.beforeRead?.(sourcePath);
         const entry = size <= this.wholeReadLimit
           ? await this.writeWholeFile(name, fd, size, st)

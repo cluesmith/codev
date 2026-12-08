@@ -171,3 +171,51 @@
   which fails `scripts/tmp-residue-check.mjs` (the CI unit job). Renamed to `'/outside'`.
 - First `porch done` failed one test: `peer-storage-migration.test.ts` allows mailbox SQL only in
   `db/mailbox.ts`. The held-mail count is now `countHeld(db, scope)` there; `rows.ts` calls it.
+
+## Implement — Phase 4 `export_command` (2026-12-08)
+
+- Context refreshed at the plan-phase boundary; resumed from `.builder-state.md`.
+- 12:36 the architect said the owner is moving his workspaces to cloud machines today by a hand
+  runbook, and wants export and import for the top-up at cut-over. Orders: keep the plan's order and
+  tests, cut no corners, send run instructions once step 4 is pushed (and again for import), and say
+  what in steps 4–6 depends on later steps. Answered: export depends on nothing later. Import works
+  on its own, but the cron hold and cutover (step 7), the send refusal (8), the trust offer (9) and
+  the first-run screen naming (10) come later.
+- Delivered: `commands/workspace-export.ts` (`workspaceExport`, `resolveExportWorkspace`,
+  `gitConfigFiles`, `urlCredential`, `gitCredentialRefusals`, `defaultArchiveName`,
+  `ExportRefusedError`) and `afx workspace export` in `cli.ts`. Tests:
+  `__tests__/spec-2104-export.test.ts` (49 tests).
+- Order inside export: Windows and other platforms → read-only `global.db` (missing or older schema
+  is an error naming the fix) → resolve → one row read → refusals that walk nothing (protected
+  directories, copy) → link, folder-exists and repository-top refusals, plus the known paths →
+  walk → git-config credential refusal → conversations → write. A protected workspace (home, say)
+  is never walked.
+- Decisions:
+  - **Git credentials are checked in the config files that would travel**, not only the
+    workspace's: `.git/config`, `config.worktree`, each `worktrees/*/config.worktree`, each
+    submodule git folder's `config` (`modules/**` folders holding `HEAD`), and nested
+    repositories' `.git/config`. Read by `git config --file F --includes --null --list` (rather
+    than `--get-regexp`, whose exit 1 for "none" the runner cannot tell from a failure). Every key
+    and value is checked for a URL with userinfo. A password always counts. Over http(s), a user
+    part shaped like a token counts: a known prefix (`ghp_`, `github_pat_`, `glpat-`, …) or 20+
+    characters mixing letters and digits. An ssh user (`git@`) never counts. Also refused: an
+    `Authorization` `http.*extraheader`, and a config git cannot parse (it could not be checked).
+    Refusals print the URL with its userinfo stripped and never the secret.
+  - **Transcripts are capped at the length their cwd was checked at** (`ConversationEntry.
+    checkedBytes` → writer `AddFileOptions.maxBytes`). Otherwise lines appended between selection
+    and write, never cwd-checked, would travel.
+  - **A workspace file that vanishes between walk and write is skipped and named** (`.git/*.lock`
+    churn on a running workspace). A vanished transcript fails the export instead, since rows and
+    manifest already count it. Any failure aborts the writer, which removes the partial file.
+  - **Fixed in place (Phase 3 `rows.ts`)**: split into `readRawExportRows` and
+    `classifyExportRows`, so the command reads the rows once (`readExportRows` composes the two).
+    And a builder whose `spawned_by_architect` names an architect that does not travel (a C8
+    left-out sibling, or one already gone) is written with NULL and named in the output. Row
+    validation (Containment) would otherwise refuse the whole archive at import; Tower routes
+    NULL to main, its existing fallback when the spawning architect is gone.
+- Open, for Phase 5 / the architect: a builder row whose worktree lies **outside** the workspace
+  would make import refuse the archive (Containment). X3 does not list it as an export refusal, so
+  export does not refuse it. Codev's worktrees are always under `.builders/`.
+- Not changed, worth knowing: by default the archive is written to the current directory. When
+  that is inside the workspace, a later export carries the earlier archive, as the spec allows
+  (only the output file itself is excluded).

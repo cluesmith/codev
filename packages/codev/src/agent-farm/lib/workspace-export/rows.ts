@@ -100,6 +100,11 @@ export interface ExportRowsRead {
   agents: ManifestAgent[];
   /** C8: session-capable sibling architects with no carried conversation, left out. */
   leftOut: { id: string; reason: string }[];
+  /**
+   * Builders whose spawning architect does not travel (left out, or gone already). Their
+   * `spawned_by_architect` is written as NULL, which import accepts and Tower routes to main.
+   */
+  reassigned: { builder: string; architect: string }[];
   /** The workspace's held mail, which stays on this machine. */
   heldMail: number;
   /** Non-null when the workspace is itself a copy not yet cut over (export refuses it). */
@@ -113,16 +118,27 @@ export class NotKnownWorkspaceError extends Error {
   }
 }
 
+/** The workspace's rows as stored, read in one transaction, before any conversation is chosen. */
+export interface RawExportRows {
+  known: ExportKnownWorkspace;
+  architects: ExportArchitect[];
+  builders: ExportBuilder[];
+  cronTasks: ExportCronTask[];
+  heldMail: number;
+  copyOf: WorkspaceCopyOf | null;
+}
+
 /**
  * Read the workspace's rows for export, in one read transaction. `db` must be read-only
  * (`openDatabase(path, { readonly: true })`): export never writes to `global.db`.
  * `workspacePath` is the path as `known_workspaces` stores it.
+ *
+ * The command reads once, chooses conversations from the builder rows' worktrees, then
+ * classifies with {@link classifyExportRows}, so both steps see the same rows.
  */
-export function readExportRows(db: Database.Database, workspacePath: string, opts: ReadExportRowsOptions): ExportRowsRead {
-  if (!db.readonly) throw new Error('readExportRows needs a read-only database handle');
-  const harnessOf = opts.harnessOf ?? harnessFromCommand;
-
-  const read = db.transaction(() => {
+export function readRawExportRows(db: Database.Database, workspacePath: string): RawExportRows {
+  if (!db.readonly) throw new Error('readRawExportRows needs a read-only database handle');
+  const read = db.transaction((): RawExportRows => {
     const known = db
       .prepare('SELECT workspace_path, name, address_name FROM known_workspaces WHERE workspace_path = ?')
       .get(workspacePath) as ExportKnownWorkspace | undefined;
@@ -142,9 +158,19 @@ export function readExportRows(db: Database.Database, workspacePath: string, opt
       copyOf: workspaceCopyOf(workspacePath, db),
     };
   });
-  const { known, architects, builders, cronTasks, heldMail, copyOf } = read.deferred();
+  return read.deferred();
+}
 
-  const workspaceSessions = opts.carriedSessions.get(workspacePath);
+/**
+ * What travels of the rows `raw` holds, given the carried conversations (C8): an architect
+ * whose session travels keeps it; `main`, or a sibling without session capability, travels
+ * with no session and starts fresh; a session-capable sibling with no conversation is left out.
+ */
+export function classifyExportRows(raw: RawExportRows, opts: ReadExportRowsOptions): ExportRowsRead {
+  const harnessOf = opts.harnessOf ?? harnessFromCommand;
+  const { known, architects, builders, cronTasks, heldMail, copyOf } = raw;
+
+  const workspaceSessions = opts.carriedSessions.get(known.workspace_path);
   const agents: ManifestAgent[] = [];
   const leftOut: ExportRowsRead['leftOut'] = [];
   const carriedArchitects: ExportArchitect[] = [];
@@ -176,6 +202,16 @@ export function readExportRows(db: Database.Database, workspacePath: string, opt
     agents.push({ kind: 'architect', id: row.id, harness: harness.name, carried: false, sessions: 0, reason: `${why}; it starts fresh` });
   }
 
+  // Import accepts a builder's spawning architect only when it names an architect row in the
+  // archive (Row validation, Containment); one that does not travel is written as NULL.
+  const travelling = new Set(carriedArchitects.map((a) => a.id));
+  const reassigned: ExportRowsRead['reassigned'] = [];
+  const exportedBuilders = builders.map((row) => {
+    if (row.spawned_by_architect === null || travelling.has(row.spawned_by_architect)) return row;
+    reassigned.push({ builder: row.id, architect: row.spawned_by_architect });
+    return { ...row, spawned_by_architect: null };
+  });
+
   for (const row of builders) {
     const sessions = opts.carriedSessions.get(row.worktree)?.size ?? 0;
     agents.push({
@@ -189,10 +225,16 @@ export function readExportRows(db: Database.Database, workspacePath: string, opt
   }
 
   return {
-    rows: { known_workspaces: known, architect: carriedArchitects, builders, cron_tasks: cronTasks },
+    rows: { known_workspaces: known, architect: carriedArchitects, builders: exportedBuilders, cron_tasks: cronTasks },
     agents,
     leftOut,
+    reassigned,
     heldMail,
     copyOf,
   };
+}
+
+/** {@link readRawExportRows} then {@link classifyExportRows}. */
+export function readExportRows(db: Database.Database, workspacePath: string, opts: ReadExportRowsOptions): ExportRowsRead {
+  return classifyExportRows(readRawExportRows(db, workspacePath), opts);
 }

@@ -27,6 +27,11 @@ export interface ConversationEntry {
   absPath: string;
   /** A `.jsonl` file: copied only up to its last complete line (X7). */
   jsonl: boolean;
+  /**
+   * A session transcript: the length its `cwd` was checked at. Lines appended later were
+   * never checked, so the archive carries at most this many bytes of it.
+   */
+  checkedBytes?: number;
 }
 
 export type UncarriedReason = 'no-cwd' | 'malformed' | 'mixed-cwd' | 'outside' | 'unreadable';
@@ -179,7 +184,9 @@ function selectFromFolder(
   const perCwd = new Map<string, number>();
   for (const [session, { cwd, bytes }] of carried) {
     const relPath = `${folder}/${session}${JSONL_EXT}`;
-    selection.entries.push({ type: 'file', relPath, absPath: join(folderPath, session + JSONL_EXT), jsonl: true });
+    selection.entries.push({
+      type: 'file', relPath, absPath: join(folderPath, session + JSONL_EXT), jsonl: true, checkedBytes: bytes,
+    });
     let total = bytes;
     const sessionDir = join(folderPath, session);
     const dirStat = lstatOrNull(sessionDir);

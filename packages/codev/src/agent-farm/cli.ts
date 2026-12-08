@@ -209,6 +209,28 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
+  // Spec 2104: one archive of a workspace, its Tower rows and its agents' conversations.
+  workspaceCmd
+    .command('export [workspace]')
+    .description("Write one archive of a workspace (its folder, Tower's rows of it and its agents' Claude Code conversations) for `afx workspace import` on another machine; [workspace] is a path or a name as `afx workspace list` prints it, default the one holding the current directory")
+    .option('-o, --output <file>', 'The archive to write (default: <name>-<YYYYMMDD-HHMMSS>.codev-workspace.tar.gz here); never overwritten')
+    .option('--include-env', 'Carry the workspace\'s .env and .env.* files (left out by default)')
+    .option('--exclude <pattern>', 'Leave out paths matching a gitignore-style pattern, relative to the workspace (repeatable)', (value: string, previous: string[]) => [...previous, value], [] as string[])
+    .action(async (workspace: string | undefined, options: { output?: string; includeEnv?: boolean; exclude: string[] }) => {
+      const { workspaceExport } = await import('./commands/workspace-export.js');
+      try {
+        await workspaceExport({
+          workspace,
+          output: options.output,
+          includeEnv: options.includeEnv === true,
+          exclude: options.exclude,
+        });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
   // Spec 1940: the workspace's explicit address name, for `<name>:architect` addresses.
   workspaceCmd
     .command('name [name]')
