@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: copy_state_db
     title: Copy state in global.db
-    status: in_progress
+    status: complete
   - id: archive_format
     title: Workspace archive format library
-    status: pending
+    status: in_progress
   - id: export_selection
     title: 'Export selection: rows, workspace walk, conversations, trust, source'
     status: pending
@@ -39,7 +39,7 @@ plan_phases:
   - id: whole_move_e2e_docs
     title: Whole-move scenario, Windows check and docs
     status: pending
-current_plan_phase: copy_state_db
+current_plan_phase: archive_format
 gates:
   spec-approval:
     status: approved
@@ -56,11 +56,13 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-08T11:34:42.548Z'
+updated_at: '2026-12-08T11:34:54.637Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-08T11:18:42.447Z'
     acknowledged_at: '2026-12-08T11:19:37.094Z'
+  - boundary: plan-phase:archive_format
+    at: '2026-12-08T11:34:54.636Z'
