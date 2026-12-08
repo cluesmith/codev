@@ -1,0 +1,196 @@
+/**
+ * Spec 2104 (X4, "Table-by-table", C8): the `global.db` rows an export carries.
+ *
+ * Four tables travel, each with only its listed columns: runtime columns (pid, port,
+ * terminal_id), derived ones (cron_tasks.id, imported_from) and captured command output
+ * (cron_tasks.last_output, last_result) never leave the machine. Export also reads, without
+ * carrying, the workspace's import record (to refuse an uncut copy) and its held mail count.
+ */
+
+import type Database from 'better-sqlite3';
+import type { WorkspaceCopyOf } from '@cluesmith/codev-types';
+import { workspaceCopyOf } from '../../state.js';
+import { DEFAULT_ARCHITECT_NAME } from '../../utils/architect-name.js';
+import { detectHarnessFromCommand, getBuiltinHarness } from '../../utils/harness.js';
+import type { ManifestAgent } from '../workspace-archive/manifest.js';
+
+/**
+ * The columns `rows.json` carries, per table, in order. Import's row validation reads the
+ * same lists: a row with any other column, or without one of these, is refused.
+ */
+export const EXPORT_COLUMNS = {
+  known_workspaces: ['workspace_path', 'name', 'address_name'],
+  architect: ['id', 'session_id', 'cmd', 'started_at'],
+  builders: [
+    'workspace_path', 'id', 'name', 'status', 'phase', 'worktree', 'branch', 'type', 'task_text',
+    'protocol_name', 'issue_number', 'spawned_by_architect', 'started_at', 'updated_at',
+  ],
+  cron_tasks: ['task_name', 'enabled'],
+} as const;
+
+export interface ExportKnownWorkspace {
+  workspace_path: string;
+  name: string;
+  address_name: string | null;
+}
+
+export interface ExportArchitect {
+  id: string;
+  session_id: string | null;
+  cmd: string;
+  started_at: string;
+}
+
+export interface ExportBuilder {
+  workspace_path: string;
+  id: string;
+  name: string;
+  status: string;
+  phase: string;
+  worktree: string;
+  branch: string;
+  type: string;
+  task_text: string | null;
+  protocol_name: string | null;
+  issue_number: string | null;
+  spawned_by_architect: string | null;
+  started_at: string;
+  updated_at: string;
+}
+
+export interface ExportCronTask {
+  task_name: string;
+  enabled: number;
+}
+
+/** The content of `rows.json`. */
+export interface ExportRows {
+  known_workspaces: ExportKnownWorkspace;
+  architect: ExportArchitect[];
+  builders: ExportBuilder[];
+  cron_tasks: ExportCronTask[];
+}
+
+/** Which harness an architect ran under, and whether Codev resumes its sessions by id. */
+export interface ArchitectHarness {
+  name: string;
+  sessionCapable: boolean;
+}
+
+/**
+ * The harness of an architect row, from its `cmd` by Codev's detection. A command it does not
+ * recognise is Claude Code, as `resolveHarness` treats it; a retired name (gemini) has no
+ * session capability, so its row is kept and starts fresh, as Tower keeps it.
+ */
+export function harnessFromCommand(cmd: string): ArchitectHarness {
+  const name = detectHarnessFromCommand(cmd) ?? 'claude';
+  return { name, sessionCapable: getBuiltinHarness(name)?.session !== undefined };
+}
+
+export interface ReadExportRowsOptions {
+  /** cwd → carried session id → bytes, from the conversation selection. */
+  carriedSessions: ReadonlyMap<string, ReadonlyMap<string, number>>;
+  harnessOf?: (cmd: string) => ArchitectHarness;
+}
+
+export interface ExportRowsRead {
+  rows: ExportRows;
+  /** One line per agent row, for the manifest and the output, architects first. */
+  agents: ManifestAgent[];
+  /** C8: session-capable sibling architects with no carried conversation, left out. */
+  leftOut: { id: string; reason: string }[];
+  /** The workspace's held mail, which stays on this machine. */
+  heldMail: number;
+  /** Non-null when the workspace is itself a copy not yet cut over (export refuses it). */
+  copyOf: WorkspaceCopyOf | null;
+}
+
+export class NotKnownWorkspaceError extends Error {
+  constructor(readonly workspacePath: string) {
+    super(`${workspacePath} is not a workspace this Tower knows. See: afx workspace list`);
+    this.name = 'NotKnownWorkspaceError';
+  }
+}
+
+/**
+ * Read the workspace's rows for export, in one read transaction. `db` must be read-only
+ * (`openDatabase(path, { readonly: true })`): export never writes to `global.db`.
+ * `workspacePath` is the path as `known_workspaces` stores it.
+ */
+export function readExportRows(db: Database.Database, workspacePath: string, opts: ReadExportRowsOptions): ExportRowsRead {
+  if (!db.readonly) throw new Error('readExportRows needs a read-only database handle');
+  const harnessOf = opts.harnessOf ?? harnessFromCommand;
+
+  const read = db.transaction(() => {
+    const known = db
+      .prepare('SELECT workspace_path, name, address_name FROM known_workspaces WHERE workspace_path = ?')
+      .get(workspacePath) as ExportKnownWorkspace | undefined;
+    if (known === undefined) throw new NotKnownWorkspaceError(workspacePath);
+    const architects = db
+      .prepare(`SELECT ${EXPORT_COLUMNS.architect.join(', ')} FROM architect WHERE workspace_path = ? ORDER BY id = ? DESC, id`)
+      .all(workspacePath, DEFAULT_ARCHITECT_NAME) as ExportArchitect[];
+    const builders = db
+      .prepare(`SELECT ${EXPORT_COLUMNS.builders.join(', ')} FROM builders WHERE workspace_path = ? ORDER BY started_at, id`)
+      .all(workspacePath) as ExportBuilder[];
+    const cronTasks = db
+      .prepare(`SELECT ${EXPORT_COLUMNS.cron_tasks.join(', ')} FROM cron_tasks WHERE workspace_path = ? ORDER BY task_name`)
+      .all(workspacePath) as ExportCronTask[];
+    const held = db
+      .prepare("SELECT COUNT(*) AS n FROM mailbox WHERE workspace_path = ? AND status = 'held'")
+      .get(workspacePath) as { n: number };
+    return { known, architects, builders, cronTasks, heldMail: held.n, copyOf: workspaceCopyOf(workspacePath, db) };
+  });
+  const { known, architects, builders, cronTasks, heldMail, copyOf } = read.deferred();
+
+  const workspaceSessions = opts.carriedSessions.get(workspacePath);
+  const agents: ManifestAgent[] = [];
+  const leftOut: ExportRowsRead['leftOut'] = [];
+  const carriedArchitects: ExportArchitect[] = [];
+
+  for (const row of architects) {
+    const harness = harnessOf(row.cmd);
+    const isMain = row.id === DEFAULT_ARCHITECT_NAME;
+    const carried = harness.name === 'claude'
+      && row.session_id !== null
+      && workspaceSessions?.has(row.session_id) === true;
+    if (carried) {
+      carriedArchitects.push(row);
+      agents.push({ kind: 'architect', id: row.id, harness: harness.name, carried: true, sessions: 1, reason: null });
+      continue;
+    }
+
+    const why = harness.name !== 'claude'
+      ? `${harness.name} conversations are not carried`
+      : row.session_id === null
+        ? 'it has no stored session'
+        : 'its session was not among the carried transcripts';
+    if (!isMain && harness.sessionCapable) {
+      const reason = `${why}; not imported, because Tower removes a sibling architect with no conversation to resume. Add it again on the new machine with: afx workspace add-architect --name ${row.id}`;
+      leftOut.push({ id: row.id, reason });
+      agents.push({ kind: 'architect', id: row.id, harness: harness.name, carried: false, sessions: 0, reason });
+      continue;
+    }
+    carriedArchitects.push({ ...row, session_id: null });
+    agents.push({ kind: 'architect', id: row.id, harness: harness.name, carried: false, sessions: 0, reason: `${why}; it starts fresh` });
+  }
+
+  for (const row of builders) {
+    const sessions = opts.carriedSessions.get(row.worktree)?.size ?? 0;
+    agents.push({
+      kind: 'builder',
+      id: row.id,
+      harness: sessions > 0 ? 'claude' : 'unknown',
+      carried: sessions > 0,
+      sessions,
+      reason: sessions > 0 ? null : 'no conversation found for this worktree',
+    });
+  }
+
+  return {
+    rows: { known_workspaces: known, architect: carriedArchitects, builders, cron_tasks: cronTasks },
+    agents,
+    leftOut,
+    heldMail,
+    copyOf,
+  };
+}

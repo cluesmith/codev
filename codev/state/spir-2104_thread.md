@@ -130,3 +130,42 @@
   re-validation, written-bytes checksums, jsonl, 0600/no-overwrite, entry-rule table, writer
   misuse) and `spec-2104-exclusions.test.ts`. 110 tests. The archive file skips on Windows
   (export and import refuse there).
+
+## Implement — Phase 3 `export_selection` (2026-12-08)
+
+- Context refreshed at the plan-phase boundary; resumed from `.builder-state.md`.
+- Delivered, each tested on its own (`__tests__/spec-2104-export-selection.test.ts`, 54 tests):
+  - `lib/workspace-export/rows.ts`: `readExportRows(db, ws, { carriedSessions, harnessOf? })`,
+    `EXPORT_COLUMNS`, `harnessFromCommand`, `NotKnownWorkspaceError`. Refuses a writable handle.
+  - `lib/workspace-export/walk.ts`: `walkWorkspace(root, { includeEnv, exclude, outputPath })`,
+    `ExcludePatternError`, `WalkGitError`.
+  - `lib/workspace-export/conversations.ts`: `selectConversations(projectsRoot, ws, knownPaths)`,
+    `knownConversationPaths(ws, builderWorktrees)`, `readTranscriptCwd`.
+  - `lib/claude-trust.ts`: `readTrustFlags(home, paths)` → `{ flags, noEntry, reason }`.
+  - `lib/cloud-config.ts`: `readSourceIdentity(stateDir)` → `{ towerId, towerSlug } | null`.
+- Decisions a later phase relies on:
+  - **`EXPORT_COLUMNS` is the one column list**: Phase 5's row validation must read it.
+    `architect` carries `id, session_id, cmd, started_at` (the spec's list; import sets the
+    path from the manifest). `builders` carries every column except `pid, port, terminal_id`
+    and `imported_from`, which Row validation says import derives from the manifest.
+    `cron_tasks` carries `task_name, enabled`.
+  - Architect harness: `harnessFromCommand(cmd)`. A command it does not recognise is Claude
+    Code (as `resolveHarness` defaults); a retired name has no session capability, so its row
+    is kept and starts fresh, as Tower keeps it. Phase 4 may pass a config-aware `harnessOf`.
+  - A folder's other content (`memory/`) travels only when the folder holds at least one
+    transcript and every transcript in it, a link named like one included, travels for that
+    folder's own known path. A folder with no transcript keeps its `memory/` behind: with
+    no transcript nothing shows whose folder it is (the `/x/a.b` vs `/x/a-b` collision).
+  - The walk trusts `git check-ignore` for dependency folders, asked once per round per
+    repository (any folder holding a `.git` entry). Measured: git never reports a folder
+    holding a tracked file as ignored, so a tracked `build/` is kept, including inside a
+    worktree under a main checkout that ignores `.builders/`. Nothing inside `.git` is asked.
+    A git failure stops the walk (`WalkGitError`) instead of guessing.
+  - Credential and `.env*` rules apply to regular files; a link travels as a link (it carries
+    a path, never content). An unreadable folder in the walk throws; one inside an excluded
+    folder makes its byte total `partial`.
+  - `--exclude` compiles with `compileIgnoreRule`, extracted from `tree-snapshot.ts`'s
+    `readRootIgnore` (one compiler, same subset: no `!`, no `[…]` classes). A `!` or blank
+    pattern is an `ExcludePatternError`.
+- Fixed in place: Phase 2's `spec-2104-archive.test.ts` used `'/tmp'` as crafted link targets,
+  which fails `scripts/tmp-residue-check.mjs` (the CI unit job). Renamed to `'/outside'`.

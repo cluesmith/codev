@@ -361,7 +361,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 workspace archive', () 
 
     it('a file under an earlier symlink', async () => {
       await craft(archive(), [
-        { name: 'workspace/link', type: 'symlink', linkname: '/tmp' },
+        { name: 'workspace/link', type: 'symlink', linkname: '/outside' },
         { name: 'workspace/link/evil.txt', body: 'x' },
       ]);
       await expectRefusal(archive(), 'workspace/link/evil.txt', 'is written through the symbolic link "workspace/link"');
@@ -369,7 +369,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 workspace archive', () 
 
     it('a directory under an earlier symlink', async () => {
       await craft(archive(), [
-        { name: 'workspace/link', type: 'symlink', linkname: '/tmp' },
+        { name: 'workspace/link', type: 'symlink', linkname: '/outside' },
         { name: 'workspace/link/sub/', type: 'directory' },
       ]);
       await expectRefusal(archive(), 'workspace/link/sub', 'is written through the symbolic link "workspace/link"');
@@ -377,7 +377,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 workspace archive', () 
 
     it('a symlink under an earlier symlink', async () => {
       await craft(archive(), [
-        { name: 'workspace/link', type: 'symlink', linkname: '/tmp' },
+        { name: 'workspace/link', type: 'symlink', linkname: '/outside' },
         { name: 'workspace/link/again', type: 'symlink', linkname: '/etc' },
       ]);
       await expectRefusal(archive(), 'workspace/link/again', 'is written through the symbolic link "workspace/link"');
@@ -695,7 +695,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 workspace archive', () 
       const rules = new EntryRules();
       rules.check({ name: 'workspace/d/x', type: 'file' });
       expect(() => rules.check({ name: 'workspace/d', type: 'file' })).toThrow('is a file, but earlier entries are inside it');
-      expect(() => rules.check({ name: 'workspace/d', type: 'symlink', linkname: '/tmp' })).toThrow('is a symlink, but earlier entries are inside it');
+      expect(() => rules.check({ name: 'workspace/d', type: 'symlink', linkname: '/outside' })).toThrow('is a symlink, but earlier entries are inside it');
       expect(rules.check({ name: 'workspace/d/', type: 'directory' })).toMatchObject({ name: 'workspace/d', part: 'workspace', relPath: 'd' });
     });
 
