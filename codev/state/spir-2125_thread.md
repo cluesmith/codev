@@ -14,3 +14,16 @@
   the relay needs no change; allowlisted projections in codev-types; 64 KiB cap kept with
   whole-workspace trimming + `--workspace`.
 - Contract proposal (C-1..C-10) is in the spec; sent to the architect for the service conversation.
+
+## 2026-12-08 — Spec review round 1 (codex, claude: both REQUEST_CHANGES, design accepted)
+
+- Service answered the contract via the architect: C-1, C-4..C-10 agreed; C-2 reworded (the service
+  decides the holder; set only in the owner's signed-in session; no Tower-key or PAT route); C-3 adds
+  "a coordinator that does not exist yet is never stated or listed"; 64 KiB answer cap will not rise.
+  Rows final at the owner's spec approval; C-4/C-5 readers may be planned, built only after approval.
+- Applied: every read is paged (opaque cursor; decisions page by whole items, restart on file change);
+  field bounds fixed in the spec; partial role grants handled (messages name current capabilities;
+  reminder keyed on a person's answer); out-of-order holder observations ignored (display only);
+  consent text says architects may act on coordinator mail; read deadline -> refused `busy`;
+  connect checks Tower before asking and the answer call names its registration; agent-run `deny`
+  cannot silence the reminder; discovery answers carry `reads`; #2126 fallback; key-amplification risk.
