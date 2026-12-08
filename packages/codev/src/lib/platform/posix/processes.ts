@@ -7,8 +7,7 @@
  */
 
 import { execFile, execSync, type ExecFileException } from 'node:child_process';
-import fs from 'node:fs';
-import { readdir, readlink } from 'node:fs/promises';
+import { readdir, readFile, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ProcessCensusEntry, WorkingDirectories } from '../processes.js';
 import type { KillSessionTreeOptions, KillSessionTreeResult } from '../../process-tree.js';
@@ -188,14 +187,56 @@ function posixWorkingDirectories(timeoutMs: number): Promise<WorkingDirectories>
 }
 
 /**
+ * The unit of `starttime` in `/proc/<pid>/stat`: USER_HZ, what `sysconf(_SC_CLK_TCK)` answers.
+ * It is a fixed part of the kernel's user ABI, 100 on every architecture Node runs on Linux.
+ */
+const LINUX_USER_HZ = 100;
+
+/**
+ * Linux: a process's start time in epoch ms, computed as procps's `ps -o lstart` computes it: the
+ * boot time (`btime` in `<procRoot>/stat`, whole seconds) plus the process's `starttime` (field 22
+ * of `<procRoot>/<pid>/stat`, clock ticks since boot). Null when either cannot be read or parsed.
+ *
+ * Never a timestamp of `<procRoot>/<pid>` itself: that is when its procfs inode was made, at the
+ * first look after the process started or again after the kernel reclaimed the inode, so for a
+ * process a day old it can be hours after its start. Read as the start time, it made a live
+ * shellper look like a reused pid, and Tower dropped the session (Issue #2109).
+ */
+export async function readProcStartTime(pid: number, procRoot = '/proc'): Promise<number | null> {
+  let processStat: string;
+  let systemStat: string;
+  try {
+    // `/proc` paths are POSIX paths on any host, so they are joined with '/', not the host's separator.
+    [processStat, systemStat] = await Promise.all([
+      readFile(`${procRoot}/${pid}/stat`, 'utf-8'),
+      readFile(`${procRoot}/stat`, 'utf-8'),
+    ]);
+  } catch {
+    return null;
+  }
+  // Field 2 (comm) is parenthesised and may hold spaces, so the fields after it start past the
+  // last ')'. Field 3 is index 0 there, so starttime (field 22) is index 19.
+  const closeParen = processStat.lastIndexOf(')');
+  if (closeParen === -1) return null;
+  const startField = processStat.slice(closeParen + 2).split(' ')[19] ?? '';
+  const bootField = /^btime (\d+)$/m.exec(systemStat)?.[1];
+  if (!/^\d+$/.test(startField) || bootField === undefined) return null;
+  return Number(bootField) * 1000 + (Number(startField) * 1000) / LINUX_USER_HZ;
+}
+
+/**
  * Get the start time of a process by PID.
  * Returns epoch milliseconds, or null if the process doesn't exist or can't be queried.
  *
  * Platform-specific:
  * - macOS: parse `ps -p {pid} -o lstart=`
- * - Linux: read `/proc/{pid}/stat` field 22 (starttime in clock ticks)
+ * - Linux: boot time plus `/proc/{pid}/stat` field 22 ({@link readProcStartTime})
+ *
+ * Both read the kernel's own record of the start, and both may be up to a second early: `lstart`
+ * is truncated to the second, and Linux's `btime` is whole seconds.
  */
 function getProcessStartTime(pid: number): Promise<number | null> {
+  if (process.platform === 'linux') return readProcStartTime(pid);
   return new Promise((resolve) => {
     try {
     if (process.platform === 'darwin') {
@@ -213,44 +254,11 @@ function getProcessStartTime(pid: number): Promise<number | null> {
         }
         resolve(date.getTime());
       });
-    } else if (process.platform === 'linux') {
-      // Linux: read /proc/{pid}/stat and parse starttime (field 22)
-      fs.readFile(`/proc/${pid}/stat`, 'utf-8', (err, data) => {
-        if (err) {
-          resolve(null);
-          return;
-        }
-        // Fields in /proc/PID/stat are space-separated, but field 2 (comm) may
-        // contain spaces in parentheses. Find the last ')' to skip past it.
-        const closeParenIdx = data.lastIndexOf(')');
-        if (closeParenIdx === -1) {
-          resolve(null);
-          return;
-        }
-        const fields = data.substring(closeParenIdx + 2).split(' ');
-        // Field 22 is starttime, but after stripping comm it's at index 19
-        // (fields 3-51, so starttime = field 22 → index 22-3 = 19)
-        const startTimeTicks = parseInt(fields[19], 10);
-        if (isNaN(startTimeTicks)) {
-          resolve(null);
-          return;
-        }
-        // Convert clock ticks to ms: we need the system boot time + starttime
-        // This is complex — use a simpler approach via /proc/PID/stat creation time
-        fs.stat(`/proc/${pid}`, (statErr, stat) => {
-          if (statErr) {
-            resolve(null);
-            return;
-          }
-          // /proc/PID directory creation time approximates process start time
-          resolve(stat.ctimeMs);
-        });
-      });
     } else {
       resolve(null);
     }
     } catch {
-      // Defensive: if execFile/readFile throws synchronously (e.g., EPERM
+      // Defensive: if execFile throws synchronously (e.g., EPERM
       // in restricted environments), return null instead of rejecting.
       resolve(null);
     }
