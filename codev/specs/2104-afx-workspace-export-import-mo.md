@@ -1,3 +1,8 @@
+---
+approved: 2026-12-08
+validated: [codex, claude]
+---
+
 # Specification: afx workspace export / import — move a workspace, its Tower records and its agents' conversations to another machine
 
 <!--
@@ -34,7 +39,8 @@ The same move met four further gaps, each filed separately and folded into this 
 architect's brief: agents started before the harness was signed in stayed signed out (#2102);
 every unwatched Claude Code stopped at first-run screens (#2047, newest comment); a headless
 machine cannot complete `afx tower connect` because its callback assumes a browser on the same
-machine (#2108); and the copy's gitignored `codev/state/` goes stale until cutover (#2106).
+machine (#2108; split to its own project by the owner's ruling main-153); and the copy's gitignored
+`codev/state/` goes stale until cutover (#2106).
 
 Who is affected: anyone running Codev on more than one machine, and specifically anyone moving
 work onto a headless machine, where nobody watches a terminal.
@@ -90,12 +96,6 @@ reads sign-in state (`claude auth status --json`; `codex login status`; OpenCode
 10-minute refresher. No code on main writes a harness's trust or onboarding flags; the screen
 gate only treats a trust dialog as busy, so mail is held and the agent reads "not ready".
 
-**Headless connect.** `afx tower connect` opens `{server}/towers/register?callback=http://localhost:<port>/callback`,
-waits 120 s for the callback, then asks `Paste registration token from browser:`; it redeems the
-token at `POST {server}/api/towers/register/redeem {token, name, machineId, claimSlug?}` →
-`{towerId, apiKey, slug?, name?}` and writes `cloud-config.json`. No device-code flow exists; no
-code detects a machine without a browser.
-
 **Peer relay.** Tower-to-Tower messaging (Spec 1967) carries only `message` and `query` kinds with
 a 48 KiB text body, 60 messages/min per Tower. It cannot carry files.
 
@@ -125,7 +125,6 @@ new$ afx workspace start                  # architects resume their conversation
   signed out and starts it when the sign-in appears (#2102); an agent waiting at a harness
   first-run screen says so by name (#2047), and what Codev may answer for the person is the
   owner's ruling.
-- **A headless machine can connect** with a device code entered on any device (#2108).
 
 ## Success Criteria
 
@@ -356,23 +355,6 @@ completed at spec-approval from the owner's rulings.
   offer shows a hook added to the workspace after import; a start off a terminal, and a start
   Tower performs on its own, leave it pending)*
 
-### Headless connect (#2108)
-
-- [ ] **H1** `afx tower connect --headless` runs the device-code flow in **Headless connect
-  contract** exactly; it is also chosen when no browser can be opened (Linux with neither
-  `DISPLAY` nor `WAYLAND_DISPLAY`; or `SSH_CONNECTION` or `SSH_TTY` set). `--no-headless` forces
-  today's browser flow. `--name <name>` skips the name prompt. *(test against a stub service)*
-- [ ] **H2** Every answer in the contract has its stated behaviour, including 429 with
-  `Retry-After` at each endpoint, `access_denied`, `expired_token` (lapsed, used, unknown or lost
-  answer — saying nothing was registered), and `invalid_request`. *(test per answer)*
-- [ ] **H3** `deviceCode` and the registration token never appear in output, logs or files other
-  than as today's redeem sends the token. *(test: output and log capture)*
-- [ ] **H4** A 404 at step 1: with `--headless`, stop and say the service does not offer device
-  sign-in yet and how to use the browser flow; when headless was only auto-chosen, say so and run
-  today's flow with its paste prompt shown at once. (Staging and production answer 404 until the
-  service ships; this path is exercised.) *(test)*
-- [ ] **H5** The browser flow and its pasted-token prompt behave as today. *(existing tests pass)*
-
 ### Whole move
 
 - [ ] **E1** The scenario E2E-1 passes in CI: export from a scratch workspace under a scratch Tower
@@ -381,8 +363,8 @@ completed at spec-approval from the owner's rulings.
   `--resume <id>`). No real conversation, account name or machine path appears in any fixture or
   test.
 - [ ] **E2** Windows: `afx workspace export`, `import` and `cutover` exit at once with
-  `not supported on Windows` and a one-line reason. The sign-in gate (S1–S3) and headless connect
-  (H1–H5) are platform-neutral and run on Windows.
+  `not supported on Windows` and a one-line reason. The sign-in gate (S1–S3) is platform-neutral
+  and runs on Windows.
 
 ### Owner decisions (completed at spec-approval)
 
@@ -415,9 +397,10 @@ by item at the gate; its requirements, restated:
 6. **Inherited scheduled tasks** must not fire unnoticed on the copy. → C3 (session tasks), C2
    (workspace cron tasks).
 7. **The trust question is the owner's.** → Q1, O1: ruled T4 (main-151), written into F2.
-8. **Headless connect:** the CLI's side of a device-code flow and what it needs from the service,
-   agreed with the service before the spec fixes it; the pasted-token fallback stays. → **Headless
-   connect contract** (agreed by the service side 2026-12-08, relayed by the architect), H1–H5.
+8. **Headless connect:** the CLI's side of a device-code flow, agreed with the service. → Moved
+   out of this project by the owner's ruling main-153 ("split"): it is built by its own builder on
+   issue #2108, whose brief carries the reviewed criteria, contract and tests from this spec's
+   review round.
 9. **Harnesses:** Claude Code measured; Codex, Gemini and OpenCode carried or named as not carried.
    → **Conversations** (any harness other than Claude Code, custom ones included: not carried, named
    per agent).
@@ -449,8 +432,7 @@ and whether the copy or the original is live at cutover (Q2).
   commands run by the machine's user; import's row write is a local Tower route behind the local key,
   like every CLI route, and it takes rows, never paths to write. **The archive is untrusted input**
   to import: every entry and every row is validated (I2, I4) before anything is written, and the
-  archive cannot name where its files land beyond the workspace path and the conversation root. The
-  device-code flow talks only to the configured Codev Cloud server.
+  archive cannot name where its files land beyond the workspace path and the conversation root.
 - **Tools:** git is required on both machines (Codev already requires it). The archive is readable
   by standard `tar`.
 - **The review trial** (project 3 of 3): one review round each for spec and plan, no per-step code
@@ -468,8 +450,6 @@ and whether the copy or the original is live at cutover (Q2).
   sibling architect's row would be pruned instead, as for any sibling with nothing to resume.
 - Session-scoped scheduled-task inheritance is Claude Code's behaviour, observed in the issue; Codev
   can neither list nor cancel those tasks itself. The first message (C3) is the mechanism.
-- The service side builds its half of the device-code flow against the contract below (the
-  architect relayed its agreement and that its builder has started).
 
 ## Solution Approaches
 
@@ -515,13 +495,13 @@ contract.
 |---|---|---|
 | **#2102** sign-in before agents | **Yes** (S1–S3) | Without it a headless import's architects start into the sign-in screen and stay there. Small, and the Spec 2041 check already exists. |
 | **#2047** first-run screens | **Yes** (F1, F2) | Without it the move's agents wait silently at the trust question. Detection and wording are in scope for every ruling; what Codev may answer is Q1. |
-| **#2108** headless connect | **Yes** (H1–H5) | The CLI half, against the agreed contract. Ships before the service: the 404 path keeps today's behaviour. It shares no mechanism with export/import and the move works without it (today's pasted token connects a headless machine), so if the owner wants this project smaller, it is the most separable part. |
+| **#2108** headless connect | **No: its own project, by the owner's ruling main-153** | It shares no mechanism with export/import, and the move works without it: today's pasted token connects a headless machine. The reviewed criteria, the contract agreed with the service and the tests went to issue #2108 as its brief. |
 | **#2106** keep `codev/state` current until cutover | **No — its own later project** | Its proposed shape is a one-way push over the peer relay, which carries only text messages (48 KiB, 60/min) and has no file kind: it needs a Spec 1967 wire-contract change on both Towers and in the cloud relay, a different subsystem with its own review. The move works without it: the copy's `codev/state` is as of the export, as it was in the by-hand move, and the person refreshes it by hand until #2106 lands. #2106 stays open, with this reason added to it. |
 
 ## Design detail
 
 The shapes below are **contracts** the brief asked to be pinned (the table-by-table list, the archive
-a person can inspect, the agreed service contract, the state other features read), not an
+a person can inspect, the state other features read), not an
 implementation sketch; code structure and order are the plan's.
 
 ### Archive format
@@ -760,46 +740,6 @@ it, and no behaviour changes for it.** The design must simply not rule it out.
 None of these is a hard block that would be costly to undo. Each is a check of copy state, a piece
 of text, or an additive schema change.
 
-### Headless connect contract
-
-Agreed by the service side on 2026-12-08 (relayed by the architect). The architect is told before
-this spec changes any field.
-
-1. **Start** — `POST {server}/api/towers/register/device`, body `{ "name": string }` (the name the
-   CLI will register; shown on the approval page).
-   - `200 { deviceCode, userCode, verificationUri, verificationUriComplete, expiresIn, interval }`,
-     with `expiresIn` 900 and `interval` 5. `userCode` is 8 letters from `BCDFGHJKLMNPQRSTVWXZ`,
-     sent and printed as `XXXX-XXXX`, exactly as sent. `verificationUri` is `{server}/towers/connect`;
-     `verificationUriComplete` is the same with `?code=XXXX-XXXX` (it only fills the box; nothing is
-     approved without the person's press).
-   - `400 { error: "invalid_request" }` for a missing or bad name (empty after trim, or over 64
-     characters): stop. The CLI checks those two rules before calling.
-   - `429` with `Retry-After`: stop and say when to try again.
-   - `404`: the service does not offer device sign-in (H4).
-2. **Show** — the CLI prints `Open <verificationUri> on any device and enter the code: <userCode>`
-   and `Or open: <verificationUriComplete>`. It never prints or logs `deviceCode`.
-3. **Poll** — `POST {server}/api/towers/register/device/token`, body `{ "deviceCode": string }`,
-   every `interval` seconds, until `expiresIn` elapses:
-   - `200 { token }` — the same single-use registration token the browser callback carries today;
-     it lives 10 minutes from this answer.
-   - `400 { error: "authorization_pending" }` — keep polling.
-   - `400 { error: "slow_down" }` — add 5 s to the interval.
-   - `429` with `Retry-After` — wait that long, then treat as `slow_down`.
-   - `400 { error: "access_denied" }` — stop: the connection was refused on the page.
-   - `400 { error: "expired_token" }` — stop: the code lapsed, was used, or is unknown; start again.
-     If an earlier `200` was lost, this is what follows; the CLI says plainly that nothing was
-     registered, since no redeem happened.
-   Answers are `no-store`.
-4. **Redeem** — today's `POST {server}/api/towers/register/redeem {token, name, machineId, claimSlug?}`
-   and `cloud-config.json` write, unchanged. With `--reauth` the name is the saved
-   `display_name ?? tower_name` (no prompt); `reauth` is not sent in step 1.
-
-Selection: `--headless` forces this flow; it is chosen automatically on Linux with neither
-`DISPLAY` nor `WAYLAND_DISPLAY`, or when `SSH_CONNECTION` or `SSH_TTY` is set; `--no-headless`
-forces the browser flow. The browser flow and its pasted-token prompt are unchanged (H5), except
-that when it runs as the 404 fallback of an auto-chosen headless flow the paste prompt is shown at
-once, since no callback can arrive. Ctrl-C at any point registers nothing.
-
 ## Open Questions
 
 ### Critical (for the owner, at spec-approval)
@@ -925,10 +865,6 @@ unknown screen keeps today's wording; the page header at 360 px (F1).
 the archive's known paths (import refused) and one whose folder carries an `.mcp.json` and a hook
 (both shown in the offer).
 
-**Headless connect** — against a stub service: the happy path; every answer and status in the
-contract; auto-selection by environment; `--no-headless`; `--name`; `--reauth`; 404 with and without
-`--headless`; Ctrl-C; output and log capture never contain `deviceCode` or the token (H1–H5).
-
 **Windows** — export, import and cutover exit at once with the message (E2).
 
 ## Risks and Mitigation
@@ -946,8 +882,6 @@ contract; auto-selection by environment; `--no-headless`; `--name`; `--reauth`; 
 | Session-scoped tasks fire once before the first message is read | Low | Low–Medium | Message queued before start; the message and import output say so; the mechanism is the harness's. |
 | Claude Code changes its folder encoding or transcript format | Low | Medium | One encoding function shared with resume; `cwd` confirmation for candidates; versions recorded and printed. |
 | Import fails part-way and leaves debris | Low | Medium | Validate-then-write order, rows last in one transaction, removal of exactly what was written (I6). A killed process can still leave files; the next import's refusal names them. |
-| The service's device endpoints are not live when this ships | High at first | Low | 404 path keeps today's flow (H4), tested. |
-| Device-code phishing: a person is talked into entering someone else's code, registering that machine to their account | Low | Medium | The approval page shows the requested Tower name (step 1 sends it); codes live 15 minutes; the person's press is required (service side). |
 | Sign-in check reports wrongly and holds a working agent back | Low | Medium | Only an explicit **signed out** holds; unknown starts as today (S1). |
 | Exporting a running workspace catches files mid-write | Medium | Low | Transcripts cut at the last complete line (X7); git data is copied as files, and the person can re-export a quiet workspace. |
 
@@ -962,7 +896,7 @@ contract; auto-selection by environment; `--no-headless`; `--name`; `--reauth`; 
   the Site Manager, held mail, or peer grants; carrying onboarding, theme, bypass-permissions or
   sign-in state, or any harness's trust other than Claude Code's per-path decision (F2).
 - Windows support for export, import and cutover.
-- The service's half of the device-code flow (built elsewhere against the contract above).
+- Headless `afx tower connect` (#2108): its own project, by the owner's ruling main-153.
 
 ## References
 
@@ -972,6 +906,4 @@ contract; auto-selection by environment; `--no-headless`; `--name`; `--reauth`; 
   pre-write refused on security grounds), #2103 (gate does not name the dialog).
 - Spec 755 / Bugfix #826 / Issue #832 (architect rows and `session_id`), Issue #1118 (global.db
   consolidation), Spec 1313 (mailbox-first delivery), Spec 1940 (address names), Spec 1967 (peer
-  relay), Spec 2041 (Site Manager, harness checks, `afx workspace remove`), Spec 0097 (cloud tower
-  client, paste fallback), Spec 399 (cron).
-- RFC 8628 (OAuth 2.0 Device Authorization Grant), the shape the headless contract follows.
+  relay), Spec 2041 (Site Manager, harness checks, `afx workspace remove`), Spec 399 (cron).
