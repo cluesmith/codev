@@ -44,10 +44,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: false
+build_complete: true
 history: []
 started_at: '2026-12-08T19:04:47.480Z'
-updated_at: '2026-12-08T23:09:23.625Z'
+updated_at: '2026-12-08T23:27:29.204Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-08T19:44:35.329Z'
