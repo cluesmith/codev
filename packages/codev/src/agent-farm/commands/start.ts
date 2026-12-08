@@ -5,15 +5,34 @@
  * Tower is the single daemon that manages all workspaces.
  */
 
+import os from 'node:os';
 import { formatCopyNotice } from '@cluesmith/codev-types';
 import type { StartOptions } from '../types.js';
 import { getConfig } from '../utils/index.js';
 import { logger, fatal } from '../utils/logger.js';
 import { openBrowser } from '../utils/shell.js';
-import { getTowerClient } from '../lib/tower-client.js';
+import { getTowerClient, type TowerClient } from '../lib/tower-client.js';
 import { checkTower } from '../lib/tower-check.js';
+import { runTrustOffer } from '../lib/claude-trust.js';
+import { askOnTerminal, isInteractiveTerminal } from '../lib/terminal-question.js';
 import { towerStart } from './tower.js';
+import { towerAnswerTrustCall, trustAnswerRecorder, type AnswerTrustCall } from '../lib/workspace-import/trust-answer.js';
 import { printable } from '../lib/unprintable.js';
+
+/** What `start` uses of the Tower client. */
+export type StartTowerClient = Pick<TowerClient, 'towerPort' | 'probeHealth' | 'activateWorkspace' | 'getWorkspaceUrl'>;
+
+/** Seams; production passes nothing and gets the real ones. */
+export interface StartDeps {
+  client?: StartTowerClient;
+  /** The home directory holding Claude Code's `.claude.json`, for the trust offer (Spec 2104 F2). */
+  homeDir?: string;
+  /** Whether a person can answer the trust offer: stdin and stdout are both terminals. */
+  interactive?: boolean;
+  ask?: (question: string) => Promise<string>;
+  /** Records the answer to the trust offer; Tower's import route by default. */
+  answerTrust?: AnswerTrustCall;
+}
 
 /**
  * Start via tower API (Phase 3 - Spec 0090)
@@ -23,7 +42,7 @@ import { printable } from '../lib/unprintable.js';
  * 2. Call tower's activate API
  * 3. Open browser to tower URL
  */
-export async function start(options: StartOptions = {}): Promise<void> {
+export async function start(options: StartOptions = {}, deps: StartDeps = {}): Promise<void> {
   const config = getConfig();
   const workspacePath = config.workspaceRoot;
 
@@ -31,7 +50,7 @@ export async function start(options: StartOptions = {}): Promise<void> {
   logger.kv('Workspace', workspacePath);
 
   // Create tower client
-  const client = getTowerClient();
+  const client = deps.client ?? getTowerClient();
 
   // Check if tower is running. Only a refused connection means "start one": a Tower that
   // accepted the connection but did not answer is left alone, never replaced (#1901).
@@ -68,6 +87,20 @@ export async function start(options: StartOptions = {}): Promise<void> {
   if (result.copyOf) {
     logger.warn(`This workspace is a ${printable(formatCopyNotice(result.copyOf))}. `
       + 'Its cron tasks are held. When it should be the live one, run `afx workspace cutover` here.');
+  }
+  // Spec 2104 (F2): the deferred trust offer. Made only here, by this command in the person's
+  // terminal: Tower's own activations (reconcile, the dashboard) never reach this code.
+  if (result.pendingTrustOffer && result.pendingTrustOffer.length > 0) {
+    await runTrustOffer({
+      home: deps.homeDir ?? os.homedir(),
+      paths: result.pendingTrustOffer,
+      io: {
+        interactive: deps.interactive ?? isInteractiveTerminal(),
+        ask: deps.ask ?? askOnTerminal,
+        print: (line) => console.log(printable(line)),
+      },
+      record: trustAnswerRecorder(deps.answerTrust ?? towerAnswerTrustCall(client.towerPort.port), workspacePath),
+    });
   }
 
   // Get workspace URL from tower

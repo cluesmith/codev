@@ -675,6 +675,18 @@ export function workspaceCopyOf(workspacePath: string, db: Database.Database = g
   return { ...record.source, exportedAt: record.exportedAt };
 }
 
+/**
+ * The one answer to "does this workspace have a trust offer waiting for the person?" (Spec 2104
+ * F2): the paths the source had trusted while the offer is unanswered, otherwise null (never
+ * imported, nothing trusted travelled, or already answered yes or no). Independent of cutover.
+ * Tower carries it on the activation answer; only `afx workspace start` acts on it.
+ */
+export function pendingTrustOffer(workspacePath: string, db: Database.Database = getDb()): string[] | null {
+  const record = getWorkspaceImport(workspacePath, db);
+  if (record === null || record.trustOffer === null || record.trustOffer.length === 0 || record.trustAnsweredAt !== null) return null;
+  return record.trustOffer;
+}
+
 /** A builder that came by import into a workspace that is still a copy: see {@link importedBuilderOfCopy}. */
 export interface ImportedBuilderOfCopy {
   /** Where the builder's row came from: the original's Tower and the export time. */

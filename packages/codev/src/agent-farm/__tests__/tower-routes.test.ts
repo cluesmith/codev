@@ -1684,6 +1684,51 @@ describe('tower-routes', () => {
   });
 
   // =========================================================================
+  // Spec 2104 (F2): activation reports a pending trust offer and never makes it
+  // =========================================================================
+
+  describe('Spec 2104 F2: the pending trust offer on the activation answer', () => {
+    const source = { towerId: 'tower-0001', towerSlug: 'studio-mac', hostname: 'studio.example.invalid' };
+    const records: Array<[string, string[] | null, string | null, string | null]> = [
+      ['/w/pending', ['/w/pending', '/w/pending/.builders/b'], null, null],
+      ['/w/pending-cut', ['/w/pending-cut'], null, '2026-12-05T08:00:00.000Z'],
+      ['/w/answered', ['/w/answered'], '2026-12-04T08:00:00.000Z', null],
+      ['/w/none', null, null, null],
+    ];
+
+    beforeEach(() => {
+      for (const [p, trustOffer, trustAnsweredAt, cutoverAt] of records) {
+        insertWorkspaceImport(sendDbHolder.db, {
+          workspacePath: p, source, exportedAt: '2026-12-01T10:00:00.000Z', importedAt: '2026-12-02T09:00:00.000Z',
+          archiveSha256: 'f'.repeat(64), conversationFolders: [], trustOffer, trustAnsweredAt, cutoverAt,
+        });
+      }
+    });
+
+    async function activate(p: string): Promise<any> {
+      const { res, statusCode, body } = makeRes();
+      await handleRequest(makeReq('POST', `/api/workspaces/${Buffer.from(p).toString('base64url')}/activate`), res, makeCtx());
+      expect(statusCode()).toBe(200);
+      return JSON.parse(body());
+    }
+
+    it('carries the unanswered offer (cut over or not), null once answered, with none, or for a local workspace', async () => {
+      expect((await activate('/w/pending')).pendingTrustOffer).toEqual(['/w/pending', '/w/pending/.builders/b']);
+      expect((await activate('/w/pending-cut')).pendingTrustOffer).toEqual(['/w/pending-cut']);
+      expect((await activate('/w/answered')).pendingTrustOffer).toBeNull();
+      expect((await activate('/w/none')).pendingTrustOffer).toBeNull();
+      expect((await activate('/w/local')).pendingTrustOffer).toBeNull();
+    });
+
+    it('activating through Tower never answers the offer: it stays pending', async () => {
+      await activate('/w/pending');
+      await activate('/w/pending');
+      const row = sendDbHolder.db.prepare('SELECT trust_answered_at FROM workspace_imports WHERE workspace_path = ?').get('/w/pending') as { trust_answered_at: string | null };
+      expect(row.trust_answered_at).toBeNull();
+    });
+  });
+
+  // =========================================================================
   // Rate limiting on activate
   // =========================================================================
 

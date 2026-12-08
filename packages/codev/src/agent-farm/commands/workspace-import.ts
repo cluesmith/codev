@@ -19,6 +19,8 @@
  * 4. Write: create missing parents, claim the workspace path (non-recursive mkdir), extract the
  *    workspace, claim each conversation folder (exclusive mkdir), extract the conversations,
  *    and only then post the rows (I5: files before rows).
+ * 5. Report what it wrote and the next steps (I7). The trust offer (F2) is made here, once the
+ *    import has succeeded, only on a terminal; otherwise it is kept for `afx workspace start`.
  *
  * A failure after the first claim removes exactly the folders this import claimed, deepest
  * first, and names anything it could not remove (I6).
@@ -43,6 +45,8 @@ import { formatBytes } from '../../lib/migration-backup-audit.js';
 import { hostPlatform, isWindows } from '../../lib/platform.js';
 import { printable } from '../lib/unprintable.js';
 import { predictFirstRunScreens, type FirstRunPrediction } from '../lib/claude-first-run.js';
+import { runTrustOffer } from '../lib/claude-trust.js';
+import { askOnTerminal, isInteractiveTerminal } from '../lib/terminal-question.js';
 import { AGENT_FARM_DIR, TowerClient } from '../lib/tower-client.js';
 import { describeTowerPort, resolveTowerPort } from '../lib/tower-port.js';
 import { ArchiveRefusal } from '../lib/workspace-archive/entries.js';
@@ -50,6 +54,7 @@ import { ArchiveReader, type ValidatedArchive, type ValidatedEntry } from '../li
 import { conversationsRoot } from '../lib/workspace-export/conversations.js';
 import { harnessFromCommand } from '../lib/workspace-export/rows.js';
 import { importPathRefusals } from '../lib/workspace-import/protected-paths.js';
+import { towerAnswerTrustCall, trustAnswerRecorder, type AnswerTrustCall } from '../lib/workspace-import/trust-answer.js';
 import {
   carriedWorkspaceSessions,
   conversationFolderNameRefusal,
@@ -107,6 +112,12 @@ export interface WorkspaceImportDeps {
   claudeVersion?: () => string | null;
   /** The workspace's configured agent commands, read once its folder is in place. */
   workspaceCommands?: (workspacePath: string) => WorkspaceCommands;
+  /** Whether a person can answer the trust offer: stdin and stdout are both terminals. */
+  interactive?: boolean;
+  /** Asks the trust offer's question and returns the answer as typed. */
+  ask?: (question: string) => Promise<string>;
+  /** Records the answer to the trust offer; Tower's import route by default. */
+  answerTrust?: AnswerTrustCall;
   print?: (line: string) => void;
 }
 
@@ -442,13 +453,9 @@ function notCarriedLines(plan: Plan): string[] {
   return lines.length > 0 ? ['Not carried:', ...lines] : [];
 }
 
-/** What travelled of the source's trust decisions (F2), and when nothing did, why (B2). */
-function trustLines(plan: Plan): string[] {
+/** Why no trust decision travelled (B2), for an archive with no trust offer. */
+function noTrustLines(plan: Plan): string[] {
   const notRead = plan.validated.manifest.trustNotRead;
-  if (plan.trustOffer.length > 0) {
-    return [`Trust: the source's Claude Code had trusted ${plan.trustOffer.join(', ')}. `
-      + 'The offer to re-apply that here is kept for `afx workspace start`, run in your terminal.'];
-  }
   if (notRead !== null) {
     return [`Trust: no trust decision travelled: the source's Claude Code state was not read at export (${notRead}). `
       + 'Claude Code will ask about each folder here.'];
@@ -564,7 +571,7 @@ export async function workspaceImport(options: WorkspaceImportOptions, deps: Wor
     if (refusals.length > 0) throw new ImportRefusedError(archive, refusals);
 
     const { written, conversationFolders } = await writeImport(plan, reader, tower);
-    await report(plan, written, conversationFolders, homeDir, deps, print);
+    await report(plan, written, conversationFolders, homeDir, deps, deps.answerTrust ?? towerAnswerTrustCall(options.port), print);
     return { outcome: 'imported', workspacePath: plan.workspacePath, conversationFolders, written };
   } finally {
     reader.close();
@@ -668,6 +675,7 @@ async function report(
   conversationFolders: readonly string[],
   homeDir: string,
   deps: WorkspaceImportDeps,
+  answerTrust: AnswerTrustCall,
   print: (line: string) => void,
 ): Promise<void> {
   const { manifest, entries } = plan.validated;
@@ -702,10 +710,22 @@ async function report(
   }
   const check = deps.checkHarness ?? ((name: CheckedHarness) => checkHarness(name, { root: homeDir, env: process.env }));
   for (const line of await signInLines(agentHarnesses(plan.rows, commands), check)) print(line);
+
+  // F2: the trust offer, once the import has succeeded, and before the first-run screens are
+  // predicted, so a yes is reflected in them.
+  if (plan.trustOffer.length > 0) {
+    await runTrustOffer({
+      home: homeDir,
+      paths: plan.trustOffer,
+      io: { interactive: deps.interactive ?? isInteractiveTerminal(), ask: deps.ask ?? askOnTerminal, print },
+      record: trustAnswerRecorder(answerTrust, plan.workspacePath),
+    });
+  } else {
+    for (const line of noTrustLines(plan)) print(line);
+  }
+
   const agentCommands = [...(plan.rows?.architect.map((a) => a.cmd) ?? []), ...(commands ? [commands.architect, commands.builder] : [])];
   for (const line of screenLines(predictFirstRunScreens(homeDir, plan.knownPaths, agentCommands))) print(line);
-
-  for (const line of trustLines(plan)) print(line);
 
   print(`Next: start its architects with \`afx workspace start\`, run in ${plan.workspacePath}.`);
   if (plan.rows !== null && plan.rows.builders.length > 0) {

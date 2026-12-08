@@ -11,7 +11,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
 import {
   CUTOVER_ROUTE,
   formatSourceTower,
@@ -25,6 +24,7 @@ import {
 import { hostPlatform } from '../../lib/platform.js';
 import { expandHomePath } from '../../lib/host-paths.js';
 import { TowerClient } from '../lib/tower-client.js';
+import { askOnTerminal, isInteractiveTerminal } from '../lib/terminal-question.js';
 import { printable } from '../lib/unprintable.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { workspaceKey } from '../utils/workspace-path.js';
@@ -111,16 +111,6 @@ function towerCutover(port?: number): (request: CutoverRequest) => Promise<Cutov
     // No answer may still mean the cutover was recorded, so the person is told to look.
     throw new Error(`Tower did not answer the cutover (${result.error ?? result.status}). Run \`${LIST_COMMAND}\` to see whether it is still labelled a copy.`);
   };
-}
-
-function askOnTerminal(question: string): Promise<string> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) => {
-    rl.question(question, (answer) => {
-      rl.close();
-      resolve(answer);
-    });
-  });
 }
 
 // ============================================================================
@@ -222,7 +212,7 @@ export async function workspaceCutover(
   const source = workspace.copyOf;
 
   if (options.yes !== true) {
-    const interactive = deps.interactive ?? (process.stdin.isTTY === true && process.stdout.isTTY === true);
+    const interactive = deps.interactive ?? isInteractiveTerminal();
     if (!interactive) {
       throw new Error(
         `Cutover makes ${shown} the live workspace, and Codev does not stop the original on ${printable(formatSourceTower(source))}. `

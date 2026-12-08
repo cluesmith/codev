@@ -37,6 +37,7 @@ import {
   getRegisteredWorkspaces,
   setWorkspaceAddressName,
   workspaceCopyOf,
+  pendingTrustOffer,
   importedBuilderOfCopy,
 } from '../state.js';
 import { stoppedImportedBuilderText } from '../lib/workspace-import/builder-notices.js';
@@ -1362,6 +1363,9 @@ async function handleWorkspaceAction(
         ...(result.mailNotices ? { mailNotices: result.mailNotices } : {}),
         // Spec 2104 (C1): `afx workspace start` labels a copy until it is cut over.
         copyOf: workspaceCopyOf(workspacePath),
+        // Spec 2104 (F2): a trust offer still waiting for the person. Tower only reports it;
+        // `afx workspace start`, in the person's terminal, is what makes the offer.
+        pendingTrustOffer: pendingTrustOffer(workspacePath),
       }));
     } else {
       res.writeHead(400, { 'Content-Type': 'application/json' });

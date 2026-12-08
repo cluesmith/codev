@@ -217,6 +217,11 @@ function deps(extra: Partial<WorkspaceImportDeps> = {}): WorkspaceImportDeps {
     checkHarness: async (name) => ({ name, installed: true, signedIn: true, plan: null, reason: null }),
     claudeVersion: () => '2.1.500',
     workspaceCommands: () => ({ architect: ARCHITECT_CMD, builder: 'claude' }),
+    // Off a terminal, whatever runs the suite: the trust offer itself is spec-2104-trust.test.ts's.
+    interactive: false,
+    answerTrust: async () => {
+      throw new Error('the trust offer is not made off a terminal');
+    },
     print: (line) => lines.push(line),
     ...extra,
   };
@@ -320,7 +325,8 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
       expect(lines).toContain("Tower wrote its records: the workspace, 1 architect, 1 builder, 1 cron task; 1 first message queued for the architects.");
       expect(lines).toContain('Source: source-host (not connected to Codev Cloud). Claude Code 2.1.400 there, 2.1.500 here.');
       expect(lines.some((l) => l.startsWith('Scheduled tasks: ') && l.includes('CronList'))).toBe(true);
-      expect(lines).toContain(`Trust: the source's Claude Code had trusted ${w.ws}. The offer to re-apply that here is kept for \`afx workspace start\`, run in your terminal.`);
+      expect(lines).toContain(`Trust: the offer to re-apply the source's Claude Code trust decisions for ${w.ws} is kept for the next `
+        + '`afx workspace start` of this workspace, run in your terminal (it is made only in your terminal, and stdin and stdout here are not both one).');
       expect(lines).toContain(`Next: start its architects with \`afx workspace start\`, run in ${w.ws}.`);
       expect(lines).toContain('Builders are registered and stopped; resume one with `afx spawn <id> --resume` (spir-7).');
       expect(lines.some((l) => l.startsWith('Cutover: ') && l.includes('afx workspace cutover') && l.includes('Codev never touches the original'))).toBe(true);

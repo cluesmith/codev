@@ -521,3 +521,34 @@ A second trial on a scratch target passed; three changes from it, each at the ar
    only the untracked. Spec corrected (overview, X2, X8, brief item 1, Archive contents, table).
    The approved plan still describes the old rule; left as written. Test: a committed server.key
    arrives and git status is clean; an untracked server.key stays behind.
+
+## Phase 9 trust_offer (2026-12-08)
+
+The F2 offer, at import and deferred to `afx workspace start`, in the CLI only.
+- `lib/claude-trust.ts`: one loader of `<home>/.claude.json` now serves the reader (export) and
+  the new writer. `writeTrustFlags` sets only `hasTrustDialogAccepted` where absent or false,
+  writes a temp file beside the file's real target (a linked dotfile stays a link) with its
+  mode, re-reads the target and renames only if it is unchanged (else starts over, 3 attempts,
+  then refuses), reads back and reports what did not hold. `trustOfferListing` reads `.mcp.json`
+  server names and hook events/commands from both settings files at the time of asking; a file
+  it cannot read, or in a shape it does not read, says "look at the file before you answer",
+  never "none". `runTrustOffer` lists, asks (default No), writes on yes, then records.
+- Decision: the offer is asked only when a yes can be written: a terminal, and a
+  `.claude.json` that exists and reads as Claude Code's state. The spec defers on "no terminal"
+  and "no file yet"; a malformed file is deferred the same way (not asked, said, kept) instead of
+  asking a question whose yes would be refused. A file that turns malformed between the question
+  and the write is refused and said, and the answer counts (spec: any answer, once).
+- The answer is recorded after the write, so a lost record means a harmless re-offer (the write
+  is idempotent), said in the output.
+- Tower's activation answer carries `pendingTrustOffer` (state.ts `pendingTrustOffer`, one
+  answer: unanswered offer, independent of cutover); only `start.ts` acts on it. A test checks no
+  `servers/` module imports the offer, the writer or the terminal question.
+- At import the offer comes before the first-run prediction, so a yes leaves no folder-trust
+  line. `askOnTerminal`/`isInteractiveTerminal` moved to `lib/terminal-question.ts`, shared
+  with cutover.
+- Tests: `spec-2104-trust.test.ts` (writer, listing, prompt; import and start on node-pty and
+  off a terminal via a driver running the real commands over a scratch home and database file);
+  activation answer in tower-routes.test.ts.
+- Not shown in the listing: other commands a project settings file can name (`statusLine`,
+  `apiKeyHelper`) and enabled plugins, which trusting may also let run (unverified). The spec
+  names MCP servers and hooks only; raised in the review as a possible follow-up.

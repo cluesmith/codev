@@ -790,12 +790,18 @@ export class TowerClient {
    * will hold `no-profile`, naming the setting that fixes it — for the caller to show.
    * `copyOf` (Spec 2104 C1): the original the workspace is a copy of, null when it is not one,
    * absent from a Tower that predates it.
+   * `pendingTrustOffer` (Spec 2104 F2): the paths of a trust offer still waiting for the person's
+   * answer, null when there is none, absent from a Tower that predates it.
    */
   async activateWorkspace(
     workspacePath: string
-  ): Promise<{ ok: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null }> {
+  ): Promise<{
+    ok: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null; pendingTrustOffer?: string[] | null;
+  }> {
     const encoded = encodeWorkspacePath(workspacePath);
-    const result = await this.request<{ success: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null }>(
+    const result = await this.request<{
+      success: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null; pendingTrustOffer?: string[] | null;
+    }>(
       `/api/workspaces/${encoded}/activate`,
       { method: 'POST' }
     );
@@ -810,6 +816,7 @@ export class TowerClient {
       error: result.data?.error,
       mailNotices: result.data?.mailNotices,
       copyOf: result.data?.copyOf,
+      pendingTrustOffer: result.data?.pendingTrustOffer,
     };
   }
 
