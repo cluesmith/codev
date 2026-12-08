@@ -46,3 +46,16 @@
   reads "Machine Manager" at 1280x720 and 390x844 (screenshots kept local; they show machine paths).
 - Commits: 1 files+identifiers, 2 text, 3 settings+refusal, 4 routes/fields/command/env, 5 kind +
   v25 + adoption, 6 release notes, 7 leftovers from the final search.
+
+## 2026-12-08: PR #2130 opened, CMAP, Windows
+
+- CMAP: codex REQUEST_CHANGES only because the Windows run was still going; claude APPROVE with
+  nits. Real fix from it: the postinstall notice could fail an install on an unexpected import
+  error; it now warns and points at `codev doctor` (566513d9d). Declined: a guard test pinning the
+  vendored 4.0.0 schema to today's (it would break at the next migration by design).
+- Windows at 566513d9d caught a real bug: on a CRLF checkout vitest cannot import a script whose
+  shebang line ends in CR (Node can). The notice script is never executed directly, so the shebang
+  went (1b8657528); Windows then went all green.
+- Flaky, pre-existing, left running: spec-1134-whoami's schema-19 migration case (7-8 s on Windows
+  on main, timed out at 30 s once) and bugfix-2083-wrapper-architect (the second wrapper's first
+  output lost; same failure on builder/air-2113 before this branch existed).
