@@ -1,0 +1,23 @@
+id: bugfix-2101
+title: afx-spawn-resume-needs-the-for
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-08T01:26:15.713Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-08T04:13:50.349Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-08T00:55:34.959Z'
+updated_at: '2026-12-08T04:13:57.344Z'
+pr_history:
+  - phase: pr
+    pr_number: 2111
+    branch: builder/bugfix-2101
+    created_at: '2026-12-08T01:14:15.264Z'
+pr_ready_for_human: false
