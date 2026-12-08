@@ -14,12 +14,14 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync,
   rmSync, statSync, symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { GLOBAL_CURRENT_VERSION } from '../db/migrations.js';
@@ -189,6 +191,8 @@ function build(): Fixture {
 interface SeedOptions {
   builders?: boolean;
   schemaVersion?: number;
+  /** The schema to create instead of today's (an older release's, from fixtures/global-db). */
+  schemaSql?: string;
   workspacePath?: string;
   worktreePath?: string;
   extra?: (db: Database.Database) => void;
@@ -198,7 +202,7 @@ interface SeedOptions {
 function seed(opts: SeedOptions = {}): void {
   const ws = opts.workspacePath ?? f.ws;
   const db = new Database(f.dbPath);
-  db.exec(GLOBAL_SCHEMA);
+  db.exec(opts.schemaSql ?? GLOBAL_SCHEMA);
   for (let v = 1; v <= (opts.schemaVersion ?? GLOBAL_CURRENT_VERSION); v++) db.prepare('INSERT INTO _migrations (version) VALUES (?)').run(v);
   db.prepare("INSERT INTO known_workspaces (workspace_path, name) VALUES (?, 'myrepo')").run(ws);
   db.prepare("INSERT INTO known_workspaces (workspace_path, name) VALUES ('/elsewhere/other', 'other')").run();
@@ -349,10 +353,66 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       expect(readFileSync(f.out, 'utf8')).toBe('keep');
     });
 
-    it('fails, naming the cause, when there is no global.db or it predates this schema', async () => {
+    it('fails, naming the cause, when there is no global.db', async () => {
       expect((await failure()).message).toMatch(/no Tower state/);
-      seed({ schemaVersion: GLOBAL_CURRENT_VERSION - 1 });
-      expect((await failure()).message).toMatch(new RegExp(`schema version ${GLOBAL_CURRENT_VERSION - 1}.*Start Tower`));
+    });
+  });
+
+  // ==========================================================================
+  // C4 (architect's ruling, 2026-12-08): an older database, read as it is
+  // ==========================================================================
+
+  describe('C4: a database back to v17, read-only and never migrated', () => {
+    const fixture = (version: number) => readFileSync(
+      fileURLToPath(new URL(`./fixtures/global-db/v${version}-fresh-schema.sql`, import.meta.url)), 'utf8',
+    );
+    const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+
+    it.each([
+      [17, '3.3.0', false],
+      [18, '3.3.3', false],
+      [19, '3.3.8', false],
+      [24, '4.0.0', true],
+    ])('exports from a v%d database (Codev %s), changing nothing in it', async (version, _release, hasAddressName) => {
+      seed({
+        schemaSql: fixture(version),
+        schemaVersion: version,
+        extra: hasAddressName ? (db) => db.prepare("UPDATE known_workspaces SET address_name = 'my-repo' WHERE workspace_path = ?").run(f.ws) : undefined,
+      });
+      const before = { sha: sha(f.dbPath), files: readdirSync(dirname(f.dbPath)).sort() };
+
+      const { lines } = await run();
+      const rows = (await validated(f.out)).rows as { known_workspaces: Record<string, unknown>; architect: unknown[]; builders: unknown[] };
+      expect(rows.known_workspaces).toEqual({ workspace_path: f.ws, name: 'myrepo', address_name: hasAddressName ? 'my-repo' : null });
+      expect(rows.architect).toHaveLength(1);
+      expect(rows.builders).toHaveLength(1);
+      expect(lines).toContain('Held mail: 1 held message stays on this machine (mail is not carried).');
+
+      expect(sha(f.dbPath)).toBe(before.sha);
+      expect(readdirSync(dirname(f.dbPath)).sort()).toEqual(before.files);
+      const db = new Database(f.dbPath, { readonly: true });
+      try {
+        expect((db.prepare('SELECT MAX(version) AS v FROM _migrations').get() as { v: number }).v).toBe(version);
+      } finally {
+        db.close();
+      }
+    });
+
+    it('refuses a database below v17, naming its version', async () => {
+      seed({ schemaSql: fixture(17), schemaVersion: 16 });
+      const before = sha(f.dbPath);
+      expect((await failure()).message).toBe(
+        `${f.dbPath} is at schema version 16; export reads version 17 (Codev 3.3.0) and later. `
+        + 'Start Tower with this Codev once (it migrates the database), then export again.',
+      );
+      expect(sha(f.dbPath)).toBe(before);
+    });
+
+    it('refuses, naming the column, a database that lacks a column export reads', async () => {
+      seed({ schemaSql: fixture(19), schemaVersion: 19, extra: (db) => db.exec('ALTER TABLE builders DROP COLUMN task_text') });
+      expect((await failure()).message).toBe(
+        'global.db lacks builders.task_text, which export reads: its schema matches no Codev release export knows.',
+      );
     });
   });
 

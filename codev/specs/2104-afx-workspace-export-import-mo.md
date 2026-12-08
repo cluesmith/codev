@@ -163,7 +163,12 @@ completed at spec-approval from the owner's rulings.
   and `cron_tasks`, with the columns listed under **Table-by-table**; runtime columns are not
   written. No other table is serialized. Export also reads, without carrying, `workspace_imports`
   (to refuse an uncut copy, X3) and the count of the workspace's held `mailbox` rows (to report
-  what stays behind). *(test)*
+  what stays behind). It reads `global.db` as it is, read-only and never migrated, at schema v17
+  (Codev 3.3.0) or later, so a machine can be left without restarting its Tower first: no
+  `address_name` column (before v20) means none, and no `workspace_imports` table (before v25)
+  means not a copy. Below v17 it refuses, naming the version; a database lacking any column export
+  reads is refused, naming the column *(added at the architect's request, 2026-12-08)*. *(test,
+  with the schemas of releases 3.3.0, 3.3.3, 3.3.8 and 4.0.0)*
 - [ ] **X5** Claude Code conversations are selected **per session** by the rule under
   **Conversations**: a transcript travels only when its recorded `cwd` is a known path or lies under
   the workspace path; a transcript whose `cwd` is missing, malformed or outside is not carried and

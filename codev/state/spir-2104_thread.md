@@ -415,3 +415,13 @@ addition the architect asked for, to be listed in the PR.
   `Transcripts: N travel, M stay (<reasons>).` Spec steps 3-4 corrected, with the counts as the
   why. The finding behind it: on one machine, 9 of 14 of a workspace's transcripts and 164 of
   192 of its builders' named several cwds, all inside the workspace.
+- C4 (ruled: do it; built): export reads global.db back to schema v17 (Codev 3.3.0), read-only
+  and never migrated. Column-by-column check against migrations v17-v25: every column read is
+  present at v17 and unchanged since, except `known_workspaces.address_name` (v20: absent means
+  null) and `workspace_imports` (v25: absent means not a copy); v22's mailbox rebuild and v21's
+  held-for-release rows leave the held count's meaning for a workspace unchanged. The columns
+  are also checked at runtime (`readExportSchema`): one missing stops export, naming it. Below
+  v17 export refuses, naming the version. Fixtures: the fresh-install schemas of 3.3.0 (v17),
+  3.3.3 (v18), 3.3.8 (v19) and 4.0.0 (v24), generated from each tag's GLOBAL_SCHEMA and kept as
+  SQL text beside the existing v20 fixture. Tests prove the database file's bytes and its folder
+  listing are unchanged and `_migrations` still says the old version.

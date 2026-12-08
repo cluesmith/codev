@@ -5,6 +5,13 @@
  * terminal_id), derived ones (cron_tasks.id, imported_from) and captured command output
  * (cron_tasks.last_output, last_result) never leave the machine. Export also reads, without
  * carrying, the workspace's import record (to refuse an uncut copy) and its held mail count.
+ *
+ * Export reads a database back to schema v17 (Codev 3.3.0), read-only, so a machine can be left
+ * without restarting its Tower first. Checked column by column against the migration history:
+ * every column read here exists at v17 and no migration from v17 to v25 changes its meaning,
+ * except two that later versions add: `known_workspaces.address_name` (v20; absent means none)
+ * and the `workspace_imports` table (v25; absent means the workspace is not a copy). The
+ * columns are checked again at runtime, and a missing one stops export, naming it.
  */
 
 import type Database from 'better-sqlite3';
@@ -13,10 +20,61 @@ import type {
 } from '@cluesmith/codev-types';
 import { countHeld } from '../../db/mailbox.js';
 import { workspaceCopyOf } from '../../state.js';
+import type { RegisteredWorkspace } from '../../utils/workspace-address.js';
 import { DEFAULT_ARCHITECT_NAME } from '../../utils/architect-name.js';
 import { detectHarnessFromCommand, getBuiltinHarness } from '../../utils/harness.js';
 import type { ManifestAgent } from '../workspace-archive/manifest.js';
 import { worktreeInsideWorkspace } from '../workspace-import/containment.js';
+
+/** The oldest schema export reads: Codev 3.3.0. Before it, agents lived in per-workspace files. */
+export const MIN_EXPORT_SCHEMA_VERSION = 17;
+
+/** What the source's schema holds beyond the v17 columns every read needs. */
+export interface ExportSchema {
+  /** `known_workspaces.address_name` (v20). */
+  addressName: boolean;
+  /** The `workspace_imports` table (v25). */
+  workspaceImports: boolean;
+}
+
+function columnsOf(db: Database.Database, table: string): string[] {
+  return (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name);
+}
+
+/**
+ * The source schema's optional parts, after checking that every column export reads is there.
+ * A missing one throws, naming each: a database matching no release is not guessed at.
+ */
+export function readExportSchema(db: Database.Database): ExportSchema {
+  const required: Record<string, readonly string[]> = {
+    known_workspaces: ['workspace_path', 'name'],
+    architect: ['workspace_path', ...EXPORT_COLUMNS.architect],
+    builders: EXPORT_COLUMNS.builders,
+    cron_tasks: ['workspace_path', ...EXPORT_COLUMNS.cron_tasks],
+    mailbox: ['workspace_path', 'status'],
+  };
+  const missing: string[] = [];
+  for (const [table, columns] of Object.entries(required)) {
+    const present = new Set(columnsOf(db, table));
+    for (const column of columns) if (!present.has(column)) missing.push(`${table}.${column}`);
+  }
+  if (missing.length > 0) {
+    throw new Error(`global.db lacks ${missing.join(', ')}, which export reads: its schema matches no Codev release export knows.`);
+  }
+  return {
+    addressName: columnsOf(db, 'known_workspaces').includes('address_name'),
+    workspaceImports: columnsOf(db, 'workspace_imports').length > 0,
+  };
+}
+
+/** The registered workspaces, for resolving which one to export, on any schema export reads. */
+export function readRegisteredWorkspaces(db: Database.Database): RegisteredWorkspace[] {
+  const schema = readExportSchema(db);
+  const rows = db
+    .prepare(`SELECT workspace_path, ${schema.addressName ? 'address_name' : 'NULL AS address_name'} FROM known_workspaces`)
+    .all() as Array<{ workspace_path: string; address_name: string | null }>;
+  return rows.map((row) => ({ workspacePath: row.workspace_path, explicitName: row.address_name }));
+}
 
 /**
  * The columns `rows.json` carries, per table, in order. Import's row validation reads the
@@ -114,8 +172,9 @@ export interface RawExportRows {
 export function readRawExportRows(db: Database.Database, workspacePath: string): RawExportRows {
   if (!db.readonly) throw new Error('readRawExportRows needs a read-only database handle');
   const read = db.transaction((): RawExportRows => {
+    const schema = readExportSchema(db);
     const known = db
-      .prepare('SELECT workspace_path, name, address_name FROM known_workspaces WHERE workspace_path = ?')
+      .prepare(`SELECT workspace_path, name, ${schema.addressName ? 'address_name' : 'NULL AS address_name'} FROM known_workspaces WHERE workspace_path = ?`)
       .get(workspacePath) as ExportKnownWorkspace | undefined;
     if (known === undefined) throw new NotKnownWorkspaceError(workspacePath);
     const architects = db
@@ -130,7 +189,7 @@ export function readRawExportRows(db: Database.Database, workspacePath: string):
     return {
       known, architects, builders, cronTasks,
       heldMail: countHeld(db, workspacePath),
-      copyOf: workspaceCopyOf(workspacePath, db),
+      copyOf: schema.workspaceImports ? workspaceCopyOf(workspacePath, db) : null,
     };
   });
   return read.deferred();

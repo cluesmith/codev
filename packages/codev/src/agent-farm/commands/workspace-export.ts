@@ -27,7 +27,6 @@ import { hostPlatform, isWindows } from '../../lib/platform.js';
 import { openDatabase } from '../../lib/sqlite.js';
 import { version as codevVersion } from '../../version.js';
 import { getGlobalDbPath } from '../db/index.js';
-import { GLOBAL_CURRENT_VERSION } from '../db/migrations.js';
 import { readTrustFlags, type TrustFlagsRead } from '../lib/claude-trust.js';
 import { readSourceIdentity } from '../lib/cloud-config.js';
 import { AGENT_FARM_DIR } from '../lib/tower-client.js';
@@ -37,11 +36,12 @@ import { ROWS_NAME } from '../lib/workspace-archive/entries.js';
 import {
   knownConversationPaths, selectConversations, type ConversationSelection, type UncarriedReason,
 } from '../lib/workspace-export/conversations.js';
-import { classifyExportRows, readRawExportRows, type ExportRowsRead, type RawExportRows } from '../lib/workspace-export/rows.js';
+import {
+  classifyExportRows, MIN_EXPORT_SCHEMA_VERSION, readRawExportRows, readRegisteredWorkspaces, type ExportRowsRead, type RawExportRows,
+} from '../lib/workspace-export/rows.js';
 import { walkWorkspace, type EnvLink, type WalkEntry, type WalkResult } from '../lib/workspace-export/walk.js';
 import { protectedMatches } from '../lib/workspace-import/protected-paths.js';
 import { isWithin } from '../lib/workspace-removal-contract.js';
-import { getRegisteredWorkspaces } from '../state.js';
 import { stripUserinfo } from '../utils/git-origin.js';
 import { findRegisteredWorkspace, type RegisteredWorkspace } from '../utils/workspace-address.js';
 import { workspaceKey } from '../utils/workspace-path.js';
@@ -331,9 +331,10 @@ function openStateReadOnly(dbPath: string): Database.Database {
   try {
     const row = db.prepare('SELECT MAX(version) AS version FROM _migrations').get() as { version: number | null };
     const at = row.version ?? 0;
-    if (at < GLOBAL_CURRENT_VERSION) {
+    // Read as it is, never migrated: export writes nothing to the source's database (X6).
+    if (at < MIN_EXPORT_SCHEMA_VERSION) {
       throw new Error(
-        `${dbPath} is at schema version ${at}, and this Codev reads version ${GLOBAL_CURRENT_VERSION}. `
+        `${dbPath} is at schema version ${at}; export reads version ${MIN_EXPORT_SCHEMA_VERSION} (Codev 3.3.0) and later. `
         + 'Start Tower with this Codev once (it migrates the database), then export again.',
       );
     }
@@ -534,7 +535,7 @@ export async function workspaceExport(options: WorkspaceExportOptions, deps: Wor
   const db = openStateReadOnly(deps.dbPath ?? getGlobalDbPath());
   let raw: RawExportRows;
   try {
-    const workspacePath = resolveExportWorkspace(options.workspace, cwd, homeDir, getRegisteredWorkspaces(db));
+    const workspacePath = resolveExportWorkspace(options.workspace, cwd, homeDir, readRegisteredWorkspaces(db));
     raw = readRawExportRows(db, workspacePath);
   } finally {
     db.close();
