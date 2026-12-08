@@ -24,3 +24,16 @@
   contract; tell the architect before changing any field.
 - Two owner questions put, not decided: Q1 trust/onboarding flags (T1–T4), Q2 which side is live
   at cutover (L1–L4).
+
+## 2026-12-08 — Spec review round (trial: one round)
+
+- Codex and Claude both REQUEST_CHANGES (high confidence). All points taken except Codex's "Q1/Q2
+  unresolved", which is the owner's by the architect's instruction. Main changes: per-session
+  conversation selection by recorded `cwd` (fail closed); refuse a symlinked workspace path; Row
+  validation contract (I2a); disk check on computed size; import refuses an existing conversation
+  *folder* (builder resume picks newest transcript, #1145 class); C8 — a session-capable sibling
+  architect with no carried transcript is not imported (Tower would prune it); checksums over written
+  bytes and Codev writes/reads the tar itself; cron carries only `task_name` + `enabled`; C5/C7
+  scoped to copy state.
+- Rebuttal: `codev/projects/2104-afx-workspace-export-import-mo/2104-specify-iter1-rebuttals.md`.
+- At spec-approval gate. Waiting for the owner's rulings on Q1 (trust flags) and Q2 (cutover).
