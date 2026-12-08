@@ -28,7 +28,7 @@ import {
   ExcludePatternError, WalkGitError, walkWorkspace, type WalkResult,
 } from '../lib/workspace-export/walk.js';
 import {
-  knownConversationPaths, readTranscriptCwd, selectConversations,
+  knownConversationPaths, readTranscriptCwds, selectConversations,
 } from '../lib/workspace-export/conversations.js';
 import { readTrustFlags } from '../lib/claude-trust.js';
 import { readSourceIdentity } from '../lib/cloud-config.js';
@@ -554,10 +554,10 @@ describe.skipIf(onWindows)('Spec 2104 conversation selection (X5)', () => {
     expect(sel.folders).toEqual([{ folder, carried: [], otherContent: 'left', otherItems: ['memory'] }]);
   });
 
-  it('a transcript with no cwd, one with two cwds, and a malformed one are not carried, and are counted', () => {
+  it('a transcript with no cwd, a malformed one, and one naming any cwd outside are not carried, and are counted', () => {
     const ws = `${root}/x/ws`;
     transcript(ws, 's-none', [undefined, undefined]);
-    transcript(ws, 's-mixed', [ws, `${ws}/sub`]);
+    transcript(ws, 's-outside', [ws, `${ws}/sub`, `${root}/x/elsewhere`]);
     const bad = transcript(ws, 's-bad', [ws]);
     writeFileSync(bad, `${JSON.stringify({ cwd: ws })}\nnot json at all\n`);
     transcript(ws, 's-relative', ['relative/dir']);
@@ -566,11 +566,53 @@ describe.skipIf(onWindows)('Spec 2104 conversation selection (X5)', () => {
     const folder = encodeClaudeProjectDir(ws);
     expect(sel.uncarried).toEqual([
       { folder, session: 's-bad', reason: 'malformed' },
-      { folder, session: 's-mixed', reason: 'mixed-cwd' },
       { folder, session: 's-none', reason: 'no-cwd' },
+      { folder, session: 's-outside', reason: 'outside' },
       { folder, session: 's-relative', reason: 'malformed' },
     ]);
     expect(sel.entries.map((e) => e.relPath)).toEqual([folder, `${folder}/s-good.jsonl`]);
+  });
+
+  it('a transcript naming several cwds, all under the workspace, travels; with every transcript travelling, memory/ does too', () => {
+    // Agents change directory: most real transcripts name more than one cwd (C3, ruled 2026-12-08).
+    const ws = `${root}/x/ws`;
+    const wt = `${ws}/.builders/spir-3`;
+    transcript(ws, 's-moved', [ws, `${ws}/packages/app`, wt, ws]);
+    transcript(ws, 's-plain', [ws]);
+    const folder = encodeClaudeProjectDir(ws);
+    mkdirSync(join(projects, folder, 'memory'));
+    writeFileSync(join(projects, folder, 'memory', 'MEMORY.md'), 'mine\n');
+
+    const sel = selectConversations(projects, ws, [ws, wt]);
+    expect(sel.uncarried).toEqual([]);
+    expect(sel.folders).toEqual([{ folder, carried: [{ cwd: ws, sessions: 2 }], otherContent: 'carried', otherItems: ['memory'] }]);
+    expect(sel.entries.map((e) => e.relPath)).toEqual([
+      folder, `${folder}/s-moved.jsonl`, `${folder}/s-plain.jsonl`, `${folder}/memory`, `${folder}/memory/MEMORY.md`,
+    ]);
+  });
+
+  it('one transcript that stays keeps memory/ behind, though the others travel', () => {
+    const ws = `${root}/x/ws`;
+    transcript(ws, 's-good', [ws, `${ws}/sub`]);
+    transcript(ws, 's-out', [ws, `${root}/x/other-repo`]);
+    const folder = encodeClaudeProjectDir(ws);
+    mkdirSync(join(projects, folder, 'memory'));
+    writeFileSync(join(projects, folder, 'memory', 'MEMORY.md'), 'whose?\n');
+    const sel = selectConversations(projects, ws, [ws]);
+    expect(sel.uncarried).toEqual([{ folder, session: 's-out', reason: 'outside' }]);
+    expect(sel.folders).toEqual([{ folder, carried: [{ cwd: ws, sessions: 1 }], otherContent: 'left', otherItems: ['memory'] }]);
+  });
+
+  it("counts a session under its folder's known path when it names it, else under the first cwd it names", () => {
+    const ws = `${root}/x/ws`;
+    const wt = `${ws}/.builders/spir-3`;
+    const sub = `${ws}/packages/app`;
+    transcript(wt, 'b-sub-first', [`${wt}/src`, wt]);
+    transcript(sub, 's-sub', [sub, `${sub}/deeper`]);
+    const sel = selectConversations(projects, ws, [ws, wt]);
+    expect(sel.uncarried).toEqual([]);
+    expect([...sel.sessionsByCwd.get(wt)?.keys() ?? []]).toEqual(['b-sub-first']);
+    expect([...sel.sessionsByCwd.get(sub)?.keys() ?? []]).toEqual(['s-sub']);
   });
 
   it('a session started in a subfolder travels, and so does one whose folder name is hashed (over 200 characters)', () => {
@@ -603,7 +645,7 @@ describe.skipIf(onWindows)('Spec 2104 conversation selection (X5)', () => {
     const ws = `${root}/x/ws`;
     const complete = `${JSON.stringify({ type: 'user', cwd: ws, n: 0 })}\n`;
     const file = transcript(ws, 's-live', [ws], '{"cwd": "/somewhere/else", "partial');
-    expect(readTranscriptCwd(file)).toEqual({ cwd: ws, bytes: complete.length });
+    expect(readTranscriptCwds(file)).toEqual({ cwds: [ws], bytes: complete.length });
     const sel = selectConversations(projects, ws, [ws]);
     expect(sel.sessionsByCwd.get(ws)?.get('s-live')).toBe(complete.length);
     expect(sel.entries.find((e) => e.relPath.endsWith('s-live.jsonl'))).toMatchObject({ jsonl: true });
@@ -642,7 +684,7 @@ describe.skipIf(onWindows)('Spec 2104 conversation selection (X5)', () => {
     const file = transcript(ws, 's-locked', [ws]);
     chmodSync(file, 0o000);
     try {
-      expect(readTranscriptCwd(file)).toEqual({ reason: 'unreadable' });
+      expect(readTranscriptCwds(file)).toEqual({ reason: 'unreadable' });
       const sel = selectConversations(projects, ws, [ws]);
       expect(sel.uncarried).toEqual([{ folder: encodeClaudeProjectDir(ws), session: 's-locked', reason: 'unreadable' }]);
       expect(sel.entries).toEqual([]);

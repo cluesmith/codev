@@ -405,3 +405,13 @@ addition the architect asked for, to be listed in the PR.
   carries `tower: { stateDir }` (the folder of the global.db it writes), refused ones included,
   so a Tower started with other state is named truthfully. An accepted dry-run answer without it
   means Tower runs another Codev, and import stops. No new prompt.
+- C3 (ruled: do it; built): a transcript travels when every cwd it names is a known path or lies
+  under the workspace path; no cwd, a malformed record, or any cwd outside still fails closed.
+  `mixed-cwd` is gone as a reason. A carried session is counted under its folder's known path
+  when it names it, else under the first cwd it names (resume finds sessions by folder and id,
+  so the folder's path is the right home). Memory travels when its folder is a known path's and
+  every transcript in it travels, with at least one (an empty folder shows nothing about whose
+  it is: the existing test for that stays). Export's summary gains
+  `Transcripts: N travel, M stay (<reasons>).` Spec steps 3-4 corrected, with the counts as the
+  why. The finding behind it: on one machine, 9 of 14 of a workspace's transcripts and 164 of
+  192 of its builders' named several cwds, all inside the workspace.

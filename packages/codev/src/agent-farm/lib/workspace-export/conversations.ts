@@ -4,8 +4,9 @@
  * Claude Code stores each session as `<projectsRoot>/<encode(cwd)>/<session>.jsonl`, with an
  * optional `<session>/` folder beside it. The encoding is lossy (`/x/a.b` and `/x/a-b` share
  * one folder; `/x/ws` is a prefix of `/x/ws-other`), so a folder name never decides alone:
- * each transcript travels only when the `cwd` its records name is one known path or lies under
- * the workspace path, and anything uncertain stays (fail closed) and is counted.
+ * each transcript travels only when every `cwd` its records name is a known path or lies under
+ * the workspace path (an agent that changes directory names several), and anything uncertain
+ * stays (fail closed) and is counted.
  */
 
 import { closeSync, fstatSync, lstatSync, openSync, readSync, readdirSync, type Stats } from 'node:fs';
@@ -34,7 +35,7 @@ export interface ConversationEntry {
   checkedBytes?: number;
 }
 
-export type UncarriedReason = 'no-cwd' | 'malformed' | 'mixed-cwd' | 'outside' | 'unreadable';
+export type UncarriedReason = 'no-cwd' | 'malformed' | 'outside' | 'unreadable';
 
 export interface UncarriedSession {
   folder: string;
@@ -44,7 +45,11 @@ export interface UncarriedSession {
 
 export interface FolderOutcome {
   folder: string;
-  /** The sessions carried from this folder, per `cwd` (a collided folder can hold two). */
+  /**
+   * The sessions carried from this folder, per the path each is counted under: the folder's own
+   * known path when the session names it, else the first `cwd` it names (a collided folder can
+   * hold two).
+   */
   carried: { cwd: string; sessions: number }[];
   /**
    * The folder's content other than its sessions (Claude Code's `memory/`, for example):
@@ -68,7 +73,7 @@ export interface ConversationSelection {
   uncarried: UncarriedSession[];
   /** Links and special files under a carried item: the archive holds files and folders only. */
   skipped: SkippedConversationItem[];
-  /** cwd → carried session id → its bytes (transcript to its last complete line, plus its folder). */
+  /** Counted-under path → carried session id → its bytes (transcript to its last complete line, plus its folder). */
   sessionsByCwd: Map<string, Map<string, number>>;
 }
 
@@ -157,13 +162,14 @@ function selectFromFolder(
       selection.skipped.push({ path: `${folder}/${session}${JSONL_EXT}`, kind: specialKind(st) });
       continue;
     }
-    const verdict = readTranscriptCwd(transcript);
+    const verdict = readTranscriptCwds(transcript);
     if ('reason' in verdict) {
       selection.uncarried.push({ folder, session, reason: verdict.reason });
-    } else if (!carriable(verdict.cwd)) {
+    } else if (!verdict.cwds.every(carriable)) {
       selection.uncarried.push({ folder, session, reason: 'outside' });
     } else {
-      carried.set(session, { cwd: verdict.cwd, bytes: verdict.bytes });
+      const countedUnder = folderKnownPaths.find((p) => verdict.cwds.includes(p)) ?? verdict.cwds[0];
+      carried.set(session, { cwd: countedUnder, bytes: verdict.bytes });
     }
   }
 
@@ -171,13 +177,10 @@ function selectFromFolder(
     if (n.endsWith(JSONL_EXT) && sessions.has(n.slice(0, -JSONL_EXT.length))) return false;
     return !sessions.has(n);
   });
-  // Step 4: the folder is one known path's only when it is that path's folder and every
-  // transcript in it (a link named like one included) travels for that same path.
-  const cwds = new Set([...carried.values()].map((c) => c.cwd));
-  const onlyCwd = cwds.size === 1 ? [...cwds][0] : undefined;
-  const unambiguous = onlyCwd !== undefined
-    && carried.size === sessions.size
-    && folderKnownPaths.includes(onlyCwd);
+  // Step 4: the folder is this workspace's when it is a known path's folder and every transcript
+  // in it (a link named like one included) travels; at least one must, or nothing shows whose
+  // the folder is. A colliding path's session names that path, which lies outside, so it stays.
+  const unambiguous = folderKnownPaths.length > 0 && carried.size > 0 && carried.size === sessions.size;
 
   if (carried.size > 0) selection.entries.push({ type: 'directory', relPath: folder, absPath: folderPath, jsonl: false });
 
@@ -233,15 +236,15 @@ function addTree(selection: ConversationSelection, relPath: string, absPath: str
   return bytes;
 }
 
-type TranscriptVerdict = { cwd: string; bytes: number } | { reason: UncarriedReason };
+type TranscriptVerdict = { cwds: string[]; bytes: number } | { reason: UncarriedReason };
 
 /**
- * The one `cwd` a transcript's records name, read line by line up to its last complete line
- * (a session being written ends in a partial one, X7). Every complete line must be a JSON
- * object, and every top-level `cwd` an absolute path; no `cwd`, more than one, or anything
- * malformed is a reason not to carry it.
+ * Every `cwd` a transcript's records name, in the order first named, read line by line up to its
+ * last complete line (a session being written ends in a partial one, X7). Every complete line
+ * must be a JSON object, and every top-level `cwd` an absolute path; no `cwd` at all, or anything
+ * malformed, is a reason not to carry it.
  */
-export function readTranscriptCwd(path: string): TranscriptVerdict {
+export function readTranscriptCwds(path: string): TranscriptVerdict {
   let fd: number;
   try {
     fd = openSync(path, 'r');
@@ -274,8 +277,7 @@ export function readTranscriptCwd(path: string): TranscriptVerdict {
     forEachLine(fd, length, onLine, () => malformed);
     if (malformed) return { reason: 'malformed' };
     if (cwds.size === 0) return { reason: 'no-cwd' };
-    if (cwds.size > 1) return { reason: 'mixed-cwd' };
-    return { cwd: [...cwds][0], bytes: length };
+    return { cwds: [...cwds], bytes: length };
   } catch {
     return { reason: 'unreadable' };
   } finally {

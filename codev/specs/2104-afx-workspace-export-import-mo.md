@@ -167,7 +167,8 @@ completed at spec-approval from the owner's rulings.
 - [ ] **X5** Claude Code conversations are selected **per session** by the rule under
   **Conversations**: a transcript travels only when its recorded `cwd` is a known path or lies under
   the workspace path; a transcript whose `cwd` is missing, malformed or outside is not carried and
-  is counted in the output. The output prints one line per agent row: `carried (N sessions, size)`,
+  is counted in the output; a transcript naming several `cwd`s travels when every one of them
+  qualifies. The output prints one line per agent row: `carried (N sessions, size)`,
   or `not carried: <reason>`. *(test with synthetic transcripts, including a `/x/ws` vs `/x/ws-other`
   prefix pair, a `/x/a.b` vs `/x/a-b` same-name collision in one folder, and a transcript with no
   `cwd`)*
@@ -693,13 +694,20 @@ one folder name; `/x/ws` is a prefix of `/x/ws-other`), so a folder name alone n
    `encode(workspace path)` followed by `-` (agents started in a subfolder; hashed
    over-200-character names land here too).
 3. *Sessions*: in each candidate folder, a `<session>.jsonl` travels — with its `<session>/` folder —
-   only when every record in it that carries a `cwd` names the same path, and that path is a known
-   path or lies under the workspace path. A transcript with no `cwd`, an unreadable or malformed
-   one, or one naming more than one `cwd` is **not carried** (fail closed) and counted in the output.
+   only when every `cwd` its records name is a known path or lies under the workspace path. A
+   transcript with no `cwd`, an unreadable or malformed one, or one naming any `cwd` outside is
+   **not carried** (fail closed) and counted in the output. A carried session is counted under its
+   folder's known path when it names it, else under the first `cwd` it names. Export's summary says
+   how many transcripts travel and how many stay, with the reason for each that stays.
 4. *Other content of a folder* (for example Claude Code's per-project `memory/`) travels only when
-   the folder is `encode(p)` for a known path and every transcript in it passed step 3 for that
-   same path — the folder is then unambiguously this workspace's. Otherwise it stays, and the output
-   names it.
+   the folder is `encode(p)` for a known path and every transcript in it travels by step 3 (at
+   least one) — the folder is then unambiguously this workspace's: a colliding path's session names
+   that path, which lies outside. Otherwise it stays, and the output names it.
+
+   *Corrected at the architect's request, 2026-12-08 (C3):* the approved rule refused a transcript
+   naming more than one `cwd`, but agents change directory: measured on one machine, 9 of 14 of a
+   workspace's transcripts and 164 of 192 of its builders' named several, all inside the workspace,
+   so most conversations would not have travelled.
 
 Import writes each carried file under the target's `~/.claude/projects/` by the same folder and file
 name (the path is the same, so the name is the same).

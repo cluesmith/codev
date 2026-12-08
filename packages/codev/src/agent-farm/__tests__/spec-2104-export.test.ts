@@ -428,12 +428,25 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       expect(lines).toContain('Excluded by --exclude notes/: notes');
     });
 
+    it('says how many transcripts travel and how many stay, with the reasons; one naming several cwds in the workspace travels', async () => {
+      seed();
+      const folder = join(f.projects, encodeClaudeProjectDir(f.ws));
+      write(join(folder, 'aaaaaaaa-0000-4000-8000-000000000001.jsonl'),
+        `${JSON.stringify({ type: 'user', cwd: f.ws })}\n${JSON.stringify({ type: 'user', cwd: join(f.ws, 'src') })}\n`);
+      write(join(folder, 'aaaaaaaa-0000-4000-8000-000000000002.jsonl'), `${JSON.stringify({ type: 'summary' })}\n`);
+      write(join(folder, 'aaaaaaaa-0000-4000-8000-000000000003.jsonl'),
+        `${JSON.stringify({ type: 'user', cwd: f.ws })}\n${JSON.stringify({ type: 'user', cwd: f.home })}\n`);
+      const { lines } = await run();
+      expect(lines).toContain('Transcripts: 3 travel, 2 stay (1 record no working directory; 1 name a working directory outside this workspace\'s paths).');
+    });
+
     it('prints one line per agent, carries the conversations, and writes the rows and manifest', async () => {
       seed();
       const { lines, result } = await run();
       expect(lines).toContain(`  architect main: carried (1 session, ${statSync(join(f.projects, encodeClaudeProjectDir(f.ws), `${MAIN_SESSION}.jsonl`)).size} B)`);
       expect(lines.find((l) => l.startsWith('  builder spir-7: '))).toMatch(/^ {2}builder spir-7: carried \(1 session, \d+ B\)$/);
       expect(lines).toContain('Held mail: 1 held message stays on this machine (mail is not carried).');
+      expect(lines).toContain('Transcripts: 2 travel, none stay.');
       expect(lines).toContain(`Trust: ${f.ws} was trusted by Claude Code (recorded)`);
       expect(lines).toContain(`Trust: ${f.wt} has no trust decision in Claude Code's state; nothing recorded`);
       expect(lines.some((l) => l.includes('may contain secrets'))).toBe(true);

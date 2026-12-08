@@ -381,6 +381,17 @@ export function defaultArchiveName(workspaceName: string, now: Date): string {
   return `${safe}-${timestamp(now)}.codev-workspace.tar.gz`;
 }
 
+/** How many transcripts travel and how many stay, with the reasons for those that stay. */
+function transcriptsLine(selection: ConversationSelection): string {
+  const travel = selection.folders.reduce((n, f) => n + f.carried.reduce((m, c) => m + c.sessions, 0), 0);
+  const stay = selection.uncarried.length;
+  if (stay === 0) return `Transcripts: ${travel} travel, none stay.`;
+  const byReason = new Map<UncarriedReason, number>();
+  for (const u of selection.uncarried) byReason.set(u.reason, (byReason.get(u.reason) ?? 0) + 1);
+  const parts = [...byReason].map(([reason, n]) => `${n} ${UNCARRIED_WORDS[reason]}`);
+  return `Transcripts: ${travel} travel, ${stay} stay (${parts.join('; ')}).`;
+}
+
 function agentBytes(agent: ManifestAgent, rows: ExportRowsRead, workspacePath: string, selection: ConversationSelection): number {
   if (agent.kind === 'architect') {
     const sessionId = rows.rows.architect.find((a) => a.id === agent.id)?.session_id;
@@ -392,10 +403,9 @@ function agentBytes(agent: ManifestAgent, rows: ExportRowsRead, workspacePath: s
 }
 
 const UNCARRIED_WORDS: Record<UncarriedReason, string> = {
-  'no-cwd': 'records no working directory',
-  malformed: 'is malformed',
-  'mixed-cwd': 'names more than one working directory',
-  outside: "ran outside this workspace's paths",
+  'no-cwd': 'record no working directory',
+  malformed: 'are malformed',
+  outside: "name a working directory outside this workspace's paths",
   unreadable: 'could not be read',
 };
 
@@ -436,12 +446,7 @@ function formatReport(r: Report): string[] {
       lines.push(`Left behind in ${folder.folder}: ${folder.otherItems.join(', ')} (the folder is not unambiguously this workspace's)`);
     }
   }
-  if (r.selection.uncarried.length > 0) {
-    const byReason = new Map<UncarriedReason, number>();
-    for (const u of r.selection.uncarried) byReason.set(u.reason, (byReason.get(u.reason) ?? 0) + 1);
-    const parts = [...byReason].map(([reason, n]) => `${n} ${UNCARRIED_WORDS[reason]}`);
-    lines.push(`Transcripts not carried: ${plural(r.selection.uncarried.length, 'transcript')} (${parts.join('; ')})`);
-  }
+  lines.push(transcriptsLine(r.selection));
   for (const s of r.selection.skipped) lines.push(`Skipped in conversations: ${s.path} (${s.kind})`);
 
   for (const c of r.walk.credentialFiles) {
