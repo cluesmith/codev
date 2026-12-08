@@ -29,17 +29,17 @@ plan_phases:
     status: complete
   - id: trust_offer
     title: Trust offer at import and at workspace start
-    status: in_progress
+    status: complete
   - id: first_run_screens
     title: First-run screen naming (#2047)
-    status: pending
+    status: in_progress
   - id: sign_in_gate
     title: Sign-in before agents (#2102)
     status: pending
   - id: whole_move_e2e_docs
     title: Whole-move scenario, Windows check and docs
     status: pending
-current_plan_phase: trust_offer
+current_plan_phase: first_run_screens
 gates:
   spec-approval:
     status: approved
@@ -56,10 +56,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-08T22:03:06.204Z'
+updated_at: '2026-12-08T22:03:16.810Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-08T11:18:42.447Z'
@@ -88,3 +88,5 @@ context_refreshes:
   - boundary: plan-phase:trust_offer
     at: '2026-12-08T21:42:26.402Z'
     acknowledged_at: '2026-12-08T21:43:25.489Z'
+  - boundary: plan-phase:first_run_screens
+    at: '2026-12-08T22:03:16.810Z'
