@@ -51,6 +51,7 @@ import { escapeHtml, readBody } from '../utils/server-utils.js';
 import { cloudMutationBlocked } from '../../lib/test-env.js';
 import type { WorkspaceKeyedMap } from './tower-terminals.js';
 import { isSiteManagerTerminal } from './site-manager.js';
+import { timeReportingStatus } from './time-report.js';
 
 /** Minimal dependencies required by the tunnel module */
 export interface TunnelDeps {
@@ -816,6 +817,8 @@ export async function handleTunnelEndpoint(
       hostname: os.hostname(),
       // Why the connection is down, while it is (the client's last failure; already sanitized).
       lastFailure: deregistered || state === 'connected' ? null : (tunnelClient?.getLastFailure() ?? null),
+      // Issue #2113: the reporting of the owner's time to Codev Cloud, while it is on.
+      timeReporting: timeReportingStatus(),
     };
 
     if (config) {

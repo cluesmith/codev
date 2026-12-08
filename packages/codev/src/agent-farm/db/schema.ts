@@ -344,14 +344,20 @@ CREATE TABLE IF NOT EXISTS site_manager (
  * is kept: no content, no keystrokes, no terminal ids. Each block Tower runs through also has a
  * coverage row (NULL, 0), which adds no minutes and marks where the record begins. Rows older than
  * 25 h are deleted. No unique key: a NULL `workspace_path` never conflicts in SQLite, so each
- * block's flush deletes the block's rows and inserts them again, in one transaction. Created by
- * GLOBAL_SCHEMA and migration v23.
+ * block's flush deletes the block's rows and inserts them again, in one transaction, keeping a
+ * row's `sent_at` while its count is unchanged. Created by GLOBAL_SCHEMA and migration v23.
+ *
+ * Issue #2113: `sent_at` is the row's sent mark, for reporting the counts to Codev Cloud: NULL until
+ * the service accepts the row, then when it did (epoch ms). A row the service refuses for good (400)
+ * is marked 0, so it is never sent again. While reporting is on, an unsent row with input is kept for
+ * 30 days instead of 25 h. Added to an existing table by migration v24.
  */
 export const OWNER_INPUT_BLOCKS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS owner_input_blocks (
   block_start INTEGER NOT NULL,
   workspace_path TEXT,
-  inputs INTEGER NOT NULL
+  inputs INTEGER NOT NULL,
+  sent_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_owner_input_blocks_start ON owner_input_blocks(block_start);
 `;

@@ -50,6 +50,7 @@ export type {
   SiteHarnessQuota,
   SiteQuotaAccount,
   SiteQuotaWindow,
+  TimeReporting,
 } from './site-reads.js';
 
 export {
