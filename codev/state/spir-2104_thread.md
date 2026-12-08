@@ -37,3 +37,36 @@
   scoped to copy state.
 - Rebuttal: `codev/projects/2104-afx-workspace-export-import-mo/2104-specify-iter1-rebuttals.md`.
 - At spec-approval gate. Waiting for the owner's rulings on Q1 (trust flags) and Q2 (cutover).
+
+## 2026-12-08 — Spec approved; plan written and reviewed
+
+- Owner's rulings: Q1 → T4 "carry" (main-151), Q2 → L1 "rehearse" (main-152), headless connect split
+  to its own builder on #2108 (main-153). Spec approved with frontmatter and the gate recorded.
+- Plan: 12 phases, each one commit. In order:
+  1. state;
+  2. archive library;
+  3. export selection;
+  4. the export command;
+  5. import validation and route;
+  6. the import command;
+  7. labels, cron hold and cutover;
+  8. send refusal, resume warning and removal;
+  9. the trust offer;
+  10. first-run screens (#2047);
+  11. sign-in gate (#2102);
+  12. E2E-1 and docs.
+- Migration: written as v24, but **taken at the next free version at merge time**, because #2108
+  and possibly time reporting may add one too.
+- Found in code: `setArchitect`/`setArchitectByName` use `INSERT OR REPLACE`, which would wipe
+  `imported_from`. Phase 1 converts them to `ON CONFLICT DO UPDATE`.
+- Plan review (one round): Codex and Claude both REQUEST_CHANGES, and every point was taken. The
+  biggest changes:
+  - one file descriptor for both archive passes, with extraction re-validating;
+  - a root-injected `readSourceIdentity` in place of `readCloudConfig`;
+  - wire types in `codev-types`;
+  - the Playwright tests routed through `SITE_MANAGER_SUITE`, so the isolated config runs them and
+    never the live Tower;
+  - the any-entry-under-a-symlink refusal;
+  - E2E-1 now runs `afx spawn --resume` and checks the imported worktree works.
+- Rebuttal: `codev/projects/2104-afx-workspace-export-import-mo/2104-plan-iter1-rebuttals.md`.
+- At the plan-approval gate.
