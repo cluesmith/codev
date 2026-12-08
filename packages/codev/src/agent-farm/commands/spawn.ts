@@ -288,13 +288,8 @@ async function resolveIssueProtocol(
     return options.protocol.toLowerCase();
   }
 
-  // --soft without --protocol: SPIR if spec file exists, bugfix otherwise
-  if (options.soft && options.issueNumber) {
-    const specFile = await findSpecFile(config.codevDir, String(options.issueNumber));
-    return specFile ? 'spir' : 'bugfix';
-  }
-
-  // --resume without --protocol: infer from existing worktree
+  // --resume without --protocol: infer from existing worktree. Ahead of the
+  // --soft guess below: a resume continues the worktree's protocol (#782).
   if (options.resume && options.issueNumber) {
     const inferred = inferProtocolFromWorktree(config, options.issueNumber);
     if (inferred) return inferred;
@@ -302,6 +297,12 @@ async function resolveIssueProtocol(
       `Cannot infer protocol for issue #${options.issueNumber}.\n` +
       'No matching worktree found in .builders/. Specify --protocol explicitly.'
     );
+  }
+
+  // --soft without --protocol: SPIR if spec file exists, bugfix otherwise
+  if (options.soft && options.issueNumber) {
+    const specFile = await findSpecFile(config.codevDir, String(options.issueNumber));
+    return specFile ? 'spir' : 'bugfix';
   }
 
   fatal('--protocol is required');

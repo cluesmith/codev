@@ -170,6 +170,17 @@ describe('a resumed conversation needs nothing from the forge (#2101)', () => {
     expect(holder.rows).toEqual([expect.objectContaining({ name: '2101-resume-needs-the-forge', type: 'spec' })]);
   });
 
+  it('a worktree with two porch projects for the id is named by the bare issue, not a guess', async () => {
+    addWorktree('bugfix-2101', 'bugfix-2101-first-title');
+    mkdirSync(join(ws, '.builders', 'bugfix-2101', 'codev', 'projects', 'bugfix-2101-second-title'));
+    useForge('fail');
+    holder.session = SESSION;
+
+    await spawn({ issueNumber: 2101, protocol: 'bugfix', resume: true, noRole: true });
+
+    expect(holder.rows).toEqual([expect.objectContaining({ name: 'Bugfix #2101' })]);
+  });
+
   it('a worktree with no porch project is named by the bare issue', async () => {
     addWorktree('bugfix-2101');
     useForge('fail');
@@ -245,6 +256,16 @@ describe('a resume without --protocol dispatches on the worktree protocol (#782)
 
     expect(fatalMessage()).not.toContain('Spec not found');
     expect(holder.rows).toEqual([expect.objectContaining({ name: 'PIR #2101: resume-needs-the-forge', type: 'pir' })]);
+  });
+
+  it('PIR with --soft: the worktree decides, not the --soft spec-file guess (which says bugfix)', async () => {
+    addWorktree('pir-2101', '2101-resume-needs-the-forge');
+    useForge('fail');
+    holder.session = SESSION;
+
+    await spawn({ issueNumber: 2101, resume: true, soft: true, noRole: true });
+
+    expect(holder.rows).toEqual([expect.objectContaining({ type: 'pir' })]);
   });
 
   it('BUGFIX: resumes through the BUGFIX handler, so the rebuilt prompt is the issue\'s, not a spec\'s', async () => {

@@ -557,15 +557,15 @@ export function findExistingBugfixWorktree(buildersDir: string, issueNumber: num
  * The name a builder's porch project was created with, read from its directory
  * in the worktree (`codev/projects/<porchProjectId>-<name>/`). A resumed
  * conversation is named from it rather than from the forge (#2101). Null when
- * the worktree holds no porch project for this id.
+ * the worktree holds no porch project for this id, or more than one.
  */
 export function porchProjectName(worktreePath: string, porchProjectId: string): string | null {
   const projectsDir = resolve(worktreePath, 'codev', 'projects');
   if (!existsSync(projectsDir)) return null;
   const prefix = `${porchProjectId}-`;
-  const dir = readdirSync(projectsDir, { withFileTypes: true })
-    .find(e => e.isDirectory() && e.name.startsWith(prefix));
-  return dir ? dir.name.slice(prefix.length) : null;
+  const dirs = readdirSync(projectsDir, { withFileTypes: true })
+    .filter(e => e.isDirectory() && e.name.startsWith(prefix));
+  return dirs.length === 1 ? dirs[0].name.slice(prefix.length) : null;
 }
 
 /**
