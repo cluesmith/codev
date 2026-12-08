@@ -50,3 +50,12 @@
 - #2126 not merged: everything in code/wire keeps `site` names (`what: "site"`).
 - Flagged for review: the `site` read's agents act as the inner entries of their workspace for page
   splits; long paths in cursors use prefix + hash (512-char cursor bound vs 1 024-byte paths).
+
+## 2026-12-08 — Plan review iteration 1
+
+- codex REQUEST_CHANGES, claude COMMENT. All taken except two optional cuts (rebuttal file).
+- Biggest changes: the reads phase split into three (one-page receiver / one-page asker + commands /
+  pages), giving eight phases; cursors now HMAC-signed with a key in global.db and a 10-minute age;
+  resume after a removed workspace resends, never skips; terminal confirmation for `deny`; the
+  `towerRegister` http→https rewrite gets a loopback exemption (adjacent fix, so connect can reach the
+  stand-in); `peer_grants` new columns carry DDL defaults so `rebuildTable` works.

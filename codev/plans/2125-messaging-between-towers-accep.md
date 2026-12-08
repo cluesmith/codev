@@ -10,7 +10,7 @@ The spec chose: a grant on the coordinator **role**, named per request by a new 
 `read-decisions` capability (C1); the 64 KiB answer cap kept and every read paged (D1); and a
 non-interactive connect told nothing that connects, grants nothing and exits non-zero (E1).
 
-The work runs in seven phases. Each is one commit and each builds only on earlier phases:
+The work runs in eight phases. Each is one commit and each builds only on earlier phases:
 
 1. **The wire.** The contract reads `fromTowerRoles` and `roles` (C-4, C-5), and the shared vectors
    (C-10) are added. This is first because the service side builds its half against the vectors file
@@ -23,12 +23,18 @@ The work runs in seven phases. Each is one commit and each builds only on earlie
    role and logs changes. Discovery uses the union of grants and answers with `reads`.
 4. **Consent.** `afx peer coordinator`, the question at `afx tower connect`, the reminder on every
    surface the spec lists, and the Peers panel.
-5. **Reads at the receiving Tower.** The allowlisted projections, bounds, pages and cursors, the
-   capability checks, the 4-second deadline, the record, and the local read route.
-6. **Reads from the asking Tower.** Following pages, strict validation, refusal wording, and
-   `afx site --tower`, `afx site agents`, `afx site decisions`.
-7. **Docs and the full walkthrough.** Docs, skills and role files in both trees, and the end-to-end
+5. **Reads at the receiving Tower, one page.** The allowlisted projections and bounds, the capability
+   checks, the 4-second deadline, the record, and the local read route. A read that would not fit
+   one answer is refused `too-large` until phase 7.
+6. **Reads from the asking Tower.** Strict validation, refusal wording, and `afx site --tower`,
+   `afx site agents`, `afx site decisions`.
+7. **Pages.** Both halves: the receiving Tower pages every read under the cap, with authenticated
+   cursors, and the asking Tower follows the pages and joins them.
+8. **Docs and the full walkthrough.** Docs, skills and role files in both trees, and the end-to-end
    acceptance walkthrough across scratch Towers.
+
+Phase 5 was split at the single-page/paging seam on plan review: paging is its own unit of work,
+and the asking side (phase 6) can prove local-equals-remote before it.
 
 **Names.** Issue #2126 (the site → machine rename) had not merged when this plan was written. Until
 the architect says it has, everything this plan adds uses today's names: the `afx site` command
@@ -46,8 +52,9 @@ before this PR (spec, Assumptions). New prose for people says "machine" and "Mac
     {"id": "grant_model", "title": "Grant model: subjects, capabilities, every-architect and registration binding"},
     {"id": "coordinator_receiver", "title": "The coordinator at the receiving Tower: per-request check, held mail, holder record, discovery"},
     {"id": "consent", "title": "Consent: afx peer coordinator, the question at connect, the reminder and the Peers panel"},
-    {"id": "reads_receiver", "title": "Reads at the receiving Tower: projections, bounds, pages, capabilities and deadline"},
-    {"id": "reads_asker", "title": "Reads from the asking Tower: paging, strict validation and the afx site commands"},
+    {"id": "reads_receiver", "title": "Reads at the receiving Tower: projections, bounds, capabilities and deadline, one page"},
+    {"id": "reads_asker", "title": "Reads from the asking Tower: strict validation and the afx site commands"},
+    {"id": "reads_pages", "title": "Pages: authenticated cursors at the receiving Tower, following and joining at the asking Tower"},
     {"id": "docs_walkthrough", "title": "Docs, skills and role files in both trees, and the end-to-end walkthrough"}
   ]
 }
@@ -64,7 +71,8 @@ before this PR (spec, Assumptions). New prose for people says "machine" and "Mac
 - **Checks.** Porch's per-phase checks run `npm run build` and
   `npm test -- --exclude='**/e2e/**'`. `*.e2e.test.ts` files are excluded there by
   `packages/codev/vitest.config.ts`, so each phase also runs its own e2e files in the background
-  (`npx vitest run --config vitest.e2e.config.ts <files>`) before `porch done`. CI's "Tower
+  before `porch done`, from the package directory where the config lives:
+  `(cd packages/codev && pnpm build && npx vitest run --config vitest.e2e.config.ts <files>)`. CI's "Tower
   Integration Tests" job runs every e2e file on the PR, and `dashboard-e2e.yml` runs the Peers
   Playwright config.
 - **Packaging.** No new dependency in any phase. `codev-types` gains one source file
@@ -77,6 +85,14 @@ before this PR (spec, Assumptions). New prose for people says "machine" and "Mac
   (headers, statement, payload, answer). The structural test in `peer-contract.test.ts` enforces
   this. `peer/reads.ts` (phase 5) holds the read projections and their validation, which are payload
   content, and contains no header name or status mapping.
+- **Hand-maintained lists.** Several value sets exist both as a type and as a runtime array beside it
+  (`PEER_GRANT_SCOPES` in `store.ts`, `RECEIVER_REFUSAL_REASONS` and `HELD_REASONS` in
+  `contract.ts`). Every phase that widens a type updates its array in the same commit, and a unit
+  test asserts the new value passes the array's check.
+- **Intermediate states.** Between phases some new things are inert. A `--read` grant can be made
+  from phase 2, but reads are refused `malformed` until phase 5 teaches the payload reader the new
+  `what` values. A read too large for one answer is refused `too-large` from phase 5 until phase 7
+  pages it. Each phase's commit message says what is inert, so a reviewer does not read it as a bug.
 - **Commits.** `[Spec 2125][Phase: <id>] feat: …`, staged by explicit path. The thread log
   `codev/state/spir-2125_thread.md` is updated at each phase boundary and committed.
 
@@ -184,9 +200,11 @@ Every existing grant keeps its meaning.
 
 - `packages/codev/src/agent-farm/db/schema.ts`: `PEER_SCHEMA` gains everything this project stores,
   in one place:
-  - `peer_grants` gains `subject` (`'tower' | 'coordinator'`), `capability`
-    (`'mail' | 'read' | 'read-decisions'`) and `registration` (the listing scope
-    `'<server URL> <tower id>'` for a role grant, `''` for a Tower grant). For a role grant,
+  - `peer_grants` gains `subject TEXT NOT NULL DEFAULT 'tower'` (`'tower' | 'coordinator'`),
+    `capability TEXT NOT NULL DEFAULT 'mail'` (`'mail' | 'read' | 'read-decisions'`) and
+    `registration TEXT NOT NULL DEFAULT ''` (the listing scope `'<server URL> <tower id>'` for a role
+    grant, `''` for a Tower grant). The defaults are what an existing row is copied with (below), and
+    they live in the shared text, so a fresh install and an upgraded one stay identical. For a role grant,
     `peer_tower_id` is `''`. For a read capability, `workspace_path`, `scope`, `architect` and `mode`
     are `''`. The new primary key is
     `(subject, peer_tower_id, capability, workspace_path, scope, architect)`. `registration` is not
@@ -203,10 +221,15 @@ Every existing grant keeps its meaning.
     `to_slug`, `source` = `'statement' | 'listing'`; written from phase 3).
   - `peer_records` gains `query_what`, `answer_size` and `admitted_by` (`'tower' | 'coordinator'`).
     These are written from phases 3, 5 and 6.
+  - `peer_settings.read_cursor_key`: 32 random bytes, made on first use, that sign read cursors
+    (phase 7). It is in `global.db`, so a cursor still verifies after a restart.
 - `packages/codev/src/agent-farm/db/migrations.ts`: **migration v25** applies these changes, in one
   transaction.
-  - `peer_grants` is rebuilt with `rebuildTable` (v22's helper) only when it lacks `subject`. Every
-    existing row is copied as `subject='tower'`, `capability='mail'`, `registration=''`.
+  - `peer_grants` is rebuilt with `rebuildTable` (v22's helper; its temporary table is named
+    `peer_grants_v22`, which is harmless, and `peer_grants` has no index text of its own, so the
+    indexes argument is `''`) only when it lacks `subject`. The helper copies the columns both shapes
+    share, so the three new columns take their DDL defaults: every existing row becomes
+    `subject='tower'`, `capability='mail'`, `registration=''`.
   - Each `ADD COLUMN` is gated on `PRAGMA table_info`. The new table comes from the shared text.
   - A database still below v21 gets the new shape from v21's `PEER_SCHEMA`, and v25 then finds the
     columns present and skips them. The v24 comment describes the same interplay.
@@ -214,6 +237,8 @@ Every existing grant keeps its meaning.
     presence, so renumbering is safe.
 - `packages/codev/src/agent-farm/peer/store.ts`:
   - `PeerGrant` and `PeerGrantKey` gain `subject`, `capability` and `registration`.
+    `PEER_GRANT_SCOPES` gains `'every-architect'`, and a `PEER_GRANT_CAPABILITIES` array is added
+    beside its type.
   - `putGrant`, `removeGrant` and `listGrants` take the new key. `listGrants` gains a filter for
     "Tower X or the role".
   - `writeListing`/`readListing` carry roles. `CachedListing` gains `selfRoles` and per-tower
@@ -221,8 +246,11 @@ Every existing grant keeps its meaning.
 - `packages/codev/src/agent-farm/peer/peer-list.ts`: `refresh` writes the listing's roles.
 - `packages/codev/src/agent-farm/peer/grants.ts`:
   - `GrantSubject = { kind: 'tower'; towerId } | { kind: 'coordinator' }`.
-  - `grantCovers` handles `every-architect`: every architect registered in its workspace, never a
-    builder, shell or Site Manager, resolved at arrival.
+  - `grantCovers` handles `every-architect`, which has no workspace: it covers a recipient exactly
+    when `recipient.kind === 'architect'` and
+    `world.architectsOf(recipient.workspacePath).includes(recipient.name)`. There is no workspace
+    comparison, so it covers every architect of every workspace, resolved at arrival. A builder, a
+    shell and the Site Manager are never covered.
   - `matchGrant(grants, considered, recipient, world, registration)` takes the grants considered for
     a request (check 3 is the caller's) and keeps only `mail` grants, and only role grants whose
     `registration` equals the current one. Hold still wins.
@@ -349,8 +377,14 @@ Discovery answers from the union of grants and says what may be read.
 - `packages/codev/src/agent-farm/peer/sender.ts`, `servers/peer-routes.ts`, `commands/peer.ts`:
   - `PeerShowResponse` gains `reads: string[] | null`.
   - `afx peer show` prints what may be read, or that the peer does not say (an older Tower).
-- `packages/codev/src/agent-farm/peer/records.ts`, `peer/surfaces.ts`:
+- `packages/codev/src/agent-farm/peer/records.ts`, `peer/store.ts`, `peer/surfaces.ts`:
   - The inbound record writes `admitted_by`.
+  - **Counted (flood) rows.** A `rate-limited` refusal is counted into one row per direction,
+    sender, outcome, reason and minute (`countAggregate`). The aggregate key and the row gain
+    `query_what` (from phase 5) and `admitted_by`, so a minute of rate-limited reads keeps the read's
+    name and admitting subject apart from discovery, and from mail. A counted row's `answer_size` is
+    null, since it stands for many attempts. Counted rows written before this upgrade read with both
+    fields null.
   - `GET /api/peer/log` returns `coordinatorChanges` in the log's window (a new array, so
     `PeerLogEntry` is unchanged for older clients).
   - `afx peer log` interleaves them by time as their own lines ("the account's coordinator is now
@@ -437,7 +471,10 @@ answers.
 - `packages/sdk/src/tower-client.ts`: `getPeerCoordinator()` and `answerPeerCoordinator(request)`.
 - `packages/codev/src/agent-farm/peer/cloud-wiring.ts`: after each `auth_ok` stating an available
   relay, one `list.refresh('on-demand')`, within the existing call budget. Its failure is logged and
-  does not affect the connection.
+  does not affect the connection. This is the running Tower's own listing, so it learns of a
+  coordinator named later. It is separate from the one listing call connect makes in the CLI
+  process (below). A connect followed by its tunnel's `auth_ok` therefore makes exactly two listing
+  calls, one from each process.
 - New `packages/codev/src/agent-farm/commands/coordinator-consent.ts`: the question, as a module with
   injected I/O (input stream, output, `isInteractive`), Tower client and listing fetcher.
   - Holds the question text (spec section "What the person sees"), the yes test (`y`/`yes`, any
@@ -455,11 +492,24 @@ answers.
   4. Apply section 5's rows. Exit codes follow the spec (non-zero for the non-interactive case with
      a coordinator named, a refused or failed answer call, or an option that could not be carried
      out).
+
+  **Adjacent fix.** `towerRegister` rewrites every `http://` server URL except `localhost` to
+  `https://` (`tower-cloud.ts:111`), so `http://127.0.0.1:<port>` is turned into TLS against a plain
+  server. The exemption is widened to every loopback host by the contract's own TLS rule
+  (`isSecureCloudTransport`, which already treats `localhost`, `127.0.0.0/8` and `::1` as loopback).
+  A non-loopback `http://` URL is still rewritten. This lets connect reach the stand-in at its
+  `127.0.0.1` address, and makes the rewrite agree with the rule the peer calls already use. It is
+  named in the PR body.
 - `packages/codev/src/agent-farm/cli.ts`:
   - `afx tower connect` (and its hidden `register` alias) gains `--allow-coordinator`,
     `--deny-coordinator` and `--a-human-explicitly-approved-this`.
-  - `afx peer coordinator [allow | deny] [--a-human-explicitly-approved-this]`. `allow` at a terminal
-    asks the same question. Off a terminal it needs the flag.
+  - `afx peer coordinator [allow | deny] [--a-human-explicitly-approved-this]`.
+    - `allow` at a terminal asks the same question as connect. Off a terminal it needs the flag.
+    - `deny` at a terminal asks for confirmation ("Remove every permission of the account's
+      coordinator here, and record that you said no? [y/N]"). A yes sends `humanApproved: true`,
+      which records the answer; anything else changes nothing. Off a terminal, with the flag, it
+      records the answer. Off a terminal without the flag, it removes access and records no answer,
+      and says the reminder stays.
   - `afx tower status` prints the reminder (`commands/peer-status.ts`).
 - `packages/codev/src/agent-farm/commands/peer.ts`: `peerCoordinator`, `peerCoordinatorAllow` and
   `peerCoordinatorDeny`. `afx peer list` marks the coordinator, says what it may do here, and prints
@@ -479,8 +529,8 @@ answers.
 - [ ] Routes, SDK methods, the consent module, connect options, `afx peer coordinator`, the reminder
       on `afx tower status`, `afx peer list`, `afx peer coordinator`, `codev doctor` and the panel.
 - [ ] Tests (below), including Playwright for the panel.
-- [ ] The PR (phase 7) dispatches the Windows workflow: the question reads whether stdin and stdout
-      are terminals, which differs on Windows.
+- [ ] The PR (opened in the review phase) dispatches the Windows workflow: the question reads
+      whether stdin and stdout are terminals, which differs on Windows.
 
 #### Acceptance Criteria
 
@@ -499,24 +549,31 @@ answers.
       exits non-zero naming `afx peer coordinator allow`.
 - [ ] Re-registration with a new Tower id asks again. `--reauth` does not.
 - [ ] A Tower upgraded with today's state shows the reminder on all five surfaces.
-- [ ] After `afx peer coordinator allow` by a person, coordinator mail is accepted. After
-      `afx peer coordinator deny` with the human flag, the reminder is gone. Without the flag, access
-      is removed and the reminder stays.
+- [ ] After `afx peer coordinator allow` by a person, coordinator mail is accepted.
+- [ ] `afx peer coordinator deny`: at a terminal, a yes to its confirmation removes the role grants
+      and the reminder is gone; anything else changes nothing. Off a terminal with the human flag,
+      the reminder is gone. Off a terminal without it, access is removed and the reminder stays.
 - [ ] Partial role grants (`grant --coordinator --read` only): connect prints "may read this Tower;
       may not message it or read decisions" and asks. A yes adds the two missing grants. That grant
       alone counts as an answer.
 - [ ] Every coordinator message names what it may do now, for each combination of the three role
       grants.
-- [ ] One listing call per connect stating a relay (stand-in call counter).
+- [ ] Listing calls, by the stand-in's per-route call counter: connect makes one in the CLI process,
+      and the running Tower makes one after each `auth_ok` that states a relay. Two in all for a
+      connect whose tunnel comes up.
+- [ ] Connect reaches a loopback `http://127.0.0.1:<port>` server unchanged. A non-loopback
+      `http://` URL is still rewritten to `https://`.
 - [ ] The panel's reminder and coordinator row are verified in Playwright.
 - [ ] Build and unit tests pass, and the phase's e2e and Playwright files pass.
 
 #### Test Plan
 
-- Unit: new `coordinator-consent.test.ts` (each table row, the yes test, the sentences);
+- Unit: new `coordinator-consent.test.ts` (each table row, the yes test, the sentences, and the
+  deny confirmation at an interactive input: yes, no, Enter, end of input);
   `peer-routes-wiring.test.ts` (`/api/peer/coordinator` GET/POST: the human flag, tunnel refusal,
   registration mismatch, one transaction (a failure leaves no partial bundle), deny with and without
-  the flag); `peer-commands.test.ts` (`afx peer coordinator`, `afx peer list` lines);
+  the flag); `peer-commands.test.ts` (`afx peer coordinator` incl. terminal deny, `afx peer list`
+  lines); a `tower-cloud` unit test of the URL rewrite (loopback kept, other `http://` rewritten);
   `peer-cloud-wiring.test.ts` (the refresh after `auth_ok`); a doctor unit test of the information
   line; `air-2108-connect-options.test.ts` (extended: the new connect options reach `towerRegister`).
 - E2e: new `peer-connect.e2e.test.ts`. `towerRegister` runs in process through the harness's CLI
@@ -529,15 +586,16 @@ answers.
 
 ---
 
-### Phase 5: Reads at the receiving Tower: projections, bounds, pages, capabilities and deadline
+### Phase 5: Reads at the receiving Tower: projections, bounds, capabilities and deadline, one page
 
 **Dependencies**: Phases 2 and 3 (capabilities, the grant union, `admitted_by`).
 
 #### Objective
 
-A Tower answers the `site`, `agents` and `decisions` reads from allowlisted, bounded projections,
-paged under the 64 KiB cap, to a peer holding the capability. It answers its own local command from
-the same projection.
+A Tower answers the `site`, `agents` and `decisions` reads, to a peer holding the capability, from
+allowlisted, bounded projections. It answers its own local command from the same projection. In this
+phase every answer is one page (`next: null`). A projection too large for one answer is refused with
+the existing `too-large` reason until phase 7 pages it. No test before phase 7 builds such a Tower.
 
 #### Files to Create / Modify
 
@@ -549,19 +607,26 @@ the same projection.
   - each shape's field list as `as const` data (the allowlist that the projection fills and the
     validator checks);
   - the bounds table as constants;
-  - the page envelope `{ v, outcome: 'answered', read, next, unlisted, <read>: … }`, `continued` and
-    `restarted`;
+  - the read page `PeerReadPage = { v, outcome: 'answered', read, next, unlisted, <read>: … }`, with
+    `continued` and `restarted` on a workspace entry (written from phase 7);
   - the query payload `{ sentAt, what, workspace?, page? }`.
 - `packages/types/src/peer-wire.ts`:
   - `PeerQueryPayload.what` widens to `'addresses' | PeerReadName`, with `workspace?` and `page?`.
-  - `PeerReceiverRefusalReason` adds `busy` (read refusals only).
+  - `PeerReceiverRefusalReason` adds `busy`, used only to refuse a read.
+  - `PeerAnswer` keeps its discovery `answered` variant unchanged. A read page is **not** a
+    `PeerAnswer` variant. It is `PeerReadPage`, so no discovery reader has to allow for read fields.
 - `packages/codev/src/agent-farm/peer/contract.ts`:
   - `encodeQueryPayload(sentAt, read?)` and `readQueryPayload` take the new `what` values, a
     `workspace` that is an address component, and a `page` of at most 512 base64url characters.
     Anything else is `malformed`.
   - `encodeReadAnswer(page)` checks the cap and throws past it, as `encodeAnswerJson` does.
-  - `encodeReceiverAnswer` allows `retryAfterSec` with `busy`.
-  - `readAnswerBody` accepts `busy` with `retryAfterSec`.
+  - `encodeReceiverAnswer` allows `retryAfterSec` with `busy`. `RECEIVER_REFUSAL_REASONS` gains
+    `busy`.
+  - `readAnswerBody` accepts a refused `busy` with `retryAfterSec`. `busy` stays a `HELD_REASONS`
+    member for messages: the reader chooses the list by outcome, so the token cannot be confused.
+- New `packages/codev/src/agent-farm/peer/deadline.ts`: `settlesWithin(work, ms)`, moved out of
+  `receiver.ts`, where it is module-private today. `receiver.ts` already imports `discovery.ts`, so
+  the helper goes in a neutral module that both can import, with no import cycle.
 - New `packages/codev/src/agent-farm/peer/reads.ts`, one module for both halves so they cannot
   drift:
   - **Projection.** `projectSite(SiteStatus)`, `projectAgents(SiteAgentsReport)` and
@@ -569,56 +634,31 @@ the same projection.
     - Each fills section 6's fields one by one from the local read. Shells are dropped from
       `agents[]`.
     - `unreadable` is derived from `error !== null`.
-    - Architects are ordered `main` first, then by name; builders by id; workspaces by `path` in byte
-      order.
+    - Architects are ordered `main` first, then by name; builders by id; workspaces by `path` in
+      byte order.
     - `askedAt` comes from `stamp.instant`.
   - **Cleaning and bounds.** Excluded code points are removed from every string (the list from
     `contract.ts`). A question or ruling longer than 1 000 code points is cut to 999 plus "…".
     Workspaces and volumes with paths over 1 024 bytes are left out and counted in `unlisted`.
     Values outside their bound are dropped by field rule, so a value never leaves outside its bound.
-  - **Pages.** `pageRead(read, projection, { workspace, cursor })` puts as many whole entries in a
-    page as fit under 65 536 bytes. Workspaces are the entries. Within a workspace the inner entries
-    are its agents (`site`), its architects then builders (`agents`), or its items (`decisions`). A
-    workspace whose inner entries do not all fit is split and continues on the next page with
-    `continued: true`.
-
-    Putting the `site` read's agents inside their workspace as its inner entries is this plan's
-    reading of "agents stay with their workspace": they never leave their workspace, and a workspace
-    with very many agents can still split, so every page makes progress. Reviewers please check this
-    reading.
-
-    The `site` read's machine-wide fields are on every page. Its per-workspace lists (`workspaces`,
-    `memory.byWorkspace`, each volume's `workspaces`) hold only that page's workspaces.
-  - **Cursor.** base64url of a compact JSON, at most 512 characters:
-    - the read and a short hash of the `workspace` filter (a mismatch is `malformed`);
-    - the last workspace, written whole when its path is at most 200 bytes, otherwise as a 160-byte
-      prefix plus a 16-byte SHA-256;
-    - the last architect or builder, in the same form with 64/48-byte limits;
-    - for `decisions`, the item's position and the first 16 bytes of the file's SHA-256.
-
-    Resume continues after the named entry in the current order. If a long-path workspace was
-    removed between pages, the read continues after the first entry whose path's prefix is greater
-    than the stored one. Only another workspace that shares a 160-byte prefix with the removed one
-    can be skipped, which the spec's "a workspace changed between pages may not be seen" already
-    covers.
-
-    A changed decisions file restarts that workspace's items with `restarted: true`. A cursor that
-    does not parse is `malformed`.
   - **Asker validation**, used by phase 6: `validateReadPage(read, body)` checks every listed field
     for presence, type and bound, booleans for `continued` and `restarted`, and no excluded code
-    point. It returns the first field that does not fit, never its value. Unknown fields are dropped.
+    point. It returns the first field that does not fit, never its value. Unknown fields are
+    dropped.
 - `packages/codev/src/agent-farm/peer/discovery.ts` (query answering) and `peer/receiver.ts`:
   1. Steps 10 to 12 as today, with the new payload reader.
   2. The grant union. For a read, `grantsAllow(capability)`. Without it, refuse `no-grant` with
      `detail` naming the capability.
   3. Take the shared query limit (so a `busy` answer counts against it).
-  4. Build within `min(4 000 ms, answerBy − now)`, reusing receiver.ts's `settlesWithin`; past that,
-     refuse `busy` with `retryAfterSec`.
-  5. A `workspace` matching nothing is refused `no-such-agent` with that said in `detail`.
+  4. Build within `min(4 000 ms, answerBy − now)` with `deadline.ts`; past that, refuse `busy`
+     with `retryAfterSec`.
+  5. A `workspace` matching nothing is refused `no-such-agent`, with that said in `detail`.
 
   The query path becomes async for reads. `ReceiverDeps` gains `reads: { site(), agents(),
   decisions() }`, wired in `servers/tower-tunnel.ts` to the same `readSiteStatus` /
   `siteAgentsReport` / `readSiteDecisions` calls the `/api/site*` routes make.
+  `encodeDiscoveryAnswer(addresses, reads)` builds its JSON by hand within a byte budget that starts
+  from the empty answer, so the `reads` field from phase 3 is in that baseline too.
 - `packages/codev/src/agent-farm/peer/records.ts`: the inbound record writes `query_what`,
   `answer_size` and `admitted_by`.
 - `packages/codev/src/agent-farm/servers/peer-routes.ts`:
@@ -628,91 +668,91 @@ the same projection.
 - `packages/codev/src/agent-farm/servers/tower-tunnel.ts`: wire the reads. Test-only
   `AF_TEST_PEER_READ_DELAY_MS`, honoured only under `NODE_ENV=test` and validated as
   `AF_TEST_PEER_BACKOFF_MS` is, delays a read for the deadline e2e.
-- `packages/types/src/api.ts`: `PeerLogEntry.read` and `answerSize`.
+- `packages/types/src/api.ts`: `PeerLogEntry.read` and `answerSize`. `afx peer log` words a refused
+  `busy` read ("too busy to answer a read") differently from a held `busy` message.
 
 #### Deliverables
 
-- [ ] Shared read shapes and bounds, projections, pages and cursors, the receiving Tower's read
-      answers, records, and the local read route.
+- [ ] Shared read shapes and bounds, projections, the receiving Tower's single-page read answers,
+      records, and the local read route.
 - [ ] Tests (below).
 
 #### Acceptance Criteria
 
 - [ ] Each read's answer has exactly section 6's keys (recursive key-set comparison against the
       `codev-types` allowlists).
-- [ ] With sentinel strings in every non-allowlisted source field, none appears in any answer: harness
-      `plan`/`reason`/`error`, Site Manager `reason`/`harness`/`address`, `issueTitle`, `planPhases`
-      titles, `needsInput` summaries, decision `bodyMarkdown`/`options`/`qa`/the ruled section, and
-      every `*Reason`.
+- [ ] With sentinel strings in every non-allowlisted source field, none appears in any answer:
+      harness `plan`/`reason`/`error`, Site Manager `reason`/`harness`/`address`, `issueTitle`,
+      `planPhases` titles, `needsInput` summaries, decision `bodyMarkdown`/`options`/`qa`/the ruled
+      section, and every `*Reason`.
 - [ ] Excluded code points in a workspace name and a question are removed.
 - [ ] A question of 1 200 code points arrives cut to 1 000 code points, ending in "…".
 - [ ] A workspace path over 1 024 bytes is not listed and is counted in `unlisted`.
-- [ ] For a Tower with enough workspaces to pass 65 536 bytes, for each read:
-  - no page exceeds the cap;
-  - the pages join to the local projection exactly;
-  - a split workspace is marked `continued`.
-- [ ] One workspace whose decisions alone pass the cap arrives in consecutive pages of whole items.
-      A file edited between pages restarts that workspace, marked `restarted`. A forged or stale
-      cursor is refused `malformed`.
 - [ ] `read` without `read-decisions` answers `site` and `agents` and refuses `decisions`;
       `read-decisions` alone does the reverse. A Tower grant with `--read` answers reads for that
       Tower only.
 - [ ] A read that cannot be built in time is refused `busy` with `retryAfterSec` within the 5-second
       deadline, never left to a cloud 504.
-- [ ] The eleventh query from one peer in a minute, read or discovery, is refused `rate-limited` with
-      `retryAfterSec`.
+- [ ] The eleventh query from one peer in a minute, read or discovery, is refused `rate-limited`
+      with `retryAfterSec`.
 - [ ] Every inbound read is recorded with its read name, outcome, size and admitting subject, and
-      never its content.
+      never its content. A minute of rate-limited reads is one counted row that keeps its read name,
+      apart from discovery's.
+- [ ] In `afx peer log`, a refused `busy` read and a held `busy` message print different words.
 - [ ] Build and unit tests pass, and the phase's e2e files pass.
 
 #### Test Plan
 
 - Unit:
-  - new `peer-reads.test.ts`: projection key sets, sentinels, bounds, cleaning, ordering, pages
-    against synthetic large reports, cursors (round-trip, forged, stale, filter mismatch, long-path
-    hashing), and decisions restart;
-  - `peer-contract.test.ts`: the payload reader and `busy`;
+  - new `peer-reads.test.ts`: projection key sets, sentinels in every source field, bounds,
+    cleaning, ordering;
+  - `peer-contract.test.ts`: the payload reader, `busy` as a refusal next to `busy` as a held
+    reason, and `RECEIVER_REFUSAL_REASONS` admitting `busy`;
   - `peer-discovery.test.ts` / `peer-receiver.test.ts`: capability checks, shared limit, deadline
     with an injected slow read and a fake clock, `no-such-agent`;
+  - `peer-records.test.ts`: the counted row's key with `query_what`;
   - `peer-routes-wiring.test.ts`: the local read route.
 - E2e: new `peer-reads.e2e.test.ts`.
   - **Answers.** Two scratch Towers. Raw read queries are crafted through the stand-in's `forward()`
-    (the asker CLI is phase 6). It checks answered reads and their exact key sets, and the capability
-    refusals.
+    (the asker CLI is phase 6). It checks answered reads and their exact key sets, and the
+    capability refusals.
   - **Sentinels.** Sentinels are planted where a scratch Tower can hold them: an inert agent's
     terminal output, a transcript file under the scratch `HOME`, a mailbox body, an outbox body, a
     decision body, a builder's issue title and plan phase titles in its `status.yaml`. The test
     greps every answer's bytes for them.
   - **Deadline.** `AF_TEST_PEER_READ_DELAY_MS` produces `busy`.
-  - **Pages.** Enough registered workspaces to page.
 - **Measurement**: the e2e logs the elapsed time to build each read on a scratch Tower with its
-  workspace count, and asserts every page's byte size ≤ 65 536.
+  workspace count.
 
 ---
 
-### Phase 6: Reads from the asking Tower: paging, strict validation and the afx site commands
+### Phase 6: Reads from the asking Tower: strict validation and the afx site commands
 
 **Dependencies**: Phase 5.
 
 #### Objective
 
-An agent reads another of its owner's Towers with the same commands and shapes it uses locally.
+An agent reads another of its owner's Towers with the same commands and shapes it uses locally. In
+this phase the asker takes one page. A `next` it receives is not yet followed: the read is reported
+incomplete (phase 7 follows it).
 
 #### Files to Create / Modify
 
-- `packages/codev/src/agent-farm/peer/contract.ts`: `classifyRelayAnswer` gains
-  `context.expect: 'addresses' | PeerReadName`.
-  - For a read it checks the envelope: `read` equals what was asked, `next` is null or a cursor,
-    `unlisted` is an integer, and the read's object is a plain object.
-  - It passes the object on unvalidated for `reads.ts`. An envelope that does not fit is
-    `tower-error`, as today.
+- `packages/codev/src/agent-farm/peer/contract.ts`:
+  - `readAnswerBody(body, expect)` and `classifyRelayAnswer(call, { …, expect })` take
+    `expect: 'addresses' | PeerReadName`. The `answered` branch is chosen by `expect`.
+    - For `addresses` it is today's branch, unchanged (`truncated`, `addresses`, now `reads?`).
+    - For a read it checks the envelope only: `read` equals what was asked, `next` is null or a
+      cursor string within the cursor rule, `unlisted` is a non-negative integer, and the read's
+      object is a plain object. `ClassifiedAnswer` gains a read variant carrying the object
+      unvalidated, for `reads.ts`.
+
+    An envelope that does not fit is `tower-error`, as today.
 - `packages/codev/src/agent-farm/peer/sender.ts`: `Sender.read(tower, read, workspace)`.
   - Uses `show()`'s name checks, state checks and registration-changed check.
-  - Makes one query per page, follows `next`, and validates each page with `validateReadPage`. A page
-    that does not fit refuses the whole read, naming the field.
-  - Joins pages: continued workspaces merge, and a restarted workspace replaces what was held.
-  - Records each page outbound with `query_what` and `answer_size`.
-  - After a first page, a refusal returns what it has with `complete: false` and the reason.
+  - Validates the page with `validateReadPage`. A page that does not fit refuses the whole read,
+    naming the field.
+  - Records the page outbound with `query_what` and `answer_size`.
   - Refusal words are `show()`'s, plus:
     - a missing capability names the command on the other Tower: `On buildbox: afx peer grant mbp
       --read`, or `afx peer coordinator allow` when this Tower holds the role per its own latest
@@ -721,40 +761,48 @@ An agent reads another of its owner's Towers with the same commands and shapes i
       older than remote reads. Upgrade Codev on buildbox.";
     - `busy` is "buildbox is too busy to answer this read now (busy); ask again in N seconds".
   - `owner@tower` is refused as stage 3. This Tower's own name reads locally.
-- `packages/codev/src/agent-farm/servers/peer-routes.ts`: `GET /api/peer/read` with `tower`
-  returns the joined read plus `remote: { tower, readAt, pages, complete }`, and on an incomplete
-  read the refusal's reason and message. A first-page refusal is `REMOTE_REFUSED`, as `show` is.
+- `packages/codev/src/agent-farm/servers/peer-routes.ts`: `GET /api/peer/read` with `tower` returns
+  the read plus `remote: { tower, readAt, pages, complete }`, and on an incomplete read the
+  refusal's reason and message. A first-page refusal is `REMOTE_REFUSED`, as `show` is.
 - `packages/types/src/api.ts`: `PeerReadResponse` (the read's object, `remote?`, `incomplete?`).
-- `packages/sdk/src/tower-client.ts`: `getPeerRead({ read, tower?, workspace? })`. The timeout allows
-  the listing plus ten relay calls, because the receiving Tower answers at most ten queries a minute
+- `packages/sdk/src/tower-client.ts`: `getPeerRead({ read, tower?, workspace? })`. The timeout
+  allows the listing plus ten relay calls: the receiving Tower answers at most ten queries a minute
   per peer, so a longer read ends incomplete by rate limit.
 - `packages/codev/src/agent-farm/commands/site.ts`, `packages/codev/src/agent-farm/cli.ts`:
-  - `afx site [--tower <tower>] [--workspace <name>] [--json]`, and the new subcommands `afx site
-    agents [...]` and `afx site decisions [...]` (commander 12: the parent keeps its action).
+  - `afx site [--tower <tower>] [--workspace <name>] [--json]`, and the new subcommands
+    `afx site agents [...]` and `afx site decisions [...]` (commander 12: the parent keeps its
+    action).
   - `renderSiteStatus` takes a view in which every field the read leaves out is optional, so local
     and remote use the same renderer, and fields that are not read are not printed.
   - New `renderSiteAgents` lists "Waiting at a gate" first. New `renderSiteDecisions`.
-  - A line names the Tower and when it was read, and each page's time when the pages differ by more
-    than a minute.
-  - `--json` prints the read object, plus `remote` when remote. The local `afx site --json` is
-    unchanged.
+  - A line names the Tower and when it was read.
+  - **JSON shapes, per the spec.**
+    - Bare local `afx site --json` is unchanged (today's `SiteStatus`).
+    - Local `afx site --workspace <name> [--json]` (without `--tower`) reads the **narrowed `site`
+      read**, in the remote shape, from `GET /api/peer/read`.
+    - `afx site agents` and `afx site decisions` always print their read shape, locally or remotely.
+      Locally `--workspace` narrows them.
+    - `--tower` adds `remote`.
   - Exits non-zero on any refusal or incomplete read.
 
 #### Deliverables
 
-- [ ] The asker, the route with `tower`, the SDK method, the three commands and their renderers.
+- [ ] The asker for one page, the route with `tower`, the SDK method, the three commands and their
+      renderers.
 - [ ] Tests (below).
 
 #### Acceptance Criteria
 
 - [ ] `afx site agents --json` and `afx site decisions --json` print the same object locally and,
       with `--tower`, remotely, apart from `remote`.
+- [ ] Local `afx site --workspace <name> --json` prints the narrowed `site` read in the remote
+      shape. Bare local `afx site --json` prints today's shape, unchanged.
 - [ ] `afx site --tower` uses the same renderer as `afx site`.
 - [ ] An answer with a listed field missing, of the wrong type, out of bounds, or holding an excluded
       code point is refused whole, naming the field and not its value. An unknown field is dropped
       from both outputs.
-- [ ] A page refused midway (the stand-in rate-limits the second page) prints the first page, says
-      the read is incomplete and why, and exits non-zero; `--json` has `remote.complete: false`.
+- [ ] A discovery answer is read exactly as before by `afx peer show` (the `addresses` branch is
+      unchanged).
 - [ ] An older receiver (a `what` it does not know) produces the "probably older" message and a
       non-zero exit. Offline, cloud unreachable, rate limited and switch off are refused, never held.
 - [ ] A capability refusal names the command for each case (Tower grant, coordinator).
@@ -765,24 +813,134 @@ An agent reads another of its owner's Towers with the same commands and shapes i
 #### Test Plan
 
 - Unit:
-  - `peer-sender.test.ts`: paging, joining, `restarted`, validation failures, every refusal's words,
-    against a fake cloud client;
-  - `peer-contract.test.ts`: the read envelope;
-  - a new `site-commands.test.ts`: renderer reuse (a spy on `renderSiteStatus`), JSON shapes, exit
-    codes, and commander parsing of `afx site`, `afx site --tower x` and `afx site agents`.
+  - `peer-sender.test.ts`: validation failures and every refusal's words, against a fake cloud
+    client;
+  - `peer-contract.test.ts`: the read envelope by `expect`, and discovery unchanged;
+  - a new `site-commands.test.ts`: renderer reuse (a spy on `renderSiteStatus`), the JSON shapes
+    (bare local, local `--workspace`, remote), exit codes, and commander parsing of `afx site`,
+    `afx site --tower x`, `afx site agents` and `afx site decisions --workspace w`.
 - E2e: `peer-reads.e2e.test.ts` (extended to the asking side):
   - real two-Tower reads through the CLI runner;
   - local equals remote for `agents` and `decisions`;
-  - forged answers from the stand-in (a field out of bounds, an excluded code point, an unknown field)
-    are refused or dropped;
-  - a midway rate limit gives an incomplete read;
+  - forged answers from the stand-in (a field out of bounds, an excluded code point, an unknown
+    field) are refused or dropped;
   - a receiver stub that refuses an unknown `what` gives the "probably older" message.
 
 ---
 
-### Phase 7: Docs, skills and role files in both trees, and the end-to-end walkthrough
+### Phase 7: Pages: authenticated cursors at the receiving Tower, following and joining at the asking Tower
 
-**Dependencies**: Phases 1 to 6.
+**Dependencies**: Phases 5 and 6.
+
+#### Objective
+
+Every read of any size arrives, as pages of whole entries under the 64 KiB cap, joined by the asker
+into one result equal to the local read. A cursor the receiving Tower did not make, or made too long
+ago, is refused `malformed`.
+
+#### Files to Create / Modify
+
+- `packages/codev/src/agent-farm/peer/reads.ts`:
+  - **Pages.** `pageRead(read, projection, { workspace, cursor })` puts as many whole entries in a
+    page as fit under 65 536 bytes. Workspaces are the entries. Within a workspace the inner entries
+    are its agents (`site`), its architects then builders (`agents`), or its items (`decisions`). A
+    workspace whose inner entries do not all fit is split and continues on the next page with
+    `continued: true`.
+
+    Putting the `site` read's agents inside their workspace as inner entries is this plan's reading
+    of "agents stay with their workspace" (confirmed in plan review). They never leave their
+    workspace, and a workspace with very many agents can still split, so every page makes progress.
+
+    The `site` read's machine-wide fields are on every page. Its per-workspace lists (`workspaces`,
+    `memory.byWorkspace`, each volume's `workspaces`) hold only that page's workspaces.
+  - **Cursor.** A cursor is a compact binary record, followed by a tag, then encoded as base64url.
+    - The record holds:
+      - a version byte and the read;
+      - an 8-byte hash of the `workspace` filter;
+      - the issue time, in seconds;
+      - the last workspace, as a 16-byte SHA-256 of its path plus the path's first 96 bytes;
+      - the last architect or builder, as a 16-byte hash of its name plus the name's first 48 bytes;
+      - for `decisions`, the item's position and the first 16 bytes of the file's SHA-256.
+
+      The longest record (a 1 024-byte path and 256-byte names) encodes to about 310 characters,
+      inside the 512 limit. A unit test builds it and checks the length.
+    - The tag is HMAC-SHA-256 over the record, cut to 16 bytes, keyed by `read_cursor_key` (phase
+      2's column). The key is 32 random bytes made on first use, with
+      `INSERT … ON CONFLICT DO NOTHING` and a read back, so two first uses agree. It is kept in
+      `global.db`, so a cursor still verifies after a restart.
+    - A cursor whose tag does not verify (forged), that does not parse, whose read or filter hash
+      differs from the query, or that was issued more than 10 minutes ago (stale) is refused
+      `malformed`. Ten minutes is far beyond any read the query limit lets finish.
+  - **Resume.** The next page continues after the named entry, in the order of that moment. The
+    entry is found by its hash.
+    - When the named workspace is gone, the page resumes at the first workspace whose path is not
+      less than the stored prefix, in byte order. Every workspace after the removed one has a
+      greater path, so **nothing unchanged is skipped**. The only effect is that workspaces sharing
+      the prefix and sent already may be sent again.
+    - A gone inner entry resumes the same way within its workspace, by its order key (`main` first,
+      then name; builder id).
+  - **Decisions version.** A decisions file whose SHA-256 differs from the cursor's restarts that
+    workspace's items from the first, marked `restarted: true`.
+  - **Joining**, used by the asker: `joinReadPages(read, pages)` applies four rules:
+    1. A workspace marked `continued` appends its inner entries to the one held.
+    2. A workspace marked `restarted` replaces the one held.
+    3. A workspace that arrives again with neither mark replaces the one held. This is the resume
+       case above, so a page that resends never doubles an entry.
+    4. Inner entries are keyed (architect name, builder id, agent id, item position), and a repeat
+       replaces the earlier one.
+- `packages/codev/src/agent-farm/peer/discovery.ts`, `peer/receiver.ts`: the read answer uses
+  `pageRead` with the payload's `page`. The `too-large` refusal of phase 5 is removed.
+- `packages/codev/src/agent-farm/peer/sender.ts`: `Sender.read` follows `next`, one query per
+  page, validating each page and recording each outbound. It joins pages with `joinReadPages`.
+  After a first page, a refusal returns what it has with `complete: false` and the reason.
+- `packages/codev/src/agent-farm/commands/site.ts`: the line naming the Tower adds each page's time
+  when the pages differ by more than a minute.
+
+#### Deliverables
+
+- [ ] Paging, signed cursors, resume without skipping, decisions restart, and the asker following
+      and joining pages.
+- [ ] Tests (below).
+
+#### Acceptance Criteria
+
+- [ ] For a Tower with enough workspaces to pass 65 536 bytes, for each read:
+  - no page exceeds the cap;
+  - the pages join to the local projection exactly;
+  - a split workspace is marked `continued`.
+- [ ] One workspace whose decisions alone pass the cap arrives in consecutive pages of whole items.
+      A file edited between pages restarts that workspace, marked `restarted`, and the joined result
+      is the new file's.
+- [ ] A forged cursor (a changed byte, a tag from another key), a stale one (over 10 minutes old by
+      the injected clock), and one for another read or filter are each refused `malformed`. A
+      cursor made before a restart of the receiving Tower is accepted after it.
+- [ ] The longest cursor encodes within 512 base64url characters.
+- [ ] A workspace removed between pages: the read continues, and no workspace present on both pages
+      is missing from the joined result. A resent workspace is not doubled.
+- [ ] A page refused midway (the stand-in rate-limits the second page) prints the first page, says
+      the read is incomplete and why, and exits non-zero; `--json` has `remote.complete: false`.
+- [ ] Build and unit tests pass, and the phase's e2e files pass.
+
+#### Test Plan
+
+- Unit:
+  - `peer-reads.test.ts` (extended): pages against synthetic large reports for each read; cursor
+    round-trip, forged, stale, filter mismatch, longest length, and the key surviving a reopened
+    database; resume after a removed long-path workspace sharing a prefix with another (nothing
+    skipped, the resend joined once); decisions restart; join rules;
+  - `peer-sender.test.ts`: following pages, joining, `restarted`, and a midway refusal, against a
+    fake cloud client.
+- E2e: `peer-reads.e2e.test.ts` (extended): enough registered workspaces on a scratch Tower to page
+  each read, and one workspace with a large decisions file edited between pages. The test asserts
+  every page's byte size ≤ 65 536, local equals joined remote, and that a midway rate limit gives an
+  incomplete read.
+- **Measurement**: the e2e logs the page count and each page's size and build time.
+
+---
+
+### Phase 8: Docs, skills and role files in both trees, and the end-to-end walkthrough
+
+**Dependencies**: Phases 1 to 7.
 
 #### Objective
 
@@ -849,26 +1007,26 @@ most 3 workers, in the background).
 
 | Spec success criterion | Decisive test (file) | Phase |
 |---|---|---|
-| Fresh machine, yes | walkthrough path 1 (`peer-coordinator-walkthrough.e2e.test.ts`) | 7 |
-| Fresh machine, no (no, Enter, end of input) | `coordinator-consent.test.ts`; walkthrough path 2 | 4, 7 |
+| Fresh machine, yes | walkthrough path 1 (`peer-coordinator-walkthrough.e2e.test.ts`) | 8 |
+| Fresh machine, no (no, Enter, end of input) | `coordinator-consent.test.ts`; walkthrough path 2 | 4, 8 |
 | Non-interactive | `coordinator-consent.test.ts`; `peer-connect.e2e.test.ts` | 4 |
-| Already connected, upgraded (reminder on all five surfaces; allow; deny) | `peer-connect.e2e.test.ts`; `peers-panel.test.ts` (Playwright); walkthrough path 3 | 4, 7 |
+| Already connected, upgraded (reminder on all five surfaces; allow; deny, incl. terminal confirmation) | `peer-connect.e2e.test.ts`; `peer-commands.test.ts`; `peers-panel.test.ts` (Playwright); walkthrough path 3 | 4, 8 |
 | The role, per request; role moves; log line | `peer-receiver.test.ts`; `peer-coordinator.e2e.test.ts` | 3 |
 | Bound to the registration; answer naming another registration refused | `peer-grants.test.ts`; `peer-routes-wiring.test.ts`; `peer-connect.e2e.test.ts` | 2, 4 |
 | Tower not running at connect | `coordinator-consent.test.ts`; `peer-connect.e2e.test.ts` | 4 |
-| Only a person silences the reminder | `peer-routes-wiring.test.ts` (deny with and without the flag) | 4 |
+| Only a person silences the reminder | `peer-routes-wiring.test.ts` (deny with and without the flag); `coordinator-consent.test.ts` (terminal deny) | 4 |
 | Capabilities (read vs mail vs read-decisions, refusal naming the command, recorded both sides) | `peer-grants.test.ts`; `peer-reads.test.ts`; `peer-sender.test.ts`; `peer-reads.e2e.test.ts` | 2, 5, 6 |
 | Never read (sentinels; exact key sets) | `peer-reads.test.ts` (every source field); `peer-reads.e2e.test.ts` (scratch-Tower sources) | 5 |
 | Strict asker | `peer-sender.test.ts`; `peer-reads.e2e.test.ts` (forged answers) | 6 |
-| Same shape (JSON; same renderer) | `site-commands.test.ts`; `peer-reads.e2e.test.ts` | 6 |
+| Same shape (JSON incl. local `--workspace`; same renderer) | `site-commands.test.ts`; `peer-reads.e2e.test.ts` | 6 |
 | Deadline (`busy`, never a 504) | `peer-receiver.test.ts`; `peer-reads.e2e.test.ts` (`AF_TEST_PEER_READ_DELAY_MS`) | 5 |
-| Pages (cap, join, split, decisions restart, midway refusal) | `peer-reads.test.ts`; `peer-reads.e2e.test.ts` | 5, 6 |
-| Limits and record | `peer-discovery.test.ts`; `peer-reads.e2e.test.ts`; `peer-commands.test.ts` (log lines) | 3, 5, 6 |
-| Revoke and off | `peer-routes-wiring.test.ts`; walkthrough path 4 | 2, 7 |
-| Mixed versions (each row of section 9) | `peer-contract.test.ts`; `peer-receiver.test.ts`; walkthrough path 5 | 1, 3, 7 |
+| Pages (cap, join, split, decisions restart, forged/stale cursor, midway refusal) | `peer-reads.test.ts`; `peer-sender.test.ts`; `peer-reads.e2e.test.ts` | 7 |
+| Limits and record | `peer-discovery.test.ts`; `peer-records.test.ts`; `peer-reads.e2e.test.ts`; `peer-commands.test.ts` (log lines) | 3, 5, 6 |
+| Revoke and off | `peer-routes-wiring.test.ts`; walkthrough path 4 | 2, 8 |
+| Mixed versions (each row of section 9) | `peer-contract.test.ts`; `peer-receiver.test.ts`; walkthrough path 5 | 1, 3, 8 |
 | Nothing else changes | every existing peer suite, unchanged; `peer-storage-migration.test.ts` | 2 onward |
 | Mailbox rules | `peer-coordinator.e2e.test.ts` (persist-first, delivered through the gate) | 3 |
-| Isolation and docs | core/sdk boundary tests; phase 7's doc tests and identity checks | all, 7 |
+| Isolation and docs | core/sdk boundary tests; phase 8's doc tests and identity checks | all, 8 |
 | Browser | `e2e/peers-panel.test.ts` via `playwright.peers.config.ts` | 4 |
 
 ## What is atomic, and what survives a restart
@@ -882,9 +1040,12 @@ most 3 workers, in the background).
 - **A deny or revoke** removes the grants and withdraws held mail in one transaction (today's
   pattern).
 - **A change of holder** writes the remembered holder and its change row in one transaction.
-- **What survives a restart.** Role grants, answers, the remembered holder, the change log, held
-  mail with its roles, and the record all live in `global.db`. Read cursors are stateless, so a page
-  asked after a restart resumes. The query limit stays in memory, as today.
+- **The cursor key** is made once, with `INSERT … ON CONFLICT DO NOTHING` and then read back, so two
+  first uses agree on one key.
+- **What survives a restart.** All of the following live in `global.db`: role grants, answers, the
+  remembered holder, the change log, held mail with its roles, the record, and the cursor key.
+  Cursors carry everything else, so a page asked after a restart still verifies and resumes. The
+  query limit stays in memory, as today.
 
 ## Risks and Mitigation
 
@@ -893,17 +1054,55 @@ most 3 workers, in the background).
 | Review changes the vectors after the hash went to the architect | Medium | Medium | Send the new hash with what changed. The vectors are generated independently and cross-checked before the first push |
 | Main lands another migration numbered v25 before merge | Medium | Low | Merge main before the PR. The migration is gated on column presence, so renumbering is safe. The migration test covers v24 → latest |
 | #2126 (the rename) merges mid-project | High | Low | Merge main and apply its map to this branch's additions, as the architect directs. The wire value is renamed only if that happens before this PR |
-| Rebuilding `peer_grants` loses or changes a grant | Low | High | `rebuildTable` copies every row by column name in one transaction. The migration test compares every grant's meaning before and after on a populated v24 database |
+| Rebuilding `peer_grants` loses or changes a grant | Low | High | `rebuildTable` copies every shared column in one transaction, and the new columns take DDL defaults that give today's meaning. The migration test compares every grant's meaning before and after on a populated v24 database |
 | A large read misses the 4-second deadline on a loaded machine | Medium | Low | `busy` with `retryAfterSec`. The local reads are already cached (decisions by mtime, harnesses in the background). The e2e measures the build time |
-| The long-path cursor fallback skips a workspace changed between pages | Very low | Low | Only a removed workspace whose path shares a 160-byte prefix with another can cause it. Documented; the spec already allows changes between pages |
-| `site`-read agents treated as inner entries reads the spec differently than intended | Low | Low | Flagged for reviewers in phase 5. Every page still makes progress |
+| A workspace removed between pages makes the resume point ambiguous | Low | Low | Resume at the stored prefix, so nothing unchanged is skipped. What is resent is replaced by the asker's join, never doubled. Unit test with two workspaces sharing a prefix |
+| A cursor is forged or replayed to read past a bound | Low | Medium | HMAC tag under a key kept in `global.db`, a 10-minute age, and the read and filter bound into the record. A cursor only says where to resume: the grant check runs on every page |
+| `towerRegister`'s https rewrite widened to loopback | Low | Low | Only loopback hosts, by the contract's existing `isSecureCloudTransport` rule. A non-loopback `http://` URL is still rewritten. Unit-tested, and named in the PR |
+| `busy` is both a held reason and a read refusal | Low | Low | Readers choose the reason list by outcome. A test shows that `afx peer log` and the sender word the two differently |
 | TTY detection differs on Windows | Medium | Medium | Injected `isInteractive` in tests; the on-demand Windows workflow dispatched on the PR |
-| An agent passes `--allow-coordinator` or answers the question | Low | High | The option needs the human flag; the question is asked only at a terminal; skills and role files forbid it (phase 7). The same convention as `afx peer grant` |
+| An agent passes `--allow-coordinator` or answers the question | Low | High | The option needs the human flag; the question is asked only at a terminal; skills and role files forbid it (phase 8). The same convention as `afx peer grant` |
 | Paged reads exhaust the query limit for an overseeing agent | Low | Low | Realistic machines fit one page. A midway rate limit is reported as incomplete, never silently truncated |
 
 ## Documentation Updates
 
-Phase 7: the afx skill (four copies), the role files and command reference in `codev/` and
+Phase 8: the afx skill (four copies), the role files and command reference in `codev/` and
 `codev-skeleton/`, the cross-Tower lines of CLAUDE.md/AGENTS.md and their templates, and
 `codev/resources/arch.md`. Hot-tier changes (`arch-critical.md`, `lessons-critical.md`) are decided
 at review, per Spec 987's routing.
+
+## Plan review, iteration 1
+
+- **codex (REQUEST_CHANGES):**
+  - **Forged cursors need integrity.** Adopted: HMAC tag, persistent key, 10-minute age (phase 7).
+  - **The prefix fallback could skip an unchanged workspace.** Adopted: resume at the prefix and
+    resend rather than skip, with the asker's join replacing a resent workspace.
+  - **Terminal confirmation for `deny`.** Adopted (phase 4).
+  - **Counted rate-limited rows lose the read fields.** Adopted: the aggregate key carries
+    `query_what` and `admitted_by` (phase 3).
+  - **The listing-call count was contradictory.** Clarified: one call from the CLI and one from the
+    running Tower after `auth_ok`, two in all (phase 4).
+  - **The e2e command's working directory.** Stated (conventions).
+- **claude (COMMENT):**
+  - **`rebuildTable` cannot set the new values.** Adopted: DDL defaults in the shared text (phase 2).
+  - **The http→https rewrite blocks the stand-in.** Adopted: the loopback exemption, as an adjacent
+    fix (phase 4).
+  - **Terminal `deny`.** Adopted.
+  - **The local `--workspace` read shape.** Adopted (phase 6).
+  - **Split phase 5.** Adopted: phases 5, 6 and 7 now.
+  - **`settlesWithin` is private and would create an import cycle.** Adopted: it moves to
+    `peer/deadline.ts`.
+  - **Read-envelope typing.** Adopted: `readAnswerBody` branches on `expect`, and `PeerReadPage` is
+    kept apart from `PeerAnswer`.
+  - **Hand-maintained arrays.** Adopted (conventions; `PEER_GRANT_SCOPES`,
+    `RECEIVER_REFUSAL_REASONS`).
+  - **`every-architect` wording.** Adopted, stated literally.
+  - **`busy` has two meanings.** Adopted: an acceptance line.
+  - **Inert intermediate states.** Adopted (conventions).
+  - **`encodeDiscoveryAnswer` baseline.** Noted (phase 5).
+  - **Cut the long-path cursor.** Declined. The spec lists every workspace path up to 1 024 bytes,
+    and a cursor holding a whole path cannot fit 512 characters, so leaving such workspaces unlisted
+    would break the spec. The scheme is now simpler: every cursor holds a hash and a prefix, with no
+    split between short and long paths.
+  - **Fold the change log into `peer_records`.** Declined, as the reviewer leaned: the log
+    interleave is cleaner, and it keeps clear of the counted rows' key index.
