@@ -1,7 +1,7 @@
 id: '2155'
 title: ship-the-decisions-and-work-vi
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-09T19:02:26.938Z'
-updated_at: '2026-12-09T20:55:04.478Z'
+updated_at: '2026-12-09T20:55:10.162Z'
 pr_history:
   - phase: pr
     pr_number: 2159
