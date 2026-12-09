@@ -353,7 +353,8 @@ export interface StandInHandshake {
   peer: 'absent' | 'malformed' | PeerHandshake;
 }
 
-export type StandInRoute = 'relay' | 'listing' | 'state';
+/** `redeem` (Spec 2125): `afx tower connect` redeeming a registration token for a Tower's key. */
+export type StandInRoute = 'relay' | 'listing' | 'state' | 'redeem';
 
 /** Who produced an answer: C in its answer shape, R (a 200 passed through), or nobody's body. */
 export type StandInAnswerSource = 'cloud' | 'receiver' | 'bodyless';
@@ -575,6 +576,8 @@ export class StandInRelay {
   private sessionSeq = 0;
   private callSeq = 0;
   private nextTowerNumber = 1;
+  /** Registration tokens not yet redeemed (Spec 2125): a new Tower on an account, or a reauth of one. */
+  private registrationTokens = new Map<string, { account: StandInAccount; reauthTowerId: string | null }>();
 
   /** Every HTTP call, oldest first. */
   readonly calls: StandInCall[] = [];
@@ -710,6 +713,20 @@ export class StandInRelay {
     if (!this.designation) return undefined;
     const tower = this.tower(towerId);
     return this.coordinators.get(tower.account.ownerId) === towerId ? [COORDINATOR] : [];
+  }
+
+  /**
+   * A registration token, as the cloud's sign-in gives one (Spec 2125 tests): redeemed once at
+   * `POST /api/towers/register/redeem`. For a new Tower on `account`; with `reauthTowerId`, a
+   * reauth of that Tower, which keeps its id and gets a new key (`afx tower connect --reauth`).
+   */
+  issueRegistrationToken(account: StandInAccount, reauthTowerId: string | null = null): string {
+    if (reauthTowerId !== null && this.tower(reauthTowerId).account.ownerId !== account.ownerId) {
+      throw new Error(`stand-in: ${reauthTowerId} is not on that account`);
+    }
+    const token = `rt_${randomBytes(12).toString('base64url')}`;
+    this.registrationTokens.set(token, { account, reauthTowerId });
+    return token;
   }
 
   /** Replace a Tower's key. C closes its session, and with it the secret [r5]. */
@@ -997,7 +1014,9 @@ export class StandInRelay {
           ? 'listing'
           : method === 'PUT' && path === '/api/peer/state'
             ? 'state'
-            : 'other';
+            : method === 'POST' && path === '/api/towers/register/redeem'
+              ? 'redeem'
+              : 'other';
     const call: StandInCall = {
       seq: ++this.callSeq,
       at: this.now(),
@@ -1015,6 +1034,11 @@ export class StandInRelay {
     this.calls.push(call);
 
     try {
+      // Every cloud registers Towers, whatever its peer routes.
+      if (route === 'redeem') {
+        await this.handleRedeem(req, res, call);
+        return;
+      }
       // An old cloud has no peer routes; a cloud with `relay: null` answers its listing only.
       if (route === 'other' || this.mode === 'absent' || (this.mode === 'null' && route !== 'listing')) {
         req.resume();
@@ -1403,6 +1427,43 @@ export class StandInRelay {
   // -------------------------------------------------------------------------
   // Section 2: the switch-state report
   // -------------------------------------------------------------------------
+
+  /**
+   * `POST /api/towers/register/redeem` (Spec 2125 tests): a token from {@link issueRegistrationToken}
+   * for a Tower id, key, slug and name. A new Tower takes the name asked for, or `<name>-2` when it
+   * is taken; a reauth keeps the Tower's id and slug and gets a new key. An unknown token is `401`.
+   */
+  private async handleRedeem(req: http.IncomingMessage, res: http.ServerResponse, call: StandInCall): Promise<void> {
+    const body = (await this.readBody(req, 64 * 1024)) ?? Buffer.alloc(0);
+    let request: { token?: unknown; name?: unknown };
+    try {
+      request = JSON.parse(body.toString('utf8')) as { token?: unknown; name?: unknown };
+    } catch {
+      request = {};
+    }
+    const issued = typeof request.token === 'string' ? this.registrationTokens.get(request.token) : undefined;
+    if (issued === undefined || typeof request.token !== 'string') {
+      call.status = 401;
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'invalid or used registration token' }));
+      return;
+    }
+    this.registrationTokens.delete(request.token);
+    let tower: StandInTower;
+    if (issued.reauthTowerId !== null) {
+      tower = this.tower(issued.reauthTowerId);
+      this.rotateKey(tower.towerId);
+    } else {
+      const asked = typeof request.name === 'string' && /^[a-z0-9-]{1,40}$/.test(request.name) ? request.name : 'tower';
+      const taken = (slug: string) => [...this.towers.values()].some((t) => t.account.ownerId === issued.account.ownerId && t.slug === slug);
+      tower = this.addTower({ account: issued.account, slug: taken(asked) ? `${asked}-2` : asked });
+    }
+    call.towerId = tower.towerId;
+    call.status = 200;
+    const json = JSON.stringify({ towerId: tower.towerId, apiKey: tower.apiKey, slug: tower.slug, name: tower.name });
+    res.writeHead(200, { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(json)) });
+    res.end(json);
+  }
 
   private async handleState(req: http.IncomingMessage, res: http.ServerResponse, call: StandInCall): Promise<void> {
     const caller = this.authenticate(req, res, call);

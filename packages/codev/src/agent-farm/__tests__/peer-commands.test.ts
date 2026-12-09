@@ -17,6 +17,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import http from 'node:http';
+import { PassThrough } from 'node:stream';
 import type { AddressInfo } from 'node:net';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -28,7 +29,22 @@ import type { PeerCloudRelay, PeerListingTower, PeerListProblem, PeerQueuePause,
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as store from '../peer/store.js';
 import { createPeerRouteHandler, type PeerRouteDeps } from '../servers/peer-routes.js';
-import { peerGrant, peerGrants, peerLimits, peerList, peerLog, peerOff, peerOn, peerRevoke, subjectFromWords, type PeerDeps } from '../commands/peer.js';
+import {
+  peerCoordinator,
+  peerCoordinatorAllow,
+  peerCoordinatorDeny,
+  peerGrant,
+  peerGrants,
+  peerLimits,
+  peerList,
+  peerLog,
+  peerOff,
+  peerOn,
+  peerRevoke,
+  subjectFromWords,
+  type PeerDeps,
+} from '../commands/peer.js';
+import { questionLines, type ConsentIO } from '../commands/coordinator-consent.js';
 import * as mailbox from '../db/mailbox.js';
 import * as receiver from '../peer/receiver.js';
 import { observeCoordinator } from '../peer/coordinator.js';
@@ -1351,7 +1367,7 @@ describe('GET /api/peer/outbox and GET /api/peer/status', () => {
   it('answers the status from what this Tower knows: the switch, its name, the tunnel and the cached list', async () => {
     const before = harness.cloud.refreshes;
     const status = (await harness.raw('GET', '/api/peer/status')).body as unknown as PeerStatusResponse;
-    expect(status).toEqual({ remoteMessaging: 'off', towerName: 'ana-s-mbp', tunnel: 'up', peers: { listed: 2, online: 2, listedAt: T0 } });
+    expect(status).toEqual({ remoteMessaging: 'off', towerName: 'ana-s-mbp', tunnel: 'up', peers: { listed: 2, online: 2, listedAt: T0 }, coordinatorReminder: null });
     expect(harness.cloud.refreshes).toBe(before);
     await run((d) => peerOn(HUMAN, d));
     harness.cloud.tunnelUp = false;
@@ -1398,5 +1414,354 @@ describe('afx tower status: remote messaging', () => {
       'Remote messaging: on',
       'Peers: 2 of 2 peers online',
     ]);
+  });
+});
+
+// ===========================================================================
+// Spec 2125, phase 4: afx peer coordinator [allow | deny], the reminder, and the answer route
+// ===========================================================================
+
+/** The registration the harness holds, as an answer names it. */
+const ANSWERED_UNDER = { serverUrl: 'https://cloud.example', towerId: '01JSELF0000000000000000AAA' };
+
+/** A terminal with `typed` waiting at it (`null`: end of input), or no terminal at all. */
+function terminal(typed: string | null): ConsentIO {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  output.resume();
+  if (typed === null) input.end();
+  else input.write(typed);
+  return { input, output, isInteractive: () => true };
+}
+function offTerminal(): ConsentIO {
+  return { input: new PassThrough(), output: new PassThrough(), isInteractive: () => false };
+}
+
+/** The role's grants, as rows a test reads at a glance. */
+function roleGrantRows(): Array<[string, string | null, string | null, string | null]> {
+  return store.listGrants(harness.db, { towerId: null, coordinator: true }).map((g) => [g.capability, g.scope, g.mode, g.registration]);
+}
+
+const BUNDLE_ROWS = [
+  ['mail', 'every-architect', 'deliver', FETCHED_FOR],
+  ['read', null, null, FETCHED_FOR],
+  ['read-decisions', null, null, FETCHED_FOR],
+];
+
+const REMINDER_LINES = [
+  "The account's coordinator (mbp) may not message or read this Tower.",
+  'A person at this machine allows it with: afx peer coordinator allow',
+];
+
+describe("afx peer coordinator: who the account's coordinator is, and what it may do here (Spec 2125)", () => {
+  it('a named coordinator nobody has answered for: what it may do, and the reminder', async () => {
+    listCoordinator(MBP);
+    expect((await run((d) => peerCoordinator({}, d))).printed).toEqual([
+      "The account's coordinator: mbp (from this Tower's peer list at 2026-11-01T12:00:00.001Z).",
+      "The account's coordinator (now mbp) may not message or read this Tower.",
+      "No person has answered for the account's coordinator under this registration.",
+      ...REMINDER_LINES,
+    ]);
+  });
+
+  it('this Tower as the coordinator, no coordinator, a cloud that does not say, and not connected', async () => {
+    listCoordinator('self');
+    expect((await run((d) => peerCoordinator({}, d))).printed).toEqual([
+      "This Tower is your account's coordinator.",
+      "No person has answered for the account's coordinator under this registration.",
+    ]);
+    listCoordinator(null);
+    expect((await run((d) => peerCoordinator({}, d))).printed[0]).toBe(
+      "Your account has no coordinator (from this Tower's peer list at 2026-11-01T12:00:00.001Z).",
+    );
+    // The harness's first listing carries no roles at all: a cloud from before coordinators.
+    store.writeListing(harness.db, { relay: { protocols: [1] }, limits: LIMITS, towers: [tower(MBP, 'mbp')], fetchedFor: FETCHED_FOR }, T0 + 3);
+    expect((await run((d) => peerCoordinator({}, d))).printed[0]).toBe(
+      "Codev Cloud does not say whether your account has a coordinator (from this Tower's peer list at 2026-11-01T12:00:00.003Z): it is older than coordinators.",
+    );
+    harness.cloud.registration = null;
+    expect((await run((d) => peerCoordinator({}, d))).printed).toEqual([
+      "This Tower is not connected to Codev Cloud, so no grant to the account's coordinator applies here. Connect it with: afx tower connect",
+    ]);
+  });
+
+  it('the reminder in afx tower status, GET /api/peer/status and afx peer list, and the coordinator row', async () => {
+    listCoordinator(MBP);
+    expect((await harness.raw('GET', '/api/peer/status')).body.coordinatorReminder).toBe(REMINDER_LINES.join('\n'));
+    const towers = (await harness.raw('GET', '/api/peer/towers')).body as { towers: Array<Record<string, unknown>>; coordinatorReminder: string };
+    expect(towers.coordinatorReminder).toBe(REMINDER_LINES.join('\n'));
+    expect(towers.towers.map((t) => [t.name, t.coordinator, t.asCoordinator])).toEqual([
+      ['devvm', false, null],
+      ['mbp', true, 'may not message or read this Tower'],
+    ]);
+
+    const listed = await run((d) => peerList({}, d));
+    expect(listed.printed).toEqual(expect.arrayContaining(["  * the account's coordinator: may not message or read this Tower"]));
+    expect(listed.printed.filter((l) => l.startsWith('[warn]'))).toEqual(REMINDER_LINES.map((l) => `[warn] ${l}`));
+
+    const warned: string[] = [];
+    vi.spyOn(logger, 'header').mockImplementation(() => {});
+    vi.spyOn(logger, 'kv').mockImplementation(() => {});
+    vi.spyOn(logger, 'blank').mockImplementation(() => {});
+    vi.spyOn(logger, 'warn').mockImplementation((m: string) => void warned.push(m));
+    try {
+      await renderTowerRemoteMessaging(harness.client);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(warned).toEqual(REMINDER_LINES);
+  });
+
+  it('no reminder while this Tower is not connected, or the listing names no other coordinator', async () => {
+    for (const coordinator of [null, 'self'] as const) {
+      listCoordinator(coordinator);
+      expect((await harness.raw('GET', '/api/peer/status')).body.coordinatorReminder, String(coordinator)).toBeNull();
+    }
+    listCoordinator(MBP);
+    harness.cloud.registration = null;
+    expect((await harness.raw('GET', '/api/peer/status')).body.coordinatorReminder).toBeNull();
+  });
+});
+
+describe('afx peer coordinator allow (Spec 2125)', () => {
+  it('off a terminal without the flag: refused before Tower is asked, and nothing changes', async () => {
+    listCoordinator(MBP);
+    harness.deps.io = offTerminal();
+    const refused = await run((d) => peerCoordinatorAllow({}, d));
+    expect(refused.error).toBe(
+      "Allowing the account's coordinator is a human's decision. At a terminal a person runs: afx peer coordinator allow. " +
+        'Elsewhere a human runs: afx peer coordinator allow --a-human-explicitly-approved-this',
+    );
+    expect(roleGrantRows()).toEqual([]);
+    expect(store.readRemoteMessaging(harness.db).state).toBe('off');
+  });
+
+  it('with the flag: the question printed, the bundle bound to this registration, the switch on and reported, the answer recorded', async () => {
+    listCoordinator(MBP);
+    harness.deps.io = offTerminal();
+    const allowed = await run((d) => peerCoordinatorAllow(HUMAN, d));
+    expect(allowed.error).toBeNull();
+    expect(allowed.printed).toEqual([
+      ...questionLines('mbp'),
+      "[ok] Remote messaging is on. The account's coordinator (now mbp) may message every architect here and read this Tower.",
+    ]);
+    expect(roleGrantRows()).toEqual(BUNDLE_ROWS);
+    expect(store.readRemoteMessaging(harness.db).state).toBe('on');
+    expect(harness.cloud.reported).toEqual(['on']);
+    expect(harness.cloud.wakes).toBe(1);
+    expect(store.readCoordinatorAnswer(harness.db)).toEqual({ answer: 'allow', answeredAt: harness.clock.now, registration: FETCHED_FOR });
+    expect(harness.logged).toContain("INFO Peer: a person allowed the account's coordinator");
+    expect((await harness.raw('GET', '/api/peer/status')).body.coordinatorReminder).toBeNull();
+
+    // Asked again: nothing to add, and no request made.
+    const again = await run((d) => peerCoordinatorAllow(HUMAN, d));
+    expect(again.printed).toEqual(["[ok] The account's coordinator (now mbp) may message every architect here and read this Tower. Nothing to add."]);
+    expect(harness.cloud.reported).toEqual(['on']);
+  });
+
+  it('at a terminal: y allows; Enter, no and end of input change nothing, and say how a no is recorded', async () => {
+    for (const typed of ['\n', 'no\n', null]) {
+      listCoordinator(MBP);
+      harness.deps.io = terminal(typed);
+      const declined = await run((d) => peerCoordinatorAllow({}, d));
+      expect(declined.printed.slice(0, questionLines('mbp').length), JSON.stringify(typed)).toEqual(questionLines('mbp'));
+      expect(declined.printed.at(-1)).toBe('[info] Nothing was changed. A person who means no records it with: afx peer coordinator deny');
+      expect(roleGrantRows()).toEqual([]);
+      expect(store.readCoordinatorAnswer(harness.db)).toBeNull();
+    }
+    harness.deps.io = terminal('y\n');
+    expect((await run((d) => peerCoordinatorAllow({}, d))).error).toBeNull();
+    expect(roleGrantRows()).toEqual(BUNDLE_ROWS);
+  });
+
+  it('adds only what is missing, says what was already here, and leaves other role grants as they are', async () => {
+    listCoordinator(MBP);
+    await run((d) => peerGrant({ ...ROLE, read: true, ...HUMAN }, d));
+    await run((d) => peerGrant({ ...ROLE, addresses: ['codev:architect:local'], hold: true, ...HUMAN }, d));
+    harness.deps.io = offTerminal();
+    const allowed = await run((d) => peerCoordinatorAllow(HUMAN, d));
+    expect(allowed.printed[0]).toBe(
+      "[info] The account's coordinator (now mbp) may message codev:architect:local (held for release) and read this Tower; may not read decisions.",
+    );
+    expect(roleGrantRows()).toEqual(
+      expect.arrayContaining([...BUNDLE_ROWS, ['mail', 'architect', 'hold', FETCHED_FOR]]),
+    );
+    expect(roleGrantRows()).toHaveLength(4);
+  });
+
+  it('turns the switch on when the bundle is whole but the switch is off', async () => {
+    listCoordinator(MBP);
+    await run((d) => peerGrant({ ...ROLE, architects: true, read: true, readDecisions: true, ...HUMAN }, d));
+    expect(store.readRemoteMessaging(harness.db).state).toBe('off');
+    harness.deps.io = offTerminal();
+    expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).printed.at(-1)).toBe(
+      "[ok] Remote messaging is on. The account's coordinator (now mbp) may message every architect here and read this Tower.",
+    );
+    expect(store.readRemoteMessaging(harness.db).state).toBe('on');
+  });
+
+  it('refuses when the listing names no other coordinator, after fetching it once more', async () => {
+    harness.deps.io = offTerminal();
+    listCoordinator(null);
+    expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).error).toBe(
+      "Your account has no coordinator (from this Tower's peer list at 2026-11-01T12:00:00.001Z): nothing was granted.",
+    );
+    expect(harness.cloud.refreshes).toBeGreaterThanOrEqual(1);
+    listCoordinator('self');
+    expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).error).toBe(
+      "This Tower is your account's coordinator: there is no other coordinator to allow.",
+    );
+    // Given since the cached listing: found on the fetch, and allowed.
+    listCoordinator(null);
+    harness.cloud.refreshProblem = null;
+    harness.cloud.onRefresh = () => listCoordinator(MBP, T0 + 2);
+    expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).error).toBeNull();
+    expect(roleGrantRows()).toEqual(BUNDLE_ROWS);
+    expect(roleGrantRows()).toHaveLength(3);
+    expect(store.listGrants(harness.db, { towerId: MBP, coordinator: false })).toEqual([]);
+  });
+});
+
+describe('afx peer coordinator deny (Spec 2125)', () => {
+  async function allowFirst(): Promise<void> {
+    listCoordinator(MBP);
+    harness.deps.io = offTerminal();
+    await run((d) => peerCoordinatorAllow(HUMAN, d));
+    expect(roleGrantRows()).toHaveLength(3);
+  }
+
+  it('at a terminal, confirmed: every grant of the role removed, and the no recorded', async () => {
+    await allowFirst();
+    harness.deps.io = terminal('y\n');
+    expect((await run((d) => peerCoordinatorDeny({}, d))).printed).toEqual([
+      "[ok] Nothing is granted to the account's coordinator, and your no is recorded. Its 3 grants here were removed.",
+    ]);
+    expect(roleGrantRows()).toEqual([]);
+    expect(store.readCoordinatorAnswer(harness.db)).toMatchObject({ answer: 'deny', registration: FETCHED_FOR });
+    // A no leaves the switch as it was: other Towers' grants may need it.
+    expect(store.readRemoteMessaging(harness.db).state).toBe('on');
+    expect((await harness.raw('GET', '/api/peer/status')).body.coordinatorReminder).toBeNull();
+  });
+
+  it('at a terminal, Enter or end of input: nothing changes', async () => {
+    await allowFirst();
+    for (const typed of ['\n', null]) {
+      harness.deps.io = terminal(typed);
+      expect((await run((d) => peerCoordinatorDeny({}, d))).printed).toEqual(['[info] Nothing was changed.']);
+      expect(roleGrantRows()).toHaveLength(3);
+    }
+  });
+
+  it('off a terminal without the flag: access removed, no answer recorded, so the reminder stays', async () => {
+    await allowFirst();
+    harness.deps.io = offTerminal();
+    expect((await run((d) => peerCoordinatorDeny({}, d))).printed).toEqual([
+      "[ok] The account's coordinator may not message or read this Tower. Its 3 grants here were removed.",
+      '[info] No answer was recorded, so the reminder stays until a person answers: at a terminal, afx peer coordinator deny; elsewhere, afx peer coordinator deny --a-human-explicitly-approved-this',
+    ]);
+    expect(roleGrantRows()).toEqual([]);
+    // The yes recorded before stands, so the reminder does not show; a fresh registration would show it.
+    expect(store.readCoordinatorAnswer(harness.db)?.answer).toBe('allow');
+  });
+
+  it('off a terminal with the flag: removed and recorded', async () => {
+    await allowFirst();
+    harness.deps.io = offTerminal();
+    expect((await run((d) => peerCoordinatorDeny(HUMAN, d))).printed[0]).toBe(
+      "[ok] Nothing is granted to the account's coordinator, and your no is recorded. Its 3 grants here were removed.",
+    );
+    expect(store.readCoordinatorAnswer(harness.db)?.answer).toBe('deny');
+  });
+
+  it('removes role grants made under any registration', async () => {
+    listCoordinator(MBP);
+    await run((d) => peerGrant({ ...ROLE, read: true, ...HUMAN }, d));
+    harness.cloud.registration = REGISTERED_AGAIN;
+    harness.deps.io = offTerminal();
+    expect((await run((d) => peerCoordinatorDeny(HUMAN, d))).printed[0]).toBe(
+      "[ok] Nothing is granted to the account's coordinator, and your no is recorded. Its one grant here was removed.",
+    );
+    expect(roleGrantRows()).toEqual([]);
+    expect(store.readCoordinatorAnswer(harness.db)).toMatchObject({ answer: 'deny', registration: REGISTERED_AGAIN });
+  });
+});
+
+describe('POST /api/peer/coordinator (Spec 2125)', () => {
+  const tunnel = { 'x-codev-tunnel-proxy': '1' };
+
+  it('refuses either answer through the tunnel, a yes without the approval, and a malformed request', async () => {
+    listCoordinator(MBP);
+    for (const answer of ['allow', 'deny']) {
+      expect(await harness.raw('POST', '/api/peer/coordinator', { answer, registration: ANSWERED_UNDER, humanApproved: true }, tunnel)).toMatchObject({
+        status: 403,
+        body: { error: 'NOT_OVER_TUNNEL' },
+      });
+    }
+    for (const body of [{ answer: 'allow', registration: ANSWERED_UNDER }, { answer: 'allow', registration: ANSWERED_UNDER, humanApproved: false }]) {
+      expect(await harness.raw('POST', '/api/peer/coordinator', body)).toMatchObject({ status: 403, body: { error: 'HUMAN_APPROVAL_REQUIRED' } });
+    }
+    for (const body of [
+      { answer: 'maybe', registration: ANSWERED_UNDER },
+      { answer: 'deny' },
+      { answer: 'deny', registration: { serverUrl: 'https://cloud.example', towerId: 'two words' } },
+      { answer: 'deny', registration: 'https://cloud.example 01JSELF0000000000000000AAA' },
+    ]) {
+      expect((await harness.raw('POST', '/api/peer/coordinator', body)).body.error, JSON.stringify(body)).toBe('INVALID_PARAMS');
+    }
+    expect(roleGrantRows()).toEqual([]);
+    expect(store.readCoordinatorAnswer(harness.db)).toBeNull();
+    expect(store.readRemoteMessaging(harness.db).state).toBe('off');
+  });
+
+  it('refuses an answer given under a registration this Tower does not hold, or with none held', async () => {
+    listCoordinator(MBP);
+    const other = { serverUrl: 'https://cloud.example', towerId: '01JSELFAGAIN000000000000AA' };
+    for (const answer of ['allow', 'deny']) {
+      expect(await harness.raw('POST', '/api/peer/coordinator', { answer, registration: other, humanApproved: true })).toMatchObject({
+        status: 409,
+        body: { error: 'REGISTRATION_CHANGED' },
+      });
+    }
+    harness.cloud.registration = null;
+    expect(await harness.raw('POST', '/api/peer/coordinator', { answer: 'deny', registration: ANSWERED_UNDER, humanApproved: true })).toMatchObject({
+      status: 409,
+      body: { error: 'NOT_CONNECTED' },
+    });
+    expect(store.readCoordinatorAnswer(harness.db)).toBeNull();
+  });
+
+  it('a yes is one transaction: a failure part way leaves no part of the bundle, the switch off, and no answer', async () => {
+    listCoordinator(MBP);
+    harness.db.exec(`
+      CREATE TRIGGER fail_read_decisions BEFORE INSERT ON peer_grants
+      WHEN NEW.capability = 'read-decisions'
+      BEGIN SELECT RAISE(ABORT, 'injected failure'); END;
+    `);
+    const failed = await harness.raw('POST', '/api/peer/coordinator', { answer: 'allow', registration: ANSWERED_UNDER, humanApproved: true });
+    expect(failed.status).toBe(500);
+    expect(roleGrantRows()).toEqual([]);
+    expect(store.readRemoteMessaging(harness.db).state).toBe('off');
+    expect(store.readCoordinatorAnswer(harness.db)).toBeNull();
+    expect(harness.cloud.reported).toEqual([]);
+    expect(harness.cloud.wakes).toBe(0);
+  });
+
+  it('the answer names what changed, and the coordinator as it is after', async () => {
+    listCoordinator(MBP);
+    const allowed = await harness.raw('POST', '/api/peer/coordinator', { answer: 'allow', registration: ANSWERED_UNDER, humanApproved: true });
+    expect(allowed.status).toBe(200);
+    expect(allowed.body).toMatchObject({
+      answer: 'allow',
+      recorded: true,
+      removed: [],
+      switchChanged: true,
+      releasedWaiting: 0,
+      coordinator: { bundleWhole: true, reminder: null, remoteMessaging: 'on', registration: ANSWERED_UNDER },
+    });
+    expect((allowed.body.changes as unknown[]).length).toBe(3);
+    const denied = await harness.raw('POST', '/api/peer/coordinator', { answer: 'deny', registration: ANSWERED_UNDER });
+    expect(denied.body).toMatchObject({ answer: 'deny', recorded: false, switchChanged: false, coordinator: { bundleWhole: false } });
+    expect((denied.body.removed as unknown[]).length).toBe(3);
+    expect(harness.logged).toContain("INFO Peer: the account's coordinator's 3 grant(s) removed; no answer recorded");
   });
 });

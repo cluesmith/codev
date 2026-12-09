@@ -1195,6 +1195,35 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       ),
     );
 
+  // Spec 2125: the account's coordinator on this Tower
+  const coordinatorCmd = peerCmd
+    .command('coordinator')
+    .description("The account's coordinator: who it is, what it may do here, and whether a person has answered")
+    .option('-p, --port <port>', TOWER_PORT_HELP)
+    .action((options) => runPeer((peer) => peer.peerCoordinator({ port: portOf(options) })));
+
+  coordinatorCmd
+    .command('allow')
+    .description("Allow your account's coordinator to message every architect here and read this Tower (human only)")
+    .option('--a-human-explicitly-approved-this', "A human is allowing the account's coordinator (needed off a terminal)")
+    .option('-p, --port <port>', TOWER_PORT_HELP)
+    .action((options) =>
+      runPeer((peer) =>
+        peer.peerCoordinatorAllow({ humanApproved: options.aHumanExplicitlyApprovedThis === true, port: portOf(options) }),
+      ),
+    );
+
+  coordinatorCmd
+    .command('deny')
+    .description("Remove every permission of your account's coordinator here; a person's no is also recorded")
+    .option('--a-human-explicitly-approved-this', 'A human is saying no (needed off a terminal to record it)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
+    .action((options) =>
+      runPeer((peer) =>
+        peer.peerCoordinatorDeny({ humanApproved: options.aHumanExplicitlyApprovedThis === true, port: portOf(options) }),
+      ),
+    );
+
   // Inbox commands (Spec 1313) — list/dismiss held (undelivered) mailbox messages
   const inboxCmd = program
     .command('inbox')
@@ -1493,17 +1522,21 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   // Connect/disconnect handlers (shared with hidden backward-compat aliases)
   const connectAction = async (options: {
     reauth?: boolean; claim?: boolean; headless?: boolean; name?: string; service?: string; port?: string;
+    allowCoordinator?: boolean; denyCoordinator?: boolean; aHumanExplicitlyApprovedThis?: boolean;
   }) => {
     try {
-      await towerRegister({
+      const exitCode = await towerRegister({
         reauth: options.reauth,
         claim: options.claim,
         headless: options.headless,
         name: options.name,
         serviceUrl: options.service,
         port: portOption(options.port),
+        allowCoordinator: options.allowCoordinator,
+        denyCoordinator: options.denyCoordinator,
+        humanApproved: options.aHumanExplicitlyApprovedThis === true,
       });
-      process.exit(0);
+      process.exit(exitCode);
     } catch (error) {
       logger.error(error instanceof Error ? error.message : String(error));
       process.exit(1);
@@ -1528,7 +1561,11 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--no-headless', 'Sign in through a browser on this machine, even when none seems available')
     .addOption(new Option('--name <name>', 'Tower name to register, instead of being asked').conflicts('reauth'))
     .option('--service <url>', 'CodevOS service URL (default: https://cloud.codevos.ai)')
-    .option('-p, --port <port>', 'Tower port to signal after connection (default: CODEV_TOWER_PORT, else 4100)');
+    .option('-p, --port <port>', 'Tower port to signal after connection (default: CODEV_TOWER_PORT, else 4100)')
+    // Spec 2125: a human's answers to the coordinator question, for a connect not run at a terminal
+    .option('--allow-coordinator', "Allow your account's coordinator to message every architect here and read this Tower (human only; with --a-human-explicitly-approved-this)")
+    .option('--deny-coordinator', "Say no to your account's coordinator without being asked (human only)")
+    .option('--a-human-explicitly-approved-this', "A human is allowing the account's coordinator");
 
   const disconnectOptions = (cmd: Command) => cmd
     .option('-p, --port <port>', 'Tower port to signal after disconnection (default: CODEV_TOWER_PORT, else 4100)');

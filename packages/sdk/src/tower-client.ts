@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting } from '@cluesmith/codev-types';
+import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -1058,6 +1058,36 @@ export class TowerClient {
   /** Remote messaging at a glance, from what Tower already knows: it makes no call to Codev Cloud. */
   getPeerStatus(): Promise<PeerRouteResult<PeerStatusResponse>> {
     return this.peerCall<PeerStatusResponse>('/api/peer/status');
+  }
+
+  /**
+   * The account's coordinator on this Tower (Spec 2125): who the latest listing names, what it may
+   * do here, the answer a person gave, the reminder. A Tower older than the route answers `404`
+   * (from its peer routes' "no such route", or from before it had any), which is `unknownRoute`.
+   */
+  async getPeerCoordinator(): Promise<PeerRouteResult<PeerCoordinatorResponse>> {
+    return this.coordinatorResult(await this.request<PeerCoordinatorResponse>('/api/peer/coordinator'));
+  }
+
+  /**
+   * A person's answer to the coordinator question (Spec 2125). `allow` needs `humanApproved`,
+   * which the CLI sends only for `--a-human-explicitly-approved-this` or a yes typed at a terminal.
+   */
+  async answerPeerCoordinator(request: PeerCoordinatorRequest): Promise<PeerRouteResult<PeerCoordinatorAnswerResponse>> {
+    return this.coordinatorResult(
+      await this.request<PeerCoordinatorAnswerResponse>('/api/peer/coordinator', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      }),
+    );
+  }
+
+  /** The coordinator route never answers `404` itself: any `404` there is a Tower without it. */
+  private coordinatorResult<T>(result: TowerRequestResult<T>): PeerRouteResult<T> {
+    const outcome = this.peerResult(result);
+    if (outcome.ok || outcome.unknownRoute || outcome.status !== 404) return outcome;
+    return { ok: false, status: 404, error: outcome.error, unknownRoute: true };
   }
 
   /** The record of cross-Tower attempts, newest first: every peer's, or one peer's (a tower-ref). */

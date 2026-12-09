@@ -195,6 +195,10 @@ export function wakePeerOutbox(): void {
  * since a connection may follow a new registration or bring a relay. `connectedAs` is the
  * registration the session connected under; an `auth_ok` that arrives after another
  * replaced it does none of this.
+ *
+ * One that states a relay also fetches the peer list once, within its call budget (Spec 2125
+ * section 4), so this Tower learns of its account's coordinator, and of one named later, without
+ * waiting for a person to list its peers. Its failure is logged and changes nothing else.
  */
 export function onTunnelAuthOk(
   relay: TunnelRelayStatus,
@@ -208,9 +212,23 @@ export function onTunnelAuthOk(
   }
   client.cancelSwitchReport();
   wakePeerOutbox();
-  if (relay !== 'available' || statedSwitch === null) return;
+  if (relay !== 'available') return;
+  refreshListingAfterAuthOk(list);
+  if (statedSwitch === null) return;
   const now = readSwitch(getGlobalDb()).state;
   if (now !== statedSwitch) client.reportSwitch(now);
+}
+
+/** The one listing fetch after an `auth_ok` that states a relay; never thrown, only logged. */
+function refreshListingAfterAuthOk(list: Pick<PeerList, 'refresh'>): void {
+  void list.refresh('on-demand').then(
+    (result) => {
+      if (!result.fresh && result.problem !== 'recent') {
+        log('INFO', `Peer: the peer list could not be fetched after connecting (${result.problem ?? 'unknown'}); the cached list stands`);
+      }
+    },
+    (err: unknown) => log('WARN', `Peer: fetching the peer list after connecting failed (${(err as Error).message})`),
+  );
 }
 
 /**

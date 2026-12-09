@@ -31,7 +31,7 @@ import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as store from '../peer/store.js';
 import { CloudClient, LISTING_ON_DEMAND_INTERVAL_MS } from '../peer/cloud-client.js';
 import { coordinatorNow } from '../peer/coordinator.js';
-import { listingScope, PeerList, type OwnRegistration } from '../peer/peer-list.js';
+import { listingScope, parseListingScope, PeerList, type OwnRegistration } from '../peer/peer-list.js';
 import { createPeerRouteHandler } from '../servers/peer-routes.js';
 import { peerGrant, peerLimits, peerList, peerOn, type PeerDeps } from '../commands/peer.js';
 import { resolvePeerSettings } from '../../lib/config.js';
@@ -611,5 +611,16 @@ describe("walkthrough step 1: 'afx peer list' on mbp, with the switch off", () =
       '  Messages to one Tower             25 a minute',
       '  Discovery queries to one Tower    10 a minute',
     ]);
+  });
+});
+
+describe('Spec 2125: a listing scope read back as the registration it names', () => {
+  it('round-trips the server URL (without its trailing slash) and the Tower id, and refuses anything else', () => {
+    const scope = listingScope({ serverUrl: 'https://cloud.example/', towerId: '01JSELF0000000000000000AAA' });
+    expect(scope).toBe('https://cloud.example 01JSELF0000000000000000AAA');
+    expect(parseListingScope(scope)).toEqual({ serverUrl: 'https://cloud.example', towerId: '01JSELF0000000000000000AAA' });
+    for (const bad of ['', 'https://cloud.example', 'a b c', ' b', 'a ']) {
+      expect(() => parseListingScope(bad), JSON.stringify(bad)).toThrow();
+    }
   });
 });

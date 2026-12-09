@@ -57,6 +57,9 @@ function tower(name: string, over: Partial<PeerListedTowerView> = {}): PeerListe
     protocols: [1],
     remoteMessaging: 'on',
     mayMessage: [],
+    mayRead: [],
+    coordinator: false,
+    asCoordinator: null,
     marks: [],
     ...over,
   };
@@ -71,6 +74,7 @@ function panel(over: Partial<PeerPanelResponse> = {}): PeerPanelResponse {
     listing: { fresh: true, refreshedAt: LISTED_AT, problem: null, retryAfterSec: null },
     towers: [],
     clockSkewSince: null,
+    coordinatorReminder: null,
     viaTunnel: false,
     ...over,
   };
@@ -110,6 +114,7 @@ test.describe('Spec 1967: the Peers panel on Tower home', () => {
       listing: { fresh: false, refreshedAt: null, problem: 'not-connected' },
       towers: [],
       clockSkewSince: null,
+      coordinatorReminder: null,
       viaTunnel: false,
     });
 
@@ -259,5 +264,50 @@ test.describe('Spec 1967: the Peers panel on Tower home', () => {
     await showPanel(page, { status: 500 });
     await expect(page.getByTestId('peers-error')).toContainText('The peer list could not be loaded: Tower answered 500');
     await expect(page.getByTestId('peer-row')).toHaveCount(0);
+  });
+});
+
+test.describe("Spec 2125: the account's coordinator in the Peers panel", () => {
+  const REMINDER =
+    "The account's coordinator (mbp) may not message or read this Tower.\nA person at this machine allows it with: afx peer coordinator allow";
+
+  test('the coordinator row is marked and says what it may do here; the reminder is shown', async ({ page }, testInfo) => {
+    await showPanel(page, panel({
+      remoteMessaging: 'off',
+      coordinatorReminder: REMINDER,
+      towers: [
+        tower('devvm', { mayMessage: [grant('codev:architect:local')], mayRead: [{ ...grant('machine and agents'), capability: 'read', scope: null, mode: null }] }),
+        tower('mbp', { coordinator: true, asCoordinator: 'may not message or read this Tower' }),
+      ],
+    }));
+
+    const reminder = page.getByTestId('peers-coordinator-reminder');
+    await expect(reminder).toBeVisible();
+    await expect(reminder).toContainText("The account's coordinator (mbp) may not message or read this Tower.");
+    await expect(reminder).toContainText('A person at this machine allows it with: afx peer coordinator allow');
+
+    const mbp = page.locator('[data-testid="peer-row"][data-peer="mbp"]');
+    await expect(mbp.getByTestId('peer-coordinator')).toHaveText("the account's coordinator");
+    await expect(mbp.getByTestId('peer-as-coordinator')).toHaveText("As the account's coordinator: may not message or read this Tower");
+    const devvm = page.locator('[data-testid="peer-row"][data-peer="devvm"]');
+    await expect(devvm.getByTestId('peer-coordinator')).toHaveCount(0);
+    await expect(devvm.getByTestId('peer-may-read')).toHaveText('May read here: machine and agents');
+    await expect(page.getByTestId('peers-panel')).toContainText('afx peer coordinator');
+
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(reminder).toBeVisible();
+      await page.getByTestId('peers-panel').screenshot({ path: testInfo.outputPath(`peers-panel-coordinator-${width}.png`) });
+    }
+  });
+
+  test('after a yes: what it may do now, and no reminder', async ({ page }) => {
+    await showPanel(page, panel({
+      towers: [tower('mbp', { coordinator: true, asCoordinator: 'may message every architect here and read this Tower' })],
+    }));
+    await expect(page.getByTestId('peer-as-coordinator')).toHaveText(
+      "As the account's coordinator: may message every architect here and read this Tower",
+    );
+    await expect(page.getByTestId('peers-coordinator-reminder')).toHaveCount(0);
   });
 });

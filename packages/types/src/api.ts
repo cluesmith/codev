@@ -1159,6 +1159,19 @@ export interface PeerListedTowerView {
    * account's coordinator (which this Tower may hold only for a time), are not in it. Empty when nothing.
    */
   mayMessage: PeerGrantView[];
+  /** What it may read on this Tower by its own grants (Spec 2125). Empty when nothing. Absent from an older Tower. */
+  mayRead: PeerGrantView[];
+  /**
+   * Whether this Tower's latest listing names it as the account's coordinator (Spec 2125). Absent
+   * from an older Tower.
+   */
+  coordinator: boolean;
+  /**
+   * When it is the account's coordinator: what the role may do here now, as a sentence that
+   * follows the role's words ("may message every architect here and read this Tower; may not read
+   * decisions"); `null` for every other Tower. Absent from an older Tower.
+   */
+  asCoordinator: string | null;
   /** The marks set on it now, from the answers this Tower's messages to it got. Empty when none. */
   marks: PeerMarkView[];
 }
@@ -1230,6 +1243,11 @@ export interface PeerTowersResponse {
    * out of range (Spec 1967, G12).
    */
   clockSkewSince: number | null;
+  /**
+   * The coordinator reminder (Spec 2125 section 4), as `GET /api/peer/coordinator` gives it; `null`
+   * when it is not shown. Absent from an older Tower.
+   */
+  coordinatorReminder: string | null;
 }
 
 /**
@@ -1255,6 +1273,104 @@ export interface PeerStatusResponse {
   tunnel: 'up' | 'down';
   /** My other Towers in this Tower's last peer list: how many, how many were online then, and when it was fetched. */
   peers: { listed: number; online: number; listedAt: number | null };
+  /**
+   * The coordinator reminder (Spec 2125 section 4), from what this Tower knows; `null` when it is
+   * not shown. Absent from an older Tower.
+   */
+  coordinatorReminder: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// The account's coordinator on this Tower (Spec 2125 sections 4 and 5)
+// ---------------------------------------------------------------------------
+
+/**
+ * The account's coordinator as this Tower last learned it from its peer listing (no call is made
+ * to learn it): another of the account's Towers (`named`), none (`none`: the listing speaks of
+ * roles and names no coordinator), this Tower itself (`self`), or `not-said`: the listing does not
+ * speak of roles (a cloud that predates the designation), or this Tower has not listed its peers
+ * under its current registration.
+ */
+export type PeerCoordinatorNamed =
+  | { state: 'named'; towerId: string; name: string }
+  | { state: 'none' }
+  | { state: 'self' }
+  | { state: 'not-said' };
+
+/** A Codev Cloud registration: the server and this Tower's id there. */
+export interface PeerRegistrationView {
+  serverUrl: string;
+  towerId: string;
+}
+
+/**
+ * What the account's coordinator may do on this Tower now, from the role grants made under the
+ * registration Tower holds (grants that match nothing now do not count).
+ */
+export interface PeerCoordinatorMay {
+  /** Whom it may message, as a person reads it (`every architect here`, `codev:architect`); `null` when nobody. */
+  message: string | null;
+  /** The `machine` and `agents` reads (`read`). */
+  read: boolean;
+  /** The `decisions` read (`read-decisions`). */
+  readDecisions: boolean;
+}
+
+/** A person's answer to the coordinator question, under the registration Tower holds now. */
+export interface PeerCoordinatorAnswerView {
+  /** `allow` (a yes), `deny` (a no) or `grant` (a person chose what the role may do with `afx peer grant --coordinator`). */
+  answer: 'allow' | 'deny' | 'grant';
+  answeredAt: number;
+}
+
+/** `GET /api/peer/coordinator`: the account's coordinator here, from what this Tower knows (no cloud call). */
+export interface PeerCoordinatorResponse {
+  coordinator: PeerCoordinatorNamed;
+  /** When the listing it was learned from was fetched; `null` when this Tower has not listed its peers. */
+  listedAt: number | null;
+  /** The registration Tower holds now; `null` when it has none, or Codev Cloud removed it. */
+  registration: PeerRegistrationView | null;
+  towerName: string | null;
+  remoteMessaging: 'on' | 'off';
+  may: PeerCoordinatorMay;
+  /** {@link may} as a sentence that follows the role's words: "may read this Tower; may not message it or read decisions". */
+  maySentence: string;
+  /** Whether the whole yes bundle exists under the registration Tower holds: nothing a yes would add. */
+  bundleWhole: boolean;
+  /** The answer a person gave under the registration Tower holds now; `null` when none. */
+  answer: PeerCoordinatorAnswerView | null;
+  /** The reminder's words, while it is shown; `null` otherwise. */
+  reminder: string | null;
+}
+
+/**
+ * Body of `POST /api/peer/coordinator`. `allow` needs `humanApproved`. `deny` records the answer
+ * only with it; without it, it removes the role's grants and records nothing. `registration` is
+ * the one the answer was given under: Tower refuses it (`REGISTRATION_CHANGED`) unless it holds
+ * that registration now.
+ */
+export interface PeerCoordinatorRequest {
+  answer: 'allow' | 'deny';
+  registration: PeerRegistrationView;
+  humanApproved?: boolean;
+}
+
+/** What `POST /api/peer/coordinator` did. */
+export interface PeerCoordinatorAnswerResponse {
+  answer: 'allow' | 'deny';
+  /** Whether the answer was recorded as a person's; a `deny` without `humanApproved` is not. */
+  recorded: boolean;
+  /** `allow`: the yes bundle's grants and what each did. Empty for `deny`. */
+  changes: PeerGrantChange[];
+  /** `deny`: the role's grants removed. Empty for `allow`. */
+  removed: PeerGrantView[];
+  /** `allow`: whether it turned remote messaging on, and what Codev Cloud was told of it. */
+  switchChanged: boolean;
+  cloudReport: PeerSwitchReport | null;
+  /** `deny`: released messages from the account's coordinator that still wait to be delivered. */
+  releasedWaiting: number;
+  /** The coordinator here, as `GET /api/peer/coordinator` reports it after the answer. */
+  coordinator: PeerCoordinatorResponse;
 }
 
 /**

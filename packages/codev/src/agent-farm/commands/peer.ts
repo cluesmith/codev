@@ -15,7 +15,8 @@
  *
  * A grant's subject is one of my other Towers, or the account's coordinator role
  * (`--coordinator`, Spec 2125); its capability is mail (recipients, a mode), `--read` or
- * `--read-decisions`.
+ * `--read-decisions`. `afx peer coordinator` shows the role here; `allow` asks the coordinator
+ * question (a human's answer) and `deny` removes the role's grants, recording a person's no.
  *
  * Each command throws on a refusal, with the message to print; the CLI wrapper prints it
  * and exits non-zero.
@@ -24,6 +25,7 @@
 import type {
   PeerCloudRelay,
   PeerCoordinatorChangeView,
+  PeerCoordinatorResponse,
   PeerGrantChange,
   PeerGrantModeName,
   PeerGrantSubjectView,
@@ -43,6 +45,20 @@ import { getTowerClient } from '../lib/tower-client.js';
 import { logger } from '../utils/logger.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
+import { COORDINATOR_ALLOW_COMMAND } from '../peer/coordinator-words.js';
+import {
+  DENY_CONFIRMATION,
+  REMOTE_OFF_NOTE,
+  askLine,
+  askQuestion,
+  carryOutAllow,
+  carryOutDeny,
+  isYes,
+  mayNowLine,
+  processConsentIO,
+  questionLines,
+  type ConsentIO,
+} from './coordinator-consent.js';
 
 /** The Tower calls these commands make. */
 export type PeerClient = Pick<
@@ -56,6 +72,8 @@ export type PeerClient = Pick<
   | 'getPeerTowers'
   | 'getPeerShow'
   | 'getPeerLog'
+  | 'getPeerCoordinator'
+  | 'answerPeerCoordinator'
 >;
 
 /** Where the commands print. */
@@ -69,6 +87,8 @@ export interface PeerOutput {
 export interface PeerDeps {
   client: PeerClient;
   out: PeerOutput;
+  /** The terminal `afx peer coordinator allow|deny` asks at; the process's own by default. */
+  io?: ConsentIO;
 }
 
 export interface PeerPortOption {
@@ -234,11 +254,30 @@ export function clockNote(clockSkewSince: number | null | undefined): string | n
   return `This Tower's clock may be out of range: it refused a request from another Tower as clock-skew at ${at(clockSkewSince)}, and Codev Cloud's clock is the reference. Check this machine's clock.`;
 }
 
-/** One line per Tower, in aligned columns: name, owner, the online hint, what it may message here. */
-export function towerLines(towers: readonly PeerListedTowerView[]): string[] {
-  const rows = towers.map((t) => [t.name, 'you', t.online ? 'online' : 'offline', `may message this Tower: ${mayMessageText(t)}`]);
+/** What one Tower may read here by its own grants (Spec 2125), as the list adds it; empty when nothing. */
+function mayReadText(tower: PeerListedTowerView): string {
+  const reads = tower.mayRead ?? [];
+  return reads.length === 0 ? '' : `; may read: ${reads.map((g) => g.recipient).join(', ')}`;
+}
+
+/**
+ * One line per Tower, in aligned columns: name, owner, the online hint, what it may message and
+ * read here. The account's coordinator gets a second line: what it may do here as the coordinator.
+ */
+export function towerLines(towers: readonly PeerListedTowerView[]): string[][] {
+  const rows = towers.map((t) => [t.name, 'you', t.online ? 'online' : 'offline', `may message this Tower: ${mayMessageText(t)}${mayReadText(t)}`]);
   const widths = [0, 1, 2].map((i) => Math.max(0, ...rows.map((r) => r[i].length)));
-  return rows.map((r) => r.map((c, i) => (i < 3 ? c.padEnd(widths[i]) : c)).join('  '));
+  return rows.map((r, i) => {
+    const line = r.map((c, j) => (j < 3 ? c.padEnd(widths[j]) : c)).join('  ');
+    const tower = towers[i];
+    if (tower.coordinator !== true) return [line];
+    return [line, `  * the account's coordinator: ${tower.asCoordinator ?? 'may not message or read this Tower'}`];
+  });
+}
+
+/** The reminder's lines (Spec 2125 section 4), or none when it is not shown or Tower is older. */
+export function reminderLines(reminder: string | null | undefined): string[] {
+  return reminder === null || reminder === undefined ? [] : reminder.split('\n');
 }
 
 function relayNote(relay: PeerCloudRelay): string | null {
@@ -294,7 +333,7 @@ export async function peerList(options: PeerPortOption, deps: PeerDeps = default
   deps.out.line(answer.remoteMessaging === 'on' ? 'Remote messaging: on' : 'Remote messaging: off — a human turns it on with: afx peer on');
   const lines = towerLines(answer.towers);
   answer.towers.forEach((tower, i) => {
-    deps.out.line(lines[i]);
+    for (const line of lines[i]) deps.out.line(line);
     // A mark shows while it is set: a Tower older than this CLI sends none.
     for (const mark of tower.marks ?? []) deps.out.line(`  ! ${markText(mark)}`);
   });
@@ -306,6 +345,149 @@ export async function peerList(options: PeerPortOption, deps: PeerDeps = default
   }
   notes.push(clockNote(answer.clockSkewSince));
   for (const note of notes) if (note !== null) deps.out.info(note);
+  for (const line of reminderLines(answer.coordinatorReminder)) deps.out.warn(line);
+}
+
+// ===========================================================================
+// afx peer coordinator [allow | deny] (Spec 2125 section 4)
+// ===========================================================================
+
+const LACKS_COORDINATOR = "knows nothing of the account's coordinator";
+
+const NOT_CONNECTED =
+  "This Tower is not connected to Codev Cloud, so no grant to the account's coordinator applies here. Connect it with: afx tower connect";
+
+/** Who the account's coordinator is, as this Tower last learned it. */
+function whoLine(state: PeerCoordinatorResponse): string {
+  const from = state.listedAt === null ? '' : ` (from this Tower's peer list at ${at(state.listedAt)})`;
+  switch (state.coordinator.state) {
+    case 'named':
+      return `The account's coordinator: ${state.coordinator.name}${from}.`;
+    case 'self':
+      return "This Tower is your account's coordinator.";
+    case 'none':
+      return `Your account has no coordinator${from}.`;
+    case 'not-said':
+      return state.listedAt === null
+        ? 'This Tower has not listed its peers under its current registration, so it does not know whether your account has a coordinator. List them with: afx peer list'
+        : `Codev Cloud does not say whether your account has a coordinator${from}: it is older than coordinators.`;
+  }
+}
+
+/** Whether, and how, a person answered under the registration Tower holds now. */
+function answerLine(state: PeerCoordinatorResponse): string {
+  const answer = state.answer;
+  if (answer === null) return 'No person has answered for the account\'s coordinator under this registration.';
+  const when = at(answer.answeredAt);
+  switch (answer.answer) {
+    case 'allow':
+      return `A person allowed it at ${when}.`;
+    case 'deny':
+      return `A person said no at ${when}.`;
+    case 'grant':
+      return `A person chose what it may do (afx peer grant --coordinator) at ${when}.`;
+  }
+}
+
+/** Is any of the role's grants in force here now? */
+function mayAnything(state: PeerCoordinatorResponse): boolean {
+  return state.may.message !== null || state.may.read || state.may.readDecisions;
+}
+
+/**
+ * The lines `afx peer coordinator` prints: who the coordinator is, what it may do here now,
+ * whether a person has answered, and the reminder while it shows.
+ */
+export function coordinatorLines(state: PeerCoordinatorResponse): string[] {
+  if (state.registration === null) return [NOT_CONNECTED];
+  const lines = [whoLine(state)];
+  const named = state.coordinator.state === 'named' ? state.coordinator.name : null;
+  if (named !== null || mayAnything(state)) lines.push(mayNowLine(named, state.maySentence));
+  if (mayAnything(state) && state.remoteMessaging === 'off') lines.push(REMOTE_OFF_NOTE);
+  lines.push(answerLine(state));
+  lines.push(...reminderLines(state.reminder));
+  return lines;
+}
+
+export async function peerCoordinator(options: PeerPortOption, deps: PeerDeps = defaultDeps(options)): Promise<void> {
+  const state = answerOf(await deps.client.getPeerCoordinator(), LACKS_COORDINATOR);
+  for (const line of coordinatorLines(state)) deps.out.line(line);
+}
+
+export interface PeerCoordinatorAnswerOptions extends PeerPortOption {
+  humanApproved?: boolean;
+}
+
+/**
+ * The coordinator here, with the listing fetched again (within the call budget) when the cached
+ * one names no other coordinator: the role may have been given since. Refused when this Tower is
+ * not connected.
+ */
+async function connectedCoordinator(deps: PeerDeps): Promise<PeerCoordinatorResponse & { registration: NonNullable<PeerCoordinatorResponse['registration']> }> {
+  let state = answerOf(await deps.client.getPeerCoordinator(), LACKS_COORDINATOR);
+  if (state.registration !== null && state.coordinator.state !== 'named') {
+    // Only to fetch the listing again: what it came to is read back below.
+    await deps.client.getPeerTowers();
+    state = answerOf(await deps.client.getPeerCoordinator(), LACKS_COORDINATOR);
+  }
+  const registration = state.registration;
+  if (registration === null) throw new Error(NOT_CONNECTED);
+  return { ...state, registration };
+}
+
+/**
+ * `afx peer coordinator allow`: at a terminal, the connect question's text and the question; off
+ * one, a human's flag. A yes does what connect's yes does. A no here changes nothing.
+ */
+export async function peerCoordinatorAllow(options: PeerCoordinatorAnswerOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
+  const io = deps.io ?? processConsentIO();
+  const humanApproved = options.humanApproved === true;
+  if (!humanApproved && !io.isInteractive()) {
+    throw new Error(
+      `Allowing the account's coordinator is a human's decision. At a terminal a person runs: ${COORDINATOR_ALLOW_COMMAND}. ` +
+        `Elsewhere a human runs: ${COORDINATOR_ALLOW_COMMAND} ${HUMAN_APPROVAL_FLAG}`,
+    );
+  }
+  const state = await connectedCoordinator(deps);
+  const named = state.coordinator;
+  if (named.state === 'self') throw new Error("This Tower is your account's coordinator: there is no other coordinator to allow.");
+  if (named.state !== 'named') {
+    throw new Error(`${whoLine(state).replace(/\.$/, '')}: nothing was granted.`);
+  }
+  if (state.bundleWhole && state.remoteMessaging === 'on') {
+    deps.out.success(`${mayNowLine(named.name, state.maySentence)} Nothing to add.`);
+    return;
+  }
+  if (mayAnything(state)) deps.out.info(mayNowLine(named.name, state.maySentence));
+  if (humanApproved) {
+    for (const line of questionLines(named.name)) deps.out.line(line);
+  } else if (!(await askQuestion(io, deps.out, named.name))) {
+    deps.out.info(`Nothing was changed. A person who means no records it with: afx peer coordinator deny`);
+    return;
+  }
+  const outcome = await carryOutAllow({ client: deps.client, out: deps.out, registration: state.registration });
+  if (!outcome.ok) throw new Error(outcome.message);
+}
+
+/**
+ * `afx peer coordinator deny`: removes every grant of the role here. A person's no is recorded:
+ * at a terminal after a confirmation, off one with the human's flag. Without either, access is
+ * removed and no answer is recorded, so the reminder stays.
+ */
+export async function peerCoordinatorDeny(options: PeerCoordinatorAnswerOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
+  const io = deps.io ?? processConsentIO();
+  const state = answerOf(await deps.client.getPeerCoordinator(), LACKS_COORDINATOR);
+  if (state.registration === null) throw new Error(NOT_CONNECTED);
+  let humanApproved = options.humanApproved === true;
+  if (!humanApproved && io.isInteractive()) {
+    if (!isYes(await askLine(io, DENY_CONFIRMATION))) {
+      deps.out.info('Nothing was changed.');
+      return;
+    }
+    humanApproved = true;
+  }
+  const outcome = await carryOutDeny({ client: deps.client, out: deps.out, registration: state.registration }, humanApproved);
+  if (!outcome.ok) throw new Error(outcome.message);
 }
 
 // ===========================================================================

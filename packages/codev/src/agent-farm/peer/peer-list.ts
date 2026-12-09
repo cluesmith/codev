@@ -46,6 +46,18 @@ export function listingScope(registration: Pick<OwnRegistration, 'serverUrl' | '
   return `${registration.serverUrl.replace(/\/+$/, '')} ${registration.towerId}`;
 }
 
+/**
+ * The server URL and Tower id a {@link listingScope} was made from. A URL holds no space and a
+ * Tower id none, so the last space is the one `listingScope` put there. Throws on anything else.
+ */
+export function parseListingScope(scope: string): { serverUrl: string; towerId: string } {
+  const at = scope.lastIndexOf(' ');
+  if (at <= 0 || at === scope.length - 1 || scope.indexOf(' ') !== at) {
+    throw new Error('peer list: not a registration as listingScope writes one');
+  }
+  return { serverUrl: scope.slice(0, at), towerId: scope.slice(at + 1) };
+}
+
 export interface PeerListDeps {
   db: () => Database.Database;
   now: () => number;
