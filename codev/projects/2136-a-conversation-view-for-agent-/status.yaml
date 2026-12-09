@@ -1,9 +1,36 @@
 id: '2136'
 title: a-conversation-view-for-agent-
 protocol: spir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: setting_and_wire
+    title: The setting, the wire types and the reporter's record field
+    status: in_progress
+  - id: record_reader
+    title: Reading the record through the allowlist
+    status: pending
+  - id: conversation_stream
+    title: The conversation stream and paging routes
+    status: pending
+  - id: live_card
+    title: The live card from Tower's screen mirror
+    status: pending
+  - id: page_model
+    title: The conversation's item model
+    status: pending
+  - id: page_drawing
+    title: 'Drawing the conversation: markdown, renderers, one column'
+    status: pending
+  - id: page_stream_and_switch
+    title: The setting, the switch and the stream in the dashboard
+    status: pending
+  - id: page_live_and_cards
+    title: The live card, the swap and the cards in the page
+    status: pending
+  - id: prefix_e2e_and_contract
+    title: End to end through the prefix, and the release contract check
+    status: pending
+current_plan_phase: setting_and_wire
 gates:
   spec-approval:
     status: approved
@@ -20,10 +47,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-09T01:54:47.182Z'
-updated_at: '2026-12-09T04:24:41.678Z'
+updated_at: '2026-12-09T04:24:53.559Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-09T03:23:48.491Z'
