@@ -39,3 +39,17 @@ architect's follow-up.
 - The release-notes line is in the PR body, for the architect's `docs/vscode-changelog` branch.
   UNRELEASED.md is edited there, not on main.
 - CLAUDE.md/AGENTS.md (repo and templates) state no round counts, so they are untouched.
+
+## Implement → PR (18:40 UTC)
+
+- `porch done` took three runs. Run 1: the Spec 1280 deletion guard failed because I had
+  rewritten a baseline line of specify.md/plan.md. The fix keeps the baseline lines and adds the
+  one-round note as its own paragraph. Run 2: one flaky test,
+  `bugfix-1853-check-output.test.ts` "prints the end of the output…". It passed 3/3 alone and in
+  run 1, my change does not touch checks.ts, and the architect was told. Run 3: green (suite
+  528 s).
+- Merged main at the two boundaries the architect named (25a6dee7e, then 736a8dc5a); both clean.
+  736a8dc5a adds the `tar-stream` dependency, so a worktree build needs `pnpm install` first.
+- `resources/risk-triage.md` (both trees) listed ASPIR features as Low risk ("read PR, tell
+  builder to merge"). That contradicted the fixed integration review, so it now states the
+  SPIR/ASPIR step whatever the tier.
