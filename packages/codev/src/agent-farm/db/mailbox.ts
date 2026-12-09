@@ -315,7 +315,7 @@ export function readRemoteSender(row: Pick<DbMailbox, 'remote_sender'>): Mailbox
 function checkRemoteOwnerEmail(value: unknown): string | null {
   if (value === null) return null;
   if (!STATEMENT_FIELD_RULES.fromOwnerEmail(value)) {
-    throw new Error("mailbox: a remote owner email must fit the statement's email rule, or be null");
+    throw new Error("inbox: a remote owner email must fit the statement's email rule, or be null");
   }
   return value as string;
 }
