@@ -1,20 +1,32 @@
 # Trying the chat view (Experiment 2122 prototype)
 
-A separate test Tower runs this branch on **127.0.0.1:14321** only, with its own state, sockets and
-scratch workspace. The live Tower is not involved. Its one architect is Claude Code on your own
-sign-in, started with `--model opus`. It is a real Codev architect in a throwaway project, so treat
-anything it proposes to do as a test.
+A separate test Tower runs this branch on port 14321 of this Mac (127.0.0.1 only), with its own
+state, sockets and scratch workspace. The live Tower is not involved. Its one architect is Claude
+Code on your own sign-in, started with `--model opus`. It is a real Codev architect in a throwaway
+project, so treat anything it proposes to do as a test.
+
+## Connect it to Codev Cloud (once)
+
+From a shell tab of the live Tower, at the codev checkout:
+
+```
+bash .builders/experiment-2122/codev/experiments/2122-chat-wrapper/trial/connect-trial-tower.sh
+```
+
+It prints the name it registers under (`codev-trial`) and the only folder it writes to, the test
+Tower's own state directory, then asks before going on. It shows a sign-in code: approve it on
+your device. At the end it prints the name Codev Cloud gave (`codev-trial`, or `codev-trial-2` if
+that is taken) and its address. The test Tower then appears in your Codev Cloud Tower list beside
+the real one.
 
 ## Open it
 
 ```
-http://127.0.0.1:14321/workspace/L3ByaXZhdGUvdG1wL2MyMTIyLTE0MzIxL3dzLWNsYXVkZQ/?view=chat
+https://cloud.codevos.ai/t/codev-trial/workspace/L3ByaXZhdGUvdG1wL2MyMTIyLTE0MzIxL3dzLWNsYXVkZQ/?view=chat
 ```
 
-Without `?view=chat`, the same address shows today's terminal. The page must be reached at that
-address, or through something that maps the whole port at its root. The prototype calls its own
-routes at `/api/experiments/chat/…`, so it does not work under a path prefix such as Codev Cloud's
-`/t/<name>/`.
+(Put the name it printed in place of `codev-trial` if it differs.) Without `?view=chat`, the same
+address shows today's terminal. On a phone the dashboard opens on its Work tab: tap **Architect**.
 
 ## Switching
 
@@ -54,8 +66,8 @@ routes at `/api/experiments/chat/…`, so it does not work under a path prefix s
    Text appears as whole blocks, a little after the terminal shows it, not word by word.
 2. **A permission prompt:** "Run `ls -la` and tell me what is here." Answer it from the card.
 3. **A question:** "Ask me, with your question tool, which of two names I prefer for src/fixture.ts."
-4. **Mail:** from a shell at this branch's checkout, run
-   `node codev/experiments/2122-chat-wrapper/trial/send-sample-mail.mjs`.
+4. **Mail:** from a shell tab at the codev checkout, run
+   `node .builders/experiment-2122/codev/experiments/2122-chat-wrapper/trial/send-sample-mail.mjs`.
    Four builder messages arrive. Open one, then try **Hide mail**. The architect may answer them.
 5. **Stop** a long reply part-way, and once right after sending.
 6. **The phone:** the same address at phone width. The page should never scroll sideways.
@@ -64,10 +76,13 @@ routes at `/api/experiments/chat/…`, so it does not work under a path prefix s
 Known rough edges: after a reload right after a Stop, the status may say "Working…" for up to a
 minute (issue #2128). Markdown is shown as plain text.
 
-## Stop it
+## Disconnect and stop it
 
-From a shell at this branch's checkout:
+From a shell tab of the live Tower, at the codev checkout:
 
 ```
-bash codev/experiments/2122-chat-wrapper/trial/stop-trial-tower.sh
+bash .builders/experiment-2122/codev/experiments/2122-chat-wrapper/trial/disconnect-and-stop-trial-tower.sh
 ```
+
+It deregisters `codev-trial` from Codev Cloud, deletes the test Tower's registration file, and
+stops the test Tower and its Claude Code session.

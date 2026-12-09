@@ -92,3 +92,21 @@ Experiment 2122 (issue #2122): a wrapper around the agent terminal for Claude Co
   own hooks). Trial files: trial/TRIAL.md, trial/send-sample-mail.mjs, trial/stop-trial-tower.sh.
 - Running until the architect says. New fixture transcripts from the owner's trial will land in
   ~/.claude/projects/-private-tmp-c2122-14321-ws-claude/.
+
+## 2026-12-09, the trial through Codev Cloud; gate approved
+
+- The owner can reach this Mac only through Codev Cloud, so the cloud route came back. Safety proof
+  (results/trial-proof.json; trial/proof/run-proof.sh): under a tracing preload, the owner's own
+  connect script writes only <trial>/agent-farm/{machine-id,cloud-config.json} (plus a chmod of
+  the trial local-key) and signals only port 14321; the live state files were untouched (stat).
+  Found: with no --service the connect reuses a stored server_url, so the script pins the cloud
+  URL and refuses an existing registration. `http://127.0.0.1` is upgraded to https by the CLI;
+  the loopback stand-in must be addressed as http://localhost.
+- Prefix fix: the chat routes resolve under the page's own prefix (paths.ts); the stream is SSE
+  framing (as api/events, which already crosses the cloud); ask/session refuse tunnel-borne
+  requests. Proven through a local /t/codev-trial/ proxy (results/trial-prefix.json).
+- Someone used the trial session from ~01:52 UTC. My check's one test permission card appeared
+  in their page and was answered by the check within seconds; I deleted the check's screenshots
+  (they showed the session) and will not rerun it while the session is in use.
+- RULED main-170: wrap. experiment-complete approved by the human (relayed 01:55 UTC); protocol
+  complete. Nothing merges. The wrapper's spec is #2136 (spir-2136).

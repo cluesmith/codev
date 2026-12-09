@@ -1,7 +1,8 @@
 /**
  * Experiment 2122: the page's side of `/api/experiments/chat/<terminalId>/stream`. EXPERIMENT CODE.
  *
- * NDJSON over fetch (as `useSSE.ts` does, so the key travels as a header). The transcript is the
+ * Server-sent-event framing read over fetch (as `useSSE.ts` does, so the key travels as a header),
+ * at the Tower root under the page's own prefix (paths.ts), so it also works through Codev Cloud. The transcript is the
  * source of truth: on every (re)connect the stream replays the file from the start, so a reload or
  * a dropped connection rebuilds exactly the same conversation; nothing of it is stored on the
  * device.
@@ -9,6 +10,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getAuthHeaders } from '../../lib/api.js';
 import { buildModel, type Model } from './transcriptModel.js';
+import { chatApiPath } from './paths.js';
+
+const chatApi = (terminalId: string, action: 'stream' | 'answer') => chatApiPath(window.location.pathname, terminalId, action);
 
 export interface Ask {
   id: string;
@@ -59,7 +63,7 @@ export function useChatStream(terminalId: string | undefined): ChatStream {
     const connect = async () => {
       controller = new AbortController();
       try {
-        const res = await fetch(`/api/experiments/chat/${encodeURIComponent(terminalId)}/stream`, { headers: getAuthHeaders(), signal: controller.signal });
+        const res = await fetch(chatApi(terminalId, 'stream'), { headers: getAuthHeaders(), signal: controller.signal });
         if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -80,8 +84,9 @@ export function useChatStream(terminalId: string | undefined): ChatStream {
           const lines = buf.split('\n');
           buf = lines.pop() ?? '';
           for (const line of lines) {
-            if (!line.trim()) continue;
-            const ev = JSON.parse(line);
+            // Server-sent-event framing: one `data:` line per event; blank lines end events.
+            if (!line.startsWith('data: ')) continue;
+            const ev = JSON.parse(line.slice(6));
             if (ev.t === 'hello') {
               if (!ev.supported) { setStatus('unsupported'); return; }
               attempt = 0;
@@ -127,7 +132,7 @@ export function useChatStream(terminalId: string | undefined): ChatStream {
 
   const answer = async (id: string, body: Record<string, unknown>) => {
     if (!terminalId) return false;
-    const res = await fetch(`/api/experiments/chat/${encodeURIComponent(terminalId)}/answer`, {
+    const res = await fetch(chatApi(terminalId, 'answer'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       body: JSON.stringify({ id, answer: body }),

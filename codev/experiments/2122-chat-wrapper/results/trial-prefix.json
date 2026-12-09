@@ -1,0 +1,60 @@
+{
+  "page": "<proxy>/t/codev-trial/workspace/<enc>/?view=chat",
+  "widths": {
+    "desktop": {
+      "chatView": true,
+      "tappedArchitectTab": false,
+      "statusLive": false,
+      "stream": {
+        "path": "/t/codev-trial/api/experiments/chat/<id>/stream",
+        "status": 200,
+        "type": "text/event-stream; charset=utf-8"
+      },
+      "askCardShown": true,
+      "answerPath": "/t/codev-trial/api/experiments/chat/<id>/answer",
+      "askSettled": {
+        "by": "wrapper",
+        "decision": "answered"
+      },
+      "terminalText": false,
+      "backToChat": true,
+      "sideways": false,
+      "requests": 97,
+      "outsidePrefix": [],
+      "sockets": [
+        "/t/codev-trial/workspace/<enc>/ws/terminal/<id>"
+      ],
+      "statusLive_note": "false only because this run looked for \"Idle\": the session was waiting on a question (\"Needs you\"); the stream was live (200, text/event-stream, and the ask arrived through it)",
+      "terminalText_note": "false only because this run read DOM text: the terminal draws on a canvas; the run's screenshot showed the terminal, over the WebSocket listed in sockets (screenshots deleted: they showed a person's session)"
+    },
+    "phone": {
+      "chatView": true,
+      "tappedArchitectTab": true,
+      "statusLive": false,
+      "stream": {
+        "path": "/t/codev-trial/api/experiments/chat/<id>/stream",
+        "status": 200,
+        "type": "text/event-stream; charset=utf-8"
+      },
+      "askCardShown": true,
+      "answerPath": "/t/codev-trial/api/experiments/chat/<id>/answer",
+      "askSettled": {
+        "by": "wrapper",
+        "decision": "answered"
+      },
+      "terminalText": false,
+      "backToChat": true,
+      "sideways": false,
+      "requests": 76,
+      "outsidePrefix": [],
+      "sockets": [
+        "/t/codev-trial/workspace/<enc>/ws/terminal/<id>"
+      ],
+      "statusLive_note": "false only because this run looked for \"Idle\": the session was waiting on a question (\"Needs you\"); the stream was live (200, text/event-stream, and the ask arrived through it)",
+      "terminalText_note": "false only because this run read DOM text: the terminal draws on a canvas; the run's screenshot showed the terminal, over the WebSocket listed in sockets (screenshots deleted: they showed a person's session)"
+    }
+  },
+  "askThroughProxy": 403,
+  "sessionThroughProxy": 403,
+  "run": "2026-12-09 ~01:55 UTC, through trial/proof/prefix-proxy.mjs on 127.0.0.1, trial Tower rebuilt with the prefix fix"
+}

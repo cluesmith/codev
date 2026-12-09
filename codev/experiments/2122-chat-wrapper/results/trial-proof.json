@@ -1,0 +1,244 @@
+{
+  "liveFilesUnchanged": true,
+  "state": [
+    "live Tower pid on 4100: found=yes; CODEV_AGENT_FARM_DIR in its environment: unset (so it reads ~/.agent-farm)",
+    "trial Tower pid on 14321: listening; its CODEV_AGENT_FARM_DIR: <trial>/agent-farm",
+    "exit 0: 97",
+    "state before: ./global.db ./global.db-shm ./global.db-wal ./global.db.tower-owner ./local-key ",
+    "exit A: 97",
+    "state after A: ./global.db ./global.db-shm ./global.db-wal ./global.db.tower-owner ./local-key ",
+    "exit B: 0",
+    "state after B: ./cloud-config.json ./global.db ./global.db-shm ./global.db-wal ./global.db.tower-owner ./local-key ./machine-id ",
+    "trial Tower tunnel after B: connected codev-trial http://localhost:50406/t/codev-trial/",
+    "exit C: 0",
+    "state after C: ./global.db ./global.db-shm ./global.db-wal ./local-key ./machine-id "
+  ],
+  "0": {
+    "env": {
+      "HOME": "~",
+      "CODEV_AGENT_FARM_DIR": null,
+      "CODEV_TOWER_PORT": "4100",
+      "CODEVOS_URL": null
+    },
+    "writes": [
+      {
+        "op": "mkdirSync",
+        "path": "<scratch>/selftest-dir"
+      },
+      {
+        "op": "writeFileSync",
+        "path": "<scratch>/selftest-dir/esm-named.txt"
+      },
+      {
+        "op": "promises.writeFile",
+        "path": "<scratch>/selftest-dir/promises.txt"
+      }
+    ],
+    "underLiveStateDir": [],
+    "outsideTrialStateDir": [
+      "<scratch>/selftest-dir",
+      "<scratch>/selftest-dir/esm-named.txt",
+      "<scratch>/selftest-dir/promises.txt"
+    ],
+    "nativeAddons": [],
+    "childProcesses": [],
+    "network": [
+      {
+        "kind": "net-blocked-before-connect",
+        "via": "fetch",
+        "dest": "localhost:9"
+      }
+    ],
+    "fetches": [],
+    "exit": 97
+  },
+  "A": {
+    "env": {
+      "HOME": "<trial>/home",
+      "CODEV_AGENT_FARM_DIR": "<trial>/agent-farm",
+      "CODEV_TOWER_PORT": "14321",
+      "CODEVOS_URL": null
+    },
+    "writes": [],
+    "underLiveStateDir": [],
+    "outsideTrialStateDir": [],
+    "nativeAddons": [],
+    "childProcesses": [],
+    "network": [
+      {
+        "kind": "net-blocked-before-connect",
+        "via": "fetch",
+        "dest": "cloud.codevos.ai:443"
+      }
+    ],
+    "fetches": [],
+    "exit": 97
+  },
+  "B": {
+    "env": {
+      "HOME": "<trial>/home",
+      "CODEV_AGENT_FARM_DIR": "<trial>/agent-farm",
+      "CODEV_TOWER_PORT": "14321",
+      "CODEVOS_URL": null
+    },
+    "writes": [
+      {
+        "op": "writeFileSync",
+        "path": "<trial>/agent-farm/machine-id"
+      },
+      {
+        "op": "openSync",
+        "path": "<trial>/agent-farm/machine-id"
+      },
+      {
+        "op": "writeFileSync",
+        "path": "<trial>/agent-farm/cloud-config.json"
+      },
+      {
+        "op": "openSync",
+        "path": "<trial>/agent-farm/cloud-config.json"
+      },
+      {
+        "op": "chmodSync",
+        "path": "<trial>/agent-farm/cloud-config.json"
+      },
+      {
+        "op": "chmodSync",
+        "path": "<trial>/agent-farm/local-key"
+      }
+    ],
+    "underLiveStateDir": [],
+    "outsideTrialStateDir": [],
+    "nativeAddons": [],
+    "childProcesses": [],
+    "network": [
+      {
+        "kind": "net-allowed",
+        "via": "fetch",
+        "dest": "localhost:50406"
+      },
+      {
+        "kind": "net-allowed",
+        "via": "net.Socket.connect",
+        "dest": "localhost:50406"
+      },
+      {
+        "kind": "net-allowed",
+        "via": "fetch",
+        "dest": "localhost:50406"
+      },
+      {
+        "kind": "net-allowed",
+        "via": "fetch",
+        "dest": "localhost:50406"
+      },
+      {
+        "kind": "net-allowed",
+        "via": "net.Socket.connect",
+        "dest": "localhost:50406"
+      },
+      {
+        "kind": "net-allowed",
+        "via": "fetch",
+        "dest": "localhost:14321"
+      },
+      {
+        "kind": "net-allowed",
+        "via": "net.Socket.connect",
+        "dest": "localhost:14321"
+      }
+    ],
+    "fetches": [
+      {
+        "method": "POST",
+        "url": "http://localhost:50406/api/towers/register/device"
+      },
+      {
+        "method": "POST",
+        "url": "http://localhost:50406/api/towers/register/device/token"
+      },
+      {
+        "method": "POST",
+        "url": "http://localhost:50406/api/towers/register/redeem"
+      },
+      {
+        "method": "POST",
+        "url": "http://localhost:14321/api/tunnel/connect"
+      }
+    ],
+    "exit": 0
+  },
+  "C": {
+    "env": {
+      "HOME": "<trial>/home",
+      "CODEV_AGENT_FARM_DIR": "<trial>/agent-farm",
+      "CODEV_TOWER_PORT": "14321",
+      "CODEVOS_URL": null
+    },
+    "writes": [
+      {
+        "op": "unlinkSync",
+        "path": "<trial>/agent-farm/cloud-config.json"
+      },
+      {
+        "op": "chmodSync",
+        "path": "<trial>/agent-farm/local-key"
+      }
+    ],
+    "underLiveStateDir": [],
+    "outsideTrialStateDir": [],
+    "nativeAddons": [],
+    "childProcesses": [],
+    "network": [
+      {
+        "kind": "net-allowed",
+        "via": "fetch",
+        "dest": "localhost:50406"
+      },
+      {
+        "kind": "net-allowed",
+        "via": "net.Socket.connect",
+        "dest": "localhost:50406"
+      },
+      {
+        "kind": "net-allowed",
+        "via": "fetch",
+        "dest": "localhost:14321"
+      },
+      {
+        "kind": "net-allowed",
+        "via": "net.Socket.connect",
+        "dest": "localhost:14321"
+      }
+    ],
+    "fetches": [
+      {
+        "method": "DELETE",
+        "url": "http://localhost:50406/api/towers/proof-tower-id"
+      },
+      {
+        "method": "POST",
+        "url": "http://localhost:14321/api/tunnel/disconnect"
+      }
+    ],
+    "exit": 0
+  },
+  "standInRequests": [
+    {
+      "method": "POST",
+      "url": "/api/towers/register/device"
+    },
+    {
+      "method": "POST",
+      "url": "/api/towers/register/device/token"
+    },
+    {
+      "method": "POST",
+      "url": "/api/towers/register/redeem"
+    },
+    {
+      "method": "DELETE",
+      "url": "/api/towers/proof-tower-id"
+    }
+  ]
+}

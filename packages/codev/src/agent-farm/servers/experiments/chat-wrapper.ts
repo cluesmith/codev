@@ -216,9 +216,11 @@ function publicAsk(a: PendingAsk): Record<string, unknown> {
 
 async function handleStream(req: http.IncomingMessage, res: http.ServerResponse, terminalId: string): Promise<void> {
   const agent = await agentForTerminal(terminalId);
-  res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+  // Server-sent-event framing, as the dashboard's own api/events stream, which is known to cross
+  // Codev Cloud's /t/<name>/ proxy unbuffered. The page reads it with fetch, not EventSource.
+  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
   const send = (event: Record<string, unknown>) => {
-    if (!res.writableEnded) res.write(JSON.stringify(event) + '\n');
+    if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
   };
   if (!agent) {
     send({ t: 'hello', supported: false, reason: 'not a Claude Code architect or builder terminal' });
@@ -417,6 +419,13 @@ async function handleSession(req: http.IncomingMessage, res: http.ServerResponse
 export async function handleChatExperiment(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
   if (!url.pathname.startsWith(PREFIX)) return false;
   const rest = url.pathname.slice(PREFIX.length).split('/');
+  // `ask` and `session` are for the hooks of sessions on this machine only. A request that came
+  // through the Codev Cloud tunnel carries the tunnel client's own header (it strips any inbound
+  // copy and stamps it, tunnel-client.ts TUNNEL_PROXY_HEADER): refuse it there.
+  if (rest.length === 1 && (rest[0] === 'ask' || rest[0] === 'session') && req.headers['x-codev-tunnel-proxy'] !== undefined) {
+    writeJson(res, 403, { error: 'hook routes are local only' });
+    return true;
+  }
   if (req.method === 'POST' && rest.length === 1 && rest[0] === 'ask') {
     await handleAsk(req, res);
     return true;
