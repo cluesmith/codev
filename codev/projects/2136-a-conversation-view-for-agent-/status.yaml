@@ -46,8 +46,8 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 1
-build_complete: true
+iteration: 2
+build_complete: false
 history:
   - iteration: 1
     plan_phase: setting_and_wire
@@ -241,8 +241,20 @@ history:
         verdict: APPROVE
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2136/codev/projects/2136-a-conversation-view-for-agent-/2136-page_stream_and_switch-iter2-claude.txt
+  - iteration: 1
+    plan_phase: page_live_and_cards
+    build_output: ''
+    reviews:
+      - model: codex
+        verdict: REQUEST_CHANGES
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-2136/codev/projects/2136-a-conversation-view-for-agent-/2136-page_live_and_cards-iter1-codex.txt
+      - model: claude
+        verdict: APPROVE
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-2136/codev/projects/2136-a-conversation-view-for-agent-/2136-page_live_and_cards-iter1-claude.txt
 started_at: '2026-12-09T01:54:47.182Z'
-updated_at: '2026-12-09T14:56:07.103Z'
+updated_at: '2026-12-09T15:13:58.047Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-09T03:23:48.491Z'
