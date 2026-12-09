@@ -270,6 +270,9 @@ function main(raw) {
     body = JSON.stringify(event);
   }
   if (Buffer.byteLength(body) > MAX_BODY_BYTES) return done();
+  // Any 400 is answered the same way, whichever field Tower refused: a resend without record
+  // that Tower refuses again (a hook time in the future, say) changes nothing, and one that the
+  // overall deadline cuts short is lost like any other report (fail-open, SC15).
   post(body, key, port, (status) => {
     if (status !== 400 || event.record === undefined) return done();
     delete event.record;

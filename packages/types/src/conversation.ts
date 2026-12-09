@@ -13,7 +13,7 @@
 /** The stream's protocol version, sent in `hello`. */
 export const CONVERSATION_PROTOCOL = 1;
 
-/** The most conversation items one window or page carries (R5.11), counted by `conversationItemCount`. */
+/** The most conversation items one window or page carries (R5.11), counted by `ConversationItemCounter`. */
 export const CONVERSATION_WINDOW_ITEMS = 300;
 
 /**
@@ -173,32 +173,83 @@ export type ConversationEntry =
   | ConversationQueueEntry;
 
 /**
- * How many conversation items an entry can add (R5.1), the one count Tower bounds windows by and
- * the page's item model is checked against. An upper bound on what the page draws from it: the
- * page joins the text blocks, and the thinking blocks, of one message written as several entries,
- * which each count here, so a window within `CONVERSATION_WINDOW_ITEMS` by this count never draws
- * more.
+ * Counts the conversation items (R5.1) a run of entries draws: the one count Tower bounds windows
+ * and pages by (`CONVERSATION_WINDOW_ITEMS`) and the page's item model is tested to agree with.
+ * Entries may be added in any order (Tower reads backward from the end of the record, the page
+ * forward); the count depends only on which entries were added.
  *
- * - A user entry holding only tool results adds none (each result joins its call); any other
- *   user entry adds one (a prompt, a message, a slash command, a compaction summary, an interrupt).
- * - An assistant entry adds one per block (text, thinking, a tool call, an unknown block).
- * - `local_command` and `compact_boundary` add one; `turn_duration` adds none (nothing is drawn).
- * - A queued line adds one when enqueued; dequeue and popAll add none.
+ * - A user entry holding only tool results draws none (each result joins its call); any other
+ *   user entry draws one (a prompt, a message, a slash command, a compaction summary, an interrupt).
+ * - An assistant entry draws one item per tool call and per unknown, image or withheld block. Its
+ *   text blocks, and its thinking blocks, join every other block of the same kind in the same
+ *   message (`message.id`, which spans entries): one text item and one "Thought for N s" per
+ *   message. An entry without a `message.id` joins nothing.
+ * - `local_command` and `compact_boundary` draw one; `turn_duration` draws none.
+ * - A queued line draws one when enqueued; dequeue and popAll draw none. A line that has left the
+ *   queue is no longer drawn, so a window holding its enqueue draws one item fewer than counted:
+ *   the only place the count runs over what is drawn, and only by the lines queued in the window.
  */
-export function conversationItemCount(entry: ConversationEntry): number {
-  switch (entry.type) {
-    case 'user': {
-      const content = entry.message.content;
-      if (content.length === 0) return 0;
-      return content.every(block => block.type === 'tool_result') ? 0 : 1;
-    }
-    case 'assistant':
-      return entry.message.content.length;
-    case 'system':
-      return entry.subtype === 'turn_duration' ? 0 : 1;
-    case 'queue-operation':
-      return entry.operation === 'enqueue' ? 1 : 0;
+export class ConversationItemCounter {
+  private readonly joined = new Set<string>();
+  private total = 0;
+
+  /** The items counted so far. */
+  get count(): number {
+    return this.total;
   }
+
+  /** What `entry` would add, without adding it. */
+  peek(entry: ConversationEntry): number {
+    return this.measure(entry, null);
+  }
+
+  /** Add `entry`, returning the items it added. */
+  add(entry: ConversationEntry): number {
+    const added = this.measure(entry, this.joined);
+    this.total += added;
+    return added;
+  }
+
+  private measure(entry: ConversationEntry, record: Set<string> | null): number {
+    switch (entry.type) {
+      case 'user': {
+        const content = entry.message.content;
+        if (content.length === 0) return 0;
+        return content.every(block => block.type === 'tool_result') ? 0 : 1;
+      }
+      case 'assistant': {
+        const messageId = entry.message.id;
+        const pending = new Set<string>();
+        let added = 0;
+        for (const block of entry.message.content) {
+          const kind = block.type === 'text' ? 'text'
+            : block.type === 'thinking' || block.type === 'redacted_thinking' ? 'thinking'
+              : null;
+          if (kind === null || messageId === undefined) {
+            added += 1;
+            continue;
+          }
+          const key = `${messageId}\0${kind}`;
+          if (this.joined.has(key) || pending.has(key)) continue;
+          pending.add(key);
+          added += 1;
+        }
+        if (record !== null) for (const key of pending) record.add(key);
+        return added;
+      }
+      case 'system':
+        return entry.subtype === 'turn_duration' ? 0 : 1;
+      case 'queue-operation':
+        return entry.operation === 'enqueue' ? 1 : 0;
+    }
+  }
+}
+
+/** The items a run of entries draws, by `ConversationItemCounter`'s rule. */
+export function countConversationItems(entries: readonly ConversationEntry[]): number {
+  const counter = new ConversationItemCounter();
+  for (const entry of entries) counter.add(entry);
+  return counter.count;
 }
 
 // --- The stream (R13.1) and pages (R13.2) ---

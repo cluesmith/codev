@@ -114,9 +114,10 @@
 - Decided in the types: content always arrives as blocks (a string becomes one text block); text
   withheld for an unbalanced reminder is its own block `{ type: 'withheld' }`; tool-result parts
   other than text and image (such as `tool_reference`) become `unknown`; queue entries carry a
-  Tower-given `uuid` (the record gives them none). `conversationItemCount` is an UPPER bound (one
-  message's text and thinking blocks are separate entries the page joins), so phase 5's agreement
-  test is "never more than", not "equal".
+  Tower-given `uuid` (the record gives them none). the item count (first an upper bound per entry)
+  became `ConversationItemCounter` on codex's review: exact, joining one message's text blocks and
+  thinking blocks across entries, the same in either order of adding; phase 5's model must agree
+  with it, except a queued line that has left the queue (counted, no longer drawn).
 - Spec gap raised with the architect (answer pending, needed in phase 2): a line queued at the
   terminal and taken in mid-turn is recorded as queue-operation `remove` (reason
   `absorbed_mid_turn`) plus an `attachment` of type `queued_command`, both outside R4.1; as written,
@@ -133,3 +134,7 @@
   builder folders) or scratch-Tower records. The format facts above were re-checked on this
   workspace's records alone, which also show `remove` with reasons `delivered_to_agent` and none,
   and `queued_command` attachments with no origin.
+- Phase 1 checks: the first full unit run (644 s) failed one test the plan's list missed,
+  `peer-storage-migration.test.ts`, which pins the migration log lines; fixed. The rerun passed
+  (build 30 s, tests 499 s). The architect was told the full suite runs past ten minutes. Phase 1
+  is now in its two-way review (codex, claude).
