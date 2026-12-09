@@ -355,8 +355,9 @@ function recipientsText(grants: readonly PeerGrantView[]): string {
   return grants.map((g) => g.recipient).join(', ');
 }
 
-function modeSentence(mode: PeerGrantModeName): string {
-  return mode === 'hold' ? 'Messages are held for release.' : 'Messages are delivered directly.';
+function modeSentence(mode: PeerGrantModeName, now = false): string {
+  const are = now ? 'are now' : 'are';
+  return mode === 'hold' ? `Messages ${are} held for release.` : `Messages ${are} delivered directly.`;
 }
 
 function recipientsOf(options: PeerRecipientOptions): PeerRecipientOptions {
@@ -388,7 +389,7 @@ export async function peerGrant(options: PeerGrantOptions, deps: PeerDeps = defa
     deps.out.success(`${tower} (your Tower) may message ${recipientsText(added)} on this Tower. ${modeSentence(mode)}`);
   }
   if (changed.length > 0) {
-    deps.out.success(`${tower} (your Tower) may still message ${recipientsText(changed)} on this Tower. ${modeSentence(mode).replace('are ', 'are now ')}`);
+    deps.out.success(`${tower} (your Tower) may still message ${recipientsText(changed)} on this Tower. ${modeSentence(mode, true)}`);
   }
   if (unchanged.length > 0) {
     deps.out.success(`${tower} (your Tower) already may message ${recipientsText(unchanged)} on this Tower. ${modeSentence(mode)}`);

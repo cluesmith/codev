@@ -579,10 +579,10 @@ export function formatMachineManagerNoticeBody(
   note: string | null,
 ): string {
   const mins = Math.max(1, Math.round(info.ageMs / 60_000));
-  const plural = info.heldCount === 1 ? 'message' : 'messages';
+  const [noun, verb] = info.heldCount === 1 ? ['message', 'is'] : ['messages', 'are'];
   const confirmed = info.streak > 1 ? `, re-confirmed across ${info.streak} consecutive gate checks` : '';
   const head =
-    `${info.heldCount} ${plural} you sent to the Machine Manager (${MACHINE_MANAGER_ADDRESS}) ${info.heldCount === 1 ? 'is' : 'are'} held ~${mins}m ` +
+    `${info.heldCount} ${noun} you sent to the Machine Manager (${MACHINE_MANAGER_ADDRESS}) ${verb} held ~${mins}m ` +
     `(${formatVerdict(info.reason, info.detail)}${confirmed}).`;
   const after = 'Nothing needs resending: held messages are delivered by themselves once they can be. `afx manager status` shows its state.';
   if (note !== null) return `${head} ${note} ${after}`;
@@ -714,7 +714,7 @@ function broadcastHeldStateChange(workspacePath?: string): void {
   mailboxBroadcaster?.({
     type: 'overview-changed',
     title: 'Held messages changed',
-    body: 'Held set changed',
+    body: 'held messages changed',
     // Scoped when the change is one workspace's, so other workspaces' windows skip it (Issue #2036).
     ...(workspacePath !== undefined ? { workspace: workspacePath } : {}),
   });
