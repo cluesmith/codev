@@ -605,6 +605,21 @@ describe('the live cards (plan phase 8, R6)', () => {
     expect(feed.snapshot().swapped).toBe(settled);
   });
 
+  it('a reconnect that brings no entry drops a card Tower did not send again without a swap (Tower restarted)', async () => {
+    const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+    request.push(live('before-restart'));
+    await settle();
+    request.end();
+    await settle();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const again = requests[requests.length - 1];
+    // A Tower that restarted knows no card: it sends a new one, under its own id, and the state.
+    again.push(hello(), session(), live('after-restart'), state());
+    await settle();
+    expect(ids(feed)).toEqual(['after-restart']);
+    expect(feed.snapshot().swapped.revision).toBe(0);
+  });
+
   it('a reconnect that finds every card sent again counts no swap', async () => {
     const { feed, request } = await opened('t1', 'right', [prompt('one')]);
     request.push(live('a'));

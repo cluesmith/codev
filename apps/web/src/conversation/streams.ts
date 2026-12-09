@@ -185,6 +185,8 @@ export class ConversationFeed {
    * first `state` ended while the page was away (Tower sends the open cards before `state`).
    */
   private unconfirmed: Set<string> | null = null;
+  /** Whether the (re)connect has brought an entry the page did not hold, before its first `state`. */
+  private arrived = false;
   /** Set by the manager: read the window again (a page back found the cursor stale, R3.6). */
   onStale: (() => void) | null = null;
 
@@ -236,6 +238,7 @@ export class ConversationFeed {
           return 'stop';
         }
         this.unconfirmed = new Set(this.state.live.filter(card => !card.frozen).map(card => card.id));
+        this.arrived = false;
         this.update({
           status: 'live',
           retryAt: null,
@@ -369,7 +372,8 @@ export class ConversationFeed {
    * At a (re)connect's first `state`: the open cards Tower did not send again ended while the page was
    * away, recorded (Tower sends a frozen card again, R6.9). Their replies came with the entries since the
    * cursor, so their going is a swap: the reader inside one keeps their place, and "Reply complete" is
-   * said (R6.8, R14.1).
+   * said (R6.8, R14.1). With no entry new to the page, no reply came: Tower lost its cards (it restarted),
+   * and they go without a swap, the reader kept by the rows around them.
    */
   private confirmCards(): Partial<FeedSnapshot> {
     const gone = this.unconfirmed;
@@ -377,7 +381,8 @@ export class ConversationFeed {
     if (gone === null) return {};
     const ended = this.state.live.filter(card => gone.has(card.id)).map(card => card.id);
     if (ended.length === 0) return {};
-    return { live: this.state.live.filter(card => !gone.has(card.id)), swapped: this.swappedAlso(ended) };
+    const live = this.state.live.filter(card => !gone.has(card.id));
+    return this.arrived ? { live, swapped: this.swappedAlso(ended) } : { live };
   }
 
   /**
@@ -397,6 +402,7 @@ export class ConversationFeed {
       this.earliest = event.earliest ?? null;
     }
     const added = this.log.append(event.entries);
+    if (added > 0) this.arrived = true;
     this.cursor = event.cursor;
     if (!event.initial && added === 0) return;
     this.update({

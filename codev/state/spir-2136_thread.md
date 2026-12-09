@@ -925,3 +925,15 @@ headings of this day were estimated the same way and may run ahead too.)
   - **The 16-id cap on swaps.** Removed. The ids are cleared with the session's items, with no swap counted.
   - Each fix has a mutation-checked test, plus the browser scenario "R6.9 a card that froze while the stream was
     away…". Chromium 76 passed in 1.1 min; Firefox and WebKit 52 passed on the live spec.
+- Phase 8 iteration 3 reviews: Codex APPROVE, Claude APPROVE. Claude's non-blocking notes were fixed in place,
+  each with a mutation-checked test:
+  - **A report from a new session now forgets the old session's frozen cards**, even when no `session-started`
+    came first. The store follows any report's session, so a later page could otherwise have been sent the old
+    session's card.
+  - **A card gone at a reconnect counts as a swap only if the reconnect brought entries.** A card lost because
+    Tower restarted is no longer announced as "Reply complete".
+  - **Nits:** the `BOX` comment, and a type test pinning `after` on `live-end`.
+- For anyone running apps/web vitest on Node 26: Node's own file-backed `localStorage` is shared by every worker
+  when it is given one `--localstorage-file`. `AgentPane.test.tsx` failed once from that. Run with
+  `NODE_OPTIONS=--no-experimental-webstorage` instead: jsdom's storage, as on CI's Node 22. The whole suite passes
+  that way.

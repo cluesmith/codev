@@ -335,6 +335,23 @@ describe('the swap', () => {
     open(next);
     expect(next.events).toEqual([]);
   });
+
+  it('a report from another session forgets them too, though its start was never reported', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    report(store, 'turn-ended');
+    await wait(LIVE_NOT_RECORDED_MS + 100);
+    attachment.detach();
+    // The new session's first report is a tool's activity: no session-started, no turn-started.
+    report(store, 'tool-activity', 'another-session');
+    const next = page();
+    open(next);
+    expect(next.events.filter(item => item.event.id === 'card-1')).toEqual([]);
+  });
 });
 
 describe('cards of a turn', () => {

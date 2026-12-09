@@ -32,7 +32,8 @@ function describeEvent(event: ConversationStreamEvent): string {
     case 'live':
       return event.mode === 'text' ? event.text ?? '' : String(event.elapsedMs);
     case 'live-end':
-      return event.reason;
+      // A card never recorded always says where it stays (R6.9); a recorded one names nothing.
+      return event.reason === 'not-recorded' ? event.after ?? 'before every entry' : event.reason;
     case 'misfit':
       return `${event.reason} on ${event.version}`;
     case 'ping':
@@ -65,7 +66,12 @@ declare const identity: AgentLifecycleEvent['agent'];
 const olderReport: AgentLifecycleEvent = { agent: identity, sessionId: 's', event: 'turn-started', at: 1 };
 const newerReport: AgentLifecycleEvent = { ...olderReport, record: '/home/x/.claude/projects/p/s.jsonl' };
 
+// @ts-expect-error A card never recorded must say where it stays.
+const frozenWithoutPlace: ConversationStreamEvent = { type: 'live-end', id: 'c', reason: 'not-recorded' };
+// @ts-expect-error A recorded card names no place.
+const recordedWithPlace: ConversationStreamEvent = { type: 'live-end', id: 'c', reason: 'recorded', after: null };
+
 const settingEvent: SSEEventType = 'conversation-view-setting';
 const settingPayload: ConversationViewSettingPayload = { conversationView: 'off' };
 
-export { describeEvent, entryKind, newerReport, settingEvent, settingPayload };
+export { describeEvent, entryKind, frozenWithoutPlace, newerReport, recordedWithPlace, settingEvent, settingPayload };

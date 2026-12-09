@@ -197,14 +197,19 @@ export class LiveCards {
   }
 
   private lifecycle(notice: AgentLifecycleNotice): void {
-    if (notice.event !== 'turn-started' && notice.event !== 'turn-ended' && notice.event !== 'session-started') return;
     const key = agentKey(notice.workspacePath, notice.agentId);
+    // Every report names its session, whatever its event (`reported`).
+    this.trackers.get(key)?.reported(notice.sessionId);
+    if (notice.event !== 'turn-started' && notice.event !== 'turn-ended' && notice.event !== 'session-started') return;
     let tracker = this.trackers.get(key);
     if (notice.event === 'turn-started') {
       if (!this.on()) return;
       const agent = this.deps.agents.findByStateKey(notice.workspacePath, notice.agentId);
       if (agent === null || agent.harness !== 'claude') return;
-      tracker ??= this.track(key, notice.workspacePath, notice.agentId, agent.terminalId);
+      if (tracker === undefined) {
+        tracker = this.track(key, notice.workspacePath, notice.agentId, agent.terminalId);
+        tracker.reported(notice.sessionId);
+      }
       tracker.turnStarted(agent.terminalId);
       return;
     }
@@ -291,6 +296,8 @@ class AgentTracker {
   private markTries = 0;
   private turn: Turn | null = null;
   private cards: Card[] = [];
+  /** The session the cards belong to: the one the latest report named. */
+  private sessionId: string | null = null;
   /** This session's cards never recorded (R6.9): sent again to every stream that joins. */
   private frozen: Array<{ last: ConversationLiveEvent; end: ConversationLiveEndEvent }> = [];
   /** The newest entry read, by record time: where a card that freezes now stays (R6.9). */
@@ -373,6 +380,19 @@ class AgentTracker {
     this.schedule();
     for (const card of this.cards) this.startGivingUp(card);
     this.forgetIfIdle();
+  }
+
+  /**
+   * A report names its session. One other than the cards' is a new session, whether or not its start was
+   * reported: the store follows any report's session, and so does every stream (its session check). So
+   * the old session's cards go, frozen ones included, as the page drops them, and a stream that joins
+   * later is never sent them.
+   */
+  reported(sessionId: string): void {
+    if (this.disposed) return;
+    const changed = this.sessionId !== null && sessionId !== this.sessionId;
+    this.sessionId = sessionId;
+    if (changed) this.sessionStarted();
   }
 
   /** A new session: nothing of the old one's cards carries over (the page resets on `session`). */

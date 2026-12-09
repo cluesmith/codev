@@ -156,10 +156,14 @@ export function settingStore(value: 'on' | 'off' = 'on'): { setting: Conversatio
 }
 
 /** Report one lifecycle event for the test agent, at the (fake) current time. */
-export function report(store: AgentStateStore, event: 'turn-started' | 'turn-ended' | 'needs-input' | 'tool-activity' | 'session-started'): void {
+export function report(
+  store: AgentStateStore,
+  event: 'turn-started' | 'turn-ended' | 'needs-input' | 'tool-activity' | 'session-started',
+  sessionId: string = SESSION,
+): void {
   store.apply(WS, 'main', {
     agent: { kind: 'architect', workspacePath: WS, name: 'main' },
-    sessionId: SESSION,
+    sessionId,
     event,
     at: Date.now(),
     ...(event === 'needs-input' ? { needsInput: { kind: 'permission' as const, tool: 'Bash' } } : {}),

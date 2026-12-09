@@ -26,8 +26,10 @@ export const LIVE_MARK = 'Live from the terminal, formatting follows';
 export const MORE_LINE = 'More is being written; the whole reply appears here when it is complete';
 export const NOT_RECORDED = 'From the terminal: Claude Code did not record this reply';
 
-/** A box-drawing character: a row the reply draws as a table or a box keeps its columns. */
-/** Unicode's Box Drawing block, U+2500 to U+257F. */
+/**
+ * A box-drawing character, from Unicode's Box Drawing block (U+2500 to U+257F): a row the reply draws
+ * as a table or a box keeps its columns.
+ */
 const BOX = /[\u2500-\u257F]/u;
 
 /** The card's text as blocks: a paragraph per line, a run of box-drawn lines as one, and the breaks. */
