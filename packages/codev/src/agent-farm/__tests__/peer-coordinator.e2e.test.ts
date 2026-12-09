@@ -92,9 +92,9 @@ describe("Spec 2125 phase 3: the account's coordinator at a real receiving Tower
   const rolesOn = (row: MailRow) => (JSON.parse(row.remote_sender ?? '{}') as { roles?: string[] }).roles;
 
   beforeAll(async () => {
-    towers = await startTwoTowers({ relay: { designation: true } });
+    // Named before the Towers start: b's first listing, after its tunnel's auth_ok, names mbp.
+    towers = await startTwoTowers({ relay: { designation: true }, coordinator: 'a' });
     ({ a, b } = towers);
-    towers.relay.setCoordinator(towers.owner, a.towerId);
     ws = makeWorkspace(join(towers.root, 'b', 'codev'), writeInertAgent(towers.root));
     await b.activate(ws);
 

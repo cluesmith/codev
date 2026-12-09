@@ -469,9 +469,11 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
    * The registration a role grant is bound to, refused unless this Tower holds one and its latest
    * listing names a coordinator other than itself (Spec 2125 section 7): no role grant is made for
    * a holder nobody has seen. A listing that names none is fetched again within the call budget,
-   * since the role may have been given since.
+   * since the role may have been given since. `refresh: 'always'` fetches it again (within the
+   * budget) whatever the cache names, as a yes to the question does: the role may have moved or
+   * been cleared since the cached listing, and a yes is refused unless the latest names another.
    */
-  async function coordinatorRegistration(): Promise<string> {
+  async function coordinatorRegistration(refresh: 'when-unnamed' | 'always' = 'when-unnamed'): Promise<string> {
     const registration = deps.cloud().registration();
     if (registration === null) {
       throw new RequestError(
@@ -483,7 +485,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     let coordinator = cachedCoordinator(readListing(deps.db()));
     // Fetched again when the cache names this Tower too: the role may have moved since, and a
     // grant to the Tower holding it now is what the person asked for.
-    if (coordinator === null || coordinator === 'self') {
+    if (refresh === 'always' || coordinator === null || coordinator === 'self') {
       await deps.cloud().refreshListing();
       coordinator = cachedCoordinator(readListing(deps.db()));
     }
@@ -743,7 +745,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
   }
 
   async function allowCoordinator(answeredUnder: string): Promise<PeerCoordinatorAnswerResponse> {
-    const registration = await coordinatorRegistration();
+    const registration = await coordinatorRegistration('always');
     if (registration !== answeredUnder) {
       throw new RequestError(409, 'REGISTRATION_CHANGED', "This Tower's Codev Cloud registration changed while the answer was taken: nothing was changed.");
     }
@@ -917,7 +919,14 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
           if (method === 'GET') return sendJson(res, 200, await getLog(url));
           break;
         case 'coordinator':
-          if (method === 'GET') return sendJson(res, 200, currentCoordinator());
+          if (method === 'GET') {
+            // `?refresh=1`: fetch the listing again first, within the call budget, as the CLI does
+            // before it asks the question, so the question names the Tower holding the role now.
+            if (url.searchParams.get('refresh') === '1' && deps.cloud().registration() !== null) {
+              await deps.cloud().refreshListing();
+            }
+            return sendJson(res, 200, currentCoordinator());
+          }
           if (method === 'POST') return sendJson(res, 200, await postCoordinator(req));
           break;
         default:

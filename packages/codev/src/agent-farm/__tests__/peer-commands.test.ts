@@ -1620,6 +1620,45 @@ describe('afx peer coordinator allow (Spec 2125)', () => {
     expect(roleGrantRows()).toHaveLength(3);
     expect(store.listGrants(harness.db, { towerId: MBP, coordinator: false })).toEqual([]);
   });
+
+  it('fetches the listing again even when the cache names a coordinator, and refuses when the latest names none or this Tower', async () => {
+    harness.deps.io = offTerminal();
+    harness.cloud.refreshProblem = null;
+    for (const [latest, refusal] of [
+      [null, "Your account has no coordinator (from this Tower's peer list at 2026-11-01T12:00:00.002Z): nothing was granted."],
+      ['self', "This Tower is your account's coordinator: there is no other coordinator to allow."],
+    ] as const) {
+      listCoordinator(MBP);
+      harness.cloud.onRefresh = () => listCoordinator(latest, T0 + 2);
+      const before = harness.cloud.refreshes;
+      expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).error, String(latest)).toBe(refusal);
+      expect(harness.cloud.refreshes - before).toBeGreaterThanOrEqual(1);
+      expect(roleGrantRows()).toEqual([]);
+      expect(store.readRemoteMessaging(harness.db).state).toBe('off');
+      expect(store.readCoordinatorAnswer(harness.db)).toBeNull();
+    }
+
+    // The route itself fetches again before a yes, whatever the CLI did: a cached mbp that the
+    // latest listing no longer names is not allowed.
+    listCoordinator(MBP);
+    harness.cloud.onRefresh = () => listCoordinator(null, T0 + 3);
+    const posted = await harness.raw('POST', '/api/peer/coordinator', { answer: 'allow', registration: ANSWERED_UNDER, humanApproved: true });
+    expect(posted.status).toBe(409);
+    expect(roleGrantRows()).toEqual([]);
+    expect(harness.cloud.reported).toEqual([]);
+  });
+
+  it('the question names the coordinator the latest listing names, not the cached one', async () => {
+    listCoordinator(MBP);
+    harness.cloud.refreshProblem = null;
+    harness.cloud.onRefresh = () => listCoordinator(DEVVM, T0 + 2);
+    harness.deps.io = offTerminal();
+    const allowed = await run((d) => peerCoordinatorAllow(HUMAN, d));
+    expect(allowed.error).toBeNull();
+    expect(allowed.printed.slice(0, questionLines('devvm').length)).toEqual(questionLines('devvm'));
+    expect(store.listGrants(harness.db, { towerId: DEVVM, coordinator: false })).toEqual([]);
+    expect(roleGrantRows()).toEqual(BUNDLE_ROWS);
+  });
 });
 
 describe('afx peer coordinator deny (Spec 2125)', () => {

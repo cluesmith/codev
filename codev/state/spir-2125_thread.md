@@ -229,3 +229,26 @@
   follows the try). The panel's reminder shows its command as code, like the panel's others.
   Screenshots at 1280 and 390 come from that Playwright case (`peers-panel-coordinator-*.png`);
   regenerate them for the PR in phase 8.
+- Phase 4 review, iteration 1: codex REQUEST_CHANGES, claude APPROVE.
+  - Codex (fixed): a yes relied on the cached listing when it named a coordinator, so a role
+    moved or cleared since could still be allowed. The route now fetches the listing again
+    (within budget) before every yes, and refuses when the latest names none or this Tower; the
+    CLI asks `GET /api/peer/coordinator?refresh=1` before the question, so the question names the
+    Tower holding the role now. Tests: cached mbp → latest none / self / devvm.
+  - Claude (non-blocking, done): the refresh is now explicit (`?refresh=1`, `getPeerCoordinator({
+    refresh })`) instead of a discarded `getPeerTowers()`; the coordinator's name travels in the
+    connect actions, so no cast.
+  - FOR THE PR BODY (phase 8), claude's note: name as deviations from section 5's table that
+    `--deny-coordinator` is honoured when the bundle is whole, and that a no recorded under the
+    current registration suppresses the question at connect (`denied-before`).
+  - Not changed (intended): `bundleWhole` can be true beside "may not message it" on a Tower with
+    no architects; the spec asks for what it may do now.
+- Phase 4's fetch after `auth_ok` changed what older e2e saw: a Tower's first listing is now the
+  one fetched when its tunnel came up, and the 10-second budget serves it. Three e2e files assumed
+  the first GET was the first fetch: peer-coordinator (named the coordinator after the start;
+  `startTwoTowers({ coordinator })` now names it before), peer-receive (first GET may be fresh or
+  `recent`), and the walkthrough (mbp's list showed devvm offline at step 1; setup waits until it
+  shows devvm online). All eleven two-Tower e2e files pass.
+- Flaky (pre-existing, Spec 1967 phase 9 / #2034): peer-send.e2e "the receiving Tower restarts
+  with mail waiting for it" once held the message `busy: no-region-end` on the gate; it passed on
+  the next run. Untouched by this spec (the gate). Name it in the review's Flaky Tests.

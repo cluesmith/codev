@@ -375,6 +375,13 @@ export interface TwoTowersOptions {
   machineManager?: { a?: string; b?: string };
   /** Spec 2041: more environment for a Tower's process, on every start (a test-only knob). */
   env?: { a?: Record<string, string>; b?: Record<string, string> };
+  /**
+   * Spec 2125: the Tower the account names its coordinator, set at the stand-in before either
+   * Tower starts, so each one's first listing (after its tunnel's `auth_ok`) names it. Naming one
+   * after the start races that listing: the call budget serves the cached one for 10 seconds.
+   * Needs `relay.designation`.
+   */
+  coordinator?: 'a' | 'b';
 }
 
 /** How a process ended, or `null` while it runs. */
@@ -464,6 +471,7 @@ export async function startTwoTowers(options: TwoTowersOptions = {}): Promise<Tw
   const dirs: string[] = [];
   const a = makeTower('a', relay.addTower({ account: owner, slug: slugA }), relay, dirs);
   const b = makeTower('b', relay.addTower({ account: owner, slug: slugB }), relay, dirs);
+  if (options.coordinator !== undefined) relay.setCoordinator(owner, (options.coordinator === 'a' ? a : b).towerId);
   // The temp dir is behind a symlink on macOS (/var → /private/var); Tower keys a
   // workspace by its real path, and the CLI must name the same one.
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'codev-peer-ws-')));

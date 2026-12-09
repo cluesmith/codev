@@ -157,14 +157,15 @@ export type ConnectAction =
   | { kind: 'check-tower' }
   | { kind: 'tower-unavailable'; tower: Exclude<TowerAtConnect, { kind: 'ready' }>; exitCode: 0 | 1 }
   /** The whole yes bundle exists: say what it may do, and that the switch is off when it is. */
-  | { kind: 'whole'; maySentence: string; remoteMessaging: 'on' | 'off' }
+  | { kind: 'whole'; name: string; maySentence: string; remoteMessaging: 'on' | 'off' }
   /** A person already said no under this registration: ask nothing. */
-  | { kind: 'denied-before'; answeredAt: number }
-  | { kind: 'ask'; partial: string | null }
-  | { kind: 'allow'; partial: string | null }
+  | { kind: 'denied-before'; name: string; answeredAt: number }
+  /** `name`: the coordinator the listing names; `partial`: what it may do already, if anything. */
+  | { kind: 'ask'; name: string; partial: string | null }
+  | { kind: 'allow'; name: string; partial: string | null }
   | { kind: 'deny' }
   /** Off a terminal with neither option: never assume. */
-  | { kind: 'refuse'; partial: string | null };
+  | { kind: 'refuse'; name: string; partial: string | null };
 
 /**
  * Section 5's table, in order: the first row that applies decides. `tower` is `null` until the
@@ -190,14 +191,15 @@ export function decideAtConnect(
   if (tower === null) return { kind: 'check-tower' };
   if (tower.kind !== 'ready') return { kind: 'tower-unavailable', tower, exitCode: optionGiven ? 1 : 0 };
   const state = tower.state;
+  const name = listing.name;
   if (options.denyCoordinator === true) return { kind: 'deny' };
-  if (state.bundleWhole) return { kind: 'whole', maySentence: state.maySentence, remoteMessaging: state.remoteMessaging };
-  if (!optionGiven && state.answer?.answer === 'deny') return { kind: 'denied-before', answeredAt: state.answer.answeredAt };
+  if (state.bundleWhole) return { kind: 'whole', name, maySentence: state.maySentence, remoteMessaging: state.remoteMessaging };
+  if (!optionGiven && state.answer?.answer === 'deny') return { kind: 'denied-before', name, answeredAt: state.answer.answeredAt };
   const somethingGranted = state.may.message !== null || state.may.read || state.may.readDecisions;
   const partial = somethingGranted ? state.maySentence : null;
-  if (options.allowCoordinator === true) return { kind: 'allow', partial };
-  if (interactive) return { kind: 'ask', partial };
-  return { kind: 'refuse', partial };
+  if (options.allowCoordinator === true) return { kind: 'allow', name, partial };
+  if (interactive) return { kind: 'ask', name, partial };
+  return { kind: 'refuse', name, partial };
 }
 
 // ===========================================================================
@@ -438,7 +440,6 @@ export async function coordinatorAtConnect(input: ConnectConsentInput, deps: Con
     action = decideAtConnect(listing, tower, input, interactive);
   }
   const out = deps.out;
-  const name = listing.kind === 'named' ? listing.name : null;
   const context: AnswerContext = { client: deps.client, out, registration: input.registration };
   switch (action.kind) {
     case 'nothing':
@@ -456,31 +457,31 @@ export async function coordinatorAtConnect(input: ConnectConsentInput, deps: Con
       out[action.exitCode === 0 ? 'warn' : 'error'](unavailableText(action.tower, input));
       return action.exitCode;
     case 'whole':
-      out.info(mayNowLine(name, action.maySentence));
+      out.info(mayNowLine(action.name, action.maySentence));
       if (action.remoteMessaging === 'off') out.info(REMOTE_OFF_NOTE);
       return 0;
     case 'denied-before':
       out.info(
-        `A person at this machine said no to the account's coordinator (${name}) on ${new Date(action.answeredAt).toISOString()}. ` +
+        `A person at this machine said no to the account's coordinator (${action.name}) on ${new Date(action.answeredAt).toISOString()}. ` +
           `A person allows it with: ${COORDINATOR_ALLOW_COMMAND}`,
       );
       return 0;
     case 'deny':
       return exitOf(await carryOutDeny(context, true), out);
     case 'allow':
-      if (action.partial !== null) out.info(mayNowLine(name, action.partial));
-      for (const line of questionLines(name as string)) out.line(line);
+      if (action.partial !== null) out.info(mayNowLine(action.name, action.partial));
+      for (const line of questionLines(action.name)) out.line(line);
       return exitOf(await carryOutAllow(context), out);
     case 'ask': {
-      if (action.partial !== null) out.info(mayNowLine(name, action.partial));
-      const yes = await askQuestion(deps.io, out, name as string);
+      if (action.partial !== null) out.info(mayNowLine(action.name, action.partial));
+      const yes = await askQuestion(deps.io, out, action.name);
       return exitOf(yes ? await carryOutAllow(context) : await carryOutDeny(context, true), out);
     }
     case 'refuse':
-      if (action.partial !== null) out.info(mayNowLine(name, action.partial));
+      if (action.partial !== null) out.info(mayNowLine(action.name, action.partial));
       out.info(`Tower '${input.towerName}' is connected.`);
       out.error(
-        `Your account has a coordinator (${name}), and this was not run at a terminal, so the question was not asked and nothing was granted. ` +
+        `Your account has a coordinator (${action.name}), and this was not run at a terminal, so the question was not asked and nothing was granted. ` +
           `A person answers it with ${ALLOW_COORDINATOR_OPTION} ${HUMAN_APPROVAL_FLAG} or ${DENY_COORDINATOR_OPTION}, ` +
           `or later with: ${COORDINATOR_ALLOW_COMMAND}`,
       );

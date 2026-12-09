@@ -105,6 +105,7 @@ describe("section 5's table, row by row (decideAtConnect)", () => {
     for (const [options, interactive] of [[{}, true], [{}, false], [{ allowCoordinator: true }, false]] as const) {
       expect(decideAtConnect(NAMED, whole, options, interactive)).toEqual({
         kind: 'whole',
+        name: 'mbp',
         maySentence: 'may message every architect here and read this Tower',
         remoteMessaging: 'off',
       });
@@ -113,28 +114,29 @@ describe("section 5's table, row by row (decideAtConnect)", () => {
 
   it("a person's no under this registration is not asked again, unless an option is given", () => {
     const denied = ready({ answer: { answer: 'deny', answeredAt: 42 } });
-    expect(decideAtConnect(NAMED, denied, {}, true)).toEqual({ kind: 'denied-before', answeredAt: 42 });
-    expect(decideAtConnect(NAMED, denied, {}, false)).toEqual({ kind: 'denied-before', answeredAt: 42 });
-    expect(decideAtConnect(NAMED, denied, { allowCoordinator: true }, false)).toEqual({ kind: 'allow', partial: null });
+    expect(decideAtConnect(NAMED, denied, {}, true)).toEqual({ kind: 'denied-before', name: 'mbp', answeredAt: 42 });
+    expect(decideAtConnect(NAMED, denied, {}, false)).toEqual({ kind: 'denied-before', name: 'mbp', answeredAt: 42 });
+    expect(decideAtConnect(NAMED, denied, { allowCoordinator: true }, false)).toEqual({ kind: 'allow', name: 'mbp', partial: null });
     // A yes recorded earlier is no reason to skip the question: the bundle is not whole now.
-    expect(decideAtConnect(NAMED, ready({ answer: { answer: 'allow', answeredAt: 42 } }), {}, true)).toEqual({ kind: 'ask', partial: null });
+    expect(decideAtConnect(NAMED, ready({ answer: { answer: 'allow', answeredAt: 42 } }), {}, true)).toEqual({ kind: 'ask', name: 'mbp', partial: null });
   });
 
   it('--allow-coordinator: allowed, naming what part of the bundle was already here', () => {
-    expect(decideAtConnect(NAMED, ready(), { allowCoordinator: true }, false)).toEqual({ kind: 'allow', partial: null });
+    expect(decideAtConnect(NAMED, ready(), { allowCoordinator: true }, false)).toEqual({ kind: 'allow', name: 'mbp', partial: null });
     const partial = ready({ may: READ_ONLY, maySentence: maySentence(READ_ONLY) });
     expect(decideAtConnect(NAMED, partial, { allowCoordinator: true }, true)).toEqual({
       kind: 'allow',
+      name: 'mbp',
       partial: 'may read this Tower; may not message it or read decisions',
     });
   });
 
   it('at a terminal with no option: asked', () => {
-    expect(decideAtConnect(NAMED, ready(), {}, true)).toEqual({ kind: 'ask', partial: null });
+    expect(decideAtConnect(NAMED, ready(), {}, true)).toEqual({ kind: 'ask', name: 'mbp', partial: null });
   });
 
   it('off a terminal with no option: refused, nothing assumed', () => {
-    expect(decideAtConnect(NAMED, ready(), {}, false)).toEqual({ kind: 'refuse', partial: null });
+    expect(decideAtConnect(NAMED, ready(), {}, false)).toEqual({ kind: 'refuse', name: 'mbp', partial: null });
   });
 });
 

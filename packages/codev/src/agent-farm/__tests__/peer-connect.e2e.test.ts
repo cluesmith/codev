@@ -176,9 +176,8 @@ describe("Spec 2125 phase 4: the coordinator question at afx tower connect", () 
   beforeAll(async () => {
     // The question is read only at a terminal: this process must not be one, or a connect below would wait on it.
     expect(process.stdin.isTTY === true && process.stdout.isTTY === true).toBe(false);
-    towers = await startTwoTowers({ relay: { designation: true } });
+    towers = await startTwoTowers({ relay: { designation: true }, coordinator: 'a' });
     ({ a, b } = towers);
-    towers.relay.setCoordinator(towers.owner, a.towerId);
     ws = makeWorkspace(join(towers.root, 'b', 'codev'), writeInertAgent(towers.root));
     await b.activate(ws);
 

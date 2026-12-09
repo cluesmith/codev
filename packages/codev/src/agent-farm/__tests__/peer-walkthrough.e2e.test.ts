@@ -194,6 +194,14 @@ describe('Spec 1967 phase 13: the stage 2 walkthrough, from nothing to a reply',
     await a.activate(wsA);
     await b.activate(wsB);
     await b.addArchitect(wsB, 'local');
+    // Each Tower fetches its peer list when its tunnel comes up (Spec 2125), and mbp's came up
+    // before devvm's: its list says devvm is offline until the next fetch, which the call budget
+    // allows 10 seconds after the last. Step 1 is what a person sees once it has.
+    const mbpSeesDevvm = async () =>
+      (await a.json<{ towers: Array<{ towerId: string; online: boolean }> }>('GET', '/api/peer/towers')).body.towers.some(
+        (t) => t.towerId === b.towerId && t.online,
+      );
+    expect(await waitFor(mbpSeesDevvm, 20_000, 1_000)).toBe(true);
     noteSessions();
   }, 240_000);
 

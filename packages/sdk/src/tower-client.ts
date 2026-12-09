@@ -1104,9 +1104,11 @@ export class TowerClient {
    * The account's coordinator on this Tower (Spec 2125): who the latest listing names, what it may
    * do here, the answer a person gave, the reminder. A Tower older than the route answers `404`
    * (from its peer routes' "no such route", or from before it had any), which is `unknownRoute`.
+   * With `refresh`, Tower fetches its peer listing again first, within its call budget.
    */
-  async getPeerCoordinator(): Promise<PeerRouteResult<PeerCoordinatorResponse>> {
-    return this.coordinatorResult(await this.request<PeerCoordinatorResponse>('/api/peer/coordinator'));
+  async getPeerCoordinator(options: { refresh?: boolean } = {}): Promise<PeerRouteResult<PeerCoordinatorResponse>> {
+    const path = options.refresh === true ? '/api/peer/coordinator?refresh=1' : '/api/peer/coordinator';
+    return this.coordinatorResult(await this.request<PeerCoordinatorResponse>(path));
   }
 
   /**

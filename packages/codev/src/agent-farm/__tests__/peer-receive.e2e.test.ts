@@ -141,15 +141,19 @@ describe('Spec 1967 phase 6: receiving a message on a real Tower', () => {
     ws = makeWorkspace(join(root, 'b', 'codev'), writeInertAgent(root));
     await b.activate(ws);
 
-    // Tower b's peer list, fetched from the stand-in: Tower a, online, on protocol 1.
-    const listed = await b.json('GET', '/api/peer/towers');
+    // Tower b's peer list, fetched from the stand-in: Tower a, online, on protocol 1. b fetched it
+    // when its tunnel came up (Spec 2125), so within the 10-second call budget it is that fetch.
+    const listed = await b.json<{ listing: { fresh: boolean; problem: string | null } }>('GET', '/api/peer/towers');
     expect(listed.status).toBe(200);
     expect(listed.body).toMatchObject({
       tunnel: 'up',
       relay: { state: 'available', why: null },
-      listing: { fresh: true, problem: null },
       towers: [{ towerId: a.towerId, name: a.slug, online: true, protocols: [1] }],
     });
+    expect([
+      { fresh: true, problem: null },
+      { fresh: false, problem: 'recent' },
+    ]).toContainEqual({ fresh: listed.body.listing.fresh, problem: listed.body.listing.problem });
 
     const on = await b.json('PUT', '/api/peer/switch', { state: 'on', humanApproved: true });
     expect(on.status).toBe(200);

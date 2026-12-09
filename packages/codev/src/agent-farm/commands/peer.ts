@@ -419,17 +419,12 @@ export interface PeerCoordinatorAnswerOptions extends PeerPortOption {
 }
 
 /**
- * The coordinator here, with the listing fetched again (within the call budget) when the cached
- * one names no other coordinator: the role may have been given since. Refused when this Tower is
- * not connected.
+ * The coordinator here, with the listing fetched again first (within the call budget): the role
+ * may have been given, moved or cleared since the cached listing, and the question names the
+ * Tower holding it now. Refused when this Tower is not connected.
  */
 async function connectedCoordinator(deps: PeerDeps): Promise<PeerCoordinatorResponse & { registration: NonNullable<PeerCoordinatorResponse['registration']> }> {
-  let state = answerOf(await deps.client.getPeerCoordinator(), LACKS_COORDINATOR);
-  if (state.registration !== null && state.coordinator.state !== 'named') {
-    // Only to fetch the listing again: what it came to is read back below.
-    await deps.client.getPeerTowers();
-    state = answerOf(await deps.client.getPeerCoordinator(), LACKS_COORDINATOR);
-  }
+  const state = answerOf(await deps.client.getPeerCoordinator({ refresh: true }), LACKS_COORDINATOR);
   const registration = state.registration;
   if (registration === null) throw new Error(NOT_CONNECTED);
   return { ...state, registration };
