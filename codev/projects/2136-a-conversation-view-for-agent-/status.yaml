@@ -12,6 +12,8 @@ gates:
     approved_at: '2026-12-09T03:23:45.900Z'
   plan-approval:
     status: pending
+    requested_at: '2026-12-09T03:56:24.645Z'
+    reviewers: 2 of 2 reviewers ran
   pr:
     status: pending
   verify-approval:
@@ -20,7 +22,7 @@ iteration: 1
 build_complete: true
 history: []
 started_at: '2026-12-09T01:54:47.182Z'
-updated_at: '2026-12-09T03:43:26.587Z'
+updated_at: '2026-12-09T03:56:24.648Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-09T03:23:48.491Z'
