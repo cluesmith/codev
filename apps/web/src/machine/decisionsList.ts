@@ -25,7 +25,7 @@ import type {
 } from '@cluesmith/codev-types';
 import { formatAgeWords } from '@cluesmith/codev-sdk/builder-helpers';
 import type { DocumentGone } from '@cluesmith/codev-workspace-views';
-import { compareText } from './machineOrder.js';
+import { compareText, compareWorkspaces } from './machineOrder.js';
 
 export interface MachineDecisionRow {
   /** Unique in the list, stable across reads: the workspace, the id, and its count in the file. */
@@ -129,7 +129,7 @@ function workspaceNotes(ws: MachineDecisionsWorkspace): MachineDecisionsNote[] {
 }
 
 export function buildDecisionsList(report: MachineDecisionsReport, now: number): MachineDecisionsList {
-  const byName = [...report.workspaces].sort((a, b) => compareText(a.name, b.name) || compareText(a.path, b.path));
+  const byName = [...report.workspaces].sort(compareWorkspaces);
   return {
     rows: byName.flatMap((ws) => workspaceRows(ws, now)).sort(compareRows),
     notes: byName.flatMap(workspaceNotes),

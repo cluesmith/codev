@@ -1,71 +1,46 @@
 /**
- * Spec 2045 Phase 5 (R8a): the order of workspaces, architects, builders and stopped workspaces.
+ * Spec 2045 Phase 5 (R8a): the order of workspaces, architects and builders. Issue #2138: workspaces,
+ * running and stopped alike, by the name the row shows, then by path.
  */
 import { describe, it, expect } from 'vitest';
 import {
   compareArchitectNames,
   compareBuilders,
-  compareStoppedWorkspaces,
   compareText,
   compareWorkspaces,
-  workspaceActivityTime,
 } from '../../src/machine/machineOrder.js';
 import type { BuilderOrderFacts, WorkspaceOrderFacts } from '../../src/machine/machineOrder.js';
-import { HOUR, MIN, NOW, ago } from './fixtures.js';
 
-function ws(name: string, extra: Partial<WorkspaceOrderFacts> = {}): WorkspaceOrderFacts {
-  return { name, path: `/w/${name}`, decisions: 0, asking: 0, activityAt: null, ...extra };
+function ws(name: string, path = `/w/${name}`): WorkspaceOrderFacts {
+  return { name, path };
 }
 
 const names = <T extends { name: string }>(list: T[]) => list.map((x) => x.name);
+const byWorkspace = (list: WorkspaceOrderFacts[]) => [...list].sort(compareWorkspaces);
 
-describe('workspace order', () => {
-  it('puts open decisions first, then an agent asking, then the most recent activity', () => {
-    const list = [
-      ws('recent', { activityAt: NOW - MIN }),
-      ws('asking', { asking: 1, activityAt: NOW - HOUR }),
-      ws('older', { activityAt: NOW - HOUR }),
-      ws('decisions', { decisions: 2, activityAt: NOW - 3 * HOUR }),
-      ws('unknown'),
-    ];
-    expect(names([...list].sort(compareWorkspaces))).toEqual(['decisions', 'asking', 'recent', 'older', 'unknown']);
+describe('workspace order (Issue #2138)', () => {
+  it('is by the name the row shows', () => {
+    expect(names(byWorkspace([ws('zebra'), ws('mango'), ws('kiwi'), ws('apple')]))).toEqual(['apple', 'kiwi', 'mango', 'zebra']);
   });
 
-  it('breaks ties by name, so working workspaces (activity = now) do not reshuffle', () => {
-    const list = [ws('zeta', { activityAt: NOW }), ws('Alpha', { activityAt: NOW }), ws('beta', { activityAt: NOW })];
-    expect(names([...list].sort(compareWorkspaces))).toEqual(['Alpha', 'beta', 'zeta']);
+  it('is case-blind', () => {
+    expect(names(byWorkspace([ws('zeta'), ws('Beta'), ws('alpha'), ws('Gamma')]))).toEqual(['alpha', 'Beta', 'Gamma', 'zeta']);
   });
 
-  it('orders two with decisions by activity, not by how many', () => {
-    const list = [ws('many', { decisions: 9, activityAt: NOW - HOUR }), ws('one', { decisions: 1, activityAt: NOW - MIN })];
-    expect(names([...list].sort(compareWorkspaces))).toEqual(['one', 'many']);
+  it('orders numbers by value', () => {
+    expect(names(byWorkspace([ws('app10'), ws('app2'), ws('app1')]))).toEqual(['app1', 'app2', 'app10']);
   });
 
-  it('orders unknown activity after any known one, then by name', () => {
-    const list = [ws('b'), ws('a'), ws('c', { activityAt: NOW - 30 * 24 * HOUR })];
-    expect(names([...list].sort(compareWorkspaces))).toEqual(['c', 'a', 'b']);
-  });
-});
-
-describe('workspace activity time', () => {
-  it('is now while any agent works', () => {
-    expect(workspaceActivityTime([
-      { state: 'idle', since: ago(HOUR) },
-      { state: 'working', since: ago(5 * HOUR) },
-    ], NOW)).toBe(NOW);
+  it('breaks a tie of names by path, so two rows showing one name keep a stable order', () => {
+    const list = [ws('codev', '/u/zed/codev'), ws('codev', '/u/amy/codev'), ws('codev', '/u/Max/codev')];
+    expect(byWorkspace(list).map((w) => w.path)).toEqual(['/u/amy/codev', '/u/Max/codev', '/u/zed/codev']);
+    expect(byWorkspace([...list].reverse())).toEqual(byWorkspace(list));
   });
 
-  it('is otherwise the newest state change (idle, asking or exited)', () => {
-    expect(workspaceActivityTime([
-      { state: 'idle', since: ago(HOUR) },
-      { state: 'exited', since: ago(10 * MIN) },
-      { state: 'asking', since: ago(30 * MIN) },
-    ], NOW)).toBe(NOW - 10 * MIN);
-  });
-
-  it('is null when no time is known', () => {
-    expect(workspaceActivityTime([{ state: 'idle', since: null }], NOW)).toBeNull();
-    expect(workspaceActivityTime([], NOW)).toBeNull();
+  it('puts names differing only in case in one fixed order', () => {
+    const list = [ws('Docs', '/p'), ws('docs', '/p')];
+    expect(byWorkspace(list)).toEqual(byWorkspace([...list].reverse()));
+    expect(compareWorkspaces(list[0], list[1])).not.toBe(0);
   });
 });
 
@@ -97,18 +72,6 @@ describe('builder order', () => {
       { id: 'bugfix-99', activity: 'working', atGate: false },
     ];
     expect([...list].sort(compareBuilders).map((b) => b.id)).toEqual(['bugfix-99', 'bugfix-100']);
-  });
-});
-
-describe('stopped workspace order', () => {
-  it('puts open decisions first, then the most recently used, then by name', () => {
-    const list = [
-      { name: 'old', path: '/w/old', decisions: 0, lastUsed: ago(30 * HOUR) },
-      { name: 'never', path: '/w/never', decisions: 0, lastUsed: null },
-      { name: 'fresh', path: '/w/fresh', decisions: 0, lastUsed: ago(HOUR) },
-      { name: 'pending', path: '/w/pending', decisions: 1, lastUsed: null },
-    ];
-    expect(names([...list].sort(compareStoppedWorkspaces))).toEqual(['pending', 'fresh', 'old', 'never']);
   });
 });
 

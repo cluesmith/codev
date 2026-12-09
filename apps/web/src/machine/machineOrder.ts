@@ -1,15 +1,16 @@
 /**
- * Spec 2045 (R8a): the order of the Workspaces tab's rows. Pure; each rule is one comparator, so a change
- * the owner asks for once he sees the page stays local.
+ * Spec 2045 (R8a, as Issue #2138 changed it): the order of the Workspaces tab's rows. Pure; each rule is
+ * one comparator, so a change the owner asks for once he sees the page stays local.
  *
- * - Workspaces: those with open decisions first, then those with an agent asking, then by most
- *   recent activity; ties by name.
+ * - Workspaces, running and stopped alike: by the name the row shows, then by path. Each group (the
+ *   running rows, the stopped group) is in this order. Open decisions, an agent asking and recent
+ *   activity do not move a row (Issue #2138: rows that kept moving could not be found); the row's own
+ *   chips and state show them.
  * - Architects: `main` first, then by name; the "no architect" row last.
  * - Builders: asking, then at a gate, then working, then idle, then exited; then by id.
- * - Stopped workspaces: those with open decisions first, then the most recently used; ties by name.
  */
 
-import type { MachineActivity, MachineActivityReading } from '@cluesmith/codev-sdk/builder-helpers';
+import type { MachineActivity } from '@cluesmith/codev-sdk/builder-helpers';
 
 /** Text order that does not depend on the browser's locale: case-blind, numbers by value, then exact. */
 export function compareText(a: string, b: string): number {
@@ -18,42 +19,14 @@ export function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/**
- * A workspace's activity time (epoch ms): `now` while any of its agents is working; otherwise the
- * newest time one of them changed state (went idle, asking or exited: the reading's `since`). So a
- * workspace at work ranks above one that just went idle, and working workspaces tie and order by
- * name rather than reshuffling on every PTY frame. Null when no agent's time is known.
- */
-export function workspaceActivityTime(readings: readonly MachineActivityReading[], now: number): number | null {
-  if (readings.some((reading) => reading.state === 'working')) return now;
-  let newest: number | null = null;
-  for (const reading of readings) {
-    if (reading.since === null) continue;
-    const at = Date.parse(reading.since);
-    if (Number.isNaN(at)) continue;
-    if (newest === null || at > newest) newest = at;
-  }
-  return newest;
-}
-
 export interface WorkspaceOrderFacts {
+  /** The name its row shows. */
   name: string;
   path: string;
-  /** Its open decisions. */
-  decisions: number;
-  /** Its agents asking. */
-  asking: number;
-  /** See {@link workspaceActivityTime}. */
-  activityAt: number | null;
 }
 
+/** By the name the row shows, then by path, so two rows showing one name keep a stable order. */
 export function compareWorkspaces(a: WorkspaceOrderFacts, b: WorkspaceOrderFacts): number {
-  const byDecisions = Number(b.decisions > 0) - Number(a.decisions > 0);
-  if (byDecisions !== 0) return byDecisions;
-  const byAsking = Number(b.asking > 0) - Number(a.asking > 0);
-  if (byAsking !== 0) return byAsking;
-  const byActivity = (b.activityAt ?? -Infinity) - (a.activityAt ?? -Infinity);
-  if (byActivity !== 0 && !Number.isNaN(byActivity)) return byActivity;
   return compareText(a.name, b.name) || compareText(a.path, b.path);
 }
 
@@ -85,27 +58,4 @@ function builderRank(b: BuilderOrderFacts): number {
 
 export function compareBuilders(a: BuilderOrderFacts, b: BuilderOrderFacts): number {
   return builderRank(a) - builderRank(b) || compareText(a.id, b.id);
-}
-
-export interface StoppedWorkspaceOrderFacts {
-  name: string;
-  path: string;
-  decisions: number;
-  /** When it was last used (ISO 8601); null when unknown. */
-  lastUsed: string | null;
-}
-
-function usedAt(w: StoppedWorkspaceOrderFacts): number {
-  if (w.lastUsed === null) return -Infinity;
-  const at = Date.parse(w.lastUsed);
-  return Number.isNaN(at) ? -Infinity : at;
-}
-
-export function compareStoppedWorkspaces(a: StoppedWorkspaceOrderFacts, b: StoppedWorkspaceOrderFacts): number {
-  const byDecisions = Number(b.decisions > 0) - Number(a.decisions > 0);
-  if (byDecisions !== 0) return byDecisions;
-  const aUsed = usedAt(a);
-  const bUsed = usedAt(b);
-  if (aUsed !== bUsed) return bUsed > aUsed ? 1 : -1;
-  return compareText(a.name, b.name) || compareText(a.path, b.path);
 }

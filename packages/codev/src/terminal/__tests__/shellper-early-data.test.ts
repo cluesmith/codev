@@ -1,0 +1,151 @@
+/**
+ * Issue #2131: output a terminal's program prints within milliseconds of its start must
+ * reach the terminal.
+ *
+ * The shellper registers Tower's connection and writes WELCOME and REPLAY in one synchronous
+ * HELLO handler, so anything the program prints afterwards leaves the shellper as a live DATA
+ * frame. On a fast host those three frames reach Tower in ONE socket read. Tower's
+ * creation-time attach (`await client.connect()` → `await client.waitForReplay()` →
+ * `attachShellper`) subscribes the session to 'data' only in promise continuations, which run
+ * after that whole read has been parsed and dispatched — so the DATA frame was emitted to no
+ * listener and lost for good: it is not in the REPLAY (snapshotted at HELLO) and the shellper
+ * never sends it again. The terminal stayed empty although the program ran.
+ *
+ * The mini shellper here writes WELCOME, REPLAY and DATA back to back in a single write, which
+ * is the field's failing case made deterministic.
+ */
+
+import { describe, it, expect, afterEach } from 'vitest';
+import { once } from 'node:events';
+import net from 'node:net';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  FrameType,
+  PROTOCOL_VERSION,
+  createFrameParser,
+  encodeWelcome,
+  encodeReplay,
+  encodeData,
+  encodePong,
+  type ParsedFrame,
+} from '../shellper-protocol.js';
+import { ShellperClient, HELD_DATA_MAX_BYTES } from '../shellper-client.js';
+import { PtySession } from '../pty-session.js';
+import { tmpTestEndpoint } from './shellper-test-endpoint.js';
+
+const READY = 'wrapper ready\r\n';
+
+/**
+ * A shellper that answers HELLO with WELCOME, REPLAY and `data` in ONE socket write, closed by a
+ * PONG: frames are handled in order, so the client's 'pong' means every DATA frame before it was.
+ */
+function backToBackShellper(socketPath: string, replay: string, data: string[]): net.Server {
+  const server = net.createServer((socket) => {
+    const parser = createFrameParser();
+    socket.pipe(parser);
+    parser.on('data', (frame: ParsedFrame) => {
+      if (frame.type !== FrameType.HELLO) return;
+      socket.write(Buffer.concat([
+        encodeWelcome({ version: PROTOCOL_VERSION, pid: 4242, cols: 80, rows: 24, startTime: Date.now(), alwaysSendsReplay: true }),
+        encodeReplay(Buffer.from(replay, 'utf-8')),
+        ...data.map((d) => encodeData(d)),
+        encodePong(),
+      ]));
+    });
+  });
+  server.listen(socketPath);
+  return server;
+}
+
+/** Run every queued microtask (the hand-over is one). */
+function afterMicrotasks(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+describe('Issue #2131: DATA arriving with WELCOME and REPLAY is not lost', () => {
+  const cleanups: (() => void)[] = [];
+
+  afterEach(() => {
+    for (const fn of cleanups.splice(0)) {
+      try { fn(); } catch { /* noop */ }
+    }
+  });
+
+  function setup(replay: string, data: string[]): { client: ShellperClient; session: PtySession; logPath: string; handled: Promise<unknown> } {
+    const socketPath = tmpTestEndpoint('shellper-early-data-');
+    const server = backToBackShellper(socketPath, replay, data);
+    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shellper-early-data-log-'));
+    const client = new ShellperClient(socketPath);
+    // Subscribed before connect: the PONG can arrive in the same read as WELCOME.
+    const handled = once(client, 'pong');
+    const session = new PtySession({
+      id: 'early-data', command: '', args: [], cols: 80, rows: 24, cwd: os.tmpdir(), env: {},
+      label: 'early-data', logDir,
+    });
+    cleanups.push(() => client.disconnect());
+    cleanups.push(() => server.close());
+    cleanups.push(() => { try { fs.unlinkSync(socketPath); } catch { /* noop */ } });
+    cleanups.push(() => { try { fs.rmdirSync(path.dirname(socketPath)); } catch { /* noop */ } });
+    cleanups.push(() => fs.rmSync(logDir, { recursive: true, force: true }));
+    return { client, session, logPath: path.join(logDir, 'early-data.log'), handled };
+  }
+
+  it('reaches the session log, its ring and its viewers through the creation-time attach', async () => {
+    const { client, session, logPath, handled } = setup('', [READY]);
+
+    // Tower's creation-time attach, as tower-routes/tower-instances run it.
+    await client.connect();
+    const replay = await client.waitForReplay();
+    session.attachShellper(client, replay, 4242);
+    const seen: string[] = [];
+    session.addClient({ send: (d) => { seen.push(String(d)); } });
+    await handled;
+    await afterMicrotasks();
+
+    expect(fs.readFileSync(logPath, 'utf-8')).toBe(READY);
+    expect(session.attach({ send: () => {} }).join('')).toContain('wrapper ready');
+    expect(seen.join('')).toBe(READY);
+  });
+
+  it('keeps the order REPLAY, then every early DATA frame in arrival order', async () => {
+    const { client, session, logPath, handled } = setup('before\r\n', ['one\r\n', 'two\r\n', 'three\r\n']);
+
+    await client.connect();
+    const replay = await client.waitForReplay();
+    session.attachShellper(client, replay, 4242);
+    await handled;
+    await afterMicrotasks();
+
+    // The disk log holds live output only (the replay seeds the ring, not the log).
+    expect(fs.readFileSync(logPath, 'utf-8')).toBe('one\r\ntwo\r\nthree\r\n');
+    expect(session.attach({ send: () => {} })).toEqual(['before\r', 'one\r', 'two\r', 'three\r']);
+  });
+
+  it('holds output for a subscriber that arrives event-loop turns after connecting', async () => {
+    const { client, handled } = setup('', ['early\r\n']);
+
+    await client.connect();
+    await handled;
+    await afterMicrotasks(); // a full turn passes with no subscriber, as on the reconnect paths
+    const got: string[] = [];
+    client.on('data', (buf: Buffer) => { got.push(buf.toString()); });
+    await afterMicrotasks();
+    expect(got).toEqual(['early\r\n']);
+  });
+
+  it(`keeps only the most recent ${HELD_DATA_MAX_BYTES} bytes for a client nobody consumes`, async () => {
+    const half = HELD_DATA_MAX_BYTES / 2;
+    const frames = ['a', 'b', 'c'].map((ch) => ch.repeat(half));
+    const { client, handled } = setup('', frames);
+
+    await client.connect();
+    await handled;
+    const got: string[] = [];
+    client.on('data', (buf: Buffer) => { got.push(buf.toString()); });
+    await afterMicrotasks();
+    // 1.5x the bound arrived unconsumed: the oldest frame went, the newest two stayed, in order.
+    expect(got.map((s) => [s[0], s.length])).toEqual([['b', half], ['c', half]]);
+  });
+});
