@@ -58,7 +58,7 @@ import { REPLY_INDENT, isReplyBullet, isWholeFrame, type StatusFacts } from './c
 import { replyAt, replyBullets, replyFromTop, statusOf } from './extract.js';
 import { HeldReply } from './hold.js';
 import { markTurn, mirrorRows, turnRows, type TurnMark, type TurnRows } from './mark.js';
-import { matchesCard, normalizeForSwap, swapKey } from './normalize.js';
+import { matchesCard, normalizeForSwap, SWAP_PREFIX_CHARS, swapKey } from './normalize.js';
 
 /** How often an agent's mirror is read while a page streams it (R6.1). */
 export const LIVE_READ_MS = 500;
@@ -136,7 +136,7 @@ interface Card {
   held: HeldReply | null;
   /** The reply's bullet row, followed as the screen scrolls; null for the fallback. */
   bullet: IMarker | null;
-  /** The swap's key: the card's first 200 normalised characters; '' while it holds none (the fallback). */
+  /** The swap's key: the card's first 200 normalised characters, growing with it until then; '' for the fallback. */
   key: string;
   /** A newer card has started, or its turn has: it no longer changes. */
   frozen: boolean;
@@ -157,7 +157,7 @@ interface Turn {
   /** Tower's clock when a recorded reply last took a card's place, and that entry's record time. */
   swappedAt: number | null;
   swappedEntryAt: number | null;
-  /** Normalised texts of this turn's recorded replies. */
+  /** Normalised texts of this turn's recorded replies that no text card took. */
   recorded: string[];
 }
 
@@ -318,9 +318,7 @@ class AgentTracker {
   ready(sink: LiveSink): void {
     if (this.disposed || !this.joining.delete(sink)) return;
     this.sinks.add(sink);
-    this.guard('attach', () => {
-      for (const card of this.cards) if (card.last !== null) sink(card.last);
-    });
+    for (const card of this.cards) if (card.last !== null) this.deliver(sink, card.last);
     this.schedule();
   }
 
@@ -422,21 +420,23 @@ class AgentTracker {
       const rest = pending.filter(item => !window && !uuids.has(item.uuid));
       if (rest.length === 0) this.pendingEnds.delete(sink);
       else this.pendingEnds.set(sink, rest);
-      for (const item of ready) sink(item.event);
+      for (const item of ready) this.deliver(sink, item.event);
     }
     this.forgetIfIdle();
   }
 
   /**
-   * One recorded text block: the card it replaces, if any. A block of this turn is remembered either
-   * way, so a reading that finds its rows later (a short reply recorded before any reading anchored it,
-   * having replaced the fallback) never starts a card for it.
+   * One recorded text block: the card it replaces, if any. A block of this turn that no text card took
+   * is remembered, so a reading that finds its rows later (a short reply recorded before any reading
+   * anchored it, having replaced the fallback) never starts a card for it.
    */
   private recordedText(text: string, at: number, uuid: string): void {
     const turn = this.turn !== null && at >= this.turn.reportedAt ? this.turn : null;
-    turn?.recorded.push(normalizeForSwap(text));
     // The fallback holds no text: any reply of its span takes its place. A card with text needs its key.
     const card = this.cards.find(open => at >= open.since && at < open.until && (open.held === null || matchesCard(text, open.key)));
+    // A block a text card took was that card's reply; any other block of this turn may still be found on
+    // the screen, and must not start a card there.
+    if (turn !== null && (card === undefined || card.held === null)) turn.recorded.push(normalizeForSwap(text));
     if (card === undefined) return;
     this.endCard(card, 'recorded', uuid);
     if (turn !== null) {
@@ -458,7 +458,7 @@ class AgentTracker {
     const event: ConversationLiveEndEvent = { type: 'live-end', id: card.id, reason };
     for (const sink of this.sinks) {
       if (uuid === null) {
-        sink(event);
+        this.deliver(sink, event);
         continue;
       }
       const pending = this.pendingEnds.get(sink) ?? [];
@@ -486,9 +486,24 @@ class AgentTracker {
   }
 
   /**
-   * Run `work` so that a failure in it is logged (once for each place, never with screen text) and
-   * turns extraction off for this agent: its cards show the fallback (R6.6), which is the floor a change
-   * in Claude Code can bring the card to, and Tower stays up.
+   * Send `event` to one stream. A stream that throws is logged (once) and the others are still sent it:
+   * one page's failure is that page's, never a reason to show every page of the agent the fallback.
+   */
+  private deliver(sink: LiveSink, event: LiveEvent): void {
+    try {
+      sink(event);
+    } catch (err) {
+      if (this.failures.has('send')) return;
+      this.failures.add('send');
+      this.deps.log('ERROR', `conversation: sending the live card to a page failed: ${describeError(err)}`);
+    }
+  }
+
+  /**
+   * Run `work` so that a failure in it (the mark, the extraction, the held text, the swap: streams are
+   * guarded by `deliver`) is logged, once for each place and never with screen text, and turns
+   * extraction off for this agent: its cards show the fallback (R6.6), which is the floor a change in
+   * Claude Code can bring the card to, and Tower stays up.
    */
   private guard(where: string, work: () => void): void {
     try {
@@ -533,6 +548,8 @@ class AgentTracker {
     this.next = setTimeout(() => {
       this.next = null;
       this.guard('reading', () => this.tick());
+      // A reading that failed before it scheduled the next still gets one (a no-op when it did).
+      this.guard('reading', () => this.schedule());
     }, delay);
     this.next.unref?.();
   }
@@ -574,7 +591,11 @@ class AgentTracker {
     });
   }
 
-  /** Set the turn's mark from this reading; a reading inside a frame, or before the input box, may try again. */
+  /**
+   * Set the turn's mark from this reading. A reading inside a frame, before the input box is drawn, or
+   * before the turn's prompt is, may try again; any other result (the alternate screen, a disposed
+   * mirror, a marker refused) ends the trying.
+   */
   private setMark(screen: SessionScreen, view: ScreenView): void {
     const result = markTurn(screen, view);
     if (typeof result !== 'string') {
@@ -582,7 +603,7 @@ class AgentTracker {
       this.markTries = 0;
       return;
     }
-    this.markTries = result === 'part-frame' || result === 'no-input-box' ? this.markTries - 1 : 0;
+    this.markTries = result === 'part-frame' || result === 'no-input-box' || result === 'no-prompt' ? this.markTries - 1 : 0;
   }
 
   /**
@@ -696,7 +717,8 @@ class AgentTracker {
     for (const card of this.cards) {
       if (card.frozen && !card.flush) continue;
       card.flush = false;
-      if (card.held !== null && card.key === '') card.key = swapKey(card.held.value);
+      // The key is the card's first 200 normalised characters (R6.8): it grows with the card until then.
+      if (card.held !== null && [...card.key].length < SWAP_PREFIX_CHARS) card.key = swapKey(card.held.value);
       const elapsedMs = Math.max(0, this.now() - card.turnStartedAt);
       const activity = status.thinking ? 'thinking' : 'writing';
       const tokens = status.tokens === undefined ? {} : { tokens: status.tokens };
@@ -708,7 +730,7 @@ class AgentTracker {
       if (shown === card.lastShown) continue;
       card.lastShown = shown;
       card.last = event;
-      for (const sink of this.sinks) sink(event);
+      for (const sink of this.sinks) this.deliver(sink, event);
     }
   }
 

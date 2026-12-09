@@ -470,3 +470,17 @@ Codex REQUEST_CHANGES (3), Claude COMMENT (5). All taken; none rebutted (`2136-l
   this branch touched (stream.test.ts, screens.ts); pre-existing ones elsewhere left as on main.
 - Lesson for me: the "tree changed" warning in both reviews was my own `.builder-state.md` append during the
   lanes. Write nothing, not even untracked notes, while a lane runs.
+
+## 2026-12-09 ~11:35 UTC — Phase 4 review, iteration 2
+
+Codex REQUEST_CHANGES (1), Claude APPROVE (4 non-blocking comments). All taken (`2136-live_card-iter2-rebuttals.md`).
+- The swap key now grows with the card until it holds 200 normalised characters (R6.8); it had frozen at the
+  first reading, so a card first read as "I" could be ended by any block starting with "I". Same cause: the
+  "recorded before any reading" check no longer counts blocks a text card already took.
+- A page whose stream throws is logged once and only that page is affected (`deliver`); `guard` is for the live
+  card's own faults, which turn extraction off for the agent.
+- Found by a new test: a reading that threw before scheduling the next stopped all readings for the agent; the
+  read timer now always schedules after a reading.
+- `no-prompt` retries within the mark's budget; `CSI ? 2 J` advances the redraw generation; a non-MCP tool name
+  with a space is documented as an unmatched shape (no capture draws one).
+- Mutation checks: each of the three rule changes fails exactly its new test when reverted.

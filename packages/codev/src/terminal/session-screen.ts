@@ -107,11 +107,14 @@ export class SessionScreen {
     // Spec 2136: count what erases or resets the screen, so the live card's turn mark (an xterm
     // marker) is known void after it rather than mistaken for one that scrolled away. Each handler
     // returns false, so xterm's own handling runs exactly as before.
-    this.term.parser.registerCsiHandler({ final: 'J' }, (params) => {
+    const erased = (params: (number | number[])[]): boolean => {
       const mode = params[0];
       if (mode === 2 || mode === 3) this._redrawGeneration += 1;
       return false;
-    });
+    };
+    this.term.parser.registerCsiHandler({ final: 'J' }, erased);
+    // The selective form (`CSI ? 2 J`, DECSED) erases the screen too.
+    this.term.parser.registerCsiHandler({ prefix: '?', final: 'J' }, erased);
     this.term.parser.registerEscHandler({ final: 'c' }, () => {
       this._redrawGeneration += 1;
       return false;

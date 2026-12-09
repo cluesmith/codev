@@ -61,7 +61,7 @@ describe('SessionScreen generations', () => {
     expect(fresh.gateScreen?.seedGeneration ?? 0).toBe(0);
   });
 
-  it('an erase of the screen or scrollback, a reset and a resize advance redrawGeneration; drawing does not', async () => {
+  it('an erase of the screen or scrollback (selective too), a reset and a resize advance redrawGeneration; drawing does not', async () => {
     const screen = new SessionScreen(80, 24);
     screen.feed('text\r\n\x1b[2K\x1b[J\x1b[1J\x1b[5;1H\x1b[K');
     await screen.read();
@@ -75,10 +75,16 @@ describe('SessionScreen generations', () => {
     screen.feed('\x1bc');
     await screen.read();
     expect(screen.redrawGeneration).toBe(3);
-    screen.resize(80, 24);
-    expect(screen.redrawGeneration).toBe(3);
-    screen.resize(100, 24);
+    screen.feed('\x1b[?2J');
+    await screen.read();
     expect(screen.redrawGeneration).toBe(4);
+    screen.feed('\x1b[?1J\x1b[?K');
+    await screen.read();
+    expect(screen.redrawGeneration).toBe(4);
+    screen.resize(80, 24);
+    expect(screen.redrawGeneration).toBe(4);
+    screen.resize(100, 24);
+    expect(screen.redrawGeneration).toBe(5);
   });
 
   it('the erase and reset still do what they did', async () => {

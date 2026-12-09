@@ -52,7 +52,8 @@ export const CONTINUATION = /^(?: {2}|$)/;
  * Any name: a first word running straight into `(`, whatever its letters (a tool Tower has never seen,
  * `my_tool(`, is a label too), or an MCP tool's `server - tool (MCP)(`. It fails closed: a reply whose
  * first word runs into `(` (`⏺ f(x) is…`) is taken for a label and shown as the fallback, never a
- * label's input shown as a reply.
+ * label's input shown as a reply. One shape is not matched: a non-MCP tool name with a space in it
+ * (`⏺ Some Tool(x)`); no capture draws one, and the release contract check asserts the label form.
  */
 export const TOOL_LABEL = /^(?:[⏺●]| ) (?:[^\s(]+|[^()]+ \(MCP\))\(/;
 

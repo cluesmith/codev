@@ -547,42 +547,121 @@ describe('a stream that opens', () => {
   });
 });
 
-describe('a failure in the live card', () => {
-  it('is logged without screen text, and the agent\'s cards show the fallback; Tower carries on', async () => {
+describe('a page whose stream throws', () => {
+  const SEA = 'The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.';
+
+  it('is logged once; every other page keeps its text, and so does the next event to that page', async () => {
+    const logs: string[] = [];
+    start({ logs });
+    const bad = throwingPage(event => event.type === 'live' && event.mode === 'text' && !event.text?.includes('second'));
+    const good = page();
+    open(bad);
+    open(good);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    draw(screen, turnScreen([...PARAGRAPH, '', '  A second paragraph.']));
+    await wait(600);
+    expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: sending the live card to a page failed: Error: the page went away$/)]);
+    expect(logs.join('\n')).not.toMatch(/sea/);
+    expect(lives(good).at(-1)?.text).toContain('A second paragraph.');
+    expect(lives(bad).at(-1)?.text).toContain('A second paragraph.');
+  });
+
+  it('on the swap\'s end: logged, and the others are still sent it', async () => {
+    const logs: string[] = [];
+    start({ logs });
+    const bad = throwingPage(event => event.type === 'live-end');
+    const good = page();
+    const attachBad = open(bad);
+    const attachGood = open(good);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    const entry = assistantText(SEA);
+    expect(() => attachBad.recorded([entry], false)).not.toThrow();
+    expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: sending the live card to a page failed/)]);
+    attachGood.recorded([entry], false);
+    expect(good.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+  });
+
+  it('on not-recorded, when the give-up timer fires: logged, and the others are still sent it', async () => {
+    const logs: string[] = [];
+    start({ logs });
+    const good = page();
+    open(throwingPage(event => event.type === 'live-end'));
+    open(good);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    report(store, 'turn-ended');
+    await wait(LIVE_NOT_RECORDED_MS + 100);
+    expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: sending the live card to a page failed/)]);
+    expect(good.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'not-recorded' });
+  });
+
+  it('when sent the open cards as it opens: logged, and the others carry on', async () => {
+    const logs: string[] = [];
+    start({ logs });
+    const good = page();
+    open(good);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    const sent = good.events.length;
+    expect(() => open(throwingPage(() => true))).not.toThrow();
+    expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: sending the live card to a page failed/)]);
+    draw(screen, turnScreen([...PARAGRAPH, '', '  More.']));
+    await wait(600);
+    expect(good.events.length).toBeGreaterThan(sent);
+    expect(lives(good).at(-1)?.mode).toBe('text');
+  });
+});
+
+describe('a failure inside the live card', () => {
+  it('in a reading: logged without screen text, and this agent\'s cards show the fallback; Tower carries on', async () => {
     const logs: string[] = [];
     ({ setting, close: closeSetting } = settingStore('on'));
     store = new AgentStateStore(() => Date.now());
     counters = createConversationCounters();
     screen = new SessionScreen(COLS, ROWS);
+    let calls = 0;
     let ids = 0;
     live = new LiveCards({
       setting, store, counters, extraction: true,
       agents: { findByStateKey: () => claudeAgent() },
-      screenOf: () => screen,
+      screenOf: () => {
+        calls += 1;
+        if (calls === 3) throw new Error('the terminal table is being rebuilt');
+        return screen;
+      },
       log: (level, message) => logs.push(`${level} ${message}`),
       newId: () => `card-${++ids}`,
     });
     const p = page();
-    let throwOnce = true;
-    const attachment = live.attach(claudeAgent(), event => {
-      if (throwOnce && event.type === 'live' && event.mode === 'text') {
-        throwOnce = false;
-        throw new Error('the page went away');
-      }
-      p.sink(event);
-    });
-    attachment.ready();
+    open(p);
     await startTurn();
     draw(screen, turnScreen(PARAGRAPH));
-    await wait(600);
-    expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: the live card's reading failed.*the page went away$/)]);
-    expect(logs.join('\n')).not.toMatch(/sea/);
+    await wait(1_100);
+    expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: the live card's reading failed, showing the fallback for this agent: Error: the terminal table is being rebuilt$/)]);
     draw(screen, turnScreen([...PARAGRAPH, '', '  A second paragraph.']));
     await wait(2_000);
     for (const event of lives(p)) expect(event.text ?? '').not.toContain('second paragraph');
+    expect(lives(p).at(-1)).toMatchObject({ more: true });
   });
 
-  it('in the lifecycle listener is logged, and the store\'s other listeners still hear the notice', async () => {
+  it('in the swap (an entry of an unexpected shape): logged, never thrown into the stream', async () => {
+    const logs: string[] = [];
+    start({ logs });
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    const odd = { ...userText('x'), message: { role: 'user', content: null } } as unknown as Parameters<LiveAttachment['recorded']>[0][number];
+    expect(() => attachment.recorded([odd], false)).not.toThrow();
+    expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: the live card's swap failed/)]);
+  });
+
+  it('in the lifecycle listener: logged, and the store\'s other listeners still hear the notice', async () => {
     const logs: string[] = [];
     ({ setting, close: closeSetting } = settingStore('on'));
     store = new AgentStateStore(() => Date.now());
@@ -601,52 +680,62 @@ describe('a failure in the live card', () => {
   });
 });
 
-describe('every guarded place in the live card', () => {
-  const SEA = 'The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.';
-
-  it('the swap: a stream that throws on the end is logged; the swap still ends the card for the others', async () => {
-    const logs: string[] = [];
-    start({ logs });
-    const bad = throwingPage(event => event.type === 'live-end');
-    const good = page();
-    const attachBad = open(bad);
-    const attachGood = open(good);
-    await startTurn();
+describe('the turn\'s mark', () => {
+  it('waits for the turn\'s prompt when the first reading still shows the turn before', async () => {
+    start();
+    const p = page();
+    open(p);
+    // The turn before, finished: its prompt has a reply below it, so it is never marked.
+    draw(screen, ['❯ an earlier prompt', '', '⏺ An earlier reply, finished.', '', '✻ Worked for 3s', '', '─'.repeat(COLS), '❯ ', '─'.repeat(COLS)]);
+    report(store, 'turn-started');
+    await wait(100);
+    draw(screen, turnScreen(['✻ Pondering…']));
+    await wait(600);
     draw(screen, turnScreen(PARAGRAPH));
     await wait(600);
-    const entry = assistantText(SEA);
-    expect(() => attachBad.recorded([entry], false)).not.toThrow();
-    expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: the live card's swap failed.*the page went away$/)]);
-    attachGood.recorded([entry], false);
-    expect(good.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+    expect(lives(p).at(-1)).toMatchObject({ mode: 'text', text: `${PARAGRAPH[0].slice(2)} ${PARAGRAPH[1].slice(2)}` });
+    for (const event of lives(p)) expect(event.text ?? '').not.toContain('earlier');
+  });
+});
+
+describe('the swap key grows with the card (R6.8)', () => {
+  const LONG = [
+    '⏺ I think the sea is a large body of salt water that covers',
+    '  most of the planet. Its surface moves with tides, currents',
+    '  and waves, and its depths hold mountains, trenches and',
+    '  plains that no light reaches. Sailors have crossed it for',
+    '  thousands of years, and it still surprises them.',
+  ];
+  const LONG_TEXT = LONG.map(row => row.slice(2)).join(' ');
+
+  it('a short first reading: a block matching only its start does not end the card; its own reply does', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    draw(screen, turnScreen(['⏺ I']));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ id: 'card-1', mode: 'text', text: 'I' });
+    draw(screen, turnScreen(LONG));
+    await wait(600);
+    expect(LONG_TEXT.length).toBeGreaterThan(200);
+    attachment.recorded([assistantText('I will read the file first.')], false);
+    expect(p.events.some(item => item.event.type === 'live-end')).toBe(false);
+    attachment.recorded([assistantText(`${LONG_TEXT} More after.`)], false);
+    expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
   });
 
-  it('the give-up: a stream that throws on not-recorded is logged when the timer fires', async () => {
-    const logs: string[] = [];
-    start({ logs });
-    const bad = throwingPage(event => event.type === 'live-end');
-    open(bad);
+  it('a reply after one that a text card took is a card, however short its first reading', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
     await startTurn();
-    draw(screen, turnScreen(PARAGRAPH));
+    draw(screen, turnScreen(['⏺ I will read the file first.']));
     await wait(600);
-    report(store, 'turn-ended');
-    await wait(LIVE_NOT_RECORDED_MS + 100);
-    expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: the live card's give-up failed.*the page went away$/)]);
-  });
-
-  it('sending the open cards to a stream that opens: a throw is logged, and the others carry on', async () => {
-    const logs: string[] = [];
-    start({ logs });
-    const good = page();
-    open(good);
-    await startTurn();
-    draw(screen, turnScreen(PARAGRAPH));
+    attachment.recorded([assistantText('I will read the file first.')], false);
+    expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+    draw(screen, turnScreen(['⏺ I will read the file first.', '', '⏺ Read(src/sea.ts)', '  ⎿  Read 12 lines', '', '⏺ I']));
     await wait(600);
-    const sent = good.events.length;
-    expect(() => open(throwingPage(() => true))).not.toThrow();
-    expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: the live card's attach failed.*the page went away$/)]);
-    draw(screen, turnScreen([...PARAGRAPH, '', '  More.']));
-    await wait(600);
-    expect(good.events.length).toBeGreaterThan(sent);
+    expect(lives(p).at(-1)).toMatchObject({ id: 'card-2', mode: 'text', text: 'I' });
   });
 });
