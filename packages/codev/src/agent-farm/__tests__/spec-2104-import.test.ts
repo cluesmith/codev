@@ -894,6 +894,26 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
       expectNothingWritten();
     });
 
+    it("removes nothing, and does not call the import complete, when the answer is lost and another write registered the path meanwhile", async () => {
+      // The write never reached Tower; before the probe, something else registers the path.
+      const tower: ImportRecordsCall = async (request) => {
+        if (!request.dryRun) {
+          calls.push(request);
+          db.prepare("INSERT INTO known_workspaces (workspace_path, name) VALUES (?, 'myrepo')").run(w.ws);
+          throw new TowerNoAnswerError('Tower did not answer (Request timeout)', true);
+        }
+        return route(request);
+      };
+      const err = await rejection(run({}, { tower }), ImportFailedError);
+      expect(err.message).toContain(`Tower now holds records for ${w.ws}, but no record of this import (none with this archive's checksum)`);
+      expect(err.message).toContain('Nothing was removed');
+      expect(err.removed).toEqual([]);
+      expect(err.left).toEqual([w.ws, folderOf(w.ws), folderOf(w.wt)]);
+      expect(existsSync(join(folderOf(w.ws), `${MAIN_SESSION}.jsonl`))).toBe(true);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM workspace_imports').get()).toEqual({ n: 0 });
+      expect(lines.some((l) => l.startsWith("Tower's answer was lost, but its records now hold the workspace"))).toBe(false);
+    });
+
     it("removes nothing when Tower's answer is lost and it does not answer again", async () => {
       let dryRuns = 0;
       const tower: ImportRecordsCall = async (request) => {

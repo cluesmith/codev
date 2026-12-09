@@ -353,6 +353,18 @@ describe.skipIf(onWindows)('Spec 2104 import route: never overwrites (I4)', () =
     expect(answer.body).toMatchObject({ ok: false, tower: { stateDir: join(scratch, 'tower-state') } });
   });
 
+  it("dryRun reports the import record it holds, with its archive hash, so a lost answer is settled by this import's own record", async () => {
+    // Rows of the path that no import wrote: no record.
+    seedOne.known_workspaces(ws);
+    const unrelated = await answerImportRecords(request({ dryRun: true }), deps());
+    expect(unrelated.body).toMatchObject({ ok: false, imported: null });
+    db.prepare('DELETE FROM known_workspaces').run();
+    // After a real import: its record, with the hash the import sent.
+    expect((await answerImportRecords(request({ conversationFolders: placeConversations() }), deps())).status).toBe(200);
+    const after = await answerImportRecords(request({ dryRun: true }), deps());
+    expect(after.body).toMatchObject({ ok: false, imported: { archiveSha256: SHA } });
+  });
+
   it('a request refused before it is read as a dry run names no Tower', async () => {
     const answer = await answerImportRecords(request({ dryRun: true, archiveSha256: 'not-hex' }), deps());
     expect(answer.status).toBe(400);
@@ -361,7 +373,7 @@ describe.skipIf(onWindows)('Spec 2104 import route: never overwrites (I4)', () =
 
   it('dryRun passes, writing nothing, when nothing is in the way; no conversation file is needed yet', async () => {
     const answer = await answerImportRecords(request({ dryRun: true }), deps());
-    expect(answer).toEqual({ status: 200, body: { ok: true, dryRun: true, tower: { stateDir: join(scratch, 'tower-state') } } });
+    expect(answer).toEqual({ status: 200, body: { ok: true, dryRun: true, tower: { stateDir: join(scratch, 'tower-state') }, imported: null } });
     expectNothingWritten();
   });
 

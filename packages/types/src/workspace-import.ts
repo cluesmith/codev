@@ -181,12 +181,21 @@ export interface ImportTower {
   stateDir: string;
 }
 
+/**
+ * The import record a Tower holds for the path, as a dry run reports it (null for none). Rows and
+ * record are written in one transaction, so a record carrying this import's archive hash is how
+ * import tells, after a lost answer, that its own write landed, not some other row for the path.
+ */
+export interface ImportRecordHeld {
+  archiveSha256: string;
+}
+
 export type ImportRecordsResponse =
-  | { ok: true; dryRun: true; tower: ImportTower }
+  | { ok: true; dryRun: true; tower: ImportTower; imported?: ImportRecordHeld | null }
   | { ok: true; dryRun: false; workspacePath: string; written: ImportWritten }
   | { ok: true; trustAnswered: boolean }
-  /** `tower` is present when the refused request was a dry run. */
-  | { ok: false; refusals: ImportRefusal[]; tower?: ImportTower };
+  /** `tower` and `imported` are present when the refused request was a dry run. */
+  | { ok: false; refusals: ImportRefusal[]; tower?: ImportTower; imported?: ImportRecordHeld | null };
 
 // ============================================================================
 // Cutover (spec C6)

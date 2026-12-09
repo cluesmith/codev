@@ -448,8 +448,10 @@ export async function answerImportRecords(body: unknown, deps: WorkspaceImportDe
     refusals.push(...existingRowRefusals(db, ws));
     if (validated.ok) refusals.push(...addressNameRefusals(db, ws, validated.rows.known_workspaces.address_name, active));
     const tower = { stateDir: deps.stateDir() };
-    if (refusals.length > 0) return { status: statusFor(refusals), body: { ok: false, refusals, tower } };
-    return { status: 200, body: { ok: true, dryRun: true, tower } };
+    const held = getWorkspaceImport(ws, db);
+    const imported = held === null ? null : { archiveSha256: held.archiveSha256 };
+    if (refusals.length > 0) return { status: statusFor(refusals), body: { ok: false, refusals, tower, imported } };
+    return { status: 200, body: { ok: true, dryRun: true, tower, imported } };
   }
   if (refusals.length > 0 || !validated.ok) return refused(statusFor(refusals), refusals);
 

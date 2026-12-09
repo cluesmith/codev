@@ -642,9 +642,11 @@ async function writeImport(plan: Plan, reader: ArchiveReader, tower: ImportRecor
 
 /**
  * Tower's answer to the import was lost, so it may or may not have written the records. Ask it
- * again with a dry run: records for the path mean they were written (this import claimed the
- * path, and the first dry run found none), and the files stay; none means nothing was written,
- * and the files go. Without an answer either way, nothing is removed.
+ * again with a dry run. An import record carrying this import's archive hash means the write
+ * landed (rows and record are one transaction), and the files stay. No rows for the path means
+ * nothing was written, and the files go. Rows without that record were written by something
+ * else meanwhile, so the import is not complete, and nothing is removed: the files may be in use.
+ * Without an answer either way, nothing is removed.
  */
 async function lostAnswer(
   plan: Plan,
@@ -666,8 +668,19 @@ async function lostAnswer(
       [...claimed],
     );
   }
-  if (!probe.ok && probe.refusals.some((r) => r.code === 'ROW_EXISTS')) return { written: null, conversationFolders };
-  return fail(`${lost.message}, and its records do not hold the workspace, so nothing was written there`);
+  const imported = 'imported' in probe ? probe.imported : undefined;
+  if (imported != null && imported.archiveSha256 === request.archiveSha256) return { written: null, conversationFolders };
+  if (probe.ok || !probe.refusals.some((r) => r.code === 'ROW_EXISTS')) {
+    return fail(`${lost.message}, and its records do not hold the workspace, so nothing was written there`);
+  }
+  throw new ImportFailedError(
+    `${lost.message} after the files were in place. Tower now holds records for ${plan.workspacePath}, but no record of this import `
+    + '(none with this archive\'s checksum), so they were written by something else meanwhile and this import is not complete. '
+    + `Nothing was removed, since those records may point at these files. Look at \`afx workspace list\`; if ${plan.workspacePath} `
+    + 'should not be there, remove it with `afx workspace remove`.',
+    [],
+    [...claimed],
+  );
 }
 
 async function report(
