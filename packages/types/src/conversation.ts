@@ -489,7 +489,17 @@ export interface ConversationLiveEndEvent {
   reason: 'recorded' | 'not-recorded';
 }
 
-/** The record holds a shape step 1 does not understand: the page hands the person the terminal (R11.2). */
+/**
+ * `misfit`'s reason when Tower could not read the record at all (gone is not this: that is
+ * `session { recordFound: false }`). It is not a format the view does not understand, so the page words
+ * it on its own, and its `version` may be `unknown`. Every other reason names a shape the view did not fit.
+ */
+export const CONVERSATION_RECORD_UNREADABLE = 'record-unreadable';
+
+/**
+ * The record holds a shape step 1 does not understand, or could not be read
+ * (`CONVERSATION_RECORD_UNREADABLE`): the page hands the person the terminal (R11.2).
+ */
 export interface ConversationMisfitEvent {
   type: 'misfit';
   reason: string;

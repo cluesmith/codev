@@ -131,7 +131,12 @@ export type RecordEvent =
   | { type: 'entries'; entries: ConversationEntry[]; cursor: string }
   | { type: 'misfit'; misfit: RecordMisfit }
   /** The file shrank or was replaced: the follower has been dropped and starts again from a window. */
-  | { type: 'reset'; reason: 'shrunk' | 'replaced' };
+  | { type: 'reset'; reason: 'shrunk' | 'replaced' }
+  /**
+   * The record could not be checked (gone, or unreadable): the follower has been dropped, and is
+   * never left following a tail that no longer moves. `error` is what the check threw.
+   */
+  | { type: 'failed'; error: unknown };
 
 export type RecordListener = (event: RecordEvent) => void;
 
@@ -382,6 +387,7 @@ export class RecordReader {
       this.assertContained(identity);
       this.identity = identity;
       this.position(fd, Number(stat.size));
+      if (this.version === undefined) this.version = this.versionAtTail(fd);
     } catch (err) {
       closeSync(fd);
       throw err;
@@ -416,6 +422,32 @@ export class RecordReader {
     const fd = this.fd;
     this.fd = null;
     closeSync(fd);
+  }
+
+  /**
+   * The Claude Code version named by the newest complete line in the last chunk before the tail that
+   * names one, or undefined. Read once as the record is opened, so a reader that only follows from a
+   * cursor (a reconnect) can still say which version wrote the record.
+   */
+  private versionAtTail(fd: number): string | undefined {
+    const start = Math.max(0, this.tailOffset - this.limits.chunkBytes);
+    if (this.tailOffset === 0) return undefined;
+    const chunk = this.read(fd, start, this.tailOffset);
+    // The first piece of a chunk that does not start the file may be the end of a longer line.
+    const firstWhole = start === 0 ? 0 : chunk.indexOf(NEWLINE) + 1;
+    let end = chunk.length - 1;
+    while (end > firstWhole) {
+      const begin = chunk.lastIndexOf(NEWLINE, end - 1) + 1;
+      const from = Math.max(begin, firstWhole);
+      try {
+        const value: unknown = JSON.parse(chunk.subarray(from, end).toString('utf8'));
+        if (isObject(value) && typeof value.version === 'string') return value.version;
+      } catch {
+        // Not JSON: no version here.
+      }
+      end = from - 1;
+    }
+    return undefined;
   }
 
   /** Read `[start, end)` of the open record, counted. */
@@ -467,11 +499,21 @@ export class RecordReader {
       this.pollNow();
       this.loggedPollFailure = false;
     } catch (err) {
-      if (this.loggedPollFailure) return;
-      this.loggedPollFailure = true;
-      const code = (err as NodeJS.ErrnoException).code ?? (err as Error).name;
-      this.log('WARN', `conversation: cannot read the record of session ${this.sessionId} (${code})`);
+      if (!this.loggedPollFailure) {
+        this.loggedPollFailure = true;
+        const code = (err as NodeJS.ErrnoException).code ?? (err as Error).name;
+        this.log('WARN', `conversation: cannot read the record of session ${this.sessionId} (${code})`);
+      }
+      this.failFollowers(err);
     }
+  }
+
+  /** Drop every follower, telling each that the record could not be checked. */
+  private failFollowers(error: unknown): void {
+    const dropped = [...this.followers];
+    this.followers.clear();
+    this.stopPolling();
+    for (const listener of dropped) this.tell(listener, { type: 'failed', error });
   }
 
   /** A cursor at `offset` in the file as the tail has it now (synchronous callers only). */

@@ -10,7 +10,7 @@
  * ping, the stream cap, SC1.1's counters with the setting off, and SC1.5 over the wire.
  */
 
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -24,7 +24,7 @@ import type {
 } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../../../db/schema.js';
 import { encodeClaudeProjectDir } from '../../../utils/claude-session-discovery.js';
-import { AgentStateStore } from '../../agent-state/store.js';
+import { AGENT_LIFECYCLE_EVENT, AGENT_STATE_CHANGED, AgentStateStore } from '../../agent-state/store.js';
 import type { WorkspaceTerminals } from '../../tower-types.js';
 import { ConversationAgentDirectory, AGENT_MEMO_MS } from '../agents.js';
 import { createConversationCounters, type ConversationCounters } from '../counters.js';
@@ -126,6 +126,16 @@ function buildDeps(overrides: Partial<ConversationDeps> = {}): ConversationDeps 
     sessionCheckMs: 50,
     ...overrides,
   };
+}
+
+/** Wait for `condition`, checking every 10 ms, at most `timeoutMs`. */
+async function waitUntil(condition: () => boolean, timeoutMs = 2000): Promise<boolean> {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (condition()) return true;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  return condition();
 }
 
 function serve(made: ConversationDeps): void {
@@ -967,5 +977,71 @@ describe('error paths', () => {
     expect(await stream.until(event => event.type === 'session')).toEqual({ type: 'session', sessionId: SESSION_2, recordFound: false });
     broken = true;
     expect(await stream.until(event => event.type === 'misfit')).toEqual({ type: 'misfit', reason: RECORD_UNREADABLE, version: 'unknown' });
+  });
+});
+
+describe('a record that cannot be checked while it is followed (review, phase 3)', () => {
+  it('removed: session recordFound false, and found again with a new window when it returns (R3.9)', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    rmSync(recordPath(SESSION));
+    expect(await stream.until(event => event.type === 'session')).toEqual({ type: 'session', sessionId: SESSION, recordFound: false });
+
+    writeRecord(SESSION, lines(prompt(2)));
+    const found = await stream.until(event => event.type === 'session' && event.recordFound);
+    expect(found).toMatchObject({ sessionId: SESSION, version: VERSION });
+    const window = await stream.until(isEntries);
+    expect(window).toMatchObject({ initial: true });
+    expect(uuids(window)).toEqual(['p-2']);
+    appendFileSync(recordPath(SESSION), lines(prompt(3)));
+    expect(uuids(await stream.until(isEntries))).toEqual(['p-3']);
+    expect(stream.events.some(event => event.type === 'misfit')).toBe(false);
+  });
+
+  const locked = process.platform === 'win32' || process.getuid?.() === 0 ? it.skip : it;
+  locked('no longer readable: misfit record-unreadable with the version, a warning without text, and the end', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    chmodSync(projectDir(WS), 0o000);
+    try {
+      expect(await stream.until(event => event.type === 'misfit')).toEqual({ type: 'misfit', reason: RECORD_UNREADABLE, version: VERSION });
+      await stream.end();
+    } finally {
+      chmodSync(projectDir(WS), 0o755);
+    }
+    expect(logs.some(line => line.includes(`cannot follow session ${SESSION} of architect main (EACCES)`))).toBe(true);
+    expect(streams.size).toBe(0);
+  });
+
+  it('a reconnect served by a new reader still names the record\'s version', async () => {
+    serve(buildDeps({ isVerified: version => version === VERSION }));
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const first = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(first);
+    first.close();
+    // The reader stops once no lease holds it; the reconnect gets a new one.
+    expect(await waitUntil(() => registry.size === 0)).toBe(true);
+    const again = await openStream(streamPath('t-main', window!.cursor));
+    expect(await again.next()).toMatchObject({ type: 'hello', verified: true, version: VERSION });
+    expect(await again.next()).toMatchObject({ type: 'session', sessionId: SESSION, recordFound: true, verified: true, version: VERSION });
+  });
+
+  it('holds one listener pair on the store however many streams are open', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const before = [store.listenerCount(AGENT_STATE_CHANGED), store.listenerCount(AGENT_LIFECYCLE_EVENT)];
+    const many = await Promise.all(Array.from({ length: 12 }, () => openStream(streamPath('t-main'))));
+    for (const stream of many) await firstEvents(stream);
+    expect([store.listenerCount(AGENT_STATE_CHANGED), store.listenerCount(AGENT_LIFECYCLE_EVENT)]).toEqual(before);
+    // And each still hears its agent: a turn's start reaches all twelve.
+    report('main', SESSION, 'turn-started');
+    for (const stream of many) expect(await stream.until(event => event.type === 'state' && event.activity === 'working')).toBeTruthy();
+    streams.stop();
+    expect([store.listenerCount(AGENT_STATE_CHANGED), store.listenerCount(AGENT_LIFECYCLE_EVENT)]).toEqual([before[0] - 1, before[1] - 1]);
   });
 });

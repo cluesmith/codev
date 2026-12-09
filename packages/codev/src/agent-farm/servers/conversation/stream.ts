@@ -30,6 +30,7 @@
 import type http from 'node:http';
 import {
   CONVERSATION_PROTOCOL,
+  CONVERSATION_RECORD_UNREADABLE,
   type ConversationAgent,
   type ConversationEntry,
   type ConversationHelloEvent,
@@ -67,7 +68,7 @@ export const CONVERSATION_SESSION_CHECK_MS = 1_000;
 const ATTACH_ATTEMPTS = 3;
 
 /** The misfit reason for a record Tower cannot read. */
-export const RECORD_UNREADABLE = 'record-unreadable';
+export const RECORD_UNREADABLE = CONVERSATION_RECORD_UNREADABLE;
 
 export type ConversationLog = (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
 
@@ -129,8 +130,19 @@ export class ConversationStreams {
     for (const stream of [...this.open]) stream.endSettingOff();
   };
 
+  // One listener pair on the store for every stream (64 at most), not a pair per stream.
+  private readonly onLifecycle = (notice: AgentLifecycleNotice): void => {
+    for (const stream of [...this.open]) stream.lifecycleNotice(notice);
+  };
+
+  private readonly onStateChange = (change: AgentStateChange): void => {
+    for (const stream of [...this.open]) stream.stateChanged(change);
+  };
+
   constructor(private readonly deps: ConversationDeps) {
     deps.setting.on(CONVERSATION_VIEW_SETTING_CHANGED, this.onSetting);
+    deps.store.on(AGENT_LIFECYCLE_EVENT, this.onLifecycle);
+    deps.store.on(AGENT_STATE_CHANGED, this.onStateChange);
   }
 
   /** How many streams are open. */
@@ -186,6 +198,8 @@ export class ConversationStreams {
   /** End every stream and stop listening (Tower shutting down). */
   stop(): void {
     this.deps.setting.off(CONVERSATION_VIEW_SETTING_CHANGED, this.onSetting);
+    this.deps.store.off(AGENT_LIFECYCLE_EVENT, this.onLifecycle);
+    this.deps.store.off(AGENT_STATE_CHANGED, this.onStateChange);
     for (const stream of [...this.open]) stream.end();
   }
 }
@@ -208,13 +222,8 @@ class ConversationStream {
   private pingTimer: NodeJS.Timeout | null = null;
   private checkTimer: NodeJS.Timeout | null = null;
 
-  private readonly onLifecycle = (notice: AgentLifecycleNotice): void => {
-    if (this.isThisAgent(notice)) this.queueRefresh();
-  };
-
-  private readonly onStateChange = (change: AgentStateChange): void => {
-    if (this.isThisAgent(change)) this.sendState();
-  };
+  /** Set once the first events are sent: from then on the store's notices are heard. */
+  private listening = false;
 
   private readonly listener: RecordListener = event => {
     if (this.sessionId === null) return;
@@ -230,6 +239,13 @@ class ConversationStream {
         this.leaveTail = null;
         const reason = event.reason;
         this.enqueue(() => this.rewindow(reason));
+        return;
+      }
+      case 'failed': {
+        // The reader could not check the record and has dropped this stream's place on its tail.
+        this.leaveTail = null;
+        const error = event.error;
+        this.enqueue(async () => this.recordFailed(error));
         return;
       }
     }
@@ -257,8 +273,7 @@ class ConversationStream {
       this.sendHello();
       this.announce(sessionId, attached);
       this.sendState();
-      this.deps.store.on(AGENT_LIFECYCLE_EVENT, this.onLifecycle);
-      this.deps.store.on(AGENT_STATE_CHANGED, this.onStateChange);
+      this.listening = true;
       this.pingTimer = setInterval(() => this.write({ type: 'ping' }), this.deps.pingMs ?? CONVERSATION_PING_MS);
       this.pingTimer.unref();
       this.checkTimer = setInterval(() => this.queueRefresh(), this.deps.sessionCheckMs ?? CONVERSATION_SESSION_CHECK_MS);
@@ -291,6 +306,16 @@ class ConversationStream {
   end(): void {
     this.close();
     if (!this.res.writableEnded) this.res.end();
+  }
+
+  /** A lifecycle report from the store: this agent's may have started another session. */
+  lifecycleNotice(notice: AgentLifecycleNotice): void {
+    if (this.listening && this.isThisAgent(notice)) this.queueRefresh();
+  }
+
+  /** A change of activity in the store: this agent's is sent. */
+  stateChanged(change: AgentStateChange): void {
+    if (this.listening && this.isThisAgent(change)) this.sendState();
   }
 
   private isThisAgent(key: { workspacePath: string; agentId: string }): boolean {
@@ -356,7 +381,8 @@ class ConversationStream {
 
   /** Send `session` and what joining its record gave, then the tail's held events. */
   private announce(sessionId: string | null, attached: ConversationStreamEvent[] | null): void {
-    const version = attached === null ? undefined : this.lease?.reader.version;
+    // `knownVersion` is cleared when the session changes, so it is this session's when set.
+    const version = attached === null ? undefined : this.lease?.reader.version ?? this.knownVersion;
     if (version !== undefined) this.knownVersion = version;
     this.write({
       type: 'session',
@@ -456,6 +482,19 @@ class ConversationStream {
     this.release();
   }
 
+  /**
+   * The reader could not check the record while this stream followed it. Gone: there is no record
+   * to show, said with `session { recordFound: false }`, and the session check keeps looking (R3.9).
+   * Unreadable: thrown, so the stream ends with `misfit { record-unreadable }`, never left following
+   * a tail that no longer moves.
+   */
+  private recordFailed(error: unknown): void {
+    if (!isAbsent(error)) throw error;
+    const sessionId = this.sessionId;
+    this.dropRecord();
+    this.announce(sessionId, null);
+  }
+
   private entries(sessionId: string, entries: ConversationEntry[], cursor: string): ConversationStreamEvent {
     return { type: 'entries', sessionId, entries, initial: false, cursor, hasEarlier: false };
   }
@@ -518,8 +557,7 @@ class ConversationStream {
   private close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.deps.store.off(AGENT_LIFECYCLE_EVENT, this.onLifecycle);
-    this.deps.store.off(AGENT_STATE_CHANGED, this.onStateChange);
+    this.listening = false;
     if (this.pingTimer !== null) clearInterval(this.pingTimer);
     if (this.checkTimer !== null) clearInterval(this.checkTimer);
     this.pingTimer = null;

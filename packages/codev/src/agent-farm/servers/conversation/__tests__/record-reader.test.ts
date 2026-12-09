@@ -5,7 +5,8 @@
  */
 
 import {
-  appendFileSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync,
+  appendFileSync, chmodSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync,
+  unlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -413,6 +414,70 @@ describe('following the tail', () => {
   });
 });
 
+describe('a record that cannot be checked while it is followed', () => {
+  it('a record removed: every follower is told it failed (ENOENT) and dropped, and one warning is logged', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const { cursor } = await reader.window();
+    const first = recorder();
+    const second = recorder();
+    vi.useFakeTimers();
+    joined(reader.follow(cursor, first.listener));
+    joined(reader.follow(cursor, second.listener));
+    unlinkSync(path);
+    vi.advanceTimersByTime(600);
+    for (const heard of [first, second]) {
+      expect(heard.events.map(event => event.type)).toEqual(['failed']);
+      expect((heard.events[0] as Extract<RecordEvent, { type: 'failed' }>).error).toMatchObject({ code: 'ENOENT' });
+    }
+    expect(reader.followerCount).toBe(0);
+    // No follower left: nothing more is read or told.
+    vi.advanceTimersByTime(600);
+    expect(first.events).toHaveLength(1);
+    expect(logs.filter(entry => entry.includes('cannot read the record'))).toEqual([
+      `WARN conversation: cannot read the record of session ${SESSION} (ENOENT)`,
+    ]);
+  });
+
+  const locked = process.platform === 'win32' || process.getuid?.() === 0 ? it.skip : it;
+  locked('a record that can no longer be looked at: the follower is told it failed (EACCES)', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const { cursor } = await reader.window();
+    const heard = recorder();
+    vi.useFakeTimers();
+    joined(reader.follow(cursor, heard.listener));
+    chmodSync(project, 0o000);
+    try {
+      vi.advanceTimersByTime(600);
+    } finally {
+      chmodSync(project, 0o755);
+    }
+    expect(heard.events).toHaveLength(1);
+    expect(heard.events[0]).toMatchObject({ type: 'failed', error: { code: 'EACCES' } });
+    expect(reader.followerCount).toBe(0);
+  });
+
+  it('learns the version as the record is opened, so a reader that only follows a cursor knows it', async () => {
+    writeFileSync(path, lines(prompt(1, { version: '2.1.339' }), prompt(2, { version: '2.1.340' }), { type: 'x-unversioned', timestamp: at }));
+    const cursor = (await readerFor().window()).cursor;
+    const reader = readerFor();
+    expect(reader.version).toBeUndefined();
+    joined(reader.follow(cursor, () => {}));
+    expect(reader.version).toBe('2.1.340');
+  });
+
+  it('learns it from whole lines only, when the newest that names one starts before the last chunk', async () => {
+    const long = prompt(1, { version: '2.1.338' });
+    writeFileSync(path, lines(long, { type: 'x', timestamp: at, pad: 'p'.repeat(40) }));
+    const cursor = (await readerFor().window()).cursor;
+    // A chunk that holds the last line and only the end of the first, whose version is not seen.
+    const reader = readerFor({ chunkBytes: JSON.stringify({ type: 'x', timestamp: at, pad: 'p'.repeat(40) }).length + 20 });
+    joined(reader.follow(cursor, () => {}));
+    expect(reader.version).toBeUndefined();
+  });
+});
+
 describe('a record that shrinks or is replaced (R3.5)', () => {
   it('raises reset when the file shrinks, drops its followers, and starts again from its end', async () => {
     writeFileSync(path, lines(prompt(1), prompt(2), prompt(3)));
@@ -720,19 +785,6 @@ describe('sharing and stopping (R3.3)', () => {
     expect(registry.acquire(path, SESSION).reader).not.toBe(first.reader);
   });
 
-  it('logs a tail read that fails once, without stopping', async () => {
-    writeFileSync(path, lines(prompt(1)));
-    const reader = readerFor();
-    const { cursor } = await reader.window();
-    vi.useFakeTimers();
-    joined(reader.follow(cursor, () => {}));
-    rmSync(path);
-    vi.advanceTimersByTime(600);
-    const failures = logs.filter(entry => entry.includes('cannot read the record'));
-    expect(failures).toHaveLength(1);
-    expect(failures[0]).toMatch(new RegExp(`^WARN conversation: cannot read the record of session ${SESSION} \\(E[A-Z]+\\)$`));
-    expect(reader.followerCount).toBe(1);
-  });
 });
 
 describe('the 50 MB record (SC1.8, Tower half)', () => {
