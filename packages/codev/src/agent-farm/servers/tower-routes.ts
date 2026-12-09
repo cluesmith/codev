@@ -64,6 +64,7 @@ import { isInsideCodevSession } from '../../terminal/shellper-endpoint.js';
 import {
   isRateLimited,
   normalizeWorkspacePath,
+  getWorkspaceName,
   getLanguageForExt,
   workspaceFileHeaders,
   serveStaticFile,
@@ -81,7 +82,7 @@ import { getWorktreeConfig, getActivityHooks, getResolvedCommands } from '../uti
 import { windowsShellRequest } from '../../lib/platform/windows/git-bash-launch.js';
 import { commandLaunch } from '../../lib/platform/command-launch.js';
 import { ensureCodevConfigWatcher } from './codev-config-watcher.js';
-import { handleDecisionsGet, handleDecisionsImage, handleDecisionsRule } from './decisions/routes.js';
+import { handleDecisionsGet, handleDecisionsImage, handleDecisionsRule, handleDecisionsWorkspaceStopped } from './decisions/routes.js';
 import { decisionsFilePresent } from './decisions/file.js';
 import { hasTeam, loadTeamMembers, loadMessages, type TeamMember, type TeamMessage } from '../../lib/team.js';
 import { fetchTeamGitHubData, type TeamMemberGitHubData } from '../../lib/team-github.js';
@@ -169,6 +170,7 @@ import {
   launchInstance,
   killTerminalWithShellper,
   instancesReady,
+  isWorkspaceRunning,
   stopInstance,
   addArchitect,
   removeArchitect,
@@ -4078,6 +4080,17 @@ async function handleWorkspaceRoutes(
 
     // GET /api/decisions, POST /api/decisions/rule — the Decisions tab (Spec 1819).
     // The file is the configured one; neither route takes a path from the request.
+    // Issue #2156: nothing of a stopped workspace is read, so all three decisions routes refuse
+    // one before its config is loaded.
+    const decisionsRoute = req.method === 'GET' && (apiPath === 'decisions' || apiPath === 'decisions/image') ? 'read'
+      : req.method === 'POST' && apiPath === 'decisions/rule' ? 'rule'
+      : null;
+    if (decisionsRoute !== null) {
+      if (!instancesReady()) return respondStartingUp(res);
+      if (!(await isWorkspaceRunning(workspacePath))) {
+        return handleDecisionsWorkspaceStopped(res, getWorkspaceName(workspacePath), decisionsRoute);
+      }
+    }
     if (req.method === 'GET' && apiPath === 'decisions') {
       return handleDecisionsGet(res, workspacePath);
     }

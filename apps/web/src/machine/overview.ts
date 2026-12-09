@@ -449,7 +449,7 @@ export function overviewWorkspaceTable(tree: MachineTree | null, time: OverviewT
       path,
       key: node?.key ?? null,
       name: node?.name ?? lastSegment(path),
-      decisionsChip: node?.decisionsChip ?? null,
+      decisionsChip: null,
       askingChip: null,
       counts: null,
       agents: 'stopped',

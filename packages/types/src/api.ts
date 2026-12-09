@@ -781,7 +781,9 @@ export type DecisionsRefusalCode =
   | 'outside-workspace'
   | 'config-error'
   | 'not-an-image'
-  | 'image-too-large';
+  | 'image-too-large'
+  /** Issue #2156: the workspace is not running, so its decisions are not read (its config is not even loaded). */
+  | 'workspace-stopped';
 
 /** GET …/api/decisions. */
 export type DecisionsReadResponse =

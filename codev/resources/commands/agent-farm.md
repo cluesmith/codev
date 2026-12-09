@@ -846,12 +846,15 @@ Prints Tower's machine status (`GET /api/machine`, which `--json` prints as is):
   memory-status level, as `memory_pressure` reports it; Linux and Windows:
   `process.availableMemory()`), or not known with the reason, never the free pages in its place;
   free as the OS reports it, a detail; fleet RSS, and RSS by workspace;
-- disk: free and total for each volume that holds a known workspace or the agent-farm directory,
-  each volume once, with the workspaces on it;
+- disk: free and total for each volume that holds a running workspace or the agent-farm
+  directory, each volume once, with the running workspaces on it;
 - each workspace: running or not, its live agents (for a builder, the architect recorded as its
   spawner: `spawnedByArchitect`, null when none is), and its repository (`origin`, with any
   credential removed), read without a network call;
-- each workspace's open decisions (Spec 2045): the unruled items under `## Open` in its Decisions
+- a stopped workspace is listed (path, name, stopped) so it can be started, and nothing of it is
+  read (#2156): in JSON its `repository`, `repositoryReason`, `decisionsFile`, `openDecisions` and
+  `decisionsReason` are all null, and the text prints no repository or decisions line for it;
+- each running workspace's open decisions (Spec 2045): the unruled items under `## Open` in its Decisions
   file (`dashboard.decisionsFile`, default `codev/state/pending-decisions.md`), as the dashboard's
   Decisions tab parses it, printed as `decisions: N open`. In JSON: `decisionsFile` (whether the
   file is there), `openDecisions` (the count) and `decisionsReason` (why either is null). A

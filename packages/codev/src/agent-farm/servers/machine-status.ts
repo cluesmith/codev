@@ -12,6 +12,10 @@
  * 10 minutes, and the route reads its last results.
  *
  * Numbers, not verdicts. A figure that cannot be read is null with its reason beside it.
+ *
+ * Issue #2156: Tower serves information only on running workspaces. A stopped one is listed so it
+ * can be started, and nothing of it is read: not its Decisions file (whose read loads its config),
+ * not its git origin, not its volume.
  */
 
 import fs from 'node:fs/promises';
@@ -39,7 +43,7 @@ import { listProcessCensus, type ProcessCensusEntry } from './process-census.js'
 import { SHELLPER_MARKER } from './shellper-husk-sweep.js';
 import { getInstances } from './tower-instances.js';
 import { getMachineManagerStatus } from './machine-manager.js';
-import { assertOneReadEach, machineWorkspaceDecisions, towerKnownDecisions } from './machine-decisions.js';
+import { assertOneReadEach, machineWorkspaceDecisions, towerRunningDecisions } from './machine-decisions.js';
 import type { DecisionsFileRead } from './decisions/parse-cache.js';
 import { builderRoleId, loadStoredBuilderIdentities, type StoredBuilderIdentity } from './overview.js';
 import type { TerminalEntry } from './tower-types.js';
@@ -135,10 +139,12 @@ export interface MachineStatusSources {
   device(p: string): Promise<string>;
   /** Free and total bytes of the volume `p` is on. */
   statfs(p: string): Promise<{ free: number; total: number }>;
+  /** Asked only for a running workspace (Issue #2156). */
   origin(workspacePath: string): Promise<OriginRead>;
   /**
    * Spec 2045: each of `workspacePaths`' Decisions file, in order, from the parse cache the
    * decisions read shares; never rejects for one workspace's file (its answer carries the reason).
+   * Asked only for the running workspaces (Issue #2156).
    */
   decisions(workspacePaths: readonly string[]): Promise<DecisionsFileRead[]>;
   /**
@@ -192,8 +198,9 @@ function message(err: unknown): string {
 }
 
 /**
- * Each volume holding the agent-farm directory or a workspace, once. Paths are grouped by device
- * id; a path whose device cannot be read gets an entry of its own with the reason.
+ * Each volume holding the agent-farm directory or one of `workspacePaths` (the running workspaces),
+ * once. Paths are grouped by device id; a path whose device cannot be read gets an entry of its own
+ * with the reason.
  */
 async function readVolumes(sources: MachineStatusSources, workspacePaths: readonly string[]): Promise<MachineVolume[]> {
   const targets = [
@@ -242,6 +249,15 @@ async function readVolumes(sources: MachineStatusSources, workspacePaths: readon
   return volumes;
 }
 
+/** What the report carries for a stopped workspace's own figures (Issue #2156): nothing of it is read. */
+const NOT_READ_WHILE_STOPPED = {
+  repository: null,
+  repositoryReason: null,
+  decisionsFile: null,
+  openDecisions: null,
+  decisionsReason: null,
+} as const satisfies Pick<MachineWorkspace, 'repository' | 'repositoryReason' | 'decisionsFile' | 'openDecisions' | 'decisionsReason'>;
+
 /** Read the machine's status. Never throws for an unreadable figure: it is null with a reason. */
 export async function readMachineStatus(sources: MachineStatusSources): Promise<MachineStatus> {
   const [workspaceList, fleet, available] = await Promise.all([
@@ -250,25 +266,30 @@ export async function readMachineStatus(sources: MachineStatusSources): Promise<
     sources.availableMemory().then((value) => ({ value, error: null }), (err: unknown) => ({ value: null, error: message(err) })),
   ]);
 
-  const workspacePaths = workspaceList.map((w) => w.workspacePath);
+  const running = workspaceList.filter((w) => w.running);
+  const runningPaths = running.map((w) => w.workspacePath);
   const [volumes, origins, decisions] = await Promise.all([
-    readVolumes(sources, workspacePaths),
-    Promise.all(workspaceList.map((w) => (path.isAbsolute(w.workspacePath)
+    readVolumes(sources, runningPaths),
+    Promise.all(running.map((w) => (path.isAbsolute(w.workspacePath)
       ? sources.origin(w.workspacePath)
       : Promise.resolve<OriginRead>({ url: null, reason: 'not a local path' })))),
-    sources.decisions(workspacePaths),
+    sources.decisions(runningPaths),
   ]);
-  assertOneReadEach(decisions, workspaceList.length);
+  assertOneReadEach(decisions, running.length);
 
-  const workspaces: MachineWorkspace[] = workspaceList.map((w, i) => ({
-    path: w.workspacePath,
-    name: w.workspaceName,
-    running: w.running,
-    agents: agentsOf(w.terminals, () => sources.builderOwners(w.workspacePath)),
-    repository: origins[i].url,
-    repositoryReason: origins[i].reason,
-    ...machineWorkspaceDecisions(decisions[i]),
-  }));
+  // `origins` and `decisions` are in `running`'s order, which is the list's order without the stopped.
+  let nextRead = 0;
+  const workspaces: MachineWorkspace[] = workspaceList.map((w) => {
+    const listed = {
+      path: w.workspacePath,
+      name: w.workspaceName,
+      running: w.running,
+      agents: agentsOf(w.terminals, () => sources.builderOwners(w.workspacePath)),
+    };
+    if (!w.running) return { ...listed, ...NOT_READ_WHILE_STOPPED };
+    const i = nextRead++;
+    return { ...listed, repository: origins[i].url, repositoryReason: origins[i].reason, ...machineWorkspaceDecisions(decisions[i]) };
+  });
 
   const load = sources.loadUnavailable === null ? sources.loadavg() : null;
   return {
@@ -329,7 +350,7 @@ export function towerMachineStatusSources(shellperSocketDir: () => string | null
       return { free: s.bavail * s.bsize, total: s.blocks * s.bsize };
     },
     origin: (workspacePath) => readOriginUrl(workspacePath),
-    decisions: (workspacePaths) => towerKnownDecisions(workspacePaths),
+    decisions: (workspacePaths) => towerRunningDecisions(workspacePaths),
     builderOwners: (workspacePath) => builderOwnersOf(loadStoredBuilderIdentities(workspacePath)),
     codevVersion,
     harnesses: () => harnessSnapshot(),

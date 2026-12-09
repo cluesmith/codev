@@ -319,6 +319,22 @@ function collectWorkspacePaths(withEmptySlots: boolean): string[] {
 /**
  * Get all instances with their status.
  */
+/** A workspace is running when Tower holds any terminal for it (Phase 4: no port check needed). */
+function holdsTerminals(terminals: readonly TerminalEntry[]): boolean {
+  return terminals.length > 0;
+}
+
+/**
+ * Issue #2156: whether the workspace is running, as {@link getInstances} reports it, for a route
+ * that serves nothing of a stopped workspace. Ask {@link instancesReady} first: before Tower is
+ * wired up there is no answer, and this throws.
+ */
+export async function isWorkspaceRunning(workspacePath: string): Promise<boolean> {
+  if (!_deps) throw new Error('Tower is still starting up');
+  const { terminals } = await _deps.getTerminalsForWorkspace(workspacePath, `/workspace/${encodeWorkspacePath(workspacePath)}/`);
+  return holdsTerminals(terminals);
+}
+
 export async function getInstances(): Promise<InstanceStatus[]> {
   if (!_deps) return []; // Module not yet initialized (startup window)
 
@@ -345,9 +361,7 @@ export async function getInstances(): Promise<InstanceStatus[]> {
     // Get terminals from tower's registry
     // Phase 4 (Spec 0090): Tower manages terminals directly - no separate dashboard server
     const { terminals } = await _deps.getTerminalsForWorkspace(workspacePath, proxyUrl);
-
-    // Workspace is active if it has any terminals (Phase 4: no port check needed)
-    const isActive = terminals.length > 0;
+    const isActive = holdsTerminals(terminals);
 
     instances.push({
       workspacePath,
