@@ -106,8 +106,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
     claude = createStubClaude();
     setSignedIn(false);
 
-    // Tower lists no workspace under a temp directory (`isTempDirectory`: its TMPDIR, and `/tmp/`
-    // on Linux), and the status route and `afx status` read that listing. The workspaces go where
+    // Tower lists no workspace under a temp directory (`isTempDirectory`: its TMPDIR, and the POSIX
+    // temp root on Linux), and the status route and `afx status` read that listing. They go where
     // the other e2e workspaces go instead.
     const testBase = path.join(os.homedir(), '.agent-farm', 'test-workspaces');
     fs.mkdirSync(testBase, { recursive: true });
