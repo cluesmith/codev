@@ -652,3 +652,19 @@ name 76151dba9, as phase 3's named c2d47f9ab.
   that checks the rule over every instance first; three rounds went to the size rule field by field.
 - Results: conversation unit 309; whole apps/web vitest 78 files, 1344 pass; Playwright 24 pass; seven
   mutations each fail their tests.
+
+## 2026-12-09 ~14:15 UTC — Standing instruction from the architect
+
+- Whenever porch force-advances a step with fixes made after its last review, the next step's review-context
+  file asks both reviewers to cover those commits, and I report to the architect what they said. Step 6: the
+  round-3 fixes, e81cb81a9, go into phase 7's context if porch closes step 6 at its ceiling.
+- Still owed: two early screenshots (fixture driver, invented text, 1280x800 and 390x844) once step 6 closes.
+
+## 2026-12-09 ~14:20 UTC — Phase 6 closed (force-advanced at the ceiling)
+
+- Porch force-advanced page_drawing after round 3 (Codex REQUEST_CHANGES, Claude APPROVE). The round-3 fixes,
+  e81cb81a9, were made after the last review: **phase 7's review-context file must ask both reviewers to cover
+  e81cb81a9**, and I report what they said to the architect (standing instruction above).
+- Early screenshots sent to the architect (scratch, not committed): look-1280x800.png and look-390x844.png.
+  Noted to them, unchanged pending their call: on the phone the sent message's closed line truncates before
+  "· delivered"; a message's first line on its closed line uses the monospace font of tool arguments.
