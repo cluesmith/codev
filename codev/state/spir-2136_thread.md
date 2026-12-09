@@ -309,3 +309,13 @@ Facts measured from this workspace's records only (structure and counts, no cont
   (2) the PR lists it under choices a reviewer questioned, with Claude's argument stated fairly.
 - The other two "architect accepted" records (queued-line 04:34 UTC, slash output 05:02 UTC) were rulings
   in words and stand.
+- Iteration 2 (36df05c3f): codex APPROVE (no issues), claude APPROVE. Claude's non-blocking notes, carried
+  forward (to be done inside a later reviewed phase, not as an unreviewed commit):
+  (a) `harnessOfTerminal` runs unguarded on `/api/state` while the setting is on; a throw would fail the
+      whole workspace's state. Handle it by phase 7 (where the page starts to depend on `harness`), with a
+      logged warning, not a silent null.
+  (b) `loggedPollFailure` is cleared only by a successful poll, so a second failure episode on the same
+      reader logs nothing; clear it when followers are failed.
+  (c) PR: list `session`'s `version`/`verified` in the wire-contract diff (already among the additions).
+  (d) The tail's `entries` event has no item/byte bound (windows do); noted for the page side.
+  (e) Claude's `versionAtTail` no-newline note does not apply: the chunk ends at the tail, a line boundary.
