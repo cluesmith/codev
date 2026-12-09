@@ -1,0 +1,29 @@
+# air-2145 — "messages", not "mail", in everything a person reads
+
+## 2026-12-08 — start
+- Issue #2145: rename user-facing "mail"/"mailbox" to "messages"/"the inbox". Internal names
+  (files, identifiers, tables, JSON fields, routes, CSS classes, test ids) stay.
+- Survey: ~950 lines in packages/codev/src mention mail; the large majority are identifiers,
+  SQL on the `mailbox` table, and code comments. ~130 lines are user-facing strings.
+- Decision: code comments are developer-facing and stay (named as a category in the PR's
+  remaining-occurrences report). Records stay: codev/state threads, codev/projects,
+  codev/evidence, codev/research, codev/experiments, released release notes.
+- Plan: commits by kind — pages, VS Code, Tower notices + command output, docs/skills/skeleton, tests.
+
+## 2026-12-08 — implementation
+- Commits by kind: pages, VS Code, Tower notices/output/logs, docs/skills/roles/templates, tests;
+  plus one missed double-quoted error, one fix, one hash regeneration.
+- Word choices: `[mailbox]` log tag → `[inbox]`; `mailbox:` error prefix → `inbox:`; "mailbox id"
+  → "message id"; notification titles "Mailbox: …" → "Message delivery blocked …" etc.; "the mailbox
+  has no screen profile" → "Tower has no screen profile"; docs keep identifiers in backticks
+  (`mailbox` table, `db/mailbox.ts`) and say "the inbox" in prose; "mailbox-first" → "inbox-first".
+- Surprise: `afx peer grant` built its "changed mode" line with `.replace('is ', 'is now ')` on
+  the mode sentence; the new "Messages are …" broke it silently (caught by peer-commands test).
+  Fixed to `.replace('are ', 'are now ')`.
+- Shipped-content hash lists (skills, root-doc templates) must be regenerated after editing the
+  afx/arch-save skills or the CLAUDE/AGENTS templates: `pnpm --filter @cluesmith/codev generate-skill-hashes`.
+- Kept, flagged for the owner: `af-mailbox` (pseudo-sender of Tower notices, stored in `from_agent`);
+  config keys `mailbox.*` and VS Code setting `codev.mailboxEscalationToasts.enabled` (stored settings);
+  migration log lines naming the `mailbox` table; code comments.
+- Env note: apps/web tests fail under Node 26 (its own `localStorage` global shadows jsdom's);
+  with `NODE_OPTIONS=--no-experimental-webstorage` all 1035 pass. Not related to this change.
