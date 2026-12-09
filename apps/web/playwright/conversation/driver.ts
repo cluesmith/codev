@@ -7,7 +7,7 @@
  * (entries in the record, the agent's state, a live card, a dropped stream), never how.
  */
 
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, Locator, Page } from '@playwright/test';
 import type { ConversationEntry, ConversationLiveEvent, ConversationStateEvent } from '@cluesmith/codev-types';
 
 /** The page's size, and whether it is used by touch (a phone). Set when the driver starts. */
@@ -60,4 +60,69 @@ export interface Scenario {
   name: string;
   viewports?: readonly Viewport[];
   run(driver: ConversationDriver): Promise<void>;
+}
+
+/** One tab of the dashboard, for the view's scenarios (plan phase 7). */
+export interface PaneTab {
+  /** The tab's id, which is also its name in the tab list. */
+  id: string;
+  /** The harness Tower names for the agent; a shell has none. */
+  harness: 'claude' | 'codex' | null;
+  kind?: 'agent' | 'shell';
+  pane: 'left' | 'right';
+  /** What a Claude Code agent's record holds. */
+  entries?: readonly ConversationEntry[];
+}
+
+/** Where the dashboard is served from: a Tower path (a Codev Cloud `/t/<name>`) and a workspace. */
+export interface Place {
+  tower: string;
+  workspace: string;
+}
+
+/** The streams Tower holds for this device's pages: open now, and asked for in all. */
+export interface StreamCounts {
+  open: number;
+  opened: number;
+}
+
+/**
+ * The dashboard with several agents' tabs on one Tower, for the switch, the setting and the streams
+ * (SC1.1–SC1.3, SC1.8, SC1.22). Written once, run against the stub Tower's pane fixture here and
+ * against a real scratch Tower's dashboard in phase 9.
+ */
+export interface PaneDriver {
+  readonly page: Page;
+  readonly viewport: Viewport;
+  /** Every request the page has made since the driver started or `clearRequests`: `<method> <path and query>`. */
+  readonly requests: readonly string[];
+  clearRequests(): void;
+  /** The setting, as another page of this Tower turns it. */
+  setSetting(value: 'on' | 'off'): Promise<void>;
+  /** Open the dashboard on these tabs, served from `place`; resolves once every terminal is connected. */
+  openPage(tabs: readonly PaneTab[], place?: Place): Promise<void>;
+  /** The same tabs, served from another place (storage and records stay). */
+  visit(place: Place): Promise<void>;
+  reload(): Promise<void>;
+  /** A tab's area: its terminal and, over it, its conversation view. */
+  tab(id: string): Locator;
+  /** Show a tab in its pane. */
+  showTab(id: string): Promise<void>;
+  /** Entries written to a tab's record. */
+  append(id: string, entries: readonly ConversationEntry[]): Promise<void>;
+  /** A tab's conversation stream drops, and the network refuses it for `ms`. */
+  dropStream(id: string, ms: number): Promise<void>;
+  streams(): Promise<StreamCounts>;
+  /** Output written into a tab's terminal. */
+  writeTerminal(id: string, text: string): Promise<void>;
+  /**
+   * What a tab's terminal has sent Tower: its resize frames and data frames (keys), and the connections
+   * it has opened.
+   */
+  terminalTraffic(id: string): Promise<{ resizes: number; frames: string[]; connections: number }>;
+  /** The text on a tab's terminal screen. */
+  terminalScreen(id: string): Promise<string>;
+  /** This Tower's dashboard in a second browser context: another device, here on `place`. */
+  anotherDevice(tabs: readonly PaneTab[], place: Place): Promise<PaneDriver>;
+  close(): Promise<void>;
 }

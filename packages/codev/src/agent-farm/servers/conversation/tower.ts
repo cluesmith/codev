@@ -102,12 +102,13 @@ export function handleConversationPage(
 }
 
 /**
- * The harness of the agent behind each terminal, for `/api/state` while the setting is on (R2.1):
- * null for a terminal whose agent Tower identifies as none.
+ * The harness of the agent behind each terminal, for `/api/state` (R2.1, R2.4), whether the setting
+ * is on or off (the architect's ruling of 2026-12-09, 12:21 UTC, over plan point 3): the page offers
+ * the view, and with the setting off "Turn on", only on Claude Code tabs. Null for a terminal whose
+ * agent Tower identifies as none, or cannot identify now (warned once, `servedHarness`).
  */
-export function harnessOfTerminal(workspacePath: string, terminalId: string): string | null {
-  const lookup = conversationAgents().lookup(workspacePath, terminalId);
-  return lookup.found && lookup.agent !== null ? lookup.agent.harness : null;
+export function harnessOfTerminal(workspacePath: string, terminalId: string, log: ConversationLog): string | null {
+  return conversationAgents().servedHarness(workspacePath, terminalId, log);
 }
 
 /** End every stream, stop the live cards and every reader (Tower shutting down). */

@@ -1,61 +1,61 @@
 /**
- * The conversation view's drawing over the stub Tower (Spec 2136, plan phase 6): the conversation
- * chosen by `?id=`, read from the stub's stream (`stub-tower.ts`), held in the page's `EntryLog`
- * and drawn by the real list and controls, in the dashboard's own stylesheet.
+ * The conversation view over the stub Tower (Spec 2136, plan phases 6 and 7): the real view for the
+ * conversation chosen by `?id=`, read through the page's stream manager from the stub's stream
+ * (`stub-tower.ts`), in the dashboard's own stylesheet, filling the page.
  *
- * This page reads the stream with a plain `EventSource`, only so the drawing can be exercised before
- * the view's own stream manager exists (plan phase 7, which mounts the view here instead).
- *
- * `body[data-cv-entries]` is how many entries the page holds, so the driver knows when a window or
- * an append has arrived; `body[data-cv-open-terminal]` counts the presses of Open terminal (this
- * page has no terminal to switch to).
+ * For the driver: `window.__cvHeld()` is the uuids of the entries the page holds, and
+ * `body[data-cv-entries]` how many; `body[data-cv-open-terminal]` counts the switches to the terminal
+ * (Open terminal, or the header's switch: this page has no terminal to switch to);
+ * `body[data-cv-handed-back]` is why the view gave the tab back, if it did.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { ConversationEntry, ConversationStreamEvent } from '@cluesmith/codev-types';
 import '../../src/index.css';
-import { ConversationControls, ConversationList } from '../../src/conversation/ConversationList.js';
-import { buildConversation, EntryLog } from '../../src/conversation/model/items.js';
-import { useConversationPrefs } from '../../src/conversation/usePrefs.js';
+import ConversationView from '../../src/conversation/ConversationView.js';
+import { conversationStreams } from '../../src/conversation/streams.js';
+import type { TabMode } from '../../src/conversation/storage.js';
 
 const id = new URLSearchParams(window.location.search).get('id') ?? '';
 
-function openTerminal(): void {
+function onSwitch(mode: TabMode): void {
+  if (mode !== 'terminal') return;
   document.body.dataset.cvOpenTerminal = String(Number(document.body.dataset.cvOpenTerminal ?? '0') + 1);
 }
 
+function onHandedBack(reason: string): void {
+  document.body.dataset.cvHandedBack = reason;
+}
+
+const turnOff = { run: () => {}, writing: false, error: null };
+
 function FixtureView() {
-  const prefs = useConversationPrefs();
-  const [log] = useState(() => new EntryLog());
-  const [entries, setEntries] = useState<readonly ConversationEntry[]>([]);
-  const model = useMemo(() => buildConversation(entries), [entries]);
-
   useEffect(() => {
-    const source = new EventSource(`api/conversation/${encodeURIComponent(id)}/stream`);
-    source.onmessage = message => {
-      const event = JSON.parse(message.data as string) as ConversationStreamEvent;
-      if (event.type === 'entries') {
-        if (event.initial) log.clear();
-        log.append(event.entries);
-        setEntries(log.entries);
-      } else if (event.type === 'reset') {
-        log.clear();
-        setEntries(log.entries);
-      }
+    const streams = conversationStreams();
+    const feed = streams.acquire(id);
+    const publish = () => {
+      const entries = feed.snapshot().entries;
+      document.body.dataset.cvEntries = String(entries.length);
+      (window as unknown as { __cvHeld: () => string[] }).__cvHeld = () => feed.snapshot().entries.map(entry => entry.uuid);
     };
-    return () => source.close();
-  }, [log]);
-
-  useEffect(() => {
-    document.body.dataset.cvEntries = String(entries.length);
-  }, [entries]);
+    publish();
+    const unsubscribe = feed.subscribe(publish);
+    return () => {
+      unsubscribe();
+      streams.release(feed);
+    };
+  }, []);
 
   return (
-    <main className="cv-fixture" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <ConversationControls prefs={prefs} />
-      <div className="cv-scroll">
-        <ConversationList model={model} newSession={null} prefs={prefs} openTerminal={openTerminal} />
-      </div>
+    <main className="cv-fixture" style={{ height: '100vh' }}>
+      <ConversationView
+        terminalId={id}
+        pane="right"
+        shown
+        mode="conversation"
+        onSwitch={onSwitch}
+        onHandedBack={onHandedBack}
+        turnOff={turnOff}
+      />
     </main>
   );
 }

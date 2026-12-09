@@ -10,8 +10,8 @@
  * are invented and written under the scratch HOME's `.claude/projects/`; the architects' sessions are
  * reported through the lifecycle route with their launch identity, as the reporter does.
  *
- * Asserts SC1.4 (Tower half) through `/api/state` and `hello`, SC1.1's `/api/state` with the setting
- * off, SC1.5 over the raw bytes of the stream and of every entries page, 409 for a stale cursor,
+ * Asserts SC1.4 (Tower half) through `/api/state` and `hello`, `/api/state`'s harness with the setting
+ * off (R2.4) and SC1.1's stream with it off, SC1.5 over the raw bytes of the stream and of every entries page, 409 for a stale cursor,
  * `reset` on truncation, session following within 2 s, and `resizeCount` served and unmoved by a stream.
  */
 
@@ -232,9 +232,14 @@ describe('Spec 2136: the conversation stream (scratch Tower)', () => {
     if (home) rmSync(home, { recursive: true, force: true });
   });
 
-  it('with the setting off, /api/state carries no harness and a stream says setting-off (SC1.1)', async () => {
+  it('with the setting off, /api/state names each agent\'s harness (R2.4) and a stream says setting-off (SC1.1)', async () => {
+    // Served with the setting off too (the architect's ruling of 2026-12-09, 12:21 UTC, over plan
+    // point 3): the page offers "Turn on" only on Claude Code tabs.
     const claude = await state(claudeWs);
-    for (const agent of [...claude.architects, ...claude.builders]) expect(agent).not.toHaveProperty('harness');
+    expect(claude.architects.map(a => [a.name, a.harness]).sort()).toEqual([['main', 'claude'], ['second', 'claude']]);
+    expect(claude.builders.map(b => [b.id, b.harness])).toEqual([['spir-77', 'claude']]);
+    for (const shell of claude.utils) expect(shell).not.toHaveProperty('harness');
+    expect((await state(codexWs)).architects.map(a => a.harness)).toEqual(['codex']);
     const stream = await openStream(claudeWs, mainTerminal);
     expect(await eventOf(stream, event => event.type === 'hello')).toEqual({
       type: 'hello', protocol: 1, supported: false, reason: 'setting-off', verified: false,

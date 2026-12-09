@@ -1,0 +1,647 @@
+/**
+ * The conversation streams of one page (Spec 2136, R3.2, R3.5–R3.8, R12.2).
+ *
+ * A **feed** is what the page holds of one terminal's conversation: its entries (phase 5's `EntryLog`,
+ * which drops an entry it already holds, by `uuid`), the cursor a reconnect resumes after, where "Show
+ * earlier" pages back from, the session, and what `hello` said. A feed outlives its stream, so a tab
+ * shown again resumes by cursor rather than reading the window again.
+ *
+ * The **manager** holds at most one stream per pane (Amendment B: the desktop's left and right panes, or
+ * the phone's one), so ten Conversation tabs hold at most two streams:
+ *
+ * - a feed shown in a pane opens its stream; another feed taking the pane closes the previous one at once;
+ * - a feed no longer in view, or every feed while the document is hidden, keeps its stream 30 s and
+ *   then closes it;
+ * - a stream that drops reconnects after 1 s, doubling to 15 s, with `after=` the last cursor;
+ * - `hello { supported: false }` and `misfit` stop the stream: the tab hands the person its terminal.
+ *
+ * Streams are read with `fetch`, the key in a header, from URLs relative to the page (R12.1, R12.2).
+ */
+
+import type {
+  ConversationAgent,
+  ConversationEntriesEvent,
+  ConversationEntry,
+  ConversationSessionEvent,
+  ConversationStateEvent,
+  ConversationStreamEvent,
+  ConversationUnsupportedReason,
+} from '@cluesmith/codev-types';
+import { getAuthHeaders } from '../lib/api.js';
+import { conversationStreamUrl, fetchEarlier, type EarlierPage } from './api.js';
+import { EntryLog } from './model/items.js';
+
+/** How long a stream no longer in view (or in a hidden document) stays open (R3.8). */
+export const LINGER_MS = 30_000;
+/** The first reconnect's delay; each next one doubles, up to `BACKOFF_MAX_MS` (R3.7). */
+export const BACKOFF_FIRST_MS = 1_000;
+export const BACKOFF_MAX_MS = 15_000;
+/** Tower pings every 15 s: a stream silent for three pings is taken as dropped. */
+export const SILENCE_MS = 45_000;
+
+/** The panes a stream belongs to: the desktop's two, or the phone's one. */
+export type PaneId = 'left' | 'right' | 'phone';
+
+export type FeedStatus =
+  /** No stream: never opened, or closed after lingering. */
+  | 'idle'
+  | 'connecting'
+  | 'live'
+  /** The stream dropped; it reconnects at `retryAt`. */
+  | 'reconnecting'
+  /** `hello { supported: false }`: the view is not offered for this terminal (`unsupported` says why). */
+  | 'unsupported'
+  /** Tower could not fit or read the record: the tab hands the person its terminal (R11.2). */
+  | 'misfit';
+
+export interface FeedSnapshot {
+  status: FeedStatus;
+  unsupported: ConversationUnsupportedReason | null;
+  agent: ConversationAgent | null;
+  /** Whether the release contract check has passed for `version` (R11.5). */
+  verified: boolean;
+  /** Claude Code's version, from the record, when Tower has read one. */
+  version: string | null;
+  sessionId: string | null;
+  /** Whether the session's record has been found (R3.9); null before the first `session` event. */
+  recordFound: boolean | null;
+  /** The session that replaced an earlier one while this page held the feed (R3.2's divider). */
+  newSession: string | null;
+  entries: readonly ConversationEntry[];
+  /** Bumped whenever `entries` changes. */
+  entriesRevision: number;
+  /** Whether there is more before the first entry held ("Show earlier"). */
+  hasEarlier: boolean;
+  earlier: 'idle' | 'loading' | 'failed';
+  earlierError: string | null;
+  /** The agent's turn state (R7.1), as last sent. */
+  agentState: ConversationStateEvent | null;
+  misfit: { reason: string; version: string } | null;
+  /** When the next reconnect is due (epoch ms), while `reconnecting`. */
+  retryAt: number | null;
+}
+
+/** What the streams use from the page; tests give their own. */
+export interface StreamDeps {
+  fetch(url: string, init: RequestInit): Promise<Response>;
+  fetchEarlier(terminalId: string, before: string, signal: AbortSignal): Promise<EarlierPage>;
+  /** Whether the document is hidden, and a way to hear it change. */
+  hidden(): boolean;
+  onVisibilityChange(listener: () => void): () => void;
+  now(): number;
+}
+
+const browserDeps: StreamDeps = {
+  fetch: (url, init) => fetch(url, init),
+  fetchEarlier,
+  hidden: () => typeof document !== 'undefined' && document.hidden,
+  onVisibilityChange: listener => {
+    if (typeof document === 'undefined') return () => {};
+    document.addEventListener('visibilitychange', listener);
+    return () => document.removeEventListener('visibilitychange', listener);
+  },
+  now: () => Date.now(),
+};
+
+/** What an event tells the stream to do next. */
+type Next = 'continue' | 'stop';
+
+const INITIAL: FeedSnapshot = {
+  status: 'idle',
+  unsupported: null,
+  agent: null,
+  verified: false,
+  version: null,
+  sessionId: null,
+  recordFound: null,
+  newSession: null,
+  entries: [],
+  entriesRevision: 0,
+  hasEarlier: false,
+  earlier: 'idle',
+  earlierError: null,
+  agentState: null,
+  misfit: null,
+  retryAt: null,
+};
+
+/** One terminal's conversation, as the page holds it. */
+export class ConversationFeed {
+  private state: FeedSnapshot = INITIAL;
+  private readonly listeners = new Set<() => void>();
+  private readonly log = new EntryLog();
+  /** Where a reconnect resumes (`after=`): the position after the last entry held. */
+  private cursor: string | null = null;
+  /** Where "Show earlier" pages back from: the position of the first entry held. */
+  private earliest: string | null = null;
+  /** Bumped when the entries are dropped, so a page back asked for before is not added after. */
+  private generation = 0;
+  private earlierRequest: AbortController | null = null;
+  /** The last session this page held, so a later one is drawn under a divider. */
+  private lastSession: string | null = null;
+  /** Set by the manager: read the window again (a page back found the cursor stale, R3.6). */
+  onStale: (() => void) | null = null;
+
+  constructor(
+    readonly terminalId: string,
+    private readonly deps: Pick<StreamDeps, 'fetchEarlier'> = browserDeps,
+  ) {}
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  readonly snapshot = (): FeedSnapshot => this.state;
+
+  /** The cursor a stream opening now resumes after; null reads the window. */
+  resumeAfter(): string | null {
+    return this.cursor;
+  }
+
+  /** Read the window afresh on the next connect. */
+  forgetCursor(): void {
+    this.cursor = null;
+  }
+
+  /** The stream's state changes (the manager's). */
+  setStatus(status: FeedStatus, retryAt: number | null = null): void {
+    if (this.state.status === status && this.state.retryAt === retryAt) return;
+    this.update({ status, retryAt });
+  }
+
+  /** Let a feed the view handed back to the terminal stream again (the person asked, or the setting came back). */
+  retry(): void {
+    if (this.state.status === 'misfit') this.cursor = null;
+    this.update({ status: 'idle', unsupported: null, misfit: null, retryAt: null });
+  }
+
+  /** Whether the stream may open: not while the view is handed back. */
+  get handedBack(): boolean {
+    return this.state.status === 'unsupported' || this.state.status === 'misfit';
+  }
+
+  /** One event from the stream. */
+  handle(event: ConversationStreamEvent): Next {
+    switch (event.type) {
+      case 'hello':
+        if (!event.supported) {
+          this.update({ status: 'unsupported', unsupported: event.reason ?? null, agent: event.agent ?? null, retryAt: null });
+          return 'stop';
+        }
+        this.update({
+          status: 'live',
+          retryAt: null,
+          agent: event.agent ?? null,
+          verified: event.verified,
+          ...(event.version === undefined ? {} : { version: event.version }),
+        });
+        return 'continue';
+      case 'session':
+        this.session(event);
+        return 'continue';
+      case 'entries':
+        this.entries(event);
+        return 'continue';
+      case 'state':
+        this.update({ agentState: event });
+        return 'continue';
+      case 'misfit':
+        this.update({ status: 'misfit', misfit: { reason: event.reason, version: event.version }, retryAt: null });
+        return 'stop';
+      default:
+        // `reset` is followed by the window that replaces every entry; `ping` only keeps the stream
+        // open; the live card and asks are not drawn by this view.
+        return 'continue';
+    }
+  }
+
+  /** "Show earlier": the next 300 entries back (R5.11). */
+  async loadEarlier(): Promise<void> {
+    const before = this.earliest;
+    if (before === null || !this.state.hasEarlier || this.state.earlier === 'loading') return;
+    const generation = this.generation;
+    const request = new AbortController();
+    this.earlierRequest = request;
+    this.update({ earlier: 'loading', earlierError: null });
+    let result: EarlierPage;
+    try {
+      result = await this.deps.fetchEarlier(this.terminalId, before, request.signal);
+    } catch (err) {
+      if (generation !== this.generation || request.signal.aborted) return;
+      this.earlierRequest = null;
+      this.update({ earlier: 'failed', earlierError: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+    if (generation !== this.generation) return;
+    this.earlierRequest = null;
+    if (result.kind === 'stale') {
+      // The record changed under the cursor: read the window again (R3.6).
+      this.update({ earlier: 'idle' });
+      this.cursor = null;
+      this.onStale?.();
+      return;
+    }
+    const { page } = result;
+    this.log.prepend(page.entries);
+    this.earliest = page.cursor;
+    this.update({
+      entries: this.log.entries,
+      entriesRevision: this.state.entriesRevision + 1,
+      hasEarlier: page.hasEarlier,
+      earlier: 'idle',
+      ...(page.misfit === undefined ? {} : { status: 'misfit' as const, misfit: page.misfit }),
+    });
+    if (page.misfit !== undefined) this.onMisfit?.();
+  }
+
+  /** Set by the manager: a page back carried a misfit, so the stream stops. */
+  onMisfit: (() => void) | null = null;
+
+  private session(event: ConversationSessionEvent): void {
+    const change: Partial<FeedSnapshot> = { sessionId: event.sessionId, recordFound: event.recordFound };
+    if (event.sessionId !== this.state.sessionId && this.state.sessionId !== null) {
+      // The session ended or another began: the previous session's items go (R3.2).
+      this.dropEntries();
+      Object.assign(change, {
+        entries: this.log.entries,
+        entriesRevision: this.state.entriesRevision + 1,
+        hasEarlier: false,
+        newSession: null,
+        version: null,
+        verified: false,
+      });
+    }
+    if (event.sessionId !== null) {
+      // A session after an earlier one in this page is drawn under "New session".
+      if (this.lastSession !== null && event.sessionId !== this.lastSession) change.newSession = event.sessionId;
+      this.lastSession = event.sessionId;
+    }
+    if (event.version !== undefined) change.version = event.version;
+    if (event.verified !== undefined) change.verified = event.verified;
+    this.update(change);
+  }
+
+  private entries(event: ConversationEntriesEvent): void {
+    if (event.initial) {
+      // A window (on connect, after a reset, or for a new session) replaces everything held (R3.5).
+      this.dropEntries();
+      this.earliest = event.earliest ?? null;
+    }
+    const added = this.log.append(event.entries);
+    this.cursor = event.cursor;
+    if (!event.initial && added === 0) return;
+    this.update({
+      entries: this.log.entries,
+      entriesRevision: this.state.entriesRevision + 1,
+      ...(event.initial ? { hasEarlier: event.hasEarlier && this.earliest !== null } : {}),
+    });
+  }
+
+  private dropEntries(): void {
+    this.log.clear();
+    this.cursor = null;
+    this.earliest = null;
+    this.generation += 1;
+    this.earlierRequest?.abort();
+    this.earlierRequest = null;
+    if (this.state.earlier !== 'idle') this.state = { ...this.state, earlier: 'idle', earlierError: null };
+  }
+
+  private update(change: Partial<FeedSnapshot>): void {
+    this.state = { ...this.state, ...change };
+    for (const listener of [...this.listeners]) listener();
+  }
+}
+
+/** One open stream of a feed: reads frames, hands each event to the feed. */
+class StreamConnection {
+  private readonly abort = new AbortController();
+  private silence: ReturnType<typeof setTimeout> | null = null;
+  private done = false;
+
+  constructor(
+    private readonly feed: ConversationFeed,
+    private readonly deps: StreamDeps,
+    private readonly ended: (outcome: 'dropped' | 'stopped') => void,
+    private readonly heardHello: () => void,
+  ) {}
+
+  open(): void {
+    const url = conversationStreamUrl(this.feed.terminalId, this.feed.resumeAfter());
+    this.feed.setStatus('connecting');
+    this.armSilence();
+    void this.read(url);
+  }
+
+  /** Close without telling anyone: the manager closed it. */
+  close(): void {
+    this.done = true;
+    this.disarmSilence();
+    this.abort.abort();
+  }
+
+  private async read(url: string): Promise<void> {
+    let outcome: 'dropped' | 'stopped' = 'dropped';
+    try {
+      const response = await this.deps.fetch(url, {
+        headers: { ...getAuthHeaders(), Accept: 'text/event-stream' },
+        signal: this.abort.signal,
+      });
+      if (response.ok && response.body !== null) outcome = await this.frames(response.body);
+    } catch {
+      // A network error, or the abort of a close: both end this connection.
+    }
+    this.finish(outcome);
+  }
+
+  private async frames(body: ReadableStream<Uint8Array>): Promise<'dropped' | 'stopped'> {
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done || this.done) return 'dropped';
+      this.armSilence();
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() ?? '';
+      for (const frame of frames) {
+        const event = parseFrame(frame);
+        if (event === null) continue;
+        const next = this.feed.handle(event);
+        if (event.type === 'hello' && event.supported) this.heardHello();
+        if (next === 'stop') {
+          void reader.cancel().catch(() => {});
+          return 'stopped';
+        }
+      }
+    }
+  }
+
+  private finish(outcome: 'dropped' | 'stopped'): void {
+    if (this.done) return;
+    this.done = true;
+    this.disarmSilence();
+    this.abort.abort();
+    this.ended(outcome);
+  }
+
+  private armSilence(): void {
+    this.disarmSilence();
+    this.silence = setTimeout(() => this.finish('dropped'), SILENCE_MS);
+  }
+
+  private disarmSilence(): void {
+    if (this.silence !== null) clearTimeout(this.silence);
+    this.silence = null;
+  }
+}
+
+/** One SSE frame's event, or null when it holds no JSON `data`. */
+export function parseFrame(frame: string): ConversationStreamEvent | null {
+  const data = frame
+    .split('\n')
+    .filter(line => line.startsWith('data:'))
+    .map(line => line.slice(line.startsWith('data: ') ? 6 : 5))
+    .join('\n');
+  if (data === '') return null;
+  try {
+    const event = JSON.parse(data) as unknown;
+    return typeof event === 'object' && event !== null && typeof (event as { type?: unknown }).type === 'string'
+      ? event as ConversationStreamEvent
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A feed's stream as the manager keeps it. */
+interface Link {
+  connection: StreamConnection | null;
+  retry: ReturnType<typeof setTimeout> | null;
+  linger: ReturnType<typeof setTimeout> | null;
+  /** The next reconnect's delay. */
+  backoff: number;
+}
+
+export class ConversationStreams {
+  private readonly feeds = new Map<string, ConversationFeed>();
+  private readonly holders = new Map<ConversationFeed, number>();
+  /** The feed each pane holds a stream for: the one in view, or the last one, lingering. */
+  private readonly slots = new Map<PaneId, ConversationFeed>();
+  /** The panes each feed is in view in. */
+  private readonly shown = new Map<ConversationFeed, Set<PaneId>>();
+  private readonly links = new Map<ConversationFeed, Link>();
+  private readonly stopVisibility: () => void;
+
+  constructor(private readonly deps: StreamDeps = browserDeps) {
+    this.stopVisibility = deps.onVisibilityChange(() => this.visibilityChanged());
+  }
+
+  /** The feed of a terminal, held until `release`. */
+  acquire(terminalId: string): ConversationFeed {
+    let feed = this.feeds.get(terminalId);
+    if (feed === undefined) {
+      feed = new ConversationFeed(terminalId, this.deps);
+      feed.onStale = () => this.reopen(feed!);
+      feed.onMisfit = () => this.stopStream(feed!);
+      this.feeds.set(terminalId, feed);
+    }
+    this.holders.set(feed, (this.holders.get(feed) ?? 0) + 1);
+    return feed;
+  }
+
+  /**
+   * A holder lets go. A feed nobody holds is no view's any more (the view was turned off, handed back,
+   * or its tab closed): its stream closes at once, not after the linger, and the feed is forgotten.
+   */
+  release(feed: ConversationFeed): void {
+    const count = (this.holders.get(feed) ?? 1) - 1;
+    if (count > 0) {
+      this.holders.set(feed, count);
+      return;
+    }
+    this.holders.delete(feed);
+    if (!this.isShown(feed)) this.close(feed);
+    else this.forgetIfUnused(feed);
+  }
+
+  /** The feed is in view in `pane`: its stream opens, and the pane's previous one closes at once. */
+  show(pane: PaneId, feed: ConversationFeed): void {
+    if (feed.handedBack) feed.retry();
+    const previous = this.slots.get(pane);
+    if (previous !== undefined && previous !== feed) {
+      this.shown.get(previous)?.delete(pane);
+      this.slots.delete(pane);
+      if (!this.isShown(previous)) this.close(previous);
+    }
+    // A feed moving to this pane leaves the slot it held elsewhere, so a pane never holds two.
+    for (const [other, held] of [...this.slots]) {
+      if (other !== pane && held === feed && !this.shown.get(feed)?.has(other)) this.slots.delete(other);
+    }
+    this.slots.set(pane, feed);
+    const panes = this.shown.get(feed) ?? new Set<PaneId>();
+    panes.add(pane);
+    this.shown.set(feed, panes);
+    const link = this.links.get(feed);
+    if (link?.linger) {
+      clearTimeout(link.linger);
+      link.linger = null;
+    }
+    if (!this.deps.hidden()) this.ensureOpen(feed);
+  }
+
+  /**
+   * The feed is no longer in view in `pane`: its stream closes in 30 s unless shown again; at once when
+   * nobody holds the feed any more.
+   */
+  hide(pane: PaneId, feed: ConversationFeed): void {
+    this.shown.get(feed)?.delete(pane);
+    if (this.isShown(feed)) return;
+    if (this.holders.has(feed)) this.linger(feed);
+    else this.close(feed);
+  }
+
+  /** How many streams are open or reconnecting (tests, and the fixture's count). */
+  get openStreams(): number {
+    let count = 0;
+    for (const link of this.links.values()) if (link.connection !== null || link.retry !== null) count += 1;
+    return count;
+  }
+
+  /** Close every stream (the page going away; tests). */
+  dispose(): void {
+    this.stopVisibility();
+    for (const feed of [...this.links.keys()]) this.close(feed);
+  }
+
+  private isShown(feed: ConversationFeed): boolean {
+    return (this.shown.get(feed)?.size ?? 0) > 0;
+  }
+
+  private linkOf(feed: ConversationFeed): Link {
+    let link = this.links.get(feed);
+    if (link === undefined) {
+      link = { connection: null, retry: null, linger: null, backoff: BACKOFF_FIRST_MS };
+      this.links.set(feed, link);
+    }
+    return link;
+  }
+
+  private ensureOpen(feed: ConversationFeed): void {
+    if (feed.handedBack) return;
+    const link = this.linkOf(feed);
+    if (link.connection !== null || link.retry !== null) return;
+    this.connect(feed, link);
+  }
+
+  private connect(feed: ConversationFeed, link: Link): void {
+    const connection = new StreamConnection(
+      feed,
+      this.deps,
+      outcome => this.ended(feed, connection, outcome),
+      () => {
+        link.backoff = BACKOFF_FIRST_MS;
+      },
+    );
+    link.connection = connection;
+    connection.open();
+  }
+
+  private ended(feed: ConversationFeed, connection: StreamConnection, outcome: 'dropped' | 'stopped'): void {
+    const link = this.links.get(feed);
+    if (link === undefined || link.connection !== connection) return;
+    link.connection = null;
+    if (outcome === 'stopped') {
+      // Handed back to the terminal: no stream until the person or the setting asks again.
+      this.discard(feed);
+      return;
+    }
+    const delay = link.backoff;
+    link.backoff = Math.min(delay * 2, BACKOFF_MAX_MS);
+    feed.setStatus('reconnecting', this.deps.now() + delay);
+    link.retry = setTimeout(() => {
+      link.retry = null;
+      this.connect(feed, link);
+    }, delay);
+  }
+
+  /** Read the window again now (a stale cursor). */
+  private reopen(feed: ConversationFeed): void {
+    const link = this.links.get(feed);
+    if (link === undefined) return;
+    link.connection?.close();
+    link.connection = null;
+    if (link.retry !== null) clearTimeout(link.retry);
+    link.retry = null;
+    if (this.isShown(feed) || link.linger !== null) this.connect(feed, link);
+  }
+
+  private stopStream(feed: ConversationFeed): void {
+    this.discard(feed);
+  }
+
+  private linger(feed: ConversationFeed): void {
+    const link = this.links.get(feed);
+    if (link === undefined) {
+      this.forgetIfUnused(feed);
+      return;
+    }
+    if (link.linger !== null) return;
+    link.linger = setTimeout(() => {
+      link.linger = null;
+      if (!this.isShown(feed) || this.deps.hidden()) this.close(feed);
+    }, LINGER_MS);
+  }
+
+  private visibilityChanged(): void {
+    if (this.deps.hidden()) {
+      for (const feed of [...this.links.keys()]) this.linger(feed);
+      return;
+    }
+    for (const [feed, panes] of this.shown) {
+      if (panes.size === 0) continue;
+      const link = this.links.get(feed);
+      if (link?.linger) {
+        clearTimeout(link.linger);
+        link.linger = null;
+      }
+      this.ensureOpen(feed);
+    }
+  }
+
+  /** Close the feed's stream, and let its panes go. */
+  private close(feed: ConversationFeed): void {
+    this.discard(feed);
+    for (const [pane, held] of [...this.slots]) {
+      if (held === feed && !this.shown.get(feed)?.has(pane)) this.slots.delete(pane);
+    }
+    if (!feed.handedBack) feed.setStatus('idle');
+    this.forgetIfUnused(feed);
+  }
+
+  /** Stop the feed's stream and timers. */
+  private discard(feed: ConversationFeed): void {
+    const link = this.links.get(feed);
+    if (link === undefined) return;
+    link.connection?.close();
+    if (link.retry !== null) clearTimeout(link.retry);
+    if (link.linger !== null) clearTimeout(link.linger);
+    this.links.delete(feed);
+  }
+
+  private forgetIfUnused(feed: ConversationFeed): void {
+    if (this.holders.has(feed) || this.links.has(feed) || this.isShown(feed)) return;
+    if (this.feeds.get(feed.terminalId) === feed) this.feeds.delete(feed.terminalId);
+    this.shown.delete(feed);
+  }
+}
+
+let pageStreams: ConversationStreams | null = null;
+
+/** The page's one manager. */
+export function conversationStreams(): ConversationStreams {
+  pageStreams ??= new ConversationStreams();
+  return pageStreams;
+}

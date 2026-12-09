@@ -91,7 +91,7 @@ const messages: Scenario = {
     }
 
     // Hide messages: off by default; on, every message goes with its space, counted where it was.
-    const hide = control(page, 'Hide messages');
+    const hide = await control(page, 'Hide messages');
     await expect(hide).toHaveAttribute('aria-pressed', 'false');
     const before = await rows(page).count();
     await hide.click();
@@ -105,11 +105,11 @@ const messages: Scenario = {
 
     // Remembered on this device across a reload, both ways.
     await driver.reload();
-    await expect(control(page, 'Hide messages')).toHaveAttribute('aria-pressed', 'true');
+    await expect(await control(page, 'Hide messages')).toHaveAttribute('aria-pressed', 'true');
     await expect(drawn).toHaveCount(0);
-    await control(page, 'Hide messages').click();
+    await (await control(page, 'Hide messages')).click();
     await driver.reload();
-    await expect(control(page, 'Hide messages')).toHaveAttribute('aria-pressed', 'false');
+    await expect(await control(page, 'Hide messages')).toHaveAttribute('aria-pressed', 'false');
     await expect(drawn).toHaveCount(MESSAGES.length);
   },
 };
@@ -366,15 +366,15 @@ const defaults: Scenario = {
       'api-error', 'compacted', 'interrupted', 'message', 'plan', 'prompt', 'queued', 'question', 'sent-message',
       'slash', 'subagent', 'terminal-only', 'text', 'thought', 'time', 'tool',
     ].sort());
-    await expect(control(page, 'Default')).toHaveAttribute('aria-pressed', 'true');
+    await expect(await control(page, 'Default')).toHaveAttribute('aria-pressed', 'true');
     await expectTable(driver);
 
     const toggles = page.locator('.cv-list > article > .cv-foldable > .cv-toggle');
     const total = await toggles.count();
-    await control(page, 'Expand all').click();
+    await (await control(page, 'Expand all')).click();
     await expect(toggles.and(page.locator('[aria-expanded="true"]'))).toHaveCount(total);
 
-    await control(page, 'Collapse all').click();
+    await (await control(page, 'Collapse all')).click();
     await expect(toggles.and(page.locator('[aria-expanded="false"]'))).toHaveCount(total);
     // A reply closes to its first line; the person's prompts, errors and interrupts stay open.
     const reply = rowsOf(page, 'text').last();
@@ -386,12 +386,12 @@ const defaults: Scenario = {
 
     // Remembered on this device across a reload.
     await driver.reload();
-    await expect(control(page, 'Collapse all')).toHaveAttribute('aria-pressed', 'true');
+    await expect(await control(page, 'Collapse all')).toHaveAttribute('aria-pressed', 'true');
     await expect(toggles.and(page.locator('[aria-expanded="false"]'))).toHaveCount(total);
 
     // In every position a single item opens and closes by itself.
     for (const position of ['Collapse all', 'Expand all', 'Default'] as const) {
-      await control(page, position).click();
+      await (await control(page, position)).click();
       for (const kind of ['tool', 'text'] as const) {
         const toggle = toggleOf(rowsOf(page, kind).first());
         const was = await toggle.getAttribute('aria-expanded');
@@ -405,7 +405,7 @@ const defaults: Scenario = {
 
     // Default restores the table, whatever was opened or closed by itself.
     await toggleOf(rowsOf(page, 'tool').first()).click();
-    await control(page, 'Default').click();
+    await (await control(page, 'Default')).click();
     await expectTable(driver);
 
     // By keyboard: Enter and Space open and close an item, which reports its state (R14.2).
@@ -420,7 +420,7 @@ const defaults: Scenario = {
     resetFixtures();
     await driver.open([prompt('Start'), queue('enqueue', 'one more thing'), queue('popAll')]);
     await expect(page.locator('.cv-list > article[data-kind="returned"]')).toHaveText(/returned to Claude Code's input box/);
-    await control(page, 'Default').click();
+    await (await control(page, 'Default')).click();
     await expectTable(driver);
   },
 };

@@ -7,7 +7,7 @@
  * store keys it by, the directory its terminal started in, and the session id it was launched with
  * (the architect's row, or the builder's `.builder-session-id`). The harness and the launch session
  * are remembered for `AGENT_MEMO_MS` per terminal, which keeps the launch-script and file reads off
- * the hot path (`/api/state` asks on every poll while the setting is on).
+ * the hot path (`/api/state` asks on every poll, whether the setting is on or off).
  *
  * Tower's registries and readers are passed in (`tower.ts` wires the real ones), so this holds no
  * module state of Tower's.
@@ -83,6 +83,8 @@ interface Remembered {
 export class ConversationAgentDirectory<S extends SessionIdentity = SessionIdentity> {
   private readonly memo = new Map<string, Remembered>();
   private readonly now: () => number;
+  /** Terminals whose harness could not be identified, warned about once until it can be again. */
+  private readonly unidentified = new Set<string>();
 
   constructor(private readonly deps: AgentDirectoryDeps<S>) {
     this.now = deps.now ?? Date.now;
@@ -121,6 +123,27 @@ export class ConversationAgentDirectory<S extends SessionIdentity = SessionIdent
         },
       },
     };
+  }
+
+  /**
+   * The harness `/api/state` serves for an agent's terminal (R2.1, R2.4), whether the setting is on or
+   * off: null for a terminal whose agent Tower identifies as none, and for one it cannot look at now.
+   * An identification that throws is null too, with a warning (once per terminal, until it succeeds
+   * again), so one agent's failure never fails the workspace's whole state.
+   */
+  servedHarness(workspacePath: string, terminalId: string, log: (level: 'WARN', message: string) => void): string | null {
+    let lookup: TerminalLookup;
+    try {
+      lookup = this.lookup(workspacePath, terminalId);
+    } catch (err) {
+      if (!this.unidentified.has(terminalId)) {
+        this.unidentified.add(terminalId);
+        log('WARN', `conversation: the harness of terminal ${terminalId} could not be identified: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      return null;
+    }
+    this.unidentified.delete(terminalId);
+    return lookup.found && lookup.agent !== null ? lookup.agent.harness : null;
   }
 
   /**

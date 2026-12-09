@@ -1,0 +1,123 @@
+/**
+ * An architect's or builder's tab (Spec 2136, R2.1, R2.4–R2.7): its terminal, and for a Claude Code
+ * agent while the setting is on, the conversation view as an overlay over the whole terminal area (the
+ * terminal and, on a phone, its virtual keys). The terminal stays mounted and connected under the view
+ * and keeps its size, so switching either way is immediate and sends no resize (R2.6). In Conversation
+ * mode the terminal is blurred and takes no keys.
+ *
+ * The per-tab choice is remembered per device under
+ * `codev.conversationView.v1.tab:<tower path>|<workspace>|<tab id>` (R2.5). The view is loaded with
+ * `React.lazy` the first time it is shown, so a page with the setting off never fetches it, and stays
+ * mounted while the setting is on, so it keeps its scroll position.
+ *
+ * Every agent tab renders through this component, whatever its harness, so the terminal is never
+ * remounted when Tower's identification of it arrives or changes; only a `claude` tab gets the control.
+ */
+
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { HandedBack } from '../conversation/ConversationView.js';
+import { pagePlace, readTabMode, writeTabMode, type TabMode } from '../conversation/storage.js';
+import type { PaneId } from '../conversation/streams.js';
+import type { ConversationSetting } from '../conversation/useConversationSetting.js';
+import { ConversationControl } from './ConversationControl.js';
+import { Terminal } from './Terminal.js';
+
+const ConversationView = lazy(() => import('../conversation/ConversationView.js'));
+
+export interface AgentPaneProps {
+  /** The dashboard's tab id (the per-tab key's last part) and its terminal. */
+  tabId: string;
+  terminalId: string;
+  /** The harness Tower identifies the agent as running (`claude`, `codex`, `agy`), or null/absent. */
+  harness?: string | null;
+  pane: PaneId;
+  /** The tab is the one in view in its pane. */
+  active: boolean;
+  setting: ConversationSetting;
+  wsPath: string;
+  onFileOpen?: (path: string, line?: number, column?: number, terminalId?: string) => void;
+  persistent?: boolean;
+  toolbarExtra?: ReactNode;
+  onPermanentClose?: () => void;
+}
+
+export function AgentPane({
+  tabId,
+  terminalId,
+  harness,
+  pane,
+  active,
+  setting,
+  wsPath,
+  onFileOpen,
+  persistent,
+  toolbarExtra,
+  onPermanentClose,
+}: AgentPaneProps) {
+  const place = useMemo(() => pagePlace(window.location.pathname), []);
+  const [mode, setModeState] = useState<TabMode>(() => readTabMode(place.towerPath, place.workspace, tabId));
+  const setMode = useCallback((next: TabMode) => {
+    setModeState(next);
+    writeTabMode(place.towerPath, place.workspace, tabId, next);
+  }, [place, tabId]);
+
+  // Handed back to the terminal by the view (not offered, or a record it cannot read); asked again when
+  // the setting, the harness or the terminal changes, or the person asks.
+  const [handedBack, setHandedBack] = useState<HandedBack | null>(null);
+  useEffect(() => setHandedBack(null), [setting.value, harness, terminalId]);
+  const onHandedBack = useCallback((reason: HandedBack) => setHandedBack(reason), []);
+
+  const claude = harness === 'claude';
+  const offered = claude && setting.value === 'on' && handedBack === null;
+  const conversation = offered && mode === 'conversation';
+  // Loaded the first time it is shown; unmounted when the view is no longer offered.
+  const [wanted, setWanted] = useState(false);
+  useEffect(() => {
+    if (conversation) setWanted(true);
+    else if (!offered) setWanted(false);
+  }, [conversation, offered]);
+
+  const turnOff = useMemo(() => ({
+    run: () => void setting.set('off'),
+    writing: setting.writing,
+    error: setting.error,
+  }), [setting]);
+
+  return (
+    <div className="agent-pane" data-mode={conversation ? 'conversation' : 'terminal'}>
+      <div className={`agent-pane-terminal${conversation ? ' agent-pane-terminal-covered' : ''}`} inert={conversation}>
+        <Terminal
+          wsPath={wsPath}
+          onFileOpen={onFileOpen}
+          persistent={persistent}
+          toolbarExtra={toolbarExtra}
+          onPermanentClose={onPermanentClose}
+          conversationControl={claude ? (
+            <ConversationControl
+              setting={setting}
+              mode={mode}
+              onSwitch={setMode}
+              handedBack={handedBack}
+              onTryAgain={() => setHandedBack(null)}
+            />
+          ) : undefined}
+        />
+      </div>
+      {offered && (wanted || conversation) && (
+        <div className={`agent-pane-view${conversation ? '' : ' agent-pane-view-hidden'}`} inert={!conversation}>
+          <Suspense fallback={<div className="agent-pane-loading" role="status">Loading the conversation…</div>}>
+            <ConversationView
+              terminalId={terminalId}
+              pane={pane}
+              shown={active && conversation}
+              mode={mode}
+              onSwitch={setMode}
+              onHandedBack={onHandedBack}
+              turnOff={turnOff}
+            />
+          </Suspense>
+        </div>
+      )}
+    </div>
+  );
+}

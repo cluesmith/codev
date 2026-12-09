@@ -171,7 +171,7 @@ import {
 } from './tower-instances.js';
 import { OverviewCache } from './overview.js';
 import { handleAgentLifecycle } from './agent-state/route.js';
-import { handleConversationViewSetting, isConversationViewOn } from './conversation/setting.js';
+import { handleConversationViewSetting } from './conversation/setting.js';
 import { handleConversationPage, handleConversationStream, harnessOfTerminal } from './conversation/tower.js';
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
@@ -4288,15 +4288,15 @@ async function handleWorkspaceState(
     }
   }
 
-  // Spec 2136 (R2.1): while the conversation view is on, each agent's harness, so the dashboard
-  // offers the view only for Claude Code. Absent while it is off (R2.7).
-  if (isConversationViewOn(ctx.log)) {
-    for (const architect of state.architects) {
-      if (architect.terminalId !== undefined) architect.harness = harnessOfTerminal(workspacePath, architect.terminalId);
-    }
-    for (const builder of state.builders) {
-      if (builder.terminalId !== undefined) builder.harness = harnessOfTerminal(workspacePath, builder.terminalId);
-    }
+  // Spec 2136 (R2.1, R2.4): each agent's harness, so the dashboard offers the view, and with the
+  // setting off "Turn on", only on Claude Code tabs. Served whether the setting is on or off (the
+  // architect's ruling of 2026-12-09, 12:21 UTC, over plan point 3); remembered per terminal, so a
+  // poll costs a lookup, not a read.
+  for (const architect of state.architects) {
+    if (architect.terminalId !== undefined) architect.harness = harnessOfTerminal(workspacePath, architect.terminalId, ctx.log);
+  }
+  for (const builder of state.builders) {
+    if (builder.terminalId !== undefined) builder.harness = harnessOfTerminal(workspacePath, builder.terminalId, ctx.log);
   }
 
   // Add file tabs (Spec 0092 - served through Tower, no separate ports)

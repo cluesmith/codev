@@ -28,6 +28,7 @@ function TerminalControls({
   xtermRef,
   connStatus,
   toolbarExtra,
+  conversationControl,
   onReconnect,
 }: {
   fitRef: React.RefObject<FitAddon | null>;
@@ -35,6 +36,7 @@ function TerminalControls({
   xtermRef: React.RefObject<XTerm | null>;
   connStatus: 'connected' | 'reconnecting' | 'disconnected';
   toolbarExtra?: React.ReactNode;
+  conversationControl?: React.ReactNode;
   onReconnect: () => void;
 }) {
   const handleRefresh = (e: React.PointerEvent) => {
@@ -77,6 +79,7 @@ function TerminalControls({
           <line x1="4" y1="13" x2="12" y2="13" />
         </svg>
       </button>
+      {conversationControl}
       <span
         className={`terminal-control-btn terminal-status-icon terminal-status-${connStatus}`}
         role="status"
@@ -135,6 +138,8 @@ interface TerminalProps {
   persistent?: boolean;
   /** Extra controls to render in the terminal toolbar (Bugfix #522) */
   toolbarExtra?: React.ReactNode;
+  /** Spec 2136 (R2.4): a Claude Code tab's Conversation control, drawn beside Refresh and Scroll to bottom. */
+  conversationControl?: React.ReactNode;
   /**
    * Called when the socket hits a permanent (session-unknown) close — the
    * session id is gone for good (#991). The parent re-fetches workspace state
@@ -233,7 +238,7 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
  * Terminal component — renders an xterm.js instance connected to the
  * node-pty backend via WebSocket using the hybrid binary protocol.
  */
-export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true }: TerminalProps) {
+export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, conversationControl, onPermanentClose, allowImagePaste = true }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -906,7 +911,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           {droppedKeys} {droppedKeys === 1 ? 'key' : 'keys'} not sent: disconnected
         </div>
       )}
-      <TerminalControls fitRef={fitRef} wsRef={wsRef} xtermRef={xtermRef} connStatus={connStatus} toolbarExtra={toolbarExtra} onReconnect={() => reconnectRef.current?.()} />
+      <TerminalControls fitRef={fitRef} wsRef={wsRef} xtermRef={xtermRef} connStatus={connStatus} toolbarExtra={toolbarExtra} conversationControl={conversationControl} onReconnect={() => reconnectRef.current?.()} />
       {isMobile && (
         <VirtualKeyboard wsRef={wsRef} modifierRef={modifierRef} onKeySent={handleVirtualKeySent} onKeyDropped={noteKeyDropped} />
       )}

@@ -458,6 +458,28 @@ describe('a record that cannot be checked while it is followed', () => {
     expect(reader.followerCount).toBe(0);
   });
 
+  locked('a second failure after a follower joins again is warned about again: each episode once', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const { cursor } = await reader.window();
+    vi.useFakeTimers();
+    for (let episode = 0; episode < 2; episode += 1) {
+      const heard = recorder();
+      joined(reader.follow(cursor, heard.listener));
+      chmodSync(project, 0o000);
+      try {
+        vi.advanceTimersByTime(600);
+      } finally {
+        chmodSync(project, 0o755);
+      }
+      expect(heard.events.map(event => event.type)).toEqual(['failed']);
+    }
+    expect(logs.filter(entry => entry.includes('cannot read the record'))).toEqual([
+      `WARN conversation: cannot read the record of session ${SESSION} (EACCES)`,
+      `WARN conversation: cannot read the record of session ${SESSION} (EACCES)`,
+    ]);
+  });
+
   it('learns the version as the record is opened, so a reader that only follows a cursor knows it', async () => {
     writeFileSync(path, lines(prompt(1, { version: '2.1.339' }), prompt(2, { version: '2.1.340' }), { type: 'x-unversioned', timestamp: at }));
     const cursor = (await readerFor().window()).cursor;

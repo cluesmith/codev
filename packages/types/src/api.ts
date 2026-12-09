@@ -43,8 +43,9 @@ export interface ArchitectState {
   lastDataAt?: string | null;
   /**
    * Spec 2136 (R2.1): the harness Tower identifies this agent as running (`claude`, `codex` or
-   * `agy`; `null` when it identifies none), by the mailbox's own identification. Served only while
-   * the conversation view's setting is on; absent while it is off.
+   * `agy`; `null` when it identifies none or cannot identify it now), by the mailbox's own
+   * identification. Served whether the conversation view's setting is on or off (R2.4: with it off,
+   * "Turn on" is offered only on Claude Code tabs).
    */
   harness?: string | null;
 }

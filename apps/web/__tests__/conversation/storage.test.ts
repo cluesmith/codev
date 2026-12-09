@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   STORAGE_PREFIX,
+  pagePlace,
   readFoldPosition,
   readHideMessages,
   readTabMode,
@@ -119,5 +120,25 @@ describe('storage that throws or is missing', () => {
       if (previous === undefined) Reflect.deleteProperty(window, 'localStorage');
       else Object.defineProperty(window, 'localStorage', previous);
     }
+  });
+});
+
+describe('the page\'s place, the per-tab key\'s first parts (R2.5)', () => {
+  it('is the path up to the workspace segment, and that segment', () => {
+    expect(pagePlace('/workspace/L1VzZXJz/')).toEqual({ towerPath: '', workspace: 'L1VzZXJz' });
+    expect(pagePlace('/workspace/L1VzZXJz')).toEqual({ towerPath: '', workspace: 'L1VzZXJz' });
+    expect(pagePlace('/t/mbp/workspace/L1VzZXJz/')).toEqual({ towerPath: '/t/mbp', workspace: 'L1VzZXJz' });
+    expect(pagePlace('/t/mbp/workspace/L1VzZXJz/index.html')).toEqual({ towerPath: '/t/mbp', workspace: 'L1VzZXJz' });
+  });
+
+  it('two Towers under one Codev Cloud origin never share a key', () => {
+    const one = pagePlace('/t/one/workspace/w/');
+    const two = pagePlace('/t/two/workspace/w/');
+    expect(tabKey(one.towerPath, one.workspace, 'architect')).not.toBe(tabKey(two.towerPath, two.workspace, 'architect'));
+  });
+
+  it('a page with no workspace segment is all Tower path', () => {
+    expect(pagePlace('/playwright/fixture/conversation-pane.html')).toEqual({ towerPath: '/playwright/fixture', workspace: '' });
+    expect(pagePlace('/')).toEqual({ towerPath: '', workspace: '' });
   });
 });

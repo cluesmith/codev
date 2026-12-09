@@ -4,10 +4,9 @@
  */
 
 import { KIND_DEFAULTS, type FoldKind } from './defaults.js';
+import type { FoldPosition } from './positions.js';
 
-export type FoldPosition = 'default' | 'expanded' | 'collapsed';
-
-export const FOLD_POSITIONS: readonly FoldPosition[] = ['default', 'expanded', 'collapsed'];
+export { FOLD_POSITIONS, type FoldPosition } from './positions.js';
 
 export interface FoldState {
   position: FoldPosition;

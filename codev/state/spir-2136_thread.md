@@ -681,3 +681,63 @@ with no extra review round:
    each closed row is its toggle). Say so in the PR; otherwise keep the desktop's rhythm.
 4. The open/close marker beside a reply is faint: measure it as a control in the contrast check; fix until it
    passes (the owner needs it to close long replies).
+
+## 2026-12-09 ~12:30 UTC — Phase 7 (page_stream_and_switch) started; architect's ruling on harness while off
+
+(Heading time corrected at 12:52 UTC by `date -u`: it said ~14:40, which ran ahead of the clock; the earlier
+headings of this day were estimated the same way and may run ahead too.)
+
+- Re-entered after porch's refresh at the page_stream_and_switch boundary.
+- Found a gap: R2.4 puts "Turn on the conversation view" on each Claude Code tab with the setting off, but plan
+  point 3 has Tower serve `harness` only while the setting is on, so with it off the page cannot tell which
+  tabs run Claude Code. Asked the architect with two options, (a) offer "Turn on" on every agent tab while off,
+  (b) Tower serves harness whether on or off.
+- **Ruling in words, architect (main), 12:21 UTC: build (b).** The spec decides (R2.1: other harnesses show no
+  switch; R2.4: the control on each Claude Code tab, setting off as well as on); plan point 3 was an additive
+  wire detail and gives way to the spec. Conditions: (1) no added work per request: the identification Tower
+  already holds (cached), no new process lookup per `/api/state`, else stop and tell before building;
+  (2) SC1.1 still holds as written, the counters test stays; (3) update step 3's test and note the change
+  against plan point 3 in the review and the PR as the architect's ruling at this time; (4) measure
+  `/api/state`'s response time before and after on the scratch Tower; both numbers in the review.
+- Condition (1) checked before building: the identification is the mailbox's (`resolveProfileForSession`):
+  the session's command is held in memory (no process lookup at all); the launch script and config tiers
+  are file reads, already memoised per terminal for 5 s by the conversation directory (`AGENT_MEMO_MS`), so a
+  request costs a map lookup; at most one launch-script/config read per agent terminal per 5 s.
+- Built (b): `ConversationAgentDirectory.servedHarness` (the guard carried from step 3's review: an
+  identification that throws serves null with one warning per terminal until it succeeds again), used by
+  `/api/state` for every architect and builder whether the setting is on or off. Step 3's scratch-Tower test
+  now expects the harnesses with the setting off; SC1.1's counters test (`stream.test.ts`) unchanged. Also
+  fixed step 3's other carried note: the record reader's poll-failure warning is once per episode (a second
+  episode logged nothing).
+- Condition (4), `/api/state` on a scratch Tower (2 architects, 3 builders, a shell; 400 sequential GETs after
+  40 warm-up; medians): **before** setting off 2.04 ms and 1.83 ms (on: 2.00 ms); **after** setting off
+  2.21/2.06 ms and 2.10/1.92 ms in two runs (on: 2.17, 2.08 ms). The difference (~0.1 ms) is within run-to-run
+  noise: the setting-on path, unchanged, moved by the same amount. Goes in the review.
+
+## 2026-12-09 12:55 UTC — Phase 7: the page side built; scenarios green
+
+- Page side: `useSSE` hands listeners the parsed payload and whether the connection is a reconnect; `apiUrl`
+  exported; `cv/api.ts`; the setting store and hook (read once, broadcast applied, re-read on an event-stream
+  reconnect, unreadable is never off); `cv/streams.ts` (one stream per pane, the previous closed at once, 30 s
+  linger, backoff 1 s doubling to 15 s reset by a hello, `after=` the last cursor, a 45 s silence watchdog
+  since Tower pings every 15 s, reset, new session divider, hand-back on `hello {supported:false}` and on a
+  misfit, "Show earlier" with a generation guard); `ScrollKeeper` + `anchoring.ts` (follow the bottom, anchor
+  the first row in view, "New below ↓"); `ConversationView` (lazy) with its header switch and "View options";
+  `ConversationControl` in the terminal's controls; `AgentPane` (the overlay; the terminal blurred and inert).
+- Deviation from plan point "architect and builder tabs whose harness is claude render through AgentPane while
+  the setting is on": every architect and builder tab renders through AgentPane, whatever its harness or the
+  setting. Swapping the component when the setting or harness arrives would remount the Terminal (reconnect
+  and replay), against R2.6; and with ruling (b) a Claude Code tab carries the control while the setting is
+  off too. A non-Claude tab gets the same Terminal in one more div, no control. For the review.
+- Found by the scenarios and fixed: (1) the control's panel left the keys in the terminal, so Escape would
+  have reached Claude Code; the open panel now takes focus and gives it back. (2) A view taken away (setting
+  off, handed back, tab closed) lingered its stream 30 s like a tab out of view; a feed nobody holds now
+  closes at once.
+- Fixtures: `fake-pty-socket.ts` (per socket path; resize and connection counts; xterm's screen read from its
+  buffer, since it draws to a canvas); `conversation-pane.html/.tsx`; the stub Tower is per browser context by
+  cookie, serves `t/<name>/workspace/<w>/` prefixes, an event stream with the setting broadcasts, pings, and
+  stream counts; `conversation.html` now mounts the real view through the stream manager; `checks.control()`
+  opens "View options" first. View scenarios (SC1.1, SC1.2 page half, SC1.3, SC1.8 page half, SC1.22 page
+  half x2) green; mutations (an eager view import; the previous pane stream lingering) each turn one red.
+- The screenshot rulings B(1)-(4) touch the list's rows; phase 7 does not change the list, so they go to
+  phase 8 (the cards), as the ruling allows.

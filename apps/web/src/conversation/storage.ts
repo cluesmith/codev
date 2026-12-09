@@ -11,7 +11,7 @@
  * default, and a write says it was not stored.
  */
 
-import { FOLD_POSITIONS, type FoldPosition } from './model/fold.js';
+import { FOLD_POSITIONS, type FoldPosition } from './model/positions.js';
 
 export const STORAGE_PREFIX = 'codev.conversationView.v1.';
 
@@ -64,6 +64,25 @@ export function readFoldPosition(storage: ViewStorage | null = localStorageOrNul
 
 export function writeFoldPosition(position: FoldPosition, storage: ViewStorage | null = localStorageOrNull()): boolean {
   return write('fold', position, storage);
+}
+
+/** Where the page is: the Tower's path and the workspace, the per-tab key's first two parts (R2.5). */
+export interface PagePlace {
+  /** The page's path up to its workspace segment: '' for a Tower served at its root, `/t/<name>` through Codev Cloud. */
+  towerPath: string;
+  /** The workspace segment, as the page's path spells it. */
+  workspace: string;
+}
+
+/**
+ * The page's place from its path (`/t/box/workspace/L1VzZXJz/` → `/t/box` and `L1VzZXJz`). A path
+ * with no workspace segment (a fixture page) is all Tower path, with no workspace.
+ */
+export function pagePlace(pathname: string): PagePlace {
+  const match = /^(.*?)\/workspace\/([^/]+)/.exec(pathname);
+  if (match !== null) return { towerPath: match[1], workspace: match[2] };
+  const slash = pathname.lastIndexOf('/');
+  return { towerPath: slash <= 0 ? '' : pathname.slice(0, slash), workspace: '' };
 }
 
 /** The per-tab key's part after the prefix (R2.5). */

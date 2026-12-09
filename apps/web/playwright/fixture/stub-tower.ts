@@ -1,13 +1,20 @@
 /**
- * A stub Tower for the conversation view's browser scenarios (Spec 2136, plan phase 6), served by
+ * A stub Tower for the conversation view's browser scenarios (Spec 2136, plan phases 6 and 7), served by
  * vite's dev server only when Playwright starts it (`CODEV_WEB_FIXTURES=1`), and never part of a
  * build. It answers before vite's own `/api` proxy, under the fixture pages' base
  * (`/playwright/fixture/`), where the pages' relative URLs resolve:
  *
- * - `GET|PUT api/conversation-view/setting`: the setting, held in memory;
+ * - `GET api/events`: the dashboard's event stream: `connected`, then each change of the setting;
+ * - `GET|PUT api/conversation-view/setting`: the setting (off until turned on, as Tower's is);
  * - `GET api/conversation/<id>/stream[?after=<cursor>]`: the conversation stream (R13.1): `hello`,
- *   `session`, the initial window (or the entries after the cursor), then whatever is pushed;
+ *   `session`, the initial window (or the entries after the cursor), then whatever is pushed, and a
+ *   `ping` every 15 s; with the setting off, `hello { supported: false, reason: 'setting-off' }`;
  * - `GET api/conversation/<id>/entries?before=<cursor>[&limit=<n>]`: a page back (R13.2).
+ *
+ * Each browser context is its own Tower: the setting, the event streams and the counts belong to the
+ * `codev-stub-tower` cookie the fixture driver sets (two contexts given one cookie are two devices on
+ * one Tower). A path under `t/<name>/workspace/<workspace>/` is served as if under the base: a Codev
+ * Cloud Tower path and a workspace, for the per-tab key (R2.5) and the page's relative URLs.
  *
  * The scenarios' fixture driver controls it through `__stub/`:
  *
@@ -15,7 +22,9 @@
  * - `POST __stub/conversation/<id>/events` `{ events }`: `entries` events append to the record and reach
  *   every open stream with their cursor; any other event reaches them as it is (`state` and `live` are
  *   also sent to streams that open later);
- * - `POST __stub/conversation/<id>/drop` `{ ms }`: end every open stream, and refuse new ones for `ms`.
+ * - `POST __stub/conversation/<id>/drop` `{ ms }`: end every open stream, and refuse new ones for `ms`;
+ * - `GET __stub/streams`: `{ open, opened }`, the conversation streams this context holds open now, and
+ *   the requests for one it has made.
  *
  * A cursor is the count of entries before its position.
  */
@@ -47,7 +56,30 @@ interface StubConversation {
 }
 
 const conversations = new Map<string, StubConversation>();
-let setting: ConversationViewSettingValue = 'on';
+
+/** One browser context's Tower: its setting, its pages' event streams, its stream counts. */
+interface StubTower {
+  setting: ConversationViewSettingValue;
+  events: Set<ServerResponse>;
+  open: number;
+  opened: number;
+}
+
+const towers = new Map<string, StubTower>();
+const COOKIE = 'codev-stub-tower';
+const PING_MS = 15_000;
+const PREFIXED = /^\/t\/[^/]+\/workspace\/[^/]+\//;
+
+function towerOf(req: IncomingMessage): StubTower {
+  const match = new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`).exec(req.headers.cookie ?? '');
+  const key = match === null ? '' : decodeURIComponent(match[1]);
+  let tower = towers.get(key);
+  if (tower === undefined) {
+    tower = { setting: 'off', events: new Set(), open: 0, opened: 0 };
+    towers.set(key, tower);
+  }
+  return tower;
+}
 
 /** Where the window or page ending at `end` starts: at most the items and bytes one window carries. */
 function windowStart(entries: readonly ConversationEntry[], end: number, limit = CONVERSATION_WINDOW_ITEMS): number {
@@ -83,12 +115,18 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   return text === '' ? {} : JSON.parse(text);
 }
 
-function openStream(conversation: StubConversation, id: string, after: string | null, res: ServerResponse): void {
+function openStream(tower: StubTower, conversation: StubConversation, id: string, after: string | null, res: ServerResponse): void {
   if (Date.now() < conversation.downUntil) {
     json(res, 503, { error: 'dropped' });
     return;
   }
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+  tower.open += 1;
+  const ping = setInterval(() => send(res, { type: 'ping' }), PING_MS);
+  res.on('close', () => {
+    tower.open -= 1;
+    clearInterval(ping);
+  });
   send(res, { type: 'hello', protocol: CONVERSATION_PROTOCOL, supported: true, agent: { kind: 'builder', id }, verified: true, version: '2.1.340' });
   send(res, { type: 'session', sessionId: conversation.sessionId, recordFound: true });
   const total = conversation.entries.length;
@@ -128,11 +166,35 @@ function pushEvents(conversation: StubConversation, events: readonly Conversatio
   }
 }
 
+let eventId = 0;
+
+function broadcast(tower: StubTower, value: ConversationViewSettingValue): void {
+  eventId += 1;
+  const event = { type: 'conversation-view-setting', title: 'Conversation view', body: JSON.stringify({ conversationView: value }), id: eventId };
+  for (const res of tower.events) res.write(`data: ${JSON.stringify(event)}\n\n`);
+}
+
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   const url = new URL(req.url ?? '/', 'http://stub');
   if (!url.pathname.startsWith(FIXTURE_BASE)) return false;
-  const path = url.pathname.slice(FIXTURE_BASE.length);
+  let path = url.pathname.slice(FIXTURE_BASE.length - 1);
+  // A Codev Cloud Tower path and a workspace: served as the base itself, pages and modules alike.
+  if (PREFIXED.test(path)) {
+    path = path.replace(PREFIXED, '/');
+    req.url = `${FIXTURE_BASE}${path.slice(1)}${url.search}`;
+  }
+  path = path.slice(1);
   const method = req.method ?? 'GET';
+  const tower = towerOf(req);
+
+  if (path === 'api/events' && method === 'GET') {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+    eventId += 1;
+    res.write(`data: ${JSON.stringify({ type: 'connected', id: eventId })}\n\n`);
+    tower.events.add(res);
+    res.on('close', () => tower.events.delete(res));
+    return true;
+  }
 
   if (path === 'api/conversation-view/setting') {
     if (method === 'PUT') {
@@ -141,9 +203,17 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
         json(res, 400, { error: 'conversationView must be on or off' });
         return true;
       }
-      setting = body.conversationView;
+      if (body.conversationView !== tower.setting) {
+        tower.setting = body.conversationView;
+        broadcast(tower, tower.setting);
+      }
     }
-    json(res, 200, { conversationView: setting });
+    json(res, 200, { conversationView: tower.setting });
+    return true;
+  }
+
+  if (path === '__stub/streams' && method === 'GET') {
+    json(res, 200, { open: tower.open, opened: tower.opened });
     return true;
   }
 
@@ -152,13 +222,20 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     const id = decodeURIComponent(api[1]);
     const conversation = conversations.get(id);
     if (api[2] === 'stream') {
+      tower.opened += 1;
+      if (tower.setting === 'off') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        send(res, { type: 'hello', protocol: CONVERSATION_PROTOCOL, supported: false, reason: 'setting-off', verified: false });
+        res.end();
+        return true;
+      }
       if (conversation === undefined) {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         send(res, { type: 'hello', protocol: CONVERSATION_PROTOCOL, supported: false, reason: 'not-an-agent', verified: false });
         res.end();
         return true;
       }
-      openStream(conversation, id, url.searchParams.get('after'), res);
+      openStream(tower, conversation, id, url.searchParams.get('after'), res);
       return true;
     }
     if (conversation === undefined) {

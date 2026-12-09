@@ -2,7 +2,18 @@ import { useEffect } from 'react';
 import { TOWER_KEY_HEADER } from '@cluesmith/codev-types';
 import { getSSEEventsUrl, getWebKey } from '../lib/api.js';
 
-type Listener = () => void;
+/** What a listener learns about the frame beside its payload. */
+export interface SSEFrameInfo {
+  /** The frame came on a connection that followed an earlier one on this page: a reconnect. */
+  reconnected: boolean;
+}
+
+/**
+ * Called on every `data:` frame with its parsed payload (Spec 2136: the conversation view's setting
+ * hook reads `conversation-view-setting` and `connected`), and with neither when the tab becomes
+ * visible again. A frame whose data is not JSON gives no payload. Most listeners ignore both.
+ */
+type Listener = (payload?: unknown, info?: SSEFrameInfo) => void;
 
 // Singleton SSE connection shared across all hooks in this tab.
 //
@@ -24,11 +35,27 @@ type Listener = () => void;
 // has one independent connection.
 const listeners = new Set<Listener>();
 let controller: AbortController | null = null;
+/** How many connections this page has had answered: more than one means a reconnect. */
+let connectionsMade = 0;
 let visibilityListenerInstalled = false;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-function notify(): void {
-  for (const fn of listeners) fn();
+function notify(payload?: unknown, info?: SSEFrameInfo): void {
+  for (const fn of listeners) fn(payload, info);
+}
+
+/** A frame's `data:` lines, joined as the SSE format joins them, parsed; undefined when not JSON. */
+function framePayload(frame: string): unknown {
+  const data = frame
+    .split('\n')
+    .filter(line => line.startsWith('data:'))
+    .map(line => line.slice(line.startsWith('data: ') ? 6 : 5))
+    .join('\n');
+  try {
+    return JSON.parse(data) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 function connect(): void {
@@ -56,6 +83,8 @@ async function streamEvents(ctrl: AbortController): Promise<void> {
       return;
     }
 
+    connectionsMade += 1;
+    const info: SSEFrameInfo = { reconnected: connectionsMade > 1 };
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
@@ -68,7 +97,7 @@ async function streamEvents(ctrl: AbortController): Promise<void> {
       const frames = buffer.split('\n\n');
       buffer = frames.pop() || '';
       for (const frame of frames) {
-        if (/^data:/m.test(frame)) notify();
+        if (/^data:/m.test(frame)) notify(framePayload(frame), info);
       }
     }
   } catch {
@@ -120,7 +149,8 @@ function installVisibilityListener(): void {
 
 /**
  * Subscribe to SSE events from Tower. The callback fires on every SSE message
- * (including the initial "connected" event sent after reconnection). Multiple
+ * (including the initial "connected" event sent after reconnection), with the
+ * message's parsed payload and whether its connection is a reconnect. Multiple
  * hooks share one streamed connection. Automatically disconnects when the tab
  * is hidden and reconnects on focus.
  */

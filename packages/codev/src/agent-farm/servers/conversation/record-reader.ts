@@ -244,7 +244,6 @@ export class RecordReader {
   private readonly followers = new Set<RecordListener>();
   private timer: NodeJS.Timeout | null = null;
   private stopped = false;
-  private loggedPollFailure = false;
 
   constructor(
     readonly path: string,
@@ -494,16 +493,16 @@ export class RecordReader {
     this.timer = null;
   }
 
+  /**
+   * A failed poll is warned about once, and ends the episode: every follower is dropped and polling
+   * stops, so the next failure (after a follower joins again) is a new episode, warned about again.
+   */
   private pollTick(): void {
     try {
       this.pollNow();
-      this.loggedPollFailure = false;
     } catch (err) {
-      if (!this.loggedPollFailure) {
-        this.loggedPollFailure = true;
-        const code = (err as NodeJS.ErrnoException).code ?? (err as Error).name;
-        this.log('WARN', `conversation: cannot read the record of session ${this.sessionId} (${code})`);
-      }
+      const code = (err as NodeJS.ErrnoException).code ?? (err as Error).name;
+      this.log('WARN', `conversation: cannot read the record of session ${this.sessionId} (${code})`);
       this.failFollowers(err);
     }
   }

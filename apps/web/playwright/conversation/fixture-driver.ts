@@ -1,19 +1,55 @@
 /**
- * The scenarios' driver against the stub Tower vite serves for the fixture pages
- * (`../fixture/stub-tower.ts`). Each `open` is a new conversation id, so tests running side by side
- * on one dev server never share one.
+ * The scenarios' drivers against the stub Tower vite serves for the fixture pages
+ * (`../fixture/stub-tower.ts`). Each browser context is its own Tower (a `codev-stub-tower` cookie),
+ * and each conversation a new id, so tests running side by side on one dev server never share either.
  */
 
-import type { Browser, BrowserContext, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import type { ConversationEntry, ConversationStreamEvent } from '@cluesmith/codev-types';
-import type { AgentState, ConversationDriver, LiveCapture, Viewport } from './driver.js';
+import type {
+  AgentState,
+  ConversationDriver,
+  LiveCapture,
+  PaneDriver,
+  PaneTab,
+  Place,
+  StreamCounts,
+  Viewport,
+} from './driver.js';
 
+const ORIGIN = 'http://localhost:5197';
 const BASE = '/playwright/fixture/';
-let opened = 0;
+let made = 0;
 
+function unique(): string {
+  made += 1;
+  return `${process.pid}-${made}-${Date.now()}`;
+}
+
+async function newContext(browser: Browser, viewport: Viewport, tower: string): Promise<BrowserContext> {
+  const context = await browser.newContext({
+    baseURL: ORIGIN,
+    viewport: { width: viewport.width, height: viewport.height },
+    hasTouch: viewport.touch,
+    isMobile: viewport.touch,
+    locale: 'en-GB',
+    timezoneId: 'UTC',
+  });
+  await context.addCookies([{ name: 'codev-stub-tower', value: tower, url: ORIGIN }]);
+  return context;
+}
+
+async function stub(page: Page, method: 'GET' | 'PUT' | 'POST', path: string, body?: unknown): Promise<unknown> {
+  const response = await page.request.fetch(`${BASE}${path}`, { method, data: body });
+  if (!response.ok()) throw new Error(`stub Tower ${method} ${path}: ${response.status()} ${await response.text()}`);
+  return response.json();
+}
+
+/** The single-view page (`conversation.html`): the view of one agent, the setting on. */
 export class FixtureDriver implements ConversationDriver {
   private id = '';
-  private held = new Set<string>();
+  /** The newest entry in the record: the window always holds it. */
+  private newest: string | null = null;
 
   private constructor(
     private readonly context: BrowserContext,
@@ -22,30 +58,24 @@ export class FixtureDriver implements ConversationDriver {
   ) {}
 
   static async create(browser: Browser, viewport: Viewport): Promise<FixtureDriver> {
-    const context = await browser.newContext({
-      baseURL: 'http://localhost:5197',
-      viewport: { width: viewport.width, height: viewport.height },
-      hasTouch: viewport.touch,
-      isMobile: viewport.touch,
-      locale: 'en-GB',
-      timezoneId: 'UTC',
-    });
-    return new FixtureDriver(context, await context.newPage(), viewport);
+    const context = await newContext(browser, viewport, unique());
+    const driver = new FixtureDriver(context, await context.newPage(), viewport);
+    await stub(driver.page, 'PUT', 'api/conversation-view/setting', { conversationView: 'on' });
+    return driver;
   }
 
   async open(entries: readonly ConversationEntry[]): Promise<void> {
-    opened += 1;
-    this.id = `c${process.pid}-${opened}-${Date.now()}`;
-    this.held = new Set(entries.map(entry => entry.uuid));
-    await this.control('PUT', `__stub/conversation/${this.id}`, { entries });
+    this.id = `c${unique()}`;
+    this.newest = entries.at(-1)?.uuid ?? null;
+    await stub(this.page, 'PUT', `__stub/conversation/${this.id}`, { entries });
     await this.page.goto(`${BASE}conversation.html?id=${encodeURIComponent(this.id)}`);
-    await this.waitForEntries();
+    await this.waitForNewest();
   }
 
   async append(entries: readonly ConversationEntry[]): Promise<void> {
-    for (const entry of entries) this.held.add(entry.uuid);
+    this.newest = entries.at(-1)?.uuid ?? this.newest;
     await this.push([{ type: 'entries', sessionId: '', entries: [...entries], initial: false, cursor: '', hasEarlier: false }]);
-    await this.waitForEntries();
+    await this.waitForHeld(entries.map(entry => entry.uuid));
   }
 
   async setState(state: AgentState): Promise<void> {
@@ -61,12 +91,12 @@ export class FixtureDriver implements ConversationDriver {
   }
 
   async dropStream(ms: number): Promise<void> {
-    await this.control('POST', `__stub/conversation/${this.id}/drop`, { ms });
+    await stub(this.page, 'POST', `__stub/conversation/${this.id}/drop`, { ms });
   }
 
   async reload(): Promise<void> {
     await this.page.reload();
-    await this.waitForEntries();
+    await this.waitForNewest();
   }
 
   async close(): Promise<void> {
@@ -74,16 +104,160 @@ export class FixtureDriver implements ConversationDriver {
   }
 
   private async push(events: ConversationStreamEvent[]): Promise<void> {
-    await this.control('POST', `__stub/conversation/${this.id}/events`, { events });
+    await stub(this.page, 'POST', `__stub/conversation/${this.id}/events`, { events });
   }
 
-  /** Until the page holds every distinct entry the record does. */
-  private async waitForEntries(): Promise<void> {
-    await this.page.waitForFunction(count => document.body.dataset.cvEntries === String(count), this.held.size);
+  /** Until the page holds the record's newest entry (with the window it came in), or an empty record's window. */
+  private async waitForNewest(): Promise<void> {
+    if (this.newest === null) {
+      await this.page.waitForFunction(() => document.body.dataset.cvEntries === '0' && document.querySelector('.cv-stream-status')?.textContent === '');
+      return;
+    }
+    await this.waitForHeld([this.newest]);
   }
 
-  private async control(method: 'PUT' | 'POST', path: string, body: unknown): Promise<void> {
-    const response = await this.page.request.fetch(`${BASE}${path}`, { method, data: body });
-    if (!response.ok()) throw new Error(`stub Tower ${method} ${path}: ${response.status()} ${await response.text()}`);
+  /** Until the page holds each of these entries; however many windows the record spans. */
+  private async waitForHeld(uuids: readonly string[]): Promise<void> {
+    await this.page.waitForFunction(wanted => {
+      const held = new Set((window as unknown as { __cvHeld?: () => string[] }).__cvHeld?.() ?? []);
+      return wanted.every(uuid => held.has(uuid));
+    }, uuids);
+  }
+}
+
+interface OpenedTab extends PaneTab {
+  terminalId: string;
+}
+
+/** The two-pane page (`conversation-pane.html`): agent tabs over fake terminals and the stub's streams. */
+export class FixturePaneDriver implements PaneDriver {
+  private tabs: OpenedTab[] = [];
+  private place: Place = { tower: 'one', workspace: 'w1' };
+  private seen: string[] = [];
+  /** This device's own prefix for its agents' terminal ids. */
+  private readonly own = unique();
+
+  private constructor(
+    private readonly context: BrowserContext,
+    readonly page: Page,
+    readonly viewport: Viewport,
+    private readonly tower: string,
+    private readonly browser: Browser,
+  ) {
+    page.on('request', request => {
+      const url = new URL(request.url());
+      this.seen.push(`${request.method()} ${url.pathname}${url.search}`);
+    });
+  }
+
+  static async create(browser: Browser, viewport: Viewport, tower = unique()): Promise<FixturePaneDriver> {
+    const context = await newContext(browser, viewport, tower);
+    return new FixturePaneDriver(context, await context.newPage(), viewport, tower, browser);
+  }
+
+  get requests(): readonly string[] {
+    return this.seen;
+  }
+
+  clearRequests(): void {
+    this.seen = [];
+  }
+
+  async setSetting(value: 'on' | 'off'): Promise<void> {
+    await stub(this.page, 'PUT', 'api/conversation-view/setting', { conversationView: value });
+  }
+
+  async openPage(tabs: readonly PaneTab[], place?: Place): Promise<void> {
+    this.tabs = tabs.map(tab => ({ ...tab, terminalId: `p${this.own}-${tab.id}` }));
+    for (const tab of this.tabs) {
+      if (tab.harness === 'claude') await stub(this.page, 'PUT', `__stub/conversation/${tab.terminalId}`, { entries: tab.entries ?? [] });
+    }
+    await this.visit(place ?? this.place);
+  }
+
+  async visit(place: Place): Promise<void> {
+    this.place = place;
+    const config = this.tabs.map(({ id, terminalId, harness, kind, pane }) => ({ id, terminalId, harness, kind: kind ?? 'agent', pane }));
+    await this.page.goto(`${BASE}t/${place.tower}/workspace/${place.workspace}/conversation-pane.html?tabs=${encodeURIComponent(JSON.stringify(config))}`);
+    await this.waitForTerminals();
+  }
+
+  async reload(): Promise<void> {
+    await this.page.reload();
+    await this.waitForTerminals();
+  }
+
+  tab(id: string): Locator {
+    return this.page.locator(`[data-tab-id="${id}"]`);
+  }
+
+  async showTab(id: string): Promise<void> {
+    await this.page.getByRole('tab', { name: id, exact: true }).click();
+  }
+
+  async append(id: string, entries: readonly ConversationEntry[]): Promise<void> {
+    await stub(this.page, 'POST', `__stub/conversation/${this.terminalOf(id)}/events`, {
+      events: [{ type: 'entries', sessionId: '', entries, initial: false, cursor: '', hasEarlier: false }],
+    });
+  }
+
+  async dropStream(id: string, ms: number): Promise<void> {
+    await stub(this.page, 'POST', `__stub/conversation/${this.terminalOf(id)}/drop`, { ms });
+  }
+
+  async streams(): Promise<StreamCounts> {
+    return await stub(this.page, 'GET', '__stub/streams') as StreamCounts;
+  }
+
+  async writeTerminal(id: string, text: string): Promise<void> {
+    const path = this.socketPath(id);
+    await this.page.evaluate(([where, what]) => {
+      (window as unknown as { __ptyWriteTo: (path: string, text: string) => void }).__ptyWriteTo(where, what);
+    }, [path, text] as const);
+  }
+
+  async terminalTraffic(id: string): Promise<{ resizes: number; frames: string[]; connections: number }> {
+    const path = this.socketPath(id);
+    return await this.page.evaluate(where => {
+      const record = (window as unknown as { __ptys: Record<string, { resizes: unknown[]; frames: string[]; connections: number }> }).__ptys[where];
+      return { resizes: record?.resizes.length ?? 0, frames: [...(record?.frames ?? [])], connections: record?.connections ?? 0 };
+    }, path);
+  }
+
+  async terminalScreen(id: string): Promise<string> {
+    const screen = await this.page.evaluate(selector => {
+      return (window as unknown as { __xtermScreen: (selector: string) => string | null }).__xtermScreen(selector);
+    }, `[data-tab-id="${id}"]`);
+    if (screen === null) throw new Error(`no terminal drawn in tab ${id}`);
+    return screen;
+  }
+
+  async anotherDevice(tabs: readonly PaneTab[], place: Place): Promise<PaneDriver> {
+    const other = await FixturePaneDriver.create(this.browser, this.viewport, this.tower);
+    await other.openPage(tabs, place);
+    return other;
+  }
+
+  async close(): Promise<void> {
+    await this.context.close();
+  }
+
+  private terminalOf(id: string): string {
+    const tab = this.tabs.find(candidate => candidate.id === id);
+    if (tab === undefined) throw new Error(`no tab ${id} on the page`);
+    return tab.terminalId;
+  }
+
+  private socketPath(id: string): string {
+    return `/ws/terminal/${encodeURIComponent(this.terminalOf(id))}`;
+  }
+
+  /** Until every tab's terminal has connected (its prompt drawn), however many are on the page. */
+  private async waitForTerminals(): Promise<void> {
+    const paths = this.tabs.map(tab => this.socketPath(tab.id));
+    await this.page.waitForFunction(wanted => {
+      const ptys = (window as unknown as { __ptys?: Record<string, { delivered: unknown[] }> }).__ptys ?? {};
+      return wanted.every(path => (ptys[path]?.delivered.length ?? 0) > 0);
+    }, paths);
   }
 }

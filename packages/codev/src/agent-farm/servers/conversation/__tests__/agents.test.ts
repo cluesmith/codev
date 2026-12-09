@@ -136,4 +136,46 @@ describe('ConversationAgentDirectory', () => {
     const agent = agentOf(directory, 't-builder');
     expect(() => agent.launchSessionId()).toThrow('denied');
   });
+
+  describe('servedHarness: what /api/state serves for each agent (R2.1, R2.4)', () => {
+    it('serves the harness of an agent, null for a shell, another workspace\'s terminal or a gone session', () => {
+      const directory = new ConversationAgentDirectory(deps);
+      const log = vi.fn();
+      expect(directory.servedHarness(WS, 't-main', log)).toBe('claude');
+      expect(directory.servedHarness(WS, 't-builder', log)).toBe('claude');
+      harness.set('t-main', 'codex');
+      now += AGENT_MEMO_MS + 1;
+      expect(directory.servedHarness(WS, 't-main', log)).toBe('codex');
+      expect(directory.servedHarness(WS, 't-shell', log)).toBeNull();
+      expect(directory.servedHarness('/work/other', 't-main', log)).toBeNull();
+      expect(directory.servedHarness(WS, 't-unknown', log)).toBeNull();
+      expect(log).not.toHaveBeenCalled();
+    });
+
+    it('an identification that throws is null with one warning per terminal, until it succeeds again', () => {
+      const directory = new ConversationAgentDirectory(deps);
+      const log = vi.fn();
+      vi.mocked(deps.harnessOf).mockImplementation(() => {
+        throw new Error('config unreadable');
+      });
+      expect(directory.servedHarness(WS, 't-main', log)).toBeNull();
+      expect(directory.servedHarness(WS, 't-main', log)).toBeNull();
+      expect(directory.servedHarness(WS, 't-builder', log)).toBeNull();
+      expect(log.mock.calls).toEqual([
+        ['WARN', 'conversation: the harness of terminal t-main could not be identified: config unreadable'],
+        ['WARN', 'conversation: the harness of terminal t-builder could not be identified: config unreadable'],
+      ]);
+
+      // Identified again: served, and a later failure is warned about again.
+      vi.mocked(deps.harnessOf).mockImplementation(() => 'claude');
+      expect(directory.servedHarness(WS, 't-main', log)).toBe('claude');
+      vi.mocked(deps.harnessOf).mockImplementation(() => {
+        throw new Error('config unreadable again');
+      });
+      now += AGENT_MEMO_MS + 1;
+      expect(directory.servedHarness(WS, 't-main', log)).toBeNull();
+      expect(log).toHaveBeenCalledTimes(3);
+      expect(log.mock.calls[2]).toEqual(['WARN', 'conversation: the harness of terminal t-main could not be identified: config unreadable again']);
+    });
+  });
 });

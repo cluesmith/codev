@@ -18,7 +18,10 @@ export function toggleOf(row: Locator): Locator {
 }
 
 /** The view's controls, by their names. */
-export function control(page: Page, name: 'Default' | 'Expand all' | 'Collapse all' | 'Hide messages'): Locator {
+export async function control(page: Page, name: 'Default' | 'Expand all' | 'Collapse all' | 'Hide messages'): Promise<Locator> {
+  // The controls are in the view's options (plan phase 7): opened first when closed.
+  const options = page.getByRole('button', { name: 'View options', exact: true });
+  if ((await options.getAttribute('aria-expanded')) !== 'true') await options.click();
   return page.locator('.cv-controls').getByRole('button', { name, exact: true });
 }
 

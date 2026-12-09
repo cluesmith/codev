@@ -5,10 +5,105 @@
  * (code, diffs, tables) scrolls sideways in its own box, never the page (R14.4).
  */
 
+/* --- The view: header, options, list (R2.4, R5.6, R5.11) --- */
+
+.cv-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  background: var(--conversation-agent-bg);
+  color: var(--text-primary);
+}
+
+.cv-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+
+.cv-switch {
+  display: flex;
+}
+
+.cv-switch .cv-control + .cv-control {
+  border-left: 0;
+}
+
+.cv-stream-status {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cv-menu {
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+
+.cv-menu .cv-controls {
+  border-bottom: 0;
+}
+
+.cv-menu-note,
+.cv-menu-row {
+  margin: 0;
+  padding: 0 12px 8px;
+}
+
+.cv-menu-note {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cv-menu-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cv-menu-error {
+  color: var(--conversation-error-text);
+}
+
+.cv-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
 .cv-scroll {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* The view places the reader itself (anchoring.ts): the browser's own anchoring would fight it. */
+  overflow-anchor: none;
+}
+
+.cv-earlier {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 0;
+}
+
+.cv-new-below {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
 .cv-list {
