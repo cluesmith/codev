@@ -16,23 +16,23 @@ jobs:
   repro:
     name: node ${{ matrix.node }} / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        # Wave 2: wave 1 found 22.24.0 the first bad 22.x, 24.23.0 already bad, and
-        # 26.8.2 clean / 26.11.1 bad. Linux only (both OSes agreed in wave 1).
-        os: [ubuntu-latest]
+        # Wave 3: RATES, not first-bad. The rows wave 1/2 called clean at 200 cycles, at
+        # 3,000 cycles per style, beside their bad neighbours and 22.22.0.
+        os: [ubuntu-latest, macos-latest]
         node:
-          - 24.20.0
+          - 22.22.0
+          - 22.23.5
+          - 22.24.0
           - 24.21.0
           - 24.22.0
-          - 24.22.1
-          - 24.22.2
-          - 24.22.3
+          - 26.3.1
+          - 26.8.2
           - 26.9.0
-          - 26.10.0
-          - 26.11.0
+          - 26.15.0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,4 +45,4 @@ jobs:
           npm install --no-audit --no-fund ws@8.20.0 > /dev/null
           cp "$GITHUB_WORKSPACE/.github/bugfix-2161/repro.mjs" .
           node --version
-          node repro.mjs 20
+          node repro.mjs 300
