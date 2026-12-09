@@ -154,6 +154,12 @@ Whole move
   - one shared "not supported on Windows" wording, which fixed cutover's text against E2, now also
     used by Tower's import and cutover routes.
 
+  A second Windows run left two fixture regexes with a POSIX path, fixed since. The PR's CI found
+  two more e2e problems, both fixed:
+  - the import e2e tests still pinned output from before A2;
+  - the sign-in scratch-Tower e2e kept its workspaces in the temp directory, which Tower hides on
+    Linux. They moved under `~/.agent-farm/test-workspaces/`.
+
 ## Consultation Feedback
 
 This was the third project of the review trial: one spec round and one plan round, no per-phase
@@ -312,6 +318,9 @@ and `2104-plan-iter1-rebuttals.md`.
 - Routed: cold — Testing — record a harness's screens live; a fixture written from published text
   can hide the very gap the recognizer has (with the no-key, scratch-home recipe).
 - Routed: cold — Testing — read the real output an E2E produces, not only its assertions.
+- Routed: cold — Testing — porch's checks never run `*.e2e.test.ts`, so a phase that changes what
+  an e2e pins runs it itself; e2e workspaces go under `~/.agent-farm/test-workspaces/`, not the
+  temp directory, which Linux CI hides.
 - Routed: cold — Architecture — Claude Code's transcript must be on disk before Tower reads an
   architect's session id; land conversations first, rows last.
 - Routed: cold — Architecture — `git check-ignore` never reports a folder holding a tracked file as
