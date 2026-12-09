@@ -33,3 +33,8 @@ Not adopted:
 
 - Spec sent to the owner as decision main-163. Not approved. The owner's words, relayed by the architect: "I really don't like the 'just the input' design. We should go either one way or the other. Fully commit to wrapping everything or leaving things the way they are and patching them." He has asked for an experiment on a wrapper design for Claude Code first.
 - Instruction: stay at the gate; no plan, no build, no `porch approve`. The Tower half (line frame under the submit lock, hidden-input report) and the box are the likely input half of a wrapper; the experiment decides.
+
+## 2026-12-09: closed unbuilt
+
+- The owner ruled for the wrapper (main-170, "wrap"): the terminal is wrapped, not patched. Issue #2120 is closed and this project ends at the spec, unbuilt. No porch commands run after the ruling.
+- The spec's input rules (R2 keys, R3 sending under the submit lock, R4 storage, R5 hidden input, R6 wire frames, R8 box without xterm) carry into issue #2136; its builder (spir-2136) reads them from this branch.
