@@ -33,6 +33,7 @@ import {
   type CodexPricing,
   type ClaudeAuthMode,
 } from './consult-lanes.js';
+import { validateMaxIterationsConfig, type MaxIterationsConfig } from './review-rounds.js';
 import type { ModelReasoningEffort } from '@openai/codex-sdk';
 
 // ---------------------------------------------------------------------------
@@ -100,6 +101,9 @@ export interface CodevConfig {
      *
      * `byProtocol` exists so widening review coverage globally does not silently inflate lighter
      * protocols (e.g. PIR's 2-model CMAP footprint).
+     *
+     * A review the protocol marks `opt_in` (SPIR/ASPIR's review per plan step, #2152) runs only
+     * when one of the two `modelsByType` keys names its type; the `models` keys alone do not.
      */
     consultation?: {
       models?: string | string[];
@@ -109,6 +113,8 @@ export interface CodevConfig {
         modelsByType?: Record<string, string | string[]>;
       }>;
     };
+    /** Review rounds per protocol phase, overriding the protocol's `max_iterations` (#2152). */
+    maxIterations?: MaxIterationsConfig;
   };
   consult?: {
     /**
@@ -525,6 +531,7 @@ export function loadConfig(workspaceRoot: string): CodevConfig {
   validateClaudeMaxBudgetUsd(merged.consult?.claudeMaxBudgetUsd);
   validateGeminiTimeoutMinutes(merged.consult?.geminiTimeoutMinutes);
   validateConsultationConfig(merged.porch?.consultation, workspaceRoot);
+  validateMaxIterationsConfig(merged.porch?.maxIterations, workspaceRoot);
 
   return merged;
 }

@@ -341,7 +341,7 @@ export async function peerList(options: PeerPortOption, deps: PeerDeps = default
 
   const notes = [listingNote(answer), relayNote(answer.relay)];
   if (answer.tunnel === 'down' && answer.listing.problem !== 'not-connected' && answer.listing.problem !== 'not-registered') {
-    notes.push("This Tower's own tunnel is down: it can send, but cannot receive; mail for it waits at its senders.");
+    notes.push("This Tower's own tunnel is down: it can send, but cannot receive; messages for it wait at their senders.");
   }
   notes.push(clockNote(answer.clockSkewSince));
   for (const note of notes) if (note !== null) deps.out.info(note);
@@ -548,7 +548,7 @@ export async function peerGrants(options: PeerGrantsOptions, deps: PeerDeps = de
     mail.map(subjectKey).filter((key) => new Set(mail.filter((g) => subjectKey(g) === key).map((g) => g.mode)).size > 1),
   );
   if (mixed.size > 0) {
-    deps.out.line('Where grants for one Tower overlap, its mail is held for release if any of them holds it.');
+    deps.out.line('Where grants for one Tower overlap, its messages are held for release if any of them holds them.');
   }
 }
 
@@ -587,8 +587,9 @@ function recipientsText(grants: readonly PeerGrantView[]): string {
   return grants.map((g) => g.recipient).join(', ');
 }
 
-function modeSentence(mode: PeerGrantModeName): string {
-  return mode === 'hold' ? 'Mail is held for release.' : 'Mail is delivered directly.';
+function modeSentence(mode: PeerGrantModeName, now = false): string {
+  const are = now ? 'are now' : 'are';
+  return mode === 'hold' ? `Messages ${are} held for release.` : `Messages ${are} delivered directly.`;
 }
 
 function recipientsOf(options: PeerRecipientOptions): PeerRecipientOptions {
@@ -670,7 +671,7 @@ export async function peerGrant(options: PeerGrantOptions, deps: PeerDeps = defa
   const lines: Array<[PeerGrantChange['change'], (text: string) => string, (text: string) => string]> = [
     ['added', (r) => `${who} may message ${r} on this Tower. ${modeSentence(mailMode)}`, (r) => `${who} may read ${r} on this Tower.`],
     ['rebound', (r) => `${who} may message ${r} on this Tower again, under its current registration. ${modeSentence(mailMode)}`, (r) => `${who} may read ${r} on this Tower again, under its current registration.`],
-    ['mode-changed', (r) => `${who} may still message ${r} on this Tower. ${modeSentence(mailMode).replace('is ', 'is now ')}`, (r) => `${who} may still read ${r} on this Tower.`],
+    ['mode-changed', (r) => `${who} may still message ${r} on this Tower. ${modeSentence(mailMode, true)}`, (r) => `${who} may still read ${r} on this Tower.`],
     ['unchanged', (r) => `${who} already may message ${r} on this Tower. ${modeSentence(mailMode)}`, (r) => `${who} already may read ${r} on this Tower.`],
   ];
   for (const [kind, mailLine, readLine] of lines) {

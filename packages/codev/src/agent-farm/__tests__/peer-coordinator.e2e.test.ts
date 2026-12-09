@@ -107,7 +107,7 @@ describe("Spec 2125 phase 3: the account's coordinator at a real receiving Tower
     const granted = await afx('peer', 'grant', '--coordinator', '--architects', HUMAN);
     expect(granted.exitCode, granted.stderr.join('\n')).toBeNull();
     // b has seen mbp holding the role in that listing, and names it.
-    expect(granted.stdout[0]).toBe("[ok] The account's coordinator (now mbp) may message every architect on this Tower. Mail is delivered directly.");
+    expect(granted.stdout[0]).toBe("[ok] The account's coordinator (now mbp) may message every architect on this Tower. Messages are delivered directly.");
 
     studio = towers.relay.addTower({ account: towers.owner, slug: 'studio' });
   }, 180_000);

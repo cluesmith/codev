@@ -233,7 +233,7 @@ const NOT_REGISTERED_MESSAGE =
 export function heldOnFaultMessage(messageId: string, peer: string, stopping: boolean): string {
   const fault = stopping ? 'this Tower is stopping' : "a fault in this Tower, named in Tower's log";
   return (
-    `Message stored and held on this Tower — mailbox id ${messageId} — but not sent to ${peer} now: ${fault}. ` +
+    `Message stored and held on this Tower — message id ${messageId} — but not sent to ${peer} now: ${fault}. ` +
     'It is sent when that clears. Do not send it again. See or dismiss it with: afx inbox'
   );
 }
@@ -263,7 +263,7 @@ function noRelayMessage(relay: PeerCloudRelay): string {
 export function machineManagerNotDeliverableMessage(tower: string): string {
   return (
     `The Machine Manager on ${tower} (afx://${tower}/${MACHINE_MANAGER_ADDRESS}) cannot be reached from another Tower yet: ` +
-    `mail between Towers reaches architects and builders only. This Tower's own Machine Manager is \`${MACHINE_MANAGER_ADDRESS}\`.`
+    `messages between Towers reach architects and builders only. This Tower's own Machine Manager is \`${MACHINE_MANAGER_ADDRESS}\`.`
   );
 }
 
@@ -272,7 +272,7 @@ export function machineManagerNotDeliverableMessage(tower: string): string {
  * its own Tower only in this version.
  */
 export const MACHINE_MANAGER_SENDS_LOCALLY_MESSAGE =
-  'The Machine Manager sends to agents on this Tower only in this version: mail between Towers comes from ' +
+  'The Machine Manager sends to agents on this Tower only in this version: messages between Towers come from ' +
   "architects and builders. Ask an architect here to send it, or write the agent's address on this Tower.";
 
 /** The sender's address as this Tower writes it, for the record and the row; `null` when it has none. */

@@ -239,12 +239,12 @@ describe('Spec 1967 phase 13: the stage 2 walkthrough, from nothing to a reply',
     // Step 4, devvm.
     const step4 = await afx(b, localOnDevvm(), 'peer', 'grant', 'mbp', 'codev:architect:local', HUMAN);
     expect(step4.exitCode, JSON.stringify(step4)).toBeNull();
-    expect(step4.stdout).toEqual(['[ok] mbp (your Tower) may message codev:architect:local on this Tower. Mail is delivered directly.']);
+    expect(step4.stdout).toEqual(['[ok] mbp (your Tower) may message codev:architect:local on this Tower. Messages are delivered directly.']);
 
     // Step 5, mbp: what lets the reply in step 9 arrive.
     const step5 = await afx(a, mainOnMbp(), 'peer', 'grant', 'devvm', 'codev:architect:main', HUMAN);
     expect(step5.exitCode, JSON.stringify(step5)).toBeNull();
-    expect(step5.stdout).toEqual(['[ok] devvm (your Tower) may message codev:architect:main on this Tower. Mail is delivered directly.']);
+    expect(step5.stdout).toEqual(['[ok] devvm (your Tower) may message codev:architect:main on this Tower. Messages are delivered directly.']);
 
     // Step 6, mbp: one address a line, ready to paste, and only what mbp has been granted.
     const step6 = await afx(a, mainOnMbp(), 'peer', 'show', 'devvm');
@@ -334,7 +334,7 @@ describe('Spec 1967 phase 13: the stage 2 walkthrough, from nothing to a reply',
     expect(mailOn(b)).toHaveLength(mail);
 
     const step4 = await afx(b, localOnDevvm(), 'peer', 'grant', 'mbp', 'codev:architect:local', HUMAN);
-    expect(step4.stdout).toEqual(['[ok] mbp (your Tower) may message codev:architect:local on this Tower. Mail is delivered directly.']);
+    expect(step4.stdout).toEqual(['[ok] mbp (your Tower) may message codev:architect:local on this Tower. Messages are delivered directly.']);
   }, 60_000);
 
   it('skipped step 5 (the grant on mbp): step 7 succeeds, and the reply in step 9 is refused, naming the command to run on mbp', async () => {
@@ -355,7 +355,7 @@ describe('Spec 1967 phase 13: the stage 2 walkthrough, from nothing to a reply',
     expect(mailOn(a)).toHaveLength(mail);
 
     const step5 = await afx(a, mainOnMbp(), 'peer', 'grant', 'devvm', 'codev:architect:main', HUMAN);
-    expect(step5.stdout).toEqual(['[ok] devvm (your Tower) may message codev:architect:main on this Tower. Mail is delivered directly.']);
+    expect(step5.stdout).toEqual(['[ok] devvm (your Tower) may message codev:architect:main on this Tower. Messages are delivered directly.']);
   }, 60_000);
 
   it('devvm switched off or asleep: held on mbp with its mailbox id, and sent once when devvm returns', async () => {
@@ -364,7 +364,7 @@ describe('Spec 1967 phase 13: the stage 2 walkthrough, from nothing to a reply',
     const step7 = await afx(a, mainOnMbp(), 'send', TO_LOCAL, BODY);
     expect(step7.exitCode, JSON.stringify(step7)).toBeNull();
     expect(step7.stdout.at(-1)).toMatch(
-      new RegExp(`^\\[info\\] Message held on this Tower \\(tower-offline\\) — mailbox id ${UUID.source}\\. It is sent when devvm returns\\.$`),
+      new RegExp(`^\\[info\\] Message held on this Tower \\(tower-offline\\) — message id ${UUID.source}\\. It is sent when devvm returns\\.$`),
     );
     const id = idOf(step7);
     expect(outboxRow(id)).toMatchObject({ state: 'held', last_reason: 'tower-offline' });

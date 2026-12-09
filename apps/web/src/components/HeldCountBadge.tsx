@@ -319,7 +319,7 @@ export function HeldCountBadge({
           {state.kind === 'ready' && nothingHeld && (
             <p className="held-popover-note" data-testid="held-empty">
               {total <= 0 && scheduledRows.length > 0 ? 'No held messages — the rows below are scheduled.'
-                : total <= 0 ? 'Held mail cleared.'
+                : total <= 0 ? 'Held messages cleared.'
                 : 'No held messages.'}
             </p>
           )}

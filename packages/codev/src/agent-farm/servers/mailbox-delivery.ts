@@ -1238,7 +1238,7 @@ export async function deliverAgentMail(
   if (result.status === 'dropped') return hold('no-live-pty');
   if (result.status === 'preempted') {
     ports.log(
-      `[mailbox] write to ${toAgent} @ ${scopeLabel(workspacePath)} was raced by an unserialized ` +
+      `[inbox] write to ${toAgent} @ ${scopeLabel(workspacePath)} was raced by an unserialized ` +
         `operator write — holding ${row.id.slice(0, 8)}… for redelivery rather than reporting it delivered`,
     );
     return hold('busy');
@@ -1289,7 +1289,7 @@ export async function deliverAgentMail(
   }
   ports.broadcast(broadcastForRow(current, ports.now()));
   ports.onHeldStateChange(workspacePath); // a held row left the set → refresh the indicator count
-  ports.log(`[mailbox] delivered ${row.id} → ${toAgent} @ ${scopeLabel(workspacePath)}`);
+  ports.log(`[inbox] delivered ${row.id} → ${toAgent} @ ${scopeLabel(workspacePath)}`);
 
   // Echo verification (Issue #1573) still runs — it is the only end-to-end evidence the bytes
   // reached the terminal — but it is now pure REPORTING, downstream of a delivery that is
@@ -1309,7 +1309,7 @@ export async function deliverAgentMail(
       verified = (await echo.verify()) || (await echo.verify());
     } catch (err) {
       verified = false;
-      ports.log(`[mailbox] echo verification errored for ${row.id.slice(0, 8)}…: ${String(err)}`, 'WARN');
+      ports.log(`[inbox] echo verification errored for ${row.id.slice(0, 8)}…: ${String(err)}`, 'WARN');
     }
   }
 
@@ -1336,7 +1336,7 @@ export async function deliverAgentMail(
       : `the write completed but neither its header nor a paste placard appeared on the ` +
         `terminal (needle ${needle ? needle.length : 0} chars)`;
     ports.log(
-      `[mailbox] delivered-unverified ${row.id.slice(0, 8)}… → ${toAgent} @ ` +
+      `[inbox] delivered-unverified ${row.id.slice(0, 8)}… → ${toAgent} @ ` +
         `${scopeLabel(workspacePath)} (terminal ${session.id}, ${cause}): ${what}. Recorded as ` +
         `delivered and flagged — NOT re-written (Issue #1584).`,
       'WARN',
@@ -1651,11 +1651,11 @@ export class MailboxDrainer {
     if (!streak.warned && heldForMs >= CONSECUTIVE_INPUT_HOLD_WARN_MS) {
       streak.warned = true;
       this.ports?.log(
-        `[mailbox] ${toAgent} @ ${scopeLabel(workspacePath)} has held on recent terminal input ` +
+        `[inbox] ${toAgent} @ ${scopeLabel(workspacePath)} has held on recent terminal input ` +
           `continuously for ${Math.round(heldForMs / 1000)}s (${streak.count} checks). A human types ` +
           `in bursts, so an unbroken run this long usually means something is emitting input-shaped ` +
           `bytes continuously — most likely a terminal reply the gate's filter does not recognise ` +
-          `(Issue #1473). Mail for this agent is NOT being delivered while this persists.`,
+          `(Issue #1473). Messages for this agent are NOT being delivered while this persists.`,
         'WARN',
       );
     }
@@ -1736,7 +1736,7 @@ export class MailboxDrainer {
           this.recordStreak(key, outcome);
           this.armInputRetry(key, workspacePath, toAgent, outcome, gen);
         } catch (err) {
-          ports.log(`[mailbox] backstop delivery failed for ${toAgent}: ${String(err)}`);
+          ports.log(`[inbox] backstop delivery failed for ${toAgent}: ${String(err)}`);
         }
       }
       if (this.generation !== gen) return; // stop() ran during the loop → skip escalation/prune
@@ -1748,7 +1748,7 @@ export class MailboxDrainer {
       // Backstop for escalateOverdue/pruneTerminal (DB ops) or anything the per-agent guard missed:
       // a tick runs under setInterval, so an unhandled throw becomes an unhandledRejection → exit(1)
       // (tower-server). Log and let the next tick retry (CMAP round 3 — Claude).
-      ports?.log(`[mailbox] backstop tick failed: ${String(err)}`);
+      ports?.log(`[inbox] backstop tick failed: ${String(err)}`);
     } finally {
       this.ticking = false;
     }
@@ -1783,7 +1783,7 @@ export class MailboxDrainer {
         detail: row.detail,
       });
       ports.log(
-        `[mailbox] ESCALATED ${row.id.slice(0, 8)}… → ${row.to_agent} @ ${scopeLabel(row.workspace_path)} ` +
+        `[inbox] ESCALATED ${row.id.slice(0, 8)}… → ${row.to_agent} @ ${scopeLabel(row.workspace_path)} ` +
           `(held ${Math.round(ageMs / 1000)}s, reason ${formatVerdict(row.reason, row.detail)}) — visibility only, not delivered`
       );
     }
@@ -1938,7 +1938,7 @@ export class MailboxDrainer {
         this.recordStreak(key, outcome);
         this.armInputRetry(key, workspacePath, toAgent, outcome, gen);
       } catch (err) {
-        ports.log(`[mailbox] scheduled drain failed for ${toAgent}: ${String(err)}`);
+        ports.log(`[inbox] scheduled drain failed for ${toAgent}: ${String(err)}`);
       }
     });
     this.scheduledDrains.set(key, run);

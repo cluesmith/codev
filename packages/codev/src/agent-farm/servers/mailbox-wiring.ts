@@ -421,7 +421,7 @@ export function formatOwnerNoticeBody(info: HeldOwnerNoticeInfo & { workspacePat
   const plural = info.heldCount === 1 ? 'message' : 'messages';
   const confirmed = info.streak > 1 ? `, re-confirmed across ${info.streak} consecutive gate checks` : '';
   const head =
-    `Mailbox delivery is STUCK for builder '${info.toAgent}' @ ${path.basename(info.workspacePath)}. ` +
+    `Message delivery is STUCK for builder '${info.toAgent}' @ ${path.basename(info.workspacePath)}. ` +
     `${info.heldCount} ${plural} held ~${mins}m (${formatVerdict(info.reason, info.detail)}${confirmed}).`;
 
   if (firstRunWords(info.detail) !== null) {
@@ -489,8 +489,8 @@ export function formatOwnerNoticeBody(info: HeldOwnerNoticeInfo & { workspacePat
     // what does, for each of the two causes. The owner notice reaches builders only (architect
     // rows get none).
     return (
-      `${head} The mailbox has no screen profile for the app in that terminal, so its screen is ` +
-      `never read and the mail will never deliver on its own: ${noProfileCauses('builder')}. ` +
+      `${head} Tower has no screen profile for the app in that terminal, so its screen is ` +
+      `never read and the held messages will never deliver on their own: ${noProfileCauses('builder')}. ` +
       `'afx inbox' inspects the queue.`
     );
   }
@@ -499,8 +499,8 @@ export function formatOwnerNoticeBody(info: HeldOwnerNoticeInfo & { workspacePat
     // this without intervention.
     return (
       `${head} The render gate CANNOT VERIFY that composer — this is not a busy human, it is a ` +
-      `classifier that cannot find a bounded composer region, so the mail will never deliver on ` +
-      `its own. Usual causes: a drifted TUI profile, a torn/mid-repaint frame, or Tower's ` +
+      `classifier that cannot find a bounded composer region, so the held messages will never deliver on ` +
+      `their own. Usual causes: a drifted TUI profile, a torn/mid-repaint frame, or Tower's ` +
       `terminal dimensions diverging from the real PTY (Issue #1482). ` +
       `Remedy: 'afx inbox' to inspect; resizing the viewer forces a repaint; ` +
       `'afx interrupt ${info.toAgent}' clears a stuck composer.`
@@ -542,7 +542,7 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   let owner = resolveAgentInRegistry({ kind: 'architect' }, { id: info.toAgent, workspace });
   if (isResolveError(owner)) owner = resolveAgentInRegistry({ kind: 'architect' }, { workspace });
   if (isResolveError(owner)) {
-    log('INFO', `[mailbox] starvation notice for ${info.toAgent} skipped: no architect to notify (${owner.message})`);
+    log('INFO', `[inbox] starvation notice for ${info.toAgent} skipped: no architect to notify (${owner.message})`);
     return false;
   }
   if (owner.agent === info.toAgent) return false; // defensive: never notify an agent about itself
@@ -560,7 +560,7 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   void ensureDrainer().scheduleDrain(owner.workspacePath, owner.agent);
   log(
     'WARN',
-    `[mailbox] STARVATION notice → ${owner.agent} about ${info.toAgent} @ ${path.basename(info.workspacePath)} ` +
+    `[inbox] STARVATION notice → ${owner.agent} about ${info.toAgent} @ ${path.basename(info.workspacePath)} ` +
       `(${info.heldCount} held ~${Math.round(info.ageMs / 1000)}s, ${formatVerdict(info.reason, info.detail)}` +
       `${info.streak > 1 ? `, streak ${info.streak}` : ''})`,
   );
@@ -591,18 +591,18 @@ export function formatMachineManagerNoticeBody(
   note: string | null,
 ): string {
   const mins = Math.max(1, Math.round(info.ageMs / 60_000));
-  const plural = info.heldCount === 1 ? 'message' : 'messages';
+  const [noun, verb] = info.heldCount === 1 ? ['message', 'is'] : ['messages', 'are'];
   const confirmed = info.streak > 1 ? `, re-confirmed across ${info.streak} consecutive gate checks` : '';
   const head =
-    `Your mail to the Machine Manager (${MACHINE_MANAGER_ADDRESS}) is held: ${info.heldCount} ${plural} ~${mins}m ` +
+    `${info.heldCount} ${noun} you sent to the Machine Manager (${MACHINE_MANAGER_ADDRESS}) ${verb} held ~${mins}m ` +
     `(${formatVerdict(info.reason, info.detail)}${confirmed}).`;
-  const after = 'Nothing needs resending: held mail is delivered by itself once it can be. `afx manager status` shows its state.';
+  const after = 'Nothing needs resending: held messages are delivered by themselves once they can be. `afx manager status` shows its state.';
   if (note !== null) return `${head} ${note} ${after}`;
   if (info.reason === 'no-profile') {
     // Issue #2083: attaching to its terminal cannot clear this; name what does, as the builder
     // owner notice does.
     return (
-      `${head} The mailbox has no screen profile for the app in the Machine Manager's terminal, so this ` +
+      `${head} Tower has no screen profile for the app in the Machine Manager's terminal, so this ` +
       `does not clear by itself: ${noProfileCauses('machine-manager')}. Nothing needs resending. ` +
       '`afx manager status` shows its state.'
     );
@@ -650,7 +650,7 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
   for (const sender of findHeldSenders(db, null, info.toAgent, now)) {
     const to = senderNoticeRecipient(sender);
     if (to === null) {
-      log('INFO', `[mailbox] held-mail notice for ${info.toAgent} skipped for sender ${sender.fromAgent ?? '?'}: it gave no workspace to reach it in`);
+      log('INFO', `[inbox] held-message notice for ${info.toAgent} skipped for sender ${sender.fromAgent ?? '?'}: it gave no workspace to reach it in`);
       continue;
     }
     const body = formatMachineManagerNoticeBody(
@@ -669,7 +669,7 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
     told++;
     log(
       'WARN',
-      `[mailbox] held-mail notice → ${to.agent} @ ${path.basename(to.workspacePath)} about its mail to ${info.toAgent} ` +
+      `[inbox] held-message notice → ${to.agent} @ ${path.basename(to.workspacePath)} about its messages to ${info.toAgent} ` +
         `(${sender.count} held, ${formatVerdict(info.reason, info.detail)}${note === null ? '' : `; ${presence?.state().state}`})`,
     );
   }
@@ -692,7 +692,7 @@ export function noticeToSender(log: LogFn, sender: { workspacePath: string; agen
   let to = resolveAgentInRegistry(agent ?? { kind: 'architect' }, from);
   if (isResolveError(to)) to = resolveAgentInRegistry({ kind: 'architect' }, from);
   if (isResolveError(to)) {
-    log('WARN', `[mailbox] a notice for ${sender.agent ?? 'a sender'} @ ${path.basename(sender.workspacePath)} has no one to go to (${to.message})`);
+    log('WARN', `[inbox] a notice for ${sender.agent ?? 'a sender'} @ ${path.basename(sender.workspacePath)} has no one to go to (${to.message})`);
     return;
   }
   enqueueMailbox(getGlobalDb(), {
@@ -730,8 +730,8 @@ function clearHeldOwnerNotice(scope: MailScope, toAgent: string): void {
 function broadcastHeldStateChange(workspacePath?: string): void {
   mailboxBroadcaster?.({
     type: 'overview-changed',
-    title: 'Held mail changed',
-    body: 'Mailbox held-set changed',
+    title: 'Held messages changed',
+    body: 'held messages changed',
     // Scoped when the change is one workspace's, so other workspaces' windows skip it (Issue #2036).
     ...(workspacePath !== undefined ? { workspace: workspacePath } : {}),
   });
@@ -799,15 +799,15 @@ function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
  */
 export function formatLivenessWarning(info: LivenessInfo): { log: string; title: string; body: string } {
   const where = `${info.toAgent} @ ${scopeLabel(info.workspacePath)}`;
-  const held = `[mailbox] LIVENESS: ${where} held ${formatVerdict(info.reason, info.detail)} for ${info.streak} consecutive checks with recent output — `;
+  const held = `[inbox] LIVENESS: ${where} held ${formatVerdict(info.reason, info.detail)} for ${info.streak} consecutive checks with recent output — `;
   if (info.reason === 'no-profile') {
     // Issue #2083: the causes are an agent started through a wrapper script, whose command names
     // no harness (its kind's harness setting fixes it), or a harness with no profile (nothing does).
     const kind = agentKindOf(info.workspacePath, info.toAgent);
     const fix = kind ? noProfileCauses(kind) : 'check for a TUI update';
     return {
-      log: `${held}unrecognized app; its mail will not deliver until a classifier profile matches (${fix})`,
-      title: 'Mailbox: delivery blocked (unrecognized app)',
+      log: `${held}unrecognized app; its messages will not deliver until a classifier profile matches (${fix})`,
+      title: 'Message delivery blocked (unrecognized app)',
       body: `${where} — its screen never classifies as a ready prompt, so held messages will not deliver. ${fix[0].toUpperCase()}${fix.slice(1)}.`,
     };
   }
@@ -817,7 +817,7 @@ export function formatLivenessWarning(info: LivenessInfo): { log: string; title:
       : 'its composer was not found on screen';
   return {
     log: `${held}recognized app, but ${missing}; its classifier profile has likely drifted (check for a TUI update)`,
-    title: 'Mailbox: delivery blocked (composer not found)',
+    title: 'Message delivery blocked (composer not found)',
     body: `${where} — the app is recognized, but ${missing}, so held messages will not deliver. Its classifier profile has likely drifted after a TUI update.`,
   };
 }
@@ -844,11 +844,11 @@ function surfaceUnverifiedDelivery(info: UnverifiedDeliveryInfo): void {
   mailboxBroadcaster?.({
     type: 'notification',
     title: raced
-      ? 'Mailbox: delivered, but raced by terminal input'
-      : 'Mailbox: delivered but not confirmed on screen',
+      ? 'Message delivered, but raced by terminal input'
+      : 'Message delivered but not confirmed on screen',
     body:
       `${where} — the message was written to terminal ${info.terminalId.slice(0, 8)}… and ${what}. It is ` +
-      `recorded as delivered and will NOT be sent again (mailbox id ${info.mailboxId.slice(0, 8)}…). ` +
+      `recorded as delivered and will NOT be sent again (message id ${info.mailboxId.slice(0, 8)}…). ` +
       `Check the agent's transcript.`,
     ...workspaceOf(info.workspacePath),
   });
@@ -959,7 +959,7 @@ function unsubscribeDeliverySignals(): void {
 export function startMailboxDrainer(log: LogFn): void {
   ensureDrainer().start(makeDeliveryPorts(log), getGlobalDb());
   subscribeDeliverySignals();
-  log('INFO', '[mailbox] backstop drainer started');
+  log('INFO', '[inbox] backstop drainer started');
 }
 
 /**

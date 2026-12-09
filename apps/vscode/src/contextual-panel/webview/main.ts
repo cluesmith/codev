@@ -169,7 +169,7 @@ function attentionBody(summary: AttentionSummary): React.ReactNode {
       'div',
       { className: 'cp-empty' },
       h('div', { className: 'cp-empty-msg' }, 'Nothing needs attention right now'),
-      h('div', { className: 'cp-empty-sub' }, 'No builders at a gate, none waiting on input, no held mail, no queued feedback.'),
+      h('div', { className: 'cp-empty-sub' }, 'No builders at a gate, none waiting on input, no held messages, no queued feedback.'),
     );
   }
 
@@ -192,7 +192,7 @@ function attentionBody(summary: AttentionSummary): React.ReactNode {
     sections.push(h(React.Fragment, { key: 'waiting' }, section('Waiting on input', waitingCount, rows)));
   }
   if (summary.heldTotal > 0) {
-    const title = summary.heldEscalated ? 'Held mail · escalated' : 'Held mail';
+    const title = summary.heldEscalated ? 'Held messages · escalated' : 'Held messages';
     const rows = summary.heldMail.length > 0
       ? summary.heldMail.map((item, i) => countRow(item, i, 'mail', 'message'))
       : h('div', { className: 'cp-row-note' }, `${summary.heldTotal} held, awaiting an empty prompt`);

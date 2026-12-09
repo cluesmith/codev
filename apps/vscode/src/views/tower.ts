@@ -229,7 +229,7 @@ function attentionRows(a: AttentionSummary): TowerNode[] {
   if (a.heldMail.length === 0 && a.heldTotal > 0) {
     let description = `${a.heldTotal} held`;
     if (a.heldEscalated) { description = `${a.heldTotal} held · escalated`; }
-    rows.push({ kind: 'attention', label: 'Held mail', description, icon: 'mail' });
+    rows.push({ kind: 'attention', label: 'Held messages', description, icon: 'mail' });
   }
   for (const queued of a.queuedFeedback) {
     rows.push({ kind: 'attention', label: builderLabel(queued), description: `${queued.count} queued`, icon: 'comment' });

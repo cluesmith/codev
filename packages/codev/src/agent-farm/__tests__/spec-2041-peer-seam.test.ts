@@ -86,7 +86,7 @@ describe('outbound: the sender', () => {
     });
     expect(machineManagerNotDeliverableMessage('devvm')).toBe(
       'The Machine Manager on devvm (afx://devvm/manager) cannot be reached from another Tower yet: ' +
-        "mail between Towers reaches architects and builders only. This Tower's own Machine Manager is `manager`.",
+        "messages between Towers reach architects and builders only. This Tower's own Machine Manager is `manager`.",
     );
     expect(calls).toEqual({ resolved: [], queued: 0 });
     expect(db.prepare('SELECT COUNT(*) AS n FROM peer_outbox').get()).toEqual({ n: 0 });
@@ -184,7 +184,7 @@ describe('grants', () => {
     for (const purpose of ['grant', 'revoke'] as const) {
       const result = resolveGrantTargets({ addresses: ['manager'] }, world, purpose);
       expect(result).toMatchObject({ ok: false, code: 'NOT_GRANTABLE' });
-      if (!result.ok) expect(result.message).toMatch(/^'manager' is this Tower's Machine Manager, which mail from another Tower does not reach yet\./);
+      if (!result.ok) expect(result.message).toMatch(/^'manager' is this Tower's Machine Manager, which messages from another Tower do not reach yet\./);
     }
   });
 

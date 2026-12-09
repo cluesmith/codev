@@ -1180,8 +1180,8 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--all', 'Everything on this Tower: every architect and builder')
     .option('--read', "Read this Tower's machine and agents (afx machine --tower, afx machine agents --tower)")
     .option('--read-decisions', 'Read the decisions on this Tower (afx machine decisions --tower)')
-    .option('--deliver', 'Deliver its mail directly (the default)')
-    .option('--hold', 'Hold its mail for release by a human (afx inbox release)')
+    .option('--deliver', 'Deliver its messages directly (the default)')
+    .option('--hold', 'Hold its messages for release by a human (afx inbox release)')
     .option('--a-human-explicitly-approved-this', 'A human is adding this grant')
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((tower, addresses, options) =>

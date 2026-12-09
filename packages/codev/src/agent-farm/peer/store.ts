@@ -662,7 +662,7 @@ function grantKeyColumns(key: PeerGrantKeyInput): DbPeerGrantKey {
   }
   const scope = oneOf(key.scope, PEER_GRANT_SCOPES, 'grant scope');
   if (TOWER_WIDE_SCOPES.includes(scope) !== (key.workspacePath === null)) {
-    throw new Error(`peer store: a mail grant has a workspace exactly when its scope is not 'all' or 'every-architect' (scope ${scope})`);
+    throw new Error(`peer store: a message grant has a workspace exactly when its scope is not 'all' or 'every-architect' (scope ${scope})`);
   }
   if ((scope === 'architect') !== (key.architect !== null)) {
     throw new Error(`peer store: a grant names an architect exactly when its scope is 'architect' (scope ${scope})`);
@@ -1140,7 +1140,7 @@ export function insertAccepted(db: Database.Database, row: AcceptedInsert, now: 
       nonEmpty(row.peerTowerId, 'peer Tower id'),
       nonEmpty(row.messageId, 'message id'),
       row.payloadSha256,
-      nonEmpty(row.mailboxId, 'mailbox id'),
+      nonEmpty(row.mailboxId, 'mailboxId'),
       state,
       reason,
       epochMs(row.sentAt, 'sentAt') + PEER_MESSAGE_LIFETIME_MS,

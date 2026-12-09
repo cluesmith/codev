@@ -504,7 +504,7 @@ export function runGlobalMigrations(
       CREATE INDEX IF NOT EXISTS idx_mailbox_supersede ON mailbox(supersede_key);
     `);
     db.prepare('INSERT INTO _migrations (version) VALUES (15)').run();
-    log('[info] Created mailbox table (Spec 1313)');
+    log('[info] Created the inbox table (Spec 1313)');
   }
 
   // Migration v16: Add command column to terminal_sessions (Spec 1313).
@@ -549,7 +549,7 @@ export function runGlobalMigrations(
       db.exec(`ALTER TABLE mailbox ADD COLUMN not_before INTEGER`);
     }
     db.prepare('INSERT INTO _migrations (version) VALUES (17)').run();
-    log('[info] Added not_before column to mailbox (Spec 1313 durable --delay)');
+    log('[info] Added not_before column to the inbox table (Spec 1313 durable --delay)');
   }
 
   // Migration v18: Add detail column to mailbox (Issue #1482 — the gate verdict's detail).
@@ -576,7 +576,7 @@ export function runGlobalMigrations(
       db.exec(`ALTER TABLE mailbox ADD COLUMN detail TEXT`);
     }
     db.prepare('INSERT INTO _migrations (version) VALUES (18)').run();
-    log('[info] Added detail column to mailbox (Issue #1482 gate-verdict detail)');
+    log('[info] Added detail column to the inbox table (Issue #1482 gate-verdict detail)');
   }
 
   // Migration v19: Add shellper_session_id and shellper_secret to terminal_sessions (Spec 1658).
@@ -677,7 +677,7 @@ export function runGlobalMigrations(
       db.exec(MACHINE_MANAGER_SCHEMA);
       db.prepare('INSERT INTO _migrations (version) VALUES (22)').run();
     })();
-    log('[info] Added machine scope to terminal_sessions and mailbox, and the machine_manager table (Spec 2041)');
+    log('[info] Added machine scope to terminal_sessions and the inbox table, and the machine_manager table (Spec 2041)');
   }
 
   // Migration v23: the owner's input counts (Spec 2093). One new table from
