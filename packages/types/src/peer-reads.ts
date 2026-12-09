@@ -24,8 +24,9 @@ import type { PeerReadName } from './peer-wire.js';
 // Capabilities
 // ---------------------------------------------------------------------------
 
-/** The grant capabilities that are reads (Spec 2125 section 3). */
-export type PeerReadCapabilityName = 'read' | 'read-decisions';
+/** The grant capabilities that are reads (Spec 2125 section 3): the one list a Tower's grants build on. */
+export const PEER_READ_CAPABILITIES = ['read', 'read-decisions'] as const;
+export type PeerReadCapabilityName = (typeof PEER_READ_CAPABILITIES)[number];
 
 /** The capability each read needs: `machine` and `agents` need `read`, `decisions` needs `read-decisions`. */
 export const PEER_READ_CAPABILITY: Readonly<Record<PeerReadName, PeerReadCapabilityName>> = {

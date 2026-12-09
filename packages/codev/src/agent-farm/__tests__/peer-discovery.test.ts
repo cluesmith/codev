@@ -586,10 +586,11 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
     it('records each read with its name, outcome, size and admitting subject, never its content', async () => {
       readGrant('read');
       const { bytes } = await r.ask(r.read({ what: 'agents' }));
-      await r.ask(r.read({ what: 'decisions' }));
+      const refusal = await r.ask(r.read({ what: 'decisions' }));
       const [answered, refused] = r.records();
       expect(answered).toMatchObject({ direction: 'inbound', kind: 'query', outcome: 'answered', reason: null, queryWhat: 'agents', answerSize: bytes, admittedBy: 'tower' });
-      expect(refused).toMatchObject({ outcome: 'refused', reason: 'no-grant', queryWhat: 'decisions', answerSize: null, admittedBy: null });
+      // A refusal is an answer too: its size is recorded (section 8).
+      expect(refused).toMatchObject({ outcome: 'refused', reason: 'no-grant', queryWhat: 'decisions', answerSize: refusal.bytes, admittedBy: null });
       const everything = JSON.stringify(r.db.prepare('SELECT * FROM peer_records').all());
       expect(everything).not.toContain('/w/b');
       expect(r.logs.join('\n')).not.toContain('/w/b');
@@ -607,9 +608,9 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
       expect((await r.ask()).answer.reason).toBe('rate-limited');
       // A minute of rate-limited reads is one counted row that keeps its read name, apart from discovery's.
       const limited = r.records().filter((row) => row.reason === 'rate-limited');
-      expect(limited.map((row) => [row.queryWhat, row.count, row.aggregate, row.admittedBy])).toEqual([
-        ['agents', 2, true, 'tower'],
-        ['addresses', 1, true, 'tower'],
+      expect(limited.map((row) => [row.queryWhat, row.count, row.aggregate, row.admittedBy, row.answerSize])).toEqual([
+        ['agents', 2, true, 'tower', null],
+        ['addresses', 1, true, 'tower', null],
       ]);
       r.clock.now = T0 + MINUTE;
       expect((await r.ask(r.read({ what: 'agents' }))).answer.outcome).toBe('answered');
@@ -639,10 +640,10 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
       const report = agentsReport();
       report.workspaces = Array.from({ length: 400 }, (_, i) => ({ ...report.workspaces[1], path: `/w/${String(i).padStart(4, '0')}-${'x'.repeat(200)}` }));
       r.readSources = { ...r.readSources, agents: async () => report };
-      const { answer } = await r.ask(r.read({ what: 'agents' }));
+      const { answer, bytes } = await r.ask(r.read({ what: 'agents' }));
       expect(answer).toMatchObject({ outcome: 'refused', reason: 'too-large' });
       expect(answer.detail).toContain(String(PEER_MAX_ANSWER_BYTES));
-      expect(r.records().at(-1)).toMatchObject({ reason: 'too-large', queryWhat: 'agents', answerSize: null });
+      expect(r.records().at(-1)).toMatchObject({ reason: 'too-large', queryWhat: 'agents', answerSize: bytes });
     });
 
     describe('the deadline', () => {
@@ -660,9 +661,9 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
         await vi.advanceTimersByTimeAsync(READ_BUILD_MS - 1);
         expect(settled).toBe(false);
         await vi.advanceTimersByTimeAsync(1);
-        const { answer } = await asked;
+        const { answer, bytes } = await asked;
         expect(answer).toMatchObject({ v: 1, outcome: 'refused', reason: 'busy', retryAfterSec: READ_BUSY_RETRY_AFTER_SEC });
-        expect(r.records().at(-1)).toMatchObject({ outcome: 'refused', reason: 'busy', queryWhat: 'machine', admittedBy: 'tower', answerSize: null });
+        expect(r.records().at(-1)).toMatchObject({ outcome: 'refused', reason: 'busy', queryWhat: 'machine', admittedBy: 'tower', answerSize: bytes });
         fail(new TypeError('the disk is gone: /w/b'));
         await vi.advanceTimersByTimeAsync(0);
         const late = r.logs.filter((line) => line.startsWith('WARN') && line.includes('after its deadline'));
@@ -680,6 +681,15 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
         expect(settled).toBe(false);
         await vi.advanceTimersByTimeAsync(1);
         expect((await asked).answer).toMatchObject({ outcome: 'refused', reason: 'busy' });
+      });
+
+      it('names the field, never its value, of a machine-wide value outside its bound, and answers nothing', async () => {
+        readGrant('read');
+        r.readSources = { ...r.readSources, machine: async () => ({ ...machineStatus(), codevVersion: `4.0.0-${'x'.repeat(80)}` }) };
+        await expect(r.receiver(r.read({ what: 'machine' }))).rejects.toThrow(/at machine\.codevVersion/);
+        expect(r.logs).toContainEqual('ERROR Peer: the machine read for mbp could not be built (a value outside its bound at machine.codevVersion)');
+        expect(r.logs.join('\n')).not.toContain('xxxx');
+        expect(r.records().at(-1)).toMatchObject({ outcome: 'unavailable', reason: 'no-answer', queryWhat: 'machine', admittedBy: 'tower', answerSize: null });
       });
 
       it('answers a read that fails in time with no answer at all, as any receiver failure', async () => {

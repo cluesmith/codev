@@ -117,7 +117,7 @@ export function createReceiver(deps: ReceiverDeps): PeerRequestHandler {
 type Answer = ReceiverAnswer | DiscoveryAnswer | ReadAnswer;
 
 function encodeAnswer(answer: Answer): EncodedAnswer {
-  if ('page' in answer) return encodeReadAnswer(answer.page);
+  if ('page' in answer) return encodeReadAnswer(answer.page, answer.json);
   if ('addresses' in answer) return encodeDiscoveryAnswer(answer.addresses, answer.reads);
   return encodeReceiverAnswer(answer);
 }
@@ -183,8 +183,9 @@ async function receive(deps: ReceiverDeps, queryLimit: QueryLimit, request: Veri
     guarded(deps, known, () => recordUnanswered(deps.db(), known.facts));
     throw err;
   }
-  // An answered query's size, never its content (Spec 2125 section 8).
-  if (answer.outcome === 'answered') known.facts.answerSize = encoded.body.length;
+  // Every query's answer size, refusals included, never its content (Spec 2125 section 8). A
+  // counted rate-limited row has none: it stands for many answers.
+  if (statement.kind === 'query') known.facts.answerSize = encoded.body.length;
   guarded(deps, known, () => recordInbound(deps.db(), known.facts, answer));
   deps.log('INFO', `Peer: ${known.label}${known.facts.toAddress ? ` → ${known.facts.toAddress}` : ''}: ${describe(answer)}`);
   return encoded;

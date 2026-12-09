@@ -303,3 +303,12 @@
   (1 475 B), agents 3 ms (595 B), decisions 2 ms (381 B).
 - Noticed, not touched: issue-2126-retired-names-adoption.test.ts has two type errors from before
   this phase (tests are not typechecked by the build).
+- Phase 5 review, iteration 1: codex REQUEST_CHANGES, claude APPROVE. Both codex points fixed:
+  every query's answer size is recorded, refusals included (section 8; only the counted
+  rate-limited row and an unanswered read have none); a time that does not exist (30 February,
+  24:00) is refused by the asker and never moved by the receiver (`Date.parse` normalised it).
+  From claude's notes: a machine-wide value outside its bound now fails as `ReadOutOfBound` naming
+  the field's path (never the value), logged at the receiver; one source for the read
+  capabilities (codev-types `PEER_READ_CAPABILITIES`); the aggregate-key comment corrected; a page
+  serialised once. FOR THE PR BODY's test map: the plan's `peer-records.test.ts` counted-row key
+  coverage is in peer-storage-migration.test.ts and peer-discovery.test.ts.

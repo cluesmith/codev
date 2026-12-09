@@ -146,6 +146,7 @@ export {
   PEER_READ_MACHINE_MANAGER_STATES,
   PEER_READ_AGENT_KINDS,
   PEER_READ_RULES,
+  PEER_READ_CAPABILITIES,
   type PeerReadCapabilityName,
   type PeerMachineRead,
   type PeerMachineLoad,

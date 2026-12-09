@@ -75,7 +75,24 @@ export function fitsReadString(kind: PeerReadStringKind, text: string): boolean 
   const bound = PEER_READ_STRING_BOUNDS[kind];
   const length = lengthOf(text, bound.unit);
   if (length < bound.min || length > bound.max || holdsExcludedCodePoint(text)) return false;
-  return kind !== 'instant' || (PEER_READ_INSTANT_PATTERN.test(text) && Number.isFinite(Date.parse(text)));
+  return kind !== 'instant' || (PEER_READ_INSTANT_PATTERN.test(text) && namesARealTime(text));
+}
+
+/** A time's calendar fields, as ISO 8601 writes them: date, hours, minutes, and seconds if given. */
+const TIME_FIELDS = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/;
+
+/**
+ * Does `text` name a time that exists: a month of the year, a day of that month, an hour of the
+ * day, a minute and a second? `Date.parse` would read 30 February as 2 March, and 24:00 as the next
+ * day: such a time is refused, never moved.
+ */
+function namesARealTime(text: string): boolean {
+  const fields = TIME_FIELDS.exec(text);
+  if (fields === null) return false;
+  const [year, month, day, hour, minute, second] = fields.slice(1).map((field) => (field === undefined ? 0 : Number(field)));
+  const lastOfMonth = new Date(0);
+  lastOfMonth.setUTCFullYear(year, month, 0);
+  return month >= 1 && month <= 12 && day >= 1 && day <= lastOfMonth.getUTCDate() && hour <= 23 && minute <= 59 && second <= 59;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -114,53 +131,57 @@ function cutText(text: string, max: number): string {
   return codePoints.length <= max ? text : codePoints.slice(0, max - 1).join('') + PEER_READ_CUT_MARK;
 }
 
-/** A string as the receiving Tower sends it: cleaned, cut where its kind is cut, a time as its UTC instant. */
+/**
+ * A string as the receiving Tower sends it: cleaned, cut where its kind is cut, a time as its UTC
+ * instant. A time that does not exist is left as it is, so its bound refuses it.
+ */
 function cleanString(kind: PeerReadStringKind, text: string): string {
   const clean = withoutExcludedCodePoints(text);
   if (kind === 'question' || kind === 'ruling') return cutText(clean, PEER_READ_STRING_BOUNDS[kind].max);
-  if (kind === 'instant' && ZONED_TIME.test(clean)) {
+  if (kind === 'instant' && ZONED_TIME.test(clean) && namesARealTime(clean)) {
     const ms = Date.parse(clean);
     if (Number.isFinite(ms)) return new Date(ms).toISOString();
   }
   return clean;
 }
 
-type Bounded = { fits: true; value: unknown } | { fits: false };
+/** A value bounded, or the path of the field that did not fit (`machine.machineManager.since`). */
+type Bounded = { fits: true; value: unknown } | { fits: false; field: string };
 
 /** `value` bounded by `rule`, or that it does not fit; `unlisted` counts entries left out of counted lists. */
-function bound(rule: PeerReadRule, value: unknown, unlisted: { count: number }): Bounded {
-  const bounded = value === null ? ({ fits: false } as const) : boundPresent(rule, value, unlisted);
+function bound(rule: PeerReadRule, value: unknown, unlisted: { count: number }, at: string): Bounded {
+  const bounded: Bounded = value === null ? { fits: false, field: at } : boundPresent(rule, value, unlisted, at);
   if (bounded.fits) return bounded;
-  return rule.nullable ? { fits: true, value: null } : { fits: false };
+  return rule.nullable ? { fits: true, value: null } : bounded;
 }
 
-function boundPresent(rule: PeerReadRule, value: unknown, unlisted: { count: number }): Bounded {
+function boundPresent(rule: PeerReadRule, value: unknown, unlisted: { count: number }, at: string): Bounded {
   switch (rule.kind) {
     case 'string': {
-      if (typeof value !== 'string') return { fits: false };
+      if (typeof value !== 'string') return { fits: false, field: at };
       const clean = cleanString(rule.string, value);
-      return fitsReadString(rule.string, clean) ? { fits: true, value: clean } : { fits: false };
+      return fitsReadString(rule.string, clean) ? { fits: true, value: clean } : { fits: false, field: at };
     }
     case 'object': {
-      if (!isPlainObject(value)) return { fits: false };
+      if (!isPlainObject(value)) return { fits: false, field: at };
       const out: Record<string, unknown> = {};
       for (const [field, fieldRule] of Object.entries(rule.fields)) {
         if (value[field] === undefined) {
           if (fieldRule.optional) continue;
-          return { fits: false };
+          return { fits: false, field: `${at}.${field}` };
         }
-        const bounded = bound(fieldRule, value[field], unlisted);
-        if (!bounded.fits) return { fits: false };
+        const bounded = bound(fieldRule, value[field], unlisted, `${at}.${field}`);
+        if (!bounded.fits) return bounded;
         out[field] = bounded.value;
       }
       return { fits: true, value: out };
     }
     case 'list': {
-      if (!Array.isArray(value)) return { fits: false };
+      if (!Array.isArray(value)) return { fits: false, field: at };
       const kept: unknown[] = [];
       let left = 0;
-      for (const entry of value) {
-        const bounded = bound(rule.of, entry, unlisted);
+      for (const [index, entry] of value.entries()) {
+        const bounded = bound(rule.of, entry, unlisted, `${at}[${index}]`);
         if (bounded.fits && (rule.max === undefined || kept.length < rule.max)) kept.push(bounded.value);
         else left++;
       }
@@ -168,15 +189,27 @@ function boundPresent(rule: PeerReadRule, value: unknown, unlisted: { count: num
       return { fits: true, value: kept };
     }
     default:
-      return fitsLeaf(rule, value) ? { fits: true, value } : { fits: false };
+      return fitsLeaf(rule, value) ? { fits: true, value } : { fits: false, field: at };
+  }
+}
+
+/**
+ * A read this Tower cannot answer: a machine-wide value (one no list entry holds, so nothing can be
+ * left out instead) is outside its bound. Named by the field's path, never its value, so a log may
+ * say which.
+ */
+export class ReadOutOfBound extends Error {
+  constructor(readonly field: string) {
+    super(`reads: this Tower's read holds a machine-wide value outside its bound, at ${field}`);
+    this.name = 'ReadOutOfBound';
   }
 }
 
 /** A read's object bounded by its rules, and how many workspaces and volumes were left out. */
 function boundRead<Read extends PeerReadName>(read: Read, raw: PeerReadObjects[Read]): { object: PeerReadObjects[Read]; unlisted: number } {
   const unlisted = { count: 0 };
-  const bounded = bound(PEER_READ_RULES[read], raw, unlisted);
-  if (!bounded.fits) throw new Error(`reads: this Tower's ${read} read holds a machine-wide value outside its bound`);
+  const bounded = bound(PEER_READ_RULES[read], raw, unlisted, read);
+  if (!bounded.fits) throw new ReadOutOfBound(bounded.field);
   return { object: bounded.value as PeerReadObjects[Read], unlisted: unlisted.count };
 }
 

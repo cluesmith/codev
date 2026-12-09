@@ -75,7 +75,7 @@ import {
   type GrantsConsidered,
   type GrantWorld,
 } from './grants.js';
-import { buildRead, type PeerReadSources } from './reads.js';
+import { buildRead, ReadOutOfBound, type PeerReadSources } from './reads.js';
 import { listGrants, type PeerGrant, type PeerGrantSubject } from './store.js';
 import { isRemoteMessagingOn } from './switch.js';
 import type { RecipientLookup } from './receiver.js';
@@ -117,10 +117,11 @@ export interface DiscoveryAnswer {
   reads: PeerReadName[];
 }
 
-/** R's answer to a read it answers: one page. Encoded by `encodeReadAnswer`. */
+/** R's answer to a read it answers: one page, and its JSON as measured against the cap. Encoded by `encodeReadAnswer`. */
 export interface ReadAnswer {
   outcome: 'answered';
   page: PeerReadPage;
+  json: string;
 }
 
 /**
@@ -342,7 +343,7 @@ async function answerRead({ deps, request, registration, considered, grants }: Q
   const settled = await settlesWithin(attempt, ms);
   if (!settled.settled) {
     void attempt.then((late) => {
-      if (!late.ok) deps.log('WARN', `Peer: the ${payload.what} read for ${statement.fromTowerSlug} failed after its deadline (${errorKind(late.error)})`);
+      if (!late.ok) deps.log('WARN', `Peer: the ${payload.what} read for ${statement.fromTowerSlug} failed after its deadline (${failureOf(late.error)})`);
     });
     return refused(
       {
@@ -354,10 +355,14 @@ async function answerRead({ deps, request, registration, considered, grants }: Q
       admittedBy,
     );
   }
-  if (!settled.value.ok) return { failed: settled.value.error, admittedBy };
+  if (!settled.value.ok) {
+    deps.log('ERROR', `Peer: the ${payload.what} read for ${statement.fromTowerSlug} could not be built (${failureOf(settled.value.error)})`);
+    return { failed: settled.value.error, admittedBy };
+  }
 
   const page: PeerReadPage = { v: PEER_PROTOCOL_VERSION, outcome: 'answered', next: null, ...settled.value.result };
-  const bytes = Buffer.byteLength(readPageJson(page), 'utf8');
+  const json = readPageJson(page);
+  const bytes = Buffer.byteLength(json, 'utf8');
   if (bytes > PEER_MAX_ANSWER_BYTES) {
     return refused(
       {
@@ -368,10 +373,14 @@ async function answerRead({ deps, request, registration, considered, grants }: Q
       admittedBy,
     );
   }
-  return { answer: { outcome: 'answered', page }, admittedBy };
+  return { answer: { outcome: 'answered', page, json }, admittedBy };
 }
 
-/** An error as a log line may name it: its class only, since a message could quote a value. */
-function errorKind(err: unknown): string {
+/**
+ * A failed read as a log line may name it: its class only, since a message could quote a value;
+ * for a value outside its bound, also the field's path, which quotes none.
+ */
+function failureOf(err: unknown): string {
+  if (err instanceof ReadOutOfBound) return `a value outside its bound at ${err.field}`;
   return err instanceof Error ? err.constructor.name : typeof err;
 }

@@ -13,7 +13,16 @@
 
 import { describe, expect, it } from 'vitest';
 import { PEER_READ_RULES, type PeerReadName, type PeerReadRule } from '@cluesmith/codev-types';
-import { buildRead, projectAgents, projectDecisions, projectMachine, validateReadPage, type PeerReadSources } from '../peer/reads.js';
+import {
+  ReadOutOfBound,
+  buildRead,
+  fitsReadString,
+  projectAgents,
+  projectDecisions,
+  projectMachine,
+  validateReadPage,
+  type PeerReadSources,
+} from '../peer/reads.js';
 
 import {
   RLO,
@@ -199,13 +208,33 @@ describe('cleaning and bounds, by field rule', () => {
     expect(machine.machine.machineManager.since).toBe('2026-12-09T12:00:00.000Z');
   });
 
-  it('fails the read rather than send a machine-wide value outside its bound', () => {
+  it('fails the read rather than send a machine-wide value outside its bound, naming the field and not its value', () => {
     const status = machineStatus();
     status.codevVersion = 'v'.repeat(65);
-    expect(() => projectMachine(status)).toThrow(/machine-wide value/);
+    expect(() => projectMachine(status)).toThrow(new ReadOutOfBound('machine.codevVersion'));
+    const manager = machineStatus();
+    manager.machineManager.since = '2026-02-30T00:00:00.000Z';
+    expect(() => projectMachine(manager)).toThrow(new ReadOutOfBound('machine.machineManager.since'));
     const report = agentsReport();
     report.generatedAt = 'now';
-    expect(() => projectAgents(report)).toThrow(/machine-wide value/);
+    expect(() => projectAgents(report)).toThrow(new ReadOutOfBound('agents.generatedAt'));
+    expect(new ReadOutOfBound('agents.generatedAt').message).not.toContain('now');
+  });
+
+  it('refuses a time that does not exist rather than move it: never 30 February, never 24:00', () => {
+    for (const time of ['2026-02-30T00:00:00Z', '2026-02-29T00:00:00Z', '2026-04-31T10:00:00.000Z', '2026-12-09T24:00:00Z', '2026-12-09T23:60:00Z', '2026-13-01T00:00:00Z', '2026-00-10T00:00:00Z']) {
+      expect(fitsReadString('instant', time), time).toBe(false);
+    }
+    for (const time of ['2024-02-29T00:00:00Z', '2026-12-31T23:59:59.999Z', '2000-02-29T12:00:00Z']) expect(fitsReadString('instant', time), time).toBe(true);
+    // At the receiving Tower, a nullable time that does not exist is null, zoned or not, never another date.
+    const status = machineStatus();
+    status.harnesses[0].checkedAt = '2026-02-30T12:00:00+02:00';
+    const machine = projectMachine(status) as Extract<ReturnType<typeof projectMachine>, { read: 'machine' }>;
+    expect(machine.machine.harnesses[0].checkedAt).toBeNull();
+    // At the asking Tower, the page is refused at that field.
+    const object = JSON.parse(JSON.stringify(projectMachine(machineStatus()))).machine;
+    object.harnesses[0].checkedAt = '2026-02-30T00:00:00Z';
+    expect(validateReadPage('machine', object)).toEqual({ ok: false, field: 'machine.harnesses[0].checkedAt' });
   });
 });
 

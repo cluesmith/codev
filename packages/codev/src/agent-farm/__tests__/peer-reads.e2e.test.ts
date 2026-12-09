@@ -287,11 +287,11 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
     const before = records().length;
     await grant({ read: true });
     const answered = await ask({ what: 'agents' });
-    await ask({ what: 'decisions' });
+    const refused = await ask({ what: 'decisions' });
     const rows = records().slice(before);
     expect(rows.map((row) => [row.query_what, row.outcome, row.reason, row.answer_size, row.admitted_by])).toEqual([
       ['agents', 'answered', null, answered.bytes.length, 'tower'],
-      ['decisions', 'refused', 'no-grant', null, null],
+      ['decisions', 'refused', 'no-grant', refused.bytes.length, null],
     ]);
     const everything = b.readDb((db) => JSON.stringify(db.prepare('SELECT * FROM peer_records').all()));
     expect(everything).not.toContain(wsB);

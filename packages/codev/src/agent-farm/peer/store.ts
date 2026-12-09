@@ -22,12 +22,14 @@ import { coordinatorAmong, isRoleList, type ListingCoordinator, type ReceiverAns
 import {
   PEER_MESSAGE_LIFETIME_MS,
   PEER_QUERY_WHATS,
+  PEER_READ_CAPABILITIES,
   type PeerCloudLimits,
   type PeerHeldReason,
   type PeerListedSwitchState,
   type PeerListingTower,
   type PeerOutcome,
   type PeerQueryWhat,
+  type PeerReadCapabilityName,
   type PeerRequestKind,
   type PeerSwitchState,
 } from '@cluesmith/codev-types';
@@ -57,14 +59,14 @@ export const PEER_GRANT_SUBJECTS = ['tower', 'coordinator'] as const;
 /** Who a grant is for (Spec 2125 section 3): a peer Tower, by its id, or the account's coordinator role. */
 export type PeerGrantSubject = (typeof PEER_GRANT_SUBJECTS)[number];
 
-export const PEER_GRANT_CAPABILITIES = ['mail', 'read', 'read-decisions'] as const;
+export const PEER_GRANT_CAPABILITIES = ['mail', ...PEER_READ_CAPABILITIES] as const;
 /**
  * What a grant lets its subject do (Spec 2125 section 3): send mail to its recipients, make the
  * `machine` and `agents` reads, or make the `decisions` read.
  */
 export type PeerGrantCapability = (typeof PEER_GRANT_CAPABILITIES)[number];
 /** The capabilities that are reads: they have no recipients and no mode, and cover the whole Tower. */
-export type PeerReadCapability = Exclude<PeerGrantCapability, 'mail'>;
+export type PeerReadCapability = PeerReadCapabilityName;
 
 export const PEER_GRANT_MODES = ['deliver', 'hold'] as const;
 /** What happens to mail a grant admits: delivered, or held for release by a human. */
@@ -1364,7 +1366,9 @@ export function countAggregate(db: Database.Database, attempt: PeerAggregateInpu
   const peerTowerId = 'peerTowerId' in attempt.sender ? nonEmpty(attempt.sender.peerTowerId, 'sender Tower id') : null;
   const tunnelSession = 'tunnelSession' in attempt.sender ? nonEmpty(attempt.sender.tunnelSession, 'tunnel session') : null;
   const minute = Math.floor(at / MINUTE_MS) * MINUTE_MS;
-  // The two Spec 2125 fields join the key only when set, so the key of every other count is as before.
+  // The two Spec 2125 fields join the key only when one is set: a count with neither (an unverified
+  // request's, say) keeps the key it had before them. A rate-limited message now carries the grant
+  // subject that admitted it, so its rows split by subject.
   const extra = queryWhat === null && admittedBy === null ? [] : [queryWhat, admittedBy];
   const key = JSON.stringify([direction, peerTowerId, tunnelSession, outcome, reason, minute, ...extra]);
   db.prepare(

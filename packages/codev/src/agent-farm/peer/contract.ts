@@ -1001,9 +1001,12 @@ export function readPageJson(page: PeerReadPage): string {
   return JSON.stringify({ v: page.v, outcome: page.outcome, read: page.read, next: page.next, unlisted: page.unlisted, [page.read]: object });
 }
 
-/** Encode one page of a read. It must fit the answer cap: past it this throws, as every encoder here does. */
-export function encodeReadAnswer(page: PeerReadPage): EncodedAnswer {
-  return encodeAnswerJson('answered', readPageJson(page));
+/**
+ * Encode one page of a read; `json`, when given, is its {@link readPageJson} already made. It must
+ * fit the answer cap: past it this throws, as every encoder here does.
+ */
+export function encodeReadAnswer(page: PeerReadPage, json: string = readPageJson(page)): EncodedAnswer {
+  return encodeAnswerJson('answered', json);
 }
 
 // ===========================================================================
