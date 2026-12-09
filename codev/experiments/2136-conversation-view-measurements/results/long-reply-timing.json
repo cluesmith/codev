@@ -1,0 +1,201 @@
+{
+  "note": "Metrics only, no conversation text. Times are ms since the probe started (per run). The first version of the probe computed its start needle from the END of the text, so start-of-text fields were dropped from these results; start of text in run 2 comes from the masked screen dumps (2.2 s apart): absent at 5486, present at 7703.",
+  "claudeCodeVersion": "2.1.340",
+  "models": [
+    "claude-opus-5-5"
+  ],
+  "run1": {
+    "turns": 3,
+    "turnMarks": [
+      {
+        "turn": 1,
+        "enterAt": 6570,
+        "idleAt": 37908
+      },
+      {
+        "turn": 2,
+        "enterAt": 38309,
+        "idleAt": 63808
+      },
+      {
+        "turn": 3,
+        "enterAt": 64211,
+        "idleAt": 150985
+      }
+    ],
+    "snapshots": 614,
+    "screenClears": 0,
+    "recordLines": 73,
+    "entryTypes": {
+      "mode": 4,
+      "permission-mode": 4,
+      "session-owner": 4,
+      "atis-latch": 4,
+      "api-request-route": 4,
+      "file-history-snapshot": 3,
+      "user": 4,
+      "attachment": 13,
+      "data-flow-records": 6,
+      "api-request-shape": 1,
+      "api-request-blob": 2,
+      "api-request": 4,
+      "last-prompt": 3,
+      "ai-title": 3,
+      "assistant": 7,
+      "system": 6,
+      "tools-used": 1
+    },
+    "blocks": [
+      {
+        "turn": 1,
+        "kind": "thinking",
+        "recordAt": 32975,
+        "sinceEnterMs": 26405,
+        "chars": 0,
+        "thinkingDurationMs": 251
+      },
+      {
+        "turn": 1,
+        "kind": "text",
+        "model": "claude-opus-5-5",
+        "chars": 7988,
+        "words": 1299,
+        "recordAt": 32975,
+        "sinceEnterMs": 26405,
+        "paint": {
+          "middle": 20524,
+          "end": 32917
+        },
+        "recordLateVsEndMs": 58,
+        "endVisibleAtEndPaint": true
+      },
+      {
+        "turn": 2,
+        "kind": "tool_use",
+        "tool": "Read",
+        "recordAt": 39571,
+        "sinceEnterMs": 1262
+      },
+      {
+        "turn": 2,
+        "kind": "thinking",
+        "recordAt": 58864,
+        "sinceEnterMs": 20555,
+        "chars": 0,
+        "thinkingDurationMs": 7274
+      },
+      {
+        "turn": 2,
+        "kind": "text",
+        "model": "claude-opus-5-5",
+        "chars": 5539,
+        "words": 955,
+        "recordAt": 58864,
+        "sinceEnterMs": 20555,
+        "paint": {
+          "middle": 49231,
+          "end": 58798
+        },
+        "recordLateVsEndMs": 66,
+        "endVisibleAtEndPaint": true
+      },
+      {
+        "turn": 3,
+        "kind": "thinking",
+        "recordAt": 145951,
+        "sinceEnterMs": 81740,
+        "chars": 0,
+        "thinkingDurationMs": 8716
+      },
+      {
+        "turn": 3,
+        "kind": "text",
+        "model": "claude-opus-5-5",
+        "chars": 22387,
+        "words": 3728,
+        "recordAt": 145951,
+        "sinceEnterMs": 81740,
+        "paint": {
+          "middle": 110692,
+          "end": 145924
+        },
+        "recordLateVsEndMs": 27,
+        "endVisibleAtEndPaint": true
+      }
+    ]
+  },
+  "run2": {
+    "turns": 1,
+    "turnMarks": [
+      {
+        "turn": 1,
+        "enterAt": 3448,
+        "idleAt": 48247
+      }
+    ],
+    "snapshots": 189,
+    "screenClears": 0,
+    "recordLines": 8,
+    "entryTypes": {
+      "file-history-snapshot": 1,
+      "user": 1,
+      "api-request": 1,
+      "data-flow-records": 1,
+      "assistant": 2,
+      "system": 2
+    },
+    "blocks": [
+      {
+        "turn": 1,
+        "kind": "thinking",
+        "recordAt": 43138,
+        "sinceEnterMs": 39690,
+        "chars": 0,
+        "thinkingDurationMs": 1968
+      },
+      {
+        "turn": 1,
+        "kind": "text",
+        "model": "claude-opus-5-5",
+        "chars": 11758,
+        "words": 1976,
+        "recordAt": 43138,
+        "sinceEnterMs": 39690,
+        "paint": {
+          "middle": 24932,
+          "end": 43050
+        },
+        "recordLateVsEndMs": 88,
+        "decilePaint": [
+          10422,
+          14251,
+          17573,
+          21305,
+          24932,
+          28657,
+          32275,
+          36099,
+          39623
+        ],
+        "decileInViewAtDecilePaint": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "endVisibleAtEndPaint": true
+      }
+    ],
+    "firstTextOnScreen": {
+      "notYetAt": 5486,
+      "visibleAt": 7703,
+      "spinnerAt5486": "thinking, 2s, 45 tokens",
+      "spinnerAt7703": "4s, 380 tokens, thought for 2s"
+    }
+  }
+}
