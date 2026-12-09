@@ -330,16 +330,16 @@ export function heldMailNotice(
   const scriptHarness = (): string | null => (script === undefined ? (script = sources.scriptHarness()) : script);
   const once = { ...sources, scriptHarness };
   if (resolveAgentProfile(once)) return null;
-  const held = `Mail to ${who} will be held (no-profile)`;
+  const held = `Messages to ${who} will be held (no-profile)`;
   const identified = detectHarnessFromCommand(sources.command) ?? scriptHarness();
   if (identified) {
-    return `${held}: the mailbox has no screen profile for ${identified} (only ${PROFILED_HARNESSES}), ` +
-      "so it cannot tell when its prompt is ready. No setting changes that; 'afx inbox' lists the held mail.";
+    return `${held}: Tower has no screen profile for ${identified} (only ${PROFILED_HARNESSES}), ` +
+      "so it cannot tell when its prompt is ready. No setting changes that; 'afx inbox' lists the held messages.";
   }
   const { key, file } = HARNESS_SETTING[kind];
   const configured = sources.configuredHarness();
   const why = configured
-    ? `${key} names "${configured}", which the mailbox has no screen profile for`
+    ? `${key} names "${configured}", which Tower has no screen profile for`
     : `Tower cannot identify the agent that ${shown} starts`;
   return `${held}: ${why}. Set ${key} in ${file} to the harness it starts (claude or codex).`;
 }
@@ -352,6 +352,6 @@ export function heldMailNotice(
 export function noProfileCauses(kind: ConfiguredAgentKind): string {
   const { key, file } = HARNESS_SETTING[kind];
   return `either it is started through a wrapper script, and naming the harness it starts in ${key} (${file}) ` +
-    `delivers the held mail on the next pass with no restart, or it runs a harness the mailbox has no screen ` +
+    `delivers the held messages on the next pass with no restart, or it runs a harness Tower has no screen ` +
     `profile for (only ${PROFILED_HARNESSES}), which no setting changes`;
 }

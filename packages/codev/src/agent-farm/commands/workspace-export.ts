@@ -472,7 +472,7 @@ function formatReport(r: Report): string[] {
   for (const f of r.trust.flags) lines.push(`Trust: ${f.path} was ${f.trusted ? 'trusted' : 'not trusted'} by Claude Code (recorded)`);
   for (const p of r.trust.noEntry) lines.push(`Trust: ${p} has no trust decision in Claude Code's state; nothing recorded`);
 
-  lines.push(`Held mail: ${plural(r.rows.heldMail, 'held message')} stay${r.rows.heldMail === 1 ? 's' : ''} on this machine (mail is not carried).`);
+  lines.push(`Held messages: ${plural(r.rows.heldMail, 'held message')} stay${r.rows.heldMail === 1 ? 's' : ''} on this machine (messages are not carried).`);
   return lines;
 }
 

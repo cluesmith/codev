@@ -255,6 +255,8 @@ export function createInitialState(
     iteration: 1,
     build_complete: false,
     history: [],
+    // The review shape is fixed here, once, for the project's whole life (#2152).
+    ...(protocol.phases.some(p => p.verify?.opt_in) ? { opt_in_reviews: true } : {}),
     started_at: now,
     updated_at: now,
   };

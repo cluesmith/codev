@@ -1515,7 +1515,7 @@
       if (relayNote) notes.push({ text: relayNote, warn: false });
       const warnings = peerWarnings(state);
       if (warnings.tunnelDown) {
-        notes.push({ text: "This Tower's own tunnel is down: it can send, but cannot receive; mail for it waits at its senders.", warn: true });
+        notes.push({ text: "This Tower's own tunnel is down: it can send, but cannot receive; messages for it wait at their senders.", warn: true });
       }
       if (warnings.clockSkew) {
         notes.push({

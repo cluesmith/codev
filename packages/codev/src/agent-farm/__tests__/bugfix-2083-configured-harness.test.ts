@@ -103,7 +103,7 @@ describe('heldMailNotice: the one line at start', () => {
   it('names what could not be identified, that mail will be held, and the setting that fixes it', () => {
     const notice = heldMailNotice('architect', "architect 'main'", sources());
     expect(notice).toBe(
-      "Mail to architect 'main' will be held (no-profile): Tower cannot identify the agent that " +
+      "Messages to architect 'main' will be held (no-profile): Tower cannot identify the agent that " +
       '"./start-agent.sh" starts. Set shell.architectHarness in .codev/config.json to the harness it starts (claude or codex).',
     );
   });
@@ -114,7 +114,7 @@ describe('heldMailNotice: the one line at start', () => {
 
   it('names a configured harness the mailbox has no profile for', () => {
     expect(heldMailNotice('builder', 'builder x', sources({ configuredHarness: () => 'mystery' })))
-      .toContain('shell.builderHarness names "mystery", which the mailbox has no screen profile for');
+      .toContain('shell.builderHarness names "mystery", which Tower has no screen profile for');
   });
 
   it('names a harness its command identifies but the mailbox has no profile for, and offers no setting', () => {
@@ -122,14 +122,14 @@ describe('heldMailNotice: the one line at start', () => {
     // help here; the notice must not promise that it does.
     const notice = heldMailNotice('builder', 'builder x', sources({ command: 'opencode', configuredHarness: () => 'claude' }));
     expect(notice).toBe(
-      'Mail to builder x will be held (no-profile): the mailbox has no screen profile for opencode ' +
-      "(only claude, codex and agy), so it cannot tell when its prompt is ready. No setting changes that; 'afx inbox' lists the held mail.",
+      'Messages to builder x will be held (no-profile): Tower has no screen profile for opencode ' +
+      "(only claude, codex and agy), so it cannot tell when its prompt is ready. No setting changes that; 'afx inbox' lists the held messages.",
     );
   });
 
   it('says the same when the launch script identifies the profile-less harness', () => {
     const notice = heldMailNotice('builder', 'builder x', sources({ command: '/bin/bash', scriptHarness: () => 'opencode' }));
-    expect(notice).toContain('the mailbox has no screen profile for opencode');
+    expect(notice).toContain('Tower has no screen profile for opencode');
     expect(notice).not.toContain('shell.builderHarness');
   });
 
@@ -375,10 +375,10 @@ describe('the live seam: sessions, config files, delivery (#2083)', () => {
       const { s } = session('./start-agent.sh', ['claude'], workspace);
       const log = vi.fn();
       const line = warnIfMailWillBeHeld(log, s, { kind: 'architect', scope: workspace }, "architect 'main'");
-      expect(line).toContain("Mail to architect 'main' will be held (no-profile)");
+      expect(line).toContain("Messages to architect 'main' will be held (no-profile)");
       expect(line).toContain('Set shell.architectHarness in .codev/config.json');
       expect(log).toHaveBeenCalledTimes(1);
-      expect(log).toHaveBeenCalledWith('WARN', `[mailbox] ${line}`);
+      expect(log).toHaveBeenCalledWith('WARN', `[inbox] ${line}`);
     });
 
     it('is silent when the configured harness lets the mail through', () => {
@@ -408,8 +408,8 @@ describe('the live seam: sessions, config files, delivery (#2083)', () => {
       const { s } = session('/bin/bash', ['.builder-start.sh'], worktree);
       const log = vi.fn();
       const line = warnIfMailWillBeHeld(log, s, { kind: 'builder', scope: workspace }, 'builder oc-1');
-      expect(line).toContain('Mail to builder oc-1 will be held (no-profile): the mailbox has no screen profile for opencode');
-      expect(log).toHaveBeenCalledWith('WARN', `[mailbox] ${line}`);
+      expect(line).toContain('Messages to builder oc-1 will be held (no-profile): Tower has no screen profile for opencode');
+      expect(log).toHaveBeenCalledWith('WARN', `[inbox] ${line}`);
     });
   });
 });
@@ -418,7 +418,7 @@ describe('configuredMailNotices: what codev doctor reports (#2083)', () => {
   it('reports an architect behind a wrapper with no harness named', () => {
     const notices = configuredMailNotices({ shell: { architect: './start-agent.sh claude' } }, {});
     expect(notices).toEqual([
-      'Mail to the architect will be held (no-profile): Tower cannot identify the agent that "./start-agent.sh" starts. ' +
+      'Messages to the architect will be held (no-profile): Tower cannot identify the agent that "./start-agent.sh" starts. ' +
       'Set shell.architectHarness in .codev/config.json to the harness it starts (claude or codex).',
     ]);
   });
@@ -431,7 +431,7 @@ describe('configuredMailNotices: what codev doctor reports (#2083)', () => {
 
   it("reads a builder command as its launch script will: only an exact harness name identifies it", () => {
     const [notice] = configuredMailNotices({ shell: { builder: 'claude-wrapper.sh --fast' } }, {});
-    expect(notice).toContain('Mail to builders will be held (no-profile)');
+    expect(notice).toContain('Messages to builders will be held (no-profile)');
     expect(notice).toContain('"claude-wrapper.sh"');
     expect(notice).toContain('shell.builderHarness');
     expect(configuredMailNotices({ shell: { builder: 'claude-wrapper.sh', builderHarness: 'claude' } }, {})).toEqual([]);
@@ -451,15 +451,15 @@ describe('configuredMailNotices: what codev doctor reports (#2083)', () => {
 
   it('reports a configured harness the mailbox has no profile for', () => {
     expect(configuredMailNotices({ shell: { builder: 'opencode' } }, {})).toEqual([
-      'Mail to builders will be held (no-profile): the mailbox has no screen profile for opencode ' +
-      "(only claude, codex and agy), so it cannot tell when its prompt is ready. No setting changes that; 'afx inbox' lists the held mail.",
+      'Messages to builders will be held (no-profile): Tower has no screen profile for opencode ' +
+      "(only claude, codex and agy), so it cannot tell when its prompt is ready. No setting changes that; 'afx inbox' lists the held messages.",
     ]);
   });
 
   it('reports the Machine Manager from the machine config, unless it is off', () => {
     const machine = { shell: { architect: '~/bin/agent.sh' } };
     expect(configuredMailNotices({}, machine)).toEqual([
-      'Mail to the Machine Manager will be held (no-profile): Tower cannot identify the agent that "~/bin/agent.sh" starts. ' +
+      'Messages to the Machine Manager will be held (no-profile): Tower cannot identify the agent that "~/bin/agent.sh" starts. ' +
       'Set shell.machineManagerHarness in ~/.codev/config.json to the harness it starts (claude or codex).',
     ]);
     expect(configuredMailNotices({}, { ...machine, machineManager: { enabled: false } })).toEqual([]);
@@ -477,11 +477,11 @@ describe('no-profile notices name the setting (#2083)', () => {
       heldCount: 2,
       streak: 120,
     });
-    expect(body).toContain("Mailbox delivery is STUCK for builder 'bugfix-7' @ codev. 2 messages held ~3m (no-profile");
+    expect(body).toContain("Message delivery is STUCK for builder 'bugfix-7' @ codev. 2 messages held ~3m (no-profile");
     // Both causes: the notice cannot tell a wrapper from a harness without a profile, and only
     // the first is fixed by the setting.
-    expect(body).toContain('either it is started through a wrapper script, and naming the harness it starts in shell.builderHarness (.codev/config.json) delivers the held mail');
-    expect(body).toContain('or it runs a harness the mailbox has no screen profile for (only claude, codex and agy), which no setting changes');
+    expect(body).toContain('either it is started through a wrapper script, and naming the harness it starts in shell.builderHarness (.codev/config.json) delivers the held messages');
+    expect(body).toContain('or it runs a harness Tower has no screen profile for (only claude, codex and agy), which no setting changes');
     expect(body).not.toContain('afx interrupt');
   });
 

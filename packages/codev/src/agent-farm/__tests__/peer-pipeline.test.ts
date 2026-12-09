@@ -475,7 +475,7 @@ describe('a message the outbox could not take', () => {
     const [row] = t.outboxRows();
     expect(err.messageId).toBe(row.messageId);
     expect(err.message).toBe(
-      `Message stored and held on this Tower — mailbox id ${row.messageId} — but not sent to devvm now: this Tower is stopping. ` +
+      `Message stored and held on this Tower — message id ${row.messageId} — but not sent to devvm now: this Tower is stopping. ` +
         'It is sent when that clears. Do not send it again. See or dismiss it with: afx inbox',
     );
     expect(err.message).toBe(heldOnFaultMessage(row.messageId, 'devvm', true));

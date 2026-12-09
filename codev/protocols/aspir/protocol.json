@@ -1,7 +1,7 @@
 {
   "$schema": "../protocol-schema.json",
   "name": "aspir",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "ASPIR: Autonomous SPIR — Specify → Plan → Implement → Review without human approval gates",
   "input": {
     "type": "spec",
@@ -16,7 +16,7 @@
     {
       "id": "specify",
       "name": "Specify",
-      "description": "Write specification with 3-way review",
+      "description": "Write specification with one round of 3-way review",
       "type": "build_verify",
       "build": {
         "prompt": "specify.md",
@@ -37,7 +37,7 @@
           "description": "Spec must follow the canonical template the specify prompt inlines. Required headings: ## Problem Statement, ## Current State, ## Desired State, ## Success Criteria"
         }
       },
-      "max_iterations": 3,
+      "max_iterations": 1,
       "on_complete": {
         "commit": true,
         "push": true
@@ -47,7 +47,7 @@
     {
       "id": "plan",
       "name": "Plan",
-      "description": "Write implementation plan with 3-way review",
+      "description": "Write implementation plan with one round of 3-way review",
       "type": "build_verify",
       "build": {
         "prompt": "plan.md",
@@ -58,7 +58,7 @@
         "models": ["gemini", "codex", "claude"],
         "parallel": true
       },
-      "max_iterations": 3,
+      "max_iterations": 1,
       "on_complete": {
         "commit": true,
         "push": true
@@ -73,7 +73,7 @@
     {
       "id": "implement",
       "name": "Implement",
-      "description": "Implement code with 3-way review per plan phase",
+      "description": "Implement code one plan phase at a time; a review per phase runs only when porch.consultation names the impl type",
       "type": "per_plan_phase",
       "build": {
         "prompt": "implement.md",
@@ -82,7 +82,8 @@
       "verify": {
         "type": "impl",
         "models": ["gemini", "codex", "claude"],
-        "parallel": true
+        "parallel": true,
+        "opt_in": true
       },
       "max_iterations": 3,
       "on_complete": {

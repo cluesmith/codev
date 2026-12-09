@@ -5,8 +5,10 @@
  */
 
 import { loadConfig } from '../../lib/config.js';
-import { resolveLaneComposition, type ConsultMode } from '../../lib/consult-lanes.js';
-import type { CheckOverrides } from './types.js';
+import { namesReviewType, resolveLaneComposition, type ConsultMode } from '../../lib/consult-lanes.js';
+import { configuredMaxIterations } from '../../lib/review-rounds.js';
+import { getMaxIterations } from './protocol.js';
+import type { CheckOverrides, ProjectState, Protocol, VerifyConfig } from './types.js';
 
 /**
  * Resolve which consultation lanes run for a protocol + review type.
@@ -37,6 +39,45 @@ export function resolveConsultationModels(
     protocolModels,
     workspaceRoot,
   );
+}
+
+/**
+ * Resolve the lanes for a phase's verify step — the one function `porch next`, `porch done` and
+ * `porch status` all ask, so they cannot disagree about whether a plan step is reviewed.
+ *
+ * A review the protocol marks `opt_in` (#2152) is off unless config names its type
+ * (`namesReviewType`); then the usual precedence picks its lanes, so an explicit setting always
+ * wins over the default, `"none"` included. The mark binds only a project porch started under it
+ * (`state.opt_in_reviews`): one started before keeps its reviews for its whole life.
+ *
+ * `offByDefault` says the review is off because nothing turned it on, as opposed to config saying
+ * `"none"`.
+ */
+export function resolveVerifyLanes(
+  workspaceRoot: string,
+  state: Pick<ProjectState, 'protocol' | 'opt_in_reviews'>,
+  verify: VerifyConfig,
+): { models: string[]; mode: ConsultMode; offByDefault: boolean } {
+  const consultation = loadConfig(workspaceRoot).porch?.consultation;
+  if (
+    verify.opt_in &&
+    state.opt_in_reviews &&
+    !namesReviewType(consultation, state.protocol, verify.type, workspaceRoot)
+  ) {
+    return { models: [], mode: 'none', offByDefault: true };
+  }
+  return {
+    ...resolveLaneComposition(consultation, state.protocol, verify.type, verify.models, workspaceRoot),
+    offByDefault: false,
+  };
+}
+
+/** A phase's round limit: `porch.maxIterations` in config, else the protocol's `max_iterations`. */
+export function resolveMaxIterations(workspaceRoot: string, protocol: Protocol, phaseId: string): number {
+  const configured = configuredMaxIterations(
+    loadConfig(workspaceRoot).porch?.maxIterations, protocol.name, phaseId, workspaceRoot,
+  );
+  return configured ?? getMaxIterations(protocol, phaseId);
 }
 
 /**

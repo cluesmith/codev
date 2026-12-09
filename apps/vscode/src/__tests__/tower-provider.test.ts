@@ -217,7 +217,7 @@ describe('TowerProvider', () => {
     expect(provider.getTreeItem(wsNode).collapsibleState).toBe(1); // expandable
     const children = provider.getChildren(wsNode).map((n) => provider.getTreeItem(n));
     expect(children.length).toBeGreaterThan(0);
-    expect(children[0].label).toBe('Held mail');
+    expect(children[0].label).toBe('Held messages');
     expect(children[0].description).toContain('3 held');
   });
 
