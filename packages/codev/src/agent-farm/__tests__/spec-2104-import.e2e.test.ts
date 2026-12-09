@@ -79,7 +79,9 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import on a scratch Tower', 
     expect(result).toMatchObject({ outcome: 'imported', written: { architects: 1, builders: 0, cronTasks: 1, firstMessages: 1 } });
     expect(readFileSync(join(ws, 'README.md'), 'utf8')).toBe('# repo\n');
     expect(existsSync(join(home, '.claude', 'projects', encodeClaudeProjectDir(ws), `${MAIN_SESSION}.jsonl`))).toBe(true);
-    expect(lines[0]).toBe(`Imported ${ws} from far (exported ${EXPORTED_AT}): copy of far · not cut over.`);
+    // First the Tower it writes to (A2), as Tower itself names its state directory.
+    expect(lines[0]).toBe(`Tower: port ${tower.port}, from --port; its state directory is ${tower.agentFarmDir}`);
+    expect(lines).toContain(`Imported ${ws} from far (exported ${EXPORTED_AT}): copy of far · not cut over.`);
 
     const db = new Database(join(tower.agentFarmDir, `test-${tower.port}.db`), { readonly: true });
     try {

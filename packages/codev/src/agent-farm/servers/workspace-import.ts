@@ -560,14 +560,14 @@ export function answerCutover(body: unknown, deps: WorkspaceImportDeps): Cutover
     const cutoverAt = new Date(now).toISOString();
     if (!setCutover(db, ws, cutoverAt)) throw new Error(`the cutover of ${printable(ws)} changed no record`);
 
-    const body = cutoverMessageText({ source: record.source, cutoverAt });
+    const message = cutoverMessageText({ source: record.source, cutoverAt });
     const architects = db.prepare('SELECT id FROM architect WHERE workspace_path = ? ORDER BY id').all(ws) as Array<{ id: string }>;
     for (const { id } of architects) {
       enqueue(db, {
         workspacePath: ws,
         toAgent: id,
-        body,
-        formattedMessage: formatBuilderMessage(CUTOVER_SENDER, id, body),
+        body: message,
+        formattedMessage: formatBuilderMessage(CUTOVER_SENDER, id, message),
         fromAgent: CUTOVER_SENDER,
         fromWorkspace: ws,
       }, now);

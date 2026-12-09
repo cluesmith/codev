@@ -82,7 +82,10 @@ describe.skipIf(onWindows)('Spec 2104 import route on a scratch Tower', () => {
     expect(Buffer.byteLength(JSON.stringify(request))).toBeGreaterThan(1024 * 1024);
 
     // Before any file is written: a dry run, which writes nothing.
-    expect(await post({ ...request, dryRun: true })).toEqual({ status: 200, body: { ok: true, dryRun: true } });
+    // It names this Tower (A2) and holds no import record for the path yet.
+    expect(await post({ ...request, dryRun: true })).toEqual({
+      status: 200, body: { ok: true, dryRun: true, tower: { stateDir: tower.agentFarmDir }, imported: null },
+    });
 
     // The CLI's file half, done here by hand: the folder and the conversation in place.
     mkdirSync(join(ws, '.builders', 'spir-7'), { recursive: true });

@@ -485,6 +485,49 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
       expectNothingWritten();
     });
 
+    describe('what a conversation folder holds is what export carries (a name cannot tell /x/ws/other from /x/ws-other)', () => {
+      const SESSION = '21040000-0000-4000-8000-0000000000aa';
+      const line = (cwd: string) => `${JSON.stringify({ type: 'user', cwd, sessionId: SESSION })}\n`;
+
+      it.each<[string, (folder: string) => CraftEntry[], string]>([
+        ["a sibling path's transcript, in a folder its name lets through",
+          (folder) => [{ name: `${folder}/${SESSION}.jsonl`, body: line(`${'WS'}-other`) }],
+          `holds ${SESSION}.jsonl, which names a cwd that is neither a known path of this workspace nor inside it (WS-other)`],
+        ['memory in a folder that is not a known path\'s own',
+          (folder) => [{ name: `${folder}/${SESSION}.jsonl`, body: line('WS/sub') }, { name: `${folder}/memory/MEMORY.md`, body: 'remember' }],
+          "holds memory; only a known path's own folder carries anything besides transcripts and their session folders"],
+        ['a transcript that records no cwd',
+          (folder) => [{ name: `${folder}/${SESSION}.jsonl`, body: '{"type":"summary"}\n' }],
+          `holds ${SESSION}.jsonl, which records no cwd`],
+        ['no transcript at all',
+          (folder) => [{ name: `${folder}/notes.txt`, body: 'x' }],
+          "holds no transcript, so nothing shows it is this workspace's"],
+      ])('%s is refused after extraction, and everything it wrote removed', async (_label, entries, fragment) => {
+        const archive = join(w.root, 'crafted.tar.gz');
+        const folderName = `${encodeClaudeProjectDir(w.ws)}-other`;
+        const crafted = entries(`conversations/claude/${folderName}`).map((e) => ({ ...e, body: e.body?.replaceAll('WS', w.ws) }));
+        await craftArchive(archive, [...base, ...crafted], { fields: fields(), rows: rows() });
+        const err = await rejection(run({ archive }), ImportFailedError);
+        expect(err.message).toContain(`the conversation folder ${join(projects, folderName)} ${fragment.replaceAll('WS', w.ws)}, so it is not what export writes`);
+        expect(err.removed).toEqual([join(projects, folderName), w.ws]);
+        expect(existsSync(join(projects, folderName))).toBe(false);
+        expect(calls.map((c) => c.dryRun === true)).toEqual([true]);
+        expectNothingWritten();
+      });
+
+      it('a subfolder\'s transcripts and their session folders travel in its own folder', async () => {
+        const archive = join(w.root, 'crafted.tar.gz');
+        const folderName = encodeClaudeProjectDir(join(w.ws, 'sub'));
+        await craftArchive(archive, [
+          ...base,
+          { name: `conversations/claude/${folderName}/${SESSION}.jsonl`, body: line(join(w.ws, 'sub')) },
+          { name: `conversations/claude/${folderName}/${SESSION}/subagents/agent-1.jsonl`, body: line(join(w.ws, 'sub')) },
+        ], { fields: fields(), rows: rows() });
+        expect(await run({ archive })).toMatchObject({ outcome: 'imported' });
+        expect(existsSync(join(projects, folderName, SESSION, 'subagents', 'agent-1.jsonl'))).toBe(true);
+      });
+    });
+
     it('a row that fails validation names the table, the row and the rule (I2a)', async () => {
       const archive = join(w.root, 'crafted.tar.gz');
       const bad = { ...rows(), cron_tasks: [{ task_name: 'nightly', enabled: 7 }] };

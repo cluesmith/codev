@@ -51,7 +51,7 @@ import { AGENT_FARM_DIR, TowerClient } from '../lib/tower-client.js';
 import { describeTowerPort, resolveTowerPort } from '../lib/tower-port.js';
 import { ArchiveRefusal } from '../lib/workspace-archive/entries.js';
 import { ArchiveReader, type ValidatedArchive, type ValidatedEntry } from '../lib/workspace-archive/reader.js';
-import { conversationsRoot } from '../lib/workspace-export/conversations.js';
+import { conversationFolderContentRefusal, conversationsRoot } from '../lib/workspace-export/conversations.js';
 import { harnessFromCommand } from '../lib/workspace-export/rows.js';
 import { resumeCommandFor } from '../lib/workspace-import/builder-notices.js';
 import { notSupportedOnWindows } from '../lib/workspace-import/not-on-windows.js';
@@ -625,6 +625,16 @@ async function writeImport(plan: Plan, reader: ArchiveReader, tower: ImportRecor
   } catch (err) {
     if (err instanceof ImportFailedError) throw err;
     return fail((err as Error).message);
+  }
+  // What the conversation folders hold must be what export carries, before any row points at them.
+  for (const folder of conversationFolders) {
+    let why: string | null;
+    try {
+      why = conversationFolderContentRefusal(folder, workspacePath, plan.knownPaths);
+    } catch (err) {
+      why = `could not be checked (${(err as Error).message})`;
+    }
+    if (why !== null) return fail(`the conversation folder ${printable(folder)} ${why}, so it is not what export writes`);
   }
 
   const request = importRequest(plan, archiveSha256, false);

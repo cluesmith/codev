@@ -10,9 +10,10 @@
  */
 
 import { closeSync, fstatSync, lstatSync, openSync, readSync, readdirSync, type Stats } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { basename, isAbsolute, join } from 'node:path';
 import { encodeClaudeProjectDir } from '../../utils/claude-session-discovery.js';
 import { isWithin } from '../workspace-removal-contract.js';
+import { printable } from '../unprintable.js';
 import { lastCompleteLineLengthOfFd } from '../workspace-archive/jsonl.js';
 
 const JSONL_EXT = '.jsonl';
@@ -138,7 +139,7 @@ export function selectConversations(
     pathOfFolder.set(folder, [...(pathOfFolder.get(folder) ?? []), p]);
   }
   const prefix = `${encodeClaudeProjectDir(workspacePath).slice(0, ENCODED_NAME_KEPT)}-`;
-  const carriable = (cwd: string) => known.has(cwd) || isWithin(workspacePath, cwd);
+  const carriable = carriableCwd(workspacePath, known);
 
   for (const folder of folderNames) {
     if (!pathOfFolder.has(folder) && !folder.startsWith(prefix)) continue;
@@ -151,6 +152,51 @@ export function selectConversations(
     selectFromFolder(selection, folder, folderPath, carriable, pathOfFolder.get(folder) ?? []);
   }
   return selection;
+}
+
+/** Step 3's rule: a `cwd` a carried transcript may name is a known path or lies under the workspace. */
+function carriableCwd(workspacePath: string, known: ReadonlySet<string>): (cwd: string) => boolean {
+  return (cwd) => known.has(cwd) || isWithin(workspacePath, cwd);
+}
+
+const UNCARRIED_WORDS: Record<UncarriedReason, string> = {
+  'no-cwd': 'records no cwd',
+  malformed: 'is not in the shape Claude Code writes',
+  outside: 'names a cwd that is neither a known path of this workspace nor inside it',
+  unreadable: 'could not be read',
+};
+
+/**
+ * Import's check that a conversation folder it wrote holds only what export carries (Spec 2104,
+ * Conversations steps 3-4), or why not; null when it does. Every transcript names only cwds that
+ * are known paths or inside the workspace, there is at least one, and a folder that is not a known
+ * path's own holds nothing but transcripts and their session folders. The folder name cannot tell
+ * `/x/ws/other` from a sibling `/x/ws-other` (both `-x-ws-other`), so without this a crafted
+ * archive could seed another path's conversations, or its memory, under this import.
+ */
+export function conversationFolderContentRefusal(
+  folderPath: string,
+  workspacePath: string,
+  knownPaths: readonly string[],
+): string | null {
+  const carriable = carriableCwd(workspacePath, new Set(knownPaths));
+  const ownFolder = knownPaths.some((p) => encodeClaudeProjectDir(p) === basename(folderPath));
+  const entries = readdirSync(folderPath, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+  const sessions = new Set(entries.filter((e) => e.name.endsWith(JSONL_EXT)).map((e) => e.name.slice(0, -JSONL_EXT.length)));
+  if (sessions.size === 0) return "holds no transcript, so nothing shows it is this workspace's";
+  for (const entry of entries) {
+    if (entry.name.endsWith(JSONL_EXT)) {
+      const name = printable(entry.name);
+      if (!entry.isFile()) return `holds ${name}, which is not a file`;
+      const verdict = readTranscriptCwds(join(folderPath, entry.name));
+      if ('reason' in verdict) return `holds ${name}, which ${UNCARRIED_WORDS[verdict.reason]}`;
+      const outside = verdict.cwds.find((cwd) => !carriable(cwd));
+      if (outside !== undefined) return `holds ${name}, which ${UNCARRIED_WORDS.outside} (${printable(outside)})`;
+    } else if (!ownFolder && !(entry.isDirectory() && sessions.has(entry.name))) {
+      return `holds ${printable(entry.name)}; only a known path's own folder carries anything besides transcripts and their session folders`;
+    }
+  }
+  return null;
 }
 
 function selectFromFolder(
