@@ -8,6 +8,7 @@ import { useMemo } from 'react';
 import { FOLD_POSITIONS, type FoldPosition } from './model/fold.js';
 import { layoutConversation, type ConversationModel } from './model/items.js';
 import { FoldContext } from './Foldable.js';
+import { OpenTerminalContext } from './OpenTerminal.js';
 import { ConversationRowView } from './items/Row.js';
 import { ReturnedView } from './items/Other.js';
 import type { ConversationPrefs } from './usePrefs.js';
@@ -53,20 +54,24 @@ export interface ConversationListProps {
   /** The session the items belong to, when it replaced an earlier one in this view (R3.2). */
   newSession: string | null;
   prefs: ConversationPrefs;
+  /** Switches this tab to its terminal: Open terminal beside what only the terminal has (R4.3, R4.4). */
+  openTerminal: () => void;
 }
 
-export function ConversationList({ model, newSession, prefs }: ConversationListProps) {
+export function ConversationList({ model, newSession, prefs, openTerminal }: ConversationListProps) {
   const { rows } = useMemo(
     () => layoutConversation(model.items, { hideMessages: prefs.hideMessages, newSession }),
     [model.items, prefs.hideMessages, newSession],
   );
   const fold = useMemo(() => ({ fold: prefs.fold, toggleItem: prefs.toggleItem }), [prefs.fold, prefs.toggleItem]);
   return (
-    <FoldContext.Provider value={fold}>
-      <div className="cv-list" role="log" aria-live="polite" aria-label="Conversation">
-        {rows.map(row => <ConversationRowView key={row.id} row={row} />)}
-        {model.returnedToTerminal !== null && <ReturnedView returned={model.returnedToTerminal} />}
-      </div>
-    </FoldContext.Provider>
+    <OpenTerminalContext.Provider value={openTerminal}>
+      <FoldContext.Provider value={fold}>
+        <div className="cv-list" role="log" aria-live="polite" aria-label="Conversation">
+          {rows.map(row => <ConversationRowView key={row.id} row={row} />)}
+          {model.returnedToTerminal !== null && <ReturnedView returned={model.returnedToTerminal} />}
+        </div>
+      </FoldContext.Provider>
+    </OpenTerminalContext.Provider>
   );
 }

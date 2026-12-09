@@ -3,8 +3,8 @@
  * result, then its result. Its own steps are step 3's (#2142): the card says they are not shown.
  */
 
-import { ClippedLines, textLines } from '../Foldable.js';
-import { Markdown } from '../MarkdownText.js';
+import { ClippedMarkdown } from '../MarkdownText.js';
+import { TerminalNote } from '../OpenTerminal.js';
 import { resultText } from '../model/items.js';
 import { cutAt, Field, InputText, stringField, ToolResultView, type ToolProps } from './shared.js';
 
@@ -22,10 +22,10 @@ export function SubagentTool({ item }: ToolProps) {
         <ToolResultView result={result} />
       ) : (
         <Field label="Result">
-          <ClippedLines lines={textLines(resultText(result))} render={shown => <Markdown text={shown.join('\n')} />} />
+          <ClippedMarkdown text={resultText(result)} />
         </Field>
       )}
-      <p className="cv-note">Its own steps are shown only in the terminal.</p>
+      <TerminalNote text="Its own steps are shown only in the terminal." />
     </>
   );
 }

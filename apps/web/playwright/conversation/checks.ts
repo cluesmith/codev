@@ -61,27 +61,48 @@ function luminance({ r, g, b }: Rgba): number {
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 }
 
-/** WCAG's contrast ratio of a text colour on a background, each blended over the one below it. */
-export function contrastRatio(text: Rgba, background: Rgba, page: Rgba): number {
-  const bg = blend(background, page);
+/**
+ * WCAG's contrast ratio of a text colour on the backgrounds under it: `backgrounds` from the text's
+ * own box outward, each blended over the next and the last over the page's.
+ */
+export function contrastRatio(text: Rgba, backgrounds: readonly Rgba[], page: Rgba): number {
+  const bg = backgrounds.reduceRight<Rgba>((under, layer) => blend(layer, under), page);
   const fg = blend(text, bg);
   const [light, dark] = [luminance(fg), luminance(bg)].sort((x, y) => y - x);
   return (light + 0.05) / (dark + 0.05);
 }
 
+/** A text colour and the backgrounds under it, from its own box out to the row's (transparent ones left out). */
+export interface TextOnBackground {
+  colour: string;
+  backgrounds: string[];
+}
+
 /**
- * Every text colour drawn in a row against the row's background: the row's own and each visible
- * descendant's that has text of its own.
+ * A row's background, and every text it draws with what is under that text: each visible element
+ * with text of its own, against its own background (a code block's, a button's) and its ancestors'
+ * up to the row's.
  */
-export async function textColours(row: Locator): Promise<{ background: string; colours: string[] }> {
+export async function textColours(row: Locator): Promise<{ background: string; texts: TextOnBackground[] }> {
   return row.evaluate(element => {
-    const colours = new Set<string>([getComputedStyle(element).color]);
-    for (const child of element.querySelectorAll('*')) {
-      const ownText = [...child.childNodes].some(node => node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== '');
-      const box = child.getBoundingClientRect();
-      if (ownText && box.width > 0 && box.height > 0) colours.add(getComputedStyle(child).color);
+    const seen = new Map<string, { colour: string; backgrounds: string[] }>();
+    const transparent = (colour: string): boolean => colour === 'transparent' || /rgba\([^)]*,\s*0\)$/.test(colour);
+    const backgroundsOf = (start: Element): string[] => {
+      const layers: string[] = [];
+      for (let at: Element | null = start; at !== null; at = at === element ? null : at.parentElement) {
+        const colour = getComputedStyle(at).backgroundColor;
+        if (!transparent(colour)) layers.push(colour);
+      }
+      return layers;
+    };
+    for (const node of [element, ...element.querySelectorAll('*')]) {
+      const ownText = [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && (child.textContent ?? '').trim() !== '');
+      const box = node.getBoundingClientRect();
+      if (!ownText || box.width === 0 || box.height === 0) continue;
+      const text = { colour: getComputedStyle(node).color, backgrounds: backgroundsOf(node) };
+      seen.set(`${text.colour}|${text.backgrounds.join('|')}`, text);
     }
-    return { background: getComputedStyle(element).backgroundColor, colours: [...colours] };
+    return { background: getComputedStyle(element).backgroundColor, texts: [...seen.values()] };
   });
 }
 

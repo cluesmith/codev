@@ -18,6 +18,7 @@ import type {
 } from '../model/items.js';
 import { receivedMessageLine } from '../model/messages.js';
 import { ClippedText, Foldable } from '../Foldable.js';
+import { IMAGE_TEXT, TerminalNote, WITHHELD_TEXT } from '../OpenTerminal.js';
 import { fullTime } from '../time.js';
 import { ClosedLineView, Frame } from './Frame.js';
 
@@ -29,7 +30,7 @@ export function SlashView({ item }: { item: SlashItem }) {
     <Frame id={item.id} kind={item.kind} timestamp={item.timestamp} look="quiet" label={`Command ${line.label}`}>
       <Foldable item={item} summary={<ClosedLineView line={line} />} error={line.error}>
         {() => output === null ? <p className="cv-note">No output recorded yet.</p>
-          : output.withheld ? <p className="cv-note">Hidden: it held text Tower does not pass. Shown only in the terminal.</p>
+          : output.withheld ? <TerminalNote text={WITHHELD_TEXT} />
             : output.text === '' && output.cut === null ? <p className="cv-note">No output.</p>
               : <ClippedText text={output.text} cut={output.cut} className={output.stream === 'stderr' ? 'cv-result-error' : undefined} />}
       </Foldable>
@@ -42,9 +43,12 @@ export function CompactedView({ item }: { item: CompactedItem }) {
   return (
     <Frame id={item.id} kind={item.kind} timestamp={item.timestamp} look="quiet" label="Compacted">
       <Foldable item={item} summary={<span className="cv-line-label">Compacted</span>}>
-        {() => summary === null ? <p className="cv-note">The summary is not in the record yet.</p>
-          : summary.withheld ? <p className="cv-note">Part of the summary is hidden: it held text Tower does not pass.</p>
-            : <ClippedText text={summary.text} />}
+        {() => summary === null ? <p className="cv-note">The summary is not in the record yet.</p> : (
+          <>
+            {summary.text !== '' && <ClippedText text={summary.text} />}
+            {summary.withheld && <TerminalNote text={PART_WITHHELD_TEXT} />}
+          </>
+        )}
       </Foldable>
     </Frame>
   );
@@ -59,16 +63,19 @@ export function InterruptedView({ item }: { item: InterruptedItem }) {
   );
 }
 
+/** R4.4's sentence for the part of a text Tower withheld when the rest was sent. */
+const PART_WITHHELD_TEXT = 'Part of this text is hidden: it holds a Claude Code reminder that could not be separated safely.';
+
 const TERMINAL_ONLY: Record<TerminalOnlyItem['block'], string> = {
   unknown: 'A part of the reply the view cannot draw: shown only in the terminal.',
-  image: 'An image: shown only in the terminal.',
-  withheld: 'Hidden: it held text Tower does not pass. Shown only in the terminal.',
+  image: IMAGE_TEXT,
+  withheld: WITHHELD_TEXT,
 };
 
 export function TerminalOnlyView({ item }: { item: TerminalOnlyItem }) {
   return (
     <Frame id={item.id} kind={item.kind} timestamp={item.timestamp} look="quiet" label="Shown only in the terminal">
-      <p className="cv-quiet-line">{TERMINAL_ONLY[item.block]}</p>
+      <TerminalNote className="cv-quiet-line" text={TERMINAL_ONLY[item.block]} />
     </Frame>
   );
 }

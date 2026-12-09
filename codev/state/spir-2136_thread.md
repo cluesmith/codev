@@ -600,3 +600,23 @@ name 76151dba9, as phase 3's named c2d47f9ab.
 - Screenshots looked at (desktop and phone; not committed): fixed a repeated heading in opened messages, raw XML
   in notifications, `## ` on closed replies, lost line breaks, and the error mark drifting to the row's edge.
 - Main bundle: the view's code is not in it (grep of dist); phase 7 loads it lazily.
+
+## 2026-12-09 ~12:00 UTC — Phase 6 review round 1
+
+- Codex REQUEST_CHANGES (the 20-line rule missed AskUserQuestion's question/answer, ExitPlanMode's plan,
+  WebFetch's prompt, Bash's description); Claude APPROVE with comments. Rebuttal:
+  `codev/projects/2136-…/2136-page_drawing-iter1-rebuttals.md`.
+- Fixed: the size rule there (`ClippedPlain`, `ClippedMarkdown`); **Open terminal** beside every cut mark,
+  withheld text, image/unknown block and the sub-agent steps note (`OpenTerminal.tsx`), with R4.3's and
+  R4.4's sentences word for word; a compacted summary with a withheld part now keeps the rest; the SC1.24
+  contrast check measures each text over its own backgrounds (code blocks, inline code); task-notification
+  fields only where the notification opens with them; sizes in decimal units; `__tests__/conversation` in
+  apps/web's tsconfig, so CI's `check-types` covers this project's tests.
+- Not mine to fix, for the PR: 12 pre-existing type errors in 5 other apps/web test files (activityFeed,
+  Terminal.fit-scroll, Terminal.reconnect, useOverview.stability, useSSE.reconnect), outside check-types.
+- **Carried into phase 7:** `ConversationList` now requires `openTerminal`: the tab passes its real switch.
+  Key the stub Tower's setting by a per-context cookie the fixture driver sets, before SC1.1/SC1.2 flip it
+  (two workers share one dev server).
+- Results: conversation unit 200 (11 new); whole apps/web vitest 78 files, 1235 pass; Playwright 24 pass;
+  mutations (unclipped answer, fields anywhere, no button, contrast walk removed, dim code colour, a type
+  error in a conversation test) each fail their check.

@@ -13,5 +13,5 @@
     "isolatedModules": true,
     "noEmit": true
   },
-  "include": ["src", "vite.config.ts", "vite.pane.config.ts", "playwright.config.ts", "playwright"]
+  "include": ["src", "vite.config.ts", "vite.pane.config.ts", "playwright.config.ts", "playwright", "__tests__/conversation"]
 }

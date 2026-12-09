@@ -10,6 +10,7 @@ import type { ReceivedMessage } from '../model/messages.js';
 import { verdictText } from '../model/messages.js';
 import { Foldable, Pre } from '../Foldable.js';
 import { Markdown } from '../MarkdownText.js';
+import { IMAGE_TEXT, TERMINAL_ONLY_TEXT, TerminalNote, WITHHELD_TEXT } from '../OpenTerminal.js';
 import { fullTime } from '../time.js';
 import { ToolResultView } from '../tools/shared.js';
 import { ClosedLineView, Frame } from './Frame.js';
@@ -26,14 +27,20 @@ export function receivedHeading(message: ReceivedMessage): string {
   }
 }
 
-/** A task notification's fields (`<name>value</name>`, in turn) and any text around them. */
+/**
+ * A task notification's fields: the `<name>value</name>` pairs it opens with, in turn; then the
+ * text after them, kept as written (a tag-shaped piece of that text is text, not a field).
+ */
 function notificationFields(body: string): { fields: Array<{ name: string; value: string }>; rest: string } {
   const fields: Array<{ name: string; value: string }> = [];
-  const rest = body.replace(/<([a-z][\w-]*)>([\s\S]*?)<\/\1>/gi, (_match, name: string, value: string) => {
-    fields.push({ name, value: value.trim() });
-    return '';
-  });
-  return { fields, rest: rest.trim() };
+  const field = /\s*<([a-z][\w-]*)>([\s\S]*?)<\/\1>/iy;
+  let end = 0;
+  let match: RegExpExecArray | null;
+  while ((match = field.exec(body)) !== null) {
+    fields.push({ name: match[1], value: match[2].trim() });
+    end = field.lastIndex;
+  }
+  return { fields, rest: body.slice(end).trim() };
 }
 
 /** `task-id` as "Task id". */
@@ -90,11 +97,11 @@ export function ReceivedMessageBody({ message, heading = true }: { message: Rece
 export function PartNote({ part }: { part: Extract<PromptPart, { type: 'image' | 'withheld' | 'unknown' }> }) {
   switch (part.type) {
     case 'image':
-      return <p className="cv-note">An image: shown only in the terminal.</p>;
+      return <TerminalNote text={IMAGE_TEXT} />;
     case 'withheld':
-      return <p className="cv-note">Hidden: it held text Tower does not pass. Shown only in the terminal.</p>;
+      return <TerminalNote text={WITHHELD_TEXT} />;
     case 'unknown':
-      return <p className="cv-note">Shown only in the terminal.</p>;
+      return <TerminalNote text={TERMINAL_ONLY_TEXT} />;
   }
 }
 

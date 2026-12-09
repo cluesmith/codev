@@ -1,6 +1,7 @@
 /** Edit and MultiEdit (Spec 2136, R5.5): the file path and a diff of `old_string` → `new_string`. */
 
-import { ClippedLines, ClippedText, CutMark, Pre } from '../Foldable.js';
+import { ClippedLines, ClippedText, Pre } from '../Foldable.js';
+import { CutMark } from '../OpenTerminal.js';
 import { diffLineText, lineDiff, type DiffLine } from '../render/diff.js';
 import { cutAt, Field, inputFields, InputValue, stringField, ToolResultView, type ToolProps } from './shared.js';
 

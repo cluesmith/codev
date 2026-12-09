@@ -4,25 +4,33 @@
  */
 
 import { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import type { ConversationEntry, ConversationResultPart } from '@cluesmith/codev-types';
 import { ConversationList } from '../../src/conversation/ConversationList';
 import { initialFold, setPosition, toggle, type FoldPosition } from '../../src/conversation/model/fold';
 import { buildConversation } from '../../src/conversation/model/items';
+import { formatBytes } from '../../src/conversation/time';
 import { readRange } from '../../src/conversation/tools/Files';
 import type { ConversationPrefs } from '../../src/conversation/usePrefs';
 import {
   assistant,
   builderFrame,
+  image,
   pasted,
   prompt,
   resetFixtures,
+  system,
   text,
   toolResult,
   toolUse,
+  unknown,
   user,
+  withheld,
 } from './fixtures';
+
+/** What the harness's Open terminal buttons call. */
+let openTerminal = vi.fn();
 
 function Harness({ entries, position }: { entries: ConversationEntry[]; position: FoldPosition }) {
   const [fold, setFold] = useState(() => initialFold(position));
@@ -33,7 +41,7 @@ function Harness({ entries, position }: { entries: ConversationEntry[]; position
     setFoldPosition: next => setFold(state => setPosition(state, next)),
     toggleItem: item => setFold(state => toggle(state, item)),
   };
-  return <ConversationList model={buildConversation(entries)} newSession={null} prefs={prefs} />;
+  return <ConversationList model={buildConversation(entries)} newSession={null} prefs={prefs} openTerminal={openTerminal} />;
 }
 
 /** Draw the entries; `expanded` opens every item that can close. */
@@ -62,9 +70,17 @@ function drawCall(entries: ConversationEntry[], position: FoldPosition = 'expand
   return drawn[0];
 }
 
+/** The text of each note beside an Open terminal button in a row. */
+function notes(row: HTMLElement): string[] {
+  return [...row.querySelectorAll('.cv-terminal-note > span')].map(note => note.textContent ?? '');
+}
+
 const lines = (count: number, trailing = ''): string => Array.from({ length: count }, (_, i) => `line ${i + 1}`).join('\n') + trailing;
 
-beforeEach(() => resetFixtures());
+beforeEach(() => {
+  resetFixtures();
+  openTerminal = vi.fn();
+});
 afterEach(() => cleanup());
 
 describe('a tool call closed (R5.5)', () => {
@@ -239,10 +255,13 @@ describe('each renderer opened (R5.5)', () => {
       { type: 'withheld', reason: 'system-reminder' },
       { type: 'unknown' },
     ]));
+    expect(notes(row)).toEqual([
+      'An image: shown only in the terminal.',
+      'Hidden: this text holds a Claude Code reminder that could not be separated safely.',
+      'Shown only in the terminal.',
+    ]);
     expect(row.textContent).toContain('before');
-    expect(row.textContent).toContain('An image: shown only in the terminal.');
-    expect(row.textContent).toContain('Hidden: it held text Tower does not pass.');
-    expect(row.textContent).toContain('Shown only in the terminal.');
+    expect(within(row).getAllByRole('button', { name: 'Open terminal' })).toHaveLength(3);
   });
 });
 
@@ -271,6 +290,20 @@ describe('the size rule (R5.5)', () => {
     expect(within(row).getByRole('button', { name: 'Show all (5 more lines)' })).toBeTruthy();
   });
 
+  it.each([
+    ['a question', call('t1', 'AskUserQuestion', { questions: [{ question: lines(21), options: [] }] }, 'ok')],
+    ['an answer', call('t1', 'AskUserQuestion', { questions: [{ question: 'Which?', options: [] }] }, lines(21))],
+    ['a plan', call('t1', 'ExitPlanMode', { plan: lines(21) }, 'Approved')],
+    ['what WebFetch asked of the page', call('t1', 'WebFetch', { url: 'https://x.test', prompt: lines(21) }, 'ok')],
+    ['a command\'s description', call('t1', 'Bash', { command: 'true', description: lines(21) }, 'ok')],
+    ['a sub-agent\'s result', call('t1', 'Task', { description: 'Look', prompt: 'p' }, lines(21))],
+  ])('applies to %s', (_name, entries) => {
+    const row = drawCall(entries);
+    expect(row.textContent).not.toContain('line 21');
+    fireEvent.click(within(row).getByRole('button', { name: 'Show all (1 more line)' }));
+    expect(row.textContent).toContain('line 21');
+  });
+
   it('applies to a diff', () => {
     const row = drawCall(call('t1', 'Write', { file_path: '/x', content: lines(30) }, 'ok'));
     expect(within(row).getByRole('button', { name: 'Show all (10 more lines)' })).toBeTruthy();
@@ -288,21 +321,66 @@ describe('what Tower cut is marked beside the value (R4.3)', () => {
       user([{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'out', cut: 100 }] }]),
     ];
     const row = drawCall(entries);
-    const marks = [...row.querySelectorAll('.cv-cut')].map(mark => mark.textContent);
-    expect(marks).toEqual([
-      'Cut here: 2.0 KB more not sent; the terminal has the rest.',
-      'Cut here: 100 bytes more not sent; the terminal has the rest.',
+    expect(notes(row)).toEqual([
+      'Cut here: 2.0 KB more in the terminal.',
+      'Cut here: 100 bytes more in the terminal.',
     ]);
+    const buttons = within(row).getAllByRole('button', { name: 'Open terminal' });
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[1]);
+    expect(openTerminal).toHaveBeenCalledTimes(1);
   });
 
   it('marks a cut in an edit\'s old or new text, and lists a generic tool\'s cuts by path', () => {
     const edit = drawCall([assistant('m1', [{ type: 'tool_use', id: 't1', name: 'Edit', input: { file_path: '/a', old_string: 'a', new_string: 'b' }, cuts: [{ path: ['new_string'], cut: 70000 }] }])]);
     expect(edit.textContent).toContain('The new text:');
-    expect(edit.textContent).toContain('68.4 KB more not sent');
+    expect(edit.textContent).toContain('Cut here: 70.0 KB more in the terminal.');
     cleanup();
     const generic = drawCall([assistant('m2', [{ type: 'tool_use', id: 't2', name: 'mcp__x__y', input: { items: ['a'] }, cuts: [{ path: ['items', 0], cut: 5 }] }])]);
     expect(generic.textContent).toContain('input.items.0');
-    expect(generic.textContent).toContain('5 bytes more not sent');
+    expect(generic.textContent).toContain('Cut here: 5 bytes more in the terminal.');
+  });
+
+  it('writes a size in decimal units, as its KB and MB say', () => {
+    expect([1, 999, 1000, 2048, 999_949, 999_950, 1_234_567].map(formatBytes)).toEqual([
+      '1 byte', '999 bytes', '1.0 KB', '2.0 KB', '999.9 KB', '1.0 MB', '1.2 MB',
+    ]);
+  });
+});
+
+describe('what only the terminal has says so, with Open terminal (R4.4, R11.2)', () => {
+  it('a block of the reply the view cannot draw, an image, a withheld text', () => {
+    const { container } = draw([assistant('m1', [unknown]), assistant('m2', [image]), assistant('m3', [withheld])]);
+    expect(rows(container).map(row => notes(row)[0])).toEqual([
+      'A part of the reply the view cannot draw: shown only in the terminal.',
+      'An image: shown only in the terminal.',
+      'Hidden: this text holds a Claude Code reminder that could not be separated safely.',
+    ]);
+    const buttons = within(container).getAllByRole('button', { name: 'Open terminal' });
+    expect(buttons).toHaveLength(3);
+    fireEvent.click(buttons[0]);
+    expect(openTerminal).toHaveBeenCalledTimes(1);
+  });
+
+  it('a slash command\'s withheld output, and a summary with a withheld part keeps the rest', () => {
+    const { container } = draw([
+      user([text('<command-name>/status</command-name>')], { origin: { kind: 'human' } }),
+      system('local_command', { withheld: 'system-reminder' }),
+      system('compact_boundary'),
+      user([text('Summary: tidy the build.'), withheld], { isCompactSummary: true }),
+    ], 'expanded');
+    const [slash, compacted] = rows(container);
+    expect(notes(slash)).toEqual(['Hidden: this text holds a Claude Code reminder that could not be separated safely.']);
+    expect(compacted.textContent).toContain('Summary: tidy the build.');
+    expect(notes(compacted)).toEqual(['Part of this text is hidden: it holds a Claude Code reminder that could not be separated safely.']);
+    expect(within(container).getAllByRole('button', { name: 'Open terminal' })).toHaveLength(2);
+  });
+
+  it('a message\'s part the page cannot show', () => {
+    const { container } = draw([user([text(pasted(builderFrame('b1', 'architect', 'Look'))), image], { origin: { kind: 'human' } })], 'expanded');
+    const [row] = rows(container);
+    expect(notes(row)).toEqual(['An image: shown only in the terminal.']);
+    expect(within(row).getByRole('button', { name: 'Open terminal' })).toBeTruthy();
   });
 });
 
@@ -361,6 +439,14 @@ describe('the person, the agent and messages (R5.2, R5.8, R5.12)', () => {
     expect(fields).toEqual([['Task id', 'b1'], ['Status', 'completed'], ['Output file', '/tmp/out.txt']]);
     expect(row.textContent).toContain('Trailing words');
     expect(row.textContent).not.toContain('<task-id>');
+  });
+
+  it('text after a task notification\'s fields is kept as written, a tag-shaped piece of it too', () => {
+    const notification = '<task-notification>\n<task-id>b1</task-id>\n<summary>Done</summary>\nIt printed <b>bold</b> and <i>x</i>.\n</task-notification>';
+    const { container } = draw([user([text(notification)], { origin: { kind: 'task-notification' } })], 'expanded');
+    const [row] = rows(container);
+    expect([...row.querySelectorAll('.cv-fields-row dt')].map(name => name.textContent)).toEqual(['Task id']);
+    expect(row.textContent).toContain('It printed <b>bold</b> and <i>x</i>.');
   });
 
   it('the agent\'s own `afx send`: to whom, the first line and Tower\'s verdict; opened, the whole message', () => {

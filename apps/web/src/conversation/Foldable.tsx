@@ -3,13 +3,14 @@
  *
  * - `Foldable`: an item's one line, a button reporting its state with `aria-expanded` and opened or
  *   closed with a click, Enter or Space; its body is drawn only while it is open.
- * - `ClippedLines` / `ClippedText`: the size rule inside an opened item: a text longer than
- *   `SIZE_RULE_LINES` lines shows its first `SIZE_RULE_LINES` and "Show all (N more lines)".
+ * - `ClippedLines` / `ClippedText` / `ClippedPlain`: the size rule inside an opened item: a text
+ *   longer than `SIZE_RULE_LINES` lines shows its first `SIZE_RULE_LINES` and "Show all (N more lines)".
+ *   (`ClippedMarkdown`, in `MarkdownText.tsx`, applies it to markdown.)
  */
 
 import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { isOpen, type Foldable as FoldableItem, type FoldState } from './model/fold.js';
-import { formatBytes } from './time.js';
+import { CutMark } from './OpenTerminal.js';
 
 export interface FoldContextValue {
   fold: FoldState;
@@ -101,12 +102,17 @@ export function ClippedText({ text, cut, className }: { text: string; cut?: numb
   );
 }
 
+/** A text as plain wrapped lines (no box), with the size rule. */
+export function ClippedPlain({ text, className }: { text: string; className?: string }) {
+  return (
+    <ClippedLines
+      lines={textLines(text)}
+      render={shown => <p className={`cv-plain${className === undefined ? '' : ` ${className}`}`}>{shown.join('\n')}</p>}
+    />
+  );
+}
+
 /** Preformatted text. Focusable, so a line wider than the box scrolls by keyboard (R14.2). */
 export function Pre({ children, className }: { children: ReactNode; className?: string }) {
   return <pre className={`cv-pre${className === undefined ? '' : ` ${className}`}`} tabIndex={0}>{children}</pre>;
-}
-
-/** Where Tower cut a value (R4.3): the bytes it did not send. */
-export function CutMark({ bytes }: { bytes: number }) {
-  return <p className="cv-note cv-cut">Cut here: {formatBytes(bytes)} more not sent; the terminal has the rest.</p>;
 }

@@ -24,9 +24,9 @@ export function fullTime(iso: string): string {
   });
 }
 
-/** "12.3 KB": a size for a cut's mark (R4.3). */
+/** "1.2 MB": a size for a cut's mark (R4.3), in decimal units (1 KB is 1,000 bytes). */
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} byte${bytes === 1 ? '' : 's'}`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1000) return `${bytes} byte${bytes === 1 ? '' : 's'}`;
+  if (bytes < 999_950) return `${(bytes / 1000).toFixed(1)} KB`;
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }

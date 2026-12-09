@@ -3,7 +3,8 @@
 import type { ReactNode } from 'react';
 import type { ConversationInputCut, ConversationResultPart } from '@cluesmith/codev-types';
 import type { ToolItem, ToolResult } from '../model/items.js';
-import { ClippedText, CutMark } from '../Foldable.js';
+import { ClippedText } from '../Foldable.js';
+import { CutMark, IMAGE_TEXT, TERMINAL_ONLY_TEXT, TerminalNote, WITHHELD_TEXT } from '../OpenTerminal.js';
 import { isAllowedLink } from '../markdown.js';
 
 export interface ToolProps {
@@ -75,11 +76,11 @@ function ResultPart({ part }: { part: ConversationResultPart }) {
     case 'text':
       return <ClippedText text={part.text} cut={part.cut ?? null} />;
     case 'image':
-      return <p className="cv-note">An image: shown only in the terminal.</p>;
+      return <TerminalNote text={IMAGE_TEXT} />;
     case 'withheld':
-      return <p className="cv-note">Hidden: it held text Tower does not pass. Shown only in the terminal.</p>;
+      return <TerminalNote text={WITHHELD_TEXT} />;
     case 'unknown':
-      return <p className="cv-note">Shown only in the terminal.</p>;
+      return <TerminalNote text={TERMINAL_ONLY_TEXT} />;
   }
 }
 

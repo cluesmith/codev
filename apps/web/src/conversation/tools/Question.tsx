@@ -1,9 +1,10 @@
 /**
  * A recorded AskUserQuestion or ExitPlanMode call (Spec 2136, R5.5, R5.14): the questions and the
- * answers given; the plan as markdown. Both are drawn open by default.
+ * answers given; the plan as markdown. Both are drawn open by default; their texts keep the size rule.
  */
 
-import { Markdown } from '../MarkdownText.js';
+import { ClippedPlain } from '../Foldable.js';
+import { ClippedMarkdown } from '../MarkdownText.js';
 import { resultText } from '../model/items.js';
 import { Field, inputFields, stringField, ToolResultView, type ToolProps } from './shared.js';
 
@@ -18,7 +19,7 @@ export function QuestionTool({ item }: ToolProps) {
         const options = Array.isArray(fields.options) ? fields.options : [];
         return (
           <Field key={index} label={header ?? `Question ${index + 1}`}>
-            <p className="cv-plain">{typeof fields.question === 'string' ? fields.question : ''}</p>
+            <ClippedPlain text={typeof fields.question === 'string' ? fields.question : ''} />
             {options.length > 0 && (
               <ul className="cv-options">
                 {options.map((option, optionIndex) => {
@@ -40,7 +41,7 @@ export function QuestionTool({ item }: ToolProps) {
         ? <p className="cv-note">Not answered yet.</p>
         : item.result.isError
           ? <ToolResultView result={item.result} label="Answer" />
-          : <Field label="Answer"><p className="cv-plain">{resultText(item.result)}</p></Field>}
+          : <Field label="Answer"><ClippedPlain text={resultText(item.result)} /></Field>}
     </>
   );
 }
@@ -48,7 +49,7 @@ export function QuestionTool({ item }: ToolProps) {
 export function PlanTool({ item }: ToolProps) {
   return (
     <>
-      <Markdown text={stringField(item.input, 'plan') ?? ''} />
+      <ClippedMarkdown text={stringField(item.input, 'plan') ?? ''} />
       <ToolResultView result={item.result} label="Outcome" />
     </>
   );

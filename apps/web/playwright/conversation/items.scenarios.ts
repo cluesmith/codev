@@ -418,7 +418,7 @@ function lookSession(): ConversationEntry[] {
   return [
     prompt('Please check the wide output.'),
     assistant('m1', [text([
-      'Here is a wide table and a long line:',
+      'Here is a wide table and a long line, after `inline code`:',
       '',
       `| ${Array.from({ length: 12 }, (_, i) => `column ${i + 1}`).join(' | ')} |`,
       `|${'---|'.repeat(12)}`,
@@ -468,10 +468,12 @@ const oneColumn: Scenario = {
     const looks = await Promise.all([prompt, reply, message].map(textColours));
     const backgrounds = looks.map(look => look.background);
     expect(new Set(backgrounds).size).toBe(3);
+    // Text in a box of its own (the code block, inline code) is measured on that box's background.
+    expect(looks[1].texts.some(text => text.backgrounds.length >= 2)).toBe(true);
     for (const look of looks) {
-      for (const colour of look.colours) {
-        const ratio = contrastRatio(parseColor(colour), parseColor(look.background), pageBackground);
-        expect(ratio, `${colour} on ${look.background}`).toBeGreaterThanOrEqual(4.5);
+      for (const { colour, backgrounds } of look.texts) {
+        const ratio = contrastRatio(parseColor(colour), backgrounds.map(parseColor), pageBackground);
+        expect(ratio, `${colour} on ${backgrounds.join(' over ')}`).toBeGreaterThanOrEqual(4.5);
       }
     }
 
