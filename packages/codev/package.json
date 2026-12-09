@@ -32,6 +32,7 @@
     "dev:dashboard": "cd ../../apps/web && pnpm dev",
     "copy-skeleton": "rm -rf skeleton && cp -r ../../codev-skeleton skeleton",
     "generate-skill-hashes": "tsx scripts/generate-shipped-skill-hashes.mts",
+    "claude-live-captures": "tsx scripts/claude-live-captures.mts",
     "dev": "tsx src/cli.ts",
     "start": "node dist/cli.js",
     "test": "vitest",

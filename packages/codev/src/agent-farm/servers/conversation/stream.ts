@@ -21,6 +21,10 @@
  *   (without text), and the end of the stream: it is never shown as an empty conversation.
  * - The setting turned off: every open stream gets `hello { supported: false, reason: 'setting-off' }`
  *   and ends.
+ * - The live card (R6, `live/tracker.ts`): `live` while a reply streams into the terminal and the
+ *   record holds nothing of it, and `live-end` when the recorded reply takes its place (sent after the
+ *   entry that does) or never comes. A stream that (re)connects is sent every open card whole, after
+ *   its window. Every entry a stream sends is shown to the cards, for the swap.
  *
  * Streams are held in their own set, at most `CONVERSATION_STREAM_CAP`, apart from `api/events`'
  * clients. Each shares its record's reader (`RecordReaderRegistry`) with every other stream of the
@@ -47,6 +51,7 @@ import {
 import type { ConversationAgentInfo, TerminalLookup } from './agents.js';
 import { isClaudeVersionVerified } from './claude-contract-versions.js';
 import type { ConversationCounters } from './counters.js';
+import type { LiveAttachment, LiveCards } from './live/tracker.js';
 import type { RecordLease, RecordListener, RecordMisfit, RecordReader, RecordReaderRegistry } from './record-reader.js';
 import { currentSessionId, findSessionRecord } from './session-record.js';
 import {
@@ -88,6 +93,8 @@ export interface ConversationDeps {
   sessionCheckMs?: number;
   /** The most streams held open at once; `CONVERSATION_STREAM_CAP` by default. */
   streamCap?: number;
+  /** The live cards (R6); without them a stream carries no `live` events. */
+  live?: Pick<LiveCards, 'attach'>;
 }
 
 function answerJson(res: http.ServerResponse, status: number, body: object, headers: Record<string, string> = {}): void {
@@ -221,6 +228,7 @@ class ConversationStream {
   private lastState: string | null = null;
   private pingTimer: NodeJS.Timeout | null = null;
   private checkTimer: NodeJS.Timeout | null = null;
+  private live: LiveAttachment | null = null;
 
   /** Set once the first events are sent: from then on the store's notices are heard. */
   private listening = false;
@@ -270,6 +278,9 @@ class ConversationStream {
       this.sessionId = sessionId;
       const attached = await this.attachSession(sessionId, after);
       if (this.closed) return;
+      // Attached before `hello` is written while events are still held, so the open cards it is sent
+      // go out after the window, and the window's entries reach the cards' swap.
+      this.live = this.deps.live?.attach(this.agent, event => this.emit(event)) ?? null;
       this.sendHello();
       this.announce(sessionId, attached);
       this.sendState();
@@ -531,6 +542,8 @@ class ConversationStream {
   private write(event: ConversationStreamEvent): void {
     if (this.closed || this.res.writableEnded || this.res.destroyed) return;
     this.res.write(eventFrame(event));
+    // Once the page has an entry, a card it replaces may end (R6.8).
+    if (event.type === 'entries') this.live?.recorded(event.entries);
   }
 
   /** Leave the record's tail and give up the lease on its reader. */
@@ -562,6 +575,8 @@ class ConversationStream {
     if (this.checkTimer !== null) clearInterval(this.checkTimer);
     this.pingTimer = null;
     this.checkTimer = null;
+    this.live?.detach();
+    this.live = null;
     this.dropRecord();
     this.onClosed();
   }

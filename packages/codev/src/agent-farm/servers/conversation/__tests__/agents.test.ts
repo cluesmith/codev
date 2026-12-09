@@ -36,6 +36,7 @@ beforeEach(() => {
   };
   deps = {
     entryOf: workspacePath => (workspacePath === WS ? entry : undefined),
+    workspaces: () => [WS],
     sessionOf: terminalId => sessions[terminalId],
     harnessOf: vi.fn((session: FakeSession) => harness.get(Object.keys(sessions).find(id => sessions[id] === session)!) ?? null),
     architectSessionId: vi.fn(() => 'arch-session-1'),
@@ -66,6 +67,15 @@ describe('ConversationAgentDirectory', () => {
     expect(agentOf(directory, 't-builder')).toMatchObject({
       kind: 'builder', id: 'SPIR-9', harness: 'claude', stateKey: { workspacePath: `${WS}/`, agentId: 'spir-9' },
     });
+  });
+
+  it('finds an agent by the agent-state store\'s key (the live card, Spec 2136 R6.3)', () => {
+    const directory = new ConversationAgentDirectory(deps);
+    expect(directory.findByStateKey(`${WS}/`, 'main')).toMatchObject({ kind: 'architect', id: 'main', terminalId: 't-main' });
+    expect(directory.findByStateKey(`${WS}/`, 'spir-9')).toMatchObject({ kind: 'builder', id: 'SPIR-9', terminalId: 't-builder' });
+    expect(directory.findByStateKey(`${WS}/`, 'shell-1')).toBeNull();
+    expect(directory.findByStateKey(`${WS}/`, 'nobody')).toBeNull();
+    expect(directory.findByStateKey('/work/other/', 'main')).toBeNull();
   });
 
   it('finds a shell as no agent\'s, and nothing for another workspace or an unknown terminal', () => {

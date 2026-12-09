@@ -63,7 +63,7 @@ const { SerializeAddon } = xtermSerialize;
  * Memory: measured ~509 KB per fully-scrolled 200x50 terminal at 1000 lines (~215 KB
  * at the previous 200) — the bounded per-session budget the plan commits to.
  */
-const SCREEN_SCROLLBACK = 1000;
+export const SCREEN_SCROLLBACK = 1000;
 
 /** The live-buffer read handle the gate classifies (see {@link SessionScreen.read}). */
 export interface ScreenView {
@@ -86,16 +86,36 @@ export class SessionScreen {
   private fedSeq = 0;
   private parsedSeq = 0;
   private disposed = false;
+  private _seedGeneration = 0;
+  private _redrawGeneration = 0;
+  private readonly scrollback: number;
 
-  constructor(cols: number, rows: number) {
+  /**
+   * `scrollback` is the rows kept above the screen, {@link SCREEN_SCROLLBACK} unless a test needs a
+   * shorter one (Spec 2136: a reply longer than the scrollback, replayed from a short capture).
+   */
+  constructor(cols: number, rows: number, scrollback: number = SCREEN_SCROLLBACK) {
     this._cols = cols;
     this._rows = rows;
-    this.term = new Terminal({ cols, rows, allowProposedApi: true, scrollback: SCREEN_SCROLLBACK });
+    this.scrollback = scrollback;
+    this.term = new Terminal({ cols, rows, allowProposedApi: true, scrollback });
     this.serializer = new SerializeAddon();
     // The addon's typings bind to the full `@xterm/xterm` Terminal; its runtime touches
     // only the buffer/parser surface the headless build shares (proven by the round-trip
     // suite), so the declared-type gap is bridged explicitly here.
     this.term.loadAddon(this.serializer as unknown as ITerminalAddon);
+    // Spec 2136: count what erases or resets the screen, so the live card's turn mark (an xterm
+    // marker) is known void after it rather than mistaken for one that scrolled away. Each handler
+    // returns false, so xterm's own handling runs exactly as before.
+    this.term.parser.registerCsiHandler({ final: 'J' }, (params) => {
+      const mode = params[0];
+      if (mode === 2 || mode === 3) this._redrawGeneration += 1;
+      return false;
+    });
+    this.term.parser.registerEscHandler({ final: 'c' }, () => {
+      this._redrawGeneration += 1;
+      return false;
+    });
   }
 
   /**
@@ -133,6 +153,7 @@ export class SessionScreen {
    */
   resize(cols: number, rows: number): void {
     if (this.disposed) return;
+    if (cols !== this._cols || rows !== this._rows) this._redrawGeneration += 1;
     this._cols = cols;
     this._rows = rows;
     this.term.resize(cols, rows);
@@ -206,7 +227,7 @@ export class SessionScreen {
    */
   serialize(): string {
     if (this.disposed) return '';
-    const snapshot = this.serializer.serialize({ scrollback: SCREEN_SCROLLBACK });
+    const snapshot = this.serializer.serialize({ scrollback: this.scrollback });
     // An empty addon payload is `PtySession.replaySnapshot`'s `empty-snapshot` desync
     // canary: pass it through untouched so the raw-ring fallback (which carries the real
     // DECTCEM bytes) still fires and logs.
@@ -249,6 +270,36 @@ export class SessionScreen {
    */
   get bufferType(): 'normal' | 'alternate' {
     return this.term.buffer.active.type;
+  }
+
+  /**
+   * How many times this mirror has been seeded from a replay (Spec 2136, R6.2): advanced by
+   * `PtySession.attachShellper` whenever it feeds a reconnect's replay into the mirror. A seed can
+   * leave the mirror torn (#1361), so the live card's turn mark, which remembers the generation it was
+   * set in, is void once this moves.
+   */
+  get seedGeneration(): number {
+    return this._seedGeneration;
+  }
+
+  /** Record that a replay was just fed in as a seed (see {@link seedGeneration}). */
+  markSeeded(): void {
+    this._seedGeneration += 1;
+  }
+
+  /**
+   * How many times the screen has been erased whole (`CSI 2 J`, `CSI 3 J`), reset (`ESC c`) or resized
+   * (Spec 2136, R6.4): each redraws or reflows what the app drew, and erasing the scrollback disposes
+   * the markers in it. The live card's turn mark is void once this moves, so a marker gone this way is
+   * never read as one that scrolled off the top of the scrollback.
+   */
+  get redrawGeneration(): number {
+    return this._redrawGeneration;
+  }
+
+  /** Whether {@link dispose} has run: the terminal is freed and its markers with it. */
+  get isDisposed(): boolean {
+    return this.disposed;
   }
 
   /** Current mirror geometry (matches the live session). */

@@ -20,6 +20,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type {
   ConversationEntriesEvent,
   ConversationEntriesPage,
+  ConversationLiveEndEvent,
+  ConversationLiveEvent,
   ConversationStreamEvent,
 } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../../../db/schema.js';
@@ -459,6 +461,38 @@ describe('the first events, and the tail', () => {
     report('main', SESSION, 'session-started', recordPath(SESSION));
     const stream = await openStream(streamPath('t-main'));
     expect(await stream.until(event => event.type === 'ping', 1000)).toEqual({ type: 'ping' });
+  });
+
+  it('carries the live card: open cards after the window, every entry sent shown to the cards, and a detach on close (R6)', async () => {
+    const card: ConversationStreamEvent = { type: 'live', id: 'card-1', mode: 'fallback', activity: 'writing', elapsedMs: 1200 };
+    const shown: string[][] = [];
+    let sink: ((event: ConversationLiveEvent | ConversationLiveEndEvent) => void) | null = null;
+    let detached = 0;
+    serve(buildDeps({
+      live: {
+        attach: (agent, send) => {
+          expect(agent).toMatchObject({ kind: 'architect', id: 'main', terminalId: 't-main' });
+          sink = send;
+          send(card as ConversationLiveEvent);
+          return { recorded: entries => shown.push(entries.map(entry => entry.uuid)), detach: () => { detached += 1; } };
+        },
+      },
+    }));
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    expect(uuids(window!)).toEqual(['p-1', 'r-1']);
+    // The card sent at attach comes after the window, never before it.
+    expect(await stream.next()).toEqual(card);
+    expect(shown).toEqual([['p-1', 'r-1']]);
+    appendFileSync(recordPath(SESSION), lines(reply(2)));
+    await stream.until(isEntries);
+    expect(shown).toEqual([['p-1', 'r-1'], ['r-2']]);
+    (sink as unknown as (event: ConversationLiveEndEvent) => void)({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+    expect(await stream.until(event => event.type === 'live-end')).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+    stream.close();
+    expect(await waitUntil(() => detached === 1)).toBe(true);
   });
 });
 

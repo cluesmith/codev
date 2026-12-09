@@ -418,6 +418,9 @@ export class PtySession extends EventEmitter {
     const screenSeed = mirrorSeed ?? replayData;
     if (screenSeed.length > 0) {
       this.feedGateScreen(screenSeed.toString('utf-8'));
+      // Spec 2136 (R6.2): a seed may leave the mirror torn, so the conversation view's live card
+      // drops any turn mark set before it.
+      this._gateScreen?.markSeeded();
     }
 
     // Re-assert an OUTSTANDING resize now that a connection exists (Issue #1482). A viewer's

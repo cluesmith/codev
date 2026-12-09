@@ -58,6 +58,8 @@ export type TerminalLookup =
 export interface AgentDirectoryDeps<S extends SessionIdentity> {
   /** The workspace's terminal registry entry, without creating one. */
   entryOf(workspacePath: string): WorkspaceTerminals | undefined;
+  /** Every workspace the registry holds terminals for, as it keys them. */
+  workspaces(): Iterable<string>;
   /** The terminal's live session. */
   sessionOf(terminalId: string): S | undefined;
   /** The harness the mailbox identifies for a session (its profile's app), or null. */
@@ -119,6 +121,24 @@ export class ConversationAgentDirectory<S extends SessionIdentity = SessionIdent
         },
       },
     };
+  }
+
+  /**
+   * The agent the agent-state store keys as (`workspacePath`, `agentId`), or null when no live
+   * terminal is that agent's: a lifecycle report names its agent this way, and the live card marks
+   * that agent's screen when its turn starts (R6.3). Compared by the store's key, as `lookup` builds it.
+   */
+  findByStateKey(workspacePath: string, agentId: string): ConversationAgentInfo | null {
+    for (const workspace of this.deps.workspaces()) {
+      if (this.deps.normalizeWorkspace(workspace) !== workspacePath) continue;
+      const entry = this.deps.entryOf(workspace);
+      if (entry === undefined) continue;
+      for (const terminalId of [...entry.architects.values(), ...entry.builders.values()]) {
+        const lookup = this.lookup(workspace, terminalId);
+        if (lookup.found && lookup.agent !== null && lookup.agent.stateKey.agentId === agentId) return lookup.agent;
+      }
+    }
+    return null;
   }
 
   /** Forget everything remembered (tests, and a terminal re-registered under the same id). */

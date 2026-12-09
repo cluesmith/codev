@@ -1,0 +1,50 @@
+{
+  "name": "permission",
+  "claudeCode": "2.1.340",
+  "model": "haiku",
+  "cols": 110,
+  "rows": 40,
+  "prompt": "Write one short paragraph about what a greeting file is for. Then use the Bash tool to run exactly: echo hello > greeting.txt. Then write one short paragraph saying what happened.",
+  "enterAt": 404,
+  "endAt": 8723,
+  "states": [
+    {
+      "t": 487,
+      "activity": "working"
+    },
+    {
+      "t": 2252,
+      "activity": "needs-input"
+    },
+    {
+      "t": 2335,
+      "activity": "working"
+    },
+    {
+      "t": 3711,
+      "activity": "idle"
+    }
+  ],
+  "blocks": [
+    {
+      "t": 603,
+      "kind": "prompt",
+      "text": "Write one short paragraph about what a greeting file is for. Then use the Bash tool to run exactly: echo hello > greeting.txt. Then write one short paragraph saying what happened."
+    },
+    {
+      "t": 2420,
+      "kind": "text",
+      "text": "A greeting file is usually a small, simple file that holds a welcome message, such as \"hello\" or a short introduction. Its purpose is typically to give a program or a person a predictable piece of text to read or display, which is useful for testing that file writing and reading work, for showing a first message in an application, or for demonstrating a basic command. Because its content is so simple, it makes a good example for checking that a tool can create and fill a file as expected."
+    },
+    {
+      "t": 2420,
+      "kind": "tool_use",
+      "name": "Bash"
+    },
+    {
+      "t": 3783,
+      "kind": "text",
+      "text": "The command ran without any output, which is expected because `echo hello > greeting.txt` sends its text straight into the file rather than to the terminal. The shell created greeting.txt in the current working directory, or replaced its contents if it already existed, and wrote the word \"hello\" followed by a newline. I did not check the file afterward, so the result is based on the command completing without error rather than on reading the file back."
+    }
+  ]
+}

@@ -335,3 +335,120 @@ Received before starting phase 4; binding for every real Claude Code run in this
    home edited by me. The records my session writes there are mine to read.
 5. Only the few turns the plan names. Tell the architect when the captures are recorded or if anything
    stops me.
+
+## 2026-12-09 ~08:10 UTC — Phase 4 (live_card) started; capture recording, before the run
+
+- Re-entered after porch's refresh at the plan-phase boundary; `porch next` gave the live_card build tasks.
+- Built first, as the plan orders: `packages/codev/scripts/lib/scratch-claude-tower.mts` (the measurements'
+  scratch Tower as a module: `/tmp/c2136-<port>`, own HOME/state/sockets/port, refuses 4100, Tower given
+  `CLAUDE_CONFIG_DIR=~/.claude`, Claude Code via a wrapper with `env -u CLAUDE_CONFIG_DIR`, `--model` on the
+  command line, `--setting-sources project,local`, `--strict-mcp-config` (no MCP servers; checked the flag
+  exists in 2.1.340), `DISABLE_AUTOUPDATER=1`; neutral repo `sample-project`, branch main, identity set in
+  the repo, no remote) and `packages/codev/scripts/claude-live-captures.mts` (`pnpm claude-live-captures`).
+- **`~/.claude/settings.json` `model` key BEFORE the run: `opus`** (architect condition 3). The script
+  reads it again after the run and fails if it changed.
+- Turns (six, all `--model haiku`, invented prompts): long prose at 110 columns; table + fenced code;
+  text, a Read, more text; a line queued at the terminal and a message through `/api/send` mid-reply (the
+  queued line asks for a one-word follow-up, so Claude Code runs one short extra turn on its own); a Bash
+  permission dialog mid-turn; long prose at 40 columns.
+- Keys only on identified screens: the empty composer (render gate's own classifier, clean), the
+  folder-trust question naming this run's scratch folder with Yes selected, and in the permission turn
+  Claude Code's "Do you want to proceed?" dialog with "1. Yes" selected. Anything else: no key, stop.
+- Each capture: the visible screen before the turn (serialized, account values replaced by same-length
+  placeholders), every frame after it with its time, the turn states from Tower's conversation stream,
+  and the recorded blocks through the stream's allowlist.
+
+## 2026-12-09 ~08:15 UTC — Phase 4 captures recorded (real Claude Code, scratch Tower 14338)
+
+- Runs: (1) Tower refused the old `siteManager` setting name: nothing started; fixed. (2) Stopped at the
+  folder-trust question, **no key sent**: 2.1.340 draws it with "❯ No, exit" selected and unnumbered
+  options, which my identification did not accept. Identification tightened (the "Accessing workspace:"
+  header, this run's exact folder path on its own row, the question, both options); then Down only while
+  "No, exit" is selected (at most two), Enter only once "Yes, I trust this folder" is selected.
+  (3) All six turns recorded. (4) `queued-and-message` re-recorded alone: in run 3 my "reply visible"
+  check saw the previous turn's reply, so the line went in before this reply began; fixed to count rows
+  under this turn's own prompt. In run 4 the line was queued 3.9 s in and the message (held first,
+  `composer-redraw`, then delivered by the mailbox's retry) landed by 5.5 s, both while the reply streamed.
+- **`~/.claude/settings.json` `model` key: `opus` before every run and `opus` after every run (unchanged).**
+  Nothing under `~/.claude` edited by me; Claude Code wrote its own session records and the folder trust
+  for `/private/tmp/c2136-14338/sample-project` in normal use. Run folders removed after each run.
+- Privacy: the scan was clean on every run. **I read both rows files in full** (run 3: 971 distinct rows;
+  run 4: 117). The one account fact on screen was the plan's name on the start screen's model row; the
+  account's e-mail and organisation are not drawn by 2.1.340. The script now reads that plan name off
+  the start screen and replaces it like the account values; I applied the same same-length replacement
+  to the two first-turn captures (long-110, queued-and-message) and checked it is gone. The serializer
+  writes spaces as cursor-forward, so a multi-word value never appeared verbatim in a prelude: the
+  replacement now accepts a space or a cursor-forward between words.
+- Claude Code 2.1.340, `haiku` (Haiku 5.5). The stream never sent a version for a brand-new session (the
+  record held no version line when first found, and no later `session` event carries one); the captures
+  take it from `claude --version`. **Carried forward (e)**: a new session's `hello`/`session` may lack the
+  version until a reconnect; the page's "not yet checked" note needs it (phase 7/8).
+
+### What the captures show about 2.1.340's screen (for the contract and the mark)
+
+- At the turn's start (the reporter's `working`, ~90 ms after Enter) the screen reads: the prompt echo
+  (`❯ ` at column 0, wrapped rows indented), an empty row, the spinner (`✢ Bunning…`), sometimes a
+  `  ⎿  Tip: …` row, an empty row, then the input box's top rule. **The row just above the top rule is
+  an empty row, and the reply's bullet is later drawn on the spinner's row, above it.** A mark on the
+  plan's literal row would sit below the reply and never find it. The spec's own words for the marked
+  row are "the turn's prompt, or the spinner below it": I mark the turn's prompt echo (the nearest row
+  above the top rule that is the composer marker at column 0). Told to the architect.
+- While text streams the spinner is hidden: below the reply is one empty row, then the input box. So
+  tokens/thinking parse only before the text starts and between blocks; the fallback then shows no
+  token count, as R6.6 allows.
+- The reply bullet is drawn alone first (`⏺`), then filled. Text arrives one whole wrapped row at a time;
+  tables arrive whole, box-drawn; code blocks are indented with no fences.
+- **A running tool's bullet blinks**: in the off frame its label row starts with two spaces, and grouped
+  tool rows ("Read 1 file (ctrl+o to expand)") stay indented with no bullet once done. By the plan's rule
+  ("continues over rows that are empty or start with two spaces") such a row would join the reply above
+  it. The reply also ends at a `  ⎿` row, and at a tool label or one of Claude Code's own labels whose
+  bullet is off (both in the contract).
+- Queued lines and a delivered message are drawn below the reply as `❯ …` at column 0, with
+  `  ⎿  Queued · ctrl+x ctrl+s to send now` under them: the reply ends at the first of them.
+
+**08:07 UTC, architect:** both findings are within the spec's intent and the builder's to decide; not ruled
+on. They go in the PR as **my own choices**, each with the capture that shows why. Asked: the blink case
+gets a test from a real capture **in both bullet states** (a rule that depends on a blinking character
+passes on one frame and fails on the next). Done in `live-captures.test.ts` (read-between and permission).
+
+## 2026-12-09 ~09:40 UTC — Phase 4 (live_card) built
+
+Built: `live/contract.ts` (2.1.340's screen facts), `extract.ts` (pure), `hold.ts`, `mark.ts`, `normalize.ts`,
+`tracker.ts` (`LiveCards`, one tracker per agent), the stream's `live`/`live-end`, Tower wiring
+(`startConversationLive` at boot, after `initTerminals`; stopped with the view), `SessionScreen`'s scrollback
+argument, `seedGeneration` and a new `redrawGeneration`, the scratch Tower module and the capture script.
+Tests: 6 real captures replayed through the tracker (SC1.10), 24 privacy variants + a synthesized alternate
+screen (SC1.11), extraction off and seeded mirrors (SC1.12), tracker, extract, hold, mark, mirror counters,
+`findByStateKey`, a stream wiring test.
+
+My own choices (architect, 08:07: "yours to decide; record them in the PR as your own, with the capture"):
+1. **The mark is on the turn's prompt echo**, not "the row just above the input box": in every capture that
+   row is empty at the turn's start and the bullet is later drawn above it (e.g. `read-between` at 494 ms:
+   prompt, empty, `· Computing…`, Tip, empty, rule). Guard: only what a turn's start draws may sit between
+   the echo and the rule, else no mark (an earlier turn's prompt is never marked).
+2. **The reply also ends at a `  ⎿` row, at a tool or own label with its bullet off (after an empty row),
+   and at the mode line.** `read-between` ("Reading 1 file…") and `permission` ("Bash(echo hello >
+   greeting.txt)") replayed frame by frame give the same reply rows with the bullet on and off
+   (architect's ask). Mutation check: dropping these rules fails exactly those two tests; the general
+   replay tests alone would not have caught it.
+3. **Unwrapping joins a row when the next word would reach or exceed the edge**, where R6.5 says "exceeds":
+   2.1.340 wraps 7 of the 248 wraps in the captures with the word fitting exactly (and also fills rows to
+   the last column); no line break the reply made came within three columns of the edge. With "exceeds",
+   the 40-column capture kept "flat. A\ncanal" inside a paragraph; the paragraph test now checks this.
+4. **A reading is used only when it shows a whole frame**: Claude Code draws every frame between
+   `CSI ?25l` and `CSI ?25h` (all frames of all captures), and the PTY hands output over in pieces of at
+   most ~1 KiB, so ~40% of chunk ends fall inside a frame. A read with the cursor hidden is retried
+   (40 ms, 3 times), never used. (No synchronized-output markers in 2.1.340's output.)
+5. **`redrawGeneration`** on the mirror (an erase of the screen or scrollback, a reset, a resize) voids the
+   mark like a seed does: an erase disposes xterm markers, which would otherwise read as "the mark left the
+   scrollback" and make every row the turn's (an old reply could become the card). The forced-redraw test
+   covers it.
+6. **`live-end recorded` reaches each stream after that stream has sent the replacing entry**, never before
+   (two streams of one agent read the tail in turn). A reply recorded before any reading found it (it
+   replaced the fallback) is remembered for the turn, so its rows never start a card later.
+7. After a swap, the fallback card returns only after 2 s with no new reply (no empty card flashed at a
+   turn's end). Readings are spaced 500 ms from the last *used* one (≤ 2 events/s strictly).
+
+Carried forward to phase 8 (the page): a `not-recorded` card that never held text (fallback only) is
+nothing to keep; the page drops it rather than freezing "Claude Code is writing". Tokens are absent while
+text streams (Claude Code hides the spinner then), so the text card's tokens are usually absent.

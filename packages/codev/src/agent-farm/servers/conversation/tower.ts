@@ -19,16 +19,19 @@ import { handleConversationEntries } from './entries-route.js';
 import { claudeHome } from './record-location.js';
 import { RecordReaderRegistry } from './record-reader.js';
 import { conversationViewSetting } from './setting.js';
+import { LiveCards, liveExtractionOn } from './live/tracker.js';
 import { ConversationStreams, type ConversationDeps, type ConversationLog } from './stream.js';
 
 let directory: ConversationAgentDirectory<PtySession> | null = null;
 let deps: ConversationDeps | null = null;
 let streams: ConversationStreams | null = null;
+let live: LiveCards | null = null;
 
 /** Tower's agent directory. */
 export function conversationAgents(): ConversationAgentDirectory<PtySession> {
   directory ??= new ConversationAgentDirectory<PtySession>({
     entryOf: workspacePath => getWorkspaceTerminals().get(workspacePath),
+    workspaces: () => getWorkspaceTerminals().keys(),
     sessionOf: terminalId => getTerminalManager().getSession(terminalId),
     harnessOf: (session, agent) => resolveProfileForSession(session, agent)?.app ?? null,
     architectSessionId: (workspacePath, name) => getArchitectByName(workspacePath, name)?.sessionId ?? null,
@@ -36,6 +39,24 @@ export function conversationAgents(): ConversationAgentDirectory<PtySession> {
     normalizeWorkspace: normalizeWorkspacePath,
   });
   return directory;
+}
+
+/**
+ * The live cards (R6), started with Tower so a turn's mark is set while no page is open yet. They do
+ * nothing while the setting is off. `CODEV_CONVERSATION_LIVE_EXTRACTION=off` in Tower's environment
+ * forces every card to the fallback (SC1.12); it is read here, once.
+ */
+export function startConversationLive(log: ConversationLog): LiveCards {
+  live ??= new LiveCards({
+    setting: conversationViewSetting,
+    store: agentStateStore,
+    agents: conversationAgents(),
+    screenOf: terminalId => getTerminalManager().getSession(terminalId)?.gateScreen ?? null,
+    counters: conversationCounters,
+    log,
+    extraction: liveExtractionOn(process.env),
+  });
+  return live;
 }
 
 function towerDeps(log: ConversationLog): ConversationDeps {
@@ -49,6 +70,7 @@ function towerDeps(log: ConversationLog): ConversationDeps {
       claudeHome: home,
       counters: conversationCounters,
       log,
+      live: startConversationLive(log),
     };
   }
   return deps;
@@ -88,10 +110,12 @@ export function harnessOfTerminal(workspacePath: string, terminalId: string): st
   return lookup.found && lookup.agent !== null ? lookup.agent.harness : null;
 }
 
-/** End every stream and stop every reader (Tower shutting down). */
+/** End every stream, stop the live cards and every reader (Tower shutting down). */
 export function stopConversationView(): void {
   streams?.stop();
+  live?.stop();
   deps?.registry.stopAll();
   streams = null;
+  live = null;
   deps = null;
 }
