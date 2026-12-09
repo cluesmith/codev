@@ -333,11 +333,11 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
   if (peerResult.ok) {
     outbox = peerResult.data!;
   } else if (!isUnknownRoute(peerResult)) {
-    fatal(peerResult.error || 'Failed to fetch the mail waiting for a peer');
+    fatal(peerResult.error || 'Failed to fetch the messages waiting for a peer');
   }
 
   renderInbox(rows, outbox);
-  if (outbox === null) logger.warn(olderTowerError('lists no mail waiting for a peer'));
+  if (outbox === null) logger.warn(olderTowerError('lists no messages waiting for a peer'));
 }
 
 /** The held rows in their groups, and the mail waiting for a peer when there is a list of it. */

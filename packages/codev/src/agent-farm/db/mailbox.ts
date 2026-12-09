@@ -187,7 +187,7 @@ function notifyLocalEnqueue(event: LocalEnqueueEvent): void {
   try {
     localEnqueueObserver(event);
   } catch (err) {
-    console.error(`[mailbox] enqueue observer failed: ${(err as Error).message}`);
+    console.error(`[inbox] enqueue observer failed: ${(err as Error).message}`);
   }
 }
 
@@ -240,7 +240,7 @@ function acceptedStateOf(
     case 'dismissed':
       return { state: 'dismissed', reason: null };
     case 'superseded':
-      throw new Error(`mailbox: remote row ${row.id} is superseded, which no remote row can be`);
+      throw new Error(`inbox: remote row ${row.id} is superseded, which no remote row can be`);
   }
 }
 
@@ -275,19 +275,19 @@ function mirrorChanged(db: Database.Database, changed: readonly ChangedRow[], no
 /** A remote sender as stored: validated, and rebuilt from its own fields only. */
 function checkRemoteSender(value: unknown): MailboxRemoteSender {
   const v = value as Partial<Record<keyof MailboxRemoteSender, unknown>> | null;
-  if (typeof v !== 'object' || v === null) throw new Error('mailbox: a remote sender must be an object');
+  if (typeof v !== 'object' || v === null) throw new Error('inbox: a remote sender must be an object');
   if (typeof v.towerId !== 'string' || v.towerId.length === 0) {
-    throw new Error('mailbox: a remote sender needs the sending Tower id');
+    throw new Error('inbox: a remote sender needs the sending Tower id');
   }
   // The slug rule the statement was verified by, and the frame's formatter checks: a stored
   // name that does not fit it is refused here too, rather than printed by `afx inbox`.
   if (typeof v.towerSlug !== 'string' || !SLUG_PATTERN.test(v.towerSlug)) {
-    throw new Error('mailbox: a remote sender needs a sending Tower slug that fits the slug rule');
+    throw new Error('inbox: a remote sender needs a sending Tower slug that fits the slug rule');
   }
   let address: MailboxRemoteSender['address'] = null;
   if (v.address !== null) {
     address = readWireSenderAddress(v.address);
-    if (address === null) throw new Error('mailbox: a remote sender address does not fit the payload rules');
+    if (address === null) throw new Error('inbox: a remote sender address does not fit the payload rules');
   }
   return { towerId: v.towerId, towerSlug: v.towerSlug, address };
 }
@@ -302,7 +302,7 @@ export function readRemoteSender(row: Pick<DbMailbox, 'remote_sender'>): Mailbox
   try {
     parsed = JSON.parse(row.remote_sender);
   } catch {
-    throw new Error('mailbox: a stored remote sender is not valid JSON');
+    throw new Error('inbox: a stored remote sender is not valid JSON');
   }
   return checkRemoteSender(parsed);
 }
@@ -376,10 +376,10 @@ export function enqueueRemote(
 ): RemoteEnqueueResult {
   const sender = checkRemoteSender(input.remote.sender);
   if (input.releaseHold && input.reason !== null) {
-    throw new Error('mailbox: mail held for release has had no gate attempt, so it has no reason');
+    throw new Error('inbox: a message held for release has had no gate attempt, so it has no reason');
   }
   if (typeof input.remote.messageId !== 'string' || input.remote.messageId.length === 0) {
-    throw new Error('mailbox: a remote row needs its message id');
+    throw new Error('inbox: a remote row needs its message id');
   }
   const ownerEmail = checkRemoteOwnerEmail(input.remote.ownerEmail);
   const row: DbMailbox = {
@@ -419,7 +419,7 @@ export function enqueueRemote(
     );
     if (!inserted) {
       const existing = getAccepted(db, sender.towerId, input.remote.messageId);
-      if (!existing) throw new Error('mailbox: an accepted-once insert conflicted with no row to answer from');
+      if (!existing) throw new Error('inbox: an accepted-once insert conflicted with no row to answer from');
       return { accepted: false, existing };
     }
     db.prepare(INSERT_SQL).run(row);

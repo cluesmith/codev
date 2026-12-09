@@ -190,12 +190,12 @@ function gateCell(gate: PorchState['gate']): string {
  */
 function renderMailboxSummary(heldCount: number, escalated: boolean): void {
   if (heldCount === 0) {
-    logger.kv('Held mail', chalk.gray('none'));
+    logger.kv('Held messages', chalk.gray('none'));
     return;
   }
-  logger.kv('Held mail', escalated ? chalk.yellow(`${heldCount} (escalated)`) : String(heldCount));
+  logger.kv('Held messages', escalated ? chalk.yellow(`${heldCount} (escalated)`) : String(heldCount));
   if (escalated) {
-    logger.info('  Mail has been held past its escalation age — a stuck composer may be starving delivery.');
+    logger.info('  Messages have been held past their escalation age — a stuck composer may be starving delivery.');
     logger.info(`  Inspect: ${chalk.cyan('afx inbox')}   ·   clear a stuck composer: ${chalk.cyan('afx interrupt <id>')}`);
   }
 }

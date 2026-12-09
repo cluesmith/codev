@@ -272,7 +272,7 @@ export async function peerList(options: PeerPortOption, deps: PeerDeps = default
 
   const notes = [listingNote(answer), relayNote(answer.relay)];
   if (answer.tunnel === 'down' && answer.listing.problem !== 'not-connected' && answer.listing.problem !== 'not-registered') {
-    notes.push("This Tower's own tunnel is down: it can send, but cannot receive; mail for it waits at its senders.");
+    notes.push("This Tower's own tunnel is down: it can send, but cannot receive; messages for it wait at their senders.");
   }
   notes.push(clockNote(answer.clockSkewSince));
   for (const note of notes) if (note !== null) deps.out.info(note);
@@ -329,7 +329,7 @@ export async function peerGrants(options: PeerGrantsOptions, deps: PeerDeps = de
       }),
   );
   if (mixed.size > 0) {
-    deps.out.line('Where grants for one Tower overlap, its mail is held for release if any of them holds it.');
+    deps.out.line('Where grants for one Tower overlap, its messages are held for release if any of them holds them.');
   }
 }
 
@@ -356,7 +356,7 @@ function recipientsText(grants: readonly PeerGrantView[]): string {
 }
 
 function modeSentence(mode: PeerGrantModeName): string {
-  return mode === 'hold' ? 'Mail is held for release.' : 'Mail is delivered directly.';
+  return mode === 'hold' ? 'Messages are held for release.' : 'Messages are delivered directly.';
 }
 
 function recipientsOf(options: PeerRecipientOptions): PeerRecipientOptions {

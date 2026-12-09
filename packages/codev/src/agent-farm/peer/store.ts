@@ -808,7 +808,7 @@ export function insertAccepted(db: Database.Database, row: AcceptedInsert, now: 
       nonEmpty(row.peerTowerId, 'peer Tower id'),
       nonEmpty(row.messageId, 'message id'),
       row.payloadSha256,
-      nonEmpty(row.mailboxId, 'mailbox id'),
+      nonEmpty(row.mailboxId, 'mailboxId'),
       state,
       reason,
       epochMs(row.sentAt, 'sentAt') + PEER_MESSAGE_LIFETIME_MS,
