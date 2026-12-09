@@ -741,3 +741,29 @@ headings of this day were estimated the same way and may run ahead too.)
   half x2) green; mutations (an eager view import; the previous pane stream lingering) each turn one red.
 - The screenshot rulings B(1)-(4) touch the list's rows; phase 7 does not change the list, so they go to
   phase 8 (the cards), as the ruling allows.
+
+## 2026-12-09 13:30 UTC — Phase 7: porch checks green; the architect's conditions on the AgentPane deviation
+
+- `porch done 2136`: build 24 s and tests 345 s, both green. (Porch pushes the branch: origin was at its
+  `build-complete` commit 2cae001fc, which holds all of phase 7's app code.)
+- The architect accepted the deviation's reason **in words (12:56 UTC)**: every architect and builder tab
+  renders through AgentPane, since a remount when the setting arrives would break R2.6. Two conditions for
+  "off means today":
+  - **(1)** a test that with the setting off, and on a non-Claude tab with it on, the terminal mounts once,
+    gets the same props and size (resize count unchanged from load), and no element of the view is in the
+    page. Built (1e695c9ca) as a jsdom test of the real App, `App.agent-pane-off.test.tsx`, and the browser
+    scenario "Off means today for the terminals". Both turned red under breakages: a remount when the
+    setting changes, and a narrowed covered terminal.
+  - **(2)** the existing terminal and dashboard Playwright suites pass unchanged with the setting off, and
+    the PR names them.
+- On (2):
+  - apps/web's terminal specs now also run, unchanged, in a Playwright project `terminal-in-agent-pane`
+    (inside AgentPane, setting off), with a guard spec; all green.
+  - The dashboard suites (packages/codev e2e) cannot run from a builder worktree: their global setup
+    activates the checkout as a workspace, and Tower refuses builder worktrees. I tried it on a throwaway
+    Tower with its own state, socket and home directories (port 14136), saw the refusal, and stopped the run;
+    nothing was left running.
+  - Dispatched `dashboard-e2e.yml` on the branch instead (run 48308960266, at 2cae001fc).
+- Found while building the size check: a terminal shown and hidden again within 150 ms is never fitted (its
+  fit is debounced 150 ms after its container's size changes). The bare Terminal behaves the same: existing
+  behaviour, not this change. The scenario waits per tab.

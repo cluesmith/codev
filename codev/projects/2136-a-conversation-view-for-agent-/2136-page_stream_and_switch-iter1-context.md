@@ -16,7 +16,8 @@ reviewed. The architect asked that this phase's reviewers cover them. In brief:
 Round 3's findings and the builder's answers are in `2136-page_drawing-iter3-rebuttals.md` in that commit.
 Is each finding fixed, and fixed for every instance?
 
-**2. Commits 6f1cda381 and the one after it (`git show 6f1cda381 HEAD`): plan phase 7, `page_stream_and_switch`.**
+**2. Commits 6f1cda381, ed8bbe155 and 1e695c9ca (`git show 6f1cda381 ed8bbe155 1e695c9ca`): plan phase 7,
+`page_stream_and_switch`.**
 The second commit adds `__tests__/conversation/api.test.ts` (each error path of the view's calls to Tower)
 and keys the view's inner part by terminal, so its menu, place and "New below" do not carry over to another
 terminal. Both came from porch's pre-review checklist.
@@ -76,8 +77,9 @@ Fixtures and scenarios (`apps/web/playwright/`):
 **Porch's checks run only packages/codev's build and unit suite, not apps/web.** The builder ran apps/web on
 6f1cda381:
 - `tsc --noEmit` clean, and the two new root-level test files are clean under a scratch tsconfig;
-- vitest: 84 files, 1409 passed, 1 skipped (Node 26 here needs `NODE_OPTIONS=--localstorage-file=…`);
-- Playwright: 30 passed (6 new);
+- vitest: 85 files, 1411 passed, 1 skipped (Node 26 here needs `NODE_OPTIONS=--localstorage-file=…`);
+- Playwright: 50 passed. That is 31 in the default project (7 new view scenarios) and 19 in
+  `terminal-in-agent-pane`;
 - two mutations each turned one scenario red: importing the view eagerly, and letting the previous pane's
   stream linger.
 
@@ -94,6 +96,30 @@ Choices the plan left open, made here (to be named in the PR):
   arrives would remount the Terminal, which reconnects and replays it (against R2.6). And under the ruling, a
   Claude Code tab carries the control while the setting is off too. A non-Claude tab gets the same Terminal
   inside one more div, with no control.
+  - **The architect accepted this reason in words (12:56 UTC), with two conditions for "off means today".**
+    Built in commit 1e695c9ca, after porch's checks passed:
+  - **Condition (1).** With the setting off, and on a non-Claude tab with it on, the terminal mounts once and
+    gets the same props and the same size (Tower's resize count unchanged from load), and no element of the
+    view is in the page. Two tests show this:
+    - `__tests__/App.agent-pane-off.test.tsx`: the real App with the Terminal mocked. Each terminal mounts
+      once, including when the harness arrives in a later state and when the setting goes on and off.
+      Its props are the bare shell tab's, with the same handler identities. The one addition is the control
+      on a Claude Code tab (R2.4). No view element or `[inert]` is in the page, and the view module never
+      loads while the setting is off.
+    - The scenario "Off means today for the terminals" in `view.scenarios.ts`. An agent terminal is sized
+      as the bare shell beside it. Each terminal keeps one connection and its resize count from load through
+      tab switches and the setting turning on, the covered Claude Code terminals included.
+    - Breakages that turned them red: a Terminal remounted when the setting changes (both tests); the
+      covered terminal narrowed (the scenario, resizes 2→3).
+  - **Condition (2).** The existing terminal and dashboard Playwright suites pass unchanged with the setting
+    off.
+    - apps/web's `ime-replace.spec.ts` and `replay-and-dropped-keys.spec.ts` now also run, unchanged, in a
+      second Playwright project, `terminal-in-agent-pane`. There the fixture draws its Terminal inside
+      AgentPane with the setting read from the stub, off. A guard spec, `terminal-in-agent-pane.spec.ts`,
+      shows that mode is in force. All pass: 12 + 6, and 12 + 6 bare as before.
+    - The dashboard suites in `packages/codev/src/agent-farm/__tests__/e2e/` cannot run from a builder
+      worktree: their setup activates the checkout itself as a workspace, and Tower refuses a builder
+      worktree. They run through `dashboard-e2e.yml` dispatched on the branch.
 - The view's options are a disclosure panel under its header, not a popup menu.
 - The control's panel takes focus when it opens, so Escape closes it instead of reaching Claude Code. Focus
   goes back where it was when the panel closes.
