@@ -1,7 +1,8 @@
 /**
  * Host paths on macOS and Linux (Spec 1658, Amendment 2, phase A2-2).
  *
- * Each method is the POSIX branch its call site used to carry, moved verbatim.
+ * Each method is the POSIX branch its call site used to carry, moved verbatim, except
+ * `canonicalFilePath`'s fallback for a path that does not exist (#2160).
  * See `host-paths.ts` for the contract. Leaf module: node builtins only.
  */
 

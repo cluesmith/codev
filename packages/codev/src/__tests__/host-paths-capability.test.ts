@@ -41,7 +41,7 @@ describe('hostPaths() follows the host seam', () => {
   });
 });
 
-describe('POSIX implementation: the pre-refactor forms, verbatim', () => {
+describe('POSIX implementation: the pre-refactor forms, verbatim except canonicalFilePath (#2160)', () => {
   const p = posixHostPaths;
 
   it('key is the path exactly as given; canonicalize falls back to resolve', () => {
