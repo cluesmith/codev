@@ -122,7 +122,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2136/codev/projects/2136-a-conversation-view-for-agent-/2136-record_reader-iter3-claude.txt
 started_at: '2026-12-09T01:54:47.182Z'
-updated_at: '2026-12-09T06:38:58.211Z'
+updated_at: '2026-12-09T06:39:55.298Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-09T03:23:48.491Z'
@@ -132,6 +132,7 @@ context_refreshes:
     acknowledged_at: '2026-12-09T05:35:54.062Z'
   - boundary: plan-phase:conversation_stream
     at: '2026-12-09T06:38:58.211Z'
+    acknowledged_at: '2026-12-09T06:39:55.297Z'
 force_advanced:
   phase: record_reader
   iteration: 3
