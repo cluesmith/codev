@@ -150,3 +150,8 @@
   test. Claude approved both rounds; its notes applied (system `content` type, the cache comment,
   405 at the root). Lesson for later phases: after a REQUEST_CHANGES, run `porch next` BEFORE
   `porch done`, or porch asks for the full checks twice (about 8 minutes of load each).
+- Phase 1 closed by porch after three review rounds (claude APPROVE each round; codex
+  REQUEST_CHANGES each round, all about the shared item count). Codex's third point (a slash command
+  and its output, a compaction's boundary and summary, each one item; "Thought" also from
+  `thinkingDurationMs`) was fixed in 51b96c195 AFTER the third review, so no reviewer has seen that
+  commit; phase 2's review will. Now at phase 2, record_reader.
