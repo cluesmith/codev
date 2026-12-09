@@ -43,3 +43,18 @@
 - Self-review catch: mail is typed into the PTY by Tower, so Claude Code records it as `origin.kind: human`;
   mail is told by Tower's frame, not origin (R5.8).
 - At `spec-approval`. Open for the owner: C1 (recommended: this project = step 1; steps 2–4 own issues).
+
+## 2026-12-08 (2026-12-09 UTC) — spec-approval approved by the owner (main-174)
+
+- Owner's four requirements added before his ruling (commit 6516b8b00): markdown required; teamwork word on
+  the state line ("Coordinating · 12 s", one per turn, stable across pages); one left-aligned column with his
+  prompts on their own background, mail a third look; and a default about what is shown.
+- At his ruling he corrected that last one: everything is present, but what is not critical is drawn closed
+  ("our messages should be collapsed"). One table in R5.14 now holds the open/closed default per item kind;
+  Default / Expand all / Collapse all per device (commit d25ea862b).
+- C1 decided: Option B. This project = step 1. Step 2 = #2141, step 3 = #2142, step 4 = #2143.
+- Architect's two additions: step 2 first measures which asks reach PermissionRequest under
+  `--dangerously-skip-permissions` (R9.0); step 1's PR carries screenshots through the prefix stand-in
+  (invented text), one live-card run on a large model, and a scratch Tower on a local port for the owner
+  (SC1.26–SC1.28).
+- Gate approved with `porch approve` on the architect's relay of his ruling. Next: the plan for step 1.
