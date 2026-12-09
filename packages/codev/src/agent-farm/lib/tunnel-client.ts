@@ -609,10 +609,36 @@ function readCappedBody(stream: http2.ServerHttp2Stream, cap: number, deadlineMs
  * cloud stops sending a body nobody reads.
  */
 function sendPeerAnswer(stream: http2.ServerHttp2Stream, answer: EncodedAnswer, requestUnread: boolean): void {
-  if (stream.destroyed || stream.closed) return;
+  if (!canRespond(stream)) return;
   stream.respond({ ':status': answer.status, ...answer.headers });
   stream.end(answer.body);
   if (requestUnread) stream.close(http2.constants.NGHTTP2_NO_ERROR);
+}
+
+/**
+ * Whether a tunnel stream can still take an answer's headers. respond() throws on a stream
+ * that is destroyed, closed (the far side reset it) or already answered, and a throw out of
+ * an event handler exits Tower (#2161).
+ */
+function canRespond(stream: http2.ServerHttp2Stream): boolean {
+  return !stream.destroyed && !stream.closed && !stream.headersSent;
+}
+
+/**
+ * Fail a tunnel stream when the local side of a proxied request fails (#2161). Nothing sent
+ * yet: the given status, as before. An answer already started: the stream is destroyed with
+ * an error, which resets it, so the far side sees a failed answer, not a truncated good one.
+ * (close(code) and destroy() without an error both end the stream cleanly first.) A stream
+ * already gone: nothing to do.
+ */
+function failTunnelStream(stream: http2.ServerHttp2Stream, status: number, body?: string): void {
+  if (stream.destroyed || stream.closed) return;
+  if (stream.headersSent) {
+    stream.destroy(new Error('the local answer failed'));
+    return;
+  }
+  stream.respond({ ':status': status });
+  stream.end(body);
 }
 
 const NO_FACTS: PeerEntryFacts = { fromTowerId: null, requestId: null, kind: null };
@@ -1272,6 +1298,12 @@ export class TunnelClient {
     const path = headers[':path'] as string;
     const protocol = headers[':protocol'] as string | undefined;
 
+    // A stream the far side resets with an error code emits 'error'; with no listener that is
+    // an uncaught exception, which exits Tower (#2161). Each path below adds its own handling
+    // (the proxy destroys its local request, the WebSocket path its socket); this one is
+    // there from the stream's first moment, whatever the path is still waiting on.
+    stream.on('error', () => {});
+
     // The peer entry point first (Spec 1967): nothing at or under its path is ever proxied.
     if (path && isUnderPeerEntryPath(path)) {
       this.answerPeerRequest(stream, headers, session).catch((err: unknown) => {
@@ -1283,7 +1315,7 @@ export class TunnelClient {
 
     // Check blocklist
     if (path && isBlockedPath(path)) {
-      if (stream.destroyed) return;
+      if (!canRespond(stream)) return;
       stream.respond({
         ':status': 403,
         'content-type': 'application/json',
@@ -1294,7 +1326,7 @@ export class TunnelClient {
 
     // Handle metadata requests from the server
     if (method === 'GET' && path === TOWER_METADATA_PATH) {
-      if (stream.destroyed) return;
+      if (!canRespond(stream)) return;
       stream.respond({
         ':status': 200,
         'content-type': 'application/json',
@@ -1446,7 +1478,7 @@ export class TunnelClient {
 
     wsReq.on('upgrade', (_res, socket, head) => {
       // Respond 200 to the H2 CONNECT
-      if (stream.destroyed) { socket.destroy(); return; }
+      if (!canRespond(stream)) { socket.destroy(); return; }
       stream.respond({ ':status': 200 });
 
       // If there's buffered data from upgrade, push it
@@ -1466,18 +1498,14 @@ export class TunnelClient {
 
     // Handle non-upgrade responses (e.g. 404 for missing terminal)
     wsReq.on('response', (res) => {
-      if (!stream.destroyed) {
-        stream.respond({ ':status': res.statusCode || 502 });
-        res.pipe(stream);
-      }
+      if (!canRespond(stream)) { res.resume(); return; }
+      stream.respond({ ':status': res.statusCode || 502 });
+      res.pipe(stream);
+      res.on('error', () => failTunnelStream(stream, 502));
     });
 
-    wsReq.on('error', () => {
-      if (!stream.destroyed) {
-        stream.respond({ ':status': 502 });
-        stream.end();
-      }
-    });
+    // Also fires after a relayed 'response' when the local socket then fails.
+    wsReq.on('error', () => failTunnelStream(stream, 502));
 
     wsReq.end();
   }
@@ -1518,21 +1546,19 @@ export class TunnelClient {
           }
         }
 
-        if (stream.destroyed) { proxyRes.resume(); return; }
+        if (!canRespond(stream)) { proxyRes.resume(); return; }
         stream.respond(responseHeaders);
         proxyRes.pipe(stream);
 
-        proxyRes.on('error', () => {
-          if (!stream.destroyed) stream.destroy();
-        });
+        // The local answer broke off: the far side must see a failed answer.
+        proxyRes.on('error', () => failTunnelStream(stream, 502));
       }
     );
 
+    // Also fires after the answer has started, when the local socket then fails (a route
+    // that answers and then resets, #2161): respond() again would throw and exit Tower.
     proxyReq.on('error', () => {
-      if (!stream.destroyed) {
-        stream.respond({ ':status': 502 });
-        stream.end(JSON.stringify({ error: 'Bad Gateway: local server unavailable' }));
-      }
+      failTunnelStream(stream, 502, JSON.stringify({ error: 'Bad Gateway: local server unavailable' }));
     });
 
     // Pipe request body
