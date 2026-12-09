@@ -263,7 +263,7 @@ codev-cloud    /Users/ana/dev/codev-cloud
   Workspaces that are not running (no open terminal) come last, marked `not running`, with no
   agents listed; an address that names one is refused as not running.
 - A line that is only an address and `live` or `no live terminal` is ready to paste into
-  `afx send`. Mail to an agent with no live terminal is held (`no-live-pty`) until it has one.
+  `afx send`. A message to an agent with no live terminal is held (`no-live-pty`) until it has one.
 - An agent the caller may not address is still listed, with `reach through <address>` beside
   it. For a builder, an architect in another workspace shows that workspace's front door.
 - A workspace with no usable address name is shown as `(no address name)`, with the reason and
@@ -363,8 +363,8 @@ builder worktrees, and a summary of the files git ignores, which are not counted
 everything that blocks it. With `--yes`, every check runs again (an earlier dry run is never
 trusted), the tree is deleted, and then Tower removes its records: the registry entry (the
 workspace is no longer listed), architect and builder records, terminal-session rows, file tabs, cron
-state and peer grants. Mail still held for its agents is dismissed (kept as history, never
-delivered). Mail its agents sent that has not left yet is cancelled the same way, since no
+state and peer grants. Messages still held for its agents are dismissed (kept as history, never
+delivered). Messages its agents sent that have not left yet are cancelled the same way, since no
 sender is left to answer: messages waiting for another Tower, and delayed sends not yet due.
 The dry run counts it. A message whose relay to another Tower is under way at that moment is
 left to its answer and named; `afx inbox dismiss <id>` ends it if it stays held. Tower checks
@@ -513,8 +513,8 @@ builder. Each builder row shows what the builder is doing now:
 - **Gate** - the human gate it is waiting at, and for how long
 - **Last active** - how long since its terminal last printed anything;
   `stopped` when it has no live session, `unknown` when Tower is not running
-- **Held** - held-mail count, shown when the workspace has held mail
-- **Remote messaging** - the switch, how many of your other Towers are online (from the last peer list; no call to Codev Cloud), and this workspace's mail held for release and waiting for a peer (Spec 1967)
+- **Held** - held-message count, shown when the workspace has held messages
+- **Remote messaging** - the switch, how many of your other Towers are online (from the last peer list; no call to Codev Cloud), and this workspace's messages held for release and waiting for a peer (Spec 1967)
 - **Holds** - every held worktree under `.builders/`, with or without a builder row (see `afx hold`). Printed only when one is held; the owner filters never hide it
 
 **Example output (Tower running):**
@@ -540,7 +540,7 @@ Agent Farm Status
     builder-air-43        main            protocol  complete      —                     stopped
     builder-bugfix-44     main            bugfix    implement     —                     just now
 
-  Held mail: none
+  Held messages: none
   Remote messaging: off · peers not listed yet · 0 held for release · 0 waiting for a peer
 ```
 
@@ -828,7 +828,7 @@ afx cleanup -p <id> | -i <issue> | -t <task> [options]
 3. **Nothing uses the worktree.** No process runs from it (its working directory is the worktree or inside it) or names its path on the command line; an `afx dev` server is named as one. The builder's own session and orphaned shellpers in the worktree do not count: cleanup stops those itself. No `cleanup.integrationPaths` entry resolves into it. If the process table cannot be read within 15 seconds, the part fails and the worktree is kept. On Windows the working directory is known only for Codev's own terminals; the command line is checked for every process.
 4. **No hold is set.** A hold from `afx hold`, or any other git worktree lock, keeps it.
 
-When any part fails, cleanup prints every reason and exits 1. The session, registry row, worktree, branches, porch state and mailbox are left exactly as they were:
+When any part fails, cleanup prints every reason and exits 1. The session, registry row, worktree, branches, porch state and held messages are left exactly as they were:
 
 ```
 Kept .builders/air-2071 (builder-air-2071). Nothing was changed.
@@ -854,7 +854,7 @@ Removed .builders/air-2071: worktree removed, local branch deleted, remote branc
 
 **Resuming.** When the worktree is already gone (removed earlier, or by hand), cleanup prunes, judges any remaining local branch by its tip (part 1, waived by `--force`, and "every commit on the remote"), deletes it if that holds, and then removes the row. A lock git still lists for a missing directory is still a hold.
 
-**`--keep-worktree`** evaluates nothing: it stops the session, dismisses held mail, removes the registry row and cleans porch artifacts. The worktree becomes left-behind and stays reachable with `-p`. Its main use is a held worktree whose builder is finished. `--force` has no effect with it. A `shell` builder (no worktree) is stopped and its row removed, as before.
+**`--keep-worktree`** evaluates nothing: it stops the session, dismisses held messages, removes the registry row and cleans porch artifacts. The worktree becomes left-behind and stays reachable with `-p`. Its main use is a held worktree whose builder is finished. `--force` has no effect with it. A `shell` builder (no worktree) is stopped and its row removed, as before.
 
 **Exit codes**, as `codev check` uses them:
 - `0` - done: removed and verified, a shell builder, `--keep-worktree`, or a finished resume
@@ -992,7 +992,7 @@ free to exit in the meantime. That is the point: a session can schedule a messag
 - **Bounds:** a whole number of seconds, 1–3600. Rejected at the CLI *and* server
   boundaries, because a bad value silently changes *when* (or whether) the message arrives
   rather than failing loudly.
-- **Persisted and durable (Spec 1313).** The message is written to Tower's durable mailbox at
+- **Persisted and durable (Spec 1313).** The message is written to Tower's durable inbox at
   request time with a due time (`not_before`), so a pending delayed send now **survives a Tower
   restart** — the render gate still guarantees it only ever lands on a clean, verified-empty
   prompt when it comes due. This reverses Spec 1307's original drop-on-restart behaviour (the
@@ -1000,12 +1000,12 @@ free to exit in the meantime. That is the point: a session can schedule a messag
   and cancellable — via `afx inbox` (its row shows a due-time countdown).
 - **Ordering:** a delayed message never overtakes one already queued for that session — its
   durable row is created at request time, so it sorts after anything already waiting, and the
-  mailbox delivers the oldest *eligible* row first. A pre-due delayed message does **not** block
+  inbox delivers the oldest *eligible* row first. A pre-due delayed message does **not** block
   a later message that is already due (delivery is by eligibility, then oldest-first), and
   concurrent deliveries to one agent do not interleave. Request order across *differing* delays
   is **not** preserved — `--delay 30` followed by `--delay 5` delivers the 5-second one first,
   because that is what `--delay` means.
-- **Reporting:** the CLI says "scheduled", not "sent", and returns the mailbox id of the
+- **Reporting:** the CLI says "scheduled", not "sent", and returns the message id of the
   persisted row. A message Tower is holding for later has not been delivered yet, and saying
   otherwise costs someone a debugging session.
 - **Not combinable with the API's `escape` option** — an ESC bypasses buffering precisely
@@ -1027,12 +1027,12 @@ Sends text to a builder's terminal. Useful for:
 - Sending instructions or context
 - Communicating across workspaces (e.g., notifying another project's architect)
 
-**Outcome (Spec 1313 — mailbox-first delivery):**
+**Outcome (Spec 1313 — inbox-first delivery):**
 
 `afx send` reports the real first outcome instead of an unconditional "delivered":
 
 - **delivered** — the message was written to the recipient's prompt after a clean render-gate pass (an empty, render-verified prompt).
-- **held** — the prompt was not clear, so the message is persisted in Tower's durable mailbox and **delivers automatically** the moment the recipient's prompt is clean (after a submit, on output quiescence, or a poll backstop). The response carries a **why-held reason** and a mailbox id:
+- **held** — the prompt was not clear, so the message is persisted in Tower's durable inbox and **delivers automatically** the moment the recipient's prompt is clean (after a submit, on output quiescence, or a poll backstop). The response carries a **why-held reason** and a message id:
   - `busy` — the prompt is occupied. `afx inbox` qualifies it with the gate's own detail:
     `busy:user-text` (a draft, menu, dialog, or wrapper screen), `busy:recent-input` (the
     terminal received input within the last fraction of a second — a keystroke, a click, or an
@@ -1045,18 +1045,18 @@ Sends text to a builder's terminal. Useful for:
   - `no-profile` — the target app has no render-gate classifier profile (only `claude`, `codex`, and `agy` are modeled),
     or Tower cannot tell which app it is: an agent started through a wrapper script is identified by the
     harness its config names (`shell.architectHarness`, `shell.builderHarness`, `shell.machineManagerHarness`).
-    Mail already held this way delivers once the setting is added, with no restart; `codev doctor`
+    Messages already held this way deliver once the setting is added, with no restart; `codev doctor`
     reports a configured command it cannot identify;
   - `no-live-pty` — the recipient agent has no live terminal right now (it delivers when the agent respawns — rows address agents, not PTYs).
 
-**A recipient that is simply TALKING does not hold mail** (Issue #1664). claude and codex accept
+**A recipient that is simply TALKING does not hold messages** (Issue #1664). claude and codex accept
 input during a turn and queue it for the next one, so a message written onto their empty composer
 mid-turn is safe and lands as one message when the turn ends — the gate waits only on the
-*composer*, never on the spinner or the streaming transcript above it. Before that, mail queued
+*composer*, never on the spinner or the streaming transcript above it. Before that, messages queued
 behind whole turns: measured over 24 h, 227 deliveries waited more than 2 s, averaging 54 s and
 peaking at 561 s.
 
-A held message is **never force-injected** onto a busy line: a message body is only ever written to a verified-empty prompt, so it cannot fuse with a draft the gate can see, and held rows survive Tower restart/shutdown (no shutdown force-flush). Two signals make a draft visible (Issue #1473) — the composer classifier reads it off the rendered screen, and every write that reaches the PTY **through Tower** (browser and VS Code keystrokes, the terminal input API, an ungated `--interrupt`/`--escape`) is observed there — whatever survives the terminal-reply filter bumps an input counter the gate folds into its change token, so even a keystroke the app has not echoed yet holds the message, while a chunk that is nothing but a DA/DSR/CPR answer moves nothing. **`afx attach` is the one exception:** it pipes your keystrokes straight to the shellper socket, never through Tower's `PtySession.write()`, so they move no counter — a draft typed under `afx attach` is seen only once the app has echoed it and the classifier can read it off the screen. See held mail with `afx inbox`, read one (including its body) with `afx inbox show <id>`, and clear one with `afx inbox dismiss <id>`. `--interrupt` is the explicit, deliberate bypass: it interrupts the agent and writes without holding (unchanged semantics).
+A held message is **never force-injected** onto a busy line: a message body is only ever written to a verified-empty prompt, so it cannot fuse with a draft the gate can see, and held rows survive Tower restart/shutdown (no shutdown force-flush). Two signals make a draft visible (Issue #1473) — the composer classifier reads it off the rendered screen, and every write that reaches the PTY **through Tower** (browser and VS Code keystrokes, the terminal input API, an ungated `--interrupt`/`--escape`) is observed there — whatever survives the terminal-reply filter bumps an input counter the gate folds into its change token, so even a keystroke the app has not echoed yet holds the message, while a chunk that is nothing but a DA/DSR/CPR answer moves nothing. **`afx attach` is the one exception:** it pipes your keystrokes straight to the shellper socket, never through Tower's `PtySession.write()`, so they move no counter — a draft typed under `afx attach` is seen only once the app has echoed it and the classifier can read it off the screen. See held messages with `afx inbox`, read one (including its body) with `afx inbox show <id>`, and clear one with `afx inbox dismiss <id>`. `--interrupt` is the explicit, deliberate bypass: it interrupts the agent and writes without holding (unchanged semantics).
 
 **How a body is typed (Issue #1567):** a frame under 4 lines and at most 256 bytes is one write plus
 Enter, as always. Anything longer is written as **one explicit bracketed paste** (`ESC[200~ … ESC[201~`,
@@ -1074,7 +1074,7 @@ The sending Tower makes one relay call at a time for each peer, so its messages 
 arrive in the order they were sent. The reply is one of:
 
 - **delivered** — as above, on the other Tower.
-- **held on `<tower>`** — accepted there and held, as above (`busy`, `no-profile`, `no-live-pty`), or `held-for-release` when its grant there holds mail for a human. `no-live-pty` covers a recipient whose workspace is not running there, as after a reboot: a `<tower> says:` line says so, and the message is delivered when that agent is running again.
+- **held on `<tower>`** — accepted there and held, as above (`busy`, `no-profile`, `no-live-pty`), or `held-for-release` when its grant there holds messages for a human. `no-live-pty` covers a recipient whose workspace is not running there, as after a reboot: a `<tower> says:` line says so, and the message is delivered when that agent is running again.
 - **held on this Tower** — that Tower is offline (`tower-offline`), Codev Cloud is unreachable, or the cloud is limiting calls. The message waits here, is sent once it can be, in order, and is accepted there exactly once, within 30 days of sending; after that it is shown as expired. `afx inbox` lists it under Waiting for a peer, and `afx inbox dismiss <id>` stops it. It is never typed into a terminal here and never escalates. Do not resend it. If that Tower then refuses it, or it expires, the agent that sent it gets a message saying so, from `af-mailbox`: which message, why, and that it was not delivered (its workspace's front door does, if that agent is gone).
 - **refused** — with the reason, exiting 1, and nothing is left on the other Tower: remote messaging off on this Tower (nothing leaves the machine) or off there, no grant there (naming the command to run there), no such agent on record there, a Tower not on your account, a shell, a body over 48 KB, 50 messages already waiting here for that Tower, a Tower that does not speak the protocol, or a cloud with no relay.
 
@@ -1091,7 +1091,7 @@ body before it stores it.
 | 3 | held |
 | 4 | delivered but unverified — the header was not seen on the terminal, input raced the write, or the write was not serialized. Recorded as delivered and never re-sent. |
 
-With `--all`, the exit is the worst outcome across recipients (failed, then unverified, then held), and 1 when there are no builders to reach. **Without the flag a held message exits 0**, exactly as before: callers chain `afx send … && …`, and a held message is persisted and will deliver — read as a failure, it gets sent again and arrives twice. For the same reason `--retry` never resends after `held`, a refusal, or a timeout on a request that was sent: the mailbox may already hold it.
+With `--all`, the exit is the worst outcome across recipients (failed, then unverified, then held), and 1 when there are no builders to reach. **Without the flag a held message exits 0**, exactly as before: callers chain `afx send … && …`, and a held message is persisted and will deliver — read as a failure, it gets sent again and arrives twice. For the same reason `--retry` never resends after `held`, a refusal, or a timeout on a request that was sent: the inbox may already hold it.
 
 **Examples:**
 
@@ -1171,7 +1171,7 @@ are worth what that Tower is worth.
 
 ### afx inbox
 
-List, inspect, and dismiss **held** (undelivered) messages — the human-facing visibility surface for Spec 1313's mailbox. `afx send` persists a message it can't deliver immediately as a held row that delivers automatically once the recipient's prompt is clear; `afx inbox` lets a human see what is still waiting, read a specific message body, and clear rows — without reading Tower logs.
+List, inspect, and dismiss **held** (undelivered) messages — the human-facing visibility surface for Spec 1313's inbox. `afx send` persists a message it can't deliver immediately as a held row that delivers automatically once the recipient's prompt is clear; `afx inbox` lets a human see what is still waiting, read a specific message body, and clear rows — without reading Tower logs.
 
 ```bash
 afx inbox [options]
@@ -1184,16 +1184,16 @@ afx inbox dismiss <id> [options]
 
 | Column | Meaning |
 |---|---|
-| `ID` | Mailbox row id (pass to `show` / `dismiss`) |
+| `ID` | Message id (pass to `show` / `dismiss`) |
 | `AGE` | How long the message has been held (`5s`, `3m`, `2h`, `1d`) |
 | `REASON` | Why-held: `busy`, `no-profile`, or `no-live-pty`; a trailing `!` marks a row past the escalation age |
 | `FROM → TO` | Sender → recipient agent. An architect sender carries its name (`architect:main`); the column is sized to its content, so long ids are never truncated |
 | `WORKSPACE` | Owning workspace |
 
 The list has three groups, each with its count (Spec 1967): **Waiting for a local agent**, the
-table above; **Held for release**, mail from another Tower that a grant holds for a human (`ID`,
+table above; **Held for release**, messages from another Tower that a grant holds for a human (`ID`,
 `AGE`, `FROM → TO`, the sender by full address and its owner), with the two commands that end the
-hold; and **Waiting for a peer**, mail this workspace sent to another Tower that waits on this
+hold; and **Waiting for a peer**, messages this workspace sent to another Tower that wait on this
 Tower (`ID`, `AGE`, `REASON`, `FROM → TO`, `NEXT TRY`), with why none leaves when the queue is
 paused.
 
@@ -1201,7 +1201,7 @@ paused.
 - `-w, --workspace <path>` - Workspace to list (default: current workspace — `afx inbox` is workspace-scoped, not Tower-wide)
 - `-p, --port <port>` - Tower port (default: `CODEV_TOWER_PORT`, else 4100)
 
-**`afx inbox show <id>`** — display a single message by id, **including its body**. This is the one CLI surface that surfaces a body: the redaction rule keeps bodies out of logs, diagnostics, and telemetry — not out of this local operator view, which travels over the same local Tower connection the message already uses. `show` works on a row of **any** status (held / delivered / superseded / dismissed), so a resolved row stays inspectable by id for audit until it is pruned. Prints the metadata (status, why-held reason, from → to, workspace, timestamps) followed by the raw body. For mail from another Tower it also names the sender's full address (`afx://<tower>/…`) and its owner, and for mail held for release the command that releases it; for mail waiting for a peer, its attempts, when it expires, and why it is paused or when it is tried next; and for mail a peer accepted and held, why it held it.
+**`afx inbox show <id>`** — display a single message by id, **including its body**. This is the one CLI surface that surfaces a body: the redaction rule keeps bodies out of logs, diagnostics, and telemetry — not out of this local operator view, which travels over the same local Tower connection the message already uses. `show` works on a row of **any** status (held / delivered / superseded / dismissed), so a resolved row stays inspectable by id for audit until it is pruned. Prints the metadata (status, why-held reason, from → to, workspace, timestamps) followed by the raw body. For a message from another Tower it also names the sender's full address (`afx://<tower>/…`) and its owner, and for a message held for release the command that releases it; for a message waiting for a peer, its attempts, when it expires, and why it is paused or when it is tried next; and for a message a peer accepted and held, why it held it.
 
 **Options:**
 - `-p, --port <port>` - Tower port (default: `CODEV_TOWER_PORT`, else 4100)
@@ -1211,7 +1211,7 @@ paused.
 **Options:**
 - `-p, --port <port>` - Tower port (default: `CODEV_TOWER_PORT`, else 4100)
 
-**`afx inbox dismiss <id>`** — mark a held message dismissed. A soft, auditable transition (the row is marked `dismissed`, not deleted) that **never delivers** the message. Any workspace operator may dismiss any held row (same local-human trust level as `afx send`). It also dismisses mail held for release, and mail waiting for a peer, which is then never sent.
+**`afx inbox dismiss <id>`** — mark a held message dismissed. A soft, auditable transition (the row is marked `dismissed`, not deleted) that **never delivers** the message. Any workspace operator may dismiss any held row (same local-human trust level as `afx send`). It also dismisses messages held for release, and messages waiting for a peer, which are then never sent.
 
 **Options:**
 - `-p, --port <port>` - Tower port (default: `CODEV_TOWER_PORT`, else 4100)
@@ -1267,12 +1267,12 @@ and `afx peer revoke` only narrow access and need nothing.
 | Command | What it does |
 |---|---|
 | `afx peer list` | The switch, then each of your other Towers: online or not (a hint, not a promise), and what it may message here. It works while the switch is off, so you can see what turning it on involves. A mark on a peer says it is not verifying this Tower's messages, that a clock is out of range, or that Codev Cloud fails its messages; a note says why a list is not a fresh one. |
-| `afx peer show <tower>` | Asks that Tower what runs there that this Tower may message, answered from its grants: one address a line, ready to paste into `afx send`, marked `live` or `not live`. Only workspaces running there are listed. An agent of a running workspace with no live terminal is `not live`. Mail for an agent that is `not live`, or for one on record in a stopped workspace, is held there until it runs. An offline Tower, or one with its switch off, is refused; a query is never held. |
+| `afx peer show <tower>` | Asks that Tower what runs there that this Tower may message, answered from its grants: one address a line, ready to paste into `afx send`, marked `live` or `not live`. Only workspaces running there are listed. An agent of a running workspace with no live terminal is `not live`. A message for an agent that is `not live`, or for one on record in a stopped workspace, is held there until it runs. An offline Tower, or one with its switch off, is refused; a query is never held. |
 | `afx peer on` | Turns remote messaging on, and tells Codev Cloud. |
-| `afx peer off` | Turns it off: this Tower sends nothing to other Towers and accepts nothing. Mail from other Towers held here moves to held for release; mail waiting here for a peer stays, and is not sent while the switch is off. |
+| `afx peer off` | Turns it off: this Tower sends nothing to other Towers and accepts nothing. Messages from other Towers held here move to held for release; messages waiting here for a peer stay, and are not sent while the switch is off. |
 | `afx peer grants [tower]` | This Tower's grants, or one Tower's. |
-| `afx peer grant <tower> ...` | Lets that Tower message recipients here: addresses such as `codev:architect:local` (one architect) or `codev:architect` (the workspace's front door, whichever architect that is when mail arrives), `--workspace <name>` (every architect of that workspace), or `--all` (every architect and builder on this Tower). A shell is never a recipient. `--deliver`, the default, delivers through the render gate as a local message is; `--hold` holds each message for `afx inbox release`. Where grants of both modes cover one recipient, hold wins. |
-| `afx peer revoke <tower> ...` | Removes the grants named, or every grant for that Tower when none are. Further mail is refused at once, and mail from it accepted but not yet delivered moves to held for release. A message a human has already released stays released. |
+| `afx peer grant <tower> ...` | Lets that Tower message recipients here: addresses such as `codev:architect:local` (one architect) or `codev:architect` (the workspace's front door, whichever architect that is when a message arrives), `--workspace <name>` (every architect of that workspace), or `--all` (every architect and builder on this Tower). A shell is never a recipient. `--deliver`, the default, delivers through the render gate as a local message is; `--hold` holds each message for `afx inbox release`. Where grants of both modes cover one recipient, hold wins. |
+| `afx peer revoke <tower> ...` | Removes the grants named, or every grant for that Tower when none are. Further messages are refused at once, and messages from it accepted but not yet delivered move to held for release. A message a human has already released stays released. |
 | `afx peer log` | The record of every cross-Tower attempt, in and out, with its outcome; never a body, a statement or a secret. `--peer <tower>` for one Tower; `-n` rows, newest first (default 50). |
 | `afx peer limits` | The limits this Tower enforces (set in `~/.codev/config.json`, see **Remote messaging limits**) and Codev Cloud's, as its peer list last reported them. |
 
@@ -1300,7 +1300,7 @@ last line.
 what each may message here, and the marks and notes `afx peer list` prints. It has no control;
 through Codev Cloud it says that turning remote messaging on and granting a peer are done at the
 Tower's own machine. The section appears once the Tower is connected to Codev Cloud or the switch
-is on. The held-mail indicator shows each count that is not zero: held, held for release (which
+is on. The held-messages indicator shows each count that is not zero: held, held for release (which
 puts it in its attention state) and waiting for a peer.
 
 ---
@@ -1918,9 +1918,9 @@ regular-file snapshot rather than a write-through symlink, so builder edits
 cannot change the main workspace's personal config. Running `afx setup` again
 refreshes the snapshot from the main workspace.
 
-### Mailbox retention and escalation
+### Inbox retention and escalation
 
-`afx send`'s mailbox (Spec 1313) has two Tower-global knobs under a `mailbox` key:
+`afx send`'s inbox (Spec 1313) has two Tower-global knobs under a `mailbox` key:
 
 ```json
 {
@@ -1931,7 +1931,7 @@ refreshes the snapshot from the main workspace.
 }
 ```
 
-- `mailbox.retentionDays` (default `30`) — how long a **terminal** mailbox row (delivered, superseded, or dismissed) is retained before Tower prunes it. **Held** rows are never pruned — they persist until they deliver, are superseded, or are dismissed via `afx inbox`.
+- `mailbox.retentionDays` (default `30`) — how long a **terminal** inbox row (delivered, superseded, or dismissed) is retained before Tower prunes it. **Held** rows are never pruned — they persist until they deliver, are superseded, or are dismissed via `afx inbox`.
 - `mailbox.escalationSeconds` (default `60`) — how long a row may stay **held** before it crosses the escalation age. At that point the drainer marks the row `escalated`, emits the escalation broadcast, and moves the dashboard / VSCode held-count indicator into its attention state. This is **visibility only** — crossing the escalation age never triggers delivery (there is no force path; a held message still delivers only onto a verified-empty prompt).
 
 Both are Tower-global (they apply to the whole Tower, not per-project) and optional — omit them to use the defaults above.
@@ -1987,7 +1987,7 @@ The file is `codev/state/pending-decisions.md` unless `dashboard.decisionsFile` 
 
 The tab appears once the file exists (within about 5 seconds of a change to the setting), and then stays for the page session: if the file is deleted while the tab is open, the tab says so and keeps any unsent draft. A reload of a workspace without the file shows no tab. A submit is refused, with a message on the card and the draft kept, when the item has changed or been ruled since the tab showed it. Tower applies one write to a file at a time and replaces the file atomically (a temporary file renamed over it).
 
-After each ruling is written, Tower tells the workspace's hub architect, the one named `main`, in one mailbox message delivered like an `afx send architect`: `RULED <id>: <word>`, or `QUESTION <id>:` for a comment-only submit, with the comment on the lines after it, under a `[USER via Decisions tab]` header. Like any message it waits for a clear prompt, and it waits for `main` to come back if `main` is not running. A workspace with no architect named `main` gets no notice: Tower logs a warning naming the workspace and does not pick another architect. A failed send is logged and leaves the ruling as written: the file is still the source of truth, and a ruling typed into the file by hand reaches the hub only when it scans the file.
+After each ruling is written, Tower tells the workspace's hub architect, the one named `main`, in one message delivered like an `afx send architect`: `RULED <id>: <word>`, or `QUESTION <id>:` for a comment-only submit, with the comment on the lines after it, under a `[USER via Decisions tab]` header. Like any message it waits for a clear prompt, and it waits for `main` to come back if `main` is not running. A workspace with no architect named `main` gets no notice: Tower logs a warning naming the workspace and does not pick another architect. A failed send is logged and leaves the ruling as written: the file is still the source of truth, and a ruling typed into the file by hand reaches the hub only when it scans the file.
 
 ### Language-Agnostic Porch Checks
 
