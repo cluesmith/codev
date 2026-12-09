@@ -462,21 +462,61 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) => runManager((manager) => manager.managerAttach({ port: managerPort(options) })));
 
-  // Machine status (Spec 2041) — how the machine stands, for the Machine Manager and the person
-  program
-    .command('machine')
-    .description('Show how this machine stands: load, memory, disk, workspaces, harnesses and the Machine Manager')
-    .option('--json', 'Output the machine status as JSON')
-    .option('-p, --port <port>', TOWER_PORT_HELP)
-    .action(async (options: { json?: boolean; port?: string }) => {
-      const { machineStatus } = await import('./commands/machine.js');
-      try {
-        await machineStatus({ json: options.json, port: portOption(options.port) });
-      } catch (error) {
-        logger.error(error instanceof Error ? error.message : String(error));
-        process.exit(1);
-      }
-    });
+  // Machine status (Spec 2041) — how the machine stands, for the Machine Manager and the person —
+  // and the reads of this Tower or another of mine (Spec 2125 section 7).
+  type MachineCliOptions = { tower?: string; workspace?: string; json?: boolean; port?: string };
+  const withMachineOptions = (command: Command, json: string): Command =>
+    command
+      .option('--tower <tower>', 'Read another of your Towers, by its name, through Codev Cloud (it needs a grant there to read)')
+      .option('--workspace <name>', 'Only the workspace with this name, on the Tower read')
+      .option('--json', json)
+      .option('-p, --port <port>', TOWER_PORT_HELP);
+  /** Run one `afx machine` command: its exit code is the command's, and a failure is printed and exits non-zero. */
+  const runMachine = async (run: (machine: typeof import('./commands/machine.js')) => Promise<number>): Promise<void> => {
+    const machine = await import('./commands/machine.js');
+    let code: number;
+    try {
+      code = await run(machine);
+    } catch (error) {
+      logger.error(error instanceof Error ? error.message : String(error));
+      process.exit(1);
+    }
+    // exitCode, not exit(): what was printed is flushed first.
+    if (code !== 0) process.exitCode = code;
+  };
+  /**
+   * The options as given: the parent `machine` parses the options it declares wherever they stand,
+   * so a subcommand reads them merged with its own.
+   */
+  const machineReadOptions = (options: MachineCliOptions) => ({
+    ...(options.tower === undefined ? {} : { tower: options.tower }),
+    ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
+    json: options.json,
+    port: portOption(options.port),
+  });
+  const machineCmd = withMachineOptions(
+    program
+      .command('machine')
+      .description(
+        'Show how this machine stands: load, memory, disk, workspaces, harnesses and the Machine Manager; ' +
+          'with --tower, another of your Towers (the fields a read carries)',
+      )
+      // `afx machine agent` (a typo) is refused rather than read as `afx machine`.
+      .allowExcessArguments(false),
+    'Output the machine status as JSON (with --tower or --workspace, the machine read)',
+  ).action((options: MachineCliOptions) => runMachine((machine) => machine.machineStatus(machineReadOptions(options))));
+  withMachineOptions(
+    machineCmd.command('agents').description("Each workspace's architects and builders, and the builders waiting at a gate first"),
+    'Output the agents read as JSON',
+  ).action((_options: MachineCliOptions, command: Command) =>
+    runMachine((machine) => machine.machineAgents(machineReadOptions(command.optsWithGlobals<MachineCliOptions>()))),
+  );
+  withMachineOptions(
+    machineCmd.command('decisions').description("What waits on you: each workspace's open decisions, their questions and your word"),
+    'Output the decisions read as JSON',
+  ).action((_options: MachineCliOptions, command: Command) =>
+    runMachine((machine) => machine.machineDecisions(machineReadOptions(command.optsWithGlobals<MachineCliOptions>()))),
+  );
 
   // Dev command — start/stop a builder's dev server (#689)
   program

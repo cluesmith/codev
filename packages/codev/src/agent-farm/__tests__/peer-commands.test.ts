@@ -176,6 +176,9 @@ beforeEach(async () => {
       show: async () => {
         throw new Error('peer-discovery.test.ts drives afx peer show');
       },
+      read: async () => {
+        throw new Error('machine-commands.test.ts drives afx machine --tower');
+      },
     }),
     log: (level, message) => logged.push(`${level} ${message}`),
   };

@@ -684,7 +684,7 @@ function encodedAsCall(encoded: { status: number; headers: Record<string, string
 }
 
 const message = { kind: 'message' as const, relayStated: true };
-const query = { kind: 'query' as const, relayStated: true };
+const query = { kind: 'query' as const, expect: 'addresses' as const, relayStated: true };
 
 describe("answers as R writes them", () => {
   it('encodes an answer with v, the outcome header and the JSON media type', () => {
@@ -864,12 +864,13 @@ describe("a read's answers as R writes them, and busy as a refusal (Spec 2125)",
       retryAfterSec: 10,
       detail: 'too slow',
     });
-    expect(classifyRelayAnswer(encodedAsCall(encoded), query)).toEqual({
+    expect(classifyRelayAnswer(encodedAsCall(encoded), { ...query, expect: 'agents' })).toEqual({
       decidedBy: 'receiver',
       status: 200,
       outcome: 'refused',
       reason: 'busy',
       answer: { v: 1, outcome: 'refused', reason: 'busy', retryAfterSec: 10, detail: 'too slow' },
+      size: encoded.body.length,
     });
     // A message is never refused busy: S cannot take that as final, so it is a fault of the Tower.
     expect(classifyRelayAnswer(encodedAsCall(encoded), message)).toMatchObject({ decidedBy: 'none', reason: 'tower-error' });
@@ -917,7 +918,7 @@ describe('answers as S reads them: who decided, and what', () => {
 
   for (const relayStated of [false, true]) {
     for (const kind of ['message', 'query'] as const) {
-      const context = { kind, relayStated };
+      const context = kind === 'query' ? { kind, expect: 'addresses' as const, relayStated } : { kind, relayStated };
       const when = `${kind}, relay ${relayStated ? 'stated' : 'never stated'}`;
 
       it(`${when}: each of C's statuses with the body is C's decision, as section 6's table says`, () => {
@@ -986,6 +987,7 @@ describe('answers as S reads them: who decided, and what', () => {
             outcome: 'unavailable',
             reason: 'tower-error',
             answer: null,
+            size: (call as { body: Uint8Array }).body.length,
           });
         }
       });
@@ -1017,13 +1019,15 @@ describe('answers as S reads them: who decided, and what', () => {
     ];
     for (const relayStated of [false, true]) {
       for (const body of answers) {
-        const result = classifyRelayAnswer(answered(200, body), { kind: 'message', relayStated });
+        const call = answered(200, body);
+        const result = classifyRelayAnswer(call, { kind: 'message', relayStated });
         expect(result, JSON.stringify(body)).toEqual({
           decidedBy: 'receiver',
           status: 200,
           outcome: body.outcome,
           reason: 'reason' in body ? body.reason : null,
           answer: body,
+          size: (call as { body: Uint8Array }).body.length,
         });
       }
     }
@@ -1115,6 +1119,88 @@ describe('answers as S reads them: who decided, and what', () => {
     expect(classifyRelayAnswer(answered(200, shell), query).reason).toBe('tower-error');
     const noLive = { ...body, addresses: [{ address: { workspace: 'codev', kind: 'architect' } }] };
     expect(classifyRelayAnswer(answered(200, noLive), query).reason).toBe('tower-error');
+  });
+
+  describe("Spec 2125: an answered body is read by what the query expects", () => {
+    const agents = { kind: 'query' as const, expect: 'agents' as const, relayStated: true };
+    const object = { generatedAt: '2026-12-09T09:00:00.000Z', workspaces: [] };
+    const page = { v: 1, outcome: 'answered', read: 'agents', next: null, unlisted: 0, agents: object };
+
+    it("takes a read's page envelope into page, its object unchecked, with the answer's size", () => {
+      const call = answered(200, { ...page, extra: 'dropped', agents: { ...object, unknown: 'kept for reads.ts to drop' } });
+      expect(classifyRelayAnswer(call, agents)).toEqual({
+        decidedBy: 'receiver',
+        status: 200,
+        outcome: 'answered',
+        reason: null,
+        answer: null,
+        page: { read: 'agents', next: null, unlisted: 0, object: { ...object, unknown: 'kept for reads.ts to drop' } },
+        size: (call as { body: Uint8Array }).body.length,
+      });
+      const encoded = encodeReadAnswer({ v: 1, outcome: 'answered', next: 'c_9-Z', read: 'agents', unlisted: 3, agents: object });
+      expect(classifyRelayAnswer(encodedAsCall(encoded), agents).page).toEqual({ read: 'agents', next: 'c_9-Z', unlisted: 3, object });
+    });
+
+    it('refuses as tower-error an envelope that does not fit: the read asked, the cursor, the count, the object', () => {
+      const misfits: Array<[string, Record<string, unknown>]> = [
+        ['another read', { ...page, read: 'machine', machine: object }],
+        ['no read', { ...page, read: undefined }],
+        ['no next', { ...page, next: undefined }],
+        ['an empty cursor', { ...page, next: '' }],
+        ['a cursor outside base64url', { ...page, next: 'a+b/' }],
+        ['a cursor over 512 characters', { ...page, next: 'a'.repeat(513) }],
+        ['no unlisted', { ...page, unlisted: undefined }],
+        ['a negative unlisted', { ...page, unlisted: -1 }],
+        ['a fractional unlisted', { ...page, unlisted: 1.5 }],
+        ['no object', { ...page, agents: undefined }],
+        ['a list for the object', { ...page, agents: [] }],
+        ['null for the object', { ...page, agents: null }],
+        ["a discovery answer to a read", { v: 1, outcome: 'answered', truncated: false, addresses: [] }],
+      ];
+      for (const [name, body] of misfits) {
+        expect(classifyRelayAnswer(answered(200, body, 'answered'), agents), name).toMatchObject({
+          decidedBy: 'none',
+          outcome: 'unavailable',
+          reason: 'tower-error',
+          answer: null,
+        });
+      }
+      expect(classifyRelayAnswer(answered(200, { ...page, next: 'a'.repeat(512) }), agents).page?.next).toHaveLength(512);
+    });
+
+    it("reads a discovery answer exactly as before when it expects addresses, and a read's page there does not fit", () => {
+      const discovery = { v: 1, outcome: 'answered', truncated: true, addresses: [], reads: ['agents'] };
+      expect(classifyRelayAnswer(answered(200, discovery), query)).toEqual({
+        decidedBy: 'receiver',
+        status: 200,
+        outcome: 'answered',
+        reason: null,
+        answer: discovery,
+        size: Buffer.byteLength(JSON.stringify(discovery)),
+      });
+      expect(classifyRelayAnswer(answered(200, page), query)).toMatchObject({ decidedBy: 'none', reason: 'tower-error' });
+    });
+
+    it("reads a read's refusals as any query's", () => {
+      for (const body of [
+        { v: 1, outcome: 'refused', reason: 'no-grant', detail: 'needs the read capability' },
+        { v: 1, outcome: 'refused', reason: 'malformed' },
+        { v: 1, outcome: 'refused', reason: 'no-such-agent', detail: 'No workspace here answers to w' },
+        { v: 1, outcome: 'refused', reason: 'rate-limited', retryAfterSec: 30 },
+        { v: 1, outcome: 'not-verified' },
+      ]) {
+        expect(classifyRelayAnswer(answered(200, body), agents), JSON.stringify(body)).toMatchObject({ decidedBy: 'receiver', answer: body });
+      }
+      expect(classifyRelayAnswer(answered(503, { v: 1, outcome: 'unavailable', reason: 'tower-offline' }), agents)).toMatchObject({
+        decidedBy: 'cloud',
+        reason: 'tower-offline',
+      });
+    });
+
+    it('a query that names nothing it expects is a fault of this Tower, never a guess', () => {
+      const unnamed = { kind: 'query', relayStated: true } as unknown as Parameters<typeof classifyRelayAnswer>[1];
+      expect(() => classifyRelayAnswer(answered(200, page), unnamed)).toThrow(/a query must name what it expects back/);
+    });
   });
 
   it('makes a detail safe to print: no control or invisible characters, at most 500 characters', () => {

@@ -283,6 +283,7 @@ export function peerCloudRouteDeps(): PeerCloudRouteDeps {
     tunnelUp: () => tunnelSession() !== null,
     wakeOutbox: wakePeerOutbox,
     show: (tower) => peerSender().show(tower),
+    read: (tower, read, workspace) => peerSender().read(tower, read, workspace),
     outbox: peerOutbox,
   };
 }

@@ -18,7 +18,7 @@
  *   GET  /api/peer/log            the record of cross-Tower attempts [?tower=<tower-ref>][&limit=<n>]
  *   GET  /api/peer/coordinator    the account's coordinator here: who, what it may do, the answer, the reminder (no cloud call)
  *   POST /api/peer/coordinator    a person's answer to the coordinator question (a yes is a human's act)
- *   GET  /api/peer/read           one read of this Tower ?read=machine|agents|decisions[&workspace=<name>] (Spec 2125)
+ *   GET  /api/peer/read           one read ?read=machine|agents|decisions[&tower=<tower-ref>][&workspace=<name>]: this Tower's, or another's asked of it (Spec 2125)
  *
  * Turning the switch on and adding a grant widen who may put text into an agent's prompt, or
  * read this Tower, so each requires `humanApproved: true`, which the CLI sends only for
@@ -88,7 +88,7 @@ import { withdrawRemoteMail } from '../peer/receiver.js';
 import { coordinatorNow } from '../peer/coordinator.js';
 import { COORDINATOR_BUNDLE, ROLE_GRANTS, coordinatorView } from '../peer/consent.js';
 import { listingScope, type PeerListRefresh } from '../peer/peer-list.js';
-import type { PeerShowResult } from '../peer/sender.js';
+import type { PeerReadAskResult, PeerShowResult } from '../peer/sender.js';
 import type { Outbox } from '../peer/outbox.js';
 import { buildRead, type PeerReadSources } from '../peer/reads.js';
 import { clockSkewSince } from '../peer/records.js';
@@ -139,6 +139,8 @@ export interface PeerCloudRouteDeps {
   wakeOutbox(): void;
   /** Ask a peer what it lets this Tower message (`afx peer show`): one discovery query, never held. */
   show(tower: string): Promise<PeerShowResult>;
+  /** Read another Tower (Spec 2125 section 7): one page of one read, checked; never held. */
+  read(tower: string, read: PeerReadName, workspace?: string): Promise<PeerReadAskResult>;
   /** The outbox, for what `afx inbox` shows of mail waiting for a peer. */
   outbox(): Pick<Outbox, 'inFlightFor' | 'pausedBecause'>;
 }
@@ -869,25 +871,60 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
   }
 
   /**
-   * `GET /api/peer/read` (Spec 2125 section 7): this Tower's own read, whole, from the projection
-   * that answers a peer, so the two shapes are one. No answer cap applies to it. `workspace` narrows
-   * it to the workspace that answers to that name here. Asking another Tower is not served here.
+   * `GET /api/peer/read` (Spec 2125 section 7): one read, from the projection that answers a peer, so
+   * the local and remote shapes are one. Without `tower`, or with this Tower's own name, it is this
+   * Tower's own read, whole (no answer cap applies to it). With another Tower's name it is that
+   * Tower's answer, checked, with `remote`; a refusal is `403 REMOTE_REFUSED`, as `afx peer show`'s
+   * is. A read follows no `next` yet: a page that has one is the read incomplete, said in
+   * `incomplete`. `workspace` narrows the read to the workspace that answers to that name on the
+   * Tower read.
    */
-  async function getRead(url: URL): Promise<PeerReadResponse> {
+  async function getRead(url: URL, res: http.ServerResponse): Promise<void> {
     const read = url.searchParams.get('read');
     if (read === null || !(PEER_READ_NAMES as readonly string[]).includes(read)) {
       throw new RequestError(400, 'INVALID_PARAMS', `'read' must be one of: ${PEER_READ_NAMES.join(', ')}.`);
     }
-    if (url.searchParams.has('tower')) {
-      throw new RequestError(400, 'INVALID_PARAMS', "This Tower reads only itself: 'tower' is not served here.");
-    }
     const name = url.searchParams.get('workspace');
+    const tower = url.searchParams.get('tower');
+    if (tower !== null) {
+      const asked = await deps.cloud().read(tower, read as PeerReadName, name ?? undefined);
+      if (asked.outcome === 'refused') {
+        return sendJson(res, 403, {
+          error: REMOTE_REFUSED_ERROR,
+          message: printable(asked.message),
+          refusedBy: asked.by,
+          reason: asked.reason,
+          retryAfterSec: asked.retryAfterSec,
+          peer: asked.peer?.name ?? null,
+          detail: asked.detail === null ? null : printable(asked.detail),
+        });
+      }
+      if (asked.outcome === 'answered') {
+        const complete = asked.next === null;
+        const body: PeerReadResponse = {
+          ...asked.result,
+          remote: { tower: asked.peer.name, readAt: new Date(deps.now()).toISOString(), pages: 1, complete },
+          ...(complete
+            ? {}
+            : {
+                incomplete: {
+                  reason: 'more-pages',
+                  message: `${asked.peer.name} has more of the ${read} read than one answer holds, and this Tower reads its first page only.`,
+                },
+              }),
+        };
+        return sendJson(res, 200, body);
+      }
+      // This Tower's own name: it reads itself.
+    }
     let workspacePath: string | null = null;
     if (name !== null) {
       workspacePath = deps.reads.workspaceNamed(name);
-      if (workspacePath === null) throw new RequestError(404, 'NOT_FOUND', `No workspace here answers to ${name}.`);
+      // Its own code, so a client tells it from a Tower without the route (a 404 with any other).
+      if (workspacePath === null) throw new RequestError(404, 'NO_SUCH_AGENT', `No workspace here answers to ${name}.`);
     }
-    return buildRead(deps.reads, read as PeerReadName, workspacePath);
+    const body: PeerReadResponse = await buildRead(deps.reads, read as PeerReadName, workspacePath);
+    return sendJson(res, 200, body);
   }
 
   function getLimits(): PeerLimitsResponse {
@@ -936,7 +973,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
           if (method === 'GET') return sendJson(res, 200, getStatus());
           break;
         case 'read':
-          if (method === 'GET') return sendJson(res, 200, await getRead(url));
+          if (method === 'GET') return await getRead(url, res);
           break;
         case 'outbox':
           if (method === 'GET') return sendJson(res, 200, getOutbox(url));

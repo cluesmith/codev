@@ -333,10 +333,15 @@ describe('the peer routes through handleRequest', () => {
 
     const narrowed = await call('GET', '/api/peer/read?read=decisions&workspace=codev');
     expect((narrowed.body.decisions as typeof decisions).workspaces.map((w) => w.path)).toEqual([workspace]);
-    expect(await call('GET', '/api/peer/read?read=decisions&workspace=nowhere')).toMatchObject({ status: 404, body: { error: 'NOT_FOUND' } });
+    // Its own code, so a client tells it from a Tower without the route.
+    expect(await call('GET', '/api/peer/read?read=decisions&workspace=nowhere')).toMatchObject({ status: 404, body: { error: 'NO_SUCH_AGENT' } });
     expect(await call('GET', '/api/peer/read?read=processes')).toMatchObject({ status: 400, body: { error: 'INVALID_PARAMS' } });
     expect(await call('GET', '/api/peer/read')).toMatchObject({ status: 400, body: { error: 'INVALID_PARAMS' } });
-    expect(await call('GET', '/api/peer/read?read=machine&tower=devvm')).toMatchObject({ status: 400, body: { error: 'INVALID_PARAMS' } });
+    // Another Tower is asked through the sender, whose own checks come first: remote messaging is off here.
+    expect(await call('GET', '/api/peer/read?read=machine&tower=devvm')).toMatchObject({
+      status: 403,
+      body: { error: 'REMOTE_REFUSED', refusedBy: 'this-tower', reason: 'remote-off', peer: null, detail: null },
+    });
     expect((await call('POST', '/api/peer/read?read=machine')).status).toBe(405);
   });
 

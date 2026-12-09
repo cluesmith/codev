@@ -420,6 +420,10 @@ export interface StandInCall {
  *   calls are seen in flight together. The delay starts after R's answer is in, so it
  *   never counts against the relay timeout: for a forward held past it, use `answer-late`
  *   or a short `relayTimeoutMs`.
+ * - `rewrite-answer` (Spec 2125): C passes on, in place of R's answer, what `rewrite` makes of
+ *   it and of the payload forwarded: a forged answer, or one a receiver of another version
+ *   would give. It is applied only to an answer C has checked [r4], and its outcome header is
+ *   the rewritten body's `outcome`.
  *
  * The forward faults take an optional recipient (`to`), and apply only at step 10.
  */
@@ -429,7 +433,8 @@ export type StandInFault =
   | { kind: 'reset-stream'; to?: string }
   | { kind: 'wrong-secret'; to?: string }
   | { kind: 'replay-statement'; to?: string }
-  | { kind: 'answer-delay'; ms: number; to?: string };
+  | { kind: 'answer-delay'; ms: number; to?: string }
+  | { kind: 'rewrite-answer'; to?: string; rewrite: (answer: Record<string, unknown>, payload: Buffer) => Record<string, unknown> };
 
 /**
  * The cloud's relay, as a mode: `relay` states one; `null` states `relay: null` (an
@@ -1296,7 +1301,13 @@ export class StandInRelay {
     }
 
     // What C checks of R's answer [r4]: done in `sendDownTunnel` as it read it.
-    const answer = result.response;
+    let answer = result.response;
+    const rewrite = this.takeFault('rewrite-answer', forTo);
+    if (rewrite) {
+      const rewritten = rewrite.rewrite(JSON.parse(answer.body.toString('utf8')) as Record<string, unknown>, payload);
+      answer = { ...answer, headers: { ...answer.headers, [H.outcome]: String(rewritten.outcome) }, body: Buffer.from(JSON.stringify(rewritten)) };
+      forward.answer = answer;
+    }
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay.ms));
     const outcome = answer.headers[H.outcome] as string;
     call.status = 200;

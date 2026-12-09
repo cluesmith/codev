@@ -292,6 +292,8 @@ export {
   type PeerOutboxMessage,
   type PeerOutboxResponse,
   type PeerLogEntry,
+  type PeerReadIncomplete,
+  type PeerReadRemote,
   type PeerReadResponse,
   type PeerCoordinatorChangeView,
   type PeerLogResponse,

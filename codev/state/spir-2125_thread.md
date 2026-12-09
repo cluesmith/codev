@@ -327,3 +327,38 @@
   (claude-cli.test.ts, agy-auth-cache, agy-lane-model, bugfix-2049-agy-failure-reasons), all
   "Worker forks emitted error" or stub binaries that could not start (exit 127); six files did not
   run. All four pass alone (174 tests). Load, not this change: the review's Flaky Tests names them.
+
+## Phase 6: reads_asker (the asking Tower, `afx machine --tower`)
+
+- `classifyRelayAnswer` takes `expect` for a query ('addresses', or a read's name): a read's
+  answered body is checked as an envelope only (`read` as asked, `next` null or a cursor,
+  `unlisted` a non-negative integer, the object a plain object); anything else is `tower-error`.
+  A query with no `expect` throws: no default. A status-200 answer's size rides on the
+  classification, so `Sender` records `answer_size` (discovery too, now with `query_what`
+  'addresses').
+- `Sender.read()` shares `show()`'s checks (`ask()`), then `validateReadPage`: a page that does
+  not fit is refused whole as `invalid-answer` (this Tower's refusal), naming the field and never
+  its value, with a WARN log; the outbound record keeps what happened on the wire (answered, its
+  size). Refusal words per spec section 7; a missing capability names `afx peer grant <self>
+  --read|--read-decisions`, or `afx peer coordinator allow` when this Tower's latest listing names
+  it coordinator.
+- `GET /api/peer/read` with `tower`: the read plus `remote {tower, readAt, pages, complete}`; a
+  refusal is 403 `REMOTE_REFUSED` with the reason, message and the other Tower's printable detail.
+  The local unknown workspace changed from `404 NOT_FOUND` to `404 NO_SUCH_AGENT`, so the SDK can
+  tell it from a Tower too old to have the route (any other 404 is that).
+- `afx machine [--tower] [--workspace] [--json]`, `afx machine agents`, `afx machine decisions`.
+  Commander 12 hands options the parent declares to the parent even after a subcommand's name, so
+  the subcommands read `optsWithGlobals()`; `allowExcessArguments(false)` makes `afx machine
+  bogus` an error rather than a bare `afx machine`. Scratch-tested before wiring.
+- `renderMachineStatus` moved to `commands/machine-render.ts` (re-exported from `machine.ts`) so a
+  test can spy on it under ESM; it takes a view whose unread fields are optional, and prints
+  nothing for a field a read leaves out. The local report prints as before (spec-2041 tests pass
+  unchanged).
+- Decisions FOR THE PR BODY:
+  - JSON prints the read's object (plus `remote`); `unlisted` shows only in the human output.
+  - A page with `next` is incomplete in this phase (`more-pages`, exit 1); phase 7 follows them.
+  - A workspace name that is not an address component is refused before any call, even with
+    this Tower's own name.
+  - `--tower <own name>` reads locally, without `remote`.
+- Stand-in relay: a `rewrite-answer` fault (forged answers, and an older receiver that refuses a
+  `what` it does not know) for the e2e.

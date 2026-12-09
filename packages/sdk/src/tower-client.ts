@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse } from '@cluesmith/codev-types';
+import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -46,6 +46,18 @@ const REMOTE_SEND_TIMEOUT_MS = 65_000;
  * 20-second timeout; the margin covers the rest. A query never waits behind messages.
  */
 const PEER_SHOW_TIMEOUT_MS = 45_000;
+
+/**
+ * How long a read of another Tower may take to answer (Spec 2125 section 7): the asking Tower may
+ * fetch its peer list to resolve the name, then makes one relay call per page, each bounded by its
+ * own 20-second timeout. The receiving Tower answers at most ten queries a minute from one peer, so a
+ * read of more pages than that ends incomplete by its rate limit: this allows the listing and ten
+ * pages, and the margin covers the rest.
+ */
+const PEER_READ_TIMEOUT_MS = 11 * 20_000 + 5_000;
+
+/** `GET /api/peer/read`'s own code for a workspace name no workspace answers to (Spec 2125); any other `404` there is a Tower without the route. */
+const NO_SUCH_AGENT = 'NO_SUCH_AGENT';
 
 /** `POST /api/send`'s code for a refused send to another Tower; the value itself, as the SDK carries no runtime import. */
 const REMOTE_REFUSED: typeof REMOTE_REFUSED_ERROR = 'REMOTE_REFUSED';
@@ -573,8 +585,10 @@ export interface PeerRouteFailure {
   status: number;
   error: string;
   errorCode?: string;
-  /** The Tower has no peer routes: it is older than this client. */
+  /** The Tower has no peer routes, or not this one: it is older than this client. */
   unknownRoute?: true;
+  /** Beside a refused read (Spec 2125): the other Tower's own words, when it gave any. */
+  detail?: string;
   /** Nothing is listening on the Tower's port. */
   notRunning?: true;
 }
@@ -1154,6 +1168,31 @@ export class TowerClient {
     const message = result.errorBody?.message;
     if (!result.ok && result.errorCode === REMOTE_REFUSED && typeof message === 'string') {
       return { ok: false, status: result.status, error: message, errorCode: result.errorCode };
+    }
+    return this.peerResult(result);
+  }
+
+  /**
+   * One read (Spec 2125 section 7): `machine`, `agents` or `decisions`, of this Tower, or with
+   * `tower` of another of my Towers, asked through Codev Cloud. `workspace` narrows it to the
+   * workspace that answers to that name on the Tower read. A refusal of another Tower's read carries
+   * `errorCode` `REMOTE_REFUSED`, its words in `error`, and the other Tower's own in `detail`: a read
+   * is never held. A workspace name nothing answers to here is `NO_SUCH_AGENT`.
+   */
+  async getPeerRead(request: { read: PeerReadName; tower?: string; workspace?: string }): Promise<PeerRouteResult<PeerReadResponse>> {
+    const params = new URLSearchParams({ read: request.read });
+    if (request.tower !== undefined) params.set('tower', request.tower);
+    if (request.workspace !== undefined) params.set('workspace', request.workspace);
+    const timeoutMs = request.tower === undefined ? this.requestTimeoutMs : Math.max(PEER_READ_TIMEOUT_MS, this.requestTimeoutMs);
+    const result = await this.request<PeerReadResponse>(`/api/peer/read?${params.toString()}`, {}, timeoutMs);
+    const message = result.errorBody?.message;
+    if (!result.ok && result.errorCode === REMOTE_REFUSED && typeof message === 'string') {
+      const detail = result.errorBody?.detail;
+      return { ok: false, status: result.status, error: message, errorCode: result.errorCode, ...(typeof detail === 'string' ? { detail } : {}) };
+    }
+    // The route answers `404` itself only with its own code; any other is a Tower without it.
+    if (!result.ok && result.status === 404 && result.errorCode !== NO_SUCH_AGENT) {
+      return { ok: false, status: 404, error: result.error ?? 'Tower answered 404', unknownRoute: true };
     }
     return this.peerResult(result);
   }

@@ -31,22 +31,26 @@
  * refusals are stage 1's and record nothing. No body is ever logged or recorded.
  *
  * Also here, `afx peer show` ({@link Sender.show}, plan phase 10): a discovery query, made
- * through the same checks where they apply, as one relay call of its own, and never held.
+ * through the same checks where they apply, as one relay call of its own, and never held. And a
+ * read of another Tower ({@link Sender.read}, Spec 2125 section 7), made the same way.
  */
 
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import {
   PEER_MAX_BODY_BYTES,
+  PEER_READ_CAPABILITY,
   type AgentAddress,
   type PeerCloudRelay,
   type PeerHeldReason,
+  type PeerReadCapabilityName,
   type PeerReadName,
+  type PeerReadResult,
   type PeerShownAddress,
   type PeerWireAddress,
   type PeerWireSenderAddress,
 } from '@cluesmith/codev-types';
-import { MACHINE_MANAGER_ADDRESS, formatAddress, parseAddress, parseTowerRef, tryFormatAddress } from '@cluesmith/codev-sdk/address';
+import { MACHINE_MANAGER_ADDRESS, formatAddress, isAddressComponent, parseAddress, parseTowerRef, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import { crossWorkspaceBuilderErrorMessage } from '../utils/agent-names.js';
 import type { CloudClient } from './cloud-client.js';
 import {
@@ -55,12 +59,15 @@ import {
   prepareRemoteBody,
   printableDetail,
   type ClassifiedAnswer,
+  type QueryExpectation,
+  type ReadQuery,
   type SenderCheck,
 } from './contract.js';
 import { OutboxStoppedError, type FirstAnswer, type LateEnd, type Outbox } from './outbox.js';
 import type { OwnRegistration, PeerList } from './peer-list.js';
 import { recordOutbound, type OutboundFacts } from './records.js';
-import { countHeldOutbox, insertOutbox, type PeerOutboxRow } from './store.js';
+import { validateReadPage } from './reads.js';
+import { cachedCoordinator, countHeldOutbox, insertOutbox, readListing, type PeerOutboxRow } from './store.js';
 import { isRemoteMessagingOn } from './switch.js';
 
 /** The options a local send may carry; each is refused for a recipient on another Tower (C7). */
@@ -193,6 +200,34 @@ export type PeerShowResult =
       retryAfterSec: number | null;
       peer: PeerNamed | null;
     };
+
+/** A query refused, by this Tower, Codev Cloud or the peer: `afx peer show`'s and a read's alike. */
+export type PeerQueryRefusal = Extract<PeerShowResult, { outcome: 'refused' }>;
+
+/**
+ * What a read of another Tower came to (Spec 2125 section 7): this Tower's own name (which reads
+ * locally), one page checked against the read's rules, or a refusal with the reason. A read is never
+ * held. `detail` is the receiving Tower's own words beside a refusal of its own, made printable.
+ */
+export type PeerReadAskResult =
+  | { outcome: 'self' }
+  | {
+      outcome: 'answered';
+      peer: PeerNamed;
+      /** The page's read, its unlisted count and its object, checked and with unknown fields dropped. */
+      result: PeerReadResult;
+      /** The cursor of the page after it; `null` on the last. */
+      next: string | null;
+    }
+  | (PeerQueryRefusal & { detail: string | null });
+
+/** A query answered under the registration it was asked under: the peer, and the answer, recorded. */
+interface QueryCalled {
+  outcome: 'called';
+  peer: PeerNamed;
+  queryId: string;
+  answer: ClassifiedAnswer;
+}
 
 export interface SenderDeps {
   db(): Database.Database;
@@ -427,77 +462,16 @@ export class Sender {
 
   /**
    * `afx peer show <tower>`: one discovery query, answered by the peer from its grants
-   * (Decision 6). The message checks that apply come first, in their order: the name as
-   * text (an owner is stage 3; this Tower's own name is not a peer), this Tower's own state
-   * (1 to 4), and the name against the peer list (7). Then one relay call of kind `query`,
-   * made here and not through the outbox, so it never waits behind messages for that peer.
-   * Every answer but `answered` refuses it, with the reason: it is never held. Every query
-   * from check 1 on is recorded, as a send is.
+   * (Decision 6), made by {@link ask}. Every answer but `answered` refuses it, with the reason:
+   * it is never held.
    */
   async show(text: string): Promise<PeerShowResult> {
-    // 0. The name as text: refusals of stage 1's kind, recorded nowhere.
-    const parsed = parseTowerRef(text);
-    if (!parsed.ok) {
-      return this.showRefused({ reason: 'address', message: `Cannot ask that Tower: ${parsed.error.message}. Expected ${parsed.error.expected}.` });
+    const asked = await this.ask(text, { what: 'addresses' }, (tower) => `afx peer show ${tower}`);
+    if (asked.outcome === 'self') {
+      return this.showRefused({ reason: 'address', message: `'${asked.tower}' is this Tower. What runs here: afx workspace list` });
     }
-    const { owner, tower } = parsed.ref;
-    if (owner !== undefined) {
-      return this.showRefused({
-        reason: 'address',
-        message: `Another owner's Tower (${owner}@${tower}) is not available in this version. Name one of your own Towers alone, as in: afx peer show ${tower}`,
-      });
-    }
-    const self = (): PeerShowResult =>
-      this.showRefused({ reason: 'address', message: `'${tower}' is this Tower. What runs here: afx workspace list` });
-    if (this.deps.registration()?.towerName === tower) return self();
-
-    // A refusal before any relay call is made records no payload, as a message's does.
-    const refuse = (refusal: Refusal, peer: PeerNamed | null = null): PeerShowResult => {
-      this.recordQuery(peer?.towerId ?? null, tower, null, null, 'refused', refusal.reason);
-      return this.showRefused(refusal, peer);
-    };
-
-    // 1 to 4.
-    const state = this.stateRefusal();
-    if (state !== null) return refuse(state);
-
-    // 7.
-    const resolved = await this.deps.list.resolve(tower);
-    if (!resolved.ok) {
-      if (resolved.reason === 'self') return self();
-      return refuse({ reason: 'unknown-tower', message: resolved.message });
-    }
-    const peer: PeerNamed = { towerId: resolved.tower.towerId, name: resolved.tower.slug };
-    const again = this.stateRefusal();
-    if (again !== null) return refuse(again, peer);
-
-    const asked = this.deps.registration();
-    const payload = encodeQueryPayload(this.deps.now());
-    if (!payload.ok) throw new Error(`sender: the query payload could not be built (${payload.reason})`);
-    const queryId = this.newMessageId();
-    const call = await this.deps.client.relay({ kind: 'query', toTowerId: peer.towerId, requestId: queryId, payload: payload.bytes });
-    if (!call.called) {
-      const refusal: Refusal =
-        call.reason === 'insecure'
-          ? { reason: 'no-relay', message: noRelayMessage({ state: 'none', why: 'insecure' }) }
-          : { reason: 'not-connected', message: NOT_CONNECTED_MESSAGE };
-      return refuse(refusal, peer);
-    }
-    const answer = call.answer;
-    this.recordQuery(peer.towerId, peer.name, queryId, payload.bytes.length, answer.outcome, answer.reason);
-
-    // An answer under a registration since replaced came through the cloud this Tower has left.
-    const current = this.deps.registration();
-    if (asked === null || current === null || current.towerId !== asked.towerId || current.serverUrl !== asked.serverUrl) {
-      return this.showRefused(
-        {
-          reason: 'registration-changed',
-          message: `This Tower's Codev Cloud registration changed while ${peer.name} was asked. Ask again: afx peer show ${peer.name}`,
-        },
-        peer,
-      );
-    }
-
+    if (asked.outcome === 'refused') return asked;
+    const { peer, queryId, answer } = asked;
     if (answer.outcome === 'answered' && answer.answer !== null && answer.answer.outcome === 'answered') {
       // Every address fits the wire's rules; one too long to write with the Tower in front
       // could not be sent to, so it is left out, and the log says so.
@@ -513,36 +487,179 @@ export class Sender {
       }
       return { outcome: 'answered', peer, addresses, truncated: answer.answer.truncated, reads: answer.answer.reads ?? null };
     }
-    const own = this.deps.registration()?.towerName ?? 'this Tower';
-    return queryRefusal(answer, own, peer);
+    return queryRefusal(answer, this.ownName(), peer);
   }
 
-  /** A query this Tower refused: a check of its own, or an answer under a registration since replaced. */
-  private showRefused(refusal: { reason: SenderRefusalReason | 'registration-changed'; message: string }, peer: PeerNamed | null = null): PeerShowResult {
+  /**
+   * A read of another Tower (Spec 2125 section 7): one page of `read`, narrowed to the workspace
+   * that answers to `workspace` there when given, made by {@link ask} as `afx peer show` is. The
+   * page's object is checked against the read's rules ({@link validateReadPage}): one that does not
+   * fit refuses the whole read, naming the first field that did not fit and never its value, and
+   * fields not listed are dropped. This Tower's own name reads locally: `self`.
+   */
+  async read(text: string, read: PeerReadName, workspace?: string): Promise<PeerReadAskResult> {
+    // A workspace name the query cannot carry is refused as text is, before anything is asked.
+    if (workspace !== undefined && !isAddressComponent(workspace)) {
+      return {
+        ...this.showRefused({ reason: 'address', message: `Cannot ask for that workspace: '${workspace}' is not a workspace name as an address writes one.` }),
+        detail: null,
+      };
+    }
+    const asked = await this.ask(text, { what: read, ...(workspace === undefined ? {} : { workspace }) }, (tower) => readCommand(read, tower));
+    if (asked.outcome === 'self') return { outcome: 'self' };
+    if (asked.outcome === 'refused') return { ...asked, detail: null };
+    const { peer, queryId, answer } = asked;
+    if (answer.outcome === 'answered' && answer.page !== undefined) {
+      const checked = validateReadPage(read, answer.page.object);
+      if (!checked.ok) {
+        this.deps.log('WARN', `Peer: ${peer.name}'s answer to the ${read} read (query ${queryId}) does not fit at ${checked.field}; refused whole`);
+        return {
+          ...this.showRefused(
+            {
+              reason: 'invalid-answer',
+              message: `${peer.name}'s ${read} read did not fit its rules at ${checked.field}, so none of it is shown. Codev on ${peer.name} may be newer or damaged: ask again, or upgrade Codev on both Towers.`,
+            },
+            peer,
+          ),
+          detail: null,
+        };
+      }
+      const result = { read, unlisted: answer.page.unlisted, [read]: checked.object } as unknown as PeerReadResult;
+      return { outcome: 'answered', peer, result, next: answer.page.next };
+    }
+    const holdsCoordinator = cachedCoordinator(readListing(this.deps.db())) === 'self';
+    const body = answer.decidedBy === 'receiver' ? answer.answer : null;
+    const detail = body?.detail === undefined ? null : printableDetail(body.detail);
+    return { ...readRefusal(answer, { own: this.ownName(), peer, read, workspace: workspace ?? null, holdsCoordinator }), detail };
+  }
+
+  /**
+   * One query to another Tower, shared by discovery and the reads. The message checks that apply
+   * come first, in their order: the name as text (an owner is stage 3; this Tower's own name is not
+   * a peer, `self`), this Tower's own state (1 to 4), and the name against the peer list (7). Then
+   * one relay call of kind `query`, made here and not through the outbox, so it never waits behind
+   * messages for that peer. Every query from check 1 on is recorded, as a send is, with what it
+   * asked and the answer's size. An answer under a registration since replaced is refused.
+   * `again` is the command that asks again, for the words of a refusal.
+   */
+  private async ask(
+    text: string,
+    query: { what: 'addresses' } | ReadQuery,
+    again: (tower: string) => string,
+  ): Promise<QueryCalled | { outcome: 'self'; tower: string } | PeerQueryRefusal> {
+    // 0. The name as text: refusals of stage 1's kind, recorded nowhere.
+    const parsed = parseTowerRef(text);
+    if (!parsed.ok) {
+      return this.showRefused({ reason: 'address', message: `Cannot ask that Tower: ${parsed.error.message}. Expected ${parsed.error.expected}.` });
+    }
+    const { owner, tower } = parsed.ref;
+    if (owner !== undefined) {
+      return this.showRefused({
+        reason: 'address',
+        message: `Another owner's Tower (${owner}@${tower}) is not available in this version. Name one of your own Towers alone, as in: ${again(tower)}`,
+      });
+    }
+    if (this.deps.registration()?.towerName === tower) return { outcome: 'self', tower };
+
+    const what = query.what;
+    // A refusal before any relay call is made records no payload, as a message's does.
+    const refuse = (refusal: Refusal, peer: PeerNamed | null = null): PeerQueryRefusal => {
+      this.recordQuery({ peerTowerId: peer?.towerId ?? null, peerSlug: tower, queryId: null, payloadSize: null, what }, 'refused', refusal.reason, null);
+      return this.showRefused(refusal, peer);
+    };
+
+    // 1 to 4.
+    const state = this.stateRefusal();
+    if (state !== null) return refuse(state);
+
+    // 7.
+    const resolved = await this.deps.list.resolve(tower);
+    if (!resolved.ok) {
+      if (resolved.reason === 'self') return { outcome: 'self', tower };
+      return refuse({ reason: 'unknown-tower', message: resolved.message });
+    }
+    const peer: PeerNamed = { towerId: resolved.tower.towerId, name: resolved.tower.slug };
+    const stateAgain = this.stateRefusal();
+    if (stateAgain !== null) return refuse(stateAgain, peer);
+
+    const asked = this.deps.registration();
+    const payload = query.what === 'addresses' ? encodeQueryPayload(this.deps.now()) : encodeQueryPayload(this.deps.now(), query);
+    if (!payload.ok) throw new Error(`sender: the query payload could not be built (${payload.reason})`);
+    const queryId = this.newMessageId();
+    const call = await this.deps.client.relay({ kind: 'query', expect: what, toTowerId: peer.towerId, requestId: queryId, payload: payload.bytes });
+    if (!call.called) {
+      const refusal: Refusal =
+        call.reason === 'insecure'
+          ? { reason: 'no-relay', message: noRelayMessage({ state: 'none', why: 'insecure' }) }
+          : { reason: 'not-connected', message: NOT_CONNECTED_MESSAGE };
+      return refuse(refusal, peer);
+    }
+    const answer = call.answer;
+    this.recordQuery(
+      { peerTowerId: peer.towerId, peerSlug: peer.name, queryId, payloadSize: payload.bytes.length, what },
+      answer.outcome,
+      answer.reason,
+      answer.size ?? null,
+    );
+
+    // An answer under a registration since replaced came through the cloud this Tower has left.
+    const current = this.deps.registration();
+    if (asked === null || current === null || current.towerId !== asked.towerId || current.serverUrl !== asked.serverUrl) {
+      return this.showRefused(
+        {
+          reason: 'registration-changed',
+          message: `This Tower's Codev Cloud registration changed while ${peer.name} was asked. Ask again: ${again(peer.name)}`,
+        },
+        peer,
+      );
+    }
+    return { outcome: 'called', peer, queryId, answer };
+  }
+
+  /** This Tower's name, as its peers know it; "this Tower" while it has none. */
+  private ownName(): string {
+    return this.deps.registration()?.towerName ?? 'this Tower';
+  }
+
+  /** A query this Tower refused: a check of its own, an answer under a registration since replaced, or a read's page that did not fit. */
+  private showRefused(
+    refusal: { reason: SenderRefusalReason | 'registration-changed' | 'invalid-answer'; message: string },
+    peer: PeerNamed | null = null,
+  ): PeerQueryRefusal {
     return { outcome: 'refused', by: 'this-tower', reason: refusal.reason, message: refusal.message, retryAfterSec: null, peer };
   }
 
   /**
-   * A query in the record: refused here, or its relay call, with the payload's size, and the
-   * answer (contract section 8). Its failure never changes the answer.
+   * A query in the record: refused here, or its relay call, with the payload's size, what it asked,
+   * and the answer and its size (contract section 8; Spec 2125 section 8). Its failure never changes
+   * the answer.
    */
   private recordQuery(
-    peerTowerId: string | null,
-    peerSlug: string,
-    queryId: string | null,
-    payloadSize: number | null,
+    query: { peerTowerId: string | null; peerSlug: string; queryId: string | null; payloadSize: number | null; what: QueryExpectation },
     outcome: ClassifiedAnswer['outcome'],
     reason: string | null,
+    answerSize: number | null,
   ): void {
     try {
       recordOutbound(
         this.deps.db(),
-        { at: this.deps.now(), kind: 'query', peerTowerId, peerSlug, messageId: queryId, fromAddress: null, toAddress: null, payloadSize },
+        {
+          at: this.deps.now(),
+          kind: 'query',
+          peerTowerId: query.peerTowerId,
+          peerSlug: query.peerSlug,
+          messageId: query.queryId,
+          fromAddress: null,
+          toAddress: null,
+          payloadSize: query.payloadSize,
+          queryWhat: query.what,
+          answerSize,
+        },
         outcome,
         reason,
       );
     } catch (err) {
-      this.deps.log('WARN', `Peer: a query to ${peerSlug} was not recorded (${err instanceof Error ? err.constructor.name : typeof err})`);
+      this.deps.log('WARN', `Peer: a query to ${query.peerSlug} was not recorded (${err instanceof Error ? err.constructor.name : typeof err})`);
     }
   }
 
@@ -758,12 +875,12 @@ function fromAnswer(answer: ClassifiedAnswer, messageId: string, bytes: number, 
  * a message: the peer (a 200), Codev Cloud (its own answers), or this Tower when nothing that
  * speaks the contract answered.
  */
-function queryRefusal(answer: ClassifiedAnswer, own: string, peer: PeerNamed): PeerShowResult {
+function queryRefusal(answer: ClassifiedAnswer, own: string, peer: PeerNamed): PeerQueryRefusal {
   const body = answer.answer;
   const retryAfterSec = body !== null && 'retryAfterSec' in body && body.retryAfterSec !== undefined ? body.retryAfterSec : null;
   const by: 'this-tower' | 'cloud' | 'peer' = answer.decidedBy === 'receiver' ? 'peer' : answer.decidedBy === 'cloud' ? 'cloud' : 'this-tower';
   const reason = answer.outcome === 'not-verified' ? 'not-verified' : (answer.reason ?? answer.outcome);
-  const refused = (message: string, as: string = reason): PeerShowResult => ({
+  const refused = (message: string, as: string = reason): PeerQueryRefusal => ({
     outcome: 'refused',
     by,
     reason: as,
@@ -822,5 +939,54 @@ function queryRefusal(answer: ClassifiedAnswer, own: string, peer: PeerNamed): P
       return refused("Refused by Codev Cloud: it does not relay this Tower's version of remote messaging.");
     default:
       return refused(`Refused by Codev Cloud: ${reason}.`);
+  }
+}
+
+/** The command that makes a read of another Tower, for the words that name it. */
+function readCommand(read: PeerReadName, tower: string): string {
+  return read === 'machine' ? `afx machine --tower ${tower}` : `afx machine ${read} --tower ${tower}`;
+}
+
+/** The grant flag that adds a read's capability (Spec 2125 section 7). */
+const READ_GRANT_FLAG: Readonly<Record<PeerReadCapabilityName, string>> = { read: '--read', 'read-decisions': '--read-decisions' };
+
+/**
+ * A read's answer other than `answered`, as a person is told it (Spec 2125 section 7): the words
+ * `afx peer show` uses, and for a refusal by the peer that only a read meets, its own. A missing
+ * capability names the command to run on the other Tower: the grant to this Tower, or, when this
+ * Tower holds the account's coordinator role in its own latest listing, the coordinator's allow.
+ * `malformed` from a receiving Tower is one that predates reads (section 9).
+ */
+function readRefusal(
+  answer: ClassifiedAnswer,
+  words: { own: string; peer: PeerNamed; read: PeerReadName; workspace: string | null; holdsCoordinator: boolean },
+): PeerQueryRefusal {
+  const general = queryRefusal(answer, words.own, words.peer);
+  if (general.by !== 'peer') return general;
+  const { own, read, workspace, holdsCoordinator } = words;
+  const name = words.peer.name;
+  const as = (message: string): PeerQueryRefusal => ({ ...general, message });
+  switch (general.reason) {
+    case 'no-grant': {
+      const capability = PEER_READ_CAPABILITY[read];
+      const command = holdsCoordinator ? 'afx peer coordinator allow' : `afx peer grant ${own} ${READ_GRANT_FLAG[capability]}`;
+      return as(`Refused by ${name}: ${own} may not make the ${read} read there (it needs the ${capability} capability). On ${name}: ${command}`);
+    }
+    case 'malformed':
+      return as(`${name} could not read this request: its Codev is probably older than remote reads. Upgrade Codev on ${name}.`);
+    case 'busy': {
+      const when = general.retryAfterSec === null ? 'shortly' : `in ${general.retryAfterSec} seconds`;
+      return as(`${name} is too busy to answer this read now (busy); ask again ${when}.`);
+    }
+    case 'no-such-agent':
+      return as(
+        workspace === null
+          ? `Refused by ${name}: it has no workspace this read names.`
+          : `Refused by ${name}: no workspace there answers to ${workspace}.`,
+      );
+    case 'too-large':
+      return as(`Refused by ${name}: its ${read} read is larger than one answer holds. Ask for one workspace: ${readCommand(read, name)} --workspace <name>`);
+    default:
+      return general;
   }
 }

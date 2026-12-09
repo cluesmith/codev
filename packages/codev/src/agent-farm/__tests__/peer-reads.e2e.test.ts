@@ -25,6 +25,14 @@
  * It logs how long each read took to build on this Tower, with its workspace count (the plan's
  * measurement).
  *
+ * Then the asking side (section 7, plan phase 6), through the CLI runner as mbp's architect:
+ * `afx machine --tower devvm` and its `agents` and `decisions`, which print the object devvm reads
+ * locally, apart from `remote`; the same renderer as `afx machine`; answers the stand-in forges
+ * (a value out of bounds, an excluded code point: refused whole, naming the field; an unknown
+ * field: dropped); a receiver older than reads, which refuses a `what` it does not know
+ * (`malformed`); a capability refused, and a workspace devvm does not have. Each read leaves a
+ * record at mbp with its name, outcome and size.
+ *
  * devvm answers 10 queries a minute from one peer (the limit is proven on an injected clock in
  * `peer-discovery.test.ts`). Each half of this file asks fewer than that, and devvm restarts between
  * them, which starts a fresh minute: so no answer here depends on where a minute begins.
@@ -35,7 +43,7 @@
  *     src/agent-farm/__tests__/peer-reads.e2e.test.ts
  */
 
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,8 +51,17 @@ import type { PeerReadName } from '@cluesmith/codev-types';
 import { encodeQueryPayload, type ReadQuery } from '../peer/contract.js';
 import { READ_BUSY_RETRY_AFTER_SEC } from '../peer/discovery.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
-import { INERT_SCRIPT, makeWorkspace, startTwoTowers, writeInertAgent, type HarnessTower, type TwoTowers } from './helpers/two-towers.js';
-import { SECTION_6_KEYS, SENTINEL, expectKeys, s } from './helpers/peer-read-fixtures.js';
+import { INERT_SCRIPT, makeWorkspace, runCli, startTwoTowers, writeInertAgent, type HarnessTower, type TwoTowers } from './helpers/two-towers.js';
+import { RLO, SECTION_6_KEYS, SENTINEL, expectKeys, s } from './helpers/peer-read-fixtures.js';
+
+vi.mock('../lib/tower-client.js', async (importOriginal) =>
+  (await import('./helpers/two-towers.js')).towerClientModuleFor(await importOriginal()),
+);
+vi.mock('../db/index.js', async (importOriginal) =>
+  (await import('./helpers/two-towers.js')).dbModuleFor(await importOriginal()),
+);
+
+const { runAgentFarm } = await import('../cli.js');
 
 const BUILDER = 'builder-spir-1940';
 
@@ -317,4 +334,182 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
       await restartB();
     }
   }, 120_000);
+
+  describe('Spec 2125 phase 6: the asking side, afx machine --tower through the CLI', () => {
+    /** `afx machine …`, as mbp's main architect. */
+    const asMbp = (...args: string[]) => runCli(a, { cwd: wsA, architect: 'main' }, () => runAgentFarm(['machine', ...args]));
+    /** `afx machine …`, as devvm's main architect: its own reads. */
+    const asDevvm = (...args: string[]) => runCli(b, { cwd: wsB, architect: 'main' }, () => runAgentFarm(['machine', ...args]));
+    const outbound = (): RecordRow[] =>
+      a.readDb((db) => db.prepare("SELECT * FROM peer_records WHERE direction = 'outbound' AND query_what IS NOT NULL ORDER BY id").all() as RecordRow[]);
+    const lines = (run: { stdout: string[] }) => run.stdout.join('\n').split('\n');
+    /** What each forge was given, and what went wrong in one: a throw there would leave the stand-in's call unanswered. */
+    const forged: Array<{ outcome: unknown; error: string | null }> = [];
+    /** The stand-in passes on, once, devvm's answer as `change` leaves it. */
+    const forge = (change: (answer: Record<string, unknown>, what: string) => Record<string, unknown>) =>
+      towers.relay.injectFault(
+        {
+          kind: 'rewrite-answer',
+          to: b.towerId,
+          rewrite: (answer, payload) => {
+            const seen = { outcome: answer.outcome, error: null as string | null };
+            forged.push(seen);
+            try {
+              return change(answer, String((JSON.parse(payload.toString('utf8')) as { what: unknown }).what));
+            } catch (err) {
+              seen.error = `${String(err)} in ${JSON.stringify(answer).slice(0, 2000)}`;
+              return answer;
+            }
+          },
+        },
+        1,
+      );
+    /** devvm's own workspace in an agents read, and its first builder. */
+    const codevOf = (answer: Record<string, unknown>) =>
+      ((answer.agents as { workspaces: Array<Record<string, unknown>> }).workspaces.find((w) => w.path === wsB) as Record<string, unknown> & {
+        architects: Array<Record<string, unknown>>;
+        builders: Array<Record<string, unknown>>;
+      });
+
+    /**
+     * Restart devvm, which starts a fresh minute of its query limit, and bring its agents back: a
+     * restart ends the terminals of a workspace under a temp directory (`HarnessTower.restart`),
+     * while the builder's row and its porch state stay.
+     */
+    const restoreB = async () => {
+      await restartB();
+      await b.activate(wsB);
+      await b.addArchitect(wsB, 'local');
+      const builder = await b.json('POST', '/api/terminals', {
+        command: '/bin/sh',
+        args: ['-c', INERT_SCRIPT],
+        cwd: worktree,
+        cols: 80,
+        rows: 24,
+        workspacePath: wsB,
+        type: 'builder',
+        roleId: BUILDER,
+        persistent: true,
+      });
+      expect(builder.status, JSON.stringify(builder.body)).toBe(201);
+    };
+
+    beforeAll(async () => {
+      // The third part of the file.
+      await restoreB();
+    }, 90_000);
+
+    afterEach(() => {
+      towers.relay.clearFaults();
+      process.exitCode = undefined;
+    });
+
+    it("prints devvm's agents and decisions as devvm reads them itself, apart from remote, and records each read at mbp", async () => {
+      await grant({ read: true, readDecisions: true });
+      const before = outbound().length;
+      for (const read of ['agents', 'decisions'] as const) {
+        const remote = await asMbp(read, '--tower', 'devvm', '--json');
+        expect(remote.exitCode, remote.stderr.join('\n')).toBeNull();
+        const local = await asDevvm(read, '--json');
+        expect(local.exitCode, local.stderr.join('\n')).toBeNull();
+        const { remote: about, ...remoteRead } = JSON.parse(remote.stdout.join('\n')) as Record<string, unknown>;
+        expect(about).toEqual({ tower: 'devvm', readAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), pages: 1, complete: true });
+        const localRead = JSON.parse(local.stdout.join('\n')) as Record<string, unknown>;
+        expect({ ...remoteRead, generatedAt: null }, read).toEqual({ ...localRead, generatedAt: null });
+        if (read === 'agents') {
+          // devvm's agents are there to compare: its architects and its builder.
+          const codev = codevOf({ agents: remoteRead });
+          expect(codev.running).toBe(true);
+          expect(codev.architects.map((x) => x.name)).toEqual(['main', 'local']);
+          expect(codev.builders.map((x) => x.id)).toContain('spir-1940');
+        }
+        expect(remote.stdout.join('\n')).not.toContain(SENTINEL);
+      }
+      expect(outbound().slice(before).map((row) => [row.query_what, row.outcome, row.reason, (row.answer_size ?? 0) > 0])).toEqual([
+        ['agents', 'answered', null, true],
+        ['decisions', 'answered', null, true],
+      ]);
+    });
+
+    it('prints afx machine --tower with the renderer afx machine uses, under a line naming devvm and when it was read', async () => {
+      await grant({ read: true });
+      const remote = await asMbp('--tower', 'devvm');
+      expect(remote.exitCode, remote.stderr.join('\n')).toBeNull();
+      const printed = lines(remote);
+      expect(printed[0]).toMatch(/^Read from devvm at \d{4}-\d{2}-\d{2}T/);
+      const heads = (all: string[]) => all.filter((line) => /^\S/.test(line)).map((line) => line.replace(/[\s:(].*$/, ''));
+      const local = lines(await asDevvm());
+      expect(heads(printed.slice(1))).toEqual(heads(local));
+      expect(printed.join('\n')).not.toContain(SENTINEL);
+    });
+
+    it('refuses whole a forged answer that does not fit, naming the field and not its value, and drops a field it does not know', async () => {
+      await restoreB();
+      await grant({ read: true });
+      const before = outbound().length;
+      const misfits: Array<[string, (answer: Record<string, unknown>) => void, RegExp, string]> = [
+        ['a value out of bounds', (answer) => (codevOf(answer).builders[0].progress = 101), /agents\.workspaces\[\d+\]\.builders\[0\]\.progress/, '101'],
+        ['an excluded code point', (answer) => (codevOf(answer).architects[0].name = `main${RLO}FORGED`), /agents\.workspaces\[\d+\]\.architects\[0\]\.name/, 'FORGED'],
+      ];
+      for (const [name, change, field, value] of misfits) {
+        forge((answer) => {
+          change(answer);
+          return answer;
+        });
+        const run = await asMbp('agents', '--tower', 'devvm');
+        expect(forged.at(-1), name).toEqual({ outcome: 'answered', error: null });
+        expect(run.exitCode, name).toBe(1);
+        const said = run.stderr.join('\n');
+        expect(said, name).toMatch(new RegExp(`devvm's agents read did not fit its rules at ${field.source}, so none of it is shown`));
+        expect(said, name).not.toContain(value);
+        expect(run.stdout, name).toEqual([]);
+      }
+
+      forge((answer) => {
+        (answer.agents as Record<string, unknown>).forged = SENTINEL;
+        codevOf(answer).forged = { deep: SENTINEL };
+        return answer;
+      });
+      const dropped = await asMbp('agents', '--tower', 'devvm', '--json');
+      expect(dropped.exitCode, dropped.stderr.join('\n')).toBeNull();
+      expect(dropped.stdout.join('\n')).not.toContain(SENTINEL);
+      expect(dropped.stdout.join('\n')).not.toContain('forged');
+
+      // On the wire devvm answered each one: the record says so, and its size.
+      expect(outbound().slice(before).map((row) => [row.query_what, row.outcome, (row.answer_size ?? 0) > 0])).toEqual([
+        ['agents', 'answered', true],
+        ['agents', 'answered', true],
+        ['agents', 'answered', true],
+      ]);
+    }, 90_000);
+
+    it('a receiver older than reads, which refuses a what it does not know, is "probably older", and exits non-zero', async () => {
+      await grant({ read: true, readDecisions: true });
+      // What a Tower that knows only discovery answers to anything else.
+      forge((answer, what) => (what === 'addresses' ? answer : { v: 1, outcome: 'refused', reason: 'malformed' }));
+      const run = await asMbp('decisions', '--tower', 'devvm');
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr.join('\n')).toContain('devvm could not read this request: its Codev is probably older than remote reads. Upgrade Codev on devvm.');
+      expect(outbound().at(-1)).toMatchObject({ query_what: 'decisions', outcome: 'refused', reason: 'malformed' });
+    });
+
+    it('a capability devvm has not granted names the grant to give there; a workspace devvm does not have is refused', async () => {
+      await grant({ read: true });
+      const ungranted = await asMbp('decisions', '--tower', 'devvm');
+      expect(ungranted.exitCode).toBe(1);
+      const said = ungranted.stderr.join('\n');
+      expect(said).toContain(
+        'Refused by devvm: mbp may not make the decisions read there (it needs the read-decisions capability). On devvm: afx peer grant mbp --read-decisions',
+      );
+      expect(said).toMatch(/devvm said: .*read-decisions/);
+
+      const nowhere = await asMbp('agents', '--tower', 'devvm', '--workspace', 'nowhere');
+      expect(nowhere.exitCode).toBe(1);
+      expect(nowhere.stderr.join('\n')).toContain('Refused by devvm: no workspace there answers to nowhere.');
+      expect(outbound().slice(-2).map((row) => [row.query_what, row.outcome, row.reason])).toEqual([
+        ['decisions', 'refused', 'no-grant'],
+        ['agents', 'refused', 'no-such-agent'],
+      ]);
+    });
+  });
 });

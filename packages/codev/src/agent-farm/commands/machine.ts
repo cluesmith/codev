@@ -4,13 +4,27 @@
  * live agents, repositories and open decisions, the Codev version, the harnesses and the Machine
  * Manager. Numbers, not verdicts. Named for the machine so it is not confused with `afx manager`, the
  * agent.
+ *
+ * The reads (Spec 2125 section 7), from `GET /api/peer/read`, the projection that also answers
+ * another Tower, so the local and remote shapes are one:
+ *
+ * - `afx machine --tower <tower> [--workspace <name>]`: the `machine` read of another of my Towers,
+ *   printed by the same renderer, under a line naming the Tower and when it was read. Without
+ *   `--tower`, `--workspace` prints this Tower's `machine` read narrowed to that workspace.
+ * - `afx machine agents [--tower <tower>] [--workspace <name>]`: each workspace's agents, and the
+ *   builders waiting at a human gate first.
+ * - `afx machine decisions [--tower <tower>] [--workspace <name>]`: what waits on the owner.
+ *
+ * `--json` prints the read's object; a read of another Tower adds `remote` (`tower`, `readAt`,
+ * `pages`, `complete`). Bare `afx machine --json` prints the full local report, as before. A refusal
+ * exits non-zero with its reason, and so does an incomplete read, after printing what it has.
  */
 
-import type { MachineHarness, MachineStatus, MachineWorkspace } from '@cluesmith/codev-types';
-import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
-import { formatBytes } from '../../lib/migration-backup-audit.js';
+import type { PeerReadName, PeerReadResponse } from '@cluesmith/codev-types';
 import { getTowerClient } from '../lib/tower-client.js';
-import { describeMachineManagerState } from './manager.js';
+import { remoteLine, renderMachineAgents, renderMachineDecisions, renderMachineStatus, unlistedLine } from './machine-render.js';
+
+export { renderMachineStatus } from './machine-render.js';
 
 export interface MachineOptions {
   json?: boolean;
@@ -18,90 +32,17 @@ export interface MachineOptions {
   port?: number;
 }
 
-/** A figure, or its reason when it could not be read. */
-function orReason(value: string | null, reason: string | null): string {
-  return value ?? `unknown (${reason ?? 'no reason given'})`;
+/** The options of a read (Spec 2125 section 7). */
+export interface MachineReadOptions extends MachineOptions {
+  /** Another of my Towers, by name, as `afx peer show` takes it. */
+  tower?: string;
+  /** The workspace the read is narrowed to, by its name on the Tower read. */
+  workspace?: string;
 }
 
-function harnessLine(h: MachineHarness): string {
-  const why = h.reason ? ` (${h.reason})` : '';
-  let state: string;
-  if (h.installed === null) state = `not known${why}`;
-  else if (!h.installed) state = h.reason ?? 'not installed';
-  else if (h.signedIn === true) state = 'installed, signed in';
-  else if (h.signedIn === false) state = `installed, not signed in${why}`;
-  else state = `installed, sign-in not known${why}`;
-  const parts = [`${h.name.padEnd(9)} ${state}`];
-  if (h.checkedAt) {
-    const age = formatAge(h.checkedAt);
-    parts.push(`[checked ${age === null ? h.checkedAt : age === 'just now' ? age : `${age} ago`}]`);
-  }
-  if (h.error) parts.push(`[last check failed: ${h.error}]`);
-  return parts.join(' ');
-}
-
-/**
- * A workspace's open decisions (Spec 2045): the count, or why it is not known. None for a workspace
- * with no Decisions file, which is not an error.
- */
-function decisionsLine(w: MachineWorkspace): string | null {
-  if (w.openDecisions !== null) return `${w.openDecisions} open`;
-  if (w.decisionsFile === false) return null;
-  return orReason(null, w.decisionsReason);
-}
-
-/** The status as lines for a person. Pure. */
-export function renderMachineStatus(machine: MachineStatus): string[] {
-  const lines: string[] = [];
-  lines.push(`Machine (Codev ${machine.codevVersion})`);
-
-  const load = machine.load ? `${machine.load.one.toFixed(2)} ${machine.load.five.toFixed(2)} ${machine.load.fifteen.toFixed(2)} (1, 5, 15 min)` : null;
-  lines.push(`  Load:        ${orReason(load, machine.loadReason)}; ${machine.cpus} CPUs`);
-
-  const m = machine.memory;
-  lines.push(m.available === null
-    ? `  Memory:      available not known (${m.availableReason ?? 'no reason given'}); ${formatBytes(m.total)} in all`
-    : `  Memory:      ${formatBytes(m.available)} available of ${formatBytes(m.total)}, by ${m.availableBasis}`);
-  lines.push(`  Fleet RSS:   ${orReason(m.fleetRss === null ? null : formatBytes(m.fleetRss), m.reason)}`);
-  for (const w of m.byWorkspace ?? []) lines.push(`    ${formatBytes(w.rss).padStart(9)}  ${w.workspace}`);
-
-  lines.push('');
-  lines.push('Volumes');
-  for (const v of machine.volumes) {
-    const space = v.free !== null && v.total !== null ? `${formatBytes(v.free)} free of ${formatBytes(v.total)}` : orReason(null, v.reason);
-    const holds = [
-      ...(v.agentFarm ? ['the agent-farm directory'] : []),
-      ...(v.workspaces.length > 0 ? [`${v.workspaces.length} workspace${v.workspaces.length === 1 ? '' : 's'}`] : []),
-    ];
-    lines.push(`  ${v.path}: ${space}${holds.length > 0 ? ` (${holds.join(', ')})` : ''}`);
-    for (const w of v.workspaces) lines.push(`    ${w}`);
-  }
-
-  lines.push('');
-  lines.push('Workspaces');
-  if (machine.workspaces.length === 0) lines.push('  none');
-  for (const w of machine.workspaces) {
-    lines.push(`  ${w.name} (${w.running ? 'running' : 'stopped'}): ${w.path}`);
-    lines.push(`    repository: ${w.repository ?? `none (${w.repositoryReason ?? 'no reason given'})`}`);
-    if (w.agents.length > 0) lines.push(`    agents: ${w.agents.map((a) => `${a.kind} ${a.name}`).join(', ')}`);
-    const decisions = decisionsLine(w);
-    if (decisions !== null) lines.push(`    decisions: ${decisions}`);
-  }
-
-  lines.push('');
-  lines.push('Harnesses');
-  for (const h of machine.harnesses) lines.push(`  ${harnessLine(h)}`);
-
-  lines.push('');
-  const mm = machine.machineManager;
-  lines.push(`Machine Manager: ${describeMachineManagerState(mm)}${mm.reason ? ` (${mm.reason})` : ''}`);
-  // Spec 2104 S1: started without a sign-in check, its command naming no harness Codev knows.
-  if (mm.signInNotChecked) lines.push(`  ${mm.signInNotChecked}`);
-  return lines;
-}
-
-/** `afx machine [--json]`. Fails (non-zero exit, with the reason) when Tower cannot be asked. */
-export async function machineStatus(options: MachineOptions = {}): Promise<void> {
+/** `afx machine [--tower <tower>] [--workspace <name>] [--json]`. Resolves to the exit code; throws when Tower cannot be asked or refuses. */
+export async function machineStatus(options: MachineReadOptions = {}): Promise<number> {
+  if (options.tower !== undefined || options.workspace !== undefined) return machineRead('machine', options);
   const result = await getTowerClient(options.port).getMachineStatus();
   if (!result.ok) {
     if (result.unknownRoute) {
@@ -112,7 +53,76 @@ export async function machineStatus(options: MachineOptions = {}): Promise<void>
   }
   if (options.json) {
     console.log(JSON.stringify(result.machine, null, 2));
-    return;
+    return 0;
   }
   for (const line of renderMachineStatus(result.machine)) console.log(line);
+  return 0;
+}
+
+/** `afx machine agents [--tower <tower>] [--workspace <name>] [--json]`. Resolves to the exit code. */
+export function machineAgents(options: MachineReadOptions = {}): Promise<number> {
+  return machineRead('agents', options);
+}
+
+/** `afx machine decisions [--tower <tower>] [--workspace <name>] [--json]`. Resolves to the exit code. */
+export function machineDecisions(options: MachineReadOptions = {}): Promise<number> {
+  return machineRead('decisions', options);
+}
+
+/**
+ * The object `--json` prints for a read: the read's object, and `remote` when another Tower was read
+ * (Spec 2125 section 7). The same object locally and remotely, apart from `remote`.
+ */
+export function readJson(response: PeerReadResponse): Record<string, unknown> {
+  const object = (response as unknown as Record<PeerReadName, Record<string, unknown>>)[response.read];
+  return response.remote === undefined ? { ...object } : { ...object, remote: response.remote };
+}
+
+/** A read's lines for a person: the line naming the Tower read, the read itself, and what it left out. */
+export function readLines(response: PeerReadResponse): string[] {
+  const lines: string[] = [];
+  if (response.remote !== undefined) lines.push(remoteLine(response.remote), '');
+  switch (response.read) {
+    case 'machine':
+      lines.push(...renderMachineStatus(response.machine));
+      break;
+    case 'agents':
+      lines.push(...renderMachineAgents(response.agents));
+      break;
+    case 'decisions':
+      lines.push(...renderMachineDecisions(response.decisions));
+      break;
+  }
+  const unlisted = unlistedLine(response.unlisted, response.read === 'machine' ? 'workspaces or volumes' : 'workspaces');
+  if (unlisted !== null) lines.push('', unlisted);
+  return lines;
+}
+
+/**
+ * One read, printed. A refusal throws with its words (and the other Tower's own, when it gave any);
+ * an incomplete read prints what it has, says why it stopped on stderr, and resolves to 1.
+ */
+async function machineRead(read: PeerReadName, options: MachineReadOptions): Promise<number> {
+  const result = await getTowerClient(options.port).getPeerRead({
+    read,
+    ...(options.tower === undefined ? {} : { tower: options.tower }),
+    ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
+  });
+  if (!result.ok) {
+    if (result.unknownRoute) {
+      throw new Error('this Tower is older: its Codev has no /api/peer/read. Update it, then restart Tower');
+    }
+    if (result.status === 0) throw new Error(`Tower did not answer (${result.error}); is it running? Start it with \`afx tower start\``);
+    const said = result.detail === undefined ? '' : `\n${options.tower ?? 'That Tower'} said: ${result.detail}`;
+    throw new Error(`${result.error}${said}`);
+  }
+  const response = result.result;
+  if (options.json) console.log(JSON.stringify(readJson(response), null, 2));
+  else for (const line of readLines(response)) console.log(line);
+  if (response.remote !== undefined && !response.remote.complete) {
+    const why = response.incomplete?.message ?? 'the read stopped before its last page';
+    console.error(`The read is incomplete: ${why}`);
+    return 1;
+  }
+  return 0;
 }

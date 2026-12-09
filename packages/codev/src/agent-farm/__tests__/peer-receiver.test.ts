@@ -802,6 +802,9 @@ describe('eager withdrawal through the peer routes', () => {
         show: async () => {
           throw new Error('these routes ask no peer');
         },
+        read: async () => {
+          throw new Error('these routes ask no peer');
+        },
       }),
       log: () => {},
     };

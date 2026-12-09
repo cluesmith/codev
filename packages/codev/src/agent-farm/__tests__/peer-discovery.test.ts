@@ -730,7 +730,7 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
 function answerOf(status: number, body: Record<string, unknown>, kind: 'query' | 'message' = 'query'): ClassifiedAnswer {
   return classifyRelayAnswer(
     { answered: true, status, contentType: 'application/json', outcomeHeader: body.outcome as string, body: utf8(JSON.stringify({ v: 1, ...body })) },
-    { kind, relayStated: true },
+    kind === 'query' ? { kind, expect: 'addresses', relayStated: true } : { kind, relayStated: true },
   );
 }
 
@@ -930,7 +930,7 @@ describe('Spec 1967 phase 10: afx peer show at the sending Tower', () => {
       ],
       [
         'an unreachable cloud',
-        () => ({ called: true, answer: classifyRelayAnswer({ answered: false }, { kind: 'query', relayStated: true }) }),
+        () => ({ called: true, answer: classifyRelayAnswer({ answered: false }, { kind: 'query', expect: 'addresses', relayStated: true }) }),
         { by: 'this-tower', reason: 'cloud-unreachable' },
         /^Codev Cloud is unreachable, so devvm was not asked\. A query is never held: ask again later\.$/,
       ],
@@ -984,7 +984,7 @@ describe('Spec 1967 phase 10: afx peer show at the sending Tower', () => {
       ],
       [
         'a cloud without the relay',
-        () => ({ called: true, answer: classifyRelayAnswer({ answered: true, status: 404, contentType: 'text/html', outcomeHeader: undefined, body: utf8('Not Found') }, { kind: 'query', relayStated: false }) }),
+        () => ({ called: true, answer: classifyRelayAnswer({ answered: true, status: 404, contentType: 'text/html', outcomeHeader: undefined, body: utf8('Not Found') }, { kind: 'query', expect: 'addresses', relayStated: false }) }),
         { by: 'this-tower', reason: 'no-relay' },
         /has no relay/,
       ],

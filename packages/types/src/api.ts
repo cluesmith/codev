@@ -1256,11 +1256,36 @@ export interface PeerShowResponse {
 }
 
 /**
- * `GET /api/peer/read?read=machine|agents|decisions[&workspace=<name>]` (Spec 2125 section 7): one
- * read of this Tower, whole, from the projection that answers a peer. `workspace` narrows it to the
- * workspace that answers to that name here.
+ * `GET /api/peer/read?read=machine|agents|decisions[&tower=<tower>][&workspace=<name>]` (Spec 2125
+ * section 7): one read, from the projection that answers a peer, so the local and remote shapes are
+ * one. Without `tower`, or with this Tower's own name, it is this Tower's read, whole. With another
+ * Tower's name it is that Tower's answer, checked against the read's rules, with `remote`; a refusal
+ * of the first page is `403 REMOTE_REFUSED`, as `afx peer show`'s is. `workspace` narrows the read to
+ * the workspace that answers to that name on the Tower read.
  */
-export type PeerReadResponse = PeerReadResult;
+export type PeerReadResponse = PeerReadResult & {
+  /** Set when another Tower was read. */
+  remote?: PeerReadRemote;
+  /** Set when `remote.complete` is false: why the read stopped short, as a reason and in words for a person. */
+  incomplete?: PeerReadIncomplete;
+};
+
+/** A read of another Tower: which, when, and whether every page of it arrived (Spec 2125 section 7). */
+export interface PeerReadRemote {
+  /** The Tower read, by the name it has now. */
+  tower: string;
+  /** When its answer arrived (ISO 8601). */
+  readAt: string;
+  /** How many pages were read. */
+  pages: number;
+  /** Whether every page of the read was read. */
+  complete: boolean;
+}
+
+export interface PeerReadIncomplete {
+  reason: string;
+  message: string;
+}
 
 /** `GET /api/peer/towers`: my other Towers, fetched from Codev Cloud within the call budget, else cached. */
 export interface PeerTowersResponse {

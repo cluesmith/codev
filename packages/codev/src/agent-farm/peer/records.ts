@@ -158,7 +158,7 @@ export function recordEntryEvent(db: Database.Database, event: PeerEntryEvent): 
 /** What the sending Tower knows of one outbound attempt. */
 export interface OutboundFacts {
   at: number;
-  /** A message, or a discovery query (`afx peer show`). */
+  /** A message, or a query: discovery (`afx peer show`) or a read (`afx machine --tower`). */
   kind: PeerRequestKind;
   /** The recipient Tower, once its name has resolved; `null` for a send refused before that. */
   peerTowerId: string | null;
@@ -172,6 +172,10 @@ export interface OutboundFacts {
   toAddress: string | null;
   /** The payload's size in bytes, once it has been built. */
   payloadSize: number | null;
+  /** A query's read (Spec 2125): `addresses`, or the read's name; absent for a message. */
+  queryWhat?: PeerQueryWhat;
+  /** The size in bytes of the receiving Tower's answer to a query, when one came; never its content. */
+  answerSize?: number | null;
 }
 
 /**
@@ -181,8 +185,10 @@ export interface OutboundFacts {
  * the peer; every other attempt is its own row.
  */
 export function recordOutbound(db: Database.Database, facts: OutboundFacts, outcome: PeerOutcome, reason: string | null): void {
+  const queryWhat = facts.queryWhat ?? null;
   if (reason === 'rate-limited' && facts.peerTowerId !== null) {
-    countAggregate(db, { direction: 'outbound', at: facts.at, sender: { peerTowerId: facts.peerTowerId }, outcome, reason });
+    // Kept apart by what was asked, as at the receiving Tower: a minute of one read is not discovery's.
+    countAggregate(db, { direction: 'outbound', at: facts.at, sender: { peerTowerId: facts.peerTowerId }, outcome, reason, queryWhat });
     return;
   }
   insertRecord(db, {
@@ -198,6 +204,8 @@ export function recordOutbound(db: Database.Database, facts: OutboundFacts, outc
     payloadSize: facts.payloadSize,
     outcome,
     reason,
+    queryWhat,
+    answerSize: facts.answerSize ?? null,
   });
 }
 

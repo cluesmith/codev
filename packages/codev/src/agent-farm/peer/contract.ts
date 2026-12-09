@@ -37,6 +37,7 @@ import {
   PEER_MESSAGE_LIFETIME_MS,
   PEER_PROTOCOL_VERSION,
   PEER_PROTOCOLS_SPOKEN,
+  PEER_QUERY_WHATS,
   PEER_READ_MAX_CURSOR_CHARS,
   PEER_READ_NAMES,
   PEER_ROLE_NAME_PATTERN,
@@ -1087,8 +1088,31 @@ export interface ClassifiedAnswer {
   status: number | null;
   outcome: PeerOutcome;
   reason: PeerAnswerReason | PeerLocalAnswerReason | null;
-  /** The validated body, when the answer carried the contract's. */
+  /** The validated body, when the answer carried the contract's. `null` for a read's page, which is in {@link page}. */
   answer: PeerAnswer | null;
+  /** A read's page (Spec 2125), set only when a read was answered: its envelope checked, its object not yet. */
+  page?: ReadAnswerPage;
+  /** The size in bytes of the receiving Tower's answer (status 200), whether or not it fit; absent for any other status. */
+  size?: number;
+}
+
+/** What a query expects back (Spec 2125): discovery's addresses, or the page of one read. */
+export type QueryExpectation = 'addresses' | PeerReadName;
+
+/** What S asked, which fixes the answers R may give: a message, or a query and what it expects back. */
+export type RelayAsked = { kind: 'message' } | { kind: 'query'; expect: QueryExpectation };
+
+/**
+ * One page of a read as S takes it from the relay (Spec 2125 section 7): `read` is the read asked,
+ * `next` null or a cursor within the cursor rule, `unlisted` a non-negative integer, and the read's
+ * object a plain object. The object is not checked here: `validateReadPage` (`reads.ts`) reads it
+ * against the read's rules.
+ */
+export interface ReadAnswerPage {
+  read: PeerReadName;
+  next: string | null;
+  unlisted: number;
+  object: Record<string, unknown>;
 }
 
 function isMediaTypeJson(contentType: string | undefined): boolean {
@@ -1096,7 +1120,10 @@ function isMediaTypeJson(contentType: string | undefined): boolean {
 }
 
 /** Who an answer's status says decided, which fixes the outcomes and fields its body may have. */
-type AnswerSource = { decidedBy: 'receiver'; kind: PeerRequestKind } | { decidedBy: 'cloud'; status: number };
+type AnswerSource = ({ decidedBy: 'receiver' } & RelayAsked) | { decidedBy: 'cloud'; status: number };
+
+/** An answer's body as S reads it: the contract's answer, or a read's answered page, which carries no discovery fields. */
+type AnswerBody = { answer: PeerAnswer; page: null } | { answer: null; page: ReadAnswerPage };
 
 /** `busy` refuses only a read (Spec 2125): a message refused `busy` does not fit, and is held as `tower-error`. */
 const MESSAGE_REFUSAL_REASONS = RECEIVER_REFUSAL_REASONS.filter((reason) => reason !== 'busy');
@@ -1122,7 +1149,7 @@ function allowedOutcomes(source: AnswerSource): readonly PeerOutcome[] {
  * a reason the outcome does not have, and fields only a 200 carries (`detail`,
  * `duplicate`) when C answered, are dropped.
  */
-function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, source: AnswerSource): PeerAnswer | null {
+function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, source: AnswerSource): AnswerBody | null {
   if (!isMediaTypeJson(call.contentType) || call.body.length > PEER_MAX_ANSWER_BYTES) return null;
   const parsed = parseJsonObject(call.body);
   if (!parsed.ok || parsed.duplicateKeys) return null;
@@ -1161,6 +1188,10 @@ function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, sour
       out.duplicate = body.duplicate;
     }
   }
+  if (outcome === 'answered' && source.decidedBy === 'receiver' && source.kind === 'query' && source.expect !== 'addresses') {
+    const page = readPageEnvelope(body, source.expect);
+    return page === null ? null : { answer: null, page };
+  }
   if (outcome === 'answered') {
     if (typeof body.truncated !== 'boolean' || !Array.isArray(body.addresses)) return null;
     const addresses: PeerDiscoveredAddress[] = [];
@@ -1178,7 +1209,20 @@ function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, sour
       out.reads = knownReads(body.reads);
     }
   }
-  return out as unknown as PeerAnswer;
+  return { answer: out as unknown as PeerAnswer, page: null };
+}
+
+/**
+ * A read's answered envelope (Spec 2125 section 7): the read asked, `next` null or a cursor,
+ * `unlisted` a non-negative integer, and the read's object a plain object; `null` when any does not
+ * fit. The other fields of the envelope are dropped.
+ */
+function readPageEnvelope(body: Record<string, unknown>, read: PeerReadName): ReadAnswerPage | null {
+  const { next, unlisted } = body;
+  const object = body[read];
+  if (body.read !== read || !isJsonInteger(unlisted, 0) || !isPlainObject(object)) return null;
+  if (next !== null && !(typeof next === 'string' && CURSOR_PATTERN.test(next))) return null;
+  return { read, next, unlisted, object };
 }
 
 function reasonOf(answer: PeerAnswer): PeerAnswerReason | null {
@@ -1194,24 +1238,30 @@ function cloudUnreachable(status: number | null): ClassifiedAnswer {
  * Section 6 from S's side: who decided, and what. Who decided comes from the status
  * alone. `relayStated` is whether this cloud has ever stated a relay (its last `auth_ok`
  * carried a `relay` object, or its last listing a non-null `relay`); it decides what a
- * `404` without the body means.
+ * `404` without the body means. A query's `expect` chooses how an `answered` body is read
+ * (Spec 2125): discovery's addresses, as before, or a read's page envelope, which lands in
+ * `page` with its object unchecked.
  */
-export function classifyRelayAnswer(
-  call: RelayCallResult,
-  context: { kind: PeerRequestKind; relayStated: boolean },
-): ClassifiedAnswer {
+export function classifyRelayAnswer(call: RelayCallResult, context: RelayAsked & { relayStated: boolean }): ClassifiedAnswer {
+  // A query names what it expects back: the `answered` branch is chosen by it, never guessed.
+  if (context.kind === 'query' && !(PEER_QUERY_WHATS as readonly unknown[]).includes(context.expect)) {
+    throw new Error(`classifyRelayAnswer: a query must name what it expects back, got ${JSON.stringify(context.expect)}`);
+  }
   if (!call.answered) return cloudUnreachable(null);
 
   if (call.status === 200) {
-    const answer = readAnswerBody(call, { decidedBy: 'receiver', kind: context.kind });
-    if (answer === null) {
+    const asked: RelayAsked = context.kind === 'query' ? { kind: 'query', expect: context.expect } : { kind: 'message' };
+    const body = readAnswerBody(call, { decidedBy: 'receiver', ...asked });
+    const size = call.body.length;
+    if (body === null) {
       // R's status with a body that does not fit: treated as `tower-error`, and held.
-      return { decidedBy: 'none', status: 200, outcome: 'unavailable', reason: 'tower-error', answer: null };
+      return { decidedBy: 'none', status: 200, outcome: 'unavailable', reason: 'tower-error', answer: null, size };
     }
-    return { decidedBy: 'receiver', status: 200, outcome: answer.outcome, reason: reasonOf(answer), answer };
+    if (body.page !== null) return { decidedBy: 'receiver', status: 200, outcome: 'answered', reason: null, answer: null, page: body.page, size };
+    return { decidedBy: 'receiver', status: 200, outcome: body.answer.outcome, reason: reasonOf(body.answer), answer: body.answer, size };
   }
 
-  const answer = readAnswerBody(call, { decidedBy: 'cloud', status: call.status });
+  const answer = readAnswerBody(call, { decidedBy: 'cloud', status: call.status })?.answer ?? null;
   if (answer !== null) {
     return { decidedBy: 'cloud', status: call.status, outcome: answer.outcome, reason: reasonOf(answer), answer };
   }
@@ -1413,7 +1463,7 @@ function cloudRouteFailure(
   const retryableStatus = call.status >= 500 || call.status === 429;
   const reasons = ROUTE_ANSWERS[route][call.status];
   if (reasons !== undefined) {
-    const answer = readAnswerBody(call, { decidedBy: 'cloud', status: call.status });
+    const answer = readAnswerBody(call, { decidedBy: 'cloud', status: call.status })?.answer ?? null;
     const reason = answer === null ? null : reasonOf(answer);
     if (answer !== null && reasons.includes(reason as CloudRouteFailureReason)) {
       const retryAfterSec = 'retryAfterSec' in answer && answer.retryAfterSec !== undefined ? answer.retryAfterSec : null;

@@ -16,14 +16,17 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
-import { PEER_MAX_BODY_BYTES, type AgentAddress, type PeerCloudRelay, type PeerListingTower, type PeerWireSenderAddress } from '@cluesmith/codev-types';
+import { PEER_MAX_BODY_BYTES, type AgentAddress, type PeerCloudRelay, type PeerListingTower, type PeerReadResult, type PeerWireSenderAddress } from '@cluesmith/codev-types';
 import { isRemoteAddress, parseAddress } from '@cluesmith/codev-sdk/address';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { formatRemoteMessage, remoteReplyRoute } from '../utils/message-format.js';
-import { classifyRelayAnswer, SENDER_CHECK_ORDER, type ClassifiedAnswer } from '../peer/contract.js';
+import { classifyRelayAnswer, readPageJson, SENDER_CHECK_ORDER, type ClassifiedAnswer, type QueryExpectation } from '../peer/contract.js';
+import type { RelayCall, RelayRequest } from '../peer/cloud-client.js';
+import { projectAgents, projectDecisions, projectMachine } from '../peer/reads.js';
+import { agentsReport, decisionsReport, machineStatus as machineStatusFixture, RLO, SENTINEL } from './helpers/peer-read-fixtures.js';
 import type { FirstAnswer } from '../peer/outbox.js';
 import type { OwnRegistration, PeerNameResolution } from '../peer/peer-list.js';
-import { Sender, type PeerSendRequest, type PeerSendResult } from '../peer/sender.js';
+import { Sender, type PeerReadAskResult, type PeerSendRequest, type PeerSendResult } from '../peer/sender.js';
 import * as store from '../peer/store.js';
 import { setSwitch } from '../peer/switch.js';
 
@@ -644,5 +647,328 @@ describe('the record of each refusal before a call', () => {
     await f.sender.send(request({ body }));
     expect(JSON.stringify(f.records())).not.toContain('secret plan');
     expect(f.logs.join('\n')).not.toContain('secret plan');
+  });
+});
+
+// ===========================================================================
+// Spec 2125 section 7: a read of another Tower, at the asking Tower
+// ===========================================================================
+
+/** R's answer to a query that expects `expect`, as the cloud client would classify it. */
+function readAnswer(status: number, body: Record<string, unknown>, expectBack: QueryExpectation = 'agents'): ClassifiedAnswer {
+  return classifyRelayAnswer(
+    { answered: true, status, contentType: 'application/json', outcomeHeader: body.outcome as string, body: utf8(JSON.stringify({ v: 1, ...body })) },
+    { kind: 'query', expect: expectBack, relayStated: true },
+  );
+}
+
+/** A page of a read, from the projection a real receiving Tower answers with. */
+function pageOf(result: PeerReadResult, next: string | null = null): Record<string, unknown> {
+  return JSON.parse(readPageJson({ v: 1, outcome: 'answered', next, ...result })) as Record<string, unknown>;
+}
+
+const LISTING_LIMITS = { messagesPerTowerPerMinute: 60, messagesPerPairPerMinute: 30, queriesPerPairPerMinute: 10 };
+
+class Reading {
+  readonly db = new Database(':memory:');
+  now = T0;
+  registration: OwnRegistration | null = { serverUrl: 'https://cloud.example', towerId: SELF, towerName: 'mbp', deregistered: false };
+  relay: PeerCloudRelay = { state: 'available', why: null };
+  readonly resolved: string[] = [];
+  readonly calls: RelayRequest[] = [];
+  duringCall: (() => void) | null = null;
+  /** What the next relay call comes to; by default, devvm's agents read from the fixtures. */
+  next: () => RelayCall = () => ({ called: true, answer: readAnswer(200, pageOf(projectAgents(agentsReport()))) });
+  readonly logs: string[] = [];
+  readonly sender: Sender;
+
+  constructor() {
+    this.db.exec(GLOBAL_SCHEMA);
+    setSwitch(this.db, 'on', T0 - 1000);
+    this.sender = new Sender({
+      db: () => this.db,
+      now: () => this.now,
+      registration: () => this.registration,
+      list: {
+        relay: () => this.relay,
+        resolve: async (name): Promise<PeerNameResolution> => {
+          this.resolved.push(name);
+          if (name === 'devvm') return { ok: true, tower: devvm, fresh: true };
+          if (name === 'mbp-old') return { ok: false, reason: 'self' };
+          return { ok: false, reason: 'unknown-tower', message: `No Tower named '${name}' is in this Tower's peer list.`, currentName: null };
+        },
+      },
+      outbox: {
+        enqueue: async () => {
+          throw new Error('a read is not queued');
+        },
+      },
+      client: {
+        relay: async (request) => {
+          this.calls.push(request);
+          this.duringCall?.();
+          return this.next();
+        },
+      },
+      limits: () => ({ waitingPerPeer: 50 }),
+      log: (level, message) => this.logs.push(`${level} ${message}`),
+    });
+  }
+
+  /** This Tower's latest listing names it as the account's coordinator. */
+  holdCoordinator(): void {
+    store.writeListing(this.db, { relay: { protocols: [1] }, limits: LISTING_LIMITS, towers: [devvm], selfRoles: ['coordinator'], fetchedFor: 'https://cloud.example 01JMBP' }, T0);
+  }
+
+  records(): store.PeerRecordRow[] {
+    return store.listRecords(this.db).reverse();
+  }
+}
+
+describe('Spec 2125: a read of another Tower (Sender.read)', () => {
+  let r: Reading;
+  beforeEach(() => {
+    r = new Reading();
+  });
+  afterEach(() => {
+    r.db.close();
+  });
+
+  it("answers with the page's read, checked, the same object the local projection gives, from one query call", async () => {
+    const read = await r.sender.read('devvm', 'agents');
+    expect(read).toEqual({ outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, result: projectAgents(agentsReport()), next: null });
+    expect(r.calls).toHaveLength(1);
+    const [call] = r.calls;
+    expect(call).toMatchObject({ kind: 'query', expect: 'agents', toTowerId: DEVVM });
+    expect(call.requestId).toMatch(UUID);
+    expect(JSON.parse(Buffer.from(call.payload).toString('utf8'))).toEqual({ sentAt: T0, what: 'agents' });
+    const answerSize = Buffer.byteLength(JSON.stringify({ v: 1, ...pageOf(projectAgents(agentsReport())) }));
+    expect(r.records()).toEqual([
+      expect.objectContaining({
+        direction: 'outbound',
+        kind: 'query',
+        peerSlug: 'devvm',
+        messageId: call.requestId,
+        payloadSize: call.payload.length,
+        outcome: 'answered',
+        reason: null,
+        queryWhat: 'agents',
+        answerSize,
+      }),
+    ]);
+  });
+
+  it('carries --workspace in the query, and each read its own name', async () => {
+    r.next = () => ({ called: true, answer: readAnswer(200, pageOf(projectDecisions(decisionsReport(), '/w/b')), 'decisions') });
+    expect(await r.sender.read('devvm', 'decisions', 'b')).toMatchObject({ outcome: 'answered', result: projectDecisions(decisionsReport(), '/w/b') });
+    expect(JSON.parse(Buffer.from(r.calls[0].payload).toString('utf8'))).toEqual({ sentAt: T0, what: 'decisions', workspace: 'b' });
+    r.next = () => ({ called: true, answer: readAnswer(200, pageOf(projectMachine(machineStatusFixture())), 'machine') });
+    expect(await r.sender.read('devvm', 'machine')).toMatchObject({ outcome: 'answered', result: projectMachine(machineStatusFixture()) });
+    expect(r.records().map((row) => row.queryWhat)).toEqual(['decisions', 'machine']);
+  });
+
+  it('passes on a next it does not follow yet', async () => {
+    r.next = () => ({ called: true, answer: readAnswer(200, pageOf(projectAgents(agentsReport()), 'cursor-1')) });
+    expect(await r.sender.read('devvm', 'agents')).toMatchObject({ outcome: 'answered', next: 'cursor-1' });
+  });
+
+  describe('a page that does not fit is refused whole, naming the field and never its value', () => {
+    const good = () => pageOf(projectAgents(agentsReport())) as { agents: { workspaces: Array<Record<string, unknown> & { builders: Array<Record<string, unknown>> }> } };
+    const cases: Array<[string, (page: ReturnType<typeof good>) => void, string]> = [
+      ['a listed field missing', (p) => delete p.agents.workspaces[1].builders[0].phase, 'agents.workspaces[1].builders[0].phase'],
+      ['a field of the wrong type', (p) => (p.agents.workspaces[0].running = 'yes'), 'agents.workspaces[0].running'],
+      ['a value out of its bound', (p) => (p.agents.workspaces[1].builders[0].progress = 101), 'agents.workspaces[1].builders[0].progress'],
+      ['an excluded code point', (p) => (p.agents.workspaces[1].name = `b${RLO}SECRET`), 'agents.workspaces[1].name'],
+      ['a time that does not exist', (p) => (p.agents.workspaces[1].builders[0].blockedSince = '2026-02-30T00:00:00.000Z'), 'agents.workspaces[1].builders[0].blockedSince'],
+    ];
+    for (const [name, spoil, field] of cases) {
+      it(name, async () => {
+        const page = good();
+        spoil(page);
+        r.next = () => ({ called: true, answer: readAnswer(200, page) });
+        const read = await r.sender.read('devvm', 'agents');
+        expect(read).toMatchObject({ outcome: 'refused', by: 'this-tower', reason: 'invalid-answer', peer: { name: 'devvm' }, detail: null });
+        if (read.outcome !== 'refused') return;
+        expect(read.message).toContain(`at ${field}, so none of it is shown`);
+        expect(read.message).not.toMatch(/SECRET|yes|101|2026-02-30/);
+        expect(r.logs).toEqual([expect.stringContaining(`does not fit at ${field}; refused whole`)]);
+        // What happened on the wire is in the record: devvm answered.
+        expect(r.records()[0]).toMatchObject({ outcome: 'answered', queryWhat: 'agents' });
+      });
+    }
+
+    it('an unknown field is dropped, at any depth', async () => {
+      const page = good() as unknown as Record<string, Record<string, unknown> & { workspaces: Array<Record<string, unknown>> }>;
+      page.agents.newField = 'x';
+      page.agents.workspaces[0].secret = { deep: SENTINEL };
+      r.next = () => ({ called: true, answer: readAnswer(200, page) });
+      const read = await r.sender.read('devvm', 'agents');
+      expect(read).toMatchObject({ outcome: 'answered', result: projectAgents(agentsReport()) });
+      expect(JSON.stringify(read)).not.toContain(SENTINEL);
+    });
+
+    it('an envelope that does not fit is the answer not arriving in the expected form', async () => {
+      r.next = () => ({ called: true, answer: readAnswer(200, { ...pageOf(projectAgents(agentsReport())), read: 'machine' }) });
+      expect(await r.sender.read('devvm', 'agents')).toMatchObject({
+        outcome: 'refused',
+        by: 'this-tower',
+        reason: 'tower-error',
+        message: "devvm's answer did not arrive in the expected form. A query is never held: ask again.",
+      });
+    });
+  });
+
+  describe("every answer but answered refuses, in afx peer show's words or a read's own", () => {
+    const cases: Array<[string, () => ClassifiedAnswer, Partial<Extract<PeerReadAskResult, { outcome: 'refused' }>>, string]> = [
+      [
+        'a Tower grant missing (read)',
+        () => readAnswer(200, { outcome: 'refused', reason: 'no-grant', detail: 'No grant here lets mbp make the agents read: it needs the read capability' }),
+        { by: 'peer', reason: 'no-grant', detail: 'No grant here lets mbp make the agents read: it needs the read capability' },
+        'Refused by devvm: mbp may not make the agents read there (it needs the read capability). On devvm: afx peer grant mbp --read',
+      ],
+      [
+        'a receiving Tower older than reads',
+        () => readAnswer(200, { outcome: 'refused', reason: 'malformed' }),
+        { by: 'peer', reason: 'malformed' },
+        'devvm could not read this request: its Codev is probably older than remote reads. Upgrade Codev on devvm.',
+      ],
+      [
+        'too busy',
+        () => readAnswer(200, { outcome: 'refused', reason: 'busy', retryAfterSec: 10 }),
+        { by: 'peer', reason: 'busy', retryAfterSec: 10 },
+        'devvm is too busy to answer this read now (busy); ask again in 10 seconds.',
+      ],
+      [
+        'too large for one answer',
+        () => readAnswer(200, { outcome: 'refused', reason: 'too-large' }),
+        { by: 'peer', reason: 'too-large' },
+        'Refused by devvm: its agents read is larger than one answer holds. Ask for one workspace: afx machine agents --tower devvm --workspace <name>',
+      ],
+      [
+        "the peer's limit",
+        () => readAnswer(200, { outcome: 'refused', reason: 'rate-limited', retryAfterSec: 40 }),
+        { by: 'peer', reason: 'rate-limited', retryAfterSec: 40 },
+        'Refused by devvm: mbp has asked it too often this minute; try again in 40 s.',
+      ],
+      [
+        'the peer switched off',
+        () => readAnswer(200, { outcome: 'refused', reason: 'remote-off' }),
+        { by: 'peer', reason: 'remote-off' },
+        'Refused by devvm: remote messaging is off there.',
+      ],
+      [
+        'an offline peer',
+        () => readAnswer(503, { outcome: 'unavailable', reason: 'tower-offline' }),
+        { by: 'cloud', reason: 'tower-offline' },
+        'devvm is offline: it has no connection to Codev Cloud now. A query is never held: ask again when it is online.',
+      ],
+      [
+        'an unreachable cloud',
+        () => classifyRelayAnswer({ answered: false }, { kind: 'query', expect: 'agents', relayStated: true }),
+        { by: 'this-tower', reason: 'cloud-unreachable' },
+        'Codev Cloud is unreachable, so devvm was not asked. A query is never held: ask again later.',
+      ],
+      [
+        "the cloud's limit",
+        () => readAnswer(429, { outcome: 'refused', reason: 'rate-limited', retryAfterSec: 20 }),
+        { by: 'cloud', reason: 'rate-limited', retryAfterSec: 20 },
+        'Refused by Codev Cloud: too many queries from this Tower to devvm; try again in 20 s.',
+      ],
+    ];
+    for (const [name, answer, expected, words] of cases) {
+      it(name, async () => {
+        r.next = () => ({ called: true, answer: answer() });
+        const read = await r.sender.read('devvm', 'agents');
+        expect(read).toMatchObject({ outcome: 'refused', peer: { towerId: DEVVM, name: 'devvm' }, ...expected });
+        if (read.outcome === 'refused') expect(read.message).toBe(words);
+        // A rate-limited one is counted, kept apart by the read it was for.
+        const recorded = expected.reason === 'rate-limited' ? { aggregate: true, queryWhat: 'agents' } : { kind: 'query', queryWhat: 'agents' };
+        expect(r.records()[0]).toMatchObject(recorded);
+      });
+    }
+
+    it('the decisions read names its own capability', async () => {
+      r.next = () => ({ called: true, answer: readAnswer(200, { outcome: 'refused', reason: 'no-grant' }, 'decisions') });
+      expect(await r.sender.read('devvm', 'decisions')).toMatchObject({
+        message: 'Refused by devvm: mbp may not make the decisions read there (it needs the read-decisions capability). On devvm: afx peer grant mbp --read-decisions',
+        detail: null,
+      });
+    });
+
+    it("names the coordinator's allow when this Tower holds the role in its own latest listing", async () => {
+      r.holdCoordinator();
+      r.next = () => ({ called: true, answer: readAnswer(200, { outcome: 'refused', reason: 'no-grant' }) });
+      expect(await r.sender.read('devvm', 'agents')).toMatchObject({
+        message: 'Refused by devvm: mbp may not make the agents read there (it needs the read capability). On devvm: afx peer coordinator allow',
+      });
+    });
+
+    it('a workspace nothing answers to there', async () => {
+      r.next = () => ({ called: true, answer: readAnswer(200, { outcome: 'refused', reason: 'no-such-agent', detail: 'No workspace here answers to nowhere' }) });
+      expect(await r.sender.read('devvm', 'agents', 'nowhere')).toMatchObject({
+        reason: 'no-such-agent',
+        message: 'Refused by devvm: no workspace there answers to nowhere.',
+        detail: 'No workspace here answers to nowhere',
+      });
+    });
+
+    it("makes the other Tower's detail safe to print", async () => {
+      r.next = () => ({ called: true, answer: readAnswer(200, { outcome: 'refused', reason: 'no-grant', detail: `ok${RLO}${String.fromCodePoint(0x1b)}[2J` }) });
+      expect(await r.sender.read('devvm', 'agents')).toMatchObject({ detail: 'ok[2J' });
+    });
+  });
+
+  describe("this Tower's own refusals: no call", () => {
+    it('another owner is stage 3, named with the read command; a name that is not a Tower; a workspace a query cannot carry', async () => {
+      const cases: Array<[string, string | undefined, RegExp]> = [
+        ['sam@studio', undefined, /^Another owner's Tower \(sam@studio\) is not available in this version\. .*as in: afx machine agents --tower studio$/],
+        ['devvm/codev', undefined, /^Cannot ask that Tower: /],
+        ['devvm', 'a/b', /^Cannot ask for that workspace: 'a\/b' is not a workspace name/],
+      ];
+      for (const [tower, workspace, words] of cases) {
+        const read = await r.sender.read(tower, 'agents', workspace);
+        expect(read, tower).toMatchObject({ outcome: 'refused', by: 'this-tower', reason: 'address', peer: null });
+        if (read.outcome === 'refused') expect(read.message).toMatch(words);
+      }
+      expect(r.resolved).toEqual([]);
+      expect(r.calls).toEqual([]);
+      expect(r.records()).toEqual([]);
+    });
+
+    it("this Tower's own name, or a name the list knows as this Tower, reads locally", async () => {
+      expect(await r.sender.read('mbp', 'agents')).toEqual({ outcome: 'self' });
+      expect(await r.sender.read('mbp-old', 'machine')).toEqual({ outcome: 'self' });
+      expect(r.calls).toEqual([]);
+      expect(r.records()).toEqual([]);
+    });
+
+    it('remote messaging off, and an unknown Tower, are recorded with the read they were for', async () => {
+      setSwitch(r.db, 'off', T0);
+      expect(await r.sender.read('devvm', 'decisions')).toMatchObject({ outcome: 'refused', reason: 'remote-off' });
+      setSwitch(r.db, 'on', T0);
+      expect(await r.sender.read('devbox', 'machine')).toMatchObject({ outcome: 'refused', reason: 'unknown-tower' });
+      expect(r.calls).toEqual([]);
+      expect(r.records()).toEqual([
+        expect.objectContaining({ kind: 'query', outcome: 'refused', reason: 'remote-off', queryWhat: 'decisions', payloadSize: null, answerSize: null }),
+        expect.objectContaining({ kind: 'query', outcome: 'refused', reason: 'unknown-tower', queryWhat: 'machine', peerSlug: 'devbox' }),
+      ]);
+    });
+
+    it('an answer under a registration since replaced is refused, naming the read to ask again', async () => {
+      r.duringCall = () => (r.registration = { ...r.registration!, towerId: '01JNEW0000000000000000000A' });
+      expect(await r.sender.read('devvm', 'decisions')).toMatchObject({
+        outcome: 'refused',
+        reason: 'registration-changed',
+        message: "This Tower's Codev Cloud registration changed while devvm was asked. Ask again: afx machine decisions --tower devvm",
+      });
+    });
+  });
+
+  it('afx peer show records its query as addresses, with the answer size', async () => {
+    const discovery = { outcome: 'answered', truncated: false, addresses: [], reads: ['agents'] };
+    r.next = () => ({ called: true, answer: readAnswer(200, discovery, 'addresses') });
+    expect(await r.sender.show('devvm')).toMatchObject({ outcome: 'answered', reads: ['agents'] });
+    expect(r.calls[0]).toMatchObject({ kind: 'query', expect: 'addresses' });
+    expect(r.records()[0]).toMatchObject({ queryWhat: 'addresses', answerSize: Buffer.byteLength(JSON.stringify({ v: 1, ...discovery })) });
   });
 });
