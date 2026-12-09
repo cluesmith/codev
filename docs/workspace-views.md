@@ -56,9 +56,13 @@ loads it, so the page's policy decides whether it shows.
 ## Styles
 
 `styles.css` holds the views' stylesheet and the markdown renderer's (an item's body and its
-questions and answers). `default-theme.css` sets every token the views read, on `:root`, to the
-dashboard's dark look; without it the views fall back to the same values. Override any token after
-importing it, on `:root` or on an element that holds the views:
+questions and answers), after the base the dashboard's page gives the views: on each view's
+outermost element, the font, size and colour below and a reset of margin, padding and box sizing,
+all at zero specificity, so any rule of the views or of your page wins over it.
+
+`default-theme.css` sets every token the views read, on `:root`, to the dashboard's dark look;
+without it the views fall back to the same values. Override any token after importing it, on
+`:root` or on an element that holds the views:
 
 | Group | Tokens |
 |---|---|

@@ -28,3 +28,13 @@
   render one card in jsdom with fetch/XHR/WebSocket/EventSource/storage/cookie tripwires. 12 s
   locally. Wired into CI's Package Install Verification job and the release protocol's step 3.
 - Size: the folder is 8 files, ~443 KB unpacked, ~130 KB gzipped, in a 6.07 MB tarball.
+- Rendering a page that uses only the built folder (esbuild bundle, Chromium) showed serif text: the
+  dashboard's PAGE gives the views their base font, 13px, colour and a `*` reset. The shipped
+  `styles.css` now carries that base, scoped to the views' four root classes at zero specificity
+  (`:where`), values from the views' own token defaults. The dashboard's source styles are untouched.
+  After it, the standalone page matches the dashboard's Decisions tab.
+- Item 7 evidence: dashboard (apps/web/dist) and VS Code webview bundles built from the base sources
+  and from this branch are byte-identical (sha256 per file); the Decisions tab screenshot before and
+  after is byte-identical; the Playwright decisions suite passed 18/18 on a scratch Tower (port 14155,
+  throwaway state and socket dirs).
+- Tarball: 5,942,397 → 6,074,640 bytes (+132,243, +2.2%); the folder is 444 KB unpacked.

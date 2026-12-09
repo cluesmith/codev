@@ -17,6 +17,7 @@ import {
   defaultThemeCss,
   importSpecifiers,
   isAllowedImport,
+  VIEW_ROOTS,
   viewTokenDefaults,
 } from '../../scripts/workspace-views-folder.mjs';
 
@@ -51,8 +52,24 @@ describe('the shipped stylesheets', () => {
     expect(theme).toContain('  --codev-wv-accent-tint: rgba(59, 130, 246, 0.08);');
   });
 
-  it('put the renderer\'s stylesheet before the views\', as the dashboard imports them', () => {
+  it('put the page base, then the renderer\'s stylesheet, then the views\', as the dashboard applies them', () => {
+    const base = styles.indexOf(':where(.work-view, .decisions-view, .decisions-card, .decisions-held) {');
+    expect(base).toBeGreaterThan(-1);
+    expect(base).toBeLessThan(styles.indexOf('.codev-artifact-canvas-rendered'));
     expect(styles.indexOf('.codev-artifact-canvas-rendered')).toBeLessThan(styles.indexOf('.decisions-markdown'));
+  });
+
+  it('give the views\' roots the dashboard page\'s font, size and colour, at the views\' own defaults', () => {
+    expect(styles).toContain("  font-family: var(--codev-wv-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);");
+    expect(styles).toContain('  font-size: var(--codev-wv-font-size-md, 13px);');
+  });
+
+  it.each(VIEW_ROOTS)('scope the page base to %s, the outermost class of an exported component', (root) => {
+    const components = join(repoRoot, 'packages', 'workspace-views', 'src', 'components');
+    const sources = [
+      'WorkView.tsx', 'DecisionsView.tsx', 'decisions/DecisionCard.tsx', 'decisions/HeldDrafts.tsx',
+    ].map((file) => readFileSync(join(components, file), 'utf8'));
+    expect(sources.some((source) => source.includes(`className="${root.slice(1)}"`))).toBe(true);
   });
 
   it('fail the build for a token read without a default', () => {
