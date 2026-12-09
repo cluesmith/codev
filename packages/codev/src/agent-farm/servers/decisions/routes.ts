@@ -14,7 +14,7 @@ import type http from 'node:http';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import type { DecisionsRefusalCode, DecisionsReadResponse, DecisionsRuleResponse } from '@cluesmith/codev-types';
-import { parseJsonBody } from '../../utils/server-utils.js';
+import { parseJsonBody, BodyTooLargeError, refuseOversizedBody } from '../../utils/server-utils.js';
 import { workspaceFileHeaders } from '../tower-utils.js';
 import { configuredDecisionsPath, decisionsWriteQueue, isInside, resolveDecisionsPath, writeFileAtomic, type DecisionsLog } from './file.js';
 import { rulingNotice, type RulingNotifier } from './notice.js';
@@ -103,13 +103,20 @@ async function readBytes(canonicalPath: string, displayPath: string): Promise<Bu
   }
 }
 
-/** Validate the ruling request body's shape; the splice checks its content. */
-async function readRulingRequest(req: http.IncomingMessage): Promise<{ ok: true; ruling: RulingRequest } | Refusal> {
+/**
+ * Validate the ruling request body's shape; the splice checks its content. A body over the
+ * limit is refused with `tooLarge` set: it is answered with refuseOversizedBody (#2161), so the
+ * client receives the refusal while it may still be sending.
+ */
+async function readRulingRequest(
+  req: http.IncomingMessage,
+): Promise<{ ok: true; ruling: RulingRequest } | (Refusal & { tooLarge?: true })> {
   let body: unknown;
   try {
     body = await parseJsonBody(req, MAX_RULE_BODY_BYTES);
   } catch (err) {
-    return refusal('invalid-request', `The request body could not be read: ${(err as Error).message}.`);
+    const refused = refusal('invalid-request', `The request body could not be read: ${(err as Error).message}.`);
+    return err instanceof BodyTooLargeError ? { ...refused, tooLarge: true } : refused;
   }
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     return refusal('invalid-request', 'The request body must be a JSON object.');
@@ -216,6 +223,11 @@ export async function handleDecisionsRule(
   };
 
   const request = await readRulingRequest(req);
+  if (!request.ok && request.tooLarge) {
+    const refused = refusal(request.code, request.message);
+    log('WARN', `Decisions ruling refused (${refused.code}): ${refused.message}`);
+    return refuseOversizedBody(req, res, refused, DECISIONS_REFUSAL_STATUS[refused.code]);
+  }
   if (!request.ok) return refuse(request);
   const { ruling } = request;
   const located = await locate(workspacePath);

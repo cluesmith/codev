@@ -47,7 +47,7 @@ import { redeemToken } from '../lib/token-exchange.js';
 import { validateDeviceName } from '../lib/device-name.js';
 import type { WorkspaceTerminals, InstanceStatus } from './tower-types.js';
 import type { TerminalManager } from '../../terminal/pty-manager.js';
-import { escapeHtml, readBody } from '../utils/server-utils.js';
+import { escapeHtml, readBody, BodyTooLargeError, refuseOversizedBody } from '../utils/server-utils.js';
 import { cloudMutationBlocked } from '../../lib/test-env.js';
 import type { WorkspaceKeyedMap } from './tower-terminals.js';
 import { isMachineManagerTerminal } from './machine-manager.js';
@@ -714,6 +714,10 @@ export async function handleTunnelEndpoint(
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true, state: client.getState() }));
     } catch (err) {
+      if (err instanceof BodyTooLargeError) {
+        refuseOversizedBody(req, res, { success: false, error: err.message });
+        return;
+      }
       _deps?.log('ERROR', `Tunnel connect failed: ${(err as Error).message}`);
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: false, error: (err as Error).message }));

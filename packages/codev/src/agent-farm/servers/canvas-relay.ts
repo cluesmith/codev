@@ -28,7 +28,7 @@ import type {
   CanvasViewRegistrationResult,
   TraversalCommand,
 } from '@cluesmith/codev-types';
-import { parseJsonBody } from '../utils/server-utils.js';
+import { parseJsonBody, BodyTooLargeError, refuseOversizedBody } from '../utils/server-utils.js';
 import { hostPaths } from '../../lib/platform/host-paths.js';
 
 // Wire names — the canonical contract lives in @cluesmith/codev-types
@@ -238,7 +238,8 @@ async function handleRegisterView(
   let parsed: unknown;
   try {
     parsed = await parseJsonBody(req);
-  } catch {
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) return refuseOversizedBody(req, res, { ok: false, error: err.message });
     return sendJson(res, 400, { ok: false, error: 'Invalid JSON' });
   }
   const body = asObject(parsed);
@@ -285,7 +286,8 @@ async function handleHeartbeat(
   let parsed: unknown;
   try {
     parsed = await parseJsonBody(req);
-  } catch {
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) return refuseOversizedBody(req, res, { ok: false, error: err.message });
     // A bodyless heartbeat is valid and already parses as `{}` ("still here, not necessarily
     // focused"), so reaching here means the body was genuinely malformed. Renewing the lease on
     // a payload we could not read would be extending liveness on the strength of a broken
@@ -335,7 +337,8 @@ async function handleCanvasCommand(
   let parsed: unknown;
   try {
     parsed = await parseJsonBody(req);
-  } catch {
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) return refuseOversizedBody(req, res, { ok: false, error: err.message });
     return sendJson(res, 400, invalidRequest('Invalid JSON'));
   }
   const raw = asObject(parsed);

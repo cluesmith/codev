@@ -110,6 +110,10 @@ function makeRes(): http.ServerResponse & { status: number; body: string } {
     res.status = code;
     return res;
   }) as unknown as http.ServerResponse['writeHead'];
+  res.write = vi.fn((data: string) => {
+    res.body += data;
+    return true;
+  }) as unknown as http.ServerResponse['write'];
   res.end = vi.fn((data?: string) => {
     if (data) res.body = data;
     return res;
