@@ -208,6 +208,41 @@ Claude; Gemini is not configured. No `CONSULT_ERROR`.
 - **Concern**: coverage gaps (`tar -tzf`, long names, C3 text, E2E worktree check, read-back
   report) → **Addressed**.
 
+### Review (PR) Phase (Round 1)
+
+#### Codex (REQUEST_CHANGES, high)
+- **Concern**: after a lost Tower answer, import took any `ROW_EXISTS` from its dry-run probe as
+  proof its own write landed. Another operation registering the path meanwhile would have been
+  reported as a complete import with no import record, label, hold or first messages →
+  **Addressed** (1c340b7bd): Tower's dry-run answers carry `imported`, the import record it holds
+  for the path with its archive hash. Only a record with this import's hash counts as written. Rows
+  without it mean the import is not complete, and nothing is removed, since those rows may point at
+  the files. Test: the write never arrives, another write registers the path, then the probe.
+- **Concern**: required CI and the Windows run had not finished → **N/A** at review time; the PR
+  is reported ready only when every check is green.
+
+#### Claude (APPROVE, medium)
+- **Concern**: import never re-checked a carried transcript's recorded `cwd`. A folder named
+  `encode(ws)-…` passes the name rule, but `-x-ws-other` is also `/x/ws-other`'s folder, so a
+  crafted archive could seed a sibling path's conversations or `memory/` → **Addressed**: after
+  extraction and before any row is written, import applies export's own rule to each conversation
+  folder (`conversationFolderContentRefusal` in `lib/workspace-export/conversations.ts`, the
+  module that holds export's selection). Every transcript names only known paths or paths inside
+  the workspace; there is at least one transcript; and a folder that is not a known path's own
+  holds only transcripts and their session folders. Otherwise import fails and removes what it
+  wrote. It runs in the CLI, not Tower's route, so Tower's event loop never reads transcripts.
+  A dry run cannot check it (nothing is extracted yet). Tests: four refusals, each failing with the
+  rule switched off, and one subfolder session that travels.
+- **Concern**: `.envrc` is not treated as an env file → **N/A** here: the spec's table defines the
+  rule as `.env` and `.env.*`, and the exclusion test pins it. Named under Follow-up Items.
+- **Concern**: for a workspace whose encoded folder name exceeds 200 characters, subfolder
+  transcripts are not matched (fail closed) → **N/A** here; named under Follow-up Items.
+- **Concern**: `answerCutover` shadowed its `body` parameter → **Addressed** (renamed). The
+  imported workspace root's own mode does not travel (the part root has no entry) → **N/A**;
+  named under Follow-up Items.
+- **Concern**: the approved plan still describes tracked credential files as excluded → **N/A**:
+  already disclosed in this review and the PR, for the architect.
+
 Rebuttal files: `codev/projects/2104-afx-workspace-export-import-mo/2104-specify-iter1-rebuttals.md`
 and `2104-plan-iter1-rebuttals.md`.
 
@@ -323,3 +358,10 @@ and `2104-plan-iter1-rebuttals.md`.
   unrecognized (the safe direction) rather than named.
 - The sign-in gate does not gate #1264's clean-exit fresh restart or the Machine Manager's own
   crash relaunch, and does not restart builders sitting on a sign-in screen.
+- `.envrc` (direnv) is not an env file under the spec's rule (`.env`, `.env.*`), so an untracked
+  `.envrc` travels. It is a common place for secrets.
+- For a workspace whose encoded conversation folder name exceeds 200 characters
+  (`encodeClaudeProjectDir` truncates and adds a hash), subfolder transcripts are not matched by
+  export's prefix (fail closed: fewer carried).
+- The imported workspace root's own mode does not travel (the archive has no entry for the part
+  root), so it takes the umask default.
