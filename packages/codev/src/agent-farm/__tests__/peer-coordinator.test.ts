@@ -222,15 +222,16 @@ describe('afx peer log', () => {
     expect(coordinatorChangeLine(change(T0, 'devvm', null))).toMatch(/your account names no coordinator now, was devvm$/);
   });
 
-  it('interleaves the changes with the entries by time, newest first', () => {
+  it('interleaves the changes with the entries by time, newest first, an entry above a change at the same moment', () => {
     const lines = interleavedLog(
       [entry(T0 + 30, null), entry(T0 + 10, null)],
       [change(T0 + 40, 'mbp', 'devvm'), change(T0 + 30, 'studio', 'mbp'), change(T0 + 5, null, 'studio')],
     );
+    // mbp's statement at T0 + 30 came with the request recorded at T0 + 30: the change is below it.
     expect(lines.map((l) => (l.includes('is now') ? l.slice(l.indexOf('is now')) : 'entry'))).toEqual([
       'is now devvm, was mbp',
-      'is now mbp, was studio',
       'entry',
+      'is now mbp, was studio',
       'entry',
       'is now studio',
     ]);

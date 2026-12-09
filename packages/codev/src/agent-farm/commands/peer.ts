@@ -690,13 +690,15 @@ export async function peerLog(options: PeerLogOptions, deps: PeerDeps = defaultD
 
 /**
  * The entries and the coordinator changes, both newest first, as one list of lines newest first.
- * A change and an entry at the same moment: the change first, as it is the newer news.
+ * A change and an entry at the same moment: the entry first. A change seen in a statement is timed
+ * by its `issuedAt`, before the request it came with was received, so it is never the newer of the
+ * two; shown above that request's entry, it would read as following it.
  */
 export function interleavedLog(entries: readonly PeerLogEntry[], changes: readonly PeerCoordinatorChangeView[]): string[] {
   const lines: string[] = [];
   let c = 0;
   for (const entry of entries) {
-    while (c < changes.length && changes[c].at >= entry.at) lines.push(coordinatorChangeLine(changes[c++]));
+    while (c < changes.length && changes[c].at > entry.at) lines.push(coordinatorChangeLine(changes[c++]));
     lines.push(logLine(entry));
   }
   while (c < changes.length) lines.push(coordinatorChangeLine(changes[c++]));

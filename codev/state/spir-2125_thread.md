@@ -177,3 +177,8 @@
   fixture.
 - Lesson for me: don't edit the tree while a consult lane is still reading it. The claude lane
   flagged my codex fix as a tree change mid-review.
+- Found by re-running the coordinator e2e: `afx peer log` printed a coordinator change above
+  the entry of the very request whose statement it came from when both shared a millisecond, as
+  if the change followed it. A statement's change is timed by `issuedAt`, which is never after
+  that request's receipt, so at equal times the entry now comes first. The e2e passed twice after
+  the fix.
