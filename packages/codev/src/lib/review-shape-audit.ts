@@ -73,6 +73,7 @@ export function formatReviewShapeNotice(n: ReviewShapeNotice): string {
     `${rounds('spec', n.specRounds)}${rounds('plan', n.planRounds)}. The shipped ${n.protocol.toUpperCase()} now runs ` +
     `one spec round, one plan round and no review per plan phase. To take it, remove the copy, or set ` +
     `\`"max_iterations": 1\` on \`specify\` and \`plan\` and \`"opt_in": true\` in \`implement\`'s \`verify\`. ` +
-    `Projects already running keep their review shape either way.`
+    `Either way, a project already running keeps its review per plan phase (fixed when porch started it); ` +
+    `the spec and plan round limits change at once, for running projects too.`
   );
 }

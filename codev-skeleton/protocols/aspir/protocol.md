@@ -33,8 +33,9 @@ The rules it shares with SPIR:
   porch names and porch moves on to the next phase; at the PR it requests the `pr` gate with the
   verdicts as given. Then the architect runs its own integration review of the whole PR before
   the decision reaches the human. `porch.consultation.byProtocol.aspir.modelsByType.impl` set to
-  lanes turns a review per plan phase back on, `porch.maxIterations` (e.g.
-  `{ "aspir": { "specify": 2 } }`) allows more rounds, and a project porch started before this
+  lanes turns a review per plan phase back on, `porch.maxIterations` in `.codev/config.json`
+  (e.g. `{ "porch": { "maxIterations": { "aspir": { "specify": 2, "plan": 2 } } } }`) allows
+  more rounds, and a project porch started before this
   default keeps its review per plan phase until it ends (`porch status` shows which).
 - **Build per phase** — build, commit, run `porch done`; the phase checks must pass before porch
   moves on. Porch never commits your work — you do. Tests belong to the phase that creates the

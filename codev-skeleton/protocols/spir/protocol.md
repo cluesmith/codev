@@ -90,7 +90,8 @@ A project changes this in `.codev/config.json`, never by forking `protocol.json`
 - **A review per plan phase** — `porch.consultation.byProtocol.spir.modelsByType.impl` set to a
   lane list (for example `["codex", "claude"]`) turns it back on. An explicit setting always wins
   over the default: `"none"` there keeps it off for every project.
-- **More rounds** — `porch.maxIterations`, e.g. `{ "spir": { "specify": 2, "plan": 2 } }`.
+- **More rounds** — `porch.maxIterations` in `.codev/config.json`, e.g.
+  `{ "porch": { "maxIterations": { "spir": { "specify": 2, "plan": 2 } } } }`.
 
 The review per plan phase is fixed for a project when porch starts it: `porch init` records
 `opt_in_reviews: true` in `status.yaml`, and a project without that field started under the old
