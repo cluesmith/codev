@@ -190,6 +190,62 @@ describe('update command', () => {
     });
   });
 
+  describe('review-shape notice (#2152)', () => {
+    const shipped = (name: string) => JSON.parse(fs.readFileSync(
+      path.resolve(import.meta.dirname, '../../../../codev-skeleton/protocols', name, 'protocol.json'), 'utf-8'));
+
+    /** A local copy of the shipped protocol, edited by `edit`. */
+    function writeLocalCopy(projectDir: string, name: string, edit: (phases: Array<Record<string, any>>) => void): void {
+      const json = shipped(name);
+      edit(json.phases);
+      const dir = path.join(projectDir, 'codev', 'protocols', name);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'protocol.json'), JSON.stringify(json));
+    }
+
+    /** The shape SPIR/ASPIR shipped before #2152: three spec and plan rounds, a review per plan phase. */
+    function oldShape(phases: Array<Record<string, any>>): void {
+      for (const phase of phases) {
+        if (phase.id === 'specify' || phase.id === 'plan') phase.max_iterations = 3;
+        if (phase.verify) delete phase.verify.opt_in;
+      }
+    }
+
+    it('names a local copy that still reviews every plan phase, and how to take the new shape', async () => {
+      const projectDir = path.join(testBaseDir, 'review-shape-old');
+      writeLocalCopy(projectDir, 'spir', oldShape);
+      process.chdir(projectDir);
+
+      const { update } = await import('../commands/update.js');
+      const result = await update({ dryRun: true });
+
+      expect(result.reviewShapeNotices).toEqual([
+        '`codev/protocols/spir/protocol.json` is a local copy with the review shape from before #2152: ' +
+          'a review after every plan phase, 3 spec rounds, 3 plan rounds. The shipped SPIR now runs one spec ' +
+          'round, one plan round and no review per plan phase. To take it, remove the copy, or set ' +
+          '`"max_iterations": 1` on `specify` and `plan` and `"opt_in": true` in `implement`\'s `verify`. ' +
+          'Either way, a project already running keeps its review per plan phase (fixed when porch started it); ' +
+          'the spec and plan round limits change at once, for running projects too.',
+      ]);
+    });
+
+    it('says nothing for a copy with the new shape, even one that sets more rounds, or for no copy', async () => {
+      const projectDir = path.join(testBaseDir, 'review-shape-new');
+      writeLocalCopy(projectDir, 'spir', () => {});
+      writeLocalCopy(projectDir, 'aspir', (phases) => {
+        for (const phase of phases) if (phase.id === 'specify') phase.max_iterations = 3;
+      });
+      process.chdir(projectDir);
+
+      const { update } = await import('../commands/update.js');
+      expect((await update({ dryRun: true })).reviewShapeNotices).toEqual([]);
+
+      fs.rmSync(path.join(projectDir, 'codev', 'protocols', 'spir'), { recursive: true });
+      fs.rmSync(path.join(projectDir, 'codev', 'protocols', 'aspir'), { recursive: true });
+      expect((await update({ dryRun: true })).reviewShapeNotices).toEqual([]);
+    });
+  });
+
   describe('agent mode', () => {
     it('should return result without throwing when codev dir missing', async () => {
       const projectDir = path.join(testBaseDir, 'agent-no-codev');

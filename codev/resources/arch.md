@@ -1728,7 +1728,7 @@ codev/                                  # Project root (pnpm monorepo)
 4. **Review** - Document lessons learned with multi-agent consultation
 
 **Key Features**:
-- Multi-agent consultation at each major checkpoint
+- Multi-agent consultation: one round on the spec, one on the plan, none per plan phase unless configured, up to three on the PR, then the architect's integration review (#2152)
 - Default models: Gemini 3 Pro + GPT-5
 - Multiple user approval points
 - Comprehensive documentation requirements
@@ -1995,7 +1995,9 @@ For most phases, porch runs an iterative build-verify loop:
 2. Run checks (npm test, npm build — defined per-phase in protocol.json)
 3. Run 3-way consultation (parallel `consult` commands with `--output` flags)
 4. Parse verdicts via `verdict.ts` (scans backward for `VERDICT:` line; defaults to `REQUEST_CHANGES` if not found)
-5. If all approve → advance. If not → increment iteration, emit rebuttal/fix task
+5. If all approve → advance. If not → rebuttal task; once the builder has answered, a new round below the phase's round limit (`max_iterations`, or config `porch.maxIterations.<protocol>.<phase>`), and at the limit the gate is requested (or the phase moves on) with the verdicts named, never "approved" (#2085)
+
+A verify block marked `opt_in` (SPIR/ASPIR's per-plan-phase `impl` review, #2152) resolves to "none" unless config names its type in `porch.consultation.byProtocol.<p>.modelsByType` or `modelsByType`. The mark binds only projects whose `status.yaml` has `opt_in_reviews: true`, which `porch init` writes when the protocol carries it; a project without the field keeps its review per plan phase for life, so the shape never changes mid-step. `resolveVerifyLanes` (porch/config.ts) is the one place `next`, `done` and `status` ask. SPIR/ASPIR ship one spec round, one plan round, no review per plan phase and up to three PR rounds.
 
 #### Builder / Enforcer / Worker Layering
 

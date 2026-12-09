@@ -41,6 +41,13 @@ gh pr diff <N> --name-only
 | **Medium** | `consult -m claude --type integration --issue <N>` | ~$1-2 |
 | **High** | 3-way CMAP (Gemini + Codex + Claude in parallel) | ~$4-5 |
 
+**SPIR and ASPIR PRs: an integration review whatever the tier.** Before a SPIR or ASPIR PR
+decision reaches the human, run at least `consult -m codex --type integration --issue <N>` (a
+second lane if you wish; a higher tier adds its lanes), check each finding against the code, and
+say in the decision what it found. Since #2152 these protocols review the spec and the plan once
+each and do not review each plan phase, so this review is part of the shape, not a risk call.
+For AIR and BUGFIX it stays the tier's call.
+
 ## Subsystem Path Mappings
 
 | Path Pattern | Subsystem | Risk |
@@ -63,7 +70,7 @@ gh pr diff <N> --name-only
 
 ## Typical Mappings by Protocol
 
-- **Low**: Most bugfixes, ASPIR features, documentation, UI tweaks, config updates
+- **Low**: Most bugfixes, ASPIR features (plus the fixed integration review above), documentation, UI tweaks, config updates
 - **Medium**: SPIR features, new commands, refactors touching 3+ files, new utility modules
 - **High**: Protocol changes, porch state machine, Tower architecture, security model changes
 

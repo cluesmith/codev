@@ -50,3 +50,5 @@ git add codev/specs/{{artifact_name}}.md
 ASPIR has no human spec gate: once the consultation approves, porch moves straight to Plan.
 
 After `porch done`, `porch next` hands you the consultation commands for this phase — three reviewers by default, or your project's `.codev/config.json` `porch.consultation` lanes. Run exactly those, each as a background task, then `porch next` again. Do not run any other `consult`. This is the Specify phase: no implementation detail (that is the plan), no code, no time estimates.
+
+There is one review round by default (a project can allow more with `porch.maxIterations`). If a reviewer asks for changes, answer every point in the rebuttal file porch names, revising the spec where you agree; porch then moves straight on to Plan.

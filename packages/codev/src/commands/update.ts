@@ -35,6 +35,7 @@ import {
   CODEV_GITIGNORE_ENTRIES,
 } from '../lib/gitignore.js';
 import { auditPrGates, formatPrGateWarning } from '../lib/pr-gate-audit.js';
+import { auditReviewShape, formatReviewShapeNotice } from '../lib/review-shape-audit.js';
 import { shouldOfferBootstrap } from '../lib/governance-bootstrap.js';
 import { refreshSkills, CODEV_NEW_SUFFIX } from '../lib/skill-refresh.js';
 import { runClaudeSession, type AgentExit } from '../lib/agent-process.js';
@@ -77,6 +78,8 @@ export interface UpdateResult {
   gitignoreSkipped?: boolean;
   /** Loud warnings for PR-producing protocol overrides missing a `pr` gate (#943). */
   prGateWarnings?: string[];
+  /** Local SPIR/ASPIR protocol.json copies that still review every plan phase (#2152). */
+  reviewShapeNotices?: string[];
   /** Set when governance files are still starters on a non-empty project (Spec 1797). */
   bootstrapDocsHint?: string;
   error?: string;
@@ -416,6 +419,17 @@ export async function update(options: UpdateOptions = {}, overrides: Partial<Upd
       log(chalk.bold('Protocol PR-gate warnings:'));
       for (const w of prGateWarnings) {
         log(`  ${chalk.yellow('⚠')} ${formatPrGateWarning(w)}`);
+      }
+    }
+
+    // Review-shape notice (#2152): a local SPIR/ASPIR copy is never rewritten here, so a copy from
+    // before the change keeps a review per plan phase. Say so, and how to take the new shape.
+    result.reviewShapeNotices = auditReviewShape(targetDir).map(formatReviewShapeNotice);
+    if (result.reviewShapeNotices.length > 0) {
+      log('');
+      log(chalk.bold('Protocol review-shape notices:'));
+      for (const notice of result.reviewShapeNotices) {
+        log(`  ${chalk.yellow('⚠')} ${notice}`);
       }
     }
 
