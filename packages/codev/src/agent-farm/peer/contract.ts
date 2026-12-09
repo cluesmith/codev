@@ -1125,13 +1125,16 @@ type AnswerSource = ({ decidedBy: 'receiver' } & RelayAsked) | { decidedBy: 'clo
 /** An answer's body as S reads it: the contract's answer, or a read's answered page, which carries no discovery fields. */
 type AnswerBody = { answer: PeerAnswer; page: null } | { answer: null; page: ReadAnswerPage };
 
-/** `busy` refuses only a read (Spec 2125): a message refused `busy` does not fit, and is held as `tower-error`. */
-const MESSAGE_REFUSAL_REASONS = RECEIVER_REFUSAL_REASONS.filter((reason) => reason !== 'busy');
+/**
+ * `busy` refuses only a read (Spec 2125): a message or a discovery query refused `busy` does not
+ * fit, and is `tower-error` (a message's is held as one).
+ */
+const NOT_A_READ_REFUSAL_REASONS = RECEIVER_REFUSAL_REASONS.filter((reason) => reason !== 'busy');
 
 function allowedReasons(source: AnswerSource, outcome: PeerOutcome): readonly string[] {
   if (source.decidedBy === 'cloud') return CLOUD_ANSWERS[source.status]?.reasons ?? [];
   if (outcome === 'held') return HELD_REASONS;
-  if (outcome === 'refused') return source.kind === 'query' ? RECEIVER_REFUSAL_REASONS : MESSAGE_REFUSAL_REASONS;
+  if (outcome === 'refused') return source.kind === 'query' && source.expect !== 'addresses' ? RECEIVER_REFUSAL_REASONS : NOT_A_READ_REFUSAL_REASONS;
   return [];
 }
 

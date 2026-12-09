@@ -1181,6 +1181,17 @@ describe('answers as S reads them: who decided, and what', () => {
       expect(classifyRelayAnswer(answered(200, page), query)).toMatchObject({ decidedBy: 'none', reason: 'tower-error' });
     });
 
+    it('takes busy from a read only: a discovery query or a message refused busy does not fit', () => {
+      const busy = { v: 1, outcome: 'refused', reason: 'busy', retryAfterSec: 10 };
+      expect(classifyRelayAnswer(answered(200, busy), agents)).toMatchObject({ decidedBy: 'receiver', reason: 'busy', answer: busy });
+      for (const [name, context] of [
+        ['discovery', query],
+        ['a message', message],
+      ] as const) {
+        expect(classifyRelayAnswer(answered(200, busy), context), name).toMatchObject({ decidedBy: 'none', outcome: 'unavailable', reason: 'tower-error', answer: null });
+      }
+    });
+
     it("reads a read's refusals as any query's", () => {
       for (const body of [
         { v: 1, outcome: 'refused', reason: 'no-grant', detail: 'needs the read capability' },

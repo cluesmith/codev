@@ -362,3 +362,27 @@
   - `--tower <own name>` reads locally, without `remote`.
 - Stand-in relay: a `rewrite-answer` fault (forged answers, and an older receiver that refuses a
   `what` it does not know) for the e2e.
+- Porch's tests check for phase 6 failed on a machine change, not this phase's code: Homebrew
+  upgraded node at 13:30 on 2026-12-09, 26.3.1 to 26.15.0. Under 26.15.0, alone and every time:
+  canvas-relay.test.ts "matches the same file spelled differently" (a `nested/../doc.md` spelling
+  resolves to /var/…, `doc.md` to /private/var/…), and stand-in-relay.test.ts's 7 uncaught
+  ERR_INTERNAL_ASSERTION in node:internal/js_stream_socket doWrite (also with the previous commit's
+  stand-in). Under 26.3.1 both pass with this branch (88 tests). The reads e2e passed under 26.15.0,
+  so real tunnels work. Asked the architect: node back to 26.3.1, the check run under 26.3.1, or
+  fixing both tests here.
+- Architect's ruling (in words, 2026-12-09): run porch's check alone with Node 26.3.1 first on
+  PATH, and say in the PR which Node the local runs used and why; fix neither test here. The
+  canvas one is not the Node upgrade: canonicalFilePath mishandles a path through a directory
+  that does not exist, passing only when an earlier run left TMP/nested behind (bugfix-2160 fixes
+  it). The stand-in assertion is #2161 (bugfix-2161): a Node security fix changed close handling,
+  in the test's own fake Tower; the real TunnelClient is not exposed (preliminary).
+  FOR THE PR BODY: local runs from phase 6 on used node 26.3.1 for porch's checks, for this reason.
+- Phase 6 review, iteration 1: codex REQUEST_CHANGES, claude APPROVE. Codex: `busy` was accepted
+  for a discovery query too; it is now a read's refusal only (a discovery or message refused
+  `busy` is `tower-error`), with a contract test. From claude's notes, fixed in place: the read
+  fixtures had `phase`/`protocolPhase` reversed against real porch state. Kept: `unlisted` stays out
+  of `--json` (spec-literal; FOR THE PR BODY), and the SDK's ten-page timeout (plan-literal).
+  FOR PHASE 7: (a) `PeerMachineWorkspace` and `PEER_READ_RULES.machine` need the `continued` mark
+  before a machine workspace is split across pages; without it, the asker drops the mark as
+  unknown and the join replaces the workspace where it should append. (b) Remove `readRefusal`'s
+  `too-large` wording, or keep it on purpose, when the receiver's refusal goes.
