@@ -134,7 +134,7 @@ describe('inboxList', () => {
 
     expect(mockRequest).toHaveBeenLastCalledWith('/api/peer/outbox?workspace=%2Fhome%2Fuser%2Fproject');
     expect(mockLogger.header).toHaveBeenCalledWith('Waiting for a local agent (1)');
-    expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringContaining('The running Tower is older than this CLI: it lists no mail waiting for a peer.'));
+    expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringContaining('The running Tower is older than this CLI: it lists no messages waiting for a peer.'));
   });
 
   it('calls fatal when the mail waiting for a peer cannot be read for another reason', async () => {

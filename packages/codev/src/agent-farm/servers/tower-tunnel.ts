@@ -443,7 +443,7 @@ export async function initTunnel(
   try {
     startPeerOutbox(notifyHeldStateChanged, (sender, notice) => noticeToSender(logToTower, sender, notice));
   } catch (err) {
-    deps.log('ERROR', `Peer: mail held for other Towers could not be resumed at start (${(err as Error).message})`);
+    deps.log('ERROR', `Peer: messages held for other Towers could not be resumed at start (${(err as Error).message})`);
   }
 
   // Auto-connect tunnel if registered

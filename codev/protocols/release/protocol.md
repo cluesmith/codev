@@ -55,6 +55,17 @@ gh run list --branch main --limit 5
 
 **Stop if**: Any check on that commit failed. Fix issues before proceeding.
 
+Package Install Verification includes the pack check of the Work and Decisions views that
+`@cluesmith/codev` ships for another page (`workspace-views/`, #2155): it installs the packed
+tarball into an empty project that has only React, with install scripts off, type-checks a small
+consumer against the folder's declarations and renders one Decisions card in jsdom. It publishes
+nothing of its own. To run it by hand on the bytes about to be published (after `pnpm build`, then
+`pnpm pack` in `packages/codev`, `core`, `sdk` and `types`):
+
+```bash
+cd packages/codev && node scripts/verify-workspace-views.mjs cluesmith-codev-*.tgz ../core/cluesmith-codev-core-*.tgz ../sdk/cluesmith-codev-sdk-*.tgz ../types/cluesmith-codev-types-*.tgz
+```
+
 Native Windows has no automatic CI. Dispatch the on-demand Windows workflow against that same `main` commit and wait for it (the full suites take about an hour):
 
 ```bash

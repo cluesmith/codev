@@ -193,7 +193,7 @@ guarantee about the clear's completion. If the timing is wrong the re-init arriv
 wrong moment, which costs one manual message (see below) and nothing else. That is the
 whole reason this cycle can be built on a delay rather than on machinery.
 
-Delayed sends **are persisted**. The body is written to the durable mailbox at request time
+Delayed sends **are persisted**. The body is written to the durable inbox at request time
 with a `not_before` timestamp, so Tower keeps no timer for it and a restart inside the window
 does not lose it — the re-init is delivered once the delay passes. The one thing a restart does
 drop is the Ctrl+C nudge of a delayed `--interrupt`, which this cycle does not use.

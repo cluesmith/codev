@@ -315,6 +315,23 @@ export function listReviewTypes(workspaceRoot?: string): Set<string> {
   return types;
 }
 
+/**
+ * Ids of the phases that run review rounds (`phases[].verify`) in the RESOLVED protocol.json of
+ * one protocol — the phases `porch.maxIterations` may name. Null when the protocol.json cannot be
+ * found or read, which callers must not mistake for "no reviewed phases".
+ */
+export function listReviewedPhaseIds(workspaceRoot: string | undefined, protocolName: string): Set<string> | null {
+  const canonical = canonicalProtocolName(workspaceRoot, protocolName);
+  const resolved = resolveCodevFile(`protocols/${canonical}/protocol.json`, workspaceRoot);
+  const phases = resolved ? readProtocolJson(resolved)?.phases : undefined;
+  if (!Array.isArray(phases)) return null;
+  const ids = new Set<string>();
+  for (const phase of phases as Array<{ id?: unknown; verify?: unknown }>) {
+    if (typeof phase?.id === 'string' && phase.verify) ids.add(phase.id);
+  }
+  return ids;
+}
+
 export function listSkeletonFiles(subdir?: string): string[] {
   const skeletonDir = getSkeletonDir();
   const targetDir = subdir ? path.join(skeletonDir, subdir) : skeletonDir;

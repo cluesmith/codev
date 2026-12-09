@@ -317,7 +317,7 @@ describe('migration v21 on a database at today\'s schema', () => {
     // mailbox alone.
     expect(logs).toEqual([
       '[info] Added Tower-to-Tower messaging storage (Spec 1967)',
-      '[info] Added machine scope to terminal_sessions and mailbox, and the machine_manager table (Spec 2041)',
+      '[info] Added machine scope to terminal_sessions and the inbox table, and the machine_manager table (Spec 2041)',
       '[info] Added the owner_input_blocks table (Spec 2093)',
       '[info] Added the sent_at column to owner_input_blocks (Issue #2113)',
       '[info] Renamed the Site Manager to the Machine Manager in terminal_sessions and its identity table (Issue #2126)',

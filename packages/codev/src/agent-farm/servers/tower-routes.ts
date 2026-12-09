@@ -52,6 +52,7 @@ import {
   LEGACY_WEB_KEY_HEADER,
   VSCODE_USER_SENDER,
   DECISIONS_TAB_SENDER,
+  DECISIONS_API,
   TOWER_LIVENESS_ROUTE,
   REMOTE_HELD_ON_FAULT_ERROR,
   REMOTE_REFUSED_ERROR,
@@ -64,6 +65,7 @@ import { isInsideCodevSession } from '../../terminal/shellper-endpoint.js';
 import {
   isRateLimited,
   normalizeWorkspacePath,
+  getWorkspaceName,
   getLanguageForExt,
   workspaceFileHeaders,
   serveStaticFile,
@@ -81,7 +83,7 @@ import { getWorktreeConfig, getActivityHooks, getResolvedCommands } from '../uti
 import { windowsShellRequest } from '../../lib/platform/windows/git-bash-launch.js';
 import { commandLaunch } from '../../lib/platform/command-launch.js';
 import { ensureCodevConfigWatcher } from './codev-config-watcher.js';
-import { handleDecisionsGet, handleDecisionsImage, handleDecisionsRule } from './decisions/routes.js';
+import { handleDecisionsGet, handleDecisionsImage, handleDecisionsRule, handleDecisionsWorkspaceStopped } from './decisions/routes.js';
 import { decisionsFilePresent } from './decisions/file.js';
 import { hasTeam, loadTeamMembers, loadMessages, type TeamMember, type TeamMessage } from '../../lib/team.js';
 import { fetchTeamGitHubData, type TeamMemberGitHubData } from '../../lib/team-github.js';
@@ -169,6 +171,8 @@ import {
   launchInstance,
   killTerminalWithShellper,
   instancesReady,
+  isWorkspaceRunning,
+  holdsTerminals,
   stopInstance,
   addArchitect,
   removeArchitect,
@@ -222,6 +226,7 @@ import {
   saveFileTab,
   deleteFileTab,
   getRehydratedTerminalsEntry,
+  getRehydratedWorkspace,
   isStartupReconcileSettled,
   whenStartupReconcileSettled,
   getTerminalSessionById,
@@ -2593,7 +2598,7 @@ async function notifyHubOfRuling(workspacePath: string, message: string, log: Ro
   }
   const stored = getMailboxById(db, row.id);
   const fate = stored?.status === 'delivered' ? 'delivered' : `held (${stored?.reason ?? 'unknown'})`;
-  log('INFO', `Decisions notice ${fate} → ${toAgent} @ ${path.basename(workspacePath)} (mailbox ${row.id.slice(0, 8)}...)`);
+  log('INFO', `Decisions notice ${fate} → ${toAgent} @ ${path.basename(workspacePath)} (message id ${row.id.slice(0, 8)}...)`);
 }
 
 /**
@@ -2611,10 +2616,10 @@ function holdAndRespond(
   const row = enqueueMailbox(getGlobalDb(), { ...input, reason });
   ctx.log(
     'INFO',
-    `Message held (${reason}) → ${input.toAgent} @ ${scopeLabel(input.workspacePath)} (mailbox ${row.id.slice(0, 8)}...)`,
+    `Message held (${reason}) → ${input.toAgent} @ ${scopeLabel(input.workspacePath)} (message id ${row.id.slice(0, 8)}...)`,
   );
   // A new held row appeared → refresh the held-count indicator (Spec 1313, Phase 7).
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: `held ${reason}`, workspace: input.workspacePath ?? undefined });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held messages changed', body: `held ${reason}`, workspace: input.workspacePath ?? undefined });
   sendJson(res, 200, {
     ok: true,
     terminalId: input.terminalId ?? null,
@@ -2781,7 +2786,7 @@ function handleDelayedSend(
     notBefore,
   });
   // A new held (scheduled) row appeared → refresh the held-count indicator (Phase 7).
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'scheduled', workspace: workspacePath ?? undefined });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held messages changed', body: 'scheduled', workspace: workspacePath ?? undefined });
 
   if (interrupt) {
     // Change 2 reshape: an in-memory timer that fires ONLY the Ctrl+C at due time. It writes
@@ -2840,7 +2845,7 @@ function handleDelayedSend(
   // A normal delayed send keeps NO timer: the persisted `not_before` row is delivered by the
   // gated backstop drainer once due — durable across restart by construction.
 
-  ctx.log('INFO', `Message scheduled (+${deliverAfter}s): ${from ?? 'unknown'} → ${toAgent} (mailbox ${row.id.slice(0, 8)}...)`);
+  ctx.log('INFO', `Message scheduled (+${deliverAfter}s): ${from ?? 'unknown'} → ${toAgent} (message id ${row.id.slice(0, 8)}...)`);
   sendJson(res, 200, {
     ok: true,
     terminalId,
@@ -3392,12 +3397,12 @@ async function handleSend(
   const detail = stored?.detail ?? null;
   ctx.log(
     'INFO',
-    `Message held (${formatVerdict(reason, detail)}): ${from ?? 'unknown'} → ${toAgent} (mailbox ${row.id.slice(0, 8)}...)`,
+    `Message held (${formatVerdict(reason, detail)}): ${from ?? 'unknown'} → ${toAgent} (message id ${row.id.slice(0, 8)}...)`,
   );
   // The message stayed held → a new held row is in the set; refresh the indicator
   // count (Spec 1313, Phase 7). The delivered branch above needs no fire — the
   // delivery path's onHeldStateChange already broadcast when the row left the set.
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: `held ${reason}`, workspace: result.workspacePath ?? undefined });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held messages changed', body: `held ${reason}`, workspace: result.workspacePath ?? undefined });
   sendJson(res, 200, {
     ok: true,
     terminalId: result.terminalId,
@@ -3538,7 +3543,7 @@ function handleInboxDismiss(
   const dismissing = getMailboxById(db, id);
   if (dismissMailbox(db, id)) {
     ctx.broadcastNotification({
-      type: 'overview-changed', title: 'Held mail changed', body: 'dismissed', workspace: dismissing?.workspace_path ?? undefined,
+      type: 'overview-changed', title: 'Held messages changed', body: 'dismissed', workspace: dismissing?.workspace_path ?? undefined,
     });
     ctx.log('INFO', `Inbox: dismissed held message ${id.slice(0, 8)}...`);
     sendJson(res, 200, { ok: true, kind: 'mailbox' } satisfies InboxDismissResponse);
@@ -3557,7 +3562,7 @@ function handleInboxDismiss(
         });
         return;
       }
-      ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'dismissed' });
+      ctx.broadcastNotification({ type: 'overview-changed', title: 'Held messages changed', body: 'dismissed' });
       ctx.log('INFO', `Inbox: dismissed message ${id.slice(0, 8)}... waiting for a peer; it is not sent`);
       sendJson(res, 200, { ok: true, kind: 'outbox', peer } satisfies InboxDismissResponse);
       return;
@@ -3613,7 +3618,7 @@ async function handleInboxRelease(
   // Spec 2041: only remote mail is held for release, and remote mail is never machine scope.
   // Checked before the release is written, so a row that breaks this is never left released.
   if (getMailboxById(db, id)?.workspace_path === null) {
-    throw new Error(`inbox release: message ${id} is machine scope, which remote mail never is`);
+    throw new Error(`inbox release: message ${id} is machine scope, which a message from another Tower never is`);
   }
   if (!releaseMailbox(db, id)) {
     sendJson(res, 404, { error: 'NOT_FOUND', message: `No message held for release with id '${id}'` });
@@ -3621,7 +3626,7 @@ async function handleInboxRelease(
   }
   const row = getMailboxById(db, id)!;
   if (row.workspace_path === null) throw new Error(`inbox release: message ${id} became machine scope`);
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'released', workspace: row.workspace_path });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held messages changed', body: 'released', workspace: row.workspace_path });
   ctx.log('INFO', `Inbox: released message ${id.slice(0, 8)}... for ${row.to_agent}; it is delivered through the gate`);
   void getMailboxDrainer().scheduleDrain(row.workspace_path, row.to_agent);
   sendJson(res, 200, { id, workspacePath: row.workspace_path, toAgent: row.to_agent } satisfies InboxReleaseResponse);
@@ -4089,6 +4094,17 @@ async function handleWorkspaceRoutes(
 
     // GET /api/decisions, POST /api/decisions/rule — the Decisions tab (Spec 1819).
     // The file is the configured one; neither route takes a path from the request.
+    // Issue #2156: nothing of a stopped workspace is read, so all three decisions routes refuse
+    // one before its config is loaded.
+    const decisionsRoute = req.method === 'GET' && (apiPath === 'decisions' || apiPath === 'decisions/image') ? 'read'
+      : req.method === 'POST' && apiPath === 'decisions/rule' ? 'rule'
+      : null;
+    if (decisionsRoute !== null) {
+      if (!instancesReady()) return respondStartingUp(res);
+      if (!(await isWorkspaceRunning(workspacePath))) {
+        return handleDecisionsWorkspaceStopped(res, getWorkspaceName(workspacePath), decisionsRoute);
+      }
+    }
     if (req.method === 'GET' && apiPath === 'decisions') {
       return handleDecisionsGet(res, workspacePath);
     }
@@ -4242,7 +4258,9 @@ async function handleWorkspaceState(
   // Rehydrate wsTerminals (SQLite sync + shellper reconnect) before reading.
   // Shared with /api/overview so both endpoints always see a freshly-reconciled
   // entry — see getRehydratedTerminalsEntry doc.
-  const entry = await getRehydratedTerminalsEntry(workspacePath);
+  const { entry, terminals } = await getRehydratedWorkspace(workspacePath);
+  // Issue #2156: nothing of a stopped workspace is read, its config and files included.
+  const running = holdsTerminals(terminals);
   const manager = getTerminalManager();
   // Spec 761: type as DashboardState directly to prevent inline-literal drift.
   // ArchitectState.name (Spec 761) carries the architect's stable identity.
@@ -4257,8 +4275,11 @@ async function handleWorkspaceState(
     // A human-facing title (Spec 443): the display name the owner chose, not the
     // cloud's routing slug, which tower_name holds since #1871.
     hostname: (() => { try { const c = readCloudConfig(); return c ? (c.display_name ?? c.tower_name) : undefined; } catch { return undefined; } })(),
-    teamEnabled: await hasTeam(path.join(workspacePath, 'codev', 'team')),
-    decisionsEnabled: await decisionsFilePresent(workspacePath, ctx.log),
+    teamEnabled: running && await hasTeam(path.join(workspacePath, 'codev', 'team')),
+    decisionsEnabled: running && await decisionsFilePresent(workspacePath, ctx.log),
+    // #2155: what a page showing the Decisions views reads before calling the routes. A constant,
+    // nothing of the workspace, so a stopped workspace answers it too (Issue #2156).
+    decisionsApi: DECISIONS_API,
     // Spec 2104 (C1): the dashboard header labels a copy until it is cut over.
     copyOf: workspaceCopyOf(workspacePath),
   };

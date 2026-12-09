@@ -112,13 +112,20 @@ export interface DashboardState {
   workspaceName?: string;
   version?: string;
   hostname?: string;
+  /** Issue #2156: always false for a workspace that is not running; its files are not read. */
   teamEnabled?: boolean;
   /**
    * Spec 1819: true when the workspace's decisions file (config
    * `dashboard.decisionsFile`, default `codev/state/pending-decisions.md`)
    * exists inside the workspace. Controls the Decisions tab's visibility.
+   * Issue #2156: always false for a workspace that is not running; its config is not loaded.
    */
   decisionsEnabled?: boolean;
+  /**
+   * #2155: the version of the decisions routes this Tower serves ({@link DECISIONS_API}). Absent
+   * from a Tower that predates it.
+   */
+  decisionsApi?: number;
   /**
    * Spec 2104 (C1): the original this workspace is a copy of, until `afx workspace cutover`;
    * null for a workspace that is not a copy. Absent from a Tower that predates it.
@@ -680,6 +687,16 @@ export interface TeamApiResponse {
 // --- Decisions (GET/POST /workspace/:path/api/decisions…, Spec 1819) ---
 
 /**
+ * #2155: the version of the decisions routes, for a page that shows the Decisions views against a
+ * Tower: the three routes under a workspace's base (`api/decisions`, `api/decisions/rule`,
+ * `api/decisions/image`) and `GET /api/machine/decisions`. Served as `decisionsApi` on the workspace
+ * state (`DashboardState`) and on `MachineDecisionsReport`. Raised only by a change a host must know
+ * about (a route or field removed, or its meaning changed); a new field, route or refusal code does
+ * not raise it.
+ */
+export const DECISIONS_API = 1;
+
+/**
  * A heading timestamp, resolved to an instant only from the zone written in it or, failing
  * that, the file's `_Zone: …_` line.
  */
@@ -781,7 +798,9 @@ export type DecisionsRefusalCode =
   | 'outside-workspace'
   | 'config-error'
   | 'not-an-image'
-  | 'image-too-large';
+  | 'image-too-large'
+  /** Issue #2156: the workspace is not running, so its decisions are not read (its config is not even loaded). */
+  | 'workspace-stopped';
 
 /** GET …/api/decisions. */
 export type DecisionsReadResponse =

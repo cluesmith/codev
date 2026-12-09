@@ -45,7 +45,7 @@ import { PeerSendHeldOnFaultError, type PeerSendRequest, type PeerSendResult, ty
 import { setSwitch } from '../peer/switch.js';
 import { setMachineManagerPresence } from '../servers/machine-manager-presence.js';
 import { OwnerInputRecorder } from '../servers/owner-time.js';
-import type { MachineAgentsReport, MachineDecisionsReport, MachineManagerState } from '@cluesmith/codev-types';
+import { DECISIONS_API, type MachineAgentsReport, type MachineDecisionsReport, type MachineManagerState } from '@cluesmith/codev-types';
 
 // ============================================================================
 // Mocks
@@ -53,7 +53,7 @@ import type { MachineAgentsReport, MachineDecisionsReport, MachineManagerState }
 
 const { mockGetInstances, mockGetTerminalManager, mockGetSession,
   mockListSessions, mockGetWorkspaceTerminalsEntry, mockGetTerminalsForWorkspace,
-  mockGetRehydratedTerminalsEntry,
+  mockGetRehydratedTerminalsEntry, mockRehydratedTerminals, mockLoadConfig, mockHasTeam,
   mockIsSessionPersistent, mockGetNextShellId,
   mockResolveTarget, mockResolveAgentInRegistry, mockBroadcastMessage, mockIsResolveError,
   mockParseJsonBody,
@@ -64,8 +64,18 @@ const { mockGetInstances, mockGetTerminalManager, mockGetSession,
   mockGetAllKnownWorkspacePaths,
   mockIsStartupReconcileSettled,
   mockWhenStartupReconcileSettled,
+  mockIsWorkspaceRunning,
   sendDbHolder } = vi.hoisted(() => ({
   mockGetInstances: vi.fn(),
+  // Issue #2156: the decisions routes serve a running workspace only; running by default here.
+  mockIsWorkspaceRunning: vi.fn(async (_workspacePath: string) => true),
+  // Issue #2156: the terminals /api/state's rehydrating read finds; one, so running, by default.
+  mockRehydratedTerminals: vi.fn((): Array<{ type: string; id: string; label: string; url: string; active: boolean }> => [
+    { type: 'architect', id: 'term-arch-main', label: 'Architect', url: '', active: true },
+  ]),
+  // Issue #2156: loadConfig, passed through, so a test can say a workspace's config was not read.
+  mockLoadConfig: vi.fn(),
+  mockHasTeam: vi.fn(),
   mockGetTerminalManager: vi.fn(),
   mockGetSession: vi.fn(),
   mockListSessions: vi.fn(),
@@ -101,7 +111,22 @@ vi.mock('../lib/cloud-config.js', () => ({
   readCloudConfig: (...args: unknown[]) => mockReadCloudConfig(...args),
 }));
 
-vi.mock('../servers/tower-instances.js', () => ({
+vi.mock('../../lib/config.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/config.js')>();
+  mockLoadConfig.mockImplementation(actual.loadConfig);
+  return { ...actual, loadConfig: mockLoadConfig };
+});
+
+// Issue #2156: hasTeam, passed through, so a test can say a workspace's team folder was not read.
+vi.mock('../../lib/team.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/team.js')>();
+  mockHasTeam.mockImplementation(actual.hasTeam);
+  return { ...actual, hasTeam: mockHasTeam };
+});
+
+vi.mock('../servers/tower-instances.js', async (importOriginal) => ({
+  // Issue #2156: the real running predicate, which /api/state applies to its terminals.
+  holdsTerminals: (await importOriginal<typeof import('../servers/tower-instances.js')>()).holdsTerminals,
   getInstances: mockGetInstances,
   getKnownWorkspacePaths: (...args: unknown[]) => mockGetKnownWorkspacePaths(...args),
   getAllKnownWorkspacePaths: (...args: unknown[]) => mockGetAllKnownWorkspacePaths(...args),
@@ -111,6 +136,7 @@ vi.mock('../servers/tower-instances.js', () => ({
   // Issue #1261: routes that need the instances module ask this first, so a
   // wired-up Tower is the default for every route test here.
   instancesReady: vi.fn(() => true),
+  isWorkspaceRunning: mockIsWorkspaceRunning,
   stopInstance: vi.fn(async () => ({ ok: true })),
   addArchitect: vi.fn(async () => ({ success: true, name: 'sibling', terminalId: 'term-arch-sibling' })),
   removeArchitect: vi.fn(async () => ({ success: true })),
@@ -130,6 +156,10 @@ vi.mock('../servers/tower-terminals.js', () => ({
   deleteFileTab: vi.fn(),
   getTerminalsForWorkspace: mockGetTerminalsForWorkspace,
   getRehydratedTerminalsEntry: mockGetRehydratedTerminalsEntry,
+  getRehydratedWorkspace: async (workspacePath: string) => ({
+    entry: await mockGetRehydratedTerminalsEntry(workspacePath),
+    terminals: mockRehydratedTerminals(),
+  }),
   isStartupReconcileSettled: mockIsStartupReconcileSettled,
   whenStartupReconcileSettled: mockWhenStartupReconcileSettled,
 }));
@@ -189,6 +219,7 @@ vi.mock('../servers/tower-utils.js', async (importActual) => {
   return {
     isRateLimited: vi.fn(() => false),
     normalizeWorkspacePath: (p: string) => p,
+    getWorkspaceName: actual.getWorkspaceName,
     getLanguageForExt: (ext: string) => ext,
     getMimeTypeForFile: actual.getMimeTypeForFile,
     workspaceFileHeaders: actual.workspaceFileHeaders,
@@ -906,7 +937,8 @@ describe('tower-routes', () => {
       expect(statusCode()).toBe(200);
       expect(headers()['Content-Type']).toBe('application/json');
       const report = JSON.parse(body()) as MachineDecisionsReport;
-      expect(Object.keys(report).sort()).toEqual(['generatedAt', 'workspaces']);
+      expect(Object.keys(report).sort()).toEqual(['decisionsApi', 'generatedAt', 'workspaces']);
+      expect(report.decisionsApi).toBe(DECISIONS_API);
       expect(report.workspaces.map((w) => w.name)).toEqual(['main-ws']);
       expect(report.workspaces[0]).toMatchObject({
         path: path.join(machineDir, 'main-ws'), hasFile: true, filePath: 'codev/state/pending-decisions.md', reason: null,
@@ -1427,6 +1459,13 @@ describe('tower-routes', () => {
         return { status: statusCode(), body: JSON.parse(body()) };
       }
 
+      it('serves decisionsApi on /api/state, with a decisions file and without one (#2155)', async () => {
+        expect((await request('GET', 'api/state')).body.decisionsApi).toBe(DECISIONS_API);
+        fs.writeFileSync(decisionsFile, FIXTURE);
+        expect((await request('GET', 'api/state')).body.decisionsApi).toBe(DECISIONS_API);
+        expect(DECISIONS_API).toBe(1);
+      });
+
       it('sets decisionsEnabled on /api/state from whether the file exists', async () => {
         expect((await request('GET', 'api/state')).body.decisionsEnabled).toBe(false);
         fs.writeFileSync(decisionsFile, FIXTURE);
@@ -1442,6 +1481,117 @@ describe('tower-routes', () => {
         expect(body.decisionsEnabled).toBe(false);
         expect(body).toHaveProperty('builders');
         expect((await request('GET', 'api/decisions')).body.code).toBe('config-error');
+      });
+
+      // Issue #2156: nothing of a stopped workspace is read. All three routes refuse it before its
+      // config is loaded, so a retired config file there is never reported.
+      describe('a stopped workspace (Issue #2156)', () => {
+        beforeEach(() => {
+          fs.writeFileSync(decisionsFile, FIXTURE);
+          fs.writeFileSync(path.join(workspace, 'af-config.json'), '{}');
+          mockIsWorkspaceRunning.mockImplementation(async () => false);
+        });
+
+        afterEach(() => {
+          mockIsWorkspaceRunning.mockImplementation(async () => true);
+        });
+
+        const name = () => path.basename(workspace);
+
+        // The tests here mock isWorkspaceRunning; this one answers it with the real predicate, over
+        // the real terminal read of this test's database, which holds no terminal row for the workspace.
+        it('the real running predicate: a workspace with no terminal rows is refused workspace-stopped', async () => {
+          const terminals = await vi.importActual<typeof import('../servers/tower-terminals.js')>('../servers/tower-terminals.js');
+          const instances = await vi.importActual<typeof import('../servers/tower-instances.js')>('../servers/tower-instances.js');
+          const read = vi.fn(terminals.getTerminalsForWorkspace);
+          instances.initInstances({ getTerminalsForWorkspace: read } as unknown as Parameters<typeof instances.initInstances>[0]);
+          mockIsWorkspaceRunning.mockImplementation(instances.isWorkspaceRunning);
+          try {
+            const { status, body } = await request('GET', 'api/decisions');
+            expect(read).toHaveBeenCalledWith(workspace, expect.any(String));
+            expect((await read.mock.results[0].value).terminals).toEqual([]);
+            expect(status).toBe(409);
+            expect(body.code).toBe('workspace-stopped');
+          } finally {
+            instances.shutdownInstances();
+          }
+        });
+
+        it('GET api/state answers decisionsEnabled and teamEnabled false without reading its config or team', async () => {
+          // A team folder, so a read of this workspace would say true.
+          fs.mkdirSync(path.join(workspace, 'codev', 'team', 'people'), { recursive: true });
+          fs.writeFileSync(path.join(workspace, 'codev', 'team', 'people', 'a.md'), '---\nname: A\ngithub: a\nrole: owner\n---\n');
+          fs.writeFileSync(path.join(workspace, 'codev', 'team', 'people', 'b.md'), '---\nname: B\ngithub: b\nrole: member\n---\n');
+          mockRehydratedTerminals.mockReturnValueOnce([]);
+          mockLoadConfig.mockClear();
+          mockHasTeam.mockClear();
+          const { status, body } = await request('GET', 'api/state');
+          expect(status).toBe(200);
+          expect(body.decisionsEnabled).toBe(false);
+          expect(body.teamEnabled).toBe(false);
+          expect(body).toHaveProperty('builders');
+          expect(mockLoadConfig).not.toHaveBeenCalled();
+          expect(mockHasTeam).not.toHaveBeenCalled();
+          // Running, the same workspace's config and team are read (the retired config fails as before).
+          const running = (await request('GET', 'api/state')).body;
+          expect(mockLoadConfig).toHaveBeenCalledWith(workspace);
+          expect(mockHasTeam).toHaveBeenCalledWith(path.join(workspace, 'codev', 'team'));
+          expect(running.teamEnabled).toBe(true);
+          expect(running.decisionsEnabled).toBe(false);
+        });
+
+        it('GET api/decisions answers workspace-stopped, not config-error', async () => {
+          const { status, body } = await request('GET', 'api/decisions');
+          expect(status).toBe(409);
+          expect(body).toEqual({
+            ok: false,
+            code: 'workspace-stopped',
+            message: `${name()} is not running, so its decisions are not read. Start it to see them.`,
+          });
+          expect(mockIsWorkspaceRunning).toHaveBeenCalledWith(workspace);
+        });
+
+        it('GET api/decisions/image answers workspace-stopped, not config-error', async () => {
+          fs.writeFileSync(path.join(path.dirname(decisionsFile), 'shot.png'), 'png');
+          const { status, body } = await request('GET', 'api/decisions/image?path=shot.png');
+          expect(status).toBe(409);
+          expect(body).toEqual({
+            ok: false,
+            code: 'workspace-stopped',
+            message: `${name()} is not running, so its decisions are not read. Start it to see them.`,
+          });
+        });
+
+        it('POST api/decisions/rule answers workspace-stopped, writes nothing, and says the ruling was not written', async () => {
+          const { status, body } = await request('POST', 'api/decisions/rule');
+          // Refused before the request is even read.
+          expect(mockParseJsonBody).not.toHaveBeenCalled();
+          expect(status).toBe(409);
+          expect(body).toEqual({
+            ok: false,
+            code: 'workspace-stopped',
+            message: `${name()} is not running, so its decisions are not read and this ruling was not written. Start it, then send the ruling again.`,
+          });
+          expect(fs.readFileSync(decisionsFile, 'utf8')).toBe(FIXTURE);
+        });
+
+        it('the same workspace, running, answers config-error for the retired config file, as before', async () => {
+          mockIsWorkspaceRunning.mockImplementation(async () => true);
+          const { status, body } = await request('GET', 'api/decisions');
+          expect(status).toBe(500);
+          expect(body.code).toBe('config-error');
+          expect(body.message).toMatch(/af-config\.json is no longer supported/);
+        });
+
+        it('before Tower is wired up, the routes answer starting-up rather than guess', async () => {
+          const { instancesReady } = await import('../servers/tower-instances.js');
+          vi.mocked(instancesReady).mockReturnValueOnce(false);
+          const { res, statusCode, body } = makeRes();
+          await handleRequest(makeReq('GET', `/workspace/${encoded}/api/decisions`), res, makeCtx());
+          expect(statusCode()).toBe(503);
+          expect(JSON.parse(body()).error).toBe('STARTING_UP');
+          expect(mockIsWorkspaceRunning).not.toHaveBeenCalled();
+        });
       });
 
       it('dispatches GET api/decisions and POST api/decisions/rule', async () => {
@@ -3518,7 +3668,7 @@ describe('tower-routes', () => {
           expect(body).toEqual({
             error: 'REMOTE_HELD_ON_FAULT',
             message:
-              'Message stored and held on this Tower — mailbox id m-9 — but not sent to devvm now: this Tower is stopping. ' +
+              'Message stored and held on this Tower — message id m-9 — but not sent to devvm now: this Tower is stopping. ' +
               'It is sent when that clears. Do not send it again. See or dismiss it with: afx inbox',
             mailboxId: 'm-9',
             peer: 'devvm',

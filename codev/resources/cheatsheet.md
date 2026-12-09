@@ -174,13 +174,14 @@ Multi-agent consultation. Used by both humans and agents—**mostly agents** dur
 ### SPIR Checklist
 
 ```
-[ ] Specify - Write spec in codev/specs/<id>-<name>.md
-[ ] Plan - Write plan in codev/plans/<id>-<name>.md
+[ ] Specify - Write spec in codev/specs/<id>-<name>.md (one review round)
+[ ] Plan - Write plan in codev/plans/<id>-<name>.md (one review round)
     For each phase of the plan:
       [ ] Implement - Write code following the plan
       [ ] Defend - Write tests for the implementation
-      [ ] Evaluate - Consult external reviewers, address feedback
-[ ] Review - Write review in codev/reviews/<id>-<name>.md, create PR
+      [ ] Evaluate - Only if the project turned on a review per plan phase
+[ ] Review - Write review in codev/reviews/<id>-<name>.md, create PR (up to three review rounds,
+    then the architect's integration review)
 ```
 
 ### Consultation Pattern

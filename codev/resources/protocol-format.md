@@ -105,7 +105,8 @@ Build-verify phases are the core pattern in SPIR v2. Porch orchestrates:
 | `verify.type` | string | Yes | Review type (e.g., "spec-review", "plan-review") |
 | `verify.models` | array | Yes | Models to consult ["gemini", "codex", "claude"] |
 | `verify.parallel` | boolean | No | Run consultations in parallel (default: true) |
-| `max_iterations` | number | No | Max build-verify iterations (default: 3) |
+| `verify.opt_in` | boolean | No | Off unless config names `verify.type` under `porch.consultation` (`byProtocol.<p>.modelsByType` or `modelsByType`); binds only projects whose `status.yaml` carries `opt_in_reviews: true`, which `porch init` writes (#2152) |
+| `max_iterations` | number | No | Review rounds before porch requests the gate, or moves on, with changes still requested (default: 8); config `porch.maxIterations.<protocol>.<phase>` overrides it |
 | `on_complete.commit` | boolean | No | Descriptive only — porch commits just `status.yaml`; the builder commits its work |
 | `on_complete.push` | boolean | No | Descriptive only |
 

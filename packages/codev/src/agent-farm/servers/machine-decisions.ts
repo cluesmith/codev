@@ -8,7 +8,7 @@
  * spawns a process or makes a network call.
  */
 
-import type { MachineDecisionsOpen, MachineDecisionsReport, MachineWorkspace } from '@cluesmith/codev-types';
+import { DECISIONS_API, type MachineDecisionsOpen, type MachineDecisionsReport, type MachineWorkspace } from '@cluesmith/codev-types';
 import { DecisionsParseCache, type DecisionsFileRead } from './decisions/parse-cache.js';
 import { getInstances } from './tower-instances.js';
 
@@ -36,6 +36,7 @@ export async function readMachineDecisions(sources: MachineDecisionsSources): Pr
   assertOneReadEach(reads, running.length);
   return {
     generatedAt: sources.now().toISOString(),
+    decisionsApi: DECISIONS_API,
     workspaces: running.map((w, i) => ({ path: w.workspacePath, name: w.workspaceName, ...reads[i] })),
   };
 }
@@ -64,9 +65,12 @@ export function machineWorkspaceDecisions(read: DecisionsFileRead): Pick<Machine
 /** The one parse cache of this Tower process, shared by `/api/machine` and `/api/machine/decisions`. */
 const towerDecisionsCache = new DecisionsParseCache();
 
-/** Every known workspace's Decisions file (the machine report reads them all), from Tower's cache. */
-export function towerKnownDecisions(workspacePaths: readonly string[]): Promise<DecisionsFileRead[]> {
-  return towerDecisionsCache.readMany(workspacePaths, workspacePaths);
+/**
+ * The running workspaces' Decisions files for the machine report, from Tower's cache, which keeps
+ * entries for those alone: a stopped workspace's file is not read (Issue #2156).
+ */
+export function towerRunningDecisions(runningPaths: readonly string[]): Promise<DecisionsFileRead[]> {
+  return towerDecisionsCache.readMany(runningPaths, runningPaths);
 }
 
 /** Tower's workspaces and its parse cache, as the decisions read reads them. */

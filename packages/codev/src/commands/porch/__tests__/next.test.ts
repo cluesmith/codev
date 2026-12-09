@@ -577,9 +577,11 @@ describe('porch next', () => {
     // Force-advance still passes through handleVerifyApproved → gate request
     expect(result.status).toBe('gate_pending');
     expect(result.gate).toBe('spec-approval');
-    // Ceiling notice prepended to the gate task description
-    expect(result.tasks![0].description).toContain('FORCE-ADVANCE');
-    expect(result.tasks![0].description).toContain('safety ceiling = 2');
+    // The gate task itself says the round limit was reached and names the verdicts (#2085)
+    expect(result.tasks![0].description).toContain(
+      'Review round limit (2) reached at round 2 with changes still requested. Verdicts: gemini APPROVE, codex REQUEST_CHANGES, claude APPROVE.',
+    );
+    expect(result.tasks![0].description).not.toContain('All reviewers approved');
     expect(result.tasks![0].description).toContain('0001-specify-iter2-rebuttals.md');
 
     // Audit trail on status.yaml

@@ -140,7 +140,7 @@ describe('open decision counts', () => {
   const machineWorkspace = (name: string, openDecisions: number | null): MachineWorkspace => ({
     path: `/Users/dev/${name}`,
     name,
-    running: false,
+    running: true,
     agents: [],
     repository: null,
     repositoryReason: null,
@@ -150,15 +150,15 @@ describe('open decision counts', () => {
   });
   const machine = (workspaces: MachineWorkspace[]) => ({ workspaces }) as unknown as MachineStatus;
 
-  it('counts unruled items from the decisions read, and /api/machine for the rest', () => {
+  it('counts unruled items from the decisions read, and /api/machine for a running one it has not answered for yet', () => {
     const counts = openDecisionCounts(
       decisionsReport([
         decisionsWorkspace('codev', [item('main-1'), item('main-2', { currentRuling: 'approve' })]),
         decisionsWorkspace('locked', [], { open: null, reason: 'unreadable' }),
       ]),
-      machine([machineWorkspace('codev', 5), machineWorkspace('stopped', 2), machineWorkspace('none', null)]),
+      machine([machineWorkspace('codev', 5), machineWorkspace('just-started', 2), machineWorkspace('none', null)]),
     );
-    expect(Object.fromEntries(counts)).toEqual({ '/Users/dev/codev': 1, '/Users/dev/locked': 0, '/Users/dev/stopped': 2 });
+    expect(Object.fromEntries(counts)).toEqual({ '/Users/dev/codev': 1, '/Users/dev/locked': 0, '/Users/dev/just-started': 2 });
   });
 
   it('uses /api/machine alone before the first decisions read', () => {

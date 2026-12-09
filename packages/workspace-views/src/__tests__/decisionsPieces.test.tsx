@@ -8,6 +8,7 @@ import { useCallback, useState } from 'react';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderToString } from 'react-dom/server';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, within, fireEvent, act, waitFor } from '@testing-library/react';
 import type { DecisionItem, DecisionsDocument, DecisionsRuleRequest } from '@cluesmith/codev-types';
@@ -152,6 +153,21 @@ describe('a DecisionCard in another tree', () => {
       )).toThrow('DecisionsView markdown rendered outside its host');
     } finally {
       quiet.mockRestore();
+    }
+  });
+
+  it('refuses, in words, to render its markdown where there is no DOM (#2155: a server render)', () => {
+    vi.stubGlobal('DOMParser', undefined);
+    try {
+      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), nextHeldKey: 0 };
+      const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onShowHeld: vi.fn() };
+      expect(() => renderToString(
+        <DecisionsHostProvider host={fakeDecisionsHost()}>
+          <DecisionCard item={makeItem('main-1', 'Q?', { bodyMarkdown: '<b>text</b>' })} ruling={ruling} handlers={handlers} />
+        </DecisionsHostProvider>,
+      )).toThrow(/render only in a browser.*Mount them on the client/s);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });
