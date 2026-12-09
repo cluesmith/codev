@@ -1,0 +1,48 @@
+# THROWAWAY (issue #2161): which Node versions raise ERR_INTERNAL_ASSERTION
+# (JSStreamSocket.doWrite) for HTTP/2 over a WebSocket stream. Removed before merge.
+name: bugfix-2161 Node bisect
+
+on:
+  push:
+    branches: [builder/bugfix-2161]
+    paths:
+      - .github/workflows/bugfix-2161-node-bisect.yml
+      - .github/bugfix-2161/**
+
+permissions:
+  contents: read
+
+jobs:
+  repro:
+    name: node ${{ matrix.node }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node:
+          - 22.23.5
+          - 22.24.0
+          - 24.23.0
+          - 24.24.0
+          - 26.3.1
+          - 26.5.1
+          - 26.8.2
+          - 26.11.1
+          - 26.13.1
+          - 26.14.0
+          - 26.15.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Run the repro
+        run: |
+          mkdir -p "$RUNNER_TEMP/repro" && cd "$RUNNER_TEMP/repro"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund ws@8.20.0 > /dev/null
+          cp "$GITHUB_WORKSPACE/.github/bugfix-2161/repro.mjs" .
+          node --version
+          node repro.mjs 20
