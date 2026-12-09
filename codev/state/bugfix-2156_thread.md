@@ -1,0 +1,29 @@
+# bugfix-2156 thread
+
+Issue #2156: Tower reads and reports decisions (and more) for stopped workspaces. Owner's rule: serve information only on active projects.
+
+## Investigate (2026-12-09)
+
+Reproduced with a scratch script (temp dirs, HOME redirected, no real workspace): `readMachineStatus` over one running workspace and one stopped workspace holding a retired `af-config.json`:
+
+- decisions asked for both; the stopped one answers `decisionsReason: "the codev config could not be loaded: af-config.json is no longer supported…"`
+- the git origin asked for both
+- the device asked for both, and the stopped path is listed in the volume's `workspaces`
+
+Root cause:
+- `servers/machine-status.ts` `readMachineStatus` hands every known workspace path (running or not) to `sources.decisions`, `sources.origin` and `readVolumes`. The decisions read goes `DecisionsParseCache.read` → `configuredDecisionsPath` → `loadConfig`, which throws for a retired config.
+- `servers/tower-routes.ts` dispatches `GET api/decisions`, `GET api/decisions/image`, `POST api/decisions/rule` to `decisions/routes.ts` with no running check; `locate()` loads the config first, so a stopped workspace answers `config-error`.
+- Web side: `openDecisionCounts` (apps/web machine/decisionsList.ts) takes a stopped workspace's count from `/api/machine`, and `buildMachineTree` gives stopped rows a decisions chip and the group label "· N with open decisions".
+
+Architect rulings (main, 18:40): item 2 settled. For a stopped workspace null `repository`/`repositoryReason` too; a stopped path must not add a volume; list every nullable field in the PR. Load is high: one full suite run at a time; the browser check on a scratch Tower, own port and state dir, invented names.
+
+`MachineWorkspace.decisionsFile` is already `boolean | null`; `repository`, `repositoryReason`, `openDecisions`, `decisionsReason` are already nullable. No type changes, but their meaning widens (null with no reason = stopped).
+
+## Fix (2026-12-09)
+
+- `readMachineStatus` reads running workspaces only (decisions, origin, volume); a stopped one is listed with the five figures null (`NOT_READ_WHILE_STOPPED`). `towerKnownDecisions` renamed `towerRunningDecisions`.
+- `isWorkspaceRunning` (tower-instances) shares `getInstances`' predicate (`holdsTerminals`). The three decisions routes ask it (after `instancesReady`, else 503 starting-up) and refuse a stopped workspace `workspace-stopped` (409) before the config loads. The ruling route's words say the ruling was not written; the card keeps the draft.
+- `afx machine` prints only a stopped workspace's line. The Tower page's stopped rows lost their decisions chip and the group label its "· N with open decisions": nothing of a stopped workspace is shown.
+- Left alone, to name in the PR: a stopped workspace's own `/api/state` still computes `decisionsEnabled` from its config (silently false on a broken config, no error shown). Not in the issue's list.
+- Every new test fails on the pre-fix code (reversed the fix's source diff, ran them, re-applied): 13 in codev, 1 in web.
+- Local web run: one MachineView mount test fails on this Mac's Node 26 (its own `localStorage` global shadows jsdom's: "reading 'getItem'"); CI runs Node 22. Not the change.
