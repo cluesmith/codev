@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
+import { formatCopyNotice, type WorkspaceCopyOf } from '@cluesmith/codev-types';
 import { useBuilderStatus } from '../hooks/useBuilderStatus.js';
 import { useTabs, type Tab } from '../hooks/useTabs.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
@@ -30,6 +31,20 @@ export function buildOverviewTitle(hostname?: string, workspaceName?: string): s
     return `${w} overview`;
   }
   return 'overview';
+}
+
+/**
+ * Spec 2104 (C1): the copy label, naming the original's Tower and the export time, shown while
+ * the workspace is a copy not yet cut over; nothing otherwise.
+ */
+export function CopyLabel({ copyOf, className }: { copyOf: WorkspaceCopyOf | null | undefined; className: string }) {
+  if (!copyOf) return null;
+  const notice = formatCopyNotice(copyOf);
+  return (
+    <span className={className} data-testid="copy-label" title={`This workspace is a ${notice}. Run afx workspace cutover on this machine to make it the live one.`}>
+      {notice}
+    </span>
+  );
 }
 
 export function App() {
@@ -235,6 +250,7 @@ export function App() {
   if (isMobile) {
     return (
       <div className="mobile-wrapper">
+        <CopyLabel copyOf={state?.copyOf} className="copy-label copy-label--banner" />
         <MobileLayout
           tabs={tabs}
           activeTabId={activeTabId}
@@ -365,9 +381,12 @@ export function App() {
   return (
     <div className="app">
       <header className="app-header">
-        <h1 className="app-title">
-          {overviewTitle}
-        </h1>
+        <div className="app-title-group">
+          <h1 className="app-title">
+            {overviewTitle}
+          </h1>
+          <CopyLabel copyOf={state?.copyOf} className="copy-label" />
+        </div>
         <div className="header-controls">
           <HeldCountBadge
             count={overview?.heldCount ?? 0}

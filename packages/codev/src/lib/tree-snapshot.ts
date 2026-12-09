@@ -281,17 +281,27 @@ export function readRootIgnore(root: string): IgnoreRule[] {
   if (!fs.existsSync(gitignorePath)) return [];
   const rules: IgnoreRule[] = [];
   for (const raw of fs.readFileSync(gitignorePath, 'utf-8').split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line === '' || line.startsWith('#') || line.startsWith('!')) continue;
-    const directoryOnly = line.endsWith('/');
-    let pattern = line.replace(/\/+$/, '');
-    const anchored = pattern.includes('/');
-    pattern = pattern.replace(/^\//, '');
-    let prefix = '(?:.*/)?';
-    if (anchored) prefix = '';
-    rules.push({ regex: new RegExp(`^${prefix}${globToRegex(pattern)}$`), directoryOnly });
+    const rule = compileIgnoreRule(raw);
+    if (rule !== null) rules.push(rule);
   }
   return rules;
+}
+
+/**
+ * Compile one gitignore-style line with readRootIgnore's subset, or null for a blank line,
+ * a comment or a `!` negation (which the subset does not support). Also compiles
+ * `afx workspace export --exclude` patterns (Spec 2104), relative to the workspace path.
+ */
+export function compileIgnoreRule(raw: string): IgnoreRule | null {
+  const line = raw.trim();
+  if (line === '' || line.startsWith('#') || line.startsWith('!')) return null;
+  const directoryOnly = line.endsWith('/');
+  let pattern = line.replace(/\/+$/, '');
+  const anchored = pattern.includes('/');
+  pattern = pattern.replace(/^\//, '');
+  let prefix = '(?:.*/)?';
+  if (anchored) prefix = '';
+  return { regex: new RegExp(`^${prefix}${globToRegex(pattern)}$`), directoryOnly };
 }
 
 export function isIgnored(rel: string, isDirectory: boolean, rules: IgnoreRule[]): boolean {

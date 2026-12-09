@@ -1286,6 +1286,7 @@ export class OverviewCache {
     // /api/overview. Defaults (0 / false) survive a missing or unreadable DB.
     let heldCount = 0;
     let mailboxEscalated = false;
+    const heldDetails: Record<string, string> = {};
     // Spec 1967: the two other kinds of held mail, each workspace-scoped as `heldCount` is.
     let heldForReleaseCount = 0;
     let waitingForPeerCount = 0;
@@ -1304,6 +1305,7 @@ export class OverviewCache {
           for (const agentCount of held.byAgent) {
             const builder = builders.find(b => b.roleId === agentCount.toAgent.toLowerCase());
             if (builder) builder.heldCount = agentCount.count;
+            if (agentCount.latestDetail !== null) heldDetails[agentCount.toAgent.toLowerCase()] = agentCount.latestDetail;
           }
           heldForReleaseCount = countHeldForRelease(db, normWs);
           waitingForPeerCount = countWaitingForPeer(db, normWs);
@@ -1475,7 +1477,7 @@ export class OverviewCache {
     // has no view of the live terminal sessions. `handleOverview` (tower-routes.ts)
     // injects the real architect list before serialization, with each builder's
     // `lastDataAt` and served state (`applyLiveAgentFacts`, live-agents.ts).
-    const result: OverviewData = { builders, pendingPRs, backlog, recentlyClosed, architects: [], heldCount, mailboxEscalated, heldForReleaseCount, waitingForPeerCount, queuedFeedback, feedbackMode, forgeStatus };
+    const result: OverviewData = { builders, pendingPRs, backlog, recentlyClosed, architects: [], heldCount, mailboxEscalated, heldDetails, heldForReleaseCount, waitingForPeerCount, queuedFeedback, feedbackMode, forgeStatus };
     if (forgeResetAt) {
       result.forgeResetAt = forgeResetAt;
     }

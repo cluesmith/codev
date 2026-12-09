@@ -2,6 +2,8 @@
  * Core types for Agent Farm
  */
 
+import type { ImportedFrom, SourceTower } from '@cluesmith/codev-types';
+
 export type BuilderType = 'spec' | 'task' | 'protocol' | 'shell' | 'worktree' | 'bugfix' | 'pir';
 
 export interface Builder {
@@ -17,6 +19,7 @@ export interface Builder {
   issueNumber?: number | string;   // For bugfix mode
   terminalId?: string;    // Terminal session ID
   spawnedByArchitect?: string;   // Name of the architect that spawned this builder (Spec 755)
+  importedFrom?: ImportedFrom;   // Spec 2104: the Tower this row was imported from; absent for a local row
 }
 
 export interface UtilTerminal {
@@ -44,6 +47,26 @@ export interface ArchitectState {
   // resumes its prior conversation on restart. Agent-neutral (Claude uses a UUID;
   // other agents may use their own scheme). Undefined until first stored.
   sessionId?: string;
+  // Spec 2104: the Tower this row was imported from; absent for a local row.
+  importedFrom?: ImportedFrom;
+}
+
+/**
+ * Spec 2104: this Tower's record of a workspace it imported (`workspace_imports`). The
+ * workspace is a copy while `cutoverAt` is null.
+ */
+export interface WorkspaceImportRecord {
+  workspacePath: string;
+  source: SourceTower;
+  exportedAt: string;
+  importedAt: string;
+  archiveSha256: string;
+  /** Absolute paths of the conversation folders the import created. */
+  conversationFolders: string[];
+  /** The paths the source had trusted, offered at import (spec F2); null when there were none. */
+  trustOffer: string[] | null;
+  trustAnsweredAt: string | null;
+  cutoverAt: string | null;
 }
 
 export interface DashboardState {

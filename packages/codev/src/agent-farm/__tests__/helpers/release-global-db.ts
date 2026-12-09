@@ -3,9 +3,9 @@
  * fresh-install schema is vendored verbatim under `fixtures/global-db/` (its GLOBAL_SCHEMA at the
  * release tag), with the migration markers that release stamps.
  *
- * - 3.3.8: no Machine Manager at all; markers 1..19, so an upgrade walks v20 to v25.
+ * - 3.3.8: no Machine Manager at all; markers 1..19, so an upgrade walks v20 to the newest step.
  * - 4.0.0: the Site Manager, as terminal type `site-manager` and the `site_manager` table;
- *   markers 1..24, so an upgrade walks v25 only.
+ *   markers 1..24, so an upgrade walks v25 (Issue #2126) and on.
  */
 
 import fs from 'node:fs';

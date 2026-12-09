@@ -31,6 +31,64 @@
 export const HELD_FOR_RELEASE = 'held-for-release';
 
 /**
+ * The harness first-run screens the render gate names (Spec 2104 F1, #2047), Claude Code's only:
+ * its folder-trust question, its onboarding (theme) screen, its bypass-permissions warning and its
+ * sign-in screen. Recognized in `servers/first-run-screens.ts`; worded here, once, for every
+ * surface: the CLI, the server's state and notices, and the page.
+ */
+export const FIRST_RUN_SCREENS = ['folder-trust', 'onboarding', 'bypass-permissions-warning', 'sign-in'] as const;
+export type FirstRunScreen = (typeof FIRST_RUN_SCREENS)[number];
+
+/** The gate detail a hold on each screen records (`mailbox.detail`): the screen behind `first-run:`, and `sign-in` as itself. */
+const FIRST_RUN_GATE_DETAILS = {
+  'folder-trust': 'first-run:folder-trust',
+  onboarding: 'first-run:onboarding',
+  'bypass-permissions-warning': 'first-run:bypass-permissions-warning',
+  'sign-in': 'sign-in',
+} as const satisfies Record<FirstRunScreen, string>;
+export type FirstRunGateDetail = (typeof FIRST_RUN_GATE_DETAILS)[FirstRunScreen];
+
+/** What the harness asks on each screen the person answers, as the words after `waiting for your answer in its terminal:`. */
+const FIRST_RUN_QUESTIONS: Record<Exclude<FirstRunScreen, 'sign-in'>, string> = {
+  'folder-trust': 'Claude Code asks whether to trust this folder',
+  onboarding: "Claude Code's first-run setup asks you to choose its theme",
+  'bypass-permissions-warning': 'Claude Code asks you to accept its bypass-permissions warning',
+};
+
+/** Whether `value` names one of {@link FIRST_RUN_SCREENS} (a value read back from JSON is a plain string). */
+export function isFirstRunScreen(value: unknown): value is FirstRunScreen {
+  return typeof value === 'string' && (FIRST_RUN_SCREENS as readonly string[]).includes(value);
+}
+
+/** The gate detail a hold on `screen` records. */
+export function firstRunGateDetail(screen: FirstRunScreen): FirstRunGateDetail {
+  return FIRST_RUN_GATE_DETAILS[screen];
+}
+
+/** The screen a gate detail names, or null for every other detail (and none). */
+export function firstRunScreenOfDetail(detail: string | null | undefined): FirstRunScreen | null {
+  for (const screen of FIRST_RUN_SCREENS) {
+    if (FIRST_RUN_GATE_DETAILS[screen] === detail) return screen;
+  }
+  return null;
+}
+
+/**
+ * The words for an agent at `screen`: `waiting for your answer in its terminal: <what the harness
+ * asks>`, and `waiting for you to sign in` for the sign-in screen (Spec 2104 F1).
+ */
+export function firstRunScreenWords(screen: FirstRunScreen): string {
+  if (screen === 'sign-in') return 'waiting for you to sign in';
+  return `waiting for your answer in its terminal: ${FIRST_RUN_QUESTIONS[screen]}`;
+}
+
+/** The words for a gate detail that names a first-run screen, else null. */
+export function firstRunWords(detail: string | null | undefined): string | null {
+  const screen = firstRunScreenOfDetail(detail);
+  return screen === null ? null : firstRunScreenWords(screen);
+}
+
+/**
  * `reason:detail` when a gate detail is present, else the bare reason.
  *
  * `busy:user-text`, `busy:recent-input`, `busy:composer-redraw`, `busy:no-region-end`,
@@ -38,12 +96,17 @@ export const HELD_FOR_RELEASE = 'held-for-release';
  * `no-live-pty`, and {@link HELD_FOR_RELEASE} by its own name (Spec 1967). `fallback` (default
  * `'held'`) covers a row with no reason recorded yet; a row held for release always reports
  * its reason, so it never falls back to a bare `held`.
+ *
+ * A detail that names a harness first-run screen (Spec 2104 F1) renders as its words instead:
+ * `waiting for your answer in its terminal: …` or `waiting for you to sign in`.
  */
 export function formatVerdict(
   reason: string | null | undefined,
   detail: string | null | undefined,
   fallback = 'held',
 ): string {
+  const words = firstRunWords(detail);
+  if (words !== null) return words;
   const base = reason ?? fallback;
   return detail ? `${base}:${detail}` : base;
 }
@@ -70,6 +133,7 @@ export function isUnverifiableVerdict(
 ): boolean {
   // `held-for-release` (Spec 1967) is false here: it is a human's hold, not a verdict the
   // classifier failed to reach. It does not clear by itself either; its remedy is
-  // `afx inbox release`, not a profile fix.
+  // `afx inbox release`, not a profile fix. A first-run screen (Spec 2104 F1) is false too: the
+  // gate positively identified it, and it clears once the person answers it.
   return reason === 'no-profile' || detail === 'no-region-end' || detail === 'no-composer-marker';
 }

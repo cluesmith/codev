@@ -450,6 +450,36 @@ export interface HarnessCheck {
   reason: string | null;
 }
 
+/**
+ * The command that signs a harness in (Spec 2104 I7, #2102), or null for one with no login of
+ * its own (opencode is multi-provider) or one Codev does not check.
+ */
+export function signInCommand(name: string): string | null {
+  if (name === 'claude') return 'claude auth login';
+  if (name === 'codex') return 'codex login';
+  return null;
+}
+
+/**
+ * What every surface says of an agent Tower holds back because `name` reports signed out (Spec 2104
+ * S1, #2102): `not signed in`, the sign-in command, and that Tower starts it once signed in.
+ */
+export function notSignedInWords(name: string): string {
+  const command = signInCommand(name);
+  const how = command === null ? `sign ${name} in` : `run \`${command}\``;
+  return `not signed in: ${how} on this machine, and Tower starts it within a minute`;
+}
+
+/**
+ * Spec 2104 S1: the words for an agent whose sign-in Tower did not check because its command names
+ * no harness Codev knows. `command` is the command's first word; `setting` is where a person names
+ * its harness (`shell.architectHarness` in .codev/config.json, …).
+ */
+export function signInNotCheckedWords(command: string, setting: string): string {
+  return `sign-in not checked: its command \`${command}\` names no harness Codev knows, so Tower cannot tell ` +
+    `which sign-in it needs; set ${setting} to name its harness`;
+}
+
 /** A row's version and note, as one line for a person. */
 function rowText(result: CheckResult): string {
   return result.note ? `${result.version}: ${result.note}` : result.version;

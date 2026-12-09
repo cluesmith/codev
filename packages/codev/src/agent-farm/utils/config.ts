@@ -287,6 +287,32 @@ export function getArchitectHarness(workspaceRoot?: string): HarnessProvider {
   );
 }
 
+/**
+ * An agent's harness as far as Codev can identify it (Spec 2104 S1): the configured one, else the
+ * one detected from its command; null when neither names one (a `bash` architect, a wrapper
+ * script). Tower still launches such a command as claude, but cannot know which sign-in it needs,
+ * so the sign-in gate does not hold it. `command` is the command's first word, for the words that
+ * say so (never its arguments, which may carry expanded secrets).
+ */
+export interface IdentifiedHarness {
+  harness: string | null;
+  command: string;
+}
+
+function identifyHarness(configured: string | undefined, command: string): IdentifiedHarness {
+  return { harness: configured ?? detectHarnessFromCommand(command) ?? null, command: command.trim().split(/\s+/)[0] ?? '' };
+}
+
+/** The architect's harness as far as Codev can identify it: `shell.architectHarness`, else detected from the override-aware architect command (Spec 2104 S1). */
+export function identifiedArchitectHarness(workspaceRoot: string): IdentifiedHarness {
+  return identifyHarness(loadUserConfig(workspaceRoot)?.shell?.architectHarness, getResolvedCommands(workspaceRoot).architect);
+}
+
+/** The builder's harness as far as Codev can identify it: `shell.builderHarness`, else detected from the override-aware builder command (Spec 2104 S3). */
+export function identifiedBuilderHarness(workspaceRoot: string): IdentifiedHarness {
+  return identifyHarness(loadUserConfig(workspaceRoot)?.shell?.builderHarness, getResolvedCommands(workspaceRoot).builder);
+}
+
 /** The Machine Manager's command and harness (Spec 2041). */
 export interface MachineManagerShell {
   /** The command line, env vars expanded. */
@@ -294,6 +320,11 @@ export interface MachineManagerShell {
   harness: HarnessProvider;
   /** The harness's name: the configured one, else the one detected from the command, else claude. */
   harnessName: string;
+  /**
+   * The configured or detected harness, without the claude default: null when the command names
+   * no harness Codev knows. The sign-in gate checks only this (Spec 2104 S1).
+   */
+  identifiedHarness: string | null;
 }
 
 /**
@@ -314,7 +345,8 @@ export function resolveMachineManagerShell(config: CodevConfig, commandOverride?
     config.harness as Record<string, CustomHarnessConfig> | undefined,
     command,
   );
-  return { command, harness, harnessName: explicitHarness ?? detectHarnessFromCommand(command) ?? 'claude' };
+  const identifiedHarness = explicitHarness ?? detectHarnessFromCommand(command) ?? null;
+  return { command, harness, harnessName: identifiedHarness ?? 'claude', identifiedHarness };
 }
 
 /**
