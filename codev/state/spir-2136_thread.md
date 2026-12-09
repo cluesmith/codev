@@ -452,3 +452,21 @@ My own choices (architect, 08:07: "yours to decide; record them in the PR as you
 Carried forward to phase 8 (the page): a `not-recorded` card that never held text (fallback only) is
 nothing to keep; the page drops it rather than freezing "Claude Code is writing". Tokens are absent while
 text streams (Claude Code hides the spinner then), so the text card's tokens are usually absent.
+
+## 2026-12-09 ~10:40 UTC — Phase 4 review, iteration 1
+
+Codex REQUEST_CHANGES (3), Claude COMMENT (5). All taken; none rebutted (`2136-live_card-iter1-rebuttals.md`).
+- R6.1 read rate: one read loop per agent; every read (the mark's or the card's, whole frame or not) ≥ 500 ms
+  after the one before. The mark gets 4 readings (~2 s), then the fallback. Captures pass unchanged.
+- Tool labels fail closed: any first word running into `(`, or `server - tool (MCP)(`. Mutation check: the old
+  rule fails 5 of the new tests.
+- A reconnecting stream is sent the open cards only after its window went through the swap (`ready()`);
+  `release()` is now strictly FIFO. Real-stream test; mutation check fails it.
+- Crash containment: every async/timer path and the LiveCards listeners are guarded; a failure logs once per
+  place (no screen text) and turns extraction off for that agent (fallback), Tower stays up.
+- Fallback vs text card by `held === null`, not an empty key; `seen` pruned per turn; a window flushes a
+  stream's pending ends; `COMPOSER_RULE_PATTERN` named export; direct grace test.
+- Found: the package type check excludes `__tests__`, so test type errors go unseen. Fixed the ones in files
+  this branch touched (stream.test.ts, screens.ts); pre-existing ones elsewhere left as on main.
+- Lesson for me: the "tree changed" warning in both reviews was my own `.builder-state.md` append during the
+  lanes. Write nothing, not even untracked notes, while a lane runs.

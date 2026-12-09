@@ -33,6 +33,19 @@ describe('the reply\'s bullet', () => {
     expect(isLabel('  The reply goes on (as replies do).')).toBe(false);
   });
 
+  it('any tool\'s name before `(` is a label, a tool Tower has never seen included; it fails closed', () => {
+    for (const label of ['my_lookup_tool(q: "x")', 'lookup.v2(q)', 'tool-with-dashes(x)', 'Ünïcode_tool(x)', 'claude-in-chrome - navigate (MCP)(url: "x")', 'a server name - do (MCP)(x)']) {
+      expect(isReplyBullet(`⏺ ${label}`)).toBe(false);
+      expect(isLabel(`⏺ ${label}`)).toBe(true);
+      expect(isLabel(`  ${label}`)).toBe(true);
+    }
+    // A reply whose first word runs into `(` is taken for a label: the fallback, never a leak.
+    expect(isReplyBullet('⏺ f(x) is a function of x.')).toBe(false);
+    // A reply that mentions a call later on is a reply.
+    expect(isReplyBullet('⏺ I will call my_lookup_tool(q) next.')).toBe(true);
+    expect(isReplyBullet('⏺ (An aside.) The reply.')).toBe(true);
+  });
+
   it('the reply bullets of the turn\'s rows, from the mark down', () => {
     const rows = ['⏺ An earlier reply.', '❯ the prompt', '', ...REPLY, '', '⏺ Bash(ls)', '', '⏺ A later reply.'];
     expect(replyBullets(rows, 1)).toEqual([3, 10]);

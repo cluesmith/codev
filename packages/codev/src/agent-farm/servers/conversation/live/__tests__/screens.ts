@@ -24,7 +24,10 @@ export function draw(screen: SessionScreen, rows: string[], options: { hidden?: 
   const all = [...rows];
   while (all.length < screen.rows) all.push('');
   const lines = all.slice(-screen.rows);
-  const composer = lines.findLastIndex(row => row.startsWith('❯'));
+  let composer = -1;
+  lines.forEach((row, i) => {
+    if (row.startsWith('❯')) composer = i;
+  });
   let out = '\x1b[?25l';
   lines.forEach((row, i) => {
     out += `\x1b[${i + 1};1H\x1b[2K${row}`;

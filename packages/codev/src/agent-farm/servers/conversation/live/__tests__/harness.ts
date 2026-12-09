@@ -246,6 +246,7 @@ export async function runCapture(capture: Capture, options: RunOptions = {}): Pr
     if (event.type === 'live') card.events.push({ t: at(), event });
     else card.end = { t: at(), reason: event.reason };
   });
+  attachment.ready();
   try {
     screen.feed(capture.prelude);
     type Step = { t: number; order: number; run: () => void | Promise<void> };
@@ -268,7 +269,7 @@ export async function runCapture(capture: Capture, options: RunOptions = {}): Pr
       for (const block of capture.expected.blocks) {
         if (block.kind === 'tool_use') continue;
         const text = block.text ?? '';
-        steps.push({ t: block.t, order: 1e9, run: () => attachment.recorded([block.kind === 'text' ? assistantText(text) : userText(text)]) });
+        steps.push({ t: block.t, order: 1e9, run: () => attachment.recorded([block.kind === 'text' ? assistantText(text) : userText(text)], false) });
       }
     }
     for (const seed of options.seedAt ?? []) steps.push({ t: seed, order: 1e9, run: () => screen.markSeeded() });

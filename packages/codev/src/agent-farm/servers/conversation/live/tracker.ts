@@ -69,13 +69,11 @@ export const LIVE_NOT_RECORDED_MS = 5_000;
 /** After a recorded reply took its card's place, how long before an empty card is shown. */
 export const FALLBACK_GRACE_MS = 2_000;
 
-/** How soon a reading that landed inside a frame is tried again, and how many times. */
-const PART_FRAME_RETRY_MS = 40;
-const PART_FRAME_RETRIES = 3;
-
-/** How soon a turn's mark is tried again when its reading landed inside a frame, and how many times. */
-const MARK_RETRY_MS = 50;
-const MARK_RETRIES = 20;
+/**
+ * How many readings may try to set a turn's mark when one lands inside a frame or before the input box
+ * is drawn. Readings are `LIVE_READ_MS` apart, so this is about two seconds from the turn's start.
+ */
+const MARK_TRIES = 4;
 
 /** The interrupt marker Claude Code records as a user entry (R6.9). */
 const INTERRUPT_MARKER = /^\[Request interrupted by user/;
@@ -93,10 +91,19 @@ export type LiveEvent = ConversationLiveEvent | ConversationLiveEndEvent;
 /** Where an agent's live events go: one per open stream. */
 export type LiveSink = (event: LiveEvent) => void;
 
-/** A stream's hold on its agent's live card. */
+/**
+ * A stream's hold on its agent's live card. It is sent nothing until `ready`: by then the stream has
+ * sent its window, so a card the window's entries replaced is never sent to it.
+ */
 export interface LiveAttachment {
-  /** Entries the stream has just sent (a window, a page of the tail): the swap reads them. */
-  recorded(entries: readonly ConversationEntry[]): void;
+  /**
+   * Entries the stream has just sent: the swap reads them. `window` is true for a window (the first,
+   * or a new one after `reset`): every end waiting for this stream then follows, since an entry it
+   * waited for is either in the window or older than all of it.
+   */
+  recorded(entries: readonly ConversationEntry[], window: boolean): void;
+  /** The stream has sent its first events and window: send it every open card, then every change. */
+  ready(): void;
   detach(): void;
 }
 
@@ -129,7 +136,7 @@ interface Card {
   held: HeldReply | null;
   /** The reply's bullet row, followed as the screen scrolls; null for the fallback. */
   bullet: IMarker | null;
-  /** The swap's key: the card's first 200 normalised characters; '' for the fallback. */
+  /** The swap's key: the card's first 200 normalised characters; '' while it holds none (the fallback). */
   key: string;
   /** A newer card has started, or its turn has: it no longer changes. */
   frozen: boolean;
@@ -165,6 +172,28 @@ export class LiveCards {
   private readonly trackers = new Map<string, AgentTracker>();
 
   private readonly onLifecycle = (notice: AgentLifecycleNotice): void => {
+    this.guarded('lifecycle', () => this.lifecycle(notice));
+  };
+
+  private readonly onStateChange = (change: AgentStateChange): void => {
+    this.guarded('state', () => this.trackers.get(agentKey(change.workspacePath, change.agentId))?.stateChanged());
+  };
+
+  private readonly onSetting = (value: string): void => {
+    if (value !== 'off') return;
+    this.guarded('setting', () => {
+      for (const tracker of [...this.trackers.values()]) tracker.dispose();
+      this.trackers.clear();
+    });
+  };
+
+  constructor(private readonly deps: LiveDeps) {
+    deps.store.on(AGENT_LIFECYCLE_EVENT, this.onLifecycle);
+    deps.store.on(AGENT_STATE_CHANGED, this.onStateChange);
+    deps.setting.on(CONVERSATION_VIEW_SETTING_CHANGED, this.onSetting);
+  }
+
+  private lifecycle(notice: AgentLifecycleNotice): void {
     if (notice.event !== 'turn-started' && notice.event !== 'turn-ended' && notice.event !== 'session-started') return;
     const key = agentKey(notice.workspacePath, notice.agentId);
     let tracker = this.trackers.get(key);
@@ -179,25 +208,21 @@ export class LiveCards {
     if (tracker === undefined) return;
     if (notice.event === 'turn-ended') tracker.turnEnded();
     else tracker.sessionStarted();
-  };
-
-  private readonly onStateChange = (change: AgentStateChange): void => {
-    this.trackers.get(agentKey(change.workspacePath, change.agentId))?.stateChanged();
-  };
-
-  private readonly onSetting = (value: string): void => {
-    if (value !== 'off') return;
-    for (const tracker of [...this.trackers.values()]) tracker.dispose();
-    this.trackers.clear();
-  };
-
-  constructor(private readonly deps: LiveDeps) {
-    deps.store.on(AGENT_LIFECYCLE_EVENT, this.onLifecycle);
-    deps.store.on(AGENT_STATE_CHANGED, this.onStateChange);
-    deps.setting.on(CONVERSATION_VIEW_SETTING_CHANGED, this.onSetting);
   }
 
-  /** A stream of `agent` opens: it is sent every open card, then every change. */
+  /**
+   * Run a listener's work so a failure in it is logged and goes no further: the store's and the
+   * setting's other listeners (the streams', the mailbox's) still run, and Tower stays up.
+   */
+  private guarded(where: string, work: () => void): void {
+    try {
+      work();
+    } catch (err) {
+      this.deps.log('ERROR', `conversation: the live card's ${where} listener failed: ${describeError(err)}`);
+    }
+  }
+
+  /** A stream of `agent` opens: once `ready`, it is sent every open card, then every change. */
   attach(agent: ConversationAgentInfo, sink: LiveSink): LiveAttachment {
     const { workspacePath, agentId } = agent.stateKey;
     const key = agentKey(workspacePath, agentId);
@@ -205,8 +230,11 @@ export class LiveCards {
     tracker.attach(sink);
     let detached = false;
     return {
-      recorded: entries => {
-        if (!detached) tracker.recorded(sink, entries);
+      recorded: (entries, window) => {
+        if (!detached) tracker.recorded(sink, entries, window);
+      },
+      ready: () => {
+        if (!detached) tracker.ready(sink);
       },
       detach: () => {
         if (detached) return;
@@ -245,21 +273,28 @@ export class LiveCards {
 
 /** One agent's live cards. */
 class AgentTracker {
+  /** Streams sent every change. */
   private readonly sinks = new Set<LiveSink>();
+  /** Streams still sending their window: sent nothing yet (`ready`). */
+  private readonly joining = new Set<LiveSink>();
   /** Ends a stream has not been sent yet: it has not sent the entry that replaces the card. */
   private readonly pendingEnds = new Map<LiveSink, Array<{ uuid: string; event: ConversationLiveEndEvent }>>();
-  private seen = new Set<string>();
+  /** Entries already read, by uuid, with their record time; pruned at each turn's start. */
+  private seen = new Map<string, number>();
   private mark: TurnMark | null = null;
+  /** Readings left to set this turn's mark. */
+  private markTries = 0;
   private turn: Turn | null = null;
   private cards: Card[] = [];
   /** Bullets of this turn's replies already recorded: never a new card. */
   private done: IMarker[] = [];
-  /** The next reading, at least `readMs` after the last one used. */
+  /** The next reading of the mirror: at least `readMs` after the one before, whatever it was for. */
   private next: NodeJS.Timeout | null = null;
-  private retry: NodeJS.Timeout | null = null;
   private lastReadAt: number | null = null;
-  private markTimer: NodeJS.Timeout | null = null;
   private reading = false;
+  /** Extraction failed once: this agent's cards show the fallback from then on (R6.6). */
+  private failed = false;
+  private readonly failures = new Set<string>();
   private disposed = false;
 
   constructor(
@@ -276,12 +311,21 @@ class AgentTracker {
 
   attach(sink: LiveSink): void {
     if (this.disposed) return;
+    this.joining.add(sink);
+  }
+
+  /** The stream has sent its window: the cards still open are sent to it, then every change. */
+  ready(sink: LiveSink): void {
+    if (this.disposed || !this.joining.delete(sink)) return;
     this.sinks.add(sink);
-    for (const card of this.cards) if (card.last !== null) sink(card.last);
+    this.guard('attach', () => {
+      for (const card of this.cards) if (card.last !== null) sink(card.last);
+    });
     this.schedule();
   }
 
   detach(sink: LiveSink): void {
+    this.joining.delete(sink);
     this.sinks.delete(sink);
     this.pendingEnds.delete(sink);
     this.schedule();
@@ -295,8 +339,18 @@ class AgentTracker {
     const reportedAt = this.deps.store.get(this.workspacePath, this.agentId)?.reportedAt ?? this.now();
     this.closeTurn(reportedAt);
     this.turn = { startedAt: this.now(), reportedAt, ended: false, swappedAt: null, swappedEntryAt: null, recorded: [] };
-    if (this.deps.extraction) this.setMark(0);
+    this.pruneSeen(reportedAt);
+    this.markTries = this.extracting() ? MARK_TRIES : 0;
     this.schedule();
+  }
+
+  /**
+   * Forget entries older than this turn and every open card: reading one again does nothing (a card
+   * takes only entries written since it, and a turn only its own).
+   */
+  private pruneSeen(reportedAt: number): void {
+    const floor = Math.min(reportedAt, ...this.cards.map(card => card.since));
+    for (const [uuid, at] of this.seen) if (!(at >= floor)) this.seen.delete(uuid);
   }
 
   /** The reporter reported the turn's end: open cards wait for their recorded reply, then give up. */
@@ -315,7 +369,7 @@ class AgentTracker {
     for (const card of this.cards) if (card.giveUp !== null) clearTimeout(card.giveUp);
     this.cards = [];
     this.pendingEnds.clear();
-    this.seen = new Set();
+    this.seen = new Map();
     this.forgetIfIdle();
   }
 
@@ -331,19 +385,24 @@ class AgentTracker {
     this.disposed = true;
     this.cards = [];
     this.sinks.clear();
+    this.joining.clear();
     this.pendingEnds.clear();
     this.stopReading();
   }
 
   /** Entries a stream has sent: replies that replace cards, and an interrupt that ends the turn. */
-  recorded(sink: LiveSink, entries: readonly ConversationEntry[]): void {
+  recorded(sink: LiveSink, entries: readonly ConversationEntry[], window: boolean): void {
     if (this.disposed) return;
+    this.guard('swap', () => this.readEntries(sink, entries, window));
+  }
+
+  private readEntries(sink: LiveSink, entries: readonly ConversationEntry[], window: boolean): void {
     const uuids = new Set<string>();
     for (const entry of entries) {
       uuids.add(entry.uuid);
       if (this.seen.has(entry.uuid)) continue;
-      this.seen.add(entry.uuid);
       const at = Date.parse(entry.timestamp);
+      this.seen.set(entry.uuid, at);
       if (!Number.isFinite(at)) continue;
       if (entry.type === 'user') {
         const interrupted = entry.message.content.some(block => block.type === 'text' && INTERRUPT_MARKER.test(block.text));
@@ -355,11 +414,12 @@ class AgentTracker {
         if (block.type === 'text') this.recordedText(block.text, at, entry.uuid);
       }
     }
-    // This stream has now sent these entries: the ends that waited on them follow them.
+    // This stream has now sent these entries: the ends that waited on them follow them (all of them,
+    // after a window).
     const pending = this.pendingEnds.get(sink);
     if (pending !== undefined) {
-      const ready = pending.filter(item => uuids.has(item.uuid));
-      const rest = pending.filter(item => !uuids.has(item.uuid));
+      const ready = pending.filter(item => window || uuids.has(item.uuid));
+      const rest = pending.filter(item => !window && !uuids.has(item.uuid));
       if (rest.length === 0) this.pendingEnds.delete(sink);
       else this.pendingEnds.set(sink, rest);
       for (const item of ready) sink(item.event);
@@ -375,7 +435,8 @@ class AgentTracker {
   private recordedText(text: string, at: number, uuid: string): void {
     const turn = this.turn !== null && at >= this.turn.reportedAt ? this.turn : null;
     turn?.recorded.push(normalizeForSwap(text));
-    const card = this.cards.find(open => at >= open.since && at < open.until && (open.key === '' || matchesCard(text, open.key)));
+    // The fallback holds no text: any reply of its span takes its place. A card with text needs its key.
+    const card = this.cards.find(open => at >= open.since && at < open.until && (open.held === null || matchesCard(text, open.key)));
     if (card === undefined) return;
     this.endCard(card, 'recorded', uuid);
     if (turn !== null) {
@@ -408,104 +469,120 @@ class AgentTracker {
 
   private startGivingUp(card: Card): void {
     if (card.giveUp !== null) return;
-    card.giveUp = setTimeout(() => {
+    card.giveUp = setTimeout(() => this.guard('give-up', () => {
       card.giveUp = null;
       if (!this.cards.includes(card)) return;
       this.endCard(card, 'not-recorded', null);
       this.forgetIfIdle();
-    }, this.deps.notRecordedMs ?? LIVE_NOT_RECORDED_MS);
+    }), this.deps.notRecordedMs ?? LIVE_NOT_RECORDED_MS);
     card.giveUp.unref?.();
   }
 
-  // --- the mark ---
+  // --- failures ---
 
-  private setMark(attempt: number): void {
-    this.markTimer = null;
-    const screen = this.deps.screenOf(this.terminalId);
-    if (screen === null) return;
-    this.deps.counters.mirrorReads += 1;
-    const turn = this.turn;
-    void screen.read().then(view => {
-      if (this.disposed || this.turn !== turn || turn === null || turn.ended) return;
-      const result = markTurn(screen, view);
-      if (typeof result !== 'string') {
-        this.mark = result;
-        return;
-      }
-      if ((result === 'part-frame' || result === 'no-input-box') && attempt < MARK_RETRIES) {
-        this.markTimer = setTimeout(() => this.setMark(attempt + 1), MARK_RETRY_MS);
-        this.markTimer.unref?.();
-      }
-    });
+  /** Whether the screen is read for text: the switch is on and extraction has not failed here. */
+  private extracting(): boolean {
+    return this.deps.extraction && !this.failed;
+  }
+
+  /**
+   * Run `work` so that a failure in it is logged (once for each place, never with screen text) and
+   * turns extraction off for this agent: its cards show the fallback (R6.6), which is the floor a change
+   * in Claude Code can bring the card to, and Tower stays up.
+   */
+  private guard(where: string, work: () => void): void {
+    try {
+      work();
+    } catch (err) {
+      this.failed = true;
+      this.mark?.marker.dispose();
+      this.mark = null;
+      this.markTries = 0;
+      if (this.failures.has(where)) return;
+      this.failures.add(where);
+      this.deps.log('ERROR', `conversation: the live card's ${where} failed, showing the fallback for this agent: ${describeError(err)}`);
+    }
   }
 
   // --- reading ---
 
-  /** Whether the mirror is to be read now (R6.1). */
+  /** Whether the turn still wants its mark (R6.3): read whether or not a page streams the agent. */
+  private wantsMark(): boolean {
+    return this.extracting() && this.turn !== null && !this.turn.ended && this.mark === null && this.markTries > 0;
+  }
+
+  /** Whether the card is to be read now (R6.1). */
   private active(): boolean {
     if (this.disposed || this.sinks.size === 0 || this.turn === null || this.turn.ended) return false;
     return this.deps.store.get(this.workspacePath, this.agentId)?.activity === 'working';
   }
 
-  /** Read when due: at once the first time, then each reading at least `readMs` after the last used. */
+  /**
+   * Read when due: at once the first time, then each reading at least `readMs` after the one before,
+   * whether it was for the mark or the card or landed inside a frame (R6.1: one reading per agent at most
+   * every 500 ms).
+   */
   private schedule(): void {
-    if (!this.active()) {
+    if (this.disposed || (!this.wantsMark() && !this.active())) {
       this.stopReading();
       return;
     }
-    if (this.next !== null || this.retry !== null || this.reading) return;
+    if (this.next !== null || this.reading) return;
     const readMs = this.deps.readMs ?? LIVE_READ_MS;
     const delay = this.lastReadAt === null ? 0 : Math.max(0, this.lastReadAt + readMs - this.now());
     this.next = setTimeout(() => {
       this.next = null;
-      this.tick(0);
+      this.guard('reading', () => this.tick());
     }, delay);
     this.next.unref?.();
   }
 
   private stopReading(): void {
     if (this.next !== null) clearTimeout(this.next);
-    if (this.retry !== null) clearTimeout(this.retry);
     this.next = null;
-    this.retry = null;
   }
 
-  /** One reading; one inside a frame is tried again a few times, then the slot is spent. */
-  private tick(attempt: number): void {
-    if (this.reading || !this.active()) return;
+  /**
+   * One reading of the mirror: it sets the turn's mark if the turn still wants one, and updates the
+   * card if a page streams the agent. A reading inside a frame is not used for either; the next is due
+   * `readMs` later.
+   */
+  private tick(): void {
+    if (this.reading || (!this.wantsMark() && !this.active())) return;
+    this.lastReadAt = this.now();
     const screen = this.deps.screenOf(this.terminalId);
     if (screen === null) {
-      this.lastReadAt = this.now();
-      this.update(null, null);
+      this.markTries = 0;
+      if (this.active()) this.update(null, null);
       this.schedule();
       return;
     }
     this.reading = true;
     this.deps.counters.mirrorReads += 1;
+    const turn = this.turn;
     void screen.read().then(view => {
       this.reading = false;
-      if (!this.active()) return;
-      if (!isWholeFrame(screen.cursorHidden)) {
-        if (attempt < PART_FRAME_RETRIES) {
-          this.retry = setTimeout(() => {
-            this.retry = null;
-            this.tick(attempt + 1);
-          }, PART_FRAME_RETRY_MS);
-          this.retry.unref?.();
-          return;
-        }
-        this.lastReadAt = this.now();
-        this.schedule();
-        return;
-      }
-      this.lastReadAt = this.now();
-      this.update(screen, view);
-      this.schedule();
+      this.guard('reading', () => {
+        if (this.disposed) return;
+        if (this.turn === turn && this.wantsMark()) this.setMark(screen, view);
+        if (this.active() && isWholeFrame(screen.cursorHidden)) this.update(screen, view);
+      });
+      this.guard('reading', () => this.schedule());
     }, () => {
       this.reading = false;
-      this.lastReadAt = this.now();
-      this.schedule();
+      this.guard('reading', () => this.schedule());
     });
+  }
+
+  /** Set the turn's mark from this reading; a reading inside a frame, or before the input box, may try again. */
+  private setMark(screen: SessionScreen, view: ScreenView): void {
+    const result = markTurn(screen, view);
+    if (typeof result !== 'string') {
+      this.mark = result;
+      this.markTries = 0;
+      return;
+    }
+    this.markTries = result === 'part-frame' || result === 'no-input-box' ? this.markTries - 1 : 0;
   }
 
   /**
@@ -518,7 +595,7 @@ class AgentTracker {
     if (screen !== null && view !== null) {
       const rows = mirrorRows(view);
       status = statusOf(rows.slice(Math.max(0, view.term.buffer.active.baseY))) ?? NO_STATUS;
-      this.readReply(rows, view, this.deps.extraction ? turnRows(this.mark, screen, view) : null);
+      this.readReply(rows, view, this.extracting() ? turnRows(this.mark, screen, view) : null);
     } else {
       this.readReply([], null, null);
     }
@@ -641,8 +718,7 @@ class AgentTracker {
    * must have been written before `nextAt`; a turn whose end was never reported is ended now.
    */
   private closeTurn(nextAt: number): void {
-    if (this.markTimer !== null) clearTimeout(this.markTimer);
-    this.markTimer = null;
+    this.markTries = 0;
     this.mark?.marker.dispose();
     this.mark = null;
     for (const marker of this.done) marker.dispose();
@@ -668,9 +744,14 @@ class AgentTracker {
 
   /** A tracker with no stream, no open turn and no card is dropped. */
   private forgetIfIdle(): void {
-    if (this.disposed || this.sinks.size > 0 || this.cards.length > 0) return;
+    if (this.disposed || this.sinks.size > 0 || this.joining.size > 0 || this.cards.length > 0) return;
     if (this.turn !== null && !this.turn.ended) return;
     this.dispose();
     this.onIdle();
   }
+}
+
+/** An error's name and message for a log line: never screen text (none of this code puts any in one). */
+function describeError(err: unknown): string {
+  return err instanceof Error ? `${err.name}: ${err.message}` : 'non-error thrown';
 }

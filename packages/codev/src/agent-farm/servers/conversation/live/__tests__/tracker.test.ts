@@ -8,10 +8,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationLiveEvent } from '@cluesmith/codev-types';
 import { SessionScreen } from '../../../../../terminal/session-screen.js';
-import { AgentStateStore } from '../../../agent-state/store.js';
+import { AGENT_LIFECYCLE_EVENT, AgentStateStore } from '../../../agent-state/store.js';
 import { createConversationCounters, type ConversationCounters } from '../../counters.js';
 import type { ConversationViewSettingStore } from '../../setting.js';
-import { LIVE_NOT_RECORDED_MS, LiveCards, type LiveEvent, type LiveSink } from '../tracker.js';
+import { LIVE_NOT_RECORDED_MS, LiveCards, type LiveAttachment, type LiveEvent, type LiveSink } from '../tracker.js';
 import { assistantText, BASE_TIME, claudeAgent, report, settingStore, userText } from './harness.js';
 import { COLS, ROWS, draw, scroll, turnScreen } from './screens.js';
 
@@ -59,6 +59,13 @@ function lives(p: Page): ConversationLiveEvent[] {
   return p.events.map(item => item.event).filter((event): event is ConversationLiveEvent => event.type === 'live');
 }
 
+/** A page's stream opens and has sent its window. */
+function open(p: Page): LiveAttachment {
+  const attachment = live.attach(claudeAgent(), p.sink);
+  attachment.ready();
+  return attachment;
+}
+
 async function wait(ms: number): Promise<void> {
   await vi.advanceTimersByTimeAsync(ms);
 }
@@ -85,7 +92,7 @@ describe('the live card\'s events', () => {
   it('at the turn\'s start, the fallback: thinking, the token count, the elapsed time', async () => {
     start();
     const p = page();
-    live.attach(claudeAgent(), p.sink);
+    open(p);
     await startTurn();
     await wait(600);
     const first = lives(p)[0];
@@ -96,7 +103,7 @@ describe('the live card\'s events', () => {
   it('the fallback is sent at least every second, and never more than twice a second', async () => {
     start();
     const p = page();
-    live.attach(claudeAgent(), p.sink);
+    open(p);
     await startTurn();
     await wait(5_000);
     const times = p.events.map(item => item.t);
@@ -108,7 +115,7 @@ describe('the live card\'s events', () => {
   it('a card with text is sent when its text changes, at most twice a second, and not while it stays the same', async () => {
     start();
     const p = page();
-    live.attach(claudeAgent(), p.sink);
+    open(p);
     await startTurn();
     draw(screen, turnScreen([PARAGRAPH[0]]));
     await wait(600);
@@ -132,7 +139,7 @@ describe('the live card\'s events', () => {
   it('a reading inside a frame (the cursor hidden) is not used', async () => {
     start();
     const p = page();
-    live.attach(claudeAgent(), p.sink);
+    open(p);
     await startTurn();
     draw(screen, turnScreen([...PARAGRAPH, '  MIDFRAME']), { hidden: true });
     await wait(2_000);
@@ -145,7 +152,7 @@ describe('the live card\'s events', () => {
   it('the mark follows the turn\'s prompt as the screen scrolls', async () => {
     start();
     const p = page();
-    live.attach(claudeAgent(), p.sink);
+    open(p);
     await startTurn();
     draw(screen, turnScreen(PARAGRAPH));
     await wait(600);
@@ -160,7 +167,7 @@ describe('the live card\'s events', () => {
 describe('the swap', () => {
   async function cardWithText(): Promise<Page> {
     const p = page();
-    live.attach(claudeAgent(), p.sink);
+    open(p);
     await startTurn();
     draw(screen, turnScreen(PARAGRAPH));
     await wait(600);
@@ -171,11 +178,11 @@ describe('the swap', () => {
   it('a recorded text that does not start with the card\'s text does not end it', async () => {
     start();
     const p = page();
-    const attachment = live.attach(claudeAgent(), p.sink);
+    const attachment = open(p);
     await startTurn();
     draw(screen, turnScreen(PARAGRAPH));
     await wait(600);
-    attachment.recorded([assistantText('Something else entirely.')]);
+    attachment.recorded([assistantText('Something else entirely.')], false);
     await wait(10);
     expect(p.events.some(item => item.event.type === 'live-end')).toBe(false);
   });
@@ -183,12 +190,12 @@ describe('the swap', () => {
   it('a recorded text that starts with the card\'s first 200 normalised characters ends it, after that entry', async () => {
     start();
     const p = page();
-    const attachment = live.attach(claudeAgent(), p.sink);
+    const attachment = open(p);
     await startTurn();
     draw(screen, turnScreen(PARAGRAPH));
     await wait(600);
     // The record holds markdown; the screen shows what Claude Code drew from it.
-    attachment.recorded([assistantText('The **sea** covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves. And more after.')]);
+    attachment.recorded([assistantText('The **sea** covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves. And more after.')], false);
     expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
   });
 
@@ -196,39 +203,39 @@ describe('the swap', () => {
     start();
     const a = page();
     const b = page();
-    const attachA = live.attach(claudeAgent(), a.sink);
-    const attachB = live.attach(claudeAgent(), b.sink);
+    const attachA = open(a);
+    const attachB = open(b);
     await startTurn();
     draw(screen, turnScreen(PARAGRAPH));
     await wait(600);
     const entry = assistantText('The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.');
-    attachA.recorded([entry]);
+    attachA.recorded([entry], false);
     expect(a.events.at(-1)?.event.type).toBe('live-end');
     expect(b.events.some(item => item.event.type === 'live-end')).toBe(false);
-    attachB.recorded([assistantText('an unrelated entry')]);
+    attachB.recorded([assistantText('an unrelated entry')], false);
     expect(b.events.some(item => item.event.type === 'live-end')).toBe(false);
-    attachB.recorded([entry]);
+    attachB.recorded([entry], false);
     expect(b.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
   });
 
   it('a card showing the fallback gives way to any text of the turn', async () => {
     start();
     const p = page();
-    const attachment = live.attach(claudeAgent(), p.sink);
+    const attachment = open(p);
     await startTurn();
     await wait(600);
     expect(lives(p).at(-1)?.mode).toBe('fallback');
-    attachment.recorded([assistantText('Done.')]);
+    attachment.recorded([assistantText('Done.')], false);
     expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
   });
 
   it('a reply recorded before any reading found it never becomes a card', async () => {
     start();
     const p = page();
-    const attachment = live.attach(claudeAgent(), p.sink);
+    const attachment = open(p);
     await startTurn();
     await wait(600);
-    attachment.recorded([assistantText('The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.')]);
+    attachment.recorded([assistantText('The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.')], false);
     draw(screen, turnScreen(PARAGRAPH));
     await wait(3_000);
     expect(lives(p).every(event => event.mode === 'fallback')).toBe(true);
@@ -247,11 +254,11 @@ describe('the swap', () => {
   it('an interrupt in the record ends the turn: not-recorded 5 s later', async () => {
     start();
     const p = page();
-    const attachment = live.attach(claudeAgent(), p.sink);
+    const attachment = open(p);
     await startTurn();
     draw(screen, turnScreen(PARAGRAPH));
     await wait(600);
-    attachment.recorded([userText('[Request interrupted by user]')]);
+    attachment.recorded([userText('[Request interrupted by user]')], false);
     await wait(LIVE_NOT_RECORDED_MS + 100);
     expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'not-recorded' });
   });
@@ -259,13 +266,13 @@ describe('the swap', () => {
   it('a reply recorded within the 5 s still swaps', async () => {
     start();
     const p = page();
-    const attachment = live.attach(claudeAgent(), p.sink);
+    const attachment = open(p);
     await startTurn();
     draw(screen, turnScreen(PARAGRAPH));
     await wait(600);
     report(store, 'turn-ended');
     await wait(3_000);
-    attachment.recorded([assistantText('The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.')]);
+    attachment.recorded([assistantText('The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.')], false);
     await wait(LIVE_NOT_RECORDED_MS);
     expect(p.events.filter(item => item.event.type === 'live-end').map(item => item.event)).toEqual([
       { type: 'live-end', id: 'card-1', reason: 'recorded' },
@@ -277,7 +284,7 @@ describe('cards of a turn', () => {
   it('a new reply after a tool call starts a new card; the first stops changing', async () => {
     start();
     const p = page();
-    live.attach(claudeAgent(), p.sink);
+    open(p);
     await startTurn();
     draw(screen, turnScreen(['⏺ I will read the file first.']));
     await wait(600);
@@ -298,7 +305,7 @@ describe('cards of a turn', () => {
   it('a tool label drawn with its bullet off ends the reply above it', async () => {
     start();
     const p = page();
-    live.attach(claudeAgent(), p.sink);
+    open(p);
     await startTurn();
     draw(screen, turnScreen(['⏺ I will run it.', '', '  Bash(echo hello)', '  ⎿  Running…']));
     await wait(600);
@@ -310,16 +317,16 @@ describe('cards of a turn', () => {
   it('a stream that (re)connects is sent every open card whole, at once', async () => {
     start();
     const a = page();
-    live.attach(claudeAgent(), a.sink);
+    open(a);
     await startTurn();
     draw(screen, turnScreen(PARAGRAPH));
     await wait(600);
     const b = page();
-    const attachB = live.attach(claudeAgent(), b.sink);
+    const attachB = open(b);
     expect(b.events.map(item => item.event)).toEqual([lives(a).at(-1)]);
     attachB.detach();
     const c = page();
-    live.attach(claudeAgent(), c.sink);
+    open(c);
     expect(c.events.map(item => item.event)).toEqual([lives(a).at(-1)]);
   });
 
@@ -332,7 +339,7 @@ describe('cards of a turn', () => {
     expect(counters.mirrorReads).toBe(1);
     draw(screen, turnScreen(PARAGRAPH));
     const p = page();
-    live.attach(claudeAgent(), p.sink);
+    open(p);
     await wait(600);
     // A page opened mid-turn still anchors on the mark set at the turn's start.
     expect(lives(p).at(-1)).toMatchObject({ mode: 'text', text: `${PARAGRAPH[0].slice(2)} ${PARAGRAPH[1].slice(2)}` });
@@ -341,7 +348,7 @@ describe('cards of a turn', () => {
   it('while the agent waits for an answer (needs-input), no reading', async () => {
     start();
     const p = page();
-    live.attach(claudeAgent(), p.sink);
+    open(p);
     await startTurn();
     await wait(600);
     report(store, 'needs-input');
@@ -371,7 +378,7 @@ describe('with the setting off', () => {
   it('turned off mid-turn: the mark goes, reading stops, nothing more is sent', async () => {
     start();
     const p = page();
-    live.attach(claudeAgent(), p.sink);
+    open(p);
     await startTurn();
     draw(screen, turnScreen(PARAGRAPH));
     await wait(600);
@@ -387,11 +394,198 @@ describe('with the setting off', () => {
   it('extraction off: no mark, the fallback only', async () => {
     start({ extraction: false });
     const p = page();
-    live.attach(claudeAgent(), p.sink);
+    open(p);
     await startTurn();
     draw(screen, turnScreen(PARAGRAPH));
     await wait(2_000);
     expect(lives(p).length).toBeGreaterThan(0);
     for (const event of lives(p)) expect(event.mode).toBe('fallback');
+  });
+});
+
+describe('reading the mirror (R6.1)', () => {
+  it('one reading per agent at most every 500 ms: the mark, a page opening during it, readings inside a frame', async () => {
+    start();
+    const reads: number[] = [];
+    const read = screen.read.bind(screen);
+    vi.spyOn(screen, 'read').mockImplementation(() => {
+      reads.push(Date.now());
+      return read();
+    });
+    // The turn starts while a frame is being drawn: the mark waits for a whole one.
+    draw(screen, turnScreen(['✻ Pondering… (1s · ↓ 20 tokens · thinking)']), { hidden: true });
+    report(store, 'turn-started');
+    const p = page();
+    await wait(10);
+    open(p);
+    await wait(1_000);
+    draw(screen, turnScreen(['✻ Pondering… (2s · ↓ 40 tokens · thinking)']));
+    await wait(1_000);
+    draw(screen, turnScreen(PARAGRAPH), { hidden: true });
+    await wait(1_000);
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(2_000);
+    expect(reads.length).toBe(counters.mirrorReads);
+    expect(reads.length).toBeGreaterThanOrEqual(9);
+    for (let i = 1; i < reads.length; i += 1) expect(reads[i] - reads[i - 1]).toBeGreaterThanOrEqual(500);
+    // The mark was set from a whole frame, and the reply became a card.
+    expect(lives(p).at(-1)).toMatchObject({ mode: 'text', text: `${PARAGRAPH[0].slice(2)} ${PARAGRAPH[1].slice(2)}` });
+  });
+
+  it('the mark is tried a few times, then the turn shows the fallback', async () => {
+    start();
+    const p = page();
+    open(p);
+    draw(screen, ['$ no input box here']);
+    report(store, 'turn-started');
+    await wait(3_000);
+    const reads = counters.mirrorReads;
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(2_000);
+    expect(counters.mirrorReads).toBeGreaterThan(reads);
+    expect(lives(p).length).toBeGreaterThan(0);
+    for (const event of lives(p)) expect(event.mode).toBe('fallback');
+  });
+});
+
+describe('an unfamiliar tool\'s label (R6.7)', () => {
+  const LABELS = [
+    'my_lookup_tool(query: "XTOOLINPUT")',
+    'lookup.v2(query: "XTOOLINPUT")',
+    'claude-in-chrome - navigate (MCP)(url: "XTOOLINPUT")',
+  ];
+  for (const label of LABELS) {
+    for (const [state, bullet] of [['on', '⏺'], ['off', ' ']] as const) {
+      it(`${label.split('(')[0]}, its bullet ${state}: never shown as the reply's text`, async () => {
+        start();
+        const p = page();
+        open(p);
+        await startTurn();
+        draw(screen, turnScreen(['⏺ I will look it up.', '', `${bullet} ${label}`, '  XTOOLINPUT goes on here', '  ⎿  XTOOLOUTPUT']));
+        await wait(600);
+        draw(screen, turnScreen(['⏺ I will look it up.', '', `${bullet} ${label}`, '  XTOOLINPUT goes on here', '  ⎿  XTOOLOUTPUT', '', '⏺ Found it.']));
+        await wait(600);
+        expect(JSON.stringify(p.events)).not.toMatch(/XTOOL/);
+        const texts = new Map(lives(p).filter(event => event.mode === 'text').map(event => [event.id, event.text]));
+        expect([...texts.values()]).toEqual(['I will look it up.', 'Found it.']);
+      });
+    }
+  }
+
+  it('alone after the prompt, its bullet on: the fallback, never its input', async () => {
+    start();
+    const p = page();
+    open(p);
+    await startTurn();
+    draw(screen, turnScreen(['⏺ my_lookup_tool(query: "XTOOLINPUT")', '  ⎿  XTOOLOUTPUT']));
+    await wait(1_200);
+    expect(JSON.stringify(p.events)).not.toMatch(/XTOOL/);
+    for (const event of lives(p)) expect(event.mode).toBe('fallback');
+  });
+});
+
+describe('after a swap', () => {
+  it('the fallback returns only after 2 s with no new reply', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    attachment.recorded([assistantText('The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.')], false);
+    expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+    await wait(1_500);
+    expect(lives(p).some(event => event.id !== 'card-1')).toBe(false);
+    await wait(1_000);
+    expect(lives(p).at(-1)).toMatchObject({ id: 'card-2', mode: 'fallback' });
+  });
+
+  it('a stream\'s new window sends every end still waiting for it', async () => {
+    start();
+    const a = page();
+    const b = page();
+    const attachA = open(a);
+    const attachB = open(b);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    attachA.recorded([assistantText('The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.')], false);
+    expect(b.events.some(item => item.event.type === 'live-end')).toBe(false);
+    // B's record was replaced (`reset`): its new window ends the cards whose entries it may never send.
+    attachB.recorded([assistantText('a later reply')], true);
+    expect(b.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+  });
+});
+
+describe('a stream that opens', () => {
+  it('is sent nothing until its window is out; a card that window replaced is never sent', async () => {
+    start();
+    const a = page();
+    const attachA = open(a);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    attachA.detach();
+    const b = page();
+    const attachB = live.attach(claudeAgent(), b.sink);
+    expect(b.events).toEqual([]);
+    attachB.recorded([assistantText('The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.')], true);
+    attachB.ready();
+    await wait(1_000);
+    expect(b.events.some(item => item.event.id === 'card-1')).toBe(false);
+  });
+});
+
+describe('a failure in the live card', () => {
+  it('is logged without screen text, and the agent\'s cards show the fallback; Tower carries on', async () => {
+    const logs: string[] = [];
+    ({ setting, close: closeSetting } = settingStore('on'));
+    store = new AgentStateStore(() => Date.now());
+    counters = createConversationCounters();
+    screen = new SessionScreen(COLS, ROWS);
+    let ids = 0;
+    live = new LiveCards({
+      setting, store, counters, extraction: true,
+      agents: { findByStateKey: () => claudeAgent() },
+      screenOf: () => screen,
+      log: (level, message) => logs.push(`${level} ${message}`),
+      newId: () => `card-${++ids}`,
+    });
+    const p = page();
+    let throwOnce = true;
+    const attachment = live.attach(claudeAgent(), event => {
+      if (throwOnce && event.type === 'live' && event.mode === 'text') {
+        throwOnce = false;
+        throw new Error('the page went away');
+      }
+      p.sink(event);
+    });
+    attachment.ready();
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: the live card's reading failed.*the page went away$/)]);
+    expect(logs.join('\n')).not.toMatch(/sea/);
+    draw(screen, turnScreen([...PARAGRAPH, '', '  A second paragraph.']));
+    await wait(2_000);
+    for (const event of lives(p)) expect(event.text ?? '').not.toContain('second paragraph');
+  });
+
+  it('in the lifecycle listener is logged, and the store\'s other listeners still hear the notice', async () => {
+    const logs: string[] = [];
+    ({ setting, close: closeSetting } = settingStore('on'));
+    store = new AgentStateStore(() => Date.now());
+    counters = createConversationCounters();
+    live = new LiveCards({
+      setting, store, counters, extraction: true,
+      agents: { findByStateKey: () => { throw new Error('the launch script cannot be read'); } },
+      screenOf: () => null,
+      log: (level, message) => logs.push(`${level} ${message}`),
+    });
+    const heard: string[] = [];
+    store.on(AGENT_LIFECYCLE_EVENT, (notice: { event: string }) => heard.push(notice.event));
+    report(store, 'turn-started');
+    expect(heard).toEqual(['turn-started']);
+    expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: the live card's lifecycle listener failed/)]);
   });
 });

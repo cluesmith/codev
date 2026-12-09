@@ -278,11 +278,12 @@ class ConversationStream {
       this.sessionId = sessionId;
       const attached = await this.attachSession(sessionId, after);
       if (this.closed) return;
-      // Attached before `hello` is written while events are still held, so the open cards it is sent
-      // go out after the window, and the window's entries reach the cards' swap.
+      // Attached before the window is written, so the window's entries reach the cards' swap; sent the
+      // open cards only once the window is out, so a card the window replaced is never sent.
       this.live = this.deps.live?.attach(this.agent, event => this.emit(event)) ?? null;
       this.sendHello();
       this.announce(sessionId, attached);
+      this.live?.ready();
       this.sendState();
       this.listening = true;
       this.pingTimer = setInterval(() => this.write({ type: 'ping' }), this.deps.pingMs ?? CONVERSATION_PING_MS);
@@ -531,19 +532,20 @@ class ConversationStream {
     else this.write(event);
   }
 
-  /** Send the tail's held events and let the tail's events through. */
+  /**
+   * Send the tail's held events and let the tail's events through. An event emitted while they are
+   * written (a card's end, following the entry that replaced it) goes after them, in order.
+   */
   private release(): void {
-    const held = this.held;
-    this.held = [];
+    while (this.held.length > 0) this.write(this.held.shift()!);
     this.holding = false;
-    for (const event of held) this.write(event);
   }
 
   private write(event: ConversationStreamEvent): void {
     if (this.closed || this.res.writableEnded || this.res.destroyed) return;
     this.res.write(eventFrame(event));
     // Once the page has an entry, a card it replaces may end (R6.8).
-    if (event.type === 'entries') this.live?.recorded(event.entries);
+    if (event.type === 'entries') this.live?.recorded(event.entries, event.initial);
   }
 
   /** Leave the record's tail and give up the lease on its reader. */

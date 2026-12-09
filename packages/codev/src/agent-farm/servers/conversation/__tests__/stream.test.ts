@@ -29,6 +29,9 @@ import { encodeClaudeProjectDir } from '../../../utils/claude-session-discovery.
 import { AGENT_LIFECYCLE_EVENT, AGENT_STATE_CHANGED, AgentStateStore } from '../../agent-state/store.js';
 import type { WorkspaceTerminals } from '../../tower-types.js';
 import { ConversationAgentDirectory, AGENT_MEMO_MS } from '../agents.js';
+import { LiveCards } from '../live/tracker.js';
+import { COLS, ROWS, draw, turnScreen } from '../live/__tests__/screens.js';
+import { SessionScreen } from '../../../../terminal/session-screen.js';
 import { createConversationCounters, type ConversationCounters } from '../counters.js';
 import { handleConversationEntries } from '../entries-route.js';
 import { encodeCursor, RecordReaderRegistry } from '../record-reader.js';
@@ -105,8 +108,9 @@ function report(name: string, sessionId: string, event: 'session-started' | 'tur
 function buildDeps(overrides: Partial<ConversationDeps> = {}): ConversationDeps {
   const directory = new ConversationAgentDirectory({
     entryOf: workspacePath => terminals[workspacePath],
+    workspaces: () => Object.keys(terminals),
     sessionOf: terminalId => sessions.get(terminalId),
-    harnessOf: session => (session as { harness: string | null }).harness,
+    harnessOf: session => (session as unknown as { harness: string | null }).harness,
     architectSessionId: () => null,
     readFile: path => {
       const text = files.get(path);
@@ -463,7 +467,47 @@ describe('the first events, and the tail', () => {
     expect(await stream.until(event => event.type === 'ping', 1000)).toEqual({ type: 'ping' });
   });
 
-  it('carries the live card: open cards after the window, every entry sent shown to the cards, and a detach on close (R6)', async () => {
+  it('a reply recorded while no page was open is never sent as a card to the page that opens next (R6.8)', async () => {
+    const screen = new SessionScreen(COLS, ROWS);
+    const live = new LiveCards({
+      setting, store, counters, extraction: true, readMs: 50,
+      agents: {
+        findByStateKey: () => {
+          const lookup = deps.agents.lookup(WS, 't-main');
+          return lookup.found ? lookup.agent : null;
+        },
+      },
+      screenOf: () => screen,
+      log: (level, message) => logs.push(`${level} ${message}`),
+    });
+    try {
+      serve(buildDeps({ live }));
+      writeRecord(SESSION, lines(prompt(1)));
+      report('main', SESSION, 'session-started', recordPath(SESSION));
+      draw(screen, turnScreen(['✻ Pondering…']));
+      report('main', SESSION, 'turn-started');
+      const a = await openStream(streamPath('t-main'));
+      await firstEvents(a);
+      draw(screen, turnScreen(['⏺ The sea covers most of the planet and holds most of its', '  water. Its surface moves with tides, currents and waves.']));
+      const card = await a.until(event => event.type === 'live' && event.mode === 'text') as ConversationLiveEvent;
+      a.close();
+      await new Promise(resolve => setTimeout(resolve, 200));
+      const recorded = {
+        type: 'assistant', uuid: 'r-live', timestamp: new Date().toISOString(), version: VERSION,
+        message: { id: 'msg_live', role: 'assistant', content: [{ type: 'text', text: 'The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.' }] },
+      };
+      appendFileSync(recordPath(SESSION), lines(recorded));
+      const b = await openStream(streamPath('t-main'));
+      const { window } = await firstEvents(b);
+      expect(uuids(window!)).toContain('r-live');
+      await new Promise(resolve => setTimeout(resolve, 400));
+      expect(b.events.some(event => (event.type === 'live' || event.type === 'live-end') && event.id === card.id)).toBe(false);
+    } finally {
+      live.stop();
+    }
+  });
+
+  it('carries the live card: the window shown to the cards first, open cards after it, every entry sent, and a detach on close (R6)', async () => {
     const card: ConversationStreamEvent = { type: 'live', id: 'card-1', mode: 'fallback', activity: 'writing', elapsedMs: 1200 };
     const shown: string[][] = [];
     let sink: ((event: ConversationLiveEvent | ConversationLiveEndEvent) => void) | null = null;
@@ -473,8 +517,15 @@ describe('the first events, and the tail', () => {
         attach: (agent, send) => {
           expect(agent).toMatchObject({ kind: 'architect', id: 'main', terminalId: 't-main' });
           sink = send;
-          send(card as ConversationLiveEvent);
-          return { recorded: entries => shown.push(entries.map(entry => entry.uuid)), detach: () => { detached += 1; } };
+          return {
+            recorded: (entries, window) => shown.push([...entries.map(entry => entry.uuid), `window:${window}`]),
+            // The open cards are sent once the window is out.
+            ready: () => {
+              expect(shown).toEqual([['p-1', 'r-1', 'window:true']]);
+              send(card as ConversationLiveEvent);
+            },
+            detach: () => { detached += 1; },
+          };
         },
       },
     }));
@@ -485,10 +536,10 @@ describe('the first events, and the tail', () => {
     expect(uuids(window!)).toEqual(['p-1', 'r-1']);
     // The card sent at attach comes after the window, never before it.
     expect(await stream.next()).toEqual(card);
-    expect(shown).toEqual([['p-1', 'r-1']]);
+    expect(shown).toEqual([['p-1', 'r-1', 'window:true']]);
     appendFileSync(recordPath(SESSION), lines(reply(2)));
     await stream.until(isEntries);
-    expect(shown).toEqual([['p-1', 'r-1'], ['r-2']]);
+    expect(shown).toEqual([['p-1', 'r-1', 'window:true'], ['r-2', 'window:false']]);
     (sink as unknown as (event: ConversationLiveEndEvent) => void)({ type: 'live-end', id: 'card-1', reason: 'recorded' });
     expect(await stream.until(event => event.type === 'live-end')).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
     stream.close();

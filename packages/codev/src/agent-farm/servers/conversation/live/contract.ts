@@ -27,7 +27,7 @@
  *     ⏸ manual mode on · esc to interrupt
  */
 
-import { CLAUDE_PROFILE } from '../../gate-profiles.js';
+import { CLAUDE_PROFILE, COMPOSER_RULE_PATTERN } from '../../gate-profiles.js';
 
 /** The Claude Code version these facts were read from. */
 export const LIVE_CONTRACT_VERSION = '2.1.340';
@@ -49,8 +49,12 @@ export const CONTINUATION = /^(?: {2}|$)/;
 /**
  * A tool call's label: the bullet, or the two spaces it leaves while it blinks off, then the tool's
  * name and `(` (`⏺ Bash(echo hello)`, `⏺ Update(src/a.ts)`, `⏺ notion - search (MCP)(query: …)`).
+ * Any name: a first word running straight into `(`, whatever its letters (a tool Tower has never seen,
+ * `my_tool(`, is a label too), or an MCP tool's `server - tool (MCP)(`. It fails closed: a reply whose
+ * first word runs into `(` (`⏺ f(x) is…`) is taken for a label and shown as the fallback, never a
+ * label's input shown as a reply.
  */
-export const TOOL_LABEL = /^(?:[⏺●]| ) (?:[A-Z][A-Za-z0-9]*|[\w.-]+ - [^()]+ \(MCP\))\(/;
+export const TOOL_LABEL = /^(?:[⏺●]| ) (?:[^\s(]+|[^()]+ \(MCP\))\(/;
 
 /**
  * Claude Code's own labels on a bullet row, or on its blinked-off form: grouped tool rows ("Reading
@@ -84,7 +88,7 @@ export const STATUS_THINKING = /(?:^|·)\s*thinking\s*(?:·|$)/;
 export const STATUS_TOKENS = /[↓↑]\s*(\d[\d,]*(?:\.\d+)?)(k?)\s+tokens/;
 
 /** The input box's rules (the render gate's own pattern, `gate-profiles.ts`). */
-export const COMPOSER_RULE: RegExp = CLAUDE_PROFILE.regionEndPatterns[0];
+export const COMPOSER_RULE: RegExp = COMPOSER_RULE_PATTERN;
 
 /** The composer marker at column 0: the composer, the turn's prompt echo, and a queued line alike. */
 export const COMPOSER_MARKER: RegExp = CLAUDE_PROFILE.markerPattern;
