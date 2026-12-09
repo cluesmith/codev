@@ -6,10 +6,11 @@ plan_phases: []
 current_plan_phase: null
 gates:
   experiment-complete:
-    status: pending
+    status: approved
     requested_at: '2026-12-08T20:02:16.178Z'
+    approved_at: '2026-12-09T01:55:32.931Z'
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T18:42:03.008Z'
-updated_at: '2026-12-08T20:02:16.180Z'
+updated_at: '2026-12-09T01:55:32.933Z'
