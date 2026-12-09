@@ -85,3 +85,31 @@
 - Vectors commit 5b8842a8d pushed and its hash sent to the architect (the service side builds
   against it). Phase 1 review: codex COMMENT, claude APPROVE; only notes (a doc comment, the plan's
   constant name, a comment on `knownRoles`). The vectors file did not change, so no new hash.
+
+## 2026-12-08 — Phase 2 grant_model
+
+- Migration v26: `peer_grants` is rebuilt only when it lacks `subject`. Its columns are one
+  exported text (`PEER_GRANTS_COLUMNS`), so v21's `PEER_SCHEMA`, v26's rebuild and a fresh install
+  share a single definition. The other tables get gated `ADD COLUMN`s, and `peer_coordinator_changes`
+  comes from the shared text. Everything runs in one transaction. The upgrade test uses a real 4.0.0
+  database (`createReleaseDb('4.0.0')`), and a forced failure inside v26 leaves no partial step.
+- Check 3 lives in the caller's `GrantsConsidered {towerId, coordinatorUnder}`. `coordinatorUnder`
+  is the registration under which the verified statement named the sender coordinator, or null. A
+  role grant counts only when it equals the grant's own `registration`, which covers the plan's
+  `registration` argument. Until phase 3 every caller passes null, so no role grant admits
+  anything yet.
+- `every-architect` is named `every architect` in output, the way `all` is named `everything`, so
+  that "may message every architect on this Tower" never doubles a phrase.
+- `grant --coordinator` refuses with NOT_CONNECTED or NO_COORDINATOR (none, or self, after one
+  more fetch), and with REGISTRATION_CHANGED if the registration moved during that fetch. Writing
+  the grant again under R′ rebinds the same row (`registration` is not in the key) and records the
+  answer `grant`.
+- The role's `releasedWaiting` on revoke is 0 until phase 3, which records which mail the role
+  admitted. `coordinatorNow` stays null until phase 3 remembers a holder, as the plan says.
+- Inert until later phases: read grants (the read routes are phase 5) and the role matching
+  anything (phase 3).
+- Checks: build passes and the full unit suite passes (13156). Two older "is not the newest step"
+  pins (v22, v23) now assert greater-than, so the next migration doesn't churn them. Peer e2e: on
+  the first run, `peer-walkthrough.e2e.test.ts` step 9 was held `busy` at devvm's delivery gate,
+  right after the full suite, with load near 7. Run alone twice it passed 7/7 both times. It's the
+  render gate's timing, which this phase doesn't touch: a flaky test, named for the review.

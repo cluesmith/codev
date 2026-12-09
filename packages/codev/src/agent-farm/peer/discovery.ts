@@ -123,7 +123,7 @@ export function discoverAddresses(input: {
       const { recipient } = lookup;
       const same =
         isSameWorkspace(recipient.workspacePath, workspace.workspacePath) && recipient.kind === seat.kind && recipient.name === seat.name;
-      if (!same || matchGrant(input.grants, input.peerTowerId, recipient, input.world) === null) continue;
+      if (!same || matchGrant(input.grants, { towerId: input.peerTowerId, coordinatorUnder: null }, recipient, input.world) === null) continue;
       const key = JSON.stringify(address);
       if (listed.has(key)) continue;
       listed.add(key);

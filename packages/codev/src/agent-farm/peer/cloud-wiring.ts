@@ -19,7 +19,7 @@ import type { TunnelPeerSession, TunnelRelayStatus } from '../lib/tunnel-client.
 import type { PeerCloudRouteDeps } from '../servers/peer-routes.js';
 import { CloudClient } from './cloud-client.js';
 import { Outbox } from './outbox.js';
-import { PeerList, type OwnRegistration } from './peer-list.js';
+import { listingScope, PeerList, type OwnRegistration } from './peer-list.js';
 import { lateEndNotice, Sender } from './sender.js';
 import { peerNamer } from './surfaces.js';
 import { readSwitch } from './switch.js';
@@ -230,6 +230,10 @@ export function shutdownPeerCloud(): void {
 export function peerCloudRouteDeps(): PeerCloudRouteDeps {
   return {
     scopeToRegistration: () => peerCloud().list.scopeToRegistration(),
+    registration: () => {
+      const own = ownRegistration();
+      return own === null || own.deregistered ? null : listingScope(own);
+    },
     refreshListing: () => peerCloud().list.refresh('on-demand'),
     relay: () => peerCloud().list.relay(),
     reportSwitch: reportSwitchChange,

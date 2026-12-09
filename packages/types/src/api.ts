@@ -940,62 +940,107 @@ export interface PeerSwitchRequest {
 }
 
 /**
- * What a grant covers (Spec 1940, Decision 4): a workspace's front door, resolved when mail
- * arrives; one architect by name; every architect of a workspace; or everything here.
+ * What a mail grant covers (Spec 1940, Decision 4; Spec 2125 section 3): a workspace's front door,
+ * resolved when mail arrives; one architect by name; every architect of a workspace; every
+ * architect of every workspace here (`every-architect`); or everything here.
  */
-export type PeerGrantScopeName = 'front-door' | 'architect' | 'architects' | 'all';
+export type PeerGrantScopeName = 'front-door' | 'architect' | 'architects' | 'every-architect' | 'all';
 /** What happens to mail a grant admits: delivered, or held for release by a human. */
 export type PeerGrantModeName = 'deliver' | 'hold';
+/** Who a grant is for (Spec 2125 section 3): a peer Tower, or the account's coordinator role. */
+export type PeerGrantSubjectName = 'tower' | 'coordinator';
+/**
+ * What a grant lets its subject do (Spec 2125 section 3): send mail to its recipients (`mail`),
+ * make the `machine` and `agents` reads (`read`), or make the `decisions` read (`read-decisions`).
+ */
+export type PeerGrantCapabilityName = 'mail' | 'read' | 'read-decisions';
 
-/** The recipients of a grant request, as `afx peer grant` names them: exactly one of the three. */
+/** The recipients of a grant request, as `afx peer grant` names them: at most one of the four. */
 export interface PeerGrantRecipients {
   /** Local addresses: `<workspace>:architect:<name>` for one architect, `<workspace>:architect` for its front door. */
   addresses?: string[];
   /** `--workspace <name>`: every architect in that workspace. */
   workspace?: string;
+  /** `--architects`: every architect of every workspace on this Tower (Spec 2125). */
+  architects?: boolean;
   /** `--all`: everything on this Tower, architects and builders. */
   all?: boolean;
 }
 
-/** Body of `POST /api/peer/grants`. Refused unless `humanApproved` is `true`. */
-export interface PeerGrantRequest extends PeerGrantRecipients {
+/** The subject of a grant request: exactly one of a peer Tower and the account's coordinator role. */
+export interface PeerGrantSubjectRequest {
   /** The peer, as a tower-ref (`devvm`). */
-  tower: string;
-  /** Default `deliver`. */
+  tower?: string;
+  /** The account's coordinator role (Spec 2125), whichever Tower holds it when a request arrives. */
+  coordinator?: boolean;
+}
+
+/** The read capabilities a request names (Spec 2125). */
+export interface PeerGrantReads {
+  /** `--read`: the `machine` and `agents` reads. */
+  read?: boolean;
+  /** `--read-decisions`: the `decisions` read. */
+  readDecisions?: boolean;
+}
+
+/**
+ * Body of `POST /api/peer/grants`. Refused unless `humanApproved` is `true`. Names recipients
+ * (mail grants), reads, or both.
+ */
+export interface PeerGrantRequest extends PeerGrantSubjectRequest, PeerGrantRecipients, PeerGrantReads {
+  /** For mail grants only; default `deliver`. */
   mode?: PeerGrantModeName;
   humanApproved?: boolean;
 }
 
 /**
- * Body of `POST /api/peer/grants/revoke`. With none of the three recipient fields it removes
- * every grant for that Tower. Narrowing access needs no approval.
+ * Body of `POST /api/peer/grants/revoke`. With no recipients and no read it removes every grant
+ * of the subject; with reads only, those capabilities only. Narrowing access needs no approval.
  */
-export interface PeerRevokeRequest extends PeerGrantRecipients {
-  tower: string;
-}
+export interface PeerRevokeRequest extends PeerGrantSubjectRequest, PeerGrantRecipients, PeerGrantReads {}
 
 /** One grant as the routes report it. */
 export interface PeerGrantView {
-  peerTowerId: string;
-  /** The peer's current name, as this Tower last listed it; `null` if it has not been listed. */
+  subject: PeerGrantSubjectName;
+  /** The peer Tower's id; `null` exactly when the subject is the coordinator role. */
+  peerTowerId: string | null;
+  /** The peer's current name, as this Tower last listed it; `null` if it has not been listed, and for the role. */
   peerName: string | null;
-  scope: PeerGrantScopeName;
-  mode: PeerGrantModeName;
-  /** The workspace's key; `null` exactly when the scope is `all`. */
+  /** For the role: the name of the Tower this Tower last saw holding it; `null` until it has seen one, and for a Tower. */
+  coordinatorNow: string | null;
+  capability: PeerGrantCapabilityName;
+  /** For mail; `null` for a read capability. */
+  scope: PeerGrantScopeName | null;
+  /** For mail; `null` for a read capability. */
+  mode: PeerGrantModeName | null;
+  /** The workspace's key; `null` for `all`, `every-architect` and a read capability. */
   workspacePath: string | null;
-  /** The name the workspace is addressed by now; `null` for `all`, or when it has none. */
+  /** The name the workspace is addressed by now; `null` when the grant names no workspace, or it has none. */
   workspaceName: string | null;
   /** The architect's name; set exactly when the scope is `architect`. */
   architect: string | null;
-  /** What it covers, for a person: `codev:architect:local`, `codev:architect`, `every architect in codev`, `everything`. */
+  /**
+   * What it covers, for a person: `codev:architect:local`, `codev:architect`, `every architect in
+   * codev`, `every architect on this Tower`, `everything`; for a read, what may be read
+   * (`machine and agents`, `decisions`).
+   */
   recipient: string;
   /** For a front-door grant, the architect the front door reaches now; otherwise `null`. */
   reaches: string | null;
-  /** Why the grant matches nothing now (its workspace or architect is gone); `null` when it applies. */
+  /**
+   * Why the grant matches nothing now (its workspace or architect is gone, or a role grant was made
+   * under an earlier registration of this Tower); `null` when it applies.
+   */
   matchesNothing: string | null;
   createdAt: number;
   updatedAt: number;
 }
+
+/** Who a grant request was for, as the routes name it back. */
+export type PeerGrantSubjectView =
+  | { kind: 'tower'; towerId: string; name: string }
+  /** `now`: the Tower this Tower last saw holding the role, or `null`. */
+  | { kind: 'coordinator'; now: string | null };
 
 /** `GET /api/peer/grants[?tower=<tower-ref>]`. */
 export interface PeerGrantsResponse {
@@ -1012,20 +1057,27 @@ export interface PeerTowerNamed {
 /** What one requested grant did. */
 export interface PeerGrantChange {
   grant: PeerGrantView;
-  /** `added`; `mode-changed` (it existed with the other mode); `unchanged` (it existed as asked). */
-  change: 'added' | 'mode-changed' | 'unchanged';
+  /**
+   * `added`; `mode-changed` (it existed with the other mode); `rebound` (a role grant made under an
+   * earlier registration of this Tower, now bound to the one it holds); `unchanged` (it existed as asked).
+   */
+  change: 'added' | 'mode-changed' | 'rebound' | 'unchanged';
 }
 
 /** The 200 response of `POST /api/peer/grants`. */
 export interface PeerGrantResponse {
-  tower: PeerTowerNamed;
+  subject: PeerGrantSubjectView;
+  /** The peer, for a Tower's grants; `null` for the role's. */
+  tower: PeerTowerNamed | null;
   changes: PeerGrantChange[];
   remoteMessaging: 'on' | 'off';
 }
 
 /** The 200 response of `POST /api/peer/grants/revoke`. */
 export interface PeerRevokeResponse {
-  tower: PeerTowerNamed;
+  subject: PeerGrantSubjectView;
+  /** The peer, for a Tower's grants; `null` for the role's. */
+  tower: PeerTowerNamed | null;
   removed: PeerGrantView[];
   /**
    * Messages from this peer that a human released and that still wait to be delivered here.
@@ -1102,7 +1154,10 @@ export interface PeerListedTowerView {
   protocols: number[];
   /** Its own switch, as the cloud last heard it. */
   remoteMessaging: PeerListedSwitchState;
-  /** What it may message on this Tower: its grants here. Empty when nothing. */
+  /**
+   * What it may message on this Tower: its own mail grants here. Read grants, and grants to the
+   * account's coordinator (which this Tower may hold only for a time), are not in it. Empty when nothing.
+   */
   mayMessage: PeerGrantView[];
   /** The marks set on it now, from the answers this Tower's messages to it got. Empty when none. */
   marks: PeerMarkView[];

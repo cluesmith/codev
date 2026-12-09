@@ -299,7 +299,14 @@ export class PeerList {
     }
     writeListing(
       db,
-      { relay: listing.relay, limits: listing.limits, towers: listing.towers, fetchedFor: listingScope(current) },
+      {
+        relay: listing.relay,
+        limits: listing.limits,
+        towers: listing.towers,
+        // Spec 2125 (C-5): absent from a cloud that predates roles, and kept absent.
+        ...(listing.self.roles === undefined ? {} : { selfRoles: listing.self.roles }),
+        fetchedFor: listingScope(current),
+      },
       this.deps.now(),
     );
     this.listingSeq = ++this.seq;

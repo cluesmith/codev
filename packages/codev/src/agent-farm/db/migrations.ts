@@ -28,6 +28,8 @@ import {
   MAILBOX_COLUMNS,
   MAILBOX_INDEXES,
   OWNER_INPUT_BLOCKS_SCHEMA,
+  PEER_COORDINATOR_CHANGES_SCHEMA,
+  PEER_GRANTS_COLUMNS,
   PEER_SCHEMA,
   MACHINE_MANAGER_SCHEMA,
   TERMINAL_SESSIONS_COLUMNS,
@@ -35,7 +37,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 25;
+export const GLOBAL_CURRENT_VERSION = 26;
 
 export interface GlobalMigrationOptions {
   /**
@@ -736,10 +738,44 @@ export function runGlobalMigrations(
     })();
     log('[info] Renamed the Site Manager to the Machine Manager in terminal_sessions and its identity table (Issue #2126)');
   }
+
+  // Migration v26: the account's coordinator, and reading another Tower (Spec 2125). A grant gains
+  // a subject (a Tower, or the coordinator role), a capability (mail, read, read-decisions) and, for
+  // a role grant, the registration it was made under. The primary key changes, so `peer_grants` is
+  // rebuilt from PEER_GRANTS_COLUMNS, the text PEER_SCHEMA embeds, when it lacks `subject`; every row
+  // is copied with the new columns' DDL defaults, a Tower subject, the mail capability and no
+  // registration, which is exactly what it meant. No role grant exists afterwards. The rest is
+  // additive: each ADD COLUMN is gated on PRAGMA table_info, as v16 to v24 are, and the new table
+  // comes from its shared text. A database still below v21 gets all of it from v21's PEER_SCHEMA,
+  // and this step then finds it present (as v24 finds v23's table). The gating is by column
+  // presence, so renumbering this step is safe. One transaction: a failure leaves neither the
+  // rebuilt table, a column, the new table nor the marker.
+  const v26 = db.prepare('SELECT version FROM _migrations WHERE version = 26').get();
+  if (!v26) {
+    db.transaction(() => {
+      const columnsOf = (table: string) =>
+        (db.prepare('SELECT name FROM pragma_table_info(?)').all(table) as Array<{ name: string }>).map((c) => c.name);
+      // An empty column list means there is no table to extend (a partial database, such as the
+      // per-migration test harness builds); rebuildTable leaves such a table alone too.
+      if (!columnsOf('peer_grants').includes('subject')) {
+        rebuildTable(db, 'peer_grants', PEER_GRANTS_COLUMNS, '', { temporary: 'peer_grants_v26' });
+      }
+      for (const [table, added] of V26_PEER_COLUMNS) {
+        const columns = columnsOf(table);
+        if (columns.length === 0) continue;
+        for (const [name, ddl] of added) {
+          if (!columns.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${ddl}`);
+        }
+      }
+      db.exec(PEER_COORDINATOR_CHANGES_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (26)').run();
+    })();
+    log("[info] Added the account's coordinator and remote reads to Tower-to-Tower messaging storage (Spec 2125)");
+  }
 }
 
 /**
- * Rebuild `table` with `columns` (migrations v22 and v25): create the new shape under a temporary
+ * Rebuild `table` with `columns` (migrations v22, v25 and v26): create the new shape under a temporary
  * name, copy every row by column name, drop the old table, rename, and recreate the indexes.
  * Copying by the columns both shapes share keeps rows intact whatever order the old table's
  * columns arrived in (later columns were added by ALTER TABLE, at the end). `expressions` gives a
@@ -771,6 +807,33 @@ function rebuildTable(
   db.exec(`ALTER TABLE ${temporary} RENAME TO ${table}`);
   db.exec(indexes);
 }
+
+/** The columns migration v26 adds, per table, in order. PEER_SCHEMA declares the same, last in each table. */
+const V26_PEER_COLUMNS: ReadonlyArray<readonly [table: string, columns: ReadonlyArray<readonly [name: string, ddl: string]>]> = [
+  [
+    'peer_settings',
+    [
+      ['listing_self_roles', 'TEXT'],
+      ['coordinator_tower_id', 'TEXT'],
+      ['coordinator_slug', 'TEXT'],
+      ['coordinator_observed_at', 'INTEGER'],
+      ['coordinator_scope', 'TEXT'],
+      ['coordinator_answer', 'TEXT'],
+      ['coordinator_answered_at', 'INTEGER'],
+      ['coordinator_answer_scope', 'TEXT'],
+      ['read_cursor_key', 'BLOB'],
+    ],
+  ],
+  ['peer_towers', [['roles', "TEXT NOT NULL DEFAULT '[]'"]]],
+  [
+    'peer_records',
+    [
+      ['query_what', 'TEXT'],
+      ['answer_size', 'INTEGER'],
+      ['admitted_by', 'TEXT'],
+    ],
+  ],
+];
 
 /** The columns migration v21 adds to `mailbox`, in order. GLOBAL_SCHEMA declares the same. */
 const V21_MAILBOX_COLUMNS: ReadonlyArray<readonly [name: string, ddl: string]> = [

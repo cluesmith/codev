@@ -1,24 +1,30 @@
 /**
- * Grants (Spec 1967; approved spec Decision 4, "Authorization"): which recipients on this
- * Tower a peer may message, and in which mode. Default deny: with no grant that covers a
- * recipient, the answer is refusal.
+ * Grants (Spec 1967; approved spec Decision 4, "Authorization"; Spec 2125 section 3): what a
+ * peer may do on this Tower. Default deny: with no grant that covers a request, the answer is
+ * refusal.
  *
- * A grant stores the peer Tower's id, the workspace's key and one of four scopes, so
- * renaming the Tower or the workspace changes nothing:
+ * A grant has a subject, a capability and, for mail, recipients and a mode. The subject is a peer
+ * Tower, by its id, or the account's coordinator role (own account only; a role grant counts only
+ * under the registration it was made under). The capability is `mail`, `read` (the `machine` and
+ * `agents` reads) or `read-decisions` (the `decisions` read); a read has no recipients and covers
+ * the whole Tower. A mail grant stores the workspace's key and one of five scopes, so renaming
+ * the Tower or the workspace changes nothing:
  *
  * | Scope | Covers | Written |
  * |---|---|---|
  * | `front-door` | the workspace's front door (`main`, else the first registered), resolved when mail arrives | `codev:architect` |
  * | `architect` | one architect, by name; it follows the name | `codev:architect:local` |
  * | `architects` | every architect of the workspace | `--workspace codev` |
+ * | `every-architect` | every architect of every workspace here, resolved when mail arrives | `--architects` |
  * | `all` | everything on this Tower: every architect and every builder | `--all` |
  *
- * A shell is never a recipient, under any grant.
+ * A shell is never a recipient, under any grant, nor is the Machine Manager.
  *
  * Three things live here, each a pure function of what it is handed:
  *
- * 1. **The matcher.** Given the recipient an arriving message resolved to (contract
- *    section 5, step 13), the grant that admits it, or none (step 14).
+ * 1. **The matcher.** Given the grants considered for a request (check 3, the caller's) and the
+ *    recipient an arriving message resolved to (contract section 5, step 13), the grants that
+ *    admit it, or none (step 14); and whether a read is admitted.
  * 2. **What a grant request names.** The checks a grant makes when it is created: the
  *    workspace is registered, a named architect exists, and only an architect, a front door,
  *    a workspace's architects or everything can be named. And how a grant reads back in
@@ -35,7 +41,14 @@ import {
   workspaceAddressName,
   type RegisteredWorkspace,
 } from '../utils/workspace-address.js';
-import type { CachedListing, PeerGrant, PeerGrantKey, PeerGrantMode, PeerTowerName } from './store.js';
+import type {
+  CachedListing,
+  PeerGrant,
+  PeerGrantMode,
+  PeerGrantScope,
+  PeerReadCapability,
+  PeerTowerName,
+} from './store.js';
 
 // ===========================================================================
 // The world a grant is read against
@@ -68,21 +81,58 @@ export interface GrantRecipient {
   name: string;
 }
 
+/** Who a grant is for, as a person names it: a peer Tower, or the account's coordinator role. */
+export type GrantSubject = { kind: 'tower'; towerId: string } | { kind: 'coordinator' };
+
+/**
+ * The grants considered for one request (Spec 2125 section 2, check 3): the sending Tower's, plus
+ * the coordinator role's only when the request's verified statement says the sender holds the
+ * role, and then only those made under the registration this Tower holds now. Which they are is
+ * the caller's decision; the matcher counts nothing else.
+ */
+export interface GrantsConsidered {
+  /** The sending Tower: its grants count. */
+  towerId: string;
+  /**
+   * The registration this Tower holds now (`listingScope`), when the statement names the sender as
+   * the account's coordinator: role grants made under it count too. `null`: no role grant counts.
+   */
+  coordinatorUnder: string | null;
+}
+
+/** The grants of one capability that count for a request. */
+function grantsCounted(
+  grants: readonly PeerGrant[],
+  considered: GrantsConsidered,
+  capability: PeerGrant['capability'],
+): PeerGrant[] {
+  return grants.filter(
+    (g) =>
+      g.capability === capability &&
+      (g.subject === 'tower'
+        ? g.peerTowerId === considered.towerId
+        : considered.coordinatorUnder !== null && g.registration === considered.coordinatorUnder),
+  );
+}
+
 /**
  * Does `grant` cover `recipient` now? Asked of the world at this moment: the front door is
  * whichever architect it reaches now, and a grant that names architects covers only one
  * registered in its workspace, so a grant for an architect stops matching when it is
- * removed and applies again when the name returns. `all` covers whatever the address
- * resolved to, a shell excepted.
+ * removed and applies again when the name returns. `every-architect` covers an architect of any
+ * workspace, registered there now. `all` covers whatever the address resolved to, a shell
+ * excepted. A read grant covers no recipient.
  */
 export function grantCovers(
   grant: PeerGrant,
   recipient: GrantRecipient,
   world: Pick<GrantWorld, 'architectsOf'>,
 ): boolean {
+  if (grant.capability !== 'mail' || grant.scope === null) return false;
   if (recipient.kind === 'shell') return false;
   if (grant.scope === 'all') return true;
   if (recipient.kind !== 'architect') return false;
+  if (grant.scope === 'every-architect') return world.architectsOf(recipient.workspacePath).includes(recipient.name);
   if (grant.workspacePath === null || !isSameWorkspace(grant.workspacePath, recipient.workspacePath)) return false;
   const architects = world.architectsOf(grant.workspacePath);
   if (!architects.includes(recipient.name)) return false;
@@ -103,28 +153,39 @@ export interface GrantMatch {
 }
 
 /**
- * The grants that admit mail from `peerTowerId` to `recipient`, or null: no grant, no
- * delivery. Where several match, the mail is held for release if any of them holds it, so
- * one grant can keep mail out of a prompt that another would let in, and none can let in
- * what another holds.
+ * The mail grants among those `considered` that admit mail to `recipient`, or null: no grant, no
+ * delivery. Where several match, whatever their subject, the mail is held for release if any of
+ * them holds it, so one grant can keep mail out of a prompt that another would let in, and none
+ * can let in what another holds.
  */
 export function matchGrant(
   grants: readonly PeerGrant[],
-  peerTowerId: string,
+  considered: GrantsConsidered,
   recipient: GrantRecipient,
   world: Pick<GrantWorld, 'architectsOf'>,
 ): GrantMatch | null {
-  const covering = grants.filter((g) => g.peerTowerId === peerTowerId && grantCovers(g, recipient, world));
+  const covering = grantsCounted(grants, considered, 'mail').filter((g) => grantCovers(g, recipient, world));
   if (covering.length === 0) return null;
   return { mode: covering.some((g) => g.mode === 'hold') ? 'hold' : 'deliver', grants: covering };
+}
+
+/** Does a grant among those `considered` carry this read capability (Spec 2125 section 3)? */
+export function grantsAllow(grants: readonly PeerGrant[], considered: GrantsConsidered, capability: PeerReadCapability): boolean {
+  return grantsCounted(grants, considered, capability).length > 0;
 }
 
 // ===========================================================================
 // 2. What a grant request names, and how a grant reads back
 // ===========================================================================
 
-/** A grant's recipients, without the peer: what a request names. */
-export type GrantTarget = Omit<PeerGrantKey, 'peerTowerId'>;
+/** A mail grant's recipients, without its subject: what a request names. */
+export interface GrantTarget {
+  scope: PeerGrantScope;
+  /** The workspace key; `null` exactly when the scope is `all` or `every-architect`. */
+  workspacePath: string | null;
+  /** Set exactly when the scope is `architect`. */
+  architect: string | null;
+}
 
 /** A refusal, with the code the route answers and words a person can act on. */
 export interface GrantRefusal {
@@ -137,12 +198,15 @@ export interface GrantRefusal {
 export interface GrantRecipientsInput {
   addresses?: readonly string[];
   workspace?: string;
+  /** `--architects`: every architect of every workspace on this Tower. */
+  architects?: boolean;
   all?: boolean;
 }
 
 const GRANTABLE =
   'A grant names one architect (codev:architect:<name>), a workspace\'s front door (codev:architect), ' +
-  'every architect in a workspace (--workspace codev), or everything on this Tower (--all)';
+  'every architect in a workspace (--workspace codev), every architect on this Tower (--architects), ' +
+  'or everything on this Tower (--all)';
 
 function refuse(code: GrantRefusal['code'], message: string): GrantRefusal {
   return { ok: false, code, message };
@@ -228,15 +292,22 @@ function sameTarget(a: GrantTarget, b: GrantTarget): boolean {
   return isSameWorkspace(a.workspacePath, b.workspacePath);
 }
 
+/** Does a request name recipients at all, in any of its four ways? */
+export function namesRecipients(input: GrantRecipientsInput): boolean {
+  return (input.addresses ?? []).length > 0 || input.workspace !== undefined || input.architects === true || input.all === true;
+}
+
 /**
- * The grants a request names: exactly one of addresses, `--workspace` or `--all`.
+ * The mail grants a request names: exactly one of addresses, `--workspace`, `--architects` or
+ * `--all`.
  *
  * - `grant`: every check a grant makes when it is created. The workspace must be registered
  *   and a named architect must exist (Decision 4); a builder, a shell or an address on
- *   another Tower is refused.
+ *   another Tower is refused. A request that names no recipients and no read is refused here;
+ *   one that names only reads (Spec 2125) is the caller's to make without asking.
  * - `revoke`: the same reading, without the architect check, so a grant whose architect has
- *   gone can still be removed. With none of the three it returns `null`: every grant for the
- *   peer.
+ *   gone can still be removed. With none of the four it returns `null`: every grant for the
+ *   subject.
  */
 export function resolveGrantTargets(
   input: GrantRecipientsInput,
@@ -244,15 +315,19 @@ export function resolveGrantTargets(
   purpose: 'grant' | 'revoke',
 ): { ok: true; targets: GrantTarget[] | null } | GrantRefusal {
   const addresses = input.addresses ?? [];
-  const forms = [addresses.length > 0, input.workspace !== undefined, input.all === true].filter(Boolean).length;
+  const forms = [addresses.length > 0, input.workspace !== undefined, input.architects === true, input.all === true].filter(Boolean).length;
   if (forms > 1) {
-    return refuse('INVALID_PARAMS', 'Name recipients one way: addresses, --workspace <name>, or --all.');
+    return refuse('INVALID_PARAMS', 'Name recipients one way: addresses, --workspace <name>, --architects, or --all.');
   }
   if (forms === 0) {
     if (purpose === 'revoke') return { ok: true, targets: null };
-    return refuse('INVALID_PARAMS', `Name what the Tower may message. ${GRANTABLE}.`);
+    return refuse(
+      'INVALID_PARAMS',
+      `Name what the Tower may message. ${GRANTABLE}. Or let it read this Tower: --read (machine and agents), --read-decisions (decisions).`,
+    );
   }
   if (input.all === true) return { ok: true, targets: [{ scope: 'all', workspacePath: null, architect: null }] };
+  if (input.architects === true) return { ok: true, targets: [{ scope: 'every-architect', workspacePath: null, architect: null }] };
   // No workspace, architect or id has a control character in its name. Refusing one here
   // keeps every refusal below free of terminal bytes, whatever it quotes from the request.
   for (const text of input.workspace !== undefined ? [input.workspace] : addresses) {
@@ -274,16 +349,19 @@ export function resolveGrantTargets(
   return { ok: true, targets };
 }
 
-/** Does `grant` have this key (its peer aside)? */
+/** Is `grant` the mail grant to these recipients (its subject aside)? */
 export function grantHasTarget(grant: PeerGrant, target: GrantTarget): boolean {
-  return sameTarget(grant, target);
+  return grant.capability === 'mail' && grant.scope !== null && sameTarget({ ...grant, scope: grant.scope }, target);
 }
 
 /** How a grant reads back: what it covers, for a person, and whether it covers anyone now. */
 export interface GrantDescription {
-  /** The name its workspace is addressed by now; null for `all`, or when the workspace has none. */
+  /** The name its workspace is addressed by now; null for a grant that names none, or when the workspace has none. */
   workspaceName: string | null;
-  /** `codev:architect:local`, `codev:architect`, `every architect in codev`, `everything`. */
+  /**
+   * What it covers: `codev:architect:local`, `codev:architect`, `every architect in codev`,
+   * `every architect`, `everything` (each read as on this Tower); for a read, what may be read.
+   */
   recipient: string;
   /** For a front-door grant, the architect it reaches now. */
   reaches: string | null;
@@ -291,14 +369,39 @@ export interface GrantDescription {
   matchesNothing: string | null;
 }
 
+/** What each read capability lets its subject read, for a person. */
+export const READ_CAPABILITY_WORDS: Readonly<Record<PeerReadCapability, string>> = {
+  read: 'machine and agents',
+  'read-decisions': 'decisions',
+};
+
+/**
+ * Why a role grant matches nothing under the registration Tower holds now, or null when it was
+ * made under that one (Spec 2125 section 2: a role grant is bound to its registration).
+ */
+function roleGrantStale(grant: PeerGrant, registration: string | null | undefined): string | null {
+  if (grant.subject !== 'coordinator') return null;
+  if (registration === undefined) throw new Error('describeGrant: a role grant is read against the registration Tower holds now');
+  if (registration === null) return 'made under a registration this Tower no longer holds: it is not connected to Codev Cloud now';
+  return grant.registration === registration ? null : 'made under an earlier registration of this Tower';
+}
+
 /**
  * Read a grant against this Tower as it is now (Decision 4, "When the recipient is not
  * there"): a grant whose workspace or architect has gone is kept, matches nothing, and says
- * why; it applies again when the same workspace or name returns.
+ * why; it applies again when the same workspace or name returns. A role grant is also read
+ * against `registration`, the one Tower holds now (`null`: none), which it needs.
  */
-export function describeGrant(grant: PeerGrant, world: GrantWorld): GrantDescription {
+export function describeGrant(grant: PeerGrant, world: GrantWorld, registration?: string | null): GrantDescription {
+  const stale = roleGrantStale(grant, registration);
+  if (grant.capability !== 'mail') {
+    return { workspaceName: null, recipient: READ_CAPABILITY_WORDS[grant.capability], reaches: null, matchesNothing: stale };
+  }
   if (grant.scope === 'all') {
-    return { workspaceName: null, recipient: 'everything', reaches: null, matchesNothing: null };
+    return { workspaceName: null, recipient: 'everything', reaches: null, matchesNothing: stale };
+  }
+  if (grant.scope === 'every-architect') {
+    return { workspaceName: null, recipient: 'every architect', reaches: null, matchesNothing: stale };
   }
   const workspacePath = grant.workspacePath as string;
   // A workspace that is no longer registered has no name that reaches it: it is shown by path.
@@ -312,6 +415,7 @@ export function describeGrant(grant: PeerGrant, world: GrantWorld): GrantDescrip
         ? `${label}:architect:${grant.architect as string}`
         : `every architect in ${label}`;
 
+  if (stale !== null) return { workspaceName, recipient, reaches: null, matchesNothing: stale };
   if (!registered) {
     return { workspaceName, recipient, reaches: null, matchesNothing: `workspace ${label} is no longer registered on this Tower` };
   }

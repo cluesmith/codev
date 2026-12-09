@@ -13,6 +13,10 @@
  * refuse before asking Tower, and Tower refuses again if asked. `off` and `revoke` only
  * narrow access and take no flag.
  *
+ * A grant's subject is one of my other Towers, or the account's coordinator role
+ * (`--coordinator`, Spec 2125); its capability is mail (recipients, a mode), `--read` or
+ * `--read-decisions`.
+ *
  * Each command throws on a refusal, with the message to print; the CLI wrapper prints it
  * and exits non-zero.
  */
@@ -21,6 +25,7 @@ import type {
   PeerCloudRelay,
   PeerGrantChange,
   PeerGrantModeName,
+  PeerGrantSubjectView,
   PeerGrantView,
   PeerListedTowerView,
   PeerLogEntry,
@@ -29,6 +34,7 @@ import type {
   PeerShownAddress,
   PeerSwitchReport,
   PeerSwitchResponse,
+  PeerTowerNamed,
   PeerTowersResponse,
 } from '@cluesmith/codev-types';
 import type { PeerRouteResult, TowerClient as SdkTowerClient } from '@cluesmith/codev-sdk/tower-client';
@@ -95,8 +101,31 @@ function thisTower(towerName: string | null): string {
 
 const GRANT_HINT = 'afx peer grant <tower> <recipients>';
 
-function modeText(mode: PeerGrantModeName): string {
+/** The words that name the account's coordinator role (Spec 2125). */
+const COORDINATOR_WORDS = "the account's coordinator";
+
+function modeText(mode: PeerGrantModeName | null): string {
+  if (mode === null) return '';
   return mode === 'hold' ? 'hold for release' : 'deliver';
+}
+
+/** Who a grant is for, as a listing prints it: the Tower's name, or the role and the Tower holding it now. */
+function subjectLabel(grant: PeerGrantView): string {
+  if (grant.subject === 'coordinator') {
+    return grant.coordinatorNow === null ? COORDINATOR_WORDS : `${COORDINATOR_WORDS}, now ${grant.coordinatorNow}`;
+  }
+  return grant.peerName ?? grant.peerTowerId ?? '?';
+}
+
+/** The role, at the start of a sentence, with the Tower holding it when this Tower knows it. */
+function coordinatorSentence(subject: PeerGrantSubjectView): string {
+  if (subject.kind !== 'coordinator') throw new Error(`peer: expected the coordinator as the subject, got a ${subject.kind}`);
+  return subject.now === null ? "The account's coordinator" : `The account's coordinator (now ${subject.now})`;
+}
+
+/** Is this a read grant (Spec 2125)? Every other grant is mail. */
+function isReadGrant(grant: PeerGrantView): boolean {
+  return grant.capability === 'read' || grant.capability === 'read-decisions';
 }
 
 /** A time as the commands print it. */
@@ -180,7 +209,7 @@ export async function peerOff(options: PeerPortOption, deps: PeerDeps = defaultD
 // afx peer list
 // ===========================================================================
 
-/** What one Tower may message here, as the list prints it: its grants, or nothing. */
+/** What one Tower may message here, as the list prints it: its mail grants, or nothing. */
 function mayMessageText(tower: PeerListedTowerView): string {
   if (tower.mayMessage.length === 0) return 'nothing';
   return tower.mayMessage.map((g) => `${g.recipient} (${modeText(g.mode)})`).join(', ');
@@ -286,22 +315,36 @@ export interface PeerGrantsOptions extends PeerPortOption {
   tower?: string;
 }
 
-function towerLabel(grant: PeerGrantView): string {
-  return grant.peerName ?? grant.peerTowerId;
-}
-
-/** The lines a set of grants prints as, one grant a line, in a fixed layout. */
-export function grantLines(grants: readonly PeerGrantView[]): string[] {
-  const rows = grants.map((g) => [
-    towerLabel(g),
-    g.reaches === null ? g.recipient : `${g.recipient} (now ${g.reaches})`,
-    modeText(g.mode),
-    g.matchesNothing === null ? '' : `matches nothing: ${g.matchesNothing}`,
-  ]);
-  const header = ['TOWER', 'MAY MESSAGE', 'MODE', ''];
+/** Rows in aligned columns under a header, each line trimmed at its end. */
+function table(header: string[], rows: string[][]): string[] {
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
   const format = (cols: string[]) => cols.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
   return [format(header), ...rows.map(format)];
+}
+
+function matchesNothingText(grant: PeerGrantView): string {
+  return grant.matchesNothing === null ? '' : `matches nothing: ${grant.matchesNothing}`;
+}
+
+/** The lines a set of mail grants prints as, one grant a line, in a fixed layout. */
+export function grantLines(grants: readonly PeerGrantView[]): string[] {
+  const rows = grants.map((g) => [
+    subjectLabel(g),
+    g.reaches === null ? g.recipient : `${g.recipient} (now ${g.reaches})`,
+    modeText(g.mode),
+    matchesNothingText(g),
+  ]);
+  return table(['TOWER', 'MAY MESSAGE', 'MODE', ''], rows);
+}
+
+/** The lines a set of read grants prints as (Spec 2125): who, and what it may read. Reads have no recipients and no mode. */
+export function readGrantLines(grants: readonly PeerGrantView[]): string[] {
+  return table(['TOWER', 'MAY READ', ''], grants.map((g) => [subjectLabel(g), g.recipient, matchesNothingText(g)]));
+}
+
+/** The key a grant's subject is grouped by. */
+function subjectKey(grant: PeerGrantView): string {
+  return grant.subject === 'coordinator' ? 'coordinator' : `tower ${grant.peerTowerId}`;
 }
 
 export async function peerGrants(options: PeerGrantsOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
@@ -319,14 +362,12 @@ export async function peerGrants(options: PeerGrantsOptions, deps: PeerDeps = de
     );
     return;
   }
-  for (const line of grantLines(answer.grants)) deps.out.line(line);
+  const mail = answer.grants.filter((g) => !isReadGrant(g));
+  const reads = answer.grants.filter(isReadGrant);
+  if (mail.length > 0) for (const line of grantLines(mail)) deps.out.line(line);
+  if (reads.length > 0) for (const line of readGrantLines(reads)) deps.out.line(line);
   const mixed = new Set(
-    answer.grants
-      .map((g) => g.peerTowerId)
-      .filter((id) => {
-        const modes = new Set(answer.grants.filter((g) => g.peerTowerId === id).map((g) => g.mode));
-        return modes.size > 1;
-      }),
+    mail.map(subjectKey).filter((key) => new Set(mail.filter((g) => subjectKey(g) === key).map((g) => g.mode)).size > 1),
   );
   if (mixed.size > 0) {
     deps.out.line('Where grants for one Tower overlap, its mail is held for release if any of them holds it.');
@@ -340,11 +381,24 @@ export async function peerGrants(options: PeerGrantsOptions, deps: PeerDeps = de
 export interface PeerRecipientOptions {
   addresses?: string[];
   workspace?: string;
+  /** `--architects`: every architect of every workspace on this Tower. */
+  architects?: boolean;
   all?: boolean;
 }
 
-export interface PeerGrantOptions extends PeerPortOption, PeerRecipientOptions {
-  tower: string;
+/** The subject of a grant or revoke: one of my other Towers, or the account's coordinator role. */
+export interface PeerSubjectOptions {
+  tower?: string;
+  coordinator?: boolean;
+}
+
+/** The read capabilities a grant or revoke names (Spec 2125). */
+export interface PeerReadOptions {
+  read?: boolean;
+  readDecisions?: boolean;
+}
+
+export interface PeerGrantOptions extends PeerPortOption, PeerSubjectOptions, PeerRecipientOptions, PeerReadOptions {
   deliver?: boolean;
   hold?: boolean;
   humanApproved?: boolean;
@@ -363,35 +417,72 @@ function recipientsOf(options: PeerRecipientOptions): PeerRecipientOptions {
   const recipients: PeerRecipientOptions = {};
   if (options.addresses !== undefined && options.addresses.length > 0) recipients.addresses = options.addresses;
   if (options.workspace !== undefined) recipients.workspace = options.workspace;
+  if (options.architects === true) recipients.architects = true;
   if (options.all === true) recipients.all = true;
   return recipients;
 }
 
+function readsOf(options: PeerReadOptions): PeerReadOptions {
+  const reads: PeerReadOptions = {};
+  if (options.read === true) reads.read = true;
+  if (options.readDecisions === true) reads.readDecisions = true;
+  return reads;
+}
+
+/** The subject as a request names it: exactly one of a Tower and `--coordinator`. */
+function subjectOf(options: PeerSubjectOptions, command: 'grant' | 'revoke'): PeerSubjectOptions {
+  const coordinator = options.coordinator === true;
+  if ((options.tower === undefined) === !coordinator) {
+    throw new Error(`Name one subject: one of your Towers (afx peer ${command} <tower> …), or the account's coordinator (afx peer ${command} --coordinator …).`);
+  }
+  return coordinator ? { coordinator: true } : { tower: options.tower };
+}
+
+/** How a subject is written in a command a person can run. */
+function subjectWord(options: PeerSubjectOptions): string {
+  return options.coordinator === true ? '--coordinator' : (options.tower ?? '<tower>');
+}
+
 export async function peerGrant(options: PeerGrantOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
   if (options.humanApproved !== true) {
-    throw new Error(`Adding a grant is a human's decision. A human runs: afx peer grant ${options.tower} … ${HUMAN_APPROVAL_FLAG}`);
+    throw new Error(`Adding a grant is a human's decision. A human runs: afx peer grant ${subjectWord(options)} … ${HUMAN_APPROVAL_FLAG}`);
   }
   if (options.deliver === true && options.hold === true) {
     throw new Error('Choose one mode: --deliver (the default) or --hold, not both.');
   }
-  const mode: PeerGrantModeName = options.hold === true ? 'hold' : 'deliver';
+  const subject = subjectOf(options, 'grant');
+  const recipients = recipientsOf(options);
+  const mailNamed = Object.keys(recipients).length > 0;
+  // A mode is for mail: sent with recipients (deliver unless --hold), or when one was asked for
+  // without them, for Tower to refuse.
+  const mode: PeerGrantModeName | undefined =
+    options.hold === true ? 'hold' : options.deliver === true || mailNamed ? 'deliver' : undefined;
   const answer = answerOf(
-    await deps.client.addPeerGrants({ tower: options.tower, ...recipientsOf(options), mode, humanApproved: true }),
+    await deps.client.addPeerGrants({
+      ...subject,
+      ...recipients,
+      ...readsOf(options),
+      ...(mode === undefined ? {} : { mode }),
+      humanApproved: true,
+    }),
     'has no grants',
   );
-  const tower = answer.tower.name;
-  const by = (kind: PeerGrantChange['change']) => answer.changes.filter((c) => c.change === kind).map((c) => c.grant);
-  const added = by('added');
-  const changed = by('mode-changed');
-  const unchanged = by('unchanged');
-  if (added.length > 0) {
-    deps.out.success(`${tower} (your Tower) may message ${recipientsText(added)} on this Tower. ${modeSentence(mode)}`);
-  }
-  if (changed.length > 0) {
-    deps.out.success(`${tower} (your Tower) may still message ${recipientsText(changed)} on this Tower. ${modeSentence(mode).replace('is ', 'is now ')}`);
-  }
-  if (unchanged.length > 0) {
-    deps.out.success(`${tower} (your Tower) already may message ${recipientsText(unchanged)} on this Tower. ${modeSentence(mode)}`);
+  // A Tower's grants name it in `tower`, as every version of Tower answers; the role, in `subject`.
+  const who = subject.coordinator === true ? coordinatorSentence(answer.subject) : `${towerOf(answer.tower).name} (your Tower)`;
+  const by = (kind: PeerGrantChange['change'], mail: boolean) =>
+    answer.changes.filter((c) => c.change === kind && isReadGrant(c.grant) !== mail).map((c) => c.grant);
+  const mailMode = mode ?? 'deliver';
+  const lines: Array<[PeerGrantChange['change'], (text: string) => string, (text: string) => string]> = [
+    ['added', (r) => `${who} may message ${r} on this Tower. ${modeSentence(mailMode)}`, (r) => `${who} may read ${r} on this Tower.`],
+    ['rebound', (r) => `${who} may message ${r} on this Tower again, under its current registration. ${modeSentence(mailMode)}`, (r) => `${who} may read ${r} on this Tower again, under its current registration.`],
+    ['mode-changed', (r) => `${who} may still message ${r} on this Tower. ${modeSentence(mailMode).replace('is ', 'is now ')}`, (r) => `${who} may still read ${r} on this Tower.`],
+    ['unchanged', (r) => `${who} already may message ${r} on this Tower. ${modeSentence(mailMode)}`, (r) => `${who} already may read ${r} on this Tower.`],
+  ];
+  for (const [kind, mailLine, readLine] of lines) {
+    const mail = by(kind, true);
+    if (mail.length > 0) deps.out.success(mailLine(recipientsText(mail)));
+    const read = by(kind, false);
+    if (read.length > 0) deps.out.success(readLine(recipientsText(read)));
   }
   for (const grant of answer.changes.map((c) => c.grant)) {
     if (grant.matchesNothing !== null) deps.out.warn(`${grant.recipient} matches nothing now: ${grant.matchesNothing}.`);
@@ -401,21 +492,41 @@ export async function peerGrant(options: PeerGrantOptions, deps: PeerDeps = defa
   }
 }
 
-export interface PeerRevokeOptions extends PeerPortOption, PeerRecipientOptions {
-  tower: string;
+export interface PeerRevokeOptions extends PeerPortOption, PeerSubjectOptions, PeerRecipientOptions, PeerReadOptions {}
+
+/** The Tower a Tower subject's answer names. */
+function towerOf(tower: PeerTowerNamed | null): PeerTowerNamed {
+  if (tower === null) throw new Error("peer: Tower's answer names no Tower for a Tower's grants");
+  return tower;
+}
+
+/** What the removed grants let their subject do, for the sentence that says it may no longer. */
+function doneWords(removed: readonly PeerGrantView[]): string {
+  const mail = removed.some((g) => !isReadGrant(g));
+  const read = removed.some(isReadGrant);
+  return mail && read ? 'message or read' : read ? 'read' : 'message';
 }
 
 export async function peerRevoke(options: PeerRevokeOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
+  const subject = subjectOf(options, 'revoke');
   const recipients = recipientsOf(options);
-  const answer = answerOf(await deps.client.revokePeerGrants({ tower: options.tower, ...recipients }), 'has no grants');
-  const tower = answer.tower.name;
-  if (Object.keys(recipients).length === 0) {
+  const reads = readsOf(options);
+  const answer = answerOf(await deps.client.revokePeerGrants({ ...subject, ...recipients, ...reads }), 'has no grants');
+  // A Tower's grants name it in `tower`, as every version of Tower answers; the role, in `subject`.
+  const tower = subject.coordinator === true ? null : towerOf(answer.tower).name;
+  const who = tower ?? coordinatorSentence(answer.subject);
+  if (Object.keys(recipients).length === 0 && Object.keys(reads).length === 0) {
     const count = answer.removed.length;
-    deps.out.success(`Removed ${count === 1 ? 'the grant' : `all ${count} grants`} for ${tower}: it may no longer message this Tower.`);
+    deps.out.success(
+      `Removed ${count === 1 ? 'the grant' : `all ${count} grants`} for ${tower ?? COORDINATOR_WORDS}: it may no longer ${doneWords(answer.removed)} this Tower.`,
+    );
   } else {
-    deps.out.success(`${tower} may no longer message ${recipientsText(answer.removed)} on this Tower.`);
+    const mail = answer.removed.filter((g) => !isReadGrant(g));
+    const read = answer.removed.filter(isReadGrant);
+    if (mail.length > 0) deps.out.success(`${who} may no longer message ${recipientsText(mail)} on this Tower.`);
+    if (read.length > 0) deps.out.success(`${who} may no longer read ${recipientsText(read)} on this Tower.`);
   }
-  const released = releasedWaitingNote(answer.releasedWaiting ?? 0, `from ${tower}`);
+  const released = releasedWaitingNote(answer.releasedWaiting ?? 0, `from ${tower ?? COORDINATOR_WORDS}`);
   if (released !== null) deps.out.info(released);
 }
 

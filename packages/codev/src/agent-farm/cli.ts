@@ -1113,14 +1113,28 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((tower, options) => runPeer((peer) => peer.peerGrants({ tower, port: portOf(options) })));
 
+  /**
+   * `<tower>` and the addresses as Commander read them, for a command that also takes
+   * `--coordinator` (Spec 2125): with it there is no Tower, so the first word is an address.
+   */
+  const peerSubject = (tower: string | undefined, addresses: string[], coordinator: boolean) =>
+    coordinator
+      ? { coordinator: true, addresses: tower === undefined ? addresses : [tower, ...addresses] }
+      : { tower, addresses };
+
   peerCmd
-    .command('grant <tower> [addresses...]')
+    .command('grant [tower] [addresses...]')
     .description(
-      'Let another of your Towers message recipients here (human only): addresses such as ' +
-        'codev:architect:local or codev:architect (the front door), --workspace <name>, or --all',
+      "Let another of your Towers, or the account's coordinator (--coordinator), message recipients here or read " +
+        'this Tower (human only): addresses such as codev:architect:local or codev:architect (the front door), ' +
+        '--workspace <name>, --architects or --all; --read, --read-decisions',
     )
+    .option('--coordinator', "The account's coordinator: whichever of your Towers holds the role when a request arrives")
     .option('--workspace <name>', 'Every architect in this workspace')
+    .option('--architects', 'Every architect in every workspace on this Tower')
     .option('--all', 'Everything on this Tower: every architect and builder')
+    .option('--read', "Read this Tower's machine and agents (afx machine --tower, afx machine agents --tower)")
+    .option('--read-decisions', 'Read the decisions on this Tower (afx machine decisions --tower)')
     .option('--deliver', 'Deliver its mail directly (the default)')
     .option('--hold', 'Hold its mail for release by a human (afx inbox release)')
     .option('--a-human-explicitly-approved-this', 'A human is adding this grant')
@@ -1128,10 +1142,12 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .action((tower, addresses, options) =>
       runPeer((peer) =>
         peer.peerGrant({
-          tower,
-          addresses,
+          ...peerSubject(tower, addresses, options.coordinator === true),
           workspace: options.workspace,
+          architects: options.architects === true,
           all: options.all === true,
+          read: options.read === true,
+          readDecisions: options.readDecisions === true,
           deliver: options.deliver === true,
           hold: options.hold === true,
           humanApproved: options.aHumanExplicitlyApprovedThis === true,
@@ -1141,14 +1157,26 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     );
 
   peerCmd
-    .command('revoke <tower> [addresses...]')
-    .description('Remove grants for a Tower: those named, or all of them when none are')
+    .command('revoke [tower] [addresses...]')
+    .description("Remove grants for a Tower or the account's coordinator (--coordinator): those named, or all of them when none are")
+    .option('--coordinator', "The account's coordinator's grants")
     .option('--workspace <name>', 'The grant of every architect in this workspace')
+    .option('--architects', 'The grant of every architect on this Tower')
     .option('--all', 'The grant of everything on this Tower')
+    .option('--read', 'The grant to read machine and agents')
+    .option('--read-decisions', 'The grant to read decisions')
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((tower, addresses, options) =>
       runPeer((peer) =>
-        peer.peerRevoke({ tower, addresses, workspace: options.workspace, all: options.all === true, port: portOf(options) }),
+        peer.peerRevoke({
+          ...peerSubject(tower, addresses, options.coordinator === true),
+          workspace: options.workspace,
+          architects: options.architects === true,
+          all: options.all === true,
+          read: options.read === true,
+          readDecisions: options.readDecisions === true,
+          port: portOf(options),
+        }),
       ),
     );
 

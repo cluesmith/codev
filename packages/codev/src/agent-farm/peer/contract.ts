@@ -1224,8 +1224,19 @@ export type ListingCoordinator = 'self' | { towerId: string; slug: string } | nu
 
 /** The account's coordinator as a listing read by `readPeerListing` names it. */
 export function listingCoordinator(listing: PeerListing): ListingCoordinator {
-  if (knownRoles(listing.self.roles).length > 0) return 'self';
-  const tower = listing.towers.find((entry) => knownRoles(entry.roles).length > 0);
+  return coordinatorAmong(listing.self.roles, listing.towers);
+}
+
+/**
+ * The account's coordinator among a listing's `self` roles and its Towers: the one rule a listing
+ * just read and the cached copy of one are both read by.
+ */
+export function coordinatorAmong(
+  selfRoles: readonly string[] | undefined,
+  towers: readonly Pick<PeerListingTower, 'towerId' | 'slug' | 'roles'>[],
+): ListingCoordinator {
+  if (knownRoles(selfRoles).length > 0) return 'self';
+  const tower = towers.find((entry) => knownRoles(entry.roles).length > 0);
   return tower ? { towerId: tower.towerId, slug: tower.slug } : null;
 }
 

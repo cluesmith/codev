@@ -283,6 +283,34 @@ describe('the peer routes through handleRequest', () => {
     expect(store.listGrants(holder.db)).toHaveLength(1);
   });
 
+  it("bind a grant to the account's coordinator to the registration in the cloud config, and list it as current (Spec 2125)", async () => {
+    store.writeListing(
+      holder.db,
+      {
+        relay: { protocols: [1] },
+        limits: { messagesPerTowerPerMinute: 60, messagesPerPairPerMinute: 30, queriesPerPairPerMinute: 10 },
+        towers: [{ towerId: DEVVM, slug: 'devvm', online: true, protocols: [1], remoteMessaging: 'on', roles: ['coordinator'] }],
+        selfRoles: [],
+        fetchedFor: FETCHED_FOR,
+      },
+      Date.now(),
+    );
+    const answer = await call('POST', '/api/peer/grants', { coordinator: true, architects: true, readDecisions: true, humanApproved: true });
+    expect(answer).toMatchObject({ status: 200, body: { subject: { kind: 'coordinator' }, tower: null } });
+    expect(store.listGrants(holder.db).map((g) => [g.subject, g.capability, g.registration])).toEqual([
+      ['coordinator', 'mail', FETCHED_FOR],
+      ['coordinator', 'read-decisions', FETCHED_FOR],
+    ]);
+    expect(store.readCoordinatorAnswer(holder.db)).toMatchObject({ answer: 'grant', registration: FETCHED_FOR });
+    const listed = await call('GET', '/api/peer/grants');
+    expect(listed.body.grants).toMatchObject([
+      { subject: 'coordinator', capability: 'mail', recipient: 'every architect', matchesNothing: null },
+      { subject: 'coordinator', capability: 'read-decisions', recipient: 'decisions', matchesNothing: null },
+    ]);
+    // A role grant names no Tower in the list's "may message".
+    expect((await call('GET', '/api/peer/towers')).body.towers).toMatchObject([{ towerId: DEVVM, mayMessage: [] }]);
+  });
+
   it('answer an unknown peer path with a coded 404, so a client can tell it from an older Tower', async () => {
     expect(await call('GET', '/api/peer/nothing')).toMatchObject({ status: 404, body: { error: 'NOT_FOUND' } });
   });

@@ -32,7 +32,7 @@ import type { DbMailbox } from '../db/types.js';
 import { formatRemoteMessage, normalizeRemoteFrameBody, remoteReplyRoute, type RemoteOrigin } from '../utils/message-format.js';
 import { encodeDiscoveryAnswer, encodeReceiverAnswer, readMessagePayload, type EncodedAnswer, type ReceiverAnswer } from './contract.js';
 import { answerQuery, QueryLimit, type DiscoveryAnswer, type DiscoveryWorkspace } from './discovery.js';
-import { matchGrant, type GrantRecipient, type GrantWorld } from './grants.js';
+import { matchGrant, type GrantRecipient, type GrantsConsidered, type GrantWorld } from './grants.js';
 import { recordInbound, recordUnanswered, type InboundFacts } from './records.js';
 import { countUndeliveredAccepted, currentAnswer, duplicateAnswer, getAccepted, listGrants, type PeerAcceptedRow } from './store.js';
 import { isRemoteMessagingOn } from './switch.js';
@@ -163,7 +163,10 @@ async function decide(deps: ReceiverDeps, request: VerifiedPeerRequest, known: K
   const lookup = deps.resolveRecipient(payload.to);
   if (!lookup.found) return { outcome: 'refused', reason: lookup.reason };
   const { recipient } = lookup;
-  const match = matchGrant(listGrants(db, peer), peer, recipient, deps.world());
+  // Spec 2125, check 3: the sending Tower's grants. The role's join them in phase 3, from the
+  // statement's roles; until then no role grant is considered, and none admits anything.
+  const considered: GrantsConsidered = { towerId: peer, coordinatorUnder: null };
+  const match = matchGrant(listGrants(db, peer), considered, recipient, deps.world());
   if (match === null) return { outcome: 'refused', reason: 'no-grant' };
 
   // 15.
@@ -319,7 +322,8 @@ export function remoteMailAllowed(
     kind: world.architectsOf(mail.workspace_path).includes(mail.to_agent) ? 'architect' : 'builder',
     name: mail.to_agent,
   };
-  const match = matchGrant(listGrants(db, mail.remote_tower_id), mail.remote_tower_id, recipient, world);
+  const considered: GrantsConsidered = { towerId: mail.remote_tower_id, coordinatorUnder: null };
+  const match = matchGrant(listGrants(db, mail.remote_tower_id), considered, recipient, world);
   return match !== null && match.mode === 'deliver';
 }
 
