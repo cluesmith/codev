@@ -2,8 +2,9 @@
  * Issue #2161, adjacent fix, through a running Tower: an over-limit body, streamed with a
  * declared length and chunked, comes back as a 413 the client RECEIVES, with its JSON body,
  * and Tower answers the next request. One route per reader (parseJsonBody, readBody), the
- * paste-image upload, and the two ways a refusal travels: rethrown to handleRequest from a
- * nested module (decisions), and answered by the peer routes' own handler.
+ * paste-image upload, a route that answers in its own vocabulary (decisions), and one
+ * answered by the peer routes' own handler. Decisions are served only for a running workspace
+ * (#2156), so the workspace is started with a plain shell, closed before Tower stops.
  *
  * Before the fix the readers and paste-image destroyed the request at the limit, and the
  * client, still sending, got a reset instead of the answer.
@@ -25,13 +26,23 @@ const MiB = 1024 * KiB;
 let tower: TowerHandle;
 let output = '';
 let workspace: string;
+let shellId: string | undefined;
 
 beforeAll(async () => {
   workspace = mkdtempSync(join(tmpdir(), 'codev-2161-ws-'));
   tower = await startTower(undefined, undefined, { onOutput: (chunk) => { output += chunk; } });
+  const opened = await fetch(`http://127.0.0.1:${tower.port}${ws()}/api/tabs/shell`, {
+    method: 'POST', headers: { ...headers(), 'Content-Type': 'application/json' }, body: '{}',
+  });
+  expect(opened.ok, `opening a shell: ${opened.status}`).toBe(true);
+  shellId = ((await opened.json()) as { id: string }).id;
 });
 
 afterAll(async () => {
+  if (shellId && tower) {
+    const closed = await fetch(`http://127.0.0.1:${tower.port}${ws()}/api/tabs/${shellId}`, { method: 'DELETE', headers: headers() });
+    expect(closed.ok, `closing the shell: ${closed.status}`).toBe(true);
+  }
   await tower?.stop();
   if (workspace) rmSync(workspace, { recursive: true, force: true });
 });
