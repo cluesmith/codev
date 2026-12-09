@@ -72,7 +72,8 @@
   color: var(--conversation-error-text);
 }
 
-.cv-body {
+/* The view's body, under its header (not `.cv-body`, an opened item's body). */
+.cv-view-body {
   position: relative;
   display: flex;
   flex-direction: column;

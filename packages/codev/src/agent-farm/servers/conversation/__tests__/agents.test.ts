@@ -106,6 +106,21 @@ describe('ConversationAgentDirectory', () => {
     expect(deps.harnessOf).toHaveBeenCalledTimes(2);
   });
 
+  it('drops what it remembered of a terminal that has gone, once that has expired', () => {
+    const directory = new ConversationAgentDirectory(deps);
+    agentOf(directory, 't-main');
+    agentOf(directory, 't-builder');
+    expect(directory.rememberedCount()).toBe(2);
+    // The builder's terminal goes; another builder's arrives.
+    const sessionOf = deps.sessionOf;
+    deps.sessionOf = terminalId => (terminalId === 't-builder-2' ? { command: '', launchArgs: [], cwd: `${WS}/.builders/spir-10` } : sessionOf(terminalId));
+    entry.builders = new Map([['SPIR-10', 't-builder-2']]);
+    now += AGENT_MEMO_MS;
+    agentOf(directory, 't-main');
+    agentOf(directory, 't-builder-2');
+    expect(directory.rememberedCount()).toBe(2);
+  });
+
   it('reads the launch session only when asked, from the architect\'s row', () => {
     const directory = new ConversationAgentDirectory(deps);
     const agent = agentOf(directory, 't-main');

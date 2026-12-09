@@ -462,6 +462,42 @@ describe('what Tower cut is marked beside the value (R4.3)', () => {
     expect(generic.textContent).toContain('Cut here: 5 bytes more in the terminal.');
   });
 
+  it('marks a cut question header under it, a cut option label after it and a cut todo state beside it', () => {
+    const question = drawCall([
+      assistant('m1', [{
+        type: 'tool_use',
+        id: 't1',
+        name: 'AskUserQuestion',
+        input: { questions: [{ question: 'Q', header: 'H', options: [{ label: 'A', description: 'a' }, { label: 'B', description: 'b' }], multiSelect: false }] },
+        cuts: [{ path: ['questions', 0, 'header'], cut: 7 }, { path: ['questions', 0, 'options', 1, 'label'], cut: 9 }],
+      }]),
+      user([toolResult('t1', 'A')]),
+    ]);
+    const header = question.querySelector('.cv-field-label')!;
+    expect(header.textContent).toBe('H');
+    expect(header.nextElementSibling?.matches('.cv-cut')).toBe(true);
+    expect(header.nextElementSibling?.querySelector('span')?.textContent).toBe('Cut here: 7 bytes more in the terminal.');
+    const label = [...question.querySelectorAll('.cv-option-label')].find(span => span.textContent === 'B')!;
+    expect(label.nextElementSibling?.matches('.cv-cut')).toBe(true);
+    expect(label.nextElementSibling?.querySelector('span')?.textContent).toBe('Cut here: 9 bytes more in the terminal.');
+    expect(cutMarks(question)).toHaveLength(2);
+
+    const todo = drawCall([
+      assistant('m2', [{
+        type: 'tool_use',
+        id: 't2',
+        name: 'TodoWrite',
+        input: { todos: [{ content: 'A', status: 'pending' }, { content: 'B', status: 'odd' }] },
+        cuts: [{ path: ['todos', 1, 'status'], cut: 5 }],
+      }]),
+      user([toolResult('t2', 'ok')]),
+    ]);
+    const state = todo.querySelectorAll('.cv-todo-state')[1];
+    expect(state.querySelector('.cv-plain')?.textContent).toBe('odd');
+    expect(state.querySelector('.cv-cut > span')?.textContent).toBe('Cut here: 5 bytes more in the terminal.');
+    expect(cutMarks(todo)).toHaveLength(1);
+  });
+
   it('writes a size in decimal units, as its KB and MB say', () => {
     expect([1, 999, 1000, 2048, 999_949, 999_950, 1_234_567].map(formatBytes)).toEqual([
       '1 byte', '999 bytes', '1.0 KB', '2.0 KB', '999.9 KB', '1.0 MB', '1.2 MB',

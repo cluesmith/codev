@@ -1,7 +1,7 @@
 /**
  * Spec 2136, plan phase 7: `useSSE` hands each listener the frame's parsed payload and whether its
- * connection is a reconnect (the conversation view's setting hook reads both); a listener that takes
- * neither is called as before.
+ * connection followed a time without the stream (the conversation view's setting hook reads both); a
+ * listener that takes neither is called as before.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
@@ -47,7 +47,7 @@ afterEach(() => {
 });
 
 describe('useSSE passes each frame\'s payload', () => {
-  it('parsed, with whether its connection is a reconnect; a listener that takes nothing still hears it', async () => {
+  it('parsed, with whether its connection followed a gap; a listener that takes nothing still hears it', async () => {
     const heard: Array<[unknown, unknown]> = [];
     const withPayload = (payload?: unknown, info?: unknown) => heard.push([payload, info]);
     const bare = vi.fn(() => {});
@@ -60,19 +60,19 @@ describe('useSSE passes each frame\'s payload', () => {
     send('data: {"type":\ndata: "two-lines"}\n\ndata: not json\n\n');
     await vi.waitFor(() => expect(heard).toHaveLength(4));
     expect(heard).toEqual([
-      [{ type: 'connected', id: 'c1' }, { reconnected: false }],
-      [{ type: 'conversation-view-setting', body: '{"conversationView":"on"}' }, { reconnected: false }],
-      [{ type: 'two-lines' }, { reconnected: false }],
-      [undefined, { reconnected: false }],
+      [{ type: 'connected', id: 'c1' }, { afterGap: false }],
+      [{ type: 'conversation-view-setting', body: '{"conversationView":"on"}' }, { afterGap: false }],
+      [{ type: 'two-lines' }, { afterGap: false }],
+      [undefined, { afterGap: false }],
     ]);
     expect(bare).toHaveBeenCalledTimes(4);
 
-    // The stream ends; the next connection's frames are a reconnect's.
+    // The stream ends; the next connection's frames follow a gap.
     connections[0].controller.close();
     await vi.waitFor(() => expect(connections).toHaveLength(2), { timeout: 6000 });
     send('data: {"type":"connected","id":"c2"}\n\n');
     await vi.waitFor(() => expect(heard).toHaveLength(5));
-    expect(heard[4]).toEqual([{ type: 'connected', id: 'c2' }, { reconnected: true }]);
+    expect(heard[4]).toEqual([{ type: 'connected', id: 'c2' }, { afterGap: true }]);
 
     first.unmount();
     second.unmount();

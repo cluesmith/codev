@@ -1,8 +1,9 @@
 /**
  * The conversation view's setting in the page (Spec 2136, R2.3, R2.7, R13.5): one per Tower, read once
  * when the page loads, updated by Tower's `conversation-view-setting` broadcast on the dashboard's event
- * stream, and read again when that stream reconnects (it is closed while the page is hidden, so a change
- * may have been missed). One store per page, shared by every pane.
+ * stream, and read again when that stream connects after a time without it (it is closed while the page
+ * is hidden, and not opened until a page loaded hidden is shown), as a change may have been missed then.
+ * One store per page, shared by every pane.
  *
  * A read that fails is `unreadable`, never read as off: the Conversation control says so and offers to
  * try again. A write reports whether Tower holds the new value, and keeps the old one when it does not.
@@ -90,7 +91,7 @@ export class ConversationSettingStore {
     }
   }
 
-  /** A frame on the dashboard's event stream: the setting's broadcast, or a reconnect's `connected`. */
+  /** A frame on the dashboard's event stream: the setting's broadcast, or `connected` after a gap. */
   onEvent(payload: unknown, info: SSEFrameInfo | undefined): void {
     const value = settingFromEvent(payload);
     if (value !== null) {
@@ -98,8 +99,8 @@ export class ConversationSettingStore {
       this.update({ value, status: 'ready', error: null });
       return;
     }
-    // The first connection's `connected` is the page load, whose read is `start`'s.
-    if (isConnectedEvent(payload) && info?.reconnected === true && this.started) void this.load();
+    // A connection opened at once with the page needs no read beyond `start`'s.
+    if (isConnectedEvent(payload) && info?.afterGap === true && this.started) void this.load();
   }
 
   private update(change: Partial<SettingSnapshot>): void {

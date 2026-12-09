@@ -115,13 +115,19 @@ export function ClippedPlain({ text, cut, className }: { text: string; cut?: num
   );
 }
 
-/** A short text inline (a label, a state word), with the size rule should it hold many lines. */
-export function ClippedInline({ text, className }: { text: string; className?: string }) {
+/**
+ * A short text inline (a label, a state word), with the size rule should it hold many lines, and the
+ * cut's mark after it when Tower cut it (R4.3). The mark is a block: give a cut only where one may sit.
+ */
+export function ClippedInline({ text, cut, className }: { text: string; cut?: number | null; className?: string }) {
   return (
-    <ClippedLines
-      lines={textLines(text)}
-      render={shown => <span className={`cv-plain${className === undefined ? '' : ` ${className}`}`}>{shown.join('\n')}</span>}
-    />
+    <>
+      <ClippedLines
+        lines={textLines(text)}
+        render={shown => <span className={`cv-plain${className === undefined ? '' : ` ${className}`}`}>{shown.join('\n')}</span>}
+      />
+      {cut != null && cut > 0 && <CutMark bytes={cut} />}
+    </>
   );
 }
 

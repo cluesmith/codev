@@ -12,6 +12,7 @@ import {
   ConversationStreams,
   LINGER_MS,
   SILENCE_MS,
+  STEADY_MS,
   parseFrame,
   type ConversationFeed,
   type StreamDeps,
@@ -156,7 +157,7 @@ describe('opening a stream', () => {
 });
 
 describe('reconnecting (R3.7, SC1.22)', () => {
-  it('reconnects after 1 s, then 2, 4, 8 and 15 s, with after= the last cursor; a hello resets the delay', async () => {
+  it('reconnects after 1 s, then 2, 4, 8 and 15 s, with after= the last cursor; a steady stream resets the delay', async () => {
     const { feed, request } = await opened('t-1', 'right', [prompt('one')], 'c-7');
     request.end();
     await settle();
@@ -178,11 +179,32 @@ describe('reconnecting (R3.7, SC1.22)', () => {
     const resumed = requests[requests.length - 1];
     expect(resumed.url).toBe('./api/conversation/t-1/stream?after=c-7');
 
+    // Open 15 s after its hello, it was steady: its drop starts the delay afresh.
     resumed.push(hello(), session(), more([], 'c-7'));
-    await settle();
+    await pinged(resumed, STEADY_MS);
     resumed.end();
     await settle();
     expect(feed.snapshot().retryAt! - Date.now()).toBe(1000);
+  });
+
+  it('a stream that drops soon after its hello keeps doubling the delay', async () => {
+    const { feed, request } = await opened('t-1', 'right', [prompt('one')], 'c-1');
+    request.end();
+    await settle();
+    const delays: number[] = [];
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const retryAt = feed.snapshot().retryAt!;
+      delays.push(retryAt - Date.now());
+      await vi.advanceTimersByTimeAsync(retryAt - Date.now());
+      const next = requests[requests.length - 1];
+      next.push(hello(), session(), more([], 'c-1'));
+      // Open just short of steady.
+      await pinged(next, STEADY_MS - 1);
+      next.end();
+      await settle();
+    }
+    expect(delays).toEqual([1000, 2000, 4000, 8000, 15000]);
+    expect(feed.snapshot().retryAt! - Date.now()).toBe(BACKOFF_MAX_MS);
   });
 
   it('holds each entry once: entries Tower sends again after a reconnect are not drawn twice', async () => {
@@ -196,9 +218,9 @@ describe('reconnecting (R3.7, SC1.22)', () => {
     again.push(hello(), session(), more([first, second], 'c2'));
     await settle();
     expect(uuids(feed)).toEqual([first.uuid, second.uuid]);
-    // The next reconnect resumes after the newest cursor.
+    // The next reconnect (2 s: that stream dropped soon after its hello) resumes after the newest cursor.
     again.end();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(2000);
     expect(requests[2].url).toContain('after=c2');
   });
 

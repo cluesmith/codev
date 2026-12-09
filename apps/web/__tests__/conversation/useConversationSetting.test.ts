@@ -51,15 +51,15 @@ describe('reading the setting', () => {
     expect(store.snapshot()).toMatchObject({ value: 'on', status: 'ready', error: null });
   });
 
-  it('a reconnect of the event stream reads it again; the first connection does not', async () => {
+  it('the event stream connected after a gap reads it again; one opened at once with the page does not', async () => {
     const { store, deps } = storeWith(async () => 'off');
     store.start();
     await vi.waitFor(() => expect(store.snapshot().status).toBe('ready'));
-    store.onEvent({ type: 'connected', id: 'c1' }, { reconnected: false });
-    store.onEvent({ type: 'overview-changed' }, { reconnected: true });
+    store.onEvent({ type: 'connected', id: 'c1' }, { afterGap: false });
+    store.onEvent({ type: 'overview-changed' }, { afterGap: true });
     store.onEvent(undefined, undefined);
     expect(deps.read).toHaveBeenCalledTimes(1);
-    store.onEvent({ type: 'connected', id: 'c2' }, { reconnected: true });
+    store.onEvent({ type: 'connected', id: 'c2' }, { afterGap: true });
     await vi.waitFor(() => expect(deps.read).toHaveBeenCalledTimes(2));
   });
 
@@ -68,7 +68,7 @@ describe('reading the setting', () => {
     const { store, deps } = storeWith(() => answer.promise);
     store.start();
     void store.load();
-    store.onEvent({ type: 'connected' }, { reconnected: true });
+    store.onEvent({ type: 'connected' }, { afterGap: true });
     answer.resolve('on');
     await vi.waitFor(() => expect(store.snapshot().value).toBe('on'));
     expect(deps.read).toHaveBeenCalledTimes(1);
@@ -80,7 +80,7 @@ describe('the broadcast (R13.5)', () => {
     const { store } = storeWith(async () => 'off');
     store.start();
     await vi.waitFor(() => expect(store.snapshot().value).toBe('off'));
-    store.onEvent(settingEvent('on'), { reconnected: false });
+    store.onEvent(settingEvent('on'), { afterGap: false });
     expect(store.snapshot()).toMatchObject({ value: 'on', status: 'ready' });
   });
 
@@ -88,7 +88,7 @@ describe('the broadcast (R13.5)', () => {
     const answer = deferred<ConversationViewSettingValue>();
     const { store } = storeWith(() => answer.promise);
     store.start();
-    store.onEvent(settingEvent('on'), { reconnected: false });
+    store.onEvent(settingEvent('on'), { afterGap: false });
     answer.resolve('off');
     await vi.waitFor(() => expect(store.snapshot().status).toBe('ready'));
     await Promise.resolve();

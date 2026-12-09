@@ -82,6 +82,8 @@ interface Remembered {
 
 export class ConversationAgentDirectory<S extends SessionIdentity = SessionIdentity> {
   private readonly memo = new Map<string, Remembered>();
+  /** When expired entries were last dropped from the memo (at most once per `AGENT_MEMO_MS`). */
+  private sweptAt = Number.NEGATIVE_INFINITY;
   private readonly now: () => number;
   /** Terminals whose harness could not be identified, warned about once until it can be again. */
   private readonly unidentified = new Set<string>();
@@ -169,6 +171,11 @@ export class ConversationAgentDirectory<S extends SessionIdentity = SessionIdent
     this.memo.clear();
   }
 
+  /** Tests: how many terminals are remembered. */
+  rememberedCount(): number {
+    return this.memo.size;
+  }
+
   private agentNamed(entry: WorkspaceTerminals, terminalId: string): { kind: ConversationAgentKind; id: string } | null {
     for (const [name, id] of entry.architects) if (id === terminalId) return { kind: 'architect', id: name };
     for (const [builderId, id] of entry.builders) if (id === terminalId) return { kind: 'builder', id: builderId };
@@ -180,6 +187,12 @@ export class ConversationAgentDirectory<S extends SessionIdentity = SessionIdent
     const held = this.memo.get(key);
     const now = this.now();
     if (held !== undefined && held.expiresAt > now) return held;
+    // Entries are keyed by terminal, and terminals come and go: drop the expired ones (each would be
+    // asked afresh anyway), so a long-lived Tower remembers only terminals looked at lately.
+    if (now - this.sweptAt >= AGENT_MEMO_MS) {
+      for (const [remembered, entry] of this.memo) if (entry.expiresAt <= now) this.memo.delete(remembered);
+      this.sweptAt = now;
+    }
     const fresh: Remembered = {
       harness: this.deps.harnessOf(session, { kind, scope: workspacePath }),
       expiresAt: now + AGENT_MEMO_MS,

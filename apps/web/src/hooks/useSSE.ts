@@ -4,8 +4,13 @@ import { getSSEEventsUrl, getWebKey } from '../lib/api.js';
 
 /** What a listener learns about the frame beside its payload. */
 export interface SSEFrameInfo {
-  /** The frame came on a connection that followed an earlier one on this page: a reconnect. */
-  reconnected: boolean;
+  /**
+   * The frame came on a connection that followed a time without the stream, in which a frame may have
+   * been missed: the page was hidden (whether or not its first connection had been answered), was
+   * hidden when it first tried to connect, or its stream ended or failed. False on the page's first
+   * connection when it opened at once.
+   */
+  afterGap: boolean;
 }
 
 /**
@@ -35,8 +40,12 @@ type Listener = (payload?: unknown, info?: SSEFrameInfo) => void;
 // has one independent connection.
 const listeners = new Set<Listener>();
 let controller: AbortController | null = null;
-/** How many connections this page has had answered: more than one means a reconnect. */
-let connectionsMade = 0;
+/**
+ * The page has been without the stream since its last answered connection, or since it first tried to
+ * open one (see `SSEFrameInfo.afterGap`). An unmount's close is not a gap: React's StrictMode closes
+ * and reopens at mount, and the page's listeners are its hooks, gone with it.
+ */
+let gap = false;
 let visibilityListenerInstalled = false;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -60,7 +69,10 @@ function framePayload(frame: string): unknown {
 
 function connect(): void {
   if (controller || typeof fetch === 'undefined') return;
-  if (typeof document !== 'undefined' && document.hidden) return;
+  if (typeof document !== 'undefined' && document.hidden) {
+    gap = true;
+    return;
+  }
   const ctrl = new AbortController();
   controller = ctrl;
   streamEvents(ctrl);
@@ -77,14 +89,15 @@ async function streamEvents(ctrl: AbortController): Promise<void> {
       // Non-200 (e.g. 401 without a key, or 503 at capacity) does not stream —
       // schedule a manual retry with jitter.
       if (controller === ctrl) {
+        gap = true;
         disconnect();
         scheduleReconnect();
       }
       return;
     }
 
-    connectionsMade += 1;
-    const info: SSEFrameInfo = { reconnected: connectionsMade > 1 };
+    const info: SSEFrameInfo = { afterGap: gap };
+    gap = false;
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
@@ -106,6 +119,7 @@ async function streamEvents(ctrl: AbortController): Promise<void> {
 
   // The stream ended or errored; if this is still the live connection, retry.
   if (controller === ctrl) {
+    gap = true;
     disconnect();
     scheduleReconnect();
   }
@@ -133,6 +147,7 @@ function disconnect(): void {
 
 function handleVisibilityChange(): void {
   if (document.hidden) {
+    gap = true;
     disconnect();
   } else if (listeners.size > 0) {
     connect();
@@ -150,7 +165,7 @@ function installVisibilityListener(): void {
 /**
  * Subscribe to SSE events from Tower. The callback fires on every SSE message
  * (including the initial "connected" event sent after reconnection), with the
- * message's parsed payload and whether its connection is a reconnect. Multiple
+ * message's parsed payload and whether its connection followed a gap. Multiple
  * hooks share one streamed connection. Automatically disconnects when the tab
  * is hidden and reconnects on focus.
  */

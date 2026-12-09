@@ -151,7 +151,7 @@ function FeedView({ feed, snapshot, shown, mode, onSwitch, turnOff }: FeedViewPr
           </div>
         </div>
       )}
-      <div className="cv-body">
+      <div className="cv-view-body">
         <ScrollKeeper ref={keeper} entriesRevision={snapshot.entriesRevision} shown={shown} onNewBelow={setNewBelow}>
           <Earlier feed={feed} snapshot={snapshot} />
           <ConversationList

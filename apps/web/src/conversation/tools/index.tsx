@@ -59,13 +59,19 @@ const BY_NAME: Readonly<Record<string, ToolView>> = {
   // `SearchTool` draws a glob for Grep only.
   Grep: view(SearchTool, ['pattern'], ['path'], ['glob']),
   Glob: view(SearchTool, ['pattern'], ['path']),
-  TodoWrite: view(TodoTool, ['todos', EACH, 'content']),
+  TodoWrite: view(TodoTool, ['todos', EACH, 'content'], ['todos', EACH, 'status']),
   WebFetch: WEB,
   WebSearch: WEB,
 };
 
 const SUBAGENT = view(SubagentTool, ['prompt'], ['description'], ['subagent_type']);
-const QUESTION = view(QuestionTool, ['questions', EACH, 'question'], ['questions', EACH, 'options', EACH, 'description']);
+const QUESTION = view(
+  QuestionTool,
+  ['questions', EACH, 'header'],
+  ['questions', EACH, 'question'],
+  ['questions', EACH, 'options', EACH, 'label'],
+  ['questions', EACH, 'options', EACH, 'description'],
+);
 const PLAN = view(PlanTool, ['plan']);
 /** The generic renderer lists every cut of the input it shows whole. */
 const GENERIC: ToolView = { Renderer: GenericTool, marked: () => 'all' };

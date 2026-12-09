@@ -12,7 +12,8 @@
  * - a feed shown in a pane opens its stream; another feed taking the pane closes the previous one at once;
  * - a feed no longer in view, or every feed while the document is hidden, keeps its stream 30 s and
  *   then closes it;
- * - a stream that drops reconnects after 1 s, doubling to 15 s, with `after=` the last cursor;
+ * - a stream that drops reconnects after 1 s, doubling to 15 s, with `after=` the last cursor; the delay
+ *   starts afresh once a stream has stayed open `STEADY_MS` after its `hello`;
  * - `hello { supported: false }` and `misfit` stop the stream: the tab hands the person its terminal.
  *
  * Streams are read with `fetch`, the key in a header, from URLs relative to the page (R12.1, R12.2).
@@ -36,6 +37,11 @@ export const LINGER_MS = 30_000;
 /** The first reconnect's delay; each next one doubles, up to `BACKOFF_MAX_MS` (R3.7). */
 export const BACKOFF_FIRST_MS = 1_000;
 export const BACKOFF_MAX_MS = 15_000;
+/**
+ * A stream open this long after its `hello` was steady: its drop starts the delay afresh. One that drops
+ * sooner keeps doubling it, so a Tower that says `hello` and drops at once is not asked every second.
+ */
+export const STEADY_MS = BACKOFF_MAX_MS;
 /** Tower pings every 15 s: a stream silent for three pings is taken as dropped. */
 export const SILENCE_MS = 45_000;
 
@@ -423,6 +429,8 @@ interface Link {
   linger: ReturnType<typeof setTimeout> | null;
   /** The next reconnect's delay. */
   backoff: number;
+  /** When the open stream said `hello`; null before it has. */
+  helloAt: number | null;
 }
 
 export class ConversationStreams {
@@ -523,7 +531,7 @@ export class ConversationStreams {
   private linkOf(feed: ConversationFeed): Link {
     let link = this.links.get(feed);
     if (link === undefined) {
-      link = { connection: null, retry: null, linger: null, backoff: BACKOFF_FIRST_MS };
+      link = { connection: null, retry: null, linger: null, backoff: BACKOFF_FIRST_MS, helloAt: null };
       this.links.set(feed, link);
     }
     return link;
@@ -542,10 +550,11 @@ export class ConversationStreams {
       this.deps,
       outcome => this.ended(feed, connection, outcome),
       () => {
-        link.backoff = BACKOFF_FIRST_MS;
+        if (link.connection === connection) link.helloAt = this.deps.now();
       },
     );
     link.connection = connection;
+    link.helloAt = null;
     connection.open();
   }
 
@@ -558,6 +567,9 @@ export class ConversationStreams {
       this.discard(feed);
       return;
     }
+    // A steady stream's drop starts the delay afresh; one that dropped soon after `hello` does not.
+    if (link.helloAt !== null && this.deps.now() - link.helloAt >= STEADY_MS) link.backoff = BACKOFF_FIRST_MS;
+    link.helloAt = null;
     const delay = link.backoff;
     link.backoff = Math.min(delay * 2, BACKOFF_MAX_MS);
     feed.setStatus('reconnecting', this.deps.now() + delay);
