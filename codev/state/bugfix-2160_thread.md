@@ -59,3 +59,12 @@ job, through one local composite action, plus a node-pty load check after instal
 - Architect routed the check to the previous Node 26.3.1 (what every suite passed on that
   morning, same module format) first on PATH, alone: build and tests passed; porch advanced to
   the PR phase. The Node 26.15.0 assertion went to the architect with its exact text.
+
+## PR (2026-12-09)
+
+- PR #2162. CMAP: codex APPROVE (no issues); claude APPROVE, notes: windows.yml keeps
+  setup-node's image-blind key (out of scope by the architect; exposed at a windows-latest
+  rollover), three store keys per lockfile now, and the "verbatim" wording for canonicalFilePath
+  (fixed in 4f85bf1).
+- PR checks green on 4f85bf1: separate stores per image (`ubuntu24`, `ubuntu26`, `macos26`), each
+  hit, and `node-pty loads` in unit, integration, cli and both e2e CLI jobs.
