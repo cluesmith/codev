@@ -16,9 +16,12 @@ export const WORKSPACE_VIEWS_ENTRIES = ['index.js', 'host.js'];
 /** The folder's stylesheets, as a consumer imports them. */
 export const WORKSPACE_VIEWS_STYLES = ['styles.css', 'default-theme.css'];
 
-/** The only packages the folder's code and declarations import: React stays the host's own copy. */
+/** React and React DOM, and their subpaths: the host's own copy, never bundled. */
+export const REACT_IMPORT = /^react(-dom)?(\/|$)/;
+
+/** The only modules the folder's code and declarations import: its own files, and React. */
 export function isAllowedImport(specifier) {
-  return specifier.startsWith('./') || /^react(-dom)?(\/|$)/.test(specifier);
+  return specifier.startsWith('./') || REACT_IMPORT.test(specifier);
 }
 
 /**

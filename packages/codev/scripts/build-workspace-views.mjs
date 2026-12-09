@@ -21,6 +21,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync, copyFileSync } from
 import { join, resolve } from 'node:path';
 import { build } from 'tsdown';
 import {
+  REACT_IMPORT,
   WORKSPACE_VIEWS_DIR,
   composedStylesCss,
   defaultThemeCss,
@@ -34,7 +35,7 @@ const viewsRoot = join(repoRoot, 'packages', 'workspace-views');
 const canvasRoot = join(repoRoot, 'packages', 'artifact-canvas');
 const outDir = join(packageRoot, WORKSPACE_VIEWS_DIR);
 
-const isReact = (id) => /^react(-dom)?(\/|$)/.test(id);
+const bundled = (id) => !REACT_IMPORT.test(id);
 
 await build({
   cwd: viewsRoot,
@@ -53,11 +54,11 @@ await build({
   // lists, and a type named elsewhere fails this build as a missing export.
   dts: { compilerOptions: { paths: { '@cluesmith/codev-types': [join(repoRoot, 'packages', 'types', 'src', 'api.ts')] } } },
   deps: {
-    neverBundle: [/^react(-dom)?(\/|$)/],
-    alwaysBundle: (id) => !isReact(id),
+    neverBundle: [REACT_IMPORT],
+    alwaysBundle: bundled,
     onlyImport: ['react', 'react-dom'],
     onlyBundle: false,
-    dts: { alwaysBundle: (id) => !isReact(id), neverBundle: [/^react(-dom)?(\/|$)/] },
+    dts: { alwaysBundle: bundled, neverBundle: [REACT_IMPORT] },
   },
   logLevel: 'warn',
 });
