@@ -3,9 +3,10 @@
  * conversation view relies on. A version not listed is still shown (R11.5: any version that passes
  * the runtime fit check works), and the view's menu says it has not been checked yet.
  *
- * Empty until the check is first run (phase 9 adds the check and records its passing versions here).
+ * `pnpm claude-contract-check` (packages/codev/scripts/claude-contract-check.mts) adds a version here when
+ * every item passes; the release protocol runs it before each Codev release (R11.4).
  */
-export const CLAUDE_CONTRACT_PASSED_VERSIONS: readonly string[] = [];
+export const CLAUDE_CONTRACT_PASSED_VERSIONS: readonly string[] = ['2.1.341'];
 
 /** Whether the release contract check has passed for `version` (`hello.verified`). */
 export function isClaudeVersionVerified(

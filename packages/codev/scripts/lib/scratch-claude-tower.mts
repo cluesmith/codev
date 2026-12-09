@@ -40,6 +40,10 @@ export interface ScratchClaudeTowerOptions {
   thinking?: boolean;
   /** More environment for Tower (test switches). */
   towerEnv?: Record<string, string>;
+  /** More of the scratch workspace's own `.claude/settings.json` (hooks, permissions), merged over the defaults. */
+  projectSettings?: Record<string, unknown>;
+  /** More files for the scratch workspace, by path inside it; committed with the rest. */
+  files?: Record<string, string | Buffer>;
   log?: (message: string) => void;
 }
 
@@ -127,7 +131,12 @@ async function portAnswers(port: number): Promise<boolean> {
   }
 }
 
-function writeNeutralWorkspace(ws: string, wrapper: string, thinking: boolean): void {
+interface WorkspaceExtras {
+  projectSettings?: Record<string, unknown>;
+  files?: Record<string, string | Buffer>;
+}
+
+function writeNeutralWorkspace(ws: string, wrapper: string, thinking: boolean, extras: WorkspaceExtras = {}): void {
   mkdirSync(join(ws, '.codev'), { recursive: true });
   mkdirSync(join(ws, 'src'), { recursive: true });
   mkdirSync(join(ws, '.claude'), { recursive: true });
@@ -136,13 +145,20 @@ function writeNeutralWorkspace(ws: string, wrapper: string, thinking: boolean): 
   }, null, 2)}\n`);
   writeFileSync(join(ws, 'README.md'), '# Sample project\n\nA small fixture project. It holds one source file, src/fixture.ts.\n');
   writeFileSync(join(ws, 'src', 'fixture.ts'), 'export const fixture = 1;\nexport function double(n: number): number {\n  return n * 2;\n}\n');
-  writeFileSync(join(ws, '.claude', 'settings.json'), `${JSON.stringify({ alwaysThinkingEnabled: thinking }, null, 2)}\n`);
+  writeFileSync(join(ws, '.claude', 'settings.json'), `${JSON.stringify({ alwaysThinkingEnabled: thinking, ...extras.projectSettings }, null, 2)}\n`);
   writeFileSync(join(ws, '.gitignore'), '.claude/\n');
+  const extraFiles = Object.keys(extras.files ?? {});
+  for (const name of extraFiles) {
+    const path = join(ws, name);
+    if (!path.startsWith(`${ws}/`)) throw new Error(`a workspace file must be inside the workspace: ${name}`);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, extras.files![name]);
+  }
   const git = (...args: string[]) => execFileSync('git', args, { cwd: ws, stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
   git('config', 'user.name', 'Sample Author');
   git('config', 'user.email', 'sample-author');
-  git('add', 'README.md', 'src', '.codev', '.gitignore');
+  git('add', 'README.md', 'src', '.codev', '.gitignore', ...extraFiles);
   git('commit', '-qm', 'Sample project');
 }
 
@@ -177,7 +193,7 @@ export async function startScratchClaudeTower(options: ScratchClaudeTowerOptions
   ].join('\n'), { mode: 0o755 });
 
   const workspace = join(runDir, 'sample-project');
-  writeNeutralWorkspace(workspace, wrapper, options.thinking ?? true);
+  writeNeutralWorkspace(workspace, wrapper, options.thinking ?? true, { projectSettings: options.projectSettings, files: options.files });
 
   const logFd = openSync(join(runDir, 'tower.log'), 'a');
   const tower: ChildProcess = spawn('node', [towerJs, String(port)], {

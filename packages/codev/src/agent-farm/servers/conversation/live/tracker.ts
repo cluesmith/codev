@@ -157,6 +157,8 @@ interface Turn {
   /** The report's own time: this turn's entries are written at or after it. */
   reportedAt: number;
   ended: boolean;
+  /** Its start was reported (`turnStarted`), not inferred from the stored activity (`openUnseenTurn`). */
+  reported: boolean;
   /** Tower's clock when a recorded reply last took a card's place, and that entry's record time. */
   swappedAt: number | null;
   swappedEntryAt: number | null;
@@ -351,13 +353,20 @@ class AgentTracker {
     this.forgetIfIdle();
   }
 
-  /** The reporter reported a turn's start: a new turn, and its mark. */
+  /**
+   * The reporter reported a prompt's submission: a new turn and its mark, unless a reported turn is
+   * under way (a turn inferred from the stored activity gives way to it, as before).
+   * Claude Code reports it for a line typed while it works too (queued, even one pulled back with Up,
+   * found by the contract check on 2.1.341) and for a notification taken into the running turn: that
+   * turn goes on, and its mark and cards with it, so its replies still take their cards' places.
+   */
   turnStarted(terminalId: string): void {
     if (this.disposed) return;
     this.terminalId = terminalId;
+    if (this.turn !== null && this.turn.reported && !this.turn.ended) return;
     const reportedAt = this.deps.store.get(this.workspacePath, this.agentId)?.reportedAt ?? this.now();
     this.closeTurn(reportedAt);
-    this.turn = { startedAt: this.now(), reportedAt, ended: false, swappedAt: null, swappedEntryAt: null, recorded: [] };
+    this.turn = { startedAt: this.now(), reportedAt, ended: false, reported: true, swappedAt: null, swappedEntryAt: null, recorded: [] };
     this.pruneSeen(reportedAt);
     this.markTries = this.extracting() ? MARK_TRIES : 0;
     this.schedule();
@@ -430,6 +439,7 @@ class AgentTracker {
       startedAt: Math.min(this.now(), stored.activitySince),
       reportedAt: stored.activitySince,
       ended: false,
+      reported: false,
       swappedAt: replied === null ? null : this.now(),
       swappedEntryAt: replied,
       recorded: [],

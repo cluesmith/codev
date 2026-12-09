@@ -210,6 +210,30 @@ describe('the swap', () => {
     expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
   });
 
+  it('a prompt reported while the turn is under way (a line queued mid-reply) keeps the turn: the card still takes its reply', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    expect(lives(p).at(-1)?.mode).toBe('text');
+    // Claude Code 2.1.341 reports UserPromptSubmit for a line typed while it replies.
+    report(store, 'turn-started');
+    await wait(600);
+    expect(p.events.some(item => item.event.type === 'live-end')).toBe(false);
+    expect(new Set(lives(p).map(event => event.id))).toEqual(new Set(['card-1']));
+    attachment.recorded([assistantText('The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.')], false);
+    expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+    // Once the turn has ended, the next prompt starts a new turn.
+    report(store, 'turn-ended');
+    await wait(10);
+    draw(screen, turnScreen(['✻ Pondering… (1s · ↓ 20 tokens · thinking)'], 'and now the shore'));
+    report(store, 'turn-started');
+    await wait(600);
+    expect(lives(p).at(-1)?.id).toBe('card-2');
+  });
+
   it('every stream is sent the end only once it has sent the entry that replaces the card', async () => {
     start();
     const a = page();

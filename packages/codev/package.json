@@ -33,6 +33,7 @@
     "copy-skeleton": "rm -rf skeleton && cp -r ../../codev-skeleton skeleton",
     "generate-skill-hashes": "tsx scripts/generate-shipped-skill-hashes.mts",
     "claude-live-captures": "tsx scripts/claude-live-captures.mts",
+    "claude-contract-check": "tsx scripts/claude-contract-check.mts",
     "dev": "tsx src/cli.ts",
     "start": "node dist/cli.js",
     "test": "vitest",
