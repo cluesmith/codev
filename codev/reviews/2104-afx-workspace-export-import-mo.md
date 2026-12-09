@@ -292,11 +292,16 @@ and `2104-plan-iter1-rebuttals.md`.
 
 ## Flaky Tests
 
-- `src/agent-farm/__tests__/peer-pipeline.test.ts` › "a backlog of held mail › drains in order
-  against R's own limit with C's raised, none refused". Windows only: `expected [] to have a length
-  of 30 but got +0` at line 321, after `t.advance(5 * SECOND)`. It failed on this branch's
-  Windows run 48195902646, and earlier on another branch's (air-2113, run 47988796014), so it was
-  flaky before this branch and is unrelated to it. Left running, not skipped.
+- `src/agent-farm/__tests__/peer-pipeline.test.ts` › "a backlog of held mail", Windows only, one
+  test or the other per run:
+  - "drains in order against R's own limit with C's raised, none refused": `expected [] to have a
+    length of 30 but got +0` at line 321, after `t.advance(5 * SECOND)`. Failed on this branch's
+    run 48195902646, and earlier on another branch's (air-2113, run 47988796014).
+  - "drains in order against C's per-pair limit, none refused; this Tower's own cap holds it at
+    50": failed on this branch's run 48197242978.
+
+  It was flaky before this branch and is unrelated to it (no Spec 2104 code in the peer pipeline).
+  Left running, not skipped.
 - Not flaky, environment: `apps/web` `Terminal.*` tests fail on this machine's Node 25
   (`localStorage` undefined without `--localstorage-file`). They are not in porch's checks.
 
