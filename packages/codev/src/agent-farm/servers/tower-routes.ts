@@ -171,6 +171,7 @@ import {
   killTerminalWithShellper,
   instancesReady,
   isWorkspaceRunning,
+  holdsTerminals,
   stopInstance,
   addArchitect,
   removeArchitect,
@@ -224,6 +225,7 @@ import {
   saveFileTab,
   deleteFileTab,
   getRehydratedTerminalsEntry,
+  getRehydratedWorkspace,
   isStartupReconcileSettled,
   whenStartupReconcileSettled,
   getTerminalSessionById,
@@ -4246,7 +4248,9 @@ async function handleWorkspaceState(
   // Rehydrate wsTerminals (SQLite sync + shellper reconnect) before reading.
   // Shared with /api/overview so both endpoints always see a freshly-reconciled
   // entry — see getRehydratedTerminalsEntry doc.
-  const entry = await getRehydratedTerminalsEntry(workspacePath);
+  const { entry, terminals } = await getRehydratedWorkspace(workspacePath);
+  // Issue #2156: nothing of a stopped workspace is read, its config and files included.
+  const running = holdsTerminals(terminals);
   const manager = getTerminalManager();
   // Spec 761: type as DashboardState directly to prevent inline-literal drift.
   // ArchitectState.name (Spec 761) carries the architect's stable identity.
@@ -4261,8 +4265,8 @@ async function handleWorkspaceState(
     // A human-facing title (Spec 443): the display name the owner chose, not the
     // cloud's routing slug, which tower_name holds since #1871.
     hostname: (() => { try { const c = readCloudConfig(); return c ? (c.display_name ?? c.tower_name) : undefined; } catch { return undefined; } })(),
-    teamEnabled: await hasTeam(path.join(workspacePath, 'codev', 'team')),
-    decisionsEnabled: await decisionsFilePresent(workspacePath, ctx.log),
+    teamEnabled: running && await hasTeam(path.join(workspacePath, 'codev', 'team')),
+    decisionsEnabled: running && await decisionsFilePresent(workspacePath, ctx.log),
     // Spec 2104 (C1): the dashboard header labels a copy until it is cut over.
     copyOf: workspaceCopyOf(workspacePath),
   };

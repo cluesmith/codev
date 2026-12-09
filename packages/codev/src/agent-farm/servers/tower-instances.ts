@@ -317,7 +317,7 @@ function collectWorkspacePaths(withEmptySlots: boolean): string[] {
 // ============================================================================
 
 /** A workspace is running when Tower holds any terminal for it (Phase 4: no port check needed). */
-function holdsTerminals(terminals: readonly TerminalEntry[]): boolean {
+export function holdsTerminals(terminals: readonly TerminalEntry[]): boolean {
   return terminals.length > 0;
 }
 

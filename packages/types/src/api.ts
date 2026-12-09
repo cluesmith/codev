@@ -112,11 +112,13 @@ export interface DashboardState {
   workspaceName?: string;
   version?: string;
   hostname?: string;
+  /** Issue #2156: always false for a workspace that is not running; its files are not read. */
   teamEnabled?: boolean;
   /**
    * Spec 1819: true when the workspace's decisions file (config
    * `dashboard.decisionsFile`, default `codev/state/pending-decisions.md`)
    * exists inside the workspace. Controls the Decisions tab's visibility.
+   * Issue #2156: always false for a workspace that is not running; its config is not loaded.
    */
   decisionsEnabled?: boolean;
   /**

@@ -338,16 +338,26 @@ export function getWorkspaceTerminalsEntry(workspacePath: string): WorkspaceTerm
  * future endpoint consistent without each having to remember to opt in.
  */
 export async function getRehydratedTerminalsEntry(workspacePath: string): Promise<WorkspaceTerminals> {
+  return (await getRehydratedWorkspace(workspacePath)).entry;
+}
+
+/**
+ * {@link getRehydratedTerminalsEntry}, with the terminals the rehydrating read found: the list
+ * `getInstances` decides `running` from (Issue #2156: /api/state reads nothing of a stopped
+ * workspace's config, and asks this rather than reading the terminals a second time).
+ */
+export async function getRehydratedWorkspace(workspacePath: string): Promise<{ entry: WorkspaceTerminals; terminals: TerminalEntry[] }> {
   // #997: wait for the startup reconcile to finish re-registering persistent
   // sessions before reading the map, so /api/state and /api/overview return a
   // complete role→terminalId mapping on the first post-restart read.
   await whenStartupReconcileSettled();
   const proxyUrl = `/workspace/${encodeWorkspacePath(workspacePath)}/`;
-  await getTerminalsForWorkspace(workspacePath, proxyUrl);
+  const { terminals } = await getTerminalsForWorkspace(workspacePath, proxyUrl);
   // Spec 2041: a read, so no get-or-create. A path with no slot (nothing running, and never
   // written to) is answered from an entry that is not kept: its file tabs, and no terminals.
-  return workspaceTerminals.get(workspaceKey(workspacePath))
+  const entry = workspaceTerminals.get(workspaceKey(workspacePath))
     ?? { architects: new Map(), builders: new Map(), shells: new Map(), fileTabs: loadFileTabsForWorkspace(workspaceKey(workspacePath)) };
+  return { entry, terminals };
 }
 
 /**
