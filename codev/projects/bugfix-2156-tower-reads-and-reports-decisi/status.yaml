@@ -1,0 +1,14 @@
+id: bugfix-2156
+title: tower-reads-and-reports-decisi
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-09T18:39:44.155Z'
+updated_at: '2026-12-09T18:39:44.160Z'
