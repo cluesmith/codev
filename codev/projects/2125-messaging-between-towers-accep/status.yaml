@@ -71,7 +71,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2125/codev/projects/2125-messaging-between-towers-accep/2125-consent-iter1-claude.txt
 started_at: '2026-12-08T19:04:47.480Z'
-updated_at: '2026-12-09T19:41:54.407Z'
+updated_at: '2026-12-09T19:41:58.831Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-08T19:44:35.329Z'
@@ -87,3 +87,4 @@ context_refreshes:
     acknowledged_at: '2026-12-09T18:01:08.030Z'
   - boundary: plan-phase:reads_receiver
     at: '2026-12-09T19:41:54.407Z'
+    acknowledged_at: '2026-12-09T19:41:58.831Z'
