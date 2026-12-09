@@ -386,3 +386,7 @@
   before a machine workspace is split across pages; without it, the asker drops the mark as
   unknown and the join replaces the workspace where it should append. (b) Remove `readRefusal`'s
   `too-large` wording, or keep it on purpose, when the receiver's refusal goes.
+- Phase 6 review, iteration 2: codex APPROVE, claude APPROVE, no issues. Claude's notes, no change:
+  a read refused with a message-only reason (`dismissed`, `mismatch`, `expired`) fits the contract
+  and prints the general "Refused by X: <reason>." words, as discovery does today; `remote.pages`
+  is 1 until phase 7 counts pages.
