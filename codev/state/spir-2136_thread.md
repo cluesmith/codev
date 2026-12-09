@@ -145,3 +145,8 @@
   closed by default (R5.14's slash-output row); fixtures invented only (real output can carry
   account names and usage figures); the contract check asserts the entry's shape; listed in the PR
   beside the queued-line one, in the same R4.1/R4.2 amendment.
+- Phase 1 review rounds: codex asked twice for an exact item count (first the merging of one
+  message's blocks, then queued lines); both done, the second with a forward/backward property
+  test. Claude approved both rounds; its notes applied (system `content` type, the cache comment,
+  405 at the root). Lesson for later phases: after a REQUEST_CHANGES, run `porch next` BEFORE
+  `porch done`, or porch asks for the full checks twice (about 8 minutes of load each).
