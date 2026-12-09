@@ -193,7 +193,7 @@ function targetOfAddress(
   if (address.kind === 'machine-manager') {
     return refuse(
       'NOT_GRANTABLE',
-      `'${shown(text)}' is this Tower's Machine Manager, which mail from another Tower does not reach yet. ${GRANTABLE}.`,
+      `'${shown(text)}' is this Tower's Machine Manager, which messages from another Tower do not reach yet. ${GRANTABLE}.`,
     );
   }
   if (address.workspace === undefined) {

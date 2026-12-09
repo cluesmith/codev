@@ -821,7 +821,7 @@ export function formatReport(report: RemovalReport, options: { force?: boolean }
   }
   lines.push(...formatImportedConversations(report.importedConversations));
   if (report.workspacePath !== null) {
-    lines.push("Then Tower's records of it: its registry entry (it is no longer listed), architect and builder records, file tabs, cron state and peer grants; mail still held for its agents is dismissed.");
+    lines.push("Then Tower's records of it: its registry entry (it is no longer listed), architect and builder records, file tabs, cron state and peer grants; messages still held for its agents are dismissed.");
     const unsent = formatUnsent(report.unsent);
     if (unsent !== null) lines.push(unsent);
   }
@@ -859,7 +859,7 @@ function formatUnsent(unsent: UnsentMail | null): string | null {
   if (unsent.peerMessages > 0) parts.push(`${plural(unsent.peerMessages, 'message')} waiting for another Tower`);
   if (unsent.delayedSends > 0) parts.push(`${plural(unsent.delayedSends, 'delayed send')} not yet due`);
   if (parts.length === 0) return null;
-  return `Mail its agents sent that has not left yet is cancelled (dismissed, kept as history, never sent): ${parts.join(' and ')}.`;
+  return `Messages its agents sent that have not left yet are cancelled (dismissed, kept as history, never sent): ${parts.join(' and ')}.`;
 }
 
 /** How many links inside the tree the report lists by name; every link leading out is listed. */
@@ -1002,12 +1002,12 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
   logger.info(
     `Tower's records removed: registry ${p.registry}, architects ${p.architects}, builders ${p.builders}, terminal sessions ${p.terminalSessions}, `
     + `file tabs ${p.fileTabs}, cron tasks ${p.cronTasks}, peer grants ${p.peerGrants}`
-    + `${p.importRecords ? `, import record ${p.importRecords}` : ''}; held mail dismissed ${p.heldMailDismissed}.`,
+    + `${p.importRecords ? `, import record ${p.importRecords}` : ''}; held messages dismissed ${p.heldMailDismissed}.`,
   );
   if (p.cancelled !== undefined) {
     const c = p.cancelled;
     if (c.peerMessages > 0 || c.delayedSends > 0) {
-      logger.info(`Unsent mail cancelled: ${plural(c.peerMessages, 'message')} for another Tower, ${plural(c.delayedSends, 'delayed send')}.`);
+      logger.info(`Unsent messages cancelled: ${plural(c.peerMessages, 'message')} for another Tower, ${plural(c.delayedSends, 'delayed send')}.`);
     }
     for (const id of c.peerMessagesInFlight) {
       logger.warn(

@@ -516,7 +516,7 @@ describe('a message refused after its sender was told it is held here', () => {
     f.outbox.start();
     await f.settle();
     expect(f.row(row.messageId).state).toBe('held');
-    expect(f.logs.some((l) => l.startsWith('ERROR') && l.includes('stays held'))).toBe(true);
+    expect(f.logs.some((l) => l.startsWith('ERROR') && l.includes('messages stay held'))).toBe(true);
 
     f.endedLater = store;
     await f.advance(2 * 60 * SECOND);
@@ -992,7 +992,7 @@ describe('held mail leaves only while this Tower would accept the send now', () 
     await expect(failing).rejects.toThrow(/server_url is not a URL/);
     expect(f.row(next.messageId).state).toBe('held');
     expect(f.row(row.messageId).state).toBe('accepted');
-    expect(f.logs.some((l) => l.startsWith('ERROR') && l.includes('stays held'))).toBe(true);
+    expect(f.logs.some((l) => l.startsWith('ERROR') && l.includes('messages stay held'))).toBe(true);
   });
 });
 

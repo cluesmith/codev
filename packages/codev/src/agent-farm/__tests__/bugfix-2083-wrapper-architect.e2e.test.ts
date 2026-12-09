@@ -160,7 +160,7 @@ describe('Issue #2083: mail to an architect behind a wrapper script (scratch Tow
     const { ws, wrapper } = wrapperWorkspace();
     const { mailNotices } = await activate(ws);
     expect(mailNotices).toEqual([
-      `Mail to architect 'main' will be held (no-profile): Tower cannot identify the agent that "${wrapper}" starts. ` +
+      `Messages to architect 'main' will be held (no-profile): Tower cannot identify the agent that "${wrapper}" starts. ` +
       'Set shell.architectHarness in .codev/config.json to the harness it starts (claude or codex).',
     ]);
 

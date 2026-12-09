@@ -422,7 +422,7 @@ describe('Spec 1967 phase 9: afx send across Towers, end to end', () => {
     expect(sent.exitCode, JSON.stringify(sent)).toBeNull();
     expect(sent.result).toBe('held');
     const line = sent.stdout.at(-1)!;
-    expect(line).toMatch(new RegExp(`^\\[info\\] Message held on this Tower \\(tower-offline\\) — mailbox id ${UUID.source}\\. It is sent when devvm returns\\.$`));
+    expect(line).toMatch(new RegExp(`^\\[info\\] Message held on this Tower \\(tower-offline\\) — message id ${UUID.source}\\. It is sent when devvm returns\\.$`));
     const id = UUID.exec(line)![0];
 
     // Retried while offline, and still held; nothing in the sender's mailbox, so the local
@@ -730,7 +730,7 @@ describe('Spec 1967 phase 9: afx send across Towers, end to end', () => {
     const run = await runCli(a, aMain(), () => send({ builder: 'afx://devvm/live:architect', message: 'Sent before it runs' }));
     expect(run.exitCode, JSON.stringify(run)).toBeNull();
     expect(run.stdout.slice(-2)).toEqual([
-      expect.stringMatching(/^\[info\] Message held on devvm for afx:\/\/devvm\/live:architect \(no-live-pty\) — mailbox id \S+\. The recipient has no live terminal there; devvm delivers it when that agent is running again\.$/),
+      expect.stringMatching(/^\[info\] Message held on devvm for afx:\/\/devvm\/live:architect \(no-live-pty\) — message id \S+\. The recipient has no live terminal there; devvm delivers it when that agent is running again\.$/),
       "[info] devvm says: The workspace live is not running here. The message is delivered once it starts and the recipient's prompt is clear.",
     ]);
 

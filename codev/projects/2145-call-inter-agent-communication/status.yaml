@@ -1,0 +1,23 @@
+id: '2145'
+title: call-inter-agent-communication
+protocol: air
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-09T04:32:59.326Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-09T15:55:47.084Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-09T03:34:23.404Z'
+updated_at: '2026-12-09T15:55:53.912Z'
+pr_history:
+  - phase: pr
+    pr_number: 2148
+    branch: builder/air-2145
+    created_at: '2026-12-09T04:32:48.753Z'
+pr_ready_for_human: false

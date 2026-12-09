@@ -19,7 +19,7 @@ describe('formatLivenessWarning (#2015)', () => {
     expect(w.log).toContain('recognized app, but its composer was not found on screen');
     expect(w.log).toContain('drifted');
     expect(`${w.log} ${w.title} ${w.body}`).not.toMatch(/no-profile|unrecognized/);
-    expect(w.title).toBe('Mailbox: delivery blocked (composer not found)');
+    expect(w.title).toBe('Message delivery blocked (composer not found)');
   });
 
   it('a composer with no lower bound says so', () => {
@@ -33,6 +33,6 @@ describe('formatLivenessWarning (#2015)', () => {
     const w = formatLivenessWarning({ ...base, reason: 'no-profile' });
     expect(w.log).toContain('held no-profile for 10 consecutive checks');
     expect(w.log).toContain('unrecognized app');
-    expect(w.title).toBe('Mailbox: delivery blocked (unrecognized app)');
+    expect(w.title).toBe('Message delivery blocked (unrecognized app)');
   });
 });
