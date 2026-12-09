@@ -767,3 +767,34 @@ headings of this day were estimated the same way and may run ahead too.)
 - Found while building the size check: a terminal shown and hidden again within 150 ms is never fitted (its
   fit is debounced 150 ms after its container's size changes). The bare Terminal behaves the same: existing
   behaviour, not this change. The scenario waits per tab.
+
+## 2026-12-09 ~14:10 UTC — Phase 7, iteration 1: reviews and fixes; the dashboard suites green
+
+- **Reviews:** Codex REQUEST_CHANGES (2 points), Claude APPROVE (7 minor points). Fixed both of
+  Codex's points and five of Claude's, each with a test seen failing against the old code. Responses
+  are in `2136-page_stream_and_switch-iter1-rebuttals.md`.
+  - Codex 1, **e81cb81a9**: a cut question header, option label or todo state was listed at the
+    bottom of the call, not beside its value (R4.3). Now marked beside each.
+  - Codex 2: the setting could stay stale after the page was hidden before its first event-stream
+    connection was answered, or after it loaded hidden. `useSSE` now reports `afterGap`, not
+    `reconnected`, and the setting is read again after any gap.
+  - Claude: `.cv-view-body` rename; the backoff resets only after a steady stream (15 s past `hello`);
+    Hide messages and the fold position are shared by every view on the page (R5.3 and R5.13 say per
+    device); Spec 2136's root tests are in `check-types`; Tower's agent memo drops expired entries.
+  - Not changed, for the PR: R2.4's control is under the cover in Conversation mode, and the view's
+    header carries the same switch and Turn off. The covered terminal's blur stays (the plan asks for
+    it); its cost on phones goes to phase 8's phone pass.
+- Both reviewers on **e81cb81a9** (phase 6's round-3 fixes):
+  - Claude: each of the five findings fixed for every instance, nothing open.
+  - Codex: the fixes present, but the three cut-mark placements above were missed.
+- **Condition (2), the dashboard suites:** `dashboard-e2e.yml` on the branch (run 48308960266, at
+  2cae001fc, which holds all of phase 7's app code) passed with the setting off:
+  - main config: 61 passed, 4 skipped;
+  - decisions: 18 passed;
+  - peers: 17 passed;
+  - machine-manager: 75 passed, 2 skipped.
+
+  The same counts and skips as main's latest nightly (48258839496), which also had one flaky test; the
+  branch had none.
+- apps/web: vitest 87 files / 1423 passed; Playwright 50 passed (31 + 19 in `terminal-in-agent-pane`);
+  `pnpm check-types` clean.
