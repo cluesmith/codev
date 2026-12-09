@@ -38,3 +38,12 @@
   after is byte-identical; the Playwright decisions suite passed 18/18 on a scratch Tower (port 14155,
   throwaway state and socket dirs).
 - Tarball: 5,942,397 → 6,074,640 bytes (+132,243, +2.2%); the folder is 444 KB unpacked.
+- PR #2159 opened; merged main first (bugfix-2156 had not landed yet; only wording overlapped in
+  tower-routes). CMAP: codex APPROVE; claude COMMENT with one real gap: the shipped base set text
+  colour but no surface, so on a light host page the text outside the cards was near-invisible. My own
+  standalone check had painted a dark body and missed it. Fixed (base paints `--codev-wv-bg`; checked
+  on a white page), plus: container height documented, `host.js` exports `DECISIONS_API` (a literal,
+  test-held to codev-types'), the consumer names all six route types, a failed pack check keeps its
+  project. The trailing blank line in test.yml it flagged is already on main; left alone.
+- Re-ran the item-7 bundle comparison after the merge: dashboard and webview bundles from this branch
+  are byte-identical to ones built from merged main's versions of the four source files I touch.
