@@ -390,7 +390,7 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       expect(rows.known_workspaces).toEqual({ workspace_path: f.ws, name: 'myrepo', address_name: hasAddressName ? 'my-repo' : null });
       expect(rows.architect).toHaveLength(1);
       expect(rows.builders).toHaveLength(1);
-      expect(lines).toContain('Held mail: 1 held message stays on this machine (mail is not carried).');
+      expect(lines).toContain('Held messages: 1 held message stays on this machine (messages are not carried).');
 
       expect(sha(f.dbPath)).toBe(before.sha);
       expect(readdirSync(dirname(f.dbPath)).sort()).toEqual(before.files);
@@ -525,7 +525,7 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       const { lines, result } = await run();
       expect(lines).toContain(`  architect main: carried (1 session, ${statSync(join(f.projects, encodeClaudeProjectDir(f.ws), `${MAIN_SESSION}.jsonl`)).size} B)`);
       expect(lines.find((l) => l.startsWith('  builder spir-7: '))).toMatch(/^ {2}builder spir-7: carried \(1 session, \d+ B\)$/);
-      expect(lines).toContain('Held mail: 1 held message stays on this machine (mail is not carried).');
+      expect(lines).toContain('Held messages: 1 held message stays on this machine (messages are not carried).');
       expect(lines).toContain('Transcripts: 2 travel, none stay.');
       expect(lines).toContain(`Trust: ${f.ws} was trusted by Claude Code (recorded)`);
       expect(lines).toContain(`Trust: ${f.wt} has no trust decision in Claude Code's state; nothing recorded`);

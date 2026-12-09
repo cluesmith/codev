@@ -331,7 +331,7 @@ describe('afx peer grant', () => {
     const granted = await run((d) => peerGrant({ tower: 'mbp', addresses: ['codev:architect:local'], ...HUMAN }, d));
     expect(granted).toEqual({
       error: null,
-      printed: ['[ok] mbp (your Tower) may message codev:architect:local on this Tower. Mail is delivered directly.'],
+      printed: ['[ok] mbp (your Tower) may message codev:architect:local on this Tower. Messages are delivered directly.'],
     });
     expect(store.listGrants(harness.db)).toMatchObject([
       { peerTowerId: MBP, scope: 'architect', workspacePath: CODEV, architect: 'local', mode: 'deliver' },
@@ -345,7 +345,7 @@ describe('afx peer grant', () => {
 
   it('adds a hold-for-release grant with --hold, and shows it', async () => {
     const granted = await run((d) => peerGrant({ tower: 'devvm', workspace: 'codev', hold: true, ...HUMAN }, d));
-    expect(granted.printed[0]).toBe('[ok] devvm (your Tower) may message every architect in codev on this Tower. Mail is held for release.');
+    expect(granted.printed[0]).toBe('[ok] devvm (your Tower) may message every architect in codev on this Tower. Messages are held for release.');
     expect(granted.printed[1]).toBe(
       '[info] Remote messaging is off on this Tower: nothing arrives until a human turns it on with: afx peer on',
     );
@@ -367,11 +367,11 @@ describe('afx peer grant', () => {
     await run((d) => peerGrant({ tower: 'mbp', addresses: ['codev:architect'], ...HUMAN }, d));
     harness.clock.now += 1000;
     const held = await run((d) => peerGrant({ tower: 'mbp', addresses: ['codev:architect'], hold: true, ...HUMAN }, d));
-    expect(held.printed[0]).toBe('[ok] mbp (your Tower) may still message codev:architect on this Tower. Mail is now held for release.');
+    expect(held.printed[0]).toBe('[ok] mbp (your Tower) may still message codev:architect on this Tower. Messages are now held for release.');
     const [stored] = store.listGrants(harness.db);
     expect(stored).toMatchObject({ scope: 'front-door', mode: 'hold', createdAt: T0 + 60_000, updatedAt: T0 + 61_000 });
     const same = await run((d) => peerGrant({ tower: 'mbp', addresses: ['codev:architect'], hold: true, ...HUMAN }, d));
-    expect(same.printed[0]).toBe('[ok] mbp (your Tower) already may message codev:architect on this Tower. Mail is held for release.');
+    expect(same.printed[0]).toBe('[ok] mbp (your Tower) already may message codev:architect on this Tower. Messages are held for release.');
   });
 
   it('adds several grants in one request, all or nothing', async () => {
@@ -382,7 +382,7 @@ describe('afx peer grant', () => {
     expect(store.listGrants(harness.db)).toEqual([]);
     const both = await run((d) => peerGrant({ tower: 'mbp', addresses: ['codev:architect:local', 'other:architect'], ...HUMAN }, d));
     expect(both.printed[0]).toBe(
-      '[ok] mbp (your Tower) may message codev:architect:local, other:architect on this Tower. Mail is delivered directly.',
+      '[ok] mbp (your Tower) may message codev:architect:local, other:architect on this Tower. Messages are delivered directly.',
     );
     expect(store.listGrants(harness.db)).toHaveLength(2);
   });
@@ -455,7 +455,7 @@ describe('afx peer grants', () => {
     await run((d) => peerGrant({ tower: 'mbp', all: true, hold: true, ...HUMAN }, d));
     const shown = (await run((d) => peerGrants({ tower: 'mbp' }, d))).printed;
     expect(shown).toContain('mbp    codev:architect (now main)  deliver');
-    expect(shown).toContain('Where grants for one Tower overlap, its mail is held for release if any of them holds it.');
+    expect(shown).toContain('Where grants for one Tower overlap, its messages are held for release if any of them holds them.');
   });
 
   it('lists one Tower by name, and says when it has none', async () => {
@@ -604,7 +604,7 @@ describe('afx peer list', () => {
     const printed = (await run((d) => peerList({}, d))).printed;
     expect(printed.filter((line) => line.startsWith('[info]'))).toEqual([
       '[info] This Codev Cloud has no relay: remote messaging is unavailable.',
-      "[info] This Tower's own tunnel is down: it can send, but cannot receive; mail for it waits at its senders.",
+      "[info] This Tower's own tunnel is down: it can send, but cannot receive; messages for it wait at their senders.",
     ]);
     harness.cloud.relay = { state: 'none', why: 'insecure' };
     harness.cloud.tunnelUp = true;

@@ -461,7 +461,7 @@ async function explainMalformed(client: TowerClient, to: string, result: SendRes
  * where it waits, why, and what happens next.
  */
 export function remoteHeldLine(resolvedTo: string, remote: RemoteSendAnswer, reason?: string, mailboxId?: string): string {
-  const id = mailboxId ? ` — mailbox id ${mailboxId}` : '';
+  const id = mailboxId ? ` — message id ${mailboxId}` : '';
   if (remote.heldWhere === 'this-tower') {
     const ahead = !remote.ahead
       ? ''
@@ -732,7 +732,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
       if (result.scheduled) {
         logger.success(
           `Message scheduled for ${result.resolvedTo ?? target} (+${options.delay}s)` +
-            `${result.mailboxId ? ` — mailbox id ${result.mailboxId}` : ''}`,
+            `${result.mailboxId ? ` — message id ${result.mailboxId}` : ''}`,
         );
         logger.info('Persisted and durable across a Tower restart; delivers onto a clear prompt when due. Inspect/cancel: afx inbox.');
       } else if (result.held && result.remote) {
@@ -741,7 +741,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
       } else if (result.held) {
         logger.info(
           `Message held for ${result.resolvedTo ?? target} (${formatVerdict(result.reason, result.detail, 'pending')})` +
-            `${result.mailboxId ? ` — mailbox id ${result.mailboxId}` : ''}. ` +
+            `${result.mailboxId ? ` — message id ${result.mailboxId}` : ''}. ` +
             `It delivers automatically when the prompt is clear.`,
         );
         // Spec 2041: why the Machine Manager cannot take it now (not ready, stopped, …), as Tower

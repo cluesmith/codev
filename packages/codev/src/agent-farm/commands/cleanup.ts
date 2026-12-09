@@ -454,7 +454,7 @@ async function deregister(target: WorktreeTarget | null, row: Builder | null, co
     // workspace path the mailbox stores under, and by the canonical agent id (`row.id`).
     try {
       const dismissed = dismissHeldForAgent(getGlobalDb(), normalizeWorkspacePath(config.workspaceRoot), row.id);
-      if (dismissed > 0) logger.info(`Dismissed ${dismissed} held mailbox message(s) for ${row.id}`);
+      if (dismissed > 0) logger.info(`Dismissed ${dismissed} held message(s) for ${row.id}`);
     } catch {
       // Non-fatal — the prune/backstop will not resurrect a removed agent's rows regardless.
     }

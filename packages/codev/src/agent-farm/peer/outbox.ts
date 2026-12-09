@@ -467,7 +467,7 @@ export class Outbox {
     const blocked = this.blocked();
     if (blocked !== null) {
       queue.notBefore = now + this.capMs;
-      this.deps.log('INFO', `Peer: mail for ${queue.peerTowerId} is held (${blocked}); looked at again in ${this.capMs / 1000} s`);
+      this.deps.log('INFO', `Peer: messages for ${queue.peerTowerId} are held (${blocked}); looked at again in ${this.capMs / 1000} s`);
       this.holdWaiters(queue, blocked);
       this.wakeAt(queue, Math.min(queue.notBefore, earliestExpiry));
       return;
@@ -503,7 +503,7 @@ export class Outbox {
 
   /** Something in this Tower failed (an unreadable registration, the database): loud, and held. */
   private failed(queue: PeerQueue, err: unknown): void {
-    this.deps.log('ERROR', `Peer: the queue for ${queue.peerTowerId} failed (${errorKind(err)}); its mail stays held`);
+    this.deps.log('ERROR', `Peer: the queue for ${queue.peerTowerId} failed (${errorKind(err)}); its messages stay held`);
     const error = err instanceof Error ? err : new Error(String(err));
     for (const waiter of queue.waiters.values()) waiter.reject(error);
     queue.waiters.clear();
@@ -652,14 +652,14 @@ export class Outbox {
     try {
       listing = (await this.deps.list.refresh('holding')).listing;
     } catch (err) {
-      this.deps.log('WARN', `Peer: the peer list could not be read while mail waits (${errorKind(err)})`);
+      this.deps.log('WARN', `Peer: the peer list could not be read while messages wait (${errorKind(err)})`);
       return;
     }
     if (listing.refreshedAt === null) return;
     for (const { queue, head } of this.awaitingReturn()) {
       const tower = listing.towers.find((t) => t.towerId === queue.peerTowerId);
       if (tower === undefined || !tower.online || listing.refreshedAt <= head.updatedAt) continue;
-      this.deps.log('INFO', `Peer: ${tower.slug} is listed online again; its held mail is tried now`);
+      this.deps.log('INFO', `Peer: ${tower.slug} is listed online again; its held messages are tried now`);
       queue.bringForward = true;
       this.pump(queue.peerTowerId);
     }

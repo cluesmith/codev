@@ -1175,8 +1175,8 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     )
     .option('--workspace <name>', 'Every architect in this workspace')
     .option('--all', 'Everything on this Tower: every architect and builder')
-    .option('--deliver', 'Deliver its mail directly (the default)')
-    .option('--hold', 'Hold its mail for release by a human (afx inbox release)')
+    .option('--deliver', 'Deliver its messages directly (the default)')
+    .option('--hold', 'Hold its messages for release by a human (afx inbox release)')
     .option('--a-human-explicitly-approved-this', 'A human is adding this grant')
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((tower, addresses, options) =>
