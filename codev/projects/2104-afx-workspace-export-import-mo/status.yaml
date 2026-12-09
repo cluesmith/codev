@@ -59,7 +59,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-09T00:42:35.874Z'
+updated_at: '2026-12-09T00:55:12.209Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-08T11:18:42.447Z'
@@ -100,3 +100,8 @@ context_refreshes:
   - boundary: enter:review
     at: '2026-12-09T00:41:33.400Z'
     acknowledged_at: '2026-12-09T00:42:35.873Z'
+pr_history:
+  - phase: review
+    pr_number: 2133
+    branch: builder/spir-2104
+    created_at: '2026-12-09T00:55:12.208Z'
