@@ -55,10 +55,13 @@ export type AllowResult =
   | { drop: DropReason }
   | { misfit: string };
 
-/** Record types Claude Code writes that are not conversation. Any other unpassed type is unknown. */
+/**
+ * Record types Claude Code writes that are not conversation. Any other unpassed type is unknown.
+ * (`attachment` has its own rule: every attachment but a queued line is dropped as `attachment`.)
+ */
 export const NOT_CONVERSATION_TYPES: ReadonlySet<string> = new Set([
   'api-request', 'api-request-blob', 'api-request-route', 'api-request-shape', 'cost-state',
-  'data-flow-records', 'data-flow-incomplete', 'session-owner', 'atis-latch', 'attachment', 'mode',
+  'data-flow-records', 'data-flow-incomplete', 'session-owner', 'atis-latch', 'mode',
   'permission-mode', 'ai-title', 'custom-title', 'agent-name', 'last-prompt', 'tools-used',
   'file-history-snapshot', 'file-history-delta', 'pr-link', 'derived-from', 'summary',
 ]);
@@ -268,7 +271,7 @@ function systemEntry(raw: Raw): AllowResult {
     subtype: raw.subtype as ConversationSystemSubtype,
   };
   if (typeof raw.durationMs === 'number') entry.durationMs = raw.durationMs;
-  if (entry.subtype === 'local_command' && raw.content !== undefined) {
+  if (entry.subtype === 'local_command') {
     if (typeof raw.content !== 'string') throw new Misfit('slash command content is not text');
     const stripped = strippedText(raw.content);
     if (stripped === 'withheld') {

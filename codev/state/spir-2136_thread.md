@@ -238,3 +238,19 @@ Facts measured from this workspace's records only (structure and counts, no cont
 - Bug caught in self-review: a window's cursors took the reader's identity at return time, which a
   replacement during the async read could change; cursors now carry the identity the read was checked
   against (test fails without the fix).
+
+## 2026-12-09 ~06:20 UTC — Phase 2 review, iteration 1
+
+- Checks passed (build 25 s, unit suite 376 s, alone). Reviews run with porch's commands plus a
+  `--context` file asking both lanes to review 51b96c195 too (phase 1's unreviewed last commit).
+- codex REQUEST_CHANGES, four points, all taken: a replacement reset now settles on the new file before
+  telling followers (a follower that re-reads at once leaked a descriptor; test counts open
+  descriptors); `version` cleared on reset; a `local_command` without `content` is a misfit; the
+  non-JSON line latch moved to the registry, once per session across readers.
+- claude APPROVE, notes taken: `before(cursor, limit)` for R13.2's `limit`; signed `dev` in cursors;
+  counts documented as per line read; `attachment` out of `NOT_CONVERSATION_TYPES`. Reviewed 51b96c195:
+  sound, two theoretical corners (summary before boundary; assistant entry without id) — neither in this
+  workspace's records (329/329 summaries after their boundary; 133,679/133,679 assistant entries with an id).
+- Measured (counts only): all 11,429 queue lines carry `timestamp` and none a `uuid`; all 166
+  `local_command` entries carry string `content`. **For phase 9's contract check:** assert a queue
+  entry carries `timestamp` and no `uuid`, beside the queued_command and local_command facts.

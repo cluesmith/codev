@@ -4,7 +4,7 @@
  * writes the 50 MB one at test time.
  */
 
-import { appendFileSync, mkdtempSync, promises as fsp, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -94,6 +94,8 @@ describe('cursors', () => {
   it('round-trip, and anything else is not a cursor', () => {
     const cursor = { sessionId: SESSION, identity: { dev: 16777234n, ino: 123456789012n }, offset: 4096 };
     expect(decodeCursor(encodeCursor(cursor))).toEqual(cursor);
+    const signedDevice = { ...cursor, identity: { dev: -2n, ino: 7n } };
+    expect(decodeCursor(encodeCursor(signedDevice))).toEqual(signedDevice);
     expect(decodeCursor('not a cursor')).toBeNull();
     expect(decodeCursor(Buffer.from('{"v":2}').toString('base64url'))).toBeNull();
     expect(decodeCursor(Buffer.from(JSON.stringify({ v: 1, s: SESSION, d: '1', i: '2', o: -1 })).toString('base64url'))).toBeNull();
@@ -124,6 +126,18 @@ describe('windows', () => {
     const start = windowOf(await reader.before(earliest));
     expect(start.entries).toEqual([]);
     expect(start.hasEarlier).toBe(false);
+  });
+
+  it('pages back at most the limit asked for, never more than a window', async () => {
+    writeFileSync(path, lines(...Array.from({ length: 30 }, (_, n) => prompt(n + 1))));
+    const reader = readerFor({ windowItems: 10 });
+    const window = await reader.window();
+    const page = windowOf(await reader.before(window.earliest, 4));
+    expect(uuids(page.entries)).toEqual(['p-17', 'p-18', 'p-19', 'p-20']);
+    expect(page.hasEarlier).toBe(true);
+    expect(uuids(windowOf(await reader.before(page.earliest, 4)).entries)).toEqual(['p-13', 'p-14', 'p-15', 'p-16']);
+    expect(windowOf(await reader.before(window.earliest, 50)).entries).toHaveLength(10);
+    for (const limit of [0, -1, 2.5]) await expect(reader.before(window.earliest, limit)).rejects.toThrow(RangeError);
   });
 
   it('bounds a window by the bytes of its entries as sent', async () => {
@@ -175,6 +189,29 @@ describe('lines', () => {
     expect(reader.counts.skippedLines).toBe(5);
     expect(logs.filter(entry => entry.includes('not a JSON object'))).toHaveLength(1);
     expect(logs.join('\n')).not.toContain('not json at all');
+  });
+
+  it('logs a line that is not a JSON object once per session, even after its reader stopped and was made again', async () => {
+    writeFileSync(path, lines(prompt(1)) + 'not json\n');
+    const made = registryFor();
+    const first = made.acquire(path, SESSION);
+    await first.reader.window();
+    vi.useFakeTimers();
+    first.release();
+    vi.advanceTimersByTime(30_000);
+    expect(made.size).toBe(0);
+    const second = made.acquire(path, SESSION);
+    expect(second.reader).not.toBe(first.reader);
+    await second.reader.window();
+    expect(second.reader.counts.skippedLines).toBe(1);
+    expect(logs.filter(entry => entry.includes('not a JSON object'))).toEqual([
+      `WARN conversation: skipped a line of 8 bytes that is not a JSON object in the record of session ${SESSION}`,
+    ]);
+    const otherSession = '9d8c7b6a-2136-4f00-8000-0000000000c3';
+    const otherPath = join(dir, `${otherSession}.jsonl`);
+    writeFileSync(otherPath, 'not json either\n');
+    await made.acquire(otherPath, otherSession).reader.window();
+    expect(logs.filter(entry => entry.includes('not a JSON object'))).toHaveLength(2);
   });
 
   it('counts each line dropped by its reason', async () => {
@@ -387,6 +424,45 @@ describe('a record that shrinks or is replaced (R3.5)', () => {
     appendFileSync(path, lines(prompt('w')));
     reader.pollNow();
     expect(after.entries()).toEqual(['p-w']);
+  });
+
+  /** The process's open file descriptors: counted where the system lists them (not on Windows). */
+  const descriptors = process.platform === 'win32' ? it.skip : it;
+  descriptors('settles on the new file before telling its followers, so one that reads again at once leaks nothing', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const { cursor } = await reader.window();
+    const open = () => readdirSync(process.platform === 'linux' ? '/proc/self/fd' : '/dev/fd').length;
+    const before = open();
+    let again: Promise<RecordWindow> | undefined;
+    joined(reader.follow(cursor, event => {
+      if (event.type === 'reset') again = reader.window();
+    }));
+    const next = join(dir, 'next.jsonl');
+    writeFileSync(next, lines(prompt('x')));
+    renameSync(next, path);
+    reader.pollNow();
+    if (again === undefined) throw new Error('no reset heard');
+    expect(uuids((await again).entries)).toEqual(['p-x']);
+    expect(open()).toBe(before);
+  });
+
+  it('learns the Claude Code version again after a reset', async () => {
+    writeFileSync(path, lines(prompt(1, { version: '2.1.340' })));
+    const reader = readerFor();
+    await reader.window();
+    expect(reader.version).toBe('2.1.340');
+    const next = join(dir, 'next.jsonl');
+    writeFileSync(next, lines(prompt(2, { version: '2.1.341' })));
+    renameSync(next, path);
+    reader.pollNow();
+    expect(reader.version).toBeUndefined();
+    await reader.window();
+    expect(reader.version).toBe('2.1.341');
+    writeFileSync(path, lines({ type: 'api-request', timestamp: at, version: '2.1.342' }));
+    reader.pollNow();
+    await reader.window();
+    expect(reader.version).toBe('2.1.342');
   });
 
   it('a window read from a file replaced meanwhile carries that file\'s identity, so its cursor is stale', async () => {

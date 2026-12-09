@@ -121,9 +121,10 @@ describe('entries (R4.1)', () => {
   });
 
   it('passes the three system subtypes and drops every other', () => {
-    for (const subtype of ['local_command', 'turn_duration', 'compact_boundary']) {
+    for (const subtype of ['turn_duration', 'compact_boundary']) {
       expect(passed(base({ type: 'system', subtype })).type).toBe('system');
     }
+    expect(passed(base({ type: 'system', subtype: 'local_command', content: '<command-name>/clear</command-name>' })).type).toBe('system');
     for (const subtype of ['stop_hook_summary', 'informational', 'away_summary', 'scheduled_task_fire', 'zz-future']) {
       expect(allow(base({ type: 'system', subtype, content: 'x' }))).toEqual({ drop: 'subtype' });
     }
@@ -187,6 +188,7 @@ describe('fields (R4.2)', () => {
     expect(entry.content).toBe(`<local-command-stdout>${'a'.repeat(TOOL_RESULT_CUT_BYTES - '<local-command-stdout>'.length)}`);
     expect(entry.cut).toBe('<local-command-stdout>'.length + '</local-command-stdout>'.length);
     expect(allow(base({ type: 'system', subtype: 'local_command', content: 42 }))).toEqual({ misfit: 'slash command content is not text' });
+    expect(allow(base({ type: 'system', subtype: 'local_command' }))).toEqual({ misfit: 'slash command content is not text' });
   });
 
   it('withholds a slash command output whose reminders do not balance', () => {

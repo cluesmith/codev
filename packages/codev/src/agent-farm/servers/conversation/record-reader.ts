@@ -15,9 +15,9 @@
  * - A cursor names the session, the file's identity and a byte offset on a line boundary (R3.6).
  *
  * Every line goes through `allowEntry` (the allowlist). A complete line that is not a JSON object is
- * skipped, counted and logged once per reader; a misfit is reported to the caller and logged once
- * per Claude Code version and reason. Nothing logged carries record text. Tower never writes to
- * the record.
+ * skipped, counted and logged once per session; a misfit is reported to the caller and logged once
+ * per Claude Code version and reason (both by the registry, so a reader made again later does not
+ * log them again). Nothing logged carries record text. Tower never writes to the record.
  */
 
 import { closeSync, fstatSync, openSync, readSync, statSync, promises as fsp } from 'node:fs';
@@ -87,7 +87,7 @@ export function decodeCursor(text: string): RecordCursor | null {
   if (typeof body !== 'object' || body === null) return null;
   const { v, s, d, i, o } = body as Record<string, unknown>;
   if (v !== 1 || typeof s !== 'string' || typeof d !== 'string' || typeof i !== 'string') return null;
-  if (!/^\d+$/.test(d) || !/^\d+$/.test(i)) return null;
+  if (!/^-?\d+$/.test(d) || !/^-?\d+$/.test(i)) return null;
   if (typeof o !== 'number' || !Number.isSafeInteger(o) || o < 0) return null;
   return { sessionId: s, identity: { dev: BigInt(d), ino: BigInt(i) }, offset: o };
 }
@@ -151,7 +151,10 @@ const DEFAULT_LIMITS: RecordReaderLimits = {
 
 export type RecordLog = (level: 'INFO' | 'WARN', message: string) => void;
 
-/** What one reader has dropped or skipped, counted per line read. */
+/**
+ * What one reader has dropped or skipped, counted per line read: a line read by a window or a
+ * catch-up and again by the tail counts each time (the logs, kept by the registry, do not repeat).
+ */
 export interface RecordCounts {
   /** Complete lines that were not a JSON object. */
   skippedLines: number;
@@ -187,6 +190,15 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * What a reader reports to its registry, which logs each at most once: a misfit once per Claude
+ * Code version and reason (R11.2), a line that is not a JSON object once per session (R3.4).
+ */
+export interface RecordReports {
+  misfit(misfit: RecordMisfit): void;
+  skippedLine(sessionId: string, bytes: number): void;
+}
+
 /** One parsed line: its entry when it passed, and the Claude Code version it names. */
 interface TakenLine {
   entry?: ConversationEntry;
@@ -213,7 +225,6 @@ export class RecordReader {
   private readonly followers = new Set<RecordListener>();
   private timer: NodeJS.Timeout | null = null;
   private stopped = false;
-  private loggedSkipped = false;
   private loggedPollFailure = false;
 
   constructor(
@@ -221,7 +232,7 @@ export class RecordReader {
     readonly sessionId: string,
     private readonly limits: RecordReaderLimits,
     private readonly log: RecordLog,
-    private readonly reportMisfit: (misfit: RecordMisfit) => void,
+    private readonly reports: RecordReports,
   ) {}
 
   /** How many followers are joined to the tail. */
@@ -240,12 +251,16 @@ export class RecordReader {
     throw new Error(`record of session ${this.sessionId} kept changing while its window was read`);
   }
 
-  /** The entries before `cursorText` (R13.2), or why the cursor cannot be used. */
-  async before(cursorText: string): Promise<RecordWindow | CursorRefusal> {
+  /**
+   * The entries before `cursorText` (R13.2), at most `limit` items (and never more than a window
+   * holds), or why the cursor cannot be used. Throws when `limit` is not a positive whole number.
+   */
+  async before(cursorText: string, limit: number = this.limits.windowItems): Promise<RecordWindow | CursorRefusal> {
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError(`a page's limit must be a positive whole number, not ${limit}`);
     this.pollNow();
     const cursor = this.usableCursor(cursorText);
     if ('refused' in cursor) return cursor;
-    const window = await this.readBack(cursor.identity, cursor.offset);
+    const window = await this.readBack(cursor.identity, cursor.offset, Math.min(limit, this.limits.windowItems));
     return window ?? { refused: 'stale' };
   }
 
@@ -292,10 +307,19 @@ export class RecordReader {
     }
     const stat = statSync(this.path, { bigint: true });
     if (!sameIdentity({ dev: stat.dev, ino: stat.ino }, this.identity as FileIdentity)) {
-      // Followers are dropped first, so none is left joined if the new file cannot be opened.
-      this.closeFile();
+      // The reader settles on the new file before its followers hear of it, so one that reads again
+      // at once finds it settled; they are dropped even when the new file cannot be opened.
+      const previous = this.fd;
+      this.fd = null;
+      let failure: { error: unknown } | null = null;
+      try {
+        this.open();
+      } catch (error) {
+        failure = { error };
+      }
+      closeSync(previous);
       this.reset('replaced');
-      this.open();
+      if (failure !== null) throw failure.error;
       return;
     }
     const size = Number(stat.size);
@@ -362,6 +386,8 @@ export class RecordReader {
   }
 
   private reset(reason: 'shrunk' | 'replaced'): void {
+    // The newest entry's version is learned again from what the file holds now.
+    this.version = undefined;
     const dropped = [...this.followers];
     this.followers.clear();
     this.stopPolling();
@@ -441,10 +467,7 @@ export class RecordReader {
     }
     if (!isObject(raw)) {
       this.counts.skippedLines += 1;
-      if (!this.loggedSkipped) {
-        this.loggedSkipped = true;
-        this.log('WARN', `conversation: skipped a line of ${line.length} bytes that is not a JSON object in the record of session ${this.sessionId}`);
-      }
+      this.reports.skippedLine(this.sessionId, line.length);
       return {};
     }
     const version = typeof raw.version === 'string' ? raw.version : undefined;
@@ -456,7 +479,7 @@ export class RecordReader {
     }
     this.counts.misfits += 1;
     const misfit = { reason: result.misfit, version: version ?? this.version ?? 'unknown' };
-    this.reportMisfit(misfit);
+    this.reports.misfit(misfit);
     return { misfit, version };
   }
 
@@ -477,10 +500,10 @@ export class RecordReader {
 
   /**
    * Read backward from `end` (a line boundary) through a handle of its own, adding entries newest
-   * first within the window's bounds. Null when the file at the path is no longer `identity`, or
-   * shrank while read: the caller polls and tries again, or reports the cursor stale.
+   * first within `maxItems` and the window's bytes. Null when the file at the path is no longer
+   * `identity`, or shrank while read: the caller polls and tries again, or reports the cursor stale.
    */
-  private async readBack(identity: FileIdentity, end: number): Promise<RecordWindow | null> {
+  private async readBack(identity: FileIdentity, end: number, maxItems: number = this.limits.windowItems): Promise<RecordWindow | null> {
     const handle = await fsp.open(this.path, 'r');
     try {
       const stat = await handle.stat({ bigint: true });
@@ -504,7 +527,7 @@ export class RecordReader {
         if (taken.entry !== undefined) {
           const added = counter.peek(taken.entry);
           const size = Buffer.byteLength(JSON.stringify(taken.entry), 'utf8');
-          if (newestFirst.length > 0 && (counter.count + added > this.limits.windowItems || bytes + size > this.limits.windowBytes)) {
+          if (newestFirst.length > 0 && (counter.count + added > maxItems || bytes + size > this.limits.windowBytes)) {
             full = true;
             return;
           }
@@ -572,6 +595,11 @@ export interface RecordReaderRegistryOptions {
 export class RecordReaderRegistry {
   private readonly readers = new Map<string, { reader: RecordReader; leases: number; idle: NodeJS.Timeout | null }>();
   private readonly misfitsLogged = new Set<string>();
+  private readonly skippedLogged = new Set<string>();
+  private readonly reports: RecordReports = {
+    misfit: misfit => this.logMisfit(misfit),
+    skippedLine: (sessionId, bytes) => this.logSkippedLine(sessionId, bytes),
+  };
   private readonly limits: RecordReaderLimits;
   private readonly log: RecordLog;
 
@@ -589,7 +617,7 @@ export class RecordReaderRegistry {
   acquire(path: string, sessionId: string): RecordLease {
     let held = this.readers.get(path);
     if (held === undefined) {
-      const reader = new RecordReader(path, sessionId, this.limits, this.log, misfit => this.logMisfit(misfit));
+      const reader = new RecordReader(path, sessionId, this.limits, this.log, this.reports);
       held = { reader, leases: 0, idle: null };
       this.readers.set(path, held);
     } else if (held.reader.sessionId !== sessionId) {
@@ -625,6 +653,13 @@ export class RecordReaderRegistry {
       held.reader.stop();
     }
     this.readers.clear();
+  }
+
+  /** Log a line that is not a JSON object once per session (R3.4), however many readers it has had, without its text. */
+  private logSkippedLine(sessionId: string, bytes: number): void {
+    if (this.skippedLogged.has(sessionId)) return;
+    this.skippedLogged.add(sessionId);
+    this.log('WARN', `conversation: skipped a line of ${bytes} bytes that is not a JSON object in the record of session ${sessionId}`);
   }
 
   /** Log a misfit once per Claude Code version and reason (R11.2), at warning level, without text. */
