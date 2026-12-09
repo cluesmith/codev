@@ -1,0 +1,637 @@
+/**
+ * Reading a Claude Code session record (Spec 2136, R3.3–R3.7): one reader per record file, shared
+ * by everyone who needs it, through `RecordReaderRegistry`.
+ *
+ * - `window()` reads the latest entries from the end of the file, backward in chunks, and
+ *   `before(cursor)` the entries before a cursor, each bounded by `CONVERSATION_WINDOW_ITEMS` items
+ *   (`ConversationItemCounter`) and `CONVERSATION_WINDOW_BYTES` of entries as sent. An entry is never
+ *   split, and the newest entry is always sent, even when it alone passes the bounds.
+ * - `follow(cursor, listener)` catches up from a cursor to the reader's tail in one synchronous read
+ *   and joins the tail in the same step, so no tail read falls between: nothing lost, nothing twice.
+ *   More than a window's worth after the cursor is `too-far`: the caller starts again from a window.
+ * - While it has followers the reader checks the file every `RECORD_POLL_MS`, parses complete lines
+ *   only and keeps the rest; a file that shrinks or is replaced (device and inode, R3.5) raises
+ *   `reset` and drops every follower, who start again from a window.
+ * - A cursor names the session, the file's identity and a byte offset on a line boundary (R3.6).
+ *
+ * Every line goes through `allowEntry` (the allowlist). A complete line that is not a JSON object is
+ * skipped, counted and logged once per reader; a misfit is reported to the caller and logged once
+ * per Claude Code version and reason. Nothing logged carries record text. Tower never writes to
+ * the record.
+ */
+
+import { closeSync, fstatSync, openSync, readSync, statSync, promises as fsp } from 'node:fs';
+import {
+  CONVERSATION_WINDOW_BYTES,
+  CONVERSATION_WINDOW_ITEMS,
+  ConversationItemCounter,
+  type ConversationEntry,
+} from '@cluesmith/codev-types';
+import { allowEntry, type DropReason } from './allowlist.js';
+
+/** The size of each backward read of a window. */
+export const RECORD_CHUNK_BYTES = 256 * 1024;
+
+/** How often a followed record's size is checked (R3.3). */
+export const RECORD_POLL_MS = 150;
+
+/** How long a reader outlives its last lease (R3.3). */
+export const RECORD_IDLE_STOP_MS = 30_000;
+
+/**
+ * The most record bytes `follow` reads to catch up. Past this the catch-up is `too-far` without
+ * reading, so a reconnect never blocks Tower on a long synchronous read; the caller sends a window.
+ */
+export const FOLLOW_MAX_RECORD_BYTES = 8 * 1024 * 1024;
+
+const NEWLINE = 0x0a;
+
+/** A file's identity: its device and inode (R3.5). */
+export interface FileIdentity {
+  dev: bigint;
+  ino: bigint;
+}
+
+function sameIdentity(a: FileIdentity, b: FileIdentity): boolean {
+  return a.dev === b.dev && a.ino === b.ino;
+}
+
+/** A cursor, decoded. */
+export interface RecordCursor {
+  sessionId: string;
+  identity: FileIdentity;
+  /** A byte offset on a line boundary. */
+  offset: number;
+}
+
+/** A cursor as the page holds it: base64url of `{ v: 1, s, d, i, o }`. */
+export function encodeCursor(cursor: RecordCursor): string {
+  const body = {
+    v: 1,
+    s: cursor.sessionId,
+    d: cursor.identity.dev.toString(),
+    i: cursor.identity.ino.toString(),
+    o: cursor.offset,
+  };
+  return Buffer.from(JSON.stringify(body), 'utf8').toString('base64url');
+}
+
+/** A cursor the page sent, or null when it is not one. */
+export function decodeCursor(text: string): RecordCursor | null {
+  let body: unknown;
+  try {
+    body = JSON.parse(Buffer.from(text, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (typeof body !== 'object' || body === null) return null;
+  const { v, s, d, i, o } = body as Record<string, unknown>;
+  if (v !== 1 || typeof s !== 'string' || typeof d !== 'string' || typeof i !== 'string') return null;
+  if (!/^\d+$/.test(d) || !/^\d+$/.test(i)) return null;
+  if (typeof o !== 'number' || !Number.isSafeInteger(o) || o < 0) return null;
+  return { sessionId: s, identity: { dev: BigInt(d), ino: BigInt(i) }, offset: o };
+}
+
+/** A conversation entry Tower could not fit (R11.2), with the Claude Code version that wrote it. */
+export interface RecordMisfit {
+  reason: string;
+  version: string;
+}
+
+/** Entries read from the record, oldest first. */
+export interface RecordWindow {
+  entries: ConversationEntry[];
+  /** The position of the first line read, where the page pages back from. */
+  earliest: string;
+  /** The position after the last entry, where the page resumes. */
+  cursor: string;
+  hasEarlier: boolean;
+  /** The newest misfit read, when one was: the entry itself is not in `entries`. */
+  misfit?: RecordMisfit;
+  /** Record bytes read to make it. */
+  bytesRead: number;
+}
+
+/** What a follower is told. */
+export type RecordEvent =
+  | { type: 'entries'; entries: ConversationEntry[]; cursor: string }
+  | { type: 'misfit'; misfit: RecordMisfit }
+  /** The file shrank or was replaced: the follower has been dropped and starts again from a window. */
+  | { type: 'reset'; reason: 'shrunk' | 'replaced' };
+
+export type RecordListener = (event: RecordEvent) => void;
+
+/** A cursor that cannot be used: not a cursor at all, or one for another session, file or place. */
+export type CursorRefusal = { refused: 'invalid' } | { refused: 'stale' };
+
+export type FollowResult =
+  | { joined: { entries: ConversationEntry[]; cursor: string; misfit?: RecordMisfit; leave: () => void } }
+  | CursorRefusal
+  /** More than a window's worth lies after the cursor: start again from a window. */
+  | { refused: 'too-far' };
+
+/** The limits a reader works to; each has the spec's value by default (tests shrink them). */
+export interface RecordReaderLimits {
+  chunkBytes: number;
+  windowItems: number;
+  windowBytes: number;
+  followMaxRecordBytes: number;
+  pollMs: number;
+  idleStopMs: number;
+}
+
+const DEFAULT_LIMITS: RecordReaderLimits = {
+  chunkBytes: RECORD_CHUNK_BYTES,
+  windowItems: CONVERSATION_WINDOW_ITEMS,
+  windowBytes: CONVERSATION_WINDOW_BYTES,
+  followMaxRecordBytes: FOLLOW_MAX_RECORD_BYTES,
+  pollMs: RECORD_POLL_MS,
+  idleStopMs: RECORD_IDLE_STOP_MS,
+};
+
+export type RecordLog = (level: 'INFO' | 'WARN', message: string) => void;
+
+/** What one reader has dropped or skipped, counted per line read. */
+export interface RecordCounts {
+  /** Complete lines that were not a JSON object. */
+  skippedLines: number;
+  drops: Map<DropReason, number>;
+  misfits: number;
+}
+
+function readExactly(fd: number, start: number, end: number): Buffer {
+  const buffer = Buffer.alloc(end - start);
+  let filled = 0;
+  while (filled < buffer.length) {
+    const n = readSync(fd, buffer, filled, buffer.length - filled, start + filled);
+    if (n === 0) break;
+    filled += n;
+  }
+  return filled === buffer.length ? buffer : buffer.subarray(0, filled);
+}
+
+/** The offset just after the last newline before `size` (0 when there is none). */
+function lastLineBoundary(fd: number, size: number, chunkBytes: number): number {
+  let end = size;
+  while (end > 0) {
+    const start = Math.max(0, end - chunkBytes);
+    const chunk = readExactly(fd, start, end);
+    const at = chunk.lastIndexOf(NEWLINE);
+    if (at !== -1) return start + at + 1;
+    end = start;
+  }
+  return 0;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** One parsed line: its entry when it passed, and the Claude Code version it names. */
+interface TakenLine {
+  entry?: ConversationEntry;
+  misfit?: RecordMisfit;
+  version?: string;
+}
+
+/**
+ * Reads one session record. Made and shared through `RecordReaderRegistry`; a caller holds a lease
+ * for as long as it needs the reader.
+ */
+export class RecordReader {
+  readonly counts: RecordCounts = { skippedLines: 0, drops: new Map(), misfits: 0 };
+  /** The Claude Code version of the newest entry read (for `hello.version`); never sent as an entry field. */
+  version: string | undefined;
+
+  private fd: number | null = null;
+  private identity: FileIdentity | null = null;
+  /** The end of the last complete line taken. */
+  private tailOffset = 0;
+  /** Bytes read so far: `tailOffset` and the start of a line still being written. */
+  private readOffset = 0;
+  private pending: Buffer = Buffer.alloc(0);
+  private readonly followers = new Set<RecordListener>();
+  private timer: NodeJS.Timeout | null = null;
+  private stopped = false;
+  private loggedSkipped = false;
+  private loggedPollFailure = false;
+
+  constructor(
+    readonly path: string,
+    readonly sessionId: string,
+    private readonly limits: RecordReaderLimits,
+    private readonly log: RecordLog,
+    private readonly reportMisfit: (misfit: RecordMisfit) => void,
+  ) {}
+
+  /** How many followers are joined to the tail. */
+  get followerCount(): number {
+    return this.followers.size;
+  }
+
+  /** The latest window of the record (R3.3). Throws when the record cannot be read. */
+  async window(): Promise<RecordWindow> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      this.pollNow();
+      const identity = this.identity as FileIdentity;
+      const window = await this.readBack(identity, this.tailOffset);
+      if (window !== null) return window;
+    }
+    throw new Error(`record of session ${this.sessionId} kept changing while its window was read`);
+  }
+
+  /** The entries before `cursorText` (R13.2), or why the cursor cannot be used. */
+  async before(cursorText: string): Promise<RecordWindow | CursorRefusal> {
+    this.pollNow();
+    const cursor = this.usableCursor(cursorText);
+    if ('refused' in cursor) return cursor;
+    const window = await this.readBack(cursor.identity, cursor.offset);
+    return window ?? { refused: 'stale' };
+  }
+
+  /**
+   * Catch up from `cursorText` to the tail and join it: `listener` hears every later read, in order,
+   * until it leaves or a reset drops it (R3.7).
+   */
+  follow(cursorText: string, listener: RecordListener): FollowResult {
+    this.assertRunning();
+    this.pollNow();
+    const cursor = this.usableCursor(cursorText);
+    if ('refused' in cursor) return cursor;
+    if (this.tailOffset - cursor.offset > this.limits.followMaxRecordBytes) return { refused: 'too-far' };
+    const fd = this.fd as number;
+    const taken = this.takeLines(readExactly(fd, cursor.offset, this.tailOffset), cursor.offset);
+    const counter = new ConversationItemCounter('forward');
+    let bytes = 0;
+    for (const entry of taken.entries) {
+      counter.add(entry);
+      bytes += Buffer.byteLength(JSON.stringify(entry), 'utf8');
+    }
+    if (counter.count > this.limits.windowItems || bytes > this.limits.windowBytes) return { refused: 'too-far' };
+    this.followers.add(listener);
+    this.startPolling();
+    return {
+      joined: {
+        entries: taken.entries,
+        cursor: this.cursorAt(this.tailOffset),
+        ...(taken.misfit === undefined ? {} : { misfit: taken.misfit }),
+        leave: () => this.leave(listener),
+      },
+    };
+  }
+
+  /**
+   * Check the file now: take any complete lines added (telling followers), or reset when it shrank
+   * or was replaced. Opens the file on first use. Throws when it cannot be read.
+   */
+  pollNow(): void {
+    this.assertRunning();
+    if (this.fd === null) {
+      this.open();
+      return;
+    }
+    const stat = statSync(this.path, { bigint: true });
+    if (!sameIdentity({ dev: stat.dev, ino: stat.ino }, this.identity as FileIdentity)) {
+      // Followers are dropped first, so none is left joined if the new file cannot be opened.
+      this.closeFile();
+      this.reset('replaced');
+      this.open();
+      return;
+    }
+    const size = Number(stat.size);
+    if (size < this.readOffset) {
+      this.position(this.fd, size);
+      this.reset('shrunk');
+      return;
+    }
+    if (size === this.readOffset) return;
+    const added = readExactly(this.fd, this.readOffset, size);
+    this.readOffset += added.length;
+    const data = this.pending.length === 0 ? added : Buffer.concat([this.pending, added]);
+    const lastNewline = data.lastIndexOf(NEWLINE);
+    if (lastNewline === -1) {
+      this.pending = data;
+      return;
+    }
+    const start = this.tailOffset;
+    this.tailOffset += lastNewline + 1;
+    this.pending = Buffer.from(data.subarray(lastNewline + 1));
+    const taken = this.takeLines(data.subarray(0, lastNewline + 1), start);
+    if (taken.entries.length > 0) this.emit({ type: 'entries', entries: taken.entries, cursor: this.cursorAt(this.tailOffset) });
+    if (taken.misfit !== undefined) this.emit({ type: 'misfit', misfit: taken.misfit });
+  }
+
+  /** Stop: no more reads, followers dropped without a word, the file closed. */
+  stop(): void {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.followers.clear();
+    this.stopPolling();
+    this.closeFile();
+  }
+
+  private assertRunning(): void {
+    if (this.stopped) throw new Error(`record reader of session ${this.sessionId} is stopped`);
+  }
+
+  private open(): void {
+    const fd = openSync(this.path, 'r');
+    try {
+      const stat = fstatSync(fd, { bigint: true });
+      this.identity = { dev: stat.dev, ino: stat.ino };
+      this.position(fd, Number(stat.size));
+    } catch (err) {
+      closeSync(fd);
+      throw err;
+    }
+    this.fd = fd;
+  }
+
+  /** Start the tail at the last complete line of a file `size` bytes long. */
+  private position(fd: number, size: number): void {
+    this.tailOffset = lastLineBoundary(fd, size, this.limits.chunkBytes);
+    this.pending = readExactly(fd, this.tailOffset, size);
+    this.readOffset = this.tailOffset + this.pending.length;
+  }
+
+  private closeFile(): void {
+    if (this.fd === null) return;
+    const fd = this.fd;
+    this.fd = null;
+    closeSync(fd);
+  }
+
+  private reset(reason: 'shrunk' | 'replaced'): void {
+    const dropped = [...this.followers];
+    this.followers.clear();
+    this.stopPolling();
+    for (const listener of dropped) this.tell(listener, { type: 'reset', reason });
+  }
+
+  private leave(listener: RecordListener): void {
+    this.followers.delete(listener);
+    if (this.followers.size === 0) this.stopPolling();
+  }
+
+  private emit(event: RecordEvent): void {
+    for (const listener of [...this.followers]) this.tell(listener, event);
+  }
+
+  private tell(listener: RecordListener, event: RecordEvent): void {
+    try {
+      listener(event);
+    } catch (err) {
+      this.log('WARN', `conversation: a record listener of session ${this.sessionId} failed: ${(err as Error).name}`);
+    }
+  }
+
+  private startPolling(): void {
+    if (this.timer !== null || this.followers.size === 0) return;
+    this.timer = setInterval(() => this.pollTick(), this.limits.pollMs);
+    this.timer.unref();
+  }
+
+  private stopPolling(): void {
+    if (this.timer === null) return;
+    clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  private pollTick(): void {
+    try {
+      this.pollNow();
+      this.loggedPollFailure = false;
+    } catch (err) {
+      if (this.loggedPollFailure) return;
+      this.loggedPollFailure = true;
+      const code = (err as NodeJS.ErrnoException).code ?? (err as Error).name;
+      this.log('WARN', `conversation: cannot read the record of session ${this.sessionId} (${code})`);
+    }
+  }
+
+  /** A cursor at `offset` in the file as the tail has it now (synchronous callers only). */
+  private cursorAt(offset: number): string {
+    return this.cursorIn(this.identity as FileIdentity, offset);
+  }
+
+  private cursorIn(identity: FileIdentity, offset: number): string {
+    return encodeCursor({ sessionId: this.sessionId, identity, offset });
+  }
+
+  /** The cursor, if it names this session, this file as it is now, and a line boundary within what is read. */
+  private usableCursor(cursorText: string): RecordCursor | CursorRefusal {
+    const cursor = decodeCursor(cursorText);
+    if (cursor === null) return { refused: 'invalid' };
+    if (cursor.sessionId !== this.sessionId) return { refused: 'stale' };
+    if (!sameIdentity(cursor.identity, this.identity as FileIdentity)) return { refused: 'stale' };
+    if (cursor.offset > this.tailOffset) return { refused: 'stale' };
+    if (cursor.offset > 0 && readExactly(this.fd as number, cursor.offset - 1, cursor.offset)[0] !== NEWLINE) {
+      return { refused: 'stale' };
+    }
+    return cursor;
+  }
+
+  /** Parse one complete line (without its newline) that starts at `offset`. */
+  private takeLine(line: Buffer, offset: number): TakenLine {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(line.toString('utf8'));
+    } catch {
+      raw = undefined;
+    }
+    if (!isObject(raw)) {
+      this.counts.skippedLines += 1;
+      if (!this.loggedSkipped) {
+        this.loggedSkipped = true;
+        this.log('WARN', `conversation: skipped a line of ${line.length} bytes that is not a JSON object in the record of session ${this.sessionId}`);
+      }
+      return {};
+    }
+    const version = typeof raw.version === 'string' ? raw.version : undefined;
+    const result = allowEntry(raw, `queue-${offset}`);
+    if ('entry' in result) return { entry: result.entry, version };
+    if ('drop' in result) {
+      this.counts.drops.set(result.drop, (this.counts.drops.get(result.drop) ?? 0) + 1);
+      return { version };
+    }
+    this.counts.misfits += 1;
+    const misfit = { reason: result.misfit, version: version ?? this.version ?? 'unknown' };
+    this.reportMisfit(misfit);
+    return { misfit, version };
+  }
+
+  /** The lines of `data` (whole lines, starting at file offset `start`), forward. */
+  private takeLines(data: Buffer, start: number): { entries: ConversationEntry[]; misfit?: RecordMisfit } {
+    const entries: ConversationEntry[] = [];
+    let misfit: RecordMisfit | undefined;
+    let lineStart = 0;
+    for (let newline = data.indexOf(NEWLINE); newline !== -1; newline = data.indexOf(NEWLINE, lineStart)) {
+      const taken = this.takeLine(data.subarray(lineStart, newline), start + lineStart);
+      if (taken.version !== undefined) this.version = taken.version;
+      if (taken.entry !== undefined) entries.push(taken.entry);
+      if (taken.misfit !== undefined) misfit = taken.misfit;
+      lineStart = newline + 1;
+    }
+    return { entries, ...(misfit === undefined ? {} : { misfit }) };
+  }
+
+  /**
+   * Read backward from `end` (a line boundary) through a handle of its own, adding entries newest
+   * first within the window's bounds. Null when the file at the path is no longer `identity`, or
+   * shrank while read: the caller polls and tries again, or reports the cursor stale.
+   */
+  private async readBack(identity: FileIdentity, end: number): Promise<RecordWindow | null> {
+    const handle = await fsp.open(this.path, 'r');
+    try {
+      const stat = await handle.stat({ bigint: true });
+      if (!sameIdentity({ dev: stat.dev, ino: stat.ino }, identity) || Number(stat.size) < end) return null;
+      const counter = new ConversationItemCounter('backward');
+      const newestFirst: ConversationEntry[] = [];
+      let bytes = 0;
+      let bytesRead = 0;
+      let earliest = end;
+      let full = false;
+      let misfit: RecordMisfit | undefined;
+      let versionSeen = false;
+
+      const take = (line: Buffer, offset: number): void => {
+        const taken = this.takeLine(line, offset);
+        if (taken.version !== undefined && !versionSeen) {
+          versionSeen = true;
+          if (this.version === undefined) this.version = taken.version;
+        }
+        if (taken.misfit !== undefined && misfit === undefined) misfit = taken.misfit;
+        if (taken.entry !== undefined) {
+          const added = counter.peek(taken.entry);
+          const size = Buffer.byteLength(JSON.stringify(taken.entry), 'utf8');
+          if (newestFirst.length > 0 && (counter.count + added > this.limits.windowItems || bytes + size > this.limits.windowBytes)) {
+            full = true;
+            return;
+          }
+          counter.add(taken.entry);
+          bytes += size;
+          newestFirst.push(taken.entry);
+        }
+        earliest = offset;
+      };
+
+      let position = end;
+      let carry: Buffer = Buffer.alloc(0);
+      while (position > 0 && !full) {
+        const start = Math.max(0, position - this.limits.chunkBytes);
+        const chunk = Buffer.alloc(position - start);
+        const { bytesRead: n } = await handle.read(chunk, 0, chunk.length, start);
+        if (n !== chunk.length) return null;
+        bytesRead += n;
+        const data = carry.length === 0 ? chunk : Buffer.concat([chunk, carry]);
+        if (position === end && data[data.length - 1] !== NEWLINE) return null;
+        let lineEnd = data.length;
+        let newline = lineEnd >= 2 ? data.lastIndexOf(NEWLINE, lineEnd - 2) : -1;
+        while (newline !== -1 && !full) {
+          take(data.subarray(newline + 1, lineEnd - 1), start + newline + 1);
+          lineEnd = newline + 1;
+          newline = lineEnd >= 2 ? data.lastIndexOf(NEWLINE, lineEnd - 2) : -1;
+        }
+        if (full) break;
+        if (start === 0) {
+          if (lineEnd > 0) take(data.subarray(0, lineEnd - 1), 0);
+          position = 0;
+        } else {
+          carry = Buffer.from(data.subarray(0, lineEnd));
+          position = start;
+        }
+      }
+
+      // Cursors name the file this read was checked against: the tail may have moved to another since.
+      return {
+        entries: newestFirst.reverse(),
+        earliest: this.cursorIn(identity, earliest),
+        cursor: this.cursorIn(identity, end),
+        hasEarlier: full,
+        ...(misfit === undefined ? {} : { misfit }),
+        bytesRead,
+      };
+    } finally {
+      await handle.close();
+    }
+  }
+}
+
+/** A hold on a reader: the reader stops `idleStopMs` after the last lease on it is released. */
+export interface RecordLease {
+  reader: RecordReader;
+  release(): void;
+}
+
+export interface RecordReaderRegistryOptions {
+  log: RecordLog;
+  limits?: Partial<RecordReaderLimits>;
+}
+
+/** Tower's record readers, one per record file (keyed by its resolved path). */
+export class RecordReaderRegistry {
+  private readonly readers = new Map<string, { reader: RecordReader; leases: number; idle: NodeJS.Timeout | null }>();
+  private readonly misfitsLogged = new Set<string>();
+  private readonly limits: RecordReaderLimits;
+  private readonly log: RecordLog;
+
+  constructor(options: RecordReaderRegistryOptions) {
+    this.log = options.log;
+    this.limits = { ...DEFAULT_LIMITS, ...options.limits };
+  }
+
+  /** How many readers are running. */
+  get size(): number {
+    return this.readers.size;
+  }
+
+  /** A lease on the reader of `path` (a resolved, accepted record path; see record-location.ts). */
+  acquire(path: string, sessionId: string): RecordLease {
+    let held = this.readers.get(path);
+    if (held === undefined) {
+      const reader = new RecordReader(path, sessionId, this.limits, this.log, misfit => this.logMisfit(misfit));
+      held = { reader, leases: 0, idle: null };
+      this.readers.set(path, held);
+    } else if (held.reader.sessionId !== sessionId) {
+      throw new Error(`record reader of session ${held.reader.sessionId} asked for as session ${sessionId}`);
+    }
+    if (held.idle !== null) {
+      clearTimeout(held.idle);
+      held.idle = null;
+    }
+    held.leases += 1;
+    const entry = held;
+    let released = false;
+    return {
+      reader: entry.reader,
+      release: () => {
+        if (released) return;
+        released = true;
+        entry.leases -= 1;
+        if (entry.leases > 0) return;
+        entry.idle = setTimeout(() => {
+          entry.reader.stop();
+          if (this.readers.get(path) === entry) this.readers.delete(path);
+        }, this.limits.idleStopMs);
+        entry.idle.unref();
+      },
+    };
+  }
+
+  /** Stop every reader now (Tower shutting down). */
+  stopAll(): void {
+    for (const held of this.readers.values()) {
+      if (held.idle !== null) clearTimeout(held.idle);
+      held.reader.stop();
+    }
+    this.readers.clear();
+  }
+
+  /** Log a misfit once per Claude Code version and reason (R11.2), at warning level, without text. */
+  private logMisfit(misfit: RecordMisfit): void {
+    const key = `${misfit.version}\0${misfit.reason}`;
+    if (this.misfitsLogged.has(key)) return;
+    this.misfitsLogged.add(key);
+    this.log('WARN', `conversation: Claude Code ${misfit.version} wrote an entry the view does not fit: ${misfit.reason}`);
+  }
+}

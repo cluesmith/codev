@@ -138,6 +138,12 @@ export interface ConversationUserEntry extends ConversationEntryBase {
   permissionMode?: string;
   /** Who sent the prompt, as Claude Code records it (R5.8). */
   origin?: { kind: string };
+  /**
+   * A line queued while the agent worked and taken into the running turn (the record's
+   * `queued_command` attachment; R4.1 as amended while building): drawn where it was taken in. Its
+   * queue entry's `remove` takes it off the queue card at the same point, so it is drawn once.
+   */
+  queued?: true;
   message: { role: 'user'; content: ConversationBlock[] };
 }
 
@@ -156,8 +162,15 @@ export interface ConversationSystemEntry extends ConversationEntryBase {
   type: 'system';
   subtype: ConversationSystemSubtype;
   durationMs?: number;
-  /** A slash command's output (`local_command` only; cut and stripped of reminders like a tool result's text). */
+  /**
+   * A slash command, or its output (`local_command` only; R4.2 as amended while building): stripped
+   * of reminders and cut at `TOOL_RESULT_CUT_BYTES` like a tool result's text. Absent when withheld.
+   */
   content?: string;
+  /** The bytes of `content` not sent (R4.3). */
+  cut?: number;
+  /** `content` held a reminder that could not be separated safely, so it is withheld whole (R4.4). */
+  withheld?: 'system-reminder';
 }
 
 /** A line queued at the terminal while the agent worked (R8.10). */

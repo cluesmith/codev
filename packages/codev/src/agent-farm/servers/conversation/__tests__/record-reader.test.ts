@@ -1,0 +1,595 @@
+/**
+ * Spec 2136, phase 2: reading a session record (R3.3–R3.7, SC1.8's Tower half, SC1.17's reader
+ * cases). Records are invented and written to a temporary directory; `fixtures/large-record.ts`
+ * writes the 50 MB one at test time.
+ */
+
+import { appendFileSync, mkdtempSync, promises as fsp, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  CONVERSATION_WINDOW_BYTES,
+  CONVERSATION_WINDOW_ITEMS,
+  ConversationItemCounter,
+  type ConversationEntry,
+} from '@cluesmith/codev-types';
+import { allowEntry } from '../allowlist.js';
+import {
+  decodeCursor,
+  encodeCursor,
+  RecordReaderRegistry,
+  type RecordEvent,
+  type RecordReader,
+  type RecordReaderLimits,
+  type RecordWindow,
+} from '../record-reader.js';
+import { writeLargeRecord, type LargeRecord } from './fixtures/large-record.js';
+
+const SESSION = '3a9e8d7c-2136-4f6e-8b5a-0000000000b2';
+
+let dir: string;
+let path: string;
+let logs: string[];
+let registry: RecordReaderRegistry;
+/** Every registry a test made, stopped after it so no file is left open (Windows cannot remove an open file's folder). */
+let registries: RecordReaderRegistry[] = [];
+
+const at = '2026-12-09T00:00:00.000Z';
+const prompt = (n: number | string, extra: Record<string, unknown> = {}) => ({ type: 'user', uuid: `p-${n}`, timestamp: at, cwd: '/work', message: { role: 'user', content: `Prompt ${n}` }, ...extra });
+const reply = (n: number | string) => ({ type: 'assistant', uuid: `r-${n}`, timestamp: at, message: { id: `msg_${n}`, role: 'assistant', content: [{ type: 'text', text: `Reply ${n}` }] } });
+const request = (n: number) => ({ type: 'api-request', uuid: `a-${n}`, timestamp: at, body: 'b'.repeat(200) });
+const line = (entry: object) => `${JSON.stringify(entry)}\n`;
+const lines = (...entries: object[]) => entries.map(line).join('');
+
+function registryFor(limits: Partial<RecordReaderLimits> = {}): RecordReaderRegistry {
+  registry = new RecordReaderRegistry({ log: (level, message) => logs.push(`${level} ${message}`), limits });
+  registries.push(registry);
+  return registry;
+}
+
+function readerFor(limits: Partial<RecordReaderLimits> = {}): RecordReader {
+  return registryFor(limits).acquire(path, SESSION).reader;
+}
+
+function uuids(entries: readonly ConversationEntry[]): string[] {
+  return entries.map(entry => entry.uuid);
+}
+
+/** A listener that keeps what it hears. */
+function recorder(): { events: RecordEvent[]; entries: () => string[]; listener: (event: RecordEvent) => void } {
+  const events: RecordEvent[] = [];
+  return {
+    events,
+    entries: () => events.flatMap(event => (event.type === 'entries' ? uuids(event.entries) : [])),
+    listener: event => events.push(event),
+  };
+}
+
+function joined(result: ReturnType<RecordReader['follow']>) {
+  if (!('joined' in result)) throw new Error(`expected to join, got ${JSON.stringify(result)}`);
+  return result.joined;
+}
+
+function windowOf(result: RecordWindow | { refused: string }): RecordWindow {
+  if ('refused' in result) throw new Error(`expected a window, got ${JSON.stringify(result)}`);
+  return result;
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'spec-2136-reader-'));
+  path = join(dir, `${SESSION}.jsonl`);
+  logs = [];
+});
+
+afterEach(() => {
+  for (const made of registries) made.stopAll();
+  registries = [];
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('cursors', () => {
+  it('round-trip, and anything else is not a cursor', () => {
+    const cursor = { sessionId: SESSION, identity: { dev: 16777234n, ino: 123456789012n }, offset: 4096 };
+    expect(decodeCursor(encodeCursor(cursor))).toEqual(cursor);
+    expect(decodeCursor('not a cursor')).toBeNull();
+    expect(decodeCursor(Buffer.from('{"v":2}').toString('base64url'))).toBeNull();
+    expect(decodeCursor(Buffer.from(JSON.stringify({ v: 1, s: SESSION, d: '1', i: '2', o: -1 })).toString('base64url'))).toBeNull();
+    expect(decodeCursor(Buffer.from(JSON.stringify({ v: 1, s: SESSION, d: 'x', i: '2', o: 0 })).toString('base64url'))).toBeNull();
+  });
+});
+
+describe('windows', () => {
+  it('reads the latest window from the end and pages back to the start', async () => {
+    const all: object[] = [];
+    for (let n = 1; n <= 50; n += 1) all.push(prompt(n), request(n));
+    writeFileSync(path, lines(...all));
+    const reader = readerFor({ windowItems: 10, chunkBytes: 1024 });
+
+    const window = await reader.window();
+    expect(uuids(window.entries)).toEqual(Array.from({ length: 10 }, (_, i) => `p-${41 + i}`));
+    expect(window.hasEarlier).toBe(true);
+
+    const seen = [...uuids(window.entries)];
+    let earliest = window.earliest;
+    for (let page = 0; page < 10; page += 1) {
+      const before = windowOf(await reader.before(earliest));
+      seen.unshift(...uuids(before.entries));
+      earliest = before.earliest;
+      if (!before.hasEarlier) break;
+    }
+    expect(seen).toEqual(Array.from({ length: 50 }, (_, i) => `p-${i + 1}`));
+    const start = windowOf(await reader.before(earliest));
+    expect(start.entries).toEqual([]);
+    expect(start.hasEarlier).toBe(false);
+  });
+
+  it('bounds a window by the bytes of its entries as sent', async () => {
+    writeFileSync(path, lines(...Array.from({ length: 20 }, (_, n) => prompt(n))));
+    const size = Buffer.byteLength(JSON.stringify(allowEntry(prompt(10), 'x')));
+    const reader = readerFor({ windowBytes: size * 3 + 1 });
+    const window = await reader.window();
+    expect(uuids(window.entries)).toEqual(['p-17', 'p-18', 'p-19']);
+    expect(window.hasEarlier).toBe(true);
+  });
+
+  it('always sends the newest entry, even when it alone passes the bounds', async () => {
+    const huge = 'z'.repeat(2 * 1024 * 1024);
+    writeFileSync(path, lines(prompt(1), reply(1), prompt('huge', { message: { role: 'user', content: huge } })));
+    const reader = readerFor();
+    const window = await reader.window();
+    expect(uuids(window.entries)).toEqual(['p-huge']);
+    expect(window.hasEarlier).toBe(true);
+    expect(uuids(windowOf(await reader.before(window.earliest)).entries)).toEqual(['p-1', 'r-1']);
+  });
+
+  it('reads an empty record as an empty window, and a missing one as an error', async () => {
+    writeFileSync(path, '');
+    const window = await readerFor().window();
+    expect(window).toMatchObject({ entries: [], hasEarlier: false });
+    registry.stopAll();
+    rmSync(path);
+    await expect(readerFor().window()).rejects.toThrow(/ENOENT/);
+  });
+
+  it('leaves out a last line still being written', async () => {
+    writeFileSync(path, lines(prompt(1)) + line(prompt(2)).slice(0, 20));
+    const reader = readerFor();
+    expect(uuids((await reader.window()).entries)).toEqual(['p-1']);
+  });
+
+  it('reads lines longer than a chunk', async () => {
+    writeFileSync(path, lines(prompt(1, { pad: 'q'.repeat(5000) }), prompt(2, { pad: 'q'.repeat(9000) }), prompt(3)));
+    const reader = readerFor({ chunkBytes: 1024 });
+    expect(uuids((await reader.window()).entries)).toEqual(['p-1', 'p-2', 'p-3']);
+  });
+});
+
+describe('lines', () => {
+  it('skips a complete line that is not a JSON object, counted and logged once without its text', async () => {
+    writeFileSync(path, lines(prompt(1)) + 'not json at all\n[1,2]\n42\n"a string"\n\n' + lines(prompt(2)));
+    const reader = readerFor();
+    expect(uuids((await reader.window()).entries)).toEqual(['p-1', 'p-2']);
+    expect(reader.counts.skippedLines).toBe(5);
+    expect(logs.filter(entry => entry.includes('not a JSON object'))).toHaveLength(1);
+    expect(logs.join('\n')).not.toContain('not json at all');
+  });
+
+  it('counts each line dropped by its reason', async () => {
+    writeFileSync(path, lines(prompt(1), request(1), { type: 'zz-future', timestamp: at }, prompt(2, { isMeta: true })));
+    const reader = readerFor();
+    await reader.window();
+    expect(Object.fromEntries(reader.counts.drops)).toEqual({ 'not-conversation': 1, 'unknown-type': 1, meta: 1 });
+  });
+
+  it('waits for the end of a line written in two parts', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const heard = recorder();
+    joined(reader.follow((await reader.window()).cursor, heard.listener));
+    const text = line(prompt(2));
+    appendFileSync(path, text.slice(0, 15));
+    reader.pollNow();
+    expect(heard.events).toEqual([]);
+    appendFileSync(path, text.slice(15));
+    reader.pollNow();
+    expect(heard.entries()).toEqual(['p-2']);
+  });
+
+  it('reports a misfit to its followers and logs it once per version and reason, without text', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const heard = recorder();
+    joined(reader.follow((await reader.window()).cursor, heard.listener));
+    const misfit = (n: number, version: string) => ({ type: 'user', uuid: `m-${n}`, timestamp: at, version, message: { role: 'user', content: 99 } });
+    appendFileSync(path, lines(misfit(1, '2.1.340'), prompt(2), misfit(2, '2.1.340')));
+    reader.pollNow();
+    appendFileSync(path, lines(misfit(3, '2.1.341')));
+    reader.pollNow();
+    expect(heard.entries()).toEqual(['p-2']);
+    expect(heard.events.filter(event => event.type === 'misfit')).toEqual([
+      { type: 'misfit', misfit: { reason: 'message content is neither text nor a list of blocks', version: '2.1.340' } },
+      { type: 'misfit', misfit: { reason: 'message content is neither text nor a list of blocks', version: '2.1.341' } },
+    ]);
+    expect(reader.counts.misfits).toBe(3);
+    expect(logs.filter(entry => entry.includes('does not fit'))).toEqual([
+      'WARN conversation: Claude Code 2.1.340 wrote an entry the view does not fit: message content is neither text nor a list of blocks',
+      'WARN conversation: Claude Code 2.1.341 wrote an entry the view does not fit: message content is neither text nor a list of blocks',
+    ]);
+  });
+
+  it('tells a window of a misfit it read, and of the newest version', async () => {
+    writeFileSync(path, lines(prompt(1, { version: '2.1.339' }), { type: 'queue-operation', operation: 'shuffle', timestamp: at, version: '2.1.340' }, prompt(2, { version: '2.1.340' })));
+    const reader = readerFor();
+    const window = await reader.window();
+    expect(uuids(window.entries)).toEqual(['p-1', 'p-2']);
+    expect(window.misfit).toEqual({ reason: 'unknown queue operation', version: '2.1.340' });
+    expect(reader.version).toBe('2.1.340');
+  });
+});
+
+describe('following the tail', () => {
+  it('catches up from a cursor and joins the tail, with nothing lost or twice', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const window = await reader.window();
+
+    appendFileSync(path, lines(prompt(2)));
+    const first = recorder();
+    const one = joined(reader.follow(window.cursor, first.listener));
+    expect(uuids(one.entries)).toEqual(['p-2']);
+
+    appendFileSync(path, lines(prompt(3)));
+    const second = recorder();
+    // The new follower's own poll tells the first of p-3; its catch-up from p-2's cursor holds p-3 too.
+    const two = joined(reader.follow(one.cursor, second.listener));
+    expect(first.entries()).toEqual(['p-3']);
+    expect(uuids(two.entries)).toEqual(['p-3']);
+
+    appendFileSync(path, lines(prompt(4), reply(4)));
+    reader.pollNow();
+    expect(first.entries()).toEqual(['p-3', 'p-4', 'r-4']);
+    expect(second.entries()).toEqual(['p-4', 'r-4']);
+    two.leave();
+    appendFileSync(path, lines(prompt(5)));
+    reader.pollNow();
+    expect(second.entries()).toEqual(['p-4', 'r-4']);
+    expect(first.entries()).toEqual(['p-3', 'p-4', 'r-4', 'p-5']);
+  });
+
+  it('delivers a queued line once across a reconnect between its enqueue and the line taken in', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const first = recorder();
+    const window = await reader.window();
+    const one = joined(reader.follow(window.cursor, first.listener));
+    appendFileSync(path, lines({ type: 'queue-operation', operation: 'enqueue', timestamp: at, content: 'Also this.' }));
+    reader.pollNow();
+    const dropped = first.events.at(-1);
+    if (dropped?.type !== 'entries') throw new Error('no entries');
+    one.leave();
+
+    // Reconnect, by the cursor of the last entries the page held.
+    appendFileSync(path, lines(
+      { type: 'queue-operation', operation: 'remove', timestamp: at, content: 'Also this.' },
+      { type: 'attachment', uuid: 'q-1', timestamp: at, attachment: { type: 'queued_command', prompt: 'Also this.', origin: { kind: 'human' } } },
+    ));
+    const again = joined(reader.follow(dropped.cursor, recorder().listener));
+    const held = [...window.entries, ...dropped.entries, ...again.entries];
+    expect(held.map(entry => (entry.type === 'queue-operation' ? entry.operation : entry.uuid))).toEqual(['p-1', 'enqueue', 'remove', 'q-1']);
+    expect(new Set(uuids(held)).size).toBe(held.length);
+    const forward = new ConversationItemCounter('forward');
+    for (const entry of held) forward.add(entry);
+    expect(forward.count).toBe(2);
+  });
+
+  it('agrees with one read of the whole record, however reads and joins interleave', async () => {
+    writeFileSync(path, '');
+    const reader = readerFor({ chunkBytes: 64 });
+    const followers: Array<{ heard: ReturnType<typeof recorder>; from: string[] }> = [];
+    let cursor = (await reader.window()).cursor;
+    const written: string[] = [];
+    for (let step = 0; step < 30; step += 1) {
+      const entry = step % 3 === 0 ? reply(step) : prompt(step);
+      const text = line(entry);
+      appendFileSync(path, text.slice(0, 10));
+      if (step % 4 === 0) reader.pollNow();
+      appendFileSync(path, text.slice(10));
+      written.push(entry.uuid);
+      if (step % 5 === 2) reader.pollNow();
+      if (step % 7 === 3) {
+        const heard = recorder();
+        const result = joined(reader.follow(cursor, heard.listener));
+        followers.push({ heard, from: [...uuids(result.entries)] });
+        cursor = result.cursor;
+      }
+    }
+    reader.pollNow();
+    expect(followers.length).toBeGreaterThan(2);
+    for (const { heard, from } of followers) {
+      const all = [...from, ...heard.entries()];
+      expect(new Set(all).size).toBe(all.length);
+      expect(all).toEqual(written.slice(written.length - all.length));
+    }
+    expect(uuids((await reader.window()).entries)).toEqual(written);
+  });
+
+  it('answers too-far when more than a window lies after the cursor', async () => {
+    writeFileSync(path, lines(prompt(0)));
+    const reader = readerFor({ windowItems: 5 });
+    const { cursor } = await reader.window();
+    appendFileSync(path, lines(...Array.from({ length: 6 }, (_, n) => prompt(n + 1))));
+    expect(reader.follow(cursor, () => {})).toEqual({ refused: 'too-far' });
+    expect(reader.followerCount).toBe(0);
+
+    const bytes = readerFor({ followMaxRecordBytes: 100 });
+    const start = await bytes.window();
+    appendFileSync(path, lines(prompt(7)));
+    expect(bytes.follow(start.cursor, () => {})).toEqual({ refused: 'too-far' });
+  });
+
+  it('refuses a cursor for another session, file or place as stale, and anything else as invalid', async () => {
+    writeFileSync(path, lines(prompt(1), prompt(2)));
+    const reader = readerFor();
+    const { cursor } = await reader.window();
+    const decoded = decodeCursor(cursor);
+    if (decoded === null) throw new Error('no cursor');
+    const stale = [
+      encodeCursor({ ...decoded, sessionId: 'another-session' }),
+      encodeCursor({ ...decoded, identity: { dev: decoded.identity.dev, ino: decoded.identity.ino + 1n } }),
+      encodeCursor({ ...decoded, offset: decoded.offset + 10 }),
+      encodeCursor({ ...decoded, offset: 5 }),
+    ];
+    for (const text of stale) {
+      expect(reader.follow(text, () => {})).toEqual({ refused: 'stale' });
+      expect(await reader.before(text)).toEqual({ refused: 'stale' });
+    }
+    expect(reader.follow('garbage', () => {})).toEqual({ refused: 'invalid' });
+    expect(await reader.before('garbage')).toEqual({ refused: 'invalid' });
+    expect(reader.followerCount).toBe(0);
+  });
+});
+
+describe('a record that shrinks or is replaced (R3.5)', () => {
+  it('raises reset when the file shrinks, drops its followers, and starts again from its end', async () => {
+    writeFileSync(path, lines(prompt(1), prompt(2), prompt(3)));
+    const reader = readerFor();
+    const heard = recorder();
+    const { cursor } = await reader.window();
+    joined(reader.follow(cursor, heard.listener));
+    writeFileSync(path, lines(prompt('a')));
+    reader.pollNow();
+    expect(heard.events).toEqual([{ type: 'reset', reason: 'shrunk' }]);
+    expect(reader.followerCount).toBe(0);
+    expect(uuids((await reader.window()).entries)).toEqual(['p-a']);
+    expect(reader.follow(cursor, () => {})).toEqual({ refused: 'stale' });
+  });
+
+  it('raises reset when the file is replaced, and reads the new one', async () => {
+    writeFileSync(path, lines(prompt(1), prompt(2)));
+    const reader = readerFor();
+    const heard = recorder();
+    const { cursor } = await reader.window();
+    joined(reader.follow(cursor, heard.listener));
+    const next = join(dir, 'next.jsonl');
+    writeFileSync(next, lines(prompt('x'), prompt('y'), prompt('z')));
+    renameSync(next, path);
+    reader.pollNow();
+    expect(heard.events).toEqual([{ type: 'reset', reason: 'replaced' }]);
+    const window = await reader.window();
+    expect(uuids(window.entries)).toEqual(['p-x', 'p-y', 'p-z']);
+    expect(reader.follow(cursor, () => {})).toEqual({ refused: 'stale' });
+    expect(await reader.before(cursor)).toEqual({ refused: 'stale' });
+    const after = recorder();
+    joined(reader.follow(window.cursor, after.listener));
+    appendFileSync(path, lines(prompt('w')));
+    reader.pollNow();
+    expect(after.entries()).toEqual(['p-w']);
+  });
+
+  it('a window read from a file replaced meanwhile carries that file\'s identity, so its cursor is stale', async () => {
+    writeFileSync(path, lines(prompt(1), prompt(2)));
+    const reader = readerFor();
+    const next = join(dir, 'next.jsonl');
+    // The new file starts with the same lines, so the old window's end is a line boundary in it too.
+    writeFileSync(next, lines(prompt(1), prompt(2), prompt(3)));
+    const open = fsp.open.bind(fsp);
+    vi.spyOn(fsp, 'open').mockImplementationOnce(async (...args: Parameters<typeof fsp.open>) => {
+      const handle = await open(...args);
+      renameSync(next, path);
+      reader.pollNow();
+      return handle;
+    });
+    const window = await reader.window();
+    expect(uuids(window.entries)).toEqual(['p-1', 'p-2']);
+    expect(reader.follow(window.cursor, () => {})).toEqual({ refused: 'stale' });
+    expect(await reader.before(window.earliest)).toEqual({ refused: 'stale' });
+  });
+
+  it('a window raced by a truncation reads what is there', async () => {
+    writeFileSync(path, lines(prompt(1), prompt(2), prompt(3)));
+    const reader = readerFor();
+    const open = fsp.open.bind(fsp);
+    vi.spyOn(fsp, 'open').mockImplementationOnce(async (...args: Parameters<typeof fsp.open>) => {
+      writeFileSync(path, lines(prompt('t')));
+      return open(...args);
+    });
+    expect(uuids((await reader.window()).entries)).toEqual(['p-t']);
+  });
+
+  it('gives up on a window, saying so, when the file keeps changing under it', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const elsewhere = join(dir, 'elsewhere.jsonl');
+    writeFileSync(elsewhere, lines(prompt('e')));
+    const reader = readerFor();
+    const open = fsp.open.bind(fsp);
+    vi.spyOn(fsp, 'open').mockImplementation(async () => open(elsewhere, 'r'));
+    await expect(reader.window()).rejects.toThrow(`record of session ${SESSION} kept changing while its window was read`);
+  });
+
+  it('a window raced by a replacement reads the file that is there', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    await reader.window();
+    const next = join(dir, 'next.jsonl');
+    writeFileSync(next, lines(prompt('n')));
+    renameSync(next, path);
+    expect(uuids((await reader.window()).entries)).toEqual(['p-n']);
+  });
+});
+
+describe('sharing and stopping (R3.3)', () => {
+  it('shares one reader between two leases, and both hear the tail', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const other = registry.acquire(path, SESSION);
+    expect(other.reader).toBe(reader);
+    expect(registry.size).toBe(1);
+    const { cursor } = await reader.window();
+    const a = recorder();
+    const b = recorder();
+    joined(reader.follow(cursor, a.listener));
+    joined(other.reader.follow(cursor, b.listener));
+    appendFileSync(path, lines(prompt(2)));
+    reader.pollNow();
+    expect(a.entries()).toEqual(['p-2']);
+    expect(b.entries()).toEqual(['p-2']);
+    expect(() => registry.acquire(path, 'another-session')).toThrow(/another-session/);
+  });
+
+  it('keeps telling the others when one listener throws, and logs it without text', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const { cursor } = await reader.window();
+    const heard = recorder();
+    joined(reader.follow(cursor, () => { throw new TypeError('Prompt 2 broke me'); }));
+    joined(reader.follow(cursor, heard.listener));
+    appendFileSync(path, lines(prompt(2)));
+    reader.pollNow();
+    expect(heard.entries()).toEqual(['p-2']);
+    expect(logs).toContain(`WARN conversation: a record listener of session ${SESSION} failed: TypeError`);
+    expect(logs.join('\n')).not.toContain('Prompt 2');
+  });
+
+  it('checks the file every 150 ms while it has followers, and not after the last leaves', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const heard = recorder();
+    const { cursor } = await reader.window();
+    vi.useFakeTimers();
+    const follower = joined(reader.follow(cursor, heard.listener));
+    appendFileSync(path, lines(prompt(2)));
+    vi.advanceTimersByTime(149);
+    expect(heard.entries()).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(heard.entries()).toEqual(['p-2']);
+    follower.leave();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stops 30 s after the last lease is released, unless leased again', () => {
+    vi.useFakeTimers();
+    writeFileSync(path, lines(prompt(1)));
+    registryFor();
+    const first = registry.acquire(path, SESSION);
+    const second = registry.acquire(path, SESSION);
+    first.release();
+    first.release();
+    vi.advanceTimersByTime(60_000);
+    expect(registry.size).toBe(1);
+    second.release();
+    vi.advanceTimersByTime(29_999);
+    expect(registry.size).toBe(1);
+    const third = registry.acquire(path, SESSION);
+    vi.advanceTimersByTime(60_000);
+    expect(registry.size).toBe(1);
+    expect(third.reader).toBe(first.reader);
+    third.release();
+    vi.advanceTimersByTime(30_000);
+    expect(registry.size).toBe(0);
+    expect(() => third.reader.pollNow()).toThrow(/stopped/);
+    expect(registry.acquire(path, SESSION).reader).not.toBe(first.reader);
+  });
+
+  it('logs a tail read that fails once, without stopping', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const { cursor } = await reader.window();
+    vi.useFakeTimers();
+    joined(reader.follow(cursor, () => {}));
+    rmSync(path);
+    vi.advanceTimersByTime(600);
+    const failures = logs.filter(entry => entry.includes('cannot read the record'));
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(new RegExp(`^WARN conversation: cannot read the record of session ${SESSION} \\(E[A-Z]+\\)$`));
+    expect(reader.followerCount).toBe(1);
+  });
+});
+
+describe('the 50 MB record (SC1.8, Tower half)', () => {
+  let large: LargeRecord;
+
+  beforeEach(() => {
+    large = writeLargeRecord();
+    path = large.path;
+  });
+
+  afterEach(() => {
+    large.remove();
+  });
+
+  it('reads the latest window from the end, within its bounds, quickly', { timeout: 60_000 }, async () => {
+    registryFor();
+    const reader = registry.acquire(path, large.sessionId).reader;
+    const started = performance.now();
+    const window = await reader.window();
+    const elapsed = performance.now() - started;
+
+    // Everything the record holds, read independently, forward.
+    const all: ConversationEntry[] = [];
+    let offset = 0;
+    for (const text of readFileSync(path, 'utf8').split('\n')) {
+      if (text !== '') {
+        const result = allowEntry(JSON.parse(text) as Record<string, unknown>, `queue-${offset}`);
+        if ('entry' in result) all.push(result.entry);
+      }
+      offset += Buffer.byteLength(text, 'utf8') + 1;
+    }
+
+    const counter = new ConversationItemCounter('backward');
+    let bytes = 0;
+    for (const entry of [...window.entries].reverse()) {
+      counter.add(entry);
+      bytes += Buffer.byteLength(JSON.stringify(entry), 'utf8');
+    }
+    expect(window.entries).toEqual(all.slice(all.length - window.entries.length));
+    expect(counter.count).toBeLessThanOrEqual(CONVERSATION_WINDOW_ITEMS);
+    expect(bytes).toBeLessThanOrEqual(CONVERSATION_WINDOW_BYTES);
+    // The entry before the window would have passed a bound.
+    const previous = all[all.length - window.entries.length - 1];
+    expect(counter.count + counter.peek(previous) > CONVERSATION_WINDOW_ITEMS
+      || bytes + Buffer.byteLength(JSON.stringify(previous), 'utf8') > CONVERSATION_WINDOW_BYTES).toBe(true);
+    expect(window.hasEarlier).toBe(true);
+    expect(window.bytesRead).toBeLessThan(large.bytes / 5);
+    expect(elapsed).toBeLessThan(200);
+
+    // Paging back by cursor reaches the start, with no entry twice or missing.
+    const paged = [...window.entries];
+    let earliest = window.earliest;
+    for (;;) {
+      const page = windowOf(await reader.before(earliest));
+      paged.unshift(...page.entries);
+      earliest = page.earliest;
+      if (!page.hasEarlier) break;
+    }
+    expect(paged).toEqual(all);
+
+    // Catching up from the window's start gives the window; from further back, too far.
+    const caught = joined(reader.follow(window.earliest, () => {}));
+    expect(caught.entries).toEqual(window.entries);
+    expect(caught.cursor).toBe(window.cursor);
+    expect(reader.follow(windowOf(await reader.before(window.earliest)).earliest, () => {})).toEqual({ refused: 'too-far' });
+  });
+});

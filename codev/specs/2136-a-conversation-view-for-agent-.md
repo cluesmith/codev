@@ -241,18 +241,34 @@ The record holds more than the conversation. Tower passes the page an **allowlis
 anything not named here stays in Tower.
 
 1. **Entries.** Only `user`, `assistant` and `system` entries, and `queue-operation` entries with
-   operation `enqueue`, `dequeue` or `popAll`. Every other type is dropped. That includes every type
+   operation `enqueue`, `dequeue`, `remove` or `popAll`. Every other type is dropped. That includes every type
    seen in this spec's runs (`api-request`, `api-request-blob`, `api-request-route`,
    `api-request-shape`, `cost-state`, `data-flow-records`, `session-owner`, `atis-latch`, `attachment`,
    `mode`, `permission-mode`, `ai-title`, `last-prompt`, `tools-used`, `file-history-snapshot`) and any
    type added later. A `user` entry with `isMeta: true` (Claude Code's own injected caveats and image-source
    notes) is dropped. Of `system` entries, only subtypes `local_command`, `turn_duration` and
    `compact_boundary` pass; `stop_hook_summary` and every other subtype are dropped.
+
+   *Found while building (phase 2), accepted by the architect:* a line queued at the terminal and taken
+   into the running turn is recorded as a queue `remove` and an `attachment` of type `queued_command`,
+   not as a `user` entry; as first written, such prompts and notifications would vanish. So the
+   `remove` operation passes like the others, and an `attachment` of type `queued_command` passes as a
+   `user` entry marked `queued: true`, built by the same rules as any other user entry (its `prompt`,
+   text or a list of blocks, is the message content). With `origin.kind` `human` it is the person's
+   prompt, drawn where it was taken in; the line leaves the queue card at the same point and is never
+   drawn twice. Every other attachment type is still dropped.
 2. **Fields of an entry.** `type`, `uuid`, `timestamp`, `isSidechain`, `isCompactSummary`,
    `isApiErrorMessage`, `subtype`, `durationMs`, `thinkingDurationMs`, `permissionMode`, `origin.kind`,
    `message.id`, `message.role`, `message.content` (as R4.3), and for a queue entry its `operation` and
    string `content`. Never: `cwd`, `gitBranch`, `version`, `userType`, `sessionId`, `requestId`,
    `message.model`, `message.usage`, `toolUseResult`, or any field not named here.
+
+   *Found while building (phase 2), accepted by the architect:* a slash command typed in the terminal,
+   and its output, are `system` entries of subtype `local_command` whose text is a top-level `content`
+   string. `content` passes on that subtype only, as a string, with R4.4's stripping and a tool result
+   text's 16 KiB cut (R4.3); a `system` entry of any other subtype keeps its `content` in Tower. Of a
+   `queued_command` attachment (R4.1), only its `prompt` (as `message.content`) and `origin.kind` pass,
+   with the entry's own `uuid`, `timestamp` and `isSidechain`.
 3. **Content blocks.** `text` {`text`}; `thinking` {} (no text: Claude Code records it empty, and
    Tower would not pass it if a later version recorded it); `redacted_thinking` {}; `image` {} (a
    placeholder; the data never leaves); `tool_use` {`id`, `name`, `input`, each string in `input` cut
@@ -604,8 +620,9 @@ said.
 10. **Queued lines are visible** [step 1 for drawing]. From the record's `queue-operation` entries: an
     enqueue adds a "Queued" item at the end of the conversation (message-shaped content drawn as a message
     item); a dequeue removes the oldest; a popAll removes them all and says "Returned to Claude Code's
-    input box in the terminal". A line this page sent shows as "Sent" (R8.8) until its enqueue or prompt
-    entry arrives.
+    input box in the terminal"; a remove (found while building, R4.1) removes the line with its text,
+    which Claude Code took into the running turn and which is drawn there as a prompt. A line this page
+    sent shows as "Sent" (R8.8) until its enqueue or prompt entry arrives.
 11. **Taken or not.** If 3 s after `written` the record shows neither the prompt nor an enqueue, and the
     reporter has reported no turn start, the line's item says "Claude Code has not taken this line yet"
     with a "Press Enter in the terminal" button (a `key` frame, Enter, under the lock). Never automatic.
@@ -734,7 +751,8 @@ said.
    conventions inside user text (`<command-name>`, `<command-args>`, `<local-command-stdout>`,
    `<local-command-caveat>`, `<task-notification>` and `<summary>`, `<system-reminder>`,
    `<pasted_content>`, `[Request interrupted by user]` and `… for tool use`); `queue-operation` and its
-   kinds; the sub-agent file layout; the screen's markers (the `⏺` bullet and two-space indent, tool-call
+   kinds (`remove` included), the `queued_command` attachment and its `prompt` and `origin.kind`, and a
+   `local_command` entry's `content` (the last two found while building, phase 2); the sub-agent file layout; the screen's markers (the `⏺` bullet and two-space indent, tool-call
    labels, the spinner and status lines with `thinking` and `↓ N tokens`, the composer and its rule,
    the hooks-running status, the dialogs' markers); keystroke behaviour (Esc interrupts; an
    early interrupt hands the prompt back; Ctrl+U and Backspace clear; Shift+Tab's cycle; a lone pasted
@@ -750,7 +768,9 @@ said.
    - an unknown block type inside a fitting entry becomes a "Shown only in the terminal" item; the rest
      of the conversation is still drawn;
    - a conversation entry that does not fit (a `message.content` that is neither text nor a list of
-     blocks, a block without its required fields, an unknown queue operation) sends a `misfit` event:
+     blocks, a block without its required fields, an unknown queue operation, a conversation entry
+     without its `uuid` or `timestamp`; and, found while building (phase 2), a `queued_command` whose
+     `prompt` is neither text nor a list of blocks, a `local_command` whose `content` is not text) sends a `misfit` event:
      the page switches that tab to the terminal and shows "The conversation view can't read this
      session: Claude Code <version> writes something it doesn't recognise. Showing the terminal." with
      "Try the conversation view again";
