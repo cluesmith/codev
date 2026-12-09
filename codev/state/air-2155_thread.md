@@ -52,3 +52,12 @@
   air-2152): `review-shape-audit.ts` built the notice's path with `path.relative`, which gives
   backslashes on Windows. The architect ruled it goes in this PR as an adjacent fix; it now uses the
   repo's `hostPaths().toForwardSlashes`, as `templates.ts` does.
+- Architect's integration review, one finding: the README calls refusal codes an open set, but the
+  types `host.js` gave a host made `code` the closed union, so a host's "exhaustive" switch would break
+  on a newer Tower (bugfix-2156 adds `workspace-stopped`). `host.ts` now exports host-facing
+  `DecisionsReadResponse` / `DecisionsRuleResponse`, derived from Tower's types with `Extract` for the
+  success shape and with `code: DecisionsRefusalCode | (string & {})`. Tower's union stays closed. I also
+  opened `DecisionRulingResult.code`: the host builds that from a Tower reply, and the views never read
+  `code`, so a closed one would only make a host cast. The pack check's consumer assigns an unknown
+  code. A type test in workspace-views fails `check-types` if either opening is lost; checked by
+  closing it again (1 error). Dashboard and webview bundles are still byte-identical.

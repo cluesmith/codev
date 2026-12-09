@@ -91,7 +91,8 @@ declared in `@cluesmith/codev-types` and exported as types from `host.js`.
 | `GET api/decisions/image?path=<path as the item writes it>` | the image's bytes, or a refusal as JSON |
 
 **Refusal codes are an open set.** A Tower may answer a code your host does not know; show its
-`message`, which is written for a person. A page that gathers decisions from many workspaces treats
+`message`, which is written for a person. The response types in `host.js` say so: `code` is one of
+the codes this version knows or any other string, so a `switch` on it needs a `default`. A page that gathers decisions from many workspaces treats
 `not-found`, `config-error` and `workspace-stopped` (a workspace that is not running) as nothing to
 show for that workspace. A workspace with a broken config, a retired `af-config.json` among them,
 also reports `decisionsEnabled: false`, so a host that reads that first never asks it.

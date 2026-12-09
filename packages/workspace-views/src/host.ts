@@ -21,8 +21,10 @@
 
 import type {
   DecisionsDocument,
+  DecisionsReadResponse as TowerReadResponse,
   DecisionsRefusalCode,
   DecisionsRuleRequest,
+  DecisionsRuleResponse as TowerRuleResponse,
   OverviewBuilder,
   OverviewData,
 } from '@cluesmith/codev-types';
@@ -41,11 +43,27 @@ export const DECISIONS_API = 1;
 export type {
   DecisionItem,
   DecisionsDocument,
-  DecisionsReadResponse,
   DecisionsRefusalCode,
   DecisionsRuleRequest,
-  DecisionsRuleResponse,
 } from '@cluesmith/codev-types';
+
+/**
+ * #2155: a refusal code as a host receives it. The set is open: a newer Tower may answer a code this
+ * version does not list, so a host's `switch` on it needs a `default` and cannot be exhaustive.
+ * Naming the known codes keeps them offered for completion. Tower's own `DecisionsRefusalCode`
+ * stays closed.
+ */
+type OpenRefusalCode = DecisionsRefusalCode | (string & {});
+
+/** #2155: `GET …/api/decisions` as a host receives it: Tower's shape, with the refusal's `code` open. */
+export type DecisionsReadResponse =
+  | Extract<TowerReadResponse, { ok: true }>
+  | { ok: false; code: OpenRefusalCode; message: string };
+
+/** #2155: `POST …/api/decisions/rule` as a host receives it: Tower's shape, with the refusal's `code` open. */
+export type DecisionsRuleResponse =
+  | Extract<TowerRuleResponse, { ok: true }>
+  | { ok: false; code: OpenRefusalCode; message: string };
 
 /**
  * Spec 1819: the outcome of reading the workspace's decisions file. Never thrown —
@@ -58,11 +76,12 @@ export type DecisionsFetchResult =
 
 /**
  * Spec 1819: the outcome of submitting a ruling. Never thrown — the card shows a
- * refusal or a transport failure and keeps the owner's draft.
+ * refusal or a transport failure and keeps the owner's draft. A refusal's `code` is open (#2155),
+ * so a host passes on whatever code its Tower answered; the card shows the `message`.
  */
 export type DecisionRulingResult =
   | { kind: 'document'; document: DecisionsDocument }
-  | { kind: 'refused'; code: DecisionsRefusalCode; message: string }
+  | { kind: 'refused'; code: OpenRefusalCode; message: string }
   | { kind: 'error'; message: string };
 
 /** #1938: an image an item references, or why it was not loaded. Never thrown. */

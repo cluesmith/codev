@@ -36,6 +36,7 @@ const host: DecisionsViewHost = {
 const notAHost: DecisionsViewHost = { ...host, read: () => 1 };
 const code: DecisionsRefusalCode = 'not-found';
 export const refused: DecisionsReadResponse = { ok: false, code, message: 'None.' };
+export const newer: DecisionsReadResponse = { ok: false, code: 'a-code-from-a-newer-tower', message: 'Refusal codes are an open set.' };
 export const ruled = (request: DecisionsRuleRequest, reply: DecisionsRuleResponse): DecisionsDocument | DecisionItem['id'] | null =>
   reply.ok ? reply.document : request.id;
 export const speaks: number = DECISIONS_API;
