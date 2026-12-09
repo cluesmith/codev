@@ -23,6 +23,8 @@ vi.mock('../src/conversation/api.js', async importOriginal => ({
 /** One request for the event stream: Tower answers it when the test says, and it can be aborted. */
 interface Connection {
   answer(): void;
+  /** Tower answers without a stream (503 at capacity, say). */
+  refuse(): void;
   send(text: string): void;
   aborted: boolean;
 }
@@ -33,13 +35,16 @@ const mockFetch = vi.fn((_url: string, opts?: { signal?: AbortSignal }) => {
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({ start: c => { stream = c; } });
   let answer!: () => void;
+  let refuse!: () => void;
   const connection: Connection = {
     answer: () => answer(),
+    refuse: () => refuse(),
     send: text => stream.enqueue(encoder.encode(text)),
     aborted: false,
   };
   const answered = new Promise<Response>((resolve, reject) => {
     answer = () => resolve({ ok: true, body } as unknown as Response);
+    refuse = () => resolve({ ok: false, status: 503, body: null } as unknown as Response);
     opts?.signal?.addEventListener('abort', () => {
       connection.aborted = true;
       const aborted = new DOMException('aborted', 'AbortError');
@@ -79,6 +84,14 @@ function listening() {
 
 const CONNECTED = 'data: {"type":"connected"}\n\n';
 
+/** Hooks mounted by a test, unmounted after it whether it passed or not, so none listens into the next. */
+const mounted: Array<{ unmount(): void }> = [];
+const mount: typeof renderHook = (render, options) => {
+  const hook = renderHook(render, options);
+  mounted.push(hook);
+  return hook;
+};
+
 beforeEach(() => {
   vi.resetModules();
   connections = [];
@@ -89,6 +102,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const hook of mounted.splice(0)) hook.unmount();
   mockFetch.mockClear();
   hidden = false;
 });
@@ -97,19 +111,18 @@ describe('a connection of the event stream says whether it followed a gap', () =
   it('not when it opened at once with the page, StrictMode\'s close and reopen at mount included', async () => {
     const { useSSE } = await page();
     const { heard, listener } = listening();
-    const hook = renderHook(() => useSSE(listener), { wrapper: StrictMode });
+    mount(() => useSSE(listener), { wrapper: StrictMode });
     await vi.waitFor(() => expect(connections.filter(c => !c.aborted)).toHaveLength(1));
     const live = connections.find(c => !c.aborted)!;
     live.answer();
     live.send(CONNECTED);
     await vi.waitFor(() => expect(heard).toEqual([[{ type: 'connected' }, { afterGap: false }]]));
-    hook.unmount();
   });
 
   it('when the page was hidden before Tower answered its first connection', async () => {
     const { useSSE } = await page();
     const { heard, listener } = listening();
-    const hook = renderHook(() => useSSE(listener));
+    mount(() => useSSE(listener));
     await vi.waitFor(() => expect(connections).toHaveLength(1));
     setHidden(true);
     expect(connections[0].aborted).toBe(true);
@@ -118,28 +131,39 @@ describe('a connection of the event stream says whether it followed a gap', () =
     connections[1].answer();
     connections[1].send(CONNECTED);
     await vi.waitFor(() => expect(heard).toEqual([[{ type: 'connected' }, { afterGap: true }]]));
-    hook.unmount();
   });
 
   it('when the page loaded hidden, and so first connected when shown', async () => {
     hidden = true;
     const { useSSE } = await page();
     const { heard, listener } = listening();
-    const hook = renderHook(() => useSSE(listener));
+    mount(() => useSSE(listener));
     expect(connections).toHaveLength(0);
     setHidden(false);
     await vi.waitFor(() => expect(connections).toHaveLength(1));
     connections[0].answer();
     connections[0].send(CONNECTED);
     await vi.waitFor(() => expect(heard).toEqual([[{ type: 'connected' }, { afterGap: true }]]));
-    hook.unmount();
   });
+
+  it('when Tower refused its connection, and the retry is answered', async () => {
+    const { useSSE } = await page();
+    const { heard, listener } = listening();
+    mount(() => useSSE(listener));
+    await vi.waitFor(() => expect(connections).toHaveLength(1));
+    connections[0].refuse();
+    // The retry comes 2 to 5 s later.
+    await vi.waitFor(() => expect(connections).toHaveLength(2), { timeout: 6000 });
+    connections[1].answer();
+    connections[1].send(CONNECTED);
+    await vi.waitFor(() => expect(heard).toEqual([[{ type: 'connected' }, { afterGap: true }]]));
+  }, 10_000);
 
   it('and the connection after that one, opened without a gap, does not', async () => {
     hidden = true;
     const { useSSE } = await page();
     const { heard, listener } = listening();
-    const hook = renderHook(() => useSSE(listener));
+    mount(() => useSSE(listener));
     setHidden(false);
     await vi.waitFor(() => expect(connections).toHaveLength(1));
     connections[0].answer();
@@ -149,7 +173,6 @@ describe('a connection of the event stream says whether it followed a gap', () =
       [{ type: 'connected' }, { afterGap: true }],
       [{ type: 'overview-changed' }, { afterGap: true }],
     ]));
-    hook.unmount();
   });
 });
 
@@ -157,7 +180,7 @@ describe('the setting is read again after a gap, so a change made in it is learn
   it('the page hidden before Tower answered its first connection', async () => {
     read.mockResolvedValueOnce('off').mockResolvedValueOnce('on');
     const { useConversationSetting } = await page();
-    const hook = renderHook(() => useConversationSetting());
+    const hook = mount(() => useConversationSetting());
     await vi.waitFor(() => expect(hook.result.current.value).toBe('off'));
     await vi.waitFor(() => expect(connections).toHaveLength(1));
     // Hidden before Tower answers; the setting is turned on elsewhere meanwhile, its broadcast unheard.
@@ -168,14 +191,13 @@ describe('the setting is read again after a gap, so a change made in it is learn
     connections[1].send(CONNECTED);
     await vi.waitFor(() => expect(hook.result.current.value).toBe('on'));
     expect(read).toHaveBeenCalledTimes(2);
-    hook.unmount();
   });
 
   it('the page loaded hidden', async () => {
     read.mockResolvedValueOnce('off').mockResolvedValueOnce('on');
     hidden = true;
     const { useConversationSetting } = await page();
-    const hook = renderHook(() => useConversationSetting());
+    const hook = mount(() => useConversationSetting());
     await vi.waitFor(() => expect(hook.result.current.value).toBe('off'));
     setHidden(false);
     await vi.waitFor(() => expect(connections).toHaveLength(1));
@@ -183,19 +205,17 @@ describe('the setting is read again after a gap, so a change made in it is learn
     connections[0].send(CONNECTED);
     await vi.waitFor(() => expect(hook.result.current.value).toBe('on'));
     expect(read).toHaveBeenCalledTimes(2);
-    hook.unmount();
   });
 
   it('but a page whose stream opened at once reads it once', async () => {
     read.mockResolvedValue('off');
     const { useConversationSetting } = await page();
-    const hook = renderHook(() => useConversationSetting());
+    const hook = mount(() => useConversationSetting());
     await vi.waitFor(() => expect(connections).toHaveLength(1));
     connections[0].answer();
     connections[0].send(CONNECTED);
     connections[0].send('data: {"type":"conversation-view-setting","body":"{\\"conversationView\\":\\"on\\"}"}\n\n');
     await vi.waitFor(() => expect(hook.result.current.value).toBe('on'));
     expect(read).toHaveBeenCalledTimes(1);
-    hook.unmount();
   });
 });

@@ -42,10 +42,13 @@ again, and a change made in the gap was missed until the next reload.
   stream opened at once still reads the setting once (SC1.1's counts are unchanged).
 - The store reads again on `connected` with `afterGap`.
 - New test file `__tests__/useSSE.gap.test.ts`, with a fresh module per test:
-  - the flag's four cases: opened at once (under StrictMode), hidden before the first answer, loaded
-    hidden, and the next connection after a gap;
+  - the flag's five cases: opened at once (under StrictMode), hidden before the first answer, loaded
+    hidden, Tower refusing a connection (503) before the retry is answered, and the next connection
+    after a gap;
   - the setting end to end for both of the gap cases, and the read-once case.
-- With the two hidden cases no longer counted as gaps, five of the seven tests fail.
+- With the two hidden cases no longer counted as gaps, five tests fail. With a refused connection no
+  longer counted as one, its own test fails. Every hook is unmounted after its test, pass or fail, so
+  one failure cannot spill into the next test.
 
 **Left as is, and named in the review:** at load, a change made between the page's first read and the
 stream's first `connected` (milliseconds) is still missed until the next gap. Reading again on every
