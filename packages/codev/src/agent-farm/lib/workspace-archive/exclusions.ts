@@ -56,8 +56,8 @@ export function credentialFileRule(relPath: string, readText: () => string | nul
   return null;
 }
 
-/** Whether the workspace file at `relPath` is a `.env` or `.env.*` file. */
+/** Whether the workspace file at `relPath` is a `.env`, `.env.*` or `.envrc` file. */
 export function isEnvFile(relPath: string): boolean {
   const base = segmentsOf(relPath).at(-1);
-  return base === '.env' || (base !== undefined && base.startsWith('.env.'));
+  return base === '.env' || base === '.envrc' || (base !== undefined && base.startsWith('.env.'));
 }

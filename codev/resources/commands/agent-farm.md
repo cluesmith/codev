@@ -462,7 +462,7 @@ afx workspace export [workspace] [-o <file>] [--include-env] [--exclude <pattern
 
 **Options:**
 - `-o, --output <file>` - The archive to write (default: `<name>-<YYYYMMDD-HHMMSS>.codev-workspace.tar.gz` in the current directory); never overwritten
-- `--include-env` - Carry the workspace's `.env` and `.env.*` files (left out by default)
+- `--include-env` - Carry the workspace's `.env`, `.env.*` and `.envrc` files (left out by default)
 - `--exclude <pattern>` - Leave out paths matching a gitignore-style pattern, relative to the workspace (repeatable)
 
 **Description:**

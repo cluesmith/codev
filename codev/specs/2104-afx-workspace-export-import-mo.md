@@ -53,7 +53,7 @@ file and the main repository's `.git/worktrees/<id>/gitdir` both hold absolute p
 worktree's `.codev/config.json` is a symlink to the main checkout by absolute path.
 
 **Tower's rows.** `global.db` (under `CODEV_AGENT_FARM_DIR`, default `~/.agent-farm`) holds 22
-tables at schema version 23. Rows about a workspace are keyed by its absolute `workspace_path`.
+tables at schema version 25. Rows about a workspace are keyed by its absolute `workspace_path`.
 The `architect` row carries `session_id`: Codev mints the id itself (`--session-id <uuid>`) and
 resumes with `--resume <id>` on `afx workspace start` **only if** the harness's transcript for that
 id exists under the harness's folder for the workspace path. If it does not:
@@ -632,7 +632,7 @@ on a scratch target, 2026-12-08)*.
 |---|---|---|
 | Tower state directory: `cloud-config.json` (API key, server URL), `local-key`, `machine-id`, `ide-connection-token`, `ide-server.json`, `global.db*`, `*.tower-owner`, logs, `site-manager/` | Cloud and local credentials and per-machine identity; the Site Manager is machine scope | Canary in each scratch file (X8); export refuses a workspace holding the state dir (X3) |
 | Harness homes: `~/.claude.json` (trust, onboarding, account, MCP servers; export reads only the per-path trust booleans of F2, which travel as the manifest's `trust` list, never the file), `~/.claude/.credentials.json`, `~/.claude/settings.json`, `file-history/`, `session-env/`, `shell-snapshots/`, `history.jsonl`, `plugins/`; `~/.codex/` (incl. `auth.json`); any OpenCode or agy home | Sign-in and machine state; only `~/.claude/projects/<folder>` for the workspace's paths is read | Canaries (X8); refusal when the workspace holds a harness home (X3) |
-| Workspace `.env` and `.env.*` that git does not track (unless `--include-env`) | The workspace's secrets | Canary in `.env` and `.env.local` (X8) |
+| Workspace `.env`, `.env.*` and `.envrc` that git does not track (unless `--include-env`) | The workspace's secrets (`.envrc`, direnv's file, often exports them) | Canary in `.env`, `.env.local` and `.envrc` (X8) |
 | Workspace credential files that git does not track, always, at any depth (one git tracks travels: see **Archive contents**): `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`; `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` and any name starting with those except `*.pub`; `.netrc`, `_netrc`, `.git-credentials`, `.pypirc`; `.npmrc` and `.yarnrc.yml` when they hold `_authToken`, `_auth`, `_password`, `npmAuthToken` or `npmAuthIdent`; `.credentials.json`; `auth.json` inside a `.codex` folder | Files that sign something in; no flag brings them back (only `.env*` has one) | Canary in each pattern (X8) |
 | Git remote URLs with userinfo secrets, `http.extraheader` Authorization | Tokens in git config | Export refuses (X3), not strips |
 
@@ -641,7 +641,7 @@ Its output says the archive is as sensitive as those conversations, and the file
 
 ### Table-by-table
 
-Every table in `global.db` (schema version 23), plus this feature's new table:
+Every table in `global.db` (schema version 25), plus this feature's new table:
 
 | Table | Travels? | Columns carried / reason |
 |---|---|---|
@@ -687,7 +687,7 @@ naming the table, row and rule:
 
 ### Data contract (new state)
 
-One migration (schema version 24):
+One migration (schema version 26):
 
 - **New table `workspace_imports`**: `workspace_path TEXT PRIMARY KEY`, `source TEXT NOT NULL`
   (JSON `{towerId, towerSlug, hostname}` from the manifest), `exported_at TEXT NOT NULL`,

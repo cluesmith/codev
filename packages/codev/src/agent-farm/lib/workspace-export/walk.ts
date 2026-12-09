@@ -19,7 +19,7 @@ import { compileIgnoreRule, type IgnoreRule } from '../../../lib/tree-snapshot.j
 import { DEPENDENCY_FOLDER_NAMES, credentialFileRule, isEnvFile } from '../workspace-archive/exclusions.js';
 
 export interface WalkOptions {
-  /** Carry `.env` and `.env.*` files (`--include-env`). */
+  /** Carry `.env`, `.env.*` and `.envrc` files (`--include-env`). */
   includeEnv: boolean;
   /** `--exclude` patterns: gitignore-style, relative to the workspace path. */
   exclude: readonly string[];

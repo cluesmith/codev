@@ -81,11 +81,11 @@ describe('Spec 2104 credential deny list', () => {
 });
 
 describe('Spec 2104 .env files', () => {
-  it.each(['.env', 'app/.env.local', '.env.production', 'deep/dir/.env.example'])('%s is an env file', (relPath) => {
+  it.each(['.env', 'app/.env.local', '.env.production', 'deep/dir/.env.example', '.envrc', 'app/.envrc'])('%s is an env file', (relPath) => {
     expect(isEnvFile(relPath)).toBe(true);
   });
 
-  it.each(['.envrc', 'env', 'x.env', '.environment', 'src/env.ts'])('%s is not', (relPath) => {
+  it.each(['env', 'x.env', '.environment', '.envrc.bak', 'src/env.ts', 'envrc'])('%s is not', (relPath) => {
     expect(isEnvFile(relPath)).toBe(false);
   });
 });

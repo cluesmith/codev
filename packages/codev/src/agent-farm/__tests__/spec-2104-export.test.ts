@@ -59,6 +59,7 @@ const CANARY = {
   cronOutput: 'CANARY-cron-last-output-b6',
   env: 'CANARY-dotenv-b7',
   envLocal: 'CANARY-dotenv-local-b8',
+  envrc: 'CANARY-envrc-b9',
 };
 
 /** One workspace file per deny-list pattern, with a canary each (relPath → content). */
@@ -85,7 +86,7 @@ const CREDENTIAL_FILES: Record<string, string> = {
 };
 
 const ALL_CANARIES = [...Object.values(CANARY), ...Object.values(CREDENTIAL_FILES).map((c) => c.replace(/^.*?(CANARY-)/, '$1'))];
-const ENV_CANARIES = [CANARY.env, CANARY.envLocal];
+const ENV_CANARIES = [CANARY.env, CANARY.envLocal, CANARY.envrc];
 
 const savedGitEnv = { global: process.env.GIT_CONFIG_GLOBAL, nosystem: process.env.GIT_CONFIG_NOSYSTEM };
 
@@ -154,6 +155,7 @@ function build(): Fixture {
   write(join(ws, 'dist', 'out.js'), 'x'.repeat(1000));
   write(join(ws, '.env'), `TOKEN=${CANARY.env}\n`);
   write(join(ws, '.env.local'), `TOKEN=${CANARY.envLocal}\n`);
+  write(join(ws, '.envrc'), `export TOKEN=${CANARY.envrc}\n`);
   write(join(ws, 'src', 'main.ts'), 'export const x = 1;\n');
   write(join(ws, 'notes', 'draft.md'), 'draft\n');
   // A key committed by mistake: git tracks it, so it travels and is named (no canary in it).
@@ -439,12 +441,13 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       expect(entryNames(await validated(f.out))).toEqual(expect.arrayContaining(['workspace/deploy/committed.key', 'workspace/.builders/spir-7/deploy/committed.key']));
       expect(lines).toContain('Excluded .env file: .env (--include-env carries it)');
       expect(lines).toContain('Excluded .env file: .env.local (--include-env carries it)');
+      expect(lines).toContain('Excluded .env file: .envrc (--include-env carries it)');
       expect(lines).toContain('Excluded folder: dist (1000 B)');
       expect(lines.find((l) => l.startsWith('Excluded folder: node_modules ('))).toBe(
         `Excluded folder: node_modules (${CANARY.nodeModules.length + 1} B)`,
       );
       expect(result.manifest.excluded.credentialFiles).toEqual(expect.arrayContaining(Object.keys(CREDENTIAL_FILES)));
-      expect(result.manifest.excluded.envFiles).toEqual(['.env', '.env.local']);
+      expect(result.manifest.excluded.envFiles).toEqual(['.env', '.env.local', '.envrc']);
       expect(result.manifest.excluded.folders).toEqual(expect.arrayContaining([{ path: 'dist', bytes: 1000 }]));
     });
 
@@ -456,7 +459,7 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       const { lines, result } = await run();
       expect(lines).toContain('Included .env file: .env.example (git tracks it, so it travels without --include-env)');
       expect(lines).toContain('Excluded .env file: .env (--include-env carries it)');
-      expect(result.manifest.excluded.envFiles).toEqual(['.env', '.env.local']);
+      expect(result.manifest.excluded.envFiles).toEqual(['.env', '.env.local', '.envrc']);
       expect(entryNames(await validated(f.out))).toContain('workspace/.env.example');
     });
 
@@ -465,6 +468,7 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       const { lines, result } = await run({ includeEnv: true });
       expect(lines).toContain('Included .env file: .env');
       expect(lines).toContain('Included .env file: .env.local');
+      expect(lines).toContain('Included .env file: .envrc');
       expect(result.manifest.includesEnv).toBe(true);
       expect(result.manifest.excluded.envFiles).toEqual([]);
     });
@@ -942,7 +946,7 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       for (const canary of ALL_CANARIES) expect(bytes, canary).not.toContain(canary);
     });
 
-    it('with --include-env finds the two .env canaries and no other', async () => {
+    it('with --include-env finds the three .env canaries and no other', async () => {
       seed();
       await run({ includeEnv: true });
       const bytes = decompressed(f.out);

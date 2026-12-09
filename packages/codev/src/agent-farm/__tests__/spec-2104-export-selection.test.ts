@@ -306,6 +306,7 @@ describe.skipIf(onWindows)('Spec 2104 workspace walk (X2)', () => {
     file('.env', 'ENV-CANARY=1\n');
     file('.env.local', 'ENV-LOCAL-CANARY=1\n');
     file('app/.env.production', 'P=1\n');
+    file('.envrc', 'export ENVRC=1\n');
     file('logs/app.log', 'log\n');
     file('logs/keep.txt', 'kept\n');
     file('scratch/temp/x.txt', 'scratch\n');
@@ -381,13 +382,14 @@ describe.skipIf(onWindows)('Spec 2104 workspace walk (X2)', () => {
     expect(without.envFiles).toEqual([
       { path: '.env', included: false, tracked: false },
       { path: '.env.local', included: false, tracked: false },
+      { path: '.envrc', included: false, tracked: false },
       { path: 'app/.env.production', included: false, tracked: false },
     ]);
     expect(pathsOf(without).filter((p) => p.includes('.env'))).toEqual([]);
 
     const withEnv = walk({ includeEnv: true });
     expect(withEnv.envFiles.every((e) => e.included)).toBe(true);
-    expect(pathsOf(withEnv)).toEqual(expect.arrayContaining(['.env', '.env.local', 'app/.env.production']));
+    expect(pathsOf(withEnv)).toEqual(expect.arrayContaining(['.env', '.env.local', '.envrc', 'app/.env.production']));
   });
 
   it('carries a .env* file git tracks without includeEnv, in the workspace and in a builder worktree', () => {
