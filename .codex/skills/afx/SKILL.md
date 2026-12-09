@@ -62,6 +62,12 @@ afx spawn 42 --protocol air --max-load 18 --wait 300   # Wait up to 5 min for lo
 2. Commit specs/plans first — builders branch from HEAD and can't see uncommitted files
 3. `--protocol` is required for numbered spawns
 
+When the builder's harness is one Codev identifies (its command, or `shell.builderHarness`) and it
+reports signed out, spawn refuses before creating anything and names the sign-in command
+(`claude auth login`). A command that names no known harness spawns, with a note that its sign-in
+was not checked. In an imported workspace that is still a copy, `afx spawn <issue> --resume` of a
+builder that came by import first warns that its original may still run on the source Tower.
+
 ## afx send
 
 Sends a message to a builder or an architect (see the addressing forms below).
@@ -91,6 +97,10 @@ afx send architect --message-file /tmp/report.md --exit-code --retry 3
 The reply is `delivered`, or `held` with a reason: a held message waits in Tower's inbox and
 delivers once the recipient's prompt is clear. See `afx inbox`. **Never resend a held message** —
 it is persisted and will deliver; a resend arrives twice.
+
+One exception is refused instead of held (exit 1, `STOPPED_IMPORTED`): a stopped builder that came
+by `afx workspace import` into a workspace still a copy, since its original may still be running on
+the source Tower. The refusal names the command that resumes it here, `afx spawn <issue> --resume`.
 
 `--exit-code` (with `--all`, the worst across recipients; 1 if there are none):
 
@@ -511,6 +521,9 @@ afx workspace name --clear      # Remove it: addressed by its directory name aga
 afx workspace setup <repo> [<dir>]          # Clone a repository and launch it as a workspace
 afx workspace remove <workspace>            # Dry run: what removal would delete, and what blocks it
 afx workspace remove <workspace> --yes      # Delete the directory, then Tower's records of it
+afx workspace export [<workspace>] [-o <file>]   # One archive: the folder, Tower's rows, the conversations
+afx workspace import <archive> [--dry-run]       # Same absolute path here; a copy until cutover
+afx workspace cutover [<workspace>] [--yes]      # Make the imported copy the live one on this Tower
 ```
 
 **`afx workspace setup <repo> [<dir>]`** clones, then launches (a repository without `codev/`
@@ -542,7 +555,28 @@ run lists them with their targets. Refused unless `--force`: uncommitted or untr
 stashes, and commits no remote-tracking ref reaches (with no remote, every commit), in the
 workspace, its worktrees and its submodules, and a directory that is not a git repository. It
 judges from local state only and never fetches. A deletion that fails part-way exits non-zero,
-lists what remains and keeps the records. Takes `-p, --port`.
+lists what remains and keeps the records. Takes `-p, --port`. Removing an imported copy also deletes
+the conversation folders its import created.
+
+**Moving a workspace to another machine** (`export`, `import`, `cutover`). On the old machine, while
+the workspace runs (a stop deletes builder rows): `afx workspace export [-o <file>] [--include-env]
+[--exclude <pattern>]`. It writes one `0600` archive: the folder (`.git`, worktrees and gitignored
+state included; ignored dependency/build folders, untracked credential files and untracked `.env*`
+left out and named; a tracked file always travels), Tower's `known_workspaces`, `architect`,
+`builders` and `cron_tasks` rows (no runtime columns, no cron output, nothing else of `global.db`),
+and each agent's Claude Code sessions whose recorded `cwd`s all lie in the workspace (other
+harnesses' conversations are not carried). The archive holds conversations: treat it as sensitive.
+On the new machine: `afx workspace import <archive> --dry-run`, then without `--dry-run`. Import puts
+the workspace at exactly the same absolute path and never overwrites (anything at the path, any row,
+any conversation folder it would write is a refusal). The result is a **copy**, labelled
+`copy of <tower> · not cut over`: its cron tasks are held (`held: copy until cutover`), its
+architects resume their conversations at `afx workspace start` and are told they are copies, its
+builders are stopped (`afx spawn <issue> --resume`), and mail to a stopped imported builder is
+refused. A trust offer (re-apply the source's Claude Code folder trust) is made once, only on a
+terminal, at import or the next `afx workspace start`. `afx workspace cutover [--yes]` makes the copy
+the live one: the label clears, cron fires, each `@startup` task runs once, and it prints the
+`afx workspace stop` to run on the original. Codev never touches the original. Import and cutover
+take `-p, --port`; all three refuse on native Windows.
 
 **`afx workspace list`** is how to find an address for `afx send`. One block per workspace, one
 address a line:

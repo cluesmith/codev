@@ -365,6 +365,31 @@ CREATE INDEX IF NOT EXISTS idx_owner_input_blocks_start ON owner_input_blocks(bl
 `;
 
 /**
+ * Spec 2104: one row per workspace this Tower imported from another machine
+ * (`afx workspace import`). A row whose `cutover_at` is NULL marks the workspace a copy,
+ * which drives its labels, the cron hold and the send refusal; `afx workspace cutover` sets
+ * `cutover_at`, and the row then stays as the record of the import. JSON columns: `source`
+ * is `{towerId, towerSlug, hostname}` from the archive's manifest; `conversation_folders` is
+ * the array of absolute paths of the conversation folders import created (removed again
+ * with a copy); `trust_offer` the paths the source had trusted, NULL when none.
+ * Timestamps are ISO 8601 text. Purged with the workspace's other records. Created by
+ * GLOBAL_SCHEMA and migration v26.
+ */
+export const WORKSPACE_IMPORTS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS workspace_imports (
+  workspace_path TEXT PRIMARY KEY,
+  source TEXT NOT NULL,
+  exported_at TEXT NOT NULL,
+  imported_at TEXT NOT NULL,
+  archive_sha256 TEXT NOT NULL,
+  conversation_folders TEXT NOT NULL,
+  trust_offer TEXT,
+  trust_answered_at TEXT,
+  cutover_at TEXT
+);
+`;
+
+/**
  * Global registry schema (global.db)
  * Stores terminal sessions and migrations across all workspaces
  */
@@ -428,6 +453,8 @@ CREATE TABLE IF NOT EXISTS cron_tasks (
 
 -- Architect sessions (Spec 755 multi-architect; Bugfix #826 workspace-scoped;
 -- Issue #832 session_id). id is the architect's name ('main', siblings).
+-- imported_from (Spec 2104, migration v26): JSON {towerId, towerSlug, hostname, exportedAt}
+-- naming the Tower the row was imported from; NULL for a row that did not come by import.
 CREATE TABLE IF NOT EXISTS architect (
   workspace_path TEXT NOT NULL,
   id TEXT NOT NULL,
@@ -437,6 +464,7 @@ CREATE TABLE IF NOT EXISTS architect (
   started_at TEXT NOT NULL DEFAULT (datetime('now')),
   terminal_id TEXT,
   session_id TEXT,
+  imported_from TEXT,
   PRIMARY KEY (workspace_path, id)
 );
 
@@ -444,6 +472,7 @@ CREATE INDEX IF NOT EXISTS idx_architect_workspace ON architect(workspace_path);
 
 -- Builder sessions. Issue #1118: workspace_path + composite PK so the same
 -- builder id can exist in multiple workspaces without collision.
+-- imported_from (Spec 2104, migration v26): as on architect.
 CREATE TABLE IF NOT EXISTS builders (
   workspace_path TEXT NOT NULL,
   id TEXT NOT NULL,
@@ -464,6 +493,7 @@ CREATE TABLE IF NOT EXISTS builders (
   spawned_by_architect TEXT,
   started_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  imported_from TEXT,
   PRIMARY KEY (workspace_path, id)
 );
 
@@ -513,4 +543,5 @@ CREATE TABLE IF NOT EXISTS mailbox (${MAILBOX_COLUMNS});
 ${MAILBOX_INDEXES}
 
 ${PEER_SCHEMA}
-${OWNER_INPUT_BLOCKS_SCHEMA}`;
+${OWNER_INPUT_BLOCKS_SCHEMA}
+${WORKSPACE_IMPORTS_SCHEMA}`;

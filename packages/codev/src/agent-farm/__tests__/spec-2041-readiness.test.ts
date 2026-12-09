@@ -83,7 +83,7 @@ describe('Spec 2041 — readiness read from recorded real screens', () => {
 
   it('a session that has shown nothing yet (no mirror) is not yet ready', async () => {
     const session = { gateScreen: null } as unknown as PtySession;
-    expect(await readScreenReadiness(session, CLAUDE_PROFILE)).toEqual({ kind: 'not-ready' });
+    expect(await readScreenReadiness(session, CLAUDE_PROFILE)).toEqual({ kind: 'not-ready', screen: null });
   });
 });
 
@@ -92,6 +92,11 @@ describe("Spec 2041 — the stub harness's screens read as the e2e tests expect"
     trust: 'not-ready',
     ready: 'ready',
     unreadable: 'unreadable',
+    // Spec 2104 (F1): named first-run screens; the screen each names is pinned in
+    // spec-2104-first-run-screens.test.ts.
+    'folder-trust': 'not-ready',
+    onboarding: 'not-ready',
+    'sign-in': 'not-ready',
   };
   for (const [name, kind] of Object.entries(expected)) {
     it(`${name} reads ${kind} at Tower's default 80x24`, async () => {
@@ -126,7 +131,7 @@ describe('Spec 2041 — the readiness watch', () => {
     return { calls, sample, watch };
   }
 
-  const NOT_READY: ReadinessReading = { kind: 'not-ready' };
+  const NOT_READY: ReadinessReading = { kind: 'not-ready', screen: null };
   const READY: ReadinessReading = { kind: 'ready' };
   const UNREADABLE: ReadinessReading = { kind: 'unreadable', reason: 'no-region-end' };
 

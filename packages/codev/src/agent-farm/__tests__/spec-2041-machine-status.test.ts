@@ -521,6 +521,21 @@ describe('Spec 2041 — memory available to new work', () => {
     expect(read.basis).toBe("macOS's memory-status level, 40% (kern.memorystatus_level, as memory_pressure reports it)");
   });
 
+  // Spec 2104 (F1, #2047): a Machine Manager waiting at a first-run screen the render gate named.
+  // GET /api/machine carries its state as Tower holds it (the reason is the screen's words, the
+  // screen named for the page), and `afx machine` prints the words.
+  it('Spec 2104 F1: a Machine Manager at a named first-run screen: GET /api/machine carries the words and the screen; afx machine prints the words', async () => {
+    const reason = "waiting for your answer in its terminal: Claude Code asks whether to trust this folder. Run `afx manager attach` to answer it, or answer it in its pane on Tower's page";
+    const named: MachineManagerState = { ...MACHINE_MANAGER, state: 'not-ready', reason, firstRunScreen: 'folder-trust' };
+    const status = await readMachineStatus({
+      ...sources({ devices: { '/af': '1' }, statfs: { '/af': { free: 1, total: 2 } } }),
+      machineManager: () => ({ ...named }),
+    });
+    expect(status.machineManager).toEqual(named);
+    const { renderMachineStatus } = await import('../commands/machine.js');
+    expect(renderMachineStatus(status).find((l) => l.startsWith('Machine Manager:'))).toBe(`Machine Manager: not ready (claude) (${reason})`);
+  });
+
   it('macOS: the headline in machine status, afx machine and its JSON is the available figure, not the free pages', async () => {
     const available = await readAvailableMemory(deps({}));
     const status = await readMachineStatus({

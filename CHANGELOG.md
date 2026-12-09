@@ -9,6 +9,16 @@ For detailed release notes, see [docs/releases/](docs/releases/).
 
 ## [Unreleased]
 
+### Added (Spec 2104 — Move a workspace to another machine)
+
+- **`afx workspace export [workspace]`**: writes one `0600` archive of a workspace: its folder (`.git`, builder worktrees and gitignored state included; ignored dependency and build folders, untracked credential files and untracked `.env*` left out and named, `--include-env` and `--exclude <pattern>` to change that), Tower's `known_workspaces`, `architect`, `builders` and `cron_tasks` rows without runtime columns, and each agent's Claude Code sessions, chosen per session by the `cwd` they record. Never terminal sessions, peer state, held mail, the Machine Manager, cloud settings, the local key or the machine id. Works on a running workspace; changes nothing on the source.
+- **`afx workspace import <archive> [--dry-run]`**: puts the workspace at the same absolute path with its rows and conversations, after checking every archive entry and row; never overwrites anything, and a failure removes exactly what it wrote. Architects resume their carried conversations at `afx workspace start`; builders are registered and stopped until `afx spawn <issue> --resume`.
+- **A copy until `afx workspace cutover`**: an imported workspace is labelled `copy of <tower> · not cut over` (CLI, `copyOf` in Tower's API and `afx workspace list --json`, the dashboard), its cron tasks are held, each architect is told it is a copy and to cancel scheduled tasks that must not run on the new machine, `afx spawn --resume` warns about a builder's original, and a send to a stopped imported builder is refused (`STOPPED_IMPORTED`). Cutover clears the label, releases the cron hold, runs each `@startup` task once and prints the command to stop the original; Codev never touches the original.
+- **Trust offer**: the source's Claude Code folder-trust decisions travel and are re-applied only on a yes typed in a terminal, at import or the next `afx workspace start`, with what trusting each folder lets run (MCP servers, hooks) shown first.
+- **Sign-in before agents (#2102)**: Tower does not start the Machine Manager or an architect whose identified harness reports signed out, says `not signed in` with the sign-in command on every surface, and starts it within a minute of the sign-in; `afx spawn` refuses for a signed-out builder harness. An agent whose command names no known harness starts as before, with a note that its sign-in was not checked.
+- **First-run screens named (#2047)**: an agent stopped at Claude Code's folder-trust, onboarding, bypass-permissions or sign-in screen is shown as waiting for that answer in `afx status`, `afx manager status`, `afx machine`, the Machine Manager's pane and held-mail reasons.
+- New state: the `workspace_imports` table and an `imported_from` column on `architect` and `builders` (`global.db` migration v26).
+
 ### Added (Spec 786 — Multi-architect lifecycle, persistence, and UX)
 
 - **`afx workspace remove-architect <name>`**: first-class CLI to evict a sibling architect. Refuses to remove `main`. Removing an architect with in-flight builders proceeds; those builders fall back to `main` routing.

@@ -1,0 +1,19 @@
+7[r8[?25h[?25l[?2004h[?2031h[?1004h
+[38;5;220m────────────────────────────────────────────────────────────────────────────────[39m
+[2G[38;5;220m[1mAccessing[12Gworkspace:[22m[39m
+
+[2G[1m/tmp/first-run-fixture/workspace[22m
+
+[2GQuick[8Gsafety[15Gcheck:[22GIs[25Gthis[30Ga[32Gproject[40Gyou[44Gcreated[52Gor[55Gone[59Gyou[63Gtrust?[70G(Like[76Gyour
+[2Gown[6Gcode,[12Ga[14Gwell-known[25Gopen[30Gsource[37Gproject,[46Gor[49Gwork[54Gfrom[59Gyour[64Gteam).[71GIf[74Gnot,
+[2Gtake[7Ga[9Gmoment[16Gto[19Greview[26Gwhat's[33Gin[36Gthis[41Gfolder[48Gfirst.
+
+[2GClaude[9GCode'll[17Gbe[20Gable[25Gto[28Gread,[34Gedit,[40Gand[44Gexecute[52Gfiles[58Ghere.
+
+[2G]8;id=zaxmda;https://code.claude.com/docs/en/security[38;5;246mSecurity guide[39m]8;;
+
+[2G[38;5;153m❯[4GNo,[8Gexit[39m
+[4GYes,[9GI[11Gtrust[17Gthis[22Gfolder
+
+[2G[38;5;246mEnter[8Gto[11Gconfirm[19G·[21GEsc[25Gto[28Gcancel[39m
+[1C[4A[>0q[?u]7501;?[c

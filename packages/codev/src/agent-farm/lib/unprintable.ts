@@ -10,3 +10,12 @@
  */
 // eslint-disable-next-line no-control-regex
 export const UNPRINTABLE_CHAR = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+
+/**
+ * Text safe to print: control characters and bidirectional overrides are shown as `\uXXXX`
+ * escapes. A foreign lock's reason, an archive's row or path, is anyone's text, and printed raw
+ * an escape sequence could rewrite the terminal.
+ */
+export function printable(text: string): string {
+  return text.replace(new RegExp(UNPRINTABLE_CHAR.source, 'g'), (ch) => `\\u${ch.codePointAt(0)!.toString(16).padStart(4, '0')}`);
+}

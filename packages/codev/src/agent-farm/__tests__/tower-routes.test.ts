@@ -19,7 +19,7 @@ import { resetHostPlatformForTests } from '../../lib/platform.js';
 import { setGitBashForTests } from '../../lib/platform/windows/git-bash-launch.js';
 import { getWorkspaceTerminals } from '../servers/tower-terminals.js';
 import type { DbMailbox } from '../db/types.js';
-import { setArchitectByName, upsertBuilder } from '../state.js';
+import { insertWorkspaceImport, setArchitectByName, upsertBuilder } from '../state.js';
 import { DECISIONS_TAB_SENDER } from '@cluesmith/codev-types';
 import type { AddressBookResponse } from '@cluesmith/codev-types';
 import type { RouteContext } from '../servers/tower-routes.js';
@@ -1675,6 +1675,100 @@ describe('tower-routes', () => {
   });
 
   // =========================================================================
+  // Spec 2104 (C1): a copy is labelled on each of Tower's workspace APIs
+  // =========================================================================
+
+  describe("Spec 2104 C1: copyOf on Tower's workspace APIs", () => {
+    const source = { towerId: 'tower-0001', towerSlug: 'studio-mac', hostname: 'studio.example.invalid' };
+    const copyOf = { ...source, exportedAt: '2026-12-01T10:00:00.000Z' };
+    const instance = (p: string) => ({ workspacePath: p, workspaceName: path.basename(p), running: true, proxyUrl: null, terminals: [] });
+
+    beforeEach(() => {
+      for (const [p, cutoverAt] of [['/w/copy', null], ['/w/cut', '2026-12-05T08:00:00.000Z']] as const) {
+        insertWorkspaceImport(sendDbHolder.db, {
+          workspacePath: p, source, exportedAt: copyOf.exportedAt, importedAt: '2026-12-02T09:00:00.000Z',
+          archiveSha256: 'f'.repeat(64), conversationFolders: [], trustOffer: null, trustAnsweredAt: null, cutoverAt,
+        });
+      }
+      mockGetInstances.mockResolvedValue([instance('/w/copy'), instance('/w/cut'), instance('/w/local')]);
+    });
+
+    async function get(url: string, method = 'GET'): Promise<any> {
+      const { res, statusCode, body } = makeRes();
+      await handleRequest(makeReq(method, url), res, makeCtx());
+      expect(statusCode()).toBe(200);
+      return JSON.parse(body());
+    }
+
+    const enc = (p: string) => Buffer.from(p).toString('base64url');
+
+    it('GET /api/workspaces: the copy has copyOf; a cut-over and a local workspace have null', async () => {
+      const { workspaces } = await get('/api/workspaces');
+      expect(workspaces.map((w: { path: string; copyOf: unknown }) => [w.path, w.copyOf])).toEqual([
+        ['/w/copy', copyOf], ['/w/cut', null], ['/w/local', null],
+      ]);
+    });
+
+    it("the dashboard's state (DashboardState) carries copyOf, null unless a copy", async () => {
+      expect((await get(`/workspace/${enc('/w/copy')}/api/state`)).copyOf).toEqual(copyOf);
+      expect((await get(`/workspace/${enc('/w/cut')}/api/state`)).copyOf).toBeNull();
+      expect((await get(`/workspace/${enc('/w/local')}/api/state`)).copyOf).toBeNull();
+    });
+
+    it('GET /api/workspaces/:path/status (afx status) and activation (afx workspace start) carry copyOf', async () => {
+      expect((await get(`/api/workspaces/${enc('/w/copy')}/status`)).copyOf).toEqual(copyOf);
+      expect((await get(`/api/workspaces/${enc('/w/local')}/status`)).copyOf).toBeNull();
+      expect((await get(`/api/workspaces/${enc('/w/copy')}/activate`, 'POST')).copyOf).toEqual(copyOf);
+      expect((await get(`/api/workspaces/${enc('/w/cut')}/activate`, 'POST')).copyOf).toBeNull();
+    });
+  });
+
+  // =========================================================================
+  // Spec 2104 (F2): activation reports a pending trust offer and never makes it
+  // =========================================================================
+
+  describe('Spec 2104 F2: the pending trust offer on the activation answer', () => {
+    const source = { towerId: 'tower-0001', towerSlug: 'studio-mac', hostname: 'studio.example.invalid' };
+    const records: Array<[string, string[] | null, string | null, string | null]> = [
+      ['/w/pending', ['/w/pending', '/w/pending/.builders/b'], null, null],
+      ['/w/pending-cut', ['/w/pending-cut'], null, '2026-12-05T08:00:00.000Z'],
+      ['/w/answered', ['/w/answered'], '2026-12-04T08:00:00.000Z', null],
+      ['/w/none', null, null, null],
+    ];
+
+    beforeEach(() => {
+      for (const [p, trustOffer, trustAnsweredAt, cutoverAt] of records) {
+        insertWorkspaceImport(sendDbHolder.db, {
+          workspacePath: p, source, exportedAt: '2026-12-01T10:00:00.000Z', importedAt: '2026-12-02T09:00:00.000Z',
+          archiveSha256: 'f'.repeat(64), conversationFolders: [], trustOffer, trustAnsweredAt, cutoverAt,
+        });
+      }
+    });
+
+    async function activate(p: string): Promise<any> {
+      const { res, statusCode, body } = makeRes();
+      await handleRequest(makeReq('POST', `/api/workspaces/${Buffer.from(p).toString('base64url')}/activate`), res, makeCtx());
+      expect(statusCode()).toBe(200);
+      return JSON.parse(body());
+    }
+
+    it('carries the unanswered offer (cut over or not), null once answered, with none, or for a local workspace', async () => {
+      expect((await activate('/w/pending')).pendingTrustOffer).toEqual(['/w/pending', '/w/pending/.builders/b']);
+      expect((await activate('/w/pending-cut')).pendingTrustOffer).toEqual(['/w/pending-cut']);
+      expect((await activate('/w/answered')).pendingTrustOffer).toBeNull();
+      expect((await activate('/w/none')).pendingTrustOffer).toBeNull();
+      expect((await activate('/w/local')).pendingTrustOffer).toBeNull();
+    });
+
+    it('activating through Tower never answers the offer: it stays pending', async () => {
+      await activate('/w/pending');
+      await activate('/w/pending');
+      const row = sendDbHolder.db.prepare('SELECT trust_answered_at FROM workspace_imports WHERE workspace_path = ?').get('/w/pending') as { trust_answered_at: string | null };
+      expect(row.trust_answered_at).toBeNull();
+    });
+  });
+
+  // =========================================================================
   // Rate limiting on activate
   // =========================================================================
 
@@ -2558,6 +2652,74 @@ describe('tower-routes', () => {
       expect(typeof parsed.mailboxId).toBe('string');
       // And it is really persisted (drain-order query finds it).
       expect(mailbox.findHeldForAgent(sendDbHolder.db, '/tmp/ws', 'spir-9')).toHaveLength(1);
+    });
+
+    describe('Spec 2104 C5: a send to a stopped imported builder of a copy is refused, not held', () => {
+      const source = { towerId: 'tower-0001', towerSlug: 'studio-mac', hostname: 'studio.example.invalid' };
+      const exportedAt = '2026-12-01T10:00:00.000Z';
+      const refusal = 'spir-9 is stopped on this Tower. It came by import from studio-mac (exported 2026-12-01T10:00:00.000Z), '
+        + 'where its original may still be running. Resume it here with: afx spawn 9 --resume';
+
+      function importRecord(cutoverAt: string | null): void {
+        insertWorkspaceImport(sendDbHolder.db, {
+          workspacePath: '/tmp/ws', source, exportedAt, importedAt: '2026-12-02T09:00:00.000Z',
+          archiveSha256: 'f'.repeat(64), conversationFolders: [], trustOffer: null, trustAnsweredAt: null, cutoverAt,
+        });
+      }
+
+      function builderRow(importedFrom: string | null): void {
+        sendDbHolder.db.prepare(
+          `INSERT INTO builders (workspace_path, id, name, worktree, branch, type, status, issue_number, imported_from)
+           VALUES ('/tmp/ws', 'spir-9', 'spir-9', '/tmp/ws/.builders/spir-9', 'builder/spir-9', 'spec', 'implementing', '9', ?)`,
+        ).run(importedFrom);
+      }
+
+      const IMPORTED = JSON.stringify({ ...source, exportedAt });
+
+      /** POST /api/send to spir-9, which the registry knows and no live terminal answers. */
+      async function sendToStopped(): Promise<{ status: number; parsed: any }> {
+        mockParseJsonBody.mockResolvedValue({ to: 'spir-9', message: 'hello', workspace: '/tmp/ws' });
+        mockResolveTarget.mockReturnValue({ code: 'NOT_FOUND', message: 'no live terminal' });
+        mockResolveAgentInRegistry.mockReturnValue({ workspacePath: '/tmp/ws', agent: 'spir-9', kind: 'builder' });
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        return { status: statusCode(), parsed: JSON.parse(body()) };
+      }
+
+      it('refuses with 409 STOPPED_IMPORTED and the spec\'s text, holding nothing', async () => {
+        importRecord(null);
+        builderRow(IMPORTED);
+        expect(await sendToStopped()).toEqual({ status: 409, parsed: { error: 'STOPPED_IMPORTED', message: refusal } });
+        expect(mailbox.findHeldForAgent(sendDbHolder.db, '/tmp/ws', 'spir-9')).toHaveLength(0);
+      });
+
+      it('refuses the same send when the routing entry is there but its terminal is gone', async () => {
+        importRecord(null);
+        builderRow(IMPORTED);
+        mockParseJsonBody.mockResolvedValue({ to: 'spir-9', message: 'hello', workspace: '/tmp/ws' });
+        mockResolveTarget.mockReturnValue({ terminalId: 'term-spir-9', workspacePath: '/tmp/ws', agent: 'spir-9' });
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        expect(statusCode()).toBe(409);
+        expect(JSON.parse(body())).toEqual({ error: 'STOPPED_IMPORTED', message: refusal });
+        expect(mailbox.findHeldForAgent(sendDbHolder.db, '/tmp/ws', 'spir-9')).toHaveLength(0);
+      });
+
+      it('after cutover the same send is held as today (no-live-pty)', async () => {
+        importRecord('2026-12-05T08:00:00.000Z');
+        builderRow(IMPORTED);
+        const { status, parsed } = await sendToStopped();
+        expect(status).toBe(200);
+        expect(parsed).toMatchObject({ held: true, reason: 'no-live-pty', resolvedTo: 'spir-9' });
+      });
+
+      it('a builder that did not come by import is held as today, in a copy too', async () => {
+        importRecord(null);
+        builderRow(null);
+        const { status, parsed } = await sendToStopped();
+        expect(status).toBe(200);
+        expect(parsed).toMatchObject({ held: true, reason: 'no-live-pty', resolvedTo: 'spir-9' });
+      });
     });
 
     // Issue #1478: the sender's identity must survive into the row both attribution

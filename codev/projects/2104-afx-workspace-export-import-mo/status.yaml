@@ -1,0 +1,111 @@
+id: '2104'
+title: afx-workspace-export-import-mo
+protocol: spir
+phase: review
+plan_phases:
+  - id: copy_state_db
+    title: Copy state in global.db
+    status: complete
+  - id: archive_format
+    title: Workspace archive format library
+    status: complete
+  - id: export_selection
+    title: 'Export selection: rows, workspace walk, conversations, trust, source'
+    status: complete
+  - id: export_command
+    title: afx workspace export command
+    status: complete
+  - id: import_route
+    title: Import validation and Tower import route
+    status: complete
+  - id: import_command
+    title: afx workspace import command
+    status: complete
+  - id: copy_labels_cutover
+    title: Copy labels, cron hold and cutover
+    status: complete
+  - id: copy_edges
+    title: Send refusal, resume warning and removal of a copy
+    status: complete
+  - id: trust_offer
+    title: Trust offer at import and at workspace start
+    status: complete
+  - id: first_run_screens
+    title: First-run screen naming (#2047)
+    status: complete
+  - id: sign_in_gate
+    title: Sign-in before agents (#2102)
+    status: complete
+  - id: whole_move_e2e_docs
+    title: Whole-move scenario, Windows check and docs
+    status: complete
+current_plan_phase: null
+gates:
+  spec-approval:
+    status: approved
+    requested_at: '2026-12-08T01:19:55.295Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-08T04:13:41.764Z'
+  plan-approval:
+    status: approved
+    requested_at: '2026-12-08T04:28:54.368Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-08T11:18:39.409Z'
+  pr:
+    status: approved
+    requested_at: '2026-12-09T01:06:22.762Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-09T18:25:05.324Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: true
+history: []
+started_at: '2026-12-08T00:55:45.376Z'
+updated_at: '2026-12-09T18:25:05.325Z'
+context_refreshes:
+  - boundary: enter:implement
+    at: '2026-12-08T11:18:42.447Z'
+    acknowledged_at: '2026-12-08T11:19:37.094Z'
+  - boundary: plan-phase:archive_format
+    at: '2026-12-08T11:34:54.636Z'
+    acknowledged_at: '2026-12-08T11:35:51.137Z'
+  - boundary: plan-phase:export_selection
+    at: '2026-12-08T12:00:44.609Z'
+    acknowledged_at: '2026-12-08T12:01:51.717Z'
+  - boundary: plan-phase:export_command
+    at: '2026-12-08T12:28:49.739Z'
+    acknowledged_at: '2026-12-08T12:29:50.071Z'
+  - boundary: plan-phase:import_route
+    at: '2026-12-08T12:51:55.304Z'
+    acknowledged_at: '2026-12-08T12:53:31.053Z'
+  - boundary: plan-phase:import_command
+    at: '2026-12-08T19:35:53.691Z'
+    acknowledged_at: '2026-12-08T19:39:37.950Z'
+  - boundary: plan-phase:copy_labels_cutover
+    at: '2026-12-08T20:03:54.807Z'
+    acknowledged_at: '2026-12-08T20:05:13.272Z'
+  - boundary: plan-phase:copy_edges
+    at: '2026-12-08T21:04:56.733Z'
+    acknowledged_at: '2026-12-08T21:05:37.687Z'
+  - boundary: plan-phase:trust_offer
+    at: '2026-12-08T21:42:26.402Z'
+    acknowledged_at: '2026-12-08T21:43:25.489Z'
+  - boundary: plan-phase:first_run_screens
+    at: '2026-12-08T22:03:16.810Z'
+    acknowledged_at: '2026-12-08T22:04:17.293Z'
+  - boundary: plan-phase:sign_in_gate
+    at: '2026-12-08T22:37:20.494Z'
+    acknowledged_at: '2026-12-08T22:38:17.012Z'
+  - boundary: plan-phase:whole_move_e2e_docs
+    at: '2026-12-09T00:06:21.226Z'
+    acknowledged_at: '2026-12-09T00:07:26.880Z'
+  - boundary: enter:review
+    at: '2026-12-09T00:41:33.400Z'
+    acknowledged_at: '2026-12-09T00:42:35.873Z'
+pr_history:
+  - phase: review
+    pr_number: 2133
+    branch: builder/spir-2104
+    created_at: '2026-12-09T00:55:12.208Z'
+pr_ready_for_human: false

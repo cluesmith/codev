@@ -1,0 +1,14 @@
+7[r8[?25h[?25l[?2004h[?2026h⏺[3GThe[7Gdialog[14Gyou[18Gsaw[22Gon[25Gthe[29Gnew[33Gmachine[41Greads:
+
+[5GQuick[11Gsafety[18Gcheck:[25GIs[28Gthis[33Ga[35Gproject[43Gyou[47Gcreated[55Gor[58Gone[62Gyou[66Gtrust?
+
+[5G❯[7GNo,[11Gexit
+[7GYes,[12GI[14Gtrust[20Gthis[25Gfolder
+
+[5GEnter[11Gto[14Gconfirm[22G·[24GEsc[28Gto[31Gcancel
+
+[38;2;136;136;136m──────────────────────────────────────────────────────────────────────────────[39m
+❯ [3Gthanks,[11GI[13Ganswered[22Git
+[38;2;136;136;136m──────────────────────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;204;0m⏵⏵[6Gauto[11Gmode[16Gon[39m
+[?2026l

@@ -15,11 +15,13 @@
  * - `not-ready`: launched, and past the grace period its screen, which the classifier reads,
  *   is not a ready prompt. Its terminal often shows the harness's folder-trust or sign-in
  *   prompt.
+ * - `not-signed-in`: not started, because its harness reports signed out (Spec 2104 S1, #2102).
+ *   Its reason names the sign-in command; Tower starts it within a minute of the sign-in.
  * - `stopped`: not running: Tower has not started it yet, or a person stopped it.
  * - `off`: turned off by configuration (`machineManager.enabled: false`), or by the test switch.
  * - `failed`: it could not start, or its terminal ended and was not restarted.
  */
-export type MachineManagerStateName = 'starting' | 'running' | 'not-ready' | 'stopped' | 'off' | 'failed';
+export type MachineManagerStateName = 'starting' | 'running' | 'not-ready' | 'not-signed-in' | 'stopped' | 'off' | 'failed';
 
 export interface MachineManagerState {
   state: MachineManagerStateName;
@@ -29,11 +31,26 @@ export interface MachineManagerState {
    */
   harness: string | null;
   /**
-   * For a person to read: why it is not ready, off, failed or stopped, or why its readiness
-   * cannot be read. Always set for `not-ready`, `failed` and `off`, and for `running` with
+   * For a person to read: why it is not ready, not signed in, off, failed or stopped, or why its
+   * readiness cannot be read. Always set for `not-ready`, `not-signed-in`, `failed` and `off`, and for `running` with
    * `readinessKnown: false`; null for `starting` and for `running` with its readiness known.
    */
   reason: string | null;
+  /**
+   * Spec 2104 (F1, #2047): the harness first-run screen its terminal shows, when the render gate
+   * positively identified one (Claude Code only): `folder-trust`, `onboarding`,
+   * `bypass-permissions-warning` or `sign-in` (the sdk's `FirstRunScreen`, whose words are
+   * `firstRunScreenWords`). Set only with `not-ready`; null otherwise. Absent from a Tower older
+   * than Spec 2104.
+   */
+  firstRunScreen?: string | null;
+  /**
+   * Spec 2104 (S1, #2102): set when Tower started it without checking its harness's sign-in,
+   * because its command names no harness Codev knows: words that say so and name the setting that
+   * tells Tower its harness (`shell.machineManagerHarness`). Null otherwise. Absent from a Tower
+   * older than Spec 2104.
+   */
+  signInNotChecked?: string | null;
   /**
    * Whether Tower can tell a ready prompt from any other screen for this harness: false for a
    * harness the render gate has no screen profile for (opencode today), and for one whose

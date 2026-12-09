@@ -13,7 +13,18 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { formatVerdict, HELD_FOR_RELEASE, isUnverifiableVerdict } from '../hold-verdict.js';
+import {
+  FIRST_RUN_SCREENS,
+  firstRunGateDetail,
+  firstRunScreenOfDetail,
+  firstRunScreenWords,
+  firstRunWords,
+  formatVerdict,
+  HELD_FOR_RELEASE,
+  isFirstRunScreen,
+  isUnverifiableVerdict,
+  type FirstRunScreen,
+} from '../hold-verdict.js';
 
 describe('formatVerdict (Issue #1482)', () => {
   it('joins reason and detail as a sub-code when a detail is present', () => {
@@ -89,5 +100,51 @@ describe('held for release (Spec 1967)', () => {
 
   it('is not an unverifiable verdict: a human holds it, the classifier did not fail', () => {
     expect(isUnverifiableVerdict(HELD_FOR_RELEASE, null)).toBe(false);
+  });
+});
+
+describe('Spec 2104 F1 — first-run screens: their gate details, words and verdict class', () => {
+  const DETAILS: Record<FirstRunScreen, string> = {
+    'folder-trust': 'first-run:folder-trust',
+    onboarding: 'first-run:onboarding',
+    'bypass-permissions-warning': 'first-run:bypass-permissions-warning',
+    'sign-in': 'sign-in',
+  };
+
+  it('each screen has one gate detail, and each detail reads back as its screen', () => {
+    expect([...FIRST_RUN_SCREENS]).toEqual(Object.keys(DETAILS));
+    for (const screen of FIRST_RUN_SCREENS) {
+      expect(firstRunGateDetail(screen)).toBe(DETAILS[screen]);
+      expect(firstRunScreenOfDetail(DETAILS[screen])).toBe(screen);
+      expect(isFirstRunScreen(screen)).toBe(true);
+    }
+  });
+
+  it('no other detail, and no value, names a screen', () => {
+    for (const other of ['user-text', 'no-region-end', 'no-composer-marker', 'recent-input', 'composer-redraw', 'folder-trust', 'first-run:', '', null, undefined]) {
+      expect(firstRunScreenOfDetail(other)).toBeNull();
+      expect(firstRunWords(other)).toBeNull();
+    }
+    for (const notAScreen of ['first-run:folder-trust', 'trust', '', null, undefined, 1]) {
+      expect(isFirstRunScreen(notAScreen)).toBe(false);
+    }
+  });
+
+  it('the words: waiting for your answer in its terminal, with what the harness asks; sign-in by itself', () => {
+    expect(firstRunScreenWords('folder-trust')).toBe('waiting for your answer in its terminal: Claude Code asks whether to trust this folder');
+    expect(firstRunScreenWords('onboarding')).toBe("waiting for your answer in its terminal: Claude Code's first-run setup asks you to choose its theme");
+    expect(firstRunScreenWords('bypass-permissions-warning')).toBe('waiting for your answer in its terminal: Claude Code asks you to accept its bypass-permissions warning');
+    expect(firstRunScreenWords('sign-in')).toBe('waiting for you to sign in');
+  });
+
+  it('formatVerdict renders each first-run detail as its words, whatever the reason or fallback', () => {
+    for (const screen of FIRST_RUN_SCREENS) {
+      expect(formatVerdict('busy', DETAILS[screen])).toBe(firstRunScreenWords(screen));
+      expect(formatVerdict(null, DETAILS[screen], 'pending')).toBe(firstRunScreenWords(screen));
+    }
+  });
+
+  it('isUnverifiableVerdict is false for each: a first-run screen clears once a person answers it', () => {
+    for (const screen of FIRST_RUN_SCREENS) expect(isUnverifiableVerdict('busy', DETAILS[screen])).toBe(false);
   });
 });

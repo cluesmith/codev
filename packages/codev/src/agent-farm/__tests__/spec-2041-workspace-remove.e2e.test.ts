@@ -36,7 +36,7 @@ interface ListedWorkspace {
   active: boolean;
 }
 
-const RECORD_TABLES = ['known_workspaces', 'architect', 'builders', 'terminal_sessions', 'file_tabs', 'cron_tasks', 'peer_grants'];
+const RECORD_TABLES = ['known_workspaces', 'architect', 'builders', 'terminal_sessions', 'file_tabs', 'cron_tasks', 'peer_grants', 'workspace_imports'];
 
 function git(cwd: string, ...args: string[]): void {
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], {
@@ -180,6 +180,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx workspace remov
       terminalSessions: 0,
       fileTabs: 1,
       cronTasks: 1,
+      importRecords: 0,
       peerGrants: 1,
       heldMailDismissed: 1,
       // Nothing it sent was waiting to leave (architect's ruling of 2 Dec: such mail is cancelled).

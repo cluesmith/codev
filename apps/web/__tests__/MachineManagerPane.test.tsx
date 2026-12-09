@@ -32,6 +32,7 @@ function machineManager(state: MachineManagerStateName, overrides: Partial<Machi
     off: 'turned off in ~/.codev/config.json (machineManager.enabled: false); set it to true, or remove it, to start it with Tower',
     failed: 'its command "claude" was not found on PATH',
     stopped: 'stopped on request; `afx manager start` starts it again',
+    'not-signed-in': 'not signed in: run `claude auth login` on this machine, and Tower starts it within a minute',
   };
   return {
     state,
@@ -117,6 +118,24 @@ describe("Spec 2041 — each state's view and controls", () => {
     expect(props.onFileOpen).toBeUndefined();
   });
 
+  // Spec 2104 (F1): a first-run screen the render gate named reads as the sdk's words, with the
+  // way to answer it here (its terminal, below); an unnamed one keeps the wording above.
+  it.each([
+    ['folder-trust', 'Not ready (claude): waiting for your answer in its terminal: Claude Code asks whether to trust this folder. Answer it in its terminal, below.'],
+    ['onboarding', "Not ready (claude): waiting for your answer in its terminal: Claude Code's first-run setup asks you to choose its theme. Answer it in its terminal, below."],
+    ['bypass-permissions-warning', 'Not ready (claude): waiting for your answer in its terminal: Claude Code asks you to accept its bypass-permissions warning. Answer it in its terminal, below.'],
+    ['sign-in', 'Not ready (claude): waiting for you to sign in. Sign in in its terminal, below.'],
+  ] as const)('not ready at the %s screen names it, with its terminal shown (Spec 2104 F1)', (firstRunScreen, line) => {
+    renderPane(machineManager('not-ready', { firstRunScreen }));
+    expect(screen.getByRole('status').textContent).toBe(line);
+    expect(screen.getByTestId('terminal')).toBeTruthy();
+  });
+
+  it('a first-run screen this page does not know keeps the unnamed wording (Spec 2104 F1)', () => {
+    renderPane(machineManager('not-ready', { firstRunScreen: 'a-screen-from-a-newer-tower' }));
+    expect(screen.getByRole('status').textContent).toMatch(/^Not ready \(claude\): it has not reached its ready prompt/);
+  });
+
   it('running whose readiness cannot be read says so, with the reason', () => {
     renderPane(machineManager('running', { readinessKnown: false, reason: 'opencode has no screen profile' }));
     expect(screen.getByRole('status').textContent).toBe('Running (claude); whether it is ready is not known: opencode has no screen profile.');
@@ -127,6 +146,31 @@ describe("Spec 2041 — each state's view and controls", () => {
     expect(screen.getByRole('status').textContent).toBe('Stopped: stopped on request; `afx manager start` starts it again.');
     expect(screen.queryByTestId('terminal')).toBeNull();
     expect(buttonNames()).toEqual(['Start']);
+  });
+
+  it('not signed in names the sign-in command, with no button: Tower starts it itself (Spec 2104 S1)', () => {
+    renderPane(machineManager('not-signed-in'));
+    expect(screen.getByRole('status').textContent).toBe(
+      'Not started (claude): not signed in: run `claude auth login` on this machine, and Tower starts it within a minute.',
+    );
+    expect(screen.queryByTestId('terminal')).toBeNull();
+    expect(buttonNames()).toEqual([]);
+  });
+
+  it('a Machine Manager started without a sign-in check says so and names the setting (Spec 2104 S1)', () => {
+    renderPane(machineManager('running', {
+      signInNotChecked: 'sign-in not checked: its command `bash` names no harness Codev knows, so Tower cannot tell '
+        + 'which sign-in it needs; set `shell.machineManagerHarness` in ~/.codev/config.json to name its harness',
+    }));
+    expect(screen.getByText(/^Sign-in not checked:/).textContent).toBe(
+      'Sign-in not checked: its command `bash` names no harness Codev knows, so Tower cannot tell which sign-in it '
+        + 'needs; set `shell.machineManagerHarness` in ~/.codev/config.json to name its harness.',
+    );
+  });
+
+  it('a Machine Manager whose sign-in was checked shows no such note', () => {
+    renderPane(machineManager('running'));
+    expect(screen.queryByText(/Sign-in not checked/)).toBeNull();
   });
 
   it('off says so and how to turn it on, with Start for this session', () => {
@@ -157,6 +201,7 @@ describe("Spec 2041 — each state's view and controls", () => {
       starting: null,
       running: null,
       'not-ready': null,
+      'not-signed-in': null,
       stopped: 'Start',
       off: 'Start for this session',
       failed: 'Start',

@@ -48,6 +48,7 @@ import { expandHomePath } from '../../lib/host-paths.js';
 import { formatBytes } from '../../lib/migration-backup-audit.js';
 import { TowerClient, AGENT_FARM_DIR } from '../lib/tower-client.js';
 import { removeWorktreeDirectory } from '../lib/worktree-links.js';
+import { conversationsRoot } from '../lib/workspace-export/conversations.js';
 import {
   REMOVE_RECORDS_ROUTE,
   isWithin,
@@ -526,6 +527,21 @@ export interface RemovalReport {
   ignored: IgnoredSummary[];
   /** Mail its agents sent that has not left yet, which the purge cancels; null when Tower does not say. */
   unsent: UnsentMail | null;
+  /** Spec 2104 C7: the conversation folders its import created; null when it did not come by import. */
+  importedConversations: ImportedConversations | null;
+}
+
+/**
+ * The conversation folders a workspace's import created (Spec 2104 C7). For a copy, removal
+ * deletes them after the tree; once cut over, they are the workspace's own history and are kept.
+ */
+export interface ImportedConversations {
+  /** Still a copy (not cut over). */
+  copy: boolean;
+  /** Every folder the import record lists. */
+  folders: string[];
+  /** Of a copy's folders, those already gone (an earlier run, or by hand); nothing to delete for them. */
+  gone: string[];
 }
 
 /** Ask Tower: the check (`dryRun`), or the purge. Throws when Tower gives no answer of its own. */
@@ -647,6 +663,7 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
     builderWorktrees: [],
     ignored: [],
     unsent: null,
+    importedConversations: null,
   };
   if (!resolved.ok) {
     report.refusals.push(resolved.refusal);
@@ -679,8 +696,9 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
   }
   const target = report.target;
 
+  const homeDir = deps.homeDir ?? os.homedir();
   const guarded = protectedRefusals(target, {
-    homeDir: deps.homeDir ?? os.homedir(),
+    homeDir,
     agentFarmDir: deps.agentFarmDir ?? AGENT_FARM_DIR,
     machineManagerHome: deps.machineManagerHome ?? machineManagerHome(deps.agentFarmDir ?? AGENT_FARM_DIR),
   });
@@ -719,6 +737,10 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
     else if (isWithin(o, t)) report.refusals.push(`${target} lies inside another workspace, ${other}`);
   }
 
+  if (check.importRecord !== undefined) {
+    report.importedConversations = importedConversations(check.importRecord.copy, check.importRecord.conversationFolders, homeDir, presence, report.refusals);
+  }
+
   if (!report.exists) {
     report.notes.push('The directory is already gone; only Tower\'s records of it remain.');
     return report;
@@ -748,6 +770,35 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
   return report;
 }
 
+/**
+ * Spec 2104 C7: the import's conversation folders as removal treats them. A copy's are deleted, so
+ * each must be a folder directly under this home's conversation root, the only place import
+ * creates one, and its presence must be known; anything else is a refusal, and nothing is deleted.
+ */
+function importedConversations(
+  copy: boolean,
+  folders: readonly string[],
+  homeDir: string,
+  presence: (p: string) => Presence,
+  refusals: string[],
+): ImportedConversations {
+  const gone: string[] = [];
+  if (copy) {
+    const root = conversationsRoot(homeDir);
+    for (const folder of folders) {
+      const name = path.basename(folder);
+      if (folder !== path.join(root, name) || name === '' || name === '.' || name === '..') {
+        refusals.push(`the import record lists ${folder}, which is not a folder directly under ${root}: removal deletes conversation folders only there`);
+        continue;
+      }
+      const state = presence(folder);
+      if (state === 'missing') gone.push(folder);
+      else if (state !== 'present') refusals.push(`conversation folder ${folder} cannot be checked (${state.cannotCheck})`);
+    }
+  }
+  return { copy, folders: [...folders], gone };
+}
+
 /** The report as lines for a person. */
 export function formatReport(report: RemovalReport, options: { force?: boolean }): string[] {
   const lines: string[] = [];
@@ -768,6 +819,7 @@ export function formatReport(report: RemovalReport, options: { force?: boolean }
   } else if (report.workspacePath !== null && !report.exists) {
     lines.push(`${report.target} is already gone; nothing on disk to delete.`);
   }
+  lines.push(...formatImportedConversations(report.importedConversations));
   if (report.workspacePath !== null) {
     lines.push("Then Tower's records of it: its registry entry (it is no longer listed), architect and builder records, file tabs, cron state and peer grants; messages still held for its agents are dismissed.");
     const unsent = formatUnsent(report.unsent);
@@ -783,6 +835,21 @@ export function formatReport(report: RemovalReport, options: { force?: boolean }
   }
   for (const note of report.notes) lines.push(note);
   return lines;
+}
+
+/** Spec 2104 C7: the import's conversation folders, as deleted (a copy) or kept (cut over). */
+function formatImportedConversations(imported: ImportedConversations | null): string[] {
+  if (imported === null || imported.folders.length === 0) return [];
+  if (!imported.copy) {
+    return [
+      "Kept: the conversation folders its import created, which since its cutover are the workspace's own history:",
+      ...imported.folders.map((folder) => `    ${folder}`),
+    ];
+  }
+  return [
+    'Then the conversation folders its import created (it is a copy, not cut over), deleted as the tree is:',
+    ...imported.folders.map((folder) => `    ${folder}${imported.gone.includes(folder) ? ' (already gone)' : ''}`),
+  ];
 }
 
 /** The unsent mail the purge would cancel, as a line; null when there is none, or Tower does not say. */
@@ -839,7 +906,8 @@ export interface WorkspaceRemoveOptions {
 
 export type WorkspaceRemoveResult =
   | { outcome: 'dry-run'; report: RemovalReport }
-  | { outcome: 'removed'; report: RemovalReport; purged: PurgeCounts };
+  /** `conversationFoldersRemoved`: the copy's conversation folders this run deleted (Spec 2104 C7). */
+  | { outcome: 'removed'; report: RemovalReport; purged: PurgeCounts; conversationFoldersRemoved: string[] };
 
 /** Tower's purge route on `port` (absent: `CODEV_TOWER_PORT`, else 4100), as {@link TowerRemovalCall}. */
 export function towerRemovalCall(port?: number): TowerRemovalCall {
@@ -892,8 +960,8 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
 
   // Not null: an unknown workspace is refused above.
   const workspacePath = report.workspacePath!;
+  const removeTree = deps.removeTree ?? ((p: string) => removeWorktreeDirectory(p, { stayOnDevice: true, checkKinds: true }));
   if (report.exists) {
-    const removeTree = deps.removeTree ?? ((p: string) => removeWorktreeDirectory(p, { stayOnDevice: true, checkKinds: true }));
     try {
       await removeTree(report.target);
     } catch (err) {
@@ -904,6 +972,23 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
     }
   }
 
+  // Spec 2104 C7: a copy's conversation folders, after the tree and before the records, so a run
+  // that fails here keeps the import record that lists them and a second run finds them again.
+  const imported = report.importedConversations;
+  const conversationFoldersRemoved: string[] = [];
+  for (const folder of imported?.copy ? imported.folders.filter((f) => !imported.gone.includes(f)) : []) {
+    try {
+      await removeTree(folder);
+    } catch (err) {
+      throw new Error(
+        `${report.exists ? `${report.target} was deleted, but deleting` : 'Deleting'} the conversation folder ${folder} failed part-way: `
+        + `${(err as Error).message}. What remains: ${remainingEntries(folder)}. `
+        + "Tower's records are kept, so the workspace stays listed; deal with the cause and run this again.",
+      );
+    }
+    conversationFoldersRemoved.push(folder);
+  }
+
   const answer = await tower({ workspacePath });
   if (!answer.ok) {
     throw new Error(`${report.target} was deleted, but Tower kept its records: ${answer.error}. Run this again once that is resolved.`);
@@ -911,9 +996,13 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
   if (answer.dryRun) throw new Error('Tower answered the purge with a check');
   const p = answer.purged;
   logger.success(`Removed ${report.target}.`);
+  if (conversationFoldersRemoved.length > 0) {
+    logger.info(`Conversation folders its import created, deleted: ${conversationFoldersRemoved.join(', ')}.`);
+  }
   logger.info(
     `Tower's records removed: registry ${p.registry}, architects ${p.architects}, builders ${p.builders}, terminal sessions ${p.terminalSessions}, `
-    + `file tabs ${p.fileTabs}, cron tasks ${p.cronTasks}, peer grants ${p.peerGrants}; held messages dismissed ${p.heldMailDismissed}.`,
+    + `file tabs ${p.fileTabs}, cron tasks ${p.cronTasks}, peer grants ${p.peerGrants}`
+    + `${p.importRecords ? `, import record ${p.importRecords}` : ''}; held messages dismissed ${p.heldMailDismissed}.`,
   );
   if (p.cancelled !== undefined) {
     const c = p.cancelled;
@@ -926,5 +1015,5 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
       );
     }
   }
-  return { outcome: 'removed', report, purged: p };
+  return { outcome: 'removed', report, purged: p, conversationFoldersRemoved };
 }

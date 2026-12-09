@@ -41,7 +41,8 @@ const AFX = path.resolve(HERE, '../../../bin/afx.js');
 /** The grace period this Tower gives a launch to reach its ready prompt. */
 const GRACE_MS = 6_000;
 
-const STATE_FIELDS = ['address', 'harness', 'readinessKnown', 'reason', 'since', 'state', 'terminalId'];
+// Spec 2104 (F1) added `firstRunScreen`.
+const STATE_FIELDS = ['address', 'firstRunScreen', 'harness', 'readinessKnown', 'reason', 'signInNotChecked', 'since', 'state', 'terminalId'];
 
 interface CliResult {
   code: number;

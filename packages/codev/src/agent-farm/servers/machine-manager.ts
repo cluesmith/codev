@@ -55,6 +55,7 @@ import {
   type MachineManagerStateName,
 } from '@cluesmith/codev-types';
 import { MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
+import { firstRunScreenOfDetail, firstRunScreenWords, type FirstRunScreen } from '@cluesmith/codev-sdk/hold-verdict';
 import type { GateProfile } from './render-gate.js';
 import { resolveProfile } from './gate-profiles.js';
 import { classifyAgentScreen, resolveProfileForSession } from './mailbox-wiring.js';
@@ -73,6 +74,8 @@ import {
 } from './tower-terminals.js';
 import type { DbTerminalSession } from './tower-types.js';
 import { setMachineManagerPresence } from './machine-manager-presence.js';
+import { MACHINE_MANAGER_KEY, signInGate } from './sign-in-gate.js';
+import { notSignedInWords, signInNotCheckedWords } from '../../lib/harness-checks.js';
 
 // ============================================================================
 // Names and switches
@@ -170,8 +173,16 @@ export function readinessGraceMs(env: NodeJS.ProcessEnv = process.env): number {
   return ms;
 }
 
-/** Why a Machine Manager is not ready: the text `afx status`, `afx manager status` and the notification carry. */
-export function notReadyReason(graceMs: number): string {
+/**
+ * Why a Machine Manager is not ready: the text `afx status`, `afx manager status`, `afx machine`,
+ * `GET /api/machine` and the notification carry. On a first-run screen the render gate recognized
+ * (Spec 2104 F1), its words name the screen; on any other screen, today's wording.
+ */
+export function notReadyReason(graceMs: number, screen: FirstRunScreen | null = null): string {
+  if (screen !== null) {
+    return `${firstRunScreenWords(screen)}. Run \`${MACHINE_MANAGER_ATTACH_COMMAND}\` to answer it, ` +
+      'or answer it in its pane on Tower\'s page';
+  }
   return `it has not reached its ready prompt within ${Math.round(graceMs / 1000)} s of starting; ` +
     `its terminal is often showing the harness's folder-trust or sign-in prompt. ` +
     `Run \`${MACHINE_MANAGER_ATTACH_COMMAND}\` to answer it`;
@@ -191,14 +202,15 @@ function harnessHasScreenProfile(harness: string | null): boolean {
  * - `ready`: a clean, empty composer, its ready prompt;
  * - `not-ready`: a screen the classifier reads that is not a ready prompt: a folder-trust or
  *   sign-in dialog, a menu or text in the composer (no composer marker, or user text), or no
- *   output yet;
+ *   output yet. `screen` names a harness first-run screen the render gate positively identified
+ *   (Spec 2104 F1), null for any other;
  * - `unreadable`: a screen the classifier cannot read at all: it finds a composer but not where
  *   it ends (`no-region-end`, as on a harness whose status line has drifted from its profile,
  *   #1858), or the classifier failed. Nothing is guessed from it either way.
  */
 export type ReadinessReading =
   | { kind: 'ready' }
-  | { kind: 'not-ready' }
+  | { kind: 'not-ready'; screen: FirstRunScreen | null }
   | { kind: 'unreadable'; reason: string };
 
 /** The reason a harness's readiness cannot be read, as `afx status` and `afx manager status` print it. */
@@ -222,8 +234,13 @@ export interface ReadinessWatchOptions {
   sample: () => Promise<ReadinessReading>;
   /** Called once, when the ready prompt is first seen; the watch then ends. */
   onReady: () => void;
-  /** Past the grace period, whenever the reading turns to a readable screen that is not a ready prompt. */
-  onNotReady: () => void;
+  /**
+   * Whenever the reading turns to a readable screen that is not a ready prompt (or from one such
+   * screen to another): past the grace period, or at once for a first-run screen the render gate
+   * named (Spec 2104 F1, #2047), which only a person answers, so waiting out the grace tells nobody
+   * anything.
+   */
+  onNotReady: (screen: FirstRunScreen | null) => void;
   /** Past the grace period, whenever the reading turns to (or between reasons of) an unreadable screen. */
   onUnreadable: (reason: string) => void;
   sampleMs?: number;
@@ -236,9 +253,11 @@ export interface ReadinessWatch {
 
 /**
  * Watch a launch for its first ready prompt: read the screen at once and then every `sampleMs`
- * until it is ready. Past the grace period, report each change of reading (not ready, or
- * unreadable with its reason) and read every `notReadySampleMs`, so it can still become ready.
- * Launch-scoped: it ends once ready, and a cancelled watch calls nothing more.
+ * until it is ready. Past the grace period, report each change of reading (not ready, with the
+ * first-run screen it names if any, or unreadable with its reason) and read every
+ * `notReadySampleMs`, so it can still become ready. A named first-run screen ends the grace
+ * period at once (Spec 2104 F1). Launch-scoped: it ends once ready, and a cancelled watch calls
+ * nothing more.
  */
 export function watchReadiness(opts: ReadinessWatchOptions): ReadinessWatch {
   const sampleMs = opts.sampleMs ?? READY_SAMPLE_MS;
@@ -264,13 +283,15 @@ export function watchReadiness(opts: ReadinessWatchOptions): ReadinessWatch {
       opts.onReady();
       return;
     }
-    if (!pastGrace && Date.now() - startedAt >= opts.graceMs) pastGrace = true;
+    if (!pastGrace && (Date.now() - startedAt >= opts.graceMs || (reading.kind === 'not-ready' && reading.screen !== null))) {
+      pastGrace = true;
+    }
     if (pastGrace) {
-      const key = reading.kind === 'unreadable' ? `unreadable:${reading.reason}` : 'not-ready';
+      const key = reading.kind === 'unreadable' ? `unreadable:${reading.reason}` : `not-ready:${reading.screen ?? ''}`;
       if (key !== reported) {
         reported = key;
         if (reading.kind === 'unreadable') opts.onUnreadable(reading.reason);
-        else opts.onNotReady();
+        else opts.onNotReady(reading.screen);
         if (cancelled) return;
       }
     }
@@ -291,13 +312,13 @@ export function watchReadiness(opts: ReadinessWatchOptions): ReadinessWatch {
  * Read a session's screen with the render gate's own verdict on its screen mirror. Only a
  * clean, empty composer is a ready prompt; `no-region-end` is a screen the classifier cannot
  * read; anything else it reads (no composer marker, text in the composer, no output yet) is
- * not a ready prompt.
+ * not a ready prompt, naming the first-run screen the gate recognized (Spec 2104 F1), if any.
  */
 export async function readScreenReadiness(session: PtySession, profile: GateProfile): Promise<ReadinessReading> {
   const verdict = await classifyAgentScreen(session, profile);
   if (verdict.clean) return { kind: 'ready' };
   if (verdict.detail === 'no-region-end') return { kind: 'unreadable', reason: NO_REGION_END_REASON };
-  return { kind: 'not-ready' };
+  return { kind: 'not-ready', screen: firstRunScreenOfDetail(verdict.detail) };
 }
 
 // ============================================================================
@@ -348,12 +369,23 @@ function initialStatus(): MachineManagerState {
     state: 'stopped',
     harness: null,
     reason: 'Tower has not started it yet',
+    firstRunScreen: null,
+    signInNotChecked: null,
     readinessKnown: false,
     address: MACHINE_MANAGER_ADDRESS,
     since: new Date().toISOString(),
     terminalId: null,
   };
 }
+
+/**
+ * Spec 2104 S1: the words for a Machine Manager started without a sign-in check (its command names
+ * no harness Codev knows), carried on every state of that launch; null otherwise.
+ */
+let _signInNotChecked: string | null = null;
+
+/** Spec 2104 S1: where a person names the Machine Manager's harness, for the not-checked words. */
+const MACHINE_MANAGER_HARNESS_SETTING = '`shell.machineManagerHarness` in ~/.codev/config.json';
 
 /** Run `op` after every earlier control has finished; its own failure does not block the next. */
 function serialise<T>(op: () => Promise<T>): Promise<T> {
@@ -424,11 +456,16 @@ export function isMachineManagerTerminal(terminalId: string): boolean {
  * cannot read), is the live terminal's own (its screen profile) while there is one, else
  * whether the harness has a screen profile.
  */
-function setState(state: MachineManagerStateName, details: { harness: string | null; reason?: string; readinessKnown?: boolean }): void {
+function setState(
+  state: MachineManagerStateName,
+  details: { harness: string | null; reason?: string; readinessKnown?: boolean; firstRunScreen?: FirstRunScreen | null },
+): void {
   _status = {
     state,
     harness: details.harness,
     reason: details.reason ?? null,
+    firstRunScreen: details.firstRunScreen ?? null,
+    signInNotChecked: _signInNotChecked,
     readinessKnown: details.readinessKnown ?? (_live ? _live.profile !== null : harnessHasScreenProfile(details.harness)),
     address: MACHINE_MANAGER_ADDRESS,
     since: new Date().toISOString(),
@@ -492,17 +529,17 @@ function watchLaunch(live: LiveMachineManager, ptySession: PtySession, profile: 
   const watch = watchReadiness({
     graceMs,
     sample: async () => (relaunch && (relaunch.outputAfter === null || ptySession.lastDataAt <= relaunch.outputAfter)
-      ? { kind: 'not-ready' }
+      ? { kind: 'not-ready', screen: null }
       : readScreenReadiness(ptySession, profile)),
     onReady: () => {
       if (_live !== live || live.readiness !== watch) return;
       live.readiness = null;
       setState('running', { harness });
     },
-    onNotReady: () => {
+    onNotReady: (screen) => {
       if (_live !== live || live.readiness !== watch) return;
-      const reason = notReadyReason(graceMs);
-      setState('not-ready', { harness, reason });
+      const reason = notReadyReason(graceMs, screen);
+      setState('not-ready', { harness, reason, firstRunScreen: screen });
       if (notified) return;
       notified = true;
       _deps?.notify?.({ type: MACHINE_MANAGER_NOT_READY_EVENT, title: 'Machine Manager not ready', body: reason });
@@ -1052,6 +1089,31 @@ async function startOnce(startedByPerson: boolean): Promise<boolean> {
       setState('failed', { harness, reason: `its command "${command}" was not found on PATH; install the ${harness} harness, or set shell.machineManager in ~/.codev/config.json` });
       return false;
     }
+    // Spec 2104 S1 (#2102): not started while its harness reports signed out. The gate starts it
+    // once the harness signs in, as this start would have (a person's start keeps overriding
+    // `machineManager.enabled: false`).
+    // Its command names no harness Codev knows: not held, since Tower cannot tell which sign-in it
+    // needs. It starts as before, and its state says its sign-in was not checked.
+    const gate = signInGate();
+    _signInNotChecked = null;
+    if (gate && settings.shell.identifiedHarness === null) {
+      const words = signInNotCheckedWords(splitCommand(settings.shell.command).command, MACHINE_MANAGER_HARNESS_SETTING);
+      gate.noteNotChecked({ key: MACHINE_MANAGER_KEY, workspacePath: null, agents: [MACHINE_MANAGER_ADDRESS], who: 'the Machine Manager', words });
+      _signInNotChecked = words;
+    } else if (gate) {
+      if ((await gate.mayStart(harness, 'the Machine Manager')) === 'no') {
+        gate.holdBack({
+          key: MACHINE_MANAGER_KEY,
+          harness,
+          agents: [MACHINE_MANAGER_ADDRESS],
+          workspacePath: null,
+          start: () => serialise(async () => { await startOnce(startedByPerson); }),
+        });
+        setState('not-signed-in', { harness, reason: notSignedInWords(harness) });
+        return false;
+      }
+      gate.release(MACHINE_MANAGER_KEY);
+    }
     await spawnMachineManager(deps, settings.shell);
     return true;
   } catch (err) {
@@ -1068,6 +1130,16 @@ async function startOnce(startedByPerson: boolean): Promise<boolean> {
 async function stopOnce(): Promise<boolean> {
   const deps = _deps;
   const live = dropLive();
+  // Spec 2104 S1: a stop ends the launch its not-checked note was about.
+  if (live) {
+    _signInNotChecked = null;
+    signInGate()?.release(MACHINE_MANAGER_KEY);
+  }
+  // Spec 2104 S1: a start held for sign-in is a start a stop cancels.
+  if (deps && !live && signInGate()?.release(MACHINE_MANAGER_KEY)) {
+    setState('stopped', { harness: _status.harness, reason: 'stopped on request before it could start; `afx manager start` starts it again' });
+    return true;
+  }
   if (!deps || !live) return false;
   deps.log('INFO', `Stopping the Machine Manager (terminal ${live.terminalId})`);
   try {
