@@ -27,3 +27,9 @@ Architect rulings (main, 18:40): item 2 settled. For a stopped workspace null `r
 - Left alone, to name in the PR: a stopped workspace's own `/api/state` still computes `decisionsEnabled` from its config (silently false on a broken config, no error shown). Not in the issue's list.
 - Every new test fails on the pre-fix code (reversed the fix's source diff, ran them, re-applied): 13 in codev, 1 in web.
 - Local web run: one MachineView mount test fails on this Mac's Node 26 (its own `localStorage` global shadows jsdom's: "reading 'getItem'"); CI runs Node 22. Not the change.
+
+## PR (2026-12-09)
+
+- PR #2158 (fixes #2156). Playwright case passed on a scratch Tower (port 14156, the suite's own run folder, invented names); screenshot kept local at the scratchpad path sent to main.
+- Full suite at porch's fix check: build 37 s, tests 496 s, green.
+- CMAP round 1: codex APPROVE; claude REQUEST_CHANGES, rightly. I had replaced the old running-or-stopped test by slicing the file from that test to the next named describe, and the slice also took `describe('Spec 2041 — fleet memory')`, `fleetMemory`'s only test. Restored verbatim; the file diffed against main shows only intended removals. Lesson: replace a block by exact match, never by a range ending at a later anchor.
