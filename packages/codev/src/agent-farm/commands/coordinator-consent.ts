@@ -22,7 +22,7 @@ import * as readline from 'node:readline';
 import type { PeerCoordinatorAnswerResponse, PeerCoordinatorResponse, PeerListing, PeerRegistrationView } from '@cluesmith/codev-types';
 import type { PeerRouteResult, TowerClient as SdkTowerClient } from '@cluesmith/codev-sdk/tower-client';
 import { CloudClient } from '../peer/cloud-client.js';
-import { listingCoordinator } from '../peer/contract.js';
+import { listingCoordinator, speaksOfRoles } from '../peer/contract.js';
 import { COORDINATOR_ALLOW_COMMAND } from '../peer/coordinator-words.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { olderTowerError } from '../utils/older-tower.js';
@@ -251,7 +251,7 @@ export async function readListingAtConnect(
 export function listingAtConnectOf(listing: PeerListing, towerId: string): ListingAtConnect {
   if (listing.self.towerId !== towerId) return { kind: 'unreadable', why: 'Codev Cloud answered with the peer list of another Tower' };
   if (listing.relay === null) return { kind: 'no-relay' };
-  if (listing.self.roles === undefined && listing.towers.every((t) => t.roles === undefined)) return { kind: 'not-said' };
+  if (!speaksOfRoles(listing.self.roles, listing.towers)) return { kind: 'not-said' };
   const named = listingCoordinator(listing);
   if (named === 'self') return { kind: 'self' };
   if (named === null) return { kind: 'none' };

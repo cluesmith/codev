@@ -32,7 +32,11 @@ import {
   type ListingAtConnect,
   type TowerAtConnect,
 } from '../commands/coordinator-consent.js';
+import Database from 'better-sqlite3';
+import { GLOBAL_SCHEMA } from '../db/schema.js';
+import { namedCoordinator } from '../peer/consent.js';
 import { COORDINATOR_MAY_NOTHING, coordinatorReminderText, maySentence } from '../peer/coordinator-words.js';
+import { readListing, writeListing } from '../peer/store.js';
 import { StandInRelay, type StandInAccount, type StandInTower } from './helpers/stand-in-relay.js';
 
 const REGISTRATION = { serverUrl: 'https://cloud.example', towerId: 'T-SELF' };
@@ -202,6 +206,28 @@ describe('the listing as connect reads it (listingAtConnectOf)', () => {
     expect(listingAtConnectOf(listing({}), 'T-SELF')).toEqual({ kind: 'not-said' });
     // A role name this Tower does not know is no coordinator.
     expect(listingAtConnectOf(listing({ selfRoles: [], mbpRoles: ['auditor'] }), 'T-SELF')).toEqual({ kind: 'none' });
+  });
+
+  it('a listing just read and its cached copy say the same of the coordinator, for every way of stating roles', () => {
+    // The three readers (connect, the cached view, the sighting on a refresh) share speaksOfRoles;
+    // this proves connect and the cached view agree, including where the cache drops a Tower's [].
+    const forms: Array<string[] | undefined> = [undefined, [], ['coordinator'], ['auditor']];
+    const db = new Database(':memory:');
+    db.exec(GLOBAL_SCHEMA);
+    try {
+      for (const selfRoles of forms) {
+        for (const mbpRoles of forms) {
+          if (selfRoles?.[0] === 'coordinator' && mbpRoles?.[0] === 'coordinator') continue; // does not fit (C-5)
+          const read = listing({ selfRoles, mbpRoles });
+          writeListing(db, { relay: read.relay, limits: read.limits, towers: read.towers, ...(selfRoles === undefined ? {} : { selfRoles }), fetchedFor: 'https://cloud.example T-SELF' }, 1);
+          const cached = namedCoordinator(readListing(db));
+          const kind = cached.state === 'named' ? 'named' : cached.state;
+          expect(kind, JSON.stringify({ selfRoles, mbpRoles })).toBe(listingAtConnectOf(read, 'T-SELF').kind);
+        }
+      }
+    } finally {
+      db.close();
+    }
   });
 
   it('a cloud without a relay, and a listing of another Tower', () => {

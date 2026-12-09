@@ -26,7 +26,7 @@ import { PEER_PROTOCOLS_SPOKEN, type PeerCloudRelay, type PeerListing, type Peer
 import { parseTowerRef } from '@cluesmith/codev-sdk/address';
 import type { TunnelRelayStatus } from '../lib/tunnel-client.js';
 import { isSecureCloud, type CloudClient, type ListingPurpose } from './cloud-client.js';
-import { listingCoordinator, type CloudRouteFailureReason } from './contract.js';
+import { listingCoordinator, speaksOfRoles, type CloudRouteFailureReason } from './contract.js';
 import { describeCoordinatorChange, observeCoordinator } from './coordinator.js';
 import { listedWhen } from './grants.js';
 import { forgetListingUnlessFor, listTowerNames, readListing, readListingRelay, writeListing, type CachedListing } from './store.js';
@@ -333,14 +333,14 @@ export class PeerList {
 
   /**
    * A listing that speaks of roles is a sighting of the account's coordinator (Spec 2125 section 2),
-   * timed by this Tower's clock as it arrived: this Tower, another, or none. One from a cloud that
-   * predates roles (`roles` on neither `self` nor any Tower) says nothing of it; one that states
-   * roles anywhere is read by the rule `grant --coordinator` reads the cached copy by, so the two
-   * never disagree on whether the listing names a coordinator. A failure is logged and changes
-   * nothing else: the listing is kept.
+   * timed by this Tower's clock as it arrived: this Tower, another, or none. One that does not
+   * speak of roles ({@link speaksOfRoles}: a cloud that predates them) says nothing of it; one that
+   * does is read by the rule `grant --coordinator` reads the cached copy by, so the two never
+   * disagree on whether the listing names a coordinator. A failure is logged and changes nothing
+   * else: the listing is kept.
    */
   private observeCoordinator(listing: PeerListing, scope: string): void {
-    if (listing.self.roles === undefined && listing.towers.every((t) => t.roles === undefined)) return;
+    if (!speaksOfRoles(listing.self.roles, listing.towers)) return;
     const named = listingCoordinator(listing);
     const holder = named === null ? null : named === 'self' ? { towerId: listing.self.towerId, slug: listing.self.slug } : named;
     try {

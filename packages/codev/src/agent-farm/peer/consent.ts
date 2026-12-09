@@ -12,6 +12,7 @@
 import type Database from 'better-sqlite3';
 import type { PeerCoordinatorAnswerView, PeerCoordinatorMay, PeerCoordinatorNamed, PeerCoordinatorResponse } from '@cluesmith/codev-types';
 import { COORDINATOR_MAY_NOTHING, coordinatorReminderText, maySentence } from './coordinator-words.js';
+import { speaksOfRoles } from './contract.js';
 import { describeGrant, type GrantWorld } from './grants.js';
 import { parseListingScope } from './peer-list.js';
 import {
@@ -61,7 +62,7 @@ function isBundleGrant(grant: PeerGrant, wanted: BundleGrant, registration: stri
 
 /**
  * Who the cached listing names as the account's coordinator. A listing that does not speak of
- * roles (`self` carries none: a cloud that predates the designation), and no listing at all, are
+ * roles ({@link speaksOfRoles}: a cloud that predates the designation), and no listing at all, are
  * `not-said`; one that speaks of roles and names nobody is `none`.
  */
 export function namedCoordinator(listing: CachedListing): PeerCoordinatorNamed {
@@ -69,7 +70,7 @@ export function namedCoordinator(listing: CachedListing): PeerCoordinatorNamed {
   const named = cachedCoordinator(listing);
   if (named === 'self') return { state: 'self' };
   if (named !== null) return { state: 'named', towerId: named.towerId, name: named.slug };
-  return listing.selfRoles === undefined ? { state: 'not-said' } : { state: 'none' };
+  return speaksOfRoles(listing.selfRoles, listing.towers) ? { state: 'none' } : { state: 'not-said' };
 }
 
 /**

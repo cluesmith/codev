@@ -1243,6 +1243,21 @@ export function listingCoordinator(listing: PeerListing): ListingCoordinator {
 }
 
 /**
+ * Does a listing speak of roles at all (Spec 2125, C-5)? Yes when `self` states roles, or some Tower
+ * states a list that is not empty. A cloud that predates roles states them nowhere: its listing
+ * says nothing of the account's coordinator (`not-said`), where one that speaks of roles and names
+ * nobody says there is none. A Tower listed with `roles: []` while `self` states none is read as
+ * saying nothing, because the cached copy keeps a Tower's roles only when it holds one: a listing
+ * just read and the cached copy of it are both read by this one rule, so they never disagree.
+ */
+export function speaksOfRoles(
+  selfRoles: readonly string[] | undefined,
+  towers: readonly Pick<PeerListingTower, 'roles'>[],
+): boolean {
+  return selfRoles !== undefined || towers.some((entry) => entry.roles !== undefined && entry.roles.length > 0);
+}
+
+/**
  * The account's coordinator among a listing's `self` roles and its Towers: the one rule a listing
  * just read and the cached copy of one are both read by.
  */

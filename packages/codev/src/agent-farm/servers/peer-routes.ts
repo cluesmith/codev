@@ -468,12 +468,11 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
   /**
    * The registration a role grant is bound to, refused unless this Tower holds one and its latest
    * listing names a coordinator other than itself (Spec 2125 section 7): no role grant is made for
-   * a holder nobody has seen. A listing that names none is fetched again within the call budget,
-   * since the role may have been given since. `refresh: 'always'` fetches it again (within the
-   * budget) whatever the cache names, as a yes to the question does: the role may have moved or
-   * been cleared since the cached listing, and a yes is refused unless the latest names another.
+   * a holder nobody has seen. The listing is fetched again (within the call budget) whatever the
+   * cache names, for `grant --coordinator` and a yes alike: the role may have been given, moved or
+   * cleared since the cached listing, and either is refused unless the latest names another Tower.
    */
-  async function coordinatorRegistration(refresh: 'when-unnamed' | 'always' = 'when-unnamed'): Promise<string> {
+  async function coordinatorRegistration(): Promise<string> {
     const registration = deps.cloud().registration();
     if (registration === null) {
       throw new RequestError(
@@ -482,13 +481,8 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
         "This Tower holds no Codev Cloud registration, which a grant to the account's coordinator is bound to. Connect it with: afx tower connect",
       );
     }
-    let coordinator = cachedCoordinator(readListing(deps.db()));
-    // Fetched again when the cache names this Tower too: the role may have moved since, and a
-    // grant to the Tower holding it now is what the person asked for.
-    if (refresh === 'always' || coordinator === null || coordinator === 'self') {
-      await deps.cloud().refreshListing();
-      coordinator = cachedCoordinator(readListing(deps.db()));
-    }
+    await deps.cloud().refreshListing();
+    const coordinator = cachedCoordinator(readListing(deps.db()));
     if (coordinator === 'self') {
       throw new RequestError(409, 'NO_COORDINATOR', "This Tower is your account's coordinator: there is no other coordinator to grant.");
     }
@@ -745,7 +739,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
   }
 
   async function allowCoordinator(answeredUnder: string): Promise<PeerCoordinatorAnswerResponse> {
-    const registration = await coordinatorRegistration('always');
+    const registration = await coordinatorRegistration();
     if (registration !== answeredUnder) {
       throw new RequestError(409, 'REGISTRATION_CHANGED', "This Tower's Codev Cloud registration changed while the answer was taken: nothing was changed.");
     }

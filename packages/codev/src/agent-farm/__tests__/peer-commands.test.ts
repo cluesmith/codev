@@ -588,10 +588,28 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
     expect(harness.cloud.refreshes).toBe(2);
   });
 
-  it('does not fetch the listing again when the cached one names another Tower as coordinator', async () => {
+  it('fetches the listing again even when the cached one names another Tower, as a yes does (section 7)', async () => {
+    // The fetch fails: the cached devvm is the latest this Tower knows, and the grant is made.
     listCoordinator(DEVVM);
     expect((await run((d) => peerGrant({ ...ROLE, read: true, ...HUMAN }, d))).error).toBeNull();
-    expect(harness.cloud.refreshes).toBe(0);
+    expect(harness.cloud.refreshes).toBe(1);
+    expect(roleGrantRows()).toHaveLength(1);
+  });
+
+  it('refuses when the cache names another Tower but the latest listing names none or this Tower', async () => {
+    harness.cloud.refreshProblem = null;
+    for (const [latest, refusal] of [
+      [null, "Your account has no coordinator, as this Tower last learned it (its peer list from 2026-11-01T12:00:00.002Z): nothing was granted. (NO_COORDINATOR)"],
+      ['self', "This Tower is your account's coordinator: there is no other coordinator to grant. (NO_COORDINATOR)"],
+    ] as const) {
+      listCoordinator(DEVVM);
+      harness.cloud.onRefresh = () => listCoordinator(latest, T0 + 2);
+      const before = harness.cloud.refreshes;
+      expect((await run((d) => peerGrant({ ...ROLE, read: true, ...HUMAN }, d))).error, String(latest)).toBe(refusal);
+      expect(harness.cloud.refreshes - before).toBe(1);
+      expect(store.listGrants(harness.db)).toEqual([]);
+      expect(store.readCoordinatorAnswer(harness.db)).toBeNull();
+    }
   });
 
   it('reads the words of the command line: with --coordinator, an address first, or a Tower beside it refused', async () => {
