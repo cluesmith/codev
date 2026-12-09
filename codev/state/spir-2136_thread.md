@@ -496,3 +496,10 @@ Codex REQUEST_CHANGES (1), Claude REQUEST_CHANGES (1 + 2 minor). All taken (`213
   known turn opens an unmarked turn: the fallback until the next turn starts (R6.2, R6.3). One test per trigger.
 - Kept on purpose: any failure in the live card's own work (the swap included) turns extraction off for the agent.
 - Mutation checks: both fixes fail their tests when reverted.
+
+## 2026-12-09 ~12:35 UTC — Phase 4 closed by porch's force-advance
+
+Porch's checks passed on 76151dba9 (build 23 s, tests 342 s), then porch force-advanced at its safety ceiling
+(REQUEST_CHANGES in iteration 3) to `page_model`. So the iteration-3 fixes (logs without error messages; the
+fallback for a turn whose start was unseen) are tested and mutation-checked but were NOT re-reviewed by a
+consult round. Reported to the architect; whether to have them reviewed is the architect's decision.
