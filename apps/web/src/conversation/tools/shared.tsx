@@ -33,7 +33,7 @@ export function cutAt(cuts: readonly ConversationInputCut[], path: readonly (str
 }
 
 /** A labelled part of an opened call. */
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div className="cv-field">
       <div className="cv-field-label">{label}</div>
@@ -61,16 +61,19 @@ export function InputValue({ label, value, cut = null }: { label: string; value:
   );
 }
 
-/** A URL: a link when its scheme is one a link may open (R5.4), else its text; a cut URL is text. */
+/**
+ * A URL: a link when its scheme is one a link may open (R5.4) and it is whole and one line; else its
+ * text, with the size rule and a cut's mark.
+ */
 export function UrlValue({ label, url, cut = null }: { label: string; url: string; cut?: number | null }) {
-  return (
-    <Field label={label}>
-      {isAllowedLink(url) && cut === null
-        ? <a className="cv-value" href={url} target="_blank" rel="noopener noreferrer">{url}</a>
-        : <code className="cv-value">{url}</code>}
-      {cut !== null && <CutMark bytes={cut} />}
-    </Field>
-  );
+  if (isAllowedLink(url) && cut === null && !url.includes('\n')) {
+    return (
+      <Field label={label}>
+        <a className="cv-value" href={url} target="_blank" rel="noopener noreferrer">{url}</a>
+      </Field>
+    );
+  }
+  return <InputValue label={label} value={url} cut={cut} />;
 }
 
 function ResultPart({ part }: { part: ConversationResultPart }) {
@@ -88,12 +91,14 @@ function ResultPart({ part }: { part: ConversationResultPart }) {
 
 /**
  * A result's text when it is whole text and no error, so a renderer may draw it its own way (plain,
- * markdown); null for anything else (an error, a cut, an image, a withheld or unknown part), which
+ * markdown); null for anything else (an error, a cut, an image, a withheld or unknown part, nothing), which
  * `ToolResultView` draws with its parts and marks.
  */
 export function wholeTextResult(result: ToolResult): string | null {
   if (result.isError || result.content.some(part => part.type !== 'text' || part.cut !== undefined)) return null;
-  return resultText(result);
+  const text = resultText(result);
+  // An empty result is `ToolResultView`'s "No output.", not an empty field.
+  return text === '' ? null : text;
 }
 
 /** A call's result, its parts in order; an error result is labelled so (R5.5). */

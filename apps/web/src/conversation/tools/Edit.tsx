@@ -3,6 +3,7 @@
 import { ClippedLines, ClippedText, Pre } from '../Foldable.js';
 import { CutMark } from '../OpenTerminal.js';
 import { diffLineText, lineDiff, type DiffLine } from '../render/diff.js';
+import type { ToolItem } from '../model/items.js';
 import { cutAt, Field, inputFields, InputValue, stringField, ToolResultView, type ToolProps } from './shared.js';
 
 const LINE_CLASS: Record<DiffLine['op'], string> = { same: 'cv-diff-same', removed: 'cv-diff-removed', added: 'cv-diff-added' };
@@ -43,10 +44,15 @@ function EditDiff({ oldText, newText, oldCut, newCut }: { oldText: string; newTe
   );
 }
 
+/** A MultiEdit's edits, drawn one by one; null when the call is drawn as one edit (`old_string` → `new_string`). */
+export function multiEdits(item: ToolItem): unknown[] | null {
+  const edits = inputFields(item.input).edits;
+  return item.name === 'MultiEdit' && Array.isArray(edits) ? edits : null;
+}
+
 export function EditTool({ item }: ToolProps) {
   const path = stringField(item.input, 'file_path') ?? '';
-  const fields = inputFields(item.input);
-  const edits = item.name === 'MultiEdit' && Array.isArray(fields.edits) ? fields.edits : null;
+  const edits = multiEdits(item);
   return (
     <>
       <InputValue label="File" value={path} cut={cutAt(item.cuts, ['file_path'])} />

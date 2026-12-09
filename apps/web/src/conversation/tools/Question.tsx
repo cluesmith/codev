@@ -4,7 +4,7 @@
  * options keep the size rule, and a cut its mark (R4.3).
  */
 
-import { ClippedLines, ClippedPlain } from '../Foldable.js';
+import { ClippedInline, ClippedLines, ClippedPlain } from '../Foldable.js';
 import { ClippedMarkdown } from '../MarkdownText.js';
 import { cutAt, Field, inputFields, stringField, ToolResultView, wholeTextResult, type ToolProps } from './shared.js';
 
@@ -19,7 +19,7 @@ export function QuestionTool({ item }: ToolProps) {
         const header = typeof fields.header === 'string' ? fields.header : null;
         const options = Array.isArray(fields.options) ? fields.options : [];
         return (
-          <Field key={index} label={header ?? `Question ${index + 1}`}>
+          <Field key={index} label={header === null ? `Question ${index + 1}` : <ClippedInline text={header} />}>
             <ClippedPlain
               text={typeof fields.question === 'string' ? fields.question : ''}
               cut={cutAt(item.cuts, ['questions', index, 'question'])}
@@ -33,7 +33,7 @@ export function QuestionTool({ item }: ToolProps) {
                       const description = stringField(option, 'description');
                       return (
                         <li key={optionIndex}>
-                          <span className="cv-option-label">{stringField(option, 'label') ?? ''}</span>
+                          <ClippedInline text={stringField(option, 'label') ?? ''} className="cv-option-label" />
                           {description !== null && description !== '' && (
                             <ClippedPlain
                               text={description}

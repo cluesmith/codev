@@ -115,6 +115,16 @@ export function ClippedPlain({ text, cut, className }: { text: string; cut?: num
   );
 }
 
+/** A short text inline (a label, a state word), with the size rule should it hold many lines. */
+export function ClippedInline({ text, className }: { text: string; className?: string }) {
+  return (
+    <ClippedLines
+      lines={textLines(text)}
+      render={shown => <span className={`cv-plain${className === undefined ? '' : ` ${className}`}`}>{shown.join('\n')}</span>}
+    />
+  );
+}
+
 /** Preformatted text. Focusable, so a line wider than the box scrolls by keyboard (R14.2). */
 export function Pre({ children, className }: { children: ReactNode; className?: string }) {
   return <pre className={`cv-pre${className === undefined ? '' : ` ${className}`}`} tabIndex={0}>{children}</pre>;

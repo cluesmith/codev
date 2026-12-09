@@ -3,7 +3,7 @@
  * rule (each item a line), as does each item's text, and a cut text its mark (R4.3).
  */
 
-import { ClippedLines, ClippedPlain } from '../Foldable.js';
+import { ClippedInline, ClippedLines, ClippedPlain } from '../Foldable.js';
 import { cutAt, inputFields, ToolResultView, type ToolProps } from './shared.js';
 
 const STATES: Record<string, { mark: string; word: string }> = {
@@ -32,7 +32,7 @@ export function TodoTool({ item }: ToolProps) {
                   <div className="cv-todo-text">
                     <ClippedPlain text={content} cut={cutAt(item.cuts, ['todos', index, 'content'])} />
                   </div>
-                  <span className="cv-todo-state">({state.word})</span>
+                  <span className="cv-todo-state">(<ClippedInline text={state.word} />)</span>
                 </li>
               );
             })}

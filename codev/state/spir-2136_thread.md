@@ -637,3 +637,18 @@ name 76151dba9, as phase 3's named c2d47f9ab.
 - Results: conversation unit 253; whole apps/web vitest 78 files, 1288 pass; Playwright 24 pass; seven
   mutations each fail their test. Slip: a one-file vitest count ran alongside the whole-suite run (my rule is
   one suite at a time); both passed.
+
+## 2026-12-09 ~14:10 UTC — Phase 6 review round 3
+
+- Codex REQUEST_CHANGES (sub-agent description never drawn whole; a multi-line URL unclipped); Claude APPROVE
+  with three minors (URL and `subagent_type` outside the helper; the Edit/Search views over-claiming cut paths
+  for shapes they do not draw; an empty answer drawing an empty field). All fixed.
+- The size rule now has the cut marks' kind of test: every string field of 13 tools set to 21 lines, one at
+  a time, line 21 never shown before "Show all". It found three fields no review had named (the question
+  header, an option's label, an unknown todo state word): `ClippedInline`. Cut views now declare per call
+  (`marked(item)`); Edit's one-edit/MultiEdit choice is one function (`multiEdits`) shared by drawing and
+  declaring; odd input shapes added to the cut matrix.
+- Lesson (for phases 7-8 and the review): when a reviewer finds one instance of a rule broken, write the test
+  that checks the rule over every instance first; three rounds went to the size rule field by field.
+- Results: conversation unit 309; whole apps/web vitest 78 files, 1344 pass; Playwright 24 pass; seven
+  mutations each fail their tests.

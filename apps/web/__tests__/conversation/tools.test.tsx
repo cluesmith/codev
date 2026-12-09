@@ -193,6 +193,16 @@ describe('each renderer opened (R5.5)', () => {
     expect(row.querySelector('.cv-result')?.textContent).toBe('ok');
   });
 
+  it('a sub-agent\'s description is drawn whole when opened, not only its first line', () => {
+    const row = drawCall(call('t1', 'Task', { description: 'Find the flaky test\nin the build suite', prompt: 'Look' }, 'Found'));
+    expect(row.textContent).toContain('in the build suite');
+  });
+
+  it('an empty answer is "No output.", not an empty field', () => {
+    const row = drawCall(call('t1', 'AskUserQuestion', { questions: [{ question: 'Which?', options: [] }] }, []));
+    expect(row.textContent).toContain('No output.');
+  });
+
   it('AskUserQuestion: an answer holding more than whole text keeps its parts', () => {
     const row = drawCall(call('t1', 'AskUserQuestion', { questions: [{ question: 'Which?', options: [] }] }, [
       { type: 'text', text: 'This one' },
@@ -375,8 +385,24 @@ const FULL_INPUTS: Array<[string, Record<string, unknown>]> = [
   ['mcp__x__y', { a: 'b', nested: { c: ['d'] } }],
 ];
 
+/** Shapes Claude Code does not write, where a renderer must not claim a field it does not draw. */
+const ODD_INPUTS: Array<[string, Record<string, unknown>]> = [
+  ['Edit', { file_path: '/a', old_string: 'a', new_string: 'b', edits: [{ old_string: 'c', new_string: 'd' }] }],
+  ['MultiEdit', { file_path: '/a', old_string: 'a', new_string: 'b', edits: [{ old_string: 'c', new_string: 'd' }] }],
+  ['Glob', { pattern: '*.ts', path: '/a', glob: '*.md' }],
+];
+
+/** Replaces the string at `path` in a copy of `input`. */
+function withValue(input: Record<string, unknown>, path: readonly (string | number)[], value: string): Record<string, unknown> {
+  const copy = structuredClone(input);
+  let at: Record<string | number, unknown> = copy;
+  for (const key of path.slice(0, -1)) at = at[key] as Record<string | number, unknown>;
+  at[path[path.length - 1]] = value;
+  return copy;
+}
+
 describe('every cut in a call\'s input is marked, exactly once (R4.3)', () => {
-  const cases = FULL_INPUTS.flatMap(([name, input]) => stringPaths(input).map(path => [name, path.join('.'), input, path] as const));
+  const cases = [...FULL_INPUTS, ...ODD_INPUTS].flatMap(([name, input]) => stringPaths(input).map(path => [name, path.join('.'), input, path] as const));
 
   it.each(cases)('%s, cut at %s', (name, _label, input, path) => {
     const entries: ConversationEntry[] = [
@@ -394,6 +420,18 @@ describe('every cut in a call\'s input is marked, exactly once (R4.3)', () => {
     ]);
     expect(row.dataset.kind).toBe('tool');
     expect(cutMarks(row)).toEqual(['Cut here: 9 bytes more in the terminal.']);
+  });
+});
+
+describe('the size rule holds for every field a tool draws (R5.5)', () => {
+  // The generic tool draws its input as JSON, where a string's line breaks are written `\n`: a
+  // 21-line string is one line of the JSON, which keeps the size rule as a whole.
+  const cases = FULL_INPUTS.filter(([name]) => !name.startsWith('mcp__'))
+    .flatMap(([name, input]) => stringPaths(input).map(path => [name, path.join('.'), input, path] as const));
+
+  it.each(cases)('%s, %s of 21 lines', (name, _label, input, path) => {
+    const row = drawCall(call('t1', name, withValue(input, path, lines(21)), 'ok'));
+    expect(row.textContent).not.toContain('line 21');
   });
 });
 
