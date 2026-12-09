@@ -8,8 +8,8 @@
  * Windows native-answer cache are covered in spec-1658-workspace-path-canonical.
  */
 
-import { describe, it, expect } from 'vitest';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { hostPaths, type WorkspacePathOps } from '../lib/platform/host-paths.js';
@@ -78,7 +78,45 @@ describe('POSIX implementation: the pre-refactor forms, verbatim', () => {
     expect(p.isAbsoluteBuilderWorktree('w/.builders/x')).toBe(false);
   });
 
-  it('canonicalFilePath: realpath, else the real parent joined with the name, else resolve', () => {
+  // #2160 (adjacent fix): a path through a directory that does not exist used to fall back to the
+  // bare lexical form, so behind a symlinked ancestor (macOS's /var → /private/var temp dir) it
+  // did not match its plain spelling. A fresh temp dir reached through a symlink of its own makes
+  // the old code fail on Linux as well as macOS, and nothing here depends on the shared temp dir.
+  describe('canonicalFilePath through a directory that does not exist', () => {
+    let root: string;
+    let real: string;
+    let link: string;
+
+    beforeEach(() => {
+      root = mkdtempSync(join(tmpdir(), 'bugfix-2160-canonical-'));
+      real = join(root, 'real');
+      mkdirSync(real);
+      link = join(root, 'link');
+      symlinkSync(real, link);
+    });
+
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    it('canonicalizes like the plain spelling when the intermediate directory is absent', () => {
+      const plain = p.canonicalFilePath(join(link, 'doc.md'));
+      expect(plain).toBe(join(realpathSync(real), 'doc.md'));
+      expect(p.canonicalFilePath(`${link}/nested/../doc.md`)).toBe(plain);
+      expect(p.canonicalFilePath(join(link, 'a', 'b', 'doc.md'))).toBe(join(realpathSync(real), 'a', 'b', 'doc.md'));
+    });
+
+    it('canonicalizes like the plain spelling when the intermediate directory is present', () => {
+      mkdirSync(join(real, 'nested'));
+      expect(p.canonicalFilePath(`${link}/nested/../doc.md`)).toBe(p.canonicalFilePath(join(link, 'doc.md')));
+    });
+
+    it('an existing file: realpath as before, and the same reached through an absent directory', () => {
+      writeFileSync(join(real, 'doc.md'), 'x');
+      expect(p.canonicalFilePath(join(link, 'doc.md'))).toBe(realpathSync(join(real, 'doc.md')));
+      expect(p.canonicalFilePath(`${link}/nested/../doc.md`)).toBe(realpathSync(join(real, 'doc.md')));
+    });
+  });
+
+  it('canonicalFilePath: realpath, else the deepest real ancestor joined with the rest', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'spec1658-a22-')));
     try {
       const file = join(dir, 'a.md');
