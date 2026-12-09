@@ -66,6 +66,7 @@ import {
 } from './tower-websocket.js';
 import { handleRequest, deliverCronMessage, dropSharedBuilds } from './tower-routes.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
+import { stopConversationView } from './conversation/tower.js';
 import { shutdownDelayedSends } from './delayed-send.js';
 import { initMachineManager, shutdownMachineManager, adoptMachineManagerSessions, startMachineManager } from './machine-manager.js';
 import { startHarnessRefresher, stopHarnessRefresher } from './machine-status.js';
@@ -231,6 +232,8 @@ async function gracefulShutdown(signal: string): Promise<void> {
   if (terminalPartialMonitorInterval) clearInterval(terminalPartialMonitorInterval);
   if (sessionLogSweepInterval) clearInterval(sessionLogSweepInterval);
   stopAgentLiveness();
+  // Spec 2136: end the conversation streams and stop their record readers.
+  stopConversationView();
   clearInterval(sseHeartbeatInterval);
   // Spec 2041: the harness checks' refresh timer.
   stopHarnessRefresher();

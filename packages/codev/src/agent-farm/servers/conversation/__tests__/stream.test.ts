@@ -1,0 +1,971 @@
+/**
+ * Spec 2136, phase 3: the conversation stream and the entries route (R3, R13.1, R13.2), in process.
+ *
+ * The routes are served by a local HTTP server and read with `fetch`, as the page reads them, over
+ * the real agent-state store, setting store and record reader, with records invented and written to
+ * a temporary Claude home. Only Tower's terminal table is a stub (`ConversationAgentDirectory`'s
+ * deps). Covers each `hello`, the order of the first events, the tail, state, session following,
+ * reconnecting by cursor (also while the record grows), reset on truncation and replacement, misfit
+ * (and its one warning, without text), an unreadable record, the setting turned off mid-stream,
+ * ping, the stream cap, SC1.1's counters with the setting off, and SC1.5 over the wire.
+ */
+
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type {
+  ConversationEntriesEvent,
+  ConversationEntriesPage,
+  ConversationStreamEvent,
+} from '@cluesmith/codev-types';
+import { GLOBAL_SCHEMA } from '../../../db/schema.js';
+import { encodeClaudeProjectDir } from '../../../utils/claude-session-discovery.js';
+import { AgentStateStore } from '../../agent-state/store.js';
+import type { WorkspaceTerminals } from '../../tower-types.js';
+import { ConversationAgentDirectory, AGENT_MEMO_MS } from '../agents.js';
+import { createConversationCounters, type ConversationCounters } from '../counters.js';
+import { handleConversationEntries } from '../entries-route.js';
+import { encodeCursor, RecordReaderRegistry } from '../record-reader.js';
+import { ConversationViewSettingStore } from '../setting.js';
+import { ConversationStreams, RECORD_UNREADABLE, type ConversationDeps } from '../stream.js';
+
+const WS = '/work/project';
+const OTHER_WS = '/work/other';
+const VERSION = '2.1.340';
+const SESSION = '5e55a0b1-2136-4c3d-9e8f-000000000001';
+const SESSION_2 = '5e55a0b1-2136-4c3d-9e8f-000000000002';
+const BUILDER_SESSION = '5e55a0b1-2136-4c3d-9e8f-0000000000b1';
+const BUILDER_SESSION_2 = '5e55a0b1-2136-4c3d-9e8f-0000000000b2';
+const MARKER_SESSION = 'f1e2d3c4-2136-4a5b-8c7d-0000000005c1';
+const BUILDER_CWD = `${WS}/.builders/spir-9`;
+
+const at = '2026-12-09T00:00:00.000Z';
+const prompt = (n: number | string) => ({ type: 'user', uuid: `p-${n}`, timestamp: at, version: VERSION, message: { role: 'user', content: `Prompt ${n}` } });
+const reply = (n: number | string) => ({ type: 'assistant', uuid: `r-${n}`, timestamp: at, version: VERSION, message: { id: `msg_${n}`, role: 'assistant', content: [{ type: 'text', text: `Reply ${n}` }] } });
+/** A conversation entry that does not fit (its content is neither text nor blocks), carrying text that must never be logged. */
+const misshapen = (n: number) => ({ type: 'user', uuid: `bad-${n}`, timestamp: at, version: VERSION, message: { role: 'user', content: { secret: `XMISFIT-${n}` } } });
+const lines = (...entries: object[]) => entries.map(entry => `${JSON.stringify(entry)}\n`).join('');
+/** Symbolic links need privileges on Windows. */
+const links = process.platform === 'win32' ? it.skip : it;
+
+let dir: string;
+let home: string;
+let logs: string[];
+let db: Database.Database;
+let setting: ConversationViewSettingStore;
+let store: AgentStateStore;
+let counters: ConversationCounters;
+let registry: RecordReaderRegistry;
+let deps: ConversationDeps;
+let streams: ConversationStreams;
+let server: http.Server;
+let base: string;
+let clock: number;
+let directoryNow: number;
+let files: Map<string, string>;
+let opened: Stream[];
+
+/** The terminal table: each workspace's terminals, and each terminal's session and harness. */
+const terminals: Record<string, WorkspaceTerminals> = {};
+const sessions = new Map<string, { command: string; launchArgs: string[]; cwd: string; harness: string | null }>();
+
+function projectDir(cwd: string): string {
+  return join(home, 'projects', encodeClaudeProjectDir(cwd));
+}
+
+function recordPath(sessionId: string, cwd: string = WS): string {
+  return join(projectDir(cwd), `${sessionId}.jsonl`);
+}
+
+function writeRecord(sessionId: string, text: string, cwd: string = WS): string {
+  mkdirSync(projectDir(cwd), { recursive: true });
+  const path = recordPath(sessionId, cwd);
+  writeFileSync(path, text);
+  return path;
+}
+
+/** A lifecycle report for an architect, with a hook time after every earlier one. */
+function report(name: string, sessionId: string, event: 'session-started' | 'turn-started' | 'turn-ended', record?: string): void {
+  clock += 1;
+  store.apply(WS, name, {
+    agent: { kind: 'architect', workspacePath: WS, name },
+    sessionId,
+    event,
+    at: clock,
+    ...(record === undefined ? {} : { record }),
+  });
+}
+
+function buildDeps(overrides: Partial<ConversationDeps> = {}): ConversationDeps {
+  const directory = new ConversationAgentDirectory({
+    entryOf: workspacePath => terminals[workspacePath],
+    sessionOf: terminalId => sessions.get(terminalId),
+    harnessOf: session => (session as { harness: string | null }).harness,
+    architectSessionId: () => null,
+    readFile: path => {
+      const text = files.get(path);
+      if (text === undefined) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      return text;
+    },
+    normalizeWorkspace: path => path,
+    now: () => directoryNow,
+  });
+  return {
+    setting,
+    agents: directory,
+    store,
+    registry,
+    claudeHome: home,
+    counters,
+    log: (level, message) => logs.push(`${level} ${message}`),
+    pingMs: 60_000,
+    sessionCheckMs: 50,
+    ...overrides,
+  };
+}
+
+function serve(made: ConversationDeps): void {
+  deps = made;
+  streams?.stop();
+  streams = new ConversationStreams(deps);
+}
+
+beforeEach(async () => {
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'spec-2136-stream-')));
+  home = join(dir, 'claude-home');
+  mkdirSync(join(home, 'projects'), { recursive: true });
+  logs = [];
+  opened = [];
+  files = new Map();
+  clock = Date.now();
+  directoryNow = 1_000_000;
+  db = new Database(':memory:');
+  db.exec(GLOBAL_SCHEMA);
+  setting = new ConversationViewSettingStore(() => db);
+  setting.set('on');
+  store = new AgentStateStore();
+  counters = createConversationCounters();
+  registry = new RecordReaderRegistry({
+    log: (level, message) => logs.push(`${level} ${message}`),
+    claudeHome: home,
+    counters,
+    limits: { pollMs: 20, idleStopMs: 100 },
+  });
+
+  terminals[WS] = {
+    architects: new Map([['main', 't-main'], ['architect-2', 't-arch2']]),
+    builders: new Map([['SPIR-9', 't-builder'], ['codex-1', 't-codex']]),
+    shells: new Map([['shell-1', 't-shell']]),
+    fileTabs: new Map(),
+  };
+  terminals[OTHER_WS] = {
+    architects: new Map([['main', 't-other-main']]),
+    builders: new Map(),
+    shells: new Map(),
+    fileTabs: new Map(),
+  };
+  sessions.clear();
+  sessions.set('t-main', { command: 'claude', launchArgs: [], cwd: WS, harness: 'claude' });
+  sessions.set('t-arch2', { command: 'claude', launchArgs: [], cwd: WS, harness: 'claude' });
+  sessions.set('t-builder', { command: '', launchArgs: [], cwd: BUILDER_CWD, harness: 'claude' });
+  sessions.set('t-codex', { command: 'codex', launchArgs: [], cwd: `${WS}/.builders/codex-1`, harness: 'codex' });
+  sessions.set('t-shell', { command: 'bash', launchArgs: [], cwd: WS, harness: null });
+  sessions.set('t-other-main', { command: 'claude', launchArgs: [], cwd: OTHER_WS, harness: 'claude' });
+
+  serve(buildDeps());
+  server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const match = url.pathname.match(/^\/(a|b)\/conversation\/([^/]+)\/(stream|entries)$/);
+    if (match === null) {
+      res.writeHead(404).end();
+      return;
+    }
+    const workspacePath = match[1] === 'a' ? WS : OTHER_WS;
+    if (match[3] === 'stream') void streams.handle(req, res, workspacePath, match[2], url);
+    else void handleConversationEntries(req, res, deps, workspacePath, match[2], url);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterEach(async () => {
+  for (const stream of opened) stream.close();
+  streams.stop();
+  registry.stopAll();
+  server.closeAllConnections();
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+// --- reading a stream as the page does ---
+
+interface Stream {
+  status: number;
+  contentType: string | null;
+  events: ConversationStreamEvent[];
+  /** Every byte received. */
+  raw: string;
+  ended: boolean;
+  /** The next event not yet taken, waiting up to `timeoutMs` for it. */
+  next(timeoutMs?: number): Promise<ConversationStreamEvent>;
+  /** Take events until one matches; returns it. */
+  until(match: (event: ConversationStreamEvent) => boolean, timeoutMs?: number): Promise<ConversationStreamEvent>;
+  /** Wait for the stream to end. */
+  end(timeoutMs?: number): Promise<void>;
+  close(): void;
+}
+
+async function openStream(path: string): Promise<Stream> {
+  const controller = new AbortController();
+  const res = await fetch(`${base}${path}`, { signal: controller.signal });
+  let taken = 0;
+  let wake: (() => void) | null = null;
+  const stream: Stream = {
+    status: res.status,
+    contentType: res.headers.get('content-type'),
+    events: [],
+    raw: '',
+    ended: false,
+    async next(timeoutMs = 3000) {
+      const deadline = Date.now() + timeoutMs;
+      while (taken >= stream.events.length) {
+        if (stream.ended) throw new Error(`stream ended; events: ${JSON.stringify(stream.events.map(e => e.type))}`);
+        const left = deadline - Date.now();
+        if (left <= 0) throw new Error(`no event within ${timeoutMs} ms; events: ${JSON.stringify(stream.events.map(e => e.type))}`);
+        await new Promise<void>(resolve => {
+          wake = resolve;
+          setTimeout(resolve, Math.min(left, 50));
+        });
+      }
+      return stream.events[taken++];
+    },
+    async until(match, timeoutMs = 3000) {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const event = await stream.next(Math.max(1, deadline - Date.now()));
+        if (match(event)) return event;
+      }
+    },
+    async end(timeoutMs = 3000) {
+      const deadline = Date.now() + timeoutMs;
+      while (!stream.ended) {
+        if (Date.now() > deadline) throw new Error('stream did not end');
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+    },
+    close: () => controller.abort(),
+  };
+  opened.push(stream);
+  if (res.body === null) {
+    stream.ended = true;
+    return stream;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  void (async () => {
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const text = decoder.decode(value, { stream: true });
+        stream.raw += text;
+        buffer += text;
+        let split = buffer.indexOf('\n\n');
+        while (split !== -1) {
+          const frame = buffer.slice(0, split);
+          buffer = buffer.slice(split + 2);
+          const data = frame.split('\n').find(line => line.startsWith('data: '));
+          if (data !== undefined) stream.events.push(JSON.parse(data.slice('data: '.length)) as ConversationStreamEvent);
+          split = buffer.indexOf('\n\n');
+        }
+        (wake as (() => void) | null)?.();
+      }
+    } catch {
+      // aborted
+    } finally {
+      stream.ended = true;
+    }
+  })();
+  return stream;
+}
+
+const streamPath = (terminalId: string, after?: string, workspace: 'a' | 'b' = 'a') =>
+  `/${workspace}/conversation/${terminalId}/stream${after === undefined ? '' : `?after=${encodeURIComponent(after)}`}`;
+
+async function page(terminalId: string, query: string, workspace: 'a' | 'b' = 'a'): Promise<{ status: number; body: unknown; raw: string }> {
+  const res = await fetch(`${base}/${workspace}/conversation/${terminalId}/entries${query}`);
+  const raw = await res.text();
+  return { status: res.status, body: raw === '' ? undefined : JSON.parse(raw), raw };
+}
+
+function uuids(event: ConversationStreamEvent | ConversationEntriesPage): string[] {
+  return 'entries' in event ? event.entries.map(entry => entry.uuid) : [];
+}
+
+function isEntries(event: ConversationStreamEvent): event is ConversationEntriesEvent {
+  return event.type === 'entries';
+}
+
+/** The first events of a stream of a supported agent: hello, session, and (with a record) its window. */
+async function firstEvents(stream: Stream): Promise<{ hello: ConversationStreamEvent; session: ConversationStreamEvent; window?: ConversationEntriesEvent }> {
+  const hello = await stream.next();
+  const session = await stream.next();
+  if (session.type !== 'session' || !session.recordFound) return { hello, session };
+  const window = await stream.next();
+  if (!isEntries(window)) throw new Error(`expected a window, got ${window.type}`);
+  return { hello, session, window };
+}
+
+// --- the tests ---
+
+describe('hello', () => {
+  it('with the setting off says setting-off and ends, and Tower does no view work (SC1.1)', async () => {
+    setting.set('off');
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    report('main', SESSION, 'turn-started', recordPath(SESSION));
+
+    const stream = await openStream(streamPath('t-main'));
+    expect(stream.status).toBe(200);
+    expect(stream.contentType).toBe('text/event-stream');
+    expect(await stream.next()).toEqual({ type: 'hello', protocol: 1, supported: false, reason: 'setting-off', verified: false });
+    await stream.end();
+    expect(stream.events).toHaveLength(1);
+
+    const earlier = await page('t-main', `?before=${encodeCursor({ sessionId: SESSION, identity: { dev: 1n, ino: 1n }, offset: 0 })}`);
+    expect(earlier.status).toBe(403);
+
+    expect(counters).toEqual(createConversationCounters());
+    expect(registry.size).toBe(0);
+  });
+
+  it('for a shell says not-an-agent and ends', async () => {
+    const stream = await openStream(streamPath('t-shell'));
+    expect(await stream.next()).toEqual({ type: 'hello', protocol: 1, supported: false, reason: 'not-an-agent', verified: false });
+    await stream.end();
+    expect(counters.streamsOpened).toBe(0);
+  });
+
+  it('for an agent on another harness says not-claude-code, naming the agent, and ends', async () => {
+    const stream = await openStream(streamPath('t-codex'));
+    expect(await stream.next()).toEqual({
+      type: 'hello', protocol: 1, supported: false, reason: 'not-claude-code', agent: { kind: 'builder', id: 'codex-1' }, verified: false,
+    });
+    await stream.end();
+  });
+
+  it('is a 404 for a terminal of another workspace, or none', async () => {
+    expect((await openStream(streamPath('t-other-main'))).status).toBe(404);
+    expect((await openStream(streamPath('t-main', undefined, 'b'))).status).toBe(404);
+    expect((await openStream(streamPath('t-nothing'))).status).toBe(404);
+  });
+
+  it('for a Claude Code agent names it, its version and whether the contract check passed it', async () => {
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const unverified = await openStream(streamPath('t-main'));
+    expect(await unverified.next()).toEqual({
+      type: 'hello', protocol: 1, supported: true, agent: { kind: 'architect', id: 'main' }, verified: false, version: VERSION,
+    });
+
+    serve(buildDeps({ isVerified: version => version === VERSION }));
+    const verified = await openStream(streamPath('t-main'));
+    expect(await verified.next()).toMatchObject({ type: 'hello', supported: true, verified: true, version: VERSION });
+  });
+});
+
+describe('the first events, and the tail', () => {
+  it('sends hello, session, the latest window, then state, then new entries as they are written', async () => {
+    writeRecord(SESSION, lines(prompt(1), reply(1), prompt(2), reply(2)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+
+    const stream = await openStream(streamPath('t-main'));
+    const { hello, session, window } = await firstEvents(stream);
+    expect(hello.type).toBe('hello');
+    expect(session).toEqual({ type: 'session', sessionId: SESSION, recordFound: true, verified: false, version: VERSION });
+    expect(window).toMatchObject({ type: 'entries', sessionId: SESSION, initial: true, hasEarlier: false });
+    expect(uuids(window!)).toEqual(['p-1', 'r-1', 'p-2', 'r-2']);
+    expect(typeof window!.cursor).toBe('string');
+    expect(typeof window!.earliest).toBe('string');
+    expect(await stream.next()).toEqual({ type: 'state', activity: 'idle', since: clock, needsInput: null });
+    expect(counters.streamsOpened).toBe(1);
+
+    appendFileSync(recordPath(SESSION), lines(prompt(3)));
+    const tail = await stream.until(isEntries);
+    expect(tail).toMatchObject({ type: 'entries', sessionId: SESSION, initial: false, hasEarlier: false });
+    expect(uuids(tail)).toEqual(['p-3']);
+    expect((tail as ConversationEntriesEvent).cursor).not.toBe(window!.cursor);
+  });
+
+  it('a line written in two parts is sent once it is whole', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    const whole = lines(prompt(2));
+    appendFileSync(recordPath(SESSION), whole.slice(0, 20));
+    await new Promise(resolve => setTimeout(resolve, 150));
+    expect(stream.events.filter(isEntries)).toHaveLength(1);
+    appendFileSync(recordPath(SESSION), whole.slice(20));
+    expect(uuids(await stream.until(isEntries))).toEqual(['p-2']);
+  });
+
+  it('sends state whenever the agent\'s stored activity changes, and not when nothing served moved', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    expect(await stream.next()).toMatchObject({ type: 'state', activity: 'idle' });
+
+    report('main', SESSION, 'turn-started');
+    const working = clock;
+    expect(await stream.until(event => event.type === 'state')).toEqual({ type: 'state', activity: 'working', since: working, needsInput: null });
+    clock += 1;
+    store.apply(WS, 'main', { agent: { kind: 'architect', workspacePath: WS, name: 'main' }, sessionId: SESSION, event: 'needs-input', at: clock, needsInput: { kind: 'permission', tool: 'Bash', summary: 'ls' } });
+    expect(await stream.until(event => event.type === 'state')).toEqual({
+      type: 'state', activity: 'needs-input', since: clock, needsInput: { kind: 'permission', tool: 'Bash', summary: 'ls' },
+    });
+    // A tool call while already working moves only the report time: no state event.
+    report('main', SESSION, 'turn-started');
+    const resumed = clock;
+    clock += 1;
+    store.apply(WS, 'main', { agent: { kind: 'architect', workspacePath: WS, name: 'main' }, sessionId: SESSION, event: 'tool-activity', at: clock });
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'working', since: resumed });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    // idle at connect, working, needs-input, working again; the tool call added none.
+    expect(stream.events.filter(event => event.type === 'state').map(event => (event as { activity: string }).activity))
+      .toEqual(['idle', 'working', 'needs-input', 'working']);
+  });
+
+  it('pings', async () => {
+    serve(buildDeps({ pingMs: 40 }));
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    expect(await stream.until(event => event.type === 'ping', 1000)).toEqual({ type: 'ping' });
+  });
+});
+
+describe('the session', () => {
+  it('without a record says so, looks every check, and sends the window once the record is written (R3.9)', async () => {
+    report('architect-2', SESSION_2, 'session-started');
+    const stream = await openStream(streamPath('t-arch2'));
+    const hello = await stream.next();
+    expect(hello).toEqual({ type: 'hello', protocol: 1, supported: true, agent: { kind: 'architect', id: 'architect-2' }, verified: false });
+    expect(await stream.next()).toEqual({ type: 'session', sessionId: SESSION_2, recordFound: false });
+    expect(await stream.next()).toMatchObject({ type: 'state', activity: 'idle' });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(stream.events.filter(event => event.type === 'session')).toHaveLength(1);
+
+    writeRecord(SESSION_2, lines(prompt(1)));
+    expect(await stream.until(event => event.type === 'session')).toEqual({
+      type: 'session', sessionId: SESSION_2, recordFound: true, verified: false, version: VERSION,
+    });
+    const window = await stream.next();
+    expect(window).toMatchObject({ type: 'entries', initial: true });
+    expect(uuids(window)).toEqual(['p-1']);
+  });
+
+  it('with no session known at all says so', async () => {
+    const stream = await openStream(streamPath('t-main'));
+    await stream.next();
+    expect(await stream.next()).toEqual({ type: 'session', sessionId: null, recordFound: false });
+  });
+
+  it('follows a new session within 2 s of its session-started report (R3.2, SC1.9\'s mechanism)', async () => {
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+
+    writeRecord(SESSION_2, lines(prompt('new')));
+    const started = Date.now();
+    report('main', SESSION_2, 'session-started', recordPath(SESSION_2));
+    expect(await stream.until(event => event.type === 'session', 2000)).toMatchObject({ type: 'session', sessionId: SESSION_2, recordFound: true });
+    const window = await stream.until(isEntries, 2000);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(window).toMatchObject({ sessionId: SESSION_2, initial: true });
+    expect(uuids(window)).toEqual(['p-new']);
+
+    // The old session's record is no longer followed.
+    appendFileSync(recordPath(SESSION), lines(prompt('old')));
+    appendFileSync(recordPath(SESSION_2), lines(prompt('next')));
+    expect(uuids(await stream.until(isEntries))).toEqual(['p-next']);
+    expect(stream.events.flatMap(event => (isEntries(event) ? uuids(event) : []))).not.toContain('p-old');
+  });
+
+  it('follows a builder\'s launch session when no report names one, and a changed launch session', async () => {
+    files.set(join(BUILDER_CWD, '.builder-session-id'), `${BUILDER_SESSION}\n`);
+    writeRecord(BUILDER_SESSION, lines(prompt('b1')), BUILDER_CWD);
+    const stream = await openStream(streamPath('t-builder'));
+    const { hello, session, window } = await firstEvents(stream);
+    expect(hello).toMatchObject({ agent: { kind: 'builder', id: 'SPIR-9' } });
+    expect(session).toMatchObject({ sessionId: BUILDER_SESSION, recordFound: true });
+    expect(uuids(window!)).toEqual(['p-b1']);
+
+    writeRecord(BUILDER_SESSION_2, lines(prompt('b2')), BUILDER_CWD);
+    files.set(join(BUILDER_CWD, '.builder-session-id'), BUILDER_SESSION_2);
+    // Remembered for AGENT_MEMO_MS: not seen until then.
+    await new Promise(resolve => setTimeout(resolve, 150));
+    expect(stream.events.filter(event => event.type === 'session')).toHaveLength(1);
+    directoryNow += AGENT_MEMO_MS + 1;
+    expect(await stream.until(event => event.type === 'session')).toMatchObject({ sessionId: BUILDER_SESSION_2, recordFound: true });
+    expect(uuids(await stream.until(isEntries))).toEqual(['p-b2']);
+  });
+
+  it('ignores and counts a reported record outside Claude Code\'s projects, and finds the record where resume looks (SC1.17)', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    const outside = join(dir, 'elsewhere');
+    mkdirSync(outside);
+    writeFileSync(join(outside, `${SESSION}.jsonl`), lines(prompt('outside')));
+    report('main', SESSION, 'session-started', join(outside, `${SESSION}.jsonl`));
+
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    expect(uuids(window!)).toEqual(['p-1']);
+    expect(counters.recordsRejected.get('outside-projects')).toBe(1);
+  });
+
+  it('ends a stream whose terminal goes', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    terminals[WS].architects.delete('main');
+    await stream.end();
+    expect(streams.size).toBe(0);
+  });
+});
+
+describe('reconnecting by cursor (R3.7, SC1.22\'s Tower half)', () => {
+  it('sends exactly the entries after the cursor, then the tail', async () => {
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const first = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(first);
+    first.close();
+
+    appendFileSync(recordPath(SESSION), lines(prompt(2), reply(2)));
+    const again = await openStream(streamPath('t-main', window!.cursor));
+    expect(await again.next()).toMatchObject({ type: 'hello', supported: true });
+    expect(await again.next()).toMatchObject({ type: 'session', sessionId: SESSION, recordFound: true });
+    const caughtUp = await again.next();
+    expect(caughtUp).toMatchObject({ type: 'entries', initial: false });
+    expect(uuids(caughtUp)).toEqual(['p-2', 'r-2']);
+    expect(again.events.some(event => event.type === 'reset')).toBe(false);
+
+    appendFileSync(recordPath(SESSION), lines(prompt(3)));
+    expect(uuids(await again.until(isEntries))).toEqual(['p-3']);
+  });
+
+  it('loses nothing and sends nothing twice while entries are being appended', async () => {
+    writeRecord(SESSION, lines(prompt(0)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const total = 60;
+    let written = 0;
+    const appender = setInterval(() => {
+      if (written >= total) return;
+      written += 1;
+      appendFileSync(recordPath(SESSION), lines(prompt(written)));
+    }, 3);
+    try {
+      const first = await openStream(streamPath('t-main'));
+      const { window } = await firstEvents(first);
+      await new Promise(resolve => setTimeout(resolve, 40));
+      first.close();
+      const seen = first.events.filter(isEntries);
+      const cursor = seen.length > 0 ? seen[seen.length - 1].cursor : window!.cursor;
+      const before = seen.flatMap(uuids);
+
+      const again = await openStream(streamPath('t-main', cursor));
+      const deadline = Date.now() + 5000;
+      const after = (): string[] => again.events.filter(isEntries).flatMap(uuids);
+      while ((written < total || !after().includes(`p-${total}`)) && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      const all = [...before, ...after()];
+      expect(all).toEqual(Array.from({ length: total + 1 }, (_, n) => `p-${n}`));
+      expect(again.events.some(event => event.type === 'reset')).toBe(false);
+    } finally {
+      clearInterval(appender);
+    }
+  });
+
+  it('a cursor for another session, or not a cursor at all, gets reset and a new window', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    for (const after of [encodeCursor({ sessionId: SESSION_2, identity: { dev: 1n, ino: 2n }, offset: 0 }), 'not-a-cursor']) {
+      const stream = await openStream(streamPath('t-main', after));
+      await stream.next();
+      expect(await stream.next()).toMatchObject({ type: 'session', sessionId: SESSION });
+      expect(await stream.next()).toEqual({ type: 'reset', sessionId: SESSION, reason: 'cursor-stale' });
+      const window = await stream.next();
+      expect(window).toMatchObject({ type: 'entries', initial: true });
+      expect(uuids(window)).toEqual(['p-1']);
+      stream.close();
+    }
+  });
+});
+
+describe('a record that shrinks or is replaced (R3.5, SC1.17)', () => {
+  it('truncated: reset and a new window with no item twice', async () => {
+    writeRecord(SESSION, lines(prompt(1), reply(1), prompt(2), reply(2)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+
+    writeFileSync(recordPath(SESSION), lines(prompt(1)));
+    expect(await stream.until(event => event.type === 'reset')).toEqual({ type: 'reset', sessionId: SESSION, reason: 'shrunk' });
+    const window = await stream.next();
+    expect(window).toMatchObject({ type: 'entries', initial: true });
+    expect(uuids(window)).toEqual(['p-1']);
+
+    appendFileSync(recordPath(SESSION), lines(prompt(5)));
+    expect(uuids(await stream.until(isEntries))).toEqual(['p-5']);
+  });
+
+  it('replaced: reset and the new file\'s window', async () => {
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+
+    const fresh = join(projectDir(WS), 'fresh.tmp');
+    writeFileSync(fresh, lines(prompt('a'), reply('a'), prompt('b')));
+    renameSync(fresh, recordPath(SESSION));
+    expect(await stream.until(event => event.type === 'reset')).toEqual({ type: 'reset', sessionId: SESSION, reason: 'replaced' });
+    const window = await stream.next();
+    expect(uuids(window)).toEqual(['p-a', 'r-a', 'p-b']);
+    expect(new Set(uuids(window)).size).toBe(3);
+  });
+
+  links('replaced by a link leading outside: misfit record-unreadable, a warning, and the end', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+
+    const outside = join(dir, 'outside.jsonl');
+    writeFileSync(outside, lines(prompt('XOUTSIDE')));
+    rmSync(recordPath(SESSION));
+    symlinkSync(outside, recordPath(SESSION));
+    expect(await stream.until(event => event.type === 'misfit')).toEqual({ type: 'misfit', reason: RECORD_UNREADABLE, version: VERSION });
+    await stream.end();
+    expect(stream.raw).not.toContain('XOUTSIDE');
+    expect(logs.some(line => line.startsWith('WARN conversation: cannot follow session'))).toBe(true);
+    expect(streams.size).toBe(0);
+  });
+});
+
+describe('misfits (R11.2, SC1.17)', () => {
+  it('a misshapen entry gives misfit, and Tower logs one warning for it, without its text', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+
+    appendFileSync(recordPath(SESSION), lines(misshapen(1), prompt(2)));
+    const misfit = await stream.until(event => event.type === 'misfit');
+    expect(misfit).toMatchObject({ type: 'misfit', version: VERSION });
+    appendFileSync(recordPath(SESSION), lines(misshapen(2)));
+    await stream.until(event => event.type === 'misfit');
+
+    const warnings = logs.filter(line => line.includes('does not fit'));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(VERSION);
+    expect(logs.join('\n')).not.toContain('XMISFIT');
+    expect(stream.raw).not.toContain('XMISFIT');
+    expect(stream.events.filter(isEntries).flatMap(uuids)).toContain('p-2');
+  });
+
+  it('a misfit inside the first window follows it', async () => {
+    writeRecord(SESSION, lines(prompt(1), misshapen(1), prompt(2)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    expect(uuids(window!)).toEqual(['p-1', 'p-2']);
+    expect(await stream.next()).toMatchObject({ type: 'misfit', version: VERSION });
+  });
+});
+
+describe('the setting turned off mid-stream', () => {
+  it('ends every open stream with hello setting-off', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    report('architect-2', SESSION_2, 'session-started');
+    const one = await openStream(streamPath('t-main'));
+    const two = await openStream(streamPath('t-arch2'));
+    await firstEvents(one);
+    await firstEvents(two);
+
+    setting.set('off');
+    for (const stream of [one, two]) {
+      expect(await stream.until(event => event.type === 'hello')).toEqual({ type: 'hello', protocol: 1, supported: false, reason: 'setting-off', verified: false });
+      await stream.end();
+    }
+    expect(streams.size).toBe(0);
+  });
+});
+
+describe('the stream cap', () => {
+  it('refuses a stream past the cap with 503, before any event', async () => {
+    serve(buildDeps({ streamCap: 2 }));
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    await firstEvents(await openStream(streamPath('t-main')));
+    await firstEvents(await openStream(streamPath('t-main')));
+    const refused = await openStream(streamPath('t-main'));
+    expect(refused.status).toBe(503);
+    expect(streams.size).toBe(2);
+    // Both streams share one reader.
+    expect(registry.size).toBe(1);
+  });
+});
+
+describe('the entries route (R13.2)', () => {
+  function longRecord(count: number): void {
+    const entries: object[] = [];
+    for (let n = 1; n <= count; n += 1) entries.push(prompt(n), reply(n));
+    writeRecord(SESSION, lines(...entries));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+  }
+
+  it('pages back from the window to the start, oldest first, with nothing twice', async () => {
+    longRecord(400);
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    expect(window!.hasEarlier).toBe(true);
+    let collected = uuids(window!);
+    let cursor = window!.earliest!;
+    for (let pages = 0; pages < 10; pages += 1) {
+      const { status, body } = await page('t-main', `?before=${encodeURIComponent(cursor)}&limit=150`);
+      expect(status).toBe(200);
+      const got = body as ConversationEntriesPage;
+      collected = [...uuids(got), ...collected];
+      cursor = got.cursor;
+      if (!got.hasEarlier) break;
+    }
+    const expected: string[] = [];
+    for (let n = 1; n <= 400; n += 1) expected.push(`p-${n}`, `r-${n}`);
+    expect(collected).toEqual(expected);
+  });
+
+  it('honours limit, and refuses a bad one or a missing cursor with 400', async () => {
+    longRecord(10);
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    const { body } = await page('t-main', `?before=${encodeURIComponent(window!.cursor)}&limit=3`);
+    expect(uuids(body as ConversationEntriesPage)).toEqual(['r-9', 'p-10', 'r-10']);
+    expect((body as ConversationEntriesPage).hasEarlier).toBe(true);
+    for (const limit of ['0', '301', 'abc', '-1', '2.5']) {
+      expect((await page('t-main', `?before=${encodeURIComponent(window!.cursor)}&limit=${limit}`)).status).toBe(400);
+    }
+    expect((await page('t-main', '')).status).toBe(400);
+    expect((await page('t-main', '?before=garbage')).status).toBe(400);
+  });
+
+  it('answers 409 for a cursor of another session or file, or no longer on a line boundary', async () => {
+    longRecord(5);
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    const other = encodeCursor({ sessionId: SESSION_2, identity: { dev: 1n, ino: 2n }, offset: 0 });
+    expect(await page('t-main', `?before=${encodeURIComponent(other)}`)).toMatchObject({ status: 409, body: { error: 'CURSOR_STALE' } });
+    const decoded = JSON.parse(Buffer.from(window!.cursor, 'base64url').toString('utf8')) as { d: string; i: string; o: number };
+    const otherFile = encodeCursor({ sessionId: SESSION, identity: { dev: BigInt(decoded.d), ino: BigInt(decoded.i) + 1n }, offset: decoded.o });
+    expect((await page('t-main', `?before=${encodeURIComponent(otherFile)}`)).status).toBe(409);
+    const midLine = encodeCursor({ sessionId: SESSION, identity: { dev: BigInt(decoded.d), ino: BigInt(decoded.i) }, offset: 5 });
+    expect((await page('t-main', `?before=${encodeURIComponent(midLine)}`)).status).toBe(409);
+  });
+
+  it('reports a misfit beside the page', async () => {
+    const older: object[] = [prompt(1), misshapen(1)];
+    for (let n = 2; n <= 400; n += 1) older.push(prompt(n));
+    writeRecord(SESSION, lines(...older));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    const { body } = await page('t-main', `?before=${encodeURIComponent(window!.earliest!)}`);
+    expect((body as ConversationEntriesPage).misfit).toEqual({ reason: expect.any(String), version: VERSION });
+    expect(uuids(body as ConversationEntriesPage)).toContain('p-1');
+  });
+
+  it('is a 404 for a shell, another harness, or another workspace\'s terminal', async () => {
+    const cursor = encodeURIComponent(encodeCursor({ sessionId: SESSION, identity: { dev: 1n, ino: 1n }, offset: 0 }));
+    expect(await page('t-shell', `?before=${cursor}`)).toMatchObject({ status: 404, body: { error: 'NOT_AN_AGENT' } });
+    expect(await page('t-codex', `?before=${cursor}`)).toMatchObject({ status: 404, body: { error: 'NOT_CLAUDE_CODE' } });
+    expect(await page('t-other-main', `?before=${cursor}`)).toMatchObject({ status: 404, body: { error: 'NOT_FOUND' } });
+  });
+});
+
+describe('nothing beyond the allowlist leaves Tower (SC1.5 over the wire)', () => {
+  it('the marker record, streamed and paged in full, sends no dropped marker and every kept one', async () => {
+    const fixture = join(__dirname, 'fixtures', 'marker-record.jsonl');
+    mkdirSync(projectDir(WS), { recursive: true });
+    copyFileSync(fixture, recordPath(MARKER_SESSION));
+    report('main', MARKER_SESSION, 'session-started', recordPath(MARKER_SESSION));
+
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    let sent = stream.raw;
+    let cursor = window!.earliest!;
+    let hasEarlier = window!.hasEarlier;
+    while (hasEarlier) {
+      const { status, body, raw } = await page('t-main', `?before=${encodeURIComponent(cursor)}`);
+      expect(status).toBe(200);
+      sent += raw;
+      cursor = (body as ConversationEntriesPage).cursor;
+      hasEarlier = (body as ConversationEntriesPage).hasEarlier;
+    }
+    const text = readFileSync(fixture, 'utf8');
+    expect(text).toContain('XDROP-');
+    expect(sent.match(/XDROP-[A-Za-z0-9_-]*/g)).toBeNull();
+    const kept = new Set(text.match(/XKEEP-[A-Za-z0-9_-]+/g));
+    expect(kept.size).toBeGreaterThan(0);
+    for (const marker of kept) expect(sent).toContain(marker);
+  });
+});
+
+// --- error paths a real record cannot be made to take on cue: a reader that fails as told ---
+
+/** A registry whose one reader fails as `fail` says, for the paths below. */
+function failingRegistry(fail: { window?: Error; before?: Error; resetAfterJoin?: boolean }): RecordReaderRegistry {
+  let listener: ((event: { type: 'reset'; reason: 'replaced' }) => void) | null = null;
+  let windows = 0;
+  const reader = {
+    version: VERSION,
+    async window() {
+      windows += 1;
+      if (fail.window !== undefined && (!fail.resetAfterJoin || windows > 1)) throw fail.window;
+      return { entries: [], earliest: 'e', cursor: 'c', hasEarlier: false, bytesRead: 0 };
+    },
+    follow(_cursor: string, heard: typeof listener) {
+      listener = heard;
+      if (fail.resetAfterJoin) setTimeout(() => listener?.({ type: 'reset', reason: 'replaced' }), 20);
+      return { joined: { entries: [], cursor: 'c', leave: () => { listener = null; } } };
+    },
+    async before() {
+      if (fail.before !== undefined) throw fail.before;
+      return { refused: 'stale' as const };
+    },
+  };
+  return {
+    size: 1,
+    acquire: () => ({ reader, release: () => {} }),
+    stopAll: () => {},
+  } as unknown as RecordReaderRegistry;
+}
+
+const gone = (): Error => Object.assign(new Error('gone'), { code: 'ENOENT' });
+const denied = (): Error => Object.assign(new Error('denied XSECRET'), { code: 'EACCES' });
+
+describe('error paths', () => {
+  it('the stream answers 405 to anything but GET', async () => {
+    const res = await fetch(`${base}${streamPath('t-main')}`, { method: 'POST' });
+    expect(res.status).toBe(405);
+    expect(res.headers.get('allow')).toBe('GET');
+  });
+
+  it('the entries route answers 405 to anything but GET', async () => {
+    const res = await fetch(`${base}/a/conversation/t-main/entries?before=x`, { method: 'DELETE' });
+    expect(res.status).toBe(405);
+  });
+
+  it('an agent that cannot be identified is a 500 on both routes, logged without text', async () => {
+    serve(buildDeps({
+      agents: { lookup: () => { throw Object.assign(new Error('XSECRET'), { code: 'EIO' }); } },
+    }));
+    expect((await openStream(streamPath('t-main'))).status).toBe(500);
+    expect(await page('t-main', '?before=x')).toMatchObject({ status: 500, body: { error: 'AGENT_UNREADABLE' } });
+    expect(logs.filter(line => line.includes('cannot identify the agent'))).toHaveLength(2);
+    expect(logs.join('\n')).not.toContain('XSECRET');
+  });
+
+  it('a launch session that cannot be read ends the stream with hello and misfit record-unreadable', async () => {
+    const directory = deps.agents as ConversationAgentDirectory;
+    serve(buildDeps({
+      agents: {
+        lookup: (workspacePath, terminalId) => {
+          const found = directory.lookup(workspacePath, terminalId);
+          if (!found.found || found.agent === null) return found;
+          return { found: true, agent: { ...found.agent, launchSessionId: () => { throw denied(); } } };
+        },
+      },
+    }));
+    const stream = await openStream(streamPath('t-main'));
+    expect(await stream.next()).toMatchObject({ type: 'hello', supported: true, agent: { kind: 'architect', id: 'main' } });
+    expect(await stream.next()).toEqual({ type: 'misfit', reason: RECORD_UNREADABLE, version: 'unknown' });
+    await stream.end();
+    expect(logs.some(line => line.includes('cannot follow session (none) of architect main (EACCES)'))).toBe(true);
+    expect(logs.join('\n')).not.toContain('XSECRET');
+  });
+
+  it('a record gone between finding and reading it is no record yet, on the stream', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    serve(buildDeps({ registry: failingRegistry({ window: gone() }) }));
+    const stream = await openStream(streamPath('t-main'));
+    await stream.next();
+    expect(await stream.next()).toEqual({ type: 'session', sessionId: SESSION, recordFound: false });
+  });
+
+  it('a record gone while it is read again after a replacement is announced as no record', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    serve(buildDeps({ registry: failingRegistry({ window: gone(), resetAfterJoin: true }) }));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    expect(await stream.until(event => event.type === 'session')).toEqual({ type: 'session', sessionId: SESSION, recordFound: false });
+    expect(stream.events.some(event => event.type === 'reset')).toBe(false);
+  });
+
+  it('a record that cannot be read when read again after a replacement ends the stream with misfit', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    serve(buildDeps({ registry: failingRegistry({ window: denied(), resetAfterJoin: true }) }));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    expect(await stream.until(event => event.type === 'misfit')).toEqual({ type: 'misfit', reason: RECORD_UNREADABLE, version: VERSION });
+    await stream.end();
+  });
+
+  it('the entries route answers 409 while the session has no record', async () => {
+    report('architect-2', SESSION_2, 'session-started');
+    const cursor = encodeURIComponent(encodeCursor({ sessionId: SESSION_2, identity: { dev: 1n, ino: 1n }, offset: 0 }));
+    expect(await page('t-arch2', `?before=${cursor}`)).toMatchObject({ status: 409, body: { error: 'CURSOR_STALE' } });
+  });
+
+  it('the entries route answers 409 for a record gone before it was read, and 500 for one that cannot be read', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const cursor = encodeURIComponent(encodeCursor({ sessionId: SESSION, identity: { dev: 1n, ino: 1n }, offset: 0 }));
+    serve(buildDeps({ registry: failingRegistry({ before: gone() }) }));
+    expect(await page('t-main', `?before=${cursor}`)).toMatchObject({ status: 409, body: { error: 'CURSOR_STALE' } });
+    serve(buildDeps({ registry: failingRegistry({ before: denied() }) }));
+    expect(await page('t-main', `?before=${cursor}`)).toMatchObject({ status: 500, body: { error: 'RECORD_UNREADABLE' } });
+    expect(logs.some(line => line.includes(`cannot read the record of session ${SESSION} for architect main (EACCES)`))).toBe(true);
+    expect(logs.join('\n')).not.toContain('XSECRET');
+  });
+
+  it('a session switch forgets the old session\'s version', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    let broken = false;
+    const directory = deps.agents;
+    serve(buildDeps({
+      agents: { lookup: (workspacePath, terminalId) => { if (broken) throw denied(); return directory.lookup(workspacePath, terminalId); } },
+    }));
+    const stream = await openStream(streamPath('t-main'));
+    const { hello } = await firstEvents(stream);
+    expect(hello).toMatchObject({ version: VERSION });
+    report('main', SESSION_2, 'session-started');
+    expect(await stream.until(event => event.type === 'session')).toEqual({ type: 'session', sessionId: SESSION_2, recordFound: false });
+    broken = true;
+    expect(await stream.until(event => event.type === 'misfit')).toEqual({ type: 'misfit', reason: RECORD_UNREADABLE, version: 'unknown' });
+  });
+});

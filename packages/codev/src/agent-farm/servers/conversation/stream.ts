@@ -1,0 +1,534 @@
+/**
+ * The conversation stream (Spec 2136, R3, R13.1): `GET api/conversation/{terminalId}/stream`.
+ *
+ * Server-sent events, each `data` one `ConversationStreamEvent`:
+ *
+ * - With the setting off: `hello { supported: false, reason: 'setting-off' }`, and the response
+ *   ends, with nothing else done (R2.7). A terminal that is no agent's, or whose agent is not
+ *   Claude Code: `hello` with that reason, and the end. A terminal that is not this workspace's: 404.
+ * - Otherwise `hello` (the agent, and the Claude Code version its record names and whether the
+ *   release contract check has passed it), `session`, then the latest window as an initial
+ *   `entries` (or `session { recordFound: false }` while there is no record, looked for every
+ *   second, R3.9), then entries as the record grows, `state` at connect and on every change of the
+ *   agent's stored activity, and `ping` every 15 s.
+ * - `?after=`: the page's cursor. When it names the current session and file, the entries after it,
+ *   then the tail; otherwise `reset { reason: 'cursor-stale' }` and a window (R3.7).
+ * - A record that shrank or was replaced: `reset` with that reason and a new window (R3.5).
+ * - A new session (a lifecycle report with another session id, or a changed launch session):
+ *   `session`, and the new session's window (R3.2).
+ * - An entry that does not fit: `misfit` (R11.2; the registry logs it once per version and reason).
+ *   A record that cannot be read: `misfit { reason: 'record-unreadable' }`, a warning in the log
+ *   (without text), and the end of the stream: it is never shown as an empty conversation.
+ * - The setting turned off: every open stream gets `hello { supported: false, reason: 'setting-off' }`
+ *   and ends.
+ *
+ * Streams are held in their own set, at most `CONVERSATION_STREAM_CAP`, apart from `api/events`'
+ * clients. Each shares its record's reader (`RecordReaderRegistry`) with every other stream of the
+ * same agent and holds a lease on it while it is open.
+ */
+
+import type http from 'node:http';
+import {
+  CONVERSATION_PROTOCOL,
+  type ConversationAgent,
+  type ConversationEntry,
+  type ConversationHelloEvent,
+  type ConversationStreamEvent,
+  type ConversationUnsupportedReason,
+} from '@cluesmith/codev-types';
+import {
+  AGENT_LIFECYCLE_EVENT,
+  AGENT_STATE_CHANGED,
+  type AgentLifecycleNotice,
+  type AgentStateChange,
+  type AgentStateStore,
+} from '../agent-state/store.js';
+import type { ConversationAgentInfo, TerminalLookup } from './agents.js';
+import { isClaudeVersionVerified } from './claude-contract-versions.js';
+import type { ConversationCounters } from './counters.js';
+import type { RecordLease, RecordListener, RecordMisfit, RecordReader, RecordReaderRegistry } from './record-reader.js';
+import { currentSessionId, findSessionRecord } from './session-record.js';
+import {
+  CONVERSATION_VIEW_SETTING_CHANGED,
+  isConversationViewOn,
+  type ConversationViewSettingStore,
+} from './setting.js';
+
+/** The most conversation streams Tower holds open at once. */
+export const CONVERSATION_STREAM_CAP = 64;
+
+/** How often a stream sends `ping`. */
+export const CONVERSATION_PING_MS = 15_000;
+
+/** How often a stream checks its agent's session, and looks for a record it has not found (R3.9). */
+export const CONVERSATION_SESSION_CHECK_MS = 1_000;
+
+/** How many times a window is read again when the record changes between it and joining the tail. */
+const ATTACH_ATTEMPTS = 3;
+
+/** The misfit reason for a record Tower cannot read. */
+export const RECORD_UNREADABLE = 'record-unreadable';
+
+export type ConversationLog = (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
+
+/** What the conversation routes read and use. Tower's are wired in `tower.ts`. */
+export interface ConversationDeps {
+  setting: ConversationViewSettingStore;
+  agents: { lookup(workspacePath: string, terminalId: string): TerminalLookup };
+  store: AgentStateStore;
+  registry: RecordReaderRegistry;
+  /** Claude Code's own directory (`claudeHome()`), where every record read must be. */
+  claudeHome: string;
+  counters: ConversationCounters;
+  log: ConversationLog;
+  /** Whether the release contract check has passed a Claude Code version. */
+  isVerified?: (version: string | undefined) => boolean;
+  pingMs?: number;
+  sessionCheckMs?: number;
+  /** The most streams held open at once; `CONVERSATION_STREAM_CAP` by default. */
+  streamCap?: number;
+}
+
+function answerJson(res: http.ServerResponse, status: number, body: object, headers: Record<string, string> = {}): void {
+  res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
+  res.end(JSON.stringify(body));
+}
+
+function writeEventStreamHead(res: http.ServerResponse): void {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+  });
+}
+
+function eventFrame(event: ConversationStreamEvent): string {
+  return `data: ${JSON.stringify(event)}\n\n`;
+}
+
+function unsupportedHello(reason: ConversationUnsupportedReason, agent?: ConversationAgent): ConversationHelloEvent {
+  return { type: 'hello', protocol: CONVERSATION_PROTOCOL, supported: false, reason, ...(agent ? { agent } : {}), verified: false };
+}
+
+function isAbsent(err: unknown): boolean {
+  return (err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
+}
+
+/** Why a record could not be read, for the log: an error code or name, never record text. */
+export function readFailure(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  if (typeof code === 'string') return code;
+  return err instanceof Error ? err.name : 'unknown';
+}
+
+/** Tower's conversation streams. */
+export class ConversationStreams {
+  private readonly open = new Set<ConversationStream>();
+  private readonly onSetting = (value: string): void => {
+    if (value !== 'off') return;
+    for (const stream of [...this.open]) stream.endSettingOff();
+  };
+
+  constructor(private readonly deps: ConversationDeps) {
+    deps.setting.on(CONVERSATION_VIEW_SETTING_CHANGED, this.onSetting);
+  }
+
+  /** How many streams are open. */
+  get size(): number {
+    return this.open.size;
+  }
+
+  /** `GET api/conversation/{terminalId}/stream[?after=]` for `terminalId` under `workspacePath`. */
+  async handle(req: http.IncomingMessage, res: http.ServerResponse, workspacePath: string, terminalId: string, url: URL): Promise<void> {
+    if (req.method !== 'GET') {
+      answerJson(res, 405, { error: 'METHOD_NOT_ALLOWED' }, { Allow: 'GET' });
+      return;
+    }
+    if (!isConversationViewOn(this.deps.log, this.deps.setting)) {
+      writeEventStreamHead(res);
+      res.end(eventFrame(unsupportedHello('setting-off')));
+      return;
+    }
+    let lookup: TerminalLookup;
+    try {
+      lookup = this.deps.agents.lookup(workspacePath, terminalId);
+    } catch (err) {
+      this.deps.log('WARN', `conversation: cannot identify the agent of terminal ${terminalId} (${readFailure(err)})`);
+      answerJson(res, 500, { error: 'AGENT_UNREADABLE' });
+      return;
+    }
+    if (!lookup.found) {
+      answerJson(res, 404, { error: 'NOT_FOUND' });
+      return;
+    }
+    if (lookup.agent === null) {
+      writeEventStreamHead(res);
+      res.end(eventFrame(unsupportedHello('not-an-agent')));
+      return;
+    }
+    const agent = lookup.agent;
+    if (agent.harness !== 'claude') {
+      writeEventStreamHead(res);
+      res.end(eventFrame(unsupportedHello('not-claude-code', { kind: agent.kind, id: agent.id })));
+      return;
+    }
+    if (this.open.size >= (this.deps.streamCap ?? CONVERSATION_STREAM_CAP)) {
+      answerJson(res, 503, { error: 'STREAM_CAPACITY' }, { 'Retry-After': '5' });
+      return;
+    }
+    const after = url.searchParams.get('after') ?? undefined;
+    const stream = new ConversationStream(this.deps, workspacePath, agent, res, () => this.open.delete(stream));
+    this.open.add(stream);
+    this.deps.counters.streamsOpened += 1;
+    await stream.start(after);
+  }
+
+  /** End every stream and stop listening (Tower shutting down). */
+  stop(): void {
+    this.deps.setting.off(CONVERSATION_VIEW_SETTING_CHANGED, this.onSetting);
+    for (const stream of [...this.open]) stream.end();
+  }
+}
+
+/** One page's stream of one agent's conversation. */
+class ConversationStream {
+  private closed = false;
+  private helloSent = false;
+  /** The Claude Code version last told to the page, kept for a misfit after the reader forgot it. */
+  private knownVersion: string | undefined;
+  private sessionId: string | null = null;
+  private lease: RecordLease | null = null;
+  private leaveTail: (() => void) | null = null;
+  /** While true, the tail's events wait in `held`: what is being sent must go out first. */
+  private holding = true;
+  private held: ConversationStreamEvent[] = [];
+  private queue: Promise<void> = Promise.resolve();
+  private refreshQueued = false;
+  private lastState: string | null = null;
+  private pingTimer: NodeJS.Timeout | null = null;
+  private checkTimer: NodeJS.Timeout | null = null;
+
+  private readonly onLifecycle = (notice: AgentLifecycleNotice): void => {
+    if (this.isThisAgent(notice)) this.queueRefresh();
+  };
+
+  private readonly onStateChange = (change: AgentStateChange): void => {
+    if (this.isThisAgent(change)) this.sendState();
+  };
+
+  private readonly listener: RecordListener = event => {
+    if (this.sessionId === null) return;
+    switch (event.type) {
+      case 'entries':
+        this.emit({ type: 'entries', sessionId: this.sessionId, entries: event.entries, initial: false, cursor: event.cursor, hasEarlier: false });
+        return;
+      case 'misfit':
+        this.emit({ type: 'misfit', reason: event.misfit.reason, version: event.misfit.version });
+        return;
+      case 'reset': {
+        // The reader has dropped this stream's place on its tail.
+        this.leaveTail = null;
+        const reason = event.reason;
+        this.enqueue(() => this.rewindow(reason));
+        return;
+      }
+    }
+  };
+
+  constructor(
+    private readonly deps: ConversationDeps,
+    private readonly workspacePath: string,
+    private agent: ConversationAgentInfo,
+    private readonly res: http.ServerResponse,
+    private readonly onClosed: () => void,
+  ) {}
+
+  async start(after: string | undefined): Promise<void> {
+    writeEventStreamHead(this.res);
+    const closed = (): void => this.close();
+    this.res.on('close', closed);
+    this.res.on('error', closed);
+    // The first events are sent in order, ahead of anything a refresh would send.
+    await this.enqueue(async () => {
+      const sessionId = currentSessionId(this.agent, this.deps.store);
+      this.sessionId = sessionId;
+      const attached = await this.attachSession(sessionId, after);
+      if (this.closed) return;
+      this.sendHello();
+      this.announce(sessionId, attached);
+      this.sendState();
+      this.deps.store.on(AGENT_LIFECYCLE_EVENT, this.onLifecycle);
+      this.deps.store.on(AGENT_STATE_CHANGED, this.onStateChange);
+      this.pingTimer = setInterval(() => this.write({ type: 'ping' }), this.deps.pingMs ?? CONVERSATION_PING_MS);
+      this.pingTimer.unref();
+      this.checkTimer = setInterval(() => this.queueRefresh(), this.deps.sessionCheckMs ?? CONVERSATION_SESSION_CHECK_MS);
+      this.checkTimer.unref();
+    });
+  }
+
+  /** `hello` for a supported agent, with the version its record names when Tower has read one. */
+  private sendHello(): void {
+    const version = this.lease?.reader.version;
+    this.helloSent = true;
+    if (version !== undefined) this.knownVersion = version;
+    this.write({
+      type: 'hello',
+      protocol: CONVERSATION_PROTOCOL,
+      supported: true,
+      agent: { kind: this.agent.kind, id: this.agent.id },
+      verified: this.verified(version),
+      ...(version === undefined ? {} : { version }),
+    });
+  }
+
+  /** End the stream: the setting was turned off. */
+  endSettingOff(): void {
+    this.write(unsupportedHello('setting-off'));
+    this.end();
+  }
+
+  /** End the stream. */
+  end(): void {
+    this.close();
+    if (!this.res.writableEnded) this.res.end();
+  }
+
+  private isThisAgent(key: { workspacePath: string; agentId: string }): boolean {
+    return key.workspacePath === this.agent.stateKey.workspacePath && key.agentId === this.agent.stateKey.agentId;
+  }
+
+  private verified(version: string | undefined): boolean {
+    return (this.deps.isVerified ?? isClaudeVersionVerified)(version);
+  }
+
+  /** Run `step` after every step queued before it; a step that fails ends the stream, saying why. */
+  private enqueue(step: () => Promise<void>): Promise<void> {
+    this.queue = this.queue.then(async () => {
+      if (this.closed) return;
+      try {
+        await step();
+      } catch (err) {
+        this.fail(err);
+      }
+    });
+    return this.queue;
+  }
+
+  private queueRefresh(): void {
+    if (this.refreshQueued || this.closed) return;
+    this.refreshQueued = true;
+    void this.enqueue(async () => {
+      this.refreshQueued = false;
+      await this.refresh();
+    });
+  }
+
+  /**
+   * Follow the agent: a changed session is announced with its window (R3.2); a record not found
+   * before is looked for again (R3.9). A terminal that is no longer this Claude Code agent's ends it.
+   */
+  private async refresh(): Promise<void> {
+    const lookup = this.deps.agents.lookup(this.workspacePath, this.agent.terminalId);
+    if (!lookup.found || lookup.agent === null || lookup.agent.kind !== this.agent.kind
+      || lookup.agent.id !== this.agent.id || lookup.agent.harness !== 'claude') {
+      this.end();
+      return;
+    }
+    this.agent = lookup.agent;
+    const sessionId = currentSessionId(this.agent, this.deps.store);
+    const changed = sessionId !== this.sessionId;
+    if (!changed && (this.lease !== null || sessionId === null)) return;
+    if (changed) {
+      this.dropRecord();
+      this.sessionId = sessionId;
+      this.knownVersion = undefined;
+    }
+    this.holding = true;
+    const attached = await this.attachSession(sessionId, undefined);
+    if (this.closed) return;
+    if (attached === null && !changed) {
+      // Still no record for the session already announced without one: nothing to say.
+      this.release();
+      return;
+    }
+    this.announce(sessionId, attached);
+  }
+
+  /** Send `session` and what joining its record gave, then the tail's held events. */
+  private announce(sessionId: string | null, attached: ConversationStreamEvent[] | null): void {
+    const version = attached === null ? undefined : this.lease?.reader.version;
+    if (version !== undefined) this.knownVersion = version;
+    this.write({
+      type: 'session',
+      sessionId,
+      recordFound: attached !== null,
+      ...(attached === null ? {} : { verified: this.verified(version) }),
+      ...(version === undefined ? {} : { version }),
+    });
+    for (const event of attached ?? []) this.write(event);
+    this.release();
+  }
+
+  /**
+   * Find session `sessionId`'s record and join its tail: from `after` when that cursor is usable,
+   * else from a new window (after `reset { cursor-stale }` when a cursor was given). The events to
+   * send, or null while the session has no record.
+   */
+  private async attachSession(sessionId: string | null, after: string | undefined): Promise<ConversationStreamEvent[] | null> {
+    if (sessionId === null) return null;
+    const path = findSessionRecord(this.agent, sessionId, this.deps.store, this.deps.claudeHome, this.deps.counters);
+    if (path === null) return null;
+    const lease = this.deps.registry.acquire(path, sessionId);
+    this.lease = lease;
+    try {
+      const events: ConversationStreamEvent[] = [];
+      if (after !== undefined) {
+        const result = lease.reader.follow(after, this.listener);
+        if ('joined' in result) {
+          this.leaveTail = result.joined.leave;
+          events.push(this.entries(sessionId, result.joined.entries, result.joined.cursor));
+          if (result.joined.misfit !== undefined) events.push(misfitEvent(result.joined.misfit));
+          return this.closed ? (this.dropRecord(), null) : events;
+        }
+        events.push({ type: 'reset', sessionId, reason: 'cursor-stale' });
+      }
+      events.push(...await this.windowAndJoin(sessionId, lease.reader));
+      if (this.closed) {
+        this.dropRecord();
+        return null;
+      }
+      return events;
+    } catch (err) {
+      if (!isAbsent(err)) throw err;
+      // The record went between finding it and reading it: there is none to show yet.
+      this.dropRecord();
+      return null;
+    }
+  }
+
+  /** The latest window, and this stream joined to the tail right after it: nothing lost, nothing twice. */
+  private async windowAndJoin(sessionId: string, reader: RecordReader): Promise<ConversationStreamEvent[]> {
+    for (let attempt = 0; attempt < ATTACH_ATTEMPTS; attempt += 1) {
+      const window = await reader.window();
+      if (this.closed) return [];
+      const result = reader.follow(window.cursor, this.listener);
+      // Replaced, or grown past a window, while the window was read: read it again.
+      if (!('joined' in result)) continue;
+      this.leaveTail = result.joined.leave;
+      const events: ConversationStreamEvent[] = [{
+        type: 'entries',
+        sessionId,
+        entries: window.entries,
+        initial: true,
+        cursor: window.cursor,
+        earliest: window.earliest,
+        hasEarlier: window.hasEarlier,
+      }];
+      if (result.joined.cursor !== window.cursor) events.push(this.entries(sessionId, result.joined.entries, result.joined.cursor));
+      const misfit = result.joined.misfit ?? window.misfit;
+      if (misfit !== undefined) events.push(misfitEvent(misfit));
+      return events;
+    }
+    throw new Error(`the record of session ${sessionId} kept changing while its window was read`);
+  }
+
+  /** After the record shrank or was replaced: `reset` and a new window (R3.5). */
+  private async rewindow(reason: 'shrunk' | 'replaced'): Promise<void> {
+    const sessionId = this.sessionId;
+    const lease = this.lease;
+    if (sessionId === null || lease === null || this.leaveTail !== null) return;
+    this.holding = true;
+    let events: ConversationStreamEvent[];
+    try {
+      events = await this.windowAndJoin(sessionId, lease.reader);
+    } catch (err) {
+      if (!isAbsent(err)) throw err;
+      this.dropRecord();
+      this.announce(sessionId, null);
+      return;
+    }
+    if (this.closed) {
+      this.dropRecord();
+      return;
+    }
+    this.write({ type: 'reset', sessionId, reason });
+    for (const event of events) this.write(event);
+    this.release();
+  }
+
+  private entries(sessionId: string, entries: ConversationEntry[], cursor: string): ConversationStreamEvent {
+    return { type: 'entries', sessionId, entries, initial: false, cursor, hasEarlier: false };
+  }
+
+  /** The agent's stored activity, sent at connect and whenever it changes. */
+  private sendState(): void {
+    const stored = this.deps.store.get(this.agent.stateKey.workspacePath, this.agent.stateKey.agentId);
+    const event: ConversationStreamEvent = {
+      type: 'state',
+      activity: stored?.activity ?? null,
+      since: stored?.activitySince ?? null,
+      needsInput: stored?.needsInput ?? null,
+    };
+    const text = JSON.stringify(event);
+    if (text === this.lastState) return;
+    this.lastState = text;
+    this.write(event);
+  }
+
+  /** A tail event: sent now, or after what is being sent. */
+  private emit(event: ConversationStreamEvent): void {
+    if (this.holding) this.held.push(event);
+    else this.write(event);
+  }
+
+  /** Send the tail's held events and let the tail's events through. */
+  private release(): void {
+    const held = this.held;
+    this.held = [];
+    this.holding = false;
+    for (const event of held) this.write(event);
+  }
+
+  private write(event: ConversationStreamEvent): void {
+    if (this.closed || this.res.writableEnded || this.res.destroyed) return;
+    this.res.write(eventFrame(event));
+  }
+
+  /** Leave the record's tail and give up the lease on its reader. */
+  private dropRecord(): void {
+    this.leaveTail?.();
+    this.leaveTail = null;
+    this.lease?.release();
+    this.lease = null;
+    this.held = [];
+  }
+
+  /**
+   * Following the conversation failed (the record, or the agent's launch session, could not be
+   * read): say so with `misfit`, log why without text, and end. Never shown as an empty conversation.
+   */
+  private fail(err: unknown): void {
+    const version = this.lease?.reader.version ?? this.knownVersion ?? 'unknown';
+    this.deps.log('WARN', `conversation: cannot follow session ${this.sessionId ?? '(none)'} of ${this.agent.kind} ${this.agent.id} (${readFailure(err)})`);
+    if (!this.helloSent) this.sendHello();
+    this.write({ type: 'misfit', reason: RECORD_UNREADABLE, version });
+    this.end();
+  }
+
+  private close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.deps.store.off(AGENT_LIFECYCLE_EVENT, this.onLifecycle);
+    this.deps.store.off(AGENT_STATE_CHANGED, this.onStateChange);
+    if (this.pingTimer !== null) clearInterval(this.pingTimer);
+    if (this.checkTimer !== null) clearInterval(this.checkTimer);
+    this.pingTimer = null;
+    this.checkTimer = null;
+    this.dropRecord();
+    this.onClosed();
+  }
+}
+
+function misfitEvent(misfit: RecordMisfit): ConversationStreamEvent {
+  return { type: 'misfit', reason: misfit.reason, version: misfit.version };
+}

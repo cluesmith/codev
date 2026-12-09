@@ -32,6 +32,7 @@ import {
   type ConversationEntry,
 } from '@cluesmith/codev-types';
 import { allowEntry, type DropReason } from './allowlist.js';
+import { conversationCounters, type ConversationCounters } from './counters.js';
 import { acceptReportedRecord } from './record-location.js';
 
 /** The size of each backward read of a window. */
@@ -187,11 +188,11 @@ function readExactly(fd: number, start: number, end: number): Buffer {
 }
 
 /** The offset just after the last newline before `size` (0 when there is none). */
-function lastLineBoundary(fd: number, size: number, chunkBytes: number): number {
+function lastLineBoundary(read: (start: number, end: number) => Buffer, size: number, chunkBytes: number): number {
   let end = size;
   while (end > 0) {
     const start = Math.max(0, end - chunkBytes);
-    const chunk = readExactly(fd, start, end);
+    const chunk = read(start, end);
     const at = chunk.lastIndexOf(NEWLINE);
     if (at !== -1) return start + at + 1;
     end = start;
@@ -247,6 +248,7 @@ export class RecordReader {
     private readonly log: RecordLog,
     private readonly reports: RecordReports,
     private readonly claudeHome: string,
+    private readonly counters: ConversationCounters = conversationCounters,
   ) {}
 
   /** How many followers are joined to the tail. */
@@ -288,8 +290,7 @@ export class RecordReader {
     const cursor = this.usableCursor(cursorText);
     if ('refused' in cursor) return cursor;
     if (this.tailOffset - cursor.offset > this.limits.followMaxRecordBytes) return { refused: 'too-far' };
-    const fd = this.fd as number;
-    const taken = this.takeLines(readExactly(fd, cursor.offset, this.tailOffset), cursor.offset);
+    const taken = this.takeLines(this.read(this.fd as number, cursor.offset, this.tailOffset), cursor.offset);
     const counter = new ConversationItemCounter('forward');
     let bytes = 0;
     for (const entry of taken.entries) {
@@ -343,7 +344,7 @@ export class RecordReader {
       return;
     }
     if (size === this.readOffset) return;
-    const added = readExactly(this.fd, this.readOffset, size);
+    const added = this.read(this.fd, this.readOffset, size);
     this.readOffset += added.length;
     const data = this.pending.length === 0 ? added : Buffer.concat([this.pending, added]);
     const lastNewline = data.lastIndexOf(NEWLINE);
@@ -374,6 +375,7 @@ export class RecordReader {
 
   private open(): void {
     const fd = openSync(this.path, 'r');
+    this.counters.recordsOpened += 1;
     try {
       const stat = fstatSync(fd, { bigint: true });
       const identity = { dev: stat.dev, ino: stat.ino };
@@ -404,8 +406,8 @@ export class RecordReader {
 
   /** Start the tail at the last complete line of a file `size` bytes long. */
   private position(fd: number, size: number): void {
-    this.tailOffset = lastLineBoundary(fd, size, this.limits.chunkBytes);
-    this.pending = readExactly(fd, this.tailOffset, size);
+    this.tailOffset = lastLineBoundary((start, end) => this.read(fd, start, end), size, this.limits.chunkBytes);
+    this.pending = this.read(fd, this.tailOffset, size);
     this.readOffset = this.tailOffset + this.pending.length;
   }
 
@@ -414,6 +416,12 @@ export class RecordReader {
     const fd = this.fd;
     this.fd = null;
     closeSync(fd);
+  }
+
+  /** Read `[start, end)` of the open record, counted. */
+  private read(fd: number, start: number, end: number): Buffer {
+    this.counters.recordReads += 1;
+    return readExactly(fd, start, end);
   }
 
   private reset(reason: 'shrunk' | 'replaced'): void {
@@ -482,7 +490,7 @@ export class RecordReader {
     if (cursor.sessionId !== this.sessionId) return { refused: 'stale' };
     if (!sameIdentity(cursor.identity, this.identity as FileIdentity)) return { refused: 'stale' };
     if (cursor.offset > this.tailOffset) return { refused: 'stale' };
-    if (cursor.offset > 0 && readExactly(this.fd as number, cursor.offset - 1, cursor.offset)[0] !== NEWLINE) {
+    if (cursor.offset > 0 && this.read(this.fd as number, cursor.offset - 1, cursor.offset)[0] !== NEWLINE) {
       return { refused: 'stale' };
     }
     return cursor;
@@ -543,6 +551,7 @@ export class RecordReader {
     fromTail = false,
   ): Promise<RecordWindow | null> {
     const handle = await fsp.open(this.path, 'r');
+    this.counters.recordsOpened += 1;
     try {
       const stat = await handle.stat({ bigint: true });
       if (!sameIdentity({ dev: stat.dev, ino: stat.ino }, identity) || Number(stat.size) < end) return null;
@@ -581,6 +590,7 @@ export class RecordReader {
       while (position > 0 && !full) {
         const start = Math.max(0, position - this.limits.chunkBytes);
         const chunk = Buffer.alloc(position - start);
+        this.counters.recordReads += 1;
         const { bytesRead: n } = await handle.read(chunk, 0, chunk.length, start);
         if (n !== chunk.length) return null;
         bytesRead += n;
@@ -629,6 +639,8 @@ export interface RecordReaderRegistryOptions {
   /** Claude Code's own directory (`claudeHome()`): every record read must be inside its `projects`. */
   claudeHome: string;
   limits?: Partial<RecordReaderLimits>;
+  /** Where opens and reads are counted (SC1.1); Tower's own counters by default. */
+  counters?: ConversationCounters;
 }
 
 /** Tower's record readers, one per record file (keyed by its resolved path). */
@@ -643,11 +655,13 @@ export class RecordReaderRegistry {
   private readonly limits: RecordReaderLimits;
   private readonly log: RecordLog;
   private readonly claudeHome: string;
+  private readonly counters: ConversationCounters;
 
   constructor(options: RecordReaderRegistryOptions) {
     this.log = options.log;
     this.claudeHome = options.claudeHome;
     this.limits = { ...DEFAULT_LIMITS, ...options.limits };
+    this.counters = options.counters ?? conversationCounters;
   }
 
   /** How many readers are running. */
@@ -662,7 +676,7 @@ export class RecordReaderRegistry {
   acquire(path: string, sessionId: string): RecordLease {
     let held = this.readers.get(path);
     if (held === undefined) {
-      const reader = new RecordReader(path, sessionId, this.limits, this.log, this.reports, this.claudeHome);
+      const reader = new RecordReader(path, sessionId, this.limits, this.log, this.reports, this.claudeHome, this.counters);
       held = { reader, leases: 0, idle: null };
       this.readers.set(path, held);
     } else if (held.reader.sessionId !== sessionId) {

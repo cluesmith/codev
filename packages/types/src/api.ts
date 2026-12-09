@@ -41,6 +41,12 @@ export interface ArchitectState {
    * `OverviewBuilder.lastDataAt`'s `null`.
    */
   lastDataAt?: string | null;
+  /**
+   * Spec 2136 (R2.1): the harness Tower identifies this agent as running (`claude`, `codex` or
+   * `agy`; `null` when it identifies none), by the mailbox's own identification. Served only while
+   * the conversation view's setting is on; absent while it is off.
+   */
+  harness?: string | null;
 }
 
 export interface Builder {
@@ -64,6 +70,8 @@ export interface Builder {
    * users which builders are affected before they confirm the removal.
    */
   spawnedByArchitect?: string | null;
+  /** Spec 2136 (R2.1): as `ArchitectState.harness`. */
+  harness?: string | null;
 }
 
 export interface UtilTerminal {

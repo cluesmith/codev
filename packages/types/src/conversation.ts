@@ -421,11 +421,18 @@ export interface ConversationHelloEvent {
   version?: string;
 }
 
-/** The agent's current session, and whether its record has been found yet (R3.2, R3.9). */
+/**
+ * The agent's current session, and whether its record has been found yet (R3.2, R3.9). Sent after
+ * `hello` and again whenever the session changes or its record is found. `version` and `verified`
+ * are as in `hello`, for this session's record: a record found after `hello`, or a new session,
+ * may name another Claude Code version than `hello` knew.
+ */
 export interface ConversationSessionEvent {
   type: 'session';
   sessionId: string | null;
   recordFound: boolean;
+  verified?: boolean;
+  version?: string;
 }
 
 /**
@@ -513,4 +520,9 @@ export interface ConversationEntriesPage {
   entries: ConversationEntry[];
   cursor: string;
   hasEarlier: boolean;
+  /**
+   * The page held an entry Tower could not fit (R11.2): it is not in `entries`, and the page hands
+   * the person the terminal as for the stream's `misfit` event.
+   */
+  misfit?: { reason: string; version: string };
 }

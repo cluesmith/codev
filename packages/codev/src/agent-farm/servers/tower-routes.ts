@@ -171,7 +171,8 @@ import {
 } from './tower-instances.js';
 import { OverviewCache } from './overview.js';
 import { handleAgentLifecycle } from './agent-state/route.js';
-import { handleConversationViewSetting } from './conversation/setting.js';
+import { handleConversationViewSetting, isConversationViewOn } from './conversation/setting.js';
+import { handleConversationPage, handleConversationStream, harnessOfTerminal } from './conversation/tower.js';
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
 import { applyLiveAgentFacts, liveArchitects, liveBuilderRoleIds } from './live-agents.js';
@@ -3933,6 +3934,22 @@ async function handleWorkspaceRoutes(
       return handleConversationViewSetting(req, res, ctx);
     }
 
+    // Spec 2136 (R13.1, R13.2): an agent's conversation, by its terminal id under this workspace.
+    const conversationMatch = apiPath.match(/^conversation\/([^/]+)\/(stream|entries)$/);
+    if (conversationMatch) {
+      let terminalId: string;
+      try {
+        terminalId = decodeURIComponent(conversationMatch[1]);
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'INVALID_TERMINAL_ID' }));
+        return;
+      }
+      return conversationMatch[2] === 'stream'
+        ? handleConversationStream(req, res, ctx.log, workspacePath, terminalId, url)
+        : handleConversationPage(req, res, ctx.log, workspacePath, terminalId, url);
+    }
+
     // GET /api/state - Return workspace state (architect, builders, shells)
     if (req.method === 'GET' && (apiPath === 'state' || apiPath === '')) {
       return handleWorkspaceState(res, ctx, workspacePath);
@@ -4268,6 +4285,17 @@ async function handleWorkspaceState(
         // when the builder row isn't in state.db (e.g. ephemeral test builders).
         spawnedByArchitect: spawnedByMap.get(builderId) ?? null,
       });
+    }
+  }
+
+  // Spec 2136 (R2.1): while the conversation view is on, each agent's harness, so the dashboard
+  // offers the view only for Claude Code. Absent while it is off (R2.7).
+  if (isConversationViewOn(ctx.log)) {
+    for (const architect of state.architects) {
+      if (architect.terminalId !== undefined) architect.harness = harnessOfTerminal(workspacePath, architect.terminalId);
+    }
+    for (const builder of state.builders) {
+      if (builder.terminalId !== undefined) builder.harness = harnessOfTerminal(workspacePath, builder.terminalId);
     }
   }
 

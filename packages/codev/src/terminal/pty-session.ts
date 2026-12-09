@@ -155,6 +155,12 @@ export interface PtySessionInfo {
    * `afx refresh` uses this to avoid typing into a terminal that is still working.
    */
   lastDataAt: number;
+  /**
+   * Spec 2136 (SC1.3): how many resizes have reached the process since Tower made this session —
+   * every one `resize()` committed, a viewer's and the re-assertion on re-attach alike. A resize
+   * that did not land is not counted. The conversation view's switch must never move it.
+   */
+  resizeCount: number;
 }
 
 /**
@@ -229,6 +235,8 @@ export class PtySession extends EventEmitter {
   // the constructor's own defaults, which would immediately overwrite the geometry just
   // adopted from the shellper — trading a measurement back for the memory it corrected.
   private resizePending = false;
+  /** Resizes committed (Spec 2136, `PtySessionInfo.resizeCount`). */
+  private committedResizes = 0;
   private exitCode: number | undefined;
   private logFd: number | null = null;
   private logBytes: number = 0;
@@ -799,6 +807,7 @@ export class PtySession extends EventEmitter {
     }
 
     this.resizePending = false;
+    this.committedResizes += 1;
     this.cols = cols;
     this.rows = rows;
     // Keep the gate mirror at the live geometry (Spec 1313) so the classified screen wraps
@@ -1014,6 +1023,7 @@ export class PtySession extends EventEmitter {
       persistent: this._shellperBacked,
       lastDataAt: this._lastDataAt,
       writable: this.writable,
+      resizeCount: this.committedResizes,
     };
   }
 

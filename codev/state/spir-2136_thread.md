@@ -274,3 +274,20 @@ Facts measured from this workspace's records only (structure and counts, no cont
   workspace's records carry `content`). Claude's note taken: only a window learns `version`, never a
   page back. Both fixed AFTER the third review round, in the commit after this entry: **phase 3's
   review must see it**, as phase 2's saw 51b96c195.
+
+## 2026-12-09 ~07:00 UTC — Phase 3 (conversation_stream) built
+
+- Re-entered after porch's refresh at the plan-phase boundary; `porch next` gave the build tasks.
+- Built: `agents.ts` (terminal → agent by the mailbox's identification, launch session read lazily, 5 s
+  memo), `session-record.ts` (one function for the stream and the entries route: served session else
+  launch; reported record under R3.1's check else where resume looks), `stream.ts` (R13.1), `entries-route.ts`
+  (R13.2), `counters.ts`, `claude-contract-versions.ts` (empty), `tower.ts` (wiring, made on first use);
+  routes in `handleWorkspaceRoutes`; `harness` on `/api/state` while the setting is on; `resizeCount` in
+  `PtySessionInfo`; record opens and reads counted.
+- Wire additions (additive, for the PR): `session` carries `verified`/`version` (a record found after
+  `hello`, or a new session, may name another version); `ConversationEntriesPage.misfit`; an unreadable
+  record (or launch session) is `misfit { reason: 'record-unreadable' }` and the end of the stream, never an
+  empty conversation; the entries route's error codes.
+- Tests: in-process stream/entries suite (41, real store + reader over HTTP, stable over 5 runs), agent
+  directory (7), resize count (3), scratch-Tower e2e `spec-2136-stream.e2e.test.ts` (7 tests, 15 s, stable).
+- Phase 3's review context names c2d47f9ab (phase 2's unreviewed last commit).
