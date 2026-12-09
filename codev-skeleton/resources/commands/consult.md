@@ -297,6 +297,40 @@ Highest first. The first level that is present wins outright; levels do not merg
 Both `porch next` and `porch done` resolve through this one ladder, so the lanes porch asks you to
 run are exactly the lanes it will require review files for.
 
+#### A review that is off unless configured: SPIR and ASPIR's review per plan phase
+
+SPIR and ASPIR mark their per-plan-phase review (`impl`) `opt_in` in `protocol.json`: it runs only
+when config names the `impl` type, at `byProtocol.<protocol>.modelsByType.impl` or
+`modelsByType.impl`. The `models` keys do not turn it on — they choose the lanes of reviews that
+run. Once it is named, the ladder above picks its lanes as usual, so an explicit setting always
+wins over the default:
+
+```json
+{ "porch": { "consultation": { "byProtocol": { "spir": { "modelsByType": { "impl": ["codex", "claude"] } } } } } }
+```
+
+turns a review per plan phase back on for SPIR, and `"none"` in the same place keeps it off even
+for a project started before the default changed. The default is fixed per project when porch
+starts it: `porch init` records `opt_in_reviews: true` in `status.yaml`, and a project without
+that field keeps its review per plan phase until it ends. `porch status` prints which
+(`REVIEW PER STEP: …`).
+
+### `porch.maxIterations` — review rounds
+
+A phase's `max_iterations` is its round limit: when a round ends with changes still requested and
+the builder has answered them, porch starts another round below the limit and, at it, requests
+the phase's gate (or moves on, for a phase without one) and says which verdicts were given. SPIR
+and ASPIR ship one round for `specify` and `plan` and three for the PR. To change a limit without
+forking `protocol.json`:
+
+```json
+{ "porch": { "maxIterations": { "spir": { "specify": 3, "plan": 2 } } } }
+```
+
+Protocol keys accept aliases; phase keys must be phases of that protocol that run reviews; each
+value is a whole number, 1 or more. Errors are raised when config is loaded, as for
+`porch.consultation`.
+
 #### Worked example: keeping PIR cheap while widening the default
 
 PIR is deliberately a 2-lane (CMAP-2) protocol. A workspace-wide 3-lane default silently inflates

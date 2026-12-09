@@ -24,6 +24,12 @@ export interface VerifyConfig {
   type: string;             // Review type (e.g., "spec", "plan", "impl", "pr")
   models: string[];         // ["gemini", "codex", "claude"]
   parallel?: boolean;       // Run consultations in parallel (default: true)
+  /**
+   * Off unless configured (#2152). The review runs only when `.codev/config.json` names its type in
+   * `porch.consultation.byProtocol.<protocol>.modelsByType` or `porch.consultation.modelsByType`,
+   * and only for a project porch started under this mark (`ProjectState.opt_in_reviews`).
+   */
+  opt_in?: boolean;
 }
 
 /**
@@ -43,7 +49,7 @@ export interface ProtocolPhase {
   type?: 'once' | 'per_plan_phase' | 'build_verify';
   build?: BuildConfig;           // Build config (for build_verify phases)
   verify?: VerifyConfig;         // Verify config (for build_verify phases)
-  max_iterations?: number;       // Safety ceiling for build-verify iterations (default: 8). Re-iter on REQUEST_CHANGES is uncapped in normal flow; this only fires when REQUEST_CHANGES persists for many rounds.
+  max_iterations?: number;       // Review rounds before porch requests the gate or moves on with changes still requested (default: 8). Config `porch.maxIterations` overrides it.
   on_complete?: OnCompleteConfig; // Actions after successful verify
   gate?: string;                 // Gate name that blocks after this phase
   checks?: string[];             // Check names to run (keys into protocol.checks)
@@ -265,6 +271,14 @@ export interface ProjectState {
     at: string;
     acknowledged_at?: string;
   }>;
+  /**
+   * Set by `porch init` when the protocol the project starts with marks a review `opt_in` (#2152):
+   * those reviews then run only when config names their type. Absent means the project started
+   * before the mark, and its reviews keep the protocol's lanes for the project's whole life, even
+   * after its branch picks up a protocol carrying the mark — so a review can never switch off
+   * halfway through a plan step.
+   */
+  opt_in_reviews?: boolean;
   started_at: string;
   updated_at: string;
 }

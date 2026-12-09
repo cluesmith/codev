@@ -47,6 +47,6 @@ git add codev/specs/{{artifact_name}}.md
 1. `[Spec {{project_id}}] Initial specification draft`
 2. `[Spec {{project_id}}] Specification with multi-agent review`
 
-ASPIR has no human spec gate: once the consultation approves, porch moves straight to Plan.
+ASPIR has no human spec gate: once the consultation approves, or its one round ends with your answers written, porch moves straight to Plan.
 
-After `porch done`, `porch next` hands you the consultation commands for this phase — three reviewers by default, or your project's `.codev/config.json` `porch.consultation` lanes. Run exactly those, each as a background task, then `porch next` again. Do not run any other `consult`. This is the Specify phase: no implementation detail (that is the plan), no code, no time estimates.
+After `porch done`, `porch next` hands you the consultation commands for this phase — three reviewers by default, or your project's `.codev/config.json` `porch.consultation` lanes. Run exactly those, each as a background task, then `porch next` again. Do not run any other `consult`. There is one review round by default: if a reviewer asks for changes, answer every point in the rebuttal file porch names, revising the spec where you agree, and porch moves on to Plan. This is the Specify phase: no implementation detail (that is the plan), no code, no time estimates.

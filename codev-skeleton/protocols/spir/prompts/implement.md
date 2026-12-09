@@ -17,7 +17,7 @@ Implement the current plan phase — code and tests — so it matches the spec a
 
 Your scope is exactly `{{plan_phase_id}}` ({{plan_phase_title}}), whose details are included below under "Current Plan Phase Details". Other phases are handled in later porch iterations — do not implement them, and do not read the full plan and build everything you see. Read `codev/specs/{{project_id}}-*.md` for requirements, but implement only what this phase requires.
 
-When the phase is done, **commit it yourself** — porch commits only `status.yaml`, never your code — and run `porch done {{project_id}}`. Porch runs the phase checks, then `porch next` hands you the consultation commands to run in the background. REQUEST_CHANGES brings the feedback back to you for another iteration; approval moves porch to the next plan phase.
+When the phase is done, **commit it yourself** — porch commits only `status.yaml`, never your code — and run `porch done {{project_id}}`. Porch runs the phase checks, then `porch next` moves on to the next plan phase: by default there is no review per plan phase, and the whole change is reviewed at the PR. If this project turned that review on (`porch status` shows `REVIEW PER STEP: on`), `porch next` hands you the consultation commands to run in the background instead; REQUEST_CHANGES brings the feedback back to you for another iteration, and approval moves porch to the next plan phase.
 
 ## What must be true when you finish
 

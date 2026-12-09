@@ -26,10 +26,19 @@ The rules it shares with SPIR:
   why), `codev/plans/<id>-<name>.md` (how, in what order), `codev/reviews/<id>-<name>.md` (what
   was learned). Sequential numbering, no leading zeros. Specs and plans stay separate.
 - **The plan's `phases` JSON block** is a contract porch parses, not an illustration.
-- **Build-verify per phase** — build, commit, run `porch done`, then run the `consult` commands
-  `porch next` hands you (three reviewers by default; `.codev/config.json` `porch.consultation`
-  can narrow them). Porch never commits your work — you do. Tests belong to the phase that
-  creates the behaviour; mock external dependencies only.
+- **Consultation** — after `porch done`, run the `consult` commands `porch next` hands you
+  (three reviewers by default; `.codev/config.json` `porch.consultation` can narrow them). One
+  review round for the spec and one for the plan, no review per plan phase, up to three rounds
+  at the PR. At a round limit with changes still requested, answer every point in the rebuttal
+  porch names and porch moves on to the next phase; at the PR it requests the `pr` gate with the
+  verdicts as given. Then the architect runs its own integration review of the whole PR before
+  the decision reaches the human. `porch.consultation.byProtocol.aspir.modelsByType.impl` set to
+  lanes turns a review per plan phase back on, `porch.maxIterations` (e.g.
+  `{ "aspir": { "specify": 2 } }`) allows more rounds, and a project porch started before this
+  default keeps its review per plan phase until it ends (`porch status` shows which).
+- **Build per phase** — build, commit, run `porch done`; the phase checks must pass before porch
+  moves on. Porch never commits your work — you do. Tests belong to the phase that creates the
+  behaviour; mock external dependencies only.
 - **No time estimates** in the plan.
 - **Review** — compare the implementation against the spec, record lessons, and route new facts
   by tier: behaviour-changing and cross-cutting to `arch-critical.md` / `lessons-critical.md`

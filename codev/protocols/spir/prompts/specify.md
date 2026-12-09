@@ -49,4 +49,4 @@ git add codev/specs/{{artifact_name}}.md
 3. `[Spec {{project_id}}] Specification with user feedback`
 4. `[Spec {{project_id}}] Final approved specification`
 
-After `porch done`, `porch next` hands you the consultation commands for this phase — three reviewers by default, or your project's `.codev/config.json` `porch.consultation` lanes. Run exactly those, each as a background task, then `porch next` again. Do not run any other `consult`. This is the Specify phase: no implementation detail (that is the plan), no code, no time estimates.
+After `porch done`, `porch next` hands you the consultation commands for this phase — three reviewers by default, or your project's `.codev/config.json` `porch.consultation` lanes. Run exactly those, each as a background task, then `porch next` again. Do not run any other `consult`. There is one review round by default: if a reviewer asks for changes, answer every point in the rebuttal file porch names, revising the spec where you agree, and porch requests `spec-approval` with the verdicts for the human to decide. This is the Specify phase: no implementation detail (that is the plan), no code, no time estimates.
