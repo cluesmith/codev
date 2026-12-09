@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import type { ConversationEntry, ConversationResultPart } from '@cluesmith/codev-types';
 import { ConversationList } from '../../src/conversation/ConversationList';
+import { Foldable } from '../../src/conversation/Foldable';
+import { TerminalNote } from '../../src/conversation/OpenTerminal';
 import { initialFold, setPosition, toggle, type FoldPosition } from '../../src/conversation/model/fold';
 import { buildConversation } from '../../src/conversation/model/items';
 import { formatBytes } from '../../src/conversation/time';
@@ -381,6 +383,21 @@ describe('what only the terminal has says so, with Open terminal (R4.4, R11.2)',
     const [row] = rows(container);
     expect(notes(row)).toEqual(['An image: shown only in the terminal.']);
     expect(within(row).getByRole('button', { name: 'Open terminal' })).toBeTruthy();
+  });
+});
+
+describe('drawn outside the list, a part fails loudly', () => {
+  // React reports a render error through console.error as well as throwing it.
+  beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => {}));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('Open terminal without the host\'s switch', () => {
+    expect(() => render(<TerminalNote text="Cut here" />)).toThrow('Open terminal drawn outside a ConversationList');
+  });
+
+  it('a foldable item without the fold state', () => {
+    const item = buildConversation([prompt('Hello')]).items[0];
+    expect(() => render(<Foldable item={item} summary="Hello">{() => null}</Foldable>)).toThrow('Foldable used outside a FoldContext');
   });
 });
 
