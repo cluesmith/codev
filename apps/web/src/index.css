@@ -36,6 +36,20 @@
   --codev-wv-status-waiting: var(--status-waiting);
   --codev-wv-status-error: var(--status-error);
   --codev-wv-status-implementing: var(--status-implementing);
+
+  /* Spec 2136: the conversation view's three looks (R5.12) and the text colours it adds, each
+     meeting 4.5:1 with --text-primary and --text-secondary on every look. The agent's text sits on
+     the page itself. */
+  --conversation-prompt-bg: #1f3047;
+  --conversation-prompt-edge: #3b82f6;
+  --conversation-agent-bg: var(--bg-primary);
+  --conversation-message-bg: #2d2340;
+  --conversation-message-edge: #a78bfa;
+  --conversation-error-bg: #3a1f1f;
+  --conversation-error-text: #f87171;
+  --conversation-link: #60a5fa;
+  --conversation-diff-added: #86efac;
+  --conversation-diff-removed: #fca5a5;
 }
 
 * {

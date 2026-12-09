@@ -1,6 +1,7 @@
 /**
  * Spec 2136: invented conversation entries, as Tower passes them (the allowlisted shapes of
- * `@cluesmith/codev-types`), for the page's model tests. Nothing here is copied from a real record.
+ * `@cluesmith/codev-types`), for the page's unit tests and its browser scenarios
+ * (`playwright/conversation/*.scenarios.ts`). Nothing here is copied from a real record.
  */
 
 import type {

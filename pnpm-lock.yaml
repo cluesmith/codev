@@ -138,9 +138,15 @@ importers:
       '@xterm/xterm':
         specifier: ^5.5.0
         version: 5.5.0
+      dompurify:
+        specifier: ^3.4.8
+        version: 3.4.8
       lucide-react:
         specifier: 1.86.0
         version: 1.86.0(@types/react@19.2.14)(react@19.2.5)
+      markdown-it:
+        specifier: ^14.2.0
+        version: 14.2.0
       react:
         specifier: ^19.0.0
         version: 19.2.5
@@ -166,6 +172,9 @@ importers:
       '@testing-library/react':
         specifier: ^16.0.0
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      '@types/markdown-it':
+        specifier: ^14.1.2
+        version: 14.1.2
       '@types/react':
         specifier: ^19.0.0
         version: 19.2.14

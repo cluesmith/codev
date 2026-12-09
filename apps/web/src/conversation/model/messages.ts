@@ -99,6 +99,10 @@ function frameOf(header: RegExpExecArray, body: readonly string[], footerLine: s
 /**
  * A pasted block that is one frame: Tower pastes a frame whole, so its first line is the header and
  * its last the footer, whatever the body between them holds. Null for any other block.
+ *
+ * A paste holding two frames end to end would read as one, the second frame inside the first's body.
+ * No path makes one: Tower pastes one frame per delivery, and Claude Code records each paste as its
+ * own block.
  */
 function wholeFrame(block: string): AfxMessage | null {
   const lines = block.trim().split('\n');

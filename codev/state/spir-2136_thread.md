@@ -566,3 +566,37 @@ name 76151dba9, as phase 3's named c2d47f9ab.
 - Carried to phase 8: a fallback-only card that ends `not-recorded` (also after a swap, or in an unseen turn
   whose later work was all tools): the page drops it (already noted for phase 8).
 - Porch advanced to page_drawing (cc8afef58) with a context-refresh boundary.
+
+## 2026-12-09 ~11:00 UTC — Phase 6 (page_drawing) built
+
+- Re-entered after porch's refresh at the page_drawing boundary. Built the drawing in `apps/web/src/conversation/`:
+  `markdown.ts` (markdown-it, raw HTML as text, links only for http/https/mailto in a new tab without opener,
+  images drawn as links and never loaded, linkify off, then DOMPurify with markdown's own tags and a last pass
+  over classes and link schemes; NOT artifact-canvas's `renderMarkdown`, which turns HTML on), `render/diff.ts`
+  (line diff; both texts whole above 1,000,000 comparisons), `Foldable.tsx` (the fold button and the 20-line
+  size rule), `items/*` (a component per kind), `tools/*` (Edit/MultiEdit, Write, Bash, Read, Grep/Glob,
+  TodoWrite, WebFetch/WebSearch, AskUserQuestion, ExitPlanMode, sub-agent, generic), `ConversationList.tsx`
+  (one column in a `log` region, the fold control and Hide messages), `usePrefs.ts`, `conversation.css`.
+  Colours are `--conversation-*` variables added to index.css (dark theme only, Amendment A).
+- Scenario harness: `playwright/conversation/driver.ts` (the interface), `fixture-driver.ts`, `checks.ts`,
+  `items.scenarios.ts` (SC1.6, SC1.7, SC1.23, SC1.24), run by `conversation-items.spec.ts` against the stub Tower
+  (`playwright/fixture/stub-tower.ts`), a vite pre-middleware loaded only in serve mode with
+  `CODEV_WEB_FIXTURES=1` (set by playwright.config.ts). The fixture page reads the stub's stream with a plain
+  EventSource until phase 7's stream manager replaces it.
+- My own choices (for the PR): a single line break inside a paragraph is kept as a break (`breaks`, which
+  CommonMark leaves to the renderer): the terminal shows each line, messages are written in lines, and the
+  live card's plain text gives way to it without lines joining. A closed reply's line is its first line as
+  it reads ("Summary", not "## Summary"). Messages' bodies are drawn as markdown; an opened message's line
+  carries the sender, so the body names only recipient and time. Task notifications open to their fields
+  by name. Slash commands and "Compacted" have the quiet look. Sub-agent results are markdown under the size
+  rule. Grep's closed line shows its `path` when given: the reporter's rule puts path before pattern (R5.5).
+- Judged (carried from phase 5): a time line after a "Messages hidden (N)" row stays `[hidden, time, item]`:
+  it dates the item right below it. A whitespace-only prompt draws nothing. One message's text after a tool
+  call stays drawn with its first text (the counter's rule).
+- Tests: 3 new jsdom files, 84 tests (markdown 33 incl. the second guard on hostile HTML, diff 10 incl. a 200-round
+  random round-trip, tools/items 41); apps/web conversation 189 pass; whole apps/web 78 files, 1224 pass (with
+  the local Node 26 localStorage flag); Playwright 24 pass (6 new). Mutation checks: `html: true`, removing the
+  link-scheme pass, counting a closing line break, and `more < 0` each fail exactly their tests.
+- Screenshots looked at (desktop and phone; not committed): fixed a repeated heading in opened messages, raw XML
+  in notifications, `## ` on closed replies, lost line breaks, and the error mark drifting to the row's edge.
+- Main bundle: the view's code is not in it (grep of dist); phase 7 loads it lazily.
