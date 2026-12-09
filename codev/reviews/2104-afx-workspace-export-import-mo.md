@@ -74,8 +74,8 @@ Sign-in and first-run screens
   not checked)
 - [ ] S2, **partly**: re-checked every 30 s, and on the first sign-in held starts run and
   architects and the Machine Manager on the sign-in screen are restarted; a builder is left
-  showing "waiting for you to sign in" (Phase 11, deviation 1, accepted by the architect). A
-  follow-up restarts those builders (Follow-up Items)
+  showing "waiting for you to sign in" (Phase 11, deviation 1, accepted by the architect).
+  Issue #2153 (sign-in gate: restart builders left on the sign-in screen) is the follow-up
 - [x] S3 `afx spawn` refuses on a signed-out builder harness (Phase 11)
 - [x] F1 Claude Code's folder-trust, onboarding, bypass-permissions and sign-in screens are named
   on every surface. Tested on live recordings; Playwright at 360 px (Phase 10)
@@ -267,7 +267,7 @@ Three things, each verified against the files:
 - **The spec named the wrong schema versions** → **Addressed**: the migration is v26, and
   `global.db` before it is at v25 (the spec said 24 and 23).
 - **S2 was ticked as done** → **Addressed**: it is met in part (deviation 1), and the review says so
-  with its follow-up.
+  with its follow-up, issue #2153 (sign-in gate: restart builders left on the sign-in screen).
 
 ## Lessons Learned
 
@@ -384,8 +384,8 @@ Three things, each verified against the files:
   unrecognized (the safe direction) rather than named.
 - The sign-in gate does not gate #1264's clean-exit fresh restart or the Machine Manager's own
   crash relaunch.
-- **S2 for builders**: after the first sign-in, restart builders left on Claude Code's sign-in
-  screen. Tower does not relaunch a builder (its launch script does), so `restartSignInScreens`
+- **S2 for builders** (issue #2153): after the first sign-in, restart builders left on Claude
+  Code's sign-in screen. Tower does not relaunch a builder (its launch script does), so `restartSignInScreens`
   skips them and they keep showing "waiting for you to sign in".
 - For a workspace whose encoded conversation folder name exceeds 200 characters
   (`encodeClaudeProjectDir` truncates and adds a hash), subfolder transcripts are not matched by
