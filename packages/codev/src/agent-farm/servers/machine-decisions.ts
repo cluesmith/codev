@@ -8,7 +8,7 @@
  * spawns a process or makes a network call.
  */
 
-import type { MachineDecisionsOpen, MachineDecisionsReport, MachineWorkspace } from '@cluesmith/codev-types';
+import { DECISIONS_API, type MachineDecisionsOpen, type MachineDecisionsReport, type MachineWorkspace } from '@cluesmith/codev-types';
 import { DecisionsParseCache, type DecisionsFileRead } from './decisions/parse-cache.js';
 import { getInstances } from './tower-instances.js';
 
@@ -36,6 +36,7 @@ export async function readMachineDecisions(sources: MachineDecisionsSources): Pr
   assertOneReadEach(reads, running.length);
   return {
     generatedAt: sources.now().toISOString(),
+    decisionsApi: DECISIONS_API,
     workspaces: running.map((w, i) => ({ path: w.workspacePath, name: w.workspaceName, ...reads[i] })),
   };
 }
