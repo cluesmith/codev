@@ -61,3 +61,16 @@
   `code`, so a closed one would only make a host cast. The pack check's consumer assigns an unknown
   code. A type test in workspace-views fails `check-types` if either opening is lost; checked by
   closing it again (1 error). Dashboard and webview bundles are still byte-identical.
+- Architect agreed in words that `DecisionRulingResult.code` stays open too.
+- A host tried the branch in a server-rendering React framework: mounted in the browser it works, but
+  rendering a card on the server threw a bare `ReferenceError: DOMParser is not defined` from
+  `decisionsHtml()`. Worse than the error: DOMPurify returns its input unsanitized where it has no
+  DOM, so a fix that only skipped DOMParser would have rendered raw markdown HTML. `decisionsHtml` now
+  throws one error first thing when `DOMParser` is missing: the views render only in a browser and
+  must be mounted on the client. There is no fallback. A test renders a card with `renderToString` and no
+  DOMParser; with the guard removed it gets the bare TypeError instead, so it fails. The README has
+  a "Browser only" section with the mount-after-hydration pattern. The pack check imports both
+  entries in plain Node with no DOM, then checks that a server render gives that error.
+- Bundles: the guard does change the dashboard and webview JS. A build with only the guard removed
+  is byte-identical to merged main's, so the guard is the whole difference. Re-ran the Playwright
+  decisions suite on a scratch Tower against the guarded bundle.

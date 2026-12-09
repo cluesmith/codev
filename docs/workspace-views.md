@@ -36,6 +36,21 @@ None of this is needed for the views. They work when installed with scripts off
 React DOM are optional peer dependencies of the package: a CLI install installs no React and warns
 about none; a page that uses the views brings its own.
 
+## Browser only
+
+The views render only in a browser: the DOM is what parses and sanitizes each item's markdown.
+Importing them needs no DOM, so a server build can import them; rendering one on a server throws
+an error that says the views must be mounted on the client, rather than showing the markdown
+unsanitized or an empty card. In a server-rendering framework, render them from a client component
+that is not rendered on the server: use the framework's way of loading a component without server
+rendering, or mount the views only after the component reaches the browser:
+
+```tsx
+const [inBrowser, setInBrowser] = useState(false);
+useEffect(() => setInBrowser(true), []);
+return inBrowser ? <DecisionsView host={host} isActive /> : null;
+```
+
 ## The host
 
 The views fetch nothing, store nothing and read no location: everything they read or do goes

@@ -3,9 +3,10 @@
 /**
  * Pack check for the workspace-views folder (#2155): install the packed @cluesmith/codev into an
  * empty project that has only React, with install scripts off, and use the views as another page
- * would. It type-checks a ten-line consumer against the folder's declarations, then imports both
- * entries, loads both stylesheets and renders one Decisions card in jsdom, with fetch, the other
- * network APIs and storage replaced by tripwires.
+ * would. It type-checks a ten-line consumer against the folder's declarations; imports both entries
+ * in plain Node with no DOM, as a server build does, where rendering a card must say it needs a
+ * browser; then loads both stylesheets and renders one Decisions card in jsdom, with fetch, the
+ * other network APIs and storage replaced by tripwires.
  *
  * Usage (from packages/codev, after `pnpm pack` here and in core, sdk and types):
  *   node scripts/verify-workspace-views.mjs cluesmith-codev-*.tgz ../core/*.tgz ../sdk/*.tgz ../types/*.tgz
@@ -57,6 +58,51 @@ const TSCONFIG = {
   files: ['consumer.ts'],
 };
 
+/** One Decisions card and a host that answers without a Tower; needs `React` and `views` in scope. */
+const CARD_FIXTURE = `const item = {
+  id: 'ship-it', stamp: null, question: 'Ship the views?',
+  bodyMarkdown: '- **Context:** another page shows the **Decisions** views.', options: [
+    { word: 'ship', description: 'publish them', recommended: true },
+    { word: 'hold', description: 'wait', recommended: false },
+  ],
+  currentRuling: '', qa: [], fingerprint: 'f'.repeat(64), problems: [], writable: true,
+};
+const doc = { path: 'codev/state/pending-decisions.md', version: 'v1', items: [item], ruledMarkdown: '', problems: [] };
+const host = {
+  read: async () => ({ kind: 'document', document: doc }),
+  rule: async () => ({ kind: 'error', message: 'read-only' }),
+  image: async () => ({ kind: 'not-loaded', message: 'no images' }),
+};
+function Card() {
+  const { ruling, handlers } = views.useRulingState(doc, null, host, () => {});
+  return React.createElement(views.DecisionCard, { item, ruling, handlers });
+}
+`;
+
+/**
+ * Plain Node, no DOM (a server build): both entries import, and rendering a card says it needs a
+ * browser instead of failing on a missing DOM API or rendering unsanitized markdown.
+ */
+const SERVER_MJS = `if (typeof DOMParser !== 'undefined' || typeof document !== 'undefined') throw new Error('this step must run with no DOM');
+const React = await import('react');
+const { renderToString } = await import('react-dom/server');
+await import('${VIEWS}/host.js');
+const views = await import('${VIEWS}/index.js');
+${CARD_FIXTURE}
+let refusal = '';
+const quiet = console.error;
+console.error = () => {};
+try {
+  renderToString(React.createElement(views.DecisionsHostProvider, { host }, React.createElement(Card)));
+} catch (err) {
+  refusal = String(err?.message ?? err);
+} finally {
+  console.error = quiet;
+}
+if (!/render only in a browser/.test(refusal)) throw new Error('a server render of a card did not say the views need a browser: ' + JSON.stringify(refusal));
+console.log('imported both entries with no DOM; a server render says: ' + JSON.stringify(refusal.slice(0, 60)) + '...');
+`;
+
 const RENDER_MJS = `import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
@@ -92,25 +138,7 @@ const hostModule = await import('${VIEWS}/host.js');
 if (hostModule.DECISIONS_API !== ${DECISIONS_API}) throw new Error('host.js exports DECISIONS_API ' + hostModule.DECISIONS_API + ', not ${DECISIONS_API}');
 const views = await import('${VIEWS}/index.js');
 
-const item = {
-  id: 'ship-it', stamp: null, question: 'Ship the views?',
-  bodyMarkdown: '- **Context:** another page shows the **Decisions** views.', options: [
-    { word: 'ship', description: 'publish them', recommended: true },
-    { word: 'hold', description: 'wait', recommended: false },
-  ],
-  currentRuling: '', qa: [], fingerprint: 'f'.repeat(64), problems: [], writable: true,
-};
-const doc = { path: 'codev/state/pending-decisions.md', version: 'v1', items: [item], ruledMarkdown: '', problems: [] };
-const host = {
-  read: async () => ({ kind: 'document', document: doc }),
-  rule: async () => ({ kind: 'error', message: 'read-only' }),
-  image: async () => ({ kind: 'not-loaded', message: 'no images' }),
-};
-function Card() {
-  const { ruling, handlers } = views.useRulingState(doc, null, host, () => {});
-  return React.createElement(views.DecisionCard, { item, ruling, handlers });
-}
-const root = createRoot(dom.window.document.getElementById('root'));
+${CARD_FIXTURE}const root = createRoot(dom.window.document.getElementById('root'));
 await React.act(async () => {
   root.render(React.createElement(views.DecisionsHostProvider, { host }, React.createElement(Card)));
 });
@@ -163,6 +191,10 @@ try {
   writeFileSync(join(project, 'tsconfig.json'), `${JSON.stringify(TSCONFIG, null, 2)}\n`);
   console.log('Type-checking a consumer against the folder\'s declarations...');
   runNode([join(project, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', 'tsconfig.json']);
+
+  writeFileSync(join(project, 'server.mjs'), SERVER_MJS);
+  console.log('Importing the views in plain Node, with no DOM...');
+  runNode(['server.mjs']);
 
   writeFileSync(join(project, 'render.mjs'), RENDER_MJS);
   console.log('Rendering one card in jsdom...');
