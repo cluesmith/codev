@@ -937,3 +937,11 @@ headings of this day were estimated the same way and may run ahead too.)
   when it is given one `--localstorage-file`. `AgentPane.test.tsx` failed once from that. Run with
   `NODE_OPTIONS=--no-experimental-webstorage` instead: jsdom's storage, as on CI's Node 22. The whole suite passes
   that way.
+- The architect's screenshots, taken after the review round closed, showed a phone-only bug in this phase's B(4)
+  styling. A one-line reply's 44 px close control reached 7 px into the row below, so a tap on that row's top edge
+  would have closed the reply.
+  - Fixed: on touch screens, a row holding that control is at least 44 px tall.
+  - The B(4) scenario now checks that the control stays inside its row, and it fails without the fix.
+  - Chromium 76 passed; Firefox and WebKit 52 passed on the live spec.
+- Screenshots: `/private/tmp/claude-501/s/707557841418/scratchpad/look-phase8-{1280x800,390x844}.png`. They show
+  no ask card: step 1 draws none (asks are step 2).

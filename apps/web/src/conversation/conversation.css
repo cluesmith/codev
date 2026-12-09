@@ -714,6 +714,11 @@
     width: 26px;
     height: 44px;
   }
+
+  /* A one-line reply's row is as tall as its control, which so never reaches into the row below. */
+  .cv-item:has(.cv-toggle-icon) {
+    min-height: 44px;
+  }
 }
 
 /* --- Motion (R14.3) --- */

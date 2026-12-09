@@ -303,12 +303,15 @@ const closedLines: Scenario = {
         if (colour !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(colour)) backgrounds.push(colour);
       }
       const box = element.getBoundingClientRect();
-      return { colour: getComputedStyle(glyph).color, backgrounds, width: box.width, height: box.height };
+      const row = element.closest('article')!.getBoundingClientRect();
+      return { colour: getComputedStyle(glyph).color, backgrounds, width: box.width, height: box.height, overRow: box.bottom - row.bottom };
     });
     const pageBackground = parseColor(await page.evaluate(() => getComputedStyle(document.body).backgroundColor));
     expect(contrastRatio(parseColor(measured.colour), measured.backgrounds.map(parseColor), pageBackground)).toBeGreaterThanOrEqual(4.5);
     expect(measured.width).toBeGreaterThanOrEqual(24);
     expect(measured.height).toBeGreaterThanOrEqual(driver.viewport.touch ? 44 : 24);
+    // Inside its own row, a one-line reply's: a tap on the row below never closes this reply.
+    expect(measured.overRow).toBeLessThanOrEqual(0.5);
     await icon.click();
     await expect(icon).toHaveCount(0);
     await expect(toggleOf(rowsOf(page, 'text').first())).toHaveAttribute('aria-expanded', 'false');
