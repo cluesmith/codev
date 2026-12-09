@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   ConversationItemCounter,
+  conversationPairPart,
   countConversationItems,
   type ConversationAssistantEntry,
   type ConversationBlock,
@@ -174,6 +175,61 @@ describe('ConversationItemCounter: queued lines', () => {
         for (let end = start + 1; end <= history.length; end++) {
           const run = history.slice(start, end);
           const { forward, backward } = both(run);
+          expect({ round, start, end, backward }).toEqual({ round, start, end, backward: forward });
+        }
+      }
+    }
+  });
+});
+
+const slashCommand = (): ConversationEntry => user(text('<command-name>/example</command-name>\n<command-message>example</command-message>\n<command-args></command-args>'));
+const slashOutputSystem = (): ConversationEntry => ({ ...base(), type: 'system', subtype: 'local_command', content: '<local-command-stdout>Example output.</local-command-stdout>' });
+const slashOutputUser = (): ConversationEntry => user(text('<local-command-stdout>Example output.</local-command-stdout>'));
+const slashCommandSystem = (): ConversationEntry => ({ ...base(), type: 'system', subtype: 'local_command', content: '<command-name>/example</command-name>' });
+const boundary = (): ConversationEntry => ({ ...base(), type: 'system', subtype: 'compact_boundary' });
+const summary = (): ConversationEntry => ({ ...base(), type: 'user', isCompactSummary: true, message: { role: 'user', content: [text('A summary of what came before.')] } });
+
+describe('ConversationItemCounter: items written as two entries', () => {
+  it.each<[string, ConversationEntry[], number]>([
+    ['a slash command and its output (a system entry)', [slashCommand(), slashOutputSystem()], 1],
+    ['a slash command and its output (a user entry)', [slashCommand(), slashOutputUser()], 1],
+    ['a slash command recorded as a system entry, and its output', [slashCommandSystem(), slashOutputSystem()], 1],
+    ['a slash command with no output', [slashCommand()], 1],
+    ['an output whose command is before the run', [slashOutputSystem()], 1],
+    ['two commands, the second with its output', [slashCommand(), slashCommand(), slashOutputSystem()], 2],
+    ['a compaction: boundary and summary', [boundary(), summary()], 1],
+    ['a summary whose boundary is before the run', [summary()], 1],
+    ['a boundary whose summary is after the run', [boundary()], 1],
+    ['a command, a reply, then the output', [slashCommand(), assistant('m1', text('Running it.')), slashOutputSystem()], 2],
+  ])('%s', (_label, entries, expected) => {
+    expect(both(entries)).toEqual({ forward: expected, backward: expected });
+  });
+
+  it('does not take a message that merely mentions the tags for a slash command', () => {
+    const quoting = user(text('Please explain what <command-name> means in the record.'));
+    expect(conversationPairPart(quoting)).toBeNull();
+    expect(both([quoting, slashOutputSystem()])).toEqual({ forward: 2, backward: 2 });
+  });
+
+  it('counts "Thought for N s" once per message, from a thinking block or the recorded duration', () => {
+    const withDuration = (blocks: ConversationBlock[]): ConversationEntry => ({ ...assistant('m1', ...blocks), thinkingDurationMs: 1500 });
+    expect(both([withDuration([thinking]), assistant('m1', text('Answer.'))])).toEqual({ forward: 2, backward: 2 });
+    expect(both([withDuration([text('Answer.')])])).toEqual({ forward: 2, backward: 2 });
+    expect(both([withDuration([thinking]), withDuration([thinking])])).toEqual({ forward: 1, backward: 1 });
+  });
+
+  it('agrees forward and backward over every contiguous run of generated pair histories', () => {
+    let seed = 42;
+    const random = (n: number): number => {
+      seed = (seed * 1103515245 + 12345) % 2 ** 31;
+      return seed % n;
+    };
+    const makers = [slashCommand, slashOutputSystem, slashOutputUser, slashCommandSystem, boundary, summary, () => assistant(`m${random(3)}`, text('reply'))];
+    for (let round = 0; round < 200; round++) {
+      const history = Array.from({ length: 16 }, () => makers[random(makers.length)]());
+      for (let start = 0; start < history.length; start++) {
+        for (let end = start + 1; end <= history.length; end++) {
+          const { forward, backward } = both(history.slice(start, end));
           expect({ round, start, end, backward }).toEqual({ round, start, end, backward: forward });
         }
       }

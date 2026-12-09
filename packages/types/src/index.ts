@@ -68,6 +68,7 @@ export {
   TOOL_INPUT_CUT_BYTES,
   TOOL_RESULT_CUT_BYTES,
   ConversationItemCounter,
+  conversationPairPart,
   type ConversationCountDirection,
   countConversationItems,
   type ConversationViewSettingValue,

@@ -179,6 +179,35 @@ export type ConversationEntry =
   | ConversationSystemEntry
   | ConversationQueueEntry;
 
+/** The text of an entry's text blocks, or a system entry's `content`. */
+function entryText(entry: ConversationUserEntry | ConversationSystemEntry): string {
+  if (entry.type === 'system') return entry.content ?? '';
+  let text = '';
+  for (const block of entry.message.content) if (block.type === 'text') text += block.text;
+  return text;
+}
+
+/**
+ * Which half of a two-entry item an entry is: a slash command typed in the terminal (`head`) and its
+ * output (`tail`), told by the tags Claude Code opens them with, whether recorded as a user entry or
+ * a `local_command` system entry; or a compaction's boundary (`head`) and summary (`tail`). Null for
+ * every other entry. The page's item model and `ConversationItemCounter` both pair by this.
+ */
+export function conversationPairPart(entry: ConversationEntry): { pair: 'slash' | 'compact'; part: 'head' | 'tail' } | null {
+  if (entry.type === 'system') {
+    if (entry.subtype === 'compact_boundary') return { pair: 'compact', part: 'head' };
+    if (entry.subtype !== 'local_command') return null;
+    const text = entryText(entry).trimStart();
+    return { pair: 'slash', part: /^<command-(name|message)>/.test(text) ? 'head' : 'tail' };
+  }
+  if (entry.type !== 'user') return null;
+  if (entry.isCompactSummary === true) return { pair: 'compact', part: 'tail' };
+  const text = entryText(entry).trimStart();
+  if (/^<command-(name|message)>/.test(text)) return { pair: 'slash', part: 'head' };
+  if (/^<local-command-std(out|err)>/.test(text)) return { pair: 'slash', part: 'tail' };
+  return null;
+}
+
 /** The order a counter is fed entries in: the record's own (the page), or newest first (Tower). */
 export type ConversationCountDirection = 'forward' | 'backward';
 
@@ -189,12 +218,16 @@ export type ConversationCountDirection = 'forward' | 'backward';
  * record in either direction, it reaches the same count.
  *
  * - A user entry holding only tool results draws none (each result joins its call); any other
- *   user entry draws one (a prompt, a message, a slash command, a compaction summary, an interrupt).
+ *   user entry draws one (a prompt, a message, an interrupt), except the two halves below.
  * - An assistant entry draws one item per tool call and per unknown, image or withheld block. Its
- *   text blocks, and its thinking blocks, join every other block of the same kind in the same
- *   message (`message.id`, which spans entries): one text item and one "Thought for N s" per
- *   message. An entry without a `message.id` joins nothing.
- * - `local_command` and `compact_boundary` draw one; `turn_duration` draws none.
+ *   text blocks join every other text block of the same message (`message.id`, which spans
+ *   entries) into one item, and its thinking blocks and `thinkingDurationMs` make one
+ *   "Thought for N s" per message. An entry without a `message.id` joins nothing.
+ * - Two items are written as two entries each, and drawn as one (`conversationPairPart`): a slash
+ *   command and its output (R5.1), and a compaction's boundary and its summary ("Compacted").
+ *   Each half draws one when its other half is not in the run, and the pair draws one together.
+ *   An output joins the latest command before it still without one (a summary, a boundary).
+ * - `turn_duration` draws none.
  * - A queued line is drawn while it is in the queue: an enqueue draws one, and a dequeue, a
  *   remove or a popAll takes away the lines it takes out of the queue within the run. Read
  *   forward that is a negative step; read backward, a line taken out later never counts.
@@ -208,6 +241,8 @@ export class ConversationItemCounter {
   private dequeuesAhead = 0;
   private readonly removesAhead = new Map<string, number>();
   private popAllAhead = false;
+  /** Halves of two-entry items still waiting for their other half: heads forward, tails backward. */
+  private readonly unpaired = new Map<string, number>();
 
   constructor(readonly direction: ConversationCountDirection = 'forward') {}
 
@@ -229,6 +264,8 @@ export class ConversationItemCounter {
   }
 
   private step(entry: ConversationEntry, commit: boolean): number {
+    const half = conversationPairPart(entry);
+    if (half !== null) return this.pairStep(half.pair, half.part, commit);
     switch (entry.type) {
       case 'user': {
         const content = entry.message.content;
@@ -239,6 +276,13 @@ export class ConversationItemCounter {
         const messageId = entry.message.id;
         const pending = new Set<string>();
         let added = 0;
+        if (entry.thinkingDurationMs !== undefined) {
+          if (messageId === undefined) added += 1;
+          else if (!this.joined.has(`${messageId}\0thinking`)) {
+            pending.add(`${messageId}\0thinking`);
+            added += 1;
+          }
+        }
         for (const block of entry.message.content) {
           const kind = block.type === 'text' ? 'text'
             : block.type === 'thinking' || block.type === 'redacted_thinking' ? 'thinking'
@@ -256,10 +300,26 @@ export class ConversationItemCounter {
         return added;
       }
       case 'system':
-        return entry.subtype === 'turn_duration' ? 0 : 1;
+        return 0;
       case 'queue-operation':
         return this.direction === 'forward' ? this.queueForward(entry, commit) : this.queueBackward(entry, commit);
     }
+  }
+
+  /**
+   * A half of a two-entry item. The half met first draws the item and waits for its other half;
+   * the other half joins it and draws nothing. Forward, the head comes first; backward, the tail.
+   */
+  private pairStep(pair: string, part: 'head' | 'tail', commit: boolean): number {
+    const first = this.direction === 'forward' ? 'head' : 'tail';
+    const waiting = this.unpaired.get(pair) ?? 0;
+    if (part === first) {
+      if (commit) this.unpaired.set(pair, waiting + 1);
+      return 1;
+    }
+    if (waiting === 0) return 1;
+    if (commit) this.unpaired.set(pair, waiting - 1);
+    return 0;
   }
 
   private queueForward(entry: ConversationQueueEntry, commit: boolean): number {

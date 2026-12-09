@@ -113,6 +113,8 @@ describe('isConversationViewOn', () => {
     const log = vi.fn();
     expect(isConversationViewOn(log, setting)).toBe(false);
     expect(log).toHaveBeenCalledWith('WARN', expect.stringContaining('could not be read'));
+    expect(isConversationViewOn(log, setting)).toBe(false);
+    expect(log).toHaveBeenCalledTimes(1);
   });
 });
 

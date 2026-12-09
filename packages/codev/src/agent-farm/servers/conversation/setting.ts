@@ -46,6 +46,8 @@ function isSettingValue(value: unknown): value is ConversationViewSettingValue {
  */
 export class ConversationViewSettingStore extends EventEmitter {
   private value: ConversationViewSettingValue | null = null;
+  /** Whether a failed read has been logged by `isConversationViewOn` (once per store). */
+  reportedUnreadable = false;
 
   constructor(private readonly db: () => Database.Database = getGlobalDb, private readonly now: () => number = Date.now) {
     super();
@@ -86,8 +88,6 @@ export class ConversationViewSettingStore extends EventEmitter {
 /** Tower's one setting. */
 export const conversationViewSetting = new ConversationViewSettingStore();
 
-let reportedUnreadable = false;
-
 /**
  * Whether Tower does view work. A setting that cannot be read is treated as off, so nothing is
  * read from a record on an unknown setting; the failure is logged once.
@@ -99,8 +99,8 @@ export function isConversationViewOn(
   try {
     return setting.get() === 'on';
   } catch (err) {
-    if (!reportedUnreadable) {
-      reportedUnreadable = true;
+    if (!setting.reportedUnreadable) {
+      setting.reportedUnreadable = true;
       log('WARN', `Conversation view setting could not be read; the view stays off: ${err instanceof Error ? err.message : String(err)}`);
     }
     return false;
