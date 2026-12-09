@@ -893,6 +893,25 @@ describe('Spec 2125: a read of another Tower (Sender.read)', () => {
       expect(read.incomplete?.message).toContain('did not fit its rules at agents.workspaces[0].running');
     });
 
+    it("this Tower taking the other's name between pages stops the read as incomplete, keeping the first page", async () => {
+      r.servePages(large);
+      const real = r.next;
+      r.next = () => {
+        const call = real();
+        // Once the first page is answered, this Tower's registration is renamed to the Tower being read.
+        r.registration = { ...r.registration!, towerName: 'devvm' };
+        return call;
+      };
+      const read = answered(await r.sender.read('devvm', 'agents'));
+      expect(r.calls).toHaveLength(1);
+      expect(read.pageTimes).toHaveLength(1);
+      expect(read.incomplete).toEqual({
+        reason: 'registration-changed',
+        message: "This Tower's name changed while devvm was read. Ask again: afx machine agents --tower devvm",
+      });
+      expect((read.result as Extract<PeerReadResult, { read: 'agents' }>).agents.workspaces.length).toBeGreaterThan(0);
+    });
+
     it(`stops after ${READ_MAX_PAGES} pages, the most one read follows, incomplete`, async () => {
       let index = 0;
       r.next = () => ({ called: true, answer: readAnswer(200, pageOf(projectAgents(agentsReport()), `cursor-${index++}`)) });
