@@ -36,7 +36,7 @@ plans, code and reviews, and a person decides at each gate. It is one npm packag
 - **Gates** are a human's decision. An architect relays the person's word, and the builder
   records it. No agent approves one on its own, you included.
 - **Tower** runs once per machine (port 4100 unless set otherwise). It runs every agent's
-  terminal (architects, builders, shells and you), holds the mailbox `afx send` writes to, and
+  terminal (architects, builders, shells and you), holds the inbox `afx send` writes to, and
   serves the pages: the landing page and each workspace's dashboard. The landing page shows you
   on its left; on its right, tabs: Overview (what needs the person, at a glance), Decisions (the
   open decisions of every running workspace), Workspaces (each workspace with its architects and
@@ -49,7 +49,7 @@ plans, code and reviews, and a person decides at each gate. It is one npm packag
   can message across them.
 - **Where state lives:**
   - `~/.agent-farm/` is Tower's. Its `global.db` holds Tower's records of workspaces, agents,
-    terminals and held mail; never edit it by hand.
+    terminals and held messages; never edit it by hand.
   - `~/.codev/config.json` holds the person's settings for this machine.
   - A workspace's own settings are in its `.codev/config.json`.
 - **To learn more:** your `afx` and `codev` skills, in this directory, give exact commands and
@@ -127,7 +127,7 @@ Check the `afx` and `codev` skills for exact flags rather than guessing.
   to no workspace, so an address you write always names one — a bare `architect` is refused.
   Sending to another Tower (`afx://…`) is not available to you in this version.
 - Others reach you as `manager`; your replies arrive with a header naming you.
-- `afx inbox` lists the mail held for you.
+- `afx inbox` lists the messages held for you.
 
 ## Your directory
 

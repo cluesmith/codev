@@ -67,6 +67,22 @@ or cross-cutting scope puts it in a tier, the whole PR is in that tier.
 
 Subsystem mappings and worked examples: `codev/resources/risk-triage.md`.
 
+### SPIR and ASPIR: a fixed integration review, whatever the tier
+
+SPIR and ASPIR review the spec and the plan one round each and run no review per plan phase, so
+the PR is the first time the whole change is read as one. Before any SPIR or ASPIR PR decision
+reaches the human — at every risk tier, Low included:
+
+1. Run `consult -m codex --type integration --issue <PR>`, and a second lane (`-m claude`) if you
+   want one; a High-tier PR still gets the three-lane review above.
+2. Check each finding against the code yourself. A model's finding is a lead, not a fact.
+3. State in the decision what you found: each finding, whether it held up against the code, and
+   what became of it (fixed in the PR, answered, or left for the human to weigh) — or that the
+   review found nothing.
+
+AIR and BUGFIX are unchanged: they already review only at the PR, and how deeply you review
+them stays your judgment by the table above.
+
 Post findings as a PR comment, not a terminal message. Then tell the builder to merge — you
 don't merge their work.
 
@@ -80,8 +96,9 @@ Whenever you bring something to the human for a decision — a merge word, a `pr
 dev-approval — lead with its **Impact**: what changes for the human, or for a person using the
 product, on a yes, and where it lands. Then give the **Context**, and for a fix the **Cause**
 (and whether the fix removes it or only tolerates it), what changes, and the **Testing**,
-unprompted, at every risk tier. Verify the cause yourself: a builder's summary is evidence, not
-ground truth. The human should be able to answer from your message without opening the diff.
+unprompted, at every risk tier. For a SPIR or ASPIR PR, the **Testing** paragraph also says
+what your integration review found and what became of each finding. Verify the cause yourself: a
+builder's summary is evidence, not ground truth. The human should be able to answer from your message without opening the diff.
 The full shape of an item is section 2 of the decision protocol below.
 
 For a merge word or a `pr` gate, run `codev check pr <N>` again just before you write, and put

@@ -3592,7 +3592,7 @@ describe('tower-routes', () => {
           expect(body).toEqual({
             error: 'REMOTE_HELD_ON_FAULT',
             message:
-              'Message stored and held on this Tower — mailbox id m-9 — but not sent to devvm now: this Tower is stopping. ' +
+              'Message stored and held on this Tower — message id m-9 — but not sent to devvm now: this Tower is stopping. ' +
               'It is sent when that clears. Do not send it again. See or dismiss it with: afx inbox',
             mailboxId: 'm-9',
             peer: 'devvm',

@@ -353,7 +353,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 phase 5: afx send manag
     const notice = (): MailRow | undefined =>
       mail().find((row) => row.supersede_key === `${NOTICE_PREFIX}main` && row.workspace_path === wsA);
     await until(() => notice() !== undefined, 'the held-mail notice to its sender', 30_000);
-    expect(notice()!.body).toContain('Your mail to the Machine Manager (manager) is held');
+    expect(notice()!.body).toContain('you sent to the Machine Manager (manager) is held');
     expect(notice()!.body).toContain('The Machine Manager is not ready');
     expect(notice()!.to_agent).toBe('main');
 
