@@ -11,8 +11,9 @@
  *   - It refuses to run without an explicit TOWER_TEST_PORT, and refuses 4100 (the live Tower);
  *     its config never reuses a server already listening on the port.
  *   - Every workspace is a throwaway `mkdtemp` directory outside the repo, driven through
- *     `/workspace/<base64url(path)>/` (the workspace API and the dashboard shell need no
- *     activation), and removed afterwards. Nothing is written under the repo.
+ *     `/workspace/<base64url(path)>/`, and removed afterwards. Nothing is written under the repo.
+ *     Tower serves decisions only for a running workspace (Issue #2156), so each one is started
+ *     with a plain shell (no harness), closed before its folder is removed.
  *   - It runs only through `playwright.decisions.config.ts`, which drops the default config's
  *     global setup (that setup activates the repository workspace and starts a shell in it),
  *     and refuses to start a Tower without its own state dir and shellper socket dir.
@@ -27,6 +28,7 @@
  */
 
 import { test, expect } from './tower-auth.js';
+import { closeWorkspaceShells, startWorkspace } from './workspace-shells.js';
 import type { Locator, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -103,8 +105,11 @@ interface Workspace {
 
 const workspaces: string[] = [];
 
-/** A throwaway workspace in the OS temp dir holding `files` (workspace-relative path → content). */
-function makeWorkspace(files: Record<string, string>): Workspace {
+/**
+ * A throwaway workspace in the OS temp dir holding `files` (workspace-relative path → content),
+ * started with a shell: Tower serves decisions only for a running workspace (Issue #2156).
+ */
+async function makeWorkspace(files: Record<string, string>): Promise<Workspace> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'decisions-e2e-')));
   workspaces.push(root);
   if (!relative(REPO_ROOT, root).startsWith('..')) {
@@ -114,11 +119,13 @@ function makeWorkspace(files: Record<string, string>): Workspace {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), content);
   }
-  return {
+  const ws: Workspace = {
     root,
     url: `${TOWER_URL}/workspace/${Buffer.from(root).toString('base64url')}/`,
     path: (rel) => join(root, rel),
   };
+  await startWorkspace(ws.url);
+  return ws;
 }
 
 /** `text` with `inserted` on the lines after `yourWordLine` — exactly what the tab writes. */
@@ -178,14 +185,16 @@ test.beforeAll(() => {
   repoDecisionsBefore = existsSync(repoDecisionsFile) ? readFileSync(repoDecisionsFile, 'utf8') : null;
 });
 
-test.afterAll(() => {
+test.afterAll(async () => {
+  // Issue #2156: the shells that made each workspace running go first, then the folders.
+  await closeWorkspaceShells();
   for (const dir of workspaces) rmSync(dir, { recursive: true, force: true });
   expect(existsSync(repoDecisionsFile) ? readFileSync(repoDecisionsFile, 'utf8') : null).toBe(repoDecisionsBefore);
 });
 
 test.describe('Spec 1819: Decisions tab', () => {
   test('choose an option, comment, submit: the file holds exactly the inserted lines', async ({ page }) => {
-    const ws = makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
     const file = ws.path(DEFAULT_FILE);
     await openDecisions(page, ws);
 
@@ -214,7 +223,7 @@ test.describe('Spec 1819: Decisions tab', () => {
   });
 
   test('an external write re-renders the tab and keeps a draft typed in another card', async ({ page }) => {
-    const ws = makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
     const file = ws.path(DEFAULT_FILE);
     await openDecisions(page, ws);
 
@@ -232,7 +241,7 @@ test.describe('Spec 1819: Decisions tab', () => {
   });
 
   test('question round-trip: the answer comes back as a thread and the card takes a word', async ({ page }) => {
-    const ws = makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
     const file = ws.path(DEFAULT_FILE);
     await openDecisions(page, ws);
 
@@ -272,7 +281,7 @@ test.describe('Spec 1819: Decisions tab', () => {
   });
 
   test('a link opens a new page and leaves the dashboard where it was', async ({ page, context }) => {
-    const ws = makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
     // The linked page is served here, so the test needs no network.
     await context.route((url) => url.href === LINK_URL, (route) =>
       route.fulfill({ status: 200, contentType: 'text/html', body: '<title>linked page</title>' }),
@@ -290,7 +299,7 @@ test.describe('Spec 1819: Decisions tab', () => {
   });
 
   test('the file deleted while the tab is open: not-found, and the unsent draft is held', async ({ page }) => {
-    const ws = makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
     await openDecisions(page, ws);
 
     const ops = card(page, QUESTION.ops);
@@ -308,7 +317,7 @@ test.describe('Spec 1819: Decisions tab', () => {
   });
 
   test('a file tab open on the decisions file follows a ruling written by rename', async ({ page, request }) => {
-    const ws = makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
     const created = await request.post(`${ws.url}api/tabs/file`, { data: { path: DEFAULT_FILE } });
     expect(created.ok()).toBe(true);
 
@@ -335,7 +344,7 @@ test.describe('Spec 1819: Decisions tab', () => {
 
   test('dashboard.decisionsFile points the tab at another file', async ({ page }) => {
     const configured = 'notes/owner-decisions.md';
-    const ws = makeWorkspace({
+    const ws = await makeWorkspace({
       '.codev/config.json': JSON.stringify({ dashboard: { decisionsFile: configured } }, null, 2),
       [configured]: FIXTURE,
     });
@@ -353,7 +362,7 @@ test.describe('Spec 1819: Decisions tab', () => {
   });
 
   test('a workspace without the file has no Decisions tab', async ({ page, request }) => {
-    const ws = makeWorkspace({ 'README.md': '# no decisions here\n' });
+    const ws = await makeWorkspace({ 'README.md': '# no decisions here\n' });
     const state = await request.get(`${ws.url}api/state`);
     expect(state.ok()).toBe(true);
     expect((await state.json()).decisionsEnabled).toBe(false);
@@ -364,24 +373,26 @@ test.describe('Spec 1819: Decisions tab', () => {
     await expect(page).toHaveTitle(new RegExp(`^${basename(ws.root)}( on .+)? overview$`), { timeout: 15_000 });
     await expect(page.getByRole('tab', { name: 'Work' })).toBeVisible();
     await expect(page.getByRole('tab', { name: /Decisions/ })).toHaveCount(0);
-    await expect(contentTabLabels(page)).toHaveText(['Work', 'Analytics']);
+    // The shell that started the workspace (Issue #2156) is a tab of its own, last.
+    await expect(contentTabLabels(page)).toHaveText(['Work', 'Analytics', 'Shell 1']);
   });
 
   test('the Decisions tab sits second, right after Work, ahead of Analytics and People (#1861, #2060)', async ({ page }) => {
     const member = (name: string) => `---\nname: ${name}\ngithub: ${name.toLowerCase()}\n---\n`;
-    const ws = makeWorkspace({
+    const ws = await makeWorkspace({
       [DEFAULT_FILE]: FIXTURE,
       'codev/team/people/ada.md': member('Ada'),
       'codev/team/people/grace.md': member('Grace'),
     });
     await page.goto(ws.url);
     await expect(page.getByRole('tab', { name: /Decisions/ })).toBeVisible({ timeout: 15_000 });
-    await expect(contentTabLabels(page)).toHaveText(['Work', 'Decisions', 'Analytics', 'People']);
+    // The shell that started the workspace (Issue #2156) is a tab of its own, last.
+    await expect(contentTabLabels(page)).toHaveText(['Work', 'Decisions', 'Analytics', 'People', 'Shell 1']);
     await screenshot(page, 'decisions-tab-order');
   });
 
   test('afx decisions init turns the tab on in an open dashboard, without a reload (#1840)', async ({ page }) => {
-    const ws = makeWorkspace({ 'codev/README.md': '# a workspace that has not used decisions\n' });
+    const ws = await makeWorkspace({ 'codev/README.md': '# a workspace that has not used decisions\n' });
     await page.goto(ws.url);
     await expect(page.getByRole('tab', { name: 'Work' })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('tab', { name: /Decisions/ })).toHaveCount(0);
@@ -424,7 +435,7 @@ _Zone: PT_
 `;
 
   test("a file zone converts a bare time to a time alone; a heading without a stamp keeps its question", async ({ page }) => {
-    const ws = makeWorkspace({ [DEFAULT_FILE]: STAMPS });
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: STAMPS });
     await openDecisions(page, ws);
 
     const timeOnly = card(page, 'Ship the release tonight?').locator('time.decisions-stamp');
@@ -439,7 +450,7 @@ _Zone: PT_
 
   test('without a file zone a bare time is shown as written; only an ambiguous zone still warns', async ({ page }) => {
     const ist = '### main-11 · 2026-10-17 9:30 pm IST · Keep the old export?\n\n**Your word:** `keep` / `hold`\n\n## Ruled\n';
-    const ws = makeWorkspace({ [DEFAULT_FILE]: STAMPS.replace('_Zone: PT_\n', '').replace('## Ruled\n', ist) });
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: STAMPS.replace('_Zone: PT_\n', '').replace('## Ruled\n', ist) });
     await openDecisions(page, ws);
 
     const timeOnly = card(page, 'Ship the release tonight?').locator('.decisions-stamp');
@@ -504,7 +515,7 @@ ${YOUR_WORD_IMAGES}
     await context.route((url) => url.href === REMOTE_IMAGE, (route) =>
       route.fulfill({ status: 200, contentType: 'image/png', body: remote }),
     );
-    const ws = makeWorkspace({ [DEFAULT_FILE]: IMAGES, 'docs/web-4-stacked.svg': STACKED_SVG });
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: IMAGES, 'docs/web-4-stacked.svg': STACKED_SVG });
     mkdirSync(ws.path('codev/state/decision-assets'));
     writeFileSync(ws.path('codev/state/decision-assets/web-4-compact.png'), compact);
     const file = ws.path(DEFAULT_FILE);
@@ -565,7 +576,7 @@ test.describe('Spec 1819: Decisions tab at phone width', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   test('the tab is reachable and a submit writes the word', async ({ page }) => {
-    const ws = makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
     const file = ws.path(DEFAULT_FILE);
     await openDecisions(page, ws);
 
