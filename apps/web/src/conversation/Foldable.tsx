@@ -102,13 +102,16 @@ export function ClippedText({ text, cut, className }: { text: string; cut?: numb
   );
 }
 
-/** A text as plain wrapped lines (no box), with the size rule. */
-export function ClippedPlain({ text, className }: { text: string; className?: string }) {
+/** A text as plain wrapped lines (no box), with the size rule and its cut mark. */
+export function ClippedPlain({ text, cut, className }: { text: string; cut?: number | null; className?: string }) {
   return (
-    <ClippedLines
-      lines={textLines(text)}
-      render={shown => <p className={`cv-plain${className === undefined ? '' : ` ${className}`}`}>{shown.join('\n')}</p>}
-    />
+    <>
+      <ClippedLines
+        lines={textLines(text)}
+        render={shown => <p className={`cv-plain${className === undefined ? '' : ` ${className}`}`}>{shown.join('\n')}</p>}
+      />
+      {cut != null && cut > 0 && <CutMark bytes={cut} />}
+    </>
   );
 }
 

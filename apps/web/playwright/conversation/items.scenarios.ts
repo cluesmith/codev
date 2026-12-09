@@ -18,6 +18,7 @@ import {
   everyKindSession,
   pasted,
   prompt,
+  queue,
   resetFixtures,
   taskNotificationText,
   text,
@@ -341,8 +342,14 @@ async function expectTable(driver: Parameters<Scenario['run']>[0]): Promise<void
   const count = await all.count();
   for (let index = 0; index < count; index++) {
     const row = all.nth(index);
-    const kind = await row.getAttribute('data-kind') as FoldKind;
-    const expected = KIND_DEFAULTS[kind];
+    const kind = await row.getAttribute('data-kind') ?? '(none)';
+    // The note that queued lines went back to the terminal is model state, not an R5.14 item.
+    if (kind === 'returned') {
+      await expect(toggleOf(row), kind).toHaveCount(0);
+      continue;
+    }
+    const expected = KIND_DEFAULTS[kind as FoldKind];
+    expect(expected, `R5.14 has no row for the kind "${kind}"`).toBeDefined();
     if (expected.canClose) await expect(toggleOf(row), kind).toHaveAttribute('aria-expanded', String(expected.open));
     else await expect(toggleOf(row), kind).toHaveCount(0);
   }
@@ -408,6 +415,13 @@ const defaults: Scenario = {
     await expect(keyed).toHaveAttribute('aria-expanded', 'true');
     await page.keyboard.press('Space');
     await expect(keyed).toHaveAttribute('aria-expanded', 'false');
+
+    // Lines taken back by `popAll` leave a note, not an item: it has no control (R8.10).
+    resetFixtures();
+    await driver.open([prompt('Start'), queue('enqueue', 'one more thing'), queue('popAll')]);
+    await expect(page.locator('.cv-list > article[data-kind="returned"]')).toHaveText(/returned to Claude Code's input box/);
+    await control(page, 'Default').click();
+    await expectTable(driver);
   },
 };
 

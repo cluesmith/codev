@@ -49,7 +49,7 @@ export function EditTool({ item }: ToolProps) {
   const edits = item.name === 'MultiEdit' && Array.isArray(fields.edits) ? fields.edits : null;
   return (
     <>
-      <InputValue label="File" value={path} />
+      <InputValue label="File" value={path} cut={cutAt(item.cuts, ['file_path'])} />
       {edits === null ? (
         <EditDiff
           oldText={stringField(item.input, 'old_string') ?? ''}

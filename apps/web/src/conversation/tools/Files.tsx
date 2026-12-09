@@ -10,7 +10,7 @@ import { cutAt, InputText, InputValue, numberField, stringField, ToolResultView,
 export function WriteTool({ item }: ToolProps) {
   return (
     <>
-      <InputValue label="File" value={stringField(item.input, 'file_path') ?? ''} />
+      <InputValue label="File" value={stringField(item.input, 'file_path') ?? ''} cut={cutAt(item.cuts, ['file_path'])} />
       <InputText label="Content" text={stringField(item.input, 'content') ?? ''} cut={cutAt(item.cuts, ['content'])} />
       <ToolResultView result={item.result} />
     </>
@@ -29,7 +29,7 @@ export function ReadTool({ item }: ToolProps) {
   const pages = stringField(item.input, 'pages');
   return (
     <>
-      <InputValue label="File" value={stringField(item.input, 'file_path') ?? ''} />
+      <InputValue label="File" value={stringField(item.input, 'file_path') ?? ''} cut={cutAt(item.cuts, ['file_path'])} />
       <InputValue
         label="Range"
         value={pages !== null ? `Pages ${pages}` : readRange(numberField(item.input, 'offset'), numberField(item.input, 'limit'))}
@@ -43,9 +43,9 @@ export function SearchTool({ item }: ToolProps) {
   const glob = item.name === 'Grep' ? stringField(item.input, 'glob') : null;
   return (
     <>
-      <InputValue label="Pattern" value={stringField(item.input, 'pattern') ?? ''} />
-      <InputValue label="In" value={stringField(item.input, 'path') ?? 'the working directory'} />
-      {glob !== null && <InputValue label="Files" value={glob} />}
+      <InputValue label="Pattern" value={stringField(item.input, 'pattern') ?? ''} cut={cutAt(item.cuts, ['pattern'])} />
+      <InputValue label="In" value={stringField(item.input, 'path') ?? 'the working directory'} cut={cutAt(item.cuts, ['path'])} />
+      {glob !== null && <InputValue label="Files" value={glob} cut={cutAt(item.cuts, ['glob'])} />}
       <ToolResultView result={item.result} />
     </>
   );

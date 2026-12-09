@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import { ClippedLines, textLines } from './Foldable.js';
 import { renderMarkdown } from './markdown.js';
+import { CutMark } from './OpenTerminal.js';
 
 export function Markdown({ text }: { text: string }) {
   const html = useMemo(() => renderMarkdown(text), [text]);
@@ -10,7 +11,12 @@ export function Markdown({ text }: { text: string }) {
   return <div className="cv-md" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-/** Markdown under the size rule (R5.5): its first 20 source lines, then "Show all". */
-export function ClippedMarkdown({ text }: { text: string }) {
-  return <ClippedLines lines={textLines(text)} render={shown => <Markdown text={shown.join('\n')} />} />;
+/** Markdown under the size rule (R5.5): its first 20 source lines, then "Show all"; and its cut mark. */
+export function ClippedMarkdown({ text, cut }: { text: string; cut?: number | null }) {
+  return (
+    <>
+      <ClippedLines lines={textLines(text)} render={shown => <Markdown text={shown.join('\n')} />} />
+      {cut != null && cut > 0 && <CutMark bytes={cut} />}
+    </>
+  );
 }

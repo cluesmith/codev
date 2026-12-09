@@ -7,7 +7,7 @@ export function BashTool({ item }: ToolProps) {
   const description = stringField(item.input, 'description');
   return (
     <>
-      {description !== null && description !== '' && <Field label="Description"><ClippedPlain text={description} /></Field>}
+      {description !== null && description !== '' && <Field label="Description"><ClippedPlain text={description} cut={cutAt(item.cuts, ['description'])} /></Field>}
       <InputText label="Command" text={stringField(item.input, 'command') ?? ''} cut={cutAt(item.cuts, ['command'])} />
       <ToolResultView result={item.result} label="Output" />
     </>

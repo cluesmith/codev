@@ -195,11 +195,16 @@ export function resultText(result: ToolResult): string {
   return result.content.flatMap(part => (part.type === 'text' ? [part.text] : [])).join('\n');
 }
 
-function toolKind(name: string, input: unknown): { kind: ToolItem['kind']; sent: SentMessage | null } {
+/**
+ * What a call is. A Bash command Tower cut (R4.3) is never read as the agent's own `afx send`: it is
+ * drawn as the call it is, its command whole as sent, with the cut marked.
+ */
+function toolKind(name: string, input: unknown, cuts: readonly ConversationInputCut[]): { kind: ToolItem['kind']; sent: SentMessage | null } {
   if (SUBAGENT_TOOLS.has(name)) return { kind: 'subagent', sent: null };
   if (name === 'AskUserQuestion') return { kind: 'question', sent: null };
   if (name === 'ExitPlanMode') return { kind: 'plan', sent: null };
-  if (name === 'Bash' && typeof input === 'object' && input !== null) {
+  const commandCut = cuts.some(cut => cut.path.length === 1 && cut.path[0] === 'command');
+  if (name === 'Bash' && !commandCut && typeof input === 'object' && input !== null) {
     const command = (input as Record<string, unknown>).command;
     const sent = typeof command === 'string' ? parseAfxSend(command) : null;
     if (sent !== null) return { kind: 'sent-message', sent };
@@ -385,7 +390,7 @@ class Builder {
           else this.thought(entry, messageId);
           return;
         case 'tool_use': {
-          const { kind, sent } = toolKind(block.name, block.input);
+          const { kind, sent } = toolKind(block.name, block.input, block.cuts ?? []);
           const repeated = this.tools.has(block.id);
           const item: ToolItem = {
             ...this.base(entry, repeated ? blockId : `tool:${block.id}`),

@@ -620,3 +620,20 @@ name 76151dba9, as phase 3's named c2d47f9ab.
 - Results: conversation unit 200 (11 new); whole apps/web vitest 78 files, 1235 pass; Playwright 24 pass;
   mutations (unclipped answer, fields anywhere, no button, contrast walk removed, dim code colour, a type
   error in a conversation test) each fail their check.
+
+## 2026-12-09 ~13:15 UTC — Phase 6 review round 2
+
+- Codex REQUEST_CHANGES again (TodoWrite's result shown only on error; the size rule still missed WebSearch's
+  query, AskUserQuestion's options, TodoWrite's content; the answer dropped non-text parts); Claude APPROVE,
+  naming unmarked input cuts (R4.3), `returned` absent from the table check, the preformatted compaction summary.
+- Lesson for phases 7-8: fixing named fields one at a time invited the next round to name the next field. This
+  round fixed the structure instead: `InputValue` clips any value; lists clip by item; each renderer declares
+  the input paths it marks (`tools/index.tsx`) and `ToolBody` lists every other cut by path; one test puts a cut
+  on every string field of 14 tools' full inputs (43 cases) and requires exactly one mark each.
+- Found while doing it: a cut Bash command could be read as the agent's own `afx send` and lose its mark;
+  `toolKind` now never reads a cut command as a send.
+- My choices to name in the PR (adding to the list above): the compaction summary is preformatted (injected
+  user text, not R5.4's recorded agent text); an option's description sits below its label.
+- Results: conversation unit 253; whole apps/web vitest 78 files, 1288 pass; Playwright 24 pass; seven
+  mutations each fail their test. Slip: a one-file vitest count ran alongside the whole-suite run (my rule is
+  one suite at a time); both passed.

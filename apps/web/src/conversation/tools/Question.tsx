@@ -1,16 +1,17 @@
 /**
  * A recorded AskUserQuestion or ExitPlanMode call (Spec 2136, R5.5, R5.14): the questions and the
- * answers given; the plan as markdown. Both are drawn open by default; their texts keep the size rule.
+ * answers given; the plan as markdown. Both are drawn open by default; their texts and the list of
+ * options keep the size rule, and a cut its mark (R4.3).
  */
 
-import { ClippedPlain } from '../Foldable.js';
+import { ClippedLines, ClippedPlain } from '../Foldable.js';
 import { ClippedMarkdown } from '../MarkdownText.js';
-import { resultText } from '../model/items.js';
-import { Field, inputFields, stringField, ToolResultView, type ToolProps } from './shared.js';
+import { cutAt, Field, inputFields, stringField, ToolResultView, wholeTextResult, type ToolProps } from './shared.js';
 
 export function QuestionTool({ item }: ToolProps) {
   const questions = inputFields(item.input).questions;
   const list = Array.isArray(questions) ? questions : [];
+  const answer = item.result === null ? null : wholeTextResult(item.result);
   return (
     <>
       {list.map((question, index) => {
@@ -19,29 +20,42 @@ export function QuestionTool({ item }: ToolProps) {
         const options = Array.isArray(fields.options) ? fields.options : [];
         return (
           <Field key={index} label={header ?? `Question ${index + 1}`}>
-            <ClippedPlain text={typeof fields.question === 'string' ? fields.question : ''} />
+            <ClippedPlain
+              text={typeof fields.question === 'string' ? fields.question : ''}
+              cut={cutAt(item.cuts, ['questions', index, 'question'])}
+            />
             {options.length > 0 && (
-              <ul className="cv-options">
-                {options.map((option, optionIndex) => {
-                  const label = stringField(option, 'label') ?? '';
-                  const description = stringField(option, 'description');
-                  return (
-                    <li key={optionIndex}>
-                      <span className="cv-option-label">{label}</span>
-                      {description !== null && description !== '' && <span className="cv-option-description"> — {description}</span>}
-                    </li>
-                  );
-                })}
-              </ul>
+              <ClippedLines
+                lines={options}
+                render={shown => (
+                  <ul className="cv-options">
+                    {shown.map((option, optionIndex) => {
+                      const description = stringField(option, 'description');
+                      return (
+                        <li key={optionIndex}>
+                          <span className="cv-option-label">{stringField(option, 'label') ?? ''}</span>
+                          {description !== null && description !== '' && (
+                            <ClippedPlain
+                              text={description}
+                              className="cv-option-description"
+                              cut={cutAt(item.cuts, ['questions', index, 'options', optionIndex, 'description'])}
+                            />
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              />
             )}
           </Field>
         );
       })}
       {item.result === null
         ? <p className="cv-note">Not answered yet.</p>
-        : item.result.isError
+        : answer === null
           ? <ToolResultView result={item.result} label="Answer" />
-          : <Field label="Answer"><ClippedPlain text={resultText(item.result)} /></Field>}
+          : <Field label="Answer"><ClippedPlain text={answer} /></Field>}
     </>
   );
 }
@@ -49,7 +63,7 @@ export function QuestionTool({ item }: ToolProps) {
 export function PlanTool({ item }: ToolProps) {
   return (
     <>
-      <ClippedMarkdown text={stringField(item.input, 'plan') ?? ''} />
+      <ClippedMarkdown text={stringField(item.input, 'plan') ?? ''} cut={cutAt(item.cuts, ['plan'])} />
       <ToolResultView result={item.result} label="Outcome" />
     </>
   );

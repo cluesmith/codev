@@ -2,8 +2,8 @@
 
 import type { ReactNode } from 'react';
 import type { ConversationInputCut, ConversationResultPart } from '@cluesmith/codev-types';
-import type { ToolItem, ToolResult } from '../model/items.js';
-import { ClippedText } from '../Foldable.js';
+import { resultText, type ToolItem, type ToolResult } from '../model/items.js';
+import { ClippedLines, ClippedText, textLines } from '../Foldable.js';
 import { CutMark, IMAGE_TEXT, TERMINAL_ONLY_TEXT, TerminalNote, WITHHELD_TEXT } from '../OpenTerminal.js';
 import { isAllowedLink } from '../markdown.js';
 
@@ -51,22 +51,24 @@ export function InputText({ label, text, cut }: { label: string; text: string; c
   );
 }
 
-/** A short value from the input, on one line. */
-export function InputValue({ label, value }: { label: string; value: string }) {
+/** A value from the input, usually one line; a longer one keeps the size rule, and a cut its mark. */
+export function InputValue({ label, value, cut = null }: { label: string; value: string; cut?: number | null }) {
   return (
     <Field label={label}>
-      <code className="cv-value">{value}</code>
+      <ClippedLines lines={textLines(value)} render={shown => <code className="cv-value">{shown.join('\n')}</code>} />
+      {cut !== null && <CutMark bytes={cut} />}
     </Field>
   );
 }
 
-/** A URL: a link when its scheme is one a link may open (R5.4), else its text. */
-export function UrlValue({ label, url }: { label: string; url: string }) {
+/** A URL: a link when its scheme is one a link may open (R5.4), else its text; a cut URL is text. */
+export function UrlValue({ label, url, cut = null }: { label: string; url: string; cut?: number | null }) {
   return (
     <Field label={label}>
-      {isAllowedLink(url)
+      {isAllowedLink(url) && cut === null
         ? <a className="cv-value" href={url} target="_blank" rel="noopener noreferrer">{url}</a>
         : <code className="cv-value">{url}</code>}
+      {cut !== null && <CutMark bytes={cut} />}
     </Field>
   );
 }
@@ -82,6 +84,16 @@ function ResultPart({ part }: { part: ConversationResultPart }) {
     case 'unknown':
       return <TerminalNote text={TERMINAL_ONLY_TEXT} />;
   }
+}
+
+/**
+ * A result's text when it is whole text and no error, so a renderer may draw it its own way (plain,
+ * markdown); null for anything else (an error, a cut, an image, a withheld or unknown part), which
+ * `ToolResultView` draws with its parts and marks.
+ */
+export function wholeTextResult(result: ToolResult): string | null {
+  if (result.isError || result.content.some(part => part.type !== 'text' || part.cut !== undefined)) return null;
+  return resultText(result);
 }
 
 /** A call's result, its parts in order; an error result is labelled so (R5.5). */

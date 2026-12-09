@@ -382,6 +382,7 @@
 }
 
 .cv-value {
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
@@ -408,6 +409,11 @@
 .cv-todo {
   display: flex;
   gap: 6px;
+}
+
+.cv-todo-text .cv-plain,
+.cv-option-description.cv-plain {
+  margin: 0;
 }
 
 .cv-todo-state {

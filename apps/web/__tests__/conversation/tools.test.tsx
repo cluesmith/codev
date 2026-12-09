@@ -77,6 +77,11 @@ function notes(row: HTMLElement): string[] {
   return [...row.querySelectorAll('.cv-terminal-note > span')].map(note => note.textContent ?? '');
 }
 
+/** The text of each cut mark in a row. */
+function cutMarks(row: HTMLElement): string[] {
+  return [...row.querySelectorAll('.cv-cut > span')].map(mark => mark.textContent ?? '');
+}
+
 const lines = (count: number, trailing = ''): string => Array.from({ length: count }, (_, i) => `line ${i + 1}`).join('\n') + trailing;
 
 beforeEach(() => {
@@ -184,6 +189,17 @@ describe('each renderer opened (R5.5)', () => {
       { content: 'D', status: 'odd' },
     ] }, 'ok'));
     expect([...row.querySelectorAll('.cv-todo')].map(item => item.textContent)).toEqual(['●A(done)', '◐B(in progress)', '○C(to do)', '?D(odd)']);
+    // The result is shown when it succeeds too, not only as an error.
+    expect(row.querySelector('.cv-result')?.textContent).toBe('ok');
+  });
+
+  it('AskUserQuestion: an answer holding more than whole text keeps its parts', () => {
+    const row = drawCall(call('t1', 'AskUserQuestion', { questions: [{ question: 'Which?', options: [] }] }, [
+      { type: 'text', text: 'This one' },
+      { type: 'image' },
+    ]));
+    expect(row.textContent).toContain('This one');
+    expect(notes(row)).toEqual(['An image: shown only in the terminal.']);
   });
 
   it('WebFetch: an allowed URL is a link to a new tab; any other is text', () => {
@@ -209,7 +225,10 @@ describe('each renderer opened (R5.5)', () => {
     expect(row.getAttribute('data-kind')).toBe('question');
     expect(within(row).getByRole('button').getAttribute('aria-expanded')).toBe('true');
     expect(row.textContent).toContain('Keep it?');
-    expect([...row.querySelectorAll('.cv-options li')].map(item => item.textContent)).toEqual(['Yes — Keep', 'No']);
+    expect([...row.querySelectorAll('.cv-options li')].map(item => [
+      item.querySelector('.cv-option-label')?.textContent,
+      item.querySelector('.cv-option-description')?.textContent ?? null,
+    ])).toEqual([['Yes', 'Keep'], ['No', null]]);
     expect(row.textContent).toContain('"Keep it?"="Yes"');
     cleanup();
     expect(drawCall(call('t2', 'AskUserQuestion', { questions: [] }, null)).textContent).toContain('Not answered yet.');
@@ -299,11 +318,25 @@ describe('the size rule (R5.5)', () => {
     ['what WebFetch asked of the page', call('t1', 'WebFetch', { url: 'https://x.test', prompt: lines(21) }, 'ok')],
     ['a command\'s description', call('t1', 'Bash', { command: 'true', description: lines(21) }, 'ok')],
     ['a sub-agent\'s result', call('t1', 'Task', { description: 'Look', prompt: 'p' }, lines(21))],
+    ['a WebSearch query', call('t1', 'WebSearch', { query: lines(21) }, 'ok')],
+    ['a search pattern', call('t1', 'Grep', { pattern: lines(21) }, 'ok')],
+    ['an option\'s description', call('t1', 'AskUserQuestion', { questions: [{ question: 'Q', options: [{ label: 'A', description: lines(21) }] }] }, 'ok')],
+    ['a todo\'s text', call('t1', 'TodoWrite', { todos: [{ content: lines(21), status: 'pending' }] }, 'ok')],
   ])('applies to %s', (_name, entries) => {
     const row = drawCall(entries);
     expect(row.textContent).not.toContain('line 21');
     fireEvent.click(within(row).getByRole('button', { name: 'Show all (1 more line)' }));
     expect(row.textContent).toContain('line 21');
+  });
+
+  it.each([
+    ['options', call('t1', 'AskUserQuestion', { questions: [{ question: 'Q', options: Array.from({ length: 21 }, (_, i) => ({ label: `line ${i + 1}` })) }] }, 'ok'), '.cv-options li'],
+    ['todos', call('t1', 'TodoWrite', { todos: Array.from({ length: 21 }, (_, i) => ({ content: `line ${i + 1}`, status: 'pending' })) }, 'ok'), '.cv-todo'],
+  ])('applies to a list of %s, each item a line', (_name, entries, selector) => {
+    const row = drawCall(entries);
+    expect(row.querySelectorAll(selector)).toHaveLength(20);
+    fireEvent.click(within(row).getByRole('button', { name: 'Show all (1 more line)' }));
+    expect(row.querySelectorAll(selector)).toHaveLength(21);
   });
 
   it('applies to a diff', () => {
@@ -313,6 +346,54 @@ describe('the size rule (R5.5)', () => {
     const edit = drawCall(call('t2', 'Edit', { file_path: '/x', old_string: '', new_string: lines(22) }, 'ok'));
     expect(edit.querySelectorAll('.cv-diff span')).toHaveLength(20);
     expect(within(edit).getByRole('button', { name: 'Show all (2 more lines)' })).toBeTruthy();
+  });
+});
+
+/** Every string in an input, by its path. */
+function stringPaths(value: unknown, path: (string | number)[] = []): (string | number)[][] {
+  if (typeof value === 'string') return [path];
+  if (Array.isArray(value)) return value.flatMap((entry, index) => stringPaths(entry, [...path, index]));
+  if (typeof value === 'object' && value !== null) return Object.entries(value).flatMap(([key, entry]) => stringPaths(entry, [...path, key]));
+  return [];
+}
+
+/** Each tool with every field it takes, so a cut can be put on each. */
+const FULL_INPUTS: Array<[string, Record<string, unknown>]> = [
+  ['Edit', { file_path: '/a', old_string: 'a', new_string: 'b', replace_all: false }],
+  ['MultiEdit', { file_path: '/a', edits: [{ old_string: 'a', new_string: 'b' }, { old_string: 'c', new_string: 'd' }] }],
+  ['Write', { file_path: '/a', content: 'x' }],
+  ['Bash', { command: 'npm test', description: 'Run', timeout: 1000 }],
+  ['Read', { file_path: '/a', offset: 1, limit: 2, pages: '1-2' }],
+  ['Grep', { pattern: 'x', path: '/a', glob: '*.ts', output_mode: 'content', type: 'ts' }],
+  ['Glob', { pattern: '*.ts', path: '/a' }],
+  ['TodoWrite', { todos: [{ content: 'A', status: 'pending', activeForm: 'Doing A' }, { content: 'B', status: 'completed', activeForm: 'Doing B' }] }],
+  ['WebFetch', { url: 'https://x.test', prompt: 'p' }],
+  ['WebSearch', { query: 'q', allowed_domains: ['x.test'] }],
+  ['Task', { description: 'Look', prompt: 'p', subagent_type: 'Explore' }],
+  ['AskUserQuestion', { questions: [{ question: 'Q', header: 'H', options: [{ label: 'A', description: 'a' }, { label: 'B', description: 'b' }], multiSelect: false }] }],
+  ['ExitPlanMode', { plan: '# Plan' }],
+  ['mcp__x__y', { a: 'b', nested: { c: ['d'] } }],
+];
+
+describe('every cut in a call\'s input is marked, exactly once (R4.3)', () => {
+  const cases = FULL_INPUTS.flatMap(([name, input]) => stringPaths(input).map(path => [name, path.join('.'), input, path] as const));
+
+  it.each(cases)('%s, cut at %s', (name, _label, input, path) => {
+    const entries: ConversationEntry[] = [
+      assistant('m1', [{ type: 'tool_use', id: 't1', name, input, cuts: [{ path, cut: 5 }] }]),
+      user([toolResult('t1', 'ok')]),
+    ];
+    const row = drawCall(entries);
+    expect(cutMarks(row)).toEqual(['Cut here: 5 bytes more in the terminal.']);
+  });
+
+  it('a cut `afx send` command is drawn as the Bash call it is, with its cut', () => {
+    const row = drawCall([
+      assistant('m1', [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'afx send architect "Ready"' }, cuts: [{ path: ['command'], cut: 9 }] }]),
+      user([toolResult('t1', '[ok] Message delivered to architect (5 bytes)')]),
+    ]);
+    expect(row.dataset.kind).toBe('tool');
+    expect(cutMarks(row)).toEqual(['Cut here: 9 bytes more in the terminal.']);
   });
 });
 
