@@ -155,3 +155,62 @@
   and its output, a compaction's boundary and summary, each one item; "Thought" also from
   `thinkingDurationMs`) was fixed in 51b96c195 AFTER the third review, so no reviewer has seen that
   commit; phase 2's review will. Now at phase 2, record_reader.
+
+## 2026-12-09 ~05:40 UTC — Standing orders carried in full (before the architect-directed refresh)
+
+The architect directed a refresh at the start of phase 2 (05:36 UTC); porch's own refresh at the
+record_reader boundary was consumed by a second `porch next` before I ran it. Everything below binds
+phase 2 onward.
+
+1. **Queued-line amendment (architect, 04:34 UTC), five conditions:**
+   1. An `attachment` entry of `attachment.type: 'queued_command'` passes as a user entry marked
+      `queued: true`. With `origin.kind: 'human'` it is his prompt: prompt look, open by default, at the
+      attachment's position. Delivered agent-message text in it goes through the same message parsing
+      (closed by default). A `task-notification` one follows R5.14's task-notification row. One rule, no
+      second code path.
+   2. Queue `remove` passes, with `operation` and string `content` only. The queued line leaves the
+      queue card when taken in and is never drawn twice. The item model's tests include that case,
+      including a reconnect between the enqueue and the attachment.
+   3. Every other attachment type stays dropped; the allowlist test names `queued_command` as the only
+      one passed.
+   4. The release contract check asserts both facts (the remove/enqueue shapes and queued_command).
+   5. R4.1 and R11.2 amended in the spec in this PR, marked "found while building", and listed in the PR
+      under additions the architect accepted. `popAll` is kept.
+2. **Slash-output amendment (architect, 05:02 UTC), five conditions:**
+   1. `content` passes on `system` entries of subtype `local_command` ONLY, as a string, through the
+      same reminder stripping and cut. The allowlist test shows a `system` entry of any other subtype
+      with a `content` field still has it dropped.
+   2. Drawn closed by default, as R5.14's slash-output row says.
+   3. Fixtures use invented output only: real slash output can carry account names and usage figures,
+      so nothing is copied from a real record.
+   4. The contract check asserts the entry's shape.
+   5. Listed in the PR beside the queued-line one (same R4.1/R4.2 amendment).
+3. **Sampling rule (architect, 04:34 UTC):** Claude Code records of OTHER workspaces on this machine are
+   private to them, even for structure and counts. Sample only this workspace's records (glob
+   `~/.claude/projects/*cluesmith-codev*/*.jsonl`: the codev folder and its builder folders) or records
+   made on a scratch Tower. Nothing derived from the 30 other-workspace records I read before the rule
+   goes anywhere (fixtures, thread, review, PR).
+4. **The owner's rules for the view** (spec R5.4, R5.12, R5.14, R7.1, the Terminology note):
+   everything is present, and what is not critical to him is drawn closed ("our messages", between
+   agents, first among them; one R5.14 table holds each kind's open/closed default, with Default /
+   Expand all / Collapse all per device); his prompts open, inline on the left with their own
+   background, one left-aligned column; markdown required; a teamwork word with the elapsed time on
+   the state line ("Coordinating · 12 s", one per turn, the same on every page) shows his message was
+   taken; inter-agent communication is **messages**, never mail, in anything a person reads, and in
+   unshipped keys and wire names (`hideMessages`); existing code names (mailbox module, `afx inbox`) stay.
+5. **The plan gate's two amendments (owner, main-178, 04:24 UTC):** A: test and photograph the
+   dashboard's one dark theme only (no light theme work); B: one conversation stream per pane.
+6. **Load rule (architect, 04:24 UTC):** this Mac's load is high. Full suites run one at a time, never
+   two in parallel, and the architect is told before any run expected to take more than ten minutes of
+   full CPU (porch's unit run is 7–11 min: announce every one). Real Claude Code turns and capture
+   recordings: scratch Tower only, model by `--model` on the command line, never `/model`, nothing
+   under `~/.claude` edited.
+7. **Commit 51b96c195 is unreviewed.** Porch force-advanced phase 1 at its three-round ceiling
+   (7ee696316); codex's third request (slash command + output and a compaction's boundary + summary
+   each one item; "Thought" also from `thinkingDurationMs`) was fixed in 51b96c195 after that round.
+   Phase 2's review must see it; the review file must say so; the architect checks at the PR.
+
+Facts measured from this workspace's records only (structure and counts, no content), for phase 2:
+2393 `queued_command` attachments; each entry has `uuid`, `timestamp`, `isSidechain`; `origin.kind`
+`human` 1219, `task-notification` 1157, absent 17; `commandMode` `prompt` 1219 / `task-notification`
+1174; `prompt` a string (2386) or a list of text and image blocks (7).
