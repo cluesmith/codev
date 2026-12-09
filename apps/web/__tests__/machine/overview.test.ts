@@ -285,6 +285,13 @@ describe('Spec 2093 R3, R4: the table\'s Your time column', () => {
     expect(block.heading).toBe('Workspaces · 3 running');
   });
 
+  it('orders the stopped rows as the tree orders its workspaces: case-blind, numbers by value (Issue #2138)', () => {
+    // A byte-order compare would give Zeta, api, web10, web2.
+    const usage = usageWith([['/Users/dev/Zeta', 6], ['/Users/dev/web10', 6], ['/Users/dev/api', 6], ['/Users/dev/web2', 6]]);
+    const block = overviewWorkspaces(tree(), null, time, usage);
+    expect(block.rows.filter((row) => row.kind === 'stopped').map((row) => row.name)).toEqual(['api', 'web2', 'web10', 'Zeta']);
+  });
+
   it('"All" equals the sum of the rows above it', () => {
     const block = overviewWorkspaces(tree(), null, time, usageWith([['/Users/dev/codev', 54], ['/Users/dev/quiet', 6], [null, 12]]));
     expect(block.rows.map((row) => row.time.text)).toEqual(['54 min', '0 min', '6 min', '12 min']);
