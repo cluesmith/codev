@@ -1,7 +1,7 @@
 id: '2104'
 title: afx-workspace-export-import-mo
 protocol: spir
-phase: implement
+phase: review
 plan_phases:
   - id: copy_state_db
     title: Copy state in global.db
@@ -38,8 +38,8 @@ plan_phases:
     status: complete
   - id: whole_move_e2e_docs
     title: Whole-move scenario, Windows check and docs
-    status: in_progress
-current_plan_phase: whole_move_e2e_docs
+    status: complete
+current_plan_phase: null
 gates:
   spec-approval:
     status: approved
@@ -56,10 +56,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-09T00:41:22.119Z'
+updated_at: '2026-12-09T00:41:33.400Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-08T11:18:42.447Z'
@@ -97,3 +97,5 @@ context_refreshes:
   - boundary: plan-phase:whole_move_e2e_docs
     at: '2026-12-09T00:06:21.226Z'
     acknowledged_at: '2026-12-09T00:07:26.880Z'
+  - boundary: enter:review
+    at: '2026-12-09T00:41:33.400Z'
