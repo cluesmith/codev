@@ -319,6 +319,7 @@ class AgentTracker {
     if (this.disposed || !this.joining.delete(sink)) return;
     this.sinks.add(sink);
     for (const card of this.cards) if (card.last !== null) this.deliver(sink, card.last);
+    this.openUnseenTurn();
     this.schedule();
   }
 
@@ -372,7 +373,29 @@ class AgentTracker {
   }
 
   stateChanged(): void {
+    this.openUnseenTurn();
     this.schedule();
+  }
+
+  /**
+   * A turn under way whose start Tower did not see: the setting was turned on mid-turn, or Tower
+   * restarted mid-turn and the agent's next report was not a turn's start. With no start seen there is
+   * no mark (R6.3), so the turn's card is the fallback (R6.2) until the next turn starts. Its replies
+   * are those recorded since the agent began working.
+   */
+  private openUnseenTurn(): void {
+    if (this.disposed || this.turn !== null || this.sinks.size === 0) return;
+    const stored = this.deps.store.get(this.workspacePath, this.agentId);
+    if (stored?.activity !== 'working') return;
+    this.turn = {
+      startedAt: Math.min(this.now(), stored.activitySince),
+      reportedAt: stored.activitySince,
+      ended: false,
+      swappedAt: null,
+      swappedEntryAt: null,
+      recorded: [],
+    };
+    this.markTries = 0;
   }
 
   /** The setting turned off, or Tower is stopping: no mark, no timer, nothing sent. */
@@ -773,7 +796,13 @@ class AgentTracker {
   }
 }
 
-/** An error's name and message for a log line: never screen text (none of this code puts any in one). */
+/**
+ * What a log line says of an error: its class, and its code when it is a plain identifier
+ * (`ERR_STREAM_DESTROYED`). Never its message: an error thrown by a stream or a parser may carry the
+ * text it was handling, and Tower never logs live-card or screen text (R4.6).
+ */
 function describeError(err: unknown): string {
-  return err instanceof Error ? `${err.name}: ${err.message}` : 'non-error thrown';
+  if (!(err instanceof Error)) return 'a non-error value';
+  const code = (err as { code?: unknown }).code;
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? `${err.name} ${code}` : err.name;
 }

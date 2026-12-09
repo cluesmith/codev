@@ -113,7 +113,10 @@ export class SessionScreen {
       return false;
     };
     this.term.parser.registerCsiHandler({ final: 'J' }, erased);
-    // The selective form (`CSI ? 2 J`, DECSED) erases the screen too.
+    // The selective form (`CSI ? 2 J`, DECSED) erases the screen too. An erase below or above the
+    // cursor (`CSI 0 J`, `CSI 1 J`) is not counted: Claude Code draws every frame that way, it clears
+    // rows in place without disposing markers, and a frame that then draws different rows under the
+    // mark is caught by the held text's overlap rule (R6.4), never spliced.
     this.term.parser.registerCsiHandler({ prefix: '?', final: 'J' }, erased);
     this.term.parser.registerEscHandler({ final: 'c' }, () => {
       this._redrawGeneration += 1;

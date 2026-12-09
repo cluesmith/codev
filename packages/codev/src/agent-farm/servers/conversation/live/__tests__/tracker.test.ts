@@ -562,7 +562,7 @@ describe('a page whose stream throws', () => {
     await wait(600);
     draw(screen, turnScreen([...PARAGRAPH, '', '  A second paragraph.']));
     await wait(600);
-    expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: sending the live card to a page failed: Error: the page went away$/)]);
+    expect(logs).toEqual(['ERROR conversation: sending the live card to a page failed: Error']);
     expect(logs.join('\n')).not.toMatch(/sea/);
     expect(lives(good).at(-1)?.text).toContain('A second paragraph.');
     expect(lives(bad).at(-1)?.text).toContain('A second paragraph.');
@@ -618,6 +618,58 @@ describe('a page whose stream throws', () => {
   });
 });
 
+describe('what a failure\'s log line says (R4.6)', () => {
+  const SEA = 'The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.';
+
+  it('never the error\'s message, which may carry the reply or the screen: its class, and a plain code', async () => {
+    const logs: string[] = [];
+    start({ logs });
+    const p = page();
+    open(p);
+    const carrying = page();
+    carrying.sink = event => {
+      throw new TypeError(`cannot write ${JSON.stringify(event)}`);
+    };
+    open(carrying);
+    const coded = page();
+    coded.sink = () => {
+      throw Object.assign(new Error(`write after end: ${SEA}`), { code: 'ERR_STREAM_WRITE_AFTER_END' });
+    };
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    expect(lives(p).at(-1)?.text).toContain('The sea covers');
+    open(coded);
+    expect(logs).toEqual(['ERROR conversation: sending the live card to a page failed: TypeError']);
+    // Each place logs once: a second place's line, with its code.
+    const second = new LiveCards({
+      setting, store, counters, extraction: true,
+      agents: { findByStateKey: () => { throw Object.assign(new Error(`agent ${SEA}`), { code: 'ENOENT' }); } },
+      screenOf: () => null,
+      log: (level, message) => logs.push(`${level} ${message}`),
+    });
+    report(store, 'turn-started');
+    second.stop();
+    expect(logs.at(-1)).toBe('ERROR conversation: the live card\'s lifecycle listener failed: Error ENOENT');
+    expect(logs.join('\n')).not.toMatch(/sea|planet|tides|cannot write/i);
+  });
+
+  it('a code that is not a plain identifier is left out', async () => {
+    const logs: string[] = [];
+    ({ setting, close: closeSetting } = settingStore('on'));
+    store = new AgentStateStore(() => Date.now());
+    counters = createConversationCounters();
+    live = new LiveCards({
+      setting, store, counters, extraction: true,
+      agents: { findByStateKey: () => { throw Object.assign(new Error('x'), { code: 'the sea is deep' }); } },
+      screenOf: () => null,
+      log: (level, message) => logs.push(`${level} ${message}`),
+    });
+    report(store, 'turn-started');
+    expect(logs).toEqual(['ERROR conversation: the live card\'s lifecycle listener failed: Error']);
+  });
+});
+
 describe('a failure inside the live card', () => {
   it('in a reading: logged without screen text, and this agent\'s cards show the fallback; Tower carries on', async () => {
     const logs: string[] = [];
@@ -643,7 +695,7 @@ describe('a failure inside the live card', () => {
     await startTurn();
     draw(screen, turnScreen(PARAGRAPH));
     await wait(1_100);
-    expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: the live card's reading failed, showing the fallback for this agent: Error: the terminal table is being rebuilt$/)]);
+    expect(logs).toEqual(['ERROR conversation: the live card\'s reading failed, showing the fallback for this agent: Error']);
     draw(screen, turnScreen([...PARAGRAPH, '', '  A second paragraph.']));
     await wait(2_000);
     for (const event of lives(p)) expect(event.text ?? '').not.toContain('second paragraph');
@@ -737,5 +789,60 @@ describe('the swap key grows with the card (R6.8)', () => {
     draw(screen, turnScreen(['⏺ I will read the file first.', '', '⏺ Read(src/sea.ts)', '  ⎿  Read 12 lines', '', '⏺ I']));
     await wait(600);
     expect(lives(p).at(-1)).toMatchObject({ id: 'card-2', mode: 'text', text: 'I' });
+  });
+});
+
+describe('a turn whose start Tower did not see (R6.2, R6.3)', () => {
+  it('the setting turned on mid-turn: the page opened then gets the fallback, never text; the next turn is read', async () => {
+    start({ settingValue: 'off' });
+    draw(screen, turnScreen(['✻ Pondering… (4s · ↓ 120 tokens · thinking)']));
+    report(store, 'turn-started');
+    await wait(2_000);
+    expect(live.size).toBe(0);
+    setting.set('on');
+    draw(screen, turnScreen(PARAGRAPH));
+    const p = page();
+    open(p);
+    await wait(2_000);
+    expect(lives(p).length).toBeGreaterThan(0);
+    for (const event of lives(p)) expect(event.mode).toBe('fallback');
+    expect(JSON.stringify(p.events)).not.toMatch(/sea/);
+    // The elapsed time counts from when the agent began working, not from when the page opened.
+    expect(lives(p)[0].elapsedMs).toBeGreaterThanOrEqual(2_000);
+    report(store, 'turn-ended');
+    draw(screen, turnScreen(['✻ Pondering…'], 'the next prompt'));
+    report(store, 'turn-started');
+    await wait(600);
+    draw(screen, turnScreen(PARAGRAPH, 'the next prompt'));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ mode: 'text', text: `${PARAGRAPH[0].slice(2)} ${PARAGRAPH[1].slice(2)}` });
+  });
+
+  it('Tower restarted mid-turn: the first report is a tool call; the open page gets the fallback, and its reply takes its place', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(1_000);
+    expect(p.events).toEqual([]);
+    report(store, 'tool-activity');
+    await wait(1_000);
+    expect(lives(p).length).toBeGreaterThan(0);
+    for (const event of lives(p)) expect(event.mode).toBe('fallback');
+    expect(counters.mirrorReads).toBeGreaterThan(0);
+    attachment.recorded([assistantText('Anything at all.')], false);
+    expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+  });
+
+  it('a page opened while the agent waits for an answer: nothing until it works again', async () => {
+    start();
+    report(store, 'needs-input');
+    const p = page();
+    open(p);
+    await wait(1_500);
+    expect(p.events).toEqual([]);
+    report(store, 'tool-activity');
+    await wait(600);
+    expect(lives(p).at(-1)?.mode).toBe('fallback');
   });
 });

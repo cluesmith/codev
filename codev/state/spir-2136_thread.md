@@ -484,3 +484,15 @@ Codex REQUEST_CHANGES (1), Claude APPROVE (4 non-blocking comments). All taken (
 - `no-prompt` retries within the mark's budget; `CSI ? 2 J` advances the redraw generation; a non-MCP tool name
   with a space is documented as an unmatched shape (no capture draws one).
 - Mutation checks: each of the three rule changes fails exactly its new test when reverted.
+
+## 2026-12-09 ~12:20 UTC — Phase 4 review, iteration 3
+
+Codex REQUEST_CHANGES (1), Claude REQUEST_CHANGES (1 + 2 minor). All taken (`2136-live_card-iter3-rebuttals.md`).
+- R4.6: the live card's failure logs carried `err.message`, which a stream's or parser's error can fill with
+  the text it was handling. Logs now name the error's class and a plain-identifier code only; a test throws
+  errors whose messages are the reply and asserts none of it reaches the log.
+- A turn whose start Tower did not see (setting turned on mid-turn — it is off by default, so this is the owner's
+  first action — or Tower restarted mid-turn) gave no card at all. Now a page open on a working agent with no
+  known turn opens an unmarked turn: the fallback until the next turn starts (R6.2, R6.3). One test per trigger.
+- Kept on purpose: any failure in the live card's own work (the swap included) turns extraction off for the agent.
+- Mutation checks: both fixes fail their tests when reverted.
