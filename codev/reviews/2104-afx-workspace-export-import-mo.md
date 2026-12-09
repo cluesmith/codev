@@ -72,8 +72,10 @@ Sign-in and first-run screens
   relaunch are held while an **identified** harness reports signed out (Phase 11, and the
   architect's ruling: an unidentified command is not held, and the gate notes that its sign-in was
   not checked)
-- [x] S2 Re-checked every 30 s. On the first sign-in, agents on the sign-in screen are restarted
-  and held starts run (Phase 11)
+- [ ] S2, **partly**: re-checked every 30 s, and on the first sign-in held starts run and
+  architects and the Machine Manager on the sign-in screen are restarted; a builder is left
+  showing "waiting for you to sign in" (Phase 11, deviation 1, accepted by the architect). A
+  follow-up restarts those builders (Follow-up Items)
 - [x] S3 `afx spawn` refuses on a signed-out builder harness (Phase 11)
 - [x] F1 Claude Code's folder-trust, onboarding, bypass-permissions and sign-in screens are named
   on every surface. Tested on live recordings; Playwright at 360 px (Phase 10)
@@ -130,9 +132,10 @@ Whole move
 - **Phase 10**: at the architect's direction, the screen fixtures are live recordings of Claude
   Code 2.1.340 (signed out, scratch home, no key sent), not written text. A screen the recognizer
   names is `not-ready` at once (architect confirmed); unrecognized screens keep the 45 s grace.
-- **Phase 11**: four deviations, the architect accepting (2) and (4) as they are:
+- **Phase 11**: four deviations, the architect accepting (1), (2) and (4) as they are ((1) at the
+  PR's integration review, 2026-12-09):
   1. builders on a sign-in screen are not restarted, because their launch script relaunches them,
-     not Tower;
+     not Tower; S2 is therefore met only in part;
   2. only the crash relaunch is gated, not #1264's clean-exit fresh restart nor the Machine
      Manager's own crash relaunch;
   3. `HeldStart.signInCommand` is nullable and gained `words`;
@@ -239,8 +242,9 @@ Claude; Gemini is not configured. No `CONSULT_ERROR`.
   wrote. It runs in the CLI, not Tower's route, so Tower's event loop never reads transcripts.
   A dry run cannot check it (nothing is extracted yet). Tests: four refusals, each failing with the
   rule switched off, and one subfolder session that travels.
-- **Concern**: `.envrc` is not treated as an env file → **N/A** here: the spec's table defines the
-  rule as `.env` and `.env.*`, and the exclusion test pins it. Named under Follow-up Items.
+- **Concern**: `.envrc` is not treated as an env file → first recorded as a follow-up, since the
+  spec's rule was `.env` and `.env.*`; then **Addressed** at the architect's integration review
+  (below).
 - **Concern**: for a workspace whose encoded folder name exceeds 200 characters, subfolder
   transcripts are not matched (fail closed) → **N/A** here; named under Follow-up Items.
 - **Concern**: `answerCutover` shadowed its `body` parameter → **Addressed** (renamed). The
@@ -249,8 +253,21 @@ Claude; Gemini is not configured. No `CONSULT_ERROR`.
 - **Concern**: the approved plan still describes tracked credential files as excluded → **N/A**:
   already disclosed in this review and the PR, for the architect.
 
-Rebuttal files: `codev/projects/2104-afx-workspace-export-import-mo/2104-specify-iter1-rebuttals.md`
-and `2104-plan-iter1-rebuttals.md`.
+Rebuttal files: `codev/projects/2104-afx-workspace-export-import-mo/2104-specify-iter1-rebuttals.md`,
+`2104-plan-iter1-rebuttals.md` and `2104-review-iter1-rebuttals.md`.
+
+### Architect's integration review (after the owner approved the PR)
+
+Three things, each verified against the files:
+- **`.envrc` is an env file** → **Addressed**: the afx skill and agent-farm.md promise that untracked
+  `.env*` files stay behind, and `.envrc` (direnv) often exports secrets. It now follows `.env`'s
+  rule: untracked stays behind unless `--include-env`, tracked travels, a link is named. The X8
+  canaries gained one in `.envrc`, the pinned "is not" test was flipped, and the spec's table, the
+  CLI help and agent-farm.md (both copies) say `.envrc`.
+- **The spec named the wrong schema versions** → **Addressed**: the migration is v26, and
+  `global.db` before it is at v25 (the spec said 24 and 23).
+- **S2 was ticked as done** → **Addressed**: it is met in part (deviation 1), and the review says so
+  with its follow-up.
 
 ## Lessons Learned
 
@@ -366,9 +383,10 @@ and `2104-plan-iter1-rebuttals.md`.
 - Below about 70 columns a real Claude Code wraps its question line, and the screen reads
   unrecognized (the safe direction) rather than named.
 - The sign-in gate does not gate #1264's clean-exit fresh restart or the Machine Manager's own
-  crash relaunch, and does not restart builders sitting on a sign-in screen.
-- `.envrc` (direnv) is not an env file under the spec's rule (`.env`, `.env.*`), so an untracked
-  `.envrc` travels. It is a common place for secrets.
+  crash relaunch.
+- **S2 for builders**: after the first sign-in, restart builders left on Claude Code's sign-in
+  screen. Tower does not relaunch a builder (its launch script does), so `restartSignInScreens`
+  skips them and they keep showing "waiting for you to sign in".
 - For a workspace whose encoded conversation folder name exceeds 200 characters
   (`encodeClaudeProjectDir` truncates and adds a hash), subfolder transcripts are not matched by
   export's prefix (fail closed: fewer carried).
