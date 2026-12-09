@@ -213,12 +213,14 @@ describe('Spec 2045 — budget: 50 known and 15 running workspaces', () => {
     const decisionsColdMs = performance.now() - started;
     expect(decisions.workspaces).toHaveLength(15);
     expect(decisions.workspaces.every((w) => w.open?.items.length === 8)).toBe(true);
-    // Cold for all 50, as the first `/api/machine` after a Tower restart is.
+    // Cold for the 15 running, as the first `/api/machine` after a Tower restart is; the 35 stopped
+    // are listed and not read (Issue #2156).
     started = performance.now();
     const status: MachineStatus = await readMachineStatus(machine(list, new DecisionsParseCache()));
     const machineColdMs = performance.now() - started;
     expect(status.workspaces).toHaveLength(50);
-    expect(status.workspaces.every((w) => w.decisionsFile === true && w.openDecisions === 5)).toBe(true);
+    expect(status.workspaces.filter((w) => w.running).every((w) => w.decisionsFile === true && w.openDecisions === 5)).toBe(true);
+    expect(status.workspaces.filter((w) => !w.running).every((w) => w.decisionsFile === null && w.openDecisions === null)).toBe(true);
 
     const decisionsMs = await medianOfFive(() => readMachineDecisions(sources(list, cache)));
     const machineMs = await medianOfFive(() => readMachineStatus(machine(list, cache)));

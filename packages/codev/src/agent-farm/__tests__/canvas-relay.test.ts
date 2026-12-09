@@ -6,7 +6,7 @@
  * 90 real seconds is a test nobody runs.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest';
 import { Readable } from 'node:stream';
 import type * as http from 'node:http';
 import {
@@ -16,10 +16,16 @@ import {
   listCanvasViewsForTest,
   CANVAS_VIEW_LEASE_MS,
 } from '../servers/canvas-relay.js';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import * as path from 'node:path';
 
-/** Fixture root: the host temp dir (paths are canonicalized through realpath, never written). */
-const TMP = tmpdir();
+/**
+ * Fixture root: a fresh temp dir of this file's own (paths are canonicalized through realpath,
+ * never written), so no test depends on what another process left in the shared temp dir (#2160).
+ */
+const TMP = mkdtempSync(path.join(tmpdir(), 'canvas-relay-'));
+afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 
 /** A settable clock so lease expiry is a matter of arithmetic, not waiting. */
 let now = 1_000_000;

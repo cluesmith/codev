@@ -148,6 +148,8 @@ export function renderMachineStatus(machine: MachineStatusView): string[] {
   if (machine.workspaces.length === 0) lines.push('  none');
   for (const w of machine.workspaces) {
     lines.push(`  ${w.name} (${w.running ? 'running' : 'stopped'}): ${w.path}`);
+    // Issue #2156: nothing of a stopped workspace is read, so there is nothing more to show.
+    if (!w.running) continue;
     const noRepository = w.repositoryReason === undefined ? 'none' : `none (${w.repositoryReason ?? 'no reason given'})`;
     lines.push(`    repository: ${w.repository ?? noRepository}`);
     if (w.agents.length > 0) lines.push(`    agents: ${w.agents.map((a) => `${a.kind} ${a.name}`).join(', ')}`);

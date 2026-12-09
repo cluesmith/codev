@@ -417,13 +417,15 @@ afx machine --json                 # The same figures as JSON (GET /api/machine)
 
 Load averages and CPUs; memory available to new work (on macOS from the kernel's memory-status
 level, as `memory_pressure` reports it; never the free pages alone), fleet RSS and RSS by workspace; disk
-free and total for each volume that holds a workspace or the agent-farm directory (each volume
-once); each workspace with its live agents (a builder's spawning architect in JSON,
+free and total for each volume that holds a running workspace or the agent-farm directory (each
+volume once); each workspace with its live agents (a builder's spawning architect in JSON,
 `spawnedByArchitect`), its repository (`origin`, never with a credential) and its open decisions
 (`decisions: N open`, from its Decisions file; JSON `decisionsFile`, `openDecisions`,
 `decisionsReason`); the installed Codev version; each harness, installed and signed in, from `codev doctor`'s checks
 (Tower re-runs them at most every 10 minutes); and the Machine Manager's state. It reports numbers,
-not verdicts. A figure that cannot be read says why.
+not verdicts. A figure that cannot be read says why. A stopped workspace is listed so it can be
+started, and nothing of it is read (#2156): its repository and decisions are null in JSON, with no
+reason, and the text prints only its line.
 
 ## afx manager
 

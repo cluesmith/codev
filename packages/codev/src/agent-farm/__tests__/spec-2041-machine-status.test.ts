@@ -184,8 +184,8 @@ describe('Spec 2041 — machine status', () => {
   });
 
   it('two workspaces on one device are listed once, beside the agent-farm volume', async () => {
-    const a = workspace('a');
-    const b = workspace('b');
+    const a = workspace('a', { running: true });
+    const b = workspace('b', { running: true });
     const statfsCalls: string[] = [];
     const status = await readMachineStatus(sources({
       workspaces: [a, b],
@@ -201,7 +201,7 @@ describe('Spec 2041 — machine status', () => {
   });
 
   it('the agent-farm directory and a workspace on one device share an entry', async () => {
-    const a = workspace('a');
+    const a = workspace('a', { running: true });
     const status = await readMachineStatus(sources({
       workspaces: [a],
       devices: { '/af': '5', [a.workspacePath]: '5' },
@@ -213,8 +213,8 @@ describe('Spec 2041 — machine status', () => {
   });
 
   it('an unreadable statfs is null with a reason; an unreadable device gets an entry of its own', async () => {
-    const a = workspace('a');
-    const b = workspace('b');
+    const a = workspace('a', { running: true });
+    const b = workspace('b', { running: true });
     const status = await readMachineStatus(sources({
       workspaces: [a, b],
       devices: { '/af': '1', [a.workspacePath]: '2', [b.workspacePath]: new Error('EACCES: permission denied') },
@@ -287,8 +287,8 @@ describe('Spec 2041 — machine status', () => {
         ...NO_DECISIONS_FIELDS,
       },
       {
-        path: b.workspacePath, name: 'b', running: false, agents: [], repository: null, repositoryReason: 'not a git repository',
-        ...NO_DECISIONS_FIELDS,
+        path: b.workspacePath, name: 'b', running: false, agents: [],
+        repository: null, repositoryReason: null, decisionsFile: null, openDecisions: null, decisionsReason: null,
       },
     ]);
     expect(JSON.stringify(status)).not.toContain(TOKEN);
@@ -337,33 +337,33 @@ describe('Spec 2041 — machine status', () => {
     expect(builderOwnersOf(stored)).toEqual(new Map([['builder-spir-7', 'review'], ['builder-bugfix-42', 'main']]));
   });
 
-  it("Spec 2045: every known workspace, running or stopped, carries its Decisions file's facts", async () => {
+  it("Spec 2045: each running workspace carries its Decisions file's facts", async () => {
     const origHome = process.env.HOME;
     process.env.HOME = path.join(dir, 'home');
     try {
-      const withFile = (name: string, running: boolean, items: string) => {
-        const w = workspace(name, { running });
+      const withFile = (name: string, items: string) => {
+        const w = workspace(name, { running: true });
         fs.mkdirSync(path.join(w.workspacePath, 'codev', 'state'), { recursive: true });
         fs.writeFileSync(path.join(w.workspacePath, DEFAULT_DECISIONS_FILE), `# Decisions\n\n## Open\n\n${items}\n## Ruled\n`);
         return w;
       };
       const open = (id: string, ruling = '') => `### ${id} · Ship ${id}?\n\n**Your word:** \`yes\` / \`no\`\n${ruling ? `\n${ruling}\n` : ''}\n`;
-      const running = withFile('running', true, `${open('main-1')}${open('main-2', '\`yes\`')}${open('main-3')}`);
-      const stopped = withFile('stopped', false, open('main-4'));
-      const none = workspace('none');
+      const two = withFile('two', `${open('main-1')}${open('main-2', '\`yes\`')}${open('main-3')}`);
+      const one = withFile('one', open('main-4'));
+      const none = workspace('none', { running: true });
       fs.mkdirSync(none.workspacePath);
-      const invalid = workspace('invalid');
+      const invalid = workspace('invalid', { running: true });
       fs.mkdirSync(path.join(invalid.workspacePath, '.codev'), { recursive: true });
       fs.writeFileSync(path.join(invalid.workspacePath, '.codev', 'config.json'), JSON.stringify({ dashboard: { decisionsFile: '/abs.md' } }));
       const cache = new DecisionsParseCache();
 
       const status = await readMachineStatus(sources({
-        workspaces: [running, stopped, none, invalid],
+        workspaces: [two, one, none, invalid],
         decisions: (paths) => cache.readMany(paths, paths),
       }));
       expect(status.workspaces.map(({ name, decisionsFile, openDecisions }) => [name, decisionsFile, openDecisions])).toEqual([
-        ['running', true, 2],
-        ['stopped', true, 1],
+        ['two', true, 2],
+        ['one', true, 1],
         ['none', false, null],
         ['invalid', null, null],
       ]);
@@ -373,6 +373,109 @@ describe('Spec 2041 — machine status', () => {
         `there is no Decisions file at ${DEFAULT_DECISIONS_FILE}`,
         expect.stringMatching(/^the codev config could not be loaded: dashboard\.decisionsFile must be relative to the workspace root/),
       ]);
+    } finally {
+      process.env.HOME = origHome;
+    }
+  });
+});
+
+// Issue #2156: Tower serves information only on running workspaces. A stopped one is listed so it
+// can be started; nothing of it is read.
+describe('Issue #2156 — nothing of a stopped workspace is read', () => {
+  /** A running workspace and a stopped one; every source throws if it is asked about the stopped one. */
+  function runningAndStopped() {
+    const live = workspace('live', {
+      running: true,
+      terminals: [{ type: 'architect', id: 'architect', label: 'main', url: '', active: true, architectName: 'main' }],
+    });
+    const dormant = workspace('dormant');
+    const asked = { decisions: [] as string[], origin: [] as string[], device: [] as string[], statfs: [] as string[] };
+    const notAboutTheStoppedOne = (read: keyof typeof asked, p: string) => {
+      asked[read].push(p);
+      if (p === dormant.workspacePath) throw new Error(`${read} was asked about the stopped workspace`);
+    };
+    const machine: MachineStatusSources = {
+      ...sources({
+        workspaces: [live, dormant],
+        devices: { '/af': '1', [live.workspacePath]: '1', [dormant.workspacePath]: '2' },
+        statfs: { '/af': { free: 1, total: 2 }, [dormant.workspacePath]: { free: 3, total: 4 } },
+      }),
+      decisions: async (paths) => paths.map((p) => {
+        notAboutTheStoppedOne('decisions', p);
+        return { ...NO_DECISIONS_FILE };
+      }),
+      origin: async (p) => {
+        notAboutTheStoppedOne('origin', p);
+        return { url: 'https://github.com/org/live.git', reason: null };
+      },
+    };
+    const device = machine.device;
+    machine.device = async (p) => {
+      notAboutTheStoppedOne('device', p);
+      return device(p);
+    };
+    const statfs = machine.statfs;
+    machine.statfs = async (p) => {
+      notAboutTheStoppedOne('statfs', p);
+      return statfs(p);
+    };
+    return { live, dormant, asked, machine };
+  }
+
+  it('its Decisions file is not read: the source is not asked about it, and its three decisions fields are null', async () => {
+    const { live, dormant, asked, machine } = runningAndStopped();
+    const status = await readMachineStatus(machine);
+    expect(asked.decisions).toEqual([live.workspacePath]);
+    expect(status.workspaces).toEqual([
+      expect.objectContaining({ path: live.workspacePath, running: true, ...NO_DECISIONS_FIELDS }),
+      expect.objectContaining({ path: dormant.workspacePath, running: false, decisionsFile: null, openDecisions: null, decisionsReason: null }),
+    ]);
+  });
+
+  it('its git origin is not read: repository and repositoryReason are null', async () => {
+    const { live, dormant, asked, machine } = runningAndStopped();
+    const status = await readMachineStatus(machine);
+    expect(asked.origin).toEqual([live.workspacePath]);
+    expect(status.workspaces.map(({ name, repository, repositoryReason }) => [name, repository, repositoryReason])).toEqual([
+      ['live', 'https://github.com/org/live.git', null],
+      ['dormant', null, null],
+    ]);
+  });
+
+  it('its volume is not read, and a volume only it is on is not reported', async () => {
+    const { live, asked, machine } = runningAndStopped();
+    const status = await readMachineStatus(machine);
+    expect(asked.device.sort()).toEqual(['/af', live.workspacePath].sort());
+    expect(asked.statfs).toEqual(['/af']);
+    expect(status.volumes).toEqual([
+      { device: '1', path: '/af', free: 1, total: 2, reason: null, agentFarm: true, workspaces: [live.workspacePath] },
+    ]);
+  });
+
+  it('a stopped workspace with a retired config file is listed with no error, its config never loaded', async () => {
+    const origHome = process.env.HOME;
+    process.env.HOME = path.join(dir, 'home');
+    try {
+      const live = workspace('live', {
+        running: true,
+        terminals: [{ type: 'architect', id: 'architect', label: 'main', url: '', active: true, architectName: 'main' }],
+      });
+      const dormant = workspace('dormant');
+      fs.mkdirSync(live.workspacePath);
+      fs.mkdirSync(dormant.workspacePath);
+      fs.writeFileSync(path.join(dormant.workspacePath, 'af-config.json'), '{}');
+      const cache = new DecisionsParseCache();
+      const status = await readMachineStatus(sources({
+        workspaces: [live, dormant],
+        devices: { '/af': '1', [live.workspacePath]: '1' },
+        statfs: { '/af': { free: 1, total: 2 } },
+        decisions: (paths) => cache.readMany(paths, paths),
+      }));
+      expect(status.workspaces[1]).toEqual({
+        path: dormant.workspacePath, name: 'dormant', running: false, agents: [],
+        repository: null, repositoryReason: null, decisionsFile: null, openDecisions: null, decisionsReason: null,
+      });
+      expect(JSON.stringify(status)).not.toContain('af-config.json');
     } finally {
       process.env.HOME = origHome;
     }
@@ -415,20 +518,25 @@ describe('Spec 2041 — afx machine, for a person', () => {
       },
       volumes: [
         { device: '7', path: '/af', free: 10 * GB, total: 100 * GB, reason: null, agentFarm: true, workspaces: ['/ws/a'] },
-        { device: null, path: '/ws/b', free: null, total: null, reason: 'could not read the device of /ws/b: EACCES', agentFarm: false, workspaces: ['/ws/b'] },
+        { device: null, path: '/ws/c', free: null, total: null, reason: 'could not read the device of /ws/c: EACCES', agentFarm: false, workspaces: ['/ws/c'] },
       ],
       workspaces: [
         {
           path: '/ws/a', name: 'a', running: true, agents: [{ kind: 'architect', id: 'architect', name: 'main', spawnedByArchitect: null }],
           repository: 'https://github.com/org/a.git', repositoryReason: null, decisionsFile: true, openDecisions: 3, decisionsReason: null,
         },
+        // Issue #2156: nothing of a stopped workspace is read, so it prints its line and nothing more.
         {
-          path: '/ws/b', name: 'b', running: false, agents: [], repository: null, repositoryReason: 'no origin remote',
-          decisionsFile: false, openDecisions: null, decisionsReason: `there is no Decisions file at ${DEFAULT_DECISIONS_FILE}`,
+          path: '/ws/b', name: 'b', running: false, agents: [], repository: null, repositoryReason: null,
+          decisionsFile: null, openDecisions: null, decisionsReason: null,
         },
         {
-          path: '/ws/c', name: 'c', running: false, agents: [], repository: null, repositoryReason: 'no origin remote',
+          path: '/ws/c', name: 'c', running: true, agents: [], repository: null, repositoryReason: 'no origin remote',
           decisionsFile: null, openDecisions: null, decisionsReason: 'the codev config could not be loaded: bad JSON',
+        },
+        {
+          path: '/ws/d', name: 'd', running: true, agents: [], repository: null, repositoryReason: 'not a git repository',
+          decisionsFile: false, openDecisions: null, decisionsReason: `there is no Decisions file at ${DEFAULT_DECISIONS_FILE}`,
         },
       ],
       codevVersion: '9.9.9',
@@ -445,8 +553,8 @@ describe('Spec 2041 — afx machine, for a person', () => {
       'Volumes',
       '  /af: 10.0 GB free of 100.0 GB (the agent-farm directory, 1 workspace)',
       '    /ws/a',
-      '  /ws/b: unknown (could not read the device of /ws/b: EACCES) (1 workspace)',
-      '    /ws/b',
+      '  /ws/c: unknown (could not read the device of /ws/c: EACCES) (1 workspace)',
+      '    /ws/c',
       '',
       'Workspaces',
       '  a (running): /ws/a',
@@ -454,10 +562,11 @@ describe('Spec 2041 — afx machine, for a person', () => {
       '    agents: architect main',
       '    decisions: 3 open',
       '  b (stopped): /ws/b',
-      '    repository: none (no origin remote)',
-      '  c (stopped): /ws/c',
+      '  c (running): /ws/c',
       '    repository: none (no origin remote)',
       '    decisions: unknown (the codev config could not be loaded: bad JSON)',
+      '  d (running): /ws/d',
+      '    repository: none (not a git repository)',
       '',
       'Harnesses',
       expect.stringMatching(/^ {2}claude {4}installed, signed in \[checked .+\]$/),

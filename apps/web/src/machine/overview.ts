@@ -449,7 +449,8 @@ export function overviewWorkspaceTable(tree: MachineTree | null, time: OverviewT
       path,
       key: node?.key ?? null,
       name: node?.name ?? lastSegment(path),
-      decisionsChip: node?.decisionsChip ?? null,
+      // Issue #2156: nothing of a stopped workspace is read, so it never carries a decisions count.
+      decisionsChip: null,
       askingChip: null,
       counts: null,
       agents: 'stopped',

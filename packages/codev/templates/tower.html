@@ -2484,8 +2484,9 @@
       };
       const workspaceRows = machine.workspaces.map((w) => {
         const agents = w.agents.length > 0 ? w.agents.map((a) => `${a.kind} ${a.name}`).join(', ') : 'none';
-        const repository = w.repository !== null
-          ? escapeHtml(w.repository)
+        // Issue #2156: nothing of a stopped workspace is read, so it has no repository to show.
+        const repository = !w.running ? '—'
+          : w.repository !== null ? escapeHtml(w.repository)
           : `none (${escapeHtml(w.repositoryReason || 'no reason given')})`;
         return `<tr data-workspace="${escapeHtml(w.path)}">
           <td data-label="${capitalized(MACHINE_NOUN.one)}">${escapeHtml(w.name)}<div class="path">${escapeHtml(w.path)}</div></td>
