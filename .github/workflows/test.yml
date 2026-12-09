@@ -174,18 +174,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup Node.js (current release)
-        uses: actions/setup-node@v4
+      - name: Install dependencies (current Node release)
+        uses: ./.github/actions/install-deps
         with:
           node-version: current
-          check-latest: true
-          cache: 'pnpm'
+          check-latest: 'true'
 
-      - name: Install dependencies
-        run: pnpm install
+      - name: Check node-pty loads
+        run: node scripts/ci/check-node-pty.mjs
 
       - name: Build the codev package's workspace dependencies
         run: pnpm --filter "@cluesmith/codev^..." build
