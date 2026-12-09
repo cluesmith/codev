@@ -65,6 +65,7 @@ import { isInsideCodevSession } from '../../terminal/shellper-endpoint.js';
 import {
   isRateLimited,
   normalizeWorkspacePath,
+  getWorkspaceName,
   getLanguageForExt,
   workspaceFileHeaders,
   serveStaticFile,
@@ -82,7 +83,7 @@ import { getWorktreeConfig, getActivityHooks, getResolvedCommands } from '../uti
 import { windowsShellRequest } from '../../lib/platform/windows/git-bash-launch.js';
 import { commandLaunch } from '../../lib/platform/command-launch.js';
 import { ensureCodevConfigWatcher } from './codev-config-watcher.js';
-import { handleDecisionsGet, handleDecisionsImage, handleDecisionsRule } from './decisions/routes.js';
+import { handleDecisionsGet, handleDecisionsImage, handleDecisionsRule, handleDecisionsWorkspaceStopped } from './decisions/routes.js';
 import { decisionsFilePresent } from './decisions/file.js';
 import { hasTeam, loadTeamMembers, loadMessages, type TeamMember, type TeamMessage } from '../../lib/team.js';
 import { fetchTeamGitHubData, type TeamMemberGitHubData } from '../../lib/team-github.js';
@@ -170,6 +171,8 @@ import {
   launchInstance,
   killTerminalWithShellper,
   instancesReady,
+  isWorkspaceRunning,
+  holdsTerminals,
   stopInstance,
   addArchitect,
   removeArchitect,
@@ -223,6 +226,7 @@ import {
   saveFileTab,
   deleteFileTab,
   getRehydratedTerminalsEntry,
+  getRehydratedWorkspace,
   isStartupReconcileSettled,
   whenStartupReconcileSettled,
   getTerminalSessionById,
@@ -4079,6 +4083,17 @@ async function handleWorkspaceRoutes(
 
     // GET /api/decisions, POST /api/decisions/rule — the Decisions tab (Spec 1819).
     // The file is the configured one; neither route takes a path from the request.
+    // Issue #2156: nothing of a stopped workspace is read, so all three decisions routes refuse
+    // one before its config is loaded.
+    const decisionsRoute = req.method === 'GET' && (apiPath === 'decisions' || apiPath === 'decisions/image') ? 'read'
+      : req.method === 'POST' && apiPath === 'decisions/rule' ? 'rule'
+      : null;
+    if (decisionsRoute !== null) {
+      if (!instancesReady()) return respondStartingUp(res);
+      if (!(await isWorkspaceRunning(workspacePath))) {
+        return handleDecisionsWorkspaceStopped(res, getWorkspaceName(workspacePath), decisionsRoute);
+      }
+    }
     if (req.method === 'GET' && apiPath === 'decisions') {
       return handleDecisionsGet(res, workspacePath);
     }
@@ -4234,7 +4249,9 @@ async function handleWorkspaceState(
   // Rehydrate wsTerminals (SQLite sync + shellper reconnect) before reading.
   // Shared with /api/overview so both endpoints always see a freshly-reconciled
   // entry — see getRehydratedTerminalsEntry doc.
-  const entry = await getRehydratedTerminalsEntry(workspacePath);
+  const { entry, terminals } = await getRehydratedWorkspace(workspacePath);
+  // Issue #2156: nothing of a stopped workspace is read, its config and files included.
+  const running = holdsTerminals(terminals);
   const manager = getTerminalManager();
   // Spec 761: type as DashboardState directly to prevent inline-literal drift.
   // ArchitectState.name (Spec 761) carries the architect's stable identity.
@@ -4249,9 +4266,10 @@ async function handleWorkspaceState(
     // A human-facing title (Spec 443): the display name the owner chose, not the
     // cloud's routing slug, which tower_name holds since #1871.
     hostname: (() => { try { const c = readCloudConfig(); return c ? (c.display_name ?? c.tower_name) : undefined; } catch { return undefined; } })(),
-    teamEnabled: await hasTeam(path.join(workspacePath, 'codev', 'team')),
-    decisionsEnabled: await decisionsFilePresent(workspacePath, ctx.log),
-    // #2155: what a page showing the Decisions views reads before calling the routes.
+    teamEnabled: running && await hasTeam(path.join(workspacePath, 'codev', 'team')),
+    decisionsEnabled: running && await decisionsFilePresent(workspacePath, ctx.log),
+    // #2155: what a page showing the Decisions views reads before calling the routes. A constant,
+    // nothing of the workspace, so a stopped workspace answers it too (Issue #2156).
     decisionsApi: DECISIONS_API,
     // Spec 2104 (C1): the dashboard header labels a copy until it is cut over.
     copyOf: workspaceCopyOf(workspacePath),

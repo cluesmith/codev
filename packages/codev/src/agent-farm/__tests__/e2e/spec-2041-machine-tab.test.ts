@@ -145,6 +145,29 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
+  // Issue #2156: Tower reads nothing of a stopped workspace, so its report carries the figures null
+  // with null reasons; the row shows its name, path and state, and no "no reason given".
+  test('a stopped workspace shows its name, path and state, and nothing read of it (Issue #2156)', async ({ page }) => {
+    const dormant = '/srv/machine-fixture/machine-dormant';
+    await page.route('**/api/machine', async (route) => {
+      const response = await route.fetch();
+      const machine = await response.json() as MachineStatus;
+      machine.workspaces.push({
+        path: dormant, name: 'machine-dormant', running: false, agents: [],
+        repository: null, repositoryReason: null, decisionsFile: null, openDecisions: null, decisionsReason: null,
+      });
+      await route.fulfill({ response, json: machine });
+    });
+    await openTower(page);
+    await tab(page, 'Machine').click();
+    const row = machinePanel(page).locator(`tr[data-workspace="${dormant}"]`);
+    await expect(row.locator('td').first()).toHaveText(`machine-dormant${dormant}`);
+    await expect(row.locator('td[data-label="State"]')).toHaveText('stopped');
+    await expect(row.locator('td[data-label="Repository"]')).toHaveText('—');
+    await expect(row).not.toContainText('no reason given');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
   test("the Overview's machine line says when its figures are the last reading, because a later read failed", async ({ page }) => {
     await openTower(page);
     await expect(machineFigure(page, /^Disk /)).toBeVisible();

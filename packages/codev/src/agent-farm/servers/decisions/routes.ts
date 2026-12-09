@@ -9,6 +9,8 @@
 // on the file, re-reads it, splices, and replaces it atomically; success returns the
 // document re-parsed from the bytes just written, then tells the hub architect (#1828).
 // The image route is the one that takes a path, so it fails closed (see handleDecisionsImage).
+// None of them reads anything of a workspace that is not running (Issue #2156): Tower answers
+// `workspace-stopped` before the config is loaded (handleDecisionsWorkspaceStopped).
 
 import type http from 'node:http';
 import { promises as fsp } from 'node:fs';
@@ -31,8 +33,8 @@ export const DECISIONS_IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(['png', '
 export const MAX_DECISIONS_IMAGE_BYTES = 10 * 1024 * 1024;
 
 /**
- * HTTP status per refusal: bad input 400, absent 404, the file's state 409, an image too large 413
- * or of a type not served 415, a structure the splice would break 422.
+ * HTTP status per refusal: bad input 400, absent 404, the file's or the workspace's state 409, an
+ * image too large 413 or of a type not served 415, a structure the splice would break 422.
  */
 export const DECISIONS_REFUSAL_STATUS: Record<DecisionsRefusalCode, number> = {
   'invalid-request': 400,
@@ -51,6 +53,7 @@ export const DECISIONS_REFUSAL_STATUS: Record<DecisionsRefusalCode, number> = {
   'already-ruled': 409,
   'unknown-word': 409,
   'item-changed': 409,
+  'workspace-stopped': 409,
   'structure-changed': 422,
   'image-too-large': 413,
   'not-an-image': 415,
@@ -72,6 +75,17 @@ function send(res: http.ServerResponse, status: number, body: DecisionsReadRespo
 
 function sendRefusal(res: http.ServerResponse, refused: Refusal): void {
   send(res, DECISIONS_REFUSAL_STATUS[refused.code], refused);
+}
+
+/**
+ * Issue #2156: the answer of all three routes for a workspace that is not running, sent before
+ * anything of it is read (its config is not even loaded). A ruling's says nothing was written, so
+ * the card keeps the draft for when the workspace is started.
+ */
+export function handleDecisionsWorkspaceStopped(res: http.ServerResponse, workspaceName: string, route: 'read' | 'rule'): void {
+  sendRefusal(res, refusal('workspace-stopped', route === 'rule'
+    ? `${workspaceName} is not running, so its decisions are not read and this ruling was not written. Start it, then send the ruling again.`
+    : `${workspaceName} is not running, so its decisions are not read. Start it to see them.`));
 }
 
 /** The configured decisions file, canonical and inside the workspace, or why not. */

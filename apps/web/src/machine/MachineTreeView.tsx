@@ -286,7 +286,6 @@ function StoppedWorkspaceItem({ ws, ctx }: { ws: MachineStoppedWorkspaceNode; ct
             <span className="codev-machine-chevron-space" aria-hidden="true" />
             <div className="codev-machine-row__main">
               <span className="codev-machine-row__name">{ws.name}</span>
-              {ws.decisionsChip && <span className="codev-machine-chip" data-tone="attention">{ws.decisionsChip}</span>}
               {start?.error && <span className="codev-machine-row__error" role="alert">Could not start it: {start.error}</span>}
             </div>
             <Button

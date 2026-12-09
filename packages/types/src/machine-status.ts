@@ -4,7 +4,8 @@
  * not verdicts: judging "short of disk" is the Machine Manager's job.
  *
  * Sizes are bytes. A figure that cannot be read is `null` with its reason beside it, never zero
- * and never omitted.
+ * and never omitted. The one exception (Issue #2156): a stopped workspace's figures are not read,
+ * so they are null with null reasons (see {@link MachineWorkspace}).
  */
 
 import type { MachineManagerState } from './machine-manager.js';
@@ -18,8 +19,8 @@ export interface MachineStatus {
   cpus: number;
   memory: MachineMemory;
   /**
-   * Each volume that holds a known workspace or the agent-farm directory, listed once: volumes are
-   * told apart by the device id of a path on them.
+   * Each volume that holds a running workspace or the agent-farm directory, listed once: volumes
+   * are told apart by the device id of a path on them.
    */
   volumes: MachineVolume[];
   /** The workspaces Tower knows, as its landing page lists them. */
@@ -83,7 +84,7 @@ export interface MachineWorkspaceMemory {
 export interface MachineVolume {
   /** The device id of the paths on it (`stat().dev`, as a decimal string); null with `reason`. */
   device: string | null;
-  /** The path whose volume was read: the agent-farm directory or a workspace. */
+  /** The path whose volume was read: the agent-farm directory or a running workspace. */
   path: string;
   /** Space free to Tower's user; null with `reason`. */
   free: number | null;
@@ -93,10 +94,19 @@ export interface MachineVolume {
   reason: string | null;
   /** Whether Tower's agent-farm directory is on it. */
   agentFarm: boolean;
-  /** The paths of the known workspaces on it. */
+  /**
+   * The paths of the running workspaces on it. Issue #2156: a stopped workspace's path is not read,
+   * so it is on no volume, and a volume only stopped workspaces are on is not reported.
+   */
   workspaces: string[];
 }
 
+/**
+ * Issue #2156: Tower serves information only on running workspaces. A stopped one is listed (path,
+ * name, `running: false`, no agents) so it can be started, and nothing of it is read: its
+ * `repository`, `repositoryReason`, `decisionsFile`, `openDecisions` and `decisionsReason` are all
+ * null, the reasons included.
+ */
 export interface MachineWorkspace {
   path: string;
   name: string;
@@ -106,23 +116,31 @@ export interface MachineWorkspace {
   agents: MachineAgent[];
   /**
    * git's `origin` URL with any userinfo removed (`https://host/…`, `host:path`), read from the
-   * repository's config with no network call; null with `repositoryReason`.
+   * repository's config with no network call; null with `repositoryReason`, or for a stopped
+   * workspace (not read).
    */
   repository: string | null;
-  /** Why `repository` is null (no origin, not a git repository, unreadable); null when it is set. */
+  /**
+   * Why `repository` is null (no origin, not a git repository, unreadable); null when it is set, and
+   * for a stopped workspace.
+   */
   repositoryReason: string | null;
   /**
    * Spec 2045: whether it has a Decisions file (`dashboard.decisionsFile`, by default
    * `codev/state/pending-decisions.md`) at its configured path; null when that cannot be told (an
-   * invalid configured path, an unreadable directory, not a local path).
+   * invalid configured path, an unreadable directory, not a local path), and for a stopped workspace
+   * (not read).
    */
   decisionsFile: boolean | null;
   /**
    * Spec 2045: its unruled items under `## Open`, as the Decisions tab's parser reads them; null
-   * when there is no file or it cannot be read.
+   * when there is no file or it cannot be read, and for a stopped workspace.
    */
   openDecisions: number | null;
-  /** Spec 2045: why `decisionsFile` or `openDecisions` is null; null when both are set. */
+  /**
+   * Spec 2045: why `decisionsFile` or `openDecisions` is null; null when both are set, and for a
+   * stopped workspace.
+   */
   decisionsReason: string | null;
 }
 
