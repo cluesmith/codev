@@ -1,7 +1,7 @@
 id: '2145'
 title: call-inter-agent-communication
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-09T03:34:23.404Z'
-updated_at: '2026-12-09T15:55:47.085Z'
+updated_at: '2026-12-09T15:55:53.912Z'
 pr_history:
   - phase: pr
     pr_number: 2148
