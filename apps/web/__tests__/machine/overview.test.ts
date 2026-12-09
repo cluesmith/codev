@@ -170,7 +170,7 @@ describe('Spec 2093 R3: the Overview, Workspaces block', () => {
 
   it('lists every agent that is asking, in the tree\'s words and order, landing on its row', () => {
     const block = overviewWorkspaces(tree(), null, time, NO_USAGE);
-    // codev first: the tree puts the workspace with an agent working first (R8a).
+    // codev first: the tree orders its workspaces by name (R8a, Issue #2138).
     expect(block.asking).toEqual([
       { key: machineRowKey.builder('/Users/dev/codev', 'air-2044'), who: 'codev › air-2044', detail: 'asking a question · 2 min' },
       { key: machineRowKey.architect('/Users/dev/docs-site', 'main'), who: 'docs-site › main', detail: 'at a permission prompt: Bash npm run deploy · 4 min' },

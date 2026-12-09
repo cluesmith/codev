@@ -5,10 +5,11 @@
  * - **Decisions**: "Decisions · N open", the oldest five open items one line each, and "and N more".
  * - **Workspaces** (Spec 2093 R3): "Workspaces · N running", never a stopped count; every agent
  *   that is asking, in the tree's words and order; then the table: one row per running workspace in
- *   the tree's order, each with its chips, its Agents cell, its Tokens cell and its Your time cell;
- *   then each stopped workspace with tokens or time in the window, by name; then "Not in a workspace"
- *   when any tokens or time belong to none; then "All", the sum of the rows above. Under it, a note
- *   naming the tokens' sources and as of when, and what the time is and misses.
+ *   the tree's order (by name), each with its chips, its Agents cell, its Tokens cell and its Your time
+ *   cell; then each stopped workspace with tokens or time in the window, by name in the same order
+ *   (`compareWorkspaces`); then "Not in a workspace" when any tokens or time belong to none; then
+ *   "All", the sum of the rows above. Under it, a note naming the tokens' sources and as of when, and
+ *   what the time is and misses.
  * - **The tab labels**: the open decisions' count, and the tree's "N asking" chip for the whole machine.
  * - **A failed read** says so in its own block, in the words its tab uses (`readProblemText`), so a
  *   read that failed never looks like an empty list.
@@ -18,6 +19,7 @@ import type { MachineTokenSource, MachineUsageReport, MachineUsageRow, TimeRepor
 import type { MachineDecisionsList } from './decisionsList.js';
 import { decisionRef } from './decisionsList.js';
 import { capitalized, MACHINE_NOUN } from './machineNoun.js';
+import { compareWorkspaces } from './machineOrder.js';
 import { ABSENT_READ_REASON, readProblem, readProblemText } from './machineReads.js';
 import type { ReadProblem, ReadSnapshot } from './machineReads.js';
 import { askingChip } from './machineTree.js';
@@ -112,8 +114,9 @@ export interface OverviewWorkspaces {
   heading: string;
   asking: OverviewAskingLine[];
   /**
-   * The table's rows: each running workspace, in the tree's order (`compareWorkspaces`); each stopped
-   * one with tokens or time in the window, by name; "Not in a workspace" when any belong to none.
+   * The table's rows: each running workspace, in the tree's order (`compareWorkspaces`: by name); each
+   * stopped one with tokens or time in the window, by name in that same order; "Not in a workspace" when
+   * any belong to none.
    */
   rows: OverviewWorkspaceRow[];
   /** "All": the sum of the rows' figures, in the same state as they are; null with no rows. */
@@ -411,9 +414,9 @@ export function agentsCellText(counts: OverviewAgentCounts): string {
 
 /**
  * The Workspaces block's table (Spec 2093 R3): one row per running workspace, in the tree's order;
- * then each stopped workspace with tokens or time in the window, by name (one the agents read no
- * longer knows is shown under its path's last segment); then "Not in a workspace" when any tokens or
- * time belong to none. Usage rows are joined to the tree's workspaces by path.
+ * then each stopped workspace with tokens or time in the window, by name as the tree orders them (one
+ * the agents read no longer knows is shown under its path's last segment); then "Not in a workspace"
+ * when any tokens or time belong to none. Usage rows are joined to the tree's workspaces by path.
  */
 export function overviewWorkspaceTable(tree: MachineTree | null, time: OverviewTimeColumn, tokens: OverviewTokensColumn): OverviewWorkspaceRow[] {
   if (tree === null) return [];
@@ -437,7 +440,7 @@ export function overviewWorkspaceTable(tree: MachineTree | null, time: OverviewT
   // Every path with tokens or time in the window.
   const usagePaths = new Set<string | null>([...(time.minutes?.keys() ?? []), ...(tokens.sums?.keys() ?? [])]);
   const shown = new Set(tree.running.map((ws) => ws.path));
-  const stopped: OverviewWorkspaceRow[] = [];
+  const stopped: (OverviewWorkspaceRow & { path: string })[] = [];
   for (const path of usagePaths) {
     if (path === null || shown.has(path)) continue;
     const node = tree.stopped.workspaces.find((ws) => ws.path === path);
@@ -454,7 +457,7 @@ export function overviewWorkspaceTable(tree: MachineTree | null, time: OverviewT
       time: timeFigure(time, path),
     });
   }
-  stopped.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  stopped.sort(compareWorkspaces);
 
   const none: OverviewWorkspaceRow[] = usagePaths.has(null)
     ? [{ kind: 'none', path: null, key: null, name: `Not in a ${MACHINE_NOUN.one}`, decisionsChip: null, askingChip: null, counts: null, agents: '', tokens: tokensOf(null), time: timeFigure(time, null) }]

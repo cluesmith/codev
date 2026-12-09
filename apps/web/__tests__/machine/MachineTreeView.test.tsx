@@ -99,7 +99,7 @@ function press(key: string) {
 }
 
 describe('Spec 2045 Phase 6: the tree as rendered', () => {
-  it('is a treegrid named Workspaces (Issue #2060), with rows in R8a order, open as R8b says', () => {
+  it('is a treegrid named Workspaces (Issue #2060), with rows in R8a order (by name), open as R8b says', () => {
     renderTree();
     const tree = screen.getByRole('treegrid', { name: 'Workspaces' });
     expect(tree).toBeInTheDocument();
