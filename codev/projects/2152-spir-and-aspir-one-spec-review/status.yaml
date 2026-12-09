@@ -1,7 +1,7 @@
 id: '2152'
 title: spir-and-aspir-one-spec-review
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,5 +14,5 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-09T15:55:35.642Z'
-updated_at: '2026-12-09T19:04:55.341Z'
+updated_at: '2026-12-09T19:05:03.179Z'
 pr_ready_for_human: false
