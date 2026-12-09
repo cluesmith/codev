@@ -319,3 +319,19 @@ Facts measured from this workspace's records only (structure and counts, no cont
   (c) PR: list `session`'s `version`/`verified` in the wire-contract diff (already among the additions).
   (d) The tail's `entries` event has no item/byte bound (windows do); noted for the page side.
   (e) Claude's `versionAtTail` no-newline note does not apply: the chunk ends at the tail, a line boundary.
+
+## 2026-12-09 07:45 UTC — Architect's conditions for phase 4's capture recordings (real Claude Code)
+
+Received before starting phase 4; binding for every real Claude Code run in this project:
+1. This Mac's Claude Code login changed accounts at about 01:35 UTC today; older builders are stopped at
+   a "This session belongs to another account" dialog. If the recording session shows that dialog, an
+   update prompt, a sign-in screen, or ANY screen the driver does not positively identify: send no key,
+   stop, and tell the architect. Choosing there is the owner's.
+2. The driver sends a key only after it has positively identified the screen it is on (the composer, or
+   the folder-trust question in my own scratch folder); never a blind Enter.
+3. `--model haiku` on the command line. After the run, confirm the `model` key in the machine's Claude
+   settings file is unchanged, and say so in this thread.
+4. Scratch Tower on its own port and state directory, scratch workspace; nothing under the real Claude
+   home edited by me. The records my session writes there are mine to read.
+5. Only the few turns the plan names. Tell the architect when the captures are recorded or if anything
+   stops me.
