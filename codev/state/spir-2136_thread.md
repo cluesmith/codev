@@ -214,3 +214,27 @@ Facts measured from this workspace's records only (structure and counts, no cont
 2393 `queued_command` attachments; each entry has `uuid`, `timestamp`, `isSidechain`; `origin.kind`
 `human` 1219, `task-notification` 1157, absent 17; `commandMode` `prompt` 1219 / `task-notification`
 1174; `prompt` a string (2386) or a list of text and image blocks (7).
+
+## 2026-12-09 ~06:00 UTC — Phase 2 (record_reader) built
+
+- Re-entered after the architect-directed refresh; `porch next` gave the record_reader build tasks.
+- Built (95b263fe2): `record-location.ts` (containment after resolving links; `findSessionFile` gains
+  `claudeDir`), `allowlist.ts` (entries built afresh from R4.2's fields; balanced reminder scan, whole
+  text withheld otherwise; UTF-8 cuts on a character boundary, marked), `record-reader.ts` (one reader
+  per record, windows backward in 256 KiB chunks within 300 items / 640 KiB, newest entry always sent;
+  `before`/`follow` by cursor; `follow` catches up and joins the tail in one synchronous step; reset on
+  shrink or replacement; 30 s stop after the last lease).
+- Both architect amendments built: queue `remove` passes; a `queued_command` attachment passes as a
+  user entry marked `queued` through the same user-entry code, the only attachment type passed (named
+  test); `local_command` `content` passes on that subtype only (test shows `compact_boundary`'s and
+  `turn_duration`'s dropped); spec R4.1, R4.2, R8.10, R11.1, R11.2 amended, marked "found while
+  building". Fixtures invented only.
+- My own addition, to list in the PR: a conversation entry without its `uuid` or `timestamp` is a misfit
+  (the page relies on `uuid`; none of this workspace's records lacks either).
+- Measured once, this workspace's records only, numbers only (for the review): 13.7 KB of record per
+  item, 2.1 KB per item as sent, 1.66 entries per item, 57% of record bytes in conversation lines. The
+  50 MB fixture matches (13.8 KB, 2.4 KB, 1.65, 57%). Its window: 261 items, 654,706 bytes sent (the
+  byte bound is hit first), 4 MiB read of 52.6 MB, 9.5–12.3 ms over three runs (load average ~6).
+- Bug caught in self-review: a window's cursors took the reader's identity at return time, which a
+  replacement during the async read could change; cursors now carry the identity the read was checked
+  against (test fails without the fix).
