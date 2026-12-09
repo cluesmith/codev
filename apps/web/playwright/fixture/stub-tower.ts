@@ -18,10 +18,13 @@
  *
  * The scenarios' fixture driver controls it through `__stub/`:
  *
- * - `PUT __stub/conversation/<id>` `{ entries, sessionId? }`: a conversation whose record holds these;
+ * - `PUT __stub/conversation/<id>` `{ entries, sessionId?, recordFound? }`: a conversation whose record
+ *   holds these; `recordFound: false`, a session whose record is not there yet (R3.9);
  * - `POST __stub/conversation/<id>/events` `{ events }`: `entries` events append to the record and reach
- *   every open stream with their cursor; any other event reaches them as it is (`state` and `live` are
- *   also sent to streams that open later);
+ *   every open stream with their cursor; any other event reaches them as it is. As Tower does, a stream
+ *   that opens later is sent every open live card (after its window) and then the state; `live-end`
+ *   closes a card; `session` with `recordFound: true` makes the record found, and is followed by its
+ *   window;
  * - `POST __stub/conversation/<id>/drop` `{ ms }`: end every open stream, and refuse new ones for `ms`;
  * - `GET __stub/streams`: `{ open, opened }`, the conversation streams this context holds open now, and
  *   the requests for one it has made.
@@ -51,8 +54,10 @@ interface StubConversation {
   entries: ConversationEntry[];
   streams: Set<ServerResponse>;
   downUntil: number;
+  recordFound: boolean;
   state: ConversationStateEvent | null;
-  live: ConversationLiveEvent | null;
+  /** The open live cards' last events, in the order they began. */
+  live: Map<string, ConversationLiveEvent>;
 }
 
 const conversations = new Map<string, StubConversation>();
@@ -99,8 +104,36 @@ function windowStart(entries: readonly ConversationEntry[], end: number, limit =
   return start;
 }
 
+/** As Tower's `CONVERSATION_NUDGE_MS`. */
+const NUDGE_MS = 50;
+const nudges = new Map<ServerResponse, ReturnType<typeof setTimeout>>();
+
+/**
+ * As Tower writes a stream (Spec 2136 plan phase 8): every frame of one tick in one network write
+ * (uncorked before the response ends), and a comment soon after, since WebKit holds the newest bytes of
+ * a fetched stream until more arrive.
+ */
 function send(res: ServerResponse, event: ConversationStreamEvent): void {
+  if (res.writableCorked === 0) {
+    res.cork();
+    process.nextTick(() => uncork(res));
+  }
   res.write(`data: ${JSON.stringify(event)}\n\n`);
+  if (!nudges.has(res)) {
+    nudges.set(res, setTimeout(() => {
+      nudges.delete(res);
+      if (!res.writableEnded && !res.destroyed) res.write(':\n\n');
+    }, NUDGE_MS));
+  }
+}
+
+function uncork(res: ServerResponse): void {
+  while (res.writableCorked > 0) res.uncork();
+}
+
+function endStream(res: ServerResponse): void {
+  uncork(res);
+  res.end();
 }
 
 function json(res: ServerResponse, status: number, body: unknown): void {
@@ -128,7 +161,16 @@ function openStream(tower: StubTower, conversation: StubConversation, id: string
     clearInterval(ping);
   });
   send(res, { type: 'hello', protocol: CONVERSATION_PROTOCOL, supported: true, agent: { kind: 'builder', id }, verified: true, version: '2.1.340' });
-  send(res, { type: 'session', sessionId: conversation.sessionId, recordFound: true });
+  send(res, { type: 'session', sessionId: conversation.sessionId, recordFound: conversation.recordFound });
+  if (conversation.recordFound) sendWindow(res, conversation, after);
+  // As Tower: every open card after the window, then the state (`stream.ts`'s start).
+  for (const card of conversation.live.values()) send(res, card);
+  send(res, conversation.state ?? { type: 'state', activity: null, since: null, turnStart: null, needsInput: null });
+  conversation.streams.add(res);
+  res.on('close', () => conversation.streams.delete(res));
+}
+
+function sendWindow(res: ServerResponse, conversation: StubConversation, after: string | null): void {
   const total = conversation.entries.length;
   const from = after === null ? null : Number(after);
   if (from !== null && Number.isInteger(from) && from >= 0 && from <= total) {
@@ -145,10 +187,6 @@ function openStream(tower: StubTower, conversation: StubConversation, id: string
       hasEarlier: start > 0,
     });
   }
-  if (conversation.state !== null) send(res, conversation.state);
-  if (conversation.live !== null) send(res, conversation.live);
-  conversation.streams.add(res);
-  res.on('close', () => conversation.streams.delete(res));
 }
 
 function pushEvents(conversation: StubConversation, events: readonly ConversationStreamEvent[]): void {
@@ -159,9 +197,18 @@ function pushEvents(conversation: StubConversation, events: readonly Conversatio
       for (const res of conversation.streams) send(res, forwarded);
       continue;
     }
+    if (event.type === 'session' && event.recordFound && !conversation.recordFound) {
+      // The record appears: its window follows the session event, as Tower sends it.
+      conversation.recordFound = true;
+      for (const res of conversation.streams) {
+        send(res, { type: 'session', sessionId: conversation.sessionId, recordFound: true });
+        sendWindow(res, conversation, null);
+      }
+      continue;
+    }
     if (event.type === 'state') conversation.state = event;
-    if (event.type === 'live') conversation.live = event;
-    if (event.type === 'live-end') conversation.live = null;
+    if (event.type === 'live') conversation.live.set(event.id, event);
+    if (event.type === 'live-end') conversation.live.delete(event.id);
     for (const res of conversation.streams) send(res, event);
   }
 }
@@ -226,13 +273,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
       if (tower.setting === 'off') {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         send(res, { type: 'hello', protocol: CONVERSATION_PROTOCOL, supported: false, reason: 'setting-off', verified: false });
-        res.end();
+        endStream(res);
         return true;
       }
       if (conversation === undefined) {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         send(res, { type: 'hello', protocol: CONVERSATION_PROTOCOL, supported: false, reason: 'not-an-agent', verified: false });
-        res.end();
+        endStream(res);
         return true;
       }
       openStream(tower, conversation, id, url.searchParams.get('after'), res);
@@ -257,17 +304,24 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
   const control = /^__stub\/conversation\/([^/]+)(?:\/(events|drop))?$/.exec(path);
   if (control !== null) {
     const id = decodeURIComponent(control[1]);
-    const body = await readJson(req) as { entries?: ConversationEntry[]; sessionId?: string; events?: ConversationStreamEvent[]; ms?: number };
+    const body = await readJson(req) as {
+      entries?: ConversationEntry[];
+      sessionId?: string;
+      recordFound?: boolean;
+      events?: ConversationStreamEvent[];
+      ms?: number;
+    };
     if (control[2] === undefined && method === 'PUT') {
       const previous = conversations.get(id);
-      for (const stream of previous?.streams ?? []) stream.end();
+      for (const stream of previous?.streams ?? []) endStream(stream);
       conversations.set(id, {
         sessionId: body.sessionId ?? `session-${id}`,
         entries: [...(body.entries ?? [])],
         streams: new Set(),
         downUntil: 0,
+        recordFound: body.recordFound ?? true,
         state: null,
-        live: null,
+        live: new Map(),
       });
       json(res, 200, { ok: true });
       return true;

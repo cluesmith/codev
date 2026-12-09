@@ -231,6 +231,25 @@
   white-space: nowrap;
 }
 
+/*
+ * The architect's screenshot rulings (B1, B2): a message's sender or recipient and a sent message's
+ * verdict are never cut, only the text between them; and a message's line is in the replies'
+ * proportional type (monospace is for tool arguments and code).
+ */
+.cv-line-label.cv-line-kept,
+.cv-line-verdict {
+  flex: none;
+}
+
+.cv-line-verdict {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.cv-look-message .cv-line-detail {
+  font-family: inherit;
+}
+
 .cv-toggle.cv-error .cv-line-label,
 .cv-error-mark,
 .cv-error-text {
@@ -242,15 +261,33 @@
   font-weight: 600;
 }
 
-/* An open reply's control: the chevron alone, in the gutter beside the text. */
+/*
+ * An open reply's control: the chevron alone, in the gutter beside the text. It closes a long reply,
+ * so it is drawn as a control (ruling B4): a full-strength glyph on a visible 24 px target.
+ */
 .cv-toggle-icon {
   position: absolute;
-  top: 6px;
-  left: 4px;
-  width: 22px;
+  top: 4px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
   margin: 0;
   padding: 0;
   justify-content: center;
+  align-items: center;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+}
+
+.cv-toggle-icon .cv-chevron {
+  flex: none;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.cv-toggle-icon:hover {
+  background: var(--bg-hover);
 }
 
 .cv-body {
@@ -336,6 +373,99 @@
 
 .cv-queued .cv-line-label {
   margin-right: 6px;
+}
+
+/* --- The live card (R6) --- */
+
+.cv-live-mark {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cv-live-line {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cv-live-gap {
+  height: 0.6em;
+}
+
+.cv-live-box {
+  margin: 4px 0;
+}
+
+.cv-live-more {
+  margin-top: 6px;
+}
+
+.cv-live-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+  color: var(--text-secondary);
+}
+
+.cv-live:not(:has(.cv-live-text)) .cv-live-facts {
+  margin-top: 0;
+}
+
+/* --- Cards: the start-up card, "waiting in the terminal" (R10.3, R9.9) --- */
+
+.cv-card-text {
+  margin: 0 0 4px;
+}
+
+.cv-look-ask {
+  background: var(--conversation-ask-bg);
+  border-left-color: var(--conversation-ask-edge);
+}
+
+.cv-ask-tool {
+  font-weight: 600;
+}
+
+.cv-ask-summary {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--bg-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.95em;
+  overflow-wrap: anywhere;
+}
+
+/* --- The state line (R7.1), where step 2's box will be --- */
+
+.cv-state-line {
+  flex: none;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cv-state-working {
+  color: var(--text-primary);
+}
+
+.cv-state-needs-input {
+  color: var(--conversation-ask-text);
+}
+
+/* Read by a screen reader only: "Reply complete" (R14.1). */
+.cv-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* --- Markdown (R5.4) --- */
@@ -581,6 +711,7 @@
 
   .cv-toggle-icon {
     top: 0;
+    width: 26px;
     height: 44px;
   }
 }

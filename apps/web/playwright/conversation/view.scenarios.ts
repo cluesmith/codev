@@ -37,20 +37,20 @@ function conversationControl(tab: Locator): Locator {
 }
 
 /** The view is drawn over the terminal, which is blurred and takes no keys. */
-async function expectConversation(tab: Locator): Promise<void> {
+export async function expectConversation(tab: Locator): Promise<void> {
   await expect(tab.locator('.cv-view')).toBeVisible();
   await expect(tab.locator('.agent-pane-terminal')).toHaveAttribute('inert', '');
 }
 
 /** The terminal is shown as it is today: no view over it, nothing blurred. */
-async function expectTerminal(tab: Locator): Promise<void> {
+export async function expectTerminal(tab: Locator): Promise<void> {
   await expect(tab.locator('.cv-view')).toBeHidden();
   await expect(tab.locator('.agent-pane-terminal-covered')).toHaveCount(0);
   await expect(tab.locator('.agent-pane-terminal')).not.toHaveAttribute('inert', '');
 }
 
 /** Until the tab's terminal has sent no resize for a while: its size after the page settled. */
-async function settledResizes(driver: PaneDriver, id: string): Promise<number> {
+export async function settledResizes(driver: PaneDriver, id: string): Promise<number> {
   let last = -1;
   for (;;) {
     const now = (await driver.terminalTraffic(id)).resizes;

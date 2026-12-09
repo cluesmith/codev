@@ -1,12 +1,22 @@
 /**
  * The conversation in one column (Spec 2136, R5.12, R5.13, R5.3, R14.1): every item left-aligned in
- * a `log` region, and the two controls the view's menu will hold (phase 7): the fold control
- * (Default / Expand all / Collapse all) and Hide messages.
+ * a `log` region, and the two controls the view's menu holds: the fold control (Default / Expand all /
+ * Collapse all) and Hide messages.
+ *
+ * The cards are rows of the same column (R6, R9.9, R10.3): the live cards (open ones at the end, a
+ * frozen one where it froze, `model/cards.ts`), then the start-up card while there is no record, then
+ * "waiting in the terminal" while Claude Code asks there.
  */
 
 import { useMemo } from 'react';
+import type { ConversationEntry } from '@cluesmith/codev-types';
+import { StartupCard } from './cards/StartupCard.js';
+import { WaitingCard, type NeedsInput } from './cards/WaitingCard.js';
+import { LiveCardView } from './LiveCard.js';
+import { placeLiveCards } from './model/cards.js';
 import { FOLD_POSITIONS, type FoldPosition } from './model/fold.js';
 import { layoutConversation, type ConversationModel } from './model/items.js';
+import type { LiveCardState } from './streams.js';
 import { FoldContext } from './Foldable.js';
 import { OpenTerminalContext } from './OpenTerminal.js';
 import { ConversationRowView } from './items/Row.js';
@@ -51,6 +61,13 @@ export function ConversationControls({ prefs }: { prefs: ConversationPrefs }) {
 
 export interface ConversationListProps {
   model: ConversationModel;
+  /** The entries the model was built from: a frozen card's place is found among them. */
+  entries?: readonly ConversationEntry[];
+  live?: readonly LiveCardState[];
+  /** The session has no record yet (R3.9): the start-up card. */
+  startup?: boolean;
+  /** Claude Code is asking in the terminal (R9.9). */
+  waiting?: NeedsInput | null;
   /** The session the items belong to, when it replaced an earlier one in this view (R3.2). */
   newSession: string | null;
   prefs: ConversationPrefs;
@@ -58,18 +75,35 @@ export interface ConversationListProps {
   openTerminal: () => void;
 }
 
-export function ConversationList({ model, newSession, prefs, openTerminal }: ConversationListProps) {
+const NO_ENTRIES: readonly ConversationEntry[] = [];
+const NO_CARDS: readonly LiveCardState[] = [];
+
+export function ConversationList({
+  model,
+  entries = NO_ENTRIES,
+  live = NO_CARDS,
+  startup = false,
+  waiting = null,
+  newSession,
+  prefs,
+  openTerminal,
+}: ConversationListProps) {
   const { rows } = useMemo(
     () => layoutConversation(model.items, { hideMessages: prefs.hideMessages, newSession }),
     [model.items, prefs.hideMessages, newSession],
   );
+  const placed = useMemo(() => placeLiveCards(rows, entries, live), [rows, entries, live]);
   const fold = useMemo(() => ({ fold: prefs.fold, toggleItem: prefs.toggleItem }), [prefs.fold, prefs.toggleItem]);
   return (
     <OpenTerminalContext.Provider value={openTerminal}>
       <FoldContext.Provider value={fold}>
         <div className="cv-list" role="log" aria-live="polite" aria-label="Conversation">
-          {rows.map(row => <ConversationRowView key={row.id} row={row} />)}
+          {placed.map(item => item.type === 'row'
+            ? <ConversationRowView key={item.row.id} row={item.row} />
+            : <LiveCardView key={`live:${item.card.id}`} card={item.card} />)}
           {model.returnedToTerminal !== null && <ReturnedView returned={model.returnedToTerminal} />}
+          {startup && <StartupCard />}
+          {waiting !== null && <WaitingCard needs={waiting} />}
         </div>
       </FoldContext.Provider>
     </OpenTerminalContext.Provider>

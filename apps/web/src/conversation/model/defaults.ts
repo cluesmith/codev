@@ -65,16 +65,25 @@ export const KIND_DEFAULTS: Readonly<Record<FoldKind, KindDefault>> = {
   'hidden-messages': { kind: 'hidden-messages', open: true, closed: 'never', canClose: false },
 };
 
-/** A closed item's one line: `label: detail`, with an error marked so a failure is never hidden. */
+/**
+ * A closed item's one line: `label: detail · verdict`, with an error marked so a failure is never
+ * hidden. When the line is too long for the width, the detail is cut; a message's sender or recipient
+ * (`keepLabel`) and a sent message's verdict are never cut (the architect's screenshot ruling B(1)).
+ */
 export interface ClosedLine {
   label: string;
   detail: string;
+  /** What Tower answered a sent message: delivered, held and why (R5.2). */
+  verdict?: string;
+  /** The label names who the message is from or to: it is never cut. */
+  keepLabel?: boolean;
   error: boolean;
 }
 
 /** The line as one string. */
 export function closedLineText(line: ClosedLine): string {
-  return line.detail === '' ? line.label : `${line.label}: ${line.detail}`;
+  const tail = [line.detail, line.verdict ?? ''].filter(part => part !== '').join(' · ');
+  return tail === '' ? line.label : `${line.label}: ${tail}`;
 }
 
 /** "Thought for N s", or "Thought" when Claude Code recorded no duration. */
@@ -105,15 +114,15 @@ function messageLine(parts: readonly PromptPart[], origin: string | null): Close
   const more = parts.length > 1 ? ` (and ${parts.length - 1} more)` : '';
   const first = messages[0];
   if (first === undefined) {
-    return { label: `From ${origin ?? 'Claude Code'}`, detail: `${partLine(parts[0])}${more}`, error: false };
+    return { label: `From ${origin ?? 'Claude Code'}`, detail: `${partLine(parts[0])}${more}`, keepLabel: true, error: false };
   }
   switch (first.source) {
     case 'afx':
-      return { label: `From ${first.from}`, detail: `${firstLine(first.body)}${more}`, error: false };
+      return { label: `From ${first.from}`, detail: `${firstLine(first.body)}${more}`, keepLabel: true, error: false };
     case 'task':
       return { label: `${first.summary}${more}`, detail: '', error: false };
     case 'injected':
-      return { label: `From ${first.origin}`, detail: `${firstLine(first.text)}${more}`, error: false };
+      return { label: `From ${first.origin}`, detail: `${firstLine(first.text)}${more}`, keepLabel: true, error: false };
   }
 }
 
@@ -136,7 +145,9 @@ export function closedLine(item: ConversationItem): ClosedLine | null {
       const verdict = verdictText(item.verdict);
       return {
         label: `To ${sent?.to ?? 'unknown'}`,
-        detail: verdict === '' ? written : `${written} · ${verdict}`,
+        detail: written,
+        ...(verdict === '' ? {} : { verdict }),
+        keepLabel: true,
         error: error || item.verdict?.kind === 'failed' || (item.verdict?.kind === 'broadcast' && item.verdict.failed > 0),
       };
     }

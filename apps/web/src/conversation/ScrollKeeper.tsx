@@ -1,19 +1,44 @@
 /**
- * The conversation's scroller (Spec 2136, R5.6, R5.11, R3.5, R2.6): keeps the reader's place by
+ * The conversation's scroller (Spec 2136, R5.6, R5.11, R3.5, R2.6, R6.8): keeps the reader's place by
  * `anchoring.ts`'s rules. It measures just before React changes the list (`getSnapshotBeforeUpdate`) and
  * places the reader just after, so nothing is drawn in between. While it is not drawn (another tab in
  * view, or the terminal shown) it keeps the place it last saw, and goes back to it when drawn again.
+ *
+ * At the swap (a live card replaced by the formatted reply), a reader inside the card keeps the
+ * paragraph at the top of the screen where it was, found in the reply by its first words.
  */
 
 import { Component, createRef, type ReactNode } from 'react';
-import { anchorsInView, isAtBottom, restoredScrollTop, type RowPlace, type SavedPlace } from './anchoring.js';
+import {
+  anchorsInView,
+  blockMatches,
+  cardKey,
+  isAtBottom,
+  lineKey,
+  normalizeForFinding,
+  paragraphAtTop,
+  restoredScrollTop,
+  swapScrollTop,
+  type RowPlace,
+  type SavedPlace,
+  type SwapAnchor,
+} from './anchoring.js';
 
 /** The list's rows, each an `article` carrying its item's id. */
 const ROWS = '.cv-list > article[data-item-id]';
 
+/** The formatted reply's blocks a paragraph of the card is looked for among. */
+const REPLY_BLOCKS = '.cv-md :is(p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, tr, dt, dd)';
+
+/** How many of the newest replies are looked through for the one that replaced a card. */
+const REPLIES_SEARCHED = 20;
+
 export interface ScrollKeeperProps {
-  /** Bumped whenever the conversation's entries change. */
-  entriesRevision: number;
+  /** Changes whenever what the list draws changes: its entries, a live card, a card appearing or going. */
+  contentRevision: string;
+  /** Bumped at each swap; `swappedIds` are the live cards it replaced (R6.8). */
+  swapRevision: number;
+  swappedIds: readonly string[];
   /** Whether the view is drawn for the person (its tab in view, in Conversation mode). */
   shown: boolean;
   /** Items arrived below a reader who is not at the bottom (true); the reader reached the bottom (false). */
@@ -24,6 +49,8 @@ export interface ScrollKeeperProps {
 interface Snapshot {
   place: SavedPlace;
   lastRow: string | null;
+  /** The reader is inside a live card: where, should the card be replaced by its reply. */
+  swap: SwapAnchor | null;
 }
 
 export class ScrollKeeper extends Component<ScrollKeeperProps> {
@@ -46,22 +73,31 @@ export class ScrollKeeper extends Component<ScrollKeeperProps> {
   getSnapshotBeforeUpdate(): Snapshot | null {
     const element = this.scroller.current;
     if (element === null || !drawn(element)) return null;
-    return { place: this.measure(element), lastRow: lastRowId(element) };
+    const place = this.measure(element);
+    return { place, lastRow: lastRowId(element), swap: swapAnchor(element, place) };
   }
 
   componentDidUpdate(previous: ScrollKeeperProps, _state: unknown, snapshot: Snapshot | null): void {
     const element = this.scroller.current;
     if (element === null || !drawn(element)) return;
-    const entriesChanged = this.props.entriesRevision !== previous.entriesRevision;
+    const contentChanged = this.props.contentRevision !== previous.contentRevision;
+    const swapped = this.props.swapRevision !== previous.swapRevision;
     if (snapshot === null || (this.props.shown && !previous.shown)) {
       // Drawn again: back to where the reader was.
       this.place(element, restoredScrollTop(this.saved, element, id => rowTop(element, id)));
-    } else if (entriesChanged && snapshot.place.atBottom) {
+    } else if (contentChanged && snapshot.place.atBottom) {
       this.place(element, element.scrollHeight - element.clientHeight);
     } else {
-      const top = restoredScrollTop({ atBottom: false, anchors: snapshot.place.anchors }, element, id => rowTop(element, id));
-      if (snapshot.place.anchors.length > 0) this.place(element, top);
-      if (entriesChanged && lastRowId(element) !== snapshot.lastRow) this.props.onNewBelow(true);
+      const swap = snapshot.swap;
+      const swapTop = swapped && swap !== null && this.props.swappedIds.some(id => `live:${id}` === swap.cardId) && rowTop(element, swap.cardId) === null
+        ? swapPlace(element, swap)
+        : null;
+      if (swapTop !== null) this.place(element, swapTop);
+      else if (snapshot.place.anchors.length > 0) {
+        this.place(element, restoredScrollTop({ atBottom: false, anchors: snapshot.place.anchors }, element, id => rowTop(element, id)));
+      }
+      // A swap replaces the card where it was: nothing new arrived below the reader.
+      if (contentChanged && !swapped && lastRowId(element) !== snapshot.lastRow) this.props.onNewBelow(true);
     }
     this.saved = this.measure(element);
     if (this.saved.atBottom) this.props.onNewBelow(false);
@@ -126,6 +162,61 @@ function rowsAround(element: HTMLElement): RowPlace[] {
     if (place.top >= bottom) break;
   }
   return places;
+}
+
+/**
+ * When the first row in view is a live card: the card's place, its text's key, and the paragraph at
+ * the top of the screen in it (its first words, which of the card's paragraphs with those words it
+ * is, and where it is). Null otherwise.
+ */
+function swapAnchor(element: HTMLElement, place: SavedPlace): SwapAnchor | null {
+  const first = place.anchors[0];
+  if (first === undefined || place.atBottom) return null;
+  const card = element.querySelector<HTMLElement>(`.cv-list > article[data-kind="live"][data-item-id="${CSS.escape(first.id)}"]`);
+  if (card === null) return null;
+  const blocks = [...card.querySelectorAll<HTMLElement>('.cv-live-block')];
+  const paragraphs = blocks.map(block => {
+    const { top, bottom } = placeOf(element, block);
+    return { key: lineKey((block.textContent ?? '').split('\n')[0]), top, bottom };
+  });
+  const text = blocks.map(block => block.textContent ?? '').join('\n');
+  return {
+    cardId: first.id,
+    cardOffset: first.offset,
+    key: cardKey(text),
+    paragraph: paragraphAtTop(paragraphs, element.scrollTop, element.clientHeight),
+  };
+}
+
+/** Where a reader inside a replaced card goes (R6.8), or null when its reply is not found. */
+function swapPlace(element: HTMLElement, swap: SwapAnchor): number | null {
+  const reply = findReply(element, swap.key);
+  if (reply === null) return null;
+  const paragraph = swap.paragraph === null ? null : findParagraph(reply, swap.paragraph.key, swap.paragraph.occurrence);
+  return swapScrollTop(swap, paragraph === null ? null : placeOf(element, paragraph).top, placeOf(element, reply).top);
+}
+
+/** The reply that replaced a card: the newest whose text starts as the card's did, else the newest. */
+function findReply(element: HTMLElement, key: string): HTMLElement | null {
+  const replies = [...element.querySelectorAll<HTMLElement>('.cv-list > article[data-kind="text"]')];
+  for (const reply of replies.slice(-REPLIES_SEARCHED).reverse()) {
+    if (blockMatches(normalizeForFinding(reply.textContent ?? ''), key)) return reply;
+  }
+  return replies.at(-1) ?? null;
+}
+
+/** The reply's block with this key, skipping `occurrence` earlier ones (a block inside a match is the same paragraph). */
+function findParagraph(reply: HTMLElement, key: string, occurrence: number): HTMLElement | null {
+  let skip = occurrence;
+  let matched: HTMLElement | null = null;
+  for (const block of reply.querySelectorAll<HTMLElement>(REPLY_BLOCKS)) {
+    if (matched?.contains(block)) continue;
+    if (!blockMatches(normalizeForFinding(block.textContent ?? ''), key)) continue;
+    matched = block;
+    if (skip === 0) return block;
+    skip -= 1;
+  }
+  return null;
 }
 
 function rowTop(element: HTMLElement, id: string): number | null {

@@ -2,10 +2,11 @@
  * Spec 2136, plan phase 7: an agent's tab (R2.1, R2.4–R2.7). The Conversation control only on a Claude
  * Code tab; the view laid over the terminal, which stays mounted, blurred and keyless under it; the
  * per-tab choice remembered under its key; the view never loaded while the setting is off; and a tab
- * handed back to its terminal.
+ * handed back to its terminal, with plan phase 8's banner over the terminal for a session the view
+ * cannot read (R10.6, R11.2).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ConversationSetting } from '../src/conversation/useConversationSetting.js';
 
 const terminalMounts = vi.fn();
@@ -31,12 +32,19 @@ const viewProps = vi.fn();
 vi.mock('../src/conversation/ConversationView.js', () => {
   viewLoads();
   return {
-    default: (props: { terminalId: string; shown: boolean; onSwitch(mode: string): void; onHandedBack(reason: string): void }) => {
+    default: (props: {
+      terminalId: string;
+      shown: boolean;
+      onSwitch(mode: string): void;
+      onHandedBack(reason: string, misfit: { reason: string; version: string } | null): void;
+    }) => {
       viewProps(props);
       return (
         <div data-testid="conversation-view" data-shown={String(props.shown)}>
           <button type="button" onClick={() => props.onSwitch('terminal')}>Terminal</button>
-          <button type="button" onClick={() => props.onHandedBack('misfit')}>misfit</button>
+          <button type="button" onClick={() => props.onHandedBack('misfit', { reason: 'message-content-not-text', version: '2.1.341' })}>misfit</button>
+          <button type="button" onClick={() => props.onHandedBack('misfit', { reason: 'record-unreadable', version: 'unknown' })}>unreadable</button>
+          <button type="button" onClick={() => props.onHandedBack('unsupported', null)}>unsupported</button>
         </div>
       );
     },
@@ -202,11 +210,48 @@ describe('handed back to the terminal (R11.2)', () => {
     // The choice is not rewritten: the person still wants the conversation.
     expect(window.localStorage.getItem(KEY)).toBeNull();
     openControl();
-    expect(screen.getByText(/can't read this session/)).toBeInTheDocument();
+    const panel = screen.getByRole('group', { name: 'Conversation view' });
+    expect(within(panel).getByText(/can't read this session/)).toBeInTheDocument();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Try the conversation view again' }));
+      fireEvent.click(within(panel).getByRole('button', { name: 'Try the conversation view again' }));
     });
     expect(await screen.findByTestId('conversation-view')).toBeInTheDocument();
+  });
+
+  it('a misfit lays a banner over the terminal naming the version, with Try again and Dismiss', async () => {
+    render(pane());
+    await screen.findByTestId('conversation-view');
+    fireEvent.click(screen.getByRole('button', { name: 'misfit' }));
+    const banner = screen.getByRole('alert');
+    expect(banner).toHaveTextContent(
+      "The conversation view can't read this session: Claude Code 2.1.341 writes something it doesn't recognise. Showing the terminal.",
+    );
+    // Over the terminal, not inside its box: the terminal keeps its size.
+    expect(banner.closest('.agent-pane-terminal')).toBeNull();
+    await act(async () => {
+      fireEvent.click(within(banner).getByRole('button', { name: 'Try the conversation view again' }));
+    });
+    expect(await screen.findByTestId('conversation-view')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'misfit' }));
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByTestId('conversation-view')).toBeNull();
+  });
+
+  it('a record that could not be read is said as that, and a view not offered shows no banner', async () => {
+    render(pane());
+    await screen.findByTestId('conversation-view');
+    fireEvent.click(screen.getByRole('button', { name: 'unreadable' }));
+    expect(screen.getByRole('alert')).toHaveTextContent("The conversation view can't read this session's record. Showing the terminal.");
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try the conversation view again' }));
+    });
+    await screen.findByTestId('conversation-view');
+    fireEvent.click(screen.getByRole('button', { name: 'unsupported' }));
+    expect(screen.queryByTestId('conversation-view')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('a new terminal for the tab asks again', async () => {

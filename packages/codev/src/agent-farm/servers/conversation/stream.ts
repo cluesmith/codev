@@ -66,6 +66,13 @@ export const CONVERSATION_STREAM_CAP = 64;
 /** How often a stream sends `ping`. */
 export const CONVERSATION_PING_MS = 15_000;
 
+/**
+ * How soon after a write a stream sends an SSE comment (`:`), which the page ignores. WebKit holds the
+ * newest bytes of a fetched stream until more arrive (seen holding a frame until the next ping, 15 s);
+ * the comment is the "more" (Spec 2136 plan phase 8).
+ */
+export const CONVERSATION_NUDGE_MS = 50;
+
 /** How often a stream checks its agent's session, and looks for a record it has not found (R3.9). */
 export const CONVERSATION_SESSION_CHECK_MS = 1_000;
 
@@ -91,6 +98,8 @@ export interface ConversationDeps {
   isVerified?: (version: string | undefined) => boolean;
   pingMs?: number;
   sessionCheckMs?: number;
+  /** `CONVERSATION_NUDGE_MS` by default. */
+  nudgeMs?: number;
   /** The most streams held open at once; `CONVERSATION_STREAM_CAP` by default. */
   streamCap?: number;
   /** The live cards (R6); without them a stream carries no `live` events. */
@@ -228,6 +237,7 @@ class ConversationStream {
   private lastState: string | null = null;
   private pingTimer: NodeJS.Timeout | null = null;
   private checkTimer: NodeJS.Timeout | null = null;
+  private nudgeTimer: NodeJS.Timeout | null = null;
   private live: LiveAttachment | null = null;
 
   /** Set once the first events are sent: from then on the store's notices are heard. */
@@ -317,7 +327,13 @@ class ConversationStream {
   /** End the stream. */
   end(): void {
     this.close();
+    // Corked, Node would send the response's last chunk before the frames still held (Node 26).
+    this.uncork();
     if (!this.res.writableEnded) this.res.end();
+  }
+
+  private uncork(): void {
+    while (this.res.writableCorked > 0) this.res.uncork();
   }
 
   /** A lifecycle report from the store: this agent's may have started another session. */
@@ -518,6 +534,7 @@ class ConversationStream {
       type: 'state',
       activity: stored?.activity ?? null,
       since: stored?.activitySince ?? null,
+      turnStart: stored?.turnStartedAt ?? null,
       needsInput: stored?.needsInput ?? null,
     };
     const text = JSON.stringify(event);
@@ -541,9 +558,25 @@ class ConversationStream {
     this.holding = false;
   }
 
+  /**
+   * Every frame written in one tick leaves in one network write (Node joins them into one HTTP chunk
+   * while the response is corked), so an entry and the end of the card it replaces reach the page
+   * together; and a comment follows soon after, for WebKit (`CONVERSATION_NUDGE_MS`).
+   */
   private write(event: ConversationStreamEvent): void {
     if (this.closed || this.res.writableEnded || this.res.destroyed) return;
+    if (this.res.writableCorked === 0) {
+      this.res.cork();
+      process.nextTick(() => this.uncork());
+    }
     this.res.write(eventFrame(event));
+    if (this.nudgeTimer === null) {
+      this.nudgeTimer = setTimeout(() => {
+        this.nudgeTimer = null;
+        if (!this.closed && !this.res.writableEnded && !this.res.destroyed) this.res.write(':\n\n');
+      }, this.deps.nudgeMs ?? CONVERSATION_NUDGE_MS);
+      this.nudgeTimer.unref();
+    }
     // Once the page has an entry, a card it replaces may end (R6.8).
     if (event.type === 'entries') this.live?.recorded(event.entries, event.initial);
   }
@@ -575,8 +608,10 @@ class ConversationStream {
     this.listening = false;
     if (this.pingTimer !== null) clearInterval(this.pingTimer);
     if (this.checkTimer !== null) clearInterval(this.checkTimer);
+    if (this.nudgeTimer !== null) clearTimeout(this.nudgeTimer);
     this.pingTimer = null;
     this.checkTimer = null;
+    this.nudgeTimer = null;
     this.live?.detach();
     this.live = null;
     this.dropRecord();

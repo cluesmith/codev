@@ -63,6 +63,13 @@ export interface StoredAgentActivity {
    * session without one clears it. Not served.
    */
   record: string | null;
+  /**
+   * Spec 2136 (R7.1): hook time (epoch ms) of the current turn's start, the session's latest
+   * `turn-started`, kept while the agent has not gone idle (a needs-input episode is part of the
+   * turn). Null when idle, or when no turn start has been seen (Tower started mid-turn). Served only
+   * to the conversation view, where it chooses the turn's teamwork word.
+   */
+  turnStartedAt: number | null;
 }
 
 /** The payload of `AGENT_STATE_CHANGED`. */
@@ -149,6 +156,13 @@ function detailFor(event: AgentLifecycleEvent, previous: StoredAgentActivity | u
   return event.needsInput;
 }
 
+/** The turn a report leaves open: one it starts, else the same session's while not idle, else none. */
+function turnStartFor(event: AgentLifecycleEvent, activity: AgentActivity, previous: StoredAgentActivity | undefined): number | null {
+  if (event.event === 'turn-started') return event.at;
+  if (activity === 'idle' || previous === undefined || previous.sessionId !== event.sessionId) return null;
+  return previous.turnStartedAt;
+}
+
 /** The record a report leaves held: its own, else the same session's, else none. */
 function recordFor(event: AgentLifecycleEvent, previous: StoredAgentActivity | undefined): string | null {
   if (event.record !== undefined) return event.record;
@@ -198,6 +212,7 @@ export class AgentStateStore extends EventEmitter {
       latestHookAt: event.at,
       backgroundWork: event.event === 'turn-ended' && event.backgroundWork === true,
       record: recordFor(event, previous),
+      turnStartedAt: turnStartFor(event, activity, previous),
     };
     if (activity === 'needs-input') {
       const detail = detailFor(event, previous);

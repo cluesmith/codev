@@ -182,6 +182,37 @@
   color: var(--text-secondary);
 }
 
+/* A session the view cannot read (R10.6, R11.2): laid over the terminal's top, so its size is kept. */
+.agent-pane-banner {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 26;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--conversation-error-text);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.agent-pane-banner p {
+  flex: 1 1 240px;
+  margin: 0;
+}
+
+.agent-pane-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* The Conversation control in the floating terminal controls (R2.4). */
 .conversation-control {
   position: relative;

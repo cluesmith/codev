@@ -30,3 +30,29 @@ export function formatBytes(bytes: number): string {
   if (bytes < 999_950) return `${(bytes / 1000).toFixed(1)} KB`;
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
+
+/** Whole seconds, minutes and hours in an elapsed time (never negative). */
+function parts(ms: number): { hours: number; minutes: number; seconds: number } {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  return { hours: Math.floor(total / 3600), minutes: Math.floor((total % 3600) / 60), seconds: total % 60 };
+}
+
+/** "12 s", "1 min 4 s", "1 h 2 min": an elapsed time on the state line and the live card (R6.6, R7.1). */
+export function elapsedShort(ms: number): string {
+  const { hours, minutes, seconds } = parts(ms);
+  if (hours > 0) return `${hours} h ${minutes} min`;
+  if (minutes > 0) return `${minutes} min ${seconds} s`;
+  return `${seconds} s`;
+}
+
+function unit(count: number, name: string): string {
+  return `${count} ${name}${count === 1 ? '' : 's'}`;
+}
+
+/** "12 seconds", "1 minute 4 seconds": the same time, for an accessible name. */
+export function elapsedSpoken(ms: number): string {
+  const { hours, minutes, seconds } = parts(ms);
+  if (hours > 0) return `${unit(hours, 'hour')} ${unit(minutes, 'minute')}`;
+  if (minutes > 0) return `${unit(minutes, 'minute')} ${unit(seconds, 'second')}`;
+  return unit(seconds, 'second');
+}

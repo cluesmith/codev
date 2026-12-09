@@ -4,7 +4,8 @@
  * (`stub-tower.ts`), in the dashboard's own stylesheet, filling the page.
  *
  * For the driver: `window.__cvHeld()` is the uuids of the entries the page holds, and
- * `body[data-cv-entries]` how many; `body[data-cv-open-terminal]` counts the switches to the terminal
+ * `body[data-cv-entries]` how many; `body[data-cv-record-found]` whether the session's record has been
+ * found (`true`, `false`, or absent before Tower said); `body[data-cv-open-terminal]` counts the switches to the terminal
  * (Open terminal, or the header's switch: this page has no terminal to switch to);
  * `body[data-cv-handed-back]` is why the view gave the tab back, if it did.
  */
@@ -35,6 +36,9 @@ function FixtureView() {
     const publish = () => {
       const entries = feed.snapshot().entries;
       document.body.dataset.cvEntries = String(entries.length);
+      const found = feed.snapshot().recordFound;
+      if (found === null) delete document.body.dataset.cvRecordFound;
+      else document.body.dataset.cvRecordFound = String(found);
       (window as unknown as { __cvHeld: () => string[] }).__cvHeld = () => feed.snapshot().entries.map(entry => entry.uuid);
     };
     publish();

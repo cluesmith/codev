@@ -99,21 +99,21 @@ describe('closed lines', () => {
       assistant('m1', [toolUse('s1', 'Bash', { command: 'afx send nobody "x"' })]),
       user([toolResult('s1', '[error] Unknown builder: nobody', true)]),
     ]).items[0];
-    expect(closedLine(failed)).toEqual({ label: 'To nobody', detail: 'x · failed', error: true });
+    expect(closedLine(failed)).toEqual({ label: 'To nobody', detail: 'x', verdict: 'failed', keepLabel: true, error: true });
     const broadcast = buildConversation([
       assistant('m1', [toolUse('s3', 'Bash', { command: 'afx send --all "stop"' })]),
       user([toolResult('s3', '[ok] Delivered to 2 builder(s): b1, b2\n[error] Failed for 1 builder(s): b3')]),
     ]).items[0];
-    expect(closedLine(broadcast)).toEqual({ label: 'To all builders', detail: 'stop · 2 delivered, 1 failed', error: true });
+    expect(closedLine(broadcast)).toEqual({ label: 'To all builders', detail: 'stop', verdict: '2 delivered, 1 failed', keepLabel: true, error: true });
     const fromFile = buildConversation([assistant('m1', [toolUse('s2', 'Bash', { command: 'afx send architect --message-file /tmp/m.txt' })])]).items[0];
-    expect(closedLine(fromFile)).toEqual({ label: 'To architect', detail: '(from /tmp/m.txt)', error: false });
+    expect(closedLine(fromFile)).toEqual({ label: 'To architect', detail: '(from /tmp/m.txt)', keepLabel: true, error: false });
   });
 
   it('heads an entry carrying several messages by its first, and says how many more', () => {
     const [frameFirst] = buildConversation([
       user([text(`${builderFrame('b1', 'architect', 'one')}\n${taskNotificationText('done')}`)], { origin: { kind: 'human' } }),
     ]).items;
-    expect(closedLine(frameFirst)).toEqual({ label: 'From b1', detail: 'one (and 1 more)', error: false });
+    expect(closedLine(frameFirst)).toEqual({ label: 'From b1', detail: 'one (and 1 more)', keepLabel: true, error: false });
     const [notificationFirst] = buildConversation([
       user([text(`${taskNotificationText('done')}\n${builderFrame('b1', 'architect', 'one')}`)], { origin: { kind: 'human' } }),
     ]).items;

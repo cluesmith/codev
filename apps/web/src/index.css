@@ -50,6 +50,11 @@
   --conversation-link: #60a5fa;
   --conversation-diff-added: #86efac;
   --conversation-diff-removed: #fca5a5;
+  /* A card for something Claude Code is asking in the terminal (R9.9), and the state line's
+     "Needs you" (R7.1). */
+  --conversation-ask-bg: #2e2714;
+  --conversation-ask-edge: #f59e0b;
+  --conversation-ask-text: #fbbf24;
 }
 
 * {

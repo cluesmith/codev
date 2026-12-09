@@ -73,6 +73,8 @@ let clock: number;
 let directoryNow: number;
 let files: Map<string, string>;
 let opened: Stream[];
+/** Each stream's response, as Tower writes it. */
+let responses: http.ServerResponse[];
 
 /** The terminal table: each workspace's terminals, and each terminal's session and harness. */
 const terminals: Record<string, WorkspaceTerminals> = {};
@@ -156,6 +158,7 @@ beforeEach(async () => {
   mkdirSync(join(home, 'projects'), { recursive: true });
   logs = [];
   opened = [];
+  responses = [];
   files = new Map();
   clock = Date.now();
   directoryNow = 1_000_000;
@@ -201,7 +204,10 @@ beforeEach(async () => {
       return;
     }
     const workspacePath = match[1] === 'a' ? WS : OTHER_WS;
-    if (match[3] === 'stream') void streams.handle(req, res, workspacePath, match[2], url);
+    if (match[3] === 'stream') {
+      responses.push(res);
+      void streams.handle(req, res, workspacePath, match[2], url);
+    }
     else void handleConversationEntries(req, res, deps, workspacePath, match[2], url);
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -409,7 +415,7 @@ describe('the first events, and the tail', () => {
     expect(uuids(window!)).toEqual(['p-1', 'r-1', 'p-2', 'r-2']);
     expect(typeof window!.cursor).toBe('string');
     expect(typeof window!.earliest).toBe('string');
-    expect(await stream.next()).toEqual({ type: 'state', activity: 'idle', since: clock, needsInput: null });
+    expect(await stream.next()).toEqual({ type: 'state', activity: 'idle', since: clock, turnStart: null, needsInput: null });
     expect(counters.streamsOpened).toBe(1);
 
     appendFileSync(recordPath(SESSION), lines(prompt(3)));
@@ -441,11 +447,11 @@ describe('the first events, and the tail', () => {
 
     report('main', SESSION, 'turn-started');
     const working = clock;
-    expect(await stream.until(event => event.type === 'state')).toEqual({ type: 'state', activity: 'working', since: working, needsInput: null });
+    expect(await stream.until(event => event.type === 'state')).toEqual({ type: 'state', activity: 'working', since: working, turnStart: working, needsInput: null });
     clock += 1;
     store.apply(WS, 'main', { agent: { kind: 'architect', workspacePath: WS, name: 'main' }, sessionId: SESSION, event: 'needs-input', at: clock, needsInput: { kind: 'permission', tool: 'Bash', summary: 'ls' } });
     expect(await stream.until(event => event.type === 'state')).toEqual({
-      type: 'state', activity: 'needs-input', since: clock, needsInput: { kind: 'permission', tool: 'Bash', summary: 'ls' },
+      type: 'state', activity: 'needs-input', since: clock, turnStart: working, needsInput: { kind: 'permission', tool: 'Bash', summary: 'ls' },
     });
     // A tool call while already working moves only the report time: no state event.
     report('main', SESSION, 'turn-started');
@@ -457,6 +463,29 @@ describe('the first events, and the tail', () => {
     // idle at connect, working, needs-input, working again; the tool call added none.
     expect(stream.events.filter(event => event.type === 'state').map(event => (event as { activity: string }).activity))
       .toEqual(['idle', 'working', 'needs-input', 'working']);
+  });
+
+  it('carries the turn\'s start through a needs-input episode, and drops it when the turn ends (R7.1)', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    expect(await stream.next()).toMatchObject({ type: 'state', activity: 'idle', turnStart: null });
+
+    report('main', SESSION, 'turn-started');
+    const turn = clock;
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'working', since: turn, turnStart: turn });
+    clock += 1;
+    store.apply(WS, 'main', { agent: { kind: 'architect', workspacePath: WS, name: 'main' }, sessionId: SESSION, event: 'needs-input', at: clock, needsInput: { kind: 'permission', tool: 'Bash', summary: 'ls' } });
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'needs-input', turnStart: turn });
+    // Answered: working again from a new time, in the same turn.
+    clock += 1;
+    const again = clock;
+    store.apply(WS, 'main', { agent: { kind: 'architect', workspacePath: WS, name: 'main' }, sessionId: SESSION, event: 'tool-activity', at: clock });
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'working', since: again, turnStart: turn });
+    clock += 1;
+    report('main', SESSION, 'turn-ended');
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'idle', turnStart: null });
   });
 
   it('pings', async () => {
@@ -544,6 +573,61 @@ describe('the first events, and the tail', () => {
     expect(await stream.until(event => event.type === 'live-end')).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
     stream.close();
     expect(await waitUntil(() => detached === 1)).toBe(true);
+  });
+});
+
+describe('frames in one tick', () => {
+  it('a card\'s end written as its entry goes out leaves in the same network write as the entry (WebKit holds a small frame sent right behind a large one)', async () => {
+    let sink: ((event: ConversationLiveEvent | ConversationLiveEndEvent) => void) | null = null;
+    const corkedAtEnd: number[] = [];
+    serve(buildDeps({
+      live: {
+        attach: (_agent, send) => {
+          sink = send;
+          return {
+            // As the screen mirror does: the card the entry replaces ends at once, in the same tick.
+            recorded: (entries, window) => {
+              if (window || !entries.some(entry => entry.uuid === 'r-2')) return;
+              corkedAtEnd.push(responses[responses.length - 1].writableCorked);
+              sink?.({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+            },
+            ready: () => {},
+            detach: () => {},
+          };
+        },
+      },
+    }));
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    appendFileSync(recordPath(SESSION), lines(reply(2)));
+    const entries = await stream.until(isEntries);
+    expect(uuids(entries)).toEqual(['r-2']);
+    expect(await stream.next()).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+    // The entry had not left when the card's end was written: the two go out together.
+    expect(corkedAtEnd).toHaveLength(1);
+    expect(corkedAtEnd[0]).toBeGreaterThan(0);
+    // And the response is uncorked once the tick is over, so a later frame is not held.
+    expect(await waitUntil(() => responses[responses.length - 1].writableCorked === 0)).toBe(true);
+    stream.close();
+  });
+
+  it('a comment follows each burst of frames within the nudge time, for WebKit, which holds the newest bytes until more arrive', async () => {
+    serve(buildDeps({ nudgeMs: 30 }));
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    const endsWithComment = () => stream.raw.endsWith('\n\n:\n\n');
+    expect(await waitUntil(endsWithComment, 1000)).toBe(true);
+    // A later burst is followed by its own comment.
+    appendFileSync(recordPath(SESSION), lines(reply(2)));
+    await stream.until(isEntries);
+    expect(await waitUntil(endsWithComment, 1000)).toBe(true);
+    // A comment per burst, not per frame.
+    expect(stream.raw.match(/^:$/gm)!.length).toBeLessThan(stream.raw.match(/^data: /gm)!.length);
+    stream.close();
   });
 });
 

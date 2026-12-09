@@ -520,3 +520,82 @@ describe('frames', () => {
     expect(parseFrame('data: {"no":"type"}')).toBeNull();
   });
 });
+
+describe('the live cards (plan phase 8, R6)', () => {
+  const live = (id: string, extra: Partial<Extract<ConversationStreamEvent, { type: 'live' }>> = {}): ConversationStreamEvent => ({
+    type: 'live', id, mode: 'text', activity: 'writing', elapsedMs: 1_000, text: `reply ${id}`, ...extra,
+  });
+  const state = (): ConversationStreamEvent => ({ type: 'state', activity: 'working', since: Date.now(), turnStart: Date.now(), needsInput: null });
+  const ids = (feed: ConversationFeed): string[] => feed.snapshot().live.map(card => card.id);
+
+  it('holds each card whole, in the order they began, replaced by its next event, with the time it arrived', async () => {
+    const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+    request.push(live('a'), live('b'));
+    await settle();
+    expect(ids(feed)).toEqual(['a', 'b']);
+    vi.advanceTimersByTime(700);
+    request.push(live('a', { text: 'reply a, longer', more: true }));
+    await settle();
+    expect(ids(feed)).toEqual(['a', 'b']);
+    const [a] = feed.snapshot().live;
+    expect(a.event).toMatchObject({ text: 'reply a, longer', more: true });
+    expect(a.receivedAt).toBe(Date.now());
+    expect(a.frozen).toBe(false);
+  });
+
+  it('`recorded` removes the card and counts a swap naming it; an end for a card not held changes nothing', async () => {
+    const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+    request.push(live('a'));
+    await settle();
+    const before = feed.snapshot().swapped.revision;
+    request.push(more([prompt('the reply')], 'c2'), { type: 'live-end', id: 'a', reason: 'recorded' });
+    await settle();
+    expect(ids(feed)).toEqual([]);
+    expect(feed.snapshot().swapped).toEqual({ ids: ['a'], revision: before + 1 });
+
+    const snapshot = feed.snapshot();
+    request.push({ type: 'live-end', id: 'never-held', reason: 'recorded' }, { type: 'live-end', id: 'never-held', reason: 'not-recorded' });
+    await settle();
+    expect(feed.snapshot()).toBe(snapshot);
+  });
+
+  it('`not-recorded` freezes the card after the newest entry held, and a new session drops it', async () => {
+    const { feed, request } = await opened('t1', 'right', [prompt('one'), prompt('two')]);
+    request.push(live('a'));
+    await settle();
+    request.push({ type: 'live-end', id: 'a', reason: 'not-recorded' });
+    await settle();
+    const newest = feed.snapshot().entries.at(-1)!.uuid;
+    expect(feed.snapshot().live).toMatchObject([{ id: 'a', frozen: true, after: newest }]);
+    expect(feed.snapshot().swapped.revision).toBe(0);
+
+    request.push(session('s2'), windowOf([prompt('three')], 'd1', '0', false, 's2'));
+    await settle();
+    expect(ids(feed)).toEqual([]);
+  });
+
+  it('after a reconnect, a card Tower sends again stays whole and one it does not is dropped at the first state; a frozen one stays', async () => {
+    const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+    request.push(live('open-still'), live('ended-away'), live('frozen'));
+    request.push({ type: 'live-end', id: 'frozen', reason: 'not-recorded' });
+    await settle();
+    request.end();
+    await settle();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const again = requests[requests.length - 1];
+    expect(again).not.toBe(request);
+    // Until the reconnect's first state, the page keeps what it held.
+    again.push(hello(), session(), more([prompt('the reply that ended a card')], 'c2'));
+    await settle();
+    expect(ids(feed)).toEqual(['open-still', 'ended-away', 'frozen']);
+    again.push(live('open-still', { text: 'reply open-still, whole' }), state());
+    await settle();
+    expect(ids(feed)).toEqual(['open-still', 'frozen']);
+    expect(feed.snapshot().live[0].event.text).toBe('reply open-still, whole');
+
+    // Later states drop nothing: a card that begins after the reconnect is kept.
+    again.push(live('new'), state());
+    await settle();
+    expect(ids(feed)).toEqual(['open-still', 'frozen', 'new']);
+  });
+});

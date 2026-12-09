@@ -12,10 +12,14 @@
  *
  * Every agent tab renders through this component, whatever its harness, so the terminal is never
  * remounted when Tower's identification of it arrives or changes; only a `claude` tab gets the control.
+ *
+ * A session the view cannot read (R11.2) hands the tab to its terminal with a banner over the
+ * terminal's top saying why, and "Try the conversation view again" (R10.6).
  */
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { HandedBack } from '../conversation/ConversationView.js';
+import { MisfitBanner } from '../conversation/cards/MisfitBanner.js';
+import type { HandedBack, MisfitDetail } from '../conversation/ConversationView.js';
 import { pagePlace, readTabMode, writeTabMode, type TabMode } from '../conversation/storage.js';
 import type { PaneId } from '../conversation/streams.js';
 import type { ConversationSetting } from '../conversation/useConversationSetting.js';
@@ -64,8 +68,21 @@ export function AgentPane({
   // Handed back to the terminal by the view (not offered, or a record it cannot read); asked again when
   // the setting, the harness or the terminal changes, or the person asks.
   const [handedBack, setHandedBack] = useState<HandedBack | null>(null);
-  useEffect(() => setHandedBack(null), [setting.value, harness, terminalId]);
-  const onHandedBack = useCallback((reason: HandedBack) => setHandedBack(reason), []);
+  const [misfit, setMisfit] = useState<MisfitDetail | null>(null);
+  const [bannerShown, setBannerShown] = useState(false);
+  useEffect(() => {
+    setHandedBack(null);
+    setBannerShown(false);
+  }, [setting.value, harness, terminalId]);
+  const onHandedBack = useCallback((reason: HandedBack, detail: MisfitDetail | null) => {
+    setHandedBack(reason);
+    setMisfit(detail);
+    setBannerShown(reason === 'misfit');
+  }, []);
+  const tryAgain = useCallback(() => {
+    setHandedBack(null);
+    setBannerShown(false);
+  }, []);
 
   const claude = harness === 'claude';
   const offered = claude && setting.value === 'on' && handedBack === null;
@@ -98,11 +115,14 @@ export function AgentPane({
               mode={mode}
               onSwitch={setMode}
               handedBack={handedBack}
-              onTryAgain={() => setHandedBack(null)}
+              onTryAgain={tryAgain}
             />
           ) : undefined}
         />
       </div>
+      {claude && bannerShown && handedBack === 'misfit' && (
+        <MisfitBanner misfit={misfit} onTryAgain={tryAgain} onDismiss={() => setBannerShown(false)} />
+      )}
       {offered && (wanted || conversation) && (
         <div className={`agent-pane-view${conversation ? '' : ' agent-pane-view-hidden'}`} inert={!conversation}>
           <Suspense fallback={<div className="agent-pane-loading" role="status">Loading the conversation…</div>}>

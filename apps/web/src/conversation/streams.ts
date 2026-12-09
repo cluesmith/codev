@@ -16,6 +16,13 @@
  *   starts afresh once a stream has stayed open `STEADY_MS` after its `hello`;
  * - `hello { supported: false }` and `misfit` stop the stream: the tab hands the person its terminal.
  *
+ * The feed also holds the **live cards** (R6): the reply in progress, one card per text block, from
+ * `live` events. `live-end recorded` removes a card in favour of the formatted reply (Tower sends it
+ * after the entry that replaces the card, R6.8); `not-recorded` freezes and marks it, kept in its place
+ * until the session changes (R6.9). A stream that (re)connects is sent every open card whole after its
+ * window and before its `state` (`stream.ts`'s start), so an open card not sent again by that `state`
+ * ended while the page was away: its reply is in the entries the reconnect brought, and it goes.
+ *
  * Streams are read with `fetch`, the key in a header, from URLs relative to the page (R12.1, R12.2).
  */
 
@@ -23,6 +30,8 @@ import type {
   ConversationAgent,
   ConversationEntriesEvent,
   ConversationEntry,
+  ConversationLiveEndEvent,
+  ConversationLiveEvent,
   ConversationSessionEvent,
   ConversationStateEvent,
   ConversationStreamEvent,
@@ -44,6 +53,22 @@ export const BACKOFF_MAX_MS = 15_000;
 export const STEADY_MS = BACKOFF_MAX_MS;
 /** Tower pings every 15 s: a stream silent for three pings is taken as dropped. */
 export const SILENCE_MS = 45_000;
+
+/** A live card as the page holds it (R6). */
+export interface LiveCardState {
+  id: string;
+  /** The card's last `live` event: its whole text so far, or the fallback's facts. */
+  event: ConversationLiveEvent;
+  /** The page's clock when that event arrived: the fallback's elapsed time ticks on from here. */
+  receivedAt: number;
+  /** `live-end not-recorded`: frozen and marked "Claude Code did not record this reply" (R6.9). */
+  frozen: boolean;
+  /**
+   * For a frozen card: the newest entry the page held when it froze, so the card keeps its place as
+   * the conversation goes on (null: before every entry).
+   */
+  after: string | null;
+}
 
 /** The panes a stream belongs to: the desktop's two, or the phone's one. */
 export type PaneId = 'left' | 'right' | 'phone';
@@ -82,6 +107,13 @@ export interface FeedSnapshot {
   earlierError: string | null;
   /** The agent's turn state (R7.1), as last sent. */
   agentState: ConversationStateEvent | null;
+  /** The live cards, in the order they began (R6.8: one per text block). */
+  live: readonly LiveCardState[];
+  /**
+   * The cards the formatted reply has just replaced (`live-end recorded`), and a count bumped with
+   * each such swap, so the view can keep the reader's place across it (R6.8).
+   */
+  swapped: { ids: readonly string[]; revision: number };
   misfit: { reason: string; version: string } | null;
   /** When the next reconnect is due (epoch ms), while `reconnecting`. */
   retryAt: number | null;
@@ -127,6 +159,8 @@ const INITIAL: FeedSnapshot = {
   earlier: 'idle',
   earlierError: null,
   agentState: null,
+  live: [],
+  swapped: { ids: [], revision: 0 },
   misfit: null,
   retryAt: null,
 };
@@ -145,12 +179,17 @@ export class ConversationFeed {
   private earlierRequest: AbortController | null = null;
   /** The last session this page held, so a later one is drawn under a divider. */
   private lastSession: string | null = null;
+  /**
+   * After a (re)connect's `hello`: the open cards Tower has not sent again yet. Those still here at its
+   * first `state` ended while the page was away (Tower sends the open cards before `state`).
+   */
+  private unconfirmed: Set<string> | null = null;
   /** Set by the manager: read the window again (a page back found the cursor stale, R3.6). */
   onStale: (() => void) | null = null;
 
   constructor(
     readonly terminalId: string,
-    private readonly deps: Pick<StreamDeps, 'fetchEarlier'> = browserDeps,
+    private readonly deps: Pick<StreamDeps, 'fetchEarlier' | 'now'> = browserDeps,
   ) {}
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -195,6 +234,7 @@ export class ConversationFeed {
           this.update({ status: 'unsupported', unsupported: event.reason ?? null, agent: event.agent ?? null, retryAt: null });
           return 'stop';
         }
+        this.unconfirmed = new Set(this.state.live.filter(card => !card.frozen).map(card => card.id));
         this.update({
           status: 'live',
           retryAt: null,
@@ -210,14 +250,20 @@ export class ConversationFeed {
         this.entries(event);
         return 'continue';
       case 'state':
-        this.update({ agentState: event });
+        this.update({ agentState: event, ...this.confirmCards() });
+        return 'continue';
+      case 'live':
+        this.liveCard(event);
+        return 'continue';
+      case 'live-end':
+        this.liveEnd(event);
         return 'continue';
       case 'misfit':
         this.update({ status: 'misfit', misfit: { reason: event.reason, version: event.version }, retryAt: null });
         return 'stop';
       default:
         // `reset` is followed by the window that replaces every entry; `ping` only keeps the stream
-        // open; the live card and asks are not drawn by this view.
+        // open; asks are step 2's.
         return 'continue';
     }
   }
@@ -267,8 +313,10 @@ export class ConversationFeed {
   private session(event: ConversationSessionEvent): void {
     const change: Partial<FeedSnapshot> = { sessionId: event.sessionId, recordFound: event.recordFound };
     if (event.sessionId !== this.state.sessionId && this.state.sessionId !== null) {
-      // The session ended or another began: the previous session's items go (R3.2).
+      // The session ended or another began: the previous session's items go (R3.2), and its cards,
+      // frozen ones included (R6.9).
       this.dropEntries();
+      this.unconfirmed = null;
       Object.assign(change, {
         entries: this.log.entries,
         entriesRevision: this.state.entriesRevision + 1,
@@ -276,6 +324,7 @@ export class ConversationFeed {
         newSession: null,
         version: null,
         verified: false,
+        live: [],
       });
     }
     if (event.sessionId !== null) {
@@ -286,6 +335,39 @@ export class ConversationFeed {
     if (event.version !== undefined) change.version = event.version;
     if (event.verified !== undefined) change.verified = event.verified;
     this.update(change);
+  }
+
+  /** A card's `live`: the whole card as it stands, new or replacing what the page held. */
+  private liveCard(event: ConversationLiveEvent): void {
+    this.unconfirmed?.delete(event.id);
+    const card: LiveCardState = { id: event.id, event, receivedAt: this.deps.now(), frozen: false, after: null };
+    const live = this.state.live.some(held => held.id === event.id)
+      ? this.state.live.map(held => (held.id === event.id ? card : held))
+      : [...this.state.live, card];
+    this.update({ live });
+  }
+
+  /** A card ends: replaced by the formatted reply, or frozen in its place when never recorded. */
+  private liveEnd(event: ConversationLiveEndEvent): void {
+    this.unconfirmed?.delete(event.id);
+    if (!this.state.live.some(card => card.id === event.id)) return;
+    if (event.reason === 'recorded') {
+      this.update({
+        live: this.state.live.filter(card => card.id !== event.id),
+        swapped: { ids: [event.id], revision: this.state.swapped.revision + 1 },
+      });
+      return;
+    }
+    const after = this.log.entries.at(-1)?.uuid ?? null;
+    this.update({ live: this.state.live.map(card => (card.id === event.id ? { ...card, frozen: true, after } : card)) });
+  }
+
+  /** At a (re)connect's first `state`: the open cards Tower did not send again have ended. */
+  private confirmCards(): Partial<FeedSnapshot> {
+    const gone = this.unconfirmed;
+    this.unconfirmed = null;
+    if (gone === null || gone.size === 0) return {};
+    return { live: this.state.live.filter(card => !gone.has(card.id)) };
   }
 
   private entries(event: ConversationEntriesEvent): void {

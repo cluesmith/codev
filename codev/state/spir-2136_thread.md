@@ -828,3 +828,62 @@ headings of this day were estimated the same way and may run ahead too.)
   - the failing post-gap read above;
   - phone rows of 44 px are deliberate;
   - pre-existing type errors in other apps/web root tests.
+
+## 2026-12-09 14:45 UTC (clock time; the times above ran ahead) — Phase 8 built: the live card, the swap and the cards
+
+- **Page:**
+  - the state line with the turn's teamwork word;
+  - the live card and its fallback (ticking every second), and a reply never recorded, frozen in its place;
+  - the swap keeping the reader's place for all three reader positions;
+  - the start-up and waiting cards, and the misfit banner over the terminal with Try again and Dismiss;
+  - "Reply complete" in a polite status region; live cards are `aria-live="off"`.
+  - Rulings B(1), B(2) and B(4) are applied and tested. B(4)'s control measures 4.5:1 or better, and the
+    test fails at 2.3:1 when the CSS is reverted.
+- **Tower, additive:**
+  - `state` carries `turnStart` (the turn's start, kept through a needs-input episode), so the word holds
+    for the turn on every page and after a reconnect.
+  - Old pages ignore it; a page reading an older Tower falls back to `since`.
+- **Found in WebKit, fixed in Tower: WebKit holds the newest bytes of a fetched stream until more arrive.**
+  - Seen in Playwright's WebKit 26.4 on macOS. A `live-end` written right behind its 7 KB entry reached
+    the page only with the next ping, 15 s later; a `state` written 3 ms after a `live` event never
+    arrived in 4 of 10 runs.
+  - Shown by logging the page's own `reader.read()` results: the bytes never reached script, so the page
+    cannot fix it.
+  - Reports of iPhones getting small SSE events seconds late suggest real Safari does the same. I have
+    not verified that in Safari itself.
+  - Fix, in Tower's `stream.ts` (and the stub, which writes as Tower does):
+    - **Cork:** every frame of one tick goes out as one write (Node joins corked writes into one HTTP
+      chunk), so an entry and the end of the card it replaces arrive together.
+    - **Nudge:** an SSE comment `:` at most 50 ms after a burst releases whatever WebKit holds. The page
+      already ignores comments.
+  - A trap: Node 26 sends a corked response's last chunk before the corked data, which breaks the
+    response. So `end()` uncorks fully first.
+  - Each part has a named test, and each test fails when its part is removed. Without the uncork, six
+    existing tests that end a stream fail.
+- **Harness, cross-browser:**
+  - Playwright cannot emulate a mobile browser in Firefox, so `isMobile` is passed only to the others.
+  - WebKit on macOS, like Safari by default, moves focus between controls with Option-Tab, not Tab, so
+    the keyboard check presses that there.
+  - Firefox 1511 and WebKit 2272 (what Playwright 1.59.1 needs) were installed by hand in a scratch
+    browsers path; the shared cache was not touched.
+- **Small fix:** the delivery verdict got its own span for B(1), which lost the space before "·" in
+  the text read aloud or copied. Restored as a text node, which is not drawn between flex items.
+- **Small fix, from phase `live_card`:** `session-screen-generations.test.ts` used `/tmp` without an entry
+  in `scripts/tmp-residue-allowlist.json`, so CI's `/tmp` residue check would have failed the unit job.
+  Added it as `opaque`, worded like the other PtySession tests with a fake shellper client.
+- **Results:**
+  - apps/web: vitest 90 files / 1450 passed; `check-types` clean.
+  - Playwright Chromium: 73 passed in 62 s with 2 workers (50 before this phase). The web-browser job's
+    timeout stays at 15 minutes; the plan raises it only past 10.
+  - `CONVERSATION_ALL_BROWSERS=1`: Firefox and WebKit, 72 passed; WebKit repeated three times, 69 of 69.
+- **Blur on phones:** 390×844, 3× pixels, CPU 4× slower, output streaming into the covered terminal
+  while the conversation scrolls, two runs each. With and without the blur alike: frame p50 8.5–8.7 ms,
+  p95 about 17 ms, no frame over 50 ms. CPU throttling slows only the main thread, so this shows the blur
+  adds no main-thread work; it does not measure a real phone's GPU.
+- **For the PR:**
+  - the `turnStart` field;
+  - the WebKit finding and Tower's cork and nudge;
+  - the blur measurement and its limit;
+  - 44 px phone rows (B(3));
+  - the cross-browser harness notes;
+  - the dashboard's other event stream (the setting) is not changed: its WebKit behaviour is untested.

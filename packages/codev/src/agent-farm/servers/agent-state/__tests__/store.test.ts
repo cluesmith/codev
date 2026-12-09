@@ -120,6 +120,39 @@ describe('AgentStateStore: event to activity', () => {
   });
 });
 
+describe('AgentStateStore: the turn\'s start (Spec 2136, R7.1)', () => {
+  it('is set by a turn start, kept through needs-input and back to working, and cleared at idle', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'session-started', at: NOW - 600 }));
+    expect(store.get(WS, ID)?.turnStartedAt).toBeNull();
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 500 }));
+    expect(store.get(WS, ID)?.turnStartedAt).toBe(NOW - 500);
+    store.apply(WS, ID, event({ event: 'needs-input', needsInput: { kind: 'permission', tool: 'Bash' }, at: NOW - 400 }));
+    store.apply(WS, ID, event({ event: 'tool-activity', at: NOW - 300 }));
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'working', activitySince: NOW - 300, turnStartedAt: NOW - 500 });
+    store.apply(WS, ID, event({ event: 'turn-ended', at: NOW - 200 }));
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'idle', turnStartedAt: null });
+  });
+
+  it('is unknown for a turn whose start was not seen, and belongs to its session', () => {
+    const store = makeStore();
+    // Tower started mid-turn: working, with no turn start.
+    store.apply(WS, ID, event({ event: 'tool-activity', at: NOW - 500 }));
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'working', turnStartedAt: null });
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 400 }));
+    // Another session's report does not inherit this session's turn.
+    store.apply(WS, ID, event({ event: 'tool-activity', sessionId: 's2', at: NOW - 300 }));
+    expect(store.get(WS, ID)?.turnStartedAt).toBeNull();
+  });
+
+  it('a new turn start while working starts a new turn', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 500 }));
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 400 }));
+    expect(store.get(WS, ID)).toMatchObject({ activitySince: NOW - 500, turnStartedAt: NOW - 400 });
+  });
+});
+
 describe('AgentStateStore: needs-input detail', () => {
   it('holds the detail only while the agent needs input', () => {
     const store = makeStore();

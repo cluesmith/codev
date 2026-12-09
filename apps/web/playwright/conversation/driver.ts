@@ -38,18 +38,29 @@ export interface ConversationDriver {
   readonly viewport: Viewport;
   /** Open the view on a new agent whose record holds `entries`; resolves once the page holds them. */
   open(entries: readonly ConversationEntry[]): Promise<void>;
+  /**
+   * Open the view on a new agent whose session has no record yet (Claude Code at a trust or sign-in
+   * screen, R3.9); resolves once the page has been told so.
+   */
+  openBeforeRecord(): Promise<void>;
+  /** The record appears, holding `entries`; resolves once the page holds them. */
+  recordStarts(entries: readonly ConversationEntry[]): Promise<void>;
   /** Entries written to the record after it opened; resolves once the page holds them. */
   append(entries: readonly ConversationEntry[]): Promise<void>;
   /** The agent's turn state changes. */
   setState(state: AgentState): Promise<void>;
-  /** A reply starts being written in the terminal. */
+  /** A reply starts being written in the terminal, or goes on being written (the card's next readings). */
   startLive(capture: LiveCapture): Promise<void>;
-  /** The reply in progress reaches the record as these entries. */
+  /** The reply in progress (the oldest card still open) reaches the record as these entries. */
   recordReply(entries: readonly ConversationEntry[]): Promise<void>;
+  /** The turn ends and the reply in progress never reaches the record (R6.9). */
+  replyNotRecorded(): Promise<void>;
   /** The conversation stream drops, and the network refuses it for `ms`. */
   dropStream(ms: number): Promise<void>;
   /** Reload the page; the device's storage stays. */
   reload(): Promise<void>;
+  /** The same view in a second page of this device; resolves once it holds what the first holds. */
+  anotherPage(): Promise<Page>;
   close(): Promise<void>;
 }
 
@@ -118,6 +129,8 @@ export interface PaneDriver {
   showTab(id: string): Promise<void>;
   /** Entries written to a tab's record. */
   append(id: string, entries: readonly ConversationEntry[]): Promise<void>;
+  /** An entry the view cannot fit is written to a tab's record (R11.2): Tower sends `misfit`. */
+  appendMisfit(id: string): Promise<void>;
   /** A tab's conversation stream drops, and the network refuses it for `ms`. */
   dropStream(id: string, ms: number): Promise<void>;
   streams(): Promise<StreamCounts>;

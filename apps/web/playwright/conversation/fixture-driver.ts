@@ -32,7 +32,8 @@ async function newContext(browser: Browser, viewport: Viewport, tower: string): 
     baseURL: ORIGIN,
     viewport: { width: viewport.width, height: viewport.height },
     hasTouch: viewport.touch,
-    isMobile: viewport.touch,
+    // Playwright cannot emulate a mobile browser in Firefox; touch is still emulated there.
+    ...(browser.browserType().name() === 'firefox' ? {} : { isMobile: viewport.touch }),
     locale: 'en-GB',
     timezoneId: 'UTC',
   });
@@ -46,11 +47,16 @@ async function stub(page: Page, method: 'GET' | 'PUT' | 'POST', path: string, bo
   return response.json();
 }
 
+/** What the stub's misfit says: Claude Code's version, and the shape it did not fit. */
+export const FIXTURE_MISFIT = { reason: 'message-content-not-text', version: '2.1.340' };
+
 /** The single-view page (`conversation.html`): the view of one agent, the setting on. */
 export class FixtureDriver implements ConversationDriver {
   private id = '';
   /** The newest entry in the record: the window always holds it. */
   private newest: string | null = null;
+  /** The live cards still open, in the order they began. */
+  private cards: string[] = [];
 
   private constructor(
     private readonly context: BrowserContext,
@@ -68,9 +74,28 @@ export class FixtureDriver implements ConversationDriver {
   async open(entries: readonly ConversationEntry[]): Promise<void> {
     this.id = `c${unique()}`;
     this.newest = entries.at(-1)?.uuid ?? null;
+    this.cards = [];
     await stub(this.page, 'PUT', `__stub/conversation/${this.id}`, { entries });
     await this.page.goto(`${BASE}conversation.html?id=${encodeURIComponent(this.id)}`);
     await this.waitForNewest();
+  }
+
+  async openBeforeRecord(): Promise<void> {
+    this.id = `c${unique()}`;
+    this.newest = null;
+    this.cards = [];
+    await stub(this.page, 'PUT', `__stub/conversation/${this.id}`, { entries: [], recordFound: false });
+    await this.page.goto(`${BASE}conversation.html?id=${encodeURIComponent(this.id)}`);
+    await this.page.waitForFunction(() => document.body.dataset.cvRecordFound === 'false');
+  }
+
+  async recordStarts(entries: readonly ConversationEntry[]): Promise<void> {
+    await this.push([
+      { type: 'entries', sessionId: '', entries: [...entries], initial: false, cursor: '', hasEarlier: false },
+      { type: 'session', sessionId: '', recordFound: true },
+    ]);
+    this.newest = entries.at(-1)?.uuid ?? this.newest;
+    await this.waitForHeld(entries.map(entry => entry.uuid));
   }
 
   async append(entries: readonly ConversationEntry[]): Promise<void> {
@@ -84,11 +109,25 @@ export class FixtureDriver implements ConversationDriver {
   }
 
   async startLive(capture: LiveCapture): Promise<void> {
+    for (const event of capture.events) if (!this.cards.includes(event.id)) this.cards.push(event.id);
     await this.push(capture.events.map(event => ({ type: 'live', ...event })));
   }
 
+  /** As Tower: the entry, then the end of the card it replaced, written together (R6.8). */
   async recordReply(entries: readonly ConversationEntry[]): Promise<void> {
-    await this.append(entries);
+    const card = this.cards.shift();
+    this.newest = entries.at(-1)?.uuid ?? this.newest;
+    await this.push([
+      { type: 'entries', sessionId: '', entries: [...entries], initial: false, cursor: '', hasEarlier: false },
+      ...(card === undefined ? [] : [{ type: 'live-end' as const, id: card, reason: 'recorded' as const }]),
+    ]);
+    await this.waitForHeld(entries.map(entry => entry.uuid));
+  }
+
+  async replyNotRecorded(): Promise<void> {
+    const ended = this.cards;
+    this.cards = [];
+    await this.push(ended.map(id => ({ type: 'live-end' as const, id, reason: 'not-recorded' as const })));
   }
 
   async dropStream(ms: number): Promise<void> {
@@ -98,6 +137,16 @@ export class FixtureDriver implements ConversationDriver {
   async reload(): Promise<void> {
     await this.page.reload();
     await this.waitForNewest();
+  }
+
+  async anotherPage(): Promise<Page> {
+    const page = await this.context.newPage();
+    await page.goto(this.page.url());
+    const newest = this.newest;
+    if (newest !== null) {
+      await page.waitForFunction(wanted => ((window as unknown as { __cvHeld?: () => string[] }).__cvHeld?.() ?? []).includes(wanted), newest);
+    }
+    return page;
   }
 
   async close(): Promise<void> {
@@ -199,6 +248,12 @@ export class FixturePaneDriver implements PaneDriver {
   async append(id: string, entries: readonly ConversationEntry[]): Promise<void> {
     await stub(this.page, 'POST', `__stub/conversation/${this.terminalOf(id)}/events`, {
       events: [{ type: 'entries', sessionId: '', entries, initial: false, cursor: '', hasEarlier: false }],
+    });
+  }
+
+  async appendMisfit(id: string): Promise<void> {
+    await stub(this.page, 'POST', `__stub/conversation/${this.terminalOf(id)}/events`, {
+      events: [{ type: 'misfit', ...FIXTURE_MISFIT }],
     });
   }
 
