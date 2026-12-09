@@ -113,3 +113,11 @@
   the first run, `peer-walkthrough.e2e.test.ts` step 9 was held `busy` at devvm's delivery gate,
   right after the full suite, with load near 7. Run alone twice it passed 7/7 both times. It's the
   render gate's timing, which this phase doesn't touch: a flaky test, named for the review.
+- Phase 2 review: codex APPROVE with no issues; claude APPROVE. Claude found test-only type drift
+  (tsc excludes `__tests__`, so CI can't see it): two `grant()` helpers still typed against
+  `PeerGrantKey`, the panel e2e's `PeerGrantView` fixture, and, found while checking that, two
+  harnesses without `registration()`. All fixed and checked with a scratch tsconfig over the peer
+  test files (0 errors). The nits are fixed too: the reason for fetching again on `self` is
+  commented and pinned by a test (and no fetch happens when another Tower is named); the reason a
+  role grant's withdrawal scans every peer is commented; and `afx peer grant mbp --coordinator` is
+  now refused as two subjects (`subjectFromWords`, tested) instead of "not an address".

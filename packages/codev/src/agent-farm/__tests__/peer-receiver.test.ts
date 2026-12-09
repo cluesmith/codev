@@ -191,7 +191,7 @@ class Fixture {
     this.grant({ scope: 'front-door', workspacePath: CODEV, architect: null });
   }
 
-  grant(key: Omit<store.PeerGrantKey, 'peerTowerId'>, mode: store.PeerGrantMode = 'deliver'): void {
+  grant(key: Omit<store.PeerGrantKeyInput, 'peerTowerId'>, mode: store.PeerGrantMode = 'deliver'): void {
     store.putGrant(this.db, { peerTowerId: MBP, ...key, mode }, this.clock.now);
   }
 
@@ -782,6 +782,7 @@ describe('eager withdrawal through the peer routes', () => {
       // No cloud behind these routes: the listing is the one seeded here, and nothing is reported.
       cloud: () => ({
         scopeToRegistration: () => {},
+        registration: () => null,
         refreshListing: async () => ({ fresh: false, problem: 'not-connected', retryAfterSec: null, listing: store.readListing(f.db) }),
         relay: () => ({ state: 'unknown', why: null }),
         reportSwitch: () => 'not-connected',

@@ -28,7 +28,7 @@ import type { PeerCloudRelay, PeerListingTower, PeerListProblem, PeerQueuePause,
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as store from '../peer/store.js';
 import { createPeerRouteHandler, type PeerRouteDeps } from '../servers/peer-routes.js';
-import { peerGrant, peerGrants, peerLimits, peerList, peerLog, peerOff, peerOn, peerRevoke, type PeerDeps } from '../commands/peer.js';
+import { peerGrant, peerGrants, peerLimits, peerList, peerLog, peerOff, peerOn, peerRevoke, subjectFromWords, type PeerDeps } from '../commands/peer.js';
 import * as mailbox from '../db/mailbox.js';
 import * as receiver from '../peer/receiver.js';
 import { renderTowerRemoteMessaging } from '../commands/peer-status.js';
@@ -556,10 +556,42 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
     expect(store.readCoordinatorAnswer(harness.db)).toBeNull();
   });
 
-  it('refuses when the listing names this Tower as the coordinator', async () => {
+  it('refuses when the listing names this Tower as the coordinator, after fetching it once more in case the role moved', async () => {
     listCoordinator('self');
     expect((await run((d) => peerGrant({ ...ROLE, read: true, ...HUMAN }, d))).error).toBe(
       "This Tower is your account's coordinator: there is no other coordinator to grant. (NO_COORDINATOR)",
+    );
+    expect(harness.cloud.refreshes).toBe(1);
+    expect(store.listGrants(harness.db)).toEqual([]);
+    // The role moved to mbp since the cached listing: the one fetch finds it, and the grant is made.
+    harness.cloud.refreshProblem = null;
+    harness.cloud.onRefresh = () => listCoordinator(MBP, T0 + 2);
+    expect((await run((d) => peerGrant({ ...ROLE, read: true, ...HUMAN }, d))).error).toBeNull();
+    expect(harness.cloud.refreshes).toBe(2);
+  });
+
+  it('does not fetch the listing again when the cached one names another Tower as coordinator', async () => {
+    listCoordinator(DEVVM);
+    expect((await run((d) => peerGrant({ ...ROLE, read: true, ...HUMAN }, d))).error).toBeNull();
+    expect(harness.cloud.refreshes).toBe(0);
+  });
+
+  it('reads the words of the command line: with --coordinator, an address first, or a Tower beside it refused', async () => {
+    expect(subjectFromWords('mbp', ['codev:architect'], false)).toEqual({ tower: 'mbp', addresses: ['codev:architect'] });
+    expect(subjectFromWords('codev:architect:local', ['codev:architect'], true)).toEqual({
+      coordinator: true,
+      addresses: ['codev:architect:local', 'codev:architect'],
+    });
+    expect(subjectFromWords(undefined, [], true)).toEqual({ coordinator: true, addresses: [] });
+    // `afx peer grant mbp --coordinator …`: both subjects, refused as such before Tower is asked.
+    const both = subjectFromWords('mbp', [], true);
+    expect(both).toEqual({ coordinator: true, tower: 'mbp', addresses: [] });
+    listCoordinator(MBP);
+    expect((await run((d) => peerGrant({ ...both, architects: true, ...HUMAN }, d))).error).toBe(
+      "Name one subject: one of your Towers (afx peer grant <tower> …), or the account's coordinator (afx peer grant --coordinator …).",
+    );
+    expect((await run((d) => peerRevoke({ ...both }, d))).error).toBe(
+      "Name one subject: one of your Towers (afx peer revoke <tower> …), or the account's coordinator (afx peer revoke --coordinator …).",
     );
     expect(store.listGrants(harness.db)).toEqual([]);
   });

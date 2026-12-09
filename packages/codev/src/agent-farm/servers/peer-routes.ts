@@ -426,6 +426,8 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
       );
     }
     let coordinator = cachedCoordinator(readListing(deps.db()));
+    // Fetched again when the cache names this Tower too: the role may have moved since, and a
+    // grant to the Tower holding it now is what the person asked for.
     if (coordinator === null || coordinator === 'self') {
       await deps.cloud().refreshListing();
       coordinator = cachedCoordinator(readListing(deps.db()));
@@ -496,6 +498,8 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
         return { grant, change: change as PeerGrantChange['change'] };
       });
       if (registration !== null) writeCoordinatorAnswer(db, 'grant', registration, now);
+      // A role grant is checked against every peer's held mail, not one: whichever Tower held the
+      // role when a message arrived, a hold grant to the role now covers it.
       const withdrawn = withdrawRemoteMail(db, deps.world(), now, peerTowerId ?? undefined);
       return { written, withdrawn };
     })();

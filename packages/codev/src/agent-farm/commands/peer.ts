@@ -438,6 +438,23 @@ function subjectOf(options: PeerSubjectOptions, command: 'grant' | 'revoke'): Pe
   return coordinator ? { coordinator: true } : { tower: options.tower };
 }
 
+/**
+ * `<tower>` and the addresses as the command line read them, for a command that also takes
+ * `--coordinator` (Spec 2125). With it the first word is an address when it is one: an address
+ * always names its workspace (`codev:architect`, `codev:architect:local`). A word that is not one
+ * is a Tower named beside `--coordinator`, both subjects, which {@link subjectOf} refuses.
+ */
+export function subjectFromWords(
+  tower: string | undefined,
+  addresses: readonly string[],
+  coordinator: boolean,
+): PeerSubjectOptions & { addresses: string[] } {
+  if (!coordinator) return { tower, addresses: [...addresses] };
+  if (tower === undefined) return { coordinator: true, addresses: [...addresses] };
+  if (tower.includes(':')) return { coordinator: true, addresses: [tower, ...addresses] };
+  return { coordinator: true, tower, addresses: [...addresses] };
+}
+
 /** How a subject is written in a command a person can run. */
 function subjectWord(options: PeerSubjectOptions): string {
   return options.coordinator === true ? '--coordinator' : (options.tower ?? '<tower>');

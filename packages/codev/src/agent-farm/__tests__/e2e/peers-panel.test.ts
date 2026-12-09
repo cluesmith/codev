@@ -27,8 +27,11 @@ const LISTED_AT = Date.UTC(2026, 10, 27, 9, 30, 0);
 
 function grant(recipient: string, mode: PeerGrantView['mode'] = 'deliver'): PeerGrantView {
   return {
+    subject: 'tower',
     peerTowerId: '01JDEVVM0000000000000000AA',
     peerName: 'devvm',
+    coordinatorNow: null,
+    capability: 'mail',
     scope: 'architect',
     mode,
     workspacePath: '/work/codev',

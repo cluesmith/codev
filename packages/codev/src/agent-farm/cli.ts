@@ -1113,15 +1113,6 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((tower, options) => runPeer((peer) => peer.peerGrants({ tower, port: portOf(options) })));
 
-  /**
-   * `<tower>` and the addresses as Commander read them, for a command that also takes
-   * `--coordinator` (Spec 2125): with it there is no Tower, so the first word is an address.
-   */
-  const peerSubject = (tower: string | undefined, addresses: string[], coordinator: boolean) =>
-    coordinator
-      ? { coordinator: true, addresses: tower === undefined ? addresses : [tower, ...addresses] }
-      : { tower, addresses };
-
   peerCmd
     .command('grant [tower] [addresses...]')
     .description(
@@ -1142,7 +1133,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .action((tower, addresses, options) =>
       runPeer((peer) =>
         peer.peerGrant({
-          ...peerSubject(tower, addresses, options.coordinator === true),
+          ...peer.subjectFromWords(tower, addresses, options.coordinator === true),
           workspace: options.workspace,
           architects: options.architects === true,
           all: options.all === true,
@@ -1169,7 +1160,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .action((tower, addresses, options) =>
       runPeer((peer) =>
         peer.peerRevoke({
-          ...peerSubject(tower, addresses, options.coordinator === true),
+          ...peer.subjectFromWords(tower, addresses, options.coordinator === true),
           workspace: options.workspace,
           architects: options.architects === true,
           all: options.all === true,

@@ -187,7 +187,7 @@ class Receiving {
     return { found: false, reason: 'no-such-agent' };
   }
 
-  grant(key: Omit<store.PeerGrantKey, 'peerTowerId'>, mode: store.PeerGrantMode = 'deliver', peer = MBP): void {
+  grant(key: Omit<store.PeerGrantKeyInput, 'peerTowerId'>, mode: store.PeerGrantMode = 'deliver', peer = MBP): void {
     store.putGrant(this.db, { peerTowerId: peer, ...key, mode }, this.clock.now);
   }
 
@@ -849,6 +849,7 @@ describe('Spec 1967 phase 10: GET /api/peer/show and afx peer show', () => {
       settings: () => resolvePeerSettings({}),
       cloud: () => ({
         scopeToRegistration: () => {},
+        registration: () => null,
         refreshListing: async () => ({ fresh: false, problem: 'cloud-unreachable', retryAfterSec: null, listing: store.readListing(db) }),
         relay: () => ({ state: 'available', why: null }),
         reportSwitch: () => 'reporting',
