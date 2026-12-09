@@ -54,3 +54,21 @@ Not changed, noted: an EXIT frame in the same window is missed by PtySession too
 subscribes first, so "hold until first subscriber" cannot cover it, and the shellper stays alive
 after its PTY exits, so no socket close follows to rescue it). Not reproduced, not fixed: it needs
 its own mechanism (PtySession reading a retained exit at attach), so it goes to the architect.
+
+## 2026-12-08/09 — PR #2132
+
+- Merged main after the rename (PR #2130, 681fbfcdb): clean, nothing of mine carried the old names.
+- porch checks: build 24.7 s, full codev suite 474 s, green.
+- Runner check at the PR head after the merge (8061f5fc4): 20/20 green, first attempt
+  (https://github.com/cluesmith/codev/actions/runs/48186203890).
+- Pre-merge fix run: one job red in `spec-2041-machine-manager-session.e2e.test.ts` test 1, a
+  pre-existing commit-order race (terminal row and identity row are two commits; the test reads the
+  second right after seeing the first). Green on re-run; named under Flaky Tests in the PR.
+- CMAP: codex APPROVE, claude APPROVE. Taken from claude: the tests waited on a 50 ms timer; they
+  now wait on a PONG the mini shellper sends last (frames are handled in order). Declined: a second
+  release path for a bare `removeAllListeners()` before the first subscription (only caller is the
+  shutdown detach, after attach), and truncating a single >1 MiB held frame (not a real frame size).
+- Windows (`windows.yml`, filter=shellper, suites): green; the Unit job's first attempt lost its
+  hosted runner after ~59 min with no log, the re-run passed in 17 min.
+- zsh trap worth remembering: `git push origin $c:refs/...` — zsh reads `$c:r` as a modifier and
+  mangles the refspec. Use `${c}:refs/...`.
