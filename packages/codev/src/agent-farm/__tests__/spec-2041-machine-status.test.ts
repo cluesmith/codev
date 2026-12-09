@@ -482,6 +482,29 @@ describe('Issue #2156 — nothing of a stopped workspace is read', () => {
   });
 });
 
+describe('Spec 2041 — fleet memory', () => {
+  const entry = (pid: number, ppid: number, rssKb: number, cmdline: string): ProcessCensusEntry =>
+    ({ pid, ppid, rssKb, cmdline }) as ProcessCensusEntry;
+
+  it('sums this Tower\'s shellpers and their direct children, split by workspace', () => {
+    const census = [
+      entry(10, 1, 100, 'shellper ours ws-a'),
+      entry(11, 10, 1000, 'claude'),
+      entry(12, 11, 5000, 'mcp-server (a grandchild: not counted)'),
+      entry(20, 1, 200, 'shellper ours ws-b'),
+      entry(21, 20, 2000, 'codex'),
+      entry(30, 1, 300, 'shellper ours machine-manager'),
+      entry(31, 30, 3000, 'claude'),
+      entry(40, 1, 400, 'shellper theirs'),
+      entry(41, 40, 4000, 'claude'),
+    ];
+    const fleet = fleetMemory(census, (cmdline) => cmdline.startsWith('shellper ours'), new Map([[10, '/ws/a'], [20, '/ws/b']]));
+    expect([...fleet.shellperPids].sort()).toEqual([10, 20, 30]);
+    expect(fleet.fleetRssKb).toBe(100 + 1000 + 200 + 2000 + 300 + 3000);
+    expect(fleet.byWorkspaceKb).toEqual(new Map([['/ws/a', 1100], ['/ws/b', 2200]]));
+  });
+});
+
 describe('Spec 2041 — afx machine, for a person', () => {
   it('prints every part, and a reason where a figure is unknown', async () => {
     const { renderMachineStatus } = await import('../commands/machine.js');

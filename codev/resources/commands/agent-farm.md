@@ -854,9 +854,9 @@ Prints Tower's machine status (`GET /api/machine`, which `--json` prints as is):
 - a stopped workspace is listed (path, name, stopped) so it can be started, and nothing of it is
   read (#2156): in JSON its `repository`, `repositoryReason`, `decisionsFile`, `openDecisions` and
   `decisionsReason` are all null, and the text prints no repository or decisions line for it;
-- each running workspace's open decisions (Spec 2045): the unruled items under `## Open` in its Decisions
-  file (`dashboard.decisionsFile`, default `codev/state/pending-decisions.md`), as the dashboard's
-  Decisions tab parses it, printed as `decisions: N open`. In JSON: `decisionsFile` (whether the
+- each running workspace's open decisions (Spec 2045): the unruled items under `## Open` in its
+  Decisions file (`dashboard.decisionsFile`, default `codev/state/pending-decisions.md`), as the
+  dashboard's Decisions tab parses it, printed as `decisions: N open`. In JSON: `decisionsFile` (whether the
   file is there), `openDecisions` (the count) and `decisionsReason` (why either is null). A
   workspace with no Decisions file prints no decisions line; one whose file cannot be read prints
   the reason;

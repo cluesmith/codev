@@ -328,6 +328,10 @@ function holdsTerminals(terminals: readonly TerminalEntry[]): boolean {
  * Issue #2156: whether the workspace is running, as {@link getInstances} reports it, for a route
  * that serves nothing of a stopped workspace. Ask {@link instancesReady} first: before Tower is
  * wired up there is no answer, and this throws.
+ *
+ * Not a pure read: like `getInstances`, it goes through `getTerminalsForWorkspace`, which rebuilds
+ * the workspace's slot on the terminal map from SQLite and may reconnect a shellper whose session
+ * is gone. That is what keeps a route's answer the same as the page's.
  */
 export async function isWorkspaceRunning(workspacePath: string): Promise<boolean> {
   if (!_deps) throw new Error('Tower is still starting up');
