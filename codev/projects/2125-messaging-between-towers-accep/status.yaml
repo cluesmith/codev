@@ -14,10 +14,10 @@ plan_phases:
     status: complete
   - id: consent
     title: 'Consent: afx peer coordinator, the question at connect, the reminder and the Peers panel'
-    status: in_progress
+    status: complete
   - id: reads_receiver
     title: 'Reads at the receiving Tower: projections, bounds, capabilities and deadline, one page'
-    status: pending
+    status: in_progress
   - id: reads_asker
     title: 'Reads from the asking Tower: strict validation and the afx site commands'
     status: pending
@@ -27,7 +27,7 @@ plan_phases:
   - id: docs_walkthrough
     title: Docs, skills and role files in both trees, and the end-to-end walkthrough
     status: pending
-current_plan_phase: consent
+current_plan_phase: reads_receiver
 gates:
   spec-approval:
     status: approved
@@ -43,8 +43,8 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 2
-build_complete: true
+iteration: 1
+build_complete: false
 history:
   - iteration: 1
     plan_phase: coordinator_receiver
@@ -71,7 +71,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2125/codev/projects/2125-messaging-between-towers-accep/2125-consent-iter1-claude.txt
 started_at: '2026-12-08T19:04:47.480Z'
-updated_at: '2026-12-09T19:37:37.293Z'
+updated_at: '2026-12-09T19:41:54.407Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-08T19:44:35.329Z'
@@ -85,3 +85,5 @@ context_refreshes:
   - boundary: plan-phase:consent
     at: '2026-12-09T18:00:54.739Z'
     acknowledged_at: '2026-12-09T18:01:08.030Z'
+  - boundary: plan-phase:reads_receiver
+    at: '2026-12-09T19:41:54.407Z'
