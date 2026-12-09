@@ -421,7 +421,9 @@ describe('remote mail whose stored sender or owner does not fit the statement ru
 });
 
 describe("the roles a remote row's statement vouched for (Spec 2125)", () => {
-  const enqueue = (roles: string[] | undefined) =>
+  const REGISTRATION = 'https://cloud.example 01JMBP000000000000000000AA';
+  /** `registration` null leaves it out; by default it is there exactly when there are roles. */
+  const enqueue = (roles: string[] | undefined, registration: string | null = roles?.length ? REGISTRATION : null) =>
     mailbox.enqueueRemote(
       holder.db,
       {
@@ -432,7 +434,13 @@ describe("the roles a remote row's statement vouched for (Spec 2125)", () => {
         reason: null,
         releaseHold: true,
         remote: {
-          sender: { towerId: DEVVM, towerSlug: 'devvm', address: null, ...(roles === undefined ? {} : { roles }) },
+          sender: {
+            towerId: DEVVM,
+            towerSlug: 'devvm',
+            address: null,
+            ...(roles === undefined ? {} : { roles }),
+            ...(registration === null ? {} : { registration }),
+          },
           messageId: randomUUID(),
           ownerEmail: 'ana@example.com',
           payloadSha256: 'e'.repeat(64),
@@ -449,15 +457,31 @@ describe("the roles a remote row's statement vouched for (Spec 2125)", () => {
   it('round-trips a role, and stores none when there is none, as every row before this was stored', () => {
     const fromCoordinator = enqueue(['coordinator']);
     if (!fromCoordinator.accepted) throw new Error('not accepted');
-    expect(storedSender(fromCoordinator.row.id).read).toEqual({ towerId: DEVVM, towerSlug: 'devvm', address: null, roles: ['coordinator'] });
+    expect(storedSender(fromCoordinator.row.id).read).toEqual({
+      towerId: DEVVM,
+      towerSlug: 'devvm',
+      address: null,
+      roles: ['coordinator'],
+      registration: REGISTRATION,
+    });
 
     for (const roles of [[], undefined]) {
       const plain = enqueue(roles);
       if (!plain.accepted) throw new Error('not accepted');
       const { raw, read } = storedSender(plain.row.id);
       expect(raw).not.toHaveProperty('roles');
+      expect(raw).not.toHaveProperty('registration');
       expect(read).toEqual({ towerId: DEVVM, towerSlug: 'devvm', address: null });
     }
+  });
+
+  it('stores roles only with the registration they were vouched under, and a registration only with roles', () => {
+    for (const registration of [null, '']) {
+      expect(() => enqueue(['coordinator'], registration), String(registration)).toThrow(/registration they were vouched under/);
+    }
+    expect(() => enqueue([], REGISTRATION)).toThrow(/registration only with the roles/);
+    expect(() => enqueue(undefined, REGISTRATION)).toThrow(/registration only with the roles/);
+    expect(holder.db.prepare('SELECT COUNT(*) AS n FROM mailbox').get()).toEqual({ n: 0 });
   });
 
   it('reads a row stored before roles (no field) as none, and refuses a stored list that breaks the rule', () => {

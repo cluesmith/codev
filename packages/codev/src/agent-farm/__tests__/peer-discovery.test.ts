@@ -455,6 +455,23 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
       expect(r.records().at(-1)).toMatchObject({ admittedBy: 'tower' });
     });
 
+    it('records as admitting an answer the subject whose grants put something in it', async () => {
+      grantRole({ capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null }, 'deliver');
+      // A Tower grant for an architect this Tower does not have counts, and covers nothing listed.
+      r.grant({ scope: 'architect', workspacePath: CODEV, architect: 'nobody' });
+      expect(await r.listed(r.query({ statement: COORDINATOR }))).toHaveLength(3);
+      expect(r.records().at(-1)).toMatchObject({ outcome: 'answered', admittedBy: 'coordinator' });
+      // A Tower read grant adds what may be read: the Tower's grants are in the answer too.
+      readGrant('read');
+      expect((await r.ask(r.query({ statement: COORDINATOR }))).answer.reads).toEqual(['machine', 'agents']);
+      expect(r.records().at(-1)).toMatchObject({ admittedBy: 'tower' });
+      // An answer with nothing in it was admitted by every grant that counted.
+      store.removeGrant(r.db, { subject: 'coordinator', peerTowerId: null, capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null });
+      store.removeGrant(r.db, { peerTowerId: MBP, capability: 'read', scope: null, workspacePath: null, architect: null });
+      expect((await r.ask()).answer).toMatchObject({ outcome: 'answered', addresses: [], reads: [] });
+      expect(r.records().at(-1)).toMatchObject({ admittedBy: 'tower' });
+    });
+
     it('does not count the role grant when the statement does not name the role, or under another registration', async () => {
       grantRole({ capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null }, 'deliver');
       expect((await r.ask(r.query({ statement: { fromTowerRoles: [] } }))).answer).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });

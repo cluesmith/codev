@@ -32,6 +32,7 @@ import { peerGrant, peerGrants, peerLimits, peerList, peerLog, peerOff, peerOn, 
 import * as mailbox from '../db/mailbox.js';
 import * as receiver from '../peer/receiver.js';
 import { observeCoordinator } from '../peer/coordinator.js';
+import { setSwitch } from '../peer/switch.js';
 import { renderTowerRemoteMessaging } from '../commands/peer-status.js';
 import { logger } from '../utils/logger.js';
 import { PEER_RUN_MARK_LENGTH } from '../peer/outbox.js';
@@ -720,7 +721,13 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
           formattedMessage: 'b',
           reason: null,
           releaseHold: true,
-          remote: { sender: { towerId: MBP, towerSlug: 'mbp', address: null, roles }, messageId: randomUUID(), ownerEmail: null, payloadSha256: 'a'.repeat(64), sentAt: T0 },
+          remote: {
+            sender: { towerId: MBP, towerSlug: 'mbp', address: null, ...(roles.length > 0 ? { roles, registration: FETCHED_FOR } : {}) },
+            messageId: randomUUID(),
+            ownerEmail: null,
+            payloadSha256: 'a'.repeat(64),
+            sentAt: T0,
+          },
         },
         T0,
       );
@@ -733,6 +740,44 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
     expect(revoked.printed.join('\n')).toContain(
       "One message from the account's coordinator was released by a human and still waits to be delivered here",
     );
+  });
+
+  it('never lets a role grant under a new registration cover mail the role was vouched for under the old one', async () => {
+    listCoordinator(MBP);
+    setSwitch(harness.db, 'on', T0);
+    await run((d) => peerGrant({ ...ROLE, architects: true, ...HUMAN }, d));
+    const stored = mailbox.enqueueRemote(
+      harness.db,
+      {
+        workspacePath: CODEV,
+        toAgent: 'main',
+        body: 'b',
+        formattedMessage: 'b',
+        reason: 'busy',
+        releaseHold: false,
+        remote: {
+          sender: { towerId: MBP, towerSlug: 'mbp', address: null, roles: ['coordinator'], registration: FETCHED_FOR },
+          messageId: randomUUID(),
+          ownerEmail: null,
+          payloadSha256: 'a'.repeat(64),
+          sentAt: T0,
+        },
+      },
+      T0,
+    );
+    if (!stored.accepted) throw new Error('not accepted');
+    const world = { registered: harness.registered, running: [CODEV], architectsOf: (ws: string) => harness.architects.get(ws) ?? [] };
+    expect(receiver.remoteMailAllowed(harness.db, world, FETCHED_FOR, stored.row)).toBe(true);
+
+    // This Tower registers again (it may be another account), and a person rebinds the role grant.
+    harness.cloud.registration = REGISTERED_AGAIN;
+    expect(receiver.remoteMailAllowed(harness.db, world, REGISTERED_AGAIN, stored.row)).toBe(false);
+    const rebound = await run((d) => peerGrant({ ...ROLE, architects: true, ...HUMAN }, d));
+    expect(rebound.printed[0]).toContain('again, under its current registration');
+    expect(store.listGrants(harness.db).map((g) => g.registration)).toEqual([REGISTERED_AGAIN]);
+    // The rebind's withdrawal took it: held for release, for a human to decide.
+    expect(mailbox.getById(harness.db, stored.row.id)).toMatchObject({ status: 'held', release_hold: 1 });
+    expect(receiver.remoteMailAllowed(harness.db, world, REGISTERED_AGAIN, mailbox.getById(harness.db, stored.row.id)!)).toBe(false);
   });
 
   it('needs the human flag, and is refused from the tunnel, exactly as a Tower grant is', async () => {

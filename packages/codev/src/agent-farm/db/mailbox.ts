@@ -289,10 +289,18 @@ function checkRemoteSender(value: unknown): MailboxRemoteSender {
     address = readWireSenderAddress(v.address);
     if (address === null) throw new Error('mailbox: a remote sender address does not fit the payload rules');
   }
-  // Spec 2125: the statement's role rule (C-4). Absent reads as none; none is not stored.
+  // Spec 2125: the statement's role rule (C-4). Absent reads as none; none is not stored. Roles
+  // are stored with the registration they were vouched under, and only with it.
   if (v.roles !== undefined && !isRoleList(v.roles)) throw new Error('mailbox: a remote sender\'s roles do not fit the role rule');
   const roles = v.roles ?? [];
-  return { towerId: v.towerId, towerSlug: v.towerSlug, address, ...(roles.length > 0 ? { roles: [...roles] } : {}) };
+  if (roles.length === 0) {
+    if (v.registration !== undefined) throw new Error('mailbox: a remote sender names a registration only with the roles vouched under it');
+    return { towerId: v.towerId, towerSlug: v.towerSlug, address };
+  }
+  if (typeof v.registration !== 'string' || v.registration.length === 0) {
+    throw new Error('mailbox: a remote sender\'s roles need the registration they were vouched under');
+  }
+  return { towerId: v.towerId, towerSlug: v.towerSlug, address, roles: [...roles], registration: v.registration };
 }
 
 /**

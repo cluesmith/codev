@@ -1069,21 +1069,21 @@ describe('peer store: the switch and the cached listing', () => {
     const db = freshDb();
     const devvm = { towerId: OTHER_PEER, slug: 'devvm', online: true, protocols: [1], remoteMessaging: 'on' as const };
     // Nothing cached: nothing to drop, and nothing written.
-    expect(store.forgetListingUnlessFor(db, FETCHED_FOR)).toBe(false);
+    expect(store.forgetListingUnlessFor(db, FETCHED_FOR)).toEqual({ listing: false, coordinator: false });
     store.writeListing(db, { relay: { protocols: [1] }, limits: limits(), towers: [devvm], fetchedFor: FETCHED_FOR }, T0);
     store.putGrant(db, { peerTowerId: OTHER_PEER, scope: 'all', workspacePath: null, architect: null, mode: 'deliver' }, T0);
     expect(store.readListingRelay(db)).toEqual({ refreshedAt: T0, relayProtocols: [1] });
-    expect(store.forgetListingUnlessFor(db, FETCHED_FOR)).toBe(false);
+    expect(store.forgetListingUnlessFor(db, FETCHED_FOR)).toEqual({ listing: false, coordinator: false });
     expect(store.readListing(db).towers).toEqual([devvm]);
 
-    expect(store.forgetListingUnlessFor(db, 'https://cloud.codevos.ai 01JANOTHERTOWER00000000AA')).toBe(true);
+    expect(store.forgetListingUnlessFor(db, 'https://cloud.codevos.ai 01JANOTHERTOWER00000000AA')).toEqual({ listing: true, coordinator: false });
     expect(store.readListing(db)).toEqual({ refreshedAt: null, relayProtocols: null, limits: null, towers: [] });
     expect(store.readListingRelay(db)).toEqual({ refreshedAt: null, relayProtocols: null });
     expect(store.listTowerNames(db)).toEqual([]);
     expect(store.listGrants(db)).toHaveLength(1);
     expect(store.readRemoteMessaging(db).state).toBe('off');
     // Dropped once: the empty cache belongs to no registration, so any other finds nothing to drop.
-    expect(store.forgetListingUnlessFor(db, FETCHED_FOR)).toBe(false);
+    expect(store.forgetListingUnlessFor(db, FETCHED_FOR)).toEqual({ listing: false, coordinator: false });
   });
 
   it("starts the former names afresh when a listing comes for another registration", () => {
@@ -1238,7 +1238,7 @@ describe('peer store: the listing\'s roles and a person\'s answer (Spec 2125)', 
 
     // Another registration's cache is dropped with its roles.
     store.writeListing(db, { relay: { protocols: [1] }, limits, towers: [{ ...devvm, roles: ['coordinator'] }], selfRoles: [], fetchedFor: FETCHED_FOR }, T0 + 3);
-    expect(store.forgetListingUnlessFor(db, 'https://cloud.codevos.ai 01JANOTHERTOWER00000000AA')).toBe(true);
+    expect(store.forgetListingUnlessFor(db, 'https://cloud.codevos.ai 01JANOTHERTOWER00000000AA')).toEqual({ listing: true, coordinator: false });
     expect(store.readListing(db)).toEqual({ refreshedAt: null, relayProtocols: null, limits: null, towers: [] });
   });
 

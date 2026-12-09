@@ -164,3 +164,16 @@
 - Unit harnesses caught by the full suite: `tower-tunnel.test.ts`'s cloud-wiring mock gained
   `currentRegistration`, and `issue-2126-retired-names-adoption.test.ts`'s receiver deps gained
   `registration`. Full unit suite: 13199 passed.
+- Phase 3 review: codex REQUEST_CHANGES, claude APPROVE. Codex's finding was real. Held
+  coordinator mail kept its roles but not the registration they were vouched under, so a role
+  grant rebound under a new registration (possibly another account) would have covered the old
+  account's coordinator mail again. Fixed: `remote_sender.registration` is stored with the roles,
+  and the roles count only under that registration. A regression test runs the real grant route.
+  Claude's notes, also fixed: a listing is observed when roles appear on self or any Tower (the
+  rule `cachedCoordinator` uses); discovery's `admittedBy` comes from the grants that put
+  something in the answer; `forgetListingUnlessFor` says what it dropped and the log names it.
+  Carry to phase 8: the walkthrough must assert a real delivery of coordinator mail into a live
+  prompt. The phase-3 e2e reaches `held/no-profile` only, and gate delivery rests on the unit
+  fixture.
+- Lesson for me: don't edit the tree while a consult lane is still reading it. The claude lane
+  flagged my codex fix as a tree change mid-review.

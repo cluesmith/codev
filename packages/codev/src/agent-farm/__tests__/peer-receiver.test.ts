@@ -1099,7 +1099,8 @@ describe("Spec 2125 check 3: a grant on the account's coordinator role", () => {
     expect(await f.receive(request)).toEqual({ v: 1, outcome: 'delivered' });
     const [row] = f.rows();
     expect(row).toMatchObject({ status: 'delivered', to_agent: 'local', remote_tower_id: MBP });
-    expect(mailbox.readRemoteSender(row)).toMatchObject({ towerId: MBP, roles: ['coordinator'] });
+    // With the registration the role was vouched under: it counts under that one only.
+    expect(mailbox.readRemoteSender(row)).toMatchObject({ towerId: MBP, roles: ['coordinator'], registration: REGISTRATION });
     // Persisted first, then one gate attempt through the per-agent then per-terminal locks: the
     // existing delivery path, which wrote it to the recipient's composer.
     expect(f.attempts).toEqual([{ agent: 'local', ms: 5_000 }]);

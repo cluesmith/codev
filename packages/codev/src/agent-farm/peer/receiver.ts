@@ -237,7 +237,7 @@ async function decide(deps: ReceiverDeps, request: VerifiedPeerRequest, known: K
       releaseHold,
       remote: {
         // The roles the statement vouched for, kept so held mail is re-checked as it arrived.
-        sender: { towerId: peer, towerSlug: statement.fromTowerSlug, address: payload.from, roles: statementRoles(statement) },
+        sender: { towerId: peer, towerSlug: statement.fromTowerSlug, address: payload.from, ...vouchedRoles(statement, registration) },
         messageId: statement.requestId,
         ownerEmail: statement.fromOwnerEmail,
         payloadSha256: statement.payloadSha256,
@@ -345,13 +345,29 @@ function errorKind(err: unknown): string {
 // ===========================================================================
 
 /**
+ * The roles a remote row keeps (Spec 2125): those the statement vouched for, with the registration
+ * this Tower held when it did. None without a registration, under which no role grant counts.
+ */
+function vouchedRoles(statement: PeerStatement, registration: string | null): { roles?: string[]; registration?: string } {
+  const roles = statementRoles(statement);
+  return registration === null || roles.length === 0 ? {} : { roles, registration };
+}
+
+/** The roles a stored row's sender counts as holding under `registration`: none under another one. */
+function rolesUnder(mail: Pick<DbMailbox, 'remote_sender'>, registration: string | null): string[] {
+  const sender = readRemoteSender(mail);
+  return sender?.registration !== undefined && sender.registration === registration ? (sender.roles ?? []) : [];
+}
+
+/**
  * May this remote row be delivered now? Yes if its owner released it: what the owner does with
  * a message already in the mailbox is their own decision, which the switch and the grants do
  * not take back (spec 1940, Withdrawal). Otherwise only while the switch is on and a grant
  * covers its recipient in `deliver` mode: hold wins, so a covering hold grant makes the answer
  * no. The grants considered are its sending Tower's, plus the role's under `registration` (the
  * one Tower holds now) when the row arrived from the account's coordinator (the roles it
- * recorded, Spec 2125); the sender need not hold the role now. The recipient's kind is read from
+ * recorded, Spec 2125, under the registration it recorded them under); the sender need not hold
+ * the role now, but this Tower must hold that registration still. The recipient's kind is read from
  * the world: a name among the workspace's architects is an architect; anything else is a
  * builder, which only an `all` grant covers, and that is also the answer for an architect since
  * removed.
@@ -372,7 +388,7 @@ export function remoteMailAllowed(
     kind: world.architectsOf(mail.workspace_path).includes(mail.to_agent) ? 'architect' : 'builder',
     name: mail.to_agent,
   };
-  const considered = grantsConsideredFor(mail.remote_tower_id, readRemoteSender(mail)?.roles ?? [], registration);
+  const considered = grantsConsideredFor(mail.remote_tower_id, rolesUnder(mail, registration), registration);
   const match = matchGrant(listGrants(db, grantSubjectsOf(considered)), considered, recipient, world);
   return match !== null && match.mode === 'deliver';
 }

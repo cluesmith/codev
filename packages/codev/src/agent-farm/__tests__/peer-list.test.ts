@@ -17,7 +17,7 @@
  *   through the cloud, and no listing calls beyond the on-demand budget.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -450,6 +450,26 @@ describe("Spec 2125: each listing is a sighting of the account's coordinator", (
       ['devvm', 'ana-s-mbp', 'listing', T0 + LISTING_ON_DEMAND_INTERVAL_MS],
       [null, 'devvm', 'listing', T0],
     ]);
+  });
+
+  it('reads a listing that states roles only on the holder by the rule a grant reads the cached copy by', async () => {
+    relay.setCoordinator(ana, devvm.towerId);
+    vi.spyOn(relay, 'rolesOf').mockImplementation((towerId) => (towerId === devvm.towerId ? ['coordinator'] : undefined));
+    await list.refresh();
+    expect(store.cachedCoordinator(store.readListing(db))).toEqual({ towerId: devvm.towerId, slug: 'devvm' });
+    expect(coordinatorNow(db, scope())).toEqual({ towerId: devvm.towerId, slug: 'devvm' });
+  });
+
+  it('says which it forgets when this Tower registers again: the list, the holder it remembered, or both', async () => {
+    relay.setDesignation(true);
+    relay.setCoordinator(ana, devvm.towerId);
+    await list.refresh();
+    registration = { ...registration!, towerId: '01JMBPAGAIN00000000000000A' };
+    list.scopeToRegistration();
+    expect(logged).toContain(
+      "INFO Peer: this Tower's Codev Cloud registration changed; the peer list cached for the previous one is dropped; the account's coordinator remembered for the previous one is forgotten",
+    );
+    expect(store.readCoordinatorMemory(db)).toBeNull();
   });
 
   it('takes nothing from a listing of a cloud that predates roles, nor records anything', async () => {

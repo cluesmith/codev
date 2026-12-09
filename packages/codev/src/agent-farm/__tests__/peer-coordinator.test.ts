@@ -95,9 +95,10 @@ describe('observing the holder', () => {
 
   it('is forgotten with the cached listing when the registration changes', () => {
     observeCoordinator(db, { holder: mbp, at: T0, source: 'listing' }, REG);
-    expect(store.forgetListingUnlessFor(db, REG)).toBe(false);
+    expect(store.forgetListingUnlessFor(db, REG)).toEqual({ listing: false, coordinator: false });
     expect(store.readCoordinatorMemory(db)).not.toBeNull();
-    expect(store.forgetListingUnlessFor(db, OTHER_REG)).toBe(true);
+    // No listing was cached here: only the holder is dropped, and the answer says which.
+    expect(store.forgetListingUnlessFor(db, OTHER_REG)).toEqual({ listing: false, coordinator: true });
     expect(store.readCoordinatorMemory(db)).toBeNull();
     // The record of changes is history, and stays.
     expect(changes()).toHaveLength(1);

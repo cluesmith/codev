@@ -127,7 +127,7 @@ function addressOf(seat: DiscoverySeat, workspace: string): PeerWireAddress {
  * order of `workspaces` and their seats. An address is listed only if it fits the wire's address
  * rules, a message to it resolves here to that very agent (step 13), and a grant covers that
  * agent (step 14), through the matcher a message meets. Hold grants count: mail they cover is
- * accepted and held for release.
+ * accepted and held for release. `covering` is every grant that covered a listed address.
  */
 export function discoverAddresses(input: {
   grants: readonly PeerGrant[];
@@ -135,8 +135,9 @@ export function discoverAddresses(input: {
   workspaces: readonly DiscoveryWorkspace[];
   world: Pick<GrantWorld, 'architectsOf'>;
   resolveRecipient(address: PeerWireAddress): RecipientLookup;
-}): PeerDiscoveredAddress[] {
+}): { addresses: PeerDiscoveredAddress[]; covering: PeerGrant[] } {
   const found: PeerDiscoveredAddress[] = [];
+  const covering = new Set<PeerGrant>();
   const listed = new Set<string>();
   for (const workspace of input.workspaces) {
     if (workspace.addressName === null) continue;
@@ -148,14 +149,16 @@ export function discoverAddresses(input: {
       const { recipient } = lookup;
       const same =
         isSameWorkspace(recipient.workspacePath, workspace.workspacePath) && recipient.kind === seat.kind && recipient.name === seat.name;
-      if (!same || matchGrant(input.grants, input.considered, recipient, input.world) === null) continue;
+      const match = same ? matchGrant(input.grants, input.considered, recipient, input.world) : null;
+      if (match === null) continue;
       const key = JSON.stringify(address);
       if (listed.has(key)) continue;
       listed.add(key);
       found.push({ address, live: seat.live });
+      for (const grant of match.grants) covering.add(grant);
     }
   }
-  return found;
+  return { addresses: found, covering: [...covering] };
 }
 
 /** What answering a query reads. */
@@ -199,23 +202,23 @@ export function answerQuery(deps: DiscoveryDeps, request: VerifiedQuery): QueryO
     const detail = notCoordinatorDetail(db, statement, registration);
     return refused({ outcome: 'refused', reason: 'no-grant', ...(detail === undefined ? {} : { detail }) });
   }
-  const admittedBy = admittingSubject(grants);
-
   const taken = deps.limit.take(peer, deps.now());
-  if (!taken.ok) return refused({ outcome: 'refused', reason: 'rate-limited', retryAfterSec: taken.retryAfterSec }, admittedBy);
+  // Refused here, the query was admitted by every grant that counted.
+  if (!taken.ok) return refused({ outcome: 'refused', reason: 'rate-limited', retryAfterSec: taken.retryAfterSec }, admittingSubject(grants));
 
+  const discovered = discoverAddresses({
+    grants,
+    considered,
+    workspaces: deps.workspaces(),
+    world: deps.world(),
+    resolveRecipient: (address) => deps.resolveRecipient(address),
+  });
+  // Answered, it was admitted by the grants that put something in the answer: those covering a
+  // listed address, and the read grants, each of which adds what may be read. An answer with
+  // nothing in it was admitted by every grant that counted.
+  const contributing = [...discovered.covering, ...grants.filter((g) => g.capability !== 'mail')];
   return {
-    answer: {
-      outcome: 'answered',
-      addresses: discoverAddresses({
-        grants,
-        considered,
-        workspaces: deps.workspaces(),
-        world: deps.world(),
-        resolveRecipient: (address) => deps.resolveRecipient(address),
-      }),
-      reads: readsAllowed(grants, considered),
-    },
-    admittedBy,
+    answer: { outcome: 'answered', addresses: discovered.addresses, reads: readsAllowed(grants, considered) },
+    admittedBy: admittingSubject(contributing.length > 0 ? contributing : grants),
   };
 }

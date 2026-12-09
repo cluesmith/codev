@@ -367,19 +367,20 @@ function readListingScope(db: Database.Database): string | null {
  * Drop the cached listing, every former name and the remembered coordinator (Spec 2125), in one
  * transaction, unless they were fetched under the registration `scope`: after this Tower registers
  * with another account, Tower id or cloud, the previous registration's Towers are not its peers.
- * Grants are a human's and stay, and so does the record of coordinator changes. Returns whether
- * anything was dropped.
+ * Grants are a human's and stay, and so does the record of coordinator changes. Returns which of
+ * the two was dropped: the listing (its Towers and former names), the remembered coordinator.
  *
  * Read on every peer-list read, so the common answers cost one row read: the scope is this
  * one's, or there is none. A cached Tower or name exists only with a scope, since
  * {@link writeListing} sets it and this drops all three together.
  */
-export function forgetListingUnlessFor(db: Database.Database, scope: string): boolean {
+export function forgetListingUnlessFor(db: Database.Database, scope: string): { listing: boolean; coordinator: boolean } {
   nonEmpty(scope, 'listing registration');
   const settings = readSettingsRow(db);
   const listingStale = settings?.listing_scope != null && settings.listing_scope !== scope;
   const holderStale = settings?.coordinator_scope != null && settings.coordinator_scope !== scope;
-  if (!listingStale && !holderStale) return false;
+  const dropped = { listing: listingStale, coordinator: holderStale };
+  if (!listingStale && !holderStale) return dropped;
   db.transaction(() => {
     if (listingStale) {
       db.prepare('DELETE FROM peer_towers').run();
@@ -396,7 +397,7 @@ export function forgetListingUnlessFor(db: Database.Database, scope: string): bo
       ).run();
     }
   })();
-  return true;
+  return dropped;
 }
 
 /** The cached listing's time and stated relay, without its Towers (read on every relay decision). */

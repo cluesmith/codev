@@ -210,9 +210,17 @@ export interface MailboxRemoteSender {
   /**
    * The roles the statement vouched for the sending Tower at arrival (Spec 2125, C-4), kept so
    * held mail is re-checked against the grants as it arrived. Absent means none, which is every
-   * row stored before this; stored only when there is one.
+   * row stored before this; stored only when there is one, and only with `registration`.
    */
   roles?: string[];
+  /**
+   * The registration this Tower held when those roles were vouched (`listingScope`: the cloud's
+   * server URL and this Tower's id). A role is the account's, as that registration's cloud named
+   * it: the stored roles count only while this Tower holds the same registration, so mail from one
+   * account's coordinator is never covered by a role grant made under another. Present exactly
+   * when `roles` is.
+   */
+  registration?: string;
 }
 
 /**

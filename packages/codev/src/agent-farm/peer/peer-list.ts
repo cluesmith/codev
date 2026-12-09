@@ -183,9 +183,12 @@ export class PeerList {
       this.oldCloud = null;
       this.evidenceScope = scope;
     }
-    if (forgetListingUnlessFor(this.deps.db(), scope)) {
-      this.deps.log('INFO', "Peer: this Tower's Codev Cloud registration changed; the peer list cached for the previous one is dropped");
-    }
+    const dropped = forgetListingUnlessFor(this.deps.db(), scope);
+    const what = [
+      dropped.listing ? 'the peer list cached for the previous one is dropped' : null,
+      dropped.coordinator ? "the account's coordinator remembered for the previous one is forgotten" : null,
+    ].filter((part) => part !== null);
+    if (what.length > 0) this.deps.log('INFO', `Peer: this Tower's Codev Cloud registration changed; ${what.join('; ')}`);
     return registration;
   }
 
@@ -319,11 +322,13 @@ export class PeerList {
   /**
    * A listing that speaks of roles is a sighting of the account's coordinator (Spec 2125 section 2),
    * timed by this Tower's clock as it arrived: this Tower, another, or none. One from a cloud that
-   * predates roles (no `self.roles`) says nothing of it. A failure is logged and changes nothing
-   * else: the listing is kept.
+   * predates roles (`roles` on neither `self` nor any Tower) says nothing of it; one that states
+   * roles anywhere is read by the rule `grant --coordinator` reads the cached copy by, so the two
+   * never disagree on whether the listing names a coordinator. A failure is logged and changes
+   * nothing else: the listing is kept.
    */
   private observeCoordinator(listing: PeerListing, scope: string): void {
-    if (listing.self.roles === undefined) return;
+    if (listing.self.roles === undefined && listing.towers.every((t) => t.roles === undefined)) return;
     const named = listingCoordinator(listing);
     const holder = named === null ? null : named === 'self' ? { towerId: listing.self.towerId, slug: listing.self.slug } : named;
     try {
