@@ -14,6 +14,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { hostPaths } from './platform/host-paths.js';
 import { resolveCodevFile } from './skeleton.js';
 
 export const REVIEW_SHAPE_PROTOCOLS = ['spir', 'aspir'] as const;
@@ -56,7 +57,7 @@ export function auditReviewShape(workspaceRoot: string): ReviewShapeNotice[] {
     };
     notices.push({
       protocol,
-      displayPath: path.relative(workspaceRoot, resolved),
+      displayPath: hostPaths().toForwardSlashes(path.relative(workspaceRoot, resolved)),
       specRounds: rounds('specify'),
       planRounds: rounds('plan'),
     });

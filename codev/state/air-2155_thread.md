@@ -47,3 +47,8 @@
   project. The trailing blank line in test.yml it flagged is already on main; left alone.
 - Re-ran the item-7 bundle comparison after the merge: dashboard and webview bundles from this branch
   are byte-identical to ones built from merged main's versions of the four source files I touch.
+- Windows run on the merge head: 1 of 13,814 unit tests failed, `update.test.ts > review-shape notice
+  (#2152) > names a local copy that still reviews every plan phase…`. The cause was on main (from PR #2154,
+  air-2152): `review-shape-audit.ts` built the notice's path with `path.relative`, which gives
+  backslashes on Windows. The architect ruled it goes in this PR as an adjacent fix; it now uses the
+  repo's `hostPaths().toForwardSlashes`, as `templates.ts` does.
