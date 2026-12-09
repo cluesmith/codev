@@ -20,14 +20,14 @@ plan_phases:
     status: complete
   - id: reads_asker
     title: 'Reads from the asking Tower: strict validation and the afx site commands'
-    status: in_progress
+    status: complete
   - id: reads_pages
     title: 'Pages: authenticated cursors at the receiving Tower, following and joining at the asking Tower'
-    status: pending
+    status: in_progress
   - id: docs_walkthrough
     title: Docs, skills and role files in both trees, and the end-to-end walkthrough
     status: pending
-current_plan_phase: reads_asker
+current_plan_phase: reads_pages
 gates:
   spec-approval:
     status: approved
@@ -43,8 +43,8 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 2
-build_complete: true
+iteration: 1
+build_complete: false
 history:
   - iteration: 1
     plan_phase: coordinator_receiver
@@ -95,7 +95,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2125/codev/projects/2125-messaging-between-towers-accep/2125-reads_asker-iter1-claude.txt
 started_at: '2026-12-08T19:04:47.480Z'
-updated_at: '2026-12-09T22:49:11.247Z'
+updated_at: '2026-12-09T22:52:56.897Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-08T19:44:35.329Z'
@@ -115,3 +115,5 @@ context_refreshes:
   - boundary: plan-phase:reads_asker
     at: '2026-12-09T21:36:01.366Z'
     acknowledged_at: '2026-12-09T21:37:14.529Z'
+  - boundary: plan-phase:reads_pages
+    at: '2026-12-09T22:52:56.897Z'
