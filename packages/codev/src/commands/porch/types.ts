@@ -228,10 +228,10 @@ export interface ProjectState {
     merged?: boolean;
     merged_at?: string;
   }>;
-  force_advanced?: {                       // Set when safety-ceiling force-advance fires (issue #870)
+  force_advanced?: {                       // Set when a phase reaches its review round limit with changes still requested (#870, #2152)
     phase: string;                         // Protocol phase or plan phase the force-advance occurred in
-    iteration: number;                     // Iteration at which the ceiling was reached
-    max_iterations: number;                // Configured safety ceiling that was hit
+    iteration: number;                     // Round at which the limit was reached
+    max_iterations: number;                // The round limit (max_iterations or porch.maxIterations)
     rebuttal_file: string;                 // Basename of the latest rebuttal file preserved as audit trail
     at: string;                            // ISO timestamp
   };

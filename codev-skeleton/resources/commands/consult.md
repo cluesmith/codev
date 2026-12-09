@@ -315,6 +315,15 @@ starts it: `porch init` records `opt_in_reviews: true` in `status.yaml`, and a p
 that field keeps its review per plan phase until it ends. `porch status` prints which
 (`REVIEW PER STEP: …`).
 
+The global key counts too. MAINTAIN's `maintain` phase is also an `impl` review, so
+`porch.consultation.modelsByType.impl`, set to choose MAINTAIN's lanes, also turns the review per
+plan phase back on for SPIR and ASPIR. To change MAINTAIN's lanes only, put them under its
+`byProtocol` entry:
+
+```json
+{ "porch": { "consultation": { "byProtocol": { "maintain": { "modelsByType": { "impl": ["codex"] } } } } } }
+```
+
 ### `porch.maxIterations` — review rounds
 
 A phase's `max_iterations` is its round limit: when a round ends with changes still requested and

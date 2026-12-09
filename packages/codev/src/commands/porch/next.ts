@@ -755,6 +755,15 @@ async function handleBuildVerify(
     const phase = state.current_plan_phase || state.phase;
     const rebuttalFileName = `${state.id}-${phase}-iter${state.iteration}-rebuttals.md`;
     const rebuttalPath = path.join(projectDir, rebuttalFileName);
+    // At the round limit there is no next round, so the builder must revise now (#2152): with
+    // SPIR/ASPIR specify and plan at one round, the first round is the last.
+    const maxIterations = resolveMaxIterations(workspaceRoot, protocol, state.phase);
+    const lastRound = state.iteration >= maxIterations;
+    const lastRoundNote = lastRound
+      ? `\n\nThis is the last review round (limit ${maxIterations}: protocol max_iterations or porch.maxIterations). ` +
+        'Make your changes now where you agree with a reviewer: porch will not start another round. ' +
+        'After your answers it requests the gate or moves on, naming the verdicts.'
+      : '';
 
     return {
       status: 'tasks',
@@ -765,13 +774,15 @@ async function handleBuildVerify(
         {
           subject: `Write rebuttal for review feedback (iteration ${state.iteration})`,
           activeForm: `Writing rebuttal for iteration ${state.iteration}`,
-          description: `Reviews requested changes. Read the feedback and write a rebuttal.\n\n${formatReviewerCount(reviews)}.\n\nReview files:\n${reviewInfo}\n\nWrite your rebuttal to:\n  ${rebuttalPath}\n\nIn the rebuttal:\n- Address each REQUEST_CHANGES point\n- Note what you changed (if anything)\n- Explain why you disagree (if applicable)\n\nThen run: porch done ${state.id}`,
+          description: `Reviews requested changes. Read the feedback and write a rebuttal.\n\n${formatReviewerCount(reviews)}.\n\nReview files:\n${reviewInfo}\n\nWrite your rebuttal to:\n  ${rebuttalPath}\n\nIn the rebuttal:\n- Address each REQUEST_CHANGES point\n- Note what you changed (if anything)\n- Explain why you disagree (if applicable)${lastRoundNote}\n\nThen run: porch done ${state.id}`,
           sequential: true,
         },
         {
           subject: `Signal build complete`,
           activeForm: 'Signaling build complete',
-          description: `Run: porch done ${state.id}\n\nThis marks the rebuttal as complete for re-verification.`,
+          description: `Run: porch done ${state.id}\n\n${lastRound
+            ? 'This records your answers; porch then requests the gate or moves on without another round.'
+            : 'This marks the rebuttal as complete for re-verification.'}`,
           sequential: true,
         },
       ],
@@ -1026,7 +1037,7 @@ function reviewOutcome(state: ProjectState, reviews: ReviewResult[]): string {
       ? `Review round limit (${limit.max_iterations}) reached at round ${limit.iteration} with changes still requested`
       : 'Changes still requested';
     const answers = limit ? ` The builder's answers are in ${limit.rebuttal_file}.` : '';
-    return `${where}: ${verdicts}.${answers} The gate is requested so a human decides.`;
+    return `${where}. Verdicts: ${verdicts}.${answers} The gate is requested so a human decides.`;
   }
   return reviews.some(r => r.skipped !== undefined) ? 'All reviewers that ran approved.' : 'All reviewers approved!';
 }

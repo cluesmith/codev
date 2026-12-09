@@ -175,6 +175,10 @@ describe('one review round for the spec and the plan', () => {
 
     const first = await next(root, PROJECT_ID);
     expect(first.tasks?.[0].subject).toBe('Write rebuttal for review feedback (iteration 1)');
+    // The one round is the last: the builder is told to revise now, not in a round that never comes.
+    expect(first.tasks?.[0].description).toContain('This is the last review round (limit 1');
+    expect(first.tasks?.[0].description).toContain('porch will not start another round');
+    expect(first.tasks?.[1].description).toContain('porch then requests the gate or moves on without another round');
 
     writeRebuttal(phase, 1);
     const atGate = await next(root, PROJECT_ID);
@@ -183,7 +187,7 @@ describe('one review round for the spec and the plan', () => {
     expect(atGate.gate).toBe(gate);
     const description = atGate.tasks![0].description;
     expect(description).toContain(
-      'Review round limit (1) reached at round 1 with changes still requested: codex REQUEST_CHANGES, claude COMMENT.',
+      'Review round limit (1) reached at round 1 with changes still requested. Verdicts: codex REQUEST_CHANGES, claude COMMENT.',
     );
     expect(description).toContain(`The builder's answers are in ${rebuttalName(phase, 1)}.`);
     expectNoApproval(description);
@@ -235,7 +239,10 @@ describe('one review round for the spec and the plan', () => {
     writeConfig({ maxIterations: { spider: { specify: 2 } } });
     writeState(root, reviewedPhaseState('spir', 'specify'));
     writeReviews('specify', 1, { codex: review('REQUEST_CHANGES'), claude: review('APPROVE') });
-    await next(root, PROJECT_ID);
+    const firstRebuttal = await next(root, PROJECT_ID);
+    // Round 1 of 2 is not the last, so the rebuttal task says nothing about a last round.
+    expect(firstRebuttal.tasks![0].description).not.toContain('last review round');
+    expect(firstRebuttal.tasks![1].description).toContain('re-verification');
     writeRebuttal('specify', 1);
 
     const second = await next(root, PROJECT_ID);
@@ -247,7 +254,8 @@ describe('one review round for the spec and the plan', () => {
     s.build_complete = true;
     writeState(root, s);
     writeReviews('specify', 2, { codex: review('REQUEST_CHANGES'), claude: review('APPROVE') });
-    await next(root, PROJECT_ID);
+    const lastRebuttal = await next(root, PROJECT_ID);
+    expect(lastRebuttal.tasks![0].description).toContain('This is the last review round (limit 2');
     writeRebuttal('specify', 2);
 
     const atGate = await next(root, PROJECT_ID);
@@ -262,11 +270,11 @@ describe('the gate task names the verdicts (#2085)', () => {
     ['every reviewer approves', { codex: review('APPROVE'), claude: review('APPROVE') }, false,
       'All reviewers approved! 2 of 2 reviewers ran.'],
     ['one REQUEST_CHANGES at the limit', { codex: review('REQUEST_CHANGES'), claude: review('APPROVE') }, true,
-      'Review round limit (1) reached at round 1 with changes still requested: codex REQUEST_CHANGES, claude APPROVE.'],
+      'Review round limit (1) reached at round 1 with changes still requested. Verdicts: codex REQUEST_CHANGES, claude APPROVE.'],
     ['one reviewer skipped, the rest approve', { codex: review('APPROVE'), claude: _agySkipContent(REASON) }, false,
       `All reviewers that ran approved. 1 of 2 reviewers ran; claude skipped: ${REASON}.`],
     ['one skipped, one REQUEST_CHANGES', { codex: review('REQUEST_CHANGES'), claude: _agySkipContent(REASON) }, true,
-      'Review round limit (1) reached at round 1 with changes still requested: codex REQUEST_CHANGES, claude SKIPPED.'],
+      'Review round limit (1) reached at round 1 with changes still requested. Verdicts: codex REQUEST_CHANGES, claude SKIPPED.'],
   ])('%s', async (_name, reviews, answered, firstLine) => {
     writeState(root, reviewedPhaseState('spir', 'specify'));
     writeReviews('specify', 1, reviews);
@@ -403,6 +411,7 @@ describe('a project already running when its branch merges main (no opt_in_revie
 
     const first = await next(root, PROJECT_ID);
     expect(first.tasks?.[0].subject).toBe(`Write rebuttal for review feedback (iteration ${round})`);
+    expect(first.tasks?.[0].description).toContain('This is the last review round (limit 1');
 
     writeRebuttal(phase, round);
     const after = await next(root, PROJECT_ID);
@@ -414,7 +423,7 @@ describe('a project already running when its branch merges main (no opt_in_revie
     if (protocol === 'spir') {
       expect(after.status).toBe('gate_pending');
       expect(after.gate).toBe(phase === 'specify' ? 'spec-approval' : 'plan-approval');
-      expect(after.tasks![0].description).toContain(`${limitLine}: codex REQUEST_CHANGES, claude APPROVE.`);
+      expect(after.tasks![0].description).toContain(`${limitLine}. Verdicts: codex REQUEST_CHANGES, claude APPROVE.`);
       expectNoApproval(after.tasks![0].description);
     } else {
       expect(state.phase).toBe(phase === 'specify' ? 'plan' : 'implement');

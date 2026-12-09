@@ -579,7 +579,7 @@ describe('porch next', () => {
     expect(result.gate).toBe('spec-approval');
     // The gate task itself says the round limit was reached and names the verdicts (#2085)
     expect(result.tasks![0].description).toContain(
-      'Review round limit (2) reached at round 2 with changes still requested: gemini APPROVE, codex REQUEST_CHANGES, claude APPROVE.',
+      'Review round limit (2) reached at round 2 with changes still requested. Verdicts: gemini APPROVE, codex REQUEST_CHANGES, claude APPROVE.',
     );
     expect(result.tasks![0].description).not.toContain('All reviewers approved');
     expect(result.tasks![0].description).toContain('0001-specify-iter2-rebuttals.md');
