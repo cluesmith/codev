@@ -18,6 +18,7 @@ export const SHIPPED_ROOT_DOC_HASHES: Record<string, readonly string[]> = {
     '28fd79d7acfb1d04c7ac113c1392cc88c66c9051db099a2b6c6b1079b7923ade',
     '33f20b1a03d5fbfe4f0adf326aeded1ad7f3d663414548cd4a172541c655b35a',
     '346b16f1d386fac4a4c1f36ac8a94ce188366acee5d736c0cd44a69c9a2f1c3f',
+    '35cfe4b7bbdf08bcecadb3c23f5edd84a8dfec0ecdba38f056a17e2ef057cfe3',
     '435867f8ae0a9520dba879033ce392b671efb0f5aef94b25dde88b68e43b6383',
     '4c6ffdba0bf074ad1135f17d11e4f8eed6519733fe62f1cba074c52d498f2252',
     '521f704b87bf5b0a028b2c3d16aa6a89fb3223871ece8f39602ab3145513cc24',
@@ -43,6 +44,7 @@ export const SHIPPED_ROOT_DOC_HASHES: Record<string, readonly string[]> = {
   ],
   'CLAUDE.md': [
     '007193098b3d07b4dba499f5ef06f06f2b7ce7eb009ff639c9e2a62c0e1c8b09',
+    '01ab5863c5882913835ae22e11640df3fa8927e32f0e2aa7f2e955a6b1060880',
     '086b356ed5243940de6d736b10e7f371809f99f19d497f2bd6527db4e6990950',
     '17ed4d7848da79aa8da784368396f345d0c96b2d1baa805c09d2d8ef34e8ac18',
     '1c0352c70f35acac3886cc3771271281c4fe3a90e251e3b6d851f23ea782bb12',

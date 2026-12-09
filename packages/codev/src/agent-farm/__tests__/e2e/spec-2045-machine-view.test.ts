@@ -8,7 +8,8 @@
  *   Decisions file (`main-1` in both, so the ids collide), and `view-gamma` known and stopped. A
  *   Decisions row expands and rules through the dashboard's own card and route; a refusal keeps the
  *   draft; an item ruled in the dashboard's tab holds the Machine list's draft; Start on a stopped
- *   workspace moves it into the tree; the escape hatch (R19b) lists and starts workspaces; the
+ *   workspace moves it into the tree; a stopped workspace with open decisions and a retired config
+ *   shows nothing of either (Issue #2156); the escape hatch (R19b) lists and starts workspaces; the
  *   Machine Manager's pane offers Start only while it is not running, and nothing offers Restart.
  * - **Add and Stop (#2061).** `view-delta` is added through the Workspaces tab's form (a refused path keeps
  *   the form and says why) and lands open, in view and focused; its Stop asks in the row (Cancel,
@@ -649,6 +650,54 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await expect(stoppedWorkspaceRow(page, 'view-gamma')).toHaveCount(0);
     await stopWorkspaces(page, [GAMMA]);
     await expectRunning(page, GAMMA, false);
+  });
+
+  // Issue #2156: Tower serves information only on running workspaces. Gamma, stopped, is given an
+  // open decision and a retired config file: the page shows neither, and Tower reads neither.
+  test('a stopped workspace with open decisions and a broken config shows no count and no error (Issue #2156)', async ({ page }) => {
+    const retired = path.join(GAMMA, 'af-config.json');
+    writeDecisions(GAMMA, decisionsFile([{ id: 'main-7', ago: HOUR, question: 'Merge the gamma fix?' }]));
+    fs.writeFileSync(retired, '{}');
+    try {
+      await openTower(page);
+      const report = await keyedJson<{ workspaces: Array<Record<string, unknown>> }>(page, './api/machine');
+      expect(report.json.workspaces.find((w) => w.path === GAMMA)).toMatchObject({
+        name: 'view-gamma', running: false, agents: [],
+        repository: null, repositoryReason: null, decisionsFile: null, openDecisions: null, decisionsReason: null,
+      });
+      const route = await keyedJson<{ ok: boolean; code: string; message: string }>(page, `./workspace/${b64url(GAMMA)}/api/decisions`);
+      expect(route).toEqual({
+        status: 409,
+        json: { ok: false, code: 'workspace-stopped', message: 'view-gamma is not running, so its decisions are not read. Start it to see them.' },
+      });
+
+      // Workspaces: the stopped group's label counts workspaces only, and gamma's row carries no chip and no error.
+      await showMachineViewTab(page, 'Workspaces');
+      const group = realStoppedGroup(page);
+      await expect(group).toBeVisible({ timeout: 15_000 });
+      await expandRow(group);
+      const gamma = stoppedWorkspaceRow(page, 'view-gamma');
+      await expect(gamma).toBeVisible();
+      await expect(gamma.locator('.codev-machine-chip')).toHaveCount(0);
+      await expect(gamma.getByRole('alert')).toHaveCount(0);
+      await expect(gamma.getByRole('button', { name: 'Start view-gamma' })).toBeEnabled();
+      const folder = process.env.CODEV_2045_SCREENSHOTS;
+      if (folder) {
+        const out = path.resolve(folder);
+        if (!path.relative(REPO_ROOT, out).startsWith('..')) throw new Error(`Screenshots show this machine's paths; refusing a folder inside the repository: ${out}`);
+        fs.mkdirSync(out, { recursive: true });
+        await page.screenshot({ path: path.join(out, 'issue-2156-stopped-broken-config.png') });
+      }
+
+      // Decisions: once read (rows, or none open), nothing of gamma's.
+      await showMachineViewTab(page, 'Decisions');
+      await expect(decisionRows(page).first().or(decisionsSection(page).getByText('No decisions are open.'))).toBeVisible({ timeout: 15_000 });
+      await expect(decisionRefs(page).filter({ hasText: 'view-gamma' })).toHaveCount(0);
+      await expect(decisionsSection(page).getByRole('alert')).toHaveCount(0);
+    } finally {
+      fs.rmSync(retired, { force: true });
+      fs.rmSync(path.join(GAMMA, DECISIONS_FILE), { force: true });
+    }
   });
 
   test("with the pane's script blocked, the hatch on Overview lists the running workspaces: a link opens a dashboard in another tab, and Start starts a stopped one (R19b)", async ({ page, context }) => {

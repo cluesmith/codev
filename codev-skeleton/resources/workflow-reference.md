@@ -28,7 +28,7 @@ Quick reference for the 7-stage project workflow. For protocol details, see `cod
 │  → 4. IMPLEMENTING                                                                  │
 │         Architect spawns builder: afx spawn <id> --protocol spir                  │
 │         Builder reads spec and plan                                                 │
-│         For each phase: Implement → Defend → Evaluate                               │
+│         For each phase: Implement → Defend (no review per phase by default)         │
 │         Builder commits after each phase                                            │
 │                                                                                     │
 │  → 5. IMPLEMENTED                                                                   │
@@ -136,10 +136,11 @@ For reference, the shapes are:
 # Builder reviews (porch emits these, with --output and --project-id added)
 consult -m gemini --protocol spir --type spec      # Stage 1
 consult -m codex  --protocol spir --type plan      # Stage 2
-consult -m claude --protocol spir --type impl      # Stage 4, after each plan phase
+consult -m claude --protocol spir --type impl      # Stage 4, per plan phase only if porch.consultation names impl
 consult -m gemini --protocol spir --type pr        # Stage 5, on the open PR
 
-# Integration review (Stage 6 — depth depends on risk; see risk-triage.md)
+# Integration review (Stage 6 — depth depends on risk; see risk-triage.md).
+# SPIR/ASPIR PRs always get at least the codex lane, whatever the risk.
 # Low risk: no consult needed, the architect reads it
 # Medium risk: one model
 consult -m claude --type integration --issue <N>

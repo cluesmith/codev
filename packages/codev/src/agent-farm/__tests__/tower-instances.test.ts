@@ -16,6 +16,7 @@ import {
   registerKnownWorkspace,
   getKnownWorkspacePaths,
   getInstances,
+  isWorkspaceRunning,
   getDirectorySuggestions,
   launchInstance,
   addArchitect,
@@ -344,6 +345,30 @@ describe('tower-instances', () => {
         fs.rmSync(tmpDir, { recursive: true });
         fs.rmSync(tmpDir2, { recursive: true });
       }
+    });
+
+    // Issue #2156: the decisions routes ask this; it must agree with getInstances' `running`.
+    it('isWorkspaceRunning answers running exactly as getInstances reports it, from the workspace\'s terminals', async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tower-test-running-'));
+      try {
+        const workspaceTerminals = new Map([[tmpDir, { architects: new Map(), builders: new Map(), shells: new Map() }]]);
+        let terminals: Array<{ id: string }> = [];
+        const getTerminalsForWorkspace = vi.fn(async () => ({ terminals }));
+        initInstances(makeDeps({ workspaceTerminals, getTerminalsForWorkspace } as unknown as Partial<InstanceDeps>));
+
+        expect(await isWorkspaceRunning(tmpDir)).toBe(false);
+        expect((await getInstances())[0].running).toBe(false);
+        terminals = [{ id: 't1' }];
+        expect(await isWorkspaceRunning(tmpDir)).toBe(true);
+        expect((await getInstances())[0].running).toBe(true);
+        expect(getTerminalsForWorkspace).toHaveBeenCalledWith(tmpDir, `/workspace/${Buffer.from(tmpDir).toString('base64url')}/`);
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true });
+      }
+    });
+
+    it('isWorkspaceRunning has no answer before Tower is wired up, and says so', async () => {
+      await expect(isWorkspaceRunning('/any')).rejects.toThrow('Tower is still starting up');
     });
 
     it('populates lastUsed from known_workspaces.last_launched_at', async () => {

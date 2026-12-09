@@ -1366,7 +1366,7 @@ export async function doctor(): Promise<number> {
         console.log('');
         console.log(chalk.yellow('  ⚠') + ` ${notice}`);
         warnings++;
-        warningDetails.push({ name: 'Mailbox', issue: notice });
+        warningDetails.push({ name: 'Messages', issue: notice });
       }
     }
   } catch {

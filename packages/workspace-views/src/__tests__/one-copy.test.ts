@@ -42,11 +42,14 @@ const WRAPPERS = ['apps/web/src/components/WorkView.tsx', 'apps/web/src/componen
 /** Source trees an app or package ships from (never node_modules, build output or tests). */
 const TREES = ['apps', 'packages'];
 const SKIP = new Set(['node_modules', 'dist', 'out', 'dashboard-dist', 'skeleton', '__tests__', '.vscode-test']);
+/** Build output named like a source tree: these views as @cluesmith/codev ships them (#2155). */
+const SKIP_PATHS = new Set([join(repoRoot, 'packages', 'codev', 'workspace-views')]);
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     if (SKIP.has(entry) || entry.startsWith('.')) continue;
     const full = join(dir, entry);
+    if (SKIP_PATHS.has(full)) continue;
     if (statSync(full).isDirectory()) sourceFiles(full, out);
     else if (/\.(ts|tsx)$/.test(entry)) out.push(full);
   }

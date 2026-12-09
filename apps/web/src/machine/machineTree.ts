@@ -189,21 +189,18 @@ export interface MachineWorkspaceNode {
   architects: MachineArchitectNode[];
 }
 
+/** Issue #2156: nothing of a stopped workspace is read, so its row carries no decisions. */
 export interface MachineStoppedWorkspaceNode {
   kind: 'stopped-workspace';
   key: string;
   path: string;
   name: string;
-  decisions: number;
-  decisionsChip: string | null;
 }
 
 export interface MachineStoppedGroup {
   key: typeof machineRowKey.stoppedGroup;
   count: number;
-  /** How many of them have open decisions (the R12 count). */
-  withDecisions: number;
-  /** "Stopped workspaces · 36", and " · 2 with open decisions" when any have them. */
+  /** "Stopped workspaces · 36". */
   label: string;
   /** By name (`compareWorkspaces`), as the running workspaces are. */
   workspaces: MachineStoppedWorkspaceNode[];
@@ -418,26 +415,19 @@ export function buildMachineTree({ agents, openDecisions, now }: MachineTreeInpu
     .sort(compareWorkspaces);
   const stoppedWorkspaces: MachineStoppedWorkspaceNode[] = agents.workspaces
     .filter((ws) => !ws.running)
-    .map((ws) => {
-      const decisions = decisionsOf(ws.path);
-      return {
-        kind: 'stopped-workspace' as const,
-        key: machineRowKey.stoppedWorkspace(ws.path),
-        path: ws.path,
-        name: ws.name,
-        decisions,
-        decisionsChip: decisions > 0 ? plural(decisions, 'decision', 'decisions') : null,
-      };
-    })
+    .map((ws) => ({
+      kind: 'stopped-workspace' as const,
+      key: machineRowKey.stoppedWorkspace(ws.path),
+      path: ws.path,
+      name: ws.name,
+    }))
     .sort(compareWorkspaces);
-  const withDecisions = stoppedWorkspaces.filter((ws) => ws.decisions > 0).length;
   return {
     running,
     stopped: {
       key: machineRowKey.stoppedGroup,
       count: stoppedWorkspaces.length,
-      withDecisions,
-      label: `Stopped ${MACHINE_NOUN.many} · ${stoppedWorkspaces.length}${withDecisions > 0 ? ` · ${withDecisions} with open decisions` : ''}`,
+      label: `Stopped ${MACHINE_NOUN.many} · ${stoppedWorkspaces.length}`,
       workspaces: stoppedWorkspaces,
     },
     counts: `${running.length} running · ${stoppedWorkspaces.length} stopped`,

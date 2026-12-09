@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import type { MachineDecisionsReport, MachineDecisionsWorkspace, MachineStatus } from '@cluesmith/codev-types';
+import { DECISIONS_API, type MachineDecisionsReport, type MachineDecisionsWorkspace, type MachineStatus } from '@cluesmith/codev-types';
 import { DecisionsParseCache, type DecisionsFileRead } from '../servers/decisions/parse-cache.js';
 import { DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
 import {
@@ -47,7 +47,7 @@ async function watchedChildProcess(importOriginal: () => Promise<typeof import('
 vi.mock('node:child_process', (importOriginal) => watchedChildProcess(importOriginal as never));
 vi.mock('child_process', (importOriginal) => watchedChildProcess(importOriginal as never));
 
-const REPORT_FIELDS = Object.keys({ generatedAt: true, workspaces: true } satisfies Record<keyof MachineDecisionsReport, true>).sort();
+const REPORT_FIELDS = Object.keys({ generatedAt: true, decisionsApi: true, workspaces: true } satisfies Record<keyof MachineDecisionsReport, true>).sort();
 const WORKSPACE_FIELDS = Object.keys({
   path: true, name: true, hasFile: true, filePath: true, open: true, reason: true,
 } satisfies Record<keyof MachineDecisionsWorkspace, true>).sort();
@@ -101,6 +101,7 @@ describe('Spec 2045 — the machine decisions read', () => {
     const report = await readMachineDecisions(sources([a, stopped, b]));
     expect(Object.keys(report).sort()).toEqual(REPORT_FIELDS);
     expect(report.generatedAt).toBe(NOW.toISOString());
+    expect(report.decisionsApi).toBe(DECISIONS_API);
     expect(report.workspaces.map((w) => w.name)).toEqual(['a', 'b']);
     for (const w of report.workspaces) expect(Object.keys(w).sort()).toEqual(WORKSPACE_FIELDS);
 
@@ -212,12 +213,14 @@ describe('Spec 2045 — budget: 50 known and 15 running workspaces', () => {
     const decisionsColdMs = performance.now() - started;
     expect(decisions.workspaces).toHaveLength(15);
     expect(decisions.workspaces.every((w) => w.open?.items.length === 8)).toBe(true);
-    // Cold for all 50, as the first `/api/machine` after a Tower restart is.
+    // Cold for the 15 running, as the first `/api/machine` after a Tower restart is; the 35 stopped
+    // are listed and not read (Issue #2156).
     started = performance.now();
     const status: MachineStatus = await readMachineStatus(machine(list, new DecisionsParseCache()));
     const machineColdMs = performance.now() - started;
     expect(status.workspaces).toHaveLength(50);
-    expect(status.workspaces.every((w) => w.decisionsFile === true && w.openDecisions === 5)).toBe(true);
+    expect(status.workspaces.filter((w) => w.running).every((w) => w.decisionsFile === true && w.openDecisions === 5)).toBe(true);
+    expect(status.workspaces.filter((w) => !w.running).every((w) => w.decisionsFile === null && w.openDecisions === null)).toBe(true);
 
     const decisionsMs = await medianOfFive(() => readMachineDecisions(sources(list, cache)));
     const machineMs = await medianOfFive(() => readMachineStatus(machine(list, cache)));

@@ -40,6 +40,7 @@ vi.mock('../lib/cloud-config.js', () => ({
 }));
 
 vi.mock('../servers/tower-instances.js', () => ({
+  holdsTerminals: (terminals: readonly unknown[]) => terminals.length > 0,
   getInstances: vi.fn(),
   getKnownWorkspacePaths: vi.fn(() => []),
   getDirectorySuggestions: vi.fn(async () => []),
@@ -63,6 +64,8 @@ vi.mock('../servers/tower-terminals.js', () => ({
   deleteFileTab: vi.fn(),
   getTerminalsForWorkspace: vi.fn(),
   getRehydratedTerminalsEntry: mockGetRehydratedTerminalsEntry,
+  // Issue #2156: /api/state reads the entry and the terminals in one; none here, so stopped.
+  getRehydratedWorkspace: async (workspacePath: string) => ({ entry: await mockGetRehydratedTerminalsEntry(workspacePath), terminals: [] }),
 }));
 
 vi.mock('../servers/tower-tunnel.js', () => ({

@@ -93,7 +93,7 @@ export function warnIfMailWillBeHeld(
   // A builder's terminal runs its launch script under a shell, never the harness: name the script.
   const shown = agent.kind === 'builder' ? `its launch script (${BUILDER_LAUNCH_SCRIPT})` : undefined;
   const notice = heldMailNotice(agent.kind, who, sessionProfileSources(session, agent), shown);
-  if (notice) log('WARN', `[mailbox] ${notice}`);
+  if (notice) log('WARN', `[inbox] ${notice}`);
   return notice;
 }
 

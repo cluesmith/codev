@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * Import-boundary guard (Spec 1963): the shared views do no I/O of their own and import nothing
- * host-specific. Every read and action goes through the host adapter (`host.ts`), which is what
+ * host-specific: they fetch nothing, store nothing and read no location (#2155). Every read and action goes through the host adapter (`host.ts`), which is what
  * lets a VS Code webview run them without ever contacting Tower. Test files are excluded (they
  * use node:fs to scan the tree).
  */
@@ -37,6 +37,13 @@ const FORBIDDEN: Array<{ label: string; pattern: RegExp }> = [
   { label: 'EventSource', pattern: /\bEventSource\b/ },
   { label: 'sendBeacon', pattern: /\bsendBeacon\b/ },
   { label: 'window.open', pattern: /\bwindow\.open\s*\(/ },
+  // #2155: nor does it store anything or read where the page is; a host page outside Tower relies on both.
+  { label: 'web storage', pattern: /\b(localStorage|sessionStorage|indexedDB)\b/ },
+  { label: 'cookies', pattern: /\bdocument\.cookie\b/ },
+  { label: 'cache storage', pattern: /\bcaches\s*\.|\bnavigator\.storage\b/ },
+  { label: 'location', pattern: /\blocation\s*\.\s*[a-z]|\b(window|document|globalThis|self)\.location\b/ },
+  { label: 'document URL', pattern: /\bdocument\.(URL|baseURI|referrer|documentURI)\b/ },
+  { label: 'history', pattern: /\bhistory\.(pushState|replaceState|state)\b/ },
   { label: 'codev-core', pattern: /['"]@cluesmith\/codev-core['"/]/ },
 ];
 
@@ -45,6 +52,19 @@ describe('import boundary', () => {
 
   it('finds source files to scan', () => {
     expect(files.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['web storage', 'localStorage.setItem(key, value)'],
+    ['web storage', 'const db = indexedDB.open(name)'],
+    ['cookies', 'const c = document.cookie'],
+    ['cache storage', 'await caches.open(name)'],
+    ['location', 'const here = window.location'],
+    ['location', 'if (location.hash) scroll()'],
+    ['document URL', 'const base = document.baseURI'],
+    ['history', 'history.replaceState(null, "", url)'],
+  ])('names %s in `%s`', (label, line) => {
+    expect(FORBIDDEN.filter(({ pattern }) => pattern.test(line)).map((f) => f.label)).toEqual([label]);
   });
 
   it('shipped source does no I/O of its own and imports nothing host-specific', () => {

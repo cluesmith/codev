@@ -265,6 +265,10 @@
             },
             "parallel": {
               "type": "boolean"
+            },
+            "opt_in": {
+              "type": "boolean",
+              "description": "Off unless configured (#2152): the review runs only when .codev/config.json names its type in porch.consultation.byProtocol.<protocol>.modelsByType or porch.consultation.modelsByType, and then with the lanes that key resolves to (\"none\" keeps it off). porch init records `opt_in_reviews: true` in a project's status.yaml when its protocol carries this mark; a project without that field started before it, and keeps the protocol's lanes for its whole life. SPIR and ASPIR mark their per-plan-phase `impl` review."
             }
           },
           "description": "Consultation porch emits after `porch done` (build_verify phases); null means the phase has none (its gate is the review). .codev/config.json porch.consultation overrides the lanes."
@@ -294,7 +298,7 @@
         "max_iterations": {
           "type": "integer",
           "minimum": 1,
-          "description": "Safety ceiling on build-verify iterations (default 8)"
+          "description": "Review rounds before porch requests the phase's gate, or moves on, with changes still requested (default 8). Config porch.maxIterations.<protocol>.<phase> overrides it."
         },
         "on_complete": {
           "type": "object",

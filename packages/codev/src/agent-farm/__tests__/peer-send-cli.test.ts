@@ -157,28 +157,28 @@ describe('Spec 1967: afx send to an agent on another Tower', () => {
 
     await expect(send({ builder: TO, message: 'CI is green on the tunnel branch' })).resolves.toBe('held');
 
-    expect(lastLine()).toBe(`[info] Message held on this Tower (tower-offline) — mailbox id ${MESSAGE_ID}. It is sent when devvm returns.`);
+    expect(lastLine()).toBe(`[info] Message held on this Tower (tower-offline) — message id ${MESSAGE_ID}. It is sent when devvm returns.`);
   });
 
   it('says where a held message waits and what happens next, for each place and reason', () => {
     expect(remoteHeldLine(TO, { peer: 'devvm', heldWhere: 'this-tower', ahead: 2 }, 'cloud-unreachable', 'm-1')).toBe(
-      'Message held on this Tower (cloud-unreachable) — mailbox id m-1. 2 held messages for devvm go before it. ' +
+      'Message held on this Tower (cloud-unreachable) — message id m-1. 2 held messages for devvm go before it. ' +
         'It is sent to devvm when it can be, within 30 days.',
     );
     expect(remoteHeldLine(TO, { peer: 'devvm', heldWhere: 'this-tower', ahead: 1 }, 'tower-offline', 'm-1')).toBe(
-      'Message held on this Tower (tower-offline) — mailbox id m-1. 1 held message for devvm goes before it. ' +
+      'Message held on this Tower (tower-offline) — message id m-1. 1 held message for devvm goes before it. ' +
         'It is sent when devvm returns.',
     );
     expect(remoteHeldLine(TO, { peer: 'devvm', heldWhere: 'recipient' }, 'busy', 'm-1')).toBe(
-      `Message held on devvm for ${TO} (busy) — mailbox id m-1. devvm delivers it when the recipient's prompt is clear.`,
+      `Message held on devvm for ${TO} (busy) — message id m-1. devvm delivers it when the recipient's prompt is clear.`,
     );
     // #2034: no terminal there does not read as a busy prompt.
     expect(remoteHeldLine(TO, { peer: 'devvm', heldWhere: 'recipient' }, 'no-live-pty', 'm-1')).toBe(
-      `Message held on devvm for ${TO} (no-live-pty) — mailbox id m-1. ` +
+      `Message held on devvm for ${TO} (no-live-pty) — message id m-1. ` +
         'The recipient has no live terminal there; devvm delivers it when that agent is running again.',
     );
     expect(remoteHeldLine(TO, { peer: 'devvm', heldWhere: 'recipient' }, 'held-for-release', 'm-1')).toBe(
-      `Message held on devvm for ${TO} (held-for-release) — mailbox id m-1. It waits there until a human on devvm releases it.`,
+      `Message held on devvm for ${TO} (held-for-release) — message id m-1. It waits there until a human on devvm releases it.`,
     );
   });
 
@@ -200,7 +200,7 @@ describe('Spec 1967: afx send to an agent on another Tower', () => {
 
   it('prints a message stored and held but not sent now in words that say not to send it again, exiting non-zero', async () => {
     const words =
-      `Message stored and held on this Tower — mailbox id ${MESSAGE_ID} — but not sent to devvm now: this Tower is stopping. ` +
+      `Message stored and held on this Tower — message id ${MESSAGE_ID} — but not sent to devvm now: this Tower is stopping. ` +
       'It is sent when that clears. Do not send it again. See or dismiss it with: afx inbox';
     const paths = towerAnswering({
       send: () => json(503, { error: 'REMOTE_HELD_ON_FAULT', message: words, mailboxId: MESSAGE_ID, peer: 'devvm' }),

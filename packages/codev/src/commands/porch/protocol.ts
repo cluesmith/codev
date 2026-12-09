@@ -351,10 +351,14 @@ function normalizePhase(p: unknown): ProtocolPhase {
   let verify: VerifyConfig | undefined;
   const verifyRaw = phase.verify as Record<string, unknown> | undefined;
   if (verifyRaw) {
+    if (verifyRaw.opt_in !== undefined && typeof verifyRaw.opt_in !== 'boolean') {
+      throw new Error(`Invalid protocol phase "${phase.id}": verify "opt_in" must be true or false`);
+    }
     verify = {
       type: verifyRaw.type as string,
       models: verifyRaw.models as string[],
       parallel: (verifyRaw.parallel as boolean) ?? true,
+      ...(verifyRaw.opt_in === true ? { opt_in: true } : {}),
     };
   }
 
@@ -596,11 +600,12 @@ export function getVerifyConfig(protocol: Protocol, phaseId: string): VerifyConf
 }
 
 /**
- * Get the safety-ceiling for build_verify iterations on a phase.
+ * Get the protocol's round limit for a build_verify phase (default 8).
  *
- * Re-iter on REQUEST_CHANGES is uncapped in normal flow; this ceiling
- * fires only as runaway-prevention when REQUEST_CHANGES persists for
- * many rounds. See next.ts handleBuildVerify for force-advance behavior.
+ * When a round ends with REQUEST_CHANGES and the builder has answered, porch
+ * starts another round below this limit and requests the gate or moves on at
+ * it. Config can override it (`porch.maxIterations`): callers that act on the
+ * limit use `resolveMaxIterations` in config.ts, not this.
  */
 export function getMaxIterations(protocol: Protocol, phaseId: string): number {
   const phase = getPhaseConfig(protocol, phaseId);
