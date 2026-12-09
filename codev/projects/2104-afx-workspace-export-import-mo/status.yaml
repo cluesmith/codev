@@ -1,7 +1,7 @@
 id: '2104'
 title: afx-workspace-export-import-mo
 protocol: spir
-phase: verify
+phase: verified
 plan_phases:
   - id: copy_state_db
     title: Copy state in global.db
@@ -64,7 +64,7 @@ iteration: 1
 build_complete: true
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-09T18:39:36.519Z'
+updated_at: '2026-12-09T18:39:39.131Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-08T11:18:42.447Z'
