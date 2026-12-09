@@ -45,7 +45,7 @@ import { PeerSendHeldOnFaultError, type PeerSendRequest, type PeerSendResult, ty
 import { setSwitch } from '../peer/switch.js';
 import { setMachineManagerPresence } from '../servers/machine-manager-presence.js';
 import { OwnerInputRecorder } from '../servers/owner-time.js';
-import type { MachineAgentsReport, MachineDecisionsReport, MachineManagerState } from '@cluesmith/codev-types';
+import { DECISIONS_API, type MachineAgentsReport, type MachineDecisionsReport, type MachineManagerState } from '@cluesmith/codev-types';
 
 // ============================================================================
 // Mocks
@@ -906,7 +906,8 @@ describe('tower-routes', () => {
       expect(statusCode()).toBe(200);
       expect(headers()['Content-Type']).toBe('application/json');
       const report = JSON.parse(body()) as MachineDecisionsReport;
-      expect(Object.keys(report).sort()).toEqual(['generatedAt', 'workspaces']);
+      expect(Object.keys(report).sort()).toEqual(['decisionsApi', 'generatedAt', 'workspaces']);
+      expect(report.decisionsApi).toBe(DECISIONS_API);
       expect(report.workspaces.map((w) => w.name)).toEqual(['main-ws']);
       expect(report.workspaces[0]).toMatchObject({
         path: path.join(machineDir, 'main-ws'), hasFile: true, filePath: 'codev/state/pending-decisions.md', reason: null,
@@ -1426,6 +1427,13 @@ describe('tower-routes', () => {
         await handleRequest(makeReq(method, `/workspace/${encoded}/${sub}`), res, makeCtx());
         return { status: statusCode(), body: JSON.parse(body()) };
       }
+
+      it('serves decisionsApi on /api/state, with a decisions file and without one (#2155)', async () => {
+        expect((await request('GET', 'api/state')).body.decisionsApi).toBe(DECISIONS_API);
+        fs.writeFileSync(decisionsFile, FIXTURE);
+        expect((await request('GET', 'api/state')).body.decisionsApi).toBe(DECISIONS_API);
+        expect(DECISIONS_API).toBe(1);
+      });
 
       it('sets decisionsEnabled on /api/state from whether the file exists', async () => {
         expect((await request('GET', 'api/state')).body.decisionsEnabled).toBe(false);

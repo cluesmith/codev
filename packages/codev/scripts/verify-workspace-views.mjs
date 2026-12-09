@@ -1,0 +1,168 @@
+#!/usr/bin/env node
+
+/**
+ * Pack check for the workspace-views folder (#2155): install the packed @cluesmith/codev into an
+ * empty project that has only React, with install scripts off, and use the views as another page
+ * would. It type-checks a ten-line consumer against the folder's declarations, then imports both
+ * entries, loads both stylesheets and renders one Decisions card in jsdom, with fetch, the other
+ * network APIs and storage replaced by tripwires.
+ *
+ * Usage (from packages/codev, after `pnpm pack` here and in core, sdk and types):
+ *   node scripts/verify-workspace-views.mjs cluesmith-codev-*.tgz ../core/*.tgz ../sdk/*.tgz ../types/*.tgz
+ */
+
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { WORKSPACE_VIEWS_DIR, WORKSPACE_VIEWS_ENTRIES, WORKSPACE_VIEWS_STYLES } from './workspace-views-folder.mjs';
+
+/** The consumer's tools: only React is the views' own; TypeScript, React's types and jsdom run the check. */
+const CONSUMER_PACKAGES = ['react@^19', 'react-dom@^19', '@types/react@^19', '@types/react-dom@^19', 'typescript@^5.9', 'jsdom@^26'];
+
+const VIEWS = `@cluesmith/codev/${WORKSPACE_VIEWS_DIR}`;
+
+const CONSUMER_TS = `import { createElement } from 'react';
+import { DecisionCard, DecisionsHostProvider, DecisionsView } from '${VIEWS}/index.js';
+import type { DecisionsReadResponse, DecisionsViewHost } from '${VIEWS}/host.js';
+const host: DecisionsViewHost = {
+  read: async () => ({ kind: 'not-found', message: 'There is no decisions file.' }),
+  rule: async () => ({ kind: 'error', message: 'This page is read-only.' }),
+  image: async () => ({ kind: 'not-loaded', message: 'This page shows no images.' }),
+};
+// @ts-expect-error a read that answers no promise is not a host: the declarations are real types, not any
+const notAHost: DecisionsViewHost = { ...host, read: () => 1 };
+export const refused: DecisionsReadResponse = { ok: false, code: 'not-found', message: 'None.' };
+export const page = createElement(DecisionsHostProvider, { host, children: createElement(DecisionsView, { host, isActive: true }) });
+export { DecisionCard, notAHost };
+`;
+
+const TSCONFIG = {
+  compilerOptions: {
+    target: 'es2022',
+    module: 'nodenext',
+    moduleResolution: 'nodenext',
+    strict: true,
+    noEmit: true,
+    skipLibCheck: false,
+    types: [],
+  },
+  files: ['consumer.ts'],
+};
+
+const RENDER_MJS = `import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
+
+const dom = new JSDOM('<!doctype html><html><head></head><body><div id="root"></div></body></html>', { url: 'https://host.invalid/' });
+const touched = [];
+const tripwire = (name) => function () { touched.push(name); throw new Error(name + ' was called'); };
+for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource']) {
+  dom.window[name] = tripwire(name);
+}
+for (const name of ['localStorage', 'sessionStorage', 'indexedDB', 'caches']) {
+  Object.defineProperty(dom.window, name, { configurable: true, get: () => { touched.push(name); return undefined; } });
+}
+Object.defineProperty(dom.window.document, 'cookie', { configurable: true, get: () => { touched.push('document.cookie'); return ''; }, set: () => touched.push('document.cookie') });
+for (const key of Object.getOwnPropertyNames(dom.window)) {
+  if (!(key in globalThis)) Object.defineProperty(globalThis, key, { configurable: true, get: () => dom.window[key] });
+}
+for (const key of ['window', 'document', 'navigator', 'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'localStorage', 'sessionStorage', 'indexedDB', 'caches']) {
+  Object.defineProperty(globalThis, key, { configurable: true, get: () => dom.window[key] });
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+for (const sheet of ${JSON.stringify(WORKSPACE_VIEWS_STYLES)}) {
+  const style = dom.window.document.createElement('style');
+  style.textContent = readFileSync(fileURLToPath(import.meta.resolve('${VIEWS}/' + sheet)), 'utf8');
+  dom.window.document.head.append(style);
+  if (style.sheet.cssRules.length === 0) throw new Error(sheet + ' has no rules');
+}
+
+const React = await import('react');
+const { createRoot } = await import('react-dom/client');
+await import('${VIEWS}/host.js');
+const views = await import('${VIEWS}/index.js');
+
+const item = {
+  id: 'ship-it', stamp: null, question: 'Ship the views?',
+  bodyMarkdown: '- **Context:** another page shows the **Decisions** views.', options: [
+    { word: 'ship', description: 'publish them', recommended: true },
+    { word: 'hold', description: 'wait', recommended: false },
+  ],
+  currentRuling: '', qa: [], fingerprint: 'f'.repeat(64), problems: [], writable: true,
+};
+const doc = { path: 'codev/state/pending-decisions.md', version: 'v1', items: [item], ruledMarkdown: '', problems: [] };
+const host = {
+  read: async () => ({ kind: 'document', document: doc }),
+  rule: async () => ({ kind: 'error', message: 'read-only' }),
+  image: async () => ({ kind: 'not-loaded', message: 'no images' }),
+};
+function Card() {
+  const { ruling, handlers } = views.useRulingState(doc, null, host, () => {});
+  return React.createElement(views.DecisionCard, { item, ruling, handlers });
+}
+const root = createRoot(dom.window.document.getElementById('root'));
+await React.act(async () => {
+  root.render(React.createElement(views.DecisionsHostProvider, { host }, React.createElement(Card)));
+});
+
+const card = dom.window.document.querySelector('article.decisions-card');
+if (!card) throw new Error('no card was rendered');
+const text = card.textContent ?? '';
+for (const expected of ['ship-it', 'Ship the views?', 'Decisions', 'ship', 'hold']) {
+  if (!text.includes(expected)) throw new Error('the card does not show ' + JSON.stringify(expected) + ': ' + text);
+}
+await React.act(async () => root.unmount());
+if (touched.length > 0) throw new Error('the views reached past their host: ' + touched.join(', '));
+console.log('rendered one card: ' + JSON.stringify(text.slice(0, 80)) + '; nothing fetched or stored');
+`;
+
+const tarballs = process.argv.slice(2).map((target) => resolve(target));
+if (tarballs.length === 0) {
+  console.error('Usage: node scripts/verify-workspace-views.mjs <codev tarball> [...its workspace dependencies\' tarballs]');
+  process.exit(1);
+}
+for (const tarball of tarballs) {
+  if (!existsSync(tarball)) {
+    console.error(`No such tarball: ${tarball}`);
+    process.exit(1);
+  }
+}
+
+const project = mkdtempSync(join(tmpdir(), 'codev-workspace-views-'));
+/** npm through a shell on Windows, where it is a `.cmd` shim; Node itself never through one. */
+const runNpm = (args) => execFileSync('npm', args, { cwd: project, stdio: 'inherit', shell: process.platform === 'win32' });
+const runNode = (args) => execFileSync(process.execPath, args, { cwd: project, stdio: 'inherit' });
+
+try {
+  writeFileSync(join(project, 'package.json'), `${JSON.stringify({ name: 'views-consumer', private: true, type: 'module' }, null, 2)}\n`);
+  console.log(`Installing ${tarballs.length} tarball(s) and React into ${project}, install scripts off...`);
+  runNpm(['install', '--ignore-scripts', '--no-audit', '--no-fund', ...tarballs, ...CONSUMER_PACKAGES]);
+
+  const folder = join(project, 'node_modules', '@cluesmith', 'codev', WORKSPACE_VIEWS_DIR);
+  const shipped = [
+    ...WORKSPACE_VIEWS_ENTRIES.flatMap((entry) => [entry, entry.replace(/\.js$/, '.d.ts')]),
+    ...WORKSPACE_VIEWS_STYLES,
+    'README.md',
+  ];
+  const missing = shipped.filter((file) => !existsSync(join(folder, file)));
+  if (missing.length > 0) throw new Error(`the installed folder lacks ${missing.join(', ')}`);
+  const manifest = JSON.parse(readFileSync(join(project, 'node_modules', '@cluesmith', 'codev', 'package.json'), 'utf8'));
+  if (manifest.exports !== undefined) throw new Error('@cluesmith/codev has an exports map; the folder is imported by its file paths');
+
+  writeFileSync(join(project, 'consumer.ts'), CONSUMER_TS);
+  writeFileSync(join(project, 'tsconfig.json'), `${JSON.stringify(TSCONFIG, null, 2)}\n`);
+  console.log('Type-checking a consumer against the folder\'s declarations...');
+  runNode([join(project, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', 'tsconfig.json']);
+
+  writeFileSync(join(project, 'render.mjs'), RENDER_MJS);
+  console.log('Rendering one card in jsdom...');
+  runNode(['render.mjs']);
+  console.log('\nworkspace-views pack check passed.');
+} catch (err) {
+  console.error(`\nworkspace-views pack check FAILED: ${err.message}`);
+  process.exitCode = 1;
+} finally {
+  rmSync(project, { recursive: true, force: true });
+}

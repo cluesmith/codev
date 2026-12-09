@@ -28,6 +28,19 @@ import type {
 } from '@cluesmith/codev-types';
 
 /**
+ * #2155: the shapes of the decisions routes a host calls, so a page that implements this host
+ * outside this repository types its requests and responses from the views' own declarations.
+ */
+export type {
+  DecisionItem,
+  DecisionsDocument,
+  DecisionsReadResponse,
+  DecisionsRefusalCode,
+  DecisionsRuleRequest,
+  DecisionsRuleResponse,
+} from '@cluesmith/codev-types';
+
+/**
  * Spec 1819: the outcome of reading the workspace's decisions file. Never thrown —
  * a refusal or a transport failure is something the Decisions view shows.
  */

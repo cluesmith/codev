@@ -123,6 +123,8 @@ export interface MachineBuilderPr {
 export interface MachineDecisionsReport {
   /** When Tower built this answer (ISO 8601). */
   generatedAt: string;
+  /** #2155: the version of the decisions routes this Tower serves (`DECISIONS_API`). Absent from a Tower that predates it. */
+  decisionsApi?: number;
   /** Each running workspace. */
   workspaces: MachineDecisionsWorkspace[];
 }

@@ -1,0 +1,121 @@
+/**
+ * #2155: the workspace-views folder another page imports. Its stylesheets must define every
+ * variable they read (a host that sets nothing still gets the dashboard's look), its docs must name
+ * the tokens and the decisions-routes version the build ships, and its import scan must tell a
+ * real import from one in a comment. The pack check (scripts/verify-workspace-views.mjs) installs
+ * and renders the built folder; this covers the pieces it and the build share.
+ */
+
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { DECISIONS_API } from '@cluesmith/codev-types';
+import {
+  composedStylesCss,
+  cssVariables,
+  defaultThemeCss,
+  importSpecifiers,
+  isAllowedImport,
+  viewTokenDefaults,
+} from '../../scripts/workspace-views-folder.mjs';
+
+const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const repoRoot = join(packageRoot, '..', '..');
+const viewsCss = readFileSync(join(repoRoot, 'packages', 'workspace-views', 'src', 'styles.css'), 'utf8');
+const canvasCss = readFileSync(join(repoRoot, 'packages', 'artifact-canvas', 'src', 'styles', 'default-theme.css'), 'utf8');
+const docs = readFileSync(join(repoRoot, 'docs', 'workspace-views.md'), 'utf8');
+
+describe('the shipped stylesheets', () => {
+  const styles = composedStylesCss(canvasCss, viewsCss);
+  const theme = defaultThemeCss(viewsCss);
+
+  /**
+   * Set on the element by the renderer's full canvas for its column layout, which the views never
+   * mount; its one reader in the renderer's stylesheet falls back to 100vh.
+   */
+  const SET_AT_RUN_TIME = ['--codev-canvas-column-height'];
+
+  it('define every variable they read', () => {
+    const shipped = [cssVariables(styles), cssVariables(theme)];
+    const defined = new Set([...SET_AT_RUN_TIME, ...shipped.flatMap(({ defined }) => [...defined])]);
+    const undefinedVars = [...new Set(shipped.flatMap(({ used }) => [...used]))].filter((name) => !defined.has(name));
+    expect(undefinedVars).toEqual([]);
+  });
+
+  it('give the default theme every --codev-wv-* token the views read, at the dashboard\'s value', () => {
+    const read = [...cssVariables(viewsCss).used].filter((name) => name.startsWith('--codev-wv-')).sort();
+    expect(read.length).toBeGreaterThan(30);
+    expect([...cssVariables(theme).defined].sort()).toEqual(read);
+    expect(theme).toContain('  --codev-wv-bg: #1a1a1a;');
+    expect(theme).toContain('  --codev-wv-accent-tint: rgba(59, 130, 246, 0.08);');
+  });
+
+  it('put the renderer\'s stylesheet before the views\', as the dashboard imports them', () => {
+    expect(styles.indexOf('.codev-artifact-canvas-rendered')).toBeLessThan(styles.indexOf('.decisions-markdown'));
+  });
+
+  it('fail the build for a token read without a default', () => {
+    expect(() => viewTokenDefaults('a { color: var(--codev-wv-new); }')).toThrow('--codev-wv-new is read without a default');
+  });
+
+  it('fail the build for a token with two defaults', () => {
+    expect(() => viewTokenDefaults('a { color: var(--codev-wv-fg, #fff); } b { color: var(--codev-wv-fg, #000); }'))
+      .toThrow('--codev-wv-fg has two defaults (#fff and #000)');
+  });
+
+  it('do not count a variable named only in a comment', () => {
+    expect(cssVariables('/* var(--ghost) */ a { --real: 1px; margin: var(--real); }')).toEqual({
+      used: new Set(['--real']),
+      defined: new Set(['--real']),
+    });
+  });
+});
+
+describe('docs/workspace-views.md', () => {
+  it('names every token a host may override, and no other', () => {
+    const named = new Set(docs.match(/--codev-wv-[\w-]+/g));
+    expect([...named].sort()).toEqual([...viewTokenDefaults(viewsCss).keys()].sort());
+  });
+
+  it('states the decisions-routes version this build serves', () => {
+    expect(docs).toContain(`written for \`decisionsApi\` ${DECISIONS_API}.`);
+  });
+});
+
+describe('the folder\'s imports', () => {
+  it('reads imports, re-exports, requires and dynamic imports, not ones in comments', () => {
+    const code = [
+      "import { a } from './chunks/host.js';",
+      "export { b } from 'react';",
+      "const c = await import('react-dom/client');",
+      "/** var md = require('markdown-it')(); */",
+      '// import x from "dompurify";',
+      "const d = require('node:fs');",
+    ].join('\n');
+    expect(importSpecifiers(code).sort()).toEqual(['./chunks/host.js', 'node:fs', 'react', 'react-dom/client']);
+  });
+
+  it.each(['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', './chunks/host.js'])('allows %s', (specifier) => {
+    expect(isAllowedImport(specifier)).toBe(true);
+  });
+
+  it.each(['@cluesmith/codev-types', 'dompurify', 'node:fs', '../dist/cli.js', 'react-native'])('refuses %s', (specifier) => {
+    expect(isAllowedImport(specifier)).toBe(false);
+  });
+});
+
+describe('@cluesmith/codev\'s manifest', () => {
+  const manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
+
+  it('ships the folder and builds it', () => {
+    expect(manifest.files).toContain('workspace-views');
+    expect(manifest.scripts['bundle-assets']).toContain('node ./scripts/build-workspace-views.mjs');
+  });
+
+  it('keeps React optional and adds no exports map', () => {
+    expect(manifest.exports).toBeUndefined();
+    expect(manifest.peerDependenciesMeta).toEqual({ react: { optional: true }, 'react-dom': { optional: true } });
+    expect(Object.keys(manifest.peerDependencies).sort()).toEqual(['react', 'react-dom']);
+  });
+});

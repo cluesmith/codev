@@ -1,0 +1,30 @@
+# air-2155 thread: the Work and Decisions views, built into @cluesmith/codev for another page
+
+## 2026-12-09, implement
+
+- Read the owner's ruling (issue comment, 19:01 UTC): the views ship INSIDE `@cluesmith/codev` as a
+  built folder `workspace-views/`, no new package, no exports map, React optional peers. It replaces
+  items 1, 2 and 4 of the body; 3, 5, 6, 7 stand.
+- Architect (main) agreed `decisionsApi` goes on the workspace state beside `decisionsEnabled` AND on
+  `MachineDecisionsReport` beside `generatedAt`, from one constant (`DECISIONS_API` in codev-types).
+  Kept `config-error` for a retired `af-config.json`; the docs say an aggregating host treats
+  `not-found`, `config-error` and `workspace-stopped` (bugfix-2156) as nothing to show.
+- Checked the architect's version facts against the tags before documenting them: the image route
+  first shipped in 3.3.8 (read and rule in 3.3.5), and the machine-wide read was
+  `/api/site/decisions` in 4.0.0, renamed to `/api/machine/decisions` by #2126 for 4.0.1. Told main.
+- Build: `packages/codev/scripts/build-workspace-views.mjs` runs tsdown (added as a codev devDep,
+  already in the lockfile via artifact-canvas) with packages/workspace-views as its cwd. Surprise:
+  rolldown-plugin-dts cannot follow codev-types' `export { type X } from` lists (MISSING_EXPORT), so
+  the declaration build maps `@cluesmith/codev-types` to `packages/types/src/api.ts` via tsconfig
+  `paths` (every type the views name lives there; one named elsewhere fails the build loudly).
+  The import scan uses `ts.preProcessFile`, because the bundled markdown-it carries
+  `require('markdown-it')` in its doc comments.
+- `styles.css` = the markdown renderer's stylesheet + the views', the order the dashboard imports
+  them; `default-theme.css` is generated from the inline defaults in the views' styles (one source,
+  35 tokens). One canvas variable (`--codev-canvas-column-height`) is set at run time by the full
+  canvas, never mounted by the views; the coverage test names that exemption.
+- Pack check `scripts/verify-workspace-views.mjs`: 4 tarballs + React into an empty project with
+  `--ignore-scripts`, tsc on a consumer (with a `@ts-expect-error` proving the types are not `any`),
+  render one card in jsdom with fetch/XHR/WebSocket/EventSource/storage/cookie tripwires. 12 s
+  locally. Wired into CI's Package Install Verification job and the release protocol's step 3.
+- Size: the folder is 8 files, ~443 KB unpacked, ~130 KB gzipped, in a 6.07 MB tarball.

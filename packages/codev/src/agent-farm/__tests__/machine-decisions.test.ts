@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import type { MachineDecisionsReport, MachineDecisionsWorkspace, MachineStatus } from '@cluesmith/codev-types';
+import { DECISIONS_API, type MachineDecisionsReport, type MachineDecisionsWorkspace, type MachineStatus } from '@cluesmith/codev-types';
 import { DecisionsParseCache, type DecisionsFileRead } from '../servers/decisions/parse-cache.js';
 import { DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
 import {
@@ -47,7 +47,7 @@ async function watchedChildProcess(importOriginal: () => Promise<typeof import('
 vi.mock('node:child_process', (importOriginal) => watchedChildProcess(importOriginal as never));
 vi.mock('child_process', (importOriginal) => watchedChildProcess(importOriginal as never));
 
-const REPORT_FIELDS = Object.keys({ generatedAt: true, workspaces: true } satisfies Record<keyof MachineDecisionsReport, true>).sort();
+const REPORT_FIELDS = Object.keys({ generatedAt: true, decisionsApi: true, workspaces: true } satisfies Record<keyof MachineDecisionsReport, true>).sort();
 const WORKSPACE_FIELDS = Object.keys({
   path: true, name: true, hasFile: true, filePath: true, open: true, reason: true,
 } satisfies Record<keyof MachineDecisionsWorkspace, true>).sort();
@@ -101,6 +101,7 @@ describe('Spec 2045 — the machine decisions read', () => {
     const report = await readMachineDecisions(sources([a, stopped, b]));
     expect(Object.keys(report).sort()).toEqual(REPORT_FIELDS);
     expect(report.generatedAt).toBe(NOW.toISOString());
+    expect(report.decisionsApi).toBe(DECISIONS_API);
     expect(report.workspaces.map((w) => w.name)).toEqual(['a', 'b']);
     for (const w of report.workspaces) expect(Object.keys(w).sort()).toEqual(WORKSPACE_FIELDS);
 
