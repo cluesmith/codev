@@ -186,3 +186,10 @@
   "mail". The only new branch text that broke it was the grant route's "'mode' is for mail grants",
   now "message grants". Text already on main (`modeSentence`, "Mail is delivered directly") is
   issue #2145's. Main is to be merged before the PR, between phases, renumbering v26 then.
+- Phase 3 iteration 2: codex APPROVE (no issues), claude APPROVE. Phase 3 done; porch advanced to
+  phase 4 (consent). Claude's minor notes, carried forward: (1) `countReleasedWaitingFromCoordinator`
+  ignores the stored registration, so the revoke note could count released coordinator messages
+  vouched under a previous registration. Fix at the start of phase 4 by matching
+  `$.registration` to the current one, reviewed with phase 4. (2) `afx peer log` names the
+  coordinator case and never the Tower one; reconsider when phase 5 extends that line for reads.
+  (3) Held coordinator messages wait while this Tower holds no registration, as designed.
