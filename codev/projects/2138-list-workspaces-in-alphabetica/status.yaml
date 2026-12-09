@@ -1,7 +1,7 @@
 id: '2138'
 title: list-workspaces-in-alphabetica
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,5 +14,5 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-09T03:06:50.726Z'
-updated_at: '2026-12-09T03:33:48.902Z'
+updated_at: '2026-12-09T03:33:53.998Z'
 pr_ready_for_human: false
