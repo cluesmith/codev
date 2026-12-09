@@ -300,7 +300,8 @@ and `2104-plan-iter1-rebuttals.md`.
   - "drains in order against C's per-pair limit, none refused; this Tower's own cap holds it at
     50": failed on this branch's run 48197242978.
 
-  It was flaky before this branch and is unrelated to it (no Spec 2104 code in the peer pipeline).
+  It was flaky before this branch and is unrelated to it: none of the functions this branch changed
+  near it (`heldSummary`, `countHeld` in `db/mailbox.ts`, `isOverTunnel`) is on the pipeline's path.
   Left running, not skipped.
 - Not flaky, environment: `apps/web` `Terminal.*` tests fail on this machine's Node 25
   (`localStorage` undefined without `--localstorage-file`). They are not in porch's checks.
