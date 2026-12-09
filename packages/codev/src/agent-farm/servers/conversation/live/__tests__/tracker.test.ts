@@ -11,7 +11,7 @@ import { SessionScreen } from '../../../../../terminal/session-screen.js';
 import { AGENT_LIFECYCLE_EVENT, AgentStateStore } from '../../../agent-state/store.js';
 import { createConversationCounters, type ConversationCounters } from '../../counters.js';
 import type { ConversationViewSettingStore } from '../../setting.js';
-import { LIVE_NOT_RECORDED_MS, LiveCards, type LiveAttachment, type LiveEvent, type LiveSink } from '../tracker.js';
+import { FALLBACK_GRACE_MS, LIVE_NOT_RECORDED_MS, LiveCards, type LiveAttachment, type LiveEvent, type LiveSink } from '../tracker.js';
 import { assistantText, BASE_TIME, claudeAgent, report, settingStore, userText } from './harness.js';
 import { COLS, ROWS, draw, scroll, turnScreen } from './screens.js';
 
@@ -832,6 +832,40 @@ describe('a turn whose start Tower did not see (R6.2, R6.3)', () => {
     expect(counters.mirrorReads).toBeGreaterThan(0);
     attachment.recorded([assistantText('Anything at all.')], false);
     expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+  });
+
+  it('a page opened after the unseen turn recorded a reply: that reply counts, the fallback waits the grace, and only a later reply takes its place', async () => {
+    start();
+    report(store, 'tool-activity');
+    await wait(1_000);
+    const reply = assistantText('Recorded before the page opened.');
+    const p = page();
+    const attachment = live.attach(claudeAgent(), p.sink);
+    // The stream sends its window, holding that reply, before it is ready.
+    attachment.recorded([reply], true);
+    attachment.ready();
+    await wait(FALLBACK_GRACE_MS - 500);
+    expect(p.events).toEqual([]);
+    await wait(1_000);
+    expect(lives(p).length).toBeGreaterThan(0);
+    for (const event of lives(p)) expect(event.mode).toBe('fallback');
+    attachment.recorded([reply], false);
+    expect(p.events.at(-1)?.event.type).toBe('live');
+    attachment.recorded([assistantText('A later reply.')], false);
+    expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+  });
+
+  it('a reply recorded before the agent began working does not count for the unseen turn', async () => {
+    start();
+    const earlier = assistantText('From the turn before.');
+    await wait(1_000);
+    report(store, 'tool-activity');
+    const p = page();
+    const attachment = live.attach(claudeAgent(), p.sink);
+    attachment.recorded([earlier], true);
+    attachment.ready();
+    await wait(600);
+    expect(lives(p).at(-1)?.mode).toBe('fallback');
   });
 
   it('a page opened while the agent waits for an answer: nothing until it works again', async () => {

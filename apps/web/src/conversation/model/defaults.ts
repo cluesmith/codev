@@ -39,7 +39,7 @@ export interface KindDefault {
   canClose: boolean;
 }
 
-/** R5.14, row by row. */
+/** R5.14, row by row, and R5.3's marker for hidden messages. */
 export const KIND_DEFAULTS: Readonly<Record<FoldKind, KindDefault>> = {
   prompt: { kind: 'prompt', open: true, closed: 'never', canClose: false },
   text: { kind: 'text', open: true, closed: 'first-line', canClose: true },
@@ -61,6 +61,8 @@ export const KIND_DEFAULTS: Readonly<Record<FoldKind, KindDefault>> = {
   time: { kind: 'time', open: true, closed: 'never', canClose: false },
   startup: { kind: 'startup', open: true, closed: 'never', canClose: false },
   'terminal-only': { kind: 'terminal-only', open: true, closed: 'never', canClose: false },
+  // R5.3's "Messages hidden (N)": a one-line marker, like a time line.
+  'hidden-messages': { kind: 'hidden-messages', open: true, closed: 'never', canClose: false },
 };
 
 /** A closed item's one line: `label: detail`, with an error marked so a failure is never hidden. */
@@ -135,7 +137,7 @@ export function closedLine(item: ConversationItem): ClosedLine | null {
       return {
         label: `To ${sent?.to ?? 'unknown'}`,
         detail: verdict === '' ? written : `${written} · ${verdict}`,
-        error: error || item.verdict?.kind === 'failed',
+        error: error || item.verdict?.kind === 'failed' || (item.verdict?.kind === 'broadcast' && item.verdict.failed > 0),
       };
     }
     case 'tool':

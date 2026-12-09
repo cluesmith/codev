@@ -210,6 +210,15 @@ describe('one entry with several blocks', () => {
     expect(new Set(list.map(item => item.id)).size).toBe(4);
   });
 
+  it('attaches a result carried by a slash command\'s output entry too', () => {
+    const list = items([
+      assistant('m1', [toolUse('t1', 'Bash', { command: 'ls' })]),
+      user([text('<local-command-stdout>done</local-command-stdout>'), toolResult('t1', 'a.txt')]),
+    ]);
+    expect(list.map(item => item.kind)).toEqual(['tool', 'slash']);
+    expect((list[0] as ToolItem).result?.content).toEqual([{ type: 'text', text: 'a.txt' }]);
+  });
+
   it('keeps the person\'s text and the tool results of a mixed user entry apart', () => {
     const list = items([
       assistant('m1', [toolUse('t1', 'Bash', { command: 'ls' })]),
@@ -484,9 +493,26 @@ describe('rows: time lines, the session divider and Hide messages', () => {
     const shown = layoutConversation(list, { hideMessages: false, newSession: null });
     const hidden = layoutConversation(list, { hideMessages: true, newSession: null });
     expect(shown.hiddenMessages).toBe(0);
+    expect(shown.rows.some(row => row.kind === 'hidden-messages')).toBe(false);
     expect(hidden.hiddenMessages).toBe(3);
-    expect(hidden.rows).toHaveLength(shown.rows.length - 3);
+    // The three messages are consecutive: one "Messages hidden (3)" in their place.
+    expect(hidden.rows).toHaveLength(shown.rows.length - 3 + 1);
+    const at = shown.rows.findIndex(row => row.kind === 'message');
+    expect(hidden.rows[at]).toEqual({ kind: 'hidden-messages', id: `hidden:${shown.rows[at].id}`, count: 3 });
     expect(hidden.rows.filter(row => row.kind === 'text')).toEqual(shown.rows.filter(row => row.kind === 'text'));
+  });
+
+  it('marks each run of hidden messages where it was, with its own count', () => {
+    const list = items([
+      prompt(builderFrame('b1', 'architect', 'one')),
+      prompt('mine'),
+      prompt(builderFrame('b2', 'architect', 'two')),
+      prompt(builderFrame('b3', 'architect', 'three')),
+      queue('enqueue', builderFrame('b4', 'architect', 'queued')),
+    ]);
+    const { rows, hiddenMessages } = layoutConversation(list, { hideMessages: true, newSession: null });
+    expect(hiddenMessages).toBe(4);
+    expect(rows.map(row => (row.kind === 'hidden-messages' ? `hidden ${row.count}` : row.kind))).toEqual(['hidden 1', 'prompt', 'hidden 3']);
   });
 
   it('measures a time line between the items still drawn when messages are hidden', () => {
@@ -497,7 +523,7 @@ describe('rows: time lines, the session divider and Hide messages', () => {
     const last = prompt('two');
     const list = items([first, message, last]);
     expect(layoutConversation(list, { hideMessages: false, newSession: null }).rows.some(row => row.kind === 'time')).toBe(false);
-    expect(layoutConversation(list, { hideMessages: true, newSession: null }).rows.map(row => row.kind)).toEqual(['prompt', 'time', 'prompt']);
+    expect(layoutConversation(list, { hideMessages: true, newSession: null }).rows.map(row => row.kind)).toEqual(['prompt', 'hidden-messages', 'time', 'prompt']);
   });
 });
 

@@ -48,6 +48,8 @@ const R5_14: Array<[FoldKind, boolean, boolean]> = [
   ['time', true, false],
   ['startup', true, false],
   ['terminal-only', true, false],
+  // Not a row of R5.14: R5.3's "Messages hidden (N)" marker, a one-line row like a time line.
+  ['hidden-messages', true, false],
 ];
 
 describe('the defaults table (R5.14)', () => {
@@ -98,6 +100,11 @@ describe('closed lines', () => {
       user([toolResult('s1', '[error] Unknown builder: nobody', true)]),
     ]).items[0];
     expect(closedLine(failed)).toEqual({ label: 'To nobody', detail: 'x · failed', error: true });
+    const broadcast = buildConversation([
+      assistant('m1', [toolUse('s3', 'Bash', { command: 'afx send --all "stop"' })]),
+      user([toolResult('s3', '[ok] Delivered to 2 builder(s): b1, b2\n[error] Failed for 1 builder(s): b3')]),
+    ]).items[0];
+    expect(closedLine(broadcast)).toEqual({ label: 'To all builders', detail: 'stop · 2 delivered, 1 failed', error: true });
     const fromFile = buildConversation([assistant('m1', [toolUse('s2', 'Bash', { command: 'afx send architect --message-file /tmp/m.txt' })])]).items[0];
     expect(closedLine(fromFile)).toEqual({ label: 'To architect', detail: '(from /tmp/m.txt)', error: false });
   });

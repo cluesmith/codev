@@ -257,6 +257,8 @@ class Builder {
   private readonly waiting = { slash: [] as SlashItem[], compact: [] as CompactedItem[] };
 
   add(entry: ConversationEntry): void {
+    // Results are attached by id from any user entry, a pair's half included.
+    if (entry.type === 'user') this.collectResults(entry);
     const half = conversationPairPart(entry);
     if (half !== null) {
       this.pairHalf(entry as ConversationUserEntry | ConversationSystemEntry, half.pair, half.part);
@@ -321,13 +323,16 @@ class Builder {
     else this.items.push({ ...this.base(entry, `compact:${entry.uuid}`), kind: 'compacted', summary });
   }
 
-  private user(entry: ConversationUserEntry): void {
-    const content = entry.message.content;
-    for (const block of content) {
+  private collectResults(entry: ConversationUserEntry): void {
+    for (const block of entry.message.content) {
       if (block.type === 'tool_result') {
         this.results.set(block.tool_use_id, { isError: block.is_error === true, content: block.content });
       }
     }
+  }
+
+  private user(entry: ConversationUserEntry): void {
+    const content = entry.message.content;
     if (content.length === 0 || content.every(block => block.type === 'tool_result')) return;
     this.returned = null;
     const base = this.base(entry, `entry:${entry.uuid}`);
@@ -524,7 +529,15 @@ export interface SessionDividerRow {
   sessionId: string;
 }
 
-export type ConversationRow = ConversationItem | TimeLineRow | SessionDividerRow;
+/** "Messages hidden (N)", where a run of N message items would be under Hide messages (R5.3). */
+export interface HiddenMessagesRow {
+  kind: 'hidden-messages';
+  /** By the run's first message. */
+  id: string;
+  count: number;
+}
+
+export type ConversationRow = ConversationItem | TimeLineRow | SessionDividerRow | HiddenMessagesRow;
 
 /** Is this one of the items Hide messages removes (R5.3)? */
 export function isMessageItem(item: ConversationItem): boolean {
@@ -539,8 +552,9 @@ export interface LayoutOptions {
 }
 
 /**
- * The rows the list draws: the session divider, the items (without messages when they are
- * hidden), and a time line wherever two drawn items are more than ten minutes apart.
+ * The rows the list draws: the session divider, the items, and a time line wherever two drawn items
+ * are more than ten minutes apart. Under Hide messages each run of message items is one
+ * "Messages hidden (N)" row in its place, and time lines measure between the items still drawn.
  */
 export function layoutConversation(
   items: readonly ConversationItem[],
@@ -550,11 +564,18 @@ export function layoutConversation(
   if (options.newSession !== null) rows.push({ kind: 'session', id: `session:${options.newSession}`, sessionId: options.newSession });
   let hiddenMessages = 0;
   let previous: number | null = null;
+  let run: HiddenMessagesRow | null = null;
   for (const item of items) {
     if (options.hideMessages && isMessageItem(item)) {
       hiddenMessages += 1;
+      if (run === null) {
+        run = { kind: 'hidden-messages', id: `hidden:${item.id}`, count: 0 };
+        rows.push(run);
+      }
+      run.count += 1;
       continue;
     }
+    run = null;
     const at = Date.parse(item.timestamp);
     if (!Number.isNaN(at)) {
       if (previous !== null && at - previous > TIME_LINE_GAP_MS) {

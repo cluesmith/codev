@@ -281,6 +281,8 @@ class AgentTracker {
   private readonly pendingEnds = new Map<LiveSink, Array<{ uuid: string; event: ConversationLiveEndEvent }>>();
   /** Entries already read, by uuid, with their record time; pruned at each turn's start. */
   private seen = new Map<string, number>();
+  /** Record time of the latest assistant text read, in or out of a turn: an unseen turn's replies so far. */
+  private lastReplyAt: number | null = null;
   private mark: TurnMark | null = null;
   /** Readings left to set this turn's mark. */
   private markTries = 0;
@@ -369,6 +371,7 @@ class AgentTracker {
     this.cards = [];
     this.pendingEnds.clear();
     this.seen = new Map();
+    this.lastReplyAt = null;
     this.forgetIfIdle();
   }
 
@@ -381,18 +384,21 @@ class AgentTracker {
    * A turn under way whose start Tower did not see: the setting was turned on mid-turn, or Tower
    * restarted mid-turn and the agent's next report was not a turn's start. With no start seen there is
    * no mark (R6.3), so the turn's card is the fallback (R6.2) until the next turn starts. Its replies
-   * are those recorded since the agent began working.
+   * are those recorded since the agent began working. A reply of it already read (a stream sends its
+   * window before it is ready) counts as a swap, as if it had taken a card's place: the fallback
+   * follows only after the grace, and only a later reply takes the fallback's place (R6.1).
    */
   private openUnseenTurn(): void {
     if (this.disposed || this.turn !== null || this.sinks.size === 0) return;
     const stored = this.deps.store.get(this.workspacePath, this.agentId);
     if (stored?.activity !== 'working') return;
+    const replied = this.lastReplyAt !== null && this.lastReplyAt >= stored.activitySince ? this.lastReplyAt : null;
     this.turn = {
       startedAt: Math.min(this.now(), stored.activitySince),
       reportedAt: stored.activitySince,
       ended: false,
-      swappedAt: null,
-      swappedEntryAt: null,
+      swappedAt: replied === null ? null : this.now(),
+      swappedEntryAt: replied,
       recorded: [],
     };
     this.markTries = 0;
@@ -432,7 +438,9 @@ class AgentTracker {
       }
       if (entry.type !== 'assistant' || entry.isSidechain === true) continue;
       for (const block of entry.message.content) {
-        if (block.type === 'text') this.recordedText(block.text, at, entry.uuid);
+        if (block.type !== 'text') continue;
+        this.lastReplyAt = Math.max(this.lastReplyAt ?? at, at);
+        this.recordedText(block.text, at, entry.uuid);
       }
     }
     // This stream has now sent these entries: the ends that waited on them follow them (all of them,

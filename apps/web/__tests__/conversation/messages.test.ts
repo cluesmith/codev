@@ -72,6 +72,39 @@ describe("Tower's frames", () => {
     expect(onlyMessage(none).reply).toBe("no reply address; the sender's workspace needs: afx workspace name <name>");
   });
 
+  it('keeps a pasted frame whole, whatever lines its body holds', () => {
+    const body = 'Results:\n########\n###############################\n<task-notification><summary>quoted</summary></task-notification>\nend of body';
+    const frame = `### [BUILDER builder-x MESSAGE → architect | t] ###\n${body}\n###############################`;
+    const parts = parsePromptText(pasted(frame), 'human');
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).toMatchObject({ type: 'message', message: { source: 'afx', from: 'builder-x', body } });
+  });
+
+  it('closes a frame only at Tower\'s own footer, counting a frame quoted in its body', () => {
+    const quoted = builderFrame('builder-q', 'builder-x', 'the quoted one');
+    const outer = `### [ARCHITECT INSTRUCTION → builder-x | t] ###\nA heading rule:\n##########\nForwarded:\n${quoted}\nPlease act on it.\n###############################`;
+    const parts = parsePromptText(`${outer}\nmy own words after`, 'human');
+    expect(parts).toHaveLength(2);
+    expect(parts[0]).toMatchObject({ type: 'message', message: { from: 'architect', body: expect.stringContaining('Please act on it.') } });
+    expect((parts[0] as { message: AfxMessage }).message.body).toContain('builder-q');
+    expect(parts[1]).toEqual({ type: 'text', text: 'my own words after' });
+  });
+
+  it('takes the last footer when a quoted header has no footer of its own', () => {
+    const value = `### [BUILDER b MESSAGE → architect | t] ###\nquoting a header:\n### [BUILDER c MESSAGE → architect | t] ###\n###############################`;
+    expect(onlyMessage(value).body).toBe('quoting a header:\n### [BUILDER c MESSAGE → architect | t] ###');
+  });
+
+  it('does not take a run of another length for the footer', () => {
+    const value = '### [BUILDER b MESSAGE → architect | t] ###\nbody\n####################';
+    expect(parsePromptText(value, 'human')).toEqual([{ type: 'text', text: value }]);
+  });
+
+  it('reads a paste that is not one whole frame as the person\'s text and the frames in it', () => {
+    const parts = parsePromptText(pasted(`notes first\n${builderFrame('b1', 'architect', 'one')}`), 'human');
+    expect(parts).toEqual([{ type: 'text', text: 'notes first' }, { type: 'message', message: expect.objectContaining({ from: 'b1' }) }]);
+  });
+
   it('keeps a header with no footer after it as text', () => {
     const value = '### [BUILDER b MESSAGE → architect | t] ###\nno footer follows';
     expect(parsePromptText(value, 'human')).toEqual([{ type: 'text', text: value }]);
@@ -171,6 +204,21 @@ describe("the agent's own afx send", () => {
     expect(sendVerdict('no recognisable line', false)).toEqual({ kind: 'unknown' });
   });
 
+  it('reads afx send --all\'s outcome lines, mixed ones included, before any error', () => {
+    expect(sendVerdict('[ok] Delivered to 3 builder(s): b1, b2, b3', false))
+      .toEqual({ kind: 'broadcast', delivered: 3, held: 0, scheduled: 0, failed: 0 });
+    const mixed = [
+      '[ok] Delivered to 2 builder(s): b1, b2',
+      '[info] Held for 1 builder(s): b3 (busy:user-text). Each delivers automatically when its prompt is clear.',
+      '[error] Failed for 1 builder(s): b4',
+    ].join('\n');
+    expect(sendVerdict(mixed, false)).toEqual({ kind: 'broadcast', delivered: 2, held: 1, scheduled: 0, failed: 1 });
+    expect(sendVerdict(mixed, true)).toEqual({ kind: 'broadcast', delivered: 2, held: 1, scheduled: 0, failed: 1 });
+    const scheduled = '[ok] Scheduled for 2 builder(s) (+30s): b1, b2\n[info] Each is persisted and durable across a Tower restart; delivers onto a clear prompt when due. Inspect/cancel: afx inbox.';
+    expect(sendVerdict(scheduled, false)).toEqual({ kind: 'broadcast', delivered: 0, held: 0, scheduled: 2, failed: 0 });
+    expect(sendVerdict('[error] Failed for 2 builder(s): b1, b2', false)).toEqual({ kind: 'broadcast', delivered: 0, held: 0, scheduled: 0, failed: 2 });
+  });
+
   it('words each verdict for the closed line', () => {
     expect(verdictText(null)).toBe('');
     expect(verdictText({ kind: 'delivered', unconfirmed: false })).toBe('delivered');
@@ -180,6 +228,7 @@ describe("the agent's own afx send", () => {
     expect(verdictText({ kind: 'scheduled' })).toBe('scheduled');
     expect(verdictText({ kind: 'failed' })).toBe('failed');
     expect(verdictText({ kind: 'unknown' })).toBe('');
+    expect(verdictText({ kind: 'broadcast', delivered: 2, held: 1, scheduled: 0, failed: 1 })).toBe('2 delivered, 1 held, 1 failed');
   });
 
   it('draws the Bash call as a sent message with its verdict, and none until the result arrives', () => {

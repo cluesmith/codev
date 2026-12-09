@@ -57,9 +57,14 @@ export type PromptTextPart = { type: 'text'; text: string } | { type: 'message';
 
 /** `### [<sender part> → <to> | <time>] ###` (every frame in `message-format.ts`). */
 const FRAME_HEADER = /^### \[(.+?) → (.+?) \| ([^|\]]+)\] ###$/;
-/** The footer: a run of `#`, with a reply line beside it on the same line when there is one. */
-const FRAME_FOOTER = /^#{8,}(?:\s+(\(.*\)))?$/;
-/** Claude Code's wrapper for pasted text: `<pasted_content id="…">`, closed with or without the id. */
+/**
+ * The footer: Tower's run of exactly 31 `#` (`FOOTER` in `message-format.ts`), with a reply line beside
+ * it on the same line when there is one. A shorter or longer run in a body is the body's.
+ */
+const FRAME_FOOTER = /^#{31}(?:\s+(\(.*\)))?$/;
+/** A block Claude Code recorded as pasted: `<pasted_content id="…">…</pasted_content>`, closed with or without the id. */
+const PASTED_BLOCK = /<pasted_content(?:\s+id="[^"]*")?\s*>([\s\S]*?)<\/pasted_content(?:\s+id="[^"]*")?\s*>/g;
+/** A paste tag left without its other half. */
 const PASTED_TAG = /<\/?pasted_content(?:\s+id="[^"]*")?\s*>/g;
 
 /** The page's name for a frame's sender, from the header's sender part. */
@@ -78,9 +83,55 @@ export function senderName(header: string): string {
   return label;
 }
 
+function frameOf(header: RegExpExecArray, body: readonly string[], footerLine: string): AfxMessage {
+  const reply = FRAME_FOOTER.exec(footerLine.trim())?.[1] ?? null;
+  return {
+    source: 'afx',
+    from: senderName(header[1]),
+    header: header[1],
+    to: header[2],
+    time: header[3].trim(),
+    body: body.join('\n').trim(),
+    reply: reply === null ? null : reply.slice(1, -1),
+  };
+}
+
 /**
- * Split a text into Tower's frames and the text around them. A header without a footer after it
- * is not a frame, and stays text.
+ * A pasted block that is one frame: Tower pastes a frame whole, so its first line is the header and
+ * its last the footer, whatever the body between them holds. Null for any other block.
+ */
+function wholeFrame(block: string): AfxMessage | null {
+  const lines = block.trim().split('\n');
+  if (lines.length < 2) return null;
+  const header = FRAME_HEADER.exec(lines[0].trim());
+  if (header === null || !FRAME_FOOTER.test(lines[lines.length - 1].trim())) return null;
+  return frameOf(header, lines.slice(1, -1), lines[lines.length - 1]);
+}
+
+/**
+ * The line of the footer closing the frame whose header is at `start`: frames quoted inside its body
+ * are counted, so their footers do not close it. When headers and footers do not balance, the last
+ * footer; -1 when there is none.
+ */
+function frameEnd(lines: readonly string[], start: number): number {
+  let depth = 1;
+  let last = -1;
+  for (let j = start + 1; j < lines.length; j++) {
+    const line = lines[j].trim();
+    if (FRAME_HEADER.test(line)) {
+      depth += 1;
+    } else if (FRAME_FOOTER.test(line)) {
+      last = j;
+      depth -= 1;
+      if (depth === 0) return j;
+    }
+  }
+  return last;
+}
+
+/**
+ * Split a text into Tower's frames and the text around them. A header with no footer after it is
+ * not a frame, and stays text.
  */
 function splitFrames(text: string): Array<{ type: 'text'; text: string } | AfxMessage> {
   const lines = text.split('\n');
@@ -93,33 +144,13 @@ function splitFrames(text: string): Array<{ type: 'text'; text: string } | AfxMe
   };
   for (let i = 0; i < lines.length; i++) {
     const header = FRAME_HEADER.exec(lines[i].trim());
-    if (header === null) {
-      plain.push(lines[i]);
-      continue;
-    }
-    let end = -1;
-    for (let j = i + 1; j < lines.length; j++) {
-      if (FRAME_FOOTER.test(lines[j].trim())) {
-        end = j;
-        break;
-      }
-    }
-    if (end === -1) {
+    const end = header === null ? -1 : frameEnd(lines, i);
+    if (header === null || end === -1) {
       plain.push(lines[i]);
       continue;
     }
     flush();
-    const footer = FRAME_FOOTER.exec(lines[end].trim());
-    const reply = footer?.[1] ?? null;
-    parts.push({
-      source: 'afx',
-      from: senderName(header[1]),
-      header: header[1],
-      to: header[2],
-      time: header[3].trim(),
-      body: lines.slice(i + 1, end).join('\n').trim(),
-      reply: reply === null ? null : reply.slice(1, -1),
-    });
+    parts.push(frameOf(header, lines.slice(i + 1, end), lines[end]));
     i = end;
   }
   flush();
@@ -172,25 +203,36 @@ export function isPersonOrigin(origin: string | undefined): boolean {
  * (R5.8). Whitespace-only text between messages is dropped.
  */
 export function parsePromptText(text: string, origin: string | undefined): PromptTextPart[] {
-  const unwrapped = text.replace(PASTED_TAG, '');
   const parts: PromptTextPart[] = [];
-  for (const piece of splitTaskNotifications(unwrapped)) {
-    if ('source' in piece) {
-      parts.push({ type: 'message', message: piece });
-      continue;
-    }
-    for (const framed of splitFrames(piece.text)) {
+  const own = (value: string): void => {
+    const trimmed = value.trim();
+    if (trimmed === '') return;
+    parts.push(isPersonOrigin(origin)
+      ? { type: 'text', text: trimmed }
+      : { type: 'message', message: { source: 'injected', origin: origin as string, text: trimmed } });
+  };
+  // Frames first, so a notification quoted in a message's body stays in that body.
+  const loose = (value: string): void => {
+    for (const framed of splitFrames(value.replace(PASTED_TAG, ''))) {
       if ('source' in framed) {
         parts.push({ type: 'message', message: framed });
         continue;
       }
-      const own = framed.text.trim();
-      if (own === '') continue;
-      parts.push(isPersonOrigin(origin)
-        ? { type: 'text', text: own }
-        : { type: 'message', message: { source: 'injected', origin: origin as string, text: own } });
+      for (const piece of splitTaskNotifications(framed.text)) {
+        if ('source' in piece) parts.push({ type: 'message', message: piece });
+        else own(piece.text);
+      }
     }
+  };
+  let last = 0;
+  for (const block of text.matchAll(PASTED_BLOCK)) {
+    loose(text.slice(last, block.index));
+    const frame = wholeFrame(block[1]);
+    if (frame !== null) parts.push({ type: 'message', message: frame });
+    else loose(block[1]);
+    last = block.index + block[0].length;
   }
+  loose(text.slice(last));
   return parts;
 }
 
@@ -202,6 +244,8 @@ export type SendVerdict =
   | { kind: 'held'; reason: string | null }
   | { kind: 'scheduled' }
   | { kind: 'failed' }
+  /** `afx send --all`: how many builders each outcome reached (its per-outcome lines). */
+  | { kind: 'broadcast'; delivered: number; held: number; scheduled: number; failed: number }
   /** The call ended without one of the lines `afx send` prints for an outcome. */
   | { kind: 'unknown' };
 
@@ -328,15 +372,37 @@ export function parseAfxSend(command: string): SentMessage | null {
 // Terminal colour codes, in case a result kept them.
 const ANSI = /\u001b\[[0-9;]*m/g;
 
+/**
+ * `afx send --all`'s outcome lines (`commands/send.ts`): `Delivered to N builder(s)`, `Held for N
+ * builder(s)`, `Scheduled for N builder(s)`, `Failed for N builder(s)`, each printed when its count is
+ * not zero, after the `[ok]`, `[info]` or `[error]` tag. Null when the text has none of them.
+ */
+function broadcastVerdict(text: string): SendVerdict | null {
+  const count = (line: RegExp): number => {
+    const match = line.exec(text);
+    return match === null ? 0 : Number(match[1]);
+  };
+  const verdict = {
+    kind: 'broadcast' as const,
+    delivered: count(/^(?:\[\w+\] )?Delivered to (\d+) builder\(s\)/m),
+    held: count(/^(?:\[\w+\] )?Held for (\d+) builder\(s\)/m),
+    scheduled: count(/^(?:\[\w+\] )?Scheduled for (\d+) builder\(s\)/m),
+    failed: count(/^(?:\[\w+\] )?Failed for (\d+) builder\(s\)/m),
+  };
+  return verdict.delivered + verdict.held + verdict.scheduled + verdict.failed === 0 ? null : verdict;
+}
+
 /** The verdict from an `afx send` call's result text (`commands/send.ts`'s lines). */
 export function sendVerdict(resultText: string, isError: boolean): SendVerdict {
   const text = resultText.replace(ANSI, '');
+  const broadcast = broadcastVerdict(text);
+  if (broadcast !== null) return broadcast;
   if (isError || /^\[error\]/m.test(text)) return { kind: 'failed' };
   const delivered = /Message delivered to \S+[^\n]*/.exec(text);
   if (delivered) return { kind: 'delivered', unconfirmed: /\((unconfirmed|unverified)\b/.test(delivered[0]) };
   const held = /Message held (?:for \S+|on this Tower|on \S+ for \S+) \(([^)]*)\)/.exec(text);
   if (held) return { kind: 'held', reason: held[1] === '' ? null : held[1] };
-  if (/Message held\b/.test(text) || /^Held for \d+ builder/m.test(text)) return { kind: 'held', reason: null };
+  if (/Message held\b/.test(text)) return { kind: 'held', reason: null };
   if (/Message scheduled for \S+/.test(text)) return { kind: 'scheduled' };
   return { kind: 'unknown' };
 }
@@ -353,6 +419,15 @@ export function verdictText(verdict: SendVerdict | null): string {
       return 'scheduled';
     case 'failed':
       return 'failed';
+    case 'broadcast': {
+      const counts: Array<[number, string]> = [
+        [verdict.delivered, 'delivered'],
+        [verdict.held, 'held'],
+        [verdict.scheduled, 'scheduled'],
+        [verdict.failed, 'failed'],
+      ];
+      return counts.filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`).join(', ');
+    }
     case 'unknown':
       return '';
   }

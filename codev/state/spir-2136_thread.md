@@ -533,3 +533,21 @@ name 76151dba9, as phase 3's named c2d47f9ab.
   `NODE_OPTIONS=--localstorage-file=<file>` all 75 files, 1132 tests pass. CI runs Node 22. Not touched here.
 - Review context `2136-page_model-iter1-context.md` asks both lanes to review 76151dba9 too (phase 4's
   unreviewed round-3 fixes), per the architect's order of 09:45 UTC.
+
+## 2026-12-09 ~10:40 UTC — Phase 5 review, iteration 1
+
+- Checks for 01b5230da passed (build 24 s, unit suite 350 s, alone). Reviews ran with porch's commands
+  plus `--context 2136-page_model-iter1-context.md` (also 76151dba9).
+- codex REQUEST_CHANGES: (1) `afx send --all`'s outcome lines unread; (2) the first `########` line in a
+  body taken as the frame's footer; (3) on 76151dba9, `openUnseenTurn`: a reply already in the window read
+  before the turn opened, so the fallback spanning it could only be ended by a later reply (R6.1).
+  claude COMMENT: the `--all` gap; one "Messages hidden (N)" row per run, in place; nits (results in a pair
+  half's entry; a whitespace-only prompt has no parts); 76151dba9 sound, nothing to change.
+- Told the architect what each said about 76151dba9 (order 9) right after the round.
+- All fixed in this round (rebuttal file has each): broadcast verdict with counts; a pasted block that is
+  one frame is taken whole, elsewhere only the exact 31-`#` footer closes a frame, quoted frames counted,
+  frames split before notifications; `hidden-messages` rows per run; results collected from every user
+  entry; the tracker's `lastReplyAt` makes an unseen turn's already-read reply a swap (fallback after the
+  grace, span after that reply). Mutation-checked each.
+- For phase 6 (drawing): a prompt whose text is only whitespace has `parts: []` — draw no empty box; one
+  message's text after a tool call is drawn with its first text, deliberately (the counter's rule).
