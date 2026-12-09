@@ -18,7 +18,10 @@ read, whose answer could predate a change made in the gap, and the page stayed s
 - New test, as asked: a read begun before the gap answers `off`, the read after it answers `on`, and
   the page ends on `on` after two reads. It fails when the post-gap `connected` shares the read in
   flight.
-- apps/web: vitest 87 files, 1425 passed and 1 skipped; `pnpm check-types` clean.
+- Added in porch's iteration-3 pass (its checklist: every new error path has a named test): a read out
+  at the gap that *fails* is still followed by the read after the gap, and the page ends ready with
+  Tower's value. It fails if a failed read stops the follow-up.
+- apps/web: vitest 87 files, 1426 passed and 1 skipped; `pnpm check-types` clean.
 
 ## Claude (APPROVE)
 

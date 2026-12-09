@@ -87,6 +87,17 @@ describe('reading the setting', () => {
     // One read begun after both gaps covers them.
     expect(deps.read).toHaveBeenCalledTimes(2);
   });
+
+  it('a read out at the gap that fails is still followed by the read after the gap', async () => {
+    const beforeGap = deferred<ConversationViewSettingValue>();
+    const answers: Array<Promise<ConversationViewSettingValue>> = [beforeGap.promise, Promise.resolve('on')];
+    const { store, deps } = storeWith(() => answers.shift()!);
+    store.start();
+    store.onEvent({ type: 'connected', id: 'c2' }, { afterGap: true });
+    beforeGap.reject(new Error('Tower answered 500'));
+    await vi.waitFor(() => expect(store.snapshot()).toMatchObject({ value: 'on', status: 'ready', error: null }));
+    expect(deps.read).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('the broadcast (R13.5)', () => {
