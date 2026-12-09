@@ -8,10 +8,10 @@ plan_phases:
     status: complete
   - id: grant_model
     title: 'Grant model: subjects, capabilities, every-architect and registration binding'
-    status: in_progress
+    status: complete
   - id: coordinator_receiver
     title: 'The coordinator at the receiving Tower: per-request check, held mail, holder record, discovery'
-    status: pending
+    status: in_progress
   - id: consent
     title: 'Consent: afx peer coordinator, the question at connect, the reminder and the Peers panel'
     status: pending
@@ -27,7 +27,7 @@ plan_phases:
   - id: docs_walkthrough
     title: Docs, skills and role files in both trees, and the end-to-end walkthrough
     status: pending
-current_plan_phase: grant_model
+current_plan_phase: coordinator_receiver
 gates:
   spec-approval:
     status: approved
@@ -44,10 +44,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T19:04:47.480Z'
-updated_at: '2026-12-09T00:17:04.579Z'
+updated_at: '2026-12-09T00:24:29.873Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-08T19:44:35.329Z'
@@ -55,3 +55,5 @@ context_refreshes:
   - boundary: plan-phase:grant_model
     at: '2026-12-08T23:31:09.114Z'
     acknowledged_at: '2026-12-08T23:32:10.799Z'
+  - boundary: plan-phase:coordinator_receiver
+    at: '2026-12-09T00:24:29.873Z'
