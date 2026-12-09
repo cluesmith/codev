@@ -463,3 +463,7 @@
   - Claude, non-blocking: the first paging e2e made 8 queries against devvm's 10 a minute with no
     restart; it now restarts devvm before each read. The 10-page stop and the per-page rebuild are
     in the PR-body list above.
+- Merged origin/main (b76ac7cba): one conflict, main's #2156 lines in `renderMachineStatus` (a
+  stopped workspace shows its line only), ported to `machine-render.ts`, where phase 6 moved the
+  renderer. After #2156 a stopped workspace is on no volume, so the e2e's machine read is 3 pages
+  (65 144, 65 171, 11 161 B); agents and decisions unchanged. All 14 reads e2e tests pass.
