@@ -1017,6 +1017,15 @@ export class TunnelClient {
       if (ws !== this.ws) return;
       if (this.state === 'connected' || this.state === 'connecting') {
         const detail = reasonBuf?.length ? `: ${sanitizeRemoteDetail(reasonBuf.toString())}` : '';
+        // Load-bearing (issue #2161): cleanup() runs here, synchronously, inside this same
+        // 'close' event. The duplex from createWebSocketStream delivers EOF a tick after it;
+        // were the h2 session still alive then, Node would auto-end the socket under it
+        // (allowHalfOpen: false) and the session's next write (a SETTINGS ACK, the GOAWAY of
+        // a later destroy()) would land on that pending shutdown and throw an uncaught
+        // ERR_INTERNAL_ASSERTION (JSStreamSocket.doWrite), which exits Tower. Left open, that
+        // is a race on every Node measured, and recent releases lose it often; tearing down
+        // here closes it. Deferring this teardown (a timer, an await, a later event) reopens
+        // it. bugfix-2161-tunnel-teardown.test.ts pins it.
         this.cleanup();
         this.consecutiveFailures++;
         this.setState('disconnected', `websocket closed (code ${code}${detail})`);
