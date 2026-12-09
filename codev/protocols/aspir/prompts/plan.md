@@ -48,6 +48,8 @@ git add codev/plans/{{artifact_name}}.md
 1. `[Spec {{project_id}}] Initial implementation plan`
 2. `[Spec {{project_id}}] Plan with multi-agent review`
 
-ASPIR has no human plan gate: once the consultation approves, or its one round ends with your answers written, porch moves straight to Implement.
+ASPIR has no human plan gate: once the consultation approves, porch moves straight to Implement.
 
-After `porch done`, `porch next` hands you the consultation commands for this phase — three reviewers by default, or your project's `.codev/config.json` `porch.consultation` lanes. Run exactly those, each as a background task, then `porch next` again. Do not run any other `consult`. There is one review round by default: if a reviewer asks for changes, answer every point in the rebuttal file porch names, revising the plan where you agree, and porch moves on to Implement. This is the Plan phase: decompose and sequence the work, do not write code, and do not estimate time.
+After `porch done`, `porch next` hands you the consultation commands for this phase — three reviewers by default, or your project's `.codev/config.json` `porch.consultation` lanes. Run exactly those, each as a background task, then `porch next` again. Do not run any other `consult`. This is the Plan phase: decompose and sequence the work, do not write code, and do not estimate time.
+
+There is one review round by default (a project can allow more with `porch.maxIterations`). If a reviewer asks for changes, answer every point in the rebuttal file porch names, revising the plan where you agree; porch then moves straight on to Implement.
