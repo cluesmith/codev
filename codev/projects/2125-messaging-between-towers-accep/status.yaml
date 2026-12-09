@@ -43,8 +43,8 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 1
-build_complete: true
+iteration: 2
+build_complete: false
 history:
   - iteration: 1
     plan_phase: coordinator_receiver
@@ -82,8 +82,20 @@ history:
         verdict: APPROVE
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2125/codev/projects/2125-messaging-between-towers-accep/2125-reads_receiver-iter1-claude.txt
+  - iteration: 1
+    plan_phase: reads_asker
+    build_output: ''
+    reviews:
+      - model: codex
+        verdict: REQUEST_CHANGES
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-2125/codev/projects/2125-messaging-between-towers-accep/2125-reads_asker-iter1-codex.txt
+      - model: claude
+        verdict: APPROVE
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-2125/codev/projects/2125-messaging-between-towers-accep/2125-reads_asker-iter1-claude.txt
 started_at: '2026-12-08T19:04:47.480Z'
-updated_at: '2026-12-09T22:23:45.724Z'
+updated_at: '2026-12-09T22:40:21.931Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-08T19:44:35.329Z'
