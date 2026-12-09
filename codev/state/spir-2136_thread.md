@@ -30,3 +30,16 @@
 - Left on the machine by Claude Code's own normal use (the owner's to remove): records under
   `~/.claude/projects/-private-tmp-c2136-14336-ws/` and `-14337-ws/`, and those two folders' trust entries.
   `~/.claude/settings.json` model key still `"opus"`; port 4100 untouched.
+
+## 2026-12-08 — Specify, review round 1 and the gate
+
+- Codex and Claude both REQUEST_CHANGES; all points taken except two cuts (rebuttal in
+  `codev/projects/2136-…/2136-specify-iter1-rebuttals.md`). Biggest changes: the live card now anchors on a
+  mark Tower sets at the turn's start (row above the input box) and holds the reply's text itself, extended
+  only by overlap; alternate screen / unmarked mirror → fallback, never text. Asks: release signals that
+  exclude the ask's own async report; a hold is released 2 s in when no dialog is on screen. A line from
+  the box is written only when the render gate's composer check finds the input box empty (so it never
+  merges with a handed-back prompt or answers a dialog); Tower never clears that box on its own.
+- Self-review catch: mail is typed into the PTY by Tower, so Claude Code records it as `origin.kind: human`;
+  mail is told by Tower's frame, not origin (R5.8).
+- At `spec-approval`. Open for the owner: C1 (recommended: this project = step 1; steps 2–4 own issues).
