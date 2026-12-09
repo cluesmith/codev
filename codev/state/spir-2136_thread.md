@@ -254,3 +254,15 @@ Facts measured from this workspace's records only (structure and counts, no cont
 - Measured (counts only): all 11,429 queue lines carry `timestamp` and none a `uuid`; all 166
   `local_command` entries carry string `content`. **For phase 9's contract check:** assert a queue
   entry carries `timestamp` and no `uuid`, beside the queued_command and local_command facts.
+
+## 2026-12-09 ~06:35 UTC — Phase 2 review, iteration 2
+
+- Checks passed again (build 30 s, unit suite 362 s). claude APPROVE; codex REQUEST_CHANGES on one real
+  gap: the reader trusted the accepted path on every reopen, so a record (or its project folder)
+  replaced by a link leading outside `<Claude home>/projects` would have been read. Fixed: every open is
+  followed by the containment check and an identity match against the open file (no check-then-open
+  race); the registry takes `claudeHome`. Six tests, all failing without the check.
+- Known corners for the PR: a truncate-and-regrow inside one 150 ms poll is not detected (R3.5's
+  signals are size and identity; Claude Code only appends). For phase 9's contract check: which entry
+  types carry `permissionMode` (step 3's mode relies on it), beside the queue-entry and
+  queued_command/local_command facts.

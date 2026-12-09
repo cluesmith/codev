@@ -13,12 +13,14 @@
  * conversation.
  */
 
-import { closeSync, mkdtempSync, openSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export interface LargeRecord {
   dir: string;
+  /** The Claude home it is written under: the record is `<home>/projects/<project>/<session id>.jsonl`. */
+  home: string;
   path: string;
   sessionId: string;
   bytes: number;
@@ -60,9 +62,11 @@ export function writeLargeRecord(options: { bytes?: number; seed?: number } = {}
     return parts.join(' ');
   };
 
-  const dir = mkdtempSync(join(tmpdir(), 'spec-2136-large-'));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'spec-2136-large-')));
   const sessionId = '0b6f2a1c-2136-4e8d-9a3b-00000000050a';
-  const path = join(dir, `${sessionId}.jsonl`);
+  const project = join(dir, 'projects', '-invented-project');
+  mkdirSync(project, { recursive: true });
+  const path = join(project, `${sessionId}.jsonl`);
   const fd = openSync(path, 'w');
   let written = 0;
   let lines = 0;
@@ -139,6 +143,7 @@ export function writeLargeRecord(options: { bytes?: number; seed?: number } = {}
 
   return {
     dir,
+    home: dir,
     path,
     sessionId,
     bytes: written,

@@ -4,7 +4,9 @@
  * writes the 50 MB one at test time.
  */
 
-import { appendFileSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +20,7 @@ import { allowEntry } from '../allowlist.js';
 import {
   decodeCursor,
   encodeCursor,
+  RecordNotContainedError,
   RecordReaderRegistry,
   type RecordEvent,
   type RecordReader,
@@ -28,7 +31,24 @@ import { writeLargeRecord, type LargeRecord } from './fixtures/large-record.js';
 
 const SESSION = '3a9e8d7c-2136-4f6e-8b5a-0000000000b2';
 
+/** A pass-through `openSync`, with a hook run just after it opens a file (to swap the file under it). */
+const fsHooks = vi.hoisted(() => ({ afterOpen: null as null | ((path: string) => void) }));
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const openSync = ((...args: Parameters<typeof actual.openSync>) => {
+    const fd = actual.openSync(...args);
+    const hook = fsHooks.afterOpen;
+    fsHooks.afterOpen = null;
+    hook?.(String(args[0]));
+    return fd;
+  }) as typeof actual.openSync;
+  return { ...actual, default: { ...actual, openSync }, openSync };
+});
+
 let dir: string;
+/** The Claude home the records live under, and the project folder holding them (R3.1). */
+let home: string;
+let project: string;
 let path: string;
 let logs: string[];
 let registry: RecordReaderRegistry;
@@ -43,7 +63,7 @@ const line = (entry: object) => `${JSON.stringify(entry)}\n`;
 const lines = (...entries: object[]) => entries.map(line).join('');
 
 function registryFor(limits: Partial<RecordReaderLimits> = {}): RecordReaderRegistry {
-  registry = new RecordReaderRegistry({ log: (level, message) => logs.push(`${level} ${message}`), limits });
+  registry = new RecordReaderRegistry({ log: (level, message) => logs.push(`${level} ${message}`), claudeHome: home, limits });
   registries.push(registry);
   return registry;
 }
@@ -77,14 +97,18 @@ function windowOf(result: RecordWindow | { refused: string }): RecordWindow {
 }
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'spec-2136-reader-'));
-  path = join(dir, `${SESSION}.jsonl`);
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'spec-2136-reader-')));
+  home = join(dir, 'claude-home');
+  project = join(home, 'projects', '-work-project');
+  mkdirSync(project, { recursive: true });
+  path = join(project, `${SESSION}.jsonl`);
   logs = [];
 });
 
 afterEach(() => {
   for (const made of registries) made.stopAll();
   registries = [];
+  fsHooks.afterOpen = null;
   vi.useRealTimers();
   vi.restoreAllMocks();
   rmSync(dir, { recursive: true, force: true });
@@ -208,7 +232,7 @@ describe('lines', () => {
       `WARN conversation: skipped a line of 8 bytes that is not a JSON object in the record of session ${SESSION}`,
     ]);
     const otherSession = '9d8c7b6a-2136-4f00-8000-0000000000c3';
-    const otherPath = join(dir, `${otherSession}.jsonl`);
+    const otherPath = join(project, `${otherSession}.jsonl`);
     writeFileSync(otherPath, 'not json either\n');
     await made.acquire(otherPath, otherSession).reader.window();
     expect(logs.filter(entry => entry.includes('not a JSON object'))).toHaveLength(2);
@@ -516,6 +540,100 @@ describe('a record that shrinks or is replaced (R3.5)', () => {
   });
 });
 
+/** Symbolic links need a privilege on Windows; those cases run on POSIX. */
+const links = process.platform === 'win32' ? it.skip : it;
+
+describe('containment, every time the record is opened (R3.1)', () => {
+  function outsideRecord(): string {
+    const outside = join(dir, 'outside');
+    mkdirSync(outside, { recursive: true });
+    const target = join(outside, `${SESSION}.jsonl`);
+    writeFileSync(target, lines(prompt('outside'), reply('outside')));
+    return outside;
+  }
+
+  links('never reads a record replaced by a link that leads outside, and reads it again once it is back', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const heard = recorder();
+    joined(reader.follow((await reader.window()).cursor, heard.listener));
+    const swap = join(project, 'swap.jsonl');
+    symlinkSync(join(outsideRecord(), `${SESSION}.jsonl`), swap);
+    renameSync(swap, path);
+    expect(() => reader.pollNow()).toThrow(RecordNotContainedError);
+    expect(heard.events).toEqual([{ type: 'reset', reason: 'replaced' }]);
+    await expect(reader.window()).rejects.toThrow('is not inside Claude Code\'s projects directory (outside-projects)');
+    expect(JSON.stringify(heard.events)).not.toContain('outside');
+
+    const back = join(dir, 'back.jsonl');
+    writeFileSync(back, lines(prompt('back')));
+    renameSync(back, path);
+    expect(uuids((await reader.window()).entries)).toEqual(['p-back']);
+  });
+
+  links('never reads a record whose project folder is replaced by a link that leads outside', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const heard = recorder();
+    joined(reader.follow((await reader.window()).cursor, heard.listener));
+    renameSync(project, `${project}-old`);
+    symlinkSync(outsideRecord(), project);
+    expect(() => reader.pollNow()).toThrow(RecordNotContainedError);
+    await expect(reader.window()).rejects.toThrow(RecordNotContainedError);
+    expect(JSON.stringify(heard.events)).not.toContain('outside');
+  });
+
+  links('logs a tail that finds the record outside once, by its kind, and reads nothing', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const heard = recorder();
+    const { cursor } = await reader.window();
+    vi.useFakeTimers();
+    joined(reader.follow(cursor, heard.listener));
+    const swap = join(project, 'swap.jsonl');
+    symlinkSync(join(outsideRecord(), `${SESSION}.jsonl`), swap);
+    renameSync(swap, path);
+    vi.advanceTimersByTime(600);
+    expect(logs.filter(entry => entry.includes('cannot read the record'))).toEqual([
+      `WARN conversation: cannot read the record of session ${SESSION} (RecordNotContained)`,
+    ]);
+    expect(JSON.stringify(heard.events)).not.toContain('outside');
+  });
+
+  links('never reads a record replaced by a link to another file inside, since its path no longer leads to itself', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    await reader.window();
+    const otherProject = join(home, 'projects', '-other-project');
+    mkdirSync(otherProject);
+    writeFileSync(join(otherProject, `${SESSION}.jsonl`), lines(prompt('other')));
+    const swap = join(project, 'swap.jsonl');
+    symlinkSync(join(otherProject, `${SESSION}.jsonl`), swap);
+    renameSync(swap, path);
+    expect(() => reader.pollNow()).toThrow('(its path now leads elsewhere)');
+  });
+
+  it('never reads a file swapped in between its opening and the check', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    await reader.window();
+    const next = join(dir, 'next.jsonl');
+    writeFileSync(next, lines(prompt('n')));
+    renameSync(next, path);
+    const late = join(dir, 'late.jsonl');
+    writeFileSync(late, lines(prompt('late')));
+    fsHooks.afterOpen = () => renameSync(late, path);
+    expect(() => reader.pollNow()).toThrow('(it changed while it was opened)');
+    expect(uuids((await reader.window()).entries)).toEqual(['p-late']);
+  });
+
+  it('reads nothing from a path that is not inside the Claude home it was given', async () => {
+    const outside = join(outsideRecord(), `${SESSION}.jsonl`);
+    const made = registryFor();
+    await expect(made.acquire(outside, SESSION).reader.window()).rejects.toThrow('(outside-projects)');
+  });
+});
+
 describe('sharing and stopping (R3.3)', () => {
   it('shares one reader between two leases, and both hear the tail', async () => {
     writeFileSync(path, lines(prompt(1)));
@@ -609,6 +727,7 @@ describe('the 50 MB record (SC1.8, Tower half)', () => {
 
   beforeEach(() => {
     large = writeLargeRecord();
+    home = large.home;
     path = large.path;
   });
 

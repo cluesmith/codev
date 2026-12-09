@@ -13,6 +13,10 @@
  *   only and keeps the rest; a file that shrinks or is replaced (device and inode, R3.5) raises
  *   `reset` and drops every follower, who start again from a window.
  * - A cursor names the session, the file's identity and a byte offset on a line boundary (R3.6).
+ * - Every file the reader opens is checked, after it is opened, to be the record R3.1 accepts (its
+ *   path still resolving to itself inside `<Claude home>/projects`, and the same device and inode as
+ *   the open file), so a record replaced by a link leading elsewhere is never read. Windows read
+ *   through handles of their own are held to that checked identity.
  *
  * Every line goes through `allowEntry` (the allowlist). A complete line that is not a JSON object is
  * skipped, counted and logged once per session; a misfit is reported to the caller and logged once
@@ -28,6 +32,7 @@ import {
   type ConversationEntry,
 } from '@cluesmith/codev-types';
 import { allowEntry, type DropReason } from './allowlist.js';
+import { acceptReportedRecord } from './record-location.js';
 
 /** The size of each backward read of a window. */
 export const RECORD_CHUNK_BYTES = 256 * 1024;
@@ -90,6 +95,14 @@ export function decodeCursor(text: string): RecordCursor | null {
   if (!/^-?\d+$/.test(d) || !/^-?\d+$/.test(i)) return null;
   if (typeof o !== 'number' || !Number.isSafeInteger(o) || o < 0) return null;
   return { sessionId: s, identity: { dev: BigInt(d), ino: BigInt(i) }, offset: o };
+}
+
+/** The file at a record's path is not the record R3.1 accepts any more: it is not read. */
+export class RecordNotContainedError extends Error {
+  constructor(sessionId: string, why: string) {
+    super(`the record of session ${sessionId} is not inside Claude Code's projects directory (${why})`);
+    this.name = 'RecordNotContained';
+  }
 }
 
 /** A conversation entry Tower could not fit (R11.2), with the Claude Code version that wrote it. */
@@ -233,6 +246,7 @@ export class RecordReader {
     private readonly limits: RecordReaderLimits,
     private readonly log: RecordLog,
     private readonly reports: RecordReports,
+    private readonly claudeHome: string,
   ) {}
 
   /** How many followers are joined to the tail. */
@@ -362,13 +376,30 @@ export class RecordReader {
     const fd = openSync(this.path, 'r');
     try {
       const stat = fstatSync(fd, { bigint: true });
-      this.identity = { dev: stat.dev, ino: stat.ino };
+      const identity = { dev: stat.dev, ino: stat.ino };
+      this.assertContained(identity);
+      this.identity = identity;
       this.position(fd, Number(stat.size));
     } catch (err) {
       closeSync(fd);
       throw err;
     }
     this.fd = fd;
+  }
+
+  /**
+   * Check, after opening, that the open file (`identity`) is the record R3.1 accepts: the path still
+   * resolves to itself, passes the containment check, and names the same device and inode. A swap
+   * between the open and the check fails one of these, so it is never read.
+   */
+  private assertContained(identity: FileIdentity): void {
+    const location = acceptReportedRecord(this.path, this.sessionId, this.claudeHome);
+    if ('rejected' in location) throw new RecordNotContainedError(this.sessionId, location.rejected);
+    if (location.path !== this.path) throw new RecordNotContainedError(this.sessionId, 'its path now leads elsewhere');
+    const there = statSync(location.path, { bigint: true });
+    if (!sameIdentity({ dev: there.dev, ino: there.ino }, identity)) {
+      throw new RecordNotContainedError(this.sessionId, 'it changed while it was opened');
+    }
   }
 
   /** Start the tail at the last complete line of a file `size` bytes long. */
@@ -588,6 +619,8 @@ export interface RecordLease {
 
 export interface RecordReaderRegistryOptions {
   log: RecordLog;
+  /** Claude Code's own directory (`claudeHome()`): every record read must be inside its `projects`. */
+  claudeHome: string;
   limits?: Partial<RecordReaderLimits>;
 }
 
@@ -602,9 +635,11 @@ export class RecordReaderRegistry {
   };
   private readonly limits: RecordReaderLimits;
   private readonly log: RecordLog;
+  private readonly claudeHome: string;
 
   constructor(options: RecordReaderRegistryOptions) {
     this.log = options.log;
+    this.claudeHome = options.claudeHome;
     this.limits = { ...DEFAULT_LIMITS, ...options.limits };
   }
 
@@ -613,11 +648,14 @@ export class RecordReaderRegistry {
     return this.readers.size;
   }
 
-  /** A lease on the reader of `path` (a resolved, accepted record path; see record-location.ts). */
+  /**
+   * A lease on the reader of `path`: the resolved path `acceptReportedRecord` or `discoverRecord`
+   * returned. The reader checks it again each time it opens the file.
+   */
   acquire(path: string, sessionId: string): RecordLease {
     let held = this.readers.get(path);
     if (held === undefined) {
-      const reader = new RecordReader(path, sessionId, this.limits, this.log, this.reports);
+      const reader = new RecordReader(path, sessionId, this.limits, this.log, this.reports, this.claudeHome);
       held = { reader, leases: 0, idle: null };
       this.readers.set(path, held);
     } else if (held.reader.sessionId !== sessionId) {
