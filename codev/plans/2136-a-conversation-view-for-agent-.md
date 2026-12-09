@@ -859,7 +859,11 @@ step 1 relies on before a Codev release.
   (`message.id` across entries, `origin.kind` for a typed prompt and for a delivered message,
   `thinkingDurationMs`); the conventions in user text (a local slash command's tags, `<pasted_content>`
   around a delivered message, `<task-notification>` with `<summary>`, the interrupt markers);
-  `queue-operation` enqueue, dequeue and popAll; a sub-agent's call and result; compaction's boundary
+  `queue-operation` enqueue, dequeue and popAll; a `tool_result` that carries `content` in each case
+  where it is most likely absent or empty: a command with no output, a tool call that errors, one
+  interrupted with Esc, and an image-only result (architect's ruling, 2026-12-09 07:26 UTC, keeping a
+  `tool_result` without `content` a misfit: if any of these has none in real Claude Code, stop and tell
+  the architect before going on, since the rule must then change); a sub-agent's call and result; compaction's boundary
   and summary; the screen facts of `live/contract.ts` (bullet and indent, a tool label, the status line
   with `thinking` and tokens, the composer's rule, the reply on the normal screen and below the turn's
   mark). It prints pass or fail per item with the version, writes the report to its run folder, and on

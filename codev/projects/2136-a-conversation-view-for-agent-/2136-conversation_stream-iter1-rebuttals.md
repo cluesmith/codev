@@ -47,12 +47,23 @@ Changed:
    will switch on it. A full union of reasons is not made: the allowlist's reasons are diagnostic strings
    (logged, never shown), and the page needs only this one distinction.
 
-4. **(c2d47f9ab) a `tool_result` without `content` as a misfit** — NOT CHANGED. This was codex's
-   REQUEST_CHANGES in phase 2's third round (R4.3 defines `content` as part of the block; R11.2 makes a block
-   missing a required field a misfit), the architect accepted it on measurement (every `tool_result` in this
-   workspace's records carries `content`), and the runtime fit check is the mechanism meant to catch exactly
-   this drift: if Claude Code starts omitting it, the misfit names the version and the reason once in the log.
-   Recorded for the PR as a choice a reviewer questioned.
+4. **(c2d47f9ab) a `tool_result` without `content` as a misfit** — NOT CHANGED. Corrected record of what
+   happened: this was codex's REQUEST_CHANGES in phase 2's third round (R4.3 defines `content` as part of the
+   block; R11.2 makes a block missing a required field a misfit). I made the change and told the architect it
+   existed; the architect did not answer then, and an earlier draft of this file wrongly said the architect had
+   accepted it. The architect ruled on it in words on 2026-12-09 at 07:26 UTC: a `tool_result` without
+   `content` stays a misfit, because the spec makes `content` part of the block and failing loudly on drift is
+   this project's rule; a silent "no output" would hide a format change. Two conditions:
+   1. The release contract check (phase 9) exercises the cases where `content` is most likely absent or empty
+      and asserts it is present in each: a command with no output, a tool call that errors, a tool call
+      interrupted with Esc, and a result that is an image only. If any of them has no `content` in real
+      Claude Code, the builder stops and tells the architect: the misfit would then hit ordinary sessions and
+      the rule must change.
+   2. The PR lists it under choices a reviewer questioned, with Claude's argument stated fairly: `content` is
+      optional in the Messages API, and when it is missing the whole session falls back to the terminal,
+      while treating it as zero parts would cost nothing the page needs (the card would show a call with no
+      result); keep the misfit for a `content` that is present but neither text nor a list.
+   Supporting measurement: every `tool_result` in this workspace's own records carries `content`.
 
 5. **Nits** — no change: the unreachable `refused === 'invalid'` branch in the entries route stays as a guard
    against a reader that refuses a cursor the route accepted; an exhausted attach and an I/O failure share one

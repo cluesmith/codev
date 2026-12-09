@@ -291,3 +291,21 @@ Facts measured from this workspace's records only (structure and counts, no cont
 - Tests: in-process stream/entries suite (41, real store + reader over HTTP, stable over 5 runs), agent
   directory (7), resize count (3), scratch-Tower e2e `spec-2136-stream.e2e.test.ts` (7 tests, 15 s, stable).
 - Phase 3's review context names c2d47f9ab (phase 2's unreviewed last commit).
+
+## 2026-12-09 ~07:30 UTC — Phase 3 review, iteration 1
+
+- codex REQUEST_CHANGES: a record deleted or unreadable while followed left the stream open on a frozen
+  tail. Fixed (36df05c3f): the reader tells followers `failed` and drops them; gone → `session
+  {recordFound:false}` and the check keeps looking; unreadable → misfit `record-unreadable` and the end.
+  claude APPROVE; taken from it: one store listener pair for all streams, the version read as the record
+  opens (reconnects name it), `CONVERSATION_RECORD_UNREADABLE` exported from codev-types.
+- Correction (architect, 07:26 UTC): my rebuttal and my message said the architect had accepted
+  c2d47f9ab's "a `tool_result` without `content` is a misfit". The architect had not answered: silence is
+  never acceptance, and "the architect accepted" is written only for what the architect answered in words.
+  Rebuttal reworded. The architect then ruled in words, 07:26 UTC: it stays a misfit (spec makes `content`
+  part of the block; fail loudly on drift). Conditions: (1) phase 9's contract check asserts `content` is
+  present for a command with no output, an erroring tool call, one interrupted with Esc, and an image-only
+  result; if any lacks it in real Claude Code, stop and tell the architect (added to plan phase 9);
+  (2) the PR lists it under choices a reviewer questioned, with Claude's argument stated fairly.
+- The other two "architect accepted" records (queued-line 04:34 UTC, slash output 05:02 UTC) were rulings
+  in words and stand.
