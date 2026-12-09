@@ -68,3 +68,11 @@ job, through one local composite action, plus a node-pty load check after instal
   (fixed in 4f85bf1).
 - PR checks green on 4f85bf1: separate stores per image (`ubuntu24`, `ubuntu26`, `macos26`), each
   hit, and `node-pty loads` in unit, integration, cli and both e2e CLI jobs.
+- Architect review asked canonicalFilePath to try the old step first (realpath of dirname,
+  basename re-attached) and go lexical only when it throws; done. Surprise worth keeping:
+  fs.realpathSync('<link>/..') resolves the '..' lexically on Node 22.22 and 26.3.1 (the link's
+  own parent) but follows the link on 26.15.0 (its target's parent), so the old step's answer
+  depends on Node; CI (Node 22) failed a test that hard-coded the target's parent. The pin test
+  now expects the old step's own answer on the running Node.
+- Merged origin/main (c1076aa53); all 10 checks green on 92093b2. Owner approved the pr gate
+  (decision main-189: approve and merge).
