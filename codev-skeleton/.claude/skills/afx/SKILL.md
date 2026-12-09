@@ -571,7 +571,7 @@ the workspace at exactly the same absolute path and never overwrites (anything a
 any conversation folder it would write is a refusal). The result is a **copy**, labelled
 `copy of <tower> · not cut over`: its cron tasks are held (`held: copy until cutover`), its
 architects resume their conversations at `afx workspace start` and are told they are copies, its
-builders are stopped (`afx spawn <issue> --resume`), and mail to a stopped imported builder is
+builders are stopped (`afx spawn <issue> --resume`), and a message to a stopped imported builder is
 refused. A trust offer (re-apply the source's Claude Code folder trust) is made once, only on a
 terminal, at import or the next `afx workspace start`. `afx workspace cutover [--yes]` makes the copy
 the live one: the label clears, cron fires, each `@startup` task runs once, and it prints the

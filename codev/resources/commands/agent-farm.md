@@ -448,7 +448,7 @@ afx workspace cutover                       # when this copy should be the live 
 
 Until cutover the imported workspace is a **copy**: the original may still be running, so each
 surface labels it `copy of <tower> · not cut over`, its cron tasks are held, and its stopped
-builders refuse mail. Codev never stops or changes the original. Native Windows is not supported
+builders refuse messages. Codev never stops or changes the original. Native Windows is not supported
 yet: the three commands exit at once saying so, and a Tower on Windows refuses import and cutover
 requests.
 
@@ -480,7 +480,7 @@ holding the current directory. The archive is one `.tar.gz` file, mode `0600`, h
   links travel as links, never followed. Every file and folder left out is named in the output.
 - **Tower's rows of the workspace**: its `known_workspaces`, `architect`, `builders` and
   `cron_tasks` rows, without runtime columns (pids, ports, terminals) and without cron output.
-  Nothing else in `global.db` travels: not terminal sessions, peer grants, held mail, the Machine
+  Nothing else in `global.db` travels: not terminal sessions, peer grants, held messages, the Machine
   Manager, Codev Cloud settings, the local key or the machine id.
 - **The agents' Claude Code conversations**, chosen per session: a transcript under
   `~/.claude/projects/` travels when every `cwd` it records is the workspace, one of its worktrees
@@ -1234,7 +1234,7 @@ Sends text to a builder's terminal. Useful for:
     Messages already held this way deliver once the setting is added, with no restart; `codev doctor`
     reports a configured command it cannot identify;
   - `no-live-pty` — the recipient agent has no live terminal right now (it delivers when the agent respawns — rows address agents, not PTYs).
-- **refused (`STOPPED_IMPORTED`)** — the recipient is a builder that came by `afx workspace import` into a workspace that is still a copy, and it has no live terminal. Its original may still be running on the source Tower, so the send exits 1 instead of holding, naming where the builder came from and the command that resumes it here (`afx spawn <issue> --resume`). After `afx workspace cutover`, and for builders that did not come by import, mail is held as above.
+- **refused (`STOPPED_IMPORTED`)** — the recipient is a builder that came by `afx workspace import` into a workspace that is still a copy, and it has no live terminal. Its original may still be running on the source Tower, so the send exits 1 instead of holding, naming where the builder came from and the command that resumes it here (`afx spawn <issue> --resume`). After `afx workspace cutover`, and for builders that did not come by import, messages are held as above.
 
 **A recipient that is simply TALKING does not hold messages** (Issue #1664). claude and codex accept
 input during a turn and queue it for the next one, so a message written onto their empty composer
