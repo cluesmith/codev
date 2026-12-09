@@ -39,6 +39,8 @@ export class ConversationSettingStore {
   private readonly listeners = new Set<() => void>();
   private started = false;
   private reading: Promise<void> | null = null;
+  /** A read to begin once the one in flight answers, as that one began before what it must follow. */
+  private readingAgain: Promise<void> | null = null;
   /** Bumped by every value learned from an event or a write: a read begun before one is stale. */
   private learned = 0;
 
@@ -58,9 +60,20 @@ export class ConversationSettingStore {
     void this.load();
   }
 
-  /** Read the setting from Tower (again). A read already in flight is shared. */
-  load(): Promise<void> {
-    if (this.reading !== null) return this.reading;
+  /**
+   * Read the setting from Tower (again). A read already in flight is shared, unless `begunNow`: the
+   * caller needs a read begun after now (the stream came back after a gap, in which a change may have
+   * been missed, and the read in flight may predate it), so one more read follows it.
+   */
+  load(begunNow = false): Promise<void> {
+    if (this.reading !== null) {
+      if (!begunNow) return this.reading;
+      this.readingAgain ??= this.reading.then(() => {
+        this.readingAgain = null;
+        return this.load();
+      });
+      return this.readingAgain;
+    }
     const learnedBefore = this.learned;
     this.reading = this.deps.read().then(
       value => {
@@ -100,7 +113,7 @@ export class ConversationSettingStore {
       return;
     }
     // A connection opened at once with the page needs no read beyond `start`'s.
-    if (isConnectedEvent(payload) && info?.afterGap === true && this.started) void this.load();
+    if (isConnectedEvent(payload) && info?.afterGap === true && this.started) void this.load(true);
   }
 
   private update(change: Partial<SettingSnapshot>): void {

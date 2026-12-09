@@ -63,15 +63,29 @@ describe('reading the setting', () => {
     await vi.waitFor(() => expect(deps.read).toHaveBeenCalledTimes(2));
   });
 
-  it('a read already out is shared, not repeated', async () => {
+  it('a read already out is shared by another load, not repeated', async () => {
     const answer = deferred<ConversationViewSettingValue>();
     const { store, deps } = storeWith(() => answer.promise);
     store.start();
     void store.load();
-    store.onEvent({ type: 'connected' }, { afterGap: true });
     answer.resolve('on');
     await vi.waitFor(() => expect(store.snapshot().value).toBe('on'));
     expect(deps.read).toHaveBeenCalledTimes(1);
+  });
+
+  it('a gap while a read is out reads again once that read answers, as it may predate a change missed in the gap', async () => {
+    const beforeGap = deferred<ConversationViewSettingValue>();
+    const answers: Array<Promise<ConversationViewSettingValue>> = [beforeGap.promise, Promise.resolve('on')];
+    const { store, deps } = storeWith(() => answers.shift()!);
+    store.start();
+    // The stream comes back after a gap, twice, while the page's first read is still out.
+    store.onEvent({ type: 'connected', id: 'c2' }, { afterGap: true });
+    store.onEvent({ type: 'connected', id: 'c3' }, { afterGap: true });
+    expect(deps.read).toHaveBeenCalledTimes(1);
+    beforeGap.resolve('off');
+    await vi.waitFor(() => expect(store.snapshot().value).toBe('on'));
+    // One read begun after both gaps covers them.
+    expect(deps.read).toHaveBeenCalledTimes(2);
   });
 });
 
