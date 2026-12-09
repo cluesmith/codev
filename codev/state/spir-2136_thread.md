@@ -551,3 +551,18 @@ name 76151dba9, as phase 3's named c2d47f9ab.
   grace, span after that reply). Mutation-checked each.
 - For phase 6 (drawing): a prompt whose text is only whitespace has `parts: []` — draw no empty box; one
   message's text after a tool call is drawn with its first text, deliberately (the counter's rule).
+
+## 2026-12-09 ~11:20 UTC — Phase 5 review, iteration 2; phase 5 closed
+
+- Porch asked for its checks a second time at iteration 2 (no change since cbe958ca5): build 23 s, tests
+  344 s. Round-2 context = porch's file plus a builder note naming cbe958ca5 and the tracker change.
+- codex APPROVE (no issues; the unseen-turn fix resolves its 76151dba9 finding). claude APPROVE: all four
+  round-1 findings fixed with biting tests; codex's 76151dba9 point resolved (checked against the store's
+  `activitySince`, which stays at the start of the working stretch). Architect told what both said.
+- Carried to phase 6 (do inside that reviewed phase): a comment in `messages.ts` `wholeFrame` that a paste
+  holding two frames end-to-end would read as one (no real path: Tower pastes one frame per delivery);
+  judge where a time line sits beside a `hidden-messages` row (now `[hidden, time, item]`, pinned by test);
+  plus the two drawing notes above (no empty box for a whitespace-only prompt; text after a tool call).
+- Carried to phase 8: a fallback-only card that ends `not-recorded` (also after a swap, or in an unseen turn
+  whose later work was all tools): the page drops it (already noted for phase 8).
+- Porch advanced to page_drawing (cc8afef58) with a context-refresh boundary.
