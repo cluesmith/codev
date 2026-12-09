@@ -61,6 +61,8 @@ export interface ConversationDriver {
   reload(): Promise<void>;
   /** The same view in a second page of this device; resolves once it holds what the first holds. */
   anotherPage(): Promise<Page>;
+  /** How many times the view has asked to switch its tab to the terminal (Open terminal, the header's switch). */
+  openTerminalCount(): Promise<number>;
   close(): Promise<void>;
 }
 

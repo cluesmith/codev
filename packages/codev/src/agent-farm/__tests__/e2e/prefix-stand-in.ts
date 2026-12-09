@@ -95,6 +95,8 @@ export interface PrefixStandIn {
    * listener and every WebSocket are not touched. Resolves with how many open requests were dropped.
    */
   dropAll(path?: RegExp, refuseMs?: number): number;
+  /** Bytes of answers' bodies sent to the browser so far, over HTTP and WebSockets (SC1.8's budget). */
+  bytesSent(): number;
   close(): Promise<void>;
 }
 
@@ -125,6 +127,7 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
   const sockets = new Set<net.Socket>();
   /** HTTP requests being answered, by path, for `dropAll`. */
   const open = new Map<http.ServerResponse, { path: string; dropped: boolean; socket: net.Socket }>();
+  let sent = 0;
   /** While a drop lasts: the paths it refuses, until when. */
   let refusing: { path: RegExp; until: number } | null = null;
 
@@ -172,6 +175,7 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
         'content-security-policy': CLOUD_CSP,
         'x-frame-options': 'SAMEORIGIN',
       });
+      answer.on('data', (chunk: Buffer) => { sent += chunk.length; });
       answer.pipe(res);
     });
     let browserLeft = false;
@@ -222,6 +226,7 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
       if (options.tunnelMarker) lines.push(`${TUNNEL_MARKER}: 1`);
       upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
       if (head.length > 0) upstream.write(head);
+      upstream.on('data', (chunk: Buffer) => { sent += chunk.length; });
       upstream.pipe(client);
       client.pipe(upstream);
     });
@@ -255,6 +260,7 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
       refusing = refuseMs > 0 ? { path, until: Date.now() + refuseMs } : null;
       return dropped;
     },
+    bytesSent: () => sent,
     close: () => new Promise<void>((resolve) => {
       for (const socket of sockets) socket.destroy();
       server.close(() => resolve());

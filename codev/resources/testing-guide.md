@@ -64,6 +64,32 @@ const { chromium } = require('playwright');
 
 **When to use headed mode**: Only for debugging when you need to see what's happening visually. Add `{ headless: false }` temporarily.
 
+### The conversation view (Spec 2136)
+
+Its page scenarios are written once, in `apps/web/playwright/conversation/*.scenarios.ts`, against two
+driver interfaces (`driver.ts`). They run twice:
+
+- **On every PR**, against apps/web's stub Tower (`playwright/fixture/`), in Chromium:
+  `CI=1 pnpm exec playwright test --workers=2` from `apps/web`. `CONVERSATION_ALL_BROWSERS=1` adds
+  Firefox and WebKit (the nightly run does).
+- **Nightly**, against two real scratch Towers through the Codev Cloud prefix stand-in
+  (`e2e/spec-2136-conversation.test.ts`, drivers in `e2e/conversation-tower-driver.ts`). One Tower runs
+  on `TOWER_TEST_PORT`, the other on the next port with live extraction off. Each agent is an echo
+  stub named `claude` or `codex`; its record is written into the Tower's scratch HOME, and a reply in
+  progress is drawn into its terminal as Claude Code draws one:
+
+```bash
+# From packages/codev, after a build; neither port may be 4100
+TOWER_TEST_PORT=14104 npx playwright test --config playwright.conversation.config.ts
+# SC1.26's screenshots (1280×800 and 390×844) into a folder:
+CONVERSATION_SCREENSHOTS=/tmp/cv-shots TOWER_TEST_PORT=14104 npx playwright test --config playwright.conversation.config.ts -g SC1.26
+```
+
+Neither runs Claude Code. What the view relies on in Claude Code's records and screen is checked
+against the real thing by `pnpm claude-contract-check` (packages/codev), which runs a few `haiku`
+turns on a scratch Tower with the person's own sign-in. The RELEASE protocol runs it before each
+release; `--evidence` adds the review's timing measurements.
+
 ## Tower/Agent Farm Regression Prevention
 
 **CRITICAL PRINCIPLE**: Never claim a fix works without actually testing it.

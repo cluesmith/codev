@@ -151,6 +151,10 @@ export class FixtureDriver implements ConversationDriver {
     return page;
   }
 
+  async openTerminalCount(): Promise<number> {
+    return this.page.evaluate(() => Number(document.body.dataset.cvOpenTerminal ?? '0'));
+  }
+
   async close(): Promise<void> {
     await this.context.close();
   }

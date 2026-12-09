@@ -945,3 +945,99 @@ headings of this day were estimated the same way and may run ahead too.)
   - Chromium 76 passed; Firefox and WebKit 52 passed on the live spec.
 - Screenshots: `/private/tmp/claude-501/s/707557841418/scratchpad/look-phase8-{1280x800,390x844}.png`. They show
   no ask card: step 1 draws none (asks are step 2).
+
+## Phase 9: prefix_e2e_and_contract (2026-12-09)
+
+- **The contract check passes on Claude Code 2.1.341** (SC1.20). Run on a scratch Tower (port 14339), model
+  `haiku` on the command line, the model key in `~/.claude/settings.json` unchanged, port 4100 never touched.
+  The report goes in the review. It took five runs to get there:
+  - `/cost` writes no `local_command` entry any more. The check now ends with `/compact`, then `/clear`, and reads
+    the slash-command entries across both records.
+  - Claude Code refuses a bare `sleep 30`. The tool-interrupt turn runs `sh slow.sh` instead.
+  - `api-request-blob` entries were counted as task notifications. The count is now limited to user entries.
+- **The check found a real bug in the live tracker.** Claude Code 2.1.341 reports `UserPromptSubmit` (our
+  `turn-started`) for a line queued mid-turn and for task notifications, not only for a new prompt. The tracker
+  took that as a new turn, so the reply on screen never got a card.
+  - Fixed: a `turn-started` during a reported turn that has not ended keeps the turn (`Turn.reported`).
+  - A turn the tracker opened by itself, because the store's state changed before the report, takes the report as
+    its start.
+  - New tracker test: "a prompt reported while the turn is under way…".
+- Known limitations, for the review and arch.md:
+  - The agent-state store restarts its turn time on every `turn-started`, so the elapsed time resets when a line
+    is queued mid-turn.
+  - After Esc, which fires no hook, a new prompt counts as the same turn until the interrupt's entry is read.
+- **The real-Tower drivers are in packages/codev**: `e2e/conversation-tower-driver.ts`, with
+  `conversation-record.ts` and `conversation-screen.ts`. They are not in apps/web, because they use the prefix
+  stand-in and Tower's helpers.
+  - Records are written raw into the scratch Tower's HOME, inverting Tower's allowlist (uuids `queue-<offset>`
+    for queue operations).
+  - A reply in progress is drawn into the agent's terminal the way Claude Code draws it, and Tower's own tracker
+    reads it.
+  - Agents are echo stubs named `claude` and `codex`, so Tower identifies their harness from the command.
+- `playwright.conversation.config.ts` starts two Towers. The main one runs on `TOWER_TEST_PORT`. The second runs
+  on the next port with `CODEV_CONVERSATION_LIVE_EXTRACTION=off`.
+  - The base config ignores the suite, which must never run against a reused live Tower.
+  - The Spec 2093 isolation test now lists the new config.
+- Page hooks for the real-Tower driver, all data attributes with no visible change:
+  - `data-entries`, `data-newest` and `data-record-found` on `.cv-view`;
+  - `data-tab-id` on each right-pane tab.
+  - The scenarios count "Open terminal" through `driver.openTerminalCount()`, so each driver counts the same thing
+    its own way.
+- The stand-in gained `dropAll(path, refuseMs)` (SC1.22) and `bytesSent()` (SC1.8's 1 MB budget).
+- **The real-Tower suite: 44 tests.** The first full run had 21 failures, nearly all from the driver; each fix
+  below is in the driver unless it says otherwise.
+  - **Agents ran the wrong command.** My first config set `TOWER_ARCHITECT_CMD`, as the other Playwright configs
+    do. That overrides a workspace's `shell.architect`, so the architects ran the node stub, which draws
+    nothing. The config now clears it.
+  - **Tower allows 10 activations a minute.** A refused activation (429) is now waited out.
+  - **A restarted worker reused workspace names**, so new sessions reported "stale" against old ones. Each run
+    now gets its own folders (`mkdtemp`), and a test's workspaces are deactivated when it ends.
+  - **The turn's mark.** Tower sets it on its first reading after `turn-started`, while the prompt is still the
+    last thing above the status line. The driver drew the reply within milliseconds, so the reading often saw a
+    bullet and correctly set no mark. The driver now waits a reading out (1.5 s), as a model's latency would.
+  - **A long reply.** Tower reads only the visible screen, every 500 ms. A reply longer than the screen is now
+    streamed a screenful at a time, with the last rows kept on screen.
+  - **Frames lost their ends.** The stub `cat`s the PTY's input back out, and a frame of several KB written in
+    one go lost its tail in the input queue. The cursor stayed hidden, so every later reading counted as inside
+    a frame. Writes now go in pieces of at most 512 characters.
+  - **"State not known yet".** A `session-started` report makes the agent idle. `open()` now writes the record
+    where Claude Code writes its launch session's (the stub notes its `--session-id`) and reports nothing, like
+    an agent before its first hook.
+  - **A permission wait.** Tower reads a card only while the agent works. When a scenario starts a card during a
+    wait, the driver reports the tool running, lets the card open, then reports the same wait again.
+- **A real bug the real Tower found (fixed in `live/tracker.ts`, new mutation-checked tracker test).** A card
+  never recorded froze 5 s after its turn ended, placed after the newest entry read *at the freeze*. A prompt
+  recorded in those 5 s (an immediate answer, or a queued line going in at the turn's end) put the stale reply
+  below it.
+  - Fixed: the place is now the newest entry recorded by the turn's end, including one read later.
+  - Known limit: during those 5 s the open card is still drawn at the bottom, so it moves up once when it freezes.
+- **A second real bug (fixed in `live/tracker.ts`, new mutation-checked tracker test).** Tower creates a
+  terminal's mirror on its first byte of output. When a turn's start was reported before any of its prompt had
+  arrived, the tracker's immediate first reading found no mirror and gave up on the mark. The card then showed
+  only the fallback for the whole turn. About 1 run in 15 failed this way here. Debug logging confirmed it:
+  every marked turn was marked on its first reading, and the failing one had no mark attempt, just after
+  Tower's `reason=no-mirror bytesWritten=0`. A real Claude Code draws before its first hook, so this is rare,
+  but a session given its prompt at launch can still race it. Fixed: a reading with no mirror now spends one of
+  the four tries, as one before the input box is drawn does.
+- **The mark wait moved.** The driver now waits for the mark reading just before it draws a reply, not at the
+  turn's start. A wait at the start made SC1.15's "permission card within 1 s" measure the driver's own 1.5 s.
+- **Fixture-only on the real Tower: the SC1.17 "Try again" page scenario.** The real record still holds the
+  misfit line, so Try again hands back the terminal again. That is correct, and the real-Tower SC1.17 test now
+  checks it. The stub serves no misfit after a reconnect.
+- **Contract check, final build (`--evidence --model opus`, scratch Towers 14339/14340): PASS on Claude Code
+  2.1.341.** Every item passed, including the four `tool_result` `content` items.
+  - SC1.14: painted → first text card in 1086 ms (bound 1.5 s); record → card replaced in 88 ms (bound 1 s).
+  - SC1.15: needs-input reached the stream with the dialog; the enqueue reached the stream.
+  - SC1.9: the new session reached the stream 101 ms after `/clear`.
+  - SC1.27 (opus): painted → recorded 50.7 s, with 103 live events meanwhile, 100 of them showing text.
+  - `~/.claude/settings.json`'s model key was unchanged across the run (`fable`). The previous run, earlier
+    today, saw `opus` before and after. No run of mine changed it in between.
+- **Real-Tower suite, final: 41 passed, 3 skipped** (the two fixture-only SC1.17 misfit tests, and SC1.26
+  without `CONVERSATION_SCREENSHOTS`). SC1.26 run separately: both screenshots written and looked at.
+- **A pre-existing unit test failure, not from this branch.** `canvas-relay.test.ts` › "matches the same file
+  spelled differently…" fails on this Mac whenever `TMPDIR` is under `/var/folders` (`/var` is a symlink to
+  `/private/var`): `nested/../doc.md` keeps the `/var` spelling while `doc.md` resolves to `/private/var`. It
+  passes with a symlink-free `TMPDIR`. This branch touches neither `canvas-relay.ts` nor `host-paths`. It
+  fails every time, so it is not flaky; it is outside this spec, and I've reported it to the architect.
+- **The workflow change failed bugfix-1935's guard.** That guard requires every browser step that runs past a
+  failure to need `install-browsers` to have succeeded. Both new Firefox/WebKit steps now do.

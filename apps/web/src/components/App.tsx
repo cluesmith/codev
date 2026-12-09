@@ -211,6 +211,7 @@ export function App() {
         <div
           key={tab.id}
           className="terminal-tab-pane"
+          data-tab-id={tab.id}
           style={{ display: isActive ? undefined : 'none' }}
         >
           {wsPath

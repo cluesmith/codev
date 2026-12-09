@@ -90,3 +90,28 @@ jobs:
         env:
           TOWER_TEST_PORT: '14103'
         run: pnpm exec playwright test --config playwright.machine-manager.config.ts --retries 3
+
+      # Spec 2136: the conversation view on real Towers, through the Codev Cloud prefix stand-in. Its
+      # config starts two fresh Towers (this port, and the next with live extraction off), each with
+      # the state, socket and home directories it makes and removes; every agent is an echo stub.
+      - name: Run conversation view tests on real Towers
+        if: ${{ !cancelled() && steps.install-browsers.outcome == 'success' }}
+        working-directory: packages/codev
+        env:
+          TOWER_TEST_PORT: '14104'
+        run: pnpm exec playwright test --config playwright.conversation.config.ts --retries 3
+
+      # Spec 2136: the conversation page scenarios on the stub Tower, in Firefox and WebKit as well as
+      # Chromium (every PR runs them in Chromium only).
+      - name: Install Firefox and WebKit for the conversation page scenarios
+        id: install-other-browsers
+        if: ${{ !cancelled() && steps.install-browsers.outcome == 'success' }}
+        working-directory: apps/web
+        run: pnpm exec playwright install --with-deps chromium firefox webkit
+
+      - name: Run conversation page scenarios in every browser
+        if: ${{ !cancelled() && steps.install-browsers.outcome == 'success' && steps.install-other-browsers.outcome == 'success' }}
+        working-directory: apps/web
+        env:
+          CONVERSATION_ALL_BROWSERS: '1'
+        run: pnpm exec playwright test playwright/conversation-view.spec.ts playwright/conversation-items.spec.ts playwright/conversation-live.spec.ts --retries 3

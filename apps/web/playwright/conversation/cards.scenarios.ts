@@ -32,10 +32,6 @@ function card(page: Page, kind: 'startup' | 'ask'): Locator {
   return page.locator(`.cv-list > article[data-kind="${kind}"]`);
 }
 
-async function openTerminalCount(page: Page): Promise<number> {
-  return page.evaluate(() => Number(document.body.dataset.cvOpenTerminal ?? '0'));
-}
-
 // --- SC1.15: the start-up card, waiting asks, queued lines ---
 
 const startup: Scenario = {
@@ -47,9 +43,9 @@ const startup: Scenario = {
     await driver.openBeforeRecord();
     const startupCard = card(page, 'startup');
     await expect(startupCard).toHaveText(/^No conversation yet\. If Claude Code is asking something as it starts \(trusting this folder, signing in\), answer it in the terminal\./);
-    const before = await openTerminalCount(page);
+    const before = await driver.openTerminalCount();
     await startupCard.getByRole('button', { name: 'Open terminal' }).click();
-    expect(await openTerminalCount(page)).toBe(before + 1);
+    await expect.poll(() => driver.openTerminalCount()).toBe(before + 1);
 
     await driver.recordStarts([prompt('The first prompt')]);
     await expect(startupCard).toHaveCount(0);
@@ -73,9 +69,9 @@ const waiting: Scenario = {
     expect(Date.now() - asked).toBeLessThan(1_000);
     await expect(ask).toHaveText(/^Claude Code is asking in the terminal: Bash python3 build\.py --all/);
     await expect(ask.locator('code')).toHaveText('python3 build.py --all');
-    const before = await openTerminalCount(page);
+    const before = await driver.openTerminalCount();
     await ask.getByRole('button', { name: 'Open terminal' }).click();
-    expect(await openTerminalCount(page)).toBe(before + 1);
+    await expect.poll(() => driver.openTerminalCount()).toBe(before + 1);
 
     // Answered in the terminal: working again, and the card goes.
     await driver.setState({ activity: 'working', since: Date.now(), turnStart: asked - 5_000, needsInput: null });

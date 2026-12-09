@@ -25,7 +25,9 @@
  *   its rows does not start a card for it.
  * - **Never recorded** (R6.9): `live-end not-recorded` for every card still open 5 s after the turn
  *   ends (the reporter's turn end, or an interrupt in the record), with `after`, the newest entry read
- *   then. The page keeps such a card, frozen, until the session changes, so Tower keeps it too: every
+ *   that was recorded by the turn's end: a prompt recorded in those 5 s (the person answering at once,
+ *   or a queued line going in) comes after the card, as it did on the screen. The page keeps such a
+ *   card, frozen, until the session changes, so Tower keeps it too: every
  *   stream that joins is sent each of the session's frozen cards again (`live`, then the `live-end`),
  *   and the tracker is not forgotten while it holds one.
  * - **Extraction off** (`CODEV_CONVERSATION_LIVE_EXTRACTION=off`, read at Tower start; SC1.12): no mark,
@@ -147,6 +149,10 @@ interface Card {
   flush: boolean;
   /** Given up on (`not-recorded`) when this fires: set when its turn ends. */
   giveUp: NodeJS.Timeout | null;
+  /** When its turn ended (the turn end's report time, or the interrupt's record time), once it has. */
+  endedAt: number | null;
+  /** The newest entry read that was recorded by its turn's end: its place once given up on (R6.9). */
+  after: { uuid: string; at: number } | null;
   last: ConversationLiveEvent | null;
   lastShown: string | null;
 }
@@ -381,14 +387,25 @@ class AgentTracker {
     for (const [uuid, at] of this.seen) if (!(at >= floor)) this.seen.delete(uuid);
   }
 
-  /** The reporter reported the turn's end: open cards wait for their recorded reply, then give up. */
-  turnEnded(): void {
+  /**
+   * The turn ended, at `endedAt` (by default the time the store holds for the reporter's turn end; an
+   * interrupt passes its entry's record time): open cards wait for their recorded reply, then give up,
+   * placed after the newest entry recorded by then.
+   */
+  turnEnded(endedAt: number = this.deps.store.get(this.workspacePath, this.agentId)?.reportedAt ?? this.now()): void {
     const turn = this.turn;
     if (turn === null || turn.ended) return;
     turn.ended = true;
     this.schedule();
-    for (const card of this.cards) this.startGivingUp(card);
+    for (const card of this.cards) this.endsWithTurn(card, endedAt);
     this.forgetIfIdle();
+  }
+
+  /** `card`'s turn ended at `endedAt`: it waits for its recorded reply, its place the newest entry recorded by then. */
+  private endsWithTurn(card: Card, endedAt: number): void {
+    card.endedAt = endedAt;
+    card.after = this.newest !== null && this.newest.at <= endedAt ? this.newest : null;
+    this.startGivingUp(card);
   }
 
   /**
@@ -473,12 +490,16 @@ class AgentTracker {
       uuids.add(entry.uuid);
       const at = Date.parse(entry.timestamp);
       if (Number.isFinite(at) && (this.newest === null || at >= this.newest.at)) this.newest = { uuid: entry.uuid, at };
+      // A card whose turn has ended is placed after the newest entry recorded by then, even one read later.
+      for (const card of this.cards) {
+        if (card.endedAt !== null && at <= card.endedAt && (card.after === null || at >= card.after.at)) card.after = { uuid: entry.uuid, at };
+      }
       if (this.seen.has(entry.uuid)) continue;
       this.seen.set(entry.uuid, at);
       if (!Number.isFinite(at)) continue;
       if (entry.type === 'user') {
         const interrupted = entry.message.content.some(block => block.type === 'text' && INTERRUPT_MARKER.test(block.text));
-        if (interrupted && this.turn !== null && at >= this.turn.reportedAt) this.turnEnded();
+        if (interrupted && this.turn !== null && at >= this.turn.reportedAt) this.turnEnded(at);
         continue;
       }
       if (entry.type !== 'assistant' || entry.isSidechain === true) continue;
@@ -533,7 +554,7 @@ class AgentTracker {
     if (card.last === null) return; // never shown: nothing to end
     const event: ConversationLiveEndEvent = reason === 'recorded'
       ? { type: 'live-end', id: card.id, reason }
-      : { type: 'live-end', id: card.id, reason, after: this.newest?.uuid ?? null };
+      : { type: 'live-end', id: card.id, reason, after: (card.endedAt === null ? this.newest : card.after)?.uuid ?? null };
     if (reason === 'not-recorded') this.frozen.push({ last: card.last, end: event });
     for (const sink of this.sinks) {
       if (uuid === null) {
@@ -648,7 +669,9 @@ class AgentTracker {
     this.lastReadAt = this.now();
     const screen = this.deps.screenOf(this.terminalId);
     if (screen === null) {
-      this.markTries = 0;
+      // Tower makes a terminal's mirror on its first output: nothing is drawn yet, as before the input
+      // box is, and the turn's start can be reported before its prompt's first bytes arrive.
+      this.markTries = Math.max(0, this.markTries - 1);
       if (this.active()) this.update(null, null);
       this.schedule();
       return;
@@ -672,7 +695,8 @@ class AgentTracker {
 
   /**
    * Set the turn's mark from this reading. A reading inside a frame, before the input box is drawn, or
-   * before the turn's prompt is, may try again; any other result (the alternate screen, a disposed
+   * before the turn's prompt is, may try again (as may one before the terminal has drawn anything, with
+   * no mirror yet: `tick`); any other result (the alternate screen, a disposed
    * mirror, a marker refused) ends the trying.
    */
   private setMark(screen: SessionScreen, view: ScreenView): void {
@@ -786,6 +810,8 @@ class AgentTracker {
       frozen: false,
       flush: false,
       giveUp: null,
+      endedAt: null,
+      after: null,
       last: null,
       lastShown: null,
     };
@@ -838,7 +864,7 @@ class AgentTracker {
       card.frozen = true;
       card.flush = false;
       card.until = Math.min(card.until, nextAt);
-      if (!ended) this.startGivingUp(card);
+      if (!ended) this.endsWithTurn(card, nextAt);
     }
     this.turn = null;
   }

@@ -128,9 +128,9 @@ const fallbackAlone: Scenario = {
     await expect(status).toHaveText(/^Thinking · \d+ s$/);
 
     // Open terminal switches the tab to its terminal.
-    const before = Number(await page.evaluate(() => document.body.dataset.cvOpenTerminal ?? '0'));
+    const before = await driver.openTerminalCount();
     await card.getByRole('button', { name: 'Open terminal' }).click();
-    await expect.poll(() => page.evaluate(() => Number(document.body.dataset.cvOpenTerminal ?? '0'))).toBe(before + 1);
+    await expect.poll(() => driver.openTerminalCount()).toBe(before + 1);
   },
 };
 

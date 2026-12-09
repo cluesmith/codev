@@ -140,8 +140,16 @@ function FeedView({ feed, snapshot, shown, mode, onSwitch, turnOff }: FeedViewPr
   // Anything the list draws: entries, a live card's text or state, a card appearing or going.
   const contentRevision = `${snapshot.entriesRevision}:${liveKey(snapshot.live)}:${startup ? 's' : ''}:${waiting === null ? '' : 'w'}`;
 
+  // `data-newest` (the newest entry the page holds) and `data-record-found` are what a browser suite on
+  // a real Tower reads to know the page has what the record holds (Spec 2136, phase 9).
+  const newest = snapshot.entries[snapshot.entries.length - 1]?.uuid;
   return (
-    <div className="cv-view">
+    <div
+      className="cv-view"
+      data-entries={snapshot.entries.length}
+      data-newest={newest}
+      data-record-found={snapshot.recordFound === null ? undefined : String(snapshot.recordFound)}
+    >
       <div className="cv-header">
         <div className="cv-switch" role="group" aria-label="Show this agent as">
           <button type="button" className="cv-control" aria-pressed={mode === 'conversation'} onClick={() => onSwitch('conversation')}>

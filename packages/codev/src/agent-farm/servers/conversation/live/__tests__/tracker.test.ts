@@ -301,6 +301,27 @@ describe('the swap', () => {
     expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'not-recorded', after: interrupt.uuid });
   });
 
+  it('a card never recorded stays before what was recorded after its turn ended: a prompt in the 5 s, a late entry of the turn read then', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    const earlier = assistantText('An earlier reply.');
+    attachment.recorded([earlier], false);
+    await wait(100);
+    report(store, 'turn-ended');
+    const endedAt = Date.now();
+    await wait(1_000);
+    // Read after the end: an entry the turn recorded before it ended, then the person's next prompt.
+    const late = userText('A tool result written just before the turn ended.', endedAt - 50);
+    const next = userText('The next prompt, typed at once.');
+    attachment.recorded([late, next], false);
+    await wait(LIVE_NOT_RECORDED_MS);
+    expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'not-recorded', after: late.uuid });
+  });
+
   it('a reply recorded within the 5 s still swaps', async () => {
     start();
     const p = page();
@@ -820,6 +841,34 @@ describe('a failure inside the live card', () => {
 });
 
 describe('the turn\'s mark', () => {
+  it('a terminal that has drawn nothing when the turn\'s start is reported (no mirror yet) is read again for the mark', async () => {
+    ({ setting, close: closeSetting } = settingStore('on'));
+    store = new AgentStateStore(() => Date.now());
+    counters = createConversationCounters();
+    screen = new SessionScreen(COLS, ROWS);
+    let drawn = false;
+    let ids = 0;
+    live = new LiveCards({
+      setting, store, counters, extraction: true,
+      agents: { findByStateKey: () => claudeAgent() },
+      // Tower makes a terminal's mirror on its first byte of output.
+      screenOf: () => (drawn ? screen : null),
+      log: () => {},
+      newId: () => `card-${++ids}`,
+    });
+    const p = page();
+    open(p);
+    report(store, 'turn-started');
+    await wait(5);
+    // The prompt's first bytes reach Tower just after the report.
+    draw(screen, turnScreen(['✻ Pondering… (1s · ↓ 20 tokens · thinking)']));
+    drawn = true;
+    await wait(600);
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ mode: 'text' });
+  });
+
   it('waits for the turn\'s prompt when the first reading still shows the turn before', async () => {
     start();
     const p = page();
