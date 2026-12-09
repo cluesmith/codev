@@ -35,11 +35,11 @@ plan_phases:
     status: complete
   - id: sign_in_gate
     title: Sign-in before agents (#2102)
-    status: in_progress
+    status: complete
   - id: whole_move_e2e_docs
     title: Whole-move scenario, Windows check and docs
-    status: pending
-current_plan_phase: sign_in_gate
+    status: in_progress
+current_plan_phase: whole_move_e2e_docs
 gates:
   spec-approval:
     status: approved
@@ -56,10 +56,10 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-09T00:06:12.628Z'
+updated_at: '2026-12-09T00:06:21.226Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-08T11:18:42.447Z'
@@ -94,3 +94,5 @@ context_refreshes:
   - boundary: plan-phase:sign_in_gate
     at: '2026-12-08T22:37:20.494Z'
     acknowledged_at: '2026-12-08T22:38:17.012Z'
+  - boundary: plan-phase:whole_move_e2e_docs
+    at: '2026-12-09T00:06:21.226Z'
