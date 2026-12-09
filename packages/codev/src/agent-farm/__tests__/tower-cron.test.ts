@@ -71,6 +71,7 @@ function makeMockDeps(overrides?: Partial<CronDeps>): CronDeps {
     getKnownWorkspacePaths: () => [],
     // Default: the mailbox+gate delivered the message immediately.
     deliver: vi.fn().mockResolvedValue({ outcome: 'delivered', reason: null, mailboxId: 'mbx-test' }),
+    isCopy: () => false,
     ...overrides,
   };
 }

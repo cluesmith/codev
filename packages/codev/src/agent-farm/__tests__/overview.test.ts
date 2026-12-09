@@ -3111,6 +3111,21 @@ describe('the held-mail counts (Spec 1967)', () => {
     expect(data.mailboxEscalated).toBe(false);
   });
 
+  it("Spec 2104 F1: heldDetails names each agent's newest gate detail by its name lowercased; agents with none are left out", async () => {
+    fs.mkdirSync(path.dirname(dbState.globalDbPath), { recursive: true });
+    const db = new Database(dbState.globalDbPath);
+    db.exec(GLOBAL_SCHEMA);
+    const ws = normalizeWorkspacePath(dir);
+    const architect = mailbox.enqueue(db, { workspacePath: ws, toAgent: 'Main', body: 'b', formattedMessage: 'b', reason: 'busy' }, 1000);
+    mailbox.setHeldVerdict(db, architect.id, 'busy', 'first-run:folder-trust', 2000);
+    mailbox.enqueue(db, { workspacePath: ws, toAgent: 'builder-x', body: 'b', formattedMessage: 'b', reason: 'busy' }, 1000);
+    db.close();
+
+    const data = await new OverviewCache().getOverview(dir);
+    expect(data.heldDetails).toEqual({ main: 'first-run:folder-trust' });
+    expect(data.heldCount).toBe(2);
+  });
+
   it('reports zero for each when nothing is held, and when there is no database', async () => {
     const none = await new OverviewCache().getOverview(dir);
     expect([none.heldCount, none.heldForReleaseCount, none.waitingForPeerCount]).toEqual([0, 0, 0]);

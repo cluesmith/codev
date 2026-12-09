@@ -204,6 +204,19 @@ export function readClaudeVersion(bin: string, env: NodeJS.ProcessEnv = process.
 }
 
 /**
+ * The installed Claude Code's version, or null when it cannot be read (not installed, or
+ * `claude --version` failed). Export records it in the manifest; import prints it beside the
+ * source's (Spec 2104).
+ */
+export function installedClaudeVersion(): string | null {
+  try {
+    return readClaudeVersion(resolveClaudeBin());
+  } catch {
+    return null;
+  }
+}
+
+/**
  * `readClaudeVersion` without blocking the event loop, for Tower (Spec 2041), which checks the
  * machine's harnesses while it serves. Same launch, same parsing, same errors.
  */

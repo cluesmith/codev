@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting } from '@cluesmith/codev-types';
+import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -180,6 +180,11 @@ export interface TowerWorkspace {
   active: boolean;
   proxyUrl: string;
   terminals: number;
+  /**
+   * Spec 2104 (C1): the original this workspace is a copy of, until `afx workspace cutover`;
+   * null for a workspace that is not a copy. Absent from a Tower that predates it.
+   */
+  copyOf?: WorkspaceCopyOf | null;
 }
 
 export interface TowerWorkspaceStatus {
@@ -219,6 +224,21 @@ export interface TowerWorkspaceStatus {
      */
     terminalId?: string;
   }>;
+  /**
+   * Spec 2104 (C1): the original this workspace is a copy of, until `afx workspace cutover`;
+   * null for a workspace that is not a copy. Absent from a Tower that predates it.
+   */
+  copyOf?: WorkspaceCopyOf | null;
+  /**
+   * Spec 2104 (S1): its architects Tower holds back because their harness reports signed out,
+   * one per architect. Absent from a Tower that predates it.
+   */
+  heldForSignIn?: HeldStart[];
+  /**
+   * Spec 2104 (S1): its architects Tower started without a sign-in check, because their command
+   * names no harness Codev knows. Absent from a Tower that predates it.
+   */
+  signInNotChecked?: SignInNotChecked[];
 }
 
 export interface TowerHealth {
@@ -778,12 +798,24 @@ export class TowerClient {
   /**
    * `mailNotices` (Issue #2083): one line per architect this activation started whose mail Tower
    * will hold `no-profile`, naming the setting that fixes it — for the caller to show.
+   * `copyOf` (Spec 2104 C1): the original the workspace is a copy of, null when it is not one,
+   * absent from a Tower that predates it.
+   * `pendingTrustOffer` (Spec 2104 F2): the paths of a trust offer still waiting for the person's
+   * answer, null when there is none, absent from a Tower that predates it.
+   * `held` (Spec 2104 S1): the architects Tower did not start because their harness reports signed
+   * out, one per architect; absent from a Tower that predates it.
    */
   async activateWorkspace(
     workspacePath: string
-  ): Promise<{ ok: boolean; adopted?: boolean; error?: string; mailNotices?: string[] }> {
+  ): Promise<{
+    ok: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null; pendingTrustOffer?: string[] | null; held?: HeldStart[];
+    signInNotChecked?: SignInNotChecked[];
+  }> {
     const encoded = encodeWorkspacePath(workspacePath);
-    const result = await this.request<{ success: boolean; adopted?: boolean; error?: string; mailNotices?: string[] }>(
+    const result = await this.request<{
+      success: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null; pendingTrustOffer?: string[] | null; held?: HeldStart[];
+      signInNotChecked?: SignInNotChecked[];
+    }>(
       `/api/workspaces/${encoded}/activate`,
       { method: 'POST' }
     );
@@ -797,6 +829,10 @@ export class TowerClient {
       adopted: result.data?.adopted,
       error: result.data?.error,
       mailNotices: result.data?.mailNotices,
+      copyOf: result.data?.copyOf,
+      pendingTrustOffer: result.data?.pendingTrustOffer,
+      held: result.data?.held,
+      signInNotChecked: result.data?.signInNotChecked,
     };
   }
 
@@ -811,14 +847,14 @@ export class TowerClient {
   async addArchitect(
     workspacePath: string,
     name?: string,
-  ): Promise<{ ok: boolean; name?: string; terminalId?: string; error?: string; mailNotice?: string }> {
+  ): Promise<{ ok: boolean; name?: string; terminalId?: string; error?: string; mailNotice?: string; held?: HeldStart; signInNotChecked?: SignInNotChecked }> {
     const encoded = encodeWorkspacePath(workspacePath);
     // Spec 755: distinguish `undefined` (auto-number) from `""` (server
     // must reject as invalid). Truthiness check would swallow the empty
     // string and silently auto-number — wrong. Send the name iff it was
     // explicitly supplied.
     const body = name === undefined ? {} : { name };
-    const result = await this.request<{ success: boolean; name?: string; terminalId?: string; error?: string; mailNotice?: string }>(
+    const result = await this.request<{ success: boolean; name?: string; terminalId?: string; error?: string; mailNotice?: string; held?: HeldStart; signInNotChecked?: SignInNotChecked }>(
       `/api/workspaces/${encoded}/architects`,
       {
         method: 'POST',
@@ -838,6 +874,10 @@ export class TowerClient {
       error: result.data?.error,
       // Issue #2083: set when Tower will hold this architect's mail `no-profile`.
       mailNotice: result.data?.mailNotice,
+      // Spec 2104 (S1): set when Tower did not start it because its harness reports signed out.
+      held: result.data?.held,
+      // Spec 2104 (S1): set when Tower started it without a sign-in check (no known harness).
+      signInNotChecked: result.data?.signInNotChecked,
     };
   }
 

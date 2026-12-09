@@ -63,6 +63,9 @@ See [codev.md](codev.md) for full documentation.
 | `afx workspace stop` | Stop all agent farm processes |
 | `afx workspace setup` | Clone a repository and launch it as a workspace |
 | `afx workspace remove` | Remove a stopped workspace's directory and Tower's records of it (dry run unless `--yes`) |
+| `afx workspace export` | Write one archive of a workspace, its Tower records and its agents' conversations, to move it to another machine |
+| `afx workspace import` | Put an exported workspace on this machine at the same path; it is a copy until cutover (`--dry-run` writes nothing) |
+| `afx workspace cutover` | Make an imported copy the live workspace on this Tower (Codev never touches the original) |
 | `afx spawn` | Spawn a new builder (`--max-load <n>` refuses with exit 75 while the machine is loaded) |
 | `afx status` | Show status of all agents |
 | `afx machine` | How the machine stands: load, memory, disk, workspaces, harnesses |

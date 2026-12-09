@@ -314,15 +314,16 @@ describe('migration v21 on a database at today\'s schema', () => {
     const logs = migrate(db, dir);
 
     // The chain runs on past v21: v22 (Spec 2041) rebuilds mailbox, carrying every row; v23
-    // (Spec 2093) adds a table and v24 (Issue #2113) a column to it, v25 (Issue #2126)
-    // rebuilds terminal_sessions, and v26 (Spec 2125) extends the peer tables v21 made, all
-    // leaving mailbox alone.
+    // (Spec 2093) adds a table and v24 (Issue #2113) a column to it, v25 (Issue #2126) rebuilds
+    // terminal_sessions, v26 (Spec 2104) adds a table and two columns elsewhere, and v27
+    // (Spec 2125) extends the peer tables v21 made, all leaving mailbox alone.
     expect(logs).toEqual([
       '[info] Added Tower-to-Tower messaging storage (Spec 1967)',
       '[info] Added machine scope to terminal_sessions and mailbox, and the machine_manager table (Spec 2041)',
       '[info] Added the owner_input_blocks table (Spec 2093)',
       '[info] Added the sent_at column to owner_input_blocks (Issue #2113)',
       '[info] Renamed the Site Manager to the Machine Manager in terminal_sessions and its identity table (Issue #2126)',
+      '[info] Added the workspace_imports table and imported_from columns (Spec 2104)',
       "[info] Added the account's coordinator and remote reads to Tower-to-Tower messaging storage (Spec 2125)",
     ]);
     expect(markers(db)).toContain(21);
@@ -429,10 +430,10 @@ describe('migration v21 on a database at today\'s schema', () => {
 });
 
 // ===========================================================================
-// 1b. Migration v26 (Spec 2125): grants gain a subject and a capability
+// 1b. Migration v27 (Spec 2125): grants gain a subject and a capability
 // ===========================================================================
 
-describe('migration v26 on a database a Codev 4.0.0 install made', () => {
+describe('migration v27 on a database a Codev 4.0.0 install made', () => {
   /** The grants an owner made under 4.0.0: every scope, both modes, two peers. */
   const GRANTS_4_0_0 = [
     { peer_tower_id: PEER, workspace_path: WS, scope: 'front-door', architect: '', mode: 'deliver' },
@@ -444,7 +445,7 @@ describe('migration v26 on a database a Codev 4.0.0 install made', () => {
 
   /** A 4.0.0 database (markers 1..24) holding those grants and held remote mail from both peers. */
   function populated400(): { db: Database.Database; dir: string } {
-    const dir = mkdtempSync(join(tmpdir(), 'peer-storage-v26-'));
+    const dir = mkdtempSync(join(tmpdir(), 'peer-storage-v27-'));
     const db = createReleaseDb(join(dir, 'global.db'), '4.0.0');
     opened.push({ db, dir });
     const insert = db.prepare(
@@ -463,7 +464,7 @@ describe('migration v26 on a database a Codev 4.0.0 install made', () => {
     const { db, dir } = populated400();
     expect(columnNames(db, 'peer_grants')).not.toContain('subject');
     migrate(db, dir);
-    expect(markers(db)).toContain(26);
+    expect(markers(db)).toContain(27);
     const expected = GRANTS_4_0_0.map((g, i) => ({
       subject: 'tower',
       peerTowerId: g.peer_tower_id,
@@ -522,26 +523,26 @@ describe('migration v26 on a database a Codev 4.0.0 install made', () => {
 
   it('is one transaction: a failure inside it leaves the grants unrebuilt, no column, no table and no marker', () => {
     const { db, dir } = populated400();
-    // A view where v26's table belongs: CREATE TABLE IF NOT EXISTS skips it, and indexing it then
+    // A view where v27's table belongs: CREATE TABLE IF NOT EXISTS skips it, and indexing it then
     // fails, after the rebuild and the ALTERs have run.
     db.exec('CREATE VIEW peer_coordinator_changes AS SELECT 1 AS at');
     expect(() => migrate(db, dir)).toThrow(/views may not be indexed/);
-    expect(markers(db)).toContain(25);
-    expect(markers(db)).not.toContain(26);
+    expect(markers(db)).toContain(26);
+    expect(markers(db)).not.toContain(27);
     expect(columnNames(db, 'peer_grants')).not.toContain('subject');
     expect(columnNames(db, 'peer_settings')).not.toContain('listing_self_roles');
     expect(columnNames(db, 'peer_towers')).not.toContain('roles');
     expect(columnNames(db, 'peer_records')).not.toContain('admitted_by');
-    expect(tableNames(db)).not.toContain('peer_grants_v26');
+    expect(tableNames(db)).not.toContain('peer_grants_v27');
     expect(db.prepare('SELECT COUNT(*) AS n FROM peer_grants').get()).toEqual({ n: GRANTS_4_0_0.length });
   });
 
   it('skips what a database already has, from v21 on this version, and still records the marker', () => {
-    // v20's database gets v26's shape from v21's PEER_SCHEMA; v26 finds it all present.
+    // v20's database gets v27's shape from v21's PEER_SCHEMA; v27 finds it all present.
     const { db, dir } = atV20();
     const logs = migrate(db, dir);
     expect(logs.at(-1)).toBe("[info] Added the account's coordinator and remote reads to Tower-to-Tower messaging storage (Spec 2125)");
-    expect(markers(db)).toContain(26);
+    expect(markers(db)).toContain(27);
     expect(columnNames(db, 'peer_grants').filter((c) => c === 'subject')).toHaveLength(1);
     expect(columnNames(db, 'peer_towers').filter((c) => c === 'roles')).toHaveLength(1);
   });

@@ -34,10 +34,11 @@ import {
   MACHINE_MANAGER_SCHEMA,
   TERMINAL_SESSIONS_COLUMNS,
   TERMINAL_SESSIONS_INDEXES,
+  WORKSPACE_IMPORTS_SCHEMA,
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 26;
+export const GLOBAL_CURRENT_VERSION = 27;
 
 export interface GlobalMigrationOptions {
   /**
@@ -739,7 +740,30 @@ export function runGlobalMigrations(
     log('[info] Renamed the Site Manager to the Machine Manager in terminal_sessions and its identity table (Issue #2126)');
   }
 
-  // Migration v26: the account's coordinator, and reading another Tower (Spec 2125). A grant gains
+  // Migration v26: copy state for imported workspaces (Spec 2104). The workspace_imports table
+  // from WORKSPACE_IMPORTS_SCHEMA, the same text GLOBAL_SCHEMA embeds, and a nullable
+  // imported_from column on architect and builders, NULL for every row that exists (none came
+  // by import). Each ADD COLUMN is gated on PRAGMA table_info, as v16 to v20 and v24 are. One
+  // transaction: a failure leaves neither the table, the columns nor the marker.
+  const v26 = db.prepare('SELECT version FROM _migrations WHERE version = 26').get();
+  if (!v26) {
+    db.transaction(() => {
+      db.exec(WORKSPACE_IMPORTS_SCHEMA);
+      for (const table of ['architect', 'builders']) {
+        const columns = (db.prepare('SELECT name FROM pragma_table_info(?)').all(table) as Array<{ name: string }>)
+          .map((c) => c.name);
+        // An empty column list means there is no table to extend (a partial database, such as
+        // the per-migration test harness builds).
+        if (columns.length > 0 && !columns.includes('imported_from')) {
+          db.exec(`ALTER TABLE ${table} ADD COLUMN imported_from TEXT`);
+        }
+      }
+      db.prepare('INSERT INTO _migrations (version) VALUES (26)').run();
+    })();
+    log('[info] Added the workspace_imports table and imported_from columns (Spec 2104)');
+  }
+
+  // Migration v27: the account's coordinator, and reading another Tower (Spec 2125). A grant gains
   // a subject (a Tower, or the coordinator role), a capability (mail, read, read-decisions) and, for
   // a role grant, the registration it was made under. The primary key changes, so `peer_grants` is
   // rebuilt from PEER_GRANTS_COLUMNS, the text PEER_SCHEMA embeds, when it lacks `subject`; every row
@@ -750,17 +774,17 @@ export function runGlobalMigrations(
   // and this step then finds it present (as v24 finds v23's table). The gating is by column
   // presence, so renumbering this step is safe. One transaction: a failure leaves neither the
   // rebuilt table, a column, the new table nor the marker.
-  const v26 = db.prepare('SELECT version FROM _migrations WHERE version = 26').get();
-  if (!v26) {
+  const v27 = db.prepare('SELECT version FROM _migrations WHERE version = 27').get();
+  if (!v27) {
     db.transaction(() => {
       const columnsOf = (table: string) =>
         (db.prepare('SELECT name FROM pragma_table_info(?)').all(table) as Array<{ name: string }>).map((c) => c.name);
       // An empty column list means there is no table to extend (a partial database, such as the
       // per-migration test harness builds); rebuildTable leaves such a table alone too.
       if (!columnsOf('peer_grants').includes('subject')) {
-        rebuildTable(db, 'peer_grants', PEER_GRANTS_COLUMNS, '', { temporary: 'peer_grants_v26' });
+        rebuildTable(db, 'peer_grants', PEER_GRANTS_COLUMNS, '', { temporary: 'peer_grants_v27' });
       }
-      for (const [table, added] of V26_PEER_COLUMNS) {
+      for (const [table, added] of V27_PEER_COLUMNS) {
         const columns = columnsOf(table);
         if (columns.length === 0) continue;
         for (const [name, ddl] of added) {
@@ -768,14 +792,14 @@ export function runGlobalMigrations(
         }
       }
       db.exec(PEER_COORDINATOR_CHANGES_SCHEMA);
-      db.prepare('INSERT INTO _migrations (version) VALUES (26)').run();
+      db.prepare('INSERT INTO _migrations (version) VALUES (27)').run();
     })();
     log("[info] Added the account's coordinator and remote reads to Tower-to-Tower messaging storage (Spec 2125)");
   }
 }
 
 /**
- * Rebuild `table` with `columns` (migrations v22, v25 and v26): create the new shape under a temporary
+ * Rebuild `table` with `columns` (migrations v22, v25 and v27): create the new shape under a temporary
  * name, copy every row by column name, drop the old table, rename, and recreate the indexes.
  * Copying by the columns both shapes share keeps rows intact whatever order the old table's
  * columns arrived in (later columns were added by ALTER TABLE, at the end). `expressions` gives a
@@ -808,8 +832,8 @@ function rebuildTable(
   db.exec(indexes);
 }
 
-/** The columns migration v26 adds, per table, in order. PEER_SCHEMA declares the same, last in each table. */
-const V26_PEER_COLUMNS: ReadonlyArray<readonly [table: string, columns: ReadonlyArray<readonly [name: string, ddl: string]>]> = [
+/** The columns migration v27 adds, per table, in order. PEER_SCHEMA declares the same, last in each table. */
+const V27_PEER_COLUMNS: ReadonlyArray<readonly [table: string, columns: ReadonlyArray<readonly [name: string, ddl: string]>]> = [
   [
     'peer_settings',
     [

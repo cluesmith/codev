@@ -204,6 +204,10 @@ export class PtySession extends EventEmitter {
   private _restartOnExit = false;
   private _restartCleanupTimeout: ReturnType<typeof setTimeout> | null = null;
   private _restartCancelFn: (() => void) | null = null;
+  // Spec 2104 S1: the session manager holds this terminal's relaunch back (its harness reports
+  // signed out). While set, the restart wait never times out: the terminal, its clients and its
+  // rows stay until the relaunched process draws.
+  private _relaunchHeld = false;
   // #1198: pending teardown after an unexpected shellper disconnect. Started
   // by the client 'close' handler, cancelled by attachShellper() when
   // SessionManager's in-place reconnect delivers a replacement client.
@@ -496,26 +500,29 @@ export class PtySession extends EventEmitter {
     exitInfo: { code: number; signal: string | null },
     notice: string,
   ): void {
-    // Clear any pending restart state from a previous exit (crash loop guard)
-    if (this._restartCleanupTimeout) {
-      clearTimeout(this._restartCleanupTimeout);
-      if (this._restartCancelFn) {
-        client.removeListener('data', this._restartCancelFn);
-      }
-    }
+    // Clear any pending restart state from a previous exit (crash loop guard), including the
+    // listener of a wait whose relaunch was held (Spec 2104 S1), which armed no timer.
+    if (this._restartCleanupTimeout) clearTimeout(this._restartCleanupTimeout);
+    this._restartCleanupTimeout = null;
+    if (this._restartCancelFn) client.removeListener('data', this._restartCancelFn);
     this.onPtyData(notice);
-    this._restartCleanupTimeout = setTimeout(() => {
-      client.removeListener('data', cancelCleanup);
-      this._restartCleanupTimeout = null;
-      this._restartCancelFn = null;
-      this.emit('exit', exitInfo.code, exitInfo.signal);
-      this.cleanupShellper();
-    }, 10_000);
+    // Spec 2104 S1: a relaunch already held back on this exit (the session manager's exit listener
+    // runs before this one) arms no teardown; `holdRelaunch` disarms one armed before it is called.
+    if (!this._relaunchHeld) {
+      this._restartCleanupTimeout = setTimeout(() => {
+        client.removeListener('data', cancelCleanup);
+        this._restartCleanupTimeout = null;
+        this._restartCancelFn = null;
+        this.emit('exit', exitInfo.code, exitInfo.signal);
+        this.cleanupShellper();
+      }, 10_000);
+    }
     const cancelCleanup = () => {
-      clearTimeout(this._restartCleanupTimeout!);
+      if (this._restartCleanupTimeout) clearTimeout(this._restartCleanupTimeout);
       client.removeListener('data', cancelCleanup);
       this._restartCleanupTimeout = null;
       this._restartCancelFn = null;
+      this._relaunchHeld = false;
       // Process restarted — reset exitCode so write/resize work again
       this.exitCode = undefined;
     };
@@ -537,11 +544,25 @@ export class PtySession extends EventEmitter {
   }
 
   /**
-   * Whether the session is in restart wait: its process exited and the bounded
-   * wait for the relaunched process is armed (Spec 1595 reads this as not alive).
+   * Spec 2104 S1 (#2102): the session manager holds this terminal's relaunch back until its
+   * harness signs in. The restart wait no longer times out (the terminal, its clients and its rows
+   * stay until the relaunched process draws), and `reason` is written into the terminal.
+   */
+  holdRelaunch(reason: string): void {
+    this._relaunchHeld = true;
+    if (this._restartCleanupTimeout) {
+      clearTimeout(this._restartCleanupTimeout);
+      this._restartCleanupTimeout = null;
+    }
+    this.notice(reason);
+  }
+
+  /**
+   * Whether the session is in restart wait: its process exited and the wait for the
+   * relaunched process is armed, or the relaunch is held back (Spec 1595 reads this as not alive).
    */
   get awaitingRestart(): boolean {
-    return this._restartCleanupTimeout !== null;
+    return this._restartCleanupTimeout !== null || this._relaunchHeld;
   }
 
   /** Whether this session is backed by a shellper process. */

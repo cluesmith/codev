@@ -34,7 +34,7 @@ import { sessionProfileSources, type SessionAgent } from './agent-profile.js';
 import { getGlobalDb } from '../db/index.js';
 import { getArchitectByName } from '../state.js';
 import { formatBuilderMessage } from '../utils/message-format.js';
-import { formatVerdict, isUnverifiableVerdict } from '@cluesmith/codev-sdk/hold-verdict';
+import { firstRunWords, formatVerdict, isUnverifiableVerdict } from '@cluesmith/codev-sdk/hold-verdict';
 import {
   enqueue as enqueueMailbox,
   supersede as supersedeMailbox,
@@ -424,6 +424,16 @@ export function formatOwnerNoticeBody(info: HeldOwnerNoticeInfo & { workspacePat
     `Mailbox delivery is STUCK for builder '${info.toAgent}' @ ${path.basename(info.workspacePath)}. ` +
     `${info.heldCount} ${plural} held ~${mins}m (${formatVerdict(info.reason, info.detail)}${confirmed}).`;
 
+  if (firstRunWords(info.detail) !== null) {
+    // Spec 2104 (F1): the gate positively identified a harness first-run screen, and `head`
+    // already names it (formatVerdict renders its words). Only a person answers it; no command an
+    // agent may run answers it for them. Like the two branches below, it names no command that
+    // writes to that terminal.
+    return (
+      `${head} Only a person can answer that, in its terminal; delivery resumes by itself once it ` +
+      `is answered. Remedy: open its terminal (the dashboard, or 'afx attach') and answer it there.`
+    );
+  }
   if (info.detail === 'user-text') {
     // The SAFE hold: the classifier positively identified a draft or menu in the composer.
     //
@@ -602,6 +612,11 @@ export function formatMachineManagerNoticeBody(
       `${head} The render gate cannot verify the Machine Manager's composer, so this does not clear by itself; ` +
       'a person can look at its terminal with `afx manager attach`.'
     );
+  }
+  if (firstRunWords(info.detail) !== null) {
+    // Spec 2104 (F1): a first-run screen, named in `head`, while its state reads running (a
+    // relaunch Tower has not read yet). A person answers it; the sender only waits.
+    return `${head} A person answers that in its terminal (\`afx manager attach\`). ${after}`;
   }
   return `${head} Its prompt is in use; delivery resumes by itself when the line clears. ${after}`;
 }

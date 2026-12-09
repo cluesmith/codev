@@ -610,7 +610,7 @@ export interface PeerGrant extends PeerGrantKey {
 
 /**
  * A key as a writer names it. `subject` and `capability` may be left out for a Tower's mail grant,
- * the only kind there was before Spec 2125 and the meaning migration v26 gives every row it copies
+ * the only kind there was before Spec 2125 and the meaning migration v27 gives every row it copies
  * (the same defaults as the DDL's). A key that leaves them out and does not fit that kind is refused.
  */
 export type PeerGrantKeyInput = Omit<PeerGrantKey, 'subject' | 'capability'> & Partial<Pick<PeerGrantKey, 'subject' | 'capability'>>;

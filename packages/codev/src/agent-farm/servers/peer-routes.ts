@@ -65,7 +65,7 @@ import {
 } from '@cluesmith/codev-types';
 import type { ResolvedPeerSettings } from '../../lib/config.js';
 import { parseJsonBody } from '../utils/server-utils.js';
-import { TUNNEL_PROXY_HEADER } from '../lib/tunnel-client.js';
+import { isOverTunnel, notOverTunnelMessage } from '../lib/tunnel-client.js';
 import {
   describeGrant,
   grantHasTarget,
@@ -244,17 +244,8 @@ function subjectsOf(subject: GrantSubject): PeerGrantSubjects {
 /** The words that name the role in what the routes say. */
 const COORDINATOR_WORDS = "the account's coordinator";
 
-function isOverTunnel(req: http.IncomingMessage): boolean {
-  // Any value counts, as for the shutdown route: for a refusal the wider test is the safe one.
-  return req.headers[TUNNEL_PROXY_HEADER] !== undefined;
-}
-
 function refuseOverTunnel(act: string): never {
-  throw new RequestError(
-    403,
-    'NOT_OVER_TUNNEL',
-    `${act} is done on this Tower's own machine, not through Codev Cloud.`,
-  );
+  throw new RequestError(403, 'NOT_OVER_TUNNEL', notOverTunnelMessage(act));
 }
 
 function requireHuman(approved: boolean | undefined, act: string, command: string): void {

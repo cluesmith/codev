@@ -18,11 +18,14 @@ import { resolve, basename } from 'node:path';
 import { existsSync, writeFileSync, readdirSync } from 'node:fs';
 import type { SpawnOptions, BuilderType, Config } from '../types.js';
 import { getConfig, ensureDirectories, getResolvedCommands, getBuilderHarness, assertBuilderHarnessNotRetired } from '../utils/index.js';
+import { identifiedBuilderHarness } from '../utils/config.js';
+import { CHECKED_HARNESSES, checkHarness, signInCommand, signInNotCheckedWords, type CheckedHarness, type HarnessCheck } from '../../lib/harness-checks.js';
 import type { HarnessProvider } from '../utils/harness.js';
 import { logger, fatal } from '../utils/logger.js';
 import { run } from '../utils/shell.js';
 import { hasUncommittedTrackedChanges } from '../utils/git.js';
-import { upsertBuilder } from '../state.js';
+import { importedBuilderOfCopy, upsertBuilder } from '../state.js';
+import { resumeCopyWarningText } from '../lib/workspace-import/builder-notices.js';
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 
 /**
@@ -77,6 +80,17 @@ import { ISSUE_KEY_SOURCE, isIssueKey, issueRef } from '../../lib/issue-id.js';
 // =============================================================================
 // ID and Session Management
 // =============================================================================
+
+/**
+ * Spec 2104 C4: before resuming a builder that came by import into a workspace that is still a
+ * copy, say that its original may still be running on the source Tower and that two builders on
+ * one branch will conflict; then the resume goes on. Says nothing after cutover or for a builder
+ * that did not come by import.
+ */
+export function warnIfResumingImportedBuilder(workspaceRoot: string, builderId: string): void {
+  const imported = importedBuilderOfCopy(workspaceRoot, builderId);
+  if (imported !== null) logger.warn(resumeCopyWarningText(builderId, imported));
+}
 
 /**
  * On --resume, ask the builder's harness for a resumable prior session for the
@@ -438,7 +452,10 @@ async function spawnSpec(options: SpawnOptions, config: Config): Promise<void> {
   else logger.kv('Branch', branchName);
   logger.kv('Worktree', worktreePath);
 
-  if (options.resume) validateResumeWorktree(worktreePath);
+  if (options.resume) {
+    validateResumeWorktree(worktreePath);
+    warnIfResumingImportedBuilder(config.workspaceRoot, builderId);
+  }
   const resume = discoverResumeSession(worktreePath, options.resume, getBuilderHarness(config.workspaceRoot));
   const writesPrompt = writesBuilderPrompt(options, worktreePath, resume);
 
@@ -848,7 +865,10 @@ async function spawnIssueDrivenBuilder(
   // / branch / agent management.
   const porchProjectId = prefix === 'pir' ? String(issueNumber) : `${prefix}-${issueNumber}`;
 
-  if (options.resume) validateResumeWorktree(worktreePath);
+  if (options.resume) {
+    validateResumeWorktree(worktreePath);
+    warnIfResumingImportedBuilder(config.workspaceRoot, builderId);
+  }
   const resume = discoverResumeSession(worktreePath, options.resume, getBuilderHarness(config.workspaceRoot));
   const writesPrompt = writesBuilderPrompt(options, worktreePath, resume);
 
@@ -970,6 +990,43 @@ async function spawnPir(options: SpawnOptions, config: Config): Promise<void> {
 // Main entry point
 // =============================================================================
 
+/** One harness's check, as `checkHarness` runs it (a seam for tests). */
+export type BuilderHarnessCheck = (name: CheckedHarness, opts: { root: string; env: NodeJS.ProcessEnv }) => Promise<HarnessCheck>;
+
+/** Spec 2104 S3: where a person names the builders' harness, for the not-checked words. */
+const BUILDER_HARNESS_SETTING = "`shell.builderHarness` in the workspace's .codev/config.json";
+
+/**
+ * Spec 2104 S3 (#2102): what the builder harness's sign-in means for `afx spawn`. `refuse` when
+ * its check reports signed out (a builder started signed out stops at the harness's sign-in
+ * screen), naming the sign-in command. `note` when the builder command names no harness Codev
+ * knows: Tower cannot tell which sign-in it needs, so it spawns as before and says the sign-in was
+ * not checked, naming the setting that tells Tower its harness. Null when it may spawn: signed
+ * in, or a harness whose sign-in its check cannot read (OpenCode, a check that failed).
+ */
+export async function builderSignIn(
+  workspaceRoot: string,
+  check: BuilderHarnessCheck = checkHarness,
+): Promise<{ refuse: string } | { note: string } | null> {
+  const identified = identifiedBuilderHarness(workspaceRoot);
+  const name = identified.harness;
+  if (name === null) return { note: `Builder ${signInNotCheckedWords(identified.command, BUILDER_HARNESS_SETTING)}.` };
+  if (!(CHECKED_HARNESSES as readonly string[]).includes(name)) return null;
+  let result: HarnessCheck;
+  try {
+    result = await check(name as CheckedHarness, { root: workspaceRoot, env: process.env });
+  } catch (err) {
+    logger.debug(`[spawn preflight] the ${name} sign-in check failed (${(err as Error).message}); spawning as before`);
+    return null;
+  }
+  if (result.signedIn !== false) return null;
+  const command = signInCommand(name);
+  return {
+    refuse: `The builder harness ${name} is signed out on this machine, so a builder would stop at its sign-in screen. `
+      + `${command === null ? `Sign ${name} in` : `Run \`${command}\``}, then spawn again.`,
+  };
+}
+
 /**
  * Spawn a new builder
  */
@@ -1028,6 +1085,12 @@ export async function spawn(options: SpawnOptions): Promise<void> {
   // unknown-harness name still surfaces at its existing resolution call site, so
   // behavior is unchanged for every supported harness and every mode.
   assertBuilderHarnessNotRetired(config.workspaceRoot);
+
+  // Spec 2104 S3 (#2102): refuse, before any worktree or row exists, when the builder harness
+  // reports signed out.
+  const signIn = await builderSignIn(config.workspaceRoot);
+  if (signIn && 'refuse' in signIn) fatal(signIn.refuse);
+  if (signIn) logger.info(signIn.note);
 
   const handlers: Record<BuilderType, () => Promise<void>> = {
     spec: () => spawnSpec(options, config),

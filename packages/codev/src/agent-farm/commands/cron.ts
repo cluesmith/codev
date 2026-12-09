@@ -16,6 +16,8 @@ interface CronTaskResponse {
   last_run: number | null;
   last_result: string | null;
   last_output?: string;
+  /** Spec 2104 (C2): why the scheduler does not fire it (`copy until cutover`), or null. Absent from an older Tower. */
+  held?: string | null;
 }
 
 interface CronRunResponse {
@@ -66,9 +68,9 @@ export async function cronList(options: CronListOptions = {}): Promise<void> {
 
   logger.header('Cron Tasks');
 
-  const widths = [20, 18, 8, 15];
-  logger.row(['NAME', 'SCHEDULE', 'ENABLED', 'WORKSPACE'], widths);
-  logger.row(['─'.repeat(20), '─'.repeat(18), '─'.repeat(8), '─'.repeat(15)], widths);
+  const widths = [20, 18, 8, 15, 0];
+  logger.row(['NAME', 'SCHEDULE', 'ENABLED', 'WORKSPACE', 'STATE'], widths);
+  logger.row(['─'.repeat(20), '─'.repeat(18), '─'.repeat(8), '─'.repeat(15), '─'.repeat(5)], widths);
 
   for (const task of tasks) {
     const wsName = lastPathSegment(task.workspacePath) || task.workspacePath;
@@ -77,8 +79,14 @@ export async function cronList(options: CronListOptions = {}): Promise<void> {
       task.schedule.slice(0, 18),
       task.enabled ? 'yes' : 'no',
       wsName.slice(0, 15),
+      heldText(task),
     ], widths);
   }
+}
+
+/** `held: <reason>` for a task the scheduler holds (Spec 2104 C2), else nothing. */
+function heldText(task: CronTaskResponse): string {
+  return task.held ? `held: ${task.held}` : '';
 }
 
 export async function cronStatus(name: string, options: CronStatusOptions = {}): Promise<void> {
@@ -98,6 +106,7 @@ export async function cronStatus(name: string, options: CronStatusOptions = {}):
   logger.header(`Task: ${task.name}`);
   logger.kv('Schedule', task.schedule);
   logger.kv('Enabled', task.enabled ? 'yes' : 'no');
+  if (task.held) logger.kv('Held', task.held);
   logger.kv('Command', task.command);
   logger.kv('Target', task.target);
   logger.kv('Timeout', `${task.timeout}s`);

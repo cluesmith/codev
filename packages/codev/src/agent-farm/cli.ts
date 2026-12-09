@@ -209,6 +209,60 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
+  // Spec 2104: one archive of a workspace, its Tower rows and its agents' conversations.
+  workspaceCmd
+    .command('export [workspace]')
+    .description("Write one archive of a workspace (its folder, Tower's rows of it and its agents' Claude Code conversations) for `afx workspace import` on another machine; [workspace] is a path or a name as `afx workspace list` prints it, default the one holding the current directory")
+    .option('-o, --output <file>', 'The archive to write (default: <name>-<YYYYMMDD-HHMMSS>.codev-workspace.tar.gz here); never overwritten')
+    .option('--include-env', 'Carry the workspace\'s .env, .env.* and .envrc files (left out by default)')
+    .option('--exclude <pattern>', 'Leave out paths matching a gitignore-style pattern, relative to the workspace (repeatable)', (value: string, previous: string[]) => [...previous, value], [] as string[])
+    .action(async (workspace: string | undefined, options: { output?: string; includeEnv?: boolean; exclude: string[] }) => {
+      const { workspaceExport } = await import('./commands/workspace-export.js');
+      try {
+        await workspaceExport({
+          workspace,
+          output: options.output,
+          includeEnv: options.includeEnv === true,
+          exclude: options.exclude,
+        });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  // Spec 2104: put an exported workspace on this machine, as a copy until cutover.
+  workspaceCmd
+    .command('import <archive>')
+    .description("Put a workspace from `afx workspace export` on this machine at the same absolute path, with Tower's records of it and its agents' conversations; it is a copy until you run `afx workspace cutover`")
+    .option('--dry-run', 'Report every refusal and everything it would write; write nothing')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
+    .action(async (archive: string, options: { dryRun?: boolean; port?: string }) => {
+      const { workspaceImport } = await import('./commands/workspace-import.js');
+      try {
+        await workspaceImport({ archive, dryRun: options.dryRun === true, port: portOption(options.port) });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  // Spec 2104 (C6): declare, on the copy's machine, that an imported workspace is the live one.
+  workspaceCmd
+    .command('cutover [workspace]')
+    .description("Make an imported copy the live workspace on this Tower: its copy label clears and its cron tasks fire. Codev does not stop the original; it prints what to run there. [workspace] is a path or a name as `afx workspace list` prints it, default the one holding the current directory")
+    .option('-y, --yes', 'Do not ask; required when not run on a terminal')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
+    .action(async (workspace: string | undefined, options: { yes?: boolean; port?: string }) => {
+      const { workspaceCutover } = await import('./commands/workspace-cutover.js');
+      try {
+        await workspaceCutover({ workspace, yes: options.yes === true, port: portOption(options.port) });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
   // Spec 1940: the workspace's explicit address name, for `<name>:architect` addresses.
   workspaceCmd
     .command('name [name]')

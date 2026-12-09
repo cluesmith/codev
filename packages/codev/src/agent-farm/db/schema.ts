@@ -105,10 +105,10 @@ CREATE TRIGGER IF NOT EXISTS builders_updated_at
 `;
 
 /**
- * Spec 2125: the columns of `peer_grants`, shared by PEER_SCHEMA and migration v26's rebuild, so a
+ * Spec 2125: the columns of `peer_grants`, shared by PEER_SCHEMA and migration v27's rebuild, so a
  * fresh install and an upgraded one cannot diverge. A grant has a subject (a peer Tower, or the
  * account's coordinator role), a capability (`mail`, `read`, `read-decisions`) and, for mail,
- * recipients and a mode. The defaults of `subject`, `capability` and `registration` are what v26
+ * recipients and a mode. The defaults of `subject`, `capability` and `registration` are what v27
  * copies an existing row with: a Tower's mail grant, the only kind there was before.
  *
  * '' stands for "none" in the columns the primary key needs non-null: `peer_tower_id` for the role;
@@ -134,7 +134,7 @@ export const PEER_GRANTS_COLUMNS = `
 /**
  * Spec 2125: each change of the account's coordinator this Tower observes, as `afx peer log`
  * shows it ("the account's coordinator is now devvm, was mbp"). Shared by PEER_SCHEMA and
- * migration v26. `from_*` is NULL when no holder was remembered before; `to_*` is NULL when a
+ * migration v27. `from_*` is NULL when no holder was remembered before; `to_*` is NULL when a
  * listing named no coordinator. `source`: 'statement' or 'listing'.
  */
 export const PEER_COORDINATOR_CHANGES_SCHEMA = `
@@ -151,13 +151,13 @@ CREATE INDEX IF NOT EXISTS idx_peer_coordinator_changes_at ON peer_coordinator_c
 `;
 
 /**
- * Tower-to-Tower messaging tables (Spec 1967, migration v21; Spec 2125, migration v26). A fresh
+ * Tower-to-Tower messaging tables (Spec 1967, migration v21; Spec 2125, migration v27). A fresh
  * install (GLOBAL_SCHEMA) and migration v21 create them from this one text and cannot diverge;
- * v26 adds what Spec 2125 stores to a database v21 created earlier. Only `peer/store.ts` writes
+ * v27 adds what Spec 2125 stores to a database v21 created earlier. Only `peer/store.ts` writes
  * them. Timestamps are epoch-ms integers, as in `mailbox`. Enumerated values carry no CHECK, for
  * v18's reason: SQLite cannot alter a CHECK, so a value added later (stage 3) would need a table
  * rebuild. `peer/store.ts` enforces every value set (reasons by their shape) and refuses a row it
- * does not recognise. Columns added after v21 come last in their tables, in the order v26 adds
+ * does not recognise. Columns added after v21 come last in their tables, in the order v27 adds
  * them.
  */
 export const PEER_SCHEMA = `
@@ -173,7 +173,7 @@ CREATE TABLE IF NOT EXISTS peer_settings (
   listing_relay_protocols TEXT,                  -- JSON integer array; NULL when the listing stated no relay
   listing_limits TEXT,                           -- JSON PeerCloudLimits
   listing_scope TEXT,                            -- '<server URL> <tower id>' the listing was fetched under
-  -- Spec 2125 (migration v26):
+  -- Spec 2125 (migration v27):
   listing_self_roles TEXT,                       -- JSON role array from the listing's self; NULL when it said none (an older cloud) or never listed
   coordinator_tower_id TEXT,                     -- the Tower last seen named as the account's coordinator (display and record only)
   coordinator_slug TEXT,
@@ -196,7 +196,7 @@ CREATE TABLE IF NOT EXISTS peer_towers (
   online INTEGER NOT NULL,                       -- a hint, never a promise
   protocols TEXT NOT NULL,                       -- JSON integer array
   remote_messaging TEXT NOT NULL,                -- 'on' | 'off' | 'unknown'
-  roles TEXT NOT NULL DEFAULT '[]'               -- JSON role array (Spec 2125, migration v26)
+  roles TEXT NOT NULL DEFAULT '[]'               -- JSON role array (Spec 2125, migration v27)
 );
 
 -- Every slug each Tower has been listed under, current and former, so a former name
@@ -287,7 +287,7 @@ CREATE TABLE IF NOT EXISTS peer_records (
   payload_size INTEGER,
   outcome TEXT NOT NULL,
   reason TEXT,
-  -- Spec 2125 (migration v26):
+  -- Spec 2125 (migration v27):
   query_what TEXT,                               -- a query's read: 'addresses' | 'machine' | 'agents' | 'decisions'
   answer_size INTEGER,                           -- an answered query's size in bytes, never its content
   admitted_by TEXT                               -- inbound: 'tower' | 'coordinator', the grant subject that admitted it
@@ -416,6 +416,31 @@ CREATE INDEX IF NOT EXISTS idx_owner_input_blocks_start ON owner_input_blocks(bl
 `;
 
 /**
+ * Spec 2104: one row per workspace this Tower imported from another machine
+ * (`afx workspace import`). A row whose `cutover_at` is NULL marks the workspace a copy,
+ * which drives its labels, the cron hold and the send refusal; `afx workspace cutover` sets
+ * `cutover_at`, and the row then stays as the record of the import. JSON columns: `source`
+ * is `{towerId, towerSlug, hostname}` from the archive's manifest; `conversation_folders` is
+ * the array of absolute paths of the conversation folders import created (removed again
+ * with a copy); `trust_offer` the paths the source had trusted, NULL when none.
+ * Timestamps are ISO 8601 text. Purged with the workspace's other records. Created by
+ * GLOBAL_SCHEMA and migration v26.
+ */
+export const WORKSPACE_IMPORTS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS workspace_imports (
+  workspace_path TEXT PRIMARY KEY,
+  source TEXT NOT NULL,
+  exported_at TEXT NOT NULL,
+  imported_at TEXT NOT NULL,
+  archive_sha256 TEXT NOT NULL,
+  conversation_folders TEXT NOT NULL,
+  trust_offer TEXT,
+  trust_answered_at TEXT,
+  cutover_at TEXT
+);
+`;
+
+/**
  * Global registry schema (global.db)
  * Stores terminal sessions and migrations across all workspaces
  */
@@ -479,6 +504,8 @@ CREATE TABLE IF NOT EXISTS cron_tasks (
 
 -- Architect sessions (Spec 755 multi-architect; Bugfix #826 workspace-scoped;
 -- Issue #832 session_id). id is the architect's name ('main', siblings).
+-- imported_from (Spec 2104, migration v26): JSON {towerId, towerSlug, hostname, exportedAt}
+-- naming the Tower the row was imported from; NULL for a row that did not come by import.
 CREATE TABLE IF NOT EXISTS architect (
   workspace_path TEXT NOT NULL,
   id TEXT NOT NULL,
@@ -488,6 +515,7 @@ CREATE TABLE IF NOT EXISTS architect (
   started_at TEXT NOT NULL DEFAULT (datetime('now')),
   terminal_id TEXT,
   session_id TEXT,
+  imported_from TEXT,
   PRIMARY KEY (workspace_path, id)
 );
 
@@ -495,6 +523,7 @@ CREATE INDEX IF NOT EXISTS idx_architect_workspace ON architect(workspace_path);
 
 -- Builder sessions. Issue #1118: workspace_path + composite PK so the same
 -- builder id can exist in multiple workspaces without collision.
+-- imported_from (Spec 2104, migration v26): as on architect.
 CREATE TABLE IF NOT EXISTS builders (
   workspace_path TEXT NOT NULL,
   id TEXT NOT NULL,
@@ -515,6 +544,7 @@ CREATE TABLE IF NOT EXISTS builders (
   spawned_by_architect TEXT,
   started_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  imported_from TEXT,
   PRIMARY KEY (workspace_path, id)
 );
 
@@ -564,4 +594,5 @@ CREATE TABLE IF NOT EXISTS mailbox (${MAILBOX_COLUMNS});
 ${MAILBOX_INDEXES}
 
 ${PEER_SCHEMA}
-${OWNER_INPUT_BLOCKS_SCHEMA}`;
+${OWNER_INPUT_BLOCKS_SCHEMA}
+${WORKSPACE_IMPORTS_SCHEMA}`;

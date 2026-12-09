@@ -95,6 +95,8 @@ export function renderMachineStatus(machine: MachineStatus): string[] {
   lines.push('');
   const mm = machine.machineManager;
   lines.push(`Machine Manager: ${describeMachineManagerState(mm)}${mm.reason ? ` (${mm.reason})` : ''}`);
+  // Spec 2104 S1: started without a sign-in check, its command naming no harness Codev knows.
+  if (mm.signInNotChecked) lines.push(`  ${mm.signInNotChecked}`);
   return lines;
 }
 
