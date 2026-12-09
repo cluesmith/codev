@@ -20,19 +20,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Wave 2: wave 1 found 22.24.0 the first bad 22.x, 24.23.0 already bad, and
+        # 26.8.2 clean / 26.11.1 bad. Linux only (both OSes agreed in wave 1).
+        os: [ubuntu-latest]
         node:
-          - 22.23.5
-          - 22.24.0
-          - 24.23.0
-          - 24.24.0
-          - 26.3.1
-          - 26.5.1
-          - 26.8.2
-          - 26.11.1
-          - 26.13.1
-          - 26.14.0
-          - 26.15.0
+          - 24.20.0
+          - 24.21.0
+          - 24.22.0
+          - 24.22.1
+          - 24.22.2
+          - 24.22.3
+          - 26.9.0
+          - 26.10.0
+          - 26.11.0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
