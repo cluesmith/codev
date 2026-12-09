@@ -31,6 +31,10 @@ scratch Tower) are collected in the review phase with scripts built here.
 
 ## Points for the plan-approval gate
 
+**Ruled by the owner, 2026-12-09 04:24 UTC (main-178): the plan approved with both amendments, A (test
+and photograph the dashboard's one dark theme) and B (one conversation stream per pane).** The
+alternatives below are therefore not built; they stay as the record of what was decided against.
+
 Found in the code while planning, after the spec was approved. Points 1 and 2 change what an approved
 criterion literally says, so each is a proposed **amendment**: the plan builds the amendment if the
 gate accepts it, and otherwise the alternative named under it (with the files that differ). Points 3

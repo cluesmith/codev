@@ -92,3 +92,12 @@
 - The dark-only theme and two-agents-on-screen findings are now **Amendments A and B** for the owner,
   each with the alternative the plan builds if declined and the files that differ.
 - At `plan-approval`.
+
+## 2026-12-09 — plan-approval approved by the owner (main-178)
+
+- Ruled 04:24 UTC: approve, with both amendments (A: dark theme only; B: one stream per pane). Approved
+  with `porch approve` on the architect's relay. Standing points from the architect: the Mac's load is
+  high (about 23), so full suites one at a time, never two in parallel, and tell the architect before
+  any run expected to take over ten minutes of full CPU; captures and real Claude Code turns on a
+  scratch Tower only, `--model` on the command line, never `/model`, nothing under `~/.claude` edited;
+  everything a person reads says messages, not mail.
