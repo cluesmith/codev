@@ -163,7 +163,7 @@ describe('Spec 2104 — reads map imported_from into importedFrom', () => {
     getDb().prepare(
       `INSERT INTO architect (workspace_path, id, pid, port, cmd, imported_from) VALUES (?, 'main', 0, 0, 'claude', ?)`,
     ).run(WS, JSON.stringify({ towerId: null, towerSlug: null, hostname: 'h' }));
-    expect(() => state.getArchitect(WS)).toThrow(/architect\.imported_from of main in \/work\/copied has the keys/);
+    expect(() => state.getArchitect(WS)).toThrow(`architect.imported_from of main in ${WS} has the keys`);
 
     getDb().prepare('UPDATE architect SET imported_from = ?').run('not json');
     expect(() => state.getArchitect(WS)).toThrow(/is not valid JSON/);
@@ -238,10 +238,10 @@ describe('Spec 2104 — the import record’s writers', () => {
   it('a record whose JSON Codev did not write fails the read, naming the column', () => {
     state.insertWorkspaceImport(getDb(), record());
     getDb().prepare('UPDATE workspace_imports SET conversation_folders = ?').run('[1]');
-    expect(() => state.getWorkspaceImport(WS)).toThrow(/workspace_imports\.conversation_folders of \/work\/copied is not a JSON array of strings/);
+    expect(() => state.getWorkspaceImport(WS)).toThrow(`workspace_imports.conversation_folders of ${WS} is not a JSON array of strings`);
 
     getDb().prepare('UPDATE workspace_imports SET conversation_folders = ?, source = ?').run('[]', '{"towerId":null}');
-    expect(() => state.workspaceCopyOf(WS)).toThrow(/workspace_imports\.source of \/work\/copied has the keys/);
+    expect(() => state.workspaceCopyOf(WS)).toThrow(`workspace_imports.source of ${WS} has the keys`);
   });
 });
 
