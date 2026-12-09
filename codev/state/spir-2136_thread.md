@@ -798,3 +798,15 @@ headings of this day were estimated the same way and may run ahead too.)
   branch had none.
 - apps/web: vitest 87 files / 1423 passed; Playwright 50 passed (31 + 19 in `terminal-in-agent-pane`);
   `pnpm check-types` clean.
+
+## 2026-12-09 ~14:50 UTC — Phase 7, iteration 2
+
+- Porch's iteration-2 pass: added a named test for a refused event-stream connection counting as a gap
+  (5a0e82d8f). Hooks in that test file now unmount after each test, pass or fail.
+- Porch writes its own `-iter2-context.md` (the reviews and my rebuttal) over the brief I had committed
+  there. My brief is appended below porch's text (993750e1a).
+- Reviews: Codex REQUEST_CHANGES (one point), Claude APPROVE.
+  - Codex: a setting read wanted after a gap could share a read begun before the gap. Fixed: the read
+    after a gap begins once the one in flight answers (0a7e53243), with a test that fails without it.
+  - Claude agrees the load-time window stays open (SC1.1: one read on a normal load). For the PR: a cut
+    past the 20th option or todo row shows only after "Show all", as its value does.
