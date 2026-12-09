@@ -58,11 +58,12 @@ gates:
     approved_at: '2026-12-09T18:25:05.324Z'
   verify-approval:
     status: pending
+    requested_at: '2026-12-09T18:28:20.210Z'
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T00:55:45.376Z'
-updated_at: '2026-12-09T18:28:08.741Z'
+updated_at: '2026-12-09T18:28:20.212Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-08T11:18:42.447Z'
