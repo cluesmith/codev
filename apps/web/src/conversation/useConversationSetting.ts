@@ -130,11 +130,6 @@ export function conversationSettingStore(): ConversationSettingStore {
   return store;
 }
 
-/** Tests only: forget the page's store, so the next use reads again. */
-export function resetConversationSettingStore(): void {
-  store = null;
-}
-
 export interface ConversationSetting extends SettingSnapshot {
   set(value: ConversationViewSettingValue): Promise<boolean>;
   retry(): void;

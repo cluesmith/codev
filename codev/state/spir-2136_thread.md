@@ -810,3 +810,21 @@ headings of this day were estimated the same way and may run ahead too.)
     after a gap begins once the one in flight answers (0a7e53243), with a test that fails without it.
   - Claude agrees the load-time window stays open (SC1.1: one read on a normal load). For the PR: a cut
     past the 20th option or todo row shows only after "Show all", as its value does.
+
+## 2026-12-09 ~15:20 UTC — Phase 7 approved by both reviewers (iteration 3)
+
+- Iteration 3: Codex APPROVE (no issues), Claude APPROVE (two trivial notes).
+  - Removed the unreferenced test-only `resetConversationSettingStore()`.
+  - For the PR: a failing post-gap setting read leaves the page `unreadable` until the person presses
+    "Try again". Never read as off, and with no automatic retry policy.
+- PR list carried from phase 7:
+  - the ruling against plan point 3 (Tower serves `harness` whatever the setting) and the `/api/state`
+    numbers;
+  - bundle sizes;
+  - the AgentPane deviation with conditions (1) and (2) and their results, naming the suites;
+  - R2.4's control under the cover in Conversation mode;
+  - the covered terminal's blur, to be measured on phones in phase 8;
+  - a cut past the 20th option or todo row shows after "Show all";
+  - the failing post-gap read above;
+  - phone rows of 44 px are deliberate;
+  - pre-existing type errors in other apps/web root tests.
