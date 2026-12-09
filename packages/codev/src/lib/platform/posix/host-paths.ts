@@ -100,10 +100,19 @@ export const posixHostPaths: HostPaths = Object.freeze<HostPaths>({
     try {
       return realpathSync(raw);
     } catch {
-      try {
-        return path.join(realpathSync(path.dirname(raw)), path.basename(raw));
-      } catch {
-        return path.resolve(raw);
+      // Not there (yet): resolve lexically, then realpath the deepest existing ancestor and
+      // re-attach the rest. A path through a directory that does not exist (`dir/nested/../a.md`)
+      // then canonicalizes like its plain spelling, symlinks in the ancestor included (macOS
+      // `/var` → `/private/var`), instead of falling back to the bare lexical form.
+      const resolved = path.resolve(raw);
+      const rest: string[] = [];
+      for (let dir = resolved; ; dir = path.dirname(dir)) {
+        try {
+          return path.join(realpathSync(dir), ...rest);
+        } catch {
+          if (path.dirname(dir) === dir) return resolved;
+          rest.unshift(path.basename(dir));
+        }
       }
     }
   },
