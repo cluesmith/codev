@@ -172,6 +172,7 @@ import {
 import { OverviewCache } from './overview.js';
 import { handleAgentLifecycle } from './agent-state/route.js';
 import { handleConversationViewSetting } from './conversation/setting.js';
+import { EVENT_STREAM_HEADERS } from './event-stream-headers.js';
 import { handleConversationPage, handleConversationStream, harnessOfTerminal } from './conversation/tower.js';
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
@@ -2184,11 +2185,7 @@ function handleSSEEvents(
     return;
   }
 
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache',
-    Connection: 'keep-alive',
-  });
+  res.writeHead(200, { ...EVENT_STREAM_HEADERS });
 
   // Bugfix #1124: send retry directive to space out browser reconnections.
   // Without this, browsers default to ~3s which amplifies churn.

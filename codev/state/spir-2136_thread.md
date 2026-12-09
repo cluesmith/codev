@@ -910,3 +910,10 @@ headings of this day were estimated the same way and may run ahead too.)
     this repo and is untested; nothing here covers a generic buffering proxy. `X-Accel-Buffering: no`
     and `Cache-Control: no-transform` could be offered as a cheap partial cover;
   - after this review round closes: the two fixture screenshots again.
+- 15:08 UTC, the architect ruled in words: add `X-Accel-Buffering: no` and `Cache-Control: no-cache,
+  no-transform` to the conversation stream, and to Tower's existing `GET /api/events`, which lacked them
+  too (a small adjacent fix to name in the PR).
+  - Done through one shared `EVENT_STREAM_HEADERS` (`servers/event-stream-headers.ts`), with a test on
+    each stream; both fail with the old headers.
+  - The PR keeps the prepared proxy answer, including that Codev Cloud's relay is untested. The architect
+    will ask for a trial through the real relay on a scratch target once the branch is complete.

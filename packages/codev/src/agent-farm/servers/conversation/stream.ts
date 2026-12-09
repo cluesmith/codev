@@ -54,6 +54,7 @@ import type { ConversationCounters } from './counters.js';
 import type { LiveAttachment, LiveCards } from './live/tracker.js';
 import type { RecordLease, RecordListener, RecordMisfit, RecordReader, RecordReaderRegistry } from './record-reader.js';
 import { currentSessionId, findSessionRecord } from './session-record.js';
+import { EVENT_STREAM_HEADERS } from '../event-stream-headers.js';
 import {
   CONVERSATION_VIEW_SETTING_CHANGED,
   isConversationViewOn,
@@ -112,11 +113,7 @@ function answerJson(res: http.ServerResponse, status: number, body: object, head
 }
 
 function writeEventStreamHead(res: http.ServerResponse): void {
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache',
-    Connection: 'keep-alive',
-  });
+  res.writeHead(200, { ...EVENT_STREAM_HEADERS });
 }
 
 function eventFrame(event: ConversationStreamEvent): string {

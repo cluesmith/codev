@@ -576,6 +576,20 @@ describe('the first events, and the tail', () => {
   });
 });
 
+describe('the response head', () => {
+  it('asks a proxy between Tower and the browser neither to compress nor to hold the stream', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const controller = new AbortController();
+    const res = await fetch(`${base}${streamPath('t-main')}`, { signal: controller.signal });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('text/event-stream');
+    expect(res.headers.get('cache-control')).toBe('no-cache, no-transform');
+    expect(res.headers.get('x-accel-buffering')).toBe('no');
+    controller.abort();
+  });
+});
+
 describe('frames in one tick', () => {
   it('a card\'s end written as its entry goes out leaves in the same network write as the entry (WebKit holds a small frame sent right behind a large one)', async () => {
     let sink: ((event: ConversationLiveEvent | ConversationLiveEndEvent) => void) | null = null;

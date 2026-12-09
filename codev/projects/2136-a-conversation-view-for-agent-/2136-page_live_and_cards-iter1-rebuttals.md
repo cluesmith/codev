@@ -67,3 +67,18 @@ scenarios already cover.
 - `check-types`: clean.
 - Playwright Chromium: 75 passed in 63 s.
 - Firefox and WebKit (the conversation specs): 76 passed.
+
+## Also in iteration 2: the architect's ruling on proxy headers (in words, 15:08 UTC)
+
+The architect ruled: add `X-Accel-Buffering: no` and `Cache-Control: no-cache, no-transform` to the
+conversation stream's response, with a test on the headers. Tower's existing event stream
+(`GET /api/events`) has the same exposure, so it gets them in the same commit, as a small adjacent fix.
+
+**Change:** a new `packages/codev/src/agent-farm/servers/event-stream-headers.ts` holds
+`EVENT_STREAM_HEADERS`, which both streams write. One definition, so the two cannot drift apart.
+
+**Tests:**
+- `stream.test.ts`, "the response head": the headers as served over HTTP;
+- `tower-routes.test.ts`: the same headers on `GET /api/events`.
+
+Both fail with the old headers.
