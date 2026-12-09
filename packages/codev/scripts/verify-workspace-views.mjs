@@ -15,6 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DECISIONS_API } from '@cluesmith/codev-types';
 import { WORKSPACE_VIEWS_DIR, WORKSPACE_VIEWS_ENTRIES, WORKSPACE_VIEWS_STYLES } from './workspace-views-folder.mjs';
 
 /** The consumer's tools: only React is the views' own; TypeScript, React's types and jsdom run the check. */
@@ -24,7 +25,8 @@ const VIEWS = `@cluesmith/codev/${WORKSPACE_VIEWS_DIR}`;
 
 const CONSUMER_TS = `import { createElement } from 'react';
 import { DecisionCard, DecisionsHostProvider, DecisionsView } from '${VIEWS}/index.js';
-import type { DecisionsReadResponse, DecisionsViewHost } from '${VIEWS}/host.js';
+import { DECISIONS_API } from '${VIEWS}/host.js';
+import type { DecisionItem, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsViewHost } from '${VIEWS}/host.js';
 const host: DecisionsViewHost = {
   read: async () => ({ kind: 'not-found', message: 'There is no decisions file.' }),
   rule: async () => ({ kind: 'error', message: 'This page is read-only.' }),
@@ -32,7 +34,11 @@ const host: DecisionsViewHost = {
 };
 // @ts-expect-error a read that answers no promise is not a host: the declarations are real types, not any
 const notAHost: DecisionsViewHost = { ...host, read: () => 1 };
-export const refused: DecisionsReadResponse = { ok: false, code: 'not-found', message: 'None.' };
+const code: DecisionsRefusalCode = 'not-found';
+export const refused: DecisionsReadResponse = { ok: false, code, message: 'None.' };
+export const ruled = (request: DecisionsRuleRequest, reply: DecisionsRuleResponse): DecisionsDocument | DecisionItem['id'] | null =>
+  reply.ok ? reply.document : request.id;
+export const speaks: number = DECISIONS_API;
 export const page = createElement(DecisionsHostProvider, { host, children: createElement(DecisionsView, { host, isActive: true }) });
 export { DecisionCard, notAHost };
 `;
@@ -81,7 +87,8 @@ for (const sheet of ${JSON.stringify(WORKSPACE_VIEWS_STYLES)}) {
 
 const React = await import('react');
 const { createRoot } = await import('react-dom/client');
-await import('${VIEWS}/host.js');
+const hostModule = await import('${VIEWS}/host.js');
+if (hostModule.DECISIONS_API !== ${DECISIONS_API}) throw new Error('host.js exports DECISIONS_API ' + hostModule.DECISIONS_API + ', not ${DECISIONS_API}');
 const views = await import('${VIEWS}/index.js');
 
 const item = {
@@ -160,9 +167,9 @@ try {
   console.log('Rendering one card in jsdom...');
   runNode(['render.mjs']);
   console.log('\nworkspace-views pack check passed.');
+  rmSync(project, { recursive: true, force: true });
 } catch (err) {
   console.error(`\nworkspace-views pack check FAILED: ${err.message}`);
+  console.error(`The consumer project is kept for a look: ${project}`);
   process.exitCode = 1;
-} finally {
-  rmSync(project, { recursive: true, force: true });
 }

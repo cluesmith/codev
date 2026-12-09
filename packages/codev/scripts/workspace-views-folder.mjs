@@ -82,8 +82,9 @@ export function defaultThemeCss(viewsCss) {
 export const VIEW_ROOTS = ['.work-view', '.decisions-view', '.decisions-card', '.decisions-held'];
 
 /**
- * What the dashboard's page gives the views and another page may not: its base font, size and
- * colour, and its `*` reset of margin, padding and box sizing. Scoped to the views' roots, at zero
+ * What the dashboard's page gives the views and another page may not: its dark surface, base font,
+ * size and colour, and its `*` reset of margin, padding and box sizing. A card paints its own
+ * surface over the base's, as it does on the dashboard. Scoped to the views' roots, at zero
  * specificity (`:where`) as the dashboard's own rules are, so every rule of the views still wins.
  */
 function pageBaseCss(viewsCss) {
@@ -95,6 +96,7 @@ function pageBaseCss(viewsCss) {
   const roots = `:where(${VIEW_ROOTS.join(', ')})`;
   return [
     `${roots} {`,
+    `  background: ${token('--codev-wv-bg')};`,
     `  font-family: ${token('--codev-wv-font-family')};`,
     `  font-size: ${token('--codev-wv-font-size-md')};`,
     `  color: ${token('--codev-wv-fg')};`,

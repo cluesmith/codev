@@ -28,6 +28,13 @@ import type {
 } from '@cluesmith/codev-types';
 
 /**
+ * #2155: the version of Tower's decisions routes these views are written for: a host compares a
+ * Tower's `decisionsApi` with it before showing them. Equal to codev-types' `DECISIONS_API` (a test
+ * holds them together); a literal here because the views import codev-types as types only.
+ */
+export const DECISIONS_API = 1;
+
+/**
  * #2155: the shapes of the decisions routes a host calls, so a page that implements this host
  * outside this repository types its requests and responses from the views' own declarations.
  */

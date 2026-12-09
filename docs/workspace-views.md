@@ -57,8 +57,12 @@ loads it, so the page's policy decides whether it shows.
 
 `styles.css` holds the views' stylesheet and the markdown renderer's (an item's body and its
 questions and answers), after the base the dashboard's page gives the views: on each view's
-outermost element, the font, size and colour below and a reset of margin, padding and box sizing,
-all at zero specificity, so any rule of the views or of your page wins over it.
+outermost element, the dark surface, font, size and colour below and a reset of margin, padding
+and box sizing, all at zero specificity, so any rule of the views or of your page wins over it.
+
+`DecisionsView` and `WorkView` fill their container's height and scroll inside it, as they fill a
+tab on the dashboard: give the element that holds one a definite height. A `DecisionCard` sizes to
+its content.
 
 `default-theme.css` sets every token the views read, on `:root`, to the dashboard's dark look;
 without it the views fall back to the same values. Override any token after importing it, on
@@ -100,7 +104,8 @@ A host reads a Tower's `decisionsApi` before it shows the Decisions views:
 - on the machine-wide read, `GET /api/machine/decisions`, beside `generatedAt`, for a page that
   reads every workspace's decisions in one request.
 
-The views in this folder are written for `decisionsApi` 1. A Tower raises the number only for a
+The views in this folder are written for `decisionsApi` 1, which `host.js` exports as
+`DECISIONS_API` for a host to compare with. A Tower raises the number only for a
 change a host must know about (a route or field removed, or its meaning changed); a new optional
 field, route or refusal code does not raise it.
 

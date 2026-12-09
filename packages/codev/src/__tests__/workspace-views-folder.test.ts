@@ -59,7 +59,8 @@ describe('the shipped stylesheets', () => {
     expect(styles.indexOf('.codev-artifact-canvas-rendered')).toBeLessThan(styles.indexOf('.decisions-markdown'));
   });
 
-  it('give the views\' roots the dashboard page\'s font, size and colour, at the views\' own defaults', () => {
+  it('give the views\' roots the dashboard page\'s surface, font, size and colour, at the views\' own defaults', () => {
+    expect(styles).toContain('  background: var(--codev-wv-bg, #1a1a1a);');
     expect(styles).toContain("  font-family: var(--codev-wv-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);");
     expect(styles).toContain('  font-size: var(--codev-wv-font-size-md, 13px);');
   });
@@ -96,7 +97,7 @@ describe('docs/workspace-views.md', () => {
   });
 
   it('states the decisions-routes version this build serves', () => {
-    expect(docs).toContain(`written for \`decisionsApi\` ${DECISIONS_API}.`);
+    expect(docs).toContain(`written for \`decisionsApi\` ${DECISIONS_API}, which \`host.js\` exports`);
   });
 });
 
