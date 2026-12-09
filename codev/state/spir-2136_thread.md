@@ -503,3 +503,11 @@ Porch's checks passed on 76151dba9 (build 23 s, tests 342 s), then porch force-a
 (REQUEST_CHANGES in iteration 3) to `page_model`. So the iteration-3 fixes (logs without error messages; the
 fallback for a turn whose start was unseen) are tested and mutation-checked but were NOT re-reviewed by a
 consult round. Reported to the architect; whether to have them reviewed is the architect's decision.
+
+## 2026-12-09 09:45 UTC (relayed) — architect on phase 4's unreviewed round-3 fixes
+
+"continue. No separate review round now; do as you did before: step 5's context file asks both reviewers to also
+cover step 4's round-3 fixes (the log lines carrying only class and code; the fallback for a turn whose start
+Tower never saw), naming the commits, and you tell me what they said. If step 5's reviewers do not address them,
+say so and I cover them in my own review of the whole PR." Acknowledged. Phase 5's first review context will
+name 76151dba9, as phase 3's named c2d47f9ab.
