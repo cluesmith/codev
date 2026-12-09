@@ -673,16 +673,20 @@ export function countReleasedWaiting(db: Database.Database, peerTowerId?: string
 /**
  * Of {@link countReleasedWaiting}'s rows, those that arrived from the account's coordinator (Spec
  * 2125: the roles their statement vouched for, as the row recorded them), whichever Tower held the
- * role then: what `afx peer revoke --coordinator` says still waits.
+ * role then: what `afx peer revoke --coordinator` says still waits. Only rows vouched under
+ * `registration`, the one Tower holds now, count: a coordinator vouched under an earlier
+ * registration (possibly another account's) is not this account's. With none, nothing counts.
  */
-export function countReleasedWaitingFromCoordinator(db: Database.Database): number {
+export function countReleasedWaitingFromCoordinator(db: Database.Database, registration: string | null): number {
+  if (registration === null) return 0;
   const row = db
     .prepare(
       `SELECT COUNT(*) AS n FROM mailbox
        WHERE status = 'held' AND release_hold = 0 AND released_at IS NOT NULL AND remote_tower_id IS NOT NULL
+         AND json_extract(remote_sender, '$.registration') = ?
          AND EXISTS (SELECT 1 FROM json_each(remote_sender, '$.roles') WHERE value = ?)`,
     )
-    .get(PEER_COORDINATOR_ROLE) as { n: number };
+    .get(registration, PEER_COORDINATOR_ROLE) as { n: number };
   return row.n;
 }
 

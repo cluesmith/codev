@@ -578,8 +578,9 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
       subject: view,
       tower,
       removed,
-      // For the role: released mail that arrived from the coordinator (the roles its row recorded).
-      releasedWaiting: tower === null ? countReleasedWaitingFromCoordinator(db) : countReleasedWaiting(db, tower.towerId),
+      // For the role: released mail that arrived from the coordinator (the roles its row recorded),
+      // vouched under the registration Tower holds now.
+      releasedWaiting: tower === null ? countReleasedWaitingFromCoordinator(db, deps.cloud().registration()) : countReleasedWaiting(db, tower.towerId),
     };
   }
 

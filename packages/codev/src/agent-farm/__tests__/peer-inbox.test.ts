@@ -491,7 +491,24 @@ describe("the roles a remote row's statement vouched for (Spec 2125)", () => {
       .prepare('UPDATE mailbox SET remote_sender = ? WHERE id = ?')
       .run(JSON.stringify({ towerId: DEVVM, towerSlug: 'devvm', address: null, roles: ['coordinator', 7] }), stored.row.id);
     expect(() => storedSender(stored.row.id)).toThrow(/role rule/);
-    expect(mailbox.countReleasedWaitingFromCoordinator(holder.db)).toBe(0);
+    expect(mailbox.countReleasedWaitingFromCoordinator(holder.db, REGISTRATION)).toBe(0);
+  });
+
+  it("counts released coordinator mail only under the registration it was vouched under", () => {
+    const released = (roles: string[] | undefined, registration?: string | null) => {
+      const stored = enqueue(roles, registration);
+      if (!stored.accepted) throw new Error('not accepted');
+      expect(mailbox.release(holder.db, stored.row.id)).toBe(true);
+    };
+    released(['coordinator']);
+    released(['coordinator']);
+    released(['coordinator'], 'https://cloud.example 01JOTHER0000000000000000AA');
+    released(undefined);
+    expect(mailbox.countReleasedWaiting(holder.db)).toBe(4);
+    expect(mailbox.countReleasedWaitingFromCoordinator(holder.db, REGISTRATION)).toBe(2);
+    expect(mailbox.countReleasedWaitingFromCoordinator(holder.db, 'https://cloud.example 01JOTHER0000000000000000AA')).toBe(1);
+    expect(mailbox.countReleasedWaitingFromCoordinator(holder.db, 'https://cloud.example 01JNEW00000000000000000AA')).toBe(0);
+    expect(mailbox.countReleasedWaitingFromCoordinator(holder.db, null)).toBe(0);
   });
 });
 
