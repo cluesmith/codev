@@ -702,3 +702,25 @@ The F2 offer, at import and deferred to `afx workspace start`, in the CLI only.
 - The first `porch done` of Phase 12 failed 4 skill-parity tests: the afx skill has a FOURTH copy,
   the repository root's `.codex/skills/afx/SKILL.md`, and the shipped-skill hash history needed
   `pnpm --filter @cluesmith/codev generate-skill-hashes`. Both fixed in a follow-up commit.
+
+## Review phase — 2026-12-09
+
+- Context refreshed at the review boundary; resumed from `.builder-state.md`.
+- The Windows run on the branch (48195902646, on 3b239a334) failed 33 unit tests: the 4 skill-parity
+  ones already fixed in f5fdd88d7, one pre-existing flake (`peer-pipeline.test.ts` backlog drain,
+  also failed on air-2113's Windows run 47988796014), and **29 Spec 2104 tests** the previous
+  session had not expected. Causes, fixed in bd2654705:
+  - fixtures written for POSIX: raw-SQL row keys not in Tower's canonical Windows form
+    (`resolve('/work/copied')`, `realpathSync.native` for the 8.3 name), the 0600 mode check, a
+    stub `claude` without a PATHEXT extension;
+  - the trust listing joined `.claude\settings.json` on Windows; now always `/`;
+  - the cutover suites ran on Windows although cutover refuses there; now skipped there like the
+    import suites, the refusals tested with the platform forced;
+  - cutover's refusal said "does not run on Windows" against E2's "not supported on Windows". One
+    wording now (`notSupportedOnWindows`), also used by Tower's import and cutover routes, which
+    now refuse on a Windows Tower instead of calling a Windows path one that "cannot exist on this
+    machine".
+- Told the architect (late heads-up for a dist rebuild in this worktree, sorry; and the above).
+- Review written: `codev/reviews/2104-afx-workspace-export-import-mo.md`. Governance: cold
+  arch.md gains "Sign-in gate and first-run screens"; cold lessons-learned gains seven entries.
+  No hot-tier change.
