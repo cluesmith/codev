@@ -8,6 +8,14 @@
  * The WebSocket CONNECT path had the same shape, and, before its upgrade, no 'error'
  * listener on the stream at all, so a far-side reset with an error code was uncaught too.
  *
+ * Peer early refusals, measured the same way: a peer request whose body the tunnel client
+ * stopped reading (over PEER_MAX_PAYLOAD_BYTES, or past the answer's deadline) was answered
+ * and closed with its stream left paused, which kept the rest of the body. After 16 unread
+ * bodies of 1 MB in a row the session stalled, ordinary requests included; 200 KB ones made
+ * it fail with ENHANCE_YOUR_CALM after 116; 100 of 1 MB at once were answered only at the
+ * deadline and then stalled it too. The serial case is the one that fails without the fix;
+ * the others hold sizes every Node measured carries over a WebSocket stream.
+ *
  * The real TunnelClient, the stand-in relay, and a local server the tunnel proxies to. Any
  * uncaught exception fails this file. After each case, the next request is answered on the
  * SAME tunnel session.
@@ -16,8 +24,9 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from
 import http from 'node:http';
 import http2 from 'node:http2';
 import type { AddressInfo } from 'node:net';
-import { TunnelClient } from '../lib/tunnel-client.js';
+import { TunnelClient, PEER_DISCARD_MAX_MS } from '../lib/tunnel-client.js';
 import { encodeReceiverAnswer } from '../peer/contract.js';
+import { PEER_ENTRY_PATH, PEER_MAX_PAYLOAD_BYTES, PEER_RECEIVER_ANSWER_MS } from '@cluesmith/codev-types';
 import { StandInRelay, type StandInTower } from './helpers/stand-in-relay.js';
 import { waitFor } from './helpers/tower-test-utils.js';
 
@@ -37,6 +46,12 @@ beforeAll(async () => {
         req.resume();
         res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
         return;
+      case '/upload': {
+        let size = 0;
+        req.on('data', (chunk: Buffer) => { size += chunk.length; });
+        req.on('end', () => res.writeHead(200, { 'content-type': 'text/plain' }).end(String(size)));
+        return;
+      }
       case '/answer-then-reset':
         // An answer starts, then the local socket dies under it.
         req.resume();
@@ -222,7 +237,7 @@ describe('TunnelClient: a failing tunnel stream never throws out of a handler (#
     for (let i = 0; i < 10; i++) {
       const outcome = await downTunnel(
         { ':method': 'POST', ':path': '/paste-image-before-the-reader-fix', 'content-type': 'application/json' },
-        Buffer.alloc(4 * 1024 * 1024, 0x61),
+        Buffer.alloc(1024 * 1024, 0x61),
       );
       // Which lands first is a race: the 413, the 502 of a reset before it, or a reset
       // stream. Never a throw, and never a clean end that is not a whole answer.
@@ -262,4 +277,67 @@ describe('TunnelClient: a failing tunnel stream never throws out of a handler (#
     }
     await sameTunnelAnswers(session);
   });
+});
+
+describe('TunnelClient: peer early refusals never starve the tunnel session (#2161)', () => {
+  const MB = 1_000_000;
+  const overCap = (bytes: number) => downTunnel({ ':method': 'POST', ':path': PEER_ENTRY_PATH }, Buffer.alloc(bytes, 0x61));
+  const wrongPath = (bytes: number) => downTunnel({ ':method': 'POST', ':path': `${PEER_ENTRY_PATH}/elsewhere` }, Buffer.alloc(bytes, 0x61));
+
+  /** Ordinary traffic on the same session: a page, and an upload larger than the session window. */
+  async function ordinaryTrafficAnswered(session: unknown): Promise<void> {
+    await sameTunnelAnswers(session);
+    const upload = await downTunnel({ ':method': 'POST', ':path': '/upload' }, Buffer.alloc(5 * 1024 * 1024, 0x62));
+    expect(upload).toEqual({ status: 200, body: String(5 * 1024 * 1024), ended: 'end' });
+  }
+
+  it('answers unread bodies over the cap one after another', async () => {
+    expect(PEER_MAX_PAYLOAD_BYTES).toBeLessThan(200_000);
+    const session = relay.session(tower.towerId);
+    for (let i = 0; i < 40; i++) expect(await overCap(MB), `1 MB #${i}`).toMatchObject({ status: 200, ended: 'end' });
+    for (let i = 0; i < 200; i++) expect(await overCap(200_000), `200 KB #${i}`).toMatchObject({ status: 200, ended: 'end' });
+    await ordinaryTrafficAnswered(session);
+  }, 30_000);
+
+  it('answers 100 unread bodies over the cap at once, well before the deadline', async () => {
+    // Just over the cap: Node 26.3.1 over a WebSocket stream refuses concurrent bodies of
+    // 200 KB and more with ENHANCE_YOUR_CALM even when they are read whole (Node's own limit).
+    const session = relay.session(tower.towerId);
+    const started = Date.now();
+    const outcomes = await Promise.all(Array.from({ length: 100 }, () => overCap(110_000)));
+    expect(outcomes.filter((o) => o.status === 200 && o.ended === 'end')).toHaveLength(100);
+    expect(Date.now() - started).toBeLessThan(PEER_RECEIVER_ANSWER_MS);
+    await ordinaryTrafficAnswered(session);
+  }, 30_000);
+
+  it('answers requests to a wrong path with their bodies unread, in a row and at once', async () => {
+    const session = relay.session(tower.towerId);
+    for (let i = 0; i < 200; i++) expect(await wrongPath(102_400), `#${i}`).toMatchObject({ status: 200, ended: 'end' });
+    const outcomes = await Promise.all(Array.from({ length: 100 }, () => wrongPath(102_400)));
+    expect(outcomes.filter((o) => o.status === 200 && o.ended === 'end')).toHaveLength(100);
+    await ordinaryTrafficAnswered(session);
+  }, 30_000);
+
+  it.each([
+    ['fast, past the byte bound', 16 * 1024, 5],
+    ['slow, past the time bound', 1024, 20],
+  ])('closes an unread body that goes on (%s), and the session carries on', async (_name, piece, everyMs) => {
+    const session = relay.session(tower.towerId);
+    const stream = relay.session(tower.towerId)!.h2.request({ ':method': 'POST', ':path': `${PEER_ENTRY_PATH}/elsewhere` });
+    let status: number | null = null;
+    stream.on('response', (h) => { status = Number(h[':status']); });
+    stream.on('data', () => {});
+    stream.on('error', () => {});
+    const started = Date.now();
+    const bytes = Buffer.alloc(piece, 0x61);
+    const tick = setInterval(() => { if (!stream.closed && !stream.destroyed) stream.write(bytes); }, everyMs);
+    const closedAfter = await new Promise<number>((resolve, reject) => {
+      const guard = setTimeout(() => reject(new Error('the stream was never closed')), PEER_DISCARD_MAX_MS + 4_000);
+      stream.on('close', () => { clearTimeout(guard); resolve(Date.now() - started); });
+    }).finally(() => clearInterval(tick));
+    expect(status).toBe(200);
+    expect(stream.rstCode).toBe(http2.constants.NGHTTP2_NO_ERROR);
+    expect(closedAfter).toBeLessThan(PEER_DISCARD_MAX_MS + 1_500);
+    await ordinaryTrafficAnswered(session);
+  }, 15_000);
 });

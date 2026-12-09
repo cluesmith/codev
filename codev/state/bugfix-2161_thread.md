@@ -166,3 +166,25 @@ tower-routes.ts still rethrows BodyTooLargeError (audited after the merge). Two 
 Pre-existing, macOS only, not this change: canvas-relay.test.ts "matches the same file spelled
 differently" fails on main's code too, because `${tmpdir()}/nested/../doc.md` resolves lexically to
 /var/... while the real file resolves to /private/var/... Linux CI does not see it.
+
+## Peer early refusals (architect's measurement request, after the push of 13159dc5f)
+
+Real TunnelClient through the stand-in relay, 26.15. Wrong-path refusals (answered before any read) were
+clean: 3,000 in a row, and the session window settles where Node's batching leaves it, with no leak. The
+over-cap and deadline path was not clean. readCappedBody `pause()`d the stream, and sendPeerAnswer closed
+it, so the unread rest stayed held. Results: 1 MB bodies in a row stalled the session at the 16th
+(ordinary GET/POST timed out, the session still "connected"). 200 KB in a row gave ENHANCE_YOUR_CALM after
+116, then GOAWAY, and the tunnel dropped. 100 of 1 MB at once were answered only at the 5 s deadline, then
+the session stalled.
+
+Fix (the architect's words: discard the rest, bounded, then close): readCappedBody never pauses, and
+sendPeerAnswer's discardRestThenClose discards until the body ends. Past PEER_DISCARD_MAX_BYTES (1 MiB,
+one stream window) or PEER_DISCARD_MAX_MS (1 s) it closes with NO_ERROR. I first tried resetting
+right after the answer: clean on 26.15, but on 26.3.1 at 102,400 B it timed out 73/100 at once in a
+plain h2-over-ws repro, where bounded drain gave 100/100.
+
+Node 26.3.1, measured with a plain h2-over-ws repro and no tunnel code: over a WebSocket stream it
+refuses concurrent bodies of 200 KB and more with ENHANCE_YOUR_CALM even when the server reads them whole
+(35/100 at 200 KB, 86/100 at 1 MB, about 13 concurrent 1 MB is the most it carries). 26.15 carries all of
+it. That limit is Node's own, so the tests use sizes every Node measured carries: serial 1 MB and 200 KB
+over-cap (fails without the fix), 110,000 B x100 at once, and wrong path 102,400 B.

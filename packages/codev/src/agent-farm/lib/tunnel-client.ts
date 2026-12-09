@@ -573,6 +573,11 @@ type UnreadBody = 'stream-died' | 'deadline';
  * Read a request body until it ends, or until it passes `cap` by at least a byte, when
  * reading stops (contract section 5, step 1). Gives up after `deadlineMs`: the body read
  * spends the answer's deadline, so a body that has not ended by then is never answered late.
+ *
+ * Where reading stops, the stream is left flowing with no 'data' listener, so the rest is
+ * discarded, never kept, until sendPeerAnswer bounds it (discardRestThenClose). It is
+ * never paused: a paused stream keeps what arrives, and the tunnel session never gets
+ * back what it holds (#2161).
  */
 function readCappedBody(stream: http2.ServerHttp2Stream, cap: number, deadlineMs: number): Promise<ReadBody | UnreadBody> {
   return new Promise((resolve) => {
@@ -585,16 +590,12 @@ function readCappedBody(stream: http2.ServerHttp2Stream, cap: number, deadlineMs
       settled = true;
       clearTimeout(timer);
       stream.removeListener('data', onData);
-      if (body === 'deadline') stream.pause();
       resolve(body);
     };
     const onData = (chunk: Buffer) => {
       chunks.push(chunk);
       length += chunk.length;
-      if (length > cap) {
-        stream.pause();
-        settle({ bytes: Buffer.concat(chunks), overCap: true });
-      }
+      if (length > cap) settle({ bytes: Buffer.concat(chunks), overCap: true });
     };
     stream.on('data', onData);
     stream.once('end', () => settle({ bytes: Buffer.concat(chunks), overCap: false }));
@@ -604,15 +605,51 @@ function readCappedBody(stream: http2.ServerHttp2Stream, cap: number, deadlineMs
 }
 
 /**
- * Write one of R's answers. When the request's body was not read to its end, the stream
- * is then closed with NO_ERROR, which Node sends once the answer has finished, so the
- * cloud stops sending a body nobody reads.
+ * Write one of R's answers. When the request's body was not read to its end, the rest is
+ * discarded until it ends (discardRestThenClose), so the session gets its window back.
  */
 function sendPeerAnswer(stream: http2.ServerHttp2Stream, answer: EncodedAnswer, requestUnread: boolean): void {
   if (!canRespond(stream)) return;
   stream.respond({ ':status': answer.status, ...answer.headers });
   stream.end(answer.body);
-  if (requestUnread) stream.close(http2.constants.NGHTTP2_NO_ERROR);
+  if (requestUnread) discardRestThenClose(stream);
+}
+
+/** How much of an unread peer request body is discarded, at most, before its stream is closed. */
+export const PEER_DISCARD_MAX_BYTES = TUNNEL_H2_STREAM_WINDOW_SIZE;
+/** How long an unread peer request body may go on being discarded before its stream is closed. */
+export const PEER_DISCARD_MAX_MS = 1_000;
+
+/**
+ * Discard the rest of a request body nobody reads, so the tunnel session's flow-control
+ * window is credited back: a body left unread stays held, and a few of them stalled every
+ * request on the session, the owner's proxied pages included, or failed it with
+ * ENHANCE_YOUR_CALM (#2161). A body that ends within PEER_DISCARD_MAX_BYTES and
+ * PEER_DISCARD_MAX_MS ends its stream as usual; one that goes past either has its stream
+ * closed with NO_ERROR, so the cloud stops sending it. Nothing is kept, and the timer is
+ * cleared when the stream ends or closes and never keeps the process alive.
+ */
+function discardRestThenClose(stream: http2.ServerHttp2Stream): void {
+  if (stream.readableEnded || stream.closed || stream.destroyed) return;
+  let discarded = 0;
+  const done = (): void => {
+    clearTimeout(timer);
+    stream.removeListener('data', onData);
+  };
+  const stop = (): void => {
+    done();
+    stream.close(http2.constants.NGHTTP2_NO_ERROR);
+  };
+  const onData = (chunk: Buffer): void => {
+    discarded += chunk.length;
+    if (discarded > PEER_DISCARD_MAX_BYTES) stop();
+  };
+  const timer = setTimeout(stop, PEER_DISCARD_MAX_MS);
+  timer.unref();
+  stream.on('data', onData);
+  stream.once('end', done);
+  stream.once('close', done);
+  stream.resume();
 }
 
 /**
