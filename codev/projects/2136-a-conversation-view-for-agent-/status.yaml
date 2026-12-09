@@ -26,11 +26,11 @@ plan_phases:
     status: complete
   - id: page_live_and_cards
     title: The live card, the swap and the cards in the page
-    status: in_progress
+    status: complete
   - id: prefix_e2e_and_contract
     title: End to end through the prefix, and the release contract check
-    status: pending
-current_plan_phase: page_live_and_cards
+    status: in_progress
+current_plan_phase: prefix_e2e_and_contract
 gates:
   spec-approval:
     status: approved
@@ -46,8 +46,8 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 3
-build_complete: true
+iteration: 1
+build_complete: false
 history:
   - iteration: 1
     plan_phase: setting_and_wire
@@ -266,7 +266,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2136/codev/projects/2136-a-conversation-view-for-agent-/2136-page_live_and_cards-iter2-claude.txt
 started_at: '2026-12-09T01:54:47.182Z'
-updated_at: '2026-12-09T15:40:42.351Z'
+updated_at: '2026-12-09T15:52:49.190Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-09T03:23:48.491Z'
@@ -292,6 +292,8 @@ context_refreshes:
   - boundary: plan-phase:page_live_and_cards
     at: '2026-12-09T13:55:18.932Z'
     acknowledged_at: '2026-12-09T13:56:16.279Z'
+  - boundary: plan-phase:prefix_e2e_and_contract
+    at: '2026-12-09T15:52:49.190Z'
 force_advanced:
   phase: page_drawing
   iteration: 3
