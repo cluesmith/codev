@@ -1430,8 +1430,8 @@ export class StandInRelay {
 
   /**
    * `POST /api/towers/register/redeem` (Spec 2125 tests): a token from {@link issueRegistrationToken}
-   * for a Tower id, key, slug and name. A new Tower takes the name asked for, or `<name>-2` when it
-   * is taken; a reauth keeps the Tower's id and slug and gets a new key. An unknown token is `401`.
+   * for a Tower id, key, slug and name. A new Tower takes the name asked for, or the first free
+   * `<name>-<n>` from 2 when it is taken; a reauth keeps the Tower's id and slug and gets a new key. An unknown token is `401`.
    */
   private async handleRedeem(req: http.IncomingMessage, res: http.ServerResponse, call: StandInCall): Promise<void> {
     const body = (await this.readBody(req, 64 * 1024)) ?? Buffer.alloc(0);
@@ -1456,7 +1456,9 @@ export class StandInRelay {
     } else {
       const asked = typeof request.name === 'string' && /^[a-z0-9-]{1,40}$/.test(request.name) ? request.name : 'tower';
       const taken = (slug: string) => [...this.towers.values()].some((t) => t.account.ownerId === issued.account.ownerId && t.slug === slug);
-      tower = this.addTower({ account: issued.account, slug: taken(asked) ? `${asked}-2` : asked });
+      let slug = asked;
+      for (let n = 2; taken(slug); n++) slug = `${asked}-${n}`;
+      tower = this.addTower({ account: issued.account, slug });
     }
     call.towerId = tower.towerId;
     call.status = 200;

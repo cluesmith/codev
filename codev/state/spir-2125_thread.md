@@ -193,3 +193,39 @@
   `$.registration` to the current one, reviewed with phase 4. (2) `afx peer log` names the
   coordinator case and never the Tower one; reconsider when phase 5 extends that line for reads.
   (3) Held coordinator messages wait while this Tower holds no registration, as designed.
+
+## Phase 4: consent (2026-12-09)
+
+- Started with phase 3's carry-forward (1): `countReleasedWaitingFromCoordinator` now counts only
+  released messages vouched under the registration Tower holds now (1baae8f01).
+- Built: GET/POST `/api/peer/coordinator`; section 5's table as `decideAtConnect` in
+  `commands/coordinator-consent.ts`; `afx tower connect --allow-coordinator | --deny-coordinator`;
+  `afx peer coordinator [allow | deny]`; the reminder on `afx tower status`, `afx peer list`,
+  `afx peer coordinator`, `codev doctor` and the Peers panel; one listing call by the running
+  Tower after each `auth_ok` that states a relay; the stand-in's redeem route. The may-sentence
+  and reminder words live in `peer/coordinator-words.ts`, shared by routes and CLI.
+- Readings of the spec, kept small and recorded in the commit: `--deny-coordinator` is carried out
+  even when the whole bundle exists (an explicit no is never ignored); a no a person gave under
+  this registration is not asked again at connect (`--reauth` keeps the registration), unless an
+  option is given; a no at `afx peer coordinator allow` changes nothing and names `deny`; allow
+  adds or rebinds only the bundle's keys and leaves other role grants alone; the running Tower is
+  polled only once a coordinator is named, so nobody is asked a question whose answer can't be
+  stored; with the whole bundle and the switch off, connect says nothing arrives until `afx peer on`.
+- Adjacent fix, named in the commit: connect turned every `http://` URL into `https://` unless
+  the host *started with* "localhost", so a loopback `http://127.0.0.1` cloud (the stand-in) was
+  unreachable and `http://localhost.example` stayed plain http. `connectServerUrl` keeps http only
+  on loopback, by the rule the peer calls use.
+- `codev doctor` asks the Tower only when `CODEV_TOWER_PORT` resolves; the doctor tests mock the
+  Tower client so nothing reaches port 4100. The e2e checks doctor's line through
+  `checkCoordinatorReminder` against the scratch Tower rather than a whole `doctor()` run, which
+  would read the environment of every shellper on the machine.
+- Merged main at 736a8dc5a (PR #2133, workspace export/import), which took migration v26: this
+  spec's migration is now v27. All conflicts were mechanical; told the architect.
+- Phase 4 verification: build and unit suite pass (13848); `peer-connect.e2e.test.ts` 7/7 against
+  two scratch Towers and the stand-in; Playwright peers suite 19/19. The e2e found two things
+  beyond my own expectations: the stand-in gave a second new `devvm` the taken name `devvm-2`
+  (now the first free `-n`), and `connectAction` called `process.exit` inside its `try`, so a
+  stubbed exit was reported as an error and exit 1 (it was so before this spec too; the exit now
+  follows the try). The panel's reminder shows its command as code, like the panel's others.
+  Screenshots at 1280 and 390 come from that Playwright case (`peers-panel-coordinator-*.png`);
+  regenerate them for the PR in phase 8.

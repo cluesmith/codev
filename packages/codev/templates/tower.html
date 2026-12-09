@@ -1457,7 +1457,12 @@
     // The coordinator reminder (Spec 2125), line by line, as text; '' when it is not shown.
     function peersCoordinatorReminder(panel) {
       if (typeof panel.coordinatorReminder !== 'string' || panel.coordinatorReminder === '') return '';
-      const lines = panel.coordinatorReminder.split('\n').map((line) => escapeHtml(line)).join('<br>');
+      // The command the reminder ends with is shown as the panel shows commands; the rest is text.
+      const command = 'afx peer coordinator allow';
+      const lines = panel.coordinatorReminder
+        .split('\n')
+        .map((line) => (line.endsWith(`: ${command}`) ? `${escapeHtml(line.slice(0, -command.length))}<code>${command}</code>` : escapeHtml(line)))
+        .join('<br>');
       return `<p class="peers-note peers-note--warn" data-testid="peers-coordinator-reminder">${lines}</p>`;
     }
 

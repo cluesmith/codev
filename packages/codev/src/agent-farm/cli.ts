@@ -1578,8 +1578,10 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     reauth?: boolean; claim?: boolean; headless?: boolean; name?: string; service?: string; port?: string;
     allowCoordinator?: boolean; denyCoordinator?: boolean; aHumanExplicitlyApprovedThis?: boolean;
   }) => {
+    // The exit is outside the try: an exit is not an error to report (a stubbed exit throws).
+    let exitCode: number;
     try {
-      const exitCode = await towerRegister({
+      exitCode = await towerRegister({
         reauth: options.reauth,
         claim: options.claim,
         headless: options.headless,
@@ -1590,11 +1592,11 @@ export async function runAgentFarm(args: string[]): Promise<void> {
         denyCoordinator: options.denyCoordinator,
         humanApproved: options.aHumanExplicitlyApprovedThis === true,
       });
-      process.exit(exitCode);
     } catch (error) {
       logger.error(error instanceof Error ? error.message : String(error));
-      process.exit(1);
+      exitCode = 1;
     }
+    process.exit(exitCode);
   };
 
   const disconnectAction = async (options: { port?: string }) => {

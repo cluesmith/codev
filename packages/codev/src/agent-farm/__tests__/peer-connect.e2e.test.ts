@@ -155,7 +155,7 @@ describe("Spec 2125 phase 4: the coordinator question at afx tower connect", () 
   const roleGrants = () =>
     b.readDb((db) =>
       db.prepare(`SELECT capability, scope, mode, registration FROM peer_grants WHERE subject = 'coordinator' ORDER BY capability`).all(),
-    ) as Array<{ capability: string; scope: string | null; mode: string | null; registration: string }>;
+    ) as Array<{ capability: string; scope: string; mode: string; registration: string }>;
 
   const listingCallsSince = (seq: number, towerId: string) =>
     towers.relay.calls.filter((c) => c.seq > seq && c.route === 'listing' && c.towerId === towerId).length;
@@ -199,11 +199,13 @@ describe("Spec 2125 phase 4: the coordinator question at afx tower connect", () 
     expect(await waitFor(async () => (await status()).coordinatorReminder !== null, 20_000, 100)).toBe(true);
     expect((await status()).coordinatorReminder).toBe(REMINDER.join('\n'));
 
-    expect(printed(await afx('tower', 'status'))).toContain(REMINDER.join('\n'));
+    // Each surface prints the reminder's two lines; the CLI's warn() marks each one.
+    const reminds = (text: string) => REMINDER.every((line) => text.includes(line));
+    expect(reminds(printed(await afx('tower', 'status')))).toBe(true);
     const list = printed(await afx('peer', 'list'));
     expect(list).toContain("  * the account's coordinator: may not message or read this Tower");
     expect(list).toContain(REMINDER[0]);
-    expect(printed(await afx('peer', 'coordinator'))).toContain(REMINDER.join('\n'));
+    expect(reminds(printed(await afx('peer', 'coordinator')))).toBe(true);
 
     // codev doctor's line, from this Tower.
     const doctor = await runCli(b, { cwd: ws }, () => checkCoordinatorReminder(getTowerClient()));
@@ -254,7 +256,7 @@ describe("Spec 2125 phase 4: the coordinator question at afx tower connect", () 
   it('--reauth keeps the registration: the no stands, and nothing is asked', async () => {
     issue(true);
     const run = await connect('--reauth');
-    expect(run.exitCode, printed(run)).toBeNull();
+    expect(run.exitCode, printed(run)).toBe(0);
     expect(printed(run)).toContain("A person at this machine said no to the account's coordinator (mbp) on");
     expect(printed(run)).not.toContain('Allow? [y/N]');
     expect((await coordinator()).answer).toMatchObject({ answer: 'deny' });
@@ -264,14 +266,15 @@ describe("Spec 2125 phase 4: the coordinator question at afx tower connect", () 
   it("--allow-coordinator with the human's flag allows, and the coordinator's messages are accepted", async () => {
     issue(true);
     const run = await connect('--reauth', '--allow-coordinator', HUMAN);
-    expect(run.exitCode, printed(run)).toBeNull();
+    expect(run.exitCode, printed(run)).toBe(0);
     expect(printed(run)).toContain(`Remote messaging is on. ${MAY_ALL}`);
     const { towerId } = registration();
     const scope = `${towers.relay.url} ${towerId}`;
     expect(roleGrants()).toEqual([
       { capability: 'mail', scope: 'every-architect', mode: 'deliver', registration: scope },
-      { capability: 'read', scope: null, mode: null, registration: scope },
-      { capability: 'read-decisions', scope: null, mode: null, registration: scope },
+      // A read grant has no scope or mode: stored as '' (the store reads it back as null).
+      { capability: 'read', scope: '', mode: '', registration: scope },
+      { capability: 'read-decisions', scope: '', mode: '', registration: scope },
     ]);
     expect((await coordinator()).answer).toMatchObject({ answer: 'allow' });
 
@@ -343,7 +346,8 @@ describe("Spec 2125 phase 4: the coordinator question at afx tower connect", () 
     expect(await waitFor(async () => (await status()).coordinatorReminder !== null, 20_000, 100)).toBe(true);
     expect((await coordinator()).answer).toBeNull();
     // The bundle from the earlier registration matches nothing under this one.
-    expect(printed(await afx('peer', 'coordinator'))).toContain(REMINDER.join('\n'));
+    const shown = printed(await afx('peer', 'coordinator'));
+    expect(REMINDER.every((line) => shown.includes(line))).toBe(true);
 
     const allowed = await afx('peer', 'coordinator', 'allow', HUMAN);
     expect(allowed.exitCode, printed(allowed)).toBeNull();
