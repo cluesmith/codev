@@ -28,20 +28,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
-      # TEMPORARY (#2160 diagnosis, reverted before the PR): stop after install and show what the
-      # restored store gave node-pty.
-      - name: Diagnose node-pty (temporary)
-        run: |
-          set -x
-          ldd --version | head -1
-          strings /usr/lib/x86_64-linux-gnu/libstdc++.so.6 | grep -E '^GLIBCXX_3\.4\.[0-9]+$' | sort -V | tail -1
-          D=$(ls -d node_modules/.pnpm/node-pty@*/node_modules/node-pty)
-          ls -la "$D" "$D/build" "$D/build/Release" || true
-          objdump -T "$D/build/Release/pty.node" | grep -oE '(GLIBC|GLIBCXX|CXXABI)_[0-9.]+' | sort -u -V || true
-          node -e "require('./$D/build/Release/pty.node'); console.log('direct require OK')" || true
-          cd packages/codev && node -e "require('node-pty').spawn('/bin/true', [], {}).onExit(e => console.log('spawn exit', e))" || true
-          exit 1
-
       - name: Build sdk package
         working-directory: packages/sdk
         run: pnpm build
