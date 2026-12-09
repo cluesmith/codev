@@ -86,6 +86,7 @@ export default function ConversationView({ terminalId, pane, shown, mode, onSwit
   if (feed === null || snapshot === null) return <div className="cv-view" />;
   return (
     <FeedView
+      key={feed.terminalId}
       feed={feed}
       snapshot={snapshot}
       shown={shown}
