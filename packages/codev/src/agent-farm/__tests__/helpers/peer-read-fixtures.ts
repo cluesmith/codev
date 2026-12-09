@@ -284,3 +284,85 @@ export function covers(keys: Keys, value: unknown): boolean {
   if (Array.isArray(keys)) return (value as unknown[]).some((entry) => covers(keys[0], entry));
   return Object.entries(keys).every(([key, inner]) => covers(inner, (value as Record<string, unknown>)[key]));
 }
+
+// ---------------------------------------------------------------------------
+// Reads past one answer (Spec 2125 section 6, "Pages")
+// ---------------------------------------------------------------------------
+
+/** A workspace path of about `length` bytes, ordered by `index`. */
+export function longPath(index: number, length = 120): string {
+  const head = `/w/${String(index).padStart(4, '0')}-`;
+  return head + 'p'.repeat(Math.max(0, length - head.length));
+}
+
+/**
+ * An agents read past one answer: `count` workspaces under long paths, each with two architects and
+ * `builders` builders; `bigOne`, when given, adds one workspace whose builders alone pass the cap.
+ */
+export function largeAgentsReport(count: number, builders = 3, bigOne = false): MachineAgentsReport {
+  const workspace = (path: string, name: string, builderCount: number) => ({
+    path,
+    name,
+    running: true,
+    lastUsed: null,
+    error: null,
+    architects: [
+      { name: `arch-${name}`, tabId: s('tabId'), agentState: servedState(name), lastDataAt: null },
+      { name: 'main', tabId: s('tabId'), agentState: null, lastDataAt: null },
+    ],
+    builders: Array.from({ length: builderCount }, (_, k) => builderRow(`builder-${name}-${String(k).padStart(4, '0')}`)),
+  });
+  const workspaces = Array.from({ length: count }, (_, i) => workspace(longPath(i), `w${i}`, builders));
+  if (bigOne) workspaces.push(workspace('/w/big', 'big', 300));
+  return { generatedAt: SINCE, ide: { available: true, reason: null }, workspaces };
+}
+
+/**
+ * A machine read past one answer: `count` workspaces under long paths, each with an architect and
+ * builders, its memory and its place on one of two volumes; and a memory entry for a workspace
+ * that is not listed, which still has to arrive on some page. The middle workspace has 800 builders,
+ * more than one answer holds, so it is split.
+ */
+export function largeMachineStatus(count: number): MachineStatus {
+  const status = machineStatus();
+  const paths = Array.from({ length: count }, (_, i) => longPath(i));
+  const middle = Math.floor(count / 2);
+  status.workspaces = paths.map((path, i) => ({
+    path,
+    name: `w${i}`,
+    running: i % 2 === 0,
+    agents: [
+      { kind: 'architect' as const, id: 'architect', name: 'main', spawnedByArchitect: null },
+      ...Array.from({ length: i === middle ? 800 : 4 }, (_, k) => ({
+        kind: 'builder' as const,
+        id: `builder-w${i}-${String(k).padStart(3, '0')}`,
+        name: `builder-w${i}-${String(k).padStart(3, '0')}`,
+        spawnedByArchitect: 'main',
+      })),
+    ],
+    repository: `https://github.com/example/w${i}`,
+    repositoryReason: null,
+    decisionsFile: true,
+    openDecisions: i,
+    decisionsReason: null,
+  }));
+  status.memory.byWorkspace = [...paths.map((workspace, i) => ({ workspace, rss: 1_000 + i })), { workspace: '/w/0003-unlisted', rss: 7 }];
+  status.volumes = [
+    { ...status.volumes[0], workspaces: paths.filter((_, i) => i % 2 === 0) },
+    { device: s('device2'), path: '/data', free: 3, total: 4, reason: null, agentFarm: false, workspaces: paths.filter((_, i) => i % 2 === 1) },
+  ];
+  return status;
+}
+
+/** A decisions item with a question and a ruling near their 1 000 code points. */
+export function longDecisionItem(index: number, version = 'v1') {
+  return decisionItem(`d-${String(index).padStart(4, '0')}`, `${version} question ${index} ${'q'.repeat(950)}`, `${'r'.repeat(900)}`, '2026-12-01T10:00:00.000Z');
+}
+
+/** A decisions read whose one workspace `/w/b` has `items` long items (file version `version`), beside `/w/a` with none. */
+export function largeDecisionsReport(items: number, version = 'v1'): MachineDecisionsReport {
+  const report = decisionsReport();
+  const open = report.workspaces[0].open as NonNullable<MachineDecisionsReport['workspaces'][number]['open']>;
+  report.workspaces[0].open = { ...open, version: `sha-${version}`, items: Array.from({ length: items }, (_, i) => longDecisionItem(i, version)) };
+  return report;
+}

@@ -18,9 +18,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import Database from 'better-sqlite3';
-import type { PeerReadName, PeerReadResponse } from '@cluesmith/codev-types';
+import type { PeerReadName, PeerReadResponse, PeerReadResult } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
-import { buildRead, projectAgents, projectDecisions, projectMachine, type PeerReadSources } from '../peer/reads.js';
+import { buildRead, projectAgents as projectAgentsRead, projectDecisions as projectDecisionsRead, projectMachine as projectMachineRead, type PeerReadSources } from '../peer/reads.js';
 import type { PeerReadAskResult } from '../peer/sender.js';
 import { createPeerRouteHandler, type PeerRouteDeps } from '../servers/peer-routes.js';
 import { resolvePeerSettings } from '../../lib/config.js';
@@ -71,6 +71,11 @@ import { machineAgents, machineDecisions, machineStatus } from '../commands/mach
 import { runAgentFarm } from '../cli.js';
 import { logger } from '../utils/logger.js';
 
+/** The projections, each typed as its own read. */
+const projectMachine = (...args: Parameters<typeof projectMachineRead>) => projectMachineRead(...args) as Extract<PeerReadResult, { read: 'machine' }>;
+const projectAgents = (...args: Parameters<typeof projectAgentsRead>) => projectAgentsRead(...args) as Extract<PeerReadResult, { read: 'agents' }>;
+const projectDecisions = (...args: Parameters<typeof projectDecisionsRead>) => projectDecisionsRead(...args) as Extract<PeerReadResult, { read: 'decisions' }>;
+
 const DEVVM = '01JDEVVM0000000000000000AA';
 const READ_AT = Date.UTC(2026, 11, 9, 12, 0, 0);
 
@@ -98,7 +103,7 @@ let errors: string[];
 
 async function answeredFrom(tower: string, read: PeerReadName, workspace?: string): Promise<PeerReadAskResult> {
   const path = workspace === undefined ? null : sources.workspaceNamed(workspace);
-  return { outcome: 'answered', peer: { towerId: DEVVM, name: tower }, result: await buildRead(sources, read, path), next: null };
+  return { outcome: 'answered', peer: { towerId: DEVVM, name: tower }, result: await buildRead(sources, read, path), pageTimes: [READ_AT], incomplete: null };
 }
 
 beforeEach(async () => {
@@ -299,12 +304,43 @@ describe('exit codes and refusals', () => {
     expect(printed).toEqual([]);
   });
 
-  it('an incomplete read prints what it has, says why on stderr, and exits 1', async () => {
-    stand.read = async (tower, read, workspace) => ({ ...(await answeredFrom(tower, read, workspace)), next: 'abc' }) as PeerReadAskResult;
+  it('an incomplete read prints what it has, says why and how many pages arrived on stderr, and exits 1', async () => {
+    const why = 'Refused by devvm: rate limited; ask again in 40 seconds.';
+    stand.read = async (tower, read, workspace) => ({
+      ...((await answeredFrom(tower, read, workspace)) as Extract<PeerReadAskResult, { outcome: 'answered' }>),
+      pageTimes: [READ_AT, READ_AT + 1_000],
+      incomplete: { reason: 'rate-limited', message: why },
+    });
     expect(await machineDecisions({ tower: 'devvm', json: true })).toBe(1);
     const out = JSON.parse(printed[0]) as PeerReadResponse & { remote: { complete: boolean } };
-    expect(out.remote).toEqual({ ...REMOTE, complete: false });
-    expect(errors).toEqual([expect.stringMatching(/^The read is incomplete: devvm has more of the decisions read than one answer holds/)]);
+    expect(out.remote).toEqual({ ...REMOTE, pages: 2, complete: false });
+    expect(Object.keys(out)).toEqual(['generatedAt', 'workspaces', 'remote']);
+    expect(errors).toEqual([`The read is incomplete: only 2 pages arrived. ${why}`]);
+
+    printed.length = 0;
+    errors.length = 0;
+    expect(await machineDecisions({ tower: 'devvm' })).toBe(1);
+    expect(printed[0]).toBe(`Read from devvm at ${REMOTE.readAt}`);
+    expect(printed).toContain('    z-1: Ship it?');
+    expect(errors).toEqual([`The read is incomplete: only 2 pages arrived. ${why}`]);
+  });
+
+  it("names each page's time beside the Tower when the pages were read more than a minute apart", async () => {
+    const answered = (times: number[]) => async (tower: string, read: PeerReadName, workspace?: string) => ({
+      ...((await answeredFrom(tower, read, workspace)) as Extract<PeerReadAskResult, { outcome: 'answered' }>),
+      pageTimes: times,
+    });
+    const iso = (at: number) => new Date(at).toISOString();
+    stand.read = answered([READ_AT, READ_AT + 30_000, READ_AT + 60_000]);
+    expect(await machineAgents({ tower: 'devvm' })).toBe(0);
+    expect(printed[0]).toBe(`Read from devvm at ${REMOTE.readAt}`);
+
+    printed.length = 0;
+    stand.read = answered([READ_AT, READ_AT + 61_000]);
+    expect(await machineAgents({ tower: 'devvm' })).toBe(0);
+    expect(printed[0]).toBe(`Read from devvm at ${REMOTE.readAt} (pages at ${iso(READ_AT)}, ${iso(READ_AT + 61_000)})`);
+    // The page times are for a person: --json keeps section 7's remote.
+    expect((await json(() => machineAgents({ tower: 'devvm', json: true }))).remote).toEqual({ ...REMOTE, pages: 2 });
   });
 
   it('a workspace name nothing answers to here is refused with the route’s own code', async () => {

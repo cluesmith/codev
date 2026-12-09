@@ -44,6 +44,7 @@ import {
   type PeerCloudRelay,
   type PeerHeldReason,
   type PeerReadCapabilityName,
+  type PeerReadIncomplete,
   type PeerReadName,
   type PeerReadResult,
   type PeerShownAddress,
@@ -66,7 +67,7 @@ import {
 import { OutboxStoppedError, type FirstAnswer, type LateEnd, type Outbox } from './outbox.js';
 import type { OwnRegistration, PeerList } from './peer-list.js';
 import { recordOutbound, type OutboundFacts } from './records.js';
-import { validateReadPage } from './reads.js';
+import { joinReadPages, validateReadPage } from './reads.js';
 import { cachedCoordinator, countHeldOutbox, insertOutbox, readListing, type PeerOutboxRow } from './store.js';
 import { isRemoteMessagingOn } from './switch.js';
 
@@ -205,20 +206,35 @@ export type PeerShowResult =
 export type PeerQueryRefusal = Extract<PeerShowResult, { outcome: 'refused' }>;
 
 /**
- * What a read of another Tower came to (Spec 2125 section 7): this Tower's own name (which reads
- * locally), one page checked against the read's rules, or a refusal with the reason. A read is never
- * held. `detail` is the receiving Tower's own words beside a refusal of its own, made printable.
+ * The most pages one read follows: as many as the receiving Tower answers queries from one peer in a
+ * minute (its limit would refuse the next), and as many as the SDK's read timeout allows for.
+ */
+export const READ_MAX_PAGES = 10;
+
+/**
+ * What a read of another Tower came to (Spec 2125 sections 6 and 7): this Tower's own name (which
+ * reads locally), its pages checked against the read's rules and joined, or a refusal of its first
+ * page with the reason. A read is never held. `detail` is the receiving Tower's own words beside a
+ * refusal of its own, made printable.
  */
 export type PeerReadAskResult =
   | { outcome: 'self' }
   | {
       outcome: 'answered';
       peer: PeerNamed;
-      /** The page's read, its unlisted count and its object, checked and with unknown fields dropped. */
+      /** The read's pages joined: its unlisted count and its object, checked and with unknown fields dropped. */
       result: PeerReadResult;
-      /** The cursor of the page after it; `null` on the last. */
-      next: string | null;
+      /** When each page's answer arrived, in page order (ms since the epoch): one entry a page. */
+      pageTimes: number[];
+      /** Why the read stopped before its last page; null when every page arrived. */
+      incomplete: PeerReadIncomplete | null;
     }
+  | (PeerQueryRefusal & { detail: string | null });
+
+/** One page of a read: answered, with the cursor of the page after it (`null` on the last), or refused. */
+type ReadPageResult =
+  | { outcome: 'self' }
+  | { outcome: 'answered'; peer: PeerNamed; result: PeerReadResult; next: string | null }
   | (PeerQueryRefusal & { detail: string | null });
 
 /** A query answered under the registration it was asked under: the peer, and the answer, recorded. */
@@ -491,11 +507,12 @@ export class Sender {
   }
 
   /**
-   * A read of another Tower (Spec 2125 section 7): one page of `read`, narrowed to the workspace
-   * that answers to `workspace` there when given, made by {@link ask} as `afx peer show` is. The
-   * page's object is checked against the read's rules ({@link validateReadPage}): one that does not
-   * fit refuses the whole read, naming the first field that did not fit and never its value, and
-   * fields not listed are dropped. This Tower's own name reads locally: `self`.
+   * A read of another Tower (Spec 2125 sections 6 and 7): `read`, narrowed to the workspace that
+   * answers to `workspace` there when given. It follows `next` itself, one query a page, each made by
+   * {@link ask} as `afx peer show`'s is (so each is checked and recorded), and joins the pages
+   * ({@link joinReadPages}). A refusal of the first page refuses the read; a refusal of a later one,
+   * or a read longer than {@link READ_MAX_PAGES}, returns what arrived with `incomplete` saying why.
+   * This Tower's own name reads locally: `self`.
    */
   async read(text: string, read: PeerReadName, workspace?: string): Promise<PeerReadAskResult> {
     // A workspace name the query cannot carry is refused as text is, before anything is asked.
@@ -505,7 +522,47 @@ export class Sender {
         detail: null,
       };
     }
-    const asked = await this.ask(text, { what: read, ...(workspace === undefined ? {} : { workspace }) }, (tower) => readCommand(read, tower));
+    const first = await this.readPage(text, read, workspace, undefined);
+    if (first.outcome !== 'answered') return first;
+    const { peer } = first;
+    const pages = [first.result];
+    const pageTimes = [this.deps.now()];
+    const stop = (incomplete: PeerReadIncomplete | null): PeerReadAskResult => ({
+      outcome: 'answered',
+      peer,
+      result: joinReadPages(read, pages),
+      pageTimes,
+      incomplete,
+    });
+    let next = first.next;
+    while (next !== null) {
+      if (pages.length >= READ_MAX_PAGES) {
+        return stop({
+          reason: 'too-many-pages',
+          message: `${peer.name}'s ${read} read is longer than ${READ_MAX_PAGES} pages, the most one read follows. Ask for one workspace: ${readCommand(read, peer.name)} --workspace <name>`,
+        });
+      }
+      const page = await this.readPage(text, read, workspace, next);
+      if (page.outcome === 'self') {
+        return stop({ reason: 'registration-changed', message: `This Tower's name changed while ${peer.name} was read. Ask again: ${readCommand(read, peer.name)}` });
+      }
+      if (page.outcome === 'refused') return stop(laterPageRefusal(page, peer, pages.length + 1));
+      pages.push(page.result);
+      pageTimes.push(this.deps.now());
+      next = page.next;
+    }
+    return stop(null);
+  }
+
+  /**
+   * One page of a read, made by {@link ask}; `page` is the cursor of the page before it, absent for
+   * the first. The page's object is checked against the read's rules ({@link validateReadPage}): one
+   * that does not fit is refused whole, naming the first field that did not fit and never its value,
+   * and fields not listed are dropped.
+   */
+  private async readPage(text: string, read: PeerReadName, workspace: string | undefined, page: string | undefined): Promise<ReadPageResult> {
+    const query = { what: read, ...(workspace === undefined ? {} : { workspace }), ...(page === undefined ? {} : { page }) };
+    const asked = await this.ask(text, query, (tower) => readCommand(read, tower));
     if (asked.outcome === 'self') return { outcome: 'self' };
     if (asked.outcome === 'refused') return { ...asked, detail: null };
     const { peer, queryId, answer } = asked;
@@ -984,9 +1041,20 @@ function readRefusal(
           ? `Refused by ${name}: it has no workspace this read names.`
           : `Refused by ${name}: no workspace there answers to ${workspace}.`,
       );
-    case 'too-large':
-      return as(`Refused by ${name}: its ${read} read is larger than one answer holds. Ask for one workspace: ${readCommand(read, name)} --workspace <name>`);
     default:
       return general;
   }
+}
+
+/**
+ * Why a read stopped at a page after its first was refused (Spec 2125 section 6): the refusal's
+ * words, except a `malformed` from the receiving Tower, which here is its refusal of the cursor it
+ * made (a Tower that predates reads never answers a first page), said with its own words.
+ */
+function laterPageRefusal(refusal: PeerQueryRefusal & { detail: string | null }, peer: PeerNamed, page: number): PeerReadIncomplete {
+  if (refusal.by === 'peer' && refusal.reason === 'malformed') {
+    const said = refusal.detail === null ? '' : ` (${refusal.detail})`;
+    return { reason: 'malformed', message: `${peer.name} did not take the cursor of page ${page}${said}. Ask for the read again.` };
+  }
+  return { reason: refusal.reason, message: refusal.message };
 }

@@ -874,10 +874,10 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
    * `GET /api/peer/read` (Spec 2125 section 7): one read, from the projection that answers a peer, so
    * the local and remote shapes are one. Without `tower`, or with this Tower's own name, it is this
    * Tower's own read, whole (no answer cap applies to it). With another Tower's name it is that
-   * Tower's answer, checked, with `remote`; a refusal is `403 REMOTE_REFUSED`, as `afx peer show`'s
-   * is. A read follows no `next` yet: a page that has one is the read incomplete, said in
-   * `incomplete`. `workspace` narrows the read to the workspace that answers to that name on the
-   * Tower read.
+   * Tower's answer, every page checked and joined, with `remote` and each page's time; a refusal of
+   * its first page is `403 REMOTE_REFUSED`, as `afx peer show`'s is, and a read that stopped at a
+   * later page is answered with what arrived, `remote.complete` false and `incomplete` saying why.
+   * `workspace` narrows the read to the workspace that answers to that name on the Tower read.
    */
   async function getRead(url: URL, res: http.ServerResponse): Promise<void> {
     const read = url.searchParams.get('read');
@@ -900,18 +900,12 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
         });
       }
       if (asked.outcome === 'answered') {
-        const complete = asked.next === null;
+        const pageTimes = asked.pageTimes.map((at) => new Date(at).toISOString());
         const body: PeerReadResponse = {
           ...asked.result,
-          remote: { tower: asked.peer.name, readAt: new Date(deps.now()).toISOString(), pages: 1, complete },
-          ...(complete
-            ? {}
-            : {
-                incomplete: {
-                  reason: 'more-pages',
-                  message: `${asked.peer.name} has more of the ${read} read than one answer holds, and this Tower reads its first page only.`,
-                },
-              }),
+          remote: { tower: asked.peer.name, readAt: pageTimes[0], pages: pageTimes.length, complete: asked.incomplete === null },
+          ...(asked.incomplete === null ? {} : { incomplete: { reason: asked.incomplete.reason, message: printable(asked.incomplete.message) } }),
+          pageTimes,
         };
         return sendJson(res, 200, body);
       }

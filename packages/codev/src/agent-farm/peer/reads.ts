@@ -20,11 +20,20 @@
  *
  * Ordering: workspaces by path, in byte order; architects `main` first, then by name; builders by
  * id; a machine read's agents architects first, then builders; decision items in file order.
+ *
+ * Pages (section 6, "Pages"): {@link pageRead} cuts a read into answers of whole entries under the
+ * 65 536-byte cap, each but the last with a cursor signed by this Tower ({@link openCursor} reads
+ * one back), and {@link joinReadPages} joins them again at the asking Tower.
  */
 
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import {
+  PEER_MAX_ANSWER_BYTES,
+  PEER_PROTOCOL_VERSION,
   PEER_READ_CUT_MARK,
   PEER_READ_INSTANT_PATTERN,
+  PEER_READ_MAX_CURSOR_CHARS,
+  PEER_READ_NAMES,
   PEER_READ_RULES,
   PEER_READ_STRING_BOUNDS,
   type MachineAgentsReport,
@@ -37,13 +46,14 @@ import {
   type PeerMachineRead,
   type PeerReadName,
   type PeerReadObjects,
+  type PeerReadPage,
   type PeerReadResult,
   type PeerReadRule,
   type PeerReadStringKind,
   type ServedAgentState,
 } from '@cluesmith/codev-types';
 import { isSameWorkspace } from '../utils/workspace-address.js';
-import { holdsExcludedCodePoint, withoutExcludedCodePoints } from './contract.js';
+import { holdsExcludedCodePoint, readPageJson, withoutExcludedCodePoints } from './contract.js';
 
 /** What the reads are built from: the local machine reads, as the `/api/machine*` routes make them. */
 export interface PeerReadSources {
@@ -235,9 +245,14 @@ function byPath<T extends { path: string }>(entries: T[]): T[] {
   return entries.sort((a, b) => byteOrder(a.path, b.path));
 }
 
+/** What orders a machine read's agent within its kind, and keys it: an architect's name, a builder's id. */
+function machineAgentKey(agent: PeerMachineAgent): string {
+  return agent.kind === 'architect' ? agent.name : agent.id;
+}
+
 function machineAgentOrder(a: PeerMachineAgent, b: PeerMachineAgent): number {
   if (a.kind !== b.kind) return a.kind === 'architect' ? -1 : 1;
-  return a.kind === 'architect' ? architectOrder(a.name, b.name) : byteOrder(a.id, b.id);
+  return a.kind === 'architect' ? architectOrder(a.name, b.name) : byteOrder(machineAgentKey(a), machineAgentKey(b));
 }
 
 // ===========================================================================
@@ -378,14 +393,445 @@ export function projectDecisions(report: MachineDecisionsReport, workspacePath: 
 
 /** One read of this Tower, built from its sources now, narrowed to one workspace when given. */
 export async function buildRead(sources: PeerReadSources, read: PeerReadName, workspacePath: string | null): Promise<PeerReadResult> {
+  return (await buildProjection(sources, read, workspacePath)).result;
+}
+
+/** A read as this Tower builds it to answer a peer: the projection, and what paging it needs besides. */
+export interface ReadProjection {
+  result: PeerReadResult;
+  /**
+   * `decisions` only: each listed workspace's file version (the SHA-256 the local read computes), by
+   * the workspace's path as the read gives it; null where no file was read. Empty for the other reads.
+   */
+  fileVersions: ReadonlyMap<string, string | null>;
+}
+
+/** One read of this Tower and its decisions file versions, built from its sources now, narrowed to one workspace when given. */
+export async function buildProjection(sources: PeerReadSources, read: PeerReadName, workspacePath: string | null): Promise<ReadProjection> {
   switch (read) {
     case 'machine':
-      return projectMachine(await sources.machine(), workspacePath);
+      return { result: projectMachine(await sources.machine(), workspacePath), fileVersions: new Map() };
     case 'agents':
-      return projectAgents(await sources.agents(), workspacePath);
-    case 'decisions':
-      return projectDecisions(await sources.decisions(), workspacePath);
+      return { result: projectAgents(await sources.agents(), workspacePath), fileVersions: new Map() };
+    case 'decisions': {
+      const report = await sources.decisions();
+      const fileVersions = new Map(
+        report.workspaces.filter((w) => within(w.path, workspacePath)).map((w) => [cleanString('path', w.path), w.open?.version ?? null] as const),
+      );
+      return { result: projectDecisions(report, workspacePath), fileVersions };
+    }
   }
+}
+
+// ===========================================================================
+// Pages: the receiving Tower (Spec 2125 section 6, "Pages")
+// ===========================================================================
+
+/** How long a cursor is good for after its page was made: far beyond any read the query limit lets finish. */
+export const READ_CURSOR_TTL_MS = 10 * 60_000;
+
+const CURSOR_FORMAT = 1;
+const CURSOR_HASH_BYTES = 16;
+const CURSOR_FILTER_HASH_BYTES = 8;
+const CURSOR_TAG_BYTES = 16;
+const CURSOR_PATH_PREFIX_BYTES = 96;
+const CURSOR_NAME_PREFIX_BYTES = 48;
+const CURSOR_READ_CODES: Readonly<Record<PeerReadName, number>> = { machine: 0, agents: 1, decisions: 2 };
+const CURSOR_INNER_CODES = { none: 0, architect: 1, builder: 2, item: 3 } as const;
+
+/** An entry inside a workspace: an architect or builder by its order key, or a decision item by its position. */
+type InnerKey = { kind: 'architect' | 'builder'; name: string } | { kind: 'item'; position: number };
+
+/** An entry inside a workspace, with the list of the workspace that holds it. */
+interface InnerEntry {
+  list: 'agents' | 'architects' | 'builders' | 'items';
+  key: InnerKey;
+  value: unknown;
+}
+
+type Json = Record<string, unknown>;
+type WorkspaceJson = Json & { path: string };
+
+/** Where a cursor says the read stopped: after a whole workspace, or after one entry inside it. */
+export interface CursorPosition {
+  /** The last workspace sent: the SHA-256 of its path (16 bytes) and the path's first 96 bytes. */
+  workspace: { hash: Buffer; prefix: Buffer };
+  /** The last entry sent inside it; null when the workspace was sent whole. */
+  inner:
+    | null
+    | { kind: 'architect' | 'builder'; hash: Buffer; prefix: Buffer }
+    /** A decision item: its position, and the first 16 bytes of the SHA-256 of its file's version. */
+    | { kind: 'item'; position: number; version: Buffer };
+}
+
+export type CursorCheck = { ok: true; position: CursorPosition } | { ok: false; detail: string };
+
+const utf8Bytes = (text: string): Buffer => Buffer.from(text, 'utf8');
+const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), 'utf8');
+
+function hashOf(text: string, bytes: number = CURSOR_HASH_BYTES): Buffer {
+  return createHash('sha256').update(text, 'utf8').digest().subarray(0, bytes);
+}
+
+/** The read's `workspace` filter as the cursor keeps it: none and a name hash apart. */
+function filterHash(workspace: string | null): Buffer {
+  return hashOf(workspace === null ? '\u0000' : `\u0001${workspace}`, CURSOR_FILTER_HASH_BYTES);
+}
+
+function cursorTag(record: Buffer, key: Buffer): Buffer {
+  return createHmac('sha256', key).update(record).digest().subarray(0, CURSOR_TAG_BYTES);
+}
+
+/** A length byte and the first `max` bytes of `text`. */
+function prefixField(text: string, max: number): Buffer {
+  const prefix = utf8Bytes(text).subarray(0, max);
+  return Buffer.concat([Buffer.from([prefix.length]), prefix]);
+}
+
+/** The cursor of the page after one that ended at `last`, made `now`. */
+function encodeCursor(
+  read: PeerReadName,
+  workspace: string | null,
+  last: { path: string; inner: InnerKey | null; fileVersion: string | null },
+  key: Buffer,
+  now: number,
+): string {
+  const issued = Math.floor(now / 1000);
+  if (!Number.isSafeInteger(issued) || issued < 0 || issued > 0xffff_ffff) throw new Error(`reads: a cursor cannot carry the time ${now}`);
+  const time = Buffer.alloc(4);
+  time.writeUInt32BE(issued);
+  const fields = [
+    Buffer.from([CURSOR_FORMAT, CURSOR_READ_CODES[read]]),
+    filterHash(workspace),
+    time,
+    hashOf(last.path),
+    prefixField(last.path, CURSOR_PATH_PREFIX_BYTES),
+  ];
+  const inner = last.inner;
+  if (inner === null) {
+    fields.push(Buffer.from([CURSOR_INNER_CODES.none]));
+  } else if (inner.kind === 'item') {
+    if (last.fileVersion === null) throw new Error('reads: a decision item has no file version for its cursor');
+    const position = Buffer.alloc(4);
+    position.writeUInt32BE(inner.position);
+    fields.push(Buffer.from([CURSOR_INNER_CODES.item]), position, hashOf(last.fileVersion));
+  } else {
+    fields.push(Buffer.from([CURSOR_INNER_CODES[inner.kind]]), hashOf(inner.name), prefixField(inner.name, CURSOR_NAME_PREFIX_BYTES));
+  }
+  const record = Buffer.concat(fields);
+  const text = Buffer.concat([record, cursorTag(record, key)]).toString('base64url');
+  if (text.length > PEER_READ_MAX_CURSOR_CHARS) throw new Error(`reads: a cursor of ${text.length} characters is over the limit`);
+  return text;
+}
+
+/** Reads a cursor's record field by field; past its end, throws. */
+class CursorReader {
+  private at = 0;
+  constructor(private readonly bytes: Buffer) {}
+  take(length: number): Buffer {
+    if (this.at + length > this.bytes.length) throw new RangeError('cursor record too short');
+    const out = this.bytes.subarray(this.at, this.at + length);
+    this.at += length;
+    return out;
+  }
+  byte(): number {
+    return this.take(1)[0];
+  }
+  prefix(max: number): Buffer {
+    const length = this.byte();
+    if (length > max) throw new RangeError('cursor prefix too long');
+    return this.take(length);
+  }
+  get done(): boolean {
+    return this.at === this.bytes.length;
+  }
+}
+
+const CURSOR_NOT_MADE_HERE = 'The page cursor is not one this Tower made: ask for the read again';
+const CURSOR_OTHER_READ = 'The page cursor was made for another read or another workspace: ask for the read again';
+const CURSOR_STALE = `The page cursor is more than ${READ_CURSOR_TTL_MS / 60_000} minutes old: ask for the read again`;
+
+/**
+ * A page cursor read back (Spec 2125 section 6): its tag verified under this Tower's key, then its
+ * record parsed, then held to the query: the same read and `workspace` filter, and made at most
+ * {@link READ_CURSOR_TTL_MS} from `now`. Anything else is refused, with a `detail` for the asker;
+ * the query is refused `malformed`.
+ */
+export function openCursor(text: string, query: { read: PeerReadName; workspace: string | null; key: Buffer; now: number }): CursorCheck {
+  const bytes = Buffer.from(text, 'base64url');
+  if (bytes.toString('base64url') !== text || bytes.length <= CURSOR_TAG_BYTES) return { ok: false, detail: CURSOR_NOT_MADE_HERE };
+  const record = bytes.subarray(0, bytes.length - CURSOR_TAG_BYTES);
+  if (!timingSafeEqual(cursorTag(record, query.key), bytes.subarray(bytes.length - CURSOR_TAG_BYTES))) {
+    return { ok: false, detail: CURSOR_NOT_MADE_HERE };
+  }
+  let parsed: { read: number; filter: Buffer; issued: number; position: CursorPosition };
+  try {
+    parsed = parseCursorRecord(record);
+  } catch {
+    return { ok: false, detail: CURSOR_NOT_MADE_HERE };
+  }
+  if (parsed.read !== CURSOR_READ_CODES[query.read] || !parsed.filter.equals(filterHash(query.workspace))) return { ok: false, detail: CURSOR_OTHER_READ };
+  const inner = parsed.position.inner;
+  if (inner !== null && (inner.kind === 'item') !== (query.read === 'decisions')) return { ok: false, detail: CURSOR_NOT_MADE_HERE };
+  if (Math.abs(query.now - parsed.issued * 1000) > READ_CURSOR_TTL_MS) return { ok: false, detail: CURSOR_STALE };
+  return { ok: true, position: parsed.position };
+}
+
+function parseCursorRecord(record: Buffer): { read: number; filter: Buffer; issued: number; position: CursorPosition } {
+  const reader = new CursorReader(record);
+  if (reader.byte() !== CURSOR_FORMAT) throw new RangeError('cursor format');
+  const read = reader.byte();
+  const filter = reader.take(CURSOR_FILTER_HASH_BYTES);
+  const issued = reader.take(4).readUInt32BE();
+  const workspace = { hash: reader.take(CURSOR_HASH_BYTES), prefix: reader.prefix(CURSOR_PATH_PREFIX_BYTES) };
+  const code = reader.byte();
+  let inner: CursorPosition['inner'];
+  switch (code) {
+    case CURSOR_INNER_CODES.none:
+      inner = null;
+      break;
+    case CURSOR_INNER_CODES.item:
+      inner = { kind: 'item', position: reader.take(4).readUInt32BE(), version: reader.take(CURSOR_HASH_BYTES) };
+      break;
+    case CURSOR_INNER_CODES.architect:
+    case CURSOR_INNER_CODES.builder:
+      inner = {
+        kind: code === CURSOR_INNER_CODES.architect ? 'architect' : 'builder',
+        hash: reader.take(CURSOR_HASH_BYTES),
+        prefix: reader.prefix(CURSOR_NAME_PREFIX_BYTES),
+      };
+      break;
+    default:
+      throw new RangeError('cursor inner kind');
+  }
+  if (!reader.done) throw new RangeError('cursor record too long');
+  return { read, filter, issued, position: { workspace, inner } };
+}
+
+/** Each read's lists inside a workspace, in the order its entries come. */
+const INNER_LISTS: Readonly<Record<PeerReadName, ReadonlyArray<InnerEntry['list']>>> = {
+  machine: ['agents'],
+  agents: ['architects', 'builders'],
+  decisions: ['items'],
+};
+
+/** The entries inside one workspace of a read, in order. */
+function innerEntries(read: PeerReadName, workspace: WorkspaceJson): InnerEntry[] {
+  switch (read) {
+    case 'machine':
+      return (workspace.agents as PeerMachineAgent[]).map((agent) => ({ list: 'agents', key: { kind: agent.kind, name: machineAgentKey(agent) }, value: agent }));
+    case 'agents':
+      return [
+        ...(workspace.architects as Array<{ name: string }>).map((a): InnerEntry => ({ list: 'architects', key: { kind: 'architect', name: a.name }, value: a })),
+        ...(workspace.builders as Array<{ id: string }>).map((b): InnerEntry => ({ list: 'builders', key: { kind: 'builder', name: b.id }, value: b })),
+      ];
+    case 'decisions': {
+      const items = workspace.items as unknown[] | null;
+      return items === null ? [] : items.map((item, position) => ({ list: 'items', key: { kind: 'item', position }, value: item }));
+    }
+  }
+}
+
+/** A workspace with its inner lists emptied (a list that is null stays null), to fill with some of its entries. */
+function emptied(read: PeerReadName, workspace: WorkspaceJson): WorkspaceJson {
+  const out: WorkspaceJson = { ...workspace };
+  for (const list of INNER_LISTS[read]) out[list] = out[list] === null ? null : [];
+  return out;
+}
+
+const INNER_KIND_RANK = { architect: 0, builder: 1, item: 2 } as const;
+const MAIN = utf8Bytes('main');
+
+/**
+ * Does `entry` come at or after the gone entry a cursor names by its kind and prefix? In the order
+ * of the workspace's entries: architects (`main` first, then by name), then builders by id.
+ */
+function atOrAfter(entry: InnerKey, gone: { kind: 'architect' | 'builder'; prefix: Buffer }): boolean {
+  if (entry.kind === 'item') return false;
+  if (entry.kind !== gone.kind) return INNER_KIND_RANK[entry.kind] > INNER_KIND_RANK[gone.kind];
+  const name = utf8Bytes(entry.name);
+  if (entry.kind === 'architect') {
+    if (gone.prefix.equals(MAIN)) return true;
+    if (name.equals(MAIN)) return false;
+  }
+  return Buffer.compare(name, gone.prefix) >= 0;
+}
+
+/** Where a page starts: a workspace's index, and when it continues or restarts that workspace, its entries to send. */
+interface PageStart {
+  index: number;
+  partial: { entries: InnerEntry[]; mark: 'continued' | 'restarted' } | null;
+}
+
+/**
+ * Where the page after `position` starts, in the order of this moment. The entries are found by
+ * their hash. A workspace that is gone resumes at the first whose path is not less than the stored
+ * prefix, in byte order: none still here is skipped, and one sharing the prefix may be sent again.
+ * An entry inside a workspace resumes the same way, by its order key. A decisions file whose version
+ * differs from the cursor's restarts that workspace's items from the first.
+ */
+function pageStart(projection: ReadProjection, workspaces: readonly WorkspaceJson[], position: CursorPosition | null): PageStart {
+  if (position === null) return { index: 0, partial: null };
+  const read = projection.result.read;
+  const found = workspaces.findIndex((w) => hashOf(w.path).equals(position.workspace.hash));
+  if (found === -1) {
+    const index = workspaces.findIndex((w) => Buffer.compare(utf8Bytes(w.path), position.workspace.prefix) >= 0);
+    return { index: index === -1 ? workspaces.length : index, partial: null };
+  }
+  const inner = position.inner;
+  if (inner === null) return { index: found + 1, partial: null };
+  const workspace = workspaces[found];
+  const entries = innerEntries(read, workspace);
+  if (inner.kind === 'item') {
+    const version = projection.fileVersions.get(workspace.path) ?? null;
+    if (version === null || !hashOf(version).equals(inner.version)) return { index: found, partial: { entries, mark: 'restarted' } };
+    return { index: found, partial: { entries: entries.slice(inner.position + 1), mark: 'continued' } };
+  }
+  const at = entries.findIndex((e) => e.key.kind === inner.kind && hashOf(e.key.name).equals(inner.hash));
+  const from = at !== -1 ? at + 1 : entries.findIndex((e) => atOrAfter(e.key, inner));
+  return { index: found, partial: { entries: from === -1 ? [] : entries.slice(from), mark: 'continued' } };
+}
+
+/**
+ * The `machine` read's per-workspace entries outside `workspaces`: its memory by workspace and each
+ * volume's workspace paths. Each goes on the page of the workspace whose range of paths holds it:
+ * (the path before it, its own path], the last workspace's reaching to the end. So one whose
+ * workspace is not listed is still sent, and on exactly one page unless a page resends it.
+ */
+interface MachineExtras {
+  memory: Array<{ workspace: string }>;
+  volumes: string[][];
+}
+
+function machineExtrasIn(object: Json, low: string | null, high: string | null): MachineExtras {
+  const inRange = (path: string) => (low === null || byteOrder(path, low) > 0) && (high === null || byteOrder(path, high) <= 0);
+  const memory = (object.memory as { byWorkspace: Array<{ workspace: string }> | null }).byWorkspace;
+  return {
+    memory: memory === null ? [] : memory.filter((m) => inRange(m.workspace)),
+    volumes: (object.volumes as Array<{ workspaces: string[] }>).map((v) => v.workspaces.filter(inRange)),
+  };
+}
+
+/** A read this Tower cannot cut into pages: an entry and the machine-wide fields together outgrow one answer. Its message quotes no value. */
+export class ReadUnpageable extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ReadUnpageable';
+  }
+}
+
+/** One page of a read, as the receiving Tower answers it, and its JSON as measured against the cap. */
+export interface ReadPageAnswer {
+  page: PeerReadPage;
+  json: string;
+}
+
+/**
+ * The page of `projection` that starts after `position` (the first page when null): as many whole
+ * entries as fit under 65 536 bytes, in order (Spec 2125 section 6). The workspaces are the entries;
+ * inside a workspace, its agents (`machine`), its architects then builders (`agents`), or its items
+ * (`decisions`). A workspace whose entries do not all fit is split, the page ending inside it, and
+ * the next page continues it marked `continued: true`. The `machine` read's machine-wide fields are
+ * on every page, its per-workspace lists hold only that page's workspaces. A page that is not the
+ * last carries `next`, a cursor naming its last entry, signed with `key` and made `now`.
+ *
+ * Throws when a single entry and the machine-wide fields do not fit one answer, which section 6's
+ * bounds do not allow: a page must make progress.
+ */
+export function pageRead(
+  projection: ReadProjection,
+  options: { workspace: string | null; position: CursorPosition | null; key: Buffer; now: number },
+): ReadPageAnswer {
+  const { result } = projection;
+  const read = result.read;
+  const object = (result as unknown as Record<PeerReadName, Json>)[read];
+  const workspaces = object.workspaces as WorkspaceJson[];
+  const start = pageStart(projection, workspaces, options.position);
+  const isMachine = read === 'machine';
+  const memoryKnown = isMachine && (object.memory as { byWorkspace: unknown }).byWorkspace !== null;
+
+  // The page as it fills: its workspaces and, for `machine`, its per-workspace entries elsewhere.
+  const placed: WorkspaceJson[] = [];
+  const memory: unknown[] = [];
+  const volumes: string[][] = isMachine ? (object.volumes as unknown[]).map(() => []) : [];
+  const pageObject = (): Json => {
+    const out: Json = { ...object, workspaces: placed };
+    if (isMachine) {
+      out.memory = { ...(object.memory as Json), byWorkspace: memoryKnown ? memory : null };
+      out.volumes = (object.volumes as Json[]).map((v, k) => ({ ...v, workspaces: volumes[k] }));
+    }
+    return out;
+  };
+  const envelope = (next: string | null): PeerReadPage =>
+    ({ v: PEER_PROTOCOL_VERSION, outcome: 'answered', next, read, unlisted: result.unlisted, [read]: pageObject() }) as unknown as PeerReadPage;
+
+  // The room left once the envelope, the machine-wide fields and the longest cursor are in.
+  let room = PEER_MAX_ANSWER_BYTES - utf8Bytes(readPageJson(envelope('A'.repeat(PEER_READ_MAX_CURSOR_CHARS)))).length;
+  const commaIf = (count: number) => (count > 0 ? 1 : 0);
+  const extrasCost = (extras: MachineExtras): number =>
+    extras.memory.reduce((sum, m, i) => sum + jsonBytes(m) + commaIf(memory.length + i), 0) +
+    extras.volumes.reduce((sum, paths, k) => sum + paths.reduce((inner, p, i) => inner + jsonBytes(p) + commaIf(volumes[k].length + i), 0), 0);
+  const addExtras = (extras: MachineExtras) => {
+    memory.push(...extras.memory);
+    extras.volumes.forEach((paths, k) => volumes[k].push(...paths));
+  };
+  const last = workspaces.length - 1;
+  const extrasFor = (index: number): MachineExtras =>
+    machineExtrasIn(object, index === 0 ? null : workspaces[index - 1].path, index === last ? null : workspaces[index].path);
+  /** Past a workspace's own path: nothing, unless it is the last, whose range reaches to the end. */
+  const extrasAfter = (index: number): MachineExtras => machineExtrasIn(object, workspaces[index].path, index === last ? null : workspaces[index].path);
+
+  // A page that starts past every workspace still carries the per-workspace entries after the last.
+  if (isMachine && start.index === workspaces.length) {
+    const tail = machineExtrasIn(object, workspaces.length === 0 ? null : workspaces[last].path, null);
+    room -= extrasCost(tail);
+    if (room < 0) throw new ReadUnpageable(`reads: the ${read} read's machine-wide fields do not fit one answer`);
+    addExtras(tail);
+  }
+
+  let lastWhole: string | null = null;
+  let next: { path: string; inner: InnerKey | null; fileVersion: string | null } | null = null;
+  for (let index = start.index; index < workspaces.length; index++) {
+    const workspace = workspaces[index];
+    const partial = index === start.index ? start.partial : null;
+    const entries = partial?.entries ?? innerEntries(read, workspace);
+    const shell = emptied(read, workspace);
+    if (partial !== null) shell[partial.mark] = true;
+    // A continued workspace's other entries up to its own path went with it on the page before.
+    const extras = !isMachine ? null : partial?.mark === 'continued' ? extrasAfter(index) : extrasFor(index);
+
+    let cost = jsonBytes(shell) + commaIf(placed.length) + (extras === null ? 0 : extrasCost(extras));
+    const counts = new Map<InnerEntry['list'], number>();
+    let fit = 0;
+    for (const entry of entries) {
+      const entryCost = jsonBytes(entry.value) + commaIf(counts.get(entry.list) ?? 0);
+      if (cost + entryCost > room) break;
+      cost += entryCost;
+      counts.set(entry.list, (counts.get(entry.list) ?? 0) + 1);
+      fit++;
+    }
+    const whole = fit === entries.length && cost <= room;
+    if (!whole && fit === 0) {
+      if (placed.length === 0) throw new ReadUnpageable(`reads: one entry of the ${read} read does not fit an answer with the machine-wide fields`);
+      next = { path: lastWhole as string, inner: null, fileVersion: null };
+      break;
+    }
+    for (const entry of entries.slice(0, fit)) (shell[entry.list] as unknown[]).push(entry.value);
+    placed.push(shell);
+    if (extras !== null) addExtras(extras);
+    room -= cost;
+    if (!whole) {
+      next = { path: workspace.path, inner: entries[fit - 1].key, fileVersion: projection.fileVersions.get(workspace.path) ?? null };
+      break;
+    }
+    lastWhole = workspace.path;
+  }
+
+  const page = envelope(next === null ? null : encodeCursor(read, options.workspace, next, options.key, options.now));
+  const json = readPageJson(page);
+  const bytes = utf8Bytes(json).length;
+  if (bytes > PEER_MAX_ANSWER_BYTES) throw new ReadUnpageable(`reads: a page of the ${read} read came to ${bytes} bytes, over the cap`);
+  return { page, json };
 }
 
 // ===========================================================================
@@ -441,4 +887,140 @@ function check(rule: PeerReadRule, value: unknown, at: string): Checked {
 export function validateReadPage<Read extends PeerReadName>(read: Read, object: unknown): ReadPageCheck<Read> {
   const checked = check(PEER_READ_RULES[read], object, read);
   return checked.ok ? { ok: true, object: checked.value as PeerReadObjects[Read] } : checked;
+}
+
+// ===========================================================================
+// Pages: the asking Tower joins them (Spec 2125 section 6, "Pages")
+// ===========================================================================
+
+/** Each inner entry's key for the join: architect name, builder id, a machine read's agent by its kind and order key. */
+function joinKeyOf(list: InnerEntry['list'], entry: unknown): string {
+  switch (list) {
+    case 'agents': {
+      const agent = entry as PeerMachineAgent;
+      return `${agent.kind}\u0000${machineAgentKey(agent)}`;
+    }
+    case 'architects':
+      return (entry as { name: string }).name;
+    case 'builders':
+      return (entry as { id: string }).id;
+    case 'items':
+      throw new Error('reads: decision items join by position, not by key');
+  }
+}
+
+/** `held` with `more` after it, an entry of `more` replacing one of `held` with the same key. */
+function mergeKeyed<T>(held: readonly T[], more: readonly T[], keyOf: (entry: T) => string): T[] {
+  const out = [...held];
+  const at = new Map(out.map((entry, index) => [keyOf(entry), index] as const));
+  for (const entry of more) {
+    const key = keyOf(entry);
+    const index = at.get(key);
+    if (index === undefined) {
+      at.set(key, out.length);
+      out.push(entry);
+    } else {
+      out[index] = entry;
+    }
+  }
+  return out;
+}
+
+/**
+ * A workspace marked `continued`, its entries added to the one held. Architects, builders and a
+ * machine read's agents are keyed, and a repeat replaces the earlier one. Decision items come after
+ * the held ones in position: a continued page holds the items after the last one sent, from one
+ * version of the file (another version restarts the workspace instead).
+ */
+function appendInner(read: PeerReadName, held: WorkspaceJson, more: WorkspaceJson): WorkspaceJson {
+  const out: WorkspaceJson = { ...held };
+  for (const list of INNER_LISTS[read]) {
+    const before = held[list] as unknown[] | null;
+    const after = more[list] as unknown[] | null;
+    if (list === 'items') out[list] = before === null ? after : after === null ? before : [...before, ...after];
+    else out[list] = mergeKeyed(before ?? [], after ?? [], (entry) => joinKeyOf(list, entry));
+  }
+  return out;
+}
+
+/** The lists of a joined read put in section 6's order, which the pages keep when the Tower did not change between them. */
+function orderJoined(read: PeerReadName, object: Json): void {
+  byPath(object.workspaces as WorkspaceJson[]);
+  for (const workspace of object.workspaces as WorkspaceJson[]) {
+    if (read === 'machine') (workspace.agents as PeerMachineAgent[]).sort(machineAgentOrder);
+    if (read === 'agents') {
+      (workspace.architects as Array<{ name: string }>).sort((a, b) => architectOrder(a.name, b.name));
+      (workspace.builders as Array<{ id: string }>).sort((a, b) => byteOrder(a.id, b.id));
+    }
+  }
+  if (read === 'machine') {
+    ((object.memory as Json).byWorkspace as Array<{ workspace: string }> | null)?.sort((a, b) => byteOrder(a.workspace, b.workspace));
+    for (const volume of object.volumes as Array<{ workspaces: string[] }>) volume.workspaces.sort(byteOrder);
+  }
+}
+
+/**
+ * The pages of one read, checked, joined into one result (Spec 2125 section 6), by four rules:
+ *
+ * 1. A workspace marked `continued` appends its entries to the one held.
+ * 2. A workspace marked `restarted` replaces the one held.
+ * 3. A workspace that arrives again with neither mark replaces the one held: a page that resumed
+ *    after a workspace that was gone may send again one sharing its path's prefix, never doubled.
+ * 4. Entries inside a workspace are keyed (architect name, builder id, a machine read's agent by its
+ *    kind and order key, a decision item by its position), and a repeat replaces the earlier one.
+ *
+ * The machine-wide values (a `machine` read's own fields and its volumes, `generatedAt`, `unlisted`)
+ * are the first page's; the per-workspace lists are joined from every page, keyed by path. The marks
+ * are not kept: joined, the read has the shape of one read whole.
+ */
+export function joinReadPages(read: PeerReadName, pages: readonly PeerReadResult[]): PeerReadResult {
+  if (pages.length === 0) throw new Error('reads: no page to join');
+  const objects = pages.map((page) => {
+    if (page.read !== read) throw new Error(`reads: a page of the ${page.read} read cannot join the ${read} read`);
+    return (page as unknown as Record<PeerReadName, Json>)[read];
+  });
+
+  const held: WorkspaceJson[] = [];
+  const heldAt = new Map<string, number>();
+  for (const object of objects) {
+    for (const workspace of object.workspaces as WorkspaceJson[]) {
+      const { continued, restarted: _restarted, ...bare } = workspace;
+      const index = heldAt.get(bare.path);
+      if (index === undefined) {
+        heldAt.set(bare.path, held.length);
+        held.push(bare as WorkspaceJson);
+      } else {
+        held[index] = continued === true ? appendInner(read, held[index], bare as WorkspaceJson) : (bare as WorkspaceJson);
+      }
+    }
+  }
+
+  const first = objects[0];
+  const joined: Json = { ...first, workspaces: held };
+  if (read === 'machine') {
+    const firstMemory = first.memory as Json & { byWorkspace: Array<{ workspace: string }> | null };
+    joined.memory = {
+      ...firstMemory,
+      byWorkspace:
+        firstMemory.byWorkspace === null
+          ? null
+          : objects.reduce<Array<{ workspace: string }>>(
+              (all, object) => mergeKeyed(all, ((object.memory as Json).byWorkspace as Array<{ workspace: string }> | null) ?? [], (m) => m.workspace),
+              [],
+            ),
+    };
+    type Volume = Json & { path: string; workspaces: string[] };
+    const volumes = objects.reduce<Volume[]>(
+      (all, object) =>
+        mergeKeyed(all, object.volumes as Volume[], (v) => v.path).map((volume) => {
+          const earlier = all.find((v) => v.path === volume.path);
+          // The first page's volume, with every page's workspaces on it.
+          return earlier === undefined ? { ...volume } : { ...earlier, workspaces: [...new Set([...earlier.workspaces, ...volume.workspaces])] };
+        }),
+      [],
+    );
+    joined.volumes = volumes;
+  }
+  orderJoined(read, joined);
+  return { read, unlisted: pages[0].unlisted, [read]: joined } as unknown as PeerReadResult;
 }

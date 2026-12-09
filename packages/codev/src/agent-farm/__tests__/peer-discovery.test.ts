@@ -15,7 +15,8 @@
  * - the limit: the 11th answered query in a minute from one peer is `rate-limited`, with the
  *   seconds left in that minute; the next minute answers again; another peer, and refused
  *   queries, are not counted against it;
- * - an answer over 65 536 bytes is trimmed, in order, and marked `truncated`;
+ * - an answer over 65 536 bytes is trimmed, in order, and marked `truncated`; a read is paged
+ *   instead (Spec 2125), each page under the cap and its cursor checked;
  * - the inbound record of each query, without addresses.
  *
  * At the sending Tower, `Sender.show` with a scripted cloud client and peer list:
@@ -41,11 +42,18 @@ import type { AddressInfo } from 'node:net';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { TowerClient } from '@cluesmith/codev-sdk/tower-client';
-import { PEER_MAX_ANSWER_BYTES, type PeerCloudRelay, type PeerListingTower, type PeerStatement, type PeerWireAddress } from '@cluesmith/codev-types';
+import {
+  PEER_MAX_ANSWER_BYTES,
+  type PeerCloudRelay,
+  type PeerListingTower,
+  type PeerReadResult,
+  type PeerStatement,
+  type PeerWireAddress,
+} from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { classifyRelayAnswer, encodeMessagePayload, encodeQueryPayload, type ClassifiedAnswer, type ReadQuery } from '../peer/contract.js';
 import { QUERIES_PER_PEER_PER_MINUTE, READ_BUILD_MS, READ_BUSY_RETRY_AFTER_SEC, type DiscoveryWorkspace } from '../peer/discovery.js';
-import type { PeerReadSources } from '../peer/reads.js';
+import { joinReadPages, projectAgents, type PeerReadSources } from '../peer/reads.js';
 import type { GrantWorld } from '../peer/grants.js';
 import { Outbox } from '../peer/outbox.js';
 import type { OwnRegistration, PeerNameResolution } from '../peer/peer-list.js';
@@ -628,22 +636,58 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
       expect((await r.ask(r.read({ what: 'machine' }))).answer.reason).toBe('rate-limited');
     });
 
-    it('refuses a page cursor as malformed: every read here is one page', async () => {
-      readGrant('read');
-      const { answer } = await r.ask(r.read({ what: 'agents', page: 'AAAA' }));
-      expect(answer).toMatchObject({ outcome: 'refused', reason: 'malformed' });
-      expect(answer.detail).toMatch(/cursor/);
-    });
+    describe('pages', () => {
+      const largeReport = () => {
+        const report = agentsReport();
+        report.workspaces = Array.from({ length: 400 }, (_, i) => ({ ...report.workspaces[1], path: `/w/${String(i).padStart(4, '0')}-${'x'.repeat(200)}` }));
+        return report;
+      };
+      const asPage = (answer: Answer): PeerReadResult => ({ read: 'agents', unlisted: answer.unlisted, agents: answer.agents }) as unknown as PeerReadResult;
 
-    it('refuses a read too large for one answer as too-large', async () => {
-      readGrant('read');
-      const report = agentsReport();
-      report.workspaces = Array.from({ length: 400 }, (_, i) => ({ ...report.workspaces[1], path: `/w/${String(i).padStart(4, '0')}-${'x'.repeat(200)}` }));
-      r.readSources = { ...r.readSources, agents: async () => report };
-      const { answer, bytes } = await r.ask(r.read({ what: 'agents' }));
-      expect(answer).toMatchObject({ outcome: 'refused', reason: 'too-large' });
-      expect(answer.detail).toContain(String(PEER_MAX_ANSWER_BYTES));
-      expect(r.records().at(-1)).toMatchObject({ reason: 'too-large', queryWhat: 'agents', answerSize: bytes });
+      it('answers a read too large for one answer in pages under the cap, each query following the cursor before it', async () => {
+        readGrant('read');
+        r.readSources = { ...r.readSources, agents: async () => largeReport() };
+        const pages: Answer[] = [];
+        let page: string | undefined;
+        do {
+          const { answer, bytes } = await r.ask(r.read({ what: 'agents', ...(page === undefined ? {} : { page }) }));
+          expect(answer).toMatchObject({ v: 1, outcome: 'answered', read: 'agents', unlisted: 0 });
+          expect(bytes).toBeLessThanOrEqual(PEER_MAX_ANSWER_BYTES);
+          expect(r.records().at(-1)).toMatchObject({ outcome: 'answered', queryWhat: 'agents', answerSize: bytes, admittedBy: 'tower' });
+          pages.push(answer);
+          page = answer.next ?? undefined;
+        } while (page !== undefined && pages.length < QUERIES_PER_PEER_PER_MINUTE);
+        expect(pages.length).toBeGreaterThan(1);
+        expect(pages.at(-1)!.next).toBeNull();
+        expect(joinReadPages('agents', pages.map(asPage))).toEqual(projectAgents(largeReport()));
+        expect(r.stored()).toBe(0);
+      });
+
+      it('refuses a cursor this Tower did not make, or one made over 10 minutes ago, as malformed, counted against the limit', async () => {
+        readGrant('read');
+        r.readSources = { ...r.readSources, agents: async () => largeReport() };
+        const forged = await r.ask(r.read({ what: 'agents', page: 'AAAA' }));
+        expect(forged.answer).toEqual({ v: 1, outcome: 'refused', reason: 'malformed', detail: 'The page cursor is not one this Tower made: ask for the read again' });
+        expect(r.records().at(-1)).toMatchObject({ reason: 'malformed', queryWhat: 'agents', admittedBy: 'tower', answerSize: forged.bytes });
+
+        const next = (await r.ask(r.read({ what: 'agents' }))).answer.next as string;
+        r.clock.now += 10 * MINUTE + SECOND;
+        const stale = await r.ask(r.query({ read: { what: 'agents', page: next }, sentAt: r.clock.now }));
+        expect(stale.answer).toMatchObject({ outcome: 'refused', reason: 'malformed', detail: 'The page cursor is more than 10 minutes old: ask for the read again' });
+        // For another read: the cursor names the read it was made for.
+        r.clock.now -= 10 * MINUTE;
+        expect((await r.ask(r.query({ read: { what: 'machine', page: next }, sentAt: r.clock.now }))).answer.detail).toBe(
+          'The page cursor was made for another read or another workspace: ask for the read again',
+        );
+      });
+
+      it('answers nothing when the kept cursor key is damaged, and says so in the log', async () => {
+        readGrant('read');
+        r.db.prepare('INSERT INTO peer_settings (id, read_cursor_key) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET read_cursor_key = excluded.read_cursor_key').run(Buffer.from([1, 2, 3]));
+        await expect(r.receiver(r.read({ what: 'agents' }))).rejects.toThrow('the read cursor key is not 32 bytes');
+        expect(r.logs).toContainEqual('ERROR Peer: the agents read for mbp has no cursor key (Error)');
+        expect(r.records().at(-1)).toMatchObject({ outcome: 'unavailable', reason: 'no-answer', queryWhat: 'agents' });
+      });
     });
 
     describe('the deadline', () => {
@@ -1132,6 +1176,9 @@ describe('Spec 1967 phase 10: GET /api/peer/show and afx peer show', () => {
         tunnelUp: () => true,
         wakeOutbox: () => {},
         outbox: () => ({ inFlightFor: () => null, pausedBecause: () => null }),
+        read: async () => {
+          throw new Error('no read in this test');
+        },
         show: async (tower) => {
           asked.push(tower);
           return next;

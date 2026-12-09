@@ -95,6 +95,8 @@ export interface PeerMachineWorkspace {
   openDecisions: number | null;
   /** Its architects (`main` first, then by name), then its builders by id. Shells are left out. */
   agents: PeerMachineAgent[];
+  /** Set on a workspace a page continues from the page before (Spec 2125 section 6, "Pages"). */
+  continued?: boolean;
 }
 
 export interface PeerMachineAgent {
@@ -385,6 +387,7 @@ export const PEER_READ_RULES = {
                 fields: { kind: { kind: 'enum', values: PEER_READ_AGENT_KINDS }, id: name, name, spawnedByArchitect: nameOrNull },
               },
             },
+            continued: pagingMark,
           },
         },
       },

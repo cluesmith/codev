@@ -390,3 +390,59 @@
   a read refused with a message-only reason (`dismissed`, `mismatch`, `expired`) fits the contract
   and prints the general "Refused by X: <reason>." words, as discovery does today; `remote.pages`
   is 1 until phase 7 counts pages.
+
+## Phase 7: reads_pages (pages, signed cursors, the asker's join)
+
+- Receiving side (`peer/reads.ts`): `pageRead` fills a page with whole entries by exact JSON byte
+  accounting (each entry stringified once; a list of n entries adds n−1 commas), against the cap
+  less the envelope, the machine-wide fields and room for a 512-character cursor; the final page is
+  measured again and a page over the cap throws (`ReadUnpageable`), as does an entry that cannot
+  fit an empty page. A workspace that does not fit whole is split when its shell and at least one
+  inner entry fit; otherwise the page ends after the last whole workspace.
+- The `machine` read's per-workspace entries outside `workspaces` (memory by workspace, each
+  volume's paths) go on the page of the workspace whose path range holds them: (the path before,
+  its own path], the last one's to the end. So a memory entry for a workspace that is not listed
+  still arrives, once. A continued workspace carries only what lies past its own path.
+- Cursor: version, read, 8-byte filter hash (none and a name kept apart), issue time (uint32 s),
+  16-byte SHA-256 of the last workspace's path + its first 96 bytes, then the last inner entry
+  (architect/builder: 16-byte hash of its order key + first 48 bytes; item: position + 16-byte hash
+  of the file version), HMAC-SHA-256 tag cut to 16 bytes, base64url. The longest (1 024-byte path,
+  256-byte id) is 279 characters. Refused `malformed` with a `detail`: not made here (tag, parse,
+  non-canonical base64url, an inner kind that does not fit the read), another read or filter, or
+  more than 10 minutes from now either way.
+- The key: `readCursorKey` in `store.ts`, read first, else one statement that keeps a key already
+  there (`COALESCE`), then read back; a row it makes leaves the switch off.
+- The file version on the cursor is the SHA-256 of the local read's `version` string (which is
+  itself the file's SHA-256), so the cursor does not depend on its spelling.
+- Asking side: `Sender.read` follows `next` (one `ask` per page, so each is checked and recorded),
+  at most `READ_MAX_PAGES` = 10 (the receiver's per-peer limit, and what the SDK's read timeout
+  allows); joins with `joinReadPages`. After a first page, a refusal returns what arrived with
+  `incomplete {reason, message}`; a receiver's `malformed` there is worded as its refusal of the
+  cursor (with its detail), not "older than reads".
+- `joinReadPages`: machine-wide values, `generatedAt` and `unlisted` from the first page;
+  per-workspace lists joined by path; inner entries keyed (machine agents by kind + order key);
+  decision items appended (a continued page holds the items after the last sent, of one version);
+  marks dropped; the lists put back in section 6's order.
+- Route and CLI: `remote.pages` counts the pages joined, `readAt` is the first page's arrival;
+  `pageTimes` (each page's arrival, ISO) is a top-level field of the route's answer, not in
+  `--json`. `afx machine` adds "(pages at …)" to the line naming the Tower when the pages are more
+  than a minute apart; an incomplete read says "only N page(s) arrived" before why.
+- FOR THE PR BODY (choices the spec leaves open):
+  - each page's time is its arrival at the asker, not the page's `generatedAt` (the `machine`
+    read has none); the joined `generatedAt` is the first page's;
+  - a read stops at 10 pages (`too-many-pages`, incomplete), the receiver's limit per minute;
+  - the cursor's age is checked both ways (a clock moved back over 10 minutes refuses it too).
+- From the phase 6 notes: `continued` added to `PeerMachineWorkspace` and its rule; the
+  `too-large` read wording removed with the receiver's refusal (a read is never refused too-large
+  now); `remote.pages` counts pages; an incomplete read still exits 1.
+- Fixed in place: type errors in phase 6's tests (machine-commands' projections untyped as their
+  read; peer-discovery's route fake without `read`). Tests are not typechecked by the build; the
+  touched test files were checked with a scratch tsconfig.
+- Measurement (e2e, scratch Tower with 401 workspaces on record and a 120-item decisions file;
+  each page from the stand-in's forward to devvm's answer): machine 4 pages (64 780, 65 134,
+  65 134, 13 026 B; 333, 206, 165, 192 ms), agents 2 (65 185, 64 536 B; 42, 7 ms), decisions of one
+  workspace 2 (64 591, 56 450 B; 77, 45 ms). A full page sits within 400 B of the cap; each page
+  rebuilds the whole read, so the machine read's later pages cost what the first does. The
+  `[measure]` lines print only with vitest's `--disableConsoleIntercept`.
+- Not reachable through a real projection, so tested at the unit level only: `pageRead` throwing
+  for an entry that cannot fit (the receiver's catch logs and answers nothing).

@@ -39,29 +39,29 @@
  *    `read-decisions` for `decisions`) among those of check 3; otherwise `no-grant`, with `detail`
  *    naming the capability.
  * 2. The same per-peer limit as discovery, taken before the read is built, so a refusal past
- *    this point (`busy`, `no-such-agent`, `too-large`) counts against it.
- * 3. A `workspace` that no workspace here answers to is `no-such-agent`, said in `detail`.
- * 4. The read is built from this Tower's projection (`reads.ts`) within 4 seconds, or what is left
+ *    this point (`malformed`, `no-such-agent`, `busy`) counts against it: each page is one query.
+ * 3. A `page` cursor this Tower did not make, made for another read or `workspace`, or made more
+ *    than 10 minutes ago, is `malformed`, said in `detail` (`openCursor` in `reads.ts`).
+ * 4. A `workspace` that no workspace here answers to is `no-such-agent`, said in `detail`.
+ * 5. The read is built from this Tower's projection (`reads.ts`) within 4 seconds, or what is left
  *    of the answer deadline if less; past that, `busy` with `retryAfterSec`, and the build runs on.
  *    A read is never held.
- * 5. Every read is one page (`next: null`); one too large for an answer is `too-large`.
+ * 6. The answer is one page of it (`pageRead`): whole entries under the answer cap, and `next`, a
+ *    cursor signed with this Tower's key, unless it is the last.
  */
 
 import type Database from 'better-sqlite3';
 import {
-  PEER_MAX_ANSWER_BYTES,
-  PEER_PROTOCOL_VERSION,
   PEER_READ_CAPABILITY,
   type PeerDiscoveredAddress,
   type PeerQueryPayload,
   type PeerQueryWhat,
   type PeerReadName,
-  type PeerReadPage,
   type PeerStatement,
   type PeerWireAddress,
 } from '@cluesmith/codev-types';
 import { isSameWorkspace } from '../utils/workspace-address.js';
-import { isWireAddress, readPageJson, readQueryPayload, statementRoles, type ReceiverAnswer } from './contract.js';
+import { isWireAddress, readQueryPayload, statementRoles, type ReceiverAnswer } from './contract.js';
 import { notCoordinatorDetail } from './coordinator.js';
 import { settlesWithin } from './deadline.js';
 import {
@@ -75,8 +75,8 @@ import {
   type GrantsConsidered,
   type GrantWorld,
 } from './grants.js';
-import { buildRead, ReadOutOfBound, type PeerReadSources } from './reads.js';
-import { listGrants, type PeerGrant, type PeerGrantSubject } from './store.js';
+import { buildProjection, openCursor, pageRead, ReadOutOfBound, ReadUnpageable, type CursorPosition, type PeerReadSources, type ReadPageAnswer } from './reads.js';
+import { listGrants, readCursorKey, type PeerGrant, type PeerGrantSubject } from './store.js';
 import { isRemoteMessagingOn } from './switch.js';
 import type { RecipientLookup } from './receiver.js';
 
@@ -118,11 +118,7 @@ export interface DiscoveryAnswer {
 }
 
 /** R's answer to a read it answers: one page, and its JSON as measured against the cap. Encoded by `encodeReadAnswer`. */
-export interface ReadAnswer {
-  outcome: 'answered';
-  page: PeerReadPage;
-  json: string;
-}
+export type ReadAnswer = { outcome: 'answered' } & ReadPageAnswer;
 
 /**
  * What a query came to: the answer, or a read that failed to build in time (`failed`, which the
@@ -307,7 +303,7 @@ function discover({ deps, request, registration, considered, grants }: QueryCont
 /** A read's payload: what discovery's is not. */
 type ReadPayload = PeerQueryPayload & { what: PeerReadName };
 
-/** A read (Spec 2125): the capability, the shared limit, the workspace, then the build within its deadline. */
+/** A read (Spec 2125): the capability, the shared limit, the cursor, the workspace, then the build within its deadline, and one page of it. */
 async function answerRead({ deps, request, registration, considered, grants }: QueryContext, payload: ReadPayload, refused: Refuse): Promise<QueryResult> {
   const { statement } = request;
   const capability = PEER_READ_CAPABILITY[payload.what];
@@ -321,9 +317,19 @@ async function answerRead({ deps, request, registration, considered, grants }: Q
   const admittedBy = admittingSubject(admitting);
   const taken = deps.limit.take(statement.fromTowerId, deps.now());
   if (!taken.ok) return refused({ outcome: 'refused', reason: 'rate-limited', retryAfterSec: taken.retryAfterSec }, admittedBy);
-  // Every read here is one page, so this Tower has given no cursor it could read back.
+  // The key signs this page's cursor and reads back the one the query carries; kept in global.db.
+  let key: Buffer;
+  try {
+    key = readCursorKey(deps.db());
+  } catch (err) {
+    deps.log('ERROR', `Peer: the ${payload.what} read for ${statement.fromTowerSlug} has no cursor key (${failureOf(err)})`);
+    return { failed: err, admittedBy };
+  }
+  let position: CursorPosition | null = null;
   if (payload.page !== undefined) {
-    return refused({ outcome: 'refused', reason: 'malformed', detail: 'This Tower cannot read the page cursor: it answers every read in one page' }, admittedBy);
+    const opened = openCursor(payload.page, { read: payload.what, workspace: payload.workspace ?? null, key, now: deps.now() });
+    if (!opened.ok) return refused({ outcome: 'refused', reason: 'malformed', detail: opened.detail }, admittedBy);
+    position = opened.position;
   }
 
   let workspacePath: string | null = null;
@@ -335,7 +341,7 @@ async function answerRead({ deps, request, registration, considered, grants }: Q
   }
 
   // A failure becomes a value, so one that comes after the deadline is logged, not left unhandled.
-  const attempt = buildRead(deps.reads, payload.what, workspacePath).then(
+  const attempt = buildProjection(deps.reads, payload.what, workspacePath).then(
     (result) => ({ ok: true as const, result }),
     (error: unknown) => ({ ok: false as const, error }),
   );
@@ -360,20 +366,14 @@ async function answerRead({ deps, request, registration, considered, grants }: Q
     return { failed: settled.value.error, admittedBy };
   }
 
-  const page: PeerReadPage = { v: PEER_PROTOCOL_VERSION, outcome: 'answered', next: null, ...settled.value.result };
-  const json = readPageJson(page);
-  const bytes = Buffer.byteLength(json, 'utf8');
-  if (bytes > PEER_MAX_ANSWER_BYTES) {
-    return refused(
-      {
-        outcome: 'refused',
-        reason: 'too-large',
-        detail: `This Tower's ${payload.what} read is ${bytes} bytes, more than one answer holds (${PEER_MAX_ANSWER_BYTES})`,
-      },
-      admittedBy,
-    );
+  let answer: ReadPageAnswer;
+  try {
+    answer = pageRead(settled.value.result, { workspace: payload.workspace ?? null, position, key, now: deps.now() });
+  } catch (err) {
+    deps.log('ERROR', `Peer: a page of the ${payload.what} read for ${statement.fromTowerSlug} could not be made (${failureOf(err)})`);
+    return { failed: err, admittedBy };
   }
-  return { answer: { outcome: 'answered', page, json }, admittedBy };
+  return { answer: { outcome: 'answered', ...answer }, admittedBy };
 }
 
 /**
@@ -382,5 +382,6 @@ async function answerRead({ deps, request, registration, considered, grants }: Q
  */
 function failureOf(err: unknown): string {
   if (err instanceof ReadOutOfBound) return `a value outside its bound at ${err.field}`;
+  if (err instanceof ReadUnpageable) return err.message;
   return err instanceof Error ? err.constructor.name : typeof err;
 }

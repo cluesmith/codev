@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { PEER_MAX_BODY_BYTES, type AgentAddress, type PeerCloudRelay, type PeerListingTower, type PeerReadResult, type PeerWireSenderAddress } from '@cluesmith/codev-types';
 import { isRemoteAddress, parseAddress } from '@cluesmith/codev-sdk/address';
@@ -22,11 +22,19 @@ import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { formatRemoteMessage, remoteReplyRoute } from '../utils/message-format.js';
 import { classifyRelayAnswer, readPageJson, SENDER_CHECK_ORDER, type ClassifiedAnswer, type QueryExpectation } from '../peer/contract.js';
 import type { RelayCall, RelayRequest } from '../peer/cloud-client.js';
-import { projectAgents, projectDecisions, projectMachine } from '../peer/reads.js';
-import { agentsReport, decisionsReport, machineStatus as machineStatusFixture, RLO, SENTINEL } from './helpers/peer-read-fixtures.js';
+import { openCursor, pageRead, projectAgents, projectDecisions, projectMachine, type ReadProjection } from '../peer/reads.js';
+import {
+  agentsReport,
+  decisionsReport,
+  largeAgentsReport,
+  largeDecisionsReport,
+  machineStatus as machineStatusFixture,
+  RLO,
+  SENTINEL,
+} from './helpers/peer-read-fixtures.js';
 import type { FirstAnswer } from '../peer/outbox.js';
 import type { OwnRegistration, PeerNameResolution } from '../peer/peer-list.js';
-import { Sender, type PeerReadAskResult, type PeerSendRequest, type PeerSendResult } from '../peer/sender.js';
+import { READ_MAX_PAGES, Sender, type PeerReadAskResult, type PeerSendRequest, type PeerSendResult } from '../peer/sender.js';
 import * as store from '../peer/store.js';
 import { setSwitch } from '../peer/switch.js';
 
@@ -715,6 +723,39 @@ class Reading {
     });
   }
 
+  /**
+   * devvm answers each query with the page its payload's cursor names, made from `projectionAt(the
+   * page's index)` by the receiving Tower's own paging and signed with its key; `refuse`, when it
+   * gives an answer for a page's index, answers that instead. The clock moves `step` ms a page.
+   */
+  servePages(projectionAt: (index: number) => ReadProjection, refuse: (index: number) => ClassifiedAnswer | null = () => null, step = 0): void {
+    const key = randomBytes(32);
+    let index = 0;
+    this.next = () => {
+      const page = index++;
+      this.now += page === 0 ? 0 : step;
+      const refused = refuse(page);
+      if (refused !== null) return { called: true, answer: refused };
+      const projection = projectionAt(page);
+      const read = projection.result.read;
+      const payload = JSON.parse(Buffer.from(this.calls.at(-1)!.payload).toString('utf8')) as { workspace?: string; page?: string };
+      const workspace = payload.workspace ?? null;
+      let position = null;
+      if (payload.page !== undefined) {
+        const opened = openCursor(payload.page, { read, workspace, key, now: this.now });
+        if (!opened.ok) return { called: true, answer: readAnswer(200, { outcome: 'refused', reason: 'malformed', detail: opened.detail }, read) };
+        position = opened.position;
+      }
+      const { json } = pageRead(projection, { workspace, position, key, now: this.now });
+      return { called: true, answer: readAnswer(200, JSON.parse(json) as Record<string, unknown>, read) };
+    };
+  }
+
+  /** The cursor each query carried, in order; null for a first page. */
+  cursors(): Array<string | null> {
+    return this.calls.map((call) => (JSON.parse(Buffer.from(call.payload).toString('utf8')) as { page?: string }).page ?? null);
+  }
+
   /** This Tower's latest listing names it as the account's coordinator. */
   holdCoordinator(): void {
     store.writeListing(this.db, { relay: { protocols: [1] }, limits: LISTING_LIMITS, towers: [devvm], selfRoles: ['coordinator'], fetchedFor: 'https://cloud.example 01JMBP' }, T0);
@@ -736,7 +777,7 @@ describe('Spec 2125: a read of another Tower (Sender.read)', () => {
 
   it("answers with the page's read, checked, the same object the local projection gives, from one query call", async () => {
     const read = await r.sender.read('devvm', 'agents');
-    expect(read).toEqual({ outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, result: projectAgents(agentsReport()), next: null });
+    expect(read).toEqual({ outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, result: projectAgents(agentsReport()), pageTimes: [T0], incomplete: null });
     expect(r.calls).toHaveLength(1);
     const [call] = r.calls;
     expect(call).toMatchObject({ kind: 'query', expect: 'agents', toTowerId: DEVVM });
@@ -767,9 +808,104 @@ describe('Spec 2125: a read of another Tower (Sender.read)', () => {
     expect(r.records().map((row) => row.queryWhat)).toEqual(['decisions', 'machine']);
   });
 
-  it('passes on a next it does not follow yet', async () => {
-    r.next = () => ({ called: true, answer: readAnswer(200, pageOf(projectAgents(agentsReport()), 'cursor-1')) });
-    expect(await r.sender.read('devvm', 'agents')).toMatchObject({ outcome: 'answered', next: 'cursor-1' });
+  describe('pages (Spec 2125 section 6)', () => {
+    const large = (): ReadProjection => ({ result: projectAgents(largeAgentsReport(60, 3, true)), fileVersions: new Map() });
+    const answered = (read: PeerReadAskResult) => read as Extract<PeerReadAskResult, { outcome: 'answered' }>;
+
+    it('follows next, one query a page carrying the cursor before it, each recorded, and joins the pages', async () => {
+      r.servePages(large, () => null, 1_000);
+      const read = answered(await r.sender.read('devvm', 'agents'));
+      expect(read.incomplete).toBeNull();
+      expect(read.result).toEqual(large().result);
+      const pages = r.calls.length;
+      expect(pages).toBeGreaterThan(1);
+      expect(read.pageTimes).toEqual(Array.from({ length: pages }, (_, i) => T0 + i * 1_000));
+      // Each query carries the cursor of the page before it, and every one is recorded.
+      const cursors = r.cursors();
+      expect(cursors[0]).toBeNull();
+      expect(cursors.slice(1).every((cursor) => typeof cursor === 'string' && cursor.length > 0)).toBe(true);
+      expect(new Set(r.calls.map((call) => call.requestId)).size).toBe(pages);
+      expect(r.records().map((row) => [row.outcome, row.queryWhat])).toEqual(Array.from({ length: pages }, () => ['answered', 'agents']));
+    });
+
+    it('carries --workspace on every page, and joins a restarted workspace as the new file', async () => {
+      const decisions = (version: string, items: number): ReadProjection => ({
+        result: projectDecisions(largeDecisionsReport(items, version), '/w/b'),
+        fileVersions: new Map([['/w/b', `sha-${version}`]]),
+      });
+      r.servePages((index) => (index === 0 ? decisions('v1', 120) : decisions('v2', 50)));
+      const read = answered(await r.sender.read('devvm', 'decisions', 'b'));
+      expect(read.result).toEqual(decisions('v2', 50).result);
+      expect(r.calls.map((call) => (JSON.parse(Buffer.from(call.payload).toString('utf8')) as { workspace?: string }).workspace)).toEqual(
+        r.calls.map(() => 'b'),
+      );
+    });
+
+    it('a later page refused (rate limited) returns what arrived, incomplete with the reason', async () => {
+      r.servePages(large, (index) => (index === 1 ? readAnswer(200, { outcome: 'refused', reason: 'rate-limited', retryAfterSec: 40 }) : null));
+      const read = answered(await r.sender.read('devvm', 'agents'));
+      expect(read.pageTimes).toHaveLength(1);
+      expect(read.incomplete).toEqual({ reason: 'rate-limited', message: 'Refused by devvm: mbp has asked it too often this minute; try again in 40 s.' });
+      // What arrived is the first page, joined: its workspaces, whole or as far as they went.
+      const first = (read.result as Extract<PeerReadResult, { read: 'agents' }>).agents.workspaces;
+      expect(first.length).toBeGreaterThan(0);
+      expect(JSON.stringify(read.result)).not.toContain('continued');
+      expect(r.records().map((row) => row.reason)).toEqual([null, 'rate-limited']);
+    });
+
+    it("a later page's cursor refused says so, in the other Tower's own words, not as a Tower older than reads", async () => {
+      r.servePages(large);
+      const forged = r.next;
+      let first = true;
+      r.next = () => {
+        const call = r.calls.at(-1)!;
+        if (!first) {
+          // The cursor is changed in flight: devvm did not make this one.
+          const payload = JSON.parse(Buffer.from(call.payload).toString('utf8')) as { page: string };
+          const bytes = Buffer.from(payload.page, 'base64url');
+          bytes[3] ^= 1;
+          call.payload = utf8(JSON.stringify({ ...payload, page: bytes.toString('base64url') }));
+        }
+        first = false;
+        return forged();
+      };
+      const read = answered(await r.sender.read('devvm', 'agents'));
+      expect(read.incomplete).toEqual({
+        reason: 'malformed',
+        message: 'devvm did not take the cursor of page 2 (The page cursor is not one this Tower made: ask for the read again). Ask for the read again.',
+      });
+    });
+
+    it('a later page that does not fit its rules stops the read as incomplete, keeping the pages before it', async () => {
+      r.servePages(large);
+      const real = r.next;
+      let page = 0;
+      r.next = () => {
+        const call = real();
+        if (page++ === 0 || !call.called || call.answer.page === undefined) return call;
+        const object = call.answer.page.object as { workspaces: Array<{ running: unknown }> };
+        object.workspaces[0].running = 'yes';
+        return call;
+      };
+      const read = answered(await r.sender.read('devvm', 'agents'));
+      expect(read.pageTimes).toHaveLength(1);
+      expect(read.incomplete).toMatchObject({ reason: 'invalid-answer' });
+      expect(read.incomplete?.message).toContain('did not fit its rules at agents.workspaces[0].running');
+    });
+
+    it(`stops after ${READ_MAX_PAGES} pages, the most one read follows, incomplete`, async () => {
+      let index = 0;
+      r.next = () => ({ called: true, answer: readAnswer(200, pageOf(projectAgents(agentsReport()), `cursor-${index++}`)) });
+      const read = answered(await r.sender.read('devvm', 'agents'));
+      expect(r.calls).toHaveLength(READ_MAX_PAGES);
+      expect(read.pageTimes).toHaveLength(READ_MAX_PAGES);
+      expect(read.incomplete).toEqual({
+        reason: 'too-many-pages',
+        message: `devvm's agents read is longer than ${READ_MAX_PAGES} pages, the most one read follows. Ask for one workspace: afx machine agents --tower devvm --workspace <name>`,
+      });
+      // The same page each time: joined, each workspace once.
+      expect(read.result).toEqual(projectAgents(agentsReport()));
+    });
   });
 
   describe('a page that does not fit is refused whole, naming the field and never its value', () => {
@@ -837,12 +973,6 @@ describe('Spec 2125: a read of another Tower (Sender.read)', () => {
         () => readAnswer(200, { outcome: 'refused', reason: 'busy', retryAfterSec: 10 }),
         { by: 'peer', reason: 'busy', retryAfterSec: 10 },
         'devvm is too busy to answer this read now (busy); ask again in 10 seconds.',
-      ],
-      [
-        'too large for one answer',
-        () => readAnswer(200, { outcome: 'refused', reason: 'too-large' }),
-        { by: 'peer', reason: 'too-large' },
-        'Refused by devvm: its agents read is larger than one answer holds. Ask for one workspace: afx machine agents --tower devvm --workspace <name>',
       ],
       [
         "the peer's limit",

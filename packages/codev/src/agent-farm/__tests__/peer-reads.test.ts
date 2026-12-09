@@ -8,21 +8,49 @@
  * - strings are cleaned and cut, values outside their bound are dropped, long paths are counted in
  *   `unlisted`, and the entries come in section 6's order;
  * - what the projection writes, the asker's check takes, and the check names the first misfit by
- *   its path, never its value.
+ *   its path, never its value;
+ * - pages: every page of a read past one answer is under the cap and the pages join to the read
+ *   whole; a cursor that is forged, stale, or for another read or filter is refused, and one made
+ *   before a restart still opens; a page resumes after what changed without skipping, and a
+ *   decisions file edited between pages restarts its workspace; the asker's join rules.
  */
 
-import { describe, expect, it } from 'vitest';
-import { PEER_READ_RULES, type PeerReadName, type PeerReadRule } from '@cluesmith/codev-types';
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import Database from 'better-sqlite3';
 import {
+  PEER_MAX_ANSWER_BYTES,
+  PEER_READ_MAX_CURSOR_CHARS,
+  PEER_READ_RULES,
+  type MachineAgentsReport,
+  type MachineDecisionsReport,
+  type PeerReadName,
+  type PeerReadPage,
+  type PeerReadResult,
+  type PeerReadRule,
+} from '@cluesmith/codev-types';
+import { GLOBAL_SCHEMA } from '../db/schema.js';
+import {
+  READ_CURSOR_TTL_MS,
   ReadOutOfBound,
+  ReadUnpageable,
+  buildProjection,
   buildRead,
   fitsReadString,
+  joinReadPages,
+  openCursor,
+  pageRead,
   projectAgents,
   projectDecisions,
   projectMachine,
   validateReadPage,
+  type ReadProjection,
   type PeerReadSources,
 } from '../peer/reads.js';
+import { readCursorKey } from '../peer/store.js';
 
 import {
   RLO,
@@ -36,6 +64,10 @@ import {
   cp,
   decisionsReport,
   expectKeys,
+  largeAgentsReport,
+  largeDecisionsReport,
+  largeMachineStatus,
+  longDecisionItem,
   machineStatus,
   servedState,
   type Keys,
@@ -366,5 +398,371 @@ describe("the asker's check of a page", () => {
     machine.volumes = Array.from({ length: 17 }, () => machine.volumes[0]);
     expect(validateReadPage('machine', machine)).toEqual({ ok: false, field: 'machine.volumes' });
     expect(validateReadPage('machine', [])).toEqual({ ok: false, field: 'machine' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Pages (section 6, "Pages")
+// ---------------------------------------------------------------------------
+
+describe('pages', () => {
+  const KEY = randomBytes(32);
+  const NOW = Date.UTC(2026, 11, 9, 12, 0, 0);
+
+  const sourcesOf = (reports: { machine?: () => ReturnType<typeof machineStatus>; agents?: () => MachineAgentsReport; decisions?: () => MachineDecisionsReport }): PeerReadSources => ({
+    machine: async () => (reports.machine ?? machineStatus)(),
+    agents: async () => (reports.agents ?? agentsReport)(),
+    decisions: async () => (reports.decisions ?? decisionsReport)(),
+    workspaceNamed: (name) => (name === 'b' ? '/w/b' : null),
+  });
+
+  const objectOf = (result: PeerReadResult | PeerReadPage): Record<string, unknown> & { workspaces: Array<Record<string, unknown> & { path: string }> } =>
+    (result as unknown as Record<string, never>)[result.read];
+
+  /**
+   * Every page of a read, as the receiving Tower answers one query after another: each page made from
+   * `projectionAt(its index)`, each cursor opened as the next query's would be.
+   */
+  function pagesOf(projectionAt: (index: number) => ReadProjection, workspace: string | null = null): Array<{ page: PeerReadPage; bytes: number }> {
+    const pages: Array<{ page: PeerReadPage; bytes: number }> = [];
+    let cursor: string | null = null;
+    for (let index = 0; index < 60; index++) {
+      const projection = projectionAt(index);
+      let position = null;
+      if (cursor !== null) {
+        const opened = openCursor(cursor, { read: projection.result.read, workspace, key: KEY, now: NOW });
+        if (!opened.ok) throw new Error(opened.detail);
+        position = opened.position;
+      }
+      const { page, json } = pageRead(projection, { workspace, position, key: KEY, now: NOW });
+      expect(JSON.parse(json)).toEqual(JSON.parse(JSON.stringify(page)));
+      pages.push({ page, bytes: Buffer.byteLength(json, 'utf8') });
+      cursor = page.next;
+      if (cursor === null) return pages;
+    }
+    throw new Error('more than 60 pages');
+  }
+
+  /** The pages as the asking Tower takes them: each object checked by the read's rules, then joined. */
+  function joined(read: PeerReadName, pages: Array<{ page: PeerReadPage }>): PeerReadResult {
+    return joinReadPages(
+      read,
+      pages.map(({ page }) => {
+        const checked = validateReadPage(read, JSON.parse(JSON.stringify(objectOf(page))));
+        if (!checked.ok) throw new Error(`a page does not fit at ${checked.field}`);
+        return { read, unlisted: page.unlisted, [read]: checked.object } as unknown as PeerReadResult;
+      }),
+    );
+  }
+
+  const LARGE = sourcesOf({ machine: () => largeMachineStatus(150), agents: () => largeAgentsReport(100, 3, true), decisions: () => largeDecisionsReport(120) });
+
+  for (const read of ['machine', 'agents', 'decisions'] as const) {
+    it(`the ${read} read past one answer arrives in pages under the cap, which join to the read whole`, async () => {
+      const projection = await buildProjection(LARGE, read, null);
+      const pages = pagesOf(() => projection);
+      expect(pages.length).toBeGreaterThan(1);
+      for (const [index, { page, bytes }] of pages.entries()) {
+        expect(bytes, `page ${index}`).toBeLessThanOrEqual(PEER_MAX_ANSWER_BYTES);
+        if (index < pages.length - 1) {
+          // Full: the next entry did not fit.
+          expect(bytes, `page ${index}`).toBeGreaterThan(PEER_MAX_ANSWER_BYTES - 4096);
+          expect(page.next).toMatch(new RegExp(`^[A-Za-z0-9_-]{1,${PEER_READ_MAX_CURSOR_CHARS}}$`));
+        } else {
+          expect(page.next).toBeNull();
+        }
+      }
+      expect(joined(read, pages)).toEqual(projection.result);
+      // A workspace split across pages is marked continued on the page that goes on with it.
+      const marked = pages.flatMap(({ page }) => objectOf(page).workspaces.filter((w) => w.continued === true));
+      expect(marked.length).toBeGreaterThan(0);
+    });
+  }
+
+  it("the machine read's machine-wide fields are on every page, its per-workspace lists only that page's", async () => {
+    const projection = await buildProjection(LARGE, 'machine', null);
+    const whole = objectOf(projection.result) as ReturnType<typeof objectOf> & { memory: { byWorkspace: Array<{ workspace: string }> }; volumes: Array<{ workspaces: string[] }> };
+    const pages = pagesOf(() => projection);
+    const memory: string[] = [];
+    const onVolumes: string[] = [];
+    for (const { page } of pages) {
+      const object = objectOf(page) as typeof whole;
+      for (const field of ['codevVersion', 'load', 'cpus', 'harnesses', 'machineManager'] as const) expect(object[field]).toEqual(whole[field]);
+      expect({ ...object.memory, byWorkspace: null }).toEqual({ ...whole.memory, byWorkspace: null });
+      expect(object.volumes.map((v) => ({ ...v, workspaces: [] }))).toEqual(whole.volumes.map((v) => ({ ...v, workspaces: [] })));
+      // Every path on a volume of this page is one of this page's workspaces.
+      const here = new Set(object.workspaces.map((w) => w.path));
+      for (const volume of object.volumes) for (const path of volume.workspaces) expect(here.has(path), path).toBe(true);
+      memory.push(...object.memory.byWorkspace.map((m) => m.workspace));
+      onVolumes.push(...object.volumes.flatMap((v) => v.workspaces));
+    }
+    // Each per-workspace entry is sent once, the memory of a workspace that is not listed included.
+    expect(new Set(memory).size).toBe(memory.length);
+    expect(memory.sort()).toEqual(whole.memory.byWorkspace.map((m) => m.workspace).sort());
+    expect(memory).toContain('/w/0003-unlisted');
+    expect(onVolumes.sort()).toEqual(whole.volumes.flatMap((v) => v.workspaces).sort());
+  });
+
+  it('one workspace whose decisions alone pass the cap arrives in consecutive pages of whole items, marked continued', async () => {
+    const projection = await buildProjection(LARGE, 'decisions', '/w/b');
+    const pages = pagesOf(() => projection, 'b');
+    expect(pages.length).toBeGreaterThan(2);
+    const items: string[] = [];
+    for (const [index, { page, bytes }] of pages.entries()) {
+      expect(bytes).toBeLessThanOrEqual(PEER_MAX_ANSWER_BYTES);
+      const [workspace] = objectOf(page).workspaces as Array<{ path: string; items: Array<{ id: string }>; continued?: boolean }>;
+      expect(workspace.path).toBe('/w/b');
+      expect(workspace.continued).toBe(index === 0 ? undefined : true);
+      items.push(...workspace.items.map((item) => item.id));
+    }
+    expect(items).toEqual(Array.from({ length: 120 }, (_, i) => longDecisionItem(i).id));
+    expect(joined('decisions', pages)).toEqual(projection.result);
+  });
+
+  it("a decisions file edited between pages restarts that workspace, marked restarted, and the join is the new file's", async () => {
+    const before = await buildProjection(LARGE, 'decisions', '/w/b');
+    const after = await buildProjection(sourcesOf({ decisions: () => largeDecisionsReport(40, 'v2') }), 'decisions', '/w/b');
+    const pages = pagesOf((index) => (index === 0 ? before : after), 'b');
+    const [restarted] = objectOf(pages[1].page).workspaces as unknown as Array<{ items: Array<{ question: string }>; restarted?: boolean; continued?: boolean }>;
+    expect(restarted.restarted).toBe(true);
+    expect(restarted.continued).toBeUndefined();
+    expect(restarted.items[0].question).toMatch(/^v2 question 0 /);
+    expect(joined('decisions', pages)).toEqual(after.result);
+  });
+
+  describe('the cursor', () => {
+    const firstCursor = async (read: PeerReadName = 'agents', workspace: string | null = null): Promise<string> => {
+      const projection = await buildProjection(LARGE, read, workspace === null ? null : '/w/b');
+      const { page } = pageRead(projection, { workspace, position: null, key: KEY, now: NOW });
+      expect(page.next).not.toBeNull();
+      return page.next as string;
+    };
+    const open = (cursor: string, query: Partial<Parameters<typeof openCursor>[1]> = {}) =>
+      openCursor(cursor, { read: 'agents', workspace: null, key: KEY, now: NOW, ...query });
+
+    it('opens the cursor it made, for the same read and filter, within 10 minutes', async () => {
+      const cursor = await firstCursor();
+      expect(open(cursor)).toMatchObject({ ok: true });
+      expect(open(cursor, { now: NOW + READ_CURSOR_TTL_MS })).toMatchObject({ ok: true });
+    });
+
+    it('refuses a forged cursor: a changed byte, a tag under another key, text that is not a cursor', async () => {
+      const cursor = await firstCursor();
+      const bytes = Buffer.from(cursor, 'base64url');
+      const notMadeHere = { ok: false, detail: 'The page cursor is not one this Tower made: ask for the read again' };
+      for (const at of [0, 10, bytes.length - 1]) {
+        const changed = Buffer.from(bytes);
+        changed[at] ^= 0x01;
+        expect(open(changed.toString('base64url')), `byte ${at}`).toEqual(notMadeHere);
+      }
+      expect(open(cursor, { key: randomBytes(32) })).toEqual(notMadeHere);
+      for (const text of ['AAAA', bytes.subarray(0, 10).toString('base64url'), `${cursor}A`]) expect(open(text), text).toEqual(notMadeHere);
+    });
+
+    it('refuses a stale cursor, made more than 10 minutes before by the clock', async () => {
+      const cursor = await firstCursor();
+      const stale = { ok: false, detail: 'The page cursor is more than 10 minutes old: ask for the read again' };
+      expect(open(cursor, { now: NOW + READ_CURSOR_TTL_MS + 1000 })).toEqual(stale);
+      expect(open(cursor, { now: NOW - READ_CURSOR_TTL_MS - 1000 })).toEqual(stale);
+    });
+
+    it('refuses a cursor made for another read or another workspace filter', async () => {
+      const other = { ok: false, detail: 'The page cursor was made for another read or another workspace: ask for the read again' };
+      const cursor = await firstCursor();
+      expect(open(cursor, { read: 'machine' })).toEqual(other);
+      expect(open(cursor, { workspace: 'b' })).toEqual(other);
+      const narrowed = await firstCursor('decisions', 'b');
+      expect(open(narrowed, { read: 'decisions', workspace: 'b' })).toMatchObject({ ok: true });
+      expect(open(narrowed, { read: 'decisions', workspace: null })).toEqual(other);
+      expect(open(narrowed, { read: 'decisions', workspace: 'c' })).toEqual(other);
+    });
+
+    it('the longest cursor encodes within 512 base64url characters', () => {
+      const path = `/${'x'.repeat(1023)}`;
+      const id = (k: number) => `b${String(k).padStart(4, '0')}${'y'.repeat(251)}`;
+      const report = largeAgentsReport(0);
+      report.workspaces = [{ path, name: 'w', running: true, lastUsed: null, error: null, architects: [], builders: Array.from({ length: 300 }, (_, k) => builderRow(id(k))) }];
+      const agents = projectAgents(report);
+      expect(objectOf(agents).workspaces[0].path).toBe(path);
+      const { page } = pageRead({ result: agents, fileVersions: new Map() }, { workspace: 'a'.repeat(256), position: null, key: KEY, now: NOW });
+      const cursor = page.next as string;
+      console.log(`longest cursor: ${cursor.length} characters`);
+      expect(cursor.length).toBeLessThanOrEqual(PEER_READ_MAX_CURSOR_CHARS);
+      expect(open(cursor, { workspace: 'a'.repeat(256) })).toMatchObject({ ok: true, position: { inner: { kind: 'builder' } } });
+
+      const decisions = largeDecisionsReport(120);
+      decisions.workspaces[0].path = path;
+      const projection = { result: projectDecisions(decisions), fileVersions: new Map([[path, 'sha-v1']]) };
+      const item = pageRead(projection, { workspace: null, position: null, key: KEY, now: NOW }).page.next as string;
+      expect(item.length).toBeLessThanOrEqual(PEER_READ_MAX_CURSOR_CHARS);
+      expect(open(item, { read: 'decisions' })).toMatchObject({ ok: true, position: { inner: { kind: 'item' } } });
+    });
+
+    describe('the key, kept in global.db', () => {
+      let dir: string | null = null;
+      afterEach(() => {
+        if (dir !== null) rmSync(dir, { recursive: true, force: true });
+        dir = null;
+      });
+
+      it('opens a cursor made before a restart; two first uses agree; the switch stays off', async () => {
+        dir = mkdtempSync(join(tmpdir(), 'peer-read-key-'));
+        const file = join(dir, 'global.db');
+        const first = new Database(file);
+        first.exec(GLOBAL_SCHEMA);
+        const second = new Database(file);
+        const key = readCursorKey(first);
+        expect(key).toHaveLength(32);
+        expect(readCursorKey(second)).toEqual(key);
+        expect(first.prepare('SELECT remote_messaging FROM peer_settings').get()).toEqual({ remote_messaging: 0 });
+        const projection = await buildProjection(LARGE, 'agents', null);
+        const cursor = pageRead(projection, { workspace: null, position: null, key, now: NOW }).page.next as string;
+        first.close();
+        second.close();
+
+        const reopened = new Database(file);
+        expect(open(cursor, { key: readCursorKey(reopened) })).toMatchObject({ ok: true });
+        reopened.close();
+      });
+
+      it('refuses loudly a kept key of another length', () => {
+        const db = new Database(':memory:');
+        db.exec(GLOBAL_SCHEMA);
+        db.prepare('INSERT INTO peer_settings (id, read_cursor_key) VALUES (1, ?)').run(Buffer.from([1, 2, 3]));
+        expect(() => readCursorKey(db)).toThrow('peer store: the read cursor key is not 32 bytes');
+        db.close();
+      });
+    });
+  });
+
+  describe('resuming after the Tower changed', () => {
+    /** An agents read of workspaces with no agents, so every page ends after a whole workspace. */
+    function emptyWorkspaces(paths: string[]): ReadProjection {
+      const report = largeAgentsReport(0);
+      report.workspaces = paths.map((path, i) => ({ path, name: `w${i}`, running: true, lastUsed: null, error: null, architects: [], builders: [] }));
+      return { result: projectAgents(report), fileVersions: new Map() };
+    }
+    const pathsOf = (result: PeerReadResult | PeerReadPage) => objectOf(result).workspaces.map((w) => w.path);
+
+    it('a workspace removed between pages: the next page starts after it, and none is skipped or doubled', () => {
+      const paths = Array.from({ length: 1000 }, (_, i) => `/w/${String(i).padStart(4, '0')}-${'p'.repeat(40)}`);
+      const before = emptyWorkspaces(paths);
+      const firstPage = pagesOf(() => before)[0].page;
+      const named = pathsOf(firstPage).at(-1) as string;
+      const after = emptyWorkspaces(paths.filter((p) => p !== named));
+      const pages = pagesOf((index) => (index === 0 ? before : after));
+      expect(pathsOf(pages[1].page)[0]).toBe(paths[paths.indexOf(named) + 1]);
+      const all = pathsOf(joined('agents', pages));
+      expect(new Set(all).size).toBe(all.length);
+      expect(all).toEqual(paths);
+    });
+
+    it('a long path removed between pages resumes at its prefix: those sharing it are sent again, joined once', () => {
+      const paths = Array.from({ length: 1000 }, (_, i) => `/w/${'x'.repeat(100)}-${String(i).padStart(4, '0')}`);
+      const before = emptyWorkspaces(paths);
+      const firstPage = pagesOf(() => before)[0].page;
+      const named = pathsOf(firstPage).at(-1) as string;
+      const after = emptyWorkspaces(paths.filter((p) => p !== named));
+      const pages = pagesOf((index) => (index === 0 ? before : after));
+      // Every path shares its first 96 bytes, so the page after the gone one starts at the first of them.
+      expect(pathsOf(pages[1].page)[0]).toBe(paths[0]);
+      const all = pathsOf(joined('agents', pages));
+      expect(new Set(all).size).toBe(all.length);
+      expect(all).toEqual(paths);
+    });
+
+    it('a builder removed between pages: its workspace continues after its place, none skipped or doubled', async () => {
+      const report = () => largeAgentsReport(0, 0, true);
+      const before = await buildProjection(sourcesOf({ agents: report }), 'agents', null);
+      const sent = objectOf(pagesOf(() => before)[0].page).workspaces[0] as unknown as { builders: Array<{ id: string }> };
+      const named = sent.builders.at(-1)!.id;
+      const without = report();
+      without.workspaces[0].builders = without.workspaces[0].builders.filter((b) => b.id !== named);
+      const after = await buildProjection(sourcesOf({ agents: () => without }), 'agents', null);
+      const pages = pagesOf((index) => (index === 0 ? before : after));
+      const second = objectOf(pages[1].page).workspaces[0] as unknown as { continued?: boolean; architects: unknown[]; builders: Array<{ id: string }> };
+      expect(second).toMatchObject({ continued: true, architects: [] });
+      const ids = (objectOf(before.result).workspaces[0] as unknown as { builders: Array<{ id: string }> }).builders.map((b) => b.id);
+      expect(second.builders[0].id).toBe(ids[ids.indexOf(named) + 1]);
+      const joinedIds = (objectOf(joined('agents', pages)).workspaces[0] as unknown as { builders: Array<{ id: string }> }).builders.map((b) => b.id);
+      expect(joinedIds).toEqual(ids);
+    });
+  });
+
+  it('refuses loudly an entry that cannot fit one answer: a page always makes progress', () => {
+    const report = largeAgentsReport(0);
+    report.workspaces = [{ path: '/w/a', name: 'a', running: true, lastUsed: null, error: null, architects: [], builders: [builderRow('b')] }];
+    const agents = projectAgents(report);
+    (objectOf(agents).workspaces[0] as unknown as { builders: Array<{ issueId: string }> }).builders[0].issueId = 'x'.repeat(PEER_MAX_ANSWER_BYTES);
+    expect(() => pageRead({ result: agents, fileVersions: new Map() }, { workspace: null, position: null, key: KEY, now: NOW })).toThrow(ReadUnpageable);
+  });
+});
+
+describe("the asker's join of pages", () => {
+  const agentsPage = (workspaces: Array<Record<string, unknown>>, generatedAt = SINCE): PeerReadResult =>
+    ({ read: 'agents', unlisted: 0, agents: { generatedAt, workspaces } }) as unknown as PeerReadResult;
+  const workspace = (path: string, extra: Record<string, unknown> = {}) => ({ path, name: path.slice(3), running: true, unreadable: false, architects: [], builders: [], ...extra });
+  const builder = (id: string, progress = 0) => ({ ...(objectOfAgents().workspaces[1].builders[0] as object), id, progress });
+  function objectOfAgents() {
+    return (projectAgents(agentsReport()) as Extract<PeerReadResult, { read: 'agents' }>).agents;
+  }
+
+  it('appends a continued workspace, a repeated entry replacing the earlier, and keeps no mark', () => {
+    const joinedRead = joinReadPages('agents', [
+      agentsPage([workspace('/w/a', { architects: [{ name: 'main', agentState: null }], builders: [builder('b1'), builder('b2')] })]),
+      agentsPage([workspace('/w/a', { continued: true, builders: [builder('b2', 50), builder('b3')] }), workspace('/w/b')]),
+    ]) as Extract<PeerReadResult, { read: 'agents' }>;
+    expect(joinedRead.agents.workspaces.map((w) => w.path)).toEqual(['/w/a', '/w/b']);
+    expect(joinedRead.agents.workspaces[0].builders.map((b) => [b.id, b.progress])).toEqual([
+      ['b1', 0],
+      ['b2', 50],
+      ['b3', 0],
+    ]);
+    expect(joinedRead.agents.workspaces[0].architects.map((a) => a.name)).toEqual(['main']);
+    expect(JSON.stringify(joinedRead)).not.toMatch(/continued|restarted/);
+  });
+
+  it('replaces a workspace marked restarted, and one sent again with no mark, never doubling it', () => {
+    const items = (...ids: string[]) => ids.map((id) => ({ id, question: id, currentRuling: '', askedAt: null }));
+    const decisions = (workspaces: Array<Record<string, unknown>>) => ({ read: 'decisions', unlisted: 0, decisions: { generatedAt: SINCE, workspaces } }) as unknown as PeerReadResult;
+    const at = (path: string, more: Record<string, unknown>) => ({ path, name: path.slice(3), hasFile: true, ...more });
+    const joinedRead = joinReadPages('decisions', [
+      decisions([at('/w/a', { items: items('a1') }), at('/w/b', { items: items('b1', 'b2') })]),
+      decisions([at('/w/b', { restarted: true, items: items('n1') })]),
+      decisions([at('/w/b', { continued: true, items: items('n2') }), at('/w/c', { items: null })]),
+      decisions([at('/w/a', { items: items('a1', 'a2') })]),
+    ]) as Extract<PeerReadResult, { read: 'decisions' }>;
+    expect(joinedRead.decisions.workspaces.map((w) => [w.path, w.items?.map((item) => item.id) ?? null])).toEqual([
+      ['/w/a', ['a1', 'a2']],
+      ['/w/b', ['n1', 'n2']],
+      ['/w/c', null],
+    ]);
+  });
+
+  it("takes the machine-wide values from the first page and joins the machine read's per-workspace lists", () => {
+    const whole = projectMachine(largeMachineStatus(4)) as Extract<PeerReadResult, { read: 'machine' }>;
+    const [w0, w1, w2, w3] = whole.machine.workspaces;
+    const page = (workspaces: typeof whole.machine.workspaces, memory: string[], load: number | null): PeerReadResult =>
+      ({
+        read: 'machine',
+        unlisted: 0,
+        machine: {
+          ...whole.machine,
+          load: load === null ? whole.machine.load : { one: load, five: load, fifteen: load },
+          workspaces,
+          memory: { ...whole.machine.memory, byWorkspace: whole.machine.memory.byWorkspace!.filter((m) => memory.includes(m.workspace)) },
+          volumes: whole.machine.volumes.map((v) => ({ ...v, workspaces: v.workspaces.filter((p) => workspaces.some((w) => w.path === p)) })),
+        },
+      }) as unknown as PeerReadResult;
+    const joinedRead = joinReadPages('machine', [
+      page([w0, { ...w1, agents: w1.agents.slice(0, 2) }], [w0.path, w1.path, '/w/0003-unlisted'], null),
+      page([{ ...w1, agents: w1.agents.slice(1), continued: true }, w2, w3], [w2.path, w3.path], 9),
+    ]);
+    expect(joinedRead).toEqual(whole);
+  });
+
+  it('refuses to join no page, or a page of another read', () => {
+    expect(() => joinReadPages('agents', [])).toThrow('no page to join');
+    expect(() => joinReadPages('agents', [projectMachine(machineStatus())])).toThrow('cannot join the agents read');
   });
 });

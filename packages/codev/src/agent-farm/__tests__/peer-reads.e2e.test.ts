@@ -33,21 +33,31 @@
  * (`malformed`); a capability refused, and a workspace devvm does not have. Each read leaves a
  * record at mbp with its name, outcome and size.
  *
+ * Then pages (section 6, plan phase 7): devvm is given 400 more workspaces on record, which take the
+ * `machine` and `agents` reads past one answer, and a decisions file of 120 long items. Every page is
+ * under 65 536 bytes and each query follows the cursor before it; `afx machine --tower` prints the
+ * pages joined, equal to devvm's own read; a decisions file edited between two pages restarts its
+ * workspace, and the joined read is the new file's; a page refused midway (rate limited) leaves the
+ * command incomplete, printing the first page and exiting 1. It logs each read's page count and
+ * each page's size and time (the plan's measurement).
+ *
  * devvm answers 10 queries a minute from one peer (the limit is proven on an injected clock in
- * `peer-discovery.test.ts`). Each half of this file asks fewer than that, and devvm restarts between
+ * `peer-discovery.test.ts`). Each part of this file asks fewer than that, and devvm restarts between
  * them, which starts a fresh minute: so no answer here depends on where a minute begins.
  *
  * On demand, after `pnpm build`, never in porch's tests check:
  *
  *   pnpm exec vitest run --config vitest.e2e.config.ts \
  *     src/agent-farm/__tests__/peer-reads.e2e.test.ts
+ *
+ * The `[measure]` lines print only with `--disableConsoleIntercept`.
  */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { PeerReadName } from '@cluesmith/codev-types';
+import { PEER_MAX_ANSWER_BYTES, type PeerReadName } from '@cluesmith/codev-types';
 import { encodeQueryPayload, type ReadQuery } from '../peer/contract.js';
 import { READ_BUSY_RETRY_AFTER_SEC } from '../peer/discovery.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
@@ -138,6 +148,36 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
 
   const records = (): RecordRow[] =>
     b.readDb((db) => db.prepare("SELECT * FROM peer_records WHERE direction = 'inbound' AND kind = 'query' ORDER BY id").all() as RecordRow[]);
+
+  /**
+   * Restart devvm, which starts a fresh minute of its query limit, and bring its agents back: a
+   * restart ends the terminals of a workspace under a temp directory (`HarnessTower.restart`),
+   * while the builder's row and its porch state stay.
+   */
+  const restoreB = async () => {
+    await restartB();
+    await b.activate(wsB);
+    await b.addArchitect(wsB, 'local');
+    const builder = await b.json('POST', '/api/terminals', {
+      command: '/bin/sh',
+      args: ['-c', INERT_SCRIPT],
+      cwd: worktree,
+      cols: 80,
+      rows: 24,
+      workspacePath: wsB,
+      type: 'builder',
+      roleId: BUILDER,
+      persistent: true,
+    });
+    expect(builder.status, JSON.stringify(builder.body)).toBe(201);
+  };
+
+  /** `afx machine …`, as mbp's main architect. */
+  const asMbp = (...args: string[]) => runCli(a, { cwd: wsA, architect: 'main' }, () => runAgentFarm(['machine', ...args]));
+  /** `afx machine …`, as devvm's main architect: its own reads. */
+  const asDevvm = (...args: string[]) => runCli(b, { cwd: wsB, architect: 'main' }, () => runAgentFarm(['machine', ...args]));
+  const outbound = (): RecordRow[] =>
+    a.readDb((db) => db.prepare("SELECT * FROM peer_records WHERE direction = 'outbound' AND query_what IS NOT NULL ORDER BY id").all() as RecordRow[]);
 
   beforeAll(async () => {
     towerTmp = realpathSync(mkdtempSync(join(tmpdir(), 'codev-peer-reads-tmp-')));
@@ -336,12 +376,6 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
   }, 120_000);
 
   describe('Spec 2125 phase 6: the asking side, afx machine --tower through the CLI', () => {
-    /** `afx machine …`, as mbp's main architect. */
-    const asMbp = (...args: string[]) => runCli(a, { cwd: wsA, architect: 'main' }, () => runAgentFarm(['machine', ...args]));
-    /** `afx machine …`, as devvm's main architect: its own reads. */
-    const asDevvm = (...args: string[]) => runCli(b, { cwd: wsB, architect: 'main' }, () => runAgentFarm(['machine', ...args]));
-    const outbound = (): RecordRow[] =>
-      a.readDb((db) => db.prepare("SELECT * FROM peer_records WHERE direction = 'outbound' AND query_what IS NOT NULL ORDER BY id").all() as RecordRow[]);
     const lines = (run: { stdout: string[] }) => run.stdout.join('\n').split('\n');
     /** What each forge was given, and what went wrong in one: a throw there would leave the stand-in's call unanswered. */
     const forged: Array<{ outcome: unknown; error: string | null }> = [];
@@ -370,29 +404,6 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
         architects: Array<Record<string, unknown>>;
         builders: Array<Record<string, unknown>>;
       });
-
-    /**
-     * Restart devvm, which starts a fresh minute of its query limit, and bring its agents back: a
-     * restart ends the terminals of a workspace under a temp directory (`HarnessTower.restart`),
-     * while the builder's row and its porch state stay.
-     */
-    const restoreB = async () => {
-      await restartB();
-      await b.activate(wsB);
-      await b.addArchitect(wsB, 'local');
-      const builder = await b.json('POST', '/api/terminals', {
-        command: '/bin/sh',
-        args: ['-c', INERT_SCRIPT],
-        cwd: worktree,
-        cols: 80,
-        rows: 24,
-        workspacePath: wsB,
-        type: 'builder',
-        roleId: BUILDER,
-        persistent: true,
-      });
-      expect(builder.status, JSON.stringify(builder.body)).toBe(201);
-    };
 
     beforeAll(async () => {
       // The third part of the file.
@@ -511,5 +522,160 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
         ['agents', 'refused', 'no-such-agent'],
       ]);
     });
+  });
+
+  describe('Spec 2125 phase 7: pages', () => {
+    /** Workspaces devvm has on record besides `codev`, none running: enough to take the machine and agents reads past one answer. */
+    const MANY = 400;
+    /** Long items in devvm's decisions file: enough to take its one workspace past one answer. */
+    const ITEMS = 120;
+    const decisionsFile = () => join(wsB, 'codev', 'state', 'pending-decisions.md');
+    /** A decisions file of `count` open items whose questions run near their 1 000 code points, as `version` words them. */
+    const writeDecisions = (count: number, version: string) =>
+      writeFileSync(
+        decisionsFile(),
+        '# Decisions\n\n_Zone: UTC_\n\n## Open\n\n' +
+          Array.from(
+            { length: count },
+            (_, i) =>
+              `### main-${i + 1} · 2026-12-09 9:45 am UTC · ${version} question ${i + 1} ${'q'.repeat(900)}\n\n` +
+              `- **Context:** ${PLANTED.decisionBody}.\n\n**Your word:** \`approve\` / \`hold\`\n\n`,
+          ).join('') +
+          '## Ruled\n',
+      );
+    /** What a page carried, as the stand-in passed it on. */
+    const seen: Array<{ what: string; page: boolean; answer: Record<string, unknown> }> = [];
+    /** The stand-in passes on every answer as `change` leaves it, noting each. */
+    const watch = (change: (answer: Record<string, unknown>, query: { what: string; page?: string }) => Record<string, unknown> = (answer) => answer) =>
+      towers.relay.injectFault({
+        kind: 'rewrite-answer',
+        to: b.towerId,
+        rewrite: (answer, payload) => {
+          const query = JSON.parse(payload.toString('utf8')) as { what: string; page?: string };
+          seen.push({ what: query.what, page: query.page !== undefined, answer });
+          return change(answer, query);
+        },
+      });
+    const sizes = (rows: RecordRow[]) => rows.map((row) => row.answer_size ?? 0);
+
+    beforeAll(async () => {
+      // devvm learns of MANY more workspaces: directories on record, as `afx workspace add` leaves them.
+      const paths = Array.from({ length: MANY }, (_, i) => join(towers.root, 'b', 'many', `workspace-${String(i).padStart(4, '0')}-${'p'.repeat(60)}`));
+      for (const path of paths) mkdirSync(path, { recursive: true });
+      await b.stop();
+      b.writeDb((db) => {
+        const insert = db.prepare('INSERT INTO known_workspaces (workspace_path, name) VALUES (?, ?)');
+        db.transaction(() => paths.forEach((path, i) => insert.run(path, `many-${i}`)))();
+      });
+      writeDecisions(ITEMS, 'v1');
+      await restoreB();
+    }, 120_000);
+
+    afterEach(() => {
+      towers.relay.clearFaults();
+      seen.length = 0;
+      process.exitCode = undefined;
+    });
+
+    it('answers each read past one answer in pages under the cap, following the cursor (the measurement)', async () => {
+      await grant({ read: true, readDecisions: true });
+      const cases: Array<[PeerReadName, string | undefined]> = [
+        ['machine', undefined],
+        ['agents', undefined],
+        ['decisions', 'codev'],
+      ];
+      for (const [read, workspace] of cases) {
+        const pages: Array<{ bytes: number; ms: number }> = [];
+        let page: string | undefined;
+        do {
+          const { answer, bytes, elapsedMs } = await ask({ what: read, ...(workspace === undefined ? {} : { workspace }), ...(page === undefined ? {} : { page }) });
+          expect(answer, JSON.stringify(answer).slice(0, 500)).toMatchObject({ v: 1, outcome: 'answered', read });
+          expect(bytes.length).toBeLessThanOrEqual(PEER_MAX_ANSWER_BYTES);
+          expect(bytes.toString('utf8')).not.toContain(SENTINEL);
+          pages.push({ bytes: bytes.length, ms: elapsedMs });
+          page = answer.next ?? undefined;
+        } while (page !== undefined);
+        expect(pages.length, read).toBeGreaterThan(1);
+        console.log(
+          `[measure] the ${read} read${workspace === undefined ? '' : ` of one workspace (${ITEMS} items)`}: ${pages.length} pages; ` +
+            pages.map((p, i) => `page ${i + 1} ${p.bytes} bytes in ${p.ms} ms`).join(', '),
+        );
+      }
+    }, 120_000);
+
+    it("afx machine agents and afx machine --tower print every page joined, equal to devvm's own read", async () => {
+      await restoreB();
+      await grant({ read: true });
+      const before = outbound().length;
+      const remote = await asMbp('agents', '--tower', 'devvm', '--json');
+      expect(remote.exitCode, remote.stderr.join('\n')).toBeNull();
+      const local = await asDevvm('agents', '--json');
+      const { remote: about, ...remoteRead } = JSON.parse(remote.stdout.join('\n')) as Record<string, unknown> & { remote: { pages: number } };
+      expect(about).toMatchObject({ tower: 'devvm', complete: true });
+      expect(about.pages).toBeGreaterThan(1);
+      expect({ ...remoteRead, generatedAt: null }).toEqual({ ...(JSON.parse(local.stdout.join('\n')) as object), generatedAt: null });
+      expect((remoteRead.workspaces as unknown[]).length).toBeGreaterThan(MANY);
+
+      const machine = await asMbp('--tower', 'devvm', '--json');
+      expect(machine.exitCode, machine.stderr.join('\n')).toBeNull();
+      const { remote: machineAbout, ...machineRead } = JSON.parse(machine.stdout.join('\n')) as Record<string, unknown> & { remote: { pages: number } };
+      expect(machineAbout.pages).toBeGreaterThan(1);
+      const own = await b.json<Record<string, unknown>>('GET', '/api/peer/read?read=machine');
+      // The workspaces and what lists them; load and free bytes move between two reads.
+      const listed = (read: Record<string, unknown>) => ({
+        workspaces: read.workspaces,
+        volumes: (read.volumes as Array<{ path: string; workspaces: string[] }>).map((v) => [v.path, v.workspaces]),
+      });
+      expect(listed(machineRead)).toEqual(listed(own.body.machine as Record<string, unknown>));
+
+      const rows = outbound().slice(before);
+      expect(rows).toHaveLength((about.pages as number) + machineAbout.pages);
+      expect(rows.every((row) => row.outcome === 'answered')).toBe(true);
+      for (const size of sizes(rows)) expect(size).toBeLessThanOrEqual(PEER_MAX_ANSWER_BYTES);
+    }, 90_000);
+
+    it("a decisions file edited between pages restarts that workspace; joined, the read is the new file's", async () => {
+      await restoreB();
+      await grant({ readDecisions: true });
+      writeDecisions(ITEMS, 'v1');
+      // Once the first page is answered, the file is edited before the next is asked for.
+      watch((answer, query) => {
+        if (query.page === undefined) writeDecisions(40, 'v2');
+        return answer;
+      });
+      const remote = await asMbp('decisions', '--tower', 'devvm', '--workspace', 'codev', '--json');
+      expect(remote.exitCode, remote.stderr.join('\n')).toBeNull();
+      const local = await asDevvm('decisions', '--workspace', 'codev', '--json');
+      const { remote: about, ...remoteRead } = JSON.parse(remote.stdout.join('\n')) as Record<string, unknown> & { remote: { pages: number } };
+      expect({ ...remoteRead, generatedAt: null }).toEqual({ ...(JSON.parse(local.stdout.join('\n')) as object), generatedAt: null });
+      const items = (remoteRead.workspaces as Array<{ items: Array<{ question: string }> }>)[0].items;
+      expect(items).toHaveLength(40);
+      expect(items.every((item) => item.question.startsWith('v2 '))).toBe(true);
+      // The second page started the workspace again, marked so.
+      const second = (seen[1].answer.decisions as { workspaces: Array<{ restarted?: boolean; continued?: boolean }> }).workspaces[0];
+      expect(second).toMatchObject({ restarted: true });
+      expect(second.continued).toBeUndefined();
+      expect(about.pages).toBe(seen.length);
+    }, 90_000);
+
+    it('a page refused midway (rate limited) prints the first, says the read is incomplete and why, and exits 1', async () => {
+      await grant({ read: true });
+      watch((answer, query) => (query.page === undefined ? answer : { v: 1, outcome: 'refused', reason: 'rate-limited', retryAfterSec: 30 }));
+      const json = await asMbp('agents', '--tower', 'devvm', '--json');
+      // It returns, its output flushed, with the exit status set (`process.exitCode`), not by exit().
+      expect(json.exitCode).toBeNull();
+      expect(process.exitCode).toBe(1);
+      const { remote: about, ...partial } = JSON.parse(json.stdout.join('\n')) as Record<string, unknown>;
+      expect(about).toMatchObject({ tower: 'devvm', pages: 1, complete: false });
+      expect((partial.workspaces as unknown[]).length).toBeGreaterThan(0);
+      expect((partial.workspaces as unknown[]).length).toBeLessThan(MANY + 1);
+      expect(json.stderr.join('\n')).toContain(
+        'The read is incomplete: only 1 page arrived. Refused by devvm: mbp has asked it too often this minute; try again in 30 s.',
+      );
+      expect(outbound().slice(-2).map((row) => [row.query_what, row.outcome, row.reason])).toEqual([
+        ['agents', 'answered', null],
+        ['agents', 'refused', 'rate-limited'],
+      ]);
+    }, 90_000);
   });
 });

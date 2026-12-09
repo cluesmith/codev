@@ -17,6 +17,7 @@
  * two can never disagree.
  */
 
+import { randomBytes } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { coordinatorAmong, isRoleList, type ListingCoordinator, type ReceiverAnswer } from './contract.js';
 import {
@@ -210,6 +211,41 @@ export function writeRemoteMessaging(db: Database.Database, state: PeerSwitchSta
      ON CONFLICT(id) DO UPDATE SET remote_messaging = excluded.remote_messaging,
                                    remote_messaging_changed_at = excluded.remote_messaging_changed_at`,
   ).run(value, epochMs(now, 'now'));
+}
+
+// ===========================================================================
+// peer_settings: the key that signs read cursors (Spec 2125 section 6, "Pages")
+// ===========================================================================
+
+/** The length of the key that signs read cursors, in bytes. */
+export const READ_CURSOR_KEY_BYTES = 32;
+
+/**
+ * The key that signs this Tower's read cursors: 32 random bytes, made on first use and kept, so a
+ * cursor still verifies after a restart. Made by a statement that keeps a key already there and a
+ * read back, so two first uses agree on one key. A row made here leaves the switch off, as no row does.
+ */
+export function readCursorKey(db: Database.Database): Buffer {
+  const kept = storedCursorKey(db);
+  if (kept !== null) return kept;
+  db.prepare(
+    `INSERT INTO peer_settings (id, read_cursor_key) VALUES (1, ?)
+     ON CONFLICT(id) DO UPDATE SET read_cursor_key = COALESCE(peer_settings.read_cursor_key, excluded.read_cursor_key)`,
+  ).run(randomBytes(READ_CURSOR_KEY_BYTES));
+  const made = storedCursorKey(db);
+  if (made === null) throw new Error('peer store: the read cursor key was not kept');
+  return made;
+}
+
+/** The kept cursor key; `null` when none is kept yet. One of any other length is refused loudly. */
+function storedCursorKey(db: Database.Database): Buffer | null {
+  const row = db.prepare('SELECT read_cursor_key FROM peer_settings WHERE id = 1').get() as { read_cursor_key: unknown } | undefined;
+  const key = row?.read_cursor_key ?? null;
+  if (key === null) return null;
+  if (!Buffer.isBuffer(key) || key.length !== READ_CURSOR_KEY_BYTES) {
+    throw new Error(`peer store: the read cursor key is not ${READ_CURSOR_KEY_BYTES} bytes`);
+  }
+  return key;
 }
 
 // ===========================================================================

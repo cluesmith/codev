@@ -167,9 +167,16 @@ export function renderMachineStatus(machine: MachineStatusView): string[] {
   return lines;
 }
 
+/** Pages read further apart than this have each page's time shown. */
+const PAGE_TIMES_SHOWN_PAST_MS = 60_000;
+
 /** The line that names the Tower a read came from, and when (Spec 2125 section 7). */
-export function remoteLine(remote: PeerReadRemote): string {
-  return `Read from ${remote.tower} at ${remote.readAt}`;
+export function remoteLine(remote: PeerReadRemote, pageTimes: readonly string[] = []): string {
+  const line = `Read from ${remote.tower} at ${remote.readAt}`;
+  const times = pageTimes.map((time) => Date.parse(time));
+  // Each page's time, when the pages were read more than a minute apart (Spec 2125 section 6).
+  if (times.length < 2 || times.some((time) => !Number.isFinite(time)) || Math.max(...times) - Math.min(...times) <= PAGE_TIMES_SHOWN_PAST_MS) return line;
+  return `${line} (pages at ${pageTimes.join(', ')})`;
 }
 
 /** What a read left out because a value of theirs did not fit its bound; null when it left out none. */

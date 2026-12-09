@@ -15,9 +15,11 @@
  *   builders waiting at a human gate first.
  * - `afx machine decisions [--tower <tower>] [--workspace <name>]`: what waits on the owner.
  *
+ * Another Tower answers a read in pages, which its Tower follows and joins: printed, it is one read.
  * `--json` prints the read's object; a read of another Tower adds `remote` (`tower`, `readAt`,
  * `pages`, `complete`). Bare `afx machine --json` prints the full local report, as before. A refusal
- * exits non-zero with its reason, and so does an incomplete read, after printing what it has.
+ * exits non-zero with its reason, and so does an incomplete read (a page refused after the first),
+ * after printing what it has.
  */
 
 import type { PeerReadName, PeerReadResponse } from '@cluesmith/codev-types';
@@ -81,7 +83,7 @@ export function readJson(response: PeerReadResponse): Record<string, unknown> {
 /** A read's lines for a person: the line naming the Tower read, the read itself, and what it left out. */
 export function readLines(response: PeerReadResponse): string[] {
   const lines: string[] = [];
-  if (response.remote !== undefined) lines.push(remoteLine(response.remote), '');
+  if (response.remote !== undefined) lines.push(remoteLine(response.remote, response.pageTimes), '');
   switch (response.read) {
     case 'machine':
       lines.push(...renderMachineStatus(response.machine));
@@ -120,8 +122,9 @@ async function machineRead(read: PeerReadName, options: MachineReadOptions): Pro
   if (options.json) console.log(JSON.stringify(readJson(response), null, 2));
   else for (const line of readLines(response)) console.log(line);
   if (response.remote !== undefined && !response.remote.complete) {
-    const why = response.incomplete?.message ?? 'the read stopped before its last page';
-    console.error(`The read is incomplete: ${why}`);
+    const pages = response.remote.pages;
+    const why = response.incomplete?.message ?? 'the read stopped before its last page.';
+    console.error(`The read is incomplete: only ${pages} ${pages === 1 ? 'page' : 'pages'} arrived. ${why}`);
     return 1;
   }
   return 0;

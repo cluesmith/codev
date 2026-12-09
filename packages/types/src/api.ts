@@ -1268,13 +1268,18 @@ export type PeerReadResponse = PeerReadResult & {
   remote?: PeerReadRemote;
   /** Set when `remote.complete` is false: why the read stopped short, as a reason and in words for a person. */
   incomplete?: PeerReadIncomplete;
+  /**
+   * Set when another Tower was read: when each page's answer arrived (ISO 8601), in page order. A
+   * person is shown them when they differ by more than a minute. Not part of the read's `--json`.
+   */
+  pageTimes?: string[];
 };
 
 /** A read of another Tower: which, when, and whether every page of it arrived (Spec 2125 section 7). */
 export interface PeerReadRemote {
   /** The Tower read, by the name it has now. */
   tower: string;
-  /** When its answer arrived (ISO 8601). */
+  /** When its answer arrived (ISO 8601): the first page's, for a read of more than one. */
   readAt: string;
   /** How many pages were read. */
   pages: number;
