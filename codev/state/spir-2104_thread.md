@@ -699,3 +699,6 @@ The F2 offer, at import and deferred to `afx workspace start`, in the CLI only.
   still true; left as is.
 - E2 (Windows): the refusals are the commands' unit tests; the Windows workflow is dispatched on
   the branch after this commit and linked in the PR.
+- The first `porch done` of Phase 12 failed 4 skill-parity tests: the afx skill has a FOURTH copy,
+  the repository root's `.codex/skills/afx/SKILL.md`, and the shipped-skill hash history needed
+  `pnpm --filter @cluesmith/codev generate-skill-hashes`. Both fixed in a follow-up commit.
