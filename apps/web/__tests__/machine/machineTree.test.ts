@@ -307,7 +307,7 @@ describe('workspace rows (R5)', () => {
 });
 
 describe('stopped workspaces', () => {
-  it('form one group, counted, with those holding open decisions named in its own line', () => {
+  it('form one group, counted, and show nothing of their decisions (Issue #2156: nothing of them is read)', () => {
     const t = tree([
       workspace('live'),
       workspace('old', { running: false, lastUsed: ago(10 * DAY) }),
@@ -315,13 +315,16 @@ describe('stopped workspaces', () => {
       workspace('new', { running: false, lastUsed: ago(DAY) }),
     ], { pending: 2 });
     expect(t.counts).toBe('1 running · 3 stopped');
-    expect(t.stopped).toMatchObject({ key: 'stopped', count: 3, withDecisions: 1, label: 'Stopped workspaces · 3 · 1 with open decisions' });
-    // By name (Issue #2138): open decisions and when each was last used do not move a row.
-    expect(t.stopped.workspaces.map((w) => [w.name, w.decisionsChip])).toEqual([
-      ['new', null],
-      ['old', null],
-      ['pending', '2 decisions'],
+    expect(t.stopped).toEqual(expect.objectContaining({ key: 'stopped', count: 3, label: 'Stopped workspaces · 3' }));
+    expect(t.stopped).not.toHaveProperty('withDecisions');
+    // By name (Issue #2138): when each was last used does not move a row. A count given for a
+    // stopped workspace is not shown: its row carries no decisions at all.
+    expect(t.stopped.workspaces).toEqual([
+      expect.objectContaining({ name: 'new' }),
+      expect.objectContaining({ name: 'old' }),
+      expect.objectContaining({ name: 'pending' }),
     ]);
+    for (const ws of t.stopped.workspaces) expect(Object.keys(ws).sort()).toEqual(['key', 'kind', 'name', 'path']);
   });
 
   it('are ordered by name as the running ones are: case-blind, numbers by value, ties by path', () => {
