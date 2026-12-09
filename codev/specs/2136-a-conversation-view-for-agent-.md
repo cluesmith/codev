@@ -105,9 +105,12 @@ the composer's rule (`────`) or the turn-end line.
 ## Desired State
 
 A person who turns the view on sees each Claude Code architect and builder as a conversation drawn by
-the page: their prompts, the agent's replies as formatted text, tool calls as compact cards (an edit
-as a diff, a command with its output), mail as one closed line each that opens on demand, and a "Hide
-mail" switch that removes all of it. While a long reply is being written they see it arrive. From
+the page, in one column: their own prompts inline on the left with a background of their own, the
+agent's replies as formatted markdown, tool calls as cards (an edit as a diff, a command with its
+output), and mail drawn in full in a look of its own. Everything is shown open by default; "Collapse
+all" gives a compact view and "Hide mail" removes mail, both the person's choice. While the agent
+works, a teamwork word and the elapsed time say it is on the job ("Coordinating · 12 s"), and while a
+long reply is being written they see it arrive. From
 step 2 they type in a box that answers every key at once and keeps their draft, and they answer
 permission prompts, questions and plan approvals with buttons. The terminal is one click away, nothing
 about how agents run or how mail is delivered changes, and anything the page cannot draw is shown in
@@ -120,7 +123,7 @@ later step.
 
 | Step | Ships |
 |---|---|
-| **1. Read the conversation** | The setting and the per-tab switch (R2); the conversation from the record through the allowlist (R3, R4); drawing: mail cards and Hide mail, markdown, a renderer per common tool, the sub-agent card (call and result), compaction, local commands, long sessions (R5); **the reply in progress: the live card and its fallback (R6)**; turn state as served (R7.1); asks shown as "waiting in the terminal" cards (R9.9); queued lines (R8.10); the start-up card and the other terminal-only notices that apply without a box (R10); the runtime fit check and the release contract check for what step 1 relies on (R11); the Codev Cloud prefix (R12); accessibility and the phone (R14). |
+| **1. Read the conversation** | The setting and the per-tab switch (R2); the conversation from the record through the allowlist (R3, R4); drawing: one column with the person's prompts on the left, everything open by default with Collapse all, mail and Hide mail, markdown, a renderer per common tool, the sub-agent card (call and result), compaction, local commands, long sessions (R5); **the reply in progress: the live card and its fallback (R6)**; turn state with its teamwork word (R7.1); asks shown as "waiting in the terminal" cards (R9.9); queued lines (R8.10); the start-up card and the other terminal-only notices that apply without a box (R10); the runtime fit check and the release contract check for what step 1 relies on (R11); the Codev Cloud prefix (R12); accessibility and the phone (R14). |
 | **2. Type and answer from the page** | The input box: keys, history and draft, delivery under the per-terminal lock, queued and unconfirmed lines (R8.1–R8.11); Stop, with the early-interrupt hand-back (R7.2–R7.4); the #2128 fix, if not already merged (R7.5); answering permissions, questions and plans through the lifecycle reporter (R9); the menu-command guard (R10.2); the contract check extended to hooks, input and interrupt. |
 | **3. The rest of the surface** | Image paste (R8.12); the mode button (R8.13); a sub-agent's own steps (R5.10); the Machine Manager's pane on the Tower page, once the Machine Manager has a lifecycle-reporter identity (R2.2). |
 | **4. The contract check runs itself** | The release contract check (R11.4) run automatically when a new Claude Code version is found, filing an issue on failure. |
@@ -276,38 +279,41 @@ anything not named here stays in Tower.
 1. **Items.** The person's prompt; a prompt injected by Tower (mail, R5.2); the agent's text,
    formatted (R5.4); "Thought for N s" from `thinkingDurationMs` (no content exists); a tool call with
    its result (R5.5); a sub-agent (R5.10); a slash command typed in the terminal with its output
-   (`<command-name>`, `<command-args>`, `<local-command-stdout>`); "Compacted" (closed, holding the
+   (`<command-name>`, `<command-args>`, `<local-command-stdout>`); "Compacted" (open, showing the
    summary); "Interrupted" (`[Request interrupted by user]`, `… for tool use`); an API error; a queued
    line (R8.10); an ask (R9); the live card (R6); a session divider (R3.2); "Shown only in the
    terminal" for an unknown block (R11.2). One assistant message written as several entries (same
    `message.id`) is one item.
-2. **Mail is one closed line per item, opened on demand.** Kinds: an `afx` message (Tower's frame,
+2. **Mail is drawn open, in full, by default.** Kinds: an `afx` message (Tower's frame,
    `### [FROM VERB → TO | time] ###` … `####`, which Claude Code records inside `<pasted_content>` tags
-   because Tower delivers by paste), drawn as "From builder-x: <first line>"; a task notification
-   (`<task-notification>`, from its `<summary>`); the agent's own `afx send`, drawn from its tool call
-   as "To architect: <first line>" with Tower's verdict from the result (delivered, or held with its
-   reason). Opening an item shows the whole message; closing it returns to one line.
+   because Tower delivers by paste), headed "From builder-x"; a task notification
+   (`<task-notification>`, headed from its `<summary>`); the agent's own `afx send`, drawn from its tool
+   call, headed "To architect" with Tower's verdict from the result (delivered, or held with its
+   reason). Each shows its whole message under its heading, and each can be closed to one line
+   ("From builder-x: <first line>") and opened again.
 3. **Hide mail** removes every mail item and the space it took, shows "Mail hidden (N)" where it
-   would be, and is remembered per device under `codev.conversationView.v1.hideMail`. The agent's
-   replies to mail stay: they are conversation.
-4. **Markdown.** CommonMark plus tables, fenced code (shown as code, in a box that scrolls sideways on
+   would be, and is remembered per device under `codev.conversationView.v1.hideMail`. **Off by
+   default.** The agent's replies to mail stay: they are conversation.
+4. **Markdown, required.** Every recorded agent text is drawn as markdown; there is no plain-text mode
+   for it. CommonMark plus tables, fenced code (shown as code, in a box that scrolls sideways on
    its own), headings, lists, block quotes, inline code, emphasis and links. Raw HTML in the text is
    shown as text, never interpreted. Links open only for `http`, `https` and `mailto`, in a new tab
    without opener access; any other scheme is shown as text. Images in markdown are shown as links and
-   never loaded. Nothing may require `eval` (R12.3).
-5. **A renderer per common tool**, each with the call's input and its result, closed by default where
-   long:
+   never loaded. Nothing may require `eval` (R12.3). The live card (R6) is the one exception, and only
+   until the reply is recorded: it is plain text, and the formatted markdown replaces it (R6.8).
+5. **A renderer per common tool**, each with the call's input and its result, **open by default**:
    - Edit and MultiEdit: the file path and a diff of `old_string` → `new_string`;
-   - Write: the path, the content closed;
-   - Bash: the command, the description when given, the output closed after 12 lines, an error result
-     marked;
-   - Read: the path and line range, the content closed;
-   - Grep and Glob: the pattern and path, the result closed;
+   - Write: the path and the content;
+   - Bash: the command, the description when given, the output, an error result marked;
+   - Read: the path and line range, and the content;
+   - Grep and Glob: the pattern and path, and the result;
    - TodoWrite: the list with its states;
-   - WebFetch and WebSearch: the URL or query, the result closed;
+   - WebFetch and WebSearch: the URL or query, and the result;
    - AskUserQuestion: the questions and the answers given; ExitPlanMode: the plan as markdown;
    - any other tool: its name, its primary argument (the reporter's rule: command, file path, path,
-     URL, pattern, query, description, prompt), and its input and result closed.
+     URL, pattern, query, description, prompt), and its input and result.
+   The only fold is for size, one rule for every tool: a text longer than 20 lines (a diff, a file's
+   content, an output) shows its first 20 lines and "Show all (N more lines)". R4.3's cuts stay, marked.
 6. **Following the bottom.** A reader at the bottom stays at the bottom as items arrive. A reader
    scrolled up is not moved; a "New below ↓" button appears and goes to the bottom.
 7. **Turn state** is shown in a line above the box (R7.1).
@@ -319,7 +325,7 @@ anything not named here stays in Tower.
 9. **Times.** Items show no time inline. A quiet time line appears between two items more than 10
    minutes apart, and each item's time (from its `timestamp`) is in its tooltip and accessible name.
 10. **Sub-agents.** An Agent (Task) call is drawn as a card with its description, "Running" until it
-   has a result, then its result (step 1). In step 3 the card opens the sub-agent's own steps, read
+   has a result, then its result, shown open (step 1). In step 3 the card opens the sub-agent's own steps, read
    (through the same allowlist, and paged like the main conversation: the latest 300 steps, then 300
    more at a time) from `<session directory>/subagents/agent-<agent id>.jsonl`, linked by the agent id
    Claude Code records with the call's result. When no link is found the card shows the result only
@@ -327,6 +333,16 @@ anything not named here stays in Tower.
 11. **Long sessions.** The first paint draws the latest 300 items; "Show earlier" fetches 300 more at
     a time (R13). A record of 50 MB must open as fast as a small one: Tower reads it from its end, not
     from its start, and the first transfer holds at most the 300 items.
+12. **One column, the person's prompts on the left.** Every item is left-aligned in a single column;
+    nothing is drawn as a right-aligned bubble. The person's own prompts are inline like every other
+    item and marked by a background colour of their own, meeting R14.3's contrast in both themes, with
+    an accessible name saying who wrote it ("You, 14:02"). Injected prompts (mail and notifications,
+    R5.2, R5.8) have a third look, distinct from both the person's prompts and the agent's text, so
+    they are never mistaken for the person's.
+13. **Collapse all / Expand all.** One control in the view's menu switches between everything open (the
+    default) and a compact view: mail items, tool inputs and outputs, "Compacted" summaries, sub-agent
+    results and plans each closed to one line. It is remembered per device under
+    `codev.conversationView.v1.compact`. Any single item can still be opened or closed by itself.
 
 ### R6. A reply in progress: the live card
 
@@ -421,9 +437,16 @@ record has it. The card shows either the reply's text **from its first word**, o
 
 ### R7. Turn state and interrupt
 
-1. **State line** [step 1]: "Working · 34 s", "Needs you: permission for Bash", "Idle", from the
-   served agent state (Spec 1595); "State not known yet" after a Tower restart until the agent next
-   reports. Until #2128 is fixed this shows `working` for up to a minute after an interrupt, as the
+1. **State line** [step 1]: from the served agent state (Spec 1595). While the agent works it shows a
+   **teamwork word** with the elapsed time, "Coordinating · 12 s", as the visible sign that the
+   person's message was taken and the agent is on it. One word per turn: chosen when the turn starts,
+   from the turn's start time and the agent's id (so every page shows the same word), and unchanged
+   for the whole turn, with no flicker. The list, held in the page: Coordinating, Concurring, Aligning,
+   Storming, Norming, Forming, Performing, Cooperating (the owner's), and Collaborating, Conferring,
+   Syncing, Convening, Harmonising, Teaming up, Huddling, Rallying, Pairing, Partnering, Liaising,
+   Brainstorming; none offensive, none that reads as an error. The accessible name stays "Working,
+   12 seconds". "Needs you: permission for Bash" and "Idle" keep plain words; "State not known yet"
+   after a Tower restart until the agent next reports. Until #2128 is fixed this shows `working` for up to a minute after an interrupt, as the
    dashboard already does; in step 1 the person interrupts in the terminal.
 2. **Stop** [step 2]: a Stop button while the agent works, and Esc in an empty box. It sends Esc to the
    terminal as an operator action under the per-terminal submit lock (the same holder kind and ceiling
@@ -535,7 +558,9 @@ said.
    may have reached the terminal), `interrupted` (a Stop or operator action landed inside it),
    `rejected`.
 8. **After Enter.** The box clears at once. The line shows at the end of the conversation as "Sending…",
-   then, on `written`, as "Sent" until the record shows it as a prompt or a queued line. On any other
+   then, on `written`, as "Sent", **visibly within 1 s of Tower's `written`**, until the record shows it
+   as a prompt or a queued line; from the turn's start the state line's teamwork word (R7.1) takes
+   over. On any other
    result it is never re-sent automatically: the text goes back into the box if the box is empty, else
    becomes the newest history entry (in memory only if R8.4 forbids keeping it), and a notice names the
    cause ("Not sent: a message was being delivered; press ↑ to get it back"; "Not sent: Claude Code's
@@ -794,7 +819,8 @@ served under every workspace's base and at Tower's root, with one value.
    "Reply complete" when the formatted reply replaces it). An ask card is announced when it appears,
    without taking focus from the box.
 2. Everything is reachable by keyboard in a sensible order; every control has a visible label or an
-   accessible name; mail items and closed tool results open with Enter or Space and report their state.
+   accessible name; every item that folds (mail, a long tool output, a single item under Collapse all)
+   opens and closes with Enter or Space and reports its state.
 3. Text and controls meet WCAG AA contrast in the dashboard's light and dark themes; motion is reduced
    when the system asks for it.
 4. At 390×844 with touch: no sideways scrolling of the page (wide code and diffs scroll inside their own
@@ -849,14 +875,31 @@ never run in CI.
       carrying a distinct marker string, is streamed and paged in full: no marker string appears in any
       byte Tower sends, every conversation item does, the malformed reminder cases are withheld whole,
       and each cut value is marked with its size.
-- [ ] SC1.6 [S1] (auto) **Mail.** On a fixture with three `afx` messages, a task notification and an
-      outgoing `afx send`, each is one closed line with its sender or recipient; opening shows the whole
-      message; Hide mail removes every mail item and its gap, shows the count, is remembered per device,
-      and keeps the agent's replies.
-- [ ] SC1.7 [S1] (auto) **Renderers and markdown.** Each tool of R5.5 renders from fixture calls (Edit as a
-      diff, Bash with output closed after 12 lines and errors marked, Read with path and range, an unknown
-      tool by name and argument); markdown renders headings, lists, tables, code and links; raw HTML
-      shows as text; a `javascript:` link is not a link; a markdown image is a link and is not fetched.
+- [ ] SC1.6 [S1] (auto) **Mail, open by default.** On a fixture with three `afx` messages, a task
+      notification and an outgoing `afx send`, each is drawn open, in full, under its heading (sender or
+      recipient, and Tower's verdict for the send); each closes to one line and opens again; Hide mail is
+      off by default and, when turned on, removes every mail item and its gap, shows the count, is
+      remembered per device, and keeps the agent's replies.
+- [ ] SC1.7 [S1] (auto) **Renderers and markdown, open by default.** Each tool of R5.5 renders from
+      fixture calls with its input and result open (Edit as a diff, Bash with its output and errors
+      marked, Read with path and range, an unknown tool by name and argument); a 21-line output shows 20
+      lines and "Show all (1 more line)", and a 20-line one shows whole; "Compacted", a sub-agent's result
+      and a plan are open; recorded agent text renders as markdown (headings, lists, tables, code and
+      links); raw HTML shows as text; a `javascript:` link is not a link; a markdown image is a link and
+      is not fetched.
+- [ ] SC1.23 [S1] (auto) **Collapse all.** "Collapse all" closes every foldable item to one line and is
+      remembered per device across a reload; "Expand all" restores the default; a single item opens and
+      closes by itself in either mode.
+- [ ] SC1.24 [S1] (auto) **One column, the person on the left.** In Playwright at 1280×800 and 390×844, in
+      light and dark themes: every item's left edge is at the same x (within 1 px) and none is
+      right-aligned; the person's prompts have a background colour different from the agent's text and
+      from mail, each of the three distinct; text on each meets WCAG AA contrast (4.5:1); a person's
+      prompt has an accessible name starting "You"; a fixture `afx` message recorded as
+      `origin.kind: human` is drawn with mail's look, not the person's.
+- [ ] SC1.25 [S1] (auto) **The teamwork word.** While a fixture agent state is `working`, the state line
+      shows a word from R7.1's list and the elapsed time; across re-renders, a reconnect and a second
+      page, the same turn keeps the same word; a new turn start may change it; the accessible name reads
+      "Working"; `needs-input` and `idle` show their plain words.
 - [ ] SC1.8 [S1] (auto) **Long sessions.** A 50 MB fixture record opens with its latest 300 items drawn
       within 2 s on a local Tower, with at most 1 MB transferred before first paint; "Show earlier" pages
       back to the start; following the bottom and the "New below" rule hold.
@@ -933,6 +976,8 @@ never run in CI.
       one-way delay (headless Chromium, real keyboard events), recorded in the review.
 - [ ] SC2.7 [S2] (evidence) A line sent while the agent works shows as Sent, then Queued from the record,
       then as the prompt when it runs; a line not taken in 3 s offers "Press Enter in the terminal".
+- [ ] SC2.16 [S2] (auto) "Sent" is visible within 1 s of Tower's `written` (asserted in Playwright against
+      a stub Tower, at 0 and 300 ms of added one-way delay measured from the `written` frame's arrival).
 - [ ] SC2.8 [S2] (evidence) Stop: interrupts a real turn; stopped before any output, the line comes back to
       the box and the page says Claude Code's input box holds it; **Clear it** empties Claude Code's input
       box; a line sent before clearing is refused with `composer-busy`; Tower never clears the box without
@@ -991,6 +1036,9 @@ never run in CI.
   beyond the experiment (asks held at PermissionRequest only, held whether or not a page watches; the
   start-up card and live card in step 1; the contract check growing with each step), the requirement
   says why.
+- **The owner's requirements (relayed 2026-12-09 03:17 UTC, before his ruling):** markdown is required;
+  everything is shown by default (R5.2, R5.5, R5.13); a teamwork word shows his message was taken
+  (R7.1, R8.8); his inputs inline on the left with their own background, one column (R5.12).
 - **Architect's rulings on this spec (2026-12-08):** the Machine Manager is covered in step 3 once it has
   a reporter identity, and until then its pane says nothing about a missing view; one setting held by
   Tower, never in a workspace's committed config, plus a per-tab switch per device, off by default;
@@ -1140,7 +1188,8 @@ cut and marked) and in async mode (never prints).
 
 **Page, unit level:** the item model from fixture entries (message ids spanning entries, origins, every
 item kind of R5.1), mail parsing (the frame, task notifications, outgoing sends with verdicts), Hide
-mail, markdown safety (raw HTML, link schemes, images), each tool renderer, queued-line bookkeeping
+mail, markdown safety (raw HTML, link schemes, images), each tool renderer and the 20-line size fold,
+Collapse all, the teamwork word's choice (stable per turn, the same on every page), queued-line bookkeeping
 (enqueue, dequeue, popAll, a page's own Sent line), the swap anchoring logic; [S2] every key of R8.2,
 storage caps, expiry and never-kept patterns, clear actions, storage failure, the result handling of
 R8.8.
