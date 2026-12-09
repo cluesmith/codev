@@ -151,7 +151,6 @@ function cutInput(value: unknown, path: Array<string | number>, cuts: Conversati
 
 /** A tool result's content as parts: text stripped and cut, images as placeholders, anything else unknown. */
 function resultParts(content: unknown): ConversationResultPart[] {
-  if (content === undefined) return [];
   if (typeof content !== 'string' && !Array.isArray(content)) throw new Misfit('tool result content is neither text nor a list of parts');
   const raw: unknown[] = typeof content === 'string' ? [{ type: 'text', text: content }] : content;
   const parts: ConversationResultPart[] = [];

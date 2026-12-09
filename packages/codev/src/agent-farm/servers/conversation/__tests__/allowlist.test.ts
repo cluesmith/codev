@@ -292,8 +292,10 @@ describe('content blocks (R4.3)', () => {
     ] }]))).toMatchObject({ message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', is_error: true, content: [
       { type: 'text', text: 'out' }, { type: 'image' }, { type: 'unknown' },
     ] }] } });
-    expect(passed(prompt([{ type: 'tool_result', tool_use_id: 'toolu_1' }])))
+    expect(passed(prompt([{ type: 'tool_result', tool_use_id: 'toolu_1', content: [] }])))
       .toMatchObject({ message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [] }] } });
+    expect(passed(prompt([{ type: 'tool_result', tool_use_id: 'toolu_1', content: '' }])))
+      .toMatchObject({ message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'text', text: '' }] }] } });
   });
 
   it.each([
@@ -306,6 +308,7 @@ describe('content blocks (R4.3)', () => {
     ['a tool call without its input', reply([{ type: 'tool_use', id: 't', name: 'Bash' }]), 'tool call without its id, name or input'],
     ['a tool result without its call id', prompt([{ type: 'tool_result', content: 'x' }]), 'tool result without its call id'],
     ['a tool result whose content is a number', toolResult(3), 'tool result content is neither text nor a list of parts'],
+    ['a tool result without its content', prompt([{ type: 'tool_result', tool_use_id: 'toolu_1' }]), 'tool result content is neither text nor a list of parts'],
     ['a tool result text part without text', toolResult([{ type: 'text' }]), 'tool result text part without text'],
     ['a tool result part that is not an object', toolResult(['out']), 'tool result part is not an object'],
   ])('a misshapen conversation entry is a misfit: %s', (_name, raw, reason) => {

@@ -259,7 +259,7 @@ export class RecordReader {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       this.pollNow();
       const identity = this.identity as FileIdentity;
-      const window = await this.readBack(identity, this.tailOffset);
+      const window = await this.readBack(identity, this.tailOffset, this.limits.windowItems, true);
       if (window !== null) return window;
     }
     throw new Error(`record of session ${this.sessionId} kept changing while its window was read`);
@@ -533,8 +533,15 @@ export class RecordReader {
    * Read backward from `end` (a line boundary) through a handle of its own, adding entries newest
    * first within `maxItems` and the window's bytes. Null when the file at the path is no longer
    * `identity`, or shrank while read: the caller polls and tries again, or reports the cursor stale.
+   * `fromTail` (a window, read from the tail's end) lets it learn the newest entry's version when
+   * none is known; a page back never does, since its newest entry is not the record's.
    */
-  private async readBack(identity: FileIdentity, end: number, maxItems: number = this.limits.windowItems): Promise<RecordWindow | null> {
+  private async readBack(
+    identity: FileIdentity,
+    end: number,
+    maxItems: number = this.limits.windowItems,
+    fromTail = false,
+  ): Promise<RecordWindow | null> {
     const handle = await fsp.open(this.path, 'r');
     try {
       const stat = await handle.stat({ bigint: true });
@@ -552,7 +559,7 @@ export class RecordReader {
         const taken = this.takeLine(line, offset);
         if (taken.version !== undefined && !versionSeen) {
           versionSeen = true;
-          if (this.version === undefined) this.version = taken.version;
+          if (fromTail && this.version === undefined) this.version = taken.version;
         }
         if (taken.misfit !== undefined && misfit === undefined) misfit = taken.misfit;
         if (taken.entry !== undefined) {

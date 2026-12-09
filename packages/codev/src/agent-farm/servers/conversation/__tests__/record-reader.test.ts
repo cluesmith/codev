@@ -471,6 +471,19 @@ describe('a record that shrinks or is replaced (R3.5)', () => {
     expect(open()).toBe(before);
   });
 
+  it('learns the version from a window, never from a page back', async () => {
+    writeFileSync(path, lines(prompt(1, { version: '2.1.339' }), prompt(2, { version: '2.1.340' })));
+    const reader = readerFor({ windowItems: 1 });
+    const window = await reader.window();
+    expect(reader.version).toBe('2.1.340');
+    // As after a reset: nothing known, and a page back is the first read. Its newest entry is not the record's.
+    reader.version = undefined;
+    expect(uuids(windowOf(await reader.before(window.earliest)).entries)).toEqual(['p-1']);
+    expect(reader.version).toBeUndefined();
+    await reader.window();
+    expect(reader.version).toBe('2.1.340');
+  });
+
   it('learns the Claude Code version again after a reset', async () => {
     writeFileSync(path, lines(prompt(1, { version: '2.1.340' })));
     const reader = readerFor();

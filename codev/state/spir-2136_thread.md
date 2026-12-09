@@ -266,3 +266,11 @@ Facts measured from this workspace's records only (structure and counts, no cont
   signals are size and identity; Claude Code only appends). For phase 9's contract check: which entry
   types carry `permissionMode` (step 3's mode relies on it), beside the queue-entry and
   queued_command/local_command facts.
+
+## 2026-12-09 ~06:45 UTC — Phase 2 review, iteration 3 (porch's last round for the phase)
+
+- Checks passed (build 29 s, unit suite 404 s). claude APPROVE; codex REQUEST_CHANGES: a tool result
+  without `content` was read as empty; now a misfit (measured: all 65,470 tool results in this
+  workspace's records carry `content`). Claude's note taken: only a window learns `version`, never a
+  page back. Both fixed AFTER the third review round, in the commit after this entry: **phase 3's
+  review must see it**, as phase 2's saw 51b96c195.
