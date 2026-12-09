@@ -411,7 +411,63 @@ describe('remote mail whose stored sender or owner does not fit the statement ru
     });
     expect(() => mailbox.enqueueRemote(holder.db, remote({ sender: { towerId: DEVVM, towerSlug: 'Dev VM', address: null } }) as never)).toThrow(/slug rule/);
     expect(() => mailbox.enqueueRemote(holder.db, remote({ ownerEmail: `ana${ESC}@example.com` }) as never)).toThrow(/email rule/);
+    // Spec 2125: the roles the statement vouched for, held to the statement's role rule (C-4).
+    for (const roles of ['coordinator', ['Coordinator'], ['coordinator', 'coordinator'], Array.from({ length: 9 }, (_, i) => `r${i}`)]) {
+      const sender = { towerId: DEVVM, towerSlug: 'devvm', address: null, roles };
+      expect(() => mailbox.enqueueRemote(holder.db, remote({ sender }) as never), JSON.stringify(roles)).toThrow(/role rule/);
+    }
     expect(holder.db.prepare('SELECT COUNT(*) AS n FROM mailbox').get()).toEqual({ n: 0 });
+  });
+});
+
+describe("the roles a remote row's statement vouched for (Spec 2125)", () => {
+  const enqueue = (roles: string[] | undefined) =>
+    mailbox.enqueueRemote(
+      holder.db,
+      {
+        workspacePath: WS,
+        toAgent: 'main',
+        body: 'b',
+        formattedMessage: 'b',
+        reason: null,
+        releaseHold: true,
+        remote: {
+          sender: { towerId: DEVVM, towerSlug: 'devvm', address: null, ...(roles === undefined ? {} : { roles }) },
+          messageId: randomUUID(),
+          ownerEmail: 'ana@example.com',
+          payloadSha256: 'e'.repeat(64),
+          sentAt: Date.now(),
+        },
+      },
+      Date.now(),
+    );
+  const storedSender = (id: string) => {
+    const row = holder.db.prepare('SELECT remote_sender FROM mailbox WHERE id = ?').get(id) as { remote_sender: string };
+    return { raw: JSON.parse(row.remote_sender) as Record<string, unknown>, read: mailbox.readRemoteSender(row) };
+  };
+
+  it('round-trips a role, and stores none when there is none, as every row before this was stored', () => {
+    const fromCoordinator = enqueue(['coordinator']);
+    if (!fromCoordinator.accepted) throw new Error('not accepted');
+    expect(storedSender(fromCoordinator.row.id).read).toEqual({ towerId: DEVVM, towerSlug: 'devvm', address: null, roles: ['coordinator'] });
+
+    for (const roles of [[], undefined]) {
+      const plain = enqueue(roles);
+      if (!plain.accepted) throw new Error('not accepted');
+      const { raw, read } = storedSender(plain.row.id);
+      expect(raw).not.toHaveProperty('roles');
+      expect(read).toEqual({ towerId: DEVVM, towerSlug: 'devvm', address: null });
+    }
+  });
+
+  it('reads a row stored before roles (no field) as none, and refuses a stored list that breaks the rule', () => {
+    const stored = enqueue(undefined);
+    if (!stored.accepted) throw new Error('not accepted');
+    holder.db
+      .prepare('UPDATE mailbox SET remote_sender = ? WHERE id = ?')
+      .run(JSON.stringify({ towerId: DEVVM, towerSlug: 'devvm', address: null, roles: ['coordinator', 7] }), stored.row.id);
+    expect(() => storedSender(stored.row.id)).toThrow(/role rule/);
+    expect(mailbox.countReleasedWaitingFromCoordinator(holder.db)).toBe(0);
   });
 });
 

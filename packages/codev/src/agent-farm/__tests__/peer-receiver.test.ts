@@ -28,6 +28,7 @@ import * as mailbox from '../db/mailbox.js';
 import * as store from '../peer/store.js';
 import { setSwitch } from '../peer/switch.js';
 import { createReceiver, remoteMailAllowed, withdrawRemoteMail, type ReceiverDeps, type RecipientLookup } from '../peer/receiver.js';
+import { coordinatorNow, observeCoordinator } from '../peer/coordinator.js';
 import { clockSkewSince, recordEntryEvent, CLOCK_SKEW_SURFACE_MS } from '../peer/records.js';
 import type { GrantWorld } from '../peer/grants.js';
 import { createPeerRouteHandler, type PeerRouteDeps } from '../servers/peer-routes.js';
@@ -53,6 +54,8 @@ const MBP = '01JMBP000000000000000000AA';
 const CODEV = '/work/codev';
 const BUILDER = 'builder-spir-12';
 const BODY = 'CI is green on the tunnel branch';
+/** This Tower's registration (`listingScope`): the cloud's server URL and its own Tower id. */
+const REGISTRATION = `https://cloud.example ${SELF}`;
 
 const PROFILE: GateProfile = { app: 'claude', markerPattern: /^❯/, regionEndPatterns: [], queuesInputMidTurn: true };
 const CLEAN: GateVerdict = { clean: true, detail: 'empty' };
@@ -125,6 +128,8 @@ interface Arrival {
 class Fixture {
   readonly db = new Database(':memory:');
   readonly clock = { now: T0 };
+  /** The registration this Tower holds now, which role grants count under (Spec 2125); `null`: none. */
+  registration: string | null = REGISTRATION;
   readonly architects = new Map<string, string[]>([[CODEV, ['main', 'local']]]);
   readonly world: GrantWorld = {
     registered: [{ workspacePath: CODEV, explicitName: null }],
@@ -156,7 +161,7 @@ class Fixture {
     onEscalation: () => {},
     onLiveness: () => {},
     watchEcho: () => Promise.resolve({ verify: () => Promise.resolve(true) }),
-    remoteDeliveryAllowed: (row) => remoteMailAllowed(this.db, this.world, row),
+    remoteDeliveryAllowed: (row) => remoteMailAllowed(this.db, this.world, this.registration, row),
     log: (m) => this.logs.push(m),
     now: () => this.clock.now,
   };
@@ -165,6 +170,7 @@ class Fixture {
     db: () => this.db,
     now: () => this.clock.now,
     world: () => this.world,
+    registration: () => this.registration,
     limits: () => this.limits,
     resolveRecipient: (address) => this.lookup(address),
     discoverable: () => [
@@ -523,6 +529,7 @@ describe('refusals before the persist', () => {
       outcome: 'answered',
       truncated: false,
       addresses: [{ address: { workspace: 'codev', kind: 'architect', name: 'main' }, live: true }],
+      reads: [],
     });
     expectNothingStored();
     expect(f.attempts).toEqual([]);
@@ -700,11 +707,11 @@ describe('held for release', () => {
       );
     enqueue('main');
     enqueue('local');
-    expect(withdrawRemoteMail(f.db, f.world, f.clock.now, MBP)).toBe(1);
+    expect(withdrawRemoteMail(f.db, f.world, f.registration, f.clock.now, MBP)).toBe(1);
     // Both enqueued at one instant: compared by recipient, not in row order.
     expect(Object.fromEntries(f.rows().map((r) => [r.to_agent, r.release_hold]))).toEqual({ main: 0, local: 1 });
     setSwitch(f.db, 'off', f.clock.now);
-    expect(withdrawRemoteMail(f.db, f.world, f.clock.now)).toBe(1);
+    expect(withdrawRemoteMail(f.db, f.world, f.registration, f.clock.now)).toBe(1);
     expect(f.rows().every((r) => r.release_hold === 1)).toBe(true);
   });
 });
@@ -729,7 +736,7 @@ describe("a row the owner released (spec 1940: 'what I do with a message already
     f.clock.now += 1;
     await f.receive(f.arrival());
     store.removeGrant(f.db, frontDoor);
-    expect(withdrawRemoteMail(f.db, f.world, f.clock.now)).toBe(2);
+    expect(withdrawRemoteMail(f.db, f.world, f.registration, f.clock.now)).toBe(2);
     setSwitch(f.db, 'off', f.clock.now);
     const [first, second] = f.rows();
 
@@ -748,9 +755,9 @@ describe("a row the owner released (spec 1940: 'what I do with a message already
     expect((await f.drain()).delivered).toEqual([]);
 
     setSwitch(f.db, 'off', f.clock.now);
-    expect(withdrawRemoteMail(f.db, f.world, f.clock.now)).toBe(0);
+    expect(withdrawRemoteMail(f.db, f.world, f.registration, f.clock.now)).toBe(0);
     store.removeGrant(f.db, { ...frontDoor });
-    expect(withdrawRemoteMail(f.db, f.world, f.clock.now, MBP)).toBe(0);
+    expect(withdrawRemoteMail(f.db, f.world, f.registration, f.clock.now, MBP)).toBe(0);
     expect(f.rows()[0]).toMatchObject({ status: 'held', release_hold: 0, released_at: f.clock.now });
 
     f.verdict = CLEAN;
@@ -853,7 +860,7 @@ describe('a duplicate reports the current reason', () => {
     expect(await retry()).toEqual({ v: 1, outcome: 'held', reason: 'no-live-pty', duplicate: true });
 
     store.removeGrant(f.db, { peerTowerId: MBP, scope: 'front-door', workspacePath: CODEV, architect: null });
-    expect(withdrawRemoteMail(f.db, f.world, f.clock.now)).toBe(1);
+    expect(withdrawRemoteMail(f.db, f.world, f.registration, f.clock.now)).toBe(1);
     expect(await retry()).toEqual({ v: 1, outcome: 'held', reason: 'held-for-release', duplicate: true });
 
     expect(mailbox.release(f.db, id, f.clock.now)).toBe(true);
@@ -1059,5 +1066,163 @@ describe('the inbound record and the clock surface', () => {
     await f.receive(f.arrival({ sentAt: T0 + 6 * 60_000 }));
     expect(clockSkewSince(f.db, T0)).toBe(T0);
     expectNothingStored();
+  });
+});
+
+// ===========================================================================
+// Spec 2125, check 3: the account's coordinator
+// ===========================================================================
+
+describe("Spec 2125 check 3: a grant on the account's coordinator role", () => {
+  const STUDIO = '01JSTUDIO00000000000000AAA';
+  const frontDoor = { peerTowerId: MBP, scope: 'front-door' as const, workspacePath: CODEV, architect: null };
+  const COORDINATOR = { fromTowerRoles: ['coordinator'] };
+
+  /** Mail to every architect, delivered, for the role, made under `registration`. */
+  const grantRole = (mode: store.PeerGrantMode = 'deliver', registration = REGISTRATION) =>
+    store.putGrant(
+      f.db,
+      { subject: 'coordinator', peerTowerId: null, capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null, mode, registration },
+      f.clock.now,
+    );
+  const revokeRole = () =>
+    store.removeGrant(f.db, { subject: 'coordinator', peerTowerId: null, capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null });
+
+  beforeEach(() => {
+    // Only the role's grant here, unless a test adds a Tower grant.
+    store.removeGrant(f.db, frontDoor);
+    grantRole();
+  });
+
+  it('admits mail whose own statement names the sender as the coordinator, records the role as admitting it, and keeps the role on the row', async () => {
+    const request = f.arrival({ to: { workspace: 'codev', kind: 'architect', name: 'local' }, statement: COORDINATOR });
+    expect(await f.receive(request)).toEqual({ v: 1, outcome: 'delivered' });
+    const [row] = f.rows();
+    expect(row).toMatchObject({ status: 'delivered', to_agent: 'local', remote_tower_id: MBP });
+    expect(mailbox.readRemoteSender(row)).toMatchObject({ towerId: MBP, roles: ['coordinator'] });
+    // Persisted first, then one gate attempt through the per-agent then per-terminal locks: the
+    // existing delivery path, which wrote it to the recipient's composer.
+    expect(f.attempts).toEqual([{ agent: 'local', ms: 5_000 }]);
+    expect(f.terminals.get('local')!.submitted).toEqual([row.formatted_message]);
+    expect(f.records()).toEqual([expect.objectContaining({ outcome: 'delivered', admittedBy: 'coordinator' })]);
+  });
+
+  it('refuses the same mail no-grant, storing nothing, when the statement says [], nothing, another role, or another owner', async () => {
+    const cases: Array<Partial<PeerStatement>> = [
+      { fromTowerRoles: [] },
+      {},
+      { fromTowerRoles: ['other'] },
+      { fromTowerRoles: ['coordinator'], sameOwner: false },
+    ];
+    for (const statement of cases) {
+      expect(await f.receive(f.arrival({ statement })), JSON.stringify(statement)).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
+    }
+    expectNothingStored();
+    expect(f.records().map((r) => [r.outcome, r.reason, r.admittedBy])).toEqual(cases.map(() => ['refused', 'no-grant', null]));
+  });
+
+  it('counts a role grant only under the registration it was made under', async () => {
+    revokeRole();
+    grantRole('deliver', 'https://cloud.example 01JDEVVMOLD000000000000AA');
+    expect(await f.receive(f.arrival({ statement: COORDINATOR }))).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
+    // Without a registration at all, no role grant counts.
+    revokeRole();
+    grantRole();
+    f.registration = null;
+    expect(await f.receive(f.arrival({ statement: COORDINATOR }))).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
+    expectNothingStored();
+  });
+
+  it('never covers a builder, and a Tower grant still works as before beside it', async () => {
+    expect(await f.receive(f.arrival({ to: { workspace: 'codev', kind: 'id', name: BUILDER }, statement: COORDINATOR }))).toEqual({
+      v: 1,
+      outcome: 'refused',
+      reason: 'no-grant',
+    });
+    f.grant({ scope: 'all', workspacePath: null, architect: null });
+    expect(await f.receive(f.arrival({ to: { workspace: 'codev', kind: 'id', name: BUILDER } }))).toEqual({ v: 1, outcome: 'delivered' });
+    expect(f.records().map((r) => r.admittedBy)).toEqual([null, 'tower']);
+  });
+
+  it("hold wins across a Tower grant (hold) and the role's (deliver), and a Tower grant that admits it is the one recorded", async () => {
+    f.grant({ scope: 'front-door', workspacePath: CODEV, architect: null }, 'hold');
+    expect(await f.receive(f.arrival({ statement: COORDINATOR }))).toEqual({ v: 1, outcome: 'held', reason: 'held-for-release' });
+    expect(f.rows()[0]).toMatchObject({ status: 'held', release_hold: 1 });
+    expect(f.records()[0]).toMatchObject({ admittedBy: 'tower' });
+  });
+
+  it('a hold grant on the role holds what a Tower grant would deliver', async () => {
+    grantRole('hold');
+    f.grant({ scope: 'front-door', workspacePath: CODEV, architect: null });
+    expect(await f.receive(f.arrival({ statement: COORDINATOR }))).toEqual({ v: 1, outcome: 'held', reason: 'held-for-release' });
+  });
+
+  it('admits on the statement alone: the remembered holder neither admits nor refuses', async () => {
+    // This Tower last saw studio holding the role; mbp's statement names mbp, and is admitted.
+    observeCoordinator(f.db, { holder: { towerId: STUDIO, slug: 'studio' }, at: T0 - 1, source: 'listing' }, REGISTRATION);
+    expect(await f.receive(f.arrival({ statement: COORDINATOR }))).toEqual({ v: 1, outcome: 'delivered' });
+    // And with mbp remembered, a statement from mbp without the role is refused.
+    observeCoordinator(f.db, { holder: { towerId: MBP, slug: 'mbp' }, at: T0, source: 'listing' }, REGISTRATION);
+    expect((await f.receive(f.arrival({ statement: { fromTowerRoles: [] } }))).outcome).toBe('refused');
+  });
+
+  it("says the cloud does not name the remembered holder as the coordinator when its statement lacks the role (section 9)", async () => {
+    observeCoordinator(f.db, { holder: { towerId: MBP, slug: 'mbp' }, at: T0 - 1, source: 'listing' }, REGISTRATION);
+    const noRole = await f.receive(f.arrival({}));
+    expect(noRole).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant', detail: "Codev Cloud does not name mbp as the account's coordinator" });
+    // Not for another Tower, nor once no role grant is held under this registration.
+    const fromStudio = await f.receive(f.arrival({ statement: { fromTowerId: STUDIO, fromTowerSlug: 'studio' } }));
+    expect(fromStudio).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
+    revokeRole();
+    expect(await f.receive(f.arrival({}))).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
+  });
+
+  it('records who holds the role from each verified statement naming it, even with the switch off', async () => {
+    setSwitch(f.db, 'off', f.clock.now);
+    expect(await f.receive(f.arrival({ statement: COORDINATOR }))).toEqual({ v: 1, outcome: 'refused', reason: 'remote-off' });
+    expect(coordinatorNow(f.db, REGISTRATION)).toEqual({ towerId: MBP, slug: 'mbp' });
+    expect(f.logs).toContain("INFO Peer: the account's coordinator is now mbp");
+    // Another owner's statement is not a sighting of this account's coordinator.
+    f.clock.now += 1;
+    await f.receive(f.arrival({ statement: { ...COORDINATOR, fromTowerId: STUDIO, fromTowerSlug: 'studio', sameOwner: false } }));
+    expect(coordinatorNow(f.db, REGISTRATION)).toEqual({ towerId: MBP, slug: 'mbp' });
+  });
+
+  it('held coordinator mail is still covered by the role grant after the role moves, and withdrawn when the grant goes', async () => {
+    f.verdict = DRAFT;
+    expect(await f.receive(f.arrival({ statement: COORDINATOR }))).toEqual({ v: 1, outcome: 'held', reason: 'busy' });
+    const [row] = f.rows();
+    // The role moved to studio: nothing can vouch at delivery that mbp still holds it, nor is it asked.
+    observeCoordinator(f.db, { holder: { towerId: STUDIO, slug: 'studio' }, at: T0 + 1, source: 'listing' }, REGISTRATION);
+    expect(remoteMailAllowed(f.db, f.world, f.registration, row)).toBe(true);
+    expect(withdrawRemoteMail(f.db, f.world, f.registration, f.clock.now)).toBe(0);
+    // Under another registration, the role grant does not cover it.
+    expect(remoteMailAllowed(f.db, f.world, 'https://cloud.example 01JDEVVMNEW000000000000AA', row)).toBe(false);
+
+    revokeRole();
+    expect(withdrawRemoteMail(f.db, f.world, f.registration, f.clock.now)).toBe(1);
+    expect(f.rows()[0]).toMatchObject({ status: 'held', release_hold: 1 });
+  });
+
+  it('mail from mbp that arrived without the role is not covered by the role grant when re-checked', async () => {
+    f.grant({ scope: 'front-door', workspacePath: CODEV, architect: null });
+    f.verdict = DRAFT;
+    await f.receive(f.arrival({}));
+    store.removeGrant(f.db, frontDoor);
+    expect(withdrawRemoteMail(f.db, f.world, f.registration, f.clock.now)).toBe(1);
+  });
+
+  it('a rate-limited minute counts what the role admitted apart from what a Tower grant admitted', async () => {
+    f.limits = { acceptedPerPeerPerMinute: 1, undeliveredPerPeer: 50 };
+    f.grant({ scope: 'architect', workspacePath: CODEV, architect: 'local' });
+    await f.receive(f.arrival({ statement: COORDINATOR }));
+    await f.receive(f.arrival({ statement: COORDINATOR }));
+    await f.receive(f.arrival({ to: { workspace: 'codev', kind: 'architect', name: 'local' } }));
+    await f.receive(f.arrival({ to: { workspace: 'codev', kind: 'architect', name: 'local' } }));
+    const counted = f.records().filter((r) => r.aggregate);
+    expect(counted.map((r) => [r.reason, r.admittedBy, r.count, r.answerSize]).sort()).toEqual([
+      ['rate-limited', 'coordinator', 1, null],
+      ['rate-limited', 'tower', 2, null],
+    ]);
   });
 });

@@ -132,6 +132,14 @@ export const PEER_ROLE_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 /** At most this many roles in one list, none repeated. */
 export const PEER_MAX_ROLES = 8;
 
+/**
+ * The reads one Tower may make of another (Spec 2125 section 6), as a discovery answer's `reads`
+ * names them: `machine` and `agents` under the `read` capability, `decisions` under
+ * `read-decisions`. A reader drops any other name, so a later read can be added.
+ */
+export const PEER_READ_NAMES = ['machine', 'agents', 'decisions'] as const;
+export type PeerReadName = (typeof PEER_READ_NAMES)[number];
+
 // ---------------------------------------------------------------------------
 // Section 4: the relay call, S → C.
 // ---------------------------------------------------------------------------
@@ -304,5 +312,10 @@ export type PeerAnswer =
       addresses: PeerDiscoveredAddress[];
       /** `true` when R trimmed `addresses` to fit the answer cap. */
       truncated: boolean;
+      /**
+       * The reads the asker may make there (Spec 2125 section 3), known names only. Absent from a
+       * receiving Tower that predates reads: the asker then does not know.
+       */
+      reads?: PeerReadName[];
     })
   | (PeerAnswerBase & { outcome: 'unavailable'; reason: PeerUnavailableReason });

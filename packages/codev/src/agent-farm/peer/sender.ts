@@ -41,6 +41,7 @@ import {
   type AgentAddress,
   type PeerCloudRelay,
   type PeerHeldReason,
+  type PeerReadName,
   type PeerShownAddress,
   type PeerWireAddress,
   type PeerWireSenderAddress,
@@ -179,6 +180,8 @@ export type PeerShowResult =
       /** As this Tower writes them, `afx://<peer>/<address>`, in the order the peer gave them. */
       addresses: PeerShownAddress[];
       truncated: boolean;
+      /** What this Tower may read there (Spec 2125); `null` when the peer did not say (an older Tower). */
+      reads: PeerReadName[] | null;
     }
   | {
       outcome: 'refused';
@@ -508,7 +511,7 @@ export class Sender {
       if (unwritable > 0) {
         this.deps.log('WARN', `Peer: ${unwritable} address(es) in ${peer.name}'s answer to query ${queryId} cannot be written with its name in front; left out`);
       }
-      return { outcome: 'answered', peer, addresses, truncated: answer.answer.truncated };
+      return { outcome: 'answered', peer, addresses, truncated: answer.answer.truncated, reads: answer.answer.reads ?? null };
     }
     const own = this.deps.registration()?.towerName ?? 'this Tower';
     return queryRefusal(answer, own, peer);

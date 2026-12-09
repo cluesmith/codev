@@ -31,6 +31,7 @@ import { createPeerRouteHandler, type PeerRouteDeps } from '../servers/peer-rout
 import { peerGrant, peerGrants, peerLimits, peerList, peerLog, peerOff, peerOn, peerRevoke, subjectFromWords, type PeerDeps } from '../commands/peer.js';
 import * as mailbox from '../db/mailbox.js';
 import * as receiver from '../peer/receiver.js';
+import { observeCoordinator } from '../peer/coordinator.js';
 import { renderTowerRemoteMessaging } from '../commands/peer-status.js';
 import { logger } from '../utils/logger.js';
 import { PEER_RUN_MARK_LENGTH } from '../peer/outbox.js';
@@ -695,6 +696,45 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
     );
   });
 
+  it('names the Tower last seen holding the role beside each role grant, by its name now (phase 3)', async () => {
+    listCoordinator(MBP);
+    await run((d) => peerGrant({ ...ROLE, architects: true, ...HUMAN }, d));
+    expect((await run((d) => peerGrants({}, d))).printed).toContain("the account's coordinator  every architect  deliver");
+    observeCoordinator(harness.db, { holder: { towerId: MBP, slug: 'old-mbp-name' }, at: T0 + 2, source: 'statement' }, FETCHED_FOR);
+    expect((await run((d) => peerGrants({}, d))).printed).toContain("the account's coordinator, now mbp  every architect  deliver");
+    // Under another registration, nothing is remembered.
+    harness.cloud.registration = REGISTERED_AGAIN;
+    expect((await run((d) => peerGrants({}, d))).printed.join('\n')).not.toContain(', now mbp');
+  });
+
+  it('says how much released mail from the coordinator still waits when the role grants are revoked', async () => {
+    listCoordinator(MBP);
+    await run((d) => peerGrant({ ...ROLE, architects: true, ...HUMAN }, d));
+    const enqueue = (roles: string[]) => {
+      const stored = mailbox.enqueueRemote(
+        harness.db,
+        {
+          workspacePath: CODEV,
+          toAgent: 'main',
+          body: 'b',
+          formattedMessage: 'b',
+          reason: null,
+          releaseHold: true,
+          remote: { sender: { towerId: MBP, towerSlug: 'mbp', address: null, roles }, messageId: randomUUID(), ownerEmail: null, payloadSha256: 'a'.repeat(64), sentAt: T0 },
+        },
+        T0,
+      );
+      if (!stored.accepted) throw new Error('not accepted');
+      expect(mailbox.release(harness.db, stored.row.id, T0)).toBe(true);
+    };
+    enqueue(['coordinator']);
+    enqueue([]);
+    const revoked = await run((d) => peerRevoke({ ...ROLE }, d));
+    expect(revoked.printed.join('\n')).toContain(
+      "One message from the account's coordinator was released by a human and still waits to be delivered here",
+    );
+  });
+
   it('needs the human flag, and is refused from the tunnel, exactly as a Tower grant is', async () => {
     listCoordinator(MBP);
     expect((await run((d) => peerGrant({ ...ROLE, architects: true }, d))).error).toBe(
@@ -733,10 +773,11 @@ describe('afx peer grant --read, --read-decisions and --architects for a Tower (
     expect(store.listGrants(harness.db, MBP)).toMatchObject([{ subject: 'tower', capability: 'read', scope: null, mode: null }]);
     // No mail grant came with it: mail from mbp is still refused.
     expect(
-      receiver.remoteMailAllowed(harness.db, { registered: harness.registered, running: [CODEV], architectsOf: (ws) => harness.architects.get(ws) ?? [] }, {
+      receiver.remoteMailAllowed(harness.db, { registered: harness.registered, running: [CODEV], architectsOf: (ws) => harness.architects.get(ws) ?? [] }, null, {
         workspace_path: CODEV,
         to_agent: 'main',
         remote_tower_id: MBP,
+        remote_sender: null,
         released_at: null,
       }),
     ).toBe(false);
@@ -766,7 +807,7 @@ describe('afx peer grant --read, --read-decisions and --architects for a Tower (
     store.writeRemoteMessaging(harness.db, 'on', T0);
     const world = { registered: harness.registered, running: [CODEV, OTHER], architectsOf: (ws: string) => harness.architects.get(ws) ?? [] };
     const allowed = (workspacePath: string | null, toAgent: string) =>
-      receiver.remoteMailAllowed(harness.db, world, { workspace_path: workspacePath, to_agent: toAgent, remote_tower_id: DEVVM, released_at: null });
+      receiver.remoteMailAllowed(harness.db, world, null, { workspace_path: workspacePath, to_agent: toAgent, remote_tower_id: DEVVM, remote_sender: null, released_at: null });
     expect(allowed(CODEV, 'local')).toBe(true);
     expect(allowed(OTHER, 'main')).toBe(true);
     expect(allowed(CODEV, 'builder-spir-1')).toBe(false);
@@ -1279,7 +1320,13 @@ describe('GET /api/peer/outbox and GET /api/peer/status', () => {
     expect(towers.towers.find((t) => t.name === 'devvm')?.marks).toEqual([]);
     expect(towers.clockSkewSince).toBeNull();
     const log = (await harness.raw('GET', '/api/peer/log')).body as unknown as PeerLogResponse;
-    expect(log).toEqual({ entries: [], truncated: false, marks: [{ mark: 'clock-out-of-range', run: 1, since: T0 + 5, lastAt: T0 + 5, peerTowerId: MBP, peer: 'mbp' }], clockSkewSince: null });
+    expect(log).toEqual({
+      entries: [],
+      coordinatorChanges: [],
+      truncated: false,
+      marks: [{ mark: 'clock-out-of-range', run: 1, since: T0 + 5, lastAt: T0 + 5, peerTowerId: MBP, peer: 'mbp' }],
+      clockSkewSince: null,
+    });
   });
 });
 

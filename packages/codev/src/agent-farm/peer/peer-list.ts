@@ -22,11 +22,12 @@
  */
 
 import type Database from 'better-sqlite3';
-import { PEER_PROTOCOLS_SPOKEN, type PeerCloudRelay, type PeerListingTower, type PeerListProblem } from '@cluesmith/codev-types';
+import { PEER_PROTOCOLS_SPOKEN, type PeerCloudRelay, type PeerListing, type PeerListingTower, type PeerListProblem } from '@cluesmith/codev-types';
 import { parseTowerRef } from '@cluesmith/codev-sdk/address';
 import type { TunnelRelayStatus } from '../lib/tunnel-client.js';
 import { isSecureCloud, type CloudClient, type ListingPurpose } from './cloud-client.js';
-import type { CloudRouteFailureReason } from './contract.js';
+import { listingCoordinator, type CloudRouteFailureReason } from './contract.js';
+import { describeCoordinatorChange, observeCoordinator } from './coordinator.js';
 import { listedWhen } from './grants.js';
 import { forgetListingUnlessFor, listTowerNames, readListing, readListingRelay, writeListing, type CachedListing } from './store.js';
 
@@ -311,7 +312,26 @@ export class PeerList {
     );
     this.listingSeq = ++this.seq;
     if (listing.self.slug !== current.towerName) this.deps.adoptOwnName(listing.self.towerId, listing.self.slug);
+    this.observeCoordinator(listing, scope);
     return { fresh: true, problem: null, retryAfterSec: null, listing: readListing(db) };
+  }
+
+  /**
+   * A listing that speaks of roles is a sighting of the account's coordinator (Spec 2125 section 2),
+   * timed by this Tower's clock as it arrived: this Tower, another, or none. One from a cloud that
+   * predates roles (no `self.roles`) says nothing of it. A failure is logged and changes nothing
+   * else: the listing is kept.
+   */
+  private observeCoordinator(listing: PeerListing, scope: string): void {
+    if (listing.self.roles === undefined) return;
+    const named = listingCoordinator(listing);
+    const holder = named === null ? null : named === 'self' ? { towerId: listing.self.towerId, slug: listing.self.slug } : named;
+    try {
+      const outcome = observeCoordinator(this.deps.db(), { holder, at: this.deps.now(), source: 'listing' }, scope);
+      if (outcome.kind === 'changed') this.deps.log('INFO', `Peer: ${describeCoordinatorChange(outcome)}`);
+    } catch (err) {
+      this.deps.log('WARN', `Peer: the account's coordinator in the peer list could not be recorded (${(err as Error).constructor.name})`);
+    }
   }
 
   // -------------------------------------------------------------------------

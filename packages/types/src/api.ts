@@ -1,5 +1,5 @@
 import type { ServedAgentState } from './agent-state.js';
-import type { PeerCloudLimits, PeerListedSwitchState, PeerOutcome, PeerRequestKind } from './peer-wire.js';
+import type { PeerCloudLimits, PeerListedSwitchState, PeerOutcome, PeerReadName, PeerRequestKind } from './peer-wire.js';
 import type { MachineManagerState } from './machine-manager.js';
 
 /**
@@ -1200,6 +1200,11 @@ export interface PeerShowResponse {
   addresses: PeerShownAddress[];
   /** The peer trimmed its list to fit the answer cap: some addresses are not shown. */
   truncated: boolean;
+  /**
+   * What this Tower may read there (Spec 2125), as the peer answered; `null` when the peer did not
+   * say, which is a Tower whose Codev predates reads. Absent from a Tower older than this field.
+   */
+  reads: PeerReadName[] | null;
 }
 
 /** `GET /api/peer/towers`: my other Towers, fetched from Codev Cloud within the call budget, else cached. */
@@ -1329,6 +1334,12 @@ export interface PeerLogEntry {
   outcome: PeerOutcome;
   reason: string | null;
   /**
+   * Inbound: which grant subject admitted it (Spec 2125), `coordinator` only when the role was
+   * needed, i.e. no grant to the sending Tower itself admitted it; `null` for a request no grant
+   * admitted, an outbound one, and a row recorded before this. Absent from a Tower older than this field.
+   */
+  admittedBy: PeerGrantSubjectName | null;
+  /**
    * For an outbound message, the message's own state here now, beside what this call got: an
    * answer received under a registration since replaced is recorded as the call got it, while
    * the message stays held (`registration-changed`). `null` for the rest, and once the message
@@ -1337,9 +1348,32 @@ export interface PeerLogEntry {
   message: { state: PeerOutboxStateName; reason: string } | null;
 }
 
+/**
+ * A change of the account's coordinator this Tower observed (Spec 2125 section 2), as `afx peer log`
+ * shows it: "the account's coordinator is now devvm, was mbp".
+ */
+export interface PeerCoordinatorChangeView {
+  /** When it was observed: a statement's issue time, or when a listing arrived here. */
+  at: number;
+  /** The Tower that held the role before, as this Tower names it now; `null` when none was remembered. */
+  from: string | null;
+  fromTowerId: string | null;
+  /** The Tower that holds it now, as this Tower names it now; `null` when a listing named no coordinator. */
+  to: string | null;
+  toTowerId: string | null;
+  /** What it was observed in: a verified statement, or a peer listing. */
+  source: 'statement' | 'listing';
+}
+
 /** `GET /api/peer/log[?tower=<tower-ref>][&limit=<n>]`: the record, newest first, with the marks set now. */
 export interface PeerLogResponse {
   entries: PeerLogEntry[];
+  /**
+   * The changes of the account's coordinator in the window the entries cover (all of them when no
+   * older entry exists), newest first; with `tower`, those that Tower was part of. Absent from a
+   * Tower older than this field.
+   */
+  coordinatorChanges: PeerCoordinatorChangeView[];
   /** There are older rows than those returned. */
   truncated: boolean;
   /** The marks set now on the peers in the log's scope, with the peer each is on. */

@@ -37,6 +37,7 @@ import {
   PEER_MESSAGE_LIFETIME_MS,
   PEER_PROTOCOL_VERSION,
   PEER_PROTOCOLS_SPOKEN,
+  PEER_READ_NAMES,
   PEER_ROLE_NAME_PATTERN,
   type PeerAnswer,
   type PeerAnswerReason,
@@ -51,6 +52,7 @@ import {
   type PeerMessagePayload,
   type PeerOutcome,
   type PeerQueryPayload,
+  type PeerReadName,
   type PeerReceiverRefusalReason,
   type PeerRequestKind,
   type PeerRole,
@@ -880,19 +882,21 @@ export function encodeReceiverAnswer(answer: ReceiverAnswer): EncodedAnswer {
 }
 
 /**
- * Encode R's answer to a discovery query. An address that does not fit section 4's rules
- * cannot be reached from another Tower and is left out (S would refuse the whole answer
- * over it). If the rest do not fit the answer cap, as many as fit are kept, in order, and
- * `truncated` is `true`.
+ * Encode R's answer to a discovery query: the addresses, and the reads the asker may make (Spec
+ * 2125, `reads`; known names, each once, in the wire's order). An address that does not fit
+ * section 4's rules cannot be reached from another Tower and is left out (S would refuse the
+ * whole answer over it). If the rest do not fit the answer cap, as many as fit are kept, in
+ * order, and `truncated` is `true`; `reads` is always kept.
  */
-export function encodeDiscoveryAnswer(addresses: readonly PeerDiscoveredAddress[]): EncodedAnswer {
+export function encodeDiscoveryAnswer(addresses: readonly PeerDiscoveredAddress[], reads: readonly PeerReadName[]): EncodedAnswer {
   const entries: string[] = [];
   for (const entry of addresses) {
     const address = readWireAddress(entry.address, true);
     if (address !== null) entries.push(JSON.stringify({ address, live: entry.live }));
   }
+  const readsJson = JSON.stringify(knownReads(reads));
   const answerWith = (truncated: boolean, kept: string[]) =>
-    `{"v":${PEER_PROTOCOL_VERSION},"outcome":"answered","truncated":${truncated},"addresses":[${kept.join(',')}]}`;
+    `{"v":${PEER_PROTOCOL_VERSION},"outcome":"answered","truncated":${truncated},"addresses":[${kept.join(',')}],"reads":${readsJson}}`;
 
   let json = answerWith(false, entries);
   if (utf8ByteLength(json) > PEER_MAX_ANSWER_BYTES) {
@@ -909,6 +913,11 @@ export function encodeDiscoveryAnswer(addresses: readonly PeerDiscoveredAddress[
     json = answerWith(true, kept);
   }
   return encodeAnswerJson('answered', json);
+}
+
+/** The read names this Tower knows among `names`, each once, in the wire's order; the rest are dropped. */
+function knownReads(names: readonly unknown[]): PeerReadName[] {
+  return PEER_READ_NAMES.filter((name) => names.includes(name));
 }
 
 // ===========================================================================
@@ -1067,6 +1076,12 @@ function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, sour
     }
     out.addresses = addresses;
     out.truncated = body.truncated;
+    // Spec 2125: the reads the asker may make, from a receiving Tower that knows reads. A list of
+    // names; names this Tower does not know are dropped. Absent from an older receiving Tower.
+    if (body.reads !== undefined) {
+      if (!Array.isArray(body.reads) || !body.reads.every((name) => typeof name === 'string')) return null;
+      out.reads = knownReads(body.reads);
+    }
   }
   return out as unknown as PeerAnswer;
 }

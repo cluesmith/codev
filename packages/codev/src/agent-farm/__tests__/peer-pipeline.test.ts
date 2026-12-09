@@ -169,6 +169,7 @@ class Pipeline {
       db: () => this.dbR,
       now: () => this.clock.now,
       world: () => world,
+      registration: () => null,
       limits: () => this.rLimits,
       resolveRecipient: (address): RecipientLookup =>
         address.workspace === 'codev' && address.kind === 'architect' && (address.name ?? 'main') === 'main'

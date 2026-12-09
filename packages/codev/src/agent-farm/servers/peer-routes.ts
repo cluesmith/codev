@@ -73,12 +73,13 @@ import {
 } from '../peer/grants.js';
 import { HUMAN_APPROVAL_FLAG, readSwitch, setSwitch } from '../peer/switch.js';
 import { withdrawRemoteMail } from '../peer/receiver.js';
+import { coordinatorNow } from '../peer/coordinator.js';
 import type { PeerListRefresh } from '../peer/peer-list.js';
 import type { PeerShowResult } from '../peer/sender.js';
 import type { Outbox } from '../peer/outbox.js';
 import { clockSkewSince } from '../peer/records.js';
 import { heldOutboxForWorkspace, marksByPeer, outboxMessageView, peerNamer, queueHeads, readLog } from '../peer/surfaces.js';
-import { countReleasedWaiting } from '../db/mailbox.js';
+import { countReleasedWaiting, countReleasedWaitingFromCoordinator } from '../db/mailbox.js';
 import {
   cachedCoordinator,
   listGrants,
@@ -285,14 +286,14 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     const listing = readListing(db);
     const names = listTowerNames(db);
     const registration = grants.some((g) => g.subject === 'coordinator') ? deps.cloud().registration() : undefined;
+    const holder = registration === undefined ? null : coordinatorName(registration);
     return grants.map((grant) => {
       const described = describeGrant(grant, world, registration);
       return {
         subject: grant.subject,
         peerTowerId: grant.peerTowerId,
         peerName: grant.peerTowerId === null ? null : peerNameOf(grant.peerTowerId, listing, names),
-        // Phase 3 remembers which Tower holds the role, and names it here.
-        coordinatorNow: null,
+        coordinatorNow: grant.subject === 'coordinator' ? holder : null,
         capability: grant.capability,
         scope: grant.scope,
         mode: grant.mode,
@@ -307,6 +308,18 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
       };
     });
   };
+
+  /**
+   * The Tower last seen holding the account's coordinator role under `registration`, by the name
+   * this Tower knows it by now (its listed name, else the one it was seen under); `null` when none
+   * was seen. For display only (Spec 2125 section 2).
+   */
+  function coordinatorName(registration: string | null): string | null {
+    const db = deps.db();
+    const holder = coordinatorNow(db, registration);
+    if (holder === null) return null;
+    return peerNameOf(holder.towerId, readListing(db), listTowerNames(db)) ?? holder.slug;
+  }
 
   /**
    * The peer a tower-ref names. A name that is not in the cached list is looked up again
@@ -376,7 +389,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     const now = deps.now();
     const { change, withdrawn } = db.transaction(() => {
       const change = setSwitch(db, state, now);
-      return { change, withdrawn: state === 'off' ? withdrawRemoteMail(db, deps.world(), now) : 0 };
+      return { change, withdrawn: state === 'off' ? withdrawRemoteMail(db, deps.world(), deps.cloud().registration(), now) : 0 };
     })();
     if (change.changed) deps.log('INFO', `Peer: remote messaging turned ${state}`);
     logWithdrawn(withdrawn);
@@ -407,7 +420,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
         tower: { towerId: peer.towerId, name: peer.name },
       };
     }
-    return { subject: { kind: 'coordinator' }, view: { kind: 'coordinator', now: null }, tower: null };
+    return { subject: { kind: 'coordinator' }, view: { kind: 'coordinator', now: coordinatorName(deps.cloud().registration()) }, tower: null };
   }
 
   /**
@@ -500,7 +513,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
       if (registration !== null) writeCoordinatorAnswer(db, 'grant', registration, now);
       // A role grant is checked against every peer's held mail, not one: whichever Tower held the
       // role when a message arrived, a hold grant to the role now covers it.
-      const withdrawn = withdrawRemoteMail(db, deps.world(), now, peerTowerId ?? undefined);
+      const withdrawn = withdrawRemoteMail(db, deps.world(), deps.cloud().registration(), now, peerTowerId ?? undefined);
       return { written, withdrawn };
     })();
     const views = viewsOf(written.map((w) => w.grant));
@@ -555,7 +568,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     const peerTowerId = subject.kind === 'tower' ? subject.towerId : undefined;
     const withdrawn = db.transaction(() => {
       for (const grant of chosen) removeGrant(db, grant);
-      return withdrawRemoteMail(db, deps.world(), deps.now(), peerTowerId);
+      return withdrawRemoteMail(db, deps.world(), deps.cloud().registration(), deps.now(), peerTowerId);
     })();
     for (const v of removed) {
       deps.log('INFO', `Peer: grant removed for ${who}: ${v.capability === 'mail' ? v.recipient : `read ${v.recipient}`}`);
@@ -565,9 +578,8 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
       subject: view,
       tower,
       removed,
-      // Mail admitted by the role is phase 3's (a row records the roles it arrived with); until
-      // then no role grant admits any, so none of it can wait here released.
-      releasedWaiting: tower === null ? 0 : countReleasedWaiting(db, tower.towerId),
+      // For the role: released mail that arrived from the coordinator (the roles its row recorded).
+      releasedWaiting: tower === null ? countReleasedWaitingFromCoordinator(db) : countReleasedWaiting(db, tower.towerId),
     };
   }
 
@@ -663,12 +675,12 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     }
     const peerTowerId = tower === null ? undefined : (await peerOf(tower, 'existing')).towerId;
     const db = deps.db();
-    const { entries, truncated } = readLog(db, { peerTowerId, limit });
+    const { entries, truncated, coordinatorChanges } = readLog(db, { peerTowerId, limit });
     const nameOf = peerNamer(db);
     const marks = [...marksByPeer(db)]
       .filter(([id]) => peerTowerId === undefined || id === peerTowerId)
       .flatMap(([id, list]) => list.map((mark) => ({ ...mark, peerTowerId: id, peer: nameOf(id) ?? id })));
-    return { entries, truncated, marks, clockSkewSince: clockSkewSince(db, deps.now()) };
+    return { entries, coordinatorChanges, truncated, marks, clockSkewSince: clockSkewSince(db, deps.now()) };
   }
 
   /**
@@ -684,6 +696,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
         tower: { towerId: shown.peer.towerId, name: shown.peer.name },
         addresses: shown.addresses,
         truncated: shown.truncated,
+        reads: shown.reads,
       };
       return sendJson(res, 200, body);
     }

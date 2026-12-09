@@ -484,10 +484,11 @@ describe('migration v26 on a database a Codev 4.0.0 install made', () => {
     // And each still decides what it decided: the matcher reads the upgraded rows as before.
     const world = { architectsOf: (ws: string) => (ws === WS ? ['main', 'local'] : ['main']) };
     const deliverable = (towerId: string, name: string) =>
-      receiverModule.remoteMailAllowed(db, { registered: [], running: [], ...world }, {
+      receiverModule.remoteMailAllowed(db, { registered: [], running: [], ...world }, null, {
         workspace_path: WS,
         to_agent: name,
         remote_tower_id: towerId,
+        remote_sender: null,
         released_at: null,
       });
     // The switch is off on a 4.0.0 install with no settings row: turn it on to ask the grants.
@@ -1014,7 +1015,7 @@ describe('retention', () => {
     outbox('expired', 31 * DAY, 61 * DAY);
     const recent = outbox('accepted', 29 * DAY, 29 * DAY);
 
-    expect(store.prunePeerStorage(db, 1, now)).toEqual({ retentionDays: 30, records: 2, outbox: 4, accepted: 0 });
+    expect(store.prunePeerStorage(db, 1, now)).toEqual({ retentionDays: 30, records: 2, outbox: 4, accepted: 0, coordinatorChanges: 0 });
     expect(store.getOutbox(db, heldOld)).toMatchObject({ state: 'held' });
     expect(store.getOutbox(db, recent)).toMatchObject({ state: 'accepted' });
     expect(store.listRecords(db).map((r) => r.lastAt).sort()).toEqual([now - 29 * DAY, now - 2 * DAY].sort());

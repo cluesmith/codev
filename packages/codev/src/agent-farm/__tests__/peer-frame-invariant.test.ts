@@ -216,6 +216,7 @@ function receivingTower() {
     db: () => db,
     now: () => T0,
     world: () => ({ registered: [{ workspacePath: CODEV, explicitName: null }], running: [CODEV], architectsOf: () => ['main'] }),
+    registration: () => null,
     limits: () => ({ acceptedPerPeerPerMinute: 1_000_000, undeliveredPerPeer: 1_000_000 }),
     resolveRecipient: lookup,
     // A query stores nothing and writes no frame, whatever discovery would list.

@@ -75,6 +75,17 @@ function ownRegistration(): OwnRegistration | null {
 }
 
 /**
+ * The registration this Tower holds now, as role grants are bound to it (Spec 2125): the cloud's
+ * server URL and this Tower's id (`listingScope`), read from `cloud-config.json` on every call;
+ * `null` when it has none, or the cloud removed it. One reading for the receiver, the routes and
+ * the mailbox's delivery-instant check, so they cannot disagree.
+ */
+export function currentRegistration(): string | null {
+  const own = ownRegistration();
+  return own === null || own.deregistered ? null : listingScope(own);
+}
+
+/**
  * A listing's `self.slug` is this Tower's current name (G4), kept where `auth_ok.slug` is.
  * Only for the registration the listing was for: one written since, for another Tower, is
  * left alone.
@@ -230,10 +241,7 @@ export function shutdownPeerCloud(): void {
 export function peerCloudRouteDeps(): PeerCloudRouteDeps {
   return {
     scopeToRegistration: () => peerCloud().list.scopeToRegistration(),
-    registration: () => {
-      const own = ownRegistration();
-      return own === null || own.deregistered ? null : listingScope(own);
-    },
+    registration: currentRegistration,
     refreshListing: () => peerCloud().list.refresh('on-demand'),
     relay: () => peerCloud().list.relay(),
     reportSwitch: reportSwitchChange,

@@ -86,6 +86,14 @@ const LISTED_SWITCH_STATES: readonly PeerListedSwitchState[] = ['on', 'off', 'un
 export const PEER_RECORD_DIRECTIONS = ['outbound', 'inbound'] as const;
 export type PeerRecordDirection = (typeof PEER_RECORD_DIRECTIONS)[number];
 
+/** A query's read, as the record keeps it (Spec 2125 section 8): discovery is `addresses`. */
+export const PEER_QUERY_WHATS = ['addresses', 'machine', 'agents', 'decisions'] as const;
+export type PeerQueryWhat = (typeof PEER_QUERY_WHATS)[number];
+
+/** Where an observation of the account's coordinator came from (Spec 2125 section 2). */
+export const PEER_COORDINATOR_SOURCES = ['statement', 'listing'] as const;
+export type PeerCoordinatorSource = (typeof PEER_COORDINATOR_SOURCES)[number];
+
 /**
  * A reason as the record and the outbox store it. Reasons come from answers (the contract's
  * sets) and from the sending Tower's own checks, so the store holds them to the shape every
@@ -159,6 +167,10 @@ interface DbPeerSettings {
   listing_limits: string | null;
   listing_scope: string | null;
   listing_self_roles: string | null;
+  coordinator_tower_id: string | null;
+  coordinator_slug: string | null;
+  coordinator_observed_at: number | null;
+  coordinator_scope: string | null;
   coordinator_answer: string | null;
   coordinator_answered_at: number | null;
   coordinator_answer_scope: string | null;
@@ -352,10 +364,11 @@ function readListingScope(db: Database.Database): string | null {
 }
 
 /**
- * Drop the cached listing and every former name, in one transaction, unless they were
- * fetched under the registration `scope`: after this Tower registers with another account,
- * Tower id or cloud, the previous registration's Towers are not its peers. Grants are a
- * human's and stay. Returns whether anything was dropped.
+ * Drop the cached listing, every former name and the remembered coordinator (Spec 2125), in one
+ * transaction, unless they were fetched under the registration `scope`: after this Tower registers
+ * with another account, Tower id or cloud, the previous registration's Towers are not its peers.
+ * Grants are a human's and stay, and so does the record of coordinator changes. Returns whether
+ * anything was dropped.
  *
  * Read on every peer-list read, so the common answers cost one row read: the scope is this
  * one's, or there is none. A cached Tower or name exists only with a scope, since
@@ -363,15 +376,25 @@ function readListingScope(db: Database.Database): string | null {
  */
 export function forgetListingUnlessFor(db: Database.Database, scope: string): boolean {
   nonEmpty(scope, 'listing registration');
-  const cachedFor = readListingScope(db);
-  if (cachedFor === null || cachedFor === scope) return false;
+  const settings = readSettingsRow(db);
+  const listingStale = settings?.listing_scope != null && settings.listing_scope !== scope;
+  const holderStale = settings?.coordinator_scope != null && settings.coordinator_scope !== scope;
+  if (!listingStale && !holderStale) return false;
   db.transaction(() => {
-    db.prepare('DELETE FROM peer_towers').run();
-    db.prepare('DELETE FROM peer_tower_names').run();
-    db.prepare(
-      `UPDATE peer_settings SET listing_refreshed_at = NULL, listing_relay_protocols = NULL, listing_limits = NULL, listing_scope = NULL,
-                                listing_self_roles = NULL WHERE id = 1`,
-    ).run();
+    if (listingStale) {
+      db.prepare('DELETE FROM peer_towers').run();
+      db.prepare('DELETE FROM peer_tower_names').run();
+      db.prepare(
+        `UPDATE peer_settings SET listing_refreshed_at = NULL, listing_relay_protocols = NULL, listing_limits = NULL, listing_scope = NULL,
+                                  listing_self_roles = NULL WHERE id = 1`,
+      ).run();
+    }
+    if (holderStale) {
+      db.prepare(
+        `UPDATE peer_settings SET coordinator_tower_id = NULL, coordinator_slug = NULL, coordinator_observed_at = NULL,
+                                  coordinator_scope = NULL WHERE id = 1`,
+      ).run();
+    }
   })();
   return true;
 }
@@ -429,6 +452,121 @@ export function listTowerNames(db: Database.Database, towerId?: string): PeerTow
       : db.prepare('SELECT * FROM peer_tower_names WHERE tower_id = ? ORDER BY first_seen_at, slug').all(towerId)
   ) as Array<{ tower_id: string; slug: string; first_seen_at: number; last_seen_at: number }>;
   return rows.map((r) => ({ towerId: r.tower_id, slug: r.slug, firstSeenAt: r.first_seen_at, lastSeenAt: r.last_seen_at }));
+}
+
+// ===========================================================================
+// peer_settings, peer_coordinator_changes: the account's coordinator as this Tower last saw it
+// (Spec 2125 section 2). For display and the record only: authorization never reads it.
+// ===========================================================================
+
+/** A Tower named as the account's coordinator. */
+export interface CoordinatorHolder {
+  towerId: string;
+  slug: string;
+}
+
+/** What this Tower remembers of the account's coordinator, under one registration. */
+export interface CoordinatorMemory {
+  /** The Tower last seen holding the role; `null` when the last observation named none. */
+  holder: CoordinatorHolder | null;
+  /** When that observation was made (a statement's `issuedAt`, or a listing's arrival). */
+  observedAt: number;
+  /** The registration it was observed under (`listingScope`). */
+  registration: string;
+}
+
+/** The remembered coordinator, under whichever registration; `null` if nothing has been observed. */
+export function readCoordinatorMemory(db: Database.Database): CoordinatorMemory | null {
+  const row = readSettingsRow(db);
+  if (row === null || row.coordinator_observed_at === null) return null;
+  const towerId = row.coordinator_tower_id;
+  return {
+    holder: towerId === null ? null : { towerId: nonEmpty(towerId, 'coordinator tower id'), slug: nonEmpty(row.coordinator_slug, 'coordinator slug') },
+    observedAt: epochMs(row.coordinator_observed_at, 'coordinator observation time'),
+    registration: nonEmpty(row.coordinator_scope, 'coordinator registration'),
+  };
+}
+
+/** A change of holder, as the record keeps it. */
+export interface CoordinatorChangeInput {
+  at: number;
+  from: CoordinatorHolder | null;
+  to: CoordinatorHolder | null;
+  source: PeerCoordinatorSource;
+}
+
+export interface CoordinatorChangeRow extends CoordinatorChangeInput {
+  id: number;
+}
+
+/**
+ * Remember `memory`, and record `change` when the holder changed, in one transaction: the record
+ * never says a change the memory does not hold, nor the reverse.
+ */
+export function rememberCoordinator(db: Database.Database, memory: CoordinatorMemory, change: CoordinatorChangeInput | null): void {
+  const holder = memory.holder === null ? null : { towerId: nonEmpty(memory.holder.towerId, 'coordinator tower id'), slug: nonEmpty(memory.holder.slug, 'coordinator slug') };
+  const observedAt = epochMs(memory.observedAt, 'coordinator observation time');
+  const registration = nonEmpty(memory.registration, 'coordinator registration');
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO peer_settings (id, coordinator_tower_id, coordinator_slug, coordinator_observed_at, coordinator_scope) VALUES (1, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET coordinator_tower_id = excluded.coordinator_tower_id,
+                                     coordinator_slug = excluded.coordinator_slug,
+                                     coordinator_observed_at = excluded.coordinator_observed_at,
+                                     coordinator_scope = excluded.coordinator_scope`,
+    ).run(holder?.towerId ?? null, holder?.slug ?? null, observedAt, registration);
+    if (change !== null) {
+      db.prepare(
+        'INSERT INTO peer_coordinator_changes (at, from_tower_id, from_slug, to_tower_id, to_slug, source) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(
+        epochMs(change.at, 'coordinator change time'),
+        change.from === null ? null : nonEmpty(change.from.towerId, 'former coordinator id'),
+        change.from === null ? null : nonEmpty(change.from.slug, 'former coordinator slug'),
+        change.to === null ? null : nonEmpty(change.to.towerId, 'coordinator id'),
+        change.to === null ? null : nonEmpty(change.to.slug, 'coordinator slug'),
+        oneOf(change.source, PEER_COORDINATOR_SOURCES, 'coordinator change source'),
+      );
+    }
+  })();
+}
+
+interface DbCoordinatorChange {
+  id: number;
+  at: number;
+  from_tower_id: string | null;
+  from_slug: string | null;
+  to_tower_id: string | null;
+  to_slug: string | null;
+  source: string;
+}
+
+function holderOf(towerId: string | null, slug: string | null, what: string): CoordinatorHolder | null {
+  if (towerId === null) return null;
+  return { towerId: nonEmpty(towerId, `${what} id`), slug: nonEmpty(slug, `${what} slug`) };
+}
+
+/**
+ * The recorded changes of coordinator, newest first: those at or after `since` when it is given,
+ * those a Tower was part of (before or after) when `towerId` is given, at most `limit`.
+ */
+export function listCoordinatorChanges(
+  db: Database.Database,
+  options: { since?: number; towerId?: string; limit: number },
+): CoordinatorChangeRow[] {
+  const rows = db
+    .prepare(
+      `SELECT * FROM peer_coordinator_changes
+       WHERE at >= @since AND (@tower IS NULL OR from_tower_id = @tower OR to_tower_id = @tower)
+       ORDER BY at DESC, id DESC LIMIT @limit`,
+    )
+    .all({ since: options.since ?? 0, tower: options.towerId ?? null, limit: nonNegativeInt(options.limit, 'limit') }) as DbCoordinatorChange[];
+  return rows.map((r) => ({
+    id: r.id,
+    at: r.at,
+    from: holderOf(r.from_tower_id, r.from_slug, 'former coordinator'),
+    to: holderOf(r.to_tower_id, r.to_slug, 'coordinator'),
+    source: oneOf(r.source, PEER_COORDINATOR_SOURCES, 'coordinator change source'),
+  }));
 }
 
 // ===========================================================================
@@ -1099,6 +1237,12 @@ export interface PeerRecordInput {
   payloadSize: number | null;
   outcome: PeerOutcome;
   reason: string | null;
+  /** A query's read (Spec 2125); `null` (or absent) for a message, and for a query recorded without one. */
+  queryWhat?: PeerQueryWhat | null;
+  /** An answered query's size in bytes, never its content; `null` (or absent) otherwise. */
+  answerSize?: number | null;
+  /** Inbound: the grant subject that admitted it (Spec 2125); `null` (or absent) when none did, and outbound. */
+  admittedBy?: PeerGrantSubject | null;
 }
 
 /** A flooded attempt, counted rather than stored (Departures, C5). */
@@ -1109,6 +1253,10 @@ export interface PeerAggregateInput {
   sender: { peerTowerId: string } | { tunnelSession: string };
   outcome: PeerOutcome;
   reason: string | null;
+  /** Kept apart in the count, so a minute of one read is not counted with discovery or mail. */
+  queryWhat?: PeerQueryWhat | null;
+  /** Kept apart in the count, so what the role admitted is not counted with what a Tower grant did. */
+  admittedBy?: PeerGrantSubject | null;
 }
 
 export interface PeerRecordRow extends PeerRecordInput {
@@ -1136,6 +1284,13 @@ interface DbPeerRecord {
   payload_size: number | null;
   outcome: string;
   reason: string | null;
+  query_what: string | null;
+  answer_size: number | null;
+  admitted_by: string | null;
+}
+
+function optionalOneOf<T extends string>(value: unknown, allowed: readonly T[], what: string): T | null {
+  return value === null || value === undefined ? null : oneOf(value, allowed, what);
 }
 
 function toRecord(row: DbPeerRecord): PeerRecordRow {
@@ -1156,6 +1311,9 @@ function toRecord(row: DbPeerRecord): PeerRecordRow {
     payloadSize: row.payload_size,
     outcome: oneOf(row.outcome, OUTCOMES, 'record outcome'),
     reason: reasonToken(row.reason, 'record reason'),
+    queryWhat: optionalOneOf(row.query_what, PEER_QUERY_WHATS, 'record query read'),
+    answerSize: row.answer_size,
+    admittedBy: optionalOneOf(row.admitted_by, PEER_GRANT_SUBJECTS, 'record admitting subject'),
   };
 }
 
@@ -1165,8 +1323,8 @@ export function insertRecord(db: Database.Database, record: PeerRecordInput): nu
   const info = db
     .prepare(
       `INSERT INTO peer_records (direction, first_at, last_at, count, aggregate_key, kind, peer_tower_id, peer_slug, tunnel_session,
-                                 message_id, from_address, to_address, payload_size, outcome, reason)
-       VALUES (?, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                 message_id, from_address, to_address, payload_size, outcome, reason, query_what, answer_size, admitted_by)
+       VALUES (?, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       oneOf(record.direction, PEER_RECORD_DIRECTIONS, 'record direction'),
@@ -1182,29 +1340,37 @@ export function insertRecord(db: Database.Database, record: PeerRecordInput): nu
       record.payloadSize === null ? null : nonNegativeInt(record.payloadSize, 'payload size'),
       oneOf(record.outcome, OUTCOMES, 'record outcome'),
       reasonToken(record.reason, 'record reason'),
+      optionalOneOf(record.queryWhat, PEER_QUERY_WHATS, 'record query read'),
+      record.answerSize == null ? null : nonNegativeInt(record.answerSize, 'answer size'),
+      optionalOneOf(record.admittedBy, PEER_GRANT_SUBJECTS, 'record admitting subject'),
     );
   return Number(info.lastInsertRowid);
 }
 
 /**
- * Count one flooded attempt: the row for its direction, sender, outcome, reason and minute
- * gains one, keeping the first and last times; the first attempt of a minute creates it.
+ * Count one flooded attempt: the row for its direction, sender, outcome, reason, read, admitting
+ * subject and minute gains one, keeping the first and last times; the first attempt of a minute
+ * creates it. A counted row has no answer size, since it stands for many attempts.
  */
 export function countAggregate(db: Database.Database, attempt: PeerAggregateInput): void {
   const at = epochMs(attempt.at, 'record time');
   const direction = oneOf(attempt.direction, PEER_RECORD_DIRECTIONS, 'record direction');
   const outcome = oneOf(attempt.outcome, OUTCOMES, 'record outcome');
   const reason = reasonToken(attempt.reason, 'record reason');
+  const queryWhat = optionalOneOf(attempt.queryWhat, PEER_QUERY_WHATS, 'record query read');
+  const admittedBy = optionalOneOf(attempt.admittedBy, PEER_GRANT_SUBJECTS, 'record admitting subject');
   const peerTowerId = 'peerTowerId' in attempt.sender ? nonEmpty(attempt.sender.peerTowerId, 'sender Tower id') : null;
   const tunnelSession = 'tunnelSession' in attempt.sender ? nonEmpty(attempt.sender.tunnelSession, 'tunnel session') : null;
   const minute = Math.floor(at / MINUTE_MS) * MINUTE_MS;
-  const key = JSON.stringify([direction, peerTowerId, tunnelSession, outcome, reason, minute]);
+  // The two Spec 2125 fields join the key only when set, so the key of every other count is as before.
+  const extra = queryWhat === null && admittedBy === null ? [] : [queryWhat, admittedBy];
+  const key = JSON.stringify([direction, peerTowerId, tunnelSession, outcome, reason, minute, ...extra]);
   db.prepare(
-    `INSERT INTO peer_records (direction, first_at, last_at, count, aggregate_key, peer_tower_id, tunnel_session, outcome, reason)
-     VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?)
+    `INSERT INTO peer_records (direction, first_at, last_at, count, aggregate_key, peer_tower_id, tunnel_session, outcome, reason, query_what, admitted_by)
+     VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(aggregate_key) WHERE aggregate_key IS NOT NULL
      DO UPDATE SET count = count + 1, first_at = MIN(first_at, excluded.first_at), last_at = MAX(last_at, excluded.last_at)`,
-  ).run(direction, at, at, key, peerTowerId, tunnelSession, outcome, reason);
+  ).run(direction, at, at, key, peerTowerId, tunnelSession, outcome, reason, queryWhat, admittedBy);
 }
 
 /** The record, newest first; a peer's when `peerTowerId` is given. */
@@ -1228,14 +1394,17 @@ export interface PeerPruneResult {
   records: number;
   outbox: number;
   accepted: number;
+  /** Recorded changes of the account's coordinator (Spec 2125), pruned with the record. */
+  coordinatorChanges: number;
 }
 
 /**
  * Remove what the peer tables no longer need to keep. The retention asked for is raised to
  * {@link PEER_MIN_RETENTION_DAYS}, since a Tower keeps its record for at least 30 days.
  * Removes record rows, ordinary and aggregate, last touched before the retention; resolved
- * outbox rows resolved before it; and accepted-once rows past their own expiry, which does
- * not depend on the retention. A held outbox row is never removed.
+ * outbox rows resolved before it; recorded coordinator changes observed before it; and
+ * accepted-once rows past their own expiry, which does not depend on the retention. A held
+ * outbox row is never removed.
  */
 export function prunePeerStorage(db: Database.Database, retentionDays: number, now: number): PeerPruneResult {
   if (!Number.isFinite(retentionDays)) {
@@ -1251,5 +1420,6 @@ export function prunePeerStorage(db: Database.Database, retentionDays: number, n
       .prepare("DELETE FROM peer_outbox WHERE state != 'held' AND resolved_at IS NOT NULL AND resolved_at < ?")
       .run(cutoff).changes,
     accepted: db.prepare('DELETE FROM peer_accepted WHERE expires_at < ?').run(at).changes,
+    coordinatorChanges: db.prepare('DELETE FROM peer_coordinator_changes WHERE at < ?').run(cutoff).changes,
   }))();
 }

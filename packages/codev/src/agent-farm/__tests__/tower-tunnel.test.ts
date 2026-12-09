@@ -101,6 +101,7 @@ vi.mock('../peer/cloud-wiring.js', () => ({
   setTunnelSessionSource: vi.fn(),
   shutdownPeerCloud: vi.fn(),
   startPeerOutbox: vi.fn(),
+  currentRegistration: () => null,
 }));
 
 vi.mock('../lib/nonce-store.js', () => ({

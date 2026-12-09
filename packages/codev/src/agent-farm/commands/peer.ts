@@ -23,6 +23,7 @@
 
 import type {
   PeerCloudRelay,
+  PeerCoordinatorChangeView,
   PeerGrantChange,
   PeerGrantModeName,
   PeerGrantSubjectView,
@@ -584,9 +585,23 @@ export function shownLines(addresses: readonly PeerShownAddress[]): string[] {
 }
 
 /**
+ * What this Tower may read on the peer (Spec 2125), as it answered. `reads` is `null` when the peer
+ * did not say, which is a Tower whose Codev predates reads, and absent from a Tower older than the
+ * field (one not restarted since its upgrade): both are said as not known.
+ */
+export function readsLine(tower: string, reads: readonly string[] | null | undefined): string {
+  if (reads === null || reads === undefined) {
+    return `${tower} does not say what this Tower may read there: its Codev is probably older than remote reads.`;
+  }
+  if (reads.length === 0) return `Nothing on ${tower} that this Tower may read.`;
+  return `This Tower may read on ${tower}: ${reads.join(', ')}.`;
+}
+
+/**
  * `afx peer show <tower>`: what runs on one of my other Towers that this Tower may message,
- * as that Tower answered from its grants (Decision 6). A refusal, an offline peer or an
- * unreachable cloud included, is thrown with its words: a query is never held.
+ * and what it may read there, as that Tower answered from its grants (Decision 6; Spec 2125).
+ * A refusal, an offline peer or an unreachable cloud included, is thrown with its words: a
+ * query is never held.
  */
 export async function peerShow(options: PeerShowOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
   const answer = answerOf(await deps.client.getPeerShow(options.tower), 'cannot ask another Tower what runs there');
@@ -599,6 +614,7 @@ export async function peerShow(options: PeerShowOptions, deps: PeerDeps = defaul
   if (answer.truncated) {
     deps.out.info(`${tower} trimmed its answer to fit the 65 536-byte limit: some addresses there are not shown.`);
   }
+  deps.out.line(readsLine(tower, answer.reads));
 }
 
 // ===========================================================================
@@ -619,9 +635,16 @@ function entrySubject(entry: PeerLogEntry): string {
   return `${kind} ${arrow}${route}`;
 }
 
-/** The outcome an entry records, with its reason. */
+/** The outcome an entry records, with its reason, and when only the role admitted it, that (Spec 2125). */
 function entryOutcome(entry: PeerLogEntry): string {
-  return entry.reason === null ? entry.outcome : `${entry.outcome} (${entry.reason})`;
+  const outcome = entry.reason === null ? entry.outcome : `${entry.outcome} (${entry.reason})`;
+  return entry.admittedBy === 'coordinator' ? `${outcome}, as ${COORDINATOR_WORDS}` : outcome;
+}
+
+/** A change of the account's coordinator, as its own line of the log (Spec 2125 section 2). */
+export function coordinatorChangeLine(change: PeerCoordinatorChangeView): string {
+  const now = change.to === null ? 'your account names no coordinator now' : `${COORDINATOR_WORDS} is now ${change.to}`;
+  return [at(change.at), '*  ', change.from === null ? now : `${now}, was ${change.from}`].join('  ');
 }
 
 /**
@@ -655,10 +678,27 @@ export async function peerLog(options: PeerLogOptions, deps: PeerDeps = defaultD
   for (const mark of answer.marks) deps.out.line(`! ${mark.peer}: ${markText(mark)}`);
   const clock = clockNote(answer.clockSkewSince);
   if (clock !== null) deps.out.line(`! ${clock}`);
-  if (answer.entries.length === 0) {
+  // Absent from a Tower older than the field (one not restarted since its upgrade).
+  const changes = answer.coordinatorChanges ?? [];
+  if (answer.entries.length === 0 && changes.length === 0) {
     deps.out.line(options.tower === undefined ? 'No cross-Tower attempts recorded.' : `No cross-Tower attempts recorded with ${options.tower}.`);
     return;
   }
-  for (const entry of answer.entries) deps.out.line(logLine(entry));
+  for (const line of interleavedLog(answer.entries, changes)) deps.out.line(line);
   if (answer.truncated) deps.out.info(`Older attempts are not shown. Show more with: afx peer log --limit <count>`);
+}
+
+/**
+ * The entries and the coordinator changes, both newest first, as one list of lines newest first.
+ * A change and an entry at the same moment: the change first, as it is the newer news.
+ */
+export function interleavedLog(entries: readonly PeerLogEntry[], changes: readonly PeerCoordinatorChangeView[]): string[] {
+  const lines: string[] = [];
+  let c = 0;
+  for (const entry of entries) {
+    while (c < changes.length && changes[c].at >= entry.at) lines.push(coordinatorChangeLine(changes[c++]));
+    lines.push(logLine(entry));
+  }
+  while (c < changes.length) lines.push(coordinatorChangeLine(changes[c++]));
+  return lines;
 }

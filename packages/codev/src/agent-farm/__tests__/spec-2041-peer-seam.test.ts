@@ -140,6 +140,7 @@ describe('inbound: the payload and the receiver', () => {
       db: () => db,
       now: () => T0,
       world: () => ({ registered: [], running: [], architectsOf: () => [] }),
+      registration: () => null,
       limits: () => ({ acceptedPerPeerPerMinute: 30, undeliveredPerPeer: 50 }),
       resolveRecipient: (address) => {
         lookups.push(address);

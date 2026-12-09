@@ -30,7 +30,8 @@ import { TUNNEL_PROXY_HEADER } from '../lib/tunnel-client.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as store from '../peer/store.js';
 import { CloudClient, LISTING_ON_DEMAND_INTERVAL_MS } from '../peer/cloud-client.js';
-import { PeerList, type OwnRegistration } from '../peer/peer-list.js';
+import { coordinatorNow } from '../peer/coordinator.js';
+import { listingScope, PeerList, type OwnRegistration } from '../peer/peer-list.js';
 import { createPeerRouteHandler } from '../servers/peer-routes.js';
 import { peerGrant, peerLimits, peerList, peerOn, type PeerDeps } from '../commands/peer.js';
 import { resolvePeerSettings } from '../../lib/config.js';
@@ -423,6 +424,42 @@ describe("this Tower's own name (G4)", () => {
   });
 });
 
+describe("Spec 2125: each listing is a sighting of the account's coordinator", () => {
+  const scope = () => listingScope(registration!);
+  const changes = () => store.listCoordinatorChanges(db, { limit: 10 }).map((c) => [c.from?.slug ?? null, c.to?.slug ?? null, c.source, c.at]);
+
+  it('records the holder a listing names, timed by its arrival here, and each change after', async () => {
+    relay.setDesignation(true);
+    relay.setCoordinator(ana, devvm.towerId);
+    await list.refresh();
+    expect(coordinatorNow(db, scope())).toEqual({ towerId: devvm.towerId, slug: 'devvm' });
+    expect(logged).toContain("INFO Peer: the account's coordinator is now devvm");
+
+    // The role given to this Tower: the listing names its self.
+    relay.setCoordinator(ana, mbp.towerId);
+    clock.advance(LISTING_ON_DEMAND_INTERVAL_MS);
+    await list.refresh();
+    expect(coordinatorNow(db, scope())).toEqual({ towerId: mbp.towerId, slug: 'ana-s-mbp' });
+
+    relay.setCoordinator(ana, null);
+    clock.advance(LISTING_ON_DEMAND_INTERVAL_MS);
+    await list.refresh();
+    expect(coordinatorNow(db, scope())).toBeNull();
+    expect(changes()).toEqual([
+      ['ana-s-mbp', null, 'listing', T0 + 2 * LISTING_ON_DEMAND_INTERVAL_MS],
+      ['devvm', 'ana-s-mbp', 'listing', T0 + LISTING_ON_DEMAND_INTERVAL_MS],
+      [null, 'devvm', 'listing', T0],
+    ]);
+  });
+
+  it('takes nothing from a listing of a cloud that predates roles, nor records anything', async () => {
+    relay.setCoordinator(ana, devvm.towerId);
+    await list.refresh();
+    expect(store.readCoordinatorMemory(db)).toBeNull();
+    expect(changes()).toEqual([]);
+  });
+});
+
 // ===========================================================================
 // Walkthrough step 1, end to end
 // ===========================================================================
@@ -441,6 +478,7 @@ describe("walkthrough step 1: 'afx peer list' on mbp, with the switch off", () =
       settings: () => resolvePeerSettings({}),
       cloud: () => ({
         scopeToRegistration: () => list.scopeToRegistration(),
+        registration: () => (registration === null || registration.deregistered ? null : listingScope(registration)),
         refreshListing: () => list.refresh('on-demand'),
         relay: () => list.relay(),
         reportSwitch: (state) => {

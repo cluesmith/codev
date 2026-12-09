@@ -25,7 +25,7 @@ import type { PeerOutcome, PeerRequestKind } from '@cluesmith/codev-types';
 import type { PeerEntryEvent } from '../lib/tunnel-client.js';
 import type { ReceiverAnswer } from './contract.js';
 import type { DiscoveryAnswer } from './discovery.js';
-import { countAggregate, insertRecord } from './store.js';
+import { countAggregate, insertRecord, type PeerGrantSubject } from './store.js';
 
 /** What the receiver knows of a request it was handed, at the point it answered. */
 export interface InboundFacts {
@@ -39,11 +39,14 @@ export interface InboundFacts {
   fromAddress: string | null;
   toAddress: string | null;
   payloadSize: number;
+  /** Once a grant admitted it (step 14): whether the sending Tower's own did, or only the role's (Spec 2125). */
+  admittedBy: PeerGrantSubject | null;
 }
 
 /**
- * Record one answer the receiver gave, to a message or a query. A `rate-limited` refusal is
- * a flood and is counted against the sending Tower; every other answer is its own row.
+ * Record one answer the receiver gave, to a message or a query, with the grant subject that
+ * admitted it. A `rate-limited` refusal is a flood and is counted against the sending Tower,
+ * kept apart by that subject; every other answer is its own row.
  */
 export function recordInbound(db: Database.Database, facts: InboundFacts, answer: ReceiverAnswer | DiscoveryAnswer): void {
   const reason = 'reason' in answer ? answer.reason : null;
@@ -54,6 +57,7 @@ export function recordInbound(db: Database.Database, facts: InboundFacts, answer
       sender: { peerTowerId: facts.peerTowerId },
       outcome: 'refused',
       reason,
+      admittedBy: facts.admittedBy,
     });
     return;
   }
@@ -70,6 +74,7 @@ export function recordInbound(db: Database.Database, facts: InboundFacts, answer
     payloadSize: facts.payloadSize,
     outcome: answer.outcome,
     reason,
+    admittedBy: facts.admittedBy,
   });
 }
 
@@ -91,6 +96,7 @@ export function recordUnanswered(db: Database.Database, facts: InboundFacts): vo
     payloadSize: facts.payloadSize,
     outcome: 'unavailable',
     reason: 'no-answer',
+    admittedBy: facts.admittedBy,
   });
 }
 

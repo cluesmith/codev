@@ -19,20 +19,30 @@
  *
  * A query (discovery, Decision 6) is handed to `discovery.ts`, which stores nothing.
  *
+ * Spec 2125, check 3: the grants considered for a request are the sending Tower's, plus the
+ * account's coordinator role's when the request's own verified statement names the sender as the
+ * coordinator, and then only role grants made under the registration this Tower holds now. Every
+ * verified same-owner statement naming the role is also an observation of who holds it
+ * (`coordinator.ts`), taken before the switch is read so the record stays current while it is
+ * off; what is remembered there words a refusal and never decides one.
+ *
  * Also here: whether held remote mail may still be delivered, asked at the delivery instant
  * and when the switch or a grant changes ({@link remoteMailAllowed}, {@link withdrawRemoteMail}).
+ * A row that arrived from the coordinator records the roles its statement vouched for, and a
+ * role grant still covers it whoever holds the role at delivery, as nothing can vouch for that then.
  */
 
 import type Database from 'better-sqlite3';
-import type { AgentAddress, PeerStatement, PeerWireAddress, PeerWireSenderAddress } from '@cluesmith/codev-types';
+import { PEER_COORDINATOR_ROLE, type AgentAddress, type PeerStatement, type PeerWireAddress, type PeerWireSenderAddress } from '@cluesmith/codev-types';
 import { formatAddress, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import type { PeerRequestHandler, VerifiedPeerRequest } from '../lib/tunnel-client.js';
-import { enqueueRemote, holdForRelease, listHeldRemote } from '../db/mailbox.js';
+import { enqueueRemote, holdForRelease, listHeldRemote, readRemoteSender } from '../db/mailbox.js';
 import type { DbMailbox } from '../db/types.js';
 import { formatRemoteMessage, normalizeRemoteFrameBody, remoteReplyRoute, type RemoteOrigin } from '../utils/message-format.js';
-import { encodeDiscoveryAnswer, encodeReceiverAnswer, readMessagePayload, type EncodedAnswer, type ReceiverAnswer } from './contract.js';
+import { encodeDiscoveryAnswer, encodeReceiverAnswer, readMessagePayload, statementRoles, type EncodedAnswer, type ReceiverAnswer } from './contract.js';
+import { describeCoordinatorChange, notCoordinatorDetail, observeCoordinator } from './coordinator.js';
 import { answerQuery, QueryLimit, type DiscoveryAnswer, type DiscoveryWorkspace } from './discovery.js';
-import { matchGrant, type GrantRecipient, type GrantsConsidered, type GrantWorld } from './grants.js';
+import { admittingSubject, grantsConsideredFor, grantSubjectsOf, matchGrant, type GrantRecipient, type GrantWorld } from './grants.js';
 import { recordInbound, recordUnanswered, type InboundFacts } from './records.js';
 import { countUndeliveredAccepted, currentAnswer, duplicateAnswer, getAccepted, listGrants, type PeerAcceptedRow } from './store.js';
 import { isRemoteMessagingOn } from './switch.js';
@@ -61,6 +71,11 @@ export interface ReceiverDeps {
   db(): Database.Database;
   now(): number;
   world(): GrantWorld;
+  /**
+   * The registration this Tower holds now (`listingScope`: the cloud's server URL and its Tower id),
+   * read per request; `null` when it has none. Role grants count only under it (Spec 2125).
+   */
+  registration(): string | null;
   /** Throws when the configured limits are invalid, which fails the request rather than guessing. */
   limits(): ReceiverLimits;
   resolveRecipient(address: PeerWireAddress): RecipientLookup;
@@ -106,25 +121,33 @@ async function receive(deps: ReceiverDeps, queryLimit: QueryLimit, request: Veri
       fromAddress: null,
       toAddress: null,
       payloadSize: request.payload.length,
+      admittedBy: null,
     },
     label: `${statement.kind} ${statement.requestId} from ${statement.fromTowerSlug}`,
   };
+  // Read once, so the observation, check 3 and a refusal's wording all see one registration.
+  const registration = deps.registration();
+  observeStatement(deps, known, statement, registration);
   let answer: Answer;
   try {
-    answer =
-      statement.kind === 'query'
-        ? answerQuery(
-            {
-              db: deps.db,
-              now: deps.now,
-              world: deps.world,
-              workspaces: deps.discoverable,
-              resolveRecipient: deps.resolveRecipient,
-              limit: queryLimit,
-            },
-            request,
-          )
-        : await decide(deps, request, known);
+    if (statement.kind === 'query') {
+      const queried = answerQuery(
+        {
+          db: deps.db,
+          now: deps.now,
+          world: deps.world,
+          registration: () => registration,
+          workspaces: deps.discoverable,
+          resolveRecipient: deps.resolveRecipient,
+          limit: queryLimit,
+        },
+        request,
+      );
+      answer = queried.answer;
+      known.facts.admittedBy = queried.admittedBy;
+    } else {
+      answer = await decide(deps, request, known, registration);
+    }
   } catch (err) {
     // The tunnel client resets the stream, and the cloud tells the sender `no-answer`; the
     // sender holds the message and retries, and step 9 answers the retry if it was stored.
@@ -134,11 +157,27 @@ async function receive(deps: ReceiverDeps, queryLimit: QueryLimit, request: Veri
   }
   guarded(deps, known, () => recordInbound(deps.db(), known.facts, answer));
   deps.log('INFO', `Peer: ${known.label}${known.facts.toAddress ? ` → ${known.facts.toAddress}` : ''}: ${describe(answer)}`);
-  return answer.outcome === 'answered' ? encodeDiscoveryAnswer(answer.addresses) : encodeReceiverAnswer(answer);
+  return answer.outcome === 'answered' ? encodeDiscoveryAnswer(answer.addresses, answer.reads) : encodeReceiverAnswer(answer);
+}
+
+/**
+ * A verified same-owner statement naming the role is a sighting of who holds it (Spec 2125
+ * section 2), timed by its `issuedAt`. Taken whatever the switch says; never changes the answer.
+ */
+function observeStatement(deps: ReceiverDeps, known: Known, statement: PeerStatement, registration: string | null): void {
+  if (registration === null || !statement.sameOwner || !statementRoles(statement).includes(PEER_COORDINATOR_ROLE)) return;
+  guarded(deps, known, () => {
+    const outcome = observeCoordinator(
+      deps.db(),
+      { holder: { towerId: statement.fromTowerId, slug: statement.fromTowerSlug }, at: statement.issuedAt, source: 'statement' },
+      registration,
+    );
+    if (outcome.kind === 'changed') deps.log('INFO', `Peer: ${describeCoordinatorChange(outcome)}`);
+  });
 }
 
 /** Steps 9 to 16. Everything up to the persist is synchronous, so two arrivals never interleave there. */
-async function decide(deps: ReceiverDeps, request: VerifiedPeerRequest, known: Known): Promise<ReceiverAnswer> {
+async function decide(deps: ReceiverDeps, request: VerifiedPeerRequest, known: Known, registration: string | null): Promise<ReceiverAnswer> {
   const { statement } = request;
   const db = deps.db();
   const peer = statement.fromTowerId;
@@ -163,11 +202,14 @@ async function decide(deps: ReceiverDeps, request: VerifiedPeerRequest, known: K
   const lookup = deps.resolveRecipient(payload.to);
   if (!lookup.found) return { outcome: 'refused', reason: lookup.reason };
   const { recipient } = lookup;
-  // Spec 2125, check 3: the sending Tower's grants. The role's join them in phase 3, from the
-  // statement's roles; until then no role grant is considered, and none admits anything.
-  const considered: GrantsConsidered = { towerId: peer, coordinatorUnder: null };
-  const match = matchGrant(listGrants(db, peer), considered, recipient, deps.world());
-  if (match === null) return { outcome: 'refused', reason: 'no-grant' };
+  // Spec 2125, check 3: the sending Tower's grants, and the role's when this statement names it.
+  const considered = grantsConsideredFor(peer, statementRoles(statement), registration);
+  const match = matchGrant(listGrants(db, grantSubjectsOf(considered)), considered, recipient, deps.world());
+  if (match === null) {
+    const detail = notCoordinatorDetail(db, statement, registration);
+    return { outcome: 'refused', reason: 'no-grant', ...(detail === undefined ? {} : { detail }) };
+  }
+  known.facts.admittedBy = admittingSubject(match.grants);
 
   // 15.
   const limits = deps.limits();
@@ -194,7 +236,8 @@ async function decide(deps: ReceiverDeps, request: VerifiedPeerRequest, known: K
       reason: null,
       releaseHold,
       remote: {
-        sender: { towerId: peer, towerSlug: statement.fromTowerSlug, address: payload.from },
+        // The roles the statement vouched for, kept so held mail is re-checked as it arrived.
+        sender: { towerId: peer, towerSlug: statement.fromTowerSlug, address: payload.from, roles: statementRoles(statement) },
         messageId: statement.requestId,
         ownerEmail: statement.fromOwnerEmail,
         payloadSha256: statement.payloadSha256,
@@ -260,7 +303,10 @@ function remoteAddressText(towerSlug: string, sender: PeerWireSenderAddress | nu
 }
 
 function describe(answer: Answer): string {
-  if (answer.outcome === 'answered') return `answered, ${answer.addresses.length} address${answer.addresses.length === 1 ? '' : 'es'}`;
+  if (answer.outcome === 'answered') {
+    const reads = answer.reads.length === 0 ? '' : `, may read ${answer.reads.join(', ')}`;
+    return `answered, ${answer.addresses.length} address${answer.addresses.length === 1 ? '' : 'es'}${reads}`;
+  }
   const parts: string[] = [answer.outcome];
   if ('reason' in answer) parts.push(answer.reason);
   if ('duplicate' in answer && answer.duplicate) parts.push('duplicate');
@@ -301,16 +347,20 @@ function errorKind(err: unknown): string {
 /**
  * May this remote row be delivered now? Yes if its owner released it: what the owner does with
  * a message already in the mailbox is their own decision, which the switch and the grants do
- * not take back (spec 1940, Withdrawal). Otherwise only while the switch is on and a grant for
- * its sending Tower covers its recipient in `deliver` mode: hold wins, so a covering hold grant
- * makes the answer no. The recipient's kind is read from the world: a name among the
- * workspace's architects is an architect; anything else is a builder, which only an `all`
- * grant covers, and that is also the answer for an architect since removed.
+ * not take back (spec 1940, Withdrawal). Otherwise only while the switch is on and a grant
+ * covers its recipient in `deliver` mode: hold wins, so a covering hold grant makes the answer
+ * no. The grants considered are its sending Tower's, plus the role's under `registration` (the
+ * one Tower holds now) when the row arrived from the account's coordinator (the roles it
+ * recorded, Spec 2125); the sender need not hold the role now. The recipient's kind is read from
+ * the world: a name among the workspace's architects is an architect; anything else is a
+ * builder, which only an `all` grant covers, and that is also the answer for an architect since
+ * removed.
  */
 export function remoteMailAllowed(
   db: Database.Database,
   world: GrantWorld,
-  mail: Pick<DbMailbox, 'workspace_path' | 'to_agent' | 'remote_tower_id' | 'released_at'>,
+  registration: string | null,
+  mail: Pick<DbMailbox, 'workspace_path' | 'to_agent' | 'remote_tower_id' | 'remote_sender' | 'released_at'>,
 ): boolean {
   if (mail.remote_tower_id === null) throw new Error('receiver: a local row has no remote permission to check');
   if (mail.released_at !== null) return true;
@@ -322,8 +372,8 @@ export function remoteMailAllowed(
     kind: world.architectsOf(mail.workspace_path).includes(mail.to_agent) ? 'architect' : 'builder',
     name: mail.to_agent,
   };
-  const considered: GrantsConsidered = { towerId: mail.remote_tower_id, coordinatorUnder: null };
-  const match = matchGrant(listGrants(db, mail.remote_tower_id), considered, recipient, world);
+  const considered = grantsConsideredFor(mail.remote_tower_id, readRemoteSender(mail)?.roles ?? [], registration);
+  const match = matchGrant(listGrants(db, grantSubjectsOf(considered)), considered, recipient, world);
   return match !== null && match.mode === 'deliver';
 }
 
@@ -332,12 +382,20 @@ export function remoteMailAllowed(
  * be delivered to held for release, one peer's when `peerTowerId` is given. Called in the
  * transaction that turns the switch off or changes a grant. Turning the switch on again
  * releases nothing: a human releases mail held for release. A row the owner released is never
- * moved back ({@link remoteMailAllowed}). Returns how many rows moved.
+ * moved back ({@link remoteMailAllowed}). `registration` is the one Tower holds now, which role
+ * grants count under. A change to the role's grants concerns every peer's rows, since whichever
+ * Tower held the role when a message arrived, they cover it. Returns how many rows moved.
  */
-export function withdrawRemoteMail(db: Database.Database, world: GrantWorld, now: number, peerTowerId?: string): number {
+export function withdrawRemoteMail(
+  db: Database.Database,
+  world: GrantWorld,
+  registration: string | null,
+  now: number,
+  peerTowerId?: string,
+): number {
   let moved = 0;
   for (const row of listHeldRemote(db, peerTowerId)) {
-    if (!remoteMailAllowed(db, world, row) && holdForRelease(db, row.id, now)) moved++;
+    if (!remoteMailAllowed(db, world, registration, row) && holdForRelease(db, row.id, now)) moved++;
   }
   return moved;
 }

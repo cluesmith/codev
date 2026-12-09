@@ -134,6 +134,7 @@ describe("a message from another Tower addressed by 4.0.0's kind", () => {
       db: () => db,
       now: () => T0,
       world: () => ({ registered: [], running: [], architectsOf: () => [] }),
+      registration: () => null,
       limits: () => ({ acceptedPerPeerPerMinute: 30, undeliveredPerPeer: 50 }),
       resolveRecipient: (address) => {
         lookups.push(address);

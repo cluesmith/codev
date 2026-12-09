@@ -55,7 +55,7 @@ import { setSwitch } from '../peer/switch.js';
 import type { RelayCall, RelayRequest } from '../peer/cloud-client.js';
 import type { VerifiedPeerRequest } from '../lib/tunnel-client.js';
 import { createPeerRouteHandler, type PeerRouteDeps } from '../servers/peer-routes.js';
-import { peerShow, shownLines, type PeerDeps } from '../commands/peer.js';
+import { peerShow, readsLine, shownLines, type PeerDeps } from '../commands/peer.js';
 import { resolvePeerSettings } from '../../lib/config.js';
 import { ManualClock } from './helpers/peer-cloud-fixtures.js';
 
@@ -70,6 +70,7 @@ const CODEV = '/work/codev';
 const NOTES = '/work/notes';
 const UNNAMED = '/work/unnamed';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const DEVVM_REGISTRATION = `https://cloud.example ${DEVVM}`;
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
@@ -89,6 +90,8 @@ interface Answer {
   retryAfterSec?: number;
   truncated?: boolean;
   addresses?: Listed[];
+  reads?: string[];
+  detail?: string;
 }
 
 /**
@@ -101,6 +104,8 @@ interface Answer {
 class Receiving {
   readonly db = new Database(':memory:');
   readonly clock = { now: T0 };
+  /** The registration devvm holds, which role grants count under (Spec 2125); `null`: none. */
+  registration: string | null = DEVVM_REGISTRATION;
   readonly architects = new Map<string, string[]>([
     [CODEV, ['main', 'local']],
     [NOTES, ['main']],
@@ -129,6 +134,7 @@ class Receiving {
     db: () => this.db,
     now: () => this.clock.now,
     world: () => this.world,
+    registration: () => this.registration,
     limits: () => ({ acceptedPerPeerPerMinute: 30, undeliveredPerPeer: 50 }),
     resolveRecipient: (address) => this.lookup(address),
     discoverable: () => this.workspaces(),
@@ -324,7 +330,7 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
       r.grant({ scope: 'architect', workspacePath: CODEV, architect: 'local' });
       r.architects.set(CODEV, ['main']);
       const { answer } = await r.ask();
-      expect(answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [] });
+      expect(answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [], reads: [] });
     });
 
     it('stores nothing, attempts no delivery, and records the query without addresses', async () => {
@@ -426,6 +432,54 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
       expect((await r.ask()).answer.reason).toBe('rate-limited');
       r.receiver = createReceiver(r.deps);
       expect((await r.ask()).answer.outcome).toBe('answered');
+    });
+  });
+
+  describe("Spec 2125: the account's coordinator, and read grants", () => {
+    const COORDINATOR = { fromTowerRoles: ['coordinator'] };
+    const grantRole = (key: Omit<store.PeerGrantKeyInput, 'peerTowerId' | 'subject'>, mode: store.PeerGrantMode | null, registration = DEVVM_REGISTRATION) =>
+      store.putGrant(r.db, { subject: 'coordinator', peerTowerId: null, ...key, mode, registration }, r.clock.now);
+    const readGrant = (capability: store.PeerReadCapability, peer = MBP) =>
+      store.putGrant(r.db, { peerTowerId: peer, capability, scope: null, workspacePath: null, architect: null, mode: null }, r.clock.now);
+
+    it('under the role grant lists every architect of every named workspace, and no builder', async () => {
+      grantRole({ capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null }, 'deliver');
+      expect(await r.listed(r.query({ statement: COORDINATOR }))).toEqual(['codev:architect:main live', 'codev:architect:local live', 'notes:architect:main -']);
+      expect(r.records().at(-1)).toMatchObject({ outcome: 'answered', admittedBy: 'coordinator' });
+    });
+
+    it('answers from the union of the Tower grants and the role grants, recording the Tower grant as admitting it', async () => {
+      r.grant({ scope: 'all', workspacePath: null, architect: null });
+      grantRole({ capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null }, 'deliver');
+      expect(await r.listed(r.query({ statement: COORDINATOR }))).toContain('codev:builder-spir-12 live');
+      expect(r.records().at(-1)).toMatchObject({ admittedBy: 'tower' });
+    });
+
+    it('does not count the role grant when the statement does not name the role, or under another registration', async () => {
+      grantRole({ capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null }, 'deliver');
+      expect((await r.ask(r.query({ statement: { fromTowerRoles: [] } }))).answer).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
+      r.registration = 'https://cloud.example 01JDEVVMNEW000000000000AA';
+      expect((await r.ask(r.query({ statement: COORDINATOR }))).answer).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
+      expect(r.records().map((rec) => rec.admittedBy)).toEqual([null, null]);
+    });
+
+    it('answers a peer that holds only read grants, with no address and what it may read', async () => {
+      readGrant('read');
+      expect((await r.ask()).answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [], reads: ['machine', 'agents'] });
+      readGrant('read-decisions');
+      expect((await r.ask()).answer).toMatchObject({ addresses: [], reads: ['machine', 'agents', 'decisions'] });
+      expect(r.records().map((rec) => rec.admittedBy)).toEqual(['tower', 'tower']);
+    });
+
+    it("says what the role's read grants allow, beside the role's addresses", async () => {
+      grantRole({ capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null }, 'deliver');
+      grantRole({ capability: 'read-decisions', scope: null, workspacePath: null, architect: null }, null);
+      const { answer } = await r.ask(r.query({ statement: COORDINATOR }));
+      expect(answer.reads).toEqual(['decisions']);
+      expect(answer.addresses).toHaveLength(3);
+      // A peer with mail grants alone is told it may read nothing.
+      r.grant({ scope: 'front-door', workspacePath: CODEV, architect: null }, 'deliver', STUDIO);
+      expect((await r.ask(r.query({ statement: { fromTowerId: STUDIO, fromTowerSlug: 'studio' } }))).answer.reads).toEqual([]);
     });
   });
 
@@ -556,6 +610,7 @@ describe('Spec 1967 phase 10: afx peer show at the sending Tower', () => {
         { address: 'afx://devvm/codev:builder-spir-1940', live: false },
       ],
       truncated: false,
+      reads: null,
     });
     expect(s.calls).toHaveLength(1);
     const [call] = s.calls;
@@ -840,6 +895,7 @@ describe('Spec 1967 phase 10: GET /api/peer/show and afx peer show', () => {
         { address: 'afx://devvm/codev:builder-spir-1940', live: false },
       ],
       truncated: false,
+      reads: null,
     };
     const routeDeps: PeerRouteDeps = {
       db: () => db,
@@ -894,7 +950,7 @@ describe('Spec 1967 phase 10: GET /api/peer/show and afx peer show', () => {
   it('the route: 200 with the answer, the tower-ref passed as written', async () => {
     expect(await raw('/api/peer/show?tower=devvm')).toEqual({
       status: 200,
-      body: { tower: { towerId: DEVVM, name: 'devvm' }, addresses: next.outcome === 'answered' ? next.addresses : [], truncated: false },
+      body: { tower: { towerId: DEVVM, name: 'devvm' }, addresses: next.outcome === 'answered' ? next.addresses : [], truncated: false, reads: null },
     });
     expect(asked).toEqual(['devvm']);
   });
@@ -930,17 +986,29 @@ describe('Spec 1967 phase 10: GET /api/peer/show and afx peer show', () => {
 
   it('afx peer show: one address a line, ready to paste, then live or not', async () => {
     await peerShow({ tower: 'devvm' }, deps);
-    expect(printed).toEqual(['afx://devvm/codev:architect:local    live', 'afx://devvm/codev:builder-spir-1940  not live']);
+    expect(printed).toEqual([
+      'afx://devvm/codev:architect:local    live',
+      'afx://devvm/codev:builder-spir-1940  not live',
+      'devvm does not say what this Tower may read there: its Codev is probably older than remote reads.',
+    ]);
     expect(shownLines([{ address: 'afx://devvm/codev:architect:local', live: true }])).toEqual(['afx://devvm/codev:architect:local  live']);
   });
 
   it('afx peer show: nothing to message, and a trimmed answer, say so', async () => {
-    next = { outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, addresses: [], truncated: true };
+    next = { outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, addresses: [], truncated: true, reads: [] };
     await peerShow({ tower: 'devvm' }, deps);
     expect(printed).toEqual([
       'Nothing on devvm that this Tower may message now.',
       '[info] devvm trimmed its answer to fit the 65 536-byte limit: some addresses there are not shown.',
+      'Nothing on devvm that this Tower may read.',
     ]);
+  });
+
+  it('afx peer show: what may be read there (Spec 2125), and a Tower older than the field says it does not know', async () => {
+    next = { outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, addresses: [], truncated: false, reads: ['machine', 'agents'] };
+    await peerShow({ tower: 'devvm' }, deps);
+    expect(printed).toEqual(['Nothing on devvm that this Tower may message now.', 'This Tower may read on devvm: machine, agents.']);
+    expect(readsLine('devvm', undefined)).toBe('devvm does not say what this Tower may read there: its Codev is probably older than remote reads.');
   });
 
   it('afx peer show: a refusal throws its words, which the CLI prints before exiting 1', async () => {

@@ -33,7 +33,7 @@
  *    that listing; until it has been fetched, no tower-ref resolves.
  */
 
-import type { AgentAddress, TowerRef } from '@cluesmith/codev-types';
+import { PEER_COORDINATOR_ROLE, type AgentAddress, type PeerReadName, type TowerRef } from '@cluesmith/codev-types';
 import { parseAddress, parseTowerRef } from '@cluesmith/codev-sdk/address';
 import {
   findRegisteredWorkspace,
@@ -46,6 +46,8 @@ import type {
   PeerGrant,
   PeerGrantMode,
   PeerGrantScope,
+  PeerGrantSubject,
+  PeerGrantSubjects,
   PeerReadCapability,
   PeerTowerName,
 } from './store.js';
@@ -100,19 +102,45 @@ export interface GrantsConsidered {
   coordinatorUnder: string | null;
 }
 
+/**
+ * Check 3 for one request, from the sending Tower's id, the roles vouched for it (a verified
+ * statement's, or those a held row recorded at arrival), and the registration this Tower holds
+ * now (`null`: none). The one place the rule is written, so mail, discovery and held mail agree.
+ */
+export function grantsConsideredFor(towerId: string, roles: readonly string[], registration: string | null): GrantsConsidered {
+  return { towerId, coordinatorUnder: roles.includes(PEER_COORDINATOR_ROLE) ? registration : null };
+}
+
+/** Whose grants to read from the store for a request: its Tower's, and the role's when they can count. */
+export function grantSubjectsOf(considered: GrantsConsidered): PeerGrantSubjects {
+  return { towerId: considered.towerId, coordinator: considered.coordinatorUnder !== null };
+}
+
+/** The grants that count for a request, of every capability: what "holds a grant here" means. */
+export function countedGrants(grants: readonly PeerGrant[], considered: GrantsConsidered): PeerGrant[] {
+  return grants.filter((g) =>
+    g.subject === 'tower'
+      ? g.peerTowerId === considered.towerId
+      : considered.coordinatorUnder !== null && g.registration === considered.coordinatorUnder,
+  );
+}
+
 /** The grants of one capability that count for a request. */
 function grantsCounted(
   grants: readonly PeerGrant[],
   considered: GrantsConsidered,
   capability: PeerGrant['capability'],
 ): PeerGrant[] {
-  return grants.filter(
-    (g) =>
-      g.capability === capability &&
-      (g.subject === 'tower'
-        ? g.peerTowerId === considered.towerId
-        : considered.coordinatorUnder !== null && g.registration === considered.coordinatorUnder),
-  );
+  return countedGrants(grants, considered).filter((g) => g.capability === capability);
+}
+
+/**
+ * Which subject admitted a request, from the grants that admitted it: the sending Tower's own when
+ * one of them is, so `coordinator` says the role was needed; `null` when none did.
+ */
+export function admittingSubject(admitting: readonly PeerGrant[]): PeerGrantSubject | null {
+  if (admitting.some((g) => g.subject === 'tower')) return 'tower';
+  return admitting.length > 0 ? 'coordinator' : null;
 }
 
 /**
@@ -172,6 +200,19 @@ export function matchGrant(
 /** Does a grant among those `considered` carry this read capability (Spec 2125 section 3)? */
 export function grantsAllow(grants: readonly PeerGrant[], considered: GrantsConsidered, capability: PeerReadCapability): boolean {
   return grantsCounted(grants, considered, capability).length > 0;
+}
+
+/** The reads each read capability admits (Spec 2125 section 3). */
+export const READS_OF_CAPABILITY: Readonly<Record<PeerReadCapability, readonly PeerReadName[]>> = {
+  read: ['machine', 'agents'],
+  'read-decisions': ['decisions'],
+};
+
+/** The reads the grants `considered` let the sender make, in the wire's order: discovery's `reads`. */
+export function readsAllowed(grants: readonly PeerGrant[], considered: GrantsConsidered): PeerReadName[] {
+  return (Object.keys(READS_OF_CAPABILITY) as PeerReadCapability[]).flatMap((capability) =>
+    grantsAllow(grants, considered, capability) ? READS_OF_CAPABILITY[capability] : [],
+  );
 }
 
 // ===========================================================================

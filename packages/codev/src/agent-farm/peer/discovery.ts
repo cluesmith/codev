@@ -20,20 +20,35 @@
  * 12. The payload's rules: `malformed`, `clock-skew`, `expired`.
  * 14. The peer holds a grant here: otherwise `no-grant`, and the asking Tower names the
  *     command that adds one (Departures, C8). A peer whose grants cover nothing now is
- *     answered, with no address.
+ *     answered, with no address. The grants considered are those of check 3 (Spec 2125): the
+ *     sending Tower's, plus the coordinator role's when the statement names the sender as the
+ *     account's coordinator, under the registration this Tower holds now. A read grant is a
+ *     grant: a peer that holds only read grants is answered, with no address.
  * 15. At most {@link QUERIES_PER_PEER_PER_MINUTE} answered queries from one peer a minute:
  *     otherwise `rate-limited`, with the seconds left in that minute.
  *
- * The answer is trimmed to the 65 536-byte cap and marked `truncated` by its encoder
+ * The answer also says which reads the asker may make (`reads`: `machine`, `agents`,
+ * `decisions`; Spec 2125 section 3), so it learns that without spending a query on a refusal.
+ * It is trimmed to the 65 536-byte cap and marked `truncated` by its encoder
  * (`encodeDiscoveryAnswer`).
  */
 
 import type Database from 'better-sqlite3';
-import type { PeerDiscoveredAddress, PeerStatement, PeerWireAddress } from '@cluesmith/codev-types';
+import type { PeerDiscoveredAddress, PeerReadName, PeerStatement, PeerWireAddress } from '@cluesmith/codev-types';
 import { isSameWorkspace } from '../utils/workspace-address.js';
-import { isWireAddress, readQueryPayload, type ReceiverAnswer } from './contract.js';
-import { matchGrant, type GrantWorld } from './grants.js';
-import { listGrants, type PeerGrant } from './store.js';
+import { isWireAddress, readQueryPayload, statementRoles, type ReceiverAnswer } from './contract.js';
+import { notCoordinatorDetail } from './coordinator.js';
+import {
+  admittingSubject,
+  countedGrants,
+  grantsConsideredFor,
+  grantSubjectsOf,
+  matchGrant,
+  readsAllowed,
+  type GrantsConsidered,
+  type GrantWorld,
+} from './grants.js';
+import { listGrants, type PeerGrant, type PeerGrantSubject } from './store.js';
 import { isRemoteMessagingOn } from './switch.js';
 import type { RecipientLookup } from './receiver.js';
 
@@ -64,6 +79,15 @@ export interface DiscoveryWorkspace {
 export interface DiscoveryAnswer {
   outcome: 'answered';
   addresses: PeerDiscoveredAddress[];
+  /** The reads the asker may make here (Spec 2125). */
+  reads: PeerReadName[];
+}
+
+/** What a query came to: the answer, and which grant subject let it be answered (for the record). */
+export interface QueryOutcome {
+  answer: ReceiverAnswer | DiscoveryAnswer;
+  /** Set once the asker was found to hold a grant here (step 14), whatever came after. */
+  admittedBy: PeerGrantSubject | null;
 }
 
 /**
@@ -99,14 +123,15 @@ function addressOf(seat: DiscoverySeat, workspace: string): PeerWireAddress {
 }
 
 /**
- * Every address on this Tower that `grants` let `peerTowerId` message now, in the order of
- * `workspaces` and their seats. An address is listed only if it fits the wire's address
+ * Every address on this Tower that the grants `considered` let the asker message now, in the
+ * order of `workspaces` and their seats. An address is listed only if it fits the wire's address
  * rules, a message to it resolves here to that very agent (step 13), and a grant covers that
- * agent (step 14). Hold grants count: mail they cover is accepted and held for release.
+ * agent (step 14), through the matcher a message meets. Hold grants count: mail they cover is
+ * accepted and held for release.
  */
 export function discoverAddresses(input: {
   grants: readonly PeerGrant[];
-  peerTowerId: string;
+  considered: GrantsConsidered;
   workspaces: readonly DiscoveryWorkspace[];
   world: Pick<GrantWorld, 'architectsOf'>;
   resolveRecipient(address: PeerWireAddress): RecipientLookup;
@@ -123,7 +148,7 @@ export function discoverAddresses(input: {
       const { recipient } = lookup;
       const same =
         isSameWorkspace(recipient.workspacePath, workspace.workspacePath) && recipient.kind === seat.kind && recipient.name === seat.name;
-      if (!same || matchGrant(input.grants, { towerId: input.peerTowerId, coordinatorUnder: null }, recipient, input.world) === null) continue;
+      if (!same || matchGrant(input.grants, input.considered, recipient, input.world) === null) continue;
       const key = JSON.stringify(address);
       if (listed.has(key)) continue;
       listed.add(key);
@@ -138,6 +163,8 @@ export interface DiscoveryDeps {
   db(): Database.Database;
   now(): number;
   world(): GrantWorld;
+  /** The registration this Tower holds now (`listingScope`), which role grants count under; `null` when none. */
+  registration(): string | null;
   /** This Tower's workspaces and their agents now. */
   workspaces(): readonly DiscoveryWorkspace[];
   resolveRecipient(address: PeerWireAddress): RecipientLookup;
@@ -152,31 +179,43 @@ export interface VerifiedQuery {
 }
 
 /** Steps 10 to 15 for a query, then the answer. Synchronous: nothing waits, and nothing is stored. */
-export function answerQuery(deps: DiscoveryDeps, request: VerifiedQuery): ReceiverAnswer | DiscoveryAnswer {
+export function answerQuery(deps: DiscoveryDeps, request: VerifiedQuery): QueryOutcome {
   const { statement } = request;
   const db = deps.db();
   const peer = statement.fromTowerId;
+  const refused = (answer: ReceiverAnswer, admittedBy: PeerGrantSubject | null = null): QueryOutcome => ({ answer, admittedBy });
 
-  if (!isRemoteMessagingOn(db)) return { outcome: 'refused', reason: 'remote-off' };
-  if (!statement.sameOwner) return { outcome: 'refused', reason: 'no-grant' };
+  if (!isRemoteMessagingOn(db)) return refused({ outcome: 'refused', reason: 'remote-off' });
+  if (!statement.sameOwner) return refused({ outcome: 'refused', reason: 'no-grant' });
 
   const read = readQueryPayload(request.payload, request.receivedAt);
-  if (!read.ok) return { outcome: 'refused', reason: read.reason };
+  if (!read.ok) return refused({ outcome: 'refused', reason: read.reason });
 
-  const grants = listGrants(db, peer);
-  if (grants.length === 0) return { outcome: 'refused', reason: 'no-grant' };
+  // Check 3 (Spec 2125), as a message meets it.
+  const registration = deps.registration();
+  const considered = grantsConsideredFor(peer, statementRoles(statement), registration);
+  const grants = countedGrants(listGrants(db, grantSubjectsOf(considered)), considered);
+  if (grants.length === 0) {
+    const detail = notCoordinatorDetail(db, statement, registration);
+    return refused({ outcome: 'refused', reason: 'no-grant', ...(detail === undefined ? {} : { detail }) });
+  }
+  const admittedBy = admittingSubject(grants);
 
   const taken = deps.limit.take(peer, deps.now());
-  if (!taken.ok) return { outcome: 'refused', reason: 'rate-limited', retryAfterSec: taken.retryAfterSec };
+  if (!taken.ok) return refused({ outcome: 'refused', reason: 'rate-limited', retryAfterSec: taken.retryAfterSec }, admittedBy);
 
   return {
-    outcome: 'answered',
-    addresses: discoverAddresses({
-      grants,
-      peerTowerId: peer,
-      workspaces: deps.workspaces(),
-      world: deps.world(),
-      resolveRecipient: (address) => deps.resolveRecipient(address),
-    }),
+    answer: {
+      outcome: 'answered',
+      addresses: discoverAddresses({
+        grants,
+        considered,
+        workspaces: deps.workspaces(),
+        world: deps.world(),
+        resolveRecipient: (address) => deps.resolveRecipient(address),
+      }),
+      reads: readsAllowed(grants, considered),
+    },
+    admittedBy,
   };
 }

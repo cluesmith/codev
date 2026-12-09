@@ -94,7 +94,9 @@ function forwarded(body: Uint8Array, statementText: string, secret: Uint8Array =
 // ---------------------------------------------------------------------------
 
 describe('statement field rules', () => {
-  const inside: Record<keyof PeerStatement, unknown[]> = {
+  /** The fields every statement carries; `fromTowerRoles` (Spec 2125) is optional and has its own rule. */
+  type RequiredField = Exclude<keyof PeerStatement, 'fromTowerRoles'>;
+  const inside: Record<RequiredField, unknown[]> = {
     v: [1, 2, 9007199254740991],
     kind: ['message', 'query'],
     toTowerId: ['a', 'A'.repeat(64), 'abc_-09'],
@@ -109,7 +111,7 @@ describe('statement field rules', () => {
     statementId: ['AAECAwQFBgcICQoLDA0ODw', '-_-_-_-_-_-_-_-_-_-_-_'],
     payloadSha256: ['0'.repeat(64), 'f'.repeat(64)],
   };
-  const outside: Record<keyof PeerStatement, unknown[]> = {
+  const outside: Record<RequiredField, unknown[]> = {
     v: [0, -1, 1.5, '1', null, 9007199254740992],
     kind: ['Message', '', 'queries', null],
     toTowerId: ['', 'A'.repeat(65), 'a.b', 'a b', 1],
@@ -143,7 +145,7 @@ describe('statement field rules', () => {
     ]);
   });
 
-  for (const field of Object.keys(inside) as Array<keyof PeerStatement>) {
+  for (const field of Object.keys(inside) as RequiredField[]) {
     it(`${field}: accepts values just inside its rule and refuses values just outside`, () => {
       for (const value of inside[field]) expect(STATEMENT_FIELD_RULES[field](value), String(value)).toBe(true);
       for (const value of outside[field]) expect(STATEMENT_FIELD_RULES[field](value), String(value)).toBe(false);
@@ -671,31 +673,70 @@ describe("answers as R writes them", () => {
       { address: { workspace: 'codev', kind: 'architect', name: 'local' }, live: true },
       { address: { workspace: 'codev', kind: 'id', name: 'builder-spir-1940' }, live: false },
     ];
-    const encoded = encodeDiscoveryAnswer(addresses);
+    const encoded = encodeDiscoveryAnswer(addresses, []);
     expect(JSON.parse(Buffer.from(encoded.body).toString('utf8'))).toEqual({
       v: 1,
       outcome: 'answered',
       truncated: false,
       addresses,
+      reads: [],
     });
     expect(classifyRelayAnswer(encodedAsCall(encoded), query)).toMatchObject({
       decidedBy: 'receiver',
       outcome: 'answered',
-      answer: { addresses, truncated: false },
+      answer: { addresses, truncated: false, reads: [] },
     });
   });
 
+  it('carries the reads the asker may make, known names once each in the wire order (Spec 2125)', () => {
+    const encoded = encodeDiscoveryAnswer([], ['decisions', 'machine', 'agents', 'machine']);
+    expect(JSON.parse(Buffer.from(encoded.body).toString('utf8'))).toEqual({
+      v: 1,
+      outcome: 'answered',
+      truncated: false,
+      addresses: [],
+      reads: ['machine', 'agents', 'decisions'],
+    });
+    expect(classifyRelayAnswer(encodedAsCall(encoded), query).answer).toMatchObject({ reads: ['machine', 'agents', 'decisions'] });
+  });
+
+  it("reads a discovery answer's reads: absent from an older receiver, unknown names dropped, a non-list not fitting", () => {
+    const answered = (extra: Record<string, unknown>) =>
+      classifyRelayAnswer(
+        {
+          answered: true,
+          status: 200,
+          contentType: 'application/json',
+          outcomeHeader: 'answered',
+          body: Buffer.from(JSON.stringify({ v: 1, outcome: 'answered', truncated: false, addresses: [], ...extra })),
+        },
+        query,
+      );
+    const older = answered({});
+    expect(older).toMatchObject({ decidedBy: 'receiver', outcome: 'answered' });
+    expect(older.answer).not.toHaveProperty('reads');
+    expect(answered({ reads: ['agents', 'files', 'machine'] }).answer).toMatchObject({ reads: ['machine', 'agents'] });
+    expect(answered({ reads: [] }).answer).toMatchObject({ reads: [] });
+    for (const bad of ['machine', [1], [null], { machine: true }]) {
+      expect(answered({ reads: bad }), JSON.stringify(bad)).toMatchObject({ decidedBy: 'none', outcome: 'unavailable', reason: 'tower-error' });
+    }
+  });
+
   it('leaves out a discovery address that does not fit the address rules, and copies only known fields', () => {
-    const encoded = encodeDiscoveryAnswer([
-      { address: { workspace: 'Codev', kind: 'architect' }, live: true },
-      { address: { workspace: 'codev', kind: 'id', name: 'arch' }, live: true },
-      { address: { workspace: 'codev', kind: 'architect', extra: 'x' } as PeerDiscoveredAddress['address'], live: false },
-    ]);
+    const encoded = encodeDiscoveryAnswer(
+      [
+        { address: { workspace: 'Codev', kind: 'architect' }, live: true },
+        { address: { workspace: 'codev', kind: 'id', name: 'arch' }, live: true },
+        { address: { workspace: 'codev', kind: 'architect', extra: 'x' } as PeerDiscoveredAddress['address'], live: false },
+      ],
+      [],
+    );
     expect(JSON.parse(Buffer.from(encoded.body).toString('utf8'))).toEqual({
       v: 1,
       outcome: 'answered',
       truncated: false,
       addresses: [{ address: { workspace: 'codev', kind: 'architect' }, live: false }],
+      reads: [],
     });
   });
 
@@ -705,7 +746,7 @@ describe("answers as R writes them", () => {
       live: true,
     });
     const untruncatedSize = (list: PeerDiscoveredAddress[]) =>
-      byteLength(JSON.stringify({ v: 1, outcome: 'answered', truncated: false, addresses: list }));
+      byteLength(JSON.stringify({ v: 1, outcome: 'answered', truncated: false, addresses: list, reads: ['machine', 'agents'] }));
     /** Addresses whose untruncated answer is exactly `target` bytes. */
     const exactly = (target: number) => {
       const list: PeerDiscoveredAddress[] = [];
@@ -719,14 +760,18 @@ describe("answers as R writes them", () => {
     };
 
     const fits = exactly(65_536);
-    const atCap = JSON.parse(Buffer.from(encodeDiscoveryAnswer(fits).body).toString('utf8')) as { truncated: boolean; addresses: unknown[] };
+    const atCap = JSON.parse(Buffer.from(encodeDiscoveryAnswer(fits, ['machine', 'agents']).body).toString('utf8')) as {
+      truncated: boolean;
+      addresses: unknown[];
+    };
     expect(atCap).toMatchObject({ truncated: false });
     expect(atCap.addresses).toHaveLength(fits.length);
 
     const over = exactly(65_537);
-    const encoded = encodeDiscoveryAnswer(over);
-    const trimmed = JSON.parse(Buffer.from(encoded.body).toString('utf8')) as { truncated: boolean; addresses: unknown[] };
+    const encoded = encodeDiscoveryAnswer(over, ['machine', 'agents']);
+    const trimmed = JSON.parse(Buffer.from(encoded.body).toString('utf8')) as { truncated: boolean; addresses: unknown[]; reads: string[] };
     expect(trimmed.truncated).toBe(true);
+    expect(trimmed.reads).toEqual(['machine', 'agents']);
     expect(trimmed.addresses.length).toBeLessThan(over.length);
     expect(encoded.body.length).toBeLessThanOrEqual(65_536);
   });
@@ -736,7 +781,7 @@ describe("answers as R writes them", () => {
       address: { workspace: `workspace-${i}`, kind: 'id', name: `builder-spir-${i}-${'x'.repeat(i % 7)}` },
       live: i % 2 === 0,
     }));
-    const encoded = encodeDiscoveryAnswer(addresses);
+    const encoded = encodeDiscoveryAnswer(addresses, []);
     expect(encoded.body.length).toBeLessThanOrEqual(65_536);
     const answer = JSON.parse(Buffer.from(encoded.body).toString('utf8')) as { truncated: boolean; addresses: unknown[] };
     expect(answer.truncated).toBe(true);

@@ -241,7 +241,8 @@ describe('Spec 1967 phase 13: the stage 2 walkthrough, from nothing to a reply',
     // Step 6, mbp: one address a line, ready to paste, and only what mbp has been granted.
     const step6 = await afx(a, mainOnMbp(), 'peer', 'show', 'devvm');
     expect(step6.exitCode, JSON.stringify(step6)).toBeNull();
-    expect(step6.stdout).toEqual([`${TO_LOCAL}  live`]);
+    // Spec 2125: then what mbp may read on devvm, which no grant there allows.
+    expect(step6.stdout).toEqual([`${TO_LOCAL}  live`, 'Nothing on devvm that this Tower may read.']);
 
     // Step 7, mbp, architect main.
     await cleanPrompt(b, wsB, 'local');

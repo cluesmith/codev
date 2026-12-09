@@ -207,6 +207,12 @@ export interface MailboxRemoteSender {
   towerId: string;
   towerSlug: string;
   address: PeerWireSenderAddress | null;
+  /**
+   * The roles the statement vouched for the sending Tower at arrival (Spec 2125, C-4), kept so
+   * held mail is re-checked against the grants as it arrived. Absent means none, which is every
+   * row stored before this; stored only when there is one.
+   */
+  roles?: string[];
 }
 
 /**

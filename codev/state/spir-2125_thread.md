@@ -121,3 +121,46 @@
   commented and pinned by a test (and no fetch happens when another Tower is named); the reason a
   role grant's withdrawal scans every peer is commented; and `afx peer grant mbp --coordinator` is
   now refused as two subjects (`subjectFromWords`, tested) instead of "not an address".
+
+## 2026-12-08 — Phase 3 coordinator_receiver
+
+- Check 3 is live. `grantsConsideredFor(towerId, roles, registration)` makes the
+  `GrantsConsidered`. The receiver and discovery read the registration once per request
+  (`currentRegistration()` = `listingScope`, or null when not connected or deregistered). The
+  coordinator role counts only when the verified statement's `fromTowerRoles` names it and
+  `sameOwner` holds. `admittingSubject` records 'tower' when any Tower grant admitted the request,
+  and 'coordinator' only when the role alone did.
+- Held mail: `MailboxRemoteSender.roles`, checked against the role rule in `checkRemoteSender`
+  and stored only when non-empty. `remoteMailAllowed`/`withdrawRemoteMail` now take the
+  registration and use the stored roles, so mail admitted under the role stays covered after the
+  role moves (the e2e checks this across a restart of b) until the role's grants are revoked. On
+  revoke, `releasedWaiting` for the role is `countReleasedWaitingFromCoordinator`
+  (`json_each` over the roles).
+- The holder memory: `peer_settings.coordinator_*` plus `peer_coordinator_changes`, written in
+  one transaction (`rememberCoordinator`). `observeCoordinator` orders by `issuedAt` for
+  statements and by arrival for listings, ignores an older observation, and reads the memory only
+  under the same registration; `forgetListingUnlessFor` forgets it on re-registration. A listing
+  without `self.roles` (an older cloud) is not observed. The memory is only displayed: grants.ts
+  doesn't import coordinator.js, and a structural test pins that receiver.ts and discovery.ts
+  import only `observeCoordinator`, `notCoordinatorDetail` and `describeCoordinatorChange`.
+- Section 9's refusal detail ("Codev Cloud does not name <slug> as the account's coordinator")
+  applies when the remembered holder sends without the role and a role grant exists under the
+  current registration. The e2e shows it naturally: right after the stand-in moves the role, b
+  still remembers mbp.
+- Discovery answers from the union of grants. A peer with only read grants gets `addresses: []`
+  plus `reads`. Answers carry `reads` (a new wire field, unknown names dropped, a non-list is a
+  tower-error); `afx peer show` prints a reads line (null means the peer's Codev is older).
+- Record: `peer_records.admitted_by` is written; `query_what`/`answer_size` columns and the
+  aggregate key are in place, but their values come with phase 5's reads. `afx peer log`
+  interleaves the coordinator changes (`*` lines) and marks entries the role alone admitted.
+- Small tightening: observation and the detail test for `includes(PEER_COORDINATOR_ROLE)`
+  rather than "any known role", so a second role later can't be mistaken for the coordinator.
+- Test-side drift fixed along the way: `peer-contract` `RequiredField` (phase 1), `peer-list`'s
+  cloud deps without `registration` (phase 2), and a `stand-in-relay.test` narrowing.
+- `afx peer show` now ends with a reads line, so the peer-discovery and walkthrough e2e
+  expectations gained "Nothing on devvm that this Tower may read." Carry to phase 8: the
+  walkthrough example in `resources/commands/agent-farm.md` (both trees), under `afx peer show
+  devvm`, needs that line, and the `afx peer show` row should say it prints what may be read.
+- Unit harnesses caught by the full suite: `tower-tunnel.test.ts`'s cloud-wiring mock gained
+  `currentRegistration`, and `issue-2126-retired-names-adoption.test.ts`'s receiver deps gained
+  `registration`. Full unit suite: 13199 passed.

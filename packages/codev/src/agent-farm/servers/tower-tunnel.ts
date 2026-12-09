@@ -26,7 +26,7 @@ import { getGlobalDb } from '../db/index.js';
 import { readSwitch } from '../peer/switch.js';
 import { createReceiver } from '../peer/receiver.js';
 import { recordEntryEvent } from '../peer/records.js';
-import { onTunnelAuthOk, setTunnelSessionSource, shutdownPeerCloud, startPeerOutbox } from '../peer/cloud-wiring.js';
+import { currentRegistration, onTunnelAuthOk, setTunnelSessionSource, shutdownPeerCloud, startPeerOutbox } from '../peer/cloud-wiring.js';
 import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
 import { liveGrantWorld, resolveRemoteRecipient } from './tower-messages.js';
 import { discoverableWorkspaces } from './tower-address-book.js';
@@ -195,6 +195,7 @@ const PEER_OPTIONS: TunnelPeerOptions = {
     db: getGlobalDb,
     now: Date.now,
     world: liveGrantWorld,
+    registration: currentRegistration,
     // Tower-global, from the user-global layer, as the mailbox settings are read.
     limits: () => resolvePeerSettings(loadConfig(os.homedir())).limits,
     resolveRecipient: resolveRemoteRecipient,

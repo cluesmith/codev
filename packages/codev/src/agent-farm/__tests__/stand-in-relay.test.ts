@@ -395,7 +395,8 @@ describe('section 11: the shared vectors, with the stand-in as the issuing side'
       // C writes its thirteen fields with JSON.stringify, in its order, then `fromTowerRoles`
       // when it states roles (Spec 2125). A case written any other way (keys reversed, an
       // unknown field, `1.0`) is one another issuer could make.
-      const keys = statement ? JSON.stringify(Object.keys(statement)) : null;
+      if (statement === null) continue;
+      const keys = JSON.stringify(Object.keys(statement));
       if (keys !== JSON.stringify(STATEMENT_FIELDS) && keys !== JSON.stringify([...STATEMENT_FIELDS, 'fromTowerRoles'])) continue;
       if (JSON.stringify(statement) !== text) continue;
 
