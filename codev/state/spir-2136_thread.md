@@ -58,3 +58,23 @@
   (invented text), one live-card run on a large model, and a scratch Tower on a local port for the owner
   (SC1.26–SC1.28).
 - Gate approved with `porch approve` on the architect's relay of his ruling. Next: the plan for step 1.
+
+## 2026-12-09 — Plan, iteration 1
+
+- Context refreshed at the plan boundary. Owner's terminology ruling relayed by the architect (03:28 UTC):
+  inter-agent communication is **messages**, never mail. Applied to the spec in one commit (ac589784c):
+  "Hide messages", "Messages hidden (N)", `codev.conversationView.v1.hideMessages`; mailbox module and
+  `afx inbox` names unchanged; a Terminology note under Constraints. Everything from here uses it.
+- Plan written for step 1 in seven phases (commit b8285f942): setting and wire → record reader and
+  allowlist → stream routes → live card → page items → the view in the dashboard → prefix end-to-end and
+  the release contract check.
+- Found in the code while planning, put to the gate as "Points": the dashboard has **one theme (dark)**,
+  so the "light and dark" halves of SC1.18/24/26 apply only once it gains a light theme; on desktop an
+  architect and a builder are on screen at once, so the plan holds **one stream per pane** (two max),
+  not one per page; small additive wire changes (`hello.version`, `harness` on `/api/state`, a 768 KiB
+  cap beside 300 items, cut marks on blocks); the mirror is seeded from the full shellper replay (not
+  1 MiB) and resume's lookup ignores `CLAUDE_CONFIG_DIR` (resume left untouched).
+- Facts that shaped it: the page cannot tell an agent's harness today; `useSSE` passes no payloads;
+  the lifecycle route rejects unknown keys; no resize counter, no seeded flag, no delay proxy, no axe;
+  markdown-it and DOMPurify are already in the lockfile; the Tower+browser Playwright suites are
+  nightly-only, so page behaviour goes into apps/web's fixture suite (every PR).
