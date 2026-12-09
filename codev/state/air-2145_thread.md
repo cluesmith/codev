@@ -27,3 +27,17 @@
   migration log lines naming the `mailbox` table; code comments.
 - Env note: apps/web tests fail under Node 26 (its own `localStorage` global shadows jsdom's);
   with `NODE_OPTIONS=--no-experimental-webstorage` all 1035 pass. Not related to this change.
+
+## 2026-12-08 — PR phase
+
+- Screenshots: an isolated Tower needs its own `CODEV_AGENT_FARM_DIR` too, or the dashboard title
+  carries the real Tower's cloud name. The test workspace must NOT live under tmp: Tower hides
+  temp-directory workspaces (`isTempDirectory`), so activation "succeeds" and the list stays empty.
+- At ≤768 px the dashboard renders `MobileLayout`, which has no held badge (pre-existing); recorded
+  as-is rather than added, since that would be a feature.
+- `peer-send.e2e` "#2034 restart" test failed in all 3 local runs under load 12–20 (held
+  busy/no-region-end after the clean composer); named under Flaky Tests, architect told.
+- Pull request #2148 opened. CMAP: codex REQUEST_CHANGES (the four `[info]` migration log lines
+  still said "mailbox": fixed to "the inbox table"; I had wrongly filed them as internal names);
+  claude APPROVE with nits: `modeSentence(mode, now)` replaces the string `.replace`, the
+  `overview-changed` body no longer says "held set", and one plural check instead of two.
