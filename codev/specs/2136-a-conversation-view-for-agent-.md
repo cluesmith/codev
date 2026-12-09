@@ -107,8 +107,10 @@ the composer's rule (`────`) or the turn-end line.
 A person who turns the view on sees each Claude Code architect and builder as a conversation drawn by
 the page, in one column: their own prompts inline on the left with a background of their own, the
 agent's replies as formatted markdown, tool calls as cards (an edit as a diff, a command with its
-output), and mail drawn in full in a look of its own. Everything is shown open by default; "Collapse
-all" gives a compact view and "Hide mail" removes mail, both the person's choice. While the agent
+output), and mail in a look of its own. Everything is present; what is critical to the person (their
+prompts, the agent's replies, asks, errors) is drawn open, and the rest (mail, tool calls, thinking
+notes) is drawn closed to one line that opens on a click. "Expand all", "Collapse all" and "Hide mail"
+are the person's choices. While the agent
 works, a teamwork word and the elapsed time say it is on the job ("Coordinating · 12 s"), and while a
 long reply is being written they see it arrive. From
 step 2 they type in a box that answers every key at once and keeps their draft, and they answer
@@ -123,10 +125,10 @@ later step.
 
 | Step | Ships |
 |---|---|
-| **1. Read the conversation** | The setting and the per-tab switch (R2); the conversation from the record through the allowlist (R3, R4); drawing: one column with the person's prompts on the left, everything open by default with Collapse all, mail and Hide mail, markdown, a renderer per common tool, the sub-agent card (call and result), compaction, local commands, long sessions (R5); **the reply in progress: the live card and its fallback (R6)**; turn state with its teamwork word (R7.1); asks shown as "waiting in the terminal" cards (R9.9); queued lines (R8.10); the start-up card and the other terminal-only notices that apply without a box (R10); the runtime fit check and the release contract check for what step 1 relies on (R11); the Codev Cloud prefix (R12); accessibility and the phone (R14). |
-| **2. Type and answer from the page** | The input box: keys, history and draft, delivery under the per-terminal lock, queued and unconfirmed lines (R8.1–R8.11); Stop, with the early-interrupt hand-back (R7.2–R7.4); the #2128 fix, if not already merged (R7.5); answering permissions, questions and plans through the lifecycle reporter (R9); the menu-command guard (R10.2); the contract check extended to hooks, input and interrupt. |
-| **3. The rest of the surface** | Image paste (R8.12); the mode button (R8.13); a sub-agent's own steps (R5.10); the Machine Manager's pane on the Tower page, once the Machine Manager has a lifecycle-reporter identity (R2.2). |
-| **4. The contract check runs itself** | The release contract check (R11.4) run automatically when a new Claude Code version is found, filing an issue on failure. |
+| **1. Read the conversation** | The setting and the per-tab switch (R2); the conversation from the record through the allowlist (R3, R4); drawing: one column with the person's prompts on the left, everything present with open/closed defaults per item kind and Expand all / Collapse all, mail and Hide mail, markdown, a renderer per common tool, the sub-agent card (call and result), compaction, local commands, long sessions (R5); **the reply in progress: the live card and its fallback (R6)**; turn state with its teamwork word (R7.1); asks shown as "waiting in the terminal" cards (R9.9); queued lines (R8.10); the start-up card and the other terminal-only notices that apply without a box (R10); the runtime fit check and the release contract check for what step 1 relies on (R11); the Codev Cloud prefix (R12); accessibility and the phone (R14). |
+| **2. Type and answer from the page** (#2141) | First, before anything is built on hooks, the skip-permissions measurement (R9.0). The input box: keys, history and draft, delivery under the per-terminal lock, queued and unconfirmed lines (R8.1–R8.11); Stop, with the early-interrupt hand-back (R7.2–R7.4); the #2128 fix, if not already merged (R7.5); answering permissions, questions and plans through the lifecycle reporter (R9); the menu-command guard (R10.2); the contract check extended to hooks, input and interrupt. |
+| **3. The rest of the surface** (#2142) | Image paste (R8.12); the mode button (R8.13); a sub-agent's own steps (R5.10); the Machine Manager's pane on the Tower page, once the Machine Manager has a lifecycle-reporter identity (R2.2). |
+| **4. The contract check runs itself** (#2143) | The release contract check (R11.4) run automatically when a new Claude Code version is found, filing an issue on failure. |
 
 Changes from the experiment's proposed order, with the reason for each:
 
@@ -143,11 +145,11 @@ Changes from the experiment's proposed order, with the reason for each:
 - **A sub-agent's own steps move to step 3.** Its call and result, which step 1 draws, are enough to
   follow the conversation; its steps live in a second file per sub-agent.
 
-**How the steps map onto projects is the owner's decision at spec-approval** (Open Questions, C1).
-Porch can carry several sequential PRs in one SPIR project (`porch done --pr`, `pr_history`, Spec
-653), but a SPIR project has exactly **one** `pr` gate and one review phase, at its end. The
-recommendation is that this project builds step 1 and that steps 2, 3 and 4 become their own issues
-citing this spec, each with its own gate.
+**How the steps map onto projects: decided by the owner at spec-approval, 2026-12-09 (C1, Option B).**
+This project builds step 1. Step 2 is issue #2141, step 3 is issue #2142, step 4 is issue #2143; each
+cites this spec. Why: porch can carry several sequential PRs in one SPIR project (`porch done --pr`,
+`pr_history`, Spec 653), but a SPIR project has exactly **one** `pr` gate and one review phase, at its
+end, so each step as its own issue gets its own plan, review and gate.
 
 ### R2. Where the view appears, and the setting
 
@@ -279,21 +281,21 @@ anything not named here stays in Tower.
 1. **Items.** The person's prompt; a prompt injected by Tower (mail, R5.2); the agent's text,
    formatted (R5.4); "Thought for N s" from `thinkingDurationMs` (no content exists); a tool call with
    its result (R5.5); a sub-agent (R5.10); a slash command typed in the terminal with its output
-   (`<command-name>`, `<command-args>`, `<local-command-stdout>`); "Compacted" (open, showing the
+   (`<command-name>`, `<command-args>`, `<local-command-stdout>`); "Compacted" (holding the
    summary); "Interrupted" (`[Request interrupted by user]`, `… for tool use`); an API error; a queued
    line (R8.10); an ask (R9); the live card (R6); a session divider (R3.2); "Shown only in the
    terminal" for an unknown block (R11.2). One assistant message written as several entries (same
    `message.id`) is one item.
-2. **Mail is drawn open, in full, by default.** Kinds: an `afx` message (Tower's frame,
+2. **Mail is present and drawn closed by default** (R5.14). Kinds: an `afx` message (Tower's frame,
    `### [FROM VERB → TO | time] ###` … `####`, which Claude Code records inside `<pasted_content>` tags
    because Tower delivers by paste), headed "From builder-x"; a task notification
    (`<task-notification>`, headed from its `<summary>`); the agent's own `afx send`, drawn from its tool
    call, headed "To architect" with Tower's verdict from the result (delivered, or held with its
-   reason). Each shows its whole message under its heading, and each can be closed to one line
-   ("From builder-x: <first line>") and opened again.
+   reason). Closed, each is one line ("From builder-x: <first line>"); opened with a click, it shows its
+   whole message under its heading; it closes again the same way.
 3. **Hide mail** removes every mail item and the space it took, shows "Mail hidden (N)" where it
    would be, and is remembered per device under `codev.conversationView.v1.hideMail`. **Off by
-   default.** The agent's replies to mail stay: they are conversation.
+   default:** mail is present, closed. The agent's replies to mail stay: they are conversation.
 4. **Markdown, required.** Every recorded agent text is drawn as markdown; there is no plain-text mode
    for it. CommonMark plus tables, fenced code (shown as code, in a box that scrolls sideways on
    its own), headings, lists, block quotes, inline code, emphasis and links. Raw HTML in the text is
@@ -301,7 +303,10 @@ anything not named here stays in Tower.
    without opener access; any other scheme is shown as text. Images in markdown are shown as links and
    never loaded. Nothing may require `eval` (R12.3). The live card (R6) is the one exception, and only
    until the reply is recorded: it is plain text, and the formatted markdown replaces it (R6.8).
-5. **A renderer per common tool**, each with the call's input and its result, **open by default**:
+5. **A renderer per common tool.** A tool call is drawn closed by default (R5.14), as one line: the
+   tool and its primary argument (the reporter's rule: command, file path, path, URL, pattern, query,
+   description, prompt), with an error result marked on that line so a failure is never hidden. Opened,
+   it shows the call's input and its result:
    - Edit and MultiEdit: the file path and a diff of `old_string` → `new_string`;
    - Write: the path and the content;
    - Bash: the command, the description when given, the output, an error result marked;
@@ -312,7 +317,7 @@ anything not named here stays in Tower.
    - AskUserQuestion: the questions and the answers given; ExitPlanMode: the plan as markdown;
    - any other tool: its name, its primary argument (the reporter's rule: command, file path, path,
      URL, pattern, query, description, prompt), and its input and result.
-   The only fold is for size, one rule for every tool: a text longer than 20 lines (a diff, a file's
+   Inside an opened item, one size rule for every tool: a text longer than 20 lines (a diff, a file's
    content, an output) shows its first 20 lines and "Show all (N more lines)". R4.3's cuts stay, marked.
 6. **Following the bottom.** A reader at the bottom stays at the bottom as items arrive. A reader
    scrolled up is not moved; a "New below ↓" button appears and goes to the bottom.
@@ -325,7 +330,7 @@ anything not named here stays in Tower.
 9. **Times.** Items show no time inline. A quiet time line appears between two items more than 10
    minutes apart, and each item's time (from its `timestamp`) is in its tooltip and accessible name.
 10. **Sub-agents.** An Agent (Task) call is drawn as a card with its description, "Running" until it
-   has a result, then its result, shown open (step 1). In step 3 the card opens the sub-agent's own steps, read
+   has a result, then its result, closed by default (R5.14) (step 1). In step 3 the card opens the sub-agent's own steps, read
    (through the same allowlist, and paged like the main conversation: the latest 300 steps, then 300
    more at a time) from `<session directory>/subagents/agent-<agent id>.jsonl`, linked by the agent id
    Claude Code records with the call's result. When no link is found the card shows the result only
@@ -339,10 +344,31 @@ anything not named here stays in Tower.
     an accessible name saying who wrote it ("You, 14:02"). Injected prompts (mail and notifications,
     R5.2, R5.8) have a third look, distinct from both the person's prompts and the agent's text, so
     they are never mistaken for the person's.
-13. **Collapse all / Expand all.** One control in the view's menu switches between everything open (the
-    default) and a compact view: mail items, tool inputs and outputs, "Compacted" summaries, sub-agent
-    results and plans each closed to one line. It is remembered per device under
-    `codev.conversationView.v1.compact`. Any single item can still be opened or closed by itself.
+13. **Expand all / Collapse all.** One control in the view's menu with three positions: **Default**
+    (the per-kind defaults of R5.14, the starting position), **Expand all** (every item open), and
+    **Collapse all** (every item that can close is closed, the agent's text replies included, to their
+    first line). It is remembered per device under `codev.conversationView.v1.fold` (`default`,
+    `expanded` or `collapsed`). In every position any single item can still be opened or closed by
+    itself; the size rule of R5.5 applies inside an item once it is open.
+14. **Open or closed by default, per item kind** (the owner's rule: everything is present; what is not
+    critical to the person is drawn closed, one line that opens on a click). The plan and the tests read
+    the defaults from this table:
+
+    | Item kind | Default | Closed, it shows | Can close |
+    |---|---|---|---|
+    | The person's prompt | open | (never closes) | no |
+    | The agent's text reply | open | its first line | yes, under Collapse all or by itself |
+    | An ask, a "waiting in the terminal" card (R9.9) | open | (never closes) | no |
+    | The live card (R6) | open | (never closes) | no |
+    | An API error; "Interrupted" | open | (never closes) | no |
+    | A recorded AskUserQuestion or ExitPlanMode call (the questions and answers; the plan) | open | the tool and its first question, or "Plan" | yes |
+    | Mail: an `afx` message received, the agent's own `afx send`, a task notification | **closed** | "From builder-x: <first line>", "To architect: <first line> · delivered", the notification's summary | yes |
+    | A tool call (every other tool) | **closed** | the tool and its primary argument; an error marked | yes |
+    | "Thought for N s" | **closed** | "Thought for N s" (opening shows nothing more: Claude Code records no thinking text) | yes |
+    | "Compacted" | **closed** | "Compacted" | yes |
+    | A sub-agent | **closed** | its description, and "Running" or "Done" | yes |
+    | A slash command's output | **closed** | the command | yes |
+    | A queued line; a session divider; a time line; the start-up card; "Shown only in the terminal" | open (one line, or a short card) | (never closes) | no |
 
 ### R6. A reply in progress: the live card
 
@@ -595,6 +621,14 @@ said.
 
 ### R9. Answering asks from the page [step 2, except R9.9]
 
+0. **Measured first** (an addition by the architect at spec-approval). Every agent in this workspace is
+   launched with `--dangerously-skip-permissions`, and nothing measured says which asks still reach the
+   PermissionRequest hook in that mode: questions (AskUserQuestion), plan approvals (ExitPlanMode), any
+   permission at all. This spec's measurements (runs 3–4) ran in the default mode. Step 2's first task
+   (#2141) is to measure it on a scratch Tower, with a few `haiku` turns, before anything in R9 is built
+   on it, and to revise R9 for what it finds: an ask that never reaches PermissionRequest in that mode
+   cannot be answered from the page that way, and stays a "waiting in the terminal" card (R9.9) or needs
+   another channel, decided in #2141's own spec.
 1. **Folded into the reporter.** The lifecycle reporter's settings file gains **one** blocking entry:
    `PermissionRequest`, every tool, running the same reporter script in its *ask* mode, with a hook
    timeout of 1,860 s. Its existing `async` entries are unchanged and go on reporting `needs-input`. No
@@ -845,8 +879,8 @@ delivered; the VS Code terminal; making the view the default (R2.3).
 
 ## Success Criteria
 
-Each criterion names its step. Under the recommended scope (Open Questions, C1) this project's
-acceptance is the [S1] criteria; the others are the acceptance of the issues that carry steps 2–4.
+Each criterion names its step. The owner decided C1 as Option B: this project's acceptance is the [S1]
+criteria; the others are the starting acceptance of the issues that carry steps 2–4.
 
 Each is also marked **(auto)** or **(evidence)**. *(auto)* criteria run in the test suites and CI, on
 fixtures, captured screens and stubs, with no model and no sign-in. *(evidence)* criteria need a real
@@ -875,31 +909,18 @@ never run in CI.
       carrying a distinct marker string, is streamed and paged in full: no marker string appears in any
       byte Tower sends, every conversation item does, the malformed reminder cases are withheld whole,
       and each cut value is marked with its size.
-- [ ] SC1.6 [S1] (auto) **Mail, open by default.** On a fixture with three `afx` messages, a task
-      notification and an outgoing `afx send`, each is drawn open, in full, under its heading (sender or
-      recipient, and Tower's verdict for the send); each closes to one line and opens again; Hide mail is
-      off by default and, when turned on, removes every mail item and its gap, shows the count, is
-      remembered per device, and keeps the agent's replies.
-- [ ] SC1.7 [S1] (auto) **Renderers and markdown, open by default.** Each tool of R5.5 renders from
-      fixture calls with its input and result open (Edit as a diff, Bash with its output and errors
-      marked, Read with path and range, an unknown tool by name and argument); a 21-line output shows 20
-      lines and "Show all (1 more line)", and a 20-line one shows whole; "Compacted", a sub-agent's result
-      and a plan are open; recorded agent text renders as markdown (headings, lists, tables, code and
-      links); raw HTML shows as text; a `javascript:` link is not a link; a markdown image is a link and
-      is not fetched.
-- [ ] SC1.23 [S1] (auto) **Collapse all.** "Collapse all" closes every foldable item to one line and is
-      remembered per device across a reload; "Expand all" restores the default; a single item opens and
-      closes by itself in either mode.
-- [ ] SC1.24 [S1] (auto) **One column, the person on the left.** In Playwright at 1280×800 and 390×844, in
-      light and dark themes: every item's left edge is at the same x (within 1 px) and none is
-      right-aligned; the person's prompts have a background colour different from the agent's text and
-      from mail, each of the three distinct; text on each meets WCAG AA contrast (4.5:1); a person's
-      prompt has an accessible name starting "You"; a fixture `afx` message recorded as
-      `origin.kind: human` is drawn with mail's look, not the person's.
-- [ ] SC1.25 [S1] (auto) **The teamwork word.** While a fixture agent state is `working`, the state line
-      shows a word from R7.1's list and the elapsed time; across re-renders, a reconnect and a second
-      page, the same turn keeps the same word; a new turn start may change it; the accessible name reads
-      "Working"; `needs-input` and `idle` show their plain words.
+- [ ] SC1.6 [S1] (auto) **Mail, present and closed by default.** On a fixture with three `afx` messages, a
+      task notification and an outgoing `afx send`, each is present as one closed line with its sender or
+      recipient (and Tower's verdict for the send); a click opens it to the whole message and closes it
+      again; Hide mail is off by default and, when turned on, removes every mail item and its gap, shows
+      the count, is remembered per device, and keeps the agent's replies.
+- [ ] SC1.7 [S1] (auto) **Renderers and markdown.** Each tool of R5.5 is present as one closed line with the
+      tool and its primary argument, and a failed call's line is marked as an error; opened, each renders
+      from fixture calls (Edit as a diff, Bash with its output, Read with path and range, an unknown tool
+      by name and argument); inside an opened item a 21-line output shows 20 lines and "Show all (1 more
+      line)", and a 20-line one shows whole; recorded agent text renders as markdown (headings, lists,
+      tables, code and links); raw HTML shows as text; a `javascript:` link is not a link; a markdown
+      image is a link and is not fetched.
 - [ ] SC1.8 [S1] (auto) **Long sessions.** A 50 MB fixture record opens with its latest 300 items drawn
       within 2 s on a local Tower, with at most 1 MB transferred before first paint; "Show earlier" pages
       back to the start; following the bottom and the "New below" rule hold.
@@ -953,6 +974,31 @@ never run in CI.
       proxy while entries and a live card arrive, reconnects by cursor with no item lost or drawn twice;
       the live card resumes whole; a page with ten Conversation tabs holds at most one conversation
       stream.
+- [ ] SC1.23 [S1] (auto) **Defaults per item kind, and Expand all / Collapse all.** On a fixture holding
+      one item of every kind in R5.14's table, each is drawn open or closed exactly as the table says;
+      "Expand all" opens every item; "Collapse all" closes every item the table lets close (the agent's
+      replies to their first line) and leaves the person's prompts, asks, the live card and errors open;
+      "Default" restores the table; the position is remembered per device across a reload; a single item
+      opens and closes by itself in every position.
+- [ ] SC1.24 [S1] (auto) **One column, the person on the left.** In Playwright at 1280×800 and 390×844, in
+      light and dark themes: every item's left edge is at the same x (within 1 px) and none is
+      right-aligned; the person's prompts have a background colour different from the agent's text and
+      from mail, each of the three distinct; text on each meets WCAG AA contrast (4.5:1); a person's
+      prompt has an accessible name starting "You"; a fixture `afx` message recorded as
+      `origin.kind: human` is drawn with mail's look, not the person's.
+- [ ] SC1.25 [S1] (auto) **The teamwork word.** While a fixture agent state is `working`, the state line
+      shows a word from R7.1's list and the elapsed time; across re-renders, a reconnect and a second
+      page, the same turn keeps the same word; a new turn start may change it; the accessible name reads
+      "Working"; `needs-input` and `idle` show their plain words.
+- [ ] SC1.26 [S1] (evidence) **Screenshots through the prefix.** Step 1's PR carries screenshots of the view
+      at desktop width (1280×800) and phone width (390×844), taken through the prefix stand-in, light and
+      dark, with invented text only (fixture conversations; no real session, path or account).
+- [ ] SC1.27 [S1] (evidence) **One live-card run on a large model.** On a scratch Tower, one long reply on a
+      large model (`--model opus`, on the command line, never `/model`): the card's first words and the
+      swap timed against the terminal, recorded in the review with the model, word count and build.
+- [ ] SC1.28 [S1] (evidence) **A scratch Tower for the owner.** Before he decides on step 1's PR, a scratch
+      Tower runs the PR's build on a local port of its own (never 4100, its own state directory), with
+      the view on and a fixture workspace, and the architect is told how to open it.
 
 **Step 2: type and answer**
 
@@ -1036,9 +1082,14 @@ never run in CI.
   beyond the experiment (asks held at PermissionRequest only, held whether or not a page watches; the
   start-up card and live card in step 1; the contract check growing with each step), the requirement
   says why.
-- **The owner's requirements (relayed 2026-12-09 03:17 UTC, before his ruling):** markdown is required;
-  everything is shown by default (R5.2, R5.5, R5.13); a teamwork word shows his message was taken
-  (R7.1, R8.8); his inputs inline on the left with their own background, one column (R5.12).
+- **The owner's requirements (relayed 2026-12-09 03:17 UTC; the second corrected at his ruling, 03:21
+  UTC):** markdown is required (R5.4); everything is present, and what is not critical to him is drawn
+  closed, "our messages" (agent mail) first among them (R5.14's table); a teamwork word shows his
+  message was taken (R7.1, R8.8); his inputs inline on the left with their own background, one column
+  (R5.12).
+- **The owner's ruling (main-174, 2026-12-09):** approve, as Option B (C1), with the architect's two
+  additions: the skip-permissions measurement as step 2's first task (R9.0), and step 1's PR evidence
+  (SC1.26–SC1.28).
 - **Architect's rulings on this spec (2026-12-08):** the Machine Manager is covered in step 3 once it has
   a reporter identity, and until then its pane says nothing about a missing view; one setting held by
   Tower, never in a workspace's committed config, plus a per-tab switch per device, off by default;
@@ -1121,29 +1172,30 @@ survives restarts, follows the person across devices. **`~/.codev/config.json`:*
 writing it risks clobbering a person's edits. **The browser's storage:** per device, contrary to "one
 setting per person".
 
-### How the steps map onto porch (the owner decides, C1)
+### How the steps map onto porch (decided: Option B, C1)
 
 **Option A: one project, a PR per step.** Porch records each PR (`pr_history`); steps 1–3 would merge
 on the owner's word outside porch's `pr` gate and without the review phase's 3-way review; the gate and
 review come once, at the end. One builder carries context across steps.
 
-**Option B: this project is step 1; steps 2, 3, 4 are their own issues citing this spec (recommended).**
+**Option B: this project is step 1; steps 2, 3, 4 are their own issues citing this spec (recommended,
+and chosen by the owner on 2026-12-09: #2141, #2142, #2143).**
 Each step gets the full protocol (its own plan, its own 3-way PR review, its own `pr` gate). Step 1 is
 used for real while step 2 is planned, and what is learned shapes step 2's plan. The cost is a new
 builder's context per step, which this spec and the thread file carry.
 
 ## Open Questions
 
-### Critical (blocks progress)
+### Critical (blocks progress), decided
 
-- **C1. How the steps map onto projects: the owner's decision at spec-approval.** Recommended: Option B
-  (this project builds step 1; steps 2, 3 and 4 become issues that cite this spec). The plan is written
-  for whichever is chosen. Under Option B the requirements for steps 2–4 stay in this spec as the
+- **C1. How the steps map onto projects. Decided by the owner at spec-approval, 2026-12-09: Option B.**
+  This project builds step 1; step 2 is #2141, step 3 is #2142, step 4 is #2143, each citing this spec.
+  The requirements for steps 2–4 stay in this spec as the
   starting contract for their issues, which settles now what step 1 must leave room for (the wire
   contract, the reporter's shape, the setting); each later issue's own spec may refine them, citing
   this one, with what step 1 taught.
 
-### Important (shapes design), decided here, open to the owner at the gate
+### Important (shapes design), decided here and approved with the spec
 
 1. **Asks are held whether or not a page watches** (R9.3). Decided on the measurement that the terminal's
    dialog stays usable; the alternative, holding only while a page watches, gives up the late-opened
