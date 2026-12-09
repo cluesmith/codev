@@ -316,9 +316,6 @@ function collectWorkspacePaths(withEmptySlots: boolean): string[] {
 // Instance discovery
 // ============================================================================
 
-/**
- * Get all instances with their status.
- */
 /** A workspace is running when Tower holds any terminal for it (Phase 4: no port check needed). */
 function holdsTerminals(terminals: readonly TerminalEntry[]): boolean {
   return terminals.length > 0;
@@ -339,6 +336,9 @@ export async function isWorkspaceRunning(workspacePath: string): Promise<boolean
   return holdsTerminals(terminals);
 }
 
+/**
+ * Get all instances with their status.
+ */
 export async function getInstances(): Promise<InstanceStatus[]> {
   if (!_deps) return []; // Module not yet initialized (startup window)
 
