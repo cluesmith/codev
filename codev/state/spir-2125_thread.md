@@ -182,3 +182,7 @@
   if the change followed it. A statement's change is timed by `issuedAt`, which is never after
   that request's receipt, so at equal times the entry now comes first. The e2e passed twice after
   the fix.
+- Owner wording ruling (via the architect, 2026-12-09): people-facing text says "messages", never
+  "mail". The only new branch text that broke it was the grant route's "'mode' is for mail grants",
+  now "message grants". Text already on main (`modeSentence`, "Mail is delivered directly") is
+  issue #2145's. Main is to be merged before the PR, between phases, renumbering v26 then.

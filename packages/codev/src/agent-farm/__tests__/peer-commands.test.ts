@@ -805,7 +805,7 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
       expect(await harness.raw('POST', '/api/peer/grants', body)).toMatchObject({ status: 400, body: { error: 'INVALID_PARAMS' } });
     }
     expect((await run((d) => peerGrant({ ...ROLE, read: true, hold: true, ...HUMAN }, d))).error).toBe(
-      "'mode' is for mail grants: name recipients with it. (INVALID_PARAMS)",
+      "'mode' is for message grants: name recipients with it. (INVALID_PARAMS)",
     );
     expect(store.listGrants(harness.db)).toEqual([]);
   });

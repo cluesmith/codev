@@ -471,7 +471,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     const reads = readsOf(body);
     const mailNamed = namesRecipients(recipients);
     if (body.mode !== undefined && !mailNamed) {
-      throw new RequestError(400, 'INVALID_PARAMS', "'mode' is for mail grants: name recipients with it.");
+      throw new RequestError(400, 'INVALID_PARAMS', "'mode' is for message grants: name recipients with it.");
     }
     const modeValue = body.mode ?? 'deliver';
     if (!(PEER_GRANT_MODES as readonly unknown[]).includes(modeValue)) {
