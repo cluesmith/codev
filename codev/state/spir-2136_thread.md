@@ -511,3 +511,25 @@ cover step 4's round-3 fixes (the log lines carrying only class and code; the fa
 Tower never saw), naming the commits, and you tell me what they said. If step 5's reviewers do not address them,
 say so and I cover them in my own review of the whole PR." Acknowledged. Phase 5's first review context will
 name 76151dba9, as phase 3's named c2d47f9ab.
+
+## 2026-12-09 ~10:05 UTC — Phase 5 (page_model) built
+
+- Re-entered after porch's refresh at the page_model boundary. Built 01b5230da: `apps/web/src/conversation/`
+  `model/items.ts` (entries → items, `EntryLog` dedup by uuid, `layoutConversation` for the divider, time
+  lines and Hide messages), `model/messages.ts` (Tower's frames in or out of `<pasted_content>`, every header
+  form in `message-format.ts`; task notifications; injected origins; the agent's own `afx send` with its
+  printed verdict), `model/defaults.ts` (R5.14 as data, closed lines), `model/fold.ts`, `model/teamwork.ts`,
+  `storage.ts`. 97 jsdom tests; mutation-checked (breaking the queue's remove, or the per-message text join,
+  fails the count-agreement property test).
+- My own choices (for the PR, with the others the architect left to me): one user entry is one item, so an
+  entry carrying several messages is one message item headed by its first ("and N more"); one message's text
+  blocks join wherever they fall (the counter's rule); popAll's "Returned to Claude Code's input box" is model
+  state, not an item (the counter counts none), cleared at the next prompt or enqueue; a prompt with no
+  origin is the person's; moving the fold control clears per-item overrides; queued lines sit after every
+  other item, oldest first.
+- Local test environment: this Mac's Node is 26.3.1, which defines its own `globalThis.localStorage`
+  (undefined without `--localstorage-file`) and shadows jsdom's; 108 existing apps/web tests (Terminal*,
+  VirtualKeyboard, architect-toolbar, …) fail locally for that reason alone. With
+  `NODE_OPTIONS=--localstorage-file=<file>` all 75 files, 1132 tests pass. CI runs Node 22. Not touched here.
+- Review context `2136-page_model-iter1-context.md` asks both lanes to review 76151dba9 too (phase 4's
+  unreviewed round-3 fixes), per the architect's order of 09:45 UTC.
