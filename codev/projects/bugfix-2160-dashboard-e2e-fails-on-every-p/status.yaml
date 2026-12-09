@@ -1,0 +1,23 @@
+id: bugfix-2160
+title: dashboard-e2e-fails-on-every-p
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-09T22:29:43.490Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-09T23:16:58.585Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-09T21:12:40.605Z'
+updated_at: '2026-12-09T23:17:04.587Z'
+pr_history:
+  - phase: pr
+    pr_number: 2162
+    branch: builder/bugfix-2160
+    created_at: '2026-12-09T22:10:17.243Z'
+pr_ready_for_human: false

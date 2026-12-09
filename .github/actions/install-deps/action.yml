@@ -1,0 +1,39 @@
+name: Install dependencies
+description: >-
+  pnpm, Node.js 22 and `pnpm install`, with the pnpm store cached under a key that names the
+  runner image (#2160).
+
+# #2160: setup-node's `cache: 'pnpm'` keys the store by OS and arch only, and the first job to
+# finish saves it. pnpm's side-effects cache inside that store keeps native builds (node-pty is
+# built from source on Linux) keyed by platform, arch and Node major, not by libc. So a store saved
+# by an ubuntu-26.04 job handed its node-pty build to an ubuntu-24.04 job, pnpm skipped the
+# build, and the binary needed a newer glibc than the image had. ImageOS (ubuntu24, ubuntu26,
+# macos26, ...) puts the image in the key: a store is only ever restored on the image that built
+# it, including while a floating label such as ubuntu-latest is mid-rollover between two images.
+runs:
+  using: composite
+  steps:
+    - name: Install pnpm
+      uses: pnpm/action-setup@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    - name: Locate the pnpm store
+      id: store
+      shell: bash
+      run: |
+        echo "image=${ImageOS:?ImageOS is not set, and the pnpm store key must name the runner image (#2160)}" >> "$GITHUB_OUTPUT"
+        echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+    - name: Cache the pnpm store
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ steps.store.outputs.image }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install
