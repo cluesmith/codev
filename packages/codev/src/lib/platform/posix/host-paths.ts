@@ -101,8 +101,8 @@ export const posixHostPaths: HostPaths = Object.freeze<HostPaths>({
     try {
       return realpathSync(raw);
     } catch {
-      // The file is not there (yet): its real parent, followed physically as before, so
-      // `<symlinked dir>/../a.md` names the parent of the link's target.
+      // The file is not there (yet): its real parent with the name re-attached, as before, so
+      // the answer is unchanged wherever this step has one.
     }
     try {
       return path.join(realpathSync(path.dirname(raw)), path.basename(raw));
