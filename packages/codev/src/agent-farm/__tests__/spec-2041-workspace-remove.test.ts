@@ -902,7 +902,7 @@ describe("Spec 2041 — unsent mail in the report and the result (architect's ru
     const result = await workspaceRemove({ workspace: ws }, deps(towerWithUnsent(ws, { peerMessages: 2, delayedSends: 1 })));
     expect(result.report.unsent).toEqual({ peerMessages: 2, delayedSends: 1 });
     expect(formatReport(result.report, {})).toContain(
-      'Mail its agents sent that has not left yet is cancelled (dismissed, kept as history, never sent): '
+      'Messages its agents sent that have not left yet are cancelled (dismissed, kept as history, never sent): '
       + '2 messages waiting for another Tower and 1 delayed send not yet due.',
     );
   });
@@ -911,7 +911,7 @@ describe("Spec 2041 — unsent mail in the report and the result (architect's ru
     const ws = cleanWorkspace();
     for (const unsent of [{ peerMessages: 0, delayedSends: 0 }, undefined]) {
       const result = await workspaceRemove({ workspace: ws }, deps(towerWithUnsent(ws, unsent)));
-      expect(formatReport(result.report, {}).join('\n')).not.toContain('Mail its agents sent');
+      expect(formatReport(result.report, {}).join('\n')).not.toContain('Messages its agents sent');
     }
   });
 
@@ -925,7 +925,7 @@ describe("Spec 2041 — unsent mail in the report and the result (architect's ru
     );
     expect(result.outcome).toBe('removed');
     const info = vi.mocked(logger.info).mock.calls.map((call) => call[0]);
-    expect(info).toContain('Unsent mail cancelled: 1 message for another Tower, 0 delayed sends.');
+    expect(info).toContain('Unsent messages cancelled: 1 message for another Tower, 0 delayed sends.');
     const warned = vi.mocked(logger.warn).mock.calls.map((call) => call[0]);
     expect(warned).toEqual([
       'Message msg-2 was being sent to another Tower at that moment, so its answer decides it. If it stays held, `afx inbox dismiss msg-2` ends it.',

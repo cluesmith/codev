@@ -364,7 +364,7 @@ describe('TowerClient.sendMessage — a send to another Tower', () => {
 
   it('gives a message stored and held but not sent now in its own words, with nothing after them', async () => {
     const words =
-      'Message stored and held on this Tower — mailbox id m-9 — but not sent to devvm now: this Tower is stopping. ' +
+      'Message stored and held on this Tower — message id m-9 — but not sent to devvm now: this Tower is stopping. ' +
       'It is sent when that clears. Do not send it again. See or dismiss it with: afx inbox';
     const body = { error: 'REMOTE_HELD_ON_FAULT', message: words, mailboxId: 'm-9', peer: 'devvm' };
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, text: async () => JSON.stringify(body) }) as unknown as Response));

@@ -383,7 +383,7 @@ describe('Spec 1940: cross-workspace addressing on a real Tower that has never c
     expect(sent.exitCode).toBeNull();
     expect(sent.result).toBe('held');
     expect(sent.stderr).toEqual([]);
-    expect(outcomeLines(sent)[0]).toMatch(/^\[info\] Message held for tunnel \(no-profile.*\) — mailbox id [0-9a-f-]+\. /);
+    expect(outcomeLines(sent)[0]).toMatch(/^\[info\] Message held for tunnel \(no-profile.*\) — message id [0-9a-f-]+\. /);
 
     const mail = mailWithBody('CI is green on the tunnel branch');
     expect(mail).toMatchObject({
@@ -425,7 +425,7 @@ describe('Spec 1940: cross-workspace addressing on a real Tower that has never c
 
     expect(sent.exitCode).toBeNull();
     expect(sent.result).toBe('held');
-    expect(outcomeLines(sent)[0]).toMatch(/^\[info\] Message held for data \(no-live-pty.*\) — mailbox id /);
+    expect(outcomeLines(sent)[0]).toMatch(/^\[info\] Message held for data \(no-live-pty.*\) — message id /);
     const mail = mailWithBody('For data, when it is back');
     expect(mail).toMatchObject({ workspace_path: cloud, to_agent: 'data', status: 'held', reason: 'no-live-pty' });
     expect(frameLines(mail)[0]).toBe('### [ARCHITECT codev:architect:review MESSAGE → data | <time>] ###');

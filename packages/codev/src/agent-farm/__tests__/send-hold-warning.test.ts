@@ -88,7 +88,7 @@ describe('afx send — the unverifiable-hold warning (Issue #1482)', () => {
     sendMessageMock.mockResolvedValue(held('busy', 'user-text'));
     await send({ builder: 'pir-1482-target', message: 'hello' });
     expect(output()).toContain('Message held for pir-1482-target (busy:user-text)');
-    expect(output()).toContain('mailbox id row-abc123');
+    expect(output()).toContain('message id row-abc123');
   });
 
   it('does NOT warn when a human is simply at the composer', async () => {
