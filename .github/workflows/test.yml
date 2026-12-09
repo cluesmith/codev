@@ -165,6 +165,43 @@ jobs:
         working-directory: apps/streamdeck
         run: pnpm build && pnpm validate
 
+  # #2161: HTTP/2 over a WebSocket stream races its own teardown, and recent Node releases
+  # lose that race often, as an uncaught ERR_INTERNAL_ASSERTION. The unit job pins Node 22;
+  # this runs only the tunnel and relay test files on the current Node release, so a Node
+  # release that changes the race fails here first. Its exit code is taken as is: an
+  # unhandled error fails it.
+  tunnel-current-node:
+    name: Tunnel Tests (current Node)
+    needs: push-kind
+    if: ${{ !cancelled() && needs.push-kind.outputs.skip != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js (current release)
+        uses: actions/setup-node@v4
+        with:
+          node-version: current
+          check-latest: true
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Build the codev package's workspace dependencies
+        run: pnpm --filter "@cluesmith/codev^..." build
+
+      - name: Run the tunnel and relay test files
+        working-directory: packages/codev
+        run: |
+          node --version
+          pnpm exec vitest run tunnel stand-in-relay
+
   canvas-browser:
     name: Artifact-Canvas Browser Tests
     needs: push-kind
